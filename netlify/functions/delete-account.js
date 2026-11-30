@@ -348,6 +348,13 @@ export default async (request) => {
     if (error) purgeWarnings.push({ table: 'organizations', message: error.message })
   }
 
+  // Phone push tokens carry no database link to the account (so their
+  // migration needs no cascade), so they are removed here by user id.
+  {
+    const { error } = await supabase.from('fh_native_push_tokens').delete().eq('user_id', userId)
+    if (error) purgeWarnings.push({ table: 'fh_native_push_tokens', message: error.message })
+  }
+
   // 7. Storage, skipping files teammates still reference.
   // Shared approved documents can still reference the departing user's logo.
   const toRemove = objects.filter((o) => !retained.has(o.path) && !(sharedOrgIds.length && ['logos', 'company-logos'].includes(o.bucket)))

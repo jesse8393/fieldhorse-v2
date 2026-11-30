@@ -3764,6 +3764,30 @@ export type Database = {
           },
         ]
       }
+      fh_native_push_tokens: {
+        Row: {
+          created_at: string
+          last_seen_at: string
+          platform: string
+          token: string
+          user_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          last_seen_at?: string
+          platform: string
+          token: string
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          last_seen_at?: string
+          platform?: string
+          token?: string
+          user_id?: string | null
+        }
+        Relationships: []
+      }
       fh_push_subscriptions: {
         Row: {
           auth: string
@@ -5747,7 +5771,9 @@ export type Database = {
         Args: { p_client_id: string }
         Returns: undefined
       }
+      fh_claim_native_push_token: { Args: { p_platform: string; p_token: string }; Returns: undefined }
       fh_company_branding: { Args: { p_org_id: string }; Returns: Json }
+      fh_release_native_push_token: { Args: { p_token: string }; Returns: undefined }
       fh_consent_set: {
         Args: {
           p_channel: string

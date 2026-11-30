@@ -1,4 +1,5 @@
 import { Suspense } from 'react'
+import NativeNavigation from './components/NativeNavigation.tsx'
 import type { ReactNode } from 'react'
 import { Routes, Route, Navigate, useParams, useSearchParams, useLocation } from 'react-router-dom'
 import { useAuth } from './contexts/AuthContext.tsx'
@@ -272,6 +273,7 @@ function ContactDetailSplit({ id }: { id: string | undefined }) {
 export default function App() {
   return (
     <Suspense fallback={<PublicFallback />}>
+      <NativeNavigation />
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/reset-password" element={<ResetPassword />} />

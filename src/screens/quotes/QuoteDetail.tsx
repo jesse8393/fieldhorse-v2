@@ -14,6 +14,7 @@
 // new record.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { isNativeShell, saveFileNatively } from '../../lib/nativeShell.ts'
 import type { ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -311,6 +312,14 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
 
   const onOpenPdf = () => {
     if (settling()) return
+    // The phone app has no browser tabs: its share sheet previews the PDF.
+    if (isNativeShell()) {
+      void run('pdf', async () => {
+        const result = await build()
+        await saveFileNatively(result.filename, 'application/pdf', result.doc.output('blob'))
+      }, "Couldn't preview")
+      return
+    }
     // Open the tab now, inside the tap: building the PDF takes seconds, and
     // Safari drops a window.open that runs after that much async work.
     const win = window.open('', '_blank')

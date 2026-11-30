@@ -178,6 +178,17 @@ describe('account deletion end to end', () => {
     expect(TEAM_TABLES).not.toContain('fh_integrations')
   })
 
+  it("removes the leaver's phone push tokens, which have no database link to the account", async () => {
+    state.tables.fh_native_push_tokens = [
+      { token: 'ExponentPushToken[admin-phone]', user_id: ADMIN, platform: 'ios' },
+      { token: 'ExponentPushToken[owner-phone]', user_id: OWNER, platform: 'ios' },
+    ]
+    const res = await deleteAccount(post('tok-admin'))
+    expect(res.status).toBe(200)
+    expect(state.deletedUsers).toEqual([ADMIN])
+    expect(state.tables.fh_native_push_tokens.map((t) => t.token)).toEqual(['ExponentPushToken[owner-phone]'])
+  })
+
   describe('time records', () => {
     const CREW = 'user-crew'
     const week = (userId: string, orgId: string | null, approved: boolean) => [0, 1, 2, 3, 4].map((d) => ({
