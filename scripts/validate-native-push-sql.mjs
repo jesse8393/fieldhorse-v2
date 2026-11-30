@@ -44,7 +44,7 @@ try {
   await as(JESSE)
   await db.query('select public.fh_claim_native_push_token($1, $2)', [PHONE, 'ios'])
   await db.query('select public.fh_claim_native_push_token($1, $2)', [TABLET, 'ios'])
-  equal((await db.query('select token from public.fh_native_push_tokens order by token')).rows.map(r => r.token), [TABLET, PHONE], 'a signed in person registers and reads their own phones')
+  equal((await db.query('select token from public.fh_native_push_tokens')).rows.map(r => r.token).sort(), [PHONE, TABLET].sort(), 'a signed in person registers and reads their own phones')
 
   await as(CREW)
   equal((await db.query('select token from public.fh_native_push_tokens')).rows, [], "nobody reads another person's phone tokens")
