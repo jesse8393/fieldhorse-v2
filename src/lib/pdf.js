@@ -19,6 +19,7 @@ import autoTable from 'jspdf-autotable'
 import { loadLogoForPdf, loadImageForPdf } from './pdfLogo.ts'
 import { safePayUrl } from './payLink.ts'
 import { installWinAnsiText } from './pdfText.ts'
+import { isNativeShell, saveFileNatively } from './nativeShell.ts'
 import { toCents, fromCents, sumCents } from './cents.ts'
 import {
   invoiceNumber as docInvoiceNumber,
@@ -2361,9 +2362,15 @@ function parseBrandRGB(hex) {
 }
 
 /**
- * Triggers the browser download.
+ * Triggers the browser download. Inside the phone app, which cannot
+ * download a file the way a browser tab does, the PDF goes to the app's
+ * share sheet (Save to Files, Mail, Messages, AirDrop) instead.
  */
 export function downloadPdf(result) {
   if (!result?.doc) return
+  if (isNativeShell()) {
+    void saveFileNatively(result.filename, 'application/pdf', result.doc.output('blob'))
+    return
+  }
   result.doc.save(result.filename)
 }

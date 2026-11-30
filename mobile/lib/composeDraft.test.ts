@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { plainPunctuation } from './composeDraft'
 
-const compose = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'compose.tsx'), 'utf8')
+const compose = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'native-screens', 'compose.tsx'), 'utf8')
 
 describe('a native drafted message uses plain punctuation', () => {
   it('turns a dash into plain punctuation and keeps a range a range', () => {

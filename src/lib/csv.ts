@@ -2,6 +2,8 @@
 // SnowClientsBuild (audit: the escaping and Blob-download ritual was
 // duplicated verbatim, an escaping fix must land once, not twice).
 
+import { isNativeShell, saveFileNatively } from './nativeShell.ts'
+
 /** RFC-4180-style field escaping: quote when the value contains a
  *  delimiter, quote, or line break; double any embedded quotes.
  *
@@ -25,9 +27,14 @@ export function buildCsv(header: string[], rows: unknown[][]): string {
   return lines.join('\n')
 }
 
-/** Trigger a client-side download of a CSV string. */
+/** Trigger a client-side download of a CSV string. Inside the phone
+ *  app the file goes to the share sheet instead. */
 export function downloadCsv(filename: string, csv: string) {
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+  if (isNativeShell()) {
+    void saveFileNatively(filename, 'text/csv', blob)
+    return
+  }
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url

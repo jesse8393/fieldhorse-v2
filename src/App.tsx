@@ -1,4 +1,5 @@
 import { Suspense } from 'react'
+import NativeNavigation from './components/NativeNavigation.tsx'
 import type { ReactNode } from 'react'
 import { Routes, Route, Navigate, useParams, useSearchParams, useLocation } from 'react-router-dom'
 import { useAuth } from './contexts/AuthContext.tsx'
@@ -30,6 +31,7 @@ const Tasks          = lazy(() => import('./screens/Tasks.tsx'))
 const SubPortal      = lazy(() => import('./screens/SubPortal.tsx'))
 const Privacy        = lazy(() => import('./screens/Privacy.tsx'))
 const Terms          = lazy(() => import('./screens/Terms.tsx'))
+const Support        = lazy(() => import('./screens/Support.tsx'))
 const Work           = lazy(() => import('./screens/Work.tsx'))
 const ContactDetail  = lazy(() => import('./screens/ContactDetail/index.tsx'))
 const DetailListRail = lazy(() => import('./components/desktop/DetailListRail.tsx'))
@@ -272,6 +274,7 @@ function ContactDetailSplit({ id }: { id: string | undefined }) {
 export default function App() {
   return (
     <Suspense fallback={<PublicFallback />}>
+      <NativeNavigation />
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/reset-password" element={<ResetPassword />} />
@@ -280,6 +283,7 @@ export default function App() {
         <Route path="/p/:token" element={<PublicDoc />} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/terms" element={<Terms />} />
+        <Route path="/support" element={<Support />} />
         <Route path="/learn" element={<Learn />} />
         {DesignSheet && <Route path="/design" element={<DesignSheet />} />}
         <Route

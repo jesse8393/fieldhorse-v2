@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "FieldHorse",
+    "name": "Fieldhorse",
     "slug": "fieldhorse",
     "version": "1.0.0",
     "scheme": "fieldhorse",
-    "orientation": "portrait",
-    "userInterfaceStyle": "dark",
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "icon": "./assets/icon.png",
     "ios": {
@@ -13,12 +13,13 @@
       "bundleIdentifier": "io.fieldhorse.app",
       "buildNumber": "1",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
-      },
-      "associatedDomains": [
-        "applinks:fieldhorse.app",
-        "applinks:fieldhorse.io"
-      ]
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "Fieldhorse uses your camera to take jobsite photos and attach them to a job.",
+        "NSPhotoLibraryUsageDescription": "Fieldhorse uses your photo library to attach jobsite photos to a job.",
+        "NSLocationWhenInUseUsageDescription": "Fieldhorse uses your location while you use the app to pin the jobsite for the weather forecast and to record where you clock in and out.",
+        "NSMicrophoneUsageDescription": "Fieldhorse uses the microphone only while you dictate a note, a job capture or a message.",
+        "NSSpeechRecognitionUsageDescription": "Fieldhorse turns what you dictate into text for your notes, job captures and messages."
+      }
     },
     "android": {
       "package": "io.fieldhorse.app",
@@ -26,7 +27,14 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#141414"
-      }
+      },
+      "permissions": [
+        "CAMERA",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "POST_NOTIFICATIONS",
+        "RECORD_AUDIO"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -47,16 +55,18 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "FieldHorse uses your photo library to attach jobsite photos to a job.",
-          "cameraPermission": "FieldHorse uses your camera to capture jobsite photos for a job."
+          "photosPermission": "Fieldhorse uses your photo library to attach jobsite photos to a job.",
+          "cameraPermission": "Fieldhorse uses your camera to take jobsite photos and attach them to a job.",
+          "microphonePermission": "Fieldhorse uses the microphone only while you dictate a note, a job capture or a message."
         }
       ],
       [
-        "expo-location",
+        "expo-notifications",
         {
-          "locationWhenInUsePermission": "FieldHorse uses your location to pin the jobsite for an accurate weather work-window."
+          "color": "#C9963A"
         }
-      ]
+      ],
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true

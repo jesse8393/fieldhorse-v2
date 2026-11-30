@@ -1,0 +1,143 @@
+// The web app inside the iPhone and Android app.
+//
+// The app (mobile/, a WebView shell) shows this same web app and adds what
+// a browser tab cannot do well: Apple and Google push notifications, the
+// share sheet for PDFs and exports, and the system's own camera and photo
+// prompts. Before the page loads it sets window.FieldhorseNative to
+// { platform, version }; messages go to it through
+// window.ReactNativeWebView.postMessage, and it answers with a
+// 'fieldhorse-native' window event whose detail is the message.
+//
+// In a plain browser every helper here does nothing and says so.
+
+export type NativeInfo = { platform: 'ios' | 'android'; version: string }
+
+export type ToNative =
+  | { type: 'push:register' }
+  | { type: 'push:unregister' }
+  | { type: 'file:save'; filename: string; mimeType: string; base64: string }
+
+export type FromNative =
+  | { type: 'push:status'; status: 'granted'; token: string; platform: 'ios' | 'android' }
+  | { type: 'push:status'; status: 'denied' | 'unavailable' }
+  | { type: 'navigate'; path: string }
+
+export type NativePushResult =
+  | { status: 'granted'; token: string; platform: 'ios' | 'android' }
+  | { status: 'denied' | 'unavailable' }
+
+const EVENT = 'fieldhorse-native'
+
+type BridgeWindow = Window & {
+  FieldhorseNative?: unknown
+  ReactNativeWebView?: { postMessage: (text: string) => void }
+}
+
+function win(): BridgeWindow | null {
+  return typeof window === 'undefined' ? null : (window as BridgeWindow)
+}
+
+/** The app's announcement, or null in a plain browser. */
+export function nativeShell(): NativeInfo | null {
+  const raw = win()?.FieldhorseNative as Partial<NativeInfo> | undefined
+  if (!raw || typeof raw !== 'object') return null
+  if (raw.platform !== 'ios' && raw.platform !== 'android') return null
+  if (typeof raw.version !== 'string') return null
+  return { platform: raw.platform, version: raw.version }
+}
+
+export function isNativeShell(): boolean {
+  return nativeShell() !== null
+}
+
+/** Sends a message to the app. False in a plain browser. */
+export function postToNative(message: ToNative): boolean {
+  const bridge = win()?.ReactNativeWebView
+  if (!nativeShell() || !bridge || typeof bridge.postMessage !== 'function') return false
+  try {
+    bridge.postMessage(JSON.stringify(message))
+    return true
+  } catch {
+    return false
+  }
+}
+
+function isFromNative(value: unknown): value is FromNative {
+  return !!value && typeof value === 'object' && typeof (value as { type?: unknown }).type === 'string'
+}
+
+/** Listens for messages from the app. Returns the function that stops it. */
+export function onNativeMessage(handler: (message: FromNative) => void): () => void {
+  const w = win()
+  if (!w) return () => {}
+  const listener = (event: Event) => {
+    const detail = (event as CustomEvent).detail
+    if (isFromNative(detail)) handler(detail)
+  }
+  w.addEventListener(EVENT, listener)
+  return () => w.removeEventListener(EVENT, listener)
+}
+
+async function toBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let binary = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  }
+  return globalThis.btoa(binary)
+}
+
+/**
+ * Hands a file to the app, which saves it and opens the share sheet
+ * (Save to Files, Mail, Messages, AirDrop). A WebView cannot download a
+ * blob the way a browser tab does. False in a plain browser, where the
+ * caller downloads it as usual.
+ */
+export async function saveFileNatively(filename: string, mimeType: string, blob: Blob): Promise<boolean> {
+  if (!isNativeShell()) return false
+  try {
+    return postToNative({ type: 'file:save', filename, mimeType, base64: await toBase64(blob) })
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Asks the app to turn on notifications and hand back this device's push
+ * token. Resolves 'unavailable' in a plain browser or when the app does
+ * not answer in time.
+ */
+export function requestNativePushToken(timeoutMs = 20_000): Promise<NativePushResult> {
+  return new Promise((resolve) => {
+    let done = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const finish = (result: NativePushResult) => {
+      if (done) return
+      done = true
+      if (timer) clearTimeout(timer)
+      stop()
+      resolve(result)
+    }
+    const stop = onNativeMessage((message) => {
+      if (message.type !== 'push:status') return
+      if (message.status === 'granted') finish({ status: 'granted', token: message.token, platform: message.platform })
+      else finish({ status: message.status })
+    })
+    if (!postToNative({ type: 'push:register' })) {
+      finish({ status: 'unavailable' })
+      return
+    }
+    timer = setTimeout(() => finish({ status: 'unavailable' }), timeoutMs)
+  })
+}
+
+/**
+ * A path the app asked to open (the link on a tapped notification), or
+ * null when it is not a path inside this site.
+ */
+export function appPathFromNative(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 2000) return null
+  if (!value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) return null
+  return value
+}

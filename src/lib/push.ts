@@ -9,6 +9,33 @@
 // "Add to Home Screen first" instead of failing silently.
 
 import { supabase } from './supabase.ts'
+import { isNativeShell, nativeShell, postToNative, requestNativePushToken } from './nativeShell.ts'
+
+// Inside the phone app (mobile/) there is no web push: the app asks Apple
+// or Google for a push token and the page registers it with
+// fh_claim_native_push_token. The token this phone registered is kept on
+// the device so turning it off, or signing out, can release it.
+const NATIVE_TOKEN_KEY = 'fh:native-push-token'
+
+function storedNativeToken(): string | null {
+  try { return localStorage.getItem(NATIVE_TOKEN_KEY) } catch { return null }
+}
+function rememberNativeToken(token: string | null) {
+  try {
+    if (token) localStorage.setItem(NATIVE_TOKEN_KEY, token)
+    else localStorage.removeItem(NATIVE_TOKEN_KEY)
+  } catch { /* private mode: nothing to remember */ }
+}
+
+async function releaseNativeToken(): Promise<void> {
+  const token = storedNativeToken()
+  rememberNativeToken(null)
+  postToNative({ type: 'push:unregister' })
+  if (!token) return
+  try {
+    await (supabase as any).rpc('fh_release_native_push_token', { p_token: token })
+  } catch { /* best effort: the server prunes tokens Apple or Google drop */ }
+}
 
 // Public half of the VAPID pair (private half lives on the server in
 // fh_app_config). Safe to ship in the bundle by design.
@@ -26,6 +53,7 @@ function isStandalone(): boolean {
 
 export function pushSupport(): PushSupport {
   if (typeof window === 'undefined') return 'unsupported'
+  if (isNativeShell()) return 'ready'
   if ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window) {
     return 'ready'
   }
@@ -48,6 +76,12 @@ function urlBase64ToUint8Array(base64: string): Uint8Array {
 /** Is this device already subscribed (and allowed)? */
 export async function pushEnabled(): Promise<boolean> {
   try {
+    if (isNativeShell()) {
+      const token = storedNativeToken()
+      if (!token) return false
+      const { data, error } = await (supabase as any).from('fh_native_push_tokens').select('token').eq('token', token).maybeSingle()
+      return !error && !!data
+    }
     if (pushSupport() !== 'ready') return false
     if (Notification.permission !== 'granted') return false
     const reg = await navigator.serviceWorker.ready
@@ -89,6 +123,19 @@ async function saveSubscription(userId: string, sub: PushSubscription): Promise<
  */
 export async function enablePush(userId: string): Promise<'enabled' | 'denied' | 'failed'> {
   try {
+    if (isNativeShell()) {
+      if (!userId) return 'failed'
+      const answer = await requestNativePushToken()
+      if (answer.status === 'denied') return 'denied'
+      if (answer.status !== 'granted') return 'failed'
+      const { error } = await (supabase as any).rpc('fh_claim_native_push_token', {
+        p_token: answer.token,
+        p_platform: answer.platform || nativeShell()?.platform,
+      })
+      if (error) return 'failed'
+      rememberNativeToken(answer.token)
+      return 'enabled'
+    }
     if (pushSupport() !== 'ready' || !userId) return 'failed'
     const permission = await Notification.requestPermission()
     if (permission !== 'granted') return 'denied'
@@ -121,6 +168,7 @@ async function currentSubscription(): Promise<PushSubscription | null> {
 /** Unsubscribe this device and remove its row. */
 export async function disablePush(): Promise<void> {
   try {
+    if (isNativeShell()) return await releaseNativeToken()
     const sub = await currentSubscription()
     if (!sub) return
     const endpoint = sub.endpoint
@@ -137,6 +185,8 @@ export async function disablePush(): Promise<void> {
  */
 export async function unsubscribePushLocally(): Promise<void> {
   try {
+    // Release works without a session; only this phone knows its token.
+    if (isNativeShell()) return await releaseNativeToken()
     const sub = await currentSubscription()
     if (sub) await sub.unsubscribe()
   } catch { /* best effort */ }

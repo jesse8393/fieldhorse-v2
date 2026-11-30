@@ -1,0 +1,217 @@
+// mobile/app/index.tsx
+//
+// Fieldhorse on the phone: the live web app in a WebView, so every screen
+// the web app has is here on day one and changes ship with every web
+// deploy. Around it, the parts a browser tab cannot do well:
+// * push notifications through Apple and Google (lib/nativePush.ts),
+// * PDFs and exports through the share sheet (lib/saveFile.ts),
+// * other web sites in the in-app browser, and phone, text, mail and map
+//   links in their own apps (lib/shell.ts routeNavigation),
+// * a tapped notification opens its record,
+// * a No signal screen with Try again when the first load cannot reach the
+//   site, the hardware Back button on Android, and a reload if the system
+//   ends the page's process.
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, BackHandler, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { WebView, type WebViewMessageEvent, type WebViewNavigation } from 'react-native-webview'
+import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes'
+import * as Notifications from 'expo-notifications'
+import * as SplashScreen from 'expo-splash-screen'
+import * as WebBrowser from 'expo-web-browser'
+import Constants from 'expo-constants'
+import { StatusBar } from 'expo-status-bar'
+import { registerForPush } from '../lib/nativePush'
+import { saveAndShare } from '../lib/saveFile'
+import {
+  WEB_APP_URL,
+  bootstrapScript,
+  deliverScript,
+  notificationPath,
+  parseWebMessage,
+  routeNavigation,
+} from '../lib/shell'
+
+const PLATFORM = Platform.OS === 'android' ? 'android' : 'ios'
+const VERSION = Constants.expoConfig?.version ?? '1.0.0'
+const BOOTSTRAP = bootstrapScript({ platform: PLATFORM, version: VERSION })
+const INK = '#141414'
+
+function openOutside(url: string) {
+  const where = routeNavigation(url)
+  if (where === 'browser') void WebBrowser.openBrowserAsync(url).catch(() => Linking.openURL(url).catch(() => {}))
+  else if (where === 'system') void Linking.openURL(url).catch(() => {})
+}
+
+export default function Shell() {
+  const web = useRef<WebView>(null)
+  const canGoBack = useRef(false)
+  const loaded = useRef(false)
+  const pendingPath = useRef<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [source, setSource] = useState({ uri: WEB_APP_URL })
+
+  const send = useCallback((detail: unknown) => {
+    web.current?.injectJavaScript(deliverScript(detail))
+  }, [])
+
+  const hideSplash = useCallback(() => { void SplashScreen.hideAsync().catch(() => {}) }, [])
+
+  // The splash never outstays a slow first load.
+  useEffect(() => {
+    const t = setTimeout(hideSplash, 8000)
+    return () => clearTimeout(t)
+  }, [hideSplash])
+
+  // A tapped notification opens its record: in place once the page is up,
+  // or as the first page on a cold start.
+  const openPath = useCallback((path: string | null) => {
+    if (!path) return
+    if (loaded.current) send({ type: 'navigate', path })
+    else {
+      pendingPath.current = path
+      setSource({ uri: `${WEB_APP_URL}${path}` })
+    }
+  }, [send])
+
+  useEffect(() => {
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      openPath(notificationPath(response.notification.request.content.data))
+    })
+    void Notifications.getLastNotificationResponseAsync().then((response) => {
+      if (response) openPath(notificationPath(response.notification.request.content.data))
+    }).catch(() => {})
+    return () => sub.remove()
+  }, [openPath])
+
+  // Android Back walks back through the web app before leaving it.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (canGoBack.current) {
+        web.current?.goBack()
+        return true
+      }
+      return false
+    })
+    return () => sub.remove()
+  }, [])
+
+  const onMessage = useCallback(async (event: WebViewMessageEvent) => {
+    const message = parseWebMessage(event.nativeEvent.data)
+    if (!message) return
+    if (message.type === 'push:register') {
+      send(await registerForPush())
+    } else if (message.type === 'file:save') {
+      try {
+        await saveAndShare(message.filename, message.mimeType, message.base64)
+      } catch { /* the share sheet was closed or the file could not be written */ }
+    }
+    // push:unregister needs nothing here: the page released the token with
+    // the server, and nothing is sent to a released token.
+  }, [send])
+
+  const onShouldStartLoadWithRequest = useCallback((request: ShouldStartLoadRequest) => {
+    // Frames inside the page (a map, a video) load where they are.
+    if (request.isTopFrame === false) return true
+    const where = routeNavigation(request.url)
+    if (where === 'app') return true
+    openOutside(request.url)
+    return false
+  }, [])
+
+  const onNavigationStateChange = useCallback((state: WebViewNavigation) => {
+    canGoBack.current = state.canGoBack
+  }, [])
+
+  const onLoadEnd = useCallback(() => {
+    hideSplash()
+  }, [hideSplash])
+
+  const onLoad = useCallback(() => {
+    loaded.current = true
+    setFailed(false)
+    pendingPath.current = null
+  }, [])
+
+  const retry = useCallback(() => {
+    setFailed(false)
+    loaded.current = false
+    setAttempt((n) => n + 1)
+  }, [])
+
+  return (
+    <View style={styles.root}>
+      <StatusBar style="auto" />
+      {failed ? (
+        <NoSignal onRetry={retry} />
+      ) : (
+        <WebView
+          key={attempt}
+          ref={web}
+          source={source}
+          style={styles.web}
+          containerStyle={styles.web}
+          originWhitelist={['*']}
+          applicationNameForUserAgent={`FieldhorseApp/${VERSION}`}
+          injectedJavaScriptBeforeContentLoaded={BOOTSTRAP}
+          onMessage={onMessage}
+          onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
+          onOpenWindow={(e) => openOutside(e.nativeEvent.targetUrl)}
+          setSupportMultipleWindows
+          javaScriptCanOpenWindowsAutomatically
+          onNavigationStateChange={onNavigationStateChange}
+          onLoad={onLoad}
+          onLoadEnd={onLoadEnd}
+          onError={() => { if (!loaded.current) { setFailed(true); hideSplash() } }}
+          onContentProcessDidTerminate={() => web.current?.reload()}
+          onRenderProcessGone={() => web.current?.reload()}
+          // The page draws its own safe areas (viewport-fit=cover).
+          contentInsetAdjustmentBehavior="never"
+          automaticallyAdjustContentInsets={false}
+          allowsBackForwardNavigationGestures
+          pullToRefreshEnabled
+          allowsInlineMediaPlayback
+          sharedCookiesEnabled
+          domStorageEnabled
+          cacheEnabled
+          geolocationEnabled
+          mediaCapturePermissionGrantType="grantIfSameHostElsePrompt"
+          allowFileAccess={false}
+          setBuiltInZoomControls={false}
+          textZoom={100}
+          bounces={false}
+          webviewDebuggingEnabled={__DEV__}
+          startInLoadingState
+          renderLoading={() => (
+            <View style={[styles.center, StyleSheet.absoluteFill]}>
+              <ActivityIndicator color="#C9963A" />
+            </View>
+          )}
+        />
+      )}
+    </View>
+  )
+}
+
+function NoSignal({ onRetry }: { onRetry: () => void }) {
+  return (
+    <View style={styles.center} accessibilityRole="alert">
+      <Text style={styles.title} accessibilityRole="header">No signal</Text>
+      <Text style={styles.body}>Fieldhorse could not reach the internet. Check your signal or Wi Fi, then try again.</Text>
+      <Pressable onPress={onRetry} style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]} accessibilityRole="button" hitSlop={8}>
+        <Text style={styles.buttonText}>Try again</Text>
+      </Pressable>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: INK },
+  web: { flex: 1, backgroundColor: INK },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, backgroundColor: INK },
+  title: { color: '#F2EDE4', fontSize: 24, fontWeight: '700', marginBottom: 12 },
+  body: { color: '#C9C9C9', fontSize: 17, lineHeight: 24, textAlign: 'center', maxWidth: 420, marginBottom: 28 },
+  button: { minHeight: 52, minWidth: 180, paddingHorizontal: 28, borderRadius: 14, backgroundColor: '#C9963A', alignItems: 'center', justifyContent: 'center' },
+  buttonPressed: { opacity: 0.85 },
+  buttonText: { color: '#141414', fontSize: 17, fontWeight: '700' },
+})
