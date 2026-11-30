@@ -24,12 +24,12 @@ To remake the screenshots, run `PW_CHANNEL=chrome node scripts/app-store-screens
 
 ## Owner decisions before submitting
 
-1. **Brand spelling.** The listing uses Fieldhorse, as the web app's title, manifest and login wordmark do. The native app name under the icon (`mobile/app.json`, `expo.name`), the privacy and terms pages, and a few strings say FieldHorse. Pick one and make them match.
-2. **Support page and address.** There is no `/support` page, so the support URL points at `/terms`, which shows the support email. The code uses two addresses, support@fieldhorse.io (privacy, terms) and support@fieldhorse.com (the Inbox screen). Pick one and make sure it receives mail.
-3. **Domain.** The URLs use the Netlify address. If a custom domain is coming (the shell already lists fieldhorse.app and fieldhorse.io for links), switch before submitting so the listing never shows the Netlify name.
-4. **Privacy policy text.** Update `src/screens/Privacy.tsx` to name Twilio, DocuSign, BigDataCloud and Netlify, and to say the time clock records a location at each punch. Details in privacy-labels.md.
-5. **Account deletion for every role.** Only owners and admins can open Settings, where Delete my account lives. Add a way for crew, foremen, managers and subcontractors to delete their own account (review-notes.md, "Known gap").
-6. **Microphone permission.** Add `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` to the shell, or turn dictation off inside the app, before the first build.
-7. **Device ID answer** for push tokens (privacy-labels.md, Identifiers).
-8. **Copyright holder.** Replace Fieldhorse in the copyright line with the legal entity that owns the developer account, if different.
-9. **Demo account** email and password (review-notes.md).
+Fixed in the same change as this kit: the brand is spelled Fieldhorse in the app name, the legal pages and the listing; there is a public `/support` page; the privacy policy names every outside service (the web host as "our web host", since a check keeps the host's name off every screen) and the time clock's location; Delete my account is on Workspace for every role and on the subcontractor portal; the app has microphone and speech recognition purpose strings.
+
+Still the owner's:
+
+1. **Support mailbox.** The privacy policy, terms and support page use support@fieldhorse.io. The Inbox screen and the subcontractor portal still show support@fieldhorse.com. Make sure the address you choose receives mail, and say which, so the other one is changed.
+2. **Domain.** The URLs use the Netlify address. If a custom domain is coming, switch before submitting so the listing never shows the Netlify name.
+3. **Device ID answer** for push tokens (privacy-labels.md, Identifiers). The token identifies a device to Apple and Google only so alerts reach it; it is not used for tracking.
+4. **Copyright holder.** Replace Fieldhorse in the copyright line with the legal entity that owns the developer account, if different.
+5. **Demo account** email and password (review-notes.md).

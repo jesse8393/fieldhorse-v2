@@ -44,13 +44,13 @@ Support: support@fieldhorse.io
 Reviewers reject apps that only wrap a website. The answer is in the notes above; the points behind it:
 
 * Native push notifications through Apple's push service, which a website in Safari cannot send until it is added to the Home Screen.
-* Camera and photo library access through native pickers, with the usage strings in `mobile/app.json` (`expo-image-picker` plugin).
-* Location through the native permission prompt (`expo-location` plugin) for the jobsite weather window.
+* Camera and photo library through the native pickers, with plain purpose strings in `mobile/app.json`.
+* Location through the native permission prompt, only while the app is open, for the jobsite forecast and the time clock.
 * The native share sheet for PDFs and CSV exports.
 * A native offline screen.
 * The account, quotes, jobs and schedule are the same data the crew sees on the web, so a crew can switch between phone and office.
 
-**Confirm each bullet against the build you submit.** On `main` today, `mobile/` is a full React Native app, not a web view shell; it does not include `expo-notifications`, and the server sends only web push (`netlify/functions/lib/push.js`). The shell that adds these features is being built separately. If any feature above is missing from the build, remove its line from the notes, because reviewers test what the notes claim.
+Each bullet is in `mobile/app/index.tsx` and `mobile/lib/` (push in `nativePush.ts`, the share sheet in `saveFile.ts`, link routing in `shell.ts`), with the page's half in `src/lib/nativeShell.ts`. Still try each one on the TestFlight build before you submit.
 
 ## Export compliance
 
@@ -60,6 +60,6 @@ Reviewers reject apps that only wrap a website. The answer is in the notes above
 
 ## Things the reviewer might hit
 
-* **Permission strings.** The web app inside the web view uses the microphone for dictation (`src/lib/speech.ts`, used on Capture, Notes and the Inbox). iOS stops an app that opens the microphone or speech recognition without `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` in its Info.plist, and `mobile/app.json` on `main` has neither. Add both to the shell, or turn dictation off inside the app.
-* **Links that leave the app.** Customer links, Navigate (Apple or Google Maps) and the help guides should open in Safari or Maps, not inside the web view, so the app does not offer unrestricted browsing.
-* **Known gap, account deletion for non owners.** `/settings` is limited to owners and admins (`src/lib/permissions.ts`, `case '/settings'`), and Delete my account lives only there (`src/screens/Settings.tsx`, `DeleteAccountRow`). A crew member, foreman, manager or subcontractor who signed up through an invite cannot delete their own account in the app. Guideline 5.1.1(v) asks that every user who can create an account can delete it in the app. The review will likely pass with an owner demo account, but this should be fixed (for example a Delete my account row on the workspace menu for every role).
+* **Permission strings.** Camera, photo library, location (while in use), microphone and speech recognition all have plain purpose strings in `mobile/app.json`.
+* **Links that leave the app.** Other web sites open in the in-app Safari view; phone, text, mail and map links open their own apps; the web view never browses another site.
+* **Account deletion.** Every role can delete their account: tap the initials at the top of the screen, then Delete my account (`src/screens/Workspace.tsx`). Owners and admins also have it in Settings, Account. Subcontractors have it on their portal.

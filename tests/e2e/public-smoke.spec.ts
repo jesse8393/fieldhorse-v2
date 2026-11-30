@@ -56,7 +56,7 @@ test.describe('public app shell', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Privacy policy', exact: true })).toBeVisible()
     const policy = (await page.locator('body').innerText()).replace(/\s+/g, ' ')
     expect(policy).toContain('then Delete my account')
-    for (const name of ['Netlify', 'Twilio', 'DocuSign', 'BigDataCloud', 'Resend', 'Anthropic', 'Expo']) expect(policy).toContain(name)
+    for (const name of ['Our web host', 'Twilio', 'DocuSign', 'BigDataCloud', 'Resend', 'Anthropic', 'Expo']) expect(policy).toContain(name)
     expect(policy).toContain('clock in and out')
     expect(policy).not.toContain('FieldHorse')
   })

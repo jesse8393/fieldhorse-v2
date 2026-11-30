@@ -44,7 +44,7 @@ export default function Privacy() {
       <P>We share data only with vendors that help us run the app, under their own security and privacy terms:</P>
       <UL items={[
         'Supabase: database, authentication, and file storage hosting.',
-        'Netlify: hosting for the website and the server functions the app calls.',
+        'Our web host: serves the website and runs the server functions the app calls.',
         'Anthropic (Claude): processes the text or images you submit to AI features to return a result. It does not train its models on your data.',
         'Resend: delivers the emails you send, such as quotes, invoices and invites.',
         'Twilio: delivers text messages, only if your company turns on texting.',

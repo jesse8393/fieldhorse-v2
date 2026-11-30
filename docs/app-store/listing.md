@@ -10,7 +10,7 @@ Fieldhorse
 
 10 of 30 characters.
 
-Why this spelling: the web app writes the brand as Fieldhorse everywhere a customer sees it as a name. The page title, the install name and short name in the web manifest (`vite.config.js`), `apple-mobile-web-app-title` and the link preview tags in `index.html`, and the accessible name of the login wordmark (`src/screens/auth/AuthShell.tsx`, drawn in lowercase as "fieldhorse.") all say Fieldhorse. Some places still say FieldHorse: the native app name in `mobile/app.json` (this is the name under the icon on the home screen), the privacy and terms pages, and a few in app strings. The owner should pick one and make both match before submitting, since Apple compares the store name with the name under the icon. See "Owner decisions" in README.md.
+Why this spelling: the web app writes the brand as Fieldhorse everywhere a customer sees it as a name. The page title, the install name and short name in the web manifest (`vite.config.js`), `apple-mobile-web-app-title` and the link preview tags in `index.html`, and the accessible name of the login wordmark (`src/screens/auth/AuthShell.tsx`, drawn in lowercase as "fieldhorse.") all say Fieldhorse. The app name under the icon (`mobile/app.json`) and the legal pages now say Fieldhorse too.
 
 If the name is taken in App Store Connect, use `Fieldhorse for Contractors` (26 characters).
 
@@ -62,7 +62,7 @@ Help with writing
 Fieldhorse can draft a customer message or a quote description for you to review and edit before anything is sent.
 
 Your data
-Delete your account at any time from Settings. Fieldhorse does not show ads and does not sell your information or your customers' information.
+Delete your account at any time from the menu under your initials. Fieldhorse does not show ads and does not sell your information or your customers' information.
 
 Questions or ideas: support@fieldhorse.io
 ```
@@ -102,7 +102,7 @@ Apple changed the age rating questionnaire in 2025 (new 13+, 16+ and 18+ tiers a
 | Contests | No | |
 | Gambling | No | |
 | Loot boxes | No | |
-| Unrestricted web access | No | The web view loads only the Fieldhorse site. Confirm the shell opens outside links in Safari rather than inside the app |
+| Unrestricted web access | No | The web view loads only the Fieldhorse site. Other sites open in the in-app Safari view and phone, mail and map links in their own apps (`mobile/lib/shell.ts`, `routeNavigation`) |
 | User generated content shared with other users | No | Records are private to the company's own team (row level security) |
 | Messaging or chat between users | No, verify | People in one company see shared records and can text or email their own customers, but there is no chat between app users. If the form counts messages to customers, answer Yes |
 | Advertising | No | No ad SDK in `package.json` or `mobile/package.json` |
@@ -112,12 +112,11 @@ Expected result: 4+. The terms of service require users to be 18 or older (`src/
 
 ## URLs
 
-* Support URL: `https://animated-kheer-db7c2c.netlify.app/terms`
-  There is no support page yet. The terms page is public and carries the support email at the top. A dedicated `/support` page with the email and a short help text would be better; see README.md.
+* Support URL: `https://animated-kheer-db7c2c.netlify.app/support`
 * Privacy policy URL: `https://animated-kheer-db7c2c.netlify.app/privacy`
 * Marketing URL (optional): `https://animated-kheer-db7c2c.netlify.app/`
 
-If the site moves to a custom domain (the shell's `associatedDomains` in `mobile/app.json` already name fieldhorse.app and fieldhorse.io), update all three before submitting.
+If the site moves to a custom domain, update all three before submitting.
 
 ## Copyright
 
