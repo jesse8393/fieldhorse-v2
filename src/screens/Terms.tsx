@@ -1,12 +1,12 @@
 // src/screens/Terms.tsx, public terms of service.
-// Reachable logged-out at /terms. Linked from the mobile app's Settings.
+// Reachable logged out at /terms. Linked from the app stores and Support.
 import LegalLayout, { H2, P, UL } from './LegalLayout.tsx'
 
 export default function Terms() {
   return (
-    <LegalLayout title="Terms of service" updated="May 21, 2026">
+    <LegalLayout title="Terms of service" updated="November 30, 2026">
       <P>
-        These terms govern your use of FieldHorse (the "Service"). By creating
+        These terms govern your use of Fieldhorse (the "Service"), on the web and in the iPhone, iPad and Android app. By creating
         an account or using the app, you agree to them. Questions:
         <a href="mailto:support@fieldhorse.io" style={{ color: 'var(--v3-primary-text)' }}> support@fieldhorse.io</a>.
       </P>
@@ -46,7 +46,7 @@ export default function Terms() {
       <H2>Disclaimers &amp; liability</H2>
       <P>
         The Service is provided "as is" without warranties of any kind. To the
-        fullest extent permitted by law, FieldHorse is not liable for any
+        fullest extent permitted by law, Fieldhorse is not liable for any
         indirect, incidental, or consequential damages, or for lost profits or
         data, arising from your use of the Service. Our total liability is
         limited to the amount you paid us in the prior 12 months.
@@ -54,8 +54,17 @@ export default function Terms() {
 
       <H2>Termination</H2>
       <P>
-        You may stop using the Service and delete your account at any time from
-        Settings. We may suspend or terminate accounts that violate these terms.
+        You may stop using the Service and delete your account at any time:
+        tap your initials at the top of the screen, then Delete my account.
+        We may suspend or terminate accounts that violate these terms.
+      </P>
+
+      <H2>App stores</H2>
+      <P>
+        If you use the app from Apple's App Store or Google Play, these terms
+        are between you and Fieldhorse, not Apple or Google. Apple and Google
+        have no duty to provide maintenance or support for the app, and the
+        store's own terms of use also apply.
       </P>
 
       <H2>Changes</H2>

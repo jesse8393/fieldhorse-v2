@@ -77,7 +77,7 @@ export function parseWebMessage(text: string): WebMessage | null {
 export function safeFileName(name: string, mimeType: string): string {
   const ext = SAVE_TYPES[mimeType]?.ext ?? 'bin'
   const last = String(name || '').split(/[\\/]/).pop() ?? ''
-  let base = last.replace(/[:*?"<>|\u0000-\u001f]/g, '').trim()
+  let base = last.replace(/[:*?"<>|]|\p{Cc}/gu, '').trim()
   if (base.toLowerCase().endsWith(`.${ext}`)) base = base.slice(0, -(ext.length + 1))
   base = base.replace(/^\.+/, '').trim()
   if (!base) base = 'Fieldhorse'

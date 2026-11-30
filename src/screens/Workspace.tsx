@@ -1,8 +1,9 @@
 // The workspace screen, /workspace (spec 8.2; Phase 9, Task 14, D57). The
 // header monogram opens it on every phone screen. It took the place of
 // the workspace menu sheet and keeps everything it did: the role filter,
-// the crew only Team group, the workspace switcher, sign out and the
-// Auto, Day and Night control (Settings is owner and admin only). Every
+// the crew only Team group, the workspace switcher, sign out, Delete my
+// account and the Auto, Day and Night control (Settings is owner and
+// admin only, and every role must be able to delete their account). Every
 // route is still two taps away: the monogram, then the row.
 //
 // Open it from anywhere with: window.dispatchEvent(new CustomEvent('fh:open-menu'))
@@ -15,6 +16,7 @@ import IconButton from '../components/fh/IconButton.tsx'
 import Monogram from '../components/fh/Monogram.tsx'
 import ThemeModeControl from '../components/fh/ThemeModeControl.tsx'
 import OrgSwitcher from '../components/OrgSwitcher.tsx'
+import DeleteAccountRow from '../components/DeleteAccount.tsx'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useProfile } from '../contexts/ProfileContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
@@ -120,6 +122,7 @@ export default function Workspace() {
           <Icon icon={LogOut} size={22} />
           Sign out
         </button>
+        <DeleteAccountRow onDone={handleSignOut} />
       </footer>
     </div>
   )

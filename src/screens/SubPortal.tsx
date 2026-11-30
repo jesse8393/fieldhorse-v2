@@ -15,6 +15,7 @@
 // the update endpoint so the same insurance info propagates to every
 // GC that has this sub on file.
 
+import DeleteAccountRow from '../components/DeleteAccount.tsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -217,6 +218,10 @@ export default function SubPortal() {
               <LogOut size={12} aria-hidden="true" style={{ marginRight: 4 }} />
               Sign out
             </button>
+            <DeleteAccountRow onDone={async () => {
+              await signOut()
+              navigate('/login', { replace: true })
+            }} />
           </div>
 
           <div className="fh-build-mini-grid">

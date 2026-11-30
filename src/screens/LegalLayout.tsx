@@ -18,12 +18,12 @@ export default function LegalLayout({ title, updated, children }: { title: strin
     // Privacy and Terms for the light theme.
     <div className="fh-legal" style={{ minHeight: '100vh', background: BG, color: INK, padding: '32px 24px' }}>
       <div style={{ maxWidth: 760, margin: '0 auto' }}>
-        <Link to="/" style={{ color: GOLD, textDecoration: 'none', fontWeight: 700, fontSize: 14 }}>← FieldHorse</Link>
+        <Link to="/" style={{ color: GOLD, textDecoration: 'none', fontWeight: 700, fontSize: 14 }}>← Fieldhorse</Link>
         <h1 style={{ fontSize: 24, fontWeight: 800, letterSpacing: 0, marginTop: 18, marginBottom: 4 }}>{title}</h1>
         <p style={{ color: MUTED, fontSize: 14, marginTop: 0, marginBottom: 28 }}>Last updated: {updated}</p>
         <div style={{ fontSize: 14, lineHeight: 1.7 }}>{children}</div>
         <p style={{ color: MUTED, fontSize: 12, marginTop: 40, borderTop: `1px solid ${RULE}`, paddingTop: 16 }}>
-          © {new Date().getFullYear()} FieldHorse. All rights reserved.
+          © {new Date().getFullYear()} Fieldhorse. All rights reserved.
         </p>
       </div>
     </div>

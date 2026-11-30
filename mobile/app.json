@@ -16,7 +16,9 @@
         "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "Fieldhorse uses your camera to take jobsite photos and attach them to a job.",
         "NSPhotoLibraryUsageDescription": "Fieldhorse uses your photo library to attach jobsite photos to a job.",
-        "NSLocationWhenInUseUsageDescription": "Fieldhorse uses your location to pin the jobsite so the forecast shows the right weather for the work."
+        "NSLocationWhenInUseUsageDescription": "Fieldhorse uses your location while you use the app to pin the jobsite for the weather forecast and to record where you clock in and out.",
+        "NSMicrophoneUsageDescription": "Fieldhorse uses the microphone only while you dictate a note, a job capture or a message.",
+        "NSSpeechRecognitionUsageDescription": "Fieldhorse turns what you dictate into text for your notes, job captures and messages."
       }
     },
     "android": {
@@ -30,10 +32,8 @@
         "CAMERA",
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
-        "POST_NOTIFICATIONS"
-      ],
-      "blockedPermissions": [
-        "android.permission.RECORD_AUDIO"
+        "POST_NOTIFICATIONS",
+        "RECORD_AUDIO"
       ]
     },
     "web": {
@@ -57,7 +57,7 @@
         {
           "photosPermission": "Fieldhorse uses your photo library to attach jobsite photos to a job.",
           "cameraPermission": "Fieldhorse uses your camera to take jobsite photos and attach them to a job.",
-          "microphonePermission": false
+          "microphonePermission": "Fieldhorse uses the microphone only while you dictate a note, a job capture or a message."
         }
       ],
       [

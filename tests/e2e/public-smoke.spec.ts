@@ -44,6 +44,23 @@ test.describe('public app shell', () => {
     expect((await page.locator('body').innerText()).replace(/\s+/g, ' ')).toContain('into the Service (your jobs, clients, documents, and photos)')
   })
 
+  // The App Store asks for a support page, and for account deletion every
+  // role can reach; the policy says where it is and names every service.
+  test('the support page and the policy say how to reach a person and delete an account', async ({ page }) => {
+    await page.goto('/support')
+    await expect(page.getByRole('heading', { level: 1, name: 'Support', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'support@fieldhorse.io' })).toHaveAttribute('href', 'mailto:support@fieldhorse.io')
+    await expect(page.getByRole('link', { name: 'privacy policy' })).toHaveAttribute('href', '/privacy')
+
+    await page.goto('/privacy')
+    await expect(page.getByRole('heading', { level: 1, name: 'Privacy policy', exact: true })).toBeVisible()
+    const policy = (await page.locator('body').innerText()).replace(/\s+/g, ' ')
+    expect(policy).toContain('then Delete my account')
+    for (const name of ['Netlify', 'Twilio', 'DocuSign', 'BigDataCloud', 'Resend', 'Anthropic', 'Expo']) expect(policy).toContain(name)
+    expect(policy).toContain('clock in and out')
+    expect(policy).not.toContain('FieldHorse')
+  })
+
   // PT-11: a shared link's preview must not point at a dead host.
   test('the share tags name no dead host and no fixed page address', async ({ request }) => {
     const html = await (await request.get('/p/abc')).text()

@@ -31,6 +31,7 @@ const Tasks          = lazy(() => import('./screens/Tasks.tsx'))
 const SubPortal      = lazy(() => import('./screens/SubPortal.tsx'))
 const Privacy        = lazy(() => import('./screens/Privacy.tsx'))
 const Terms          = lazy(() => import('./screens/Terms.tsx'))
+const Support        = lazy(() => import('./screens/Support.tsx'))
 const Work           = lazy(() => import('./screens/Work.tsx'))
 const ContactDetail  = lazy(() => import('./screens/ContactDetail/index.tsx'))
 const DetailListRail = lazy(() => import('./components/desktop/DetailListRail.tsx'))
@@ -282,6 +283,7 @@ export default function App() {
         <Route path="/p/:token" element={<PublicDoc />} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/terms" element={<Terms />} />
+        <Route path="/support" element={<Support />} />
         <Route path="/learn" element={<Learn />} />
         {DesignSheet && <Route path="/design" element={<DesignSheet />} />}
         <Route
