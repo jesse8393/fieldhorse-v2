@@ -1,0 +1,157 @@
+// The money lane of the 2026-12 UI and UX re-audit. Every figure about
+// money is right, whole, and means the same thing wherever it appears:
+//
+//   flows-ops-2, nav-copy-m4  Who owes you and its count agree with each
+//                             customer's statement; a draft is never open
+//
+// The data is the audit's (scratchpad/uiux/flows-ops/lib.mjs): a concrete
+// and roofing company on Tuesday, December 1, 2026, 6:30 am in Tulsa. Five
+// customers have contract money left, three have a sent invoice unpaid.
+import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { signIn } from './helpers/signIn.ts'
+
+test.use({ timezoneId: 'America/Chicago' })
+
+const MORNING = new Date('2026-12-01T12:30:00Z')
+const DAY = 86_400_000
+const at = (days: number) => new Date(MORNING.getTime() + days * DAY).toISOString()
+const dateOnly = (days: number) => at(days).slice(0, 10)
+
+const CLIENTS = [
+  { id: 'cl-avery', name: 'Marisol Avery', phone: '918-555-0117', email: 'marisol.avery@example.com', address: '1408 Willow Bend Dr, Broken Arrow, OK' },
+  { id: 'cl-kessler', name: 'Kessler Farm Supply', phone: '918-555-0163', email: 'orders@kesslerfarm.example.com', address: '9800 E 71st St, Tulsa, OK' },
+  { id: 'cl-tuttle', name: 'Graham and Lena Tuttle', phone: '918-555-0188', email: 'lena.tuttle@example.com', address: '57 Ridgecrest Ct, Jenks, OK' },
+  { id: 'cl-oak', name: 'Oak Hollow Community Church', phone: '918-555-0124', email: 'facilities@oakhollow.example.org', address: '3300 S Memorial Dr, Tulsa, OK' },
+  { id: 'cl-brennan', name: 'Colin Brennan', phone: '918-555-0151', email: 'colin.brennan@example.com', address: '19 Sandstone Pl, Owasso, OK' },
+  { id: 'cl-north', name: 'Northgate Self Storage', phone: '918-555-0195', email: 'manager@northgate.example.com', address: '7600 N Garnett Rd, Owasso, OK' }
+]
+const clientOf = (id: string) => CLIENTS.find((c) => c.id === id) as (typeof CLIENTS)[number]
+
+function job(p: Record<string, unknown> & { id: string; client_id: string }) {
+  const c = clientOf(p.client_id)
+  return {
+    user_id: 'qa-user-1', phone: c.phone, email: c.email, address: c.address, name: c.name,
+    notes: null, scope_text: null, milestones: [], created_at: at(-40), updated_at: at(-1),
+    proposal_status: 'approved', follow_up_on: null, completed_at: null, invoice_no: null, cost: null,
+    job_type: 'Concrete', referred_by: null, client_name: c.name, fh_clients: c, ...p
+  }
+}
+
+function invoice(i: Record<string, unknown> & { id: string; client_id: string; issued_at: string | null }) {
+  return { user_id: 'qa-user-1', description: null, notes: null, created_at: i.issued_at || at(-1), updated_at: at(-1), fh_clients: clientOf(i.client_id), ...i }
+}
+
+type Tables = Record<string, object[]>
+
+function auditTables(over: { contractOak?: number } = {}): Tables {
+  const JOBS = [
+    job({ id: 'c-avery', client_id: 'cl-avery', stage: 'job', job_title: 'Driveway tear out and repour', amount: 18450, cost: 11200, created_at: at(-21) }),
+    job({ id: 'c-kessler', client_id: 'cl-kessler', stage: 'job', job_title: 'Shop slab, 40 by 60 with thickened edges', amount: 31800, cost: 21400, created_at: at(-18) }),
+    job({ id: 'c-tuttle', client_id: 'cl-tuttle', stage: 'invoice', job_title: 'Stamped patio and front walk', amount: 12900, cost: 7600, created_at: at(-35) }),
+    job({ id: 'c-oak', client_id: 'cl-oak', stage: 'job', job_title: 'Parking lot patch and curb repair', amount: over.contractOak ?? 46200, cost: 30100, created_at: at(-12) }),
+    job({ id: 'c-brennan', client_id: 'cl-brennan', stage: 'job', job_type: 'Roofing', job_title: 'Storm damage reroof, 28 squares', amount: 17850, cost: 10900, created_at: at(-9) }),
+    job({ id: 'c-north', client_id: 'cl-north', stage: 'closed', job_type: 'Roofing', job_title: 'Metal roof coating, building C', amount: 22400, cost: 14300, completed_at: at(-16), created_at: at(-60) })
+  ]
+  const INVOICES = [
+    invoice({ id: 'inv-tuttle-1', client_id: 'cl-tuttle', contact_id: 'c-tuttle', title: 'Deposit', amount: 3870, status: 'paid', sequence_number: 1041, issued_at: at(-34), due_at: dateOnly(-27) }),
+    invoice({ id: 'inv-tuttle-2', client_id: 'cl-tuttle', contact_id: 'c-tuttle', title: 'Final balance', amount: 9030, status: 'sent', sequence_number: 1052, issued_at: at(-5), due_at: dateOnly(9) }),
+    invoice({ id: 'inv-avery-1', client_id: 'cl-avery', contact_id: 'c-avery', title: 'Deposit, driveway', amount: 5535, status: 'paid', sequence_number: 1047, issued_at: at(-20), due_at: dateOnly(-13) }),
+    invoice({ id: 'inv-oak-1', client_id: 'cl-oak', contact_id: 'c-oak', title: 'Mobilization and materials', amount: 13860, status: 'sent', sequence_number: 1049, issued_at: at(-19), due_at: dateOnly(-4) }),
+    invoice({ id: 'inv-north-1', client_id: 'cl-north', contact_id: 'c-north', title: 'Roof coating, building C', amount: 22400, status: 'paid', sequence_number: 1038, issued_at: at(-16), due_at: dateOnly(-1) }),
+    invoice({ id: 'inv-kessler-1', client_id: 'cl-kessler', contact_id: 'c-kessler', title: 'Deposit, shop slab', amount: 9540, status: 'sent', sequence_number: 1053, issued_at: at(-3), due_at: dateOnly(11) }),
+    invoice({ id: 'inv-brennan-1', client_id: 'cl-brennan', contact_id: 'c-brennan', title: 'Insurance first check', amount: 8925, status: 'draft', sequence_number: 1054, issued_at: null, due_at: null })
+  ]
+  const PAYMENTS = [
+    { id: 'p-1', contact_id: 'c-tuttle', invoice_id: 'inv-tuttle-1', amount: 3870, method: 'check', reference: '2291', paid_on: dateOnly(-31), created_at: at(-31) },
+    { id: 'p-2', contact_id: 'c-avery', invoice_id: 'inv-avery-1', amount: 5535, method: 'card', reference: null, paid_on: dateOnly(-18), created_at: at(-18) },
+    { id: 'p-3', contact_id: 'c-north', invoice_id: 'inv-north-1', amount: 22400, method: 'transfer', reference: null, paid_on: dateOnly(-1), created_at: at(-1) }
+  ].map((p) => ({ user_id: 'qa-user-1', kind: null, ...p }))
+  return {
+    profiles: [{
+      user_id: 'qa-user-1', full_name: 'Dana Whitfield', company_name: 'Red Clay Concrete and Roofing', onboarded_at: at(-200), logo_url: null,
+      location_lat: 36.15, location_lon: -95.99, services: ['Concrete', 'Roofing'], company_email: 'office@redclayexample.com',
+      company_phone: '918-555-0142', company_address: '2210 Foundry Lane, Tulsa, OK 74107', brand_accent_hex: null,
+      preferences: { quote_follow_up: { enabled: true, days: 3 } }
+    }],
+    fh_clients: CLIENTS.map((c) => ({ ...c, user_id: 'qa-user-1', company_name: null, created_at: at(-90) })),
+    fh_contacts: JOBS,
+    fh_invoices: INVOICES,
+    fh_payments: PAYMENTS,
+    fh_quotes: [],
+    fh_change_orders: []
+  }
+}
+
+async function open(context: BrowserContext, page: Page, path: string, tables: Tables = auditTables(), mode: 'day' | 'night' = 'day') {
+  await signIn(context, { tables, mode })
+  await page.clock.setFixedTime(MORNING)
+  await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+}
+
+async function go(page: Page, path: string) {
+  await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+}
+
+const moneyText = (s: string) => Number(s.replace(/[^0-9.]/g, ''))
+
+/* ---------------- flows-ops-2, nav-copy-m4 ---------------- */
+
+test.describe('who owes you agrees with each statement', () => {
+  test('the count, the list and each statement say the same thing', async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize({ width: 390, height: 844 })
+    await open(context, page, '/invoices')
+    const statements = page.getByRole('link', { name: /^Statements/ })
+    await expect(statements).toContainText('3 customers owe you', { timeout: 30_000 })
+
+    await statements.click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Who owes you' })).toBeVisible()
+    const buttons = page.getByRole('button', { name: /^Statement for / })
+    await expect(buttons).toHaveCount(3)
+    await expect(page.getByText('Colin Brennan', { exact: true })).toHaveCount(0)
+    await expect(page.getByText('Marisol Avery', { exact: true })).toHaveCount(0)
+
+    // Each row's amount is that customer's statement Total due.
+    const expected: Record<string, number> = {
+      'Oak Hollow Community Church': 13860,
+      'Kessler Farm Supply': 9540,
+      'Graham and Lena Tuttle': 9030
+    }
+    const rows = isMobile ? page.locator('.fhm-panel li.fhc-row') : page.getByRole('table', { name: 'Who owes you' }).locator('tbody tr')
+    await expect(rows).toHaveCount(3)
+    for (let i = 0; i < 3; i++) {
+      const row = rows.nth(i)
+      const text = await row.innerText()
+      const who = Object.keys(expected).find((n) => text.includes(n))
+      expect(who, text).toBeTruthy()
+      const amount = isMobile
+        ? await row.locator('.fhc-row__money').innerText()
+        : await row.locator('.fhmd-cell--amount').innerText()
+      expect(moneyText(amount), who).toBe(expected[who as string])
+    }
+    // Uninvoiced work is named for what it is, apart from the amount.
+    await expect(page.getByText(/\$32,340\.00 not invoiced yet/)).toBeVisible()
+    // Aging counts invoiced money only.
+    await expect(page.getByText('4 days overdue', { exact: true })).toBeVisible()
+
+    for (const [id, total] of [['cl-oak', '$13,860.00'], ['cl-kessler', '$9,540.00'], ['cl-tuttle', '$9,030.00']]) {
+      await go(page, `/clients/${id}/statement`)
+      await expect(page.locator('.fhcs-total__amount')).toHaveText(total, { timeout: 30_000 })
+    }
+    for (const id of ['cl-brennan', 'cl-avery']) {
+      await go(page, `/clients/${id}/statement`)
+      await expect(page.getByText(/^Nothing outstanding for this client right now/)).toBeVisible({ timeout: 30_000 })
+    }
+  })
+
+  test('All invoices counts a draft under its own word, and its page says the same', async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize({ width: 390, height: 844 })
+    await open(context, page, '/invoices')
+    const all = page.getByRole('link', { name: /^All invoices/ })
+    await expect(all).toContainText('3 open, 1 draft', { timeout: 30_000 })
+    await all.click()
+    await expect(page.getByRole('heading', { level: 1, name: 'All invoices' })).toBeVisible()
+    await expect(page.getByText('3 open, 1 draft', { exact: true })).toBeVisible()
+    await expect(page.getByText('Draft', { exact: true })).toHaveCount(1)
+  })
+})
+

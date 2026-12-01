@@ -37,7 +37,7 @@ import { useProfile } from '../../contexts/ProfileContext.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import DataErrorState from '../DataErrorState.tsx'
 import { useActiveCompany, useQuotes } from '../../lib/queries.ts'
-import { buildInvoiceList, buildMoneyView } from '../../lib/moneyView.ts'
+import { buildInvoiceList, buildMoneyView, invoiceCountLine, invoiceCounts } from '../../lib/moneyView.ts'
 import { PANEL_TITLES, plural } from '../../screens/money/MoneyPanels.tsx'
 import { useMoneyPanel } from '../../screens/money/useMoneyPanel.ts'
 import type { JobBalanceRow, MoneyScreenProps } from '../../screens/money/types.ts'
@@ -79,10 +79,9 @@ export default function SnowInvoicesBuild({
   )
   const invoiceList = useMemo(() => (bundle ? buildInvoiceList({ bundle, now, companyName }) : []), [bundle, now, companyName])
   const reconciliation = useMemo(() => bundle ? buildMoneyReconciliation(bundle, jobBalances, now, companyName) : [], [bundle, jobBalances, now, companyName])
-  const openInvoiceCount = useMemo(
-    () => invoiceList.filter((r) => r.status === 'draft' || r.status === 'sent' || r.status === 'overdue').length,
-    [invoiceList]
-  )
+  // Open is sent and unpaid; a draft is counted under its own word.
+  const counts = useMemo(() => invoiceCounts(invoiceList), [invoiceList])
+  const openInvoiceCount = counts.open + counts.draft
 
   const openInvoice = (invoiceId: string) => navigate(`/invoices/${invoiceId}`)
   const openJob = (to: string) => navigate(to)
@@ -191,7 +190,7 @@ export default function SnowInvoicesBuild({
             </Link>
             <Link className="fhmd-link" to={panelHref('invoices')} onClick={openPanel}>
               <span className="fhmd-link__label">All invoices</span>
-              <span className="fhmd-link__value">{openInvoiceCount} open</span>
+              <span className="fhmd-link__value">{invoiceCountLine(counts)}</span>
               <ChevronRight className="fhmd-link__chevron" size={18} aria-hidden="true" />
             </Link>
             <Link className="fhmd-link" to={panelHref('balances')} onClick={openPanel}>

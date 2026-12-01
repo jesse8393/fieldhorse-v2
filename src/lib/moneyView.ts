@@ -25,6 +25,7 @@ import { avgMargin } from './rollups.ts'
 import { parseDateOnly } from './dates.ts'
 import { detailRoute } from './stages.ts'
 import { invoiceReference } from './invoiceReference.ts'
+import { daysPastDue, gatherStatement, type StatementInvoice } from './statement.ts'
 
 export type MoneyChip = { label: string; tone: 'success' | 'info' | 'danger' | 'neutral' }
 
@@ -443,6 +444,139 @@ export function buildMoneyView(input: { bundle: InvoicesBundle; quotes: QuoteRow
 export function buildInvoiceList(input: { bundle: InvoicesBundle; now: Date; companyName?: string | null }): MoneyInvoiceRow[] {
   const ctx = contextFor(input.bundle, input.now, input.companyName)
   return input.bundle.invoices.map((inv) => classify(inv, ctx).row)
+}
+
+/** Sent and still owed on: what "open" counts on Money. A draft never is. */
+export function isOpenInvoiceRow(row: Pick<MoneyInvoiceRow, 'status' | 'amount'>): boolean {
+  return (row.status === 'sent' || row.status === 'overdue') && row.amount > 0.005
+}
+
+/** The rows All invoices shows under Outstanding: the open ones and the drafts. */
+export function isOutstandingInvoiceRow(row: Pick<MoneyInvoiceRow, 'status' | 'amount'>): boolean {
+  return isOpenInvoiceRow(row) || row.status === 'draft'
+}
+
+export type InvoiceCounts = { open: number; draft: number }
+
+/** How many invoices are open and how many are drafts, for Money's link and its page. */
+export function invoiceCounts(rows: Pick<MoneyInvoiceRow, 'status' | 'amount'>[]): InvoiceCounts {
+  let open = 0
+  let draft = 0
+  for (const r of rows) {
+    if (isOpenInvoiceRow(r)) open++
+    else if (r.status === 'draft') draft++
+  }
+  return { open, draft }
+}
+
+/** "3 open, 1 draft": the same words on Money's link and on All invoices. */
+export function invoiceCountLine({ open, draft }: InvoiceCounts): string {
+  const drafts = draft > 0 ? plural(draft, 'draft', 'drafts') : ''
+  if (open === 0) return drafts || 'None open'
+  return drafts ? `${open} open, ${drafts}` : `${open} open`
+}
+
+/** One customer on Who owes you. */
+export type WhoOwesRow = {
+  clientId: string
+  client: { id: string; name: string; company_name: string | null; email: string; address: string }
+  /** What the customer owes on sent invoices: their statement's Total due. */
+  total: number
+  /** Sent invoices still owed on. */
+  invoiceCount: number
+  /** Contract money not invoiced yet, never part of `total`. */
+  notInvoiced: number
+  /** Days the most overdue of those invoices is past due; 0 when none is. */
+  daysOverdue: number
+  /** How late the money is, or when the first of it falls due. */
+  chip: MoneyChip | null
+}
+
+/**
+ * Who owes you: every customer with a sent invoice still unpaid, and what
+ * they owe, from the same gatherStatement the customer's statement screen,
+ * its PDF and its email read, so each amount is that statement's Total due.
+ * Drafts never count. Contract money not invoiced yet rides along as a
+ * second figure and is not in the amount. Most overdue first, then the
+ * largest.
+ */
+export function buildWhoOwes({ bundle, now }: { bundle: InvoicesBundle; now: Date }): WhoOwesRow[] {
+  const clientOfJob = new Map<string, string>()
+  const jobsByClient = new Map<string, InvoiceJob[]>()
+  for (const j of bundle.jobs) {
+    if (!j.client_id) continue // a job with no customer has no statement
+    clientOfJob.set(j.id, j.client_id)
+    const list = jobsByClient.get(j.client_id)
+    if (list) list.push(j)
+    else jobsByClient.set(j.client_id, [j])
+  }
+
+  // A job's invoices go to its customer; a bill with no job to its own client.
+  const invoicesByClient = new Map<string, StatementInvoice[]>()
+  const clientOfInvoice = new Map<string, string>()
+  const names = new Map<string, { name?: string | null; email?: string | null; company_name?: string | null; address?: string | null }>()
+  for (const inv of knownInvoices(bundle) as Array<DueInvoice & { client_id?: string | null; fh_clients?: Invoice['fh_clients'] }>) {
+    const cid = inv.contact_id ? clientOfJob.get(inv.contact_id) : inv.client_id
+    if (!cid) continue
+    if (!inv.contact_id) clientOfInvoice.set(inv.id, cid)
+    if (inv.fh_clients && !names.has(cid)) names.set(cid, inv.fh_clients)
+    const list = invoicesByClient.get(cid)
+    if (list) list.push(inv as StatementInvoice)
+    else invoicesByClient.set(cid, [inv as StatementInvoice])
+  }
+
+  const paymentsByClient = new Map<string, Payment[]>()
+  for (const p of bundle.payments) {
+    const cid = p.contact_id ? clientOfJob.get(p.contact_id) : p.invoice_id ? clientOfInvoice.get(p.invoice_id) : undefined
+    if (!cid) continue
+    const list = paymentsByClient.get(cid)
+    if (list) list.push(p)
+    else paymentsByClient.set(cid, [p])
+  }
+
+  const out: WhoOwesRow[] = []
+  for (const [cid, invoices] of invoicesByClient) {
+    const jobs = jobsByClient.get(cid) ?? []
+    const jobIds = new Set(jobs.map((j) => j.id))
+    const statement = gatherStatement(
+      jobs,
+      paymentsByClient.get(cid) ?? [],
+      bundle.changeOrders.filter((co) => co.contact_id && jobIds.has(co.contact_id)),
+      { invoices }
+    )
+    const lines = statement.invoices ?? []
+    if (statement.totalDue <= 0.005 || lines.length === 0) continue
+
+    let daysOverdue = 0
+    let firstDue: Date | null = null
+    for (const l of lines) {
+      daysOverdue = Math.max(daysOverdue, daysPastDue(l.dueAt, now))
+      const d = parseDateOnly(l.dueAt)
+      if (d && (!firstDue || d < firstDue)) firstDue = d
+    }
+    const chip: MoneyChip | null = daysOverdue > 0
+      ? { label: `${plural(daysOverdue, 'day', 'days')} overdue`, tone: 'danger' }
+      : firstDue ? { label: `Due ${shortDate(firstDue, now)}`, tone: 'neutral' } : null
+
+    const job = jobs[0]
+    const named = names.get(cid)
+    out.push({
+      clientId: cid,
+      client: {
+        id: cid,
+        name: (named?.name || job?.fh_clients?.name || job?.name || '').trim(),
+        company_name: named?.company_name || null,
+        email: (named?.email || job?.fh_clients?.email || job?.email || '').trim(),
+        address: (named?.address || job?.fh_clients?.address || job?.address || '').trim()
+      },
+      total: statement.totalDue,
+      invoiceCount: lines.length,
+      notInvoiced: statement.notInvoicedTotal,
+      daysOverdue,
+      chip
+    })
+  }
+  return out.sort((a, b) => b.daysOverdue - a.daysOverdue || b.total - a.total)
 }
 
 /**

@@ -1429,7 +1429,9 @@ test.describe('money on a desktop', () => {
     await page.getByRole('link', { name: /^Statements/ }).click()
     await expect(page).toHaveURL(/panel=statements/)
     await expect(page.getByRole('heading', { level: 1, name: 'Who owes you' })).toBeVisible()
-    for (const name of ['Customer', 'Properties', 'Status', 'Balance', 'Action']) {
+    // Who owes you lists sent invoices unpaid (flows-ops-2), so the second
+    // column counts invoices, not properties with contract money left.
+    for (const name of ['Customer', 'Invoices', 'Status', 'Balance', 'Action']) {
       await expect(page.getByRole('columnheader', { name, exact: true })).toBeVisible()
     }
     await page.getByRole('button', { name: /^Statement for/ }).first().click()

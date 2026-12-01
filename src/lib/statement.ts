@@ -33,6 +33,7 @@ import { createUuid } from './uuid.ts'
 const loadPdf = () => import('./pdf.js')
 
 import { amountsDueByInvoice, isOpenInvoice, knownContractTotal, type DueInvoice } from './invoiceSettlement.ts'
+import { parseDateOnly } from './dates.ts'
 import { plainError } from './serviceErrors.ts'
 import { endSendIntent, sendIntent, sendKey } from './invoiceSends.ts'
 
@@ -53,8 +54,30 @@ export type StatementPayment = {
 
 export type StatementInvoice = DueInvoice & {
   title?: string | null
+  client_id?: string | null
+  issued_at?: string | null
   /** What it still owes, when the server worked it out with rows the caller does not have (unsent drafts). */
   amount_due?: number | null
+}
+
+/** One sent invoice the customer still owes on, as a statement lists it. */
+export type StatementInvoiceLine = {
+  invoiceId: string
+  /** The job it bills, or null for a bill to the client directly. */
+  contactId: string | null
+  /** The job's title, or the invoice's own title when it bills the client directly. */
+  property: string
+  title: string
+  sequenceNumber: number | null
+  clientId: string | null
+  issuedAt: string | null
+  createdAt: string | null
+  dueAt: string | null
+  amount: number
+  /** What has come off it: its amount less its balance. */
+  paid: number
+  /** What the customer still owes on it, the same figure Money shows. */
+  balance: number
 }
 
 export type StatementLine = {
@@ -79,6 +102,24 @@ export type StatementData = {
   /** Contract balances not yet invoiced, per property. Not part of totalDue. */
   notInvoiced: StatementLine[]
   notInvoicedTotal: number
+  /**
+   * Given the invoices: every sent invoice still owed on, oldest due first.
+   * Their balances add up to totalDue. Drafts are never here.
+   */
+  invoices?: StatementInvoiceLine[]
+}
+
+/**
+ * Whole days a bill is past its due day, in local time; 0 on the due day,
+ * before it and with no due date. Money's overdue rule (moneyView.ts
+ * classifyInvoice): a bill due today is due, not late.
+ */
+export function daysPastDue(dueAt: string | null | undefined, now: Date): number {
+  const due = parseDateOnly(dueAt ?? null)
+  if (!due) return 0
+  const dueDay = new Date(due.getFullYear(), due.getMonth(), due.getDate()).getTime()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  return Math.max(0, Math.round((today - dueDay) / 86_400_000))
 }
 
 const toCents = (n: unknown) => {
@@ -207,8 +248,36 @@ function gatherFromInvoices(
   }
   lines.sort((a, b) => b.balance - a.balance)
   notInvoiced.sort((a, b) => b.balance - a.balance)
+
+  // One line per sent invoice still owed on, the same figures the property
+  // lines add up: they total Total due to the cent.
+  const invoiceLines: StatementInvoiceLine[] = []
+  for (const inv of open) {
+    const owed = toCents(due.get(inv.id))
+    if (owed <= 0) continue
+    const j = inv.contact_id ? byId.get(inv.contact_id) : undefined
+    const title = String(inv.title || '').trim() || `Invoice #${inv.sequence_number ?? ''}`.trim()
+    const amount = toCents(inv.amount)
+    invoiceLines.push({
+      invoiceId: inv.id,
+      contactId: inv.contact_id ?? null,
+      property: j ? (j.job_title || j.name || j.address || 'Project') : title,
+      title,
+      sequenceNumber: inv.sequence_number ?? null,
+      clientId: inv.client_id ?? null,
+      issuedAt: inv.issued_at ?? null,
+      createdAt: inv.created_at ?? null,
+      dueAt: inv.due_at ?? null,
+      amount: amount / 100,
+      paid: Math.max(0, amount - owed) / 100,
+      balance: owed / 100
+    })
+  }
+  const dueKey = (l: StatementInvoiceLine) => parseDateOnly(l.dueAt)?.getTime() ?? Number.POSITIVE_INFINITY
+  invoiceLines.sort((a, b) => dueKey(a) - dueKey(b) || (a.sequenceNumber ?? 0) - (b.sequenceNumber ?? 0))
+
   const sum = (list: StatementLine[]) => list.reduce((s, l) => s + toCents(l.balance), 0) / 100
-  return { lines, totalDue: sum(lines), notInvoiced, notInvoicedTotal: sum(notInvoiced) }
+  return { lines, totalDue: sum(lines), notInvoiced, notInvoicedTotal: sum(notInvoiced), invoices: invoiceLines }
 }
 
 /**

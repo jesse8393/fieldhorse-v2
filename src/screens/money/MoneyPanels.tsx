@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { ArrowLeft, Check, Receipt } from 'lucide-react'
 import { Button, Chip, EmptyState, IconButton, Row, formatMoney } from '../../components/fh'
 import type { ChipTone } from '../../components/fh'
-import type { MoneyInvoiceRow } from '../../lib/moneyView.ts'
+import { invoiceCountLine, invoiceCounts, isOutstandingInvoiceRow, type MoneyInvoiceRow } from '../../lib/moneyView.ts'
 import { useInfiniteRender } from '../../lib/useInfiniteRender.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import type {
@@ -19,7 +19,8 @@ import type {
 // out. Each opens from a quiet link at the bottom of Money as its own page
 // (?panel= in the URL, so Back closes it) with a title and a Back button:
 //
-//   Who owes you   every customer with a balance, and a statement for each
+//   Who owes you   every customer with a sent invoice unpaid, at their
+//                  statement's Total due, and a statement for each
 //   All invoices   drafts, invoices due later than a week, paid and void,
 //                  with the old Outstanding and All choice; each row opens
 //                  the invoice's screen, /invoices/:id (D62)
@@ -106,6 +107,15 @@ export function FilterControl({ value, onChange, label }: { value: MoneyFilter; 
 
 /* ---------------- Who owes you ---------------- */
 
+export const WHO_OWES_INTRO =
+  'Customers with sent invoices still unpaid, the most overdue first. Each amount is that customer’s statement total. Work not invoiced yet is listed under the name and is not in the amount.'
+
+/** "1 invoice, $32,340.00 not invoiced yet": what the amount covers, then what it leaves out. */
+export function whoOwesSubline(g: ClientBalanceGroup): string {
+  const invoices = plural(g.invoiceCount, 'invoice', 'invoices')
+  return g.notInvoiced > 0.005 ? `${invoices}, ${formatMoney(g.notInvoiced)} not invoiced yet` : invoices
+}
+
 export function StatementsPanel({
   groups,
   onStatement
@@ -115,25 +125,22 @@ export function StatementsPanel({
 }) {
   return (
     <div className="fhm-panel">
-      <p className="fhm-panel__intro">
-        Customers with remaining contract value, oldest reference dates first. Statements include job balances and payments, including work not yet invoiced.
-      </p>
+      <p className="fhm-panel__intro">{WHO_OWES_INTRO}</p>
       {groups.length === 0 ? (
         <EmptyState icon={Check} title="Nobody owes you right now." />
       ) : (
         <ul className="fhm-rows">
           {groups.map((g) => {
             const name = g.client.company_name || g.client.name || 'Customer'
-            const aging = agingLabel(g.worst)
             return (
               <Row
                 key={g.clientId}
                 as="li"
                 to={`/clients/${g.clientId}`}
                 title={name}
-                subline={plural(g.jobs.length, 'property', 'properties')}
+                subline={whoOwesSubline(g)}
                 money={g.total}
-                next={<Chip label={aging.label} tone={aging.tone} />}
+                next={g.chip ? <Chip label={g.chip.label} tone={g.chip.tone} /> : undefined}
                 action={
                   <Button
                     variant="secondary"
@@ -173,9 +180,7 @@ export function InvoicesPanel({
   filter: MoneyFilter
   onFilterChange: (next: MoneyFilter) => void
 }) {
-  const shown = filter === 'outstanding'
-    ? rows.filter((r) => r.status === 'draft' || r.status === 'sent' || r.status === 'overdue')
-    : rows
+  const shown = filter === 'outstanding' ? rows.filter(isOutstandingInvoiceRow) : rows
   // The list can hold years of invoices; mount a window and grow it on scroll.
   const { visible, sentinelRef, hasMore } = useInfiniteRender(shown, filter)
 
@@ -189,7 +194,8 @@ export function InvoicesPanel({
         />
       ) : (
         <>
-          <p className="fhm-panel__count">{plural(shown.length, 'invoice', 'invoices')}</p>
+          {/* Outstanding counts in the words Money's link uses: "3 open, 1 draft". */}
+          <p className="fhm-panel__count">{filter === 'outstanding' ? invoiceCountLine(invoiceCounts(shown)) : plural(shown.length, 'invoice', 'invoices')}</p>
           <ul className="fhm-rows">
             {visible.map((r) => (
               <Row

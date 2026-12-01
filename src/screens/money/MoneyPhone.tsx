@@ -32,7 +32,7 @@ import DataErrorState from '../../components/DataErrorState.tsx'
 import ListMore from '../../components/ListMore.tsx'
 import { useListWindow } from '../../lib/useListWindow.ts'
 import { useActiveCompany, useQuotes } from '../../lib/queries.ts'
-import { buildInvoiceList, buildMoneyView, type MoneyRow } from '../../lib/moneyView.ts'
+import { buildInvoiceList, buildMoneyView, invoiceCountLine, invoiceCounts, type MoneyRow } from '../../lib/moneyView.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { marginPercent } from '../../lib/format.ts'
 import { useDocumentCompanyName } from '../../lib/companyBranding.ts'
@@ -147,10 +147,9 @@ export default function MoneyPhone({
   )
   const invoiceList = useMemo(() => (bundle ? buildInvoiceList({ bundle, now, companyName }) : []), [bundle, now, companyName])
   const reconciliation = useMemo(() => bundle ? buildMoneyReconciliation(bundle, jobBalances, now, companyName) : [], [bundle, jobBalances, now, companyName])
-  const openInvoiceCount = useMemo(
-    () => invoiceList.filter((r) => r.status === 'draft' || r.status === 'sent' || r.status === 'overdue').length,
-    [invoiceList]
-  )
+  // Open is sent and unpaid; a draft is counted under its own word.
+  const counts = useMemo(() => invoiceCounts(invoiceList), [invoiceList])
+  const openInvoiceCount = counts.open + counts.draft
 
   if (panel) {
     return (
@@ -282,7 +281,7 @@ export default function MoneyPhone({
             </Link>
             <Link className="fhm-link" to={panelHref('invoices')} onClick={() => { hapticTap(); openPanel() }}>
               <span className="fhm-link__label">All invoices</span>
-              <span className="fhm-link__value">{openInvoiceCount} open</span>
+              <span className="fhm-link__value">{invoiceCountLine(counts)}</span>
               <ChevronRight className="fhm-link__chevron" size={18} aria-hidden="true" />
             </Link>
             <Link className="fhm-link" to={panelHref('balances')} onClick={() => { hapticTap(); openPanel() }}>
