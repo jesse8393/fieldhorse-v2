@@ -410,11 +410,13 @@ describe('Today past six, read through the dashboard queries', () => {
     }
   })
 
-  it('with eight visits reads "Eight stops." and the seventh can be the next stop', async () => {
+  it('with eight visits counts all eight, and at 2 pm the seventh is next in the headline and the card', async () => {
     fakeDb.tables.fh_schedule = [...eightVisits(0), ...eightVisits(1)]
+    expect((await todayAt(at(6, 40))).title).toEqual(['Eight stops.', 'First pour at 7:30 am.'])
     const view = await todayAt(at(14))
     expect(view.evening).toBe(false)
-    expect(view.title).toEqual(['Eight stops.', 'First pour at 7:30 am.'])
+    // flows-ops-7: not "First pour at 7:30 am." at 2 pm.
+    expect(view.title).toEqual(['Six of eight stops done.', 'Next at 2:30 pm.'])
     expect(view.day).toHaveLength(8)
     expect(view.done).toHaveLength(6)
     expect(view.nextStop).toMatchObject({ jobId: 'job-7', title: 'Job 7', address: '7 Main St' })

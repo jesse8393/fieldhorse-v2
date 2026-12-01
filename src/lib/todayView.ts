@@ -194,7 +194,7 @@ export function buildTodayView({ bundle, now, lat, lon, weather }: TodayViewInpu
   const evening = isEvening(now, lat, lon)
   const title = evening
     ? nightHeadline({ stopsToday: done.length, openAnswers: answersTotal }).title
-    : dayHeadline(day.map((item) => ({ startAt: item.startAt ?? '', title: item.title }))).title
+    : dayHeadline(day.map((item) => ({ startAt: item.startAt ?? '', endAt: item.endAt, title: item.title })), now, { openAnswers: answersTotal }).title
 
   return {
     evening,

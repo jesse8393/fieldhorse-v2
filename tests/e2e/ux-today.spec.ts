@@ -108,3 +108,33 @@ test('Needs an answer leads with an approved quote that has no job, and lists a 
   await expect(pat.getByRole('link', { name: 'Schedule, Pat Lindqvist has no next step' })).toHaveAttribute('href', '/schedule/new?lead=l-pat')
   await expect(pat.getByRole('link', { name: /Pat Lindqvist has no next step/ }).first()).toHaveAttribute('href', '/leads/l-pat')
 })
+
+// flows-ops-7: in the afternoon the headline still read "Three stops. First
+// pour at 7:00 am." while the list below marked two of them Done.
+const visitAt = (id: string, title: string, startUtc: string, endUtc: string) => ({
+  id, user_id: 'qa-user-1', contact_id: 'c-job1', lead_id: null, quote_id: null, title, description: null,
+  start_at: startUtc, end_at: endUtc, created_at: iso(NINE_AM.getTime() - DAY)
+})
+const JOB = {
+  id: 'c-job1', user_id: 'qa-user-1', client_id: DANA.id, name: 'Marisol Avery', job_title: 'Driveway tear out', stage: 'job', amount: 18000,
+  address: '1408 Willow Bend Dr', phone: null, email: null, notes: null, follow_up_on: null, completed_at: null, proposal_status: null,
+  created_at: iso(NINE_AM.getTime() - 20 * DAY), updated_at: iso(NINE_AM.getTime() - DAY), fh_clients: DANA
+}
+const THREE_VISITS = [
+  visitAt('v1', 'Pour driveway, crew A', '2026-12-01T13:00:00Z', '2026-12-01T15:00:00Z'), // 7:00 to 9:00 am
+  visitAt('v2', 'Set forms and rebar', '2026-12-01T18:30:00Z', '2026-12-01T20:00:00Z'), // 12:30 to 2:00 pm
+  visitAt('v3', 'Walk the lot', '2026-12-01T21:30:00Z', '2026-12-01T23:00:00Z') // 3:30 to 5:00 pm
+]
+
+test('the headline follows the clock: in the afternoon it never names the 7:00 am start', async ({ context, page, isMobile }) => {
+  // 4:00 pm Central, before sunset in Murfreesboro.
+  await openToday(context, page, {
+    at: new Date('2026-12-01T22:00:00Z'),
+    viewport: isMobile ? PHONE : DESKTOP,
+    tables: { fh_clients: [DANA], fh_contacts: [JOB], fh_schedule: THREE_VISITS }
+  })
+  const headline = page.getByRole('heading', { level: 1 })
+  await expect(headline).toHaveText('Two of three stops done. Started at 3:30 pm.')
+  await expect(headline).not.toContainText('7:00 am')
+  await expect(page.getByRole('region', { name: 'Your day' }).getByText('Done', { exact: true })).toHaveCount(2)
+})
