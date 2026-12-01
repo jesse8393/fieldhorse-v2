@@ -6,7 +6,9 @@
 //
 // Nothing here sends anything and nothing leaves the mock.
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import sharp from 'sharp'
 import { signIn } from './helpers/signIn.ts'
+import { installMock } from '../../scripts/qa-mock.mjs'
 import { SHELL_FEATURES, bootstrapScript, parseWebMessage, routeNavigation, shareContent, type NativeInfo } from '../../mobile/lib/shell.ts'
 
 const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 FieldhorseApp/1.0.0'
@@ -24,6 +26,27 @@ async function asTheApp(context: BrowserContext, info: Partial<NativeInfo> = {})
 }
 
 const posted = (page: Page) => page.evaluate(() => (window as any).__posted as any[])
+
+/** A signed out visitor: the mock answers, and the theme is pinned. */
+async function signedOut(context: BrowserContext, mode: 'day' | 'night') {
+  await installMock(context, { supabaseHosts: ['qa-mock.supabase.co', 'pnmhblvslftdzfcdezbw.supabase.co'] })
+  await context.addInitScript((themeMode) => {
+    if (!localStorage.getItem('fh:theme-mode')) localStorage.setItem('fh:theme-mode', themeMode)
+  }, mode)
+}
+
+/** WCAG relative luminance of the pixels in a small box of the page as drawn. */
+async function luminanceAt(page: Page, x: number, y: number) {
+  const shot = await page.screenshot({ clip: { x: x - 4, y: y - 2, width: 8, height: 4 }, scale: 'css' })
+  const { data } = await sharp(shot).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+  const sum = [0, 0, 0]
+  for (let i = 0; i < data.length; i += 3) { sum[0] += data[i]; sum[1] += data[i + 1]; sum[2] += data[i + 2] }
+  const [r, g, b] = sum.map((total) => {
+    const v = total / (data.length / 3) / 255
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
 
 async function open(page: Page, path: string) {
   await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
@@ -154,4 +177,83 @@ test.describe('share link', () => {
       await context.close()
     })
   }
+})
+
+test.describe('status bar', () => {
+  // native-feel-2: the bar style followed the phone's Light or Dark setting
+  // while the page follows the sun, so the clock could be dark on the dark
+  // header, or light on a white page.
+  const lastChrome = async (page: Page) => (await posted(page)).filter((m) => m.type === 'chrome').at(-1) ?? null
+
+  const SCREENS = [
+    { path: '/', name: 'Today', signedIn: true, ready: (page: Page) => page.locator('.fh-app-header') },
+    { path: '/jobs/c-job1', name: 'a job', signedIn: true, ready: (page: Page) => page.locator('#fh-main h1').first() },
+    { path: '/login', name: 'Sign in', signedIn: false, ready: (page: Page) => page.getByRole('button', { name: 'Sign in' }) },
+    { path: '/privacy', name: 'the privacy page', signedIn: false, ready: (page: Page) => page.getByRole('heading', { level: 1 }) },
+  ] as const
+
+  for (const mode of ['day', 'night'] as const) {
+    for (const screen of SCREENS) {
+      test(`the page tells the app what is under the clock on ${screen.name}, ${mode}`, async ({ browser }) => {
+        const context = await browser.newContext({ viewport: PHONE, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+        if (screen.signedIn) await signIn(context, { mode })
+        else await signedOut(context, mode)
+        await asTheApp(context)
+        const page = await context.newPage()
+        await open(page, screen.path)
+        await expect(screen.ready(page)).toBeVisible({ timeout: 30_000 })
+        await expect.poll(() => lastChrome(page), { timeout: 10_000 }).not.toBeNull()
+        await page.waitForTimeout(1500)
+        // What is really drawn where the clock sits, at the middle of the top strip.
+        const luminance = await luminanceAt(page, PHONE.width / 2, 20)
+        const drawn = luminance < 0.179 ? 'dark' : 'light'
+        expect((await lastChrome(page)).top, `luminance ${luminance.toFixed(3)} at y 20`).toBe(drawn)
+        await context.close()
+      })
+    }
+  }
+
+  test('the app header is dark by day and by night, so the clock is light on both', async ({ browser }) => {
+    for (const mode of ['day', 'night'] as const) {
+      const context = await browser.newContext({ viewport: PHONE, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+      await signIn(context, { mode })
+      await asTheApp(context)
+      const page = await context.newPage()
+      await open(page, '/')
+      await expect(page.locator('.fh-app-header')).toBeVisible({ timeout: 30_000 })
+      await expect.poll(async () => (await lastChrome(page))?.top, { timeout: 10_000 }).toBe('dark')
+      await context.close()
+    }
+  })
+
+  test('a change of theme is passed on', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: PHONE, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+    await signedOut(context, 'day')
+    await asTheApp(context)
+    const page = await context.newPage()
+    await open(page, '/privacy')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 30_000 })
+    await expect.poll(async () => (await lastChrome(page))?.top, { timeout: 10_000 }).toBe('light')
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+    const luminance = await luminanceAt(page, PHONE.width / 2, 20)
+    test.skip(luminance >= 0.179, 'This page is light in Night too, so nothing changes')
+    await expect.poll(async () => (await lastChrome(page))?.top, { timeout: 10_000 }).toBe('dark')
+    await context.close()
+  })
+
+  test('in a plain browser nothing is posted', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: PHONE, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+    await signIn(context)
+    await context.addInitScript(() => {
+      const w = window as any
+      w.__posted = []
+      w.ReactNativeWebView = { postMessage(text: string) { w.__posted.push(JSON.parse(text)) } }
+    })
+    const page = await context.newPage()
+    await open(page, '/')
+    await expect(page.locator('.fh-app-header')).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(1500)
+    expect(await posted(page)).toEqual([])
+    await context.close()
+  })
 })

@@ -64,6 +64,7 @@ export type WebMessage =
   | { type: 'push:unregister' }
   | { type: 'file:save'; filename: string; mimeType: string; base64: string }
   | { type: 'share'; url: string; title: string; text: string }
+  | { type: 'chrome'; top: 'dark' | 'light' }
 
 /**
  * What this build of the app can do beyond the first release, announced to
@@ -118,6 +119,9 @@ export function parseWebMessage(text: string, appUrl: string = WEB_APP_URL): Web
     if (!SAVE_TYPES[m.mimeType]) return null
     return { type: 'file:save', filename: m.filename, mimeType: m.mimeType, base64: m.base64 }
   }
+  if (m.type === 'chrome') {
+    return m.top === 'dark' || m.top === 'light' ? { type: 'chrome', top: m.top } : null
+  }
   if (m.type === 'share') {
     if (!isAppLink(m.url, appUrl)) return null
     const title = optionalLine(m.title, SHARE_TITLE_MAX)
@@ -152,6 +156,17 @@ export function shareContent(
     content: title ? { message: body, title } : { message: body },
     options: title ? { dialogTitle: title } : {},
   }
+}
+
+/**
+ * The status bar's clock and battery over the page: light on a dark top,
+ * dark on a light one. The page says which its top is (a 'chrome' message,
+ * src/lib/nativeChrome.ts), because its theme follows sunrise and sunset,
+ * not the phone's Light or Dark setting. Before the page has spoken the
+ * clock is light: the splash, Sign in and the app header are all dark.
+ */
+export function statusBarStyle(top: 'dark' | 'light' | null): 'light' | 'dark' {
+  return top === 'light' ? 'dark' : 'light'
 }
 
 /** A file name the phone accepts: no folders, no reserved characters, the right extension. */

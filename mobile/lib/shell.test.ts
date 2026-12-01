@@ -8,6 +8,7 @@ import {
   routeNavigation,
   safeFileName,
   shareContent,
+  statusBarStyle,
 } from './shell'
 
 // The phone app shows the live web app in a WebView and adds the native
@@ -135,6 +136,31 @@ describe('share messages', () => {
     const win: Record<string, unknown> = {}
     new Function('window', 'document', bootstrapScript({ platform: 'ios', version: '1.0.0', features: [...SHELL_FEATURES] }))(win, {})
     expect((win.FieldhorseNative as { features: string[] }).features).toContain('share')
+  })
+})
+
+// The clock and battery at the top of the phone are drawn over the page.
+// The page follows sunrise and sunset, not the phone's Light or Dark
+// setting, so the page says what is under them and the bar follows that.
+describe('the status bar follows the page', () => {
+  it('reads what the page says is under the status bar', () => {
+    expect(parseWebMessage('{"type":"chrome","top":"dark"}')).toEqual({ type: 'chrome', top: 'dark' })
+    expect(parseWebMessage('{"type":"chrome","top":"light"}')).toEqual({ type: 'chrome', top: 'light' })
+  })
+
+  it('ignores anything else said about it', () => {
+    expect(parseWebMessage('{"type":"chrome"}')).toBeNull()
+    expect(parseWebMessage('{"type":"chrome","top":"auto"}')).toBeNull()
+    expect(parseWebMessage('{"type":"chrome","top":1}')).toBeNull()
+  })
+
+  it('draws a light clock over a dark page and a dark clock over a light one', () => {
+    expect(statusBarStyle('dark')).toBe('light')
+    expect(statusBarStyle('light')).toBe('dark')
+  })
+
+  it('starts with a light clock: the splash, Sign in and the app header are all dark', () => {
+    expect(statusBarStyle(null)).toBe('light')
   })
 })
 

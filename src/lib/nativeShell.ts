@@ -23,6 +23,7 @@ export type ToNative =
   | { type: 'push:unregister' }
   | { type: 'file:save'; filename: string; mimeType: string; base64: string }
   | { type: 'share'; url: string; title?: string; text?: string }
+  | { type: 'chrome'; top: 'dark' | 'light' }
 
 export type FromNative =
   | { type: 'push:status'; status: 'granted'; token: string; platform: 'ios' | 'android' }

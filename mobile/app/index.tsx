@@ -8,6 +8,8 @@
 //   customer link through the same sheet (Share link on a quote or invoice),
 // * other web sites in the in-app browser, and phone, text, mail and map
 //   links in their own apps (lib/shell.ts routeNavigation),
+// * a status bar whose clock is light or dark to suit the page under it,
+//   not the phone's Light or Dark setting (lib/shell.ts statusBarStyle),
 // * a tapped notification opens its record,
 // * a No signal screen with Try again when the first load cannot reach the
 //   site, the hardware Back button on Android, and a reload if the system
@@ -32,6 +34,7 @@ import {
   parseWebMessage,
   routeNavigation,
   shareContent,
+  statusBarStyle,
 } from '../lib/shell'
 
 const PLATFORM = Platform.OS === 'android' ? 'android' : 'ios'
@@ -59,6 +62,8 @@ export default function Shell() {
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [source, setSource] = useState({ uri: WEB_APP_URL })
+  // What the page says is under the status bar; null until it has spoken.
+  const [pageTop, setPageTop] = useState<'dark' | 'light' | null>(null)
 
   const send = useCallback((detail: unknown) => {
     web.current?.injectJavaScript(deliverScript(detail))
@@ -114,6 +119,8 @@ export default function Shell() {
       try {
         await saveAndShare(message.filename, message.mimeType, message.base64)
       } catch { /* the share sheet was closed or the file could not be written */ }
+    } else if (message.type === 'chrome') {
+      setPageTop(message.top)
     } else if (message.type === 'share') {
       const { content, options } = shareContent(message, PLATFORM)
       try {
@@ -155,7 +162,8 @@ export default function Shell() {
 
   return (
     <View style={styles.root}>
-      <StatusBar style="auto" />
+      {/* The No signal screen is ink, like the splash. */}
+      <StatusBar style={statusBarStyle(failed ? null : pageTop)} />
       {failed ? (
         <NoSignal onRetry={retry} />
       ) : (
