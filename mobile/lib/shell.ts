@@ -88,11 +88,18 @@ export const SHELL_FEATURES = ['share', 'pull'] as const
  * and a bounce drags them along with it, which no native app does. (On an
  * iPhone the WebView forces the bounce on while its pull to refresh is on,
  * so this only took effect once that was turned off.)
+ *
+ * keyboardDisplayRequiresUserAction: off. Search, New lead and New client
+ * open with their first field in focus so typing can start at once. An
+ * iPhone WebView raises the keyboard only for a focus a tap caused unless
+ * this is off, which cost one more tap. Fields the page focuses later
+ * (the reply field after a send) follow something the person did.
  */
 export const WEB_VIEW_BEHAVIOR = {
   pullToRefreshEnabled: false,
   bounces: false,
   overScrollMode: 'never',
+  keyboardDisplayRequiresUserAction: false,
 } as const
 
 /** File types the page may hand over to save or share. */

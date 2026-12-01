@@ -690,3 +690,29 @@ test.describe('the dock and the keyboard', () => {
     await context.close()
   })
 })
+
+test.describe('a field the page focuses', () => {
+  // native-feel-21: the page's half. Search and the create screens arrive
+  // with their first field in focus; the shell now lets that focus raise
+  // the keyboard (WEB_VIEW_BEHAVIOR in mobile/lib/shell.ts, unit tested).
+  test('Search, New lead and New client open ready to type', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: PHONE, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+    await signIn(context)
+    await asTheApp(context)
+    const page = await context.newPage()
+    const focused = () => page.evaluate(() => {
+      const el = document.activeElement
+      return el instanceof HTMLInputElement ? el.type : el?.tagName ?? null
+    })
+    await open(page, '/')
+    await expect(page.locator('.fh-app-header')).toBeVisible({ timeout: 30_000 })
+    await page.locator('.fh-app-header').getByRole('button', { name: /Search/ }).or(page.locator('.fh-app-header').getByRole('link', { name: /Search/ })).first().tap()
+    await expect(page).toHaveURL(/\/search/)
+    await expect.poll(focused, { timeout: 10_000 }).toBe('search')
+    for (const path of ['/leads/new', '/clients/new']) {
+      await open(page, path)
+      await expect.poll(focused, { timeout: 30_000 }).toBe('text')
+    }
+    await context.close()
+  })
+})

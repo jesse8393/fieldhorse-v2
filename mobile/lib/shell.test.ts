@@ -187,6 +187,13 @@ describe('the WebView', () => {
     expect(WEB_VIEW_BEHAVIOR.bounces).toBe(false)
     expect(WEB_VIEW_BEHAVIOR.overScrollMode).toBe('never')
   })
+
+  // Search, New lead and New client open with their first field in focus.
+  // An iPhone WebView only raises the keyboard for a focus that a tap
+  // caused unless it is told otherwise, so typing took one more tap.
+  it('raises the keyboard for a field the page focuses', () => {
+    expect(WEB_VIEW_BEHAVIOR.keyboardDisplayRequiresUserAction).toBe(false)
+  })
 })
 
 // One loading sequence: the splash stays until the page says its first
