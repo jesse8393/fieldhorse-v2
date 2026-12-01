@@ -152,8 +152,12 @@
   outline: none !important;
 }
 
+/* The ring takes the focus colour of the surface it is drawn on: over a
+   photo the text sits in an onyx scope, which sets the light ring; on the
+   paper card with no photo it is the page's own ring, dark in Day and light
+   in Night (a11y-2). */
 .fht-next__link:focus-visible::after {
-  outline: 2px solid var(--fh-focus-on-onyx);
+  outline: 2px solid var(--fh-focus);
   outline-offset: -4px;
 }
 

@@ -169,3 +169,57 @@ test('the first steps are gone once a customer, a quote and a job exist', async 
   await expect(page.getByRole('link', { name: 'Plan the week' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Get started' })).toHaveCount(0)
 })
+
+// a11y-2: the keyboard ring on the next stop card was 2 px #F5F5F5 on the
+// white paper card in Day, 1.09 to 1. Reads the ring its ::after draws
+// around the band against the surface painted behind the link.
+async function nextStopRingContrast(page: Page) {
+  const link = page.getByRole('region', { name: 'Next stop' }).locator('.fht-next__link')
+  await expect(link).toBeVisible()
+  await link.focus()
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Tab')
+  await expect(link).toBeFocused()
+  return link.evaluate((element) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+    const rgba = (css: string) => {
+      ctx.clearRect(0, 0, 1, 1)
+      ctx.fillStyle = '#000'
+      ctx.fillStyle = css
+      ctx.fillRect(0, 0, 1, 1)
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data
+      return [r, g, b, a / 255]
+    }
+    const chain: Element[] = []
+    for (let node: Element | null = element; node; node = node.parentElement) chain.unshift(node)
+    let behind = [255, 255, 255]
+    for (const node of chain) {
+      const [r, g, b, a] = rgba(getComputedStyle(node).backgroundColor)
+      if (a > 0) behind = [r, g, b].map((c, i) => c * a + behind[i] * (1 - a))
+    }
+    const ring = getComputedStyle(element, '::after')
+    const [r, g, b, a] = rgba(ring.outlineColor)
+    const fore = [r, g, b].map((c, i) => c * a + behind[i] * (1 - a))
+    const lum = (c: number[]) => c.map((v) => {
+      const s = v / 255
+      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+    }).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
+    const x = lum(fore), y = lum(behind)
+    return { style: `${ring.outlineStyle} ${ring.outlineWidth}`, ratio: (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
+  })
+}
+
+for (const mode of ['day', 'night'] as const) {
+  test(`the keyboard ring on the next stop card shows in ${mode === 'day' ? 'Day' : 'Night'}`, async ({ context, page, isMobile }) => {
+    await signIn(context, { mode, tables: { ...EMPTY, fh_clients: [DANA], fh_leads: [DANA_LEAD], fh_schedule: [ESTIMATE] } })
+    await context.route('https://api.open-meteo.com/**', (route) => route.abort('internetdisconnected'))
+    await page.setViewportSize(isMobile ? PHONE : DESKTOP)
+    await page.clock.setFixedTime(NINE_AM)
+    await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const { style, ratio } = await nextStopRingContrast(page)
+    expect(style).toBe('solid 2px')
+    expect(ratio, `ring contrast ${ratio.toFixed(2)} to 1`).toBeGreaterThanOrEqual(3)
+  })
+}
