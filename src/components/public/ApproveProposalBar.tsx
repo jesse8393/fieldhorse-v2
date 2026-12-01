@@ -103,6 +103,7 @@ export default function ApproveProposalBar({
   expected = null
 }: any) {
   const isCO = variant === 'change_order'
+  const firstName = personFirstName(contactName) || ''
   const endpoint = isCO ? '/api/public-co-approve' : '/api/public-link-approve'
   const docLabel = isCO ? 'change order' : 'proposal'
   const [name, setName] = useState(initialName)
@@ -453,9 +454,12 @@ export default function ApproveProposalBar({
   return (
     <form style={panelStyle} onSubmit={submit} noValidate>
       <div style={eyebrowStyle}>Approve this {docLabel}</div>
-      <h3 style={headlineStyle}>
-        {isCO ? 'Approve this change?' : <>Ready to start{contactName ? ` ${contactName}` : ''}?</>}
-      </h3>
+      {/* A question to the customer about the job, by first name: "Ready to
+          start, Dana?". A company has no first name, so it reads "Ready to
+          start?", as the other skin does. */}
+      <h2 style={headlineStyle}>
+        {isCO ? 'Approve this change?' : `Ready to start${firstName ? `, ${firstName}` : ''}?`}
+      </h2>
       <p style={bodyStyle}>
         {initialName ? 'Check your name, tick the box, then approve.' : 'Type your full name, tick the box, then approve.'}
         {isCO

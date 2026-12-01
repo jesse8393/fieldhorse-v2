@@ -86,8 +86,9 @@ function approvable(payload: PublicDocPayload, now: Date): boolean {
 }
 
 // The status chip the classic letter shows the customer: where the quote
-// stands for them, never an internal state (Draft, Viewed) or a Sent chip
-// on a quote that is no longer open.
+// stands for them, never an internal state (Draft, Viewed) and never the
+// contractor's word for it (Sent): an open quote is awaiting their
+// approval.
 function customerStatus(payload: PublicDocPayload, now: Date): string {
   const status = portalStatus(payload)
   if (status === 'approved' || status === 'changes_requested') return status
@@ -95,7 +96,7 @@ function customerStatus(payload: PublicDocPayload, now: Date): string {
   if (pv.expired) return 'expired'
   if (status === 'rejected') return 'rejected'
   if (pv.closed || status === 'draft') return 'closed'
-  return 'sent'
+  return 'awaiting'
 }
 
 // The same standing as a chip on the summary above the letter. A quote that
@@ -169,6 +170,10 @@ export default function PublicDoc() {
   const [linkRefused, setLinkRefused] = useState(false)
   // The approval recorded on this page, if any (see withApprovalHere).
   const [approvedHere, setApprovedHere] = useState<ApprovedHere | null>(null)
+  // Set once the classic bar has sent a request for changes. The page then
+  // reads the link again, so the letter and the summary say Changes
+  // requested, and the bar stays to show its own confirmation.
+  const [askedHere, setAskedHere] = useState(false)
   const onAsk = useCallback((item: string, opener?: HTMLElement) => {
     setAsk((prev) => ({ id: (prev?.id ?? 0) + 1, text: `About \u201c${item}\u201d: `, opener: opener ?? null }))
   }, [])
@@ -235,6 +240,10 @@ export default function PublicDoc() {
   }, [load])
   const afterApproval = useCallback((approved?: ApprovedHere) => {
     if (approved?.name) setApprovedHere(approved)
+    void load()
+  }, [load])
+  const afterRequest = useCallback(() => {
+    setAskedHere(true)
     void load()
   }, [load])
 
@@ -350,7 +359,7 @@ export default function PublicDoc() {
             jump={approvable(data, new Date()) ? jump : null}
           />
           <ProposalView data={data} />
-          {approvable(data, new Date()) && (
+          {(approvable(data, new Date()) || (askedHere && proposalStatus === 'changes_requested')) && (
             <div id={jump.targetId} ref={jump.target} tabIndex={-1} className="pd-jump-target">
               <ApproveProposalBar
                 token={token}
@@ -360,6 +369,9 @@ export default function PublicDoc() {
                 initialName={data.contact?.name || ''}
                 onBeforeApprove={checkBeforeApprove}
                 onApproved={afterApproval}
+                // Read the link again once a request is sent, so the chip
+                // on the letter and the summary say Changes requested.
+                onRequested={afterRequest}
                 onStale={reload}
                 expected={shownProposal(data)}
               />
@@ -376,7 +388,7 @@ export default function PublicDoc() {
               expired={buildPortalView(data, new Date()).expired}
             />
           )}
-          {proposalStatus === 'changes_requested' && (
+          {proposalStatus === 'changes_requested' && !askedHere && (
             <ChangesRequestedNote
               companyName={data.company?.name}
               requestedNote={data.contact?.quote_change_request_note}
@@ -751,7 +763,7 @@ function InvoiceView({ data }: any) {
   return (
     <>
     {/* The Pay button quotes the same number as the page's "Amount due". */}
-    {view.amountDue > 0 && <PayNowBar company={company} amount={view.amountDue} />}
+    {view.amountDue > 0 && <PayNowBar company={company} amount={view.amountDue} heading="Pay this invoice" />}
     <InvoiceTemplate
       company={company}
       contact={contact}
@@ -893,7 +905,7 @@ function StatementView({ data }: any) {
    link (Venmo / Zelle / Square / Stripe Payment Link) plus any
    instructions. Renders nothing when the contractor hasn't set a link.
    Cream-paper aesthetic to match the document, not the app chrome. */
-function PayNowBar({ company, amount }: any) {
+function PayNowBar({ company, amount, heading = 'Pay your balance' }: any) {
   const brand = resolveBrandGold(company)
   const link = (company?.payment_link || '').trim()
   const instructions = (company?.payment_instructions || '').trim()
@@ -912,7 +924,7 @@ function PayNowBar({ company, amount }: any) {
       textAlign: 'center'
     }}>
       <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0, color: brand, marginBottom: 10 }}>
-        Pay your balance
+        {heading}
       </div>
       {url && (
         <a

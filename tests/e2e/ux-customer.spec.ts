@@ -649,3 +649,65 @@ for (const template of LETTER_TEMPLATES) {
     await expect(page.getByText(/licen|insured/i)).toHaveCount(0)
   })
 }
+
+/* ---- first-impression-25 and flows-sales-m6: wording on the customer's pages ---- */
+
+test('the approval card asks the customer, by first name, and the status reads from their side (first-impression-25, flows-sales-m6)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  const spies = await mockPortal(context, proposalPayload())
+  await openQuote(page)
+
+  // A question to the customer about the job, not "Ready to start Dana Whitfield?".
+  await expect(page.getByRole('heading', { name: 'Ready to start, Dana?' })).toBeVisible()
+  await expect(page.getByText('Ready to start Dana Whitfield?')).toHaveCount(0)
+  // The chip on the letter is the customer's view, never the contractor's word Sent.
+  const letter = page.locator('article')
+  await expect(letter.getByText('Awaiting your approval', { exact: true })).toBeVisible()
+  await expect(page.getByText('Sent', { exact: true })).toHaveCount(0)
+
+  // After asking for changes the chip says so at once, without a reload.
+  await page.getByRole('button', { name: 'Request changes' }).click()
+  await page.getByLabel('Changes needed').fill('Can the stairs move to the left side?')
+  await page.getByRole('button', { name: 'Send request' }).click()
+  await expect.poll(() => spies.requestChanges.length).toBe(1)
+  await expect(letter.getByText('Changes requested', { exact: true })).toBeVisible()
+  await expect(page.getByText('Awaiting your approval', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Summary' }).getByText('Changes requested', { exact: true })).toBeVisible()
+  // The confirmation the customer just got stays where it was.
+  await expect(page.getByRole('heading', { name: 'Your feedback is with the contractor.' })).toBeVisible()
+
+  // Approved reads Approved.
+  spies.setPayload(proposalPayload({ contact: { proposal_status: 'approved' } }))
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await expect(letter.getByText('Approved', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('Awaiting your approval', { exact: true })).toHaveCount(0)
+})
+
+test('a company is not greeted by a first name it does not have (flows-sales-m6)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  await mockPortal(context, proposalPayload({ contact: { name: 'Whitfield Properties' } }))
+  await openQuote(page)
+  await expect(page.getByRole('heading', { name: 'Ready to start?' })).toBeVisible()
+})
+
+test('an invoice with a payment link is headed by what the button pays (first-impression-25)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  await mockPortal(context, {
+    ok: true,
+    kind: 'invoice',
+    change_order_id: null,
+    contact: { id: 'job-1', name: 'Dana Whitfield', address: '1150 Cherry Blossom Ln, La Vergne, TN', phone: '615 555 0142', email: 'dana@example.com', job_title: 'Deck rebuild', stage: 'job', amount: 20458, created_at: '2026-11-16T12:00:00.000Z' },
+    company: { name: 'Oak and Stone Builders', phone: '615 555 0100', email: 'office@oakandstone.example', logo_url: null, estimate_template: 'classic', payment_link: PAY_LINK, payment_instructions: '' },
+    items: [],
+    payments: [],
+    changeOrders: [],
+    insurance: null,
+    invoices: [{ id: 'inv-1', contact_id: 'job-1', sequence_number: 1, title: 'Deposit', amount: 10229, status: 'sent', issued_at: '2026-11-20T12:00:00.000Z', due_at: '2099-12-10', description: null }],
+    photos: []
+  })
+  await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByRole('link', { name: 'Pay $10,229.00 now' })).toBeVisible()
+  // The button pays this invoice, $10,229.00; the balance on the job is $20,458.00.
+  await expect(page.getByText('Pay this invoice', { exact: true })).toBeVisible()
+  await expect(page.getByText('Pay your balance')).toHaveCount(0)
+})

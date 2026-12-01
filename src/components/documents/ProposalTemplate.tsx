@@ -615,6 +615,8 @@ function statusToChip(status: any) {
   switch (String(status || 'draft').toLowerCase()) {
     case 'approved': return { label: 'Approved', tone: 'green' }
     case 'sent':     return { label: 'Sent',     tone: 'gold' }
+    // The same quote from the customer's side of the link (PublicDoc).
+    case 'awaiting': return { label: 'Awaiting your approval', tone: 'gold' }
     case 'viewed':   return { label: 'Viewed',   tone: 'gold' }
     case 'changes_requested': return { label: 'Changes requested', tone: 'red' }
     case 'expired':  return { label: 'Expired',  tone: 'red' }
