@@ -139,7 +139,15 @@ export async function orgMembersList(orgId = currentOrgId): Promise<{ ok: true }
 export function orgInviteCreate(
   email: string,
   role: OrgRole,
-): Promise<{ ok: true; id: string; token: string; accept_url: string; expires_at: string | null }> {
+): Promise<{
+  ok: true
+  id: string
+  token: string
+  accept_url: string
+  expires_at: string | null
+  /** Whether the invite email went out. The invite exists either way. */
+  email?: { sent: boolean; reason?: string; detail?: string }
+}> {
   return callJson('/api/org-invite-create', withOrg({ email, role }))
 }
 

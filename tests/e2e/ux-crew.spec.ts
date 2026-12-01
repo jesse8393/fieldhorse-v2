@@ -579,3 +579,55 @@ test('states-15: nothing on Team moves when the roster lands', async ({ context,
   const second = await openTeam()
   expect(second.total, `second open moved: ${second.moved.join('; ')}`).toBeLessThan(0.1)
 })
+
+// first-impression-m4: after Create invite the screen was the same whether
+// the teammate had been emailed or the email had failed.
+test.describe('first-impression-m4: Create invite says whether the email went out', () => {
+  const LINK = 'https://app.fieldhorse.example/invite/tok-riley'
+
+  async function createInvite(context: BrowserContext, page: Page, email: Record<string, unknown> | undefined) {
+    await signIn(context)
+    await context.route('**/api/org-invite-create', (route) => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ ok: true, id: 'inv-9', token: 'tok-riley', accept_url: LINK, expires_at: '2026-12-15T15:00:00Z', ...(email ? { email } : {}) }),
+    }))
+    await page.goto('/team/invite')
+    await page.getByLabel('Email', { exact: true }).fill('riley@example.com')
+    await page.getByRole('button', { name: 'Create invite' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Invite created' })).toBeVisible()
+  }
+  const mainButton = (page: Page) => page.locator('.fhnew-save button')
+
+  test('when the email went out it says so, and the link can still be copied', async ({ context, page }) => {
+    await createInvite(context, page, { sent: true, email_id: 'em-1' })
+    await expect(page.getByText('We emailed the invite to riley@example.com. You can also copy the link and text it.')).toBeVisible()
+    await expect(page.getByText(/did not go out/)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Copy link' })).toBeVisible()
+    await expect(mainButton(page)).toHaveText('Done')
+    await mainButton(page).click()
+    await expect(page).toHaveURL(/\/team$/)
+  })
+
+  for (const [why, email, sentence] of [
+    ['the send failed', { sent: false, reason: 'provider_rejected', detail: 'The invite email did not go out. Copy the invite link and send it yourself.' }, 'The email did not go out. Copy the link and send it yourself.'],
+    ['email is not set up', { sent: false, reason: 'not_configured' }, 'The email did not go out. Copy the link and send it yourself.'],
+    // An answer with no word on the email is not read as "sent".
+    ['the answer does not say', undefined, 'We could not tell whether the email went out. Copy the link and send it yourself.'],
+  ] as const) {
+    test(`when ${why} it says so plainly and leads with Copy link`, async ({ context, page }) => {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+      await createInvite(context, page, email)
+      await expect(page.getByRole('alert').filter({ hasText: sentence })).toBeVisible()
+      await expect(page.getByText(/We emailed the invite/)).toHaveCount(0)
+      // The link is the next step, so copying it is the main button.
+      await expect(mainButton(page)).toHaveText('Copy link')
+      await mainButton(page).click()
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(LINK)
+      // Copied: the same button is now the way out.
+      await expect(page.getByRole('heading', { level: 1, name: 'Invite created' })).toBeVisible()
+      await expect(mainButton(page)).toHaveText('Done')
+      await mainButton(page).click()
+      await expect(page).toHaveURL(/\/team$/)
+    })
+  }
+})
