@@ -74,9 +74,10 @@
    then the list. Nothing above the list changes height when data lands
    (states-15). ---- */
 .fhev-head { padding: 8px var(--fh-gutter) 0; }
-.fhev-head__text { min-width: 0; }
+.fhev-head__text { flex: 1; min-width: 0; }
 .v3-screen--schedule .fhs-screen-head h1 { margin: 0; font-family: var(--font-display); font-size: 30px; line-height: 30px; letter-spacing: 0; color: var(--fh-ink); }
-.fhev-head__meta { margin: 0; min-height: 16px; font-family: var(--fh-font-body); font-size: 13px; line-height: 16px; font-weight: 500; color: var(--fh-ink-2); font-variant-numeric: tabular-nums; }
+/* One line always, so the count arriving never pushes the week down. */
+.fhev-head__meta { margin: 0; min-height: 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: var(--fh-font-body); font-size: 13px; line-height: 16px; font-weight: 500; color: var(--fh-ink-2); font-variant-numeric: tabular-nums; }
 
 /* The week: seven cells of one height, with room held for the day's high. */
 .dispatch-strip.fhev-week-strip { display: grid; grid-template-columns: repeat(7, minmax(44px, 1fr)); gap: 4px; margin: 8px 0 0; padding: 0 16px; overflow-x: auto; }

@@ -1,6 +1,6 @@
 import WorkspaceHelp from '../components/experience/WorkspaceHelp.tsx'
 import { eventAssignees, canAllocateCrew } from '../lib/scheduleAllocation.ts'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Plus, Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react'
@@ -44,6 +44,22 @@ function fmtDate(d: any) { return d.toLocaleDateString(undefined, { weekday: 'sh
 // The one clock time format, "7:00 am" (formats-12).
 function fmtTime(iso: any) { return timeOfDay(iso) }
 
+// Local-time year month day, NOT toISOString (which converts to UTC and
+// can skew the date by one day for east-of-UTC locales like CDT/CST).
+function dayKey(d: Date) {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+/** The local day a ?d= value names, or null when it is missing or not a date. */
+function dayFromParam(value: string | null): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '')
+  if (!match) return null
+  const day = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  return Number.isFinite(day.getTime()) ? startOfDay(day) : null
+}
+
 const WEATHERBAR_TONE: Record<string, string> = { go: 'good', warn: 'ok', stop: 'poor' }
 
 export default function Schedule() {
@@ -51,14 +67,25 @@ export default function Schedule() {
   const { profile } = useProfile()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const initialCursor = (() => {
-    const d = params.get('d')
-    if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) {
-      const [y, m, day] = d.split('-').map(Number)
-      return startOfDay(new Date(y, m - 1, day))
-    }
-    return startOfDay(new Date())
-  })()
+  // The day on screen lives in the address, /schedule?d=2026-12-03, and
+  // today is the plain /schedule (nav-copy-11, states-m2). Opening a
+  // visit, adding one, saving or coming Back returns to that history
+  // entry, so the Schedule is on the day it was left on, not on today.
+  // Picking a day replaces the entry instead of adding one, so Back still
+  // leaves the Schedule in one step.
+  const dayParam = params.get('d')
+  const todayParam = dayKey(new Date())
+  const cursor = useMemo(() => dayFromParam(dayParam) ?? dayFromParam(todayParam) as Date, [dayParam, todayParam])
+  const setCursor = useCallback((update: Date | ((day: Date) => Date)) => {
+    setParams((previous) => {
+      const current = dayFromParam(previous.get('d')) ?? startOfDay(new Date())
+      const day = startOfDay(typeof update === 'function' ? update(current) : update)
+      const next = new URLSearchParams(previous)
+      if (sameDay(day, new Date())) next.delete('d')
+      else next.set('d', dayKey(day))
+      return next
+    }, { replace: true })
+  }, [setParams])
   // Persist last-used calendar view per user. Most contractors live in
   // one mode (Day for the foreman, Week for the owner) and don't want
   // to keep clicking back to it after every session.
@@ -74,7 +101,6 @@ export default function Schedule() {
     if (typeof window === 'undefined') return
     try { window.localStorage.setItem('fh:schedule:view', view) } catch {}
   }, [view])
-  const [cursor, setCursor] = useState(initialCursor)
   const isDesktop = useIsDesktop()
   const weekStripRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -179,17 +205,6 @@ export default function Schedule() {
   }
   const canOpenVisit = (event: any) => mayPlan || !!recordRouteFor(event)
 
-  // If the URL had ?d=year month day, consume it once so the back button
-  // doesn't keep forcing the cursor back to that day.
-  useEffect(() => {
-    if (params.get('d')) {
-      const next = new URLSearchParams(params)
-      next.delete('d')
-      setParams(next, { replace: true })
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
   const hasCoords = profile?.location_lat != null && profile?.location_lon != null
 
   useEffect(() => {
@@ -245,15 +260,6 @@ export default function Schedule() {
     }
     return out
   }, [weather])
-
-  function dayKey(d: any) {
-    // Local-time year month day, NOT toISOString (which converts to UTC and
-    // can skew the date by one day for east-of-UTC locales like CDT/CST).
-    const y = d.getFullYear()
-    const m = String(d.getMonth() + 1).padStart(2, '0')
-    const day = String(d.getDate()).padStart(2, '0')
-    return `${y}-${m}-${day}`
-  }
 
   const { stagger, item } = useFhMotion()
 
