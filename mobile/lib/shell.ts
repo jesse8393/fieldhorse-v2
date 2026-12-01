@@ -18,6 +18,21 @@ export type Navigation = 'app' | 'browser' | 'system' | 'block'
 
 const SYSTEM_SCHEMES = new Set(['tel:', 'sms:', 'mailto:', 'maps:', 'geo:', 'comgooglemaps:', 'facetime:', 'facetime-audio:'])
 
+const MAPS_HOSTS = new Set(['maps.apple.com', 'maps.google.com', 'maps.app.goo.gl'])
+const GOOGLE_HOSTS = new Set(['www.google.com', 'google.com'])
+
+/**
+ * A web address the Maps app opens itself: Apple Maps, Google Maps and
+ * Google's short map links. Navigate in the web app is one of these
+ * (src/lib/todayView.ts navigateHref), so directions start in Maps
+ * instead of a web map inside the in-app browser.
+ */
+function isMapsLink(url: URL): boolean {
+  if (url.protocol !== 'https:') return false
+  if (MAPS_HOSTS.has(url.hostname)) return true
+  return GOOGLE_HOSTS.has(url.hostname) && (url.pathname === '/maps' || url.pathname.startsWith('/maps/'))
+}
+
 /**
  * Where a link goes: the web app stays in the WebView; another web site
  * opens in the in-app browser; phone, text, mail and map links go to the
@@ -34,6 +49,7 @@ export function routeNavigation(url: string, appUrl: string = WEB_APP_URL): Navi
   if (parsed.protocol === 'blob:' || parsed.protocol === 'data:') return 'app'
   if (SYSTEM_SCHEMES.has(parsed.protocol)) return 'system'
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return 'block'
+  if (isMapsLink(parsed)) return 'system'
   let app: URL
   try {
     app = new URL(appUrl)
@@ -92,8 +108,11 @@ export function notificationPath(data: unknown): string | null {
   return link
 }
 
+/** What the app tells the page about itself before the page loads. */
+export type NativeInfo = { platform: 'ios' | 'android'; version: string }
+
 /** Runs before the page loads: tells it that it is inside the app. */
-export function bootstrapScript(info: { platform: 'ios' | 'android'; version: string }): string {
+export function bootstrapScript(info: NativeInfo): string {
   return `window.FieldhorseNative = ${JSON.stringify(info)}; true;`
 }
 

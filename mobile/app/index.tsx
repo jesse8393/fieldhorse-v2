@@ -39,7 +39,13 @@ const INK = '#141414'
 function openOutside(url: string) {
   const where = routeNavigation(url)
   if (where === 'browser') void WebBrowser.openBrowserAsync(url).catch(() => Linking.openURL(url).catch(() => {}))
-  else if (where === 'system') void Linking.openURL(url).catch(() => {})
+  else if (where === 'system') {
+    // A map link is a web address too: if no app takes it, the in-app
+    // browser still shows the map instead of nothing happening.
+    void Linking.openURL(url).catch(() => {
+      if (url.startsWith('https://')) void WebBrowser.openBrowserAsync(url).catch(() => {})
+    })
+  }
 }
 
 export default function Shell() {

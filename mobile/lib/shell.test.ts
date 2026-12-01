@@ -36,6 +36,25 @@ describe('routeNavigation', () => {
     expect(routeNavigation('geo:36.1,-86.7', APP)).toBe('system')
   })
 
+  // Navigate on Today, a job, a lead and a client is a web address for
+  // Apple Maps or Google Maps (src/lib/todayView.ts navigateHref). The
+  // phone opens it in the Maps app, with the route ready to start.
+  it('hands directions to the Maps app, not the in-app browser', () => {
+    expect(routeNavigation('https://maps.apple.com/?daddr=412%20Burkitt%20Station%20Rd', APP)).toBe('system')
+    expect(routeNavigation('https://www.google.com/maps/dir/?api=1&destination=412%20Burkitt%20Station%20Rd', APP)).toBe('system')
+    expect(routeNavigation('https://google.com/maps/place/Murfreesboro', APP)).toBe('system')
+    expect(routeNavigation('https://maps.google.com/?q=412+Burkitt+Station+Rd', APP)).toBe('system')
+    expect(routeNavigation('https://maps.app.goo.gl/abc123', APP)).toBe('system')
+  })
+
+  it('keeps the rest of Google and Apple in the in-app browser', () => {
+    expect(routeNavigation('https://www.google.com/search?q=concrete', APP)).toBe('browser')
+    expect(routeNavigation('https://www.google.com/mapsearch', APP)).toBe('browser')
+    expect(routeNavigation('https://www.apple.com/maps/', APP)).toBe('browser')
+    expect(routeNavigation('https://maps.apple.com.evil.example/?daddr=x', APP)).toBe('browser')
+    expect(routeNavigation('http://maps.apple.com/?daddr=x', APP)).toBe('browser')
+  })
+
   it('blocks everything else', () => {
     expect(routeNavigation('javascript:alert(1)', APP)).toBe('block')
     expect(routeNavigation('file:///etc/passwd', APP)).toBe('block')
