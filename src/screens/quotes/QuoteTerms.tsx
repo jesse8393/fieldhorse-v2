@@ -3,6 +3,11 @@
 // on Save terms through the quote's patch (blank text stored as null). The
 // PDF, the send and the customer page read what is saved. Saving goes back
 // to the quote, where the deposit follows what the payment terms name.
+//
+// A quote with no payment terms of its own prints the standard schedule, so
+// Payment terms opens with that sentence in it: the owner sees and can edit
+// exactly what the customer will read. Left as it is, nothing is saved, and
+// the quote keeps reading the standard schedule everywhere.
 
 import { useEffect, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
@@ -12,6 +17,7 @@ import DraftRestored from '../../components/DraftRestored.tsx'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
 import { dateInputToTimestamp, timestampToDateInput } from '../../lib/dueDate.ts'
 import { recordRoute } from '../../lib/records.ts'
+import { termsOrStandard } from '../../lib/quoteMoney.ts'
 import { shortDate } from '../ContactDetail/lib/quoteStatus.ts'
 import QuoteHeader, { useGoBack } from './QuoteHeader.tsx'
 import { useQuote } from './useQuote.ts'
@@ -56,7 +62,7 @@ function TermsForm({ quote, patch, home }: { quote: QuoteWithClient; patch: Retu
     title: quote.title || '',
     scope: quote.scope_text || '',
     exclusions: quote.exclusions_text || '',
-    terms: quote.terms_text || '',
+    terms: termsOrStandard(quote.terms_text).text,
     expires: timestampToDateInput(quote.expires_at)
   })
   const { title, scope, exclusions, terms, expires } = draft.form
@@ -82,7 +88,10 @@ function TermsForm({ quote, patch, home }: { quote: QuoteWithClient; patch: Retu
     if (normText(title) !== normText(quote.title)) updates.title = normText(title)
     if (normText(scope) !== normText(quote.scope_text)) updates.scope_text = normText(scope)
     if (normText(exclusions) !== normText(quote.exclusions_text)) updates.exclusions_text = normText(exclusions)
-    if (normText(terms) !== normText(quote.terms_text)) updates.terms_text = normText(terms)
+    // The standard sentence is what a quote with no terms prints, so it is
+    // never stored as the quote's own.
+    const ownTerms = (value: string | null | undefined) => (termsOrStandard(value).standard ? null : normText(value))
+    if (ownTerms(terms) !== ownTerms(quote.terms_text)) updates.terms_text = ownTerms(terms)
     if (expires !== timestampToDateInput(quote.expires_at)) updates.expires_at = dateInputToTimestamp(expires)
     if (Object.keys(updates).length === 0) { draft.done(); goBack(); return }
     setSaving(true)
@@ -129,7 +138,9 @@ function TermsForm({ quote, patch, home }: { quote: QuoteWithClient; patch: Retu
           multiline
           rows={4}
           value={terms}
-          helper="Deposit, progress payments, warranty. Name the deposit, such as 30% deposit, $2,500 deposit or no deposit, and the quote and the customer page follow it."
+          helper={termsOrStandard(terms).standard
+            ? 'These standard terms print on the quote unless you write your own. Name the deposit, such as 30% deposit, $2,500 deposit or no deposit, and the quote and the customer page follow it.'
+            : 'Deposit, progress payments, warranty. Name the deposit, such as 30% deposit, $2,500 deposit or no deposit, and the quote and the customer page follow it.'}
           onChange={(e) => draft.set('terms', e.target.value)}
         />
         <Field

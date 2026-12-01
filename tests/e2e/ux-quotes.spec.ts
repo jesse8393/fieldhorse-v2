@@ -556,3 +556,60 @@ test.describe('flows-sales-19: the proposal preview ends with the quote\'s own n
     await expect(page.getByRole('button', { name: 'Download the PDF' })).toBeVisible()
   })
 })
+
+/* ------------------------------------------------------------------ */
+
+const STANDARD = '50% deposit due upon approval · 40% due at material delivery or midpoint · 10% due upon substantial completion.'
+
+test.describe('flows-sales-1 and first-impression-17: the owner sees the payment terms the customer reads', () => {
+  const oneLine = () => ({
+    fh_quotes: [quote({ amount: 11925 })], fh_clients: [client()],
+    fh_quote_items: [item('qi1', 'Concrete driveway', { qty: 900, unit: 'sq ft', rate: 13.25, amount: 11925 })]
+  })
+
+  test('a quote with no terms shows the standard sentence the document prints, never Not added yet', async ({ context, page }, info) => {
+    await phone(page, info)
+    await world(context, oneLine())
+    await openQuote(page)
+    await expect(lines(page).getByText('Concrete driveway')).toBeVisible()
+    await expect(capsule(page)).toContainText('Deposit $5,962.50 at approval')
+
+    const row = page.getByRole('link', { name: /Scope and terms/ })
+    await expect(row).not.toContainText('Not added yet')
+    await expect(row).toContainText(STANDARD)
+
+    // The same words on the document the customer reads.
+    await page.getByRole('link', { name: /Preview as Dana/ }).click()
+    const doc = page.getByRole('group', { name: 'Proposal preview' })
+    await expect(doc.getByText('Concrete driveway').first()).toBeVisible({ timeout: 30_000 })
+    await expect(doc).toContainText(STANDARD)
+  })
+
+  test('Scope and terms opens with those terms in the field, to keep or change', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, oneLine())
+    await openQuote(page, '/quotes/q-1/terms')
+    const terms = page.getByLabel('Payment terms')
+    await expect(terms).toHaveValue(STANDARD, { timeout: 30_000 })
+
+    // Kept as they are: the quote still has no terms of its own, so the
+    // document, the deposit and the draws read the standard schedule.
+    await page.getByLabel('Scope of work').fill('Remove and replace the driveway.')
+    await page.getByRole('button', { name: 'Save terms' }).click()
+    await expect(page).toHaveURL(/\/quotes\/q-1$/)
+    const first = writesTo(w, 'fh_quotes', 'PATCH')
+    expect(first.length).toBe(1)
+    expect(first[0].body).toEqual({ scope_text: 'Remove and replace the driveway.' })
+
+    // Changed: the owner's words are saved and the quote follows them.
+    await page.getByRole('link', { name: /Scope and terms/ }).click()
+    await page.getByLabel('Payment terms').fill('30% deposit, balance due on completion.')
+    await page.getByRole('button', { name: 'Save terms' }).click()
+    await expect(page).toHaveURL(/\/quotes\/q-1$/)
+    expect(writesTo(w, 'fh_quotes', 'PATCH')[1].body).toEqual({ terms_text: '30% deposit, balance due on completion.' })
+    await expect(capsule(page)).toContainText('Deposit $3,577.50 at approval')
+    const row = page.getByRole('link', { name: /Scope and terms/ })
+    await expect(row).not.toContainText(STANDARD)
+    await expect(row).toContainText('Payment terms')
+  })
+})

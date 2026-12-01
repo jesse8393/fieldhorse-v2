@@ -28,6 +28,7 @@ import { useDocumentProfile } from '../../lib/companyBranding.ts'
 import { quoteNumber } from '../../lib/quotes.ts'
 import { recordRoute } from '../../lib/records.ts'
 import { buildQuoteView, previewAsLabel, previewAsName, quoteCapsule } from '../../lib/quoteView.ts'
+import { termsOrStandard } from '../../lib/quoteMoney.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { sendKey, startSend } from '../../lib/invoiceSends.ts'
 import { useFitWidth } from '../../lib/useFitWidth.ts'
@@ -372,10 +373,14 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
     }, "Couldn't delete the quote")
   }
 
+  // What the Scope and terms row says is in the quote. With no payment
+  // terms of its own the proposal still prints the standard schedule, so the
+  // row shows that sentence, never "Not added yet" (flows-sales-1).
+  const payment = termsOrStandard(quote.terms_text)
   const termsSummary = [
     quote.scope_text && 'Scope',
     quote.exclusions_text && 'Exclusions',
-    quote.terms_text && 'Payment terms',
+    !payment.standard && 'Payment terms',
     quote.expires_at && `Expires ${shortDate(quote.expires_at)}`
   ].filter(Boolean) as string[]
   const chevron = <Icon icon={ChevronRight} size={18} className="fhqt-chevron" />
@@ -459,7 +464,12 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
         <Row
           as="li"
           title="Scope and terms"
-          subline={termsSummary.length > 0 ? termsSummary.join(', ') : 'Not added yet'}
+          subline={(
+            <span className="fhqt-terms">
+              {termsSummary.length > 0 && <span>{termsSummary.join(', ')}</span>}
+              {payment.standard && <span>Standard payment terms: {payment.text}</span>}
+            </span>
+          )}
           next={chevron}
           to={`${recordRoute('quote', quote.id)}/terms`}
         />

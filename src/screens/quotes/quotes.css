@@ -585,6 +585,13 @@
   color: var(--fh-ink-4);
 }
 
+/* Scope and terms: what is set on one line, the standard payment terms the
+   customer will read on the next. */
+.fhqt-terms,
+.fhqt-terms > span {
+  display: block;
+}
+
 .fhqt-share {
   margin-top: 24px;
 }
