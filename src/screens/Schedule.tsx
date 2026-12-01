@@ -5,8 +5,9 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Plus, Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react'
 import { SkeletonList } from '../components/Skeleton.tsx'
+import Skeleton from '../components/fh/Skeleton.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
-import { ScreenCloser, Eyebrow } from '../components/v3'
+import { ScreenCloser } from '../components/v3'
 import { Button, Chip, EmptyState } from '../components/fh'
 import type { ChipTone } from '../components/fh/Chip.tsx'
 import { useAuth } from '../contexts/AuthContext.tsx'
@@ -272,9 +273,21 @@ export default function Schedule() {
     () => (events ? events.filter((e: any) => visitInRange(e, dayStartIso, dayEndIso)) : null),
     [events, dayStartIso, dayEndIso]
   )
-  // The header names one day, so count that day's visits, not every
-  // event in the fetched week or month grid.
-  const cursorDayCount = dayEvents?.length ?? 0
+  // The line under the title names what is on screen, the day, the week
+  // or the month, and how many visits it holds once that is known.
+  const rangeLabel = view === 'day'
+    ? fmtDate(cursor)
+    : view === 'week'
+      ? `Week of ${startOfWeek(cursor, SCHEDULE_WEEK_START).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
+      : cursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+  const rangeCount = view === 'day'
+    ? dayEvents?.length ?? 0
+    : (events || []).filter((e: any) => {
+      const start = new Date(e.start_at)
+      return view === 'week'
+        ? start >= range.start && start < range.end
+        : start.getFullYear() === cursor.getFullYear() && start.getMonth() === cursor.getMonth()
+    }).length
 
   // Phase 7, desktop-first composition. At >=900px the planner +
   // upcoming rail workspace replaces the narrow mobile dispatch
@@ -311,97 +324,29 @@ export default function Schedule() {
 
   return (
     <motion.div className="v3-screen v3-screen--schedule" variants={stagger} initial={false} animate="show" style={{ position: 'relative', background: 'var(--v3-bg)' }}>
-      {/* COMPACT HEADER, matches design's app-head--titled pattern.
-          Eyebrow gives context ("Tue · May 20 · 4 visits"), h1 anchors
-          the screen. Stats live inline under the eyebrow instead of
-          inside a heavy black-glass panel. */}
-      <motion.div variants={item} style={{ padding: '12px 24px 4px' }}>
-        <Eyebrow as="div" tone="gold" style={{ marginBottom: 6 }}>
-          {cursor.toLocaleDateString(undefined, { weekday: 'short' })} ·{' '}
-          {cursor.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
-          {cursorDayCount > 0 && (
-            <> · {cursorDayCount} {cursorDayCount === 1 ? 'visit' : 'visits'}</>
-          )}
-        </Eyebrow>
+      {/* Visits come before controls (craft-phone-3): a title row, the
+          week, one row of controls, then the list. The day's weather and
+          the count of upcoming visits sit under the list. */}
+      <motion.div variants={item} className="fhev-head">
         <div className="fhs-screen-head">
-          <h1 style={{
-            margin: 0,
-            fontFamily: 'var(--font-display)',
-            fontSize: 24,
-            lineHeight: 1, letterSpacing: 0,
-            color: 'var(--v3-text)'
-          }}>
-            Schedule
-          </h1>
+          <div className="fhev-head__text">
+            <h1>Schedule</h1>
+            <p className="fhev-head__meta">
+              {rangeLabel}
+              {rangeCount > 0 && <> · {rangeCount} {rangeCount === 1 ? 'visit' : 'visits'}</>}
+            </p>
+          </div>
           {mayPlan && (
             <Button variant="primary" size="mini" icon={Plus} onClick={() => openNewEvent()}>
               New event
             </Button>
           )}
         </div>
-        {upcoming.length > 0 && (
-          <div style={{
-            marginTop: 4,
-            fontFamily: 'var(--font-body)', fontSize: 12,
-            color: 'var(--v3-text-muted)'
-          }}>
-            {upcoming.length} upcoming in next 7 days
-          </div>
-        )}
       </motion.div>
 
-      {/* WEATHER STRIP. The stylesheet names its tones good, ok and poor;
-          the work window reports go, warn and stop, so map them, and stay
-          neutral until a forecast has actually loaded. */}
-      {hasCoords && (
-        <motion.div variants={item} className={`fh-weatherbar${weather?.current ? ` fh-weatherbar--${WEATHERBAR_TONE[windowRead.status] || 'neutral'}` : ''}`} style={{ margin: '10px 20px 0' }}>
-          <span className="fh-weatherbar__dot" aria-hidden="true" />
-          <span className="fh-weatherbar__label">{weather?.current ? windowRead.label : weatherFailed ? 'Forecast unavailable' : 'Loading forecast'}</span>
-          {windowRead.reasons.length > 0 && <span className="fh-weatherbar__reason">{windowRead.reasons.slice(0, 2).join(' · ')}</span>}
-        </motion.div>
-      )}
-
-      {/* Range navigation follows the selected calendar view. */}
-      <motion.div variants={item} className="fhev-range">
-        <div className="fhev-range__nav">
-          <div className="fhev-range__arrows">
-            <button
-              type="button"
-              onClick={() => view === 'month' ? shiftMonth(-1) : setCursor((d) => addDays(d, -7))}
-              aria-label={view === 'month' ? 'Previous month' : 'Previous week'}
-              style={chevBtnStyle}
-            >
-              <ChevronLeft size={16} />
-            </button>
-            <span style={{
-              fontFamily: 'var(--font-body)',
-              fontSize: 14,
-              fontWeight: 700,
-              letterSpacing: 0,
-              color: 'var(--v3-text)',
-              fontVariantNumeric: 'tabular-nums',
-              minWidth: 0,
-              textAlign: 'center'
-            }}>
-              {view === 'month' ? cursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : `Week of ${startOfWeek(cursor, SCHEDULE_WEEK_START).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`}
-            </span>
-            <button
-              type="button"
-              onClick={() => view === 'month' ? shiftMonth(1) : setCursor((d) => addDays(d, 7))}
-              aria-label={view === 'month' ? 'Next month' : 'Next week'}
-              style={chevBtnStyle}
-            >
-              <ChevronRight size={16} />
-            </button>
-          </div>
-
-          <Button className="fh-schedule-today" variant="secondary" size="mini" onClick={() => setCursor(startOfDay(new Date()))}>Today</Button>
-        </div>
-      </motion.div>
-
-      {/* WEEK STRIP, 7 cells anchored to Sunday. Highlighted cell = cursor;
-          ring around today (when not selected). Tap any day to jump. */}
-      {/* One week of dates; selecting a date opens its daily agenda. */}
+      {/* One week of dates, Sunday first; selecting a date opens its
+          daily agenda. Every cell keeps the same height whether or not
+          the forecast has arrived. */}
       <motion.div variants={item}>
         <div ref={weekStripRef} className="dispatch-strip fhev-week-strip" aria-label="Selected calendar week">
           {Array.from({ length: 7 }, (_, i) => {
@@ -412,7 +357,7 @@ export default function Schedule() {
             const dayName = day.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 3)
             const dayNum = day.getDate()
             const forecastFor = dailyForecast[dayKey(day)] || null
-            const hasJobsPip = forecastFor && forecastFor.precipProb >= 50
+            const rainLikely = forecastFor && forecastFor.precipProb >= 50
             return (
               <button
                 key={day.toISOString()}
@@ -424,37 +369,19 @@ export default function Schedule() {
               >
                 <span className="dispatch-day__dow">{dayName}</span>
                 <span className="dispatch-day__num">{dayNum}</span>
-                {forecastFor && forecastFor.high != null && (
-                  <span style={{
-                    fontFamily: 'var(--font-body)',
-                    fontSize: 12,
-                    fontWeight: 600,
-                    lineHeight: 1,
-                    color: isToday ? 'var(--v3-on-primary)' : 'var(--v3-text-muted)',
-                    fontVariantNumeric: 'tabular-nums',
-                    marginTop: 2
-                  }}>
-                    {Math.round(forecastFor.high)}°
-                  </span>
-                )}
-                {hasJobsPip && !isToday && <span className="dispatch-day__pip" />}
+                <span className="dispatch-day__temp">
+                  {forecastFor && forecastFor.high != null && <>{Math.round(forecastFor.high)}°</>}
+                  {rainLikely && !isToday && <span className="dispatch-day__pip" />}
+                </span>
               </button>
             )
           })}
         </div>
       </motion.div>
 
-      {/* DAY / WEEK / MONTH toggle, uses the same dispatch-state pill
-          pattern as the ALL/LIVE/UPCOMING/DONE row below it, so the two
-          toggles read as siblings. Replaced the older SpecTabs boxy
-          chips that didn't match the rest of the v3 dispatch-* family. */}
-      <motion.div variants={item} className="fhev-view-controls" style={{ padding: '0 var(--v3-gutter) 12px' }}>
-        <div
-          className="dispatch-state"
-          role="tablist"
-          aria-label="Calendar view"
-          style={{ marginLeft: 0, marginRight: 0 }}
-        >
+      {/* One row of controls: the view, and moving through the calendar. */}
+      <motion.div variants={item} className="fhev-view-controls">
+        <div className="dispatch-state" role="tablist" aria-label="Calendar view">
           {VIEWS.map((opt) => {
             const on = view === opt.value
             return (
@@ -474,26 +401,32 @@ export default function Schedule() {
             )
           })}
         </div>
+        <div className="fhev-nav" role="group" aria-label="Move through the calendar">
+          <button
+            type="button"
+            className="fhev-nav__btn"
+            onClick={() => view === 'month' ? shiftMonth(-1) : setCursor((d) => addDays(d, -7))}
+            aria-label={view === 'month' ? 'Previous month' : 'Previous week'}
+          >
+            <ChevronLeft size={18} aria-hidden="true" />
+          </button>
+          <button type="button" className="fhev-nav__btn fhev-nav__today" onClick={() => setCursor(startOfDay(new Date()))}>Today</button>
+          <button
+            type="button"
+            className="fhev-nav__btn"
+            onClick={() => view === 'month' ? shiftMonth(1) : setCursor((d) => addDays(d, 7))}
+            aria-label={view === 'month' ? 'Next month' : 'Next week'}
+          >
+            <ChevronRight size={18} aria-hidden="true" />
+          </button>
+        </div>
       </motion.div>
 
-      {/* Swipe-detector wraps the per-view body. Horizontal pointer drag
-          past 60 px shifts the cursor by 1 (left = next, right = prev),
-          giving phone users the same gesture they expect from native
-          calendar apps. Vertical scroll inside the body still works. */}
-      {/* DAY HEADER, "TUE, APR 28" eyebrow that titles the timeline */}
-      {view === 'day' && (
-        <motion.div variants={item} style={{ padding: '0 var(--v3-gutter) 8px' }}>
-          <Eyebrow>
-            {cursor.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}
-          </Eyebrow>
-        </motion.div>
-      )}
-
-      {/* TIMELINE, vertical time-block list. Matches mockup: each row
-          is a job block with time, name, sub, status pill, avatar group. */}
+      {/* The list. A sideways swipe past 60 px moves one day, week or
+          month, as calendar apps do; scrolling up and down still works. */}
       <SwipeShell onShift={shift}>
-        <motion.div variants={item} className="fhev-list" style={{ padding: '0 var(--v3-gutter) 24px' }}>
-          {loading && events == null && !eventsWaitingForSignal && <SkeletonList rows={5} card={false} />}
+        <motion.div variants={item} className="fhev-list">
+          {loading && events == null && !eventsWaitingForSignal && <VisitsLoading />}
           {eventsWaitingForSignal && (
             <DataErrorState
               title={`No signal. This ${view} is not saved on this phone yet.`}
@@ -533,12 +466,9 @@ export default function Schedule() {
             />
           )}
           {events != null && view === 'month' && (
-            // 5/17, month view was implemented in MonthView() but never
-            // exposed in the VIEWS toggle. Wiring it in gives the
-            // contractor the long-horizon planner audit flagged as
-            // missing. Range memo already returns a 6-week window so
-            // events outside the visible month still hydrate their
-            // day badges. Tapping a day jumps to that day in Day view.
+            // The range read covers the six weeks of the grid, so days of
+            // the months either side show their counts too. Tapping a day
+            // opens that day.
             <MonthView
               cursor={cursor}
               events={events}
@@ -548,10 +478,50 @@ export default function Schedule() {
         </motion.div>
       </SwipeShell>
 
+      {/* Under the visits: whether the weather suits the work right now,
+          and how busy the next week is. The stylesheet names the weather
+          tones good, ok and poor; the work window reports go, warn and
+          stop, so map them, and stay neutral until a forecast has loaded. */}
+      {(hasCoords || upcoming.length > 0) && (
+        <motion.div variants={item} className="fhev-context">
+          {hasCoords && (
+            <div className={`fh-weatherbar${weather?.current ? ` fh-weatherbar--${WEATHERBAR_TONE[windowRead.status] || 'neutral'}` : ''}`}>
+              <span className="fh-weatherbar__dot" aria-hidden="true" />
+              <span className="fh-weatherbar__label">{weather?.current ? windowRead.label : weatherFailed ? 'Forecast unavailable' : 'Loading forecast'}</span>
+              {windowRead.reasons.length > 0 && <span className="fh-weatherbar__reason">{windowRead.reasons.slice(0, 2).join(' · ')}</span>}
+            </div>
+          )}
+          {upcoming.length > 0 && <p className="fhev-context__upcoming">{upcoming.length} upcoming in next 7 days</p>}
+        </motion.div>
+      )}
+
       {mayPlan && <MobileUnscheduledJobs onSchedule={(job) => openNewEvent({ contactId: job.id, title: jobLabel(job) })} />}
       <ScreenCloser caption="Tap a day above to plan the week ahead." />
       <div style={{ margin: '0 20px' }}><WorkspaceHelp topic="schedule" /></div>
     </motion.div>
+  )
+}
+
+// The loading shape of the list: rows the size of a visit row, so the
+// list does not jump when the visits land.
+function VisitsLoading({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="fhev-skel" role="status" aria-live="polite" aria-busy="true">
+      <span className="fhc-vh">Loading visits</span>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="fhev-skel__row" aria-hidden="true">
+          <span className="fhev-skel__time">
+            <Skeleton width={48} height={14} />
+            <Skeleton width={40} height={12} />
+          </span>
+          <span className="fhev-skel__body">
+            <Skeleton width="56%" height={16} />
+            <Skeleton width="72%" height={12} />
+            <Skeleton width="44%" height={12} />
+          </span>
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -620,25 +590,16 @@ const iconBtnStyle = {
   WebkitTapHighlightColor: 'transparent'
 }
 
-// Smaller chevron button used in the month nav header. Same surface
-// system as iconBtnStyle but 36x36 so the row reads tighter.
-const chevBtnStyle = {
-  width: 44,
-  height: 44,
-  borderRadius: 10,
-  border: '1px solid var(--v3-border-strong)',
-  background: 'var(--v3-surface)',
-  color: 'var(--v3-text)',
-  display: 'grid',
-  placeItems: 'center',
-  cursor: 'pointer',
-  WebkitTapHighlightColor: 'transparent'
-}
+// A day needs its status filter only when it holds more visits than fit
+// on one screen. On a quieter day each row already says its status, and
+// the space goes to the visits (craft-phone-3).
+const FILTER_FROM = 5
 
 function DayView({ events, now, nextId, onOpen, canOpen, onAdd }: any) {
-  // Per-status counts, drive the All/Live/Upcoming/Done toggle badges
-  // and let the filter persist even when zero of a bucket exists today.
-  const [stateFilter, setStateFilter] = useState('all')
+  const [picked, setPicked] = useState('all')
+  const showFilter = events.length >= FILTER_FROM
+  // A filter that is not on screen is not applied.
+  const stateFilter = showFilter ? picked : 'all'
 
   const counts = useMemo(() => {
     const c = { all: events.length, live: 0, upcoming: 0, done: 0 }
@@ -663,29 +624,28 @@ function DayView({ events, now, nextId, onOpen, canOpen, onAdd }: any) {
 
   return (
     <>
-      {/* DISPATCH STATE TOGGLE, All / Live / Upcoming / Done. Always
-          visible (even on empty days) so the operator immediately sees
-          the state taxonomy and can filter live work. Ported from the
-          v3 design's dispatch-state pattern. */}
-      <div className="dispatch-state" role="tablist" aria-label="Filter schedule by status">
-        {[
-          { id: 'all',      label: 'All',      count: counts.all },
-          { id: 'live',     label: 'Live',     count: counts.live },
-          { id: 'upcoming', label: 'Upcoming', count: counts.upcoming },
-          { id: 'done',     label: 'Done',     count: counts.done }
-        ].map((opt) => (
-          <button
-            key={opt.id}
-            type="button"
-            role="tab"
-            aria-selected={stateFilter === opt.id}
-            className={`dispatch-state__opt${stateFilter === opt.id ? ' is-on' : ''}`}
-            onClick={() => { hapticTap(); setStateFilter(opt.id) }}
-          >
-            {opt.label} <b>{opt.count}</b>
-          </button>
-        ))}
-      </div>
+      {/* All, Live, Upcoming, Done, with a count each. */}
+      {showFilter && (
+        <div className="dispatch-state" role="tablist" aria-label="Filter schedule by status">
+          {[
+            { id: 'all',      label: 'All',      count: counts.all },
+            { id: 'live',     label: 'Live',     count: counts.live },
+            { id: 'upcoming', label: 'Upcoming', count: counts.upcoming },
+            { id: 'done',     label: 'Done',     count: counts.done }
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              role="tab"
+              aria-selected={stateFilter === opt.id}
+              className={`dispatch-state__opt${stateFilter === opt.id ? ' is-on' : ''}`}
+              onClick={() => { hapticTap(); setPicked(opt.id) }}
+            >
+              {opt.label} <b>{opt.count}</b>
+            </button>
+          ))}
+        </div>
+      )}
 
       {filtered.length === 0 ? (
         events.length === 0 ? (
@@ -697,17 +657,7 @@ function DayView({ events, now, nextId, onOpen, canOpen, onAdd }: any) {
           />
         ) : (
           // Filtered-empty (events exist, just none in this bucket).
-          <div style={{
-            margin: '0 20px',
-            padding: '24px',
-            borderRadius: 10,
-            border: '1px dashed var(--v3-border-strong)',
-            color: 'var(--v3-text-muted)',
-            fontFamily: 'var(--font-body)', fontSize: 14,
-            textAlign: 'center'
-          }}>
-            Nothing in <strong style={{ color: 'var(--v3-text)' }}>{stateFilter}</strong> for this day.
-          </div>
+          <p className="fhev-none">Nothing in <strong>{stateFilter}</strong> for this day.</p>
         )
       ) : (
         <ul className="fh-timeline fhev-day" aria-label="Daily agenda">

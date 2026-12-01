@@ -68,9 +68,53 @@
 .fhev-preview { padding: 12px 16px; margin: 12px 0; background: var(--fh-tray); border-radius: 12px; color: var(--fh-ink-2); }
 .fhev-preview ol { padding-left: 20px; max-height: 240px; overflow-y: auto; }
 .fhev-preview li { padding: 4px 0; }
-.dispatch-strip.fhev-week-strip { display: grid; grid-template-columns: repeat(7, minmax(44px, 1fr)); gap: 4px; padding: 0 16px; overflow-x: auto; }
-.fhev-week-strip .dispatch-day { width: 100%; min-width: 0; }
-.fhev-unscheduled { margin: 0 var(--v3-gutter) 20px; padding: 20px 0; border-top: 1px solid var(--fh-hairline); background: transparent; }
+
+/* ---- The phone Schedule (craft-phone-3): visits come before controls.
+   A title row with the range it shows, the week, one row of controls,
+   then the list. Nothing above the list changes height when data lands
+   (states-15). ---- */
+.fhev-head { padding: 8px var(--fh-gutter) 0; }
+.fhev-head__text { min-width: 0; }
+.v3-screen--schedule .fhs-screen-head h1 { margin: 0; font-family: var(--font-display); font-size: 30px; line-height: 30px; letter-spacing: 0; color: var(--fh-ink); }
+.fhev-head__meta { margin: 0; min-height: 16px; font-family: var(--fh-font-body); font-size: 13px; line-height: 16px; font-weight: 500; color: var(--fh-ink-2); font-variant-numeric: tabular-nums; }
+
+/* The week: seven cells of one height, with room held for the day's high. */
+.dispatch-strip.fhev-week-strip { display: grid; grid-template-columns: repeat(7, minmax(44px, 1fr)); gap: 4px; margin: 8px 0 0; padding: 0 16px; overflow-x: auto; }
+.fhev-week-strip .dispatch-day { width: 100%; min-width: 0; height: 60px; padding: 4px 0; gap: 0; justify-content: center; }
+.fhev-week-strip .dispatch-day__dow { line-height: 14px; }
+.fhev-week-strip .dispatch-day__num { line-height: 24px; }
+.dispatch-day__temp { display: inline-flex; align-items: center; gap: 4px; min-height: 14px; font-family: var(--fh-font-body); font-size: 12px; line-height: 14px; font-weight: 600; color: var(--fh-ink-3); font-variant-numeric: tabular-nums; }
+.dispatch-day.is-today .dispatch-day__temp { color: var(--v3-on-primary); }
+.fhev-week-strip .dispatch-day__pip { margin-top: 0; }
+
+/* Day, Week, Month on the left; back, Today and forward on the right. */
+.fhev-view-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px var(--fh-gutter) 0; }
+.fhev-view-controls .dispatch-state,
+.fhev-list .dispatch-state { margin: 0; padding: 0; max-width: 100%; }
+.fhev-list .dispatch-state { margin: 4px 0; }
+/* Narrower labels, so both groups share one row from 360 px up. */
+.fhev-view-controls .dispatch-state__opt { padding: 8px; justify-content: center; }
+.fhev-nav { display: inline-flex; margin-left: auto; border: 1px solid var(--v3-border); border-radius: 10px; background: var(--v3-surface); overflow: hidden; }
+.fhev-nav__btn { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; height: 44px; margin: 0; padding: 0; border: 0; background: transparent; color: var(--fh-ink); font-family: var(--fh-font-body); font-size: 14px; line-height: 18px; font-weight: 600; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.fhev-nav__btn + .fhev-nav__btn { border-left: 1px solid var(--v3-border); }
+.fhev-nav__today { padding: 0 12px; }
+.fhev-nav__btn:active { background: color-mix(in srgb, var(--fh-ink) 8%, transparent); }
+.fhev-nav__btn:focus-visible { outline-offset: -2px; }
+
+/* The list, and its loading shape: rows the size of a visit row. */
+.fhev-list { padding: 4px var(--fh-gutter) 24px; }
+.fhev-none { margin: 0; padding: 24px 0; text-align: center; font-family: var(--fh-font-body); font-size: 14px; line-height: 20px; color: var(--fh-ink-2); }
+.fhev-none strong { color: var(--fh-ink); }
+.fhev-skel__row { display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: 12px; min-height: 64px; padding: 12px 0; }
+.fhev-skel__row + .fhev-skel__row { border-top: 1px solid var(--fh-hairline); }
+.fhev-skel__time { display: grid; justify-items: end; align-content: start; gap: 8px; padding-top: 4px; }
+.fhev-skel__body { display: grid; align-content: start; gap: 8px; padding: 4px 0 0 12px; }
+
+/* Under the list: the weather for the work, and the week ahead. */
+.fhev-context { padding: 0 var(--fh-gutter) 8px; }
+.fhev-context__upcoming { margin: 8px 0 0; font-family: var(--fh-font-body); font-size: 13px; line-height: 16px; color: var(--fh-ink-3); }
+
+.fhev-unscheduled { margin: 0 var(--fh-gutter) 20px; padding: 20px 0; border-top: 1px solid var(--fh-hairline); background: transparent; }
 .fhev-unscheduled h2 { font-size: 18px; margin: 0 0 12px; }
 .fhev-unscheduled summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--fh-ink); }
 .fhev-unscheduled ul { list-style: none; padding: 0; margin: 0; }
@@ -95,10 +139,6 @@
 .fhev-crew__error li { margin: 8px 0; font-size: 14px; overflow-wrap: anywhere; }
 
 /* A week is an agenda on narrow screens; no text is squeezed into date cells. */
-.fhev-range { padding: 12px 20px; }
-.fhev-range__nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.fhev-range__arrows { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; flex: 1 1 230px; }
-.fhev-range__nav > button { min-height: 44px; margin-left: auto; }
 .fhev-agenda { display: grid; gap: 8px; }
 .fhev-agenda__day { min-width: 0; border-top: 1px solid var(--fh-hairline); }
 .fhev-agenda__date { width: 100%; min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: transparent; border: 0; padding: 12px 0; color: var(--fh-ink); font: 600 15px/1.4 var(--fh-font-body); text-align: left; cursor: pointer; }
@@ -107,11 +147,8 @@
 .fhev-agenda button:focus-visible { outline: 2px solid var(--fh-gold-ink); outline-offset: 3px; }
 .fhev-empty-day { padding: 24px 0; }
 
-.fhev-view-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.fhev-view-controls > button { min-height: 44px; }
-.fh-app--glass .v3-screen--schedule .fh-weatherbar { padding: 8px 0; border: 0; border-bottom: 1px solid var(--fh-hairline); border-radius: 0; background: transparent; box-shadow: none; }
+.fh-app--glass .v3-screen--schedule .fh-weatherbar { padding: 12px 0; border: 0; border-top: 1px solid var(--fh-hairline); border-radius: 0; background: transparent; box-shadow: none; }
 .fh-app--glass .v3-screen--schedule .dispatch-day { box-shadow: none; border-radius: var(--fh-r-control); }
-.fh-app--glass .v3-screen--schedule .fhs-screen-head h1 { font-size: 30px !important; }
 
 .fh-app--glass .v3-screen--schedule .fh-weatherbar__dot { box-shadow: none; }
 /* The 44 px minimum replaces the flex default of the label's own width,

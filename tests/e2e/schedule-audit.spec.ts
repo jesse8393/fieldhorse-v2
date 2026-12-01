@@ -302,10 +302,16 @@ test('a failed timesheets read shows plain words and no empty line', async ({ co
 
 // A11Y-04: the status counts beside All, Live, Upcoming and Done read as
 // text (4.5 to 1), never dimmed with opacity, by day and at night.
+// craft-phone-3: the filter shows on a day with five visits or more, so
+// the day is seeded with five.
 for (const mode of ['day', 'night'] as const) {
   test(`the day's status counts are readable in ${mode} mode`, async ({ context, page, isMobile }) => {
     test.skip(!isMobile, 'Phone Day view')
-    await signIn(context, { mode })
+    await signIn(context, { mode, tables: { fh_schedule: Array.from({ length: 5 }, (_, i) => ({
+      id: `count-${i}`, user_id: USER.id, org_id: 'org-1', contact_id: null, title: `Stop ${i + 1}`,
+      start_at: `2026-10-31T${14 + i}:00:00Z`, end_at: `2026-10-31T${14 + i}:30:00Z`,
+      status: 'scheduled', assigned_to: null, assigned_user_ids: []
+    })) } })
     await page.clock.setFixedTime(new Date('2026-10-31T13:00:00Z'))
     await page.goto('/schedule?d=2026-10-31')
     await page.getByRole('tab', { name: 'Day', exact: true }).click()
