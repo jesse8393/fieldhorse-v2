@@ -14,7 +14,6 @@
   width: 100%;
   max-width: 640px;
   margin-inline: auto;
-  padding-bottom: 24px;
 }
 
 /* ---- Title row: back and the title ---- */
@@ -260,13 +259,52 @@
   color: var(--fh-danger-ink);
 }
 
-/* ---- The one gold button ---- */
+/* ---- The one gold button, in a bar that stays in view ----
+   On a phone the bar sticks above the dock, at the height where the page
+   itself ends (the shell pads the page by the dock's height and 32 px), so
+   Save sits in the same place while the form scrolls and when it stops.
+   With the keyboard up CreateShell lifts the bar to sit on the keyboard.
+   Everything under the bar is covered down to the bottom of the screen,
+   so no field shows between Save and the dock; a short fade above it
+   lets the fields pass behind. */
 .fhnew-save {
-  padding: 16px var(--fh-gutter) 0;
+  position: sticky;
+  bottom: calc(var(--fh-mobile-dock-height) + 32px);
+  z-index: 2;
+  margin-top: 16px;
+  padding: 8px var(--fh-gutter) 0;
+  background: var(--fh-plaster);
+}
+
+.fhnew-save::before,
+.fhnew-save::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+
+.fhnew-save::before {
+  bottom: 100%;
+  height: 16px;
+  background: linear-gradient(180deg, transparent, var(--fh-plaster));
+  pointer-events: none;
+}
+
+.fhnew-save::after {
+  top: 100%;
+  height: calc(var(--fh-mobile-dock-height) + 32px);
+  background: var(--fh-plaster);
 }
 
 .fhnew-save .fhc-btn {
   width: 100%;
+}
+
+/* The mobile site's install banner floats at the height of the Save bar.
+   It waits while a form is open and comes back on the next screen. */
+body:has(form.fhnew) [role="region"][aria-label="Install Fieldhorse"] {
+  display: none !important;
 }
 
 .fhnew-select { appearance: auto; -webkit-appearance: auto; margin-bottom: 12px; }
@@ -275,8 +313,15 @@
 
 /* ---- Desktop: one column, like the phone, in the shell ---- */
 @media (min-width: 900px) {
-  .fhnew {
-    padding-bottom: 32px;
+  /* No dock here. The bar sticks 64 px above the bottom of the window,
+     which is where the shell's own padding ends the page, so it does not
+     move when the form reaches its end. */
+  .fhnew-save {
+    bottom: 64px;
+  }
+
+  .fhnew-save::after {
+    height: 64px;
   }
 
   .fhnew-head {

@@ -15,6 +15,7 @@ import { ChevronLeft } from 'lucide-react'
 import { Button, IconButton } from '../../components/fh'
 import { hapticTap } from '../../lib/haptics.ts'
 import { clearDraft, readDraft, writeDraft } from '../../lib/drafts.ts'
+import { useKeyboardInset, useKeyboardOpen } from '../../lib/useKeyboardOpen.ts'
 import { fieldAfterReturn, labelReturnKey, touchKeyboard } from './returnKey.ts'
 import './new.css'
 
@@ -90,7 +91,38 @@ export default function CreateShell({ title, saveLabel, saving = false, saveDisa
   const navigate = useNavigate()
   const titleRef = useRef<HTMLHeadingElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
+  const saveRef = useRef<HTMLDivElement>(null)
   const [submitAttempt, setSubmitAttempt] = useState(0)
+  // Save is a bar that stays in view (new.css). With a phone keyboard up it
+  // rides above the keyboard instead of staying at the dock's height, which
+  // would leave it underneath, and the form gains room below so its last
+  // fields can still be scrolled up clear of the bar.
+  const keyboardOpen = useKeyboardOpen()
+  const keyboardInset = useKeyboardInset()
+  // The bar never covers the field being typed in: when focus lands on a
+  // field behind it, or the keyboard lifts the bar onto one, the page
+  // moves up by what is hidden.
+  useEffect(() => {
+    const form = formRef.current
+    if (!form) return
+    let frame = 0
+    function clearOfBar() {
+      const field = document.activeElement
+      const bar = saveRef.current
+      if (!bar || !form || !(field instanceof HTMLElement) || !form.contains(field) || bar.contains(field)) return
+      if (!field.matches('input, textarea, select')) return
+      // Every field comes before the bar, so one whose end is not above
+      // the bar's top is behind it. 20 px keeps the focus ring out of the
+      // bar's fade.
+      const hidden = field.getBoundingClientRect().bottom + 20 - bar.getBoundingClientRect().top
+      if (hidden > 0) window.scrollBy({ top: hidden, behavior: 'instant' })
+    }
+    // After the browser has brought the field into view itself.
+    const later = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(clearOfBar) }
+    later()
+    form.addEventListener('focusin', later)
+    return () => { cancelAnimationFrame(frame); form.removeEventListener('focusin', later) }
+  }, [keyboardOpen, keyboardInset])
   // The heading takes focus only when no field asked for it: a screen's
   // autoFocus field (the name on New lead) keeps it, so typing starts at
   // once (S20).
@@ -143,6 +175,7 @@ export default function CreateShell({ title, saveLabel, saving = false, saveDisa
       onKeyDown={onKeyDown}
       onFocus={(e) => labelReturnKey(e.target)}
       onInput={() => labelReturnKey(document.activeElement)}
+      style={keyboardOpen ? { paddingBottom: '50vh' } : undefined}
       noValidate
     >
       <header className="fhnew-head">
@@ -153,7 +186,7 @@ export default function CreateShell({ title, saveLabel, saving = false, saveDisa
         {children}
       </div>
       {error && <p className="fhnew-error" role="alert" tabIndex={-1}>{error}</p>}
-      <div className="fhnew-save">
+      <div ref={saveRef} className="fhnew-save" style={keyboardOpen ? { bottom: keyboardInset + 8 } : undefined}>
         <Button type="submit" variant="primary" size="lg" loading={saving} disabled={saveDisabled}>{saveLabel}</Button>
       </div>
     </form>

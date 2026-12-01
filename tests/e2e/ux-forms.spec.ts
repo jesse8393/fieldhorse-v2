@@ -228,3 +228,155 @@ test.describe('create forms on a wide screen', () => {
     }
   })
 })
+
+// forms-5 and flows-sales-20: Save was at the end of the form, under the
+// dock when New lead opened and under the keyboard while typing. It is a
+// bar now that stays above the dock and rides above the keyboard.
+
+/** Where Save sits against the screen, the dock and whatever is painted over it. */
+function saveInView(page: Page) {
+  return page.evaluate(() => {
+    const save = document.querySelector<HTMLElement>('form.fhnew button[type=submit]')!
+    const r = save.getBoundingClientRect()
+    const dock = document.querySelector('.fhs-dock:not(.is-hidden)')?.getBoundingClientRect()
+    // The plaster fade the shell paints over the page above the dock.
+    const fade = parseFloat(getComputedStyle(document.body, '::after').height) || 0
+    const x = r.left + r.width / 2
+    const hit = (y: number) => y >= 0 && y < window.innerHeight && save.contains(document.elementFromPoint(x, y))
+    return {
+      top: Math.round(r.top),
+      bottom: Math.round(r.bottom),
+      height: Math.round(r.height),
+      dockTop: dock ? Math.round(dock.top) : null,
+      fadeTop: Math.round(window.innerHeight - fade),
+      screen: window.innerHeight,
+      clear: hit(r.top + 2) && hit(r.top + r.height / 2) && hit(r.bottom - 2)
+    }
+  })
+}
+
+// A phone keyboard, as iOS Safari and Chrome on Android draw it: the page
+// keeps its height and only the visual viewport shrinks, to about 55
+// percent of the screen (the same way tests/e2e/mobile-ui-ux.spec.ts does).
+async function keyboardUp(page: Page) {
+  const height = page.viewportSize()!.height
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: height / Math.round(height * 0.55) })
+  await page.waitForTimeout(400)
+  await page.evaluate(() => {
+    const el = document.activeElement as HTMLElement
+    const vv = window.visualViewport!
+    const r = el.getBoundingClientRect()
+    if (r.top < vv.offsetTop || r.bottom > vv.offsetTop + vv.height) el.scrollIntoView({ block: 'center', inline: 'nearest' })
+  })
+  await page.waitForTimeout(400)
+}
+
+test.describe('Save stays in view on a phone', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone layout')
+
+  for (const [width, height] of [[390, 844], [375, 667]] as const) {
+    test(`Save is on screen above the dock when a create form opens at ${width}x${height}`, async ({ context, page }) => {
+      await signIn(context)
+      await page.setViewportSize({ width, height })
+      for (const [path, heading] of CREATE_SCREENS) {
+        await open(page, path, heading)
+        await page.waitForTimeout(300)
+        const at = await saveInView(page)
+        expect(at.dockTop, `${path}: the dock is showing`).not.toBeNull()
+        expect(at.bottom, `${path}: ${JSON.stringify(at)}`).toBeLessThanOrEqual(at.dockTop!)
+        expect(at.bottom, `${path}: Save is not washed out by the dock's fade, ${JSON.stringify(at)}`).toBeLessThanOrEqual(at.fadeTop)
+        expect(at.top, path).toBeGreaterThan(0)
+        expect(at.height, path).toBe(56)
+        expect(at.clear, `${path}: nothing is painted over Save, ${JSON.stringify(at)}`).toBe(true)
+      }
+    })
+  }
+
+  test('Save stays put as a long form scrolls, and rests at the end of the form', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 375, height: 667 })
+    await open(page, '/leads/new', 'New lead')
+    const first = await saveInView(page)
+    await page.evaluate(() => window.scrollBy(0, 120))
+    await page.waitForTimeout(200)
+    const scrolled = await saveInView(page)
+    expect(scrolled.clear).toBe(true)
+    expect(scrolled.top).toBe(first.top)
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await page.waitForTimeout(200)
+    const end = await saveInView(page)
+    expect(end.clear).toBe(true)
+    expect(end.bottom).toBeLessThanOrEqual(end.dockTop!)
+    // The last field is not left under the bar.
+    const source = await page.getByLabel(/^Source/).evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
+    expect(source).toBeLessThanOrEqual(end.top)
+  })
+
+  test('Save rides above the keyboard, clear of the field being typed in', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, '/leads/new', 'New lead')
+    await page.waitForTimeout(300)
+    for (const label of [/^Name/, 'Phone', 'Email', 'Address', 'What they need', 'Notes']) {
+      const field = typeof label === 'string' ? page.getByLabel(label) : page.getByRole('combobox', { name: label })
+      await field.click()
+      await keyboardUp(page)
+      const at = await page.evaluate(() => {
+        const vv = window.visualViewport!
+        const save = document.querySelector('form.fhnew button[type=submit]')!.getBoundingClientRect()
+        const field = document.activeElement!.getBoundingClientRect()
+        return {
+          visibleTop: Math.round(vv.offsetTop), visibleBottom: Math.round(vv.offsetTop + vv.height),
+          saveTop: Math.round(save.top), saveBottom: Math.round(save.bottom),
+          fieldTop: Math.round(field.top), fieldBottom: Math.round(field.bottom)
+        }
+      })
+      const name = String(label)
+      expect(at.saveBottom, `${name}: Save above the keyboard, ${JSON.stringify(at)}`).toBeLessThanOrEqual(at.visibleBottom)
+      expect(at.saveTop, `${name}: Save on screen, ${JSON.stringify(at)}`).toBeGreaterThanOrEqual(at.visibleTop)
+      expect(at.fieldBottom, `${name}: the field is above Save, ${JSON.stringify(at)}`).toBeLessThanOrEqual(at.saveTop)
+      expect(at.fieldTop, `${name}: the field is on screen, ${JSON.stringify(at)}`).toBeGreaterThanOrEqual(at.visibleTop)
+      const cdp = await page.context().newCDPSession(page)
+      await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 })
+      await page.waitForTimeout(200)
+    }
+  })
+
+  test('the install banner on the mobile site never covers Save', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, '/leads/new', 'New lead')
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeinstallprompt')))
+    await page.waitForTimeout(400)
+    expect((await saveInView(page)).clear).toBe(true)
+    // The banner is still offered on the screens that are not forms.
+    await open(page, '/new', 'New')
+    await page.evaluate(() => window.dispatchEvent(new Event('beforeinstallprompt')))
+    await expect(page.getByRole('region', { name: 'Install Fieldhorse' })).toBeVisible()
+  })
+
+  test('Save in the bar saves the lead', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 375, height: 667 })
+    await open(page, '/leads/new', 'New lead')
+    await page.getByRole('combobox', { name: /^Name/ }).fill('Mike Salas')
+    await page.getByRole('button', { name: 'Save lead' }).tap()
+    await expect(page).toHaveURL(/\/leads\/l-lead1$/, { timeout: 30_000 })
+  })
+})
+
+test('on a short laptop window Save is on screen when a create form opens, and does not move at the end', async ({ context, page, isMobile }) => {
+  test.skip(isMobile, 'Desktop width')
+  await signIn(context)
+  await page.setViewportSize({ width: 1366, height: 768 })
+  for (const [path, heading] of [['/leads/new', 'New lead'], ['/schedule/new', 'Add event']] as const) {
+    await open(page, path, heading)
+    const first = await saveInView(page)
+    expect(first.bottom, `${path}: ${JSON.stringify(first)}`).toBeLessThanOrEqual(first.screen)
+    expect(first.clear, path).toBe(true)
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await page.waitForTimeout(200)
+    expect((await saveInView(page)).top, path).toBe(first.top)
+  }
+})
