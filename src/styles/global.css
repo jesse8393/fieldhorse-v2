@@ -4866,6 +4866,9 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   .fh-build-page[data-build-screen="Team"] :is(.fh-build-card, .fh-build-focus) {
     padding-inline: 0;
   }
+  .fh-app--glass .fh-build-page[data-build-screen="Team"] .fh-build-card {
+    background: transparent;
+  }
 }
 
 .fh-build-table__head.is-team {
@@ -5123,6 +5126,11 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   }
   .fh-build-page[data-build-screen="Timesheets"] :is(.fh-build-card, .fh-build-focus) {
     padding-inline: 0;
+  }
+  /* With no side padding the list sits on the page, not on a paper card
+     whose edge the text would touch. */
+  .fh-app--glass .fh-build-page[data-build-screen="Timesheets"] .fh-build-card {
+    background: transparent;
   }
 }
 
