@@ -5,6 +5,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
 import { nothingRunsOffTheSide } from './helpers/overflow.ts'
+import { contrastOf } from './helpers/contrast.ts'
 
 const isPhone = (project: string) => project.startsWith('mobile')
 
@@ -234,4 +235,38 @@ test.describe('states-8: Timesheets shows no numbers it has not read', () => {
     await expect(page.getByText(/2 punches waiting/)).toBeVisible()
     await expect(page.getByText(/Could not load timesheets/)).toHaveCount(0)
   })
+})
+
+// a11y-12 and a11y-m2: in Night the selected Timesheets window and the
+// selected filter on Activity and Partners were #222 on copper, 2.68 to 1.
+test.describe('a11y-12 and a11y-m2: the selected choice can be read on copper', () => {
+  for (const mode of ['night', 'day'] as const) {
+    test(`the Timesheets window in ${mode}`, async ({ context, page }) => {
+      await signIn(context, { mode })
+      await serveTimesheets(context, [PENDING])
+      await page.goto('/timesheets')
+      const selected = page.locator('.fh-build-view-toggle .is-active')
+      await expect(selected).toBeVisible({ timeout: 30_000 })
+      expect(await contrastOf(selected), 'All pending, selected').toBeGreaterThanOrEqual(4.5)
+      await page.getByRole('button', { name: 'This week' }).click()
+      await expect(selected).toHaveText('This week')
+      expect(await contrastOf(selected), 'This week, selected').toBeGreaterThanOrEqual(4.5)
+      // The one that is not selected reads too.
+      expect(await contrastOf(page.getByRole('button', { name: 'All pending' }))).toBeGreaterThanOrEqual(4.5)
+    })
+
+    test(`the selected filter on Activity and Partners in ${mode}`, async ({ context, page }, testInfo) => {
+      test.skip(isPhone(testInfo.project.name), 'the desktop filter pills')
+      await signIn(context, { mode })
+      await page.setViewportSize({ width: 1440, height: 900 })
+      for (const path of ['/activity', '/partners']) {
+        await page.goto(path)
+        const selected = page.locator('.fh-build-pill.is-active').first()
+        await expect(selected).toBeVisible({ timeout: 30_000 })
+        expect(await contrastOf(selected), `${path}: the selected filter`).toBeGreaterThanOrEqual(4.5)
+        const count = selected.locator('.fh-build-pill__count')
+        if (await count.count()) expect(await contrastOf(count.first()), `${path}: the count in the selected filter`).toBeGreaterThanOrEqual(4.5)
+      }
+    })
+  }
 })

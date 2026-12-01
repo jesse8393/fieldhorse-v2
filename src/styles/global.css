@@ -3237,7 +3237,7 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
     gap: 8px;
     padding: 0 16px;
     background: var(--v3-primary, #C9963A);
-    color: var(--v3-surface);
+    color: var(--v3-on-primary);
     font-size: 12px;
     font-weight: 800;
   }
@@ -3638,7 +3638,7 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
 
   .fh-build-view-toggle button.is-active {
     background: var(--v3-primary, #C9963A);
-    color: var(--v3-surface);
+    color: var(--v3-on-primary);
   }
 
   /* Filter pills row */
@@ -3673,7 +3673,7 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   .fh-build-pill.is-active {
     background: var(--v3-primary, #C9963A);
     border-color: var(--v3-primary, #C9963A);
-    color: var(--v3-surface);
+    color: var(--v3-on-primary);
   }
 
   /* Counts read as text (4.5 to 1): a quieter ink, never opacity. */
@@ -3923,7 +3923,7 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   }
   .fh-build-primary-btn {
     background: var(--v3-primary, #C9963A);
-    color: var(--v3-surface);
+    color: var(--v3-on-primary);
     border: 0;
   }
   .fh-build-primary-btn:hover:not(:disabled) {
@@ -4063,7 +4063,7 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   }
   .fh-build-mic-btn.is-on {
     background: var(--v3-primary, #C9963A);
-    color: var(--v3-surface);
+    color: var(--v3-on-primary);
     border-color: var(--v3-primary, #C9963A);
   }
 
@@ -4421,7 +4421,7 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
 
   .fh-build-icon-btn.is-on {
     background: var(--v3-primary, #C9963A);
-    color: var(--v3-surface);
+    color: var(--v3-on-primary);
     border-color: var(--v3-primary, #C9963A);
   }
 
@@ -5432,7 +5432,7 @@ select[style*="outline"]:focus-visible,
 
 .fh-build-primary-btn {
   background: var(--v3-primary, #C9963A);
-  color: var(--v3-surface);
+  color: var(--v3-on-primary);
   border: 0;
   border-radius: 10px;
   height: 40px;
