@@ -7,7 +7,13 @@
  * choice chips, the job list and the save band.
  */
 
+/* One column, 640 px at most and centred, at every width. The width is
+   set, not left to the content: the shell's main column is a flex column,
+   and a flex item with auto side margins shrinks to its longest word. */
 .fhnew {
+  width: 100%;
+  max-width: 640px;
+  margin-inline: auto;
   padding-bottom: 24px;
 }
 
@@ -270,8 +276,6 @@
 /* ---- Desktop: one column, like the phone, in the shell ---- */
 @media (min-width: 900px) {
   .fhnew {
-    max-width: 640px;
-    margin-inline: auto;
     padding-bottom: 32px;
   }
 

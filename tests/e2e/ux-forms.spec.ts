@@ -157,3 +157,74 @@ test('Enter on a desktop keyboard still saves the form', async ({ context, page,
   await page.getByLabel('Name').press('Enter')
   await expect.poll(() => sent).toEqual(['POST fh_subs'])
 })
+
+// forms-2 and craft-wide-1: on a desktop and an iPad the create forms shrank
+// to the width of their longest word (230 px fields on New lead) and every
+// form had its own width. They are one 640 px column now, on every screen.
+const CREATE_SCREENS = [
+  ['/leads/new', 'New lead'],
+  ['/clients/new', 'New client'],
+  ['/quotes/new', 'New quote'],
+  ['/jobs/new', 'New job'],
+  ['/invoices/new', 'New invoice'],
+  ['/miles/new', 'Log miles'],
+  ['/subs/new', 'New sub'],
+  ['/schedule/new', 'Add event']
+] as const
+
+test.describe('create forms on a wide screen', () => {
+  test.skip(({ isMobile }) => isMobile, 'Desktop and iPad widths')
+
+  function measure(page: Page) {
+    return page.evaluate(() => {
+      const form = document.querySelector('form.fhnew')!.getBoundingClientRect()
+      const main = document.querySelector('#fh-main')!.getBoundingClientRect()
+      const field = document.querySelector('form.fhnew .fhc-field__control')!.getBoundingClientRect()
+      const save = document.querySelector('form.fhnew button[type=submit]')!.getBoundingClientRect()
+      return {
+        form: Math.round(form.width),
+        field: Math.round(field.width),
+        save: Math.round(save.width),
+        offCentre: Math.abs(Math.round(form.left + form.width / 2 - (main.left + main.width / 2)))
+      }
+    })
+  }
+
+  for (const [width, height] of [[1440, 900], [1180, 820], [1024, 1366], [900, 800]] as const) {
+    test(`every create form is the same 640 px column at ${width}x${height}`, async ({ context, page }) => {
+      await signIn(context)
+      await page.setViewportSize({ width, height })
+      for (const [path, heading] of CREATE_SCREENS) {
+        await open(page, path, heading)
+        const m = await measure(page)
+        expect(m, path).toEqual({ form: 640, field: 584, save: 584, offCentre: expect.any(Number) })
+        expect(m.offCentre, `${path} is centred`).toBeLessThanOrEqual(2)
+      }
+    })
+  }
+
+  test('on an iPad held upright the column stops at 640 px instead of running edge to edge', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 820, height: 1180 })
+    for (const [path, heading] of CREATE_SCREENS) {
+      await open(page, path, heading)
+      const m = await measure(page)
+      expect(m.form, path).toBe(640)
+      expect(m.offCentre, `${path} is centred`).toBeLessThanOrEqual(2)
+    }
+  })
+
+  test('a full address and a full sentence fit in their fields on New lead', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await open(page, '/leads/new', 'New lead')
+    const address = page.getByLabel('Address')
+    await address.fill('1408 Willow Bend Dr, Broken Arrow, OK 74012')
+    const need = page.getByLabel('What they need')
+    await need.fill('Tear out the cracked driveway and repour with rebar')
+    for (const field of [address, need]) {
+      const { clientWidth, scrollWidth } = await field.evaluate((el) => ({ clientWidth: el.clientWidth, scrollWidth: el.scrollWidth }))
+      expect(scrollWidth).toBeLessThanOrEqual(clientWidth)
+    }
+  })
+})
