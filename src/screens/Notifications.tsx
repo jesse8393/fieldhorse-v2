@@ -34,6 +34,7 @@ import {
 import { countNoun } from '../lib/format.ts'
 import { hapticTap } from '../lib/haptics.ts'
 import { toastError } from '../lib/toast.ts'
+import { useRefreshOnReturn } from '../lib/refreshOnReturn.ts'
 import { fetchOpenReminders, groupRemindersByClient, type OpenReminder, type ReminderGroup } from '../lib/reminders.ts'
 import RemindersSection from './notifications/RemindersSection.tsx'
 import './notifications/notifications.css'
@@ -130,6 +131,12 @@ export default function Notifications() {
   }, [user])
 
   useEffect(() => { void load(true) }, [load])
+
+  // Back from the pocket: read the list again, as the bell does, so the two
+  // agree (the realtime socket below has usually gone by then). Quietly:
+  // what is on screen stays until the new rows land. A screen that failed
+  // to load tries again in full.
+  useRefreshOnReturn(() => { void load(status === 'failed') })
 
   // Real time: any change to this inbox refreshes the list, as the bell did.
   useEffect(() => {

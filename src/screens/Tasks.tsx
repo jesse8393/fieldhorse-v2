@@ -29,6 +29,7 @@ import { toastError, toastSuccess, toastUndo } from '../lib/toast.ts'
 import { Button } from '../ui/index.ts'
 import './tasks.css'
 import { plainError } from '../lib/serviceErrors.ts'
+import { useRefreshOnReturn } from '../lib/refreshOnReturn.ts'
 
 type TaskRow = {
   id: string
@@ -120,11 +121,16 @@ export default function Tasks() {
     else newTaskRef.current?.focus()
   }, [composerOpen, loading, error])
 
-  const load = useCallback(async () => {
+  // `quiet` reads again without the loading line: what is on screen stays
+  // until the new rows land, and a failed quiet read changes nothing.
+  const load = useCallback(async (quiet?: unknown) => {
     if (!user?.id || memLoading || !canSeeAllJobs) return
+    const silent = quiet === true
     const revision = ++loadRevision.current
-    setLoading(true)
-    setError(null)
+    if (!silent) {
+      setLoading(true)
+      setError(null)
+    }
     try {
       const [list, membersRes, activeJobs] = await Promise.all([
         fetchAllRows<TaskRow>((from, to) => scoped(supabase.from('fh_job_todos')
@@ -148,11 +154,15 @@ export default function Tasks() {
       setJobNames(jobNames)
       setAllJobs(activeJobs.map(job => ({ id: job.id, name: job.job_title || job.name || 'Untitled job' })))
     } catch (error: any) {
-      if (revision === loadRevision.current) setError(plainError(error, 'Could not load tasks.'))
+      if (revision === loadRevision.current && !silent) setError(plainError(error, 'Could not load tasks.'))
     } finally {
-      if (revision === loadRevision.current) setLoading(false)
+      if (revision === loadRevision.current && !silent) setLoading(false)
     }
   }, [user?.id, orgId, memLoading, canSeeAllJobs])
+
+  // Back from the pocket: a task added from the office shows up (states-11).
+  // Not over a first load in progress, and not under a half written task.
+  useRefreshOnReturn(() => { if (!loading && !composerOpen) void load(!error) })
 
   useEffect(() => {
     const revision = loadRevision

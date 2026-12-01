@@ -47,3 +47,18 @@ export function useRefreshOnReturn(refresh: () => void, enabled = true) {
     }
   }, [enabled])
 }
+
+const TYPING = 'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]), textarea, [contenteditable="true"]'
+
+/**
+ * True while the person has something half written on the screen: a field
+ * with focus, or an editor open in the page with a field in it. A read
+ * that would replace what is on screen waits for another time, so nothing
+ * is swapped behind someone who is typing.
+ */
+export function isEditingNow(root: ParentNode | null = typeof document === 'undefined' ? null : document.getElementById('fh-main')): boolean {
+  if (typeof document === 'undefined') return false
+  const active = document.activeElement
+  if (active instanceof HTMLElement && (active.matches(TYPING) || active.isContentEditable)) return true
+  return !!root?.querySelector(TYPING)
+}

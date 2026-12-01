@@ -3,6 +3,7 @@
 // it is doing and always leaves a way back.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
+import { restResponse } from '../../scripts/qa-mock.mjs'
 
 const isPhone = (project: string) => project.startsWith('mobile')
 
@@ -483,5 +484,117 @@ test.describe('a dead or weak signal is said in seconds (states-7)', () => {
     await expect(page.locator('#fh-main [role="alert"]')).toHaveCount(0)
     await page.waitForTimeout(2500)
     expect(await said()).toEqual([])
+  })
+})
+
+/** Answers one table's reads from rows the test can change while the app runs. */
+async function liveTable(context: BrowserContext, table: string, rows: object[]) {
+  await context.route((url) => url.pathname === `/rest/v1/${table}`, (route) => {
+    const request = route.request()
+    if (request.method() !== 'GET' && request.method() !== 'HEAD') return route.fallback()
+    const answer = restResponse(request.url(), { method: request.method(), headers: request.headers(), tables: { [table]: rows } })
+    return route.fulfill({ status: answer.status, contentType: 'application/json', body: answer.body, headers: answer.headers })
+  })
+}
+
+/** The app goes to the background, as when the phone is pocketed. */
+async function leaveApp(page: Page) {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+  })
+}
+
+/** And comes back to the front. */
+async function returnToApp(page: Page) {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+    window.dispatchEvent(new Event('focus'))
+  })
+}
+
+const todo = (id: string, text: string) => ({
+  id, text, job_id: 'c-job1', user_id: 'qa-user-1', org_id: 'org-1', assigned_to: null, due_at: null,
+  done: false, completed_at: null, created_at: new Date(Date.now() - 3600e3).toISOString()
+})
+
+const notice = (id: string, title: string, minutesAgo: number) => ({
+  id, user_id: 'qa-user-1', org_id: 'org-1', actor_user_id: null, kind: 'payment_received', title, body: null,
+  link: '/jobs/c-job1', read_at: null, created_at: new Date(Date.now() - minutesAgo * 60e3).toISOString()
+})
+
+test.describe('coming back to the app shows what changed (states-11)', () => {
+  test('Tasks shows a task added while the app was away, without flashing', async ({ context, page }) => {
+    await signIn(context)
+    const todos = [todo('td-1', 'Order rebar')]
+    await liveTable(context, 'fh_job_todos', todos)
+    await page.goto('/tasks', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const main = page.locator('#fh-main')
+    await expect(main.getByText('Order rebar')).toBeVisible({ timeout: 30_000 })
+    await page.waitForLoadState('networkidle').catch(() => {})
+
+    // The office adds a task while the phone is in a pocket.
+    await leaveApp(page)
+    todos.push(todo('td-2', 'Call the inspector'))
+    // Watch for the list being swapped for its loading line on the way back.
+    await page.evaluate(() => {
+      const w = window as unknown as { __flashed: boolean }
+      w.__flashed = false
+      new MutationObserver(() => { if (document.body.innerText.includes('Loading tasks')) w.__flashed = true })
+        .observe(document.body, { childList: true, subtree: true, characterData: true })
+    })
+    await returnToApp(page)
+    await expect(main.getByText('Call the inspector')).toBeVisible({ timeout: 4_000 })
+    await expect(main.getByText('Order rebar')).toBeVisible()
+    expect(await page.evaluate(() => (window as unknown as { __flashed: boolean }).__flashed)).toBe(false)
+  })
+
+  test('the Notifications list reads again, so it agrees with the bell', async ({ context, page }) => {
+    await signIn(context)
+    const notices = [notice('nt-1', 'Payment from Plumbing Bellevue', 30), notice('nt-2', 'Payment from Harold Wickham', 90)]
+    await liveTable(context, 'fh_notifications', notices)
+    await context.route((url) => url.pathname === '/rest/v1/rpc/fh_my_open_reminders', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }))
+    await page.goto('/notifications', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const main = page.locator('#fh-main')
+    await expect(main.getByText('2 new notifications.')).toBeVisible({ timeout: 30_000 })
+    const bell = page.getByRole('link', { name: /^Notifications/ }).or(page.getByRole('button', { name: /^Notifications/ })).first()
+    await expect(bell).toHaveAccessibleName('Notifications, 2 unread')
+
+    await leaveApp(page)
+    notices.unshift(notice('nt-3', 'Quote approved by Jeff Roy', 1))
+    await returnToApp(page)
+    await expect(bell).toHaveAccessibleName('Notifications, 3 unread', { timeout: 4_000 })
+    await expect(main.getByText('3 new notifications.')).toBeVisible({ timeout: 4_000 })
+    await expect(main.getByText('Quote approved by Jeff Roy')).toBeVisible()
+  })
+
+  test('an open quote shows a change made elsewhere, but never while a line is being edited', async ({ context, page }) => {
+    await signIn(context)
+    const base = JSON.parse(restResponse('https://qa-mock.supabase.co/rest/v1/fh_quotes?select=*&id=eq.q-quote').body)[0]
+    const quotes = [{ ...base, org_id: 'org-1', fh_clients: FIRST_CLIENT }]
+    await liveTable(context, 'fh_quotes', quotes)
+    await page.goto('/quotes/q-quote', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const title = page.locator('#fh-main h1').first()
+    await expect(title).toHaveText('Parking lot repour', { timeout: 30_000 })
+    await page.waitForLoadState('networkidle').catch(() => {})
+
+    // Renamed from the office while the phone was away.
+    await leaveApp(page)
+    quotes[0] = { ...quotes[0], title: 'Parking lot repour and striping' }
+    await returnToApp(page)
+    await expect(title).toHaveText('Parking lot repour and striping', { timeout: 4_000 })
+
+    // With a line being typed, nothing on screen is swapped behind the person.
+    await page.getByRole('button', { name: 'Add a line' }).first().click()
+    const field = page.locator('#fh-main').locator('input, textarea').first()
+    await expect(field).toBeVisible()
+    await field.fill('Saw cut joints')
+    await leaveApp(page)
+    quotes[0] = { ...quotes[0], title: 'Renamed again' }
+    await returnToApp(page)
+    await page.waitForTimeout(2500)
+    await expect(title).toHaveText('Parking lot repour and striping')
+    await expect(field).toHaveValue('Saw cut joints')
   })
 })
