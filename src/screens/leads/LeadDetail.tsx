@@ -7,9 +7,10 @@
 // with the sync pill, the next estimate visit when one is booked (with
 // Change, and Cancel visit on a second tap), one gold button that follows
 // the lead's state (Schedule estimate, then Quote this, then Open the
-// quote, then Open the job), Mark lost with a second tap on the same
-// button, and the notes left on the contact row the migration moved, under
-// Earlier notes. No sheet, no dialog.
+// quote, then Open the job), Mark lost and, for a lead made in error,
+// Delete lead, each with a second tap on the same button, and the notes
+// left on the contact row the migration moved, under Earlier notes. No
+// sheet, no dialog.
 //
 // The id may be an old fh_contacts id (a link saved before the move) or a
 // contact that still lives on fh_contacts. When no fh_leads row has the
@@ -26,7 +27,7 @@ import DraftRestored from '../../components/DraftRestored.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { supabase } from '../../lib/supabase.ts'
 import { useLead, useInvalidateLeads, leadKey, type LeadRow } from '../../lib/queries.ts'
-import { contactChanges, markLeadLost, updateLead, updateLeadClient, type LeadUpdate } from '../../lib/leads.ts'
+import { contactChanges, deleteLead, markLeadLost, updateLead, updateLeadClient, type LeadUpdate } from '../../lib/leads.ts'
 import { isEmail } from '../../lib/clients.ts'
 import { homeDashboardKey } from '../../lib/homeDashboard.ts'
 import { JOB_TYPES } from '../../lib/jobTypes.ts'
@@ -42,7 +43,7 @@ import { useEditDraft } from '../../lib/useEditDraft.ts'
 import { useInlineEditor } from './useInlineEditor.ts'
 import { formatPhone } from '../../lib/utils.ts'
 import { hapticTap } from '../../lib/haptics.ts'
-import { toastError } from '../../lib/toast.ts'
+import { toastError, toastInfo } from '../../lib/toast.ts'
 import './leads.css'
 import { plainError } from '../../lib/serviceErrors.ts'
 
@@ -247,6 +248,31 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     }
   }
 
+  // Delete lead: for a lead made in error, which Mark lost would count as
+  // a lost deal (flows-sales-17). A second tap on the same button, then the
+  // lead is removed and the Leads list opens in its place.
+  const deleteTap = useSecondTap()
+  const [deleting, setDeleting] = useState(false)
+  async function removeLead() {
+    if (!lead || deleting) return
+    setDeleting(true)
+    const hadVisit = !!visitQuery.data
+    try {
+      await deleteLead(lead.id)
+    } catch (e) {
+      setDeleting(false)
+      toastError('Could not delete the lead', plainError(e, 'Check your connection and try again.'))
+      return
+    }
+    for (const kind of [notesDraftKind(lead.id), `edit:lead-details:${lead.id}`, `edit:lead-contact:${lead.id}`]) clearDraft(kind)
+    toastInfo('Lead deleted', hadVisit ? 'Its estimate visit is still on the schedule.' : undefined)
+    // Replaced, so Back from the list does not return to a lead that is gone.
+    navigate('/leads', { replace: true })
+    invalidateLeads()
+    invalidateVisitReads(queryClient)
+    void queryClient.invalidateQueries({ queryKey: ['clientDetail', lead.client_id] })
+  }
+
   // Cancel visit: a second tap on the same button, then the visit is
   // removed from the schedule and the lead offers Schedule estimate again.
   const cancelVisitTap = useSecondTap()
@@ -432,6 +458,19 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   // with no label to press, so a tap never books a second visit or lands
   // on an action the lead has moved past.
   const settling = quotesQuery.isLoading || visitQuery.isLoading
+  // A lead with a quote is part of a deal's record and is kept.
+  const canDelete = !settling && stage !== 'job' && !lead.quote_id && !(quotesQuery.data ?? []).some((q) => q.lead_id === lead.id)
+  const deleteButton = canDelete && (
+    <Button
+      variant={deleteTap.armed ? 'destructive' : 'quiet'}
+      size="md"
+      disabled={deleting}
+      aria-live="polite"
+      onClick={() => { hapticTap(); deleteTap.tap(() => { void removeLead() }) }}
+    >
+      {deleteTap.armed ? 'Tap again to delete' : 'Delete lead'}
+    </Button>
+  )
   const visit = visitAt ? visitQuery.data ?? null : null
   const statusChip = stage === 'job'
     ? <Chip label="Became a job" tone="success" />
@@ -682,6 +721,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
             <Button variant="secondary" size="md" disabled={busy} onClick={() => { hapticTap(); void patchLead({ status: 'open' }) }}>
               Reopen
             </Button>
+            {deleteButton}
           </div>
         )}
 
@@ -696,6 +736,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
             >
               {armed ? 'Tap again to mark lost' : 'Mark lost'}
             </Button>
+            {deleteButton}
           </div>
         )}
       </div>

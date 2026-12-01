@@ -87,6 +87,19 @@ export async function updateLead(leadId: string, patch: LeadUpdate): Promise<voi
   if (error || !data?.length) throw new Error('Could not save the lead. Check your connection and try again.')
 }
 
+/**
+ * Removes a lead made in error, which is not the same as losing a deal.
+ * Any member of the company may (the fh_leads policy from migration 092);
+ * the database closes the lead's reminders itself and leaves its client,
+ * and any visit or note that named it, in place. Throws what went wrong,
+ * for the screen to word, when nothing was removed.
+ */
+export async function deleteLead(leadId: string): Promise<void> {
+  const { data, error } = await supabase.from('fh_leads').delete().eq('id', leadId).select('id')
+  if (error) throw error
+  if (!data?.length) throw new Error('This lead may already be gone. Refresh and try again.')
+}
+
 /** The phone, email and address a lead shows. They live on its client. */
 export type LeadContact = { phone: string; email: string; address: string }
 export type LeadContactPatch = { phone?: string | null; email?: string | null; address?: string | null }

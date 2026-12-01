@@ -25,7 +25,7 @@ function builder(): unknown {
 
 vi.mock('./supabase.ts', () => ({ supabase: { from: (table: string) => { const b = builder(); builders[builders.length - 1].push(['from', table]); return b } } }))
 
-const { contactChanges, createLead, leadToQuoteDraft, markLeadLost, markLeadQuoted, updateLeadClient } = await import('./leads.ts')
+const { contactChanges, createLead, deleteLead, leadToQuoteDraft, markLeadLost, markLeadQuoted, updateLeadClient } = await import('./leads.ts')
 
 function callsOf(index: number, method: string) {
   return builders[index].filter((c) => c[0] === method)
@@ -158,5 +158,21 @@ describe('correcting a lead\'s phone, email and address (forms-10)', () => {
     const refused = { code: '42501', message: 'new row violates row-level security policy' }
     responses.push({ data: null, error: refused })
     await expect(updateLeadClient('client-1', { phone: '1' })).rejects.toBe(refused)
+  })
+})
+
+describe('deleteLead (flows-sales-17)', () => {
+  it('removes the one lead and asks for it back, so nothing removed is not a success', async () => {
+    responses.push({ data: [{ id: 'lead-1' }], error: null })
+    await deleteLead('lead-1')
+    expect(callsOf(0, 'from')[0][1]).toBe('fh_leads')
+    expect(callsOf(0, 'delete')).toHaveLength(1)
+    expect(callsOf(0, 'eq')[0]).toEqual(['eq', 'id', 'lead-1'])
+    expect(callsOf(0, 'select')[0]).toEqual(['select', 'id'])
+  })
+
+  it('says so when no row was removed', async () => {
+    responses.push({ data: [], error: null })
+    await expect(deleteLead('lead-1')).rejects.toThrow('This lead may already be gone. Refresh and try again.')
   })
 })

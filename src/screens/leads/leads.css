@@ -247,10 +247,13 @@
   color: var(--fh-ink-3);
 }
 
-/* ---- Mark lost sits last and quiet, until the first tap arms it ---- */
+/* ---- Mark lost and Delete lead sit last and quiet, until a first tap
+   arms one. An armed label is longer, so the pair may wrap. ---- */
 .fhl-lost {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
+  gap: 8px;
   padding-top: 8px;
 }
 

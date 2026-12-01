@@ -387,3 +387,59 @@ test.describe("the lead's gold button follows its state (flows-sales-12)", () =>
     await expect(page.getByRole('region', { name: 'Who' }).getByText('Quoted', { exact: true })).toBeVisible()
   })
 })
+
+test.describe('a lead made in error can be removed (flows-sales-17)', () => {
+  const MISTAKE: Rows = {
+    fh_clients: [client({ id: 'cl-pat', name: 'Wrong Person', phone: '6155550111' })],
+    fh_leads: [lead({ id: 'l-oops', title: 'Typed by mistake' })],
+    fh_quotes: [],
+    fh_schedule: []
+  }
+
+  test('Delete lead takes a second tap on the same button, then the lead is gone', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    const live = await signInKeepingWrites(context, MISTAKE)
+    const writes = watchWrites(page, 'fh_leads')
+    await open(page, '/leads')
+    await page.getByRole('link', { name: /Wrong Person/ }).click({ timeout: 30_000 })
+    await expect(page).toHaveURL(/\/leads\/l-oops$/)
+
+    const del = page.getByRole('button', { name: 'Delete lead' })
+    await del.scrollIntoViewIfNeeded()
+    // A double tap is one decision, not two: it arms and nothing more (S04).
+    await del.dblclick()
+    await page.waitForTimeout(300)
+    expect(writes).toEqual([])
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    const again = page.getByRole('button', { name: 'Tap again to delete' })
+    await expect(again).toBeVisible()
+    await page.waitForTimeout(400)
+    await again.click()
+
+    await expect.poll(() => writes.length).toBe(1)
+    expect(writes[0]).toMatch(/^DELETE \?id=eq\.l-oops/)
+    expect(live.fh_leads).toEqual([])
+    // Back on the list, which no longer has it, and Back does not return to it.
+    await expect(page).toHaveURL(/\/leads$/)
+    await expect(page.getByText('No open leads.')).toBeVisible()
+    await expect(page.getByText('Lead deleted')).toBeVisible()
+  })
+
+  test('a lead with a quote is kept: Delete lead is not offered', async ({ context, page }) => {
+    await signInKeepingWrites(context, {
+      ...MISTAKE,
+      fh_leads: [lead({ id: 'l-oops', status: 'quoted', quote_id: 'q-1' })],
+      fh_quotes: [quote({ id: 'q-1', lead_id: 'l-oops', status: 'sent' })]
+    })
+    await open(page, '/leads/l-oops')
+    await expect(page.getByRole('button', { name: 'Mark lost' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('button', { name: 'Delete lead' })).toHaveCount(0)
+  })
+
+  test('a lead already marked lost to get rid of it can be deleted too', async ({ context, page }) => {
+    await signInKeepingWrites(context, { ...MISTAKE, fh_leads: [lead({ id: 'l-oops', status: 'lost' })] })
+    await open(page, '/leads/l-oops')
+    await expect(page.getByRole('button', { name: 'Reopen' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('button', { name: 'Delete lead' })).toBeVisible()
+  })
+})
