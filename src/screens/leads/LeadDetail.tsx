@@ -1,7 +1,8 @@
 // The lead screen, /leads/:id (PHASE9_PLAN Task 9, SPEC D53, D55, D57,
 // D60). A lead is information from a customer who has no quote yet. The
 // screen shows who (the client's name and phone with Call and Message),
-// where (the address with Navigate), what they need, notes saved in place
+// where (the address with Navigate), each corrected in place and saved to
+// the client they live on, what they need, notes saved in place
 // (on blur, after a pause in typing, and when the screen or page goes away)
 // with the sync pill, the next estimate visit when one is booked,
 // the two buttons Schedule estimate and Quote this, Mark lost with a
@@ -16,14 +17,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarPlus, ChevronLeft, FileText, MessageSquare, Navigation, Phone } from 'lucide-react'
+import { CalendarPlus, ChevronLeft, FileText, Mail, MessageSquare, Navigation, Phone } from 'lucide-react'
 import { Button, Chip, Field, IconButton, SkeletonRows, SyncPill } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import DraftRestored from '../../components/DraftRestored.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { supabase } from '../../lib/supabase.ts'
 import { useLead, useInvalidateLeads, leadKey, type LeadRow } from '../../lib/queries.ts'
-import { markLeadLost, updateLead, type LeadUpdate } from '../../lib/leads.ts'
+import { contactChanges, markLeadLost, updateLead, updateLeadClient, type LeadUpdate } from '../../lib/leads.ts'
+import { isEmail } from '../../lib/clients.ts'
 import { homeDashboardKey } from '../../lib/homeDashboard.ts'
 import { JOB_TYPES } from '../../lib/jobTypes.ts'
 import { Choices, LEAD_SOURCES } from '../new/CreateShell.tsx'
@@ -33,6 +35,7 @@ import { navigateHrefHere } from '../../lib/todayView.ts'
 import { resilientUpdate } from '../../lib/outbox.ts'
 import { clearDraft, startEdit, writeDraft } from '../../lib/drafts.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
+import { useInlineEditor } from './useInlineEditor.ts'
 import { formatPhone } from '../../lib/utils.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { toastError } from '../../lib/toast.ts'
@@ -280,9 +283,64 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     }
   }
 
+  // The phone, email and address live on the lead's client. They are
+  // corrected here, in the page, and saved to that client, so fixing a
+  // mistyped number never means leaving to find the client (forms-10), and
+  // Add address opens on the address field itself (flows-sales-7). What is
+  // typed stays on the device until it is saved or cancelled (D23).
   const client = lead?.fh_clients ?? null
   const phone = client?.phone?.trim() || ''
+  const email = client?.email?.trim() || ''
   const address = client?.address?.trim() || ''
+  const contactEditor = useInlineEditor()
+  const contactDraft = useEditDraft(lead ? `edit:lead-contact:${lead.id}` : null, { phone: client?.phone ?? '', email: client?.email ?? '', address: client?.address ?? '' })
+  const contact = contactDraft.form
+  const setContact = contactDraft.update
+  const editingContact = contactEditor.open || contactDraft.dirty
+  const [savingContact, setSavingContact] = useState(false)
+  const [emailError, setEmailError] = useState('')
+  const phoneField = useRef<HTMLInputElement>(null)
+  const emailField = useRef<HTMLInputElement>(null)
+  const addressField = useRef<HTMLInputElement>(null)
+  const addPhoneButton = useRef<HTMLButtonElement>(null)
+  const addAddressButton = useRef<HTMLButtonElement>(null)
+  const editContactButton = useRef<HTMLButtonElement>(null)
+  function editContact(field: 'phone' | 'address', from: () => HTMLElement | null) {
+    hapticTap()
+    contactEditor.openAt(() => (field === 'address' ? addressField.current : phoneField.current), from)
+  }
+  function closeContact(settle: () => void) {
+    setEmailError('')
+    contactEditor.close({ settle, fallback: () => editContactButton.current })
+  }
+  async function saveContact() {
+    if (!lead?.client_id || savingContact) return
+    if (contact.email.trim() && !isEmail(contact.email)) {
+      setEmailError('Enter an email like name@example.com.')
+      emailField.current?.focus()
+      return
+    }
+    const patch = contactChanges(client, contact)
+    if (Object.keys(patch).length === 0) { closeContact(contactDraft.discard); return }
+    setSavingContact(true)
+    try {
+      await updateLeadClient(lead.client_id, patch)
+    } catch (e) {
+      // The editor stays open with what was typed.
+      toastError('Could not save the contact', plainError(e, 'Check your connection and try again.'))
+      return
+    } finally {
+      setSavingContact(false)
+    }
+    queryClient.setQueryData<LeadRow | null>(leadKey(lead.id), (prev) => (prev?.fh_clients ? { ...prev, fh_clients: { ...prev.fh_clients, ...patch } } : prev))
+    // Everywhere else this client shows: the Leads list, the client's own
+    // page and list, the quotes that carry the client, and Today.
+    invalidateLeads(lead.id)
+    for (const key of [['clientDetail', lead.client_id], ['clients'], ['quotes'], ['quote']]) void queryClient.invalidateQueries({ queryKey: key })
+    void queryClient.invalidateQueries({ queryKey: homeDashboardKey(user?.id).slice(0, 2) })
+    closeContact(contactDraft.done)
+  }
+
   const visitAt = useMemo(() => {
     const iso = visitQuery.data?.start_at
     if (!iso) return null
@@ -348,45 +406,73 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
             <h1 className="fhl-title" ref={titleRef} tabIndex={-1}>{leadName(lead)}</h1>
             {statusChip}
           </div>
-          {phone ? (
-            <div className="fhl-line">
-              <span className="fhl-line__text">{formatPhone(phone)}</span>
-              <span className="fhl-line__actions">
-                <Button variant="secondary" size="mini" icon={Phone} href={`tel:${phone}`}>Call</Button>
-                <Button variant="secondary" size="mini" icon={MessageSquare} href={`sms:${phone}`}>Message</Button>
-              </span>
+          {editingContact ? (
+            <div className="fhl-edit">
+              {contactDraft.restored && <DraftRestored onDiscard={() => closeContact(contactDraft.discard)} />}
+              <Field ref={phoneField} label="Phone" type="tel" inputMode="tel" autoComplete="off" value={contact.phone} onChange={(e) => setContact((c) => ({ ...c, phone: e.target.value }))} />
+              <Field ref={emailField} label="Email" type="email" inputMode="email" autoComplete="off" value={contact.email} error={emailError} onChange={(e) => { setEmailError(''); setContact((c) => ({ ...c, email: e.target.value })) }} />
+              <Field ref={addressField} label="Address" autoComplete="off" value={contact.address} helper="Saved to the client, so quotes and jobs see it too." onChange={(e) => setContact((c) => ({ ...c, address: e.target.value }))} />
+              <div className="fhl-line__actions">
+                <Button variant="primary" size="md" loading={savingContact} onClick={() => { void saveContact() }}>Save contact</Button>
+                <Button variant="quiet" size="md" onClick={() => closeContact(contactDraft.discard)}>Cancel</Button>
+              </div>
             </div>
           ) : (
-            <div className="fhl-line">
-              <p className="fhl-muted">No phone number yet.</p>
-              {lead.client_id && (
-                <Button variant="secondary" size="mini" to={`/clients/${encodeURIComponent(lead.client_id)}?edit=contact`}>Add phone</Button>
+            <>
+              {phone ? (
+                <div className="fhl-line">
+                  <span className="fhl-line__text">{formatPhone(phone)}</span>
+                  <span className="fhl-line__actions">
+                    <Button variant="secondary" size="mini" icon={Phone} href={`tel:${phone}`}>Call</Button>
+                    <Button variant="secondary" size="mini" icon={MessageSquare} href={`sms:${phone}`}>Message</Button>
+                  </span>
+                </div>
+              ) : (
+                <div className="fhl-line">
+                  <p className="fhl-muted">No phone number yet.</p>
+                  {lead.client_id && (
+                    <Button ref={addPhoneButton} variant="secondary" size="mini" onClick={() => editContact('phone', () => addPhoneButton.current)}>Add phone</Button>
+                  )}
+                </div>
               )}
-            </div>
-          )}
-          {address ? (
-            <div className="fhl-line">
-              <span className="fhl-line__text">{address}</span>
-              <span className="fhl-line__actions">
-                <Button
-                  variant="secondary"
-                  size="mini"
-                  trailingIcon={Navigation}
-                  href={navigateHrefHere(address)}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Navigate
-                </Button>
-              </span>
-            </div>
-          ) : (
-            <div className="fhl-line">
-              <p className="fhl-muted">No address yet.</p>
-              {lead.client_id && (
-                <Button variant="secondary" size="mini" to={`/clients/${encodeURIComponent(lead.client_id)}?edit=contact`}>Add address</Button>
+              {email && (
+                <div className="fhl-line">
+                  <span className="fhl-line__text">{email}</span>
+                  <span className="fhl-line__actions">
+                    <Button variant="secondary" size="mini" icon={Mail} href={`mailto:${email}`}>Email</Button>
+                  </span>
+                </div>
               )}
-            </div>
+              {address ? (
+                <div className="fhl-line">
+                  <span className="fhl-line__text">{address}</span>
+                  <span className="fhl-line__actions">
+                    <Button
+                      variant="secondary"
+                      size="mini"
+                      trailingIcon={Navigation}
+                      href={navigateHrefHere(address)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Navigate
+                    </Button>
+                  </span>
+                </div>
+              ) : (
+                <div className="fhl-line">
+                  <p className="fhl-muted">No address yet.</p>
+                  {lead.client_id && (
+                    <Button ref={addAddressButton} variant="secondary" size="mini" onClick={() => editContact('address', () => addAddressButton.current)}>Add address</Button>
+                  )}
+                </div>
+              )}
+              {lead.client_id && (
+                <span className="fhl-line__actions">
+                  <Button ref={editContactButton} variant="secondary" size="mini" onClick={() => editContact('phone', () => editContactButton.current)}>Edit contact</Button>
+                </span>
+              )}
+            </>
           )}
         </section>
 

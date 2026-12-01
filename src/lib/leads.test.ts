@@ -25,7 +25,7 @@ function builder(): unknown {
 
 vi.mock('./supabase.ts', () => ({ supabase: { from: (table: string) => { const b = builder(); builders[builders.length - 1].push(['from', table]); return b } } }))
 
-const { createLead, leadToQuoteDraft, markLeadLost, markLeadQuoted } = await import('./leads.ts')
+const { contactChanges, createLead, leadToQuoteDraft, markLeadLost, markLeadQuoted, updateLeadClient } = await import('./leads.ts')
 
 function callsOf(index: number, method: string) {
   return builders[index].filter((c) => c[0] === method)
@@ -127,5 +127,36 @@ describe('createLead retried after a lost answer (DATA-12, DATA-22)', () => {
   it('fails in a plain sentence, never the database text', async () => {
     responses.push({ data: null, error: { message: 'TypeError: Failed to fetch' } })
     await expect(createLead({ id: 'lead-x', userId: 'u1', orgId: null, clientId: 'c1' })).rejects.toThrow('Could not save this lead. Check your connection and try again.')
+  })
+})
+
+describe('correcting a lead\'s phone, email and address (forms-10)', () => {
+  const saved = { phone: '6155550111', email: 'pat@example.com', address: '88 Mill Creek Rd' }
+
+  it('writes only what changed, trimmed', () => {
+    expect(contactChanges(saved, { phone: ' 615-555-0199 ', email: 'pat@example.com', address: '88 Mill Creek Rd' })).toEqual({ phone: '615-555-0199' })
+    expect(contactChanges(saved, { phone: '6155550111', email: ' Pat@Example.com ', address: '88 Mill Creek Rd ' })).toEqual({})
+  })
+
+  it('clears a field that was emptied, and fills one the client never had', () => {
+    expect(contactChanges(saved, { phone: '', email: 'pat@example.com', address: '88 Mill Creek Rd' })).toEqual({ phone: null })
+    expect(contactChanges({ phone: null, email: null, address: null }, { phone: '', email: '', address: '12 Old Pike' })).toEqual({ address: '12 Old Pike' })
+    expect(contactChanges(null, { phone: '', email: '', address: '' })).toEqual({})
+  })
+
+  it('saves to the client the lead belongs to', async () => {
+    responses.push({ data: [{ id: 'client-1' }], error: null })
+    await updateLeadClient('client-1', { phone: '615-555-0199' })
+    expect(callsOf(0, 'from')[0][1]).toBe('fh_clients')
+    expect(callsOf(0, 'update')[0][1]).toEqual({ phone: '615-555-0199' })
+    expect(callsOf(0, 'eq')[0]).toEqual(['eq', 'id', 'client-1'])
+  })
+
+  it('says so when no client row changed, and passes a refusal on for the screen to word', async () => {
+    responses.push({ data: [], error: null })
+    await expect(updateLeadClient('client-1', { phone: '1' })).rejects.toThrow('This client may have been removed. Refresh and try again.')
+    const refused = { code: '42501', message: 'new row violates row-level security policy' }
+    responses.push({ data: null, error: refused })
+    await expect(updateLeadClient('client-1', { phone: '1' })).rejects.toBe(refused)
   })
 })

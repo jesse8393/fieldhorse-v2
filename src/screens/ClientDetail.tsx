@@ -204,6 +204,8 @@ export default function ClientDetail() {
     }
     await fetchClient()
     void invalidateClients()
+    // A lead and a quote show their client's name, phone and address.
+    for (const key of ['leads', 'lead', 'quotes', 'quote']) void queryClient.invalidateQueries({ queryKey: [key] })
     // Today's follow up actions read the customer's current phone.
     if (user?.id && orgId !== undefined) {
       void queryClient.invalidateQueries({ queryKey: homeDashboardKey(user.id, orgId) })

@@ -87,6 +87,36 @@ export async function updateLead(leadId: string, patch: LeadUpdate): Promise<voi
   if (error || !data?.length) throw new Error('Could not save the lead. Check your connection and try again.')
 }
 
+/** The phone, email and address a lead shows. They live on its client. */
+export type LeadContact = { phone: string; email: string; address: string }
+export type LeadContactPatch = { phone?: string | null; email?: string | null; address?: string | null }
+
+/**
+ * Pure. What Save contact writes: only the fields that differ from the
+ * client as saved, trimmed, with an emptied field as null so a wrong
+ * number can be cleared as well as corrected.
+ */
+export function contactChanges(saved: Partial<Record<keyof LeadContact, string | null>> | null | undefined, form: LeadContact): LeadContactPatch {
+  const patch: LeadContactPatch = {}
+  for (const key of ['phone', 'email', 'address'] as const) {
+    const typed = form[key].trim()
+    const next = key === 'email' ? typed.toLowerCase() : typed
+    if (next !== (saved?.[key] ?? '').trim()) patch[key] = next || null
+  }
+  return patch
+}
+
+/**
+ * Corrects the phone, email or address of the client a lead belongs to,
+ * from the lead. Throws what went wrong, for the screen to word, when
+ * nothing was saved, including when no row changed.
+ */
+export async function updateLeadClient(clientId: string, patch: LeadContactPatch): Promise<void> {
+  const { data, error } = await supabase.from('fh_clients').update(patch).eq('id', clientId).select('id')
+  if (error) throw error
+  if (!data?.length) throw new Error('This client may have been removed. Refresh and try again.')
+}
+
 // Pure. The quote draft that Quote this opens: same client, title and
 // job type, and a pointer back. The lead's notes stay on the lead: they
 // are internal ("no more than 5k", gate codes) and the scope prints on
