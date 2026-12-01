@@ -458,6 +458,74 @@ describe('today and tomorrow on site', () => {
     })
     expect(bundle.tomorrowOnSite).toEqual([])
   })
+
+  // flows-sales-2: an estimate booked on a lead has no job. Today read it
+  // as the single word Estimate, with no customer, no address and nothing
+  // to open. It names the lead's client, where they are and what they want.
+  it('names the client, the address and the lead of an estimate visit with no job', () => {
+    const bundle = buildHomeDashboardBundle(baseSource({
+      leads: [lead({
+        id: 'lead-dana',
+        client_id: 'cl-dana',
+        title: 'Driveway replacement',
+        fh_clients: { name: 'Dana Whitfield', phone: '6155550142', address: '88 Mill Creek Rd, Smyrna' },
+      })],
+      todaySchedules: [{
+        id: 'visit-est',
+        contact_id: null,
+        lead_id: 'lead-dana',
+        quote_id: null,
+        start_at: '2026-06-18T15:00:00.000Z',
+        end_at: '2026-06-18T16:00:00.000Z',
+        title: 'Estimate',
+        fh_contacts: null,
+      }],
+    }))
+
+    expect(bundle.todayOnSite).toEqual([{
+      id: 'visit-est',
+      contactId: null,
+      leadId: 'lead-dana',
+      title: 'Estimate',
+      clientName: 'Dana Whitfield',
+      stage: 'lead',
+      startAt: '2026-06-18T15:00:00.000Z',
+      endAt: '2026-06-18T16:00:00.000Z',
+      address: '88 Mill Creek Rd, Smyrna',
+      jobTitle: 'Driveway replacement',
+    }])
+  })
+
+  it('names the client and the quote of a visit booked on a quote', () => {
+    const bundle = buildHomeDashboardBundle(baseSource({
+      quotes: [quote({
+        id: 'quote-deck',
+        title: 'Deck rebuild',
+        status: 'sent',
+        fh_clients: { name: 'Pat Lindqvist', phone: null, address: '9 Elm St' },
+      })],
+      tomorrowSchedules: [{
+        id: 'visit-walk',
+        contact_id: null,
+        lead_id: null,
+        quote_id: 'quote-deck',
+        start_at: '2026-06-19T15:00:00.000Z',
+        end_at: null,
+        title: 'Quote walk',
+        fh_contacts: null,
+      }],
+    }))
+
+    expect(bundle.tomorrowOnSite[0]).toMatchObject({
+      contactId: null,
+      quoteId: 'quote-deck',
+      title: 'Quote walk',
+      clientName: 'Pat Lindqvist',
+      stage: 'quote',
+      address: '9 Elm St',
+      jobTitle: 'Deck rebuild',
+    })
+  })
 })
 
 // Today's overdue rule is Money's (Phase 8, task 5): the same classify

@@ -11,6 +11,7 @@ import { clockTime, dayHeadline, nightHeadline } from './todayHeadline.ts'
 import { dayWindows, resolveTheme } from './themeMode.ts'
 import { hourlyStrip, weatherLabel, workWindow } from './weather.ts'
 import { moneyCents } from './format.ts'
+import { recordRoute } from './records.ts'
 
 const DAY_MS = 86_400_000
 
@@ -18,7 +19,12 @@ export type TodayWorkWindow = { status: 'go' | 'warn' | 'stop'; label: string }
 export type TodayWeather = { tempF: number | null; code: number | null; window: TodayWorkWindow }
 
 export type TodayNextStop = {
-  jobId: string
+  /** What the card opens: the job, or the lead or quote an estimate is booked on. */
+  kind: 'job' | 'lead' | 'quote'
+  /** The job's id, for its photo; null for a lead or a quote. */
+  jobId: string | null
+  /** Where the card and its Open button go. */
+  path: string
   title: string
   jobTitle?: string
   startAt: string
@@ -84,6 +90,30 @@ function isOver(item: HomeTodayOnSite, nowMs: number): boolean {
 // as one here and every visit is placed by its own local start day: on
 // today, on tomorrow, or nowhere. A visit with no start stays where its
 // query put it, and one listed twice counts once.
+/**
+ * Where a visit opens (flows-sales-2): its job, or the lead or quote it is
+ * booked on, the way the Schedule opens it. Null for a visit for nothing.
+ */
+export function visitRoute(item: HomeTodayOnSite): string | null {
+  if (item.contactId) return recordRoute('job', item.contactId)
+  if (item.leadId) return recordRoute('lead', item.leadId)
+  if (item.quoteId) return recordRoute('quote', item.quoteId)
+  return null
+}
+
+/**
+ * What a visit with no job is for, under the client's name: "Estimate,
+ * Driveway replacement". Null when it adds nothing.
+ */
+export function saleVisitDetail(item: HomeTodayOnSite): string | null {
+  const parts: string[] = []
+  for (const part of [item.title, item.jobTitle]) {
+    const text = part?.trim()
+    if (text && text !== item.clientName && !parts.includes(text)) parts.push(text)
+  }
+  return parts.length ? parts.join(', ') : null
+}
+
 function placeByDay(bundle: HomeDashboardBundle, now: Date): { day: HomeTodayOnSite[]; tomorrow: HomeTodayOnSite[] } {
   const todayKey = dayKey(now)
   const tomorrowKey = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))
@@ -126,19 +156,35 @@ export function buildTodayView({ bundle, now, lat, lon, weather }: TodayViewInpu
   const { day, tomorrow } = placeByDay(bundle, now)
   const done = day.filter((item) => isOver(item, nowMs))
 
-  // The card links to a job and opens maps, so visits with no job or no
-  // start time stay in the day list only.
-  const next = day.find((item) => item.contactId && item.startAt && !isOver(item, nowMs))
-  const nextStop: TodayNextStop | null = next
-    ? {
-        jobId: next.contactId as string,
-        title: next.clientName || next.title,
-        ...(next.jobTitle ? { jobTitle: next.jobTitle } : {}),
-        startAt: next.startAt as string,
-        address: next.address ?? null,
-        photoUrl: bundle.photoUrlByJob?.[next.contactId as string] ?? null
-      }
-    : null
+  // The card opens the visit's job, or the lead or quote an estimate is
+  // booked on, so a visit for nothing or with no start time stays in the
+  // day list only.
+  const next = day.find((item) => visitRoute(item) && item.startAt && !isOver(item, nowMs))
+  let nextStop: TodayNextStop | null = null
+  if (next?.contactId) {
+    nextStop = {
+      kind: 'job',
+      jobId: next.contactId,
+      path: recordRoute('job', next.contactId),
+      title: next.clientName || next.title,
+      ...(next.jobTitle ? { jobTitle: next.jobTitle } : {}),
+      startAt: next.startAt as string,
+      address: next.address ?? null,
+      photoUrl: bundle.photoUrlByJob?.[next.contactId] ?? null
+    }
+  } else if (next) {
+    const detail = saleVisitDetail(next)
+    nextStop = {
+      kind: next.leadId ? 'lead' : 'quote',
+      jobId: null,
+      path: visitRoute(next) as string,
+      title: next.clientName || next.title,
+      ...(detail ? { jobTitle: detail } : {}),
+      startAt: next.startAt as string,
+      address: next.address ?? null,
+      photoUrl: null
+    }
+  }
 
   const actions = bundle.nextActions ?? []
   // The bundle keeps the most urgent few and counts them all. A bundle

@@ -26,7 +26,7 @@ type ContactRow = Pick<
   'quote_change_request_note' | 'quote_change_requested_at' | 'address' | 'job_title'
 >>
 
-type ClientName = { name: string | null; phone?: string | null } | null
+type ClientName = { name: string | null; phone?: string | null; address?: string | null } | null
 
 // Phase 9 (D53, D55): leads and quotes are their own records, each
 // pointing at a client, whose name is what Today calls them.
@@ -48,7 +48,7 @@ const QUOTE_OUT_STATUSES = ['sent', 'viewed']
 type ScheduleRow = Pick<
   Database['public']['Tables']['fh_schedule']['Row'],
   'id' | 'contact_id' | 'start_at' | 'end_at' | 'title'
->
+> & Partial<Pick<Database['public']['Tables']['fh_schedule']['Row'], 'lead_id' | 'quote_id'>>
 
 type ScheduleContact = Pick<ContactRow, 'name' | 'stage' | 'address' | 'job_title'>
 
@@ -127,6 +127,10 @@ export type HomeNextAction = {
 export type HomeTodayOnSite = {
   id: string
   contactId: string | null
+  /** The lead an estimate visit is booked on, when it has no job. */
+  leadId?: string | null
+  /** The quote a visit is booked on, when it has no job and no lead. */
+  quoteId?: string | null
   title: string
   clientName: string | null
   stage: string | null
@@ -597,7 +601,30 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
 
   // The job comes embedded with each visit. A visit read without the
   // embed falls back to the job's own contact row.
+  const leadsById = new Map((source.leads ?? []).map((lead) => [lead.id, lead]))
+  const quotesById = new Map((source.quotes ?? []).map((quote) => [quote.id, quote]))
   const onSite = (schedule: ScheduleWithContact): HomeTodayOnSite => {
+    // An estimate booked on a lead, or a visit booked on a quote, has no
+    // job (flows-sales-2): it is named after the client of that lead or
+    // quote, with their address, and says what they want.
+    if (!schedule.contact_id && (schedule.lead_id || schedule.quote_id)) {
+      const lead = schedule.lead_id ? leadsById.get(schedule.lead_id) : undefined
+      const quote = !schedule.lead_id && schedule.quote_id ? quotesById.get(schedule.quote_id) : undefined
+      const sale = lead ?? quote
+      const client = sale?.fh_clients
+      return {
+        id: schedule.id,
+        contactId: null,
+        ...(schedule.lead_id ? { leadId: schedule.lead_id } : { quoteId: schedule.quote_id }),
+        title: schedule.title || client?.name?.trim() || 'Scheduled visit',
+        clientName: client?.name?.trim() || null,
+        stage: schedule.lead_id ? 'lead' : 'quote',
+        startAt: schedule.start_at,
+        endAt: schedule.end_at,
+        address: client?.address?.trim() || null,
+        jobTitle: sale?.title?.trim() || null,
+      }
+    }
     const job: Partial<ScheduleContact> | undefined = schedule.fh_contacts
       ?? (schedule.contact_id ? contactsById.get(schedule.contact_id) : undefined)
     return {
@@ -713,13 +740,15 @@ const CONTACT_COLUMNS =
 
 const INVOICE_COLUMNS = 'id, contact_id, client_id, title, amount, due_at, status, sequence_number, created_at, fh_clients!fh_invoices_client_id_fkey(name)'
 
-const LEAD_COLUMNS = 'id, client_id, title, status, follow_up_on, last_contact, created_at, updated_at, fh_clients!fh_leads_client_id_fkey(name, phone)'
+const LEAD_COLUMNS = 'id, client_id, title, status, follow_up_on, last_contact, created_at, updated_at, fh_clients!fh_leads_client_id_fkey(name, phone, address)'
 
 const QUOTE_COLUMNS =
-  'id, client_id, title, status, amount, job_id, sent_at, change_request_note, change_requested_at, created_at, updated_at, fh_clients!fh_quotes_client_id_fkey(name)'
+  'id, client_id, title, status, amount, job_id, sent_at, change_request_note, change_requested_at, created_at, updated_at, fh_clients!fh_quotes_client_id_fkey(name, address)'
 
 // Visits with the job they belong to, for Today's next stop and day list.
-const SCHEDULE_COLUMNS = 'id, contact_id, start_at, end_at, title, fh_contacts(name, stage, address, job_title)'
+// A visit booked on a lead or a quote names it by id; the leads and quotes
+// read below carry its client's name and address.
+const SCHEDULE_COLUMNS = 'id, contact_id, lead_id, quote_id, start_at, end_at, title, fh_contacts(name, stage, address, job_title)'
 
 // The most visits Today reads for one day. Its headline, next stop and
 // "Today, done" count every visit it gets, so this sits well above a full

@@ -15,6 +15,7 @@ import {
   stopTime,
   todayWeather,
   tomorrowLine,
+  visitRoute,
   weatherLine,
   weekBounds,
   weekStrip
@@ -179,7 +180,9 @@ describe('buildTodayView', () => {
     expect(view.title).toEqual(dayHeadline(headlineStops(today)).title)
     expect(view.title).toEqual(['Three stops.', 'First pour at 7:30 am.'])
     expect(view.nextStop).toEqual({
+      kind: 'job',
       jobId: 'job-1',
+      path: '/jobs/job-1',
       title: 'Whitcomb garage slab',
       startAt: today[0].startAt,
       address: '2210 Ridgecrest Dr',
@@ -251,6 +254,42 @@ describe('buildTodayView', () => {
     const view = buildTodayView({ bundle: bundle({ todayOnSite: today }), now: at(6, 40) })
     expect(view.nextStop?.jobId).toBe('job-1')
     expect(view.day).toHaveLength(2)
+  })
+
+  // flows-sales-2: an estimate on a lead is a stop like any other. It can be
+  // the next stop, and its card opens the lead.
+  it('makes an estimate booked on a lead the next stop, opening the lead', () => {
+    const estimate = visit('est', null, at(9), at(10), {
+      leadId: 'lead-dana',
+      title: 'Estimate',
+      clientName: 'Dana Whitfield',
+      stage: 'lead',
+      address: '88 Mill Creek Rd, Smyrna',
+      jobTitle: 'Driveway replacement'
+    })
+    const view = buildTodayView({ bundle: bundle({ todayOnSite: [estimate] }), now: at(6, 40) })
+    expect(view.nextStop).toEqual({
+      kind: 'lead',
+      jobId: null,
+      path: '/leads/lead-dana',
+      title: 'Dana Whitfield',
+      jobTitle: 'Estimate, Driveway replacement',
+      startAt: estimate.startAt,
+      address: '88 Mill Creek Rd, Smyrna',
+      photoUrl: null
+    })
+  })
+
+  it('opens the quote from a visit booked on a quote', () => {
+    const walk = visit('walk', null, at(9), at(10), { quoteId: 'quote-deck', title: 'Quote walk', clientName: 'Pat Lindqvist', stage: 'quote' })
+    expect(buildTodayView({ bundle: bundle({ todayOnSite: [walk] }), now: at(6, 40) }).nextStop).toMatchObject({ kind: 'quote', path: '/quotes/quote-deck' })
+    expect(visitRoute(walk)).toBe('/quotes/quote-deck')
+  })
+
+  it('routes each visit row to its job, lead or quote, and a visit for nothing nowhere', () => {
+    expect(visitRoute(visit('j', 'job-1', at(9), at(10)))).toBe('/jobs/job-1')
+    expect(visitRoute(visit('l', null, at(9), at(10), { leadId: 'lead-1', stage: 'lead' }))).toBe('/leads/lead-1')
+    expect(visitRoute(visit('n', null, at(9), at(10), { stage: null }))).toBeNull()
   })
 
   it('treats a visit with no end as over once it starts', () => {
@@ -366,7 +405,7 @@ describe('Today past six, read through the dashboard queries', () => {
     expect(reads.length).toBeGreaterThan(0)
     for (const read of reads) {
       expect(read.calls).toContainEqual(['eq', [column, value]])
-      expect(read.calls.some(([method, args]) => method === 'select' && String(args[0]).includes('fh_clients!fh_leads_client_id_fkey(name, phone)'))).toBe(true)
+      expect(read.calls.some(([method, args]) => method === 'select' && String(args[0]).includes('fh_clients!fh_leads_client_id_fkey(name, phone, address)'))).toBe(true)
     }
   })
 

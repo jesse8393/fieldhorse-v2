@@ -19,8 +19,10 @@ import { detailRoute } from '../../lib/stages.ts'
 import {
   answerCopy,
   navigateHref,
+  saleVisitDetail,
   stopTime,
-  tomorrowLine
+  tomorrowLine,
+  visitRoute
 } from '../../lib/todayView.ts'
 import type { TodayNextStop, TodayView, TodayWeather } from '../../lib/todayView.ts'
 import './today.css'
@@ -190,7 +192,7 @@ export function NextStopCard({ next, maps, ratio }: { next: TodayNextStop; maps:
     // column is narrow, instead of "Next stop, 7:30" over "am".
     eyebrow: time ? `Next stop, ${time.time}\u00a0${time.suffix}` : 'Next stop',
     title: (
-      <Link className="fht-next__link" to={`/jobs/${next.jobId}`}>
+      <Link className="fht-next__link" to={next.path}>
         {next.title}
       </Link>
     ),
@@ -199,7 +201,7 @@ export function NextStopCard({ next, maps, ratio }: { next: TodayNextStop; maps:
     ...(ratio ? { ratio } : {}),
     detail: [next.jobTitle, next.address].filter(Boolean).join(' · ') || undefined,
     action: <div className="fh-next-actions">
-      <Button variant="primary" to={`/jobs/${next.jobId}`} trailingIcon={ArrowRight}>Open job</Button>
+      <Button variant="primary" to={next.path} trailingIcon={ArrowRight}>{`Open ${next.kind}`}</Button>
       {next.address && <Button variant="secondary" href={maps(next.address)} target="_blank" rel="noopener noreferrer">Navigate</Button>}
     </div>
   }
@@ -262,9 +264,14 @@ export function AnswersMore({ view, showAll }: { view: TodayView; showAll: boole
 
 /* ---------------- The day ---------------- */
 
-/** The job name, and what happens there, for a visit row. */
+/**
+ * The job name, and what happens there, for a visit row. A visit booked on
+ * a lead or a quote names the client, then the visit and what they want:
+ * "Estimate, Driveway replacement".
+ */
 function visitText(item: HomeTodayOnSite): { name: string; detail: string | null } {
   const name = item.clientName || item.title
+  if (!item.contactId && (item.leadId || item.quoteId)) return { name, detail: saleVisitDetail(item) }
   const detail = item.clientName && item.title !== item.clientName ? item.title : item.jobTitle
   return { name, detail: detail || null }
 }
@@ -299,10 +306,13 @@ export function Visit({ item, variant, over, maps }: { item: HomeTodayOnSite; va
   )
 
   const address = variant === 'day' && !over ? item.address : null
+  // A job row keeps detailRoute's path; a visit booked on a lead or a quote
+  // opens that record.
+  const to = item.contactId ? detailRoute({ id: item.contactId, stage: item.stage }) : visitRoute(item)
   return (
     <li className={`fht-visit fht-visit--${variant}`}>
-      {item.contactId ? (
-        <Link className="fht-visit__main is-interactive" to={detailRoute({ id: item.contactId, stage: item.stage })}>
+      {to ? (
+        <Link className="fht-visit__main is-interactive" to={to}>
           {body}
         </Link>
       ) : (
