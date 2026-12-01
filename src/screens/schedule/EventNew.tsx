@@ -14,7 +14,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Button, Field, Row, SkeletonRows } from '../../components/fh'
+import { ChevronRight } from 'lucide-react'
+import { Button, Field, Icon, Row, SkeletonRows } from '../../components/fh'
 import CreateShell, { Choices } from '../new/CreateShell.tsx'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import DraftRestored from '../../components/DraftRestored.tsx'
@@ -443,7 +444,7 @@ function EventForm({ event }: { event: EventRow | null }) {
           className="fhev-record"
           title={savedRecord.name || `Linked ${savedRecord.kind}`}
           subline={savedRecord.address || undefined}
-          next={`Open ${savedRecord.kind}`}
+          next={<span className="fhev-record__open">Open {savedRecord.kind}<Icon icon={ChevronRight} size={18} /></span>}
           to={savedRecord.to}
           aria-label={`Open ${savedRecord.kind}${savedRecord.name ? `, ${savedRecord.name}` : ''}`}
         />
