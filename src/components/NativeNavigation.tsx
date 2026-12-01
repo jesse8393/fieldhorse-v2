@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { appPathFromNative, isNativeShell, onNativeMessage, postToNative } from '../lib/nativeShell.ts'
+import { appPathFromNative, isNativeShell, nativeCan, onNativeMessage, postToNative } from '../lib/nativeShell.ts'
 import { statusBarTone, type Tone } from '../lib/nativeChrome.ts'
+import NativePullToRefresh from './NativePullToRefresh.tsx'
 
 // The page's half of the phone app (mobile/, a WebView shell). Nothing
 // here does anything in a plain browser.
@@ -10,6 +11,8 @@ import { statusBarTone, type Tone } from '../lib/nativeChrome.ts'
 //   the inbox). The page moves there in place, with no reload.
 // * The page tells the app whether the strip under the status bar is dark
 //   or light, so the clock is drawn in the colour that reads on it.
+// * A pull at the top of a screen reads its data again in place
+//   (NativePullToRefresh), once the app no longer reloads on a pull.
 
 /**
  * Tells the app what is under the status bar, and again whenever that
@@ -61,5 +64,5 @@ export default function NativeNavigation() {
     if (path) navigate(path)
   }), [navigate])
   useEffect(() => (isNativeShell() ? watchStatusBar() : undefined), [])
-  return null
+  return nativeCan('pull') ? <NativePullToRefresh /> : null
 }

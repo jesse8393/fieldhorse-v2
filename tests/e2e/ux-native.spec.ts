@@ -257,3 +257,117 @@ test.describe('status bar', () => {
     await context.close()
   })
 })
+
+test.describe('pull to refresh', () => {
+  // native-feel-8: a pull at the top reloaded the whole app (blank page,
+  // logo, skeleton, scroll lost). The shell no longer reloads on a pull;
+  // the page reads its data again in place.
+  async function drag(page: Page, from: { x: number; y: number }, dy: number, release = true) {
+    const cdp = await page.context().newCDPSession(page)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] })
+    for (let step = 1; step <= 12; step += 1) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x, y: from.y + (dy * step) / 12 }] })
+      await page.waitForTimeout(16)
+    }
+    if (release) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    return cdp
+  }
+
+  async function jobsList(browser: Browser, app: Partial<NativeInfo> | false = {}) {
+    const context = await browser.newContext({ viewport: PHONE, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+    await signIn(context)
+    if (app !== false) await asTheApp(context, app)
+    const page = await context.newPage()
+    const reads: string[] = []
+    page.on('request', (request) => {
+      if (request.method() === 'GET' && request.url().includes('/rest/v1/')) reads.push(new URL(request.url()).pathname)
+    })
+    await open(page, '/jobs')
+    await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('#fh-main [aria-busy="true"]')).toHaveCount(0, { timeout: 20_000 })
+    await page.waitForTimeout(800)
+    await page.evaluate(() => { (window as any).__sameDocument = true })
+    return { context, page, reads }
+  }
+
+  test('a pull at the top reads the screen again in place, with no reload', async ({ browser }) => {
+    const { context, page, reads } = await jobsList(browser)
+    const before = reads.length
+    const pill = page.locator('.fhn-pull')
+    await drag(page, { x: 195, y: 260 }, 320)
+    await expect(pill.getByText('Refreshing')).toBeVisible({ timeout: 5_000 })
+    await expect.poll(() => reads.length - before, { timeout: 10_000 }).toBeGreaterThan(0)
+    // It ends on the real sync state, then leaves.
+    await expect(pill.getByText('Synced', { exact: true })).toBeVisible({ timeout: 10_000 })
+    await expect(pill).toBeHidden({ timeout: 10_000 })
+    expect(await page.evaluate(() => (window as any).__sameDocument)).toBe(true)
+    expect(reads.slice(before).some((path) => path.includes('fh_contacts'))).toBe(true)
+    await context.close()
+  })
+
+  test('a short pull, or one let go early, does nothing', async ({ browser }) => {
+    const { context, page, reads } = await jobsList(browser)
+    const before = reads.length
+    await drag(page, { x: 195, y: 260 }, 60)
+    await page.waitForTimeout(900)
+    expect(reads.length - before).toBe(0)
+    await expect(page.locator('.fhn-pull')).toBeHidden()
+    await context.close()
+  })
+
+  test('a pull while the list is scrolled down only scrolls', async ({ browser }) => {
+    const { context, page, reads } = await jobsList(browser)
+    await page.evaluate(() => {
+      const filler = document.createElement('div')
+      filler.style.height = '2000px'
+      document.querySelector('#fh-main')!.appendChild(filler)
+      window.scrollTo(0, 600)
+    })
+    await page.waitForTimeout(300)
+    const before = reads.length
+    await drag(page, { x: 195, y: 260 }, 200)
+    await page.waitForTimeout(900)
+    expect(reads.length - before).toBe(0)
+    await expect(page.locator('.fhn-pull')).toBeHidden()
+    await context.close()
+  })
+
+  test('a pull that starts on a field is left alone', async ({ browser }) => {
+    const { context, page, reads } = await jobsList(browser)
+    await open(page, '/leads/new')
+    const field = page.locator('#fh-main input').first()
+    await expect(field).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(800)
+    const before = reads.length
+    const box = await field.boundingBox()
+    await drag(page, { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 }, 320)
+    await page.waitForTimeout(900)
+    expect(reads.length - before).toBe(0)
+    await expect(page.locator('.fhn-pull')).toBeHidden()
+    await context.close()
+  })
+
+  test('with no signal the pull says Offline and reads nothing', async ({ browser }) => {
+    const { context, page, reads } = await jobsList(browser)
+    await context.setOffline(true)
+    await page.waitForTimeout(300)
+    const before = reads.length
+    await drag(page, { x: 195, y: 260 }, 320)
+    await expect(page.locator('.fhn-pull').getByText('Offline', { exact: true })).toBeVisible({ timeout: 5_000 })
+    await page.waitForTimeout(600)
+    expect(reads.length - before).toBe(0)
+    await context.close()
+  })
+
+  test('an older app, which reloads on a pull itself, and a plain browser get no second refresh', async ({ browser }) => {
+    for (const app of [{ version: '1.0.0', features: undefined }, false] as const) {
+      const { context, page, reads } = await jobsList(browser, app)
+      const before = reads.length
+      await drag(page, { x: 195, y: 260 }, 320)
+      await page.waitForTimeout(900)
+      expect(reads.length - before).toBe(0)
+      await expect(page.locator('.fhn-pull')).toHaveCount(0)
+      await context.close()
+    }
+  })
+})

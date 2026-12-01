@@ -1,0 +1,59 @@
+/*
+ * Pull to refresh inside the phone app (NativePullToRefresh.tsx). Class
+ * prefix fhn-. An onyx capsule, like the dock and the toasts, that comes
+ * down from under the header with the finger: an arrow while pulling, then
+ * the sync pill while the screen reads its data again. It never takes a
+ * touch. Reads only --fh- tokens.
+ */
+
+.fhn-pull {
+  position: fixed;
+  z-index: var(--z-banner);
+  top: calc(max(env(safe-area-inset-top, 0px), var(--fh-native-inset-top, 0px)) + 72px);
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 4px;
+  box-sizing: border-box;
+  border: 1px solid var(--fh-onyx-line);
+  border-radius: 999px;
+  background: var(--fh-onyx);
+  color: var(--fh-linen);
+  box-shadow: var(--fh-shadow-overlay);
+  pointer-events: none;
+  /* --fhn-travel is how far the finger has brought it, 0 to 96 px. It
+     rests at 64 px, where letting go refreshes. */
+  transform: translate(-50%, calc(var(--fhn-travel, 64px) - 64px));
+  opacity: min(1, calc(var(--fhn-travel, 64px) / 64px));
+}
+
+.fhn-pull[hidden] { display: none; }
+
+/* Let go: it settles at its resting place, or leaves, on its own. */
+.fhn-pull:not(.is-pulling) {
+  transition: transform var(--dur-slow) var(--ease-out), opacity var(--dur-slow) var(--ease-out);
+}
+
+.fhn-pull.is-leaving {
+  transform: translate(-50%, -64px);
+  opacity: 0;
+}
+
+.fhn-pull__arrow {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+/* Past the mark: the arrow turns up. Let go to refresh. */
+.fhn-pull.is-armed .fhn-pull__arrow { transform: rotate(180deg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .fhn-pull:not(.is-pulling),
+  .fhn-pull__arrow { transition: none; }
+}

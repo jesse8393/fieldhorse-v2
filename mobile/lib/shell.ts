@@ -72,7 +72,27 @@ export type WebMessage =
  * asks before it relies on one: an older app that cannot open the share
  * sheet keeps the page's own copy to the clipboard.
  */
-export const SHELL_FEATURES = ['share'] as const
+export const SHELL_FEATURES = ['share', 'pull'] as const
+
+/**
+ * How the WebView behaves, where a test can read it.
+ *
+ * pullToRefreshEnabled: off. The WebView's own pull reloads the whole app
+ * (blank page, logo, skeleton, scroll position lost). The page refreshes
+ * the data on screen instead, and only when the app lists 'pull' above
+ * (src/components/NativePullToRefresh.tsx).
+ *
+ * bounces and overScrollMode: no rubber band and no stretch at the ends
+ * of a scroll, on purpose. The header and the dock are part of the page,
+ * and a bounce drags them along with it, which no native app does. (On an
+ * iPhone the WebView forces the bounce on while its pull to refresh is on,
+ * so this only took effect once that was turned off.)
+ */
+export const WEB_VIEW_BEHAVIOR = {
+  pullToRefreshEnabled: false,
+  bounces: false,
+  overScrollMode: 'never',
+} as const
 
 /** File types the page may hand over to save or share. */
 export const SAVE_TYPES: Record<string, { ext: string; uti: string }> = {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   SHELL_FEATURES,
+  WEB_VIEW_BEHAVIOR,
   bootstrapScript,
   deliverScript,
   notificationPath,
@@ -161,6 +162,25 @@ describe('the status bar follows the page', () => {
 
   it('starts with a light clock: the splash, Sign in and the app header are all dark', () => {
     expect(statusBarStyle(null)).toBe('light')
+  })
+})
+
+// How the WebView itself behaves. Kept as plain data so the choices that
+// make the app feel like an app are pinned here, where no phone is needed.
+describe('the WebView', () => {
+  // The WebView's own pull to refresh reloads the whole app: blank page,
+  // logo, skeleton, and the scroll position lost. The page refreshes its
+  // own data on a pull instead (src/components/NativePullToRefresh.tsx).
+  it('does not reload the app on a pull, and tells the page so', () => {
+    expect(WEB_VIEW_BEHAVIOR.pullToRefreshEnabled).toBe(false)
+    expect(SHELL_FEATURES).toContain('pull')
+  })
+
+  // On an iPhone the WebView forces the rubber band on whenever its pull
+  // to refresh is on, which dragged the header and dock with the page.
+  it('keeps the header and dock still: no rubber band at the ends of a scroll', () => {
+    expect(WEB_VIEW_BEHAVIOR.bounces).toBe(false)
+    expect(WEB_VIEW_BEHAVIOR.overScrollMode).toBe('never')
   })
 })
 

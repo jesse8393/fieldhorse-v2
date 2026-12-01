@@ -11,6 +11,8 @@
 // * a status bar whose clock is light or dark to suit the page under it,
 //   not the phone's Light or Dark setting (lib/shell.ts statusBarStyle),
 // * a tapped notification opens its record,
+// * a pull at the top that refreshes the data on screen: the page does it
+//   (the WebView's own pull would reload the whole app),
 // * a No signal screen with Try again when the first load cannot reach the
 //   site, the hardware Back button on Android, and a reload if the system
 //   ends the page's process.
@@ -28,6 +30,7 @@ import { saveAndShare } from '../lib/saveFile'
 import {
   SHELL_FEATURES,
   WEB_APP_URL,
+  WEB_VIEW_BEHAVIOR,
   bootstrapScript,
   deliverScript,
   notificationPath,
@@ -191,7 +194,7 @@ export default function Shell() {
           contentInsetAdjustmentBehavior="never"
           automaticallyAdjustContentInsets={false}
           allowsBackForwardNavigationGestures
-          pullToRefreshEnabled
+          {...WEB_VIEW_BEHAVIOR}
           allowsInlineMediaPlayback
           sharedCookiesEnabled
           domStorageEnabled
@@ -201,7 +204,6 @@ export default function Shell() {
           allowFileAccess={false}
           setBuiltInZoomControls={false}
           textZoom={100}
-          bounces={false}
           webviewDebuggingEnabled={__DEV__}
           startInLoadingState
           renderLoading={() => (
