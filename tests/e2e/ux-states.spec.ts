@@ -107,3 +107,53 @@ test.describe('a screen whose code is not on the phone yet (states-2)', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible({ timeout: 30_000 })
   })
 })
+
+// A 1 px PNG: enough for the browser to decode and re-encode as a photo.
+const PHOTO = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+
+test.describe('a job photo taken with no signal (states-m1)', () => {
+  test.skip(({ isMobile }) => !isMobile, 'The camera button is on the phone job page')
+
+  test('is kept on the phone and uploads once when the signal is back', async ({ context, page }) => {
+    await signIn(context)
+    const uploads: string[] = []
+    const rows: string[] = []
+    await context.route((url) => url.hostname.endsWith('supabase.co') && url.pathname.startsWith('/storage/v1/object/'), (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      uploads.push(new URL(route.request().url()).pathname)
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ Key: 'job-photos/kept.jpg', Id: 'obj-1' }) })
+    })
+    await context.route((url) => url.pathname === '/rest/v1/fh_job_files', (route) => {
+      if (route.request().method() === 'POST') rows.push(route.request().postData() || '')
+      return route.fallback()
+    })
+
+    // The job is open, its Photos section never was.
+    await page.goto('/jobs/c-job1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.locator('.fhj-page')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Slab + trench')
+    await page.waitForLoadState('networkidle').catch(() => {})
+
+    let loads = 0
+    page.on('load', () => { loads += 1 })
+    const restore = await cutSignal(context)
+    await page.locator('input[type="file"][capture]').setInputFiles({ name: 'slab.png', mimeType: 'image/png', buffer: PHOTO })
+
+    // Said at once, and the person is still on the job.
+    await expect(page.getByText('Saved offline', { exact: true })).toBeVisible({ timeout: 8_000 })
+    await expect(page.getByText('1 photo will upload when signal returns', { exact: true })).toBeVisible()
+    await expect(page.locator('.fhj-page')).toBeVisible()
+    await expect(page.getByTestId('screen-not-loaded')).toHaveCount(0)
+    expect(loads).toBe(0)
+    expect(uploads).toHaveLength(0)
+
+    await restore()
+    await expect.poll(() => uploads.length, { timeout: 20_000 }).toBe(1)
+    await expect.poll(() => rows.length, { timeout: 10_000 }).toBe(1)
+    expect(uploads[0]).toMatch(/^\/storage\/v1\/object\/job-photos\/qa-user-1\/c-job1\/[0-9a-f-]+\.jpg$/)
+    expect(JSON.parse(rows[0])).toMatchObject({ job_id: 'c-job1', user_id: 'qa-user-1', kind: 'photo', mime_type: 'image/jpeg', filename: 'slab.png' })
+    // Once, not twice.
+    await page.waitForTimeout(1500)
+    expect(uploads).toHaveLength(1)
+  })
+})

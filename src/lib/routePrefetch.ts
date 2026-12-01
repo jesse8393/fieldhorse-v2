@@ -51,7 +51,8 @@ export function isLoadingAhead(): boolean {
   return ahead > 0
 }
 
-function loadAhead(load: () => Promise<unknown>): Promise<boolean> {
+/** Import a chunk ahead of need. Resolves true when it loaded; never throws. */
+export function loadAhead(load: () => Promise<unknown>): Promise<boolean> {
   ahead += 1
   return load().then(() => true, () => false).finally(() => { ahead -= 1 })
 }

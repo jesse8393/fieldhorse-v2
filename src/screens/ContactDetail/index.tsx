@@ -46,6 +46,7 @@ import JobHeaderPhone, { JobSectionTabs } from './phone/JobHeaderPhone.tsx'
 import JobActionCapsule from './phone/JobActionCapsule.tsx'
 import { useJobPhotos } from './phone/SpineList.tsx'
 import { plainError } from '../../lib/serviceErrors.ts'
+import { takeJobPhotos } from '../../lib/jobPhotoKeep.ts'
 
 // Tab fallback for Suspense, replaces fallback={null}, which made tab
 // taps look broken (active state animates, then blank space for the
@@ -845,7 +846,8 @@ export default function ContactDetail() {
 
         <JobActionCapsule
           action={stageCta}
-          onPhotos={(files) => { setPendingPhotos(files); openSection('files') }}
+          // Kept in the outbox when the Photos section is not on the phone (lib/jobPhotoKeep.ts).
+          onPhotos={(files) => { void takeJobPhotos(files, { jobId: contact.id, userId: user?.id, section: () => import('./tabs/Files.tsx'), open: (taken) => { setPendingPhotos(taken); openSection('files') } }) }}
           onVoice={() => openCapture({ jobId: contact.id })}
         />
       </div>
