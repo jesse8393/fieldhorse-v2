@@ -42,7 +42,7 @@ describe('isDark', () => {
 })
 
 describe('colorUnder', () => {
-  const none = { color: 'rgba(0, 0, 0, 0)', image: 'none', picture: false }
+  const none = { color: 'rgba(32, 32, 32, 0)', image: 'none', picture: false }
 
   it('takes the first solid layer from the top', () => {
     expect(colorUnder([none, { ...none, color: 'rgba(32, 32, 32, 0.97)' }, { ...none, color: 'rgb(255, 255, 255)' }]))
@@ -54,8 +54,8 @@ describe('colorUnder', () => {
   })
 
   it('mixes a veil with what is behind it', () => {
-    const mixed = colorUnder([{ ...none, color: 'rgba(0, 0, 0, 0.5)' }, { ...none, color: 'rgb(255, 255, 255)' }])
-    expect(mixed).toMatchObject({ r: 128, g: 128, b: 128 })
+    const mixed = colorUnder([{ ...none, color: 'rgba(20, 20, 20, 0.5)' }, { ...none, color: 'rgb(255, 255, 255)' }])
+    expect(mixed).toMatchObject({ r: 138, g: 138, b: 138 })
   })
 
   it('reads the top of a gradient', () => {
@@ -80,7 +80,7 @@ describe('colorUnder', () => {
 })
 
 describe('toneOf', () => {
-  const none = { color: 'rgba(0, 0, 0, 0)', image: 'none', picture: false }
+  const none = { color: 'rgba(32, 32, 32, 0)', image: 'none', picture: false }
 
   it('says dark or light for what is painted', () => {
     expect(toneOf([{ ...none, color: 'rgba(32, 32, 32, 0.97)' }], 'light')).toBe('dark')
