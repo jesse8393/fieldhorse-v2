@@ -610,6 +610,36 @@ test.describe('Android system bars', () => {
     })
   }
 
+  test('a conversation, which brings its own header, keeps clear of the bars too', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: ANDROID, userAgent: ANDROID_UA, hasTouch: true, isMobile: true })
+    await signIn(context, {
+      tables: {
+        fh_org_settings: [{ engine_enabled: true }],
+        fh_v_inbox: [{
+          org_id: 'org-1', conversation_id: 'conv-priya', client_id: 'cl-priya', client_name: 'Priya Rangarajan', client_phone: '555-0142',
+          client_email: null, unread_count: 1, last_preview: 'Can we push to 11:30?', last_message_at: '2026-10-10T13:14:00Z',
+          last_channel: 'sms', open_proposals: 0, needs_reply: true,
+        }],
+        fh_messages: [{
+          id: 'm1', org_id: 'org-1', conversation_id: 'conv-priya', client_id: 'cl-priya', channel: 'sms', subject: null, direction: 'inbound',
+          status: 'received', read_at: null, hold_reason: null, sent_by_kind: 'contact', agent_run_id: null, sent_at: null, call_status: null,
+          created_at: '2026-10-10T13:14:00Z', body: 'Can we push to 11:30?',
+        }],
+      },
+    })
+    await asTheApp(context, { platform: 'android', insets: pageInsets('android', BARS) })
+    const page = await context.newPage()
+    await open(page, '/inbox/conv-priya')
+    const back = page.locator('.fhi-thread__head').getByRole('link', { name: 'Back to inbox' })
+    await expect(back).toBeVisible({ timeout: 30_000 })
+    // The shared header steps aside here, so this one sits at the very top.
+    await expect(page.locator('.fh-app-header')).toBeHidden()
+    expect((await back.boundingBox())!.y).toBeGreaterThanOrEqual(BARS.top)
+    const reply = (await page.getByRole('textbox', { name: /reply/i }).first().boundingBox())!
+    expect(reply.y + reply.height).toBeLessThanOrEqual(ANDROID.height - BARS.bottom)
+    await context.close()
+  })
+
   test('a change of the bars is followed: a rotation, or a switch to gesture navigation', async ({ browser }) => {
     const { context, page } = await android(browser, '/jobs', { insets: pageInsets('android', BARS) })
     await page.evaluate(() => {
