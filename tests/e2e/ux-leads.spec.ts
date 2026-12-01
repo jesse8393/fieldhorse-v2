@@ -145,6 +145,21 @@ test.describe('a lead is quick to correct (flows-sales-7, forms-10)', () => {
     await expect(page.getByLabel('Phone', { exact: true })).toHaveAttribute('type', 'tel')
   })
 
+  test('the lead links to its client, so the rest of the client is one tap away', async ({ context, page }) => {
+    // The lead's only ways out were Call, Message, Navigate and the next
+    // step: nothing led to the client the lead belongs to.
+    await page.setViewportSize(PHONE)
+    await signInKeepingWrites(context, {
+      fh_clients: [client({ id: 'cl-pat', phone: '6155550111', address: '12 Old Pike' })],
+      fh_leads: [lead({ id: 'l-pat' })]
+    })
+    await open(page, '/leads/l-pat')
+    const link = page.getByRole('region', { name: 'Who' }).getByRole('link', { name: 'Open the client' })
+    await expect(link).toHaveAttribute('href', '/clients/cl-pat', { timeout: 30_000 })
+    const box = await link.boundingBox()
+    expect(box!.height).toBeGreaterThanOrEqual(44)
+  })
+
   test('a client saved on its own page shows on the lead right after', async ({ context, page }) => {
     // The lead reads its client's phone and address. Seen once, the lead was
     // kept for 30 seconds, and a client save refreshed the client only, so
@@ -157,9 +172,10 @@ test.describe('a lead is quick to correct (flows-sales-7, forms-10)', () => {
     await open(page, '/leads')
     await page.getByRole('link', { name: /Pat Lindqvist/ }).click({ timeout: 30_000 })
     await expect(page.getByText('12 Old Pike')).toBeVisible()
-    // On to the client's page inside the app, as a search result would go.
-    await page.evaluate(() => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: '/clients/cl-pat?edit=contact' } })))
-    await expect(page).toHaveURL(/\/clients\/cl-pat/)
+    // On to the client's page from the lead, and its editor there.
+    await page.getByRole('link', { name: 'Open the client' }).click()
+    await expect(page).toHaveURL(/\/clients\/cl-pat$/)
+    await page.locator('main').getByRole('button', { name: 'Edit client' }).first().click({ timeout: 30_000 })
     const address = page.locator('main').getByRole('textbox', { name: 'Address', exact: true })
     await address.fill('88 Mill Creek Rd', { timeout: 30_000 })
     await page.getByRole('button', { name: 'Save changes' }).click()

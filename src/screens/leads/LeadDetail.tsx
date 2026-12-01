@@ -636,6 +636,8 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
               {lead.client_id && (
                 <span className="fhl-line__actions">
                   <Button ref={editContactButton} variant="secondary" size="mini" onClick={() => editContact('phone', () => editContactButton.current)}>Edit contact</Button>
+                  {/* The rest of the client (its name, other work, what it owes) is one tap away. */}
+                  <Button variant="secondary" size="mini" to={recordRoute('client', lead.client_id)}>Open the client</Button>
                 </span>
               )}
             </>
