@@ -519,7 +519,7 @@
   position: sticky;
   bottom: 0;
   z-index: 5;
-  padding: 4px var(--fh-gutter) calc(12px + env(safe-area-inset-bottom, 0px));
+  padding: 4px var(--fh-gutter) calc(12px + var(--fh-safe-bottom));
   background: var(--fh-plaster);
 }
 

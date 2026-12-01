@@ -17,7 +17,7 @@
    offset sits on the screen's own focused control, not on the page: page
    scroll padding also moved the page when a sticky header button took
    focus. */
-.fh-app--glass #fh-main :focus-visible { scroll-margin-top: calc(88px + env(safe-area-inset-top, 0px)); }
+.fh-app--glass #fh-main :focus-visible { scroll-margin-top: calc(88px + var(--fh-safe-top)); }
 body:has(:is(.fhs-dock:not(.is-hidden), .fhj-capsule)) .fh-app--glass #fh-main :focus-visible { scroll-margin-bottom: calc(var(--fh-mobile-dock-height) + 12px); }
 body:has(.fh-app--glass) .fh-app-header.fh-glass-header {
   display: flex !important;
@@ -27,7 +27,7 @@ body:has(.fh-app--glass) .fh-app-header.fh-glass-header {
   width: 100%;
   margin-left: 0;
   min-height: 72px;
-  padding: calc(12px + env(safe-area-inset-top, 0px)) 32px 12px;
+  padding: calc(12px + var(--fh-safe-top)) 32px 12px;
   gap: 24px;
   border-bottom: 1px solid var(--fh-hairline);
   background: var(--fh-glass) !important;
@@ -190,7 +190,7 @@ body:has(.fh-app--glass) .fhs-dock__dot { display: none; }
   .fh-glass-capture { border: 0; padding: 8px; }
 }
 @media (max-width: 899px) {
-  body:has(.fh-app--glass) .fh-app-header.fh-glass-header { min-height: 64px; padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px; gap: 12px; }
+  body:has(.fh-app--glass) .fh-app-header.fh-glass-header { min-height: 64px; padding: calc(8px + var(--fh-safe-top)) 16px 8px; gap: 12px; }
   .fh-glass-wordmark { font-size: 24px; margin-right: auto; }
   .fh-glass-nav { display: none; }
   .fh-glass-capture { display: none; }
@@ -447,7 +447,7 @@ body:has(.fh-app--glass) .fhj-capsule .fhc-btn { background-image: none; box-sha
 .fh-app--glass .fh-build-topbar > .fh-build-search:has(input) { flex: 1 1 240px; max-width: 440px; }
 .fh-app--glass .fh-app__main-inner:has(.fhi--split) { padding: 0; }
 .fh-app--glass .fh-app__main:has(.fhi--split) { padding-bottom: 0; }
-.fh-app--glass .fhi--split { --fhi-chrome: calc(76px + env(safe-area-inset-top, 0px)); }
+.fh-app--glass .fhi--split { --fhi-chrome: calc(76px + var(--fh-safe-top)); }
 .fh-photo-lightbox :is(input, textarea) { background: var(--fh-onyx-2) !important; border-color: var(--fh-edge-strong) !important; color: var(--fh-linen) !important; font-size: 16px !important; }
 .fh-photo-lightbox :is(input, textarea)::placeholder { color: var(--fh-smoke); }
 .fh-photo-lightbox__scope { width: 100%; min-height: 48px; padding: 12px; border: 1px solid #626262; border-radius: var(--fh-r-control); background: #222222; color: #F5F5F5; font: 400 16px/1.4 var(--fh-font-body); color-scheme: dark; }

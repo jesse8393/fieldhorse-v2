@@ -2,9 +2,12 @@ import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   appPathFromNative,
+  applyNativeInsets,
   applyTextScale,
+  insetsFrom,
   isNativeShell,
   nativeCan,
+  nativeInsets,
   nativeTextScale,
   onNativeMessage,
   postToNative,
@@ -26,11 +29,16 @@ import NativePullToRefresh from './NativePullToRefresh.tsx'
 //   page and no second logo screen in between.
 // * The page's text follows the phone's text size on an iPhone (on
 //   Android the WebView zooms it).
+// * On Android the page keeps the real sizes of the status bar and the
+//   system buttons, for a WebView that reports no safe areas.
 
 // What the app said before the page loaded is applied here, as this module
 // loads and before React draws anything, so no screen is drawn at the
 // usual size first and then jumps.
-if (isNativeShell()) applyTextScale(nativeTextScale())
+if (isNativeShell()) {
+  applyTextScale(nativeTextScale())
+  applyNativeInsets(nativeInsets())
+}
 
 /** The screen that only says the app is loading (AppLoading in App.tsx). */
 const BOOT_SCREEN = '[data-fh-boot]'
@@ -120,6 +128,7 @@ export default function NativeNavigation() {
   const navigate = useNavigate()
   useEffect(() => onNativeMessage((message) => {
     if (message.type === 'text:scale') applyTextScale(message.scale)
+    if (message.type === 'insets') applyNativeInsets(insetsFrom(message))
     if (message.type !== 'navigate') return
     const path = appPathFromNative(message.path)
     if (path) navigate(path)

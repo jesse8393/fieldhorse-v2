@@ -233,6 +233,65 @@ describe('text size from the phone', () => {
   })
 })
 
+// On Android the app draws behind the status bar and the system buttons
+// and passes their real sizes on, because not every Android WebView
+// reports safe areas. The page keeps them as CSS variables, and the header
+// and dock use the larger of these and the WebView's own.
+describe('system bar insets from the app', () => {
+  function fakeRoot() {
+    const props = new Map<string, string>()
+    return {
+      props,
+      style: {
+        setProperty: (name: string, value: string) => { props.set(name, value) },
+        removeProperty: (name: string) => { props.delete(name) },
+      },
+    }
+  }
+
+  it('reads the insets the app passed', async () => {
+    fakeWindow({ platform: 'android', version: '1.1.0', insets: { top: 28, right: 0, bottom: 48, left: 0 } })
+    expect((await load()).nativeInsets()).toEqual({ top: 28, right: 0, bottom: 48, left: 0 })
+  })
+
+  it('has none in a browser, from an older app, or from a malformed message', async () => {
+    fakeWindow()
+    expect((await load()).nativeInsets()).toBeNull()
+    fakeWindow({ platform: 'android', version: '1.0.0' })
+    expect((await load()).nativeInsets()).toBeNull()
+    fakeWindow({ platform: 'android', version: '1.1.0', insets: { top: '28px', bottom: 48 } })
+    expect((await load()).nativeInsets()).toBeNull()
+    fakeWindow({ platform: 'android', version: '1.1.0', insets: { top: -1, right: 0, bottom: 9000, left: 0 } })
+    expect((await load()).nativeInsets()).toEqual({ top: 0, right: 0, bottom: 200, left: 0 })
+  })
+
+  it('keeps them where the styles can read them', async () => {
+    const shell = await load()
+    const root = fakeRoot()
+    shell.applyNativeInsets({ top: 28, right: 0, bottom: 48, left: 0 }, root)
+    expect(Object.fromEntries(root.props)).toEqual({
+      '--fh-native-inset-top': '28px',
+      '--fh-native-inset-right': '0px',
+      '--fh-native-inset-bottom': '48px',
+      '--fh-native-inset-left': '0px',
+    })
+  })
+
+  it('takes them away again when the app passes none', async () => {
+    const shell = await load()
+    const root = fakeRoot()
+    shell.applyNativeInsets({ top: 28, right: 0, bottom: 48, left: 0 }, root)
+    shell.applyNativeInsets(null, root)
+    expect([...root.props.keys()]).toEqual([])
+  })
+
+  it('reads a change the app sends later the same way', async () => {
+    const shell = await load()
+    expect(shell.insetsFrom({ type: 'insets', top: 0, right: 48, bottom: 0, left: 28 })).toEqual({ top: 0, right: 48, bottom: 0, left: 28 })
+    expect(shell.insetsFrom({ type: 'insets', top: 'x' })).toBeNull()
+  })
+})
+
 describe('appPathFromNative', () => {
   it('accepts a path inside the app, and nothing that leaves it', async () => {
     const shell = await load()

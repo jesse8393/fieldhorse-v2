@@ -6,7 +6,7 @@
 
 .fht {
   /* The shared header: 8 px, a 44 px control row, 8 px, plus the notch. */
-  --fht-header-h: calc(60px + env(safe-area-inset-top, 0px));
+  --fht-header-h: calc(60px + var(--fh-safe-top));
   flex: 1;
   display: flex;
   flex-direction: column;

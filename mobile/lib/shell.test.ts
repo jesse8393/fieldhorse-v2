@@ -7,6 +7,7 @@ import {
   bootstrapScript,
   deliverScript,
   notificationPath,
+  pageInsets,
   pageTextScale,
   parseWebMessage,
   routeNavigation,
@@ -301,6 +302,31 @@ describe('text size', () => {
     const win: Record<string, unknown> = {}
     new Function('window', bootstrapScript({ platform: 'ios', version: '1.1.0', textScale: pageTextScale('ios', 1.3) }))(win)
     expect(win.FieldhorseNative).toEqual({ platform: 'ios', version: '1.1.0', textScale: 1.3 })
+  })
+})
+
+// On Android the app draws edge to edge, behind the status bar and the
+// system buttons. The page keeps clear of them with the WebView's safe
+// areas, but not every Android WebView reports any. The app knows the real
+// insets and passes them on, and the page uses whichever is larger.
+describe('system bar insets for the page', () => {
+  it('passes the real insets on Android, in whole px', () => {
+    expect(pageInsets('android', { top: 27.6, right: 0, bottom: 48, left: 0 })).toEqual({ top: 28, right: 0, bottom: 48, left: 0 })
+  })
+
+  it('passes nothing on an iPhone, whose WebView reports its safe areas', () => {
+    expect(pageInsets('ios', { top: 59, right: 0, bottom: 34, left: 0 })).toBeUndefined()
+  })
+
+  it('never passes a negative or absurd inset', () => {
+    expect(pageInsets('android', { top: -4, right: Number.NaN, bottom: 5000, left: 0 })).toEqual({ top: 0, right: 0, bottom: 200, left: 0 })
+  })
+
+  it('hands them to the page before it loads', () => {
+    const win: Record<string, unknown> = {}
+    const insets = pageInsets('android', { top: 28, right: 0, bottom: 48, left: 0 })
+    new Function('window', bootstrapScript({ platform: 'android', version: '1.1.0', insets }))(win)
+    expect(win.FieldhorseNative).toEqual({ platform: 'android', version: '1.1.0', insets: { top: 28, right: 0, bottom: 48, left: 0 } })
   })
 })
 

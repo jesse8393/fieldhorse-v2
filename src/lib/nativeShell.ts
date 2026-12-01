@@ -31,6 +31,7 @@ export type FromNative =
   | { type: 'push:status'; status: 'denied' | 'unavailable' }
   | { type: 'navigate'; path: string }
   | { type: 'text:scale'; scale: number }
+  | { type: 'insets'; top: number; right: number; bottom: number; left: number }
 
 export type NativePushResult =
   | { status: 'granted'; token: string; platform: 'ios' | 'android' }
@@ -153,6 +154,46 @@ export function applyTextScale(scale: unknown, root: StyleRoot | null = typeof d
   for (const property of ['-webkit-text-size-adjust', 'text-size-adjust']) {
     if (clamped === TEXT_SCALE_MIN) root.style.removeProperty(property)
     else root.style.setProperty(property, `${Math.round(clamped * 100)}%`)
+  }
+}
+
+// The system bars on Android. The app draws behind the status bar and the
+// system buttons and passes their real sizes on (FieldhorseNative.insets
+// at start, an 'insets' message when they change), because not every
+// Android WebView reports safe areas to the page. They are kept as CSS
+// variables; --fh-safe-top and --fh-safe-bottom in tokens.css are the
+// larger of these and the WebView's own, so the header and the dock are
+// right whichever the WebView does. An iPhone's app passes none.
+export type NativeInsets = { top: number; right: number; bottom: number; left: number }
+
+const INSET_SIDES = ['top', 'right', 'bottom', 'left'] as const
+const INSET_MAX = 200
+
+/** Insets from the app, or null when what it sent is not four numbers. */
+export function insetsFrom(value: unknown): NativeInsets | null {
+  if (!value || typeof value !== 'object') return null
+  const raw = value as Record<string, unknown>
+  const insets = { top: 0, right: 0, bottom: 0, left: 0 }
+  for (const side of INSET_SIDES) {
+    const size = raw[side]
+    if (typeof size !== 'number' || !Number.isFinite(size)) return null
+    insets[side] = Math.max(0, Math.min(INSET_MAX, Math.round(size)))
+  }
+  return insets
+}
+
+/** The system bar insets the app passed before the page loaded, or null. */
+export function nativeInsets(): NativeInsets | null {
+  if (!nativeShell()) return null
+  return insetsFrom((win()?.FieldhorseNative as { insets?: unknown } | undefined)?.insets)
+}
+
+/** Keeps the app's insets where the styles can read them: --fh-native-inset-top and the other three sides. */
+export function applyNativeInsets(insets: NativeInsets | null, root: StyleRoot | null = typeof document === 'undefined' ? null : document.documentElement): void {
+  if (!root) return
+  for (const side of INSET_SIDES) {
+    if (insets) root.style.setProperty(`--fh-native-inset-${side}`, `${insets[side]}px`)
+    else root.style.removeProperty(`--fh-native-inset-${side}`)
   }
 }
 

@@ -10,7 +10,7 @@ import sharp from 'sharp'
 import { signIn } from './helpers/signIn.ts'
 import { nothingRunsOffTheSide } from './helpers/overflow.ts'
 import { installMock } from '../../scripts/qa-mock.mjs'
-import { SHELL_FEATURES, bootstrapScript, pageTextScale, parseWebMessage, routeNavigation, shareContent, type NativeInfo } from '../../mobile/lib/shell.ts'
+import { SHELL_FEATURES, bootstrapScript, pageInsets, pageTextScale, parseWebMessage, routeNavigation, shareContent, type NativeInfo } from '../../mobile/lib/shell.ts'
 
 const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 FieldhorseApp/1.0.0'
 const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 15; Pixel 8 Build/AP3A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 FieldhorseApp/1.0.0'
@@ -559,5 +559,77 @@ test.describe('text size', () => {
     expect(await page.evaluate(() => (window as any).FieldhorseNative.textScale)).toBeUndefined()
     expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('text-size-adjust'))).toBe('')
     await context.close()
+  })
+})
+
+test.describe('Android system bars', () => {
+  // native-feel-m2: the app draws behind the status bar and the system
+  // buttons. With a WebView that reports no safe areas (as here, where
+  // every safe area is 0) the header sat under the status bar and the dock
+  // under the buttons.
+  const ANDROID = { width: 412, height: 915 }
+  const BARS = { top: 28, right: 0, bottom: 48, left: 0 }
+
+  async function android(browser: Browser, path: string, info: Partial<NativeInfo> = {}) {
+    const context = await browser.newContext({ viewport: ANDROID, userAgent: ANDROID_UA, hasTouch: true, isMobile: true })
+    await signIn(context)
+    await context.route('https://api.open-meteo.com/**', (route) => route.abort())
+    await asTheApp(context, { platform: 'android', ...info })
+    const page = await context.newPage()
+    await open(page, path)
+    await expect(page.locator('.fh-app-header')).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(600)
+    return { context, page }
+  }
+
+  const chrome = (page: Page) => page.evaluate(() => {
+    const header = document.querySelector('.fh-app-header')!
+    const controls = Array.from(header.querySelectorAll('a, button')).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0)
+    const bottomBar = document.querySelector('.fhs-dock:not(.is-hidden), .fhj-capsule:not(.is-hidden)')
+    const content = document.querySelector('#fh-main h1')!.getBoundingClientRect()
+    return {
+      firstControlTop: Math.min(...controls.map((r) => r.top)),
+      headerBottom: header.getBoundingClientRect().bottom,
+      contentTop: content.top,
+      bottomBarEnd: bottomBar ? bottomBar.getBoundingClientRect().bottom : null,
+      height: window.innerHeight,
+    }
+  })
+
+  for (const path of ['/', '/jobs', '/jobs/c-job1']) {
+    test(`the header keeps clear of the status bar and the bottom bar of the system buttons on ${path}`, async ({ browser }) => {
+      const { context, page } = await android(browser, path, { insets: pageInsets('android', BARS) })
+      const at = await chrome(page)
+      expect(at.firstControlTop).toBeGreaterThanOrEqual(BARS.top)
+      expect(at.bottomBarEnd).not.toBeNull()
+      expect(at.bottomBarEnd!).toBeLessThanOrEqual(at.height - BARS.bottom)
+      // The screen starts under the taller header, not behind it.
+      expect(at.contentTop).toBeGreaterThanOrEqual(at.headerBottom - 1)
+      await context.close()
+    })
+  }
+
+  test('a change of the bars is followed: a rotation, or a switch to gesture navigation', async ({ browser }) => {
+    const { context, page } = await android(browser, '/jobs', { insets: pageInsets('android', BARS) })
+    await page.evaluate(() => {
+      window.dispatchEvent(new CustomEvent('fieldhorse-native', { detail: { type: 'insets', top: 40, right: 0, bottom: 24, left: 0 } }))
+    })
+    await expect.poll(async () => (await chrome(page)).bottomBarEnd).toBe(ANDROID.height - 24)
+    expect((await chrome(page)).firstControlTop).toBeGreaterThanOrEqual(40)
+    await context.close()
+  })
+
+  test('an app that passes no insets, and an iPhone, leave the page as it was', async ({ browser }) => {
+    const plain = await android(browser, '/jobs')
+    const before = await chrome(plain.page)
+    expect(await plain.page.evaluate(() => document.documentElement.style.getPropertyValue('--fh-native-inset-top'))).toBe('')
+    await plain.context.close()
+    const iphone = await android(browser, '/jobs', { platform: 'ios', insets: pageInsets('ios', { top: 59, right: 0, bottom: 34, left: 0 }) })
+    const after = await chrome(iphone.page)
+    expect(after.firstControlTop).toBe(before.firstControlTop)
+    expect(after.bottomBarEnd).toBe(before.bottomBarEnd)
+    expect(before.bottomBarEnd).toBe(ANDROID.height - 12)
+    await iphone.context.close()
   })
 })

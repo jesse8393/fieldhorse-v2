@@ -27,6 +27,7 @@ import * as SplashScreen from 'expo-splash-screen'
 import * as WebBrowser from 'expo-web-browser'
 import Constants from 'expo-constants'
 import { StatusBar } from 'expo-status-bar'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { registerForPush } from '../lib/nativePush'
 import { saveAndShare } from '../lib/saveFile'
 import {
@@ -39,6 +40,7 @@ import {
   bootstrapScript,
   deliverScript,
   notificationPath,
+  pageInsets,
   pageTextScale,
   parseWebMessage,
   routeNavigation,
@@ -83,17 +85,26 @@ export default function Shell() {
   const { fontScale } = useWindowDimensions()
   const textScale = pageTextScale(PLATFORM, fontScale)
 
+  // The status bar and the system buttons. The app draws behind them on
+  // Android, and the page is told their real sizes in case its WebView
+  // reports no safe areas (lib/shell.ts pageInsets).
+  const { top, right, bottom, left } = useSafeAreaInsets()
+  const insets = useMemo(() => pageInsets(PLATFORM, { top, right, bottom, left }), [top, right, bottom, left])
+
   // What the page is told before it loads. It is also what a later reload
   // starts from, so it follows the phone's settings.
   const bootstrap = useMemo(
-    () => bootstrapScript({ platform: PLATFORM, version: VERSION, features: [...SHELL_FEATURES], textScale }),
-    [textScale],
+    () => bootstrapScript({ platform: PLATFORM, version: VERSION, features: [...SHELL_FEATURES], textScale, insets }),
+    [textScale, insets],
   )
 
-  // A change of the setting while the app is open reaches the page at once.
+  // A change of either while the app is open reaches the page at once.
   useEffect(() => {
     if (textScale !== undefined && loaded.current) send({ type: 'text:scale', scale: textScale })
   }, [textScale, send])
+  useEffect(() => {
+    if (insets && loaded.current) send({ type: 'insets', ...insets })
+  }, [insets, send])
 
   // One loading sequence: the splash stays until the page says its first
   // real screen has painted ('ready'), so there is no white page and no

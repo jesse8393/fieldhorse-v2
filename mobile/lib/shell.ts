@@ -218,6 +218,32 @@ export type NativeInfo = {
   features?: string[]
   /** See pageTextScale. */
   textScale?: number
+  /** See pageInsets. */
+  insets?: Insets
+}
+
+export type Insets = { top: number; right: number; bottom: number; left: number }
+
+const INSET_MAX = 200
+
+function inset(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0
+  return Math.max(0, Math.min(INSET_MAX, Math.round(value)))
+}
+
+/**
+ * The system bar insets the page is told, at start and when they change
+ * (a rotation, a switch between gesture and button navigation). On
+ * Android the app draws edge to edge, behind the status bar and the
+ * system buttons, and not every Android WebView reports safe areas to the
+ * page: without them the header sits under the status bar and the dock
+ * under the buttons. The page uses the larger of these and the WebView's
+ * own, so it is right either way. An iPhone's WebView reports its safe
+ * areas, so there the page is told nothing.
+ */
+export function pageInsets(platform: 'ios' | 'android', insets: Partial<Insets>): Insets | undefined {
+  if (platform !== 'android') return undefined
+  return { top: inset(insets.top), right: inset(insets.right), bottom: inset(insets.bottom), left: inset(insets.left) }
 }
 
 /**

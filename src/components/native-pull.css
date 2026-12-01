@@ -9,7 +9,7 @@
 .fhn-pull {
   position: fixed;
   z-index: var(--z-banner);
-  top: calc(max(env(safe-area-inset-top, 0px), var(--fh-native-inset-top, 0px)) + 72px);
+  top: calc(var(--fh-safe-top) + 72px);
   left: 50%;
   display: inline-flex;
   align-items: center;
