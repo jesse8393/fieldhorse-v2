@@ -264,10 +264,14 @@ function SupportingSections({ view, accent, muted = '#5C5C5C', mid = '#141414', 
         <p style={{ margin: '0 0 22px', fontSize: 12, lineHeight: 1.5, color: mid, maxWidth: '62ch' }}>
           By signing below, the customer authorizes the company to perform the work outlined in this estimate and agrees to the terms and conditions contained herein.
         </p>
-        <div className="fh-doc-columns" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
-          <SignatureLine label="Client signature" name={stamped ? (approval?.clientName || recipient?.name) : null} dataUrl={stamped ? approval?.clientSignatureDataUrl : null} date={stamped ? approvedAt : ''} timeZone={company?.timezone} muted={muted} />
-          <SignatureLine label="Contractor signature" name={stamped ? company?.name : null} dataUrl={stamped ? approval?.contractorSignatureDataUrl : null} date={stamped ? approval?.contractorApprovedAt : ''} timeZone={company?.timezone} muted={muted} />
-        </div>
+        {/* Approved, but nothing says who approved: no blank paper lines
+            above "Approved electronically" (see ProposalTemplate). */}
+        {(stamped || !isApproved) && (
+          <div className="fh-doc-columns" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
+            <SignatureLine label="Client signature" name={stamped ? (approval?.clientName || recipient?.name) : null} dataUrl={stamped ? approval?.clientSignatureDataUrl : null} date={stamped ? approvedAt : ''} timeZone={company?.timezone} muted={muted} stamped={stamped} />
+            <SignatureLine label="Contractor signature" name={stamped ? company?.name : null} dataUrl={stamped ? approval?.contractorSignatureDataUrl : null} date={stamped ? approval?.contractorApprovedAt : ''} timeZone={company?.timezone} muted={muted} stamped={stamped} />
+          </div>
+        )}
         {stamped ? (
           <p style={{ margin: '14px 0 0', fontSize: 12, color: muted, lineHeight: 1.5 }}>
             Approved electronically via secure link. Name, date, and network address are recorded with this approval.
@@ -282,7 +286,7 @@ function SupportingSections({ view, accent, muted = '#5C5C5C', mid = '#141414', 
   )
 }
 
-function SignatureLine({ label, name, dataUrl, date, timeZone, muted }: any) {
+function SignatureLine({ label, name, dataUrl, date, timeZone, muted, stamped }: any) {
   return (
     <div>
       <div style={{ height: 52, display: 'flex', alignItems: 'flex-end', borderBottom: '1px solid #141414', paddingBottom: 4 }}>
@@ -292,7 +296,7 @@ function SignatureLine({ label, name, dataUrl, date, timeZone, muted }: any) {
       </div>
       <div style={{ marginTop: 6, display: 'flex', justifyContent: 'space-between', fontSize: 12, color: muted, letterSpacing: 0 }}>
         <span style={{ fontWeight: 700, letterSpacing: 0, textTransform: 'uppercase' }}>{label}</span>
-        <span>Date{date ? `: ${fmtDate(date, timeZone)}` : ''}</span>
+        {(date || !stamped) && <span>Date{date ? `: ${fmtDate(date, timeZone)}` : ''}</span>}
       </div>
     </div>
   )

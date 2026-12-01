@@ -194,11 +194,14 @@ export default function ApproveProposalBar({
         if (res.status === 409 || res.status === 410) onStale?.()
         throw new Error(friendly)
       }
-      setDone({
+      const approved = {
         name: body.signed_by || name.trim(),
         at: body.approved_at || new Date().toISOString()
-      })
-      onApproved?.()
+      }
+      setDone(approved)
+      // The page reads the link again; it gets who approved and when, for a
+      // link that does not say so itself.
+      onApproved?.(approved)
     } catch (err: any) {
       setError(errorKind(err) === 'offline'
         ? unreachableText(companyName, approveLabel, 'Nothing was approved yet.')

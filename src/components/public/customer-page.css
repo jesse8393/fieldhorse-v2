@@ -109,32 +109,155 @@
   color: #1D5536;
 }
 
-/* The one action on the first screen. A link, since it goes somewhere on
-   this page; it looks like the Approve button it leads to. */
-.pd-jump {
+/* The page's own gold button: Review and approve on the first screen, and
+   the pay link once the quote is approved. A link, since it goes somewhere;
+   it looks like the Approve button it leads to. */
+.pd-button {
   box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 48px;
-  padding: 0 24px;
+  padding: 8px 24px;
   border-radius: 10px;
   background: var(--fh-gold);
   color: var(--fh-on-gold);
   font-size: 16px;
   line-height: 20px;
   font-weight: 700;
+  text-align: center;
   text-decoration: none;
+  overflow-wrap: anywhere;
   box-shadow: 0 6px 16px rgba(173, 64, 41, 0.3);
 }
 
-.pd-jump:focus-visible {
+.pd-button:focus-visible,
+.pd-link:focus-visible {
   outline: 2px solid #141414;
   outline-offset: 2px;
 }
 
 .pd-jump[data-state='hidden'] {
   visibility: hidden;
+}
+
+/* A plain link with a full size target: Call the contractor. */
+.pd-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 700;
+  color: #141414;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+/* ---- After approval: what is due, how to pay, what comes next ---- */
+
+.pd-next {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.pd-next > .pd-button {
+  justify-self: stretch;
+}
+
+.pd-how {
+  display: grid;
+  gap: 4px;
+}
+
+.pd-how__label {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: #5C5C5C;
+}
+
+.pd-how__text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  color: #141414;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pd-approved {
+  box-sizing: border-box;
+  max-width: var(--pd-width, 760px);
+  margin: 24px auto 0;
+  padding: 24px;
+  border-radius: 10px;
+  background: rgba(45, 122, 79, 0.10);
+  border: 1px solid rgba(45, 122, 79, 0.40);
+  font-family: var(--font-body);
+  color: #141414;
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.pd-approved > .pd-button {
+  justify-self: stretch;
+}
+
+.pd-approved p,
+.pd-approved h2,
+.pd-approved h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pd-approved__eyebrow {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  color: #1D5536;
+}
+
+.pd-approved__title {
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.pd-approved__text {
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.pd-approved__due {
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pd-approved__steps-title {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: #5C5C5C;
+}
+
+.pd-steps {
+  margin: 4px 0 0;
+  padding: 0 0 0 20px;
+  list-style: decimal outside;
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.pd-steps li + li {
+  margin-top: 4px;
 }
 
 /* The approval card the jump leads to takes focus from it without a ring
@@ -163,11 +286,19 @@
     gap: 16px 32px;
     padding: 24px 28px;
   }
+
+  /* Under the letter the pay link is a button, not a bar across the card. */
+  .pd-approved > .pd-button {
+    justify-self: start;
+    min-width: 320px;
+  }
 }
 
 /* A printed copy is the letter alone. */
 @media print {
-  .pd-jump {
+  .pd-jump,
+  .pd-approved .pd-button,
+  .pd-next .pd-button {
     display: none;
   }
 }

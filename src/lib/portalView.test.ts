@@ -12,7 +12,7 @@ afterAll(() => {
   else process.env.TZ = originalTz
 })
 
-import { approvalNote, buildPortalView, depositNote, depositSentence, portalStatus, quoteFingerprint, type ApprovalNote, type PublicDocPayload } from './portalView.ts'
+import { afterApproval, approvalNote, buildPortalView, depositNote, depositSentence, portalStatus, quoteFingerprint, type ApprovalNote, type PublicDocPayload } from './portalView.ts'
 
 const NOW = new Date(2026, 9, 10, 9, 0, 0)
 
@@ -784,5 +784,92 @@ describe('a payload from a quote record', () => {
     expect(portalStatus({ status: 'changes_requested', contact: { proposal_status: 'sent' } })).toBe('changes_requested')
     expect(portalStatus({ contact: { proposal_status: 'Sent' } })).toBe('sent')
     expect(portalStatus({})).toBe('')
+  })
+})
+
+// first-impression-2: once a letter paper quote is approved the page says
+// what is due, how to pay it and what comes next, from the same money the
+// Fieldhorse theme reads.
+describe('after approval on a letter paper quote', () => {
+  const LINK = { payment_link: 'venmo.com/u/parker' }
+  const DETAILS = { payment_instructions: 'Zelle to 615 555 0100, or a check made out to Parker Construction.' }
+  const after = (partial: Partial<PublicDocPayload> = {}, contact: Record<string, unknown> = {}, company: Record<string, unknown> = {}) => {
+    const p = payload(partial, { proposal_status: 'approved', ...contact }, company)
+    return afterApproval(buildPortalView(p, NOW), p.company)
+  }
+
+  it('says nothing before the quote is approved', () => {
+    const p = payload({}, {}, LINK)
+    expect(afterApproval(buildPortalView(p, NOW), p.company)).toBeNull()
+  })
+
+  it('states the deposit in dollars and offers the pay link', () => {
+    expect(after({}, {}, LINK)).toMatchObject({
+      due: 'Deposit due now: $9,229.00.',
+      payLabel: 'Pay deposit $9,229.00',
+      instructions: '',
+      ask: '',
+      steps: ['You pay the deposit.', 'Parker sends you a start date.', 'You pay 40% at material delivery and 10% at completion.']
+    })
+  })
+
+  it('gives the company payment details when there is no pay link', () => {
+    expect(after({}, {}, DETAILS)).toMatchObject({
+      due: 'Deposit due now: $9,229.00.',
+      payLabel: null,
+      instructions: 'Zelle to 615 555 0100, or a check made out to Parker Construction.',
+      ask: ''
+    })
+  })
+
+  it('says who will send payment details when the company set neither', () => {
+    expect(after()).toMatchObject({
+      due: 'Deposit due now: $9,229.00.',
+      payLabel: null,
+      instructions: '',
+      ask: 'Parker Construction will send payment details.'
+    })
+  })
+
+  it('names what is left of the deposit after a partial payment', () => {
+    expect(after({ payments: [{ id: 'p1', amount: 5000, kind: 'deposit', paid_on: '2026-10-08' }] }, {}, LINK)).toMatchObject({
+      due: 'Deposit still due: $4,229.00.',
+      payLabel: 'Pay remaining deposit $4,229.00'
+    })
+  })
+
+  it('asks for nothing once the deposit is in', () => {
+    expect(after({ payments: [{ id: 'p1', amount: 9229, kind: 'deposit', paid_on: '2026-10-09' }] }, {}, { ...LINK, ...DETAILS })).toMatchObject({
+      due: '',
+      payLabel: null,
+      instructions: '',
+      ask: '',
+      depositReceived: true
+    })
+  })
+
+  it('never invents a deposit the contractor did not write', () => {
+    // Terms that name no deposit: no dollar figure, only where payment is set out.
+    const own = after({}, { terms_text: 'Half at rough in, the rest at the final walkthrough.' })
+    expect(own).toMatchObject({
+      due: 'Payment follows the payment terms above.',
+      payLabel: null,
+      ask: 'Parker Construction will send payment details.'
+    })
+    expect(JSON.stringify(own)).not.toMatch(/9,229/)
+    expect(after({}, { terms_text: 'No deposit required. Net 30 after completion.' }, LINK)).toMatchObject({
+      due: 'No deposit is due. Payment follows the payment terms above.',
+      payLabel: 'Make a payment'
+    })
+  })
+
+  it('promises nothing more once the job is finished', () => {
+    expect(after({}, { stage: 'closed' }, DETAILS)).toMatchObject({ due: '', steps: [] })
+  })
+
+  it('writes no dashes', () => {
+    for (const a of [after({}, {}, LINK), after(), after({}, { terms_text: 'Net 30.' })]) {
+      expect(`${a?.due} ${a?.ask} ${a?.title} ${a?.text}`).not.toMatch(DASH)
+    }
   })
 })

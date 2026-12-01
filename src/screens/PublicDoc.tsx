@@ -33,6 +33,7 @@ import {
 } from '../components/documents'
 import ApproveProposalBar, { type ApproveCheck } from '../components/public/ApproveProposalBar.tsx'
 import QuoteSummary, { type SummaryStanding } from '../components/public/QuoteSummary.tsx'
+import ApprovedNext from '../components/public/ApprovedNext.tsx'
 import { useApprovalJump } from '../components/public/useApprovalJump.ts'
 import type { ProposalPortal } from '../components/documents/proposalThemes.tsx'
 import '../components/documents/fieldhorse-proposal.css'
@@ -107,6 +108,20 @@ function summaryStanding(status: string): SummaryStanding {
   return null
 }
 
+// The name and time of an approval given on this page.
+type ApprovedHere = { name: string; at: string }
+
+// A job's proposal link does not say who approved and when (D12); a quote
+// record's link does. Until the link says it, the page remembers the
+// approval it just recorded, so the customer reads their own name and the
+// date beside what is due, and on the signature line.
+function withApprovalHere(payload: PublicDocPayload, here: ApprovedHere | null): PublicDocPayload {
+  if (!here || portalStatus(payload) !== 'approved') return payload
+  const contact = payload.contact || {}
+  if (contact.approved_by_name || contact.approved_at) return payload
+  return { ...payload, contact: { ...contact, approved_by_name: here.name, approved_at: here.at } }
+}
+
 // What the customer is agreeing to, posted with an approval so the server
 // records it only for the document the page showed (FN-18): the base
 // total of the lines, counted as the approval snapshot counts it (neither
@@ -151,6 +166,8 @@ export default function PublicDoc() {
   // removed). The server takes no question then, so the page offers none;
   // a read that works clears it.
   const [linkRefused, setLinkRefused] = useState(false)
+  // The approval recorded on this page, if any (see withApprovalHere).
+  const [approvedHere, setApprovedHere] = useState<ApprovedHere | null>(null)
   const onAsk = useCallback((item: string, opener?: HTMLElement) => {
     setAsk((prev) => ({ id: (prev?.id ?? 0) + 1, text: `About \u201c${item}\u201d: `, opener: opener ?? null }))
   }, [])
@@ -210,8 +227,13 @@ export default function PublicDoc() {
   // After an approval or a question on the Fieldhorse page: read the link
   // again so the page shows what the server now holds, as reopening it
   // would, and drop the question buttons whatever that read brings.
-  const afterDecision = useCallback(() => {
+  const afterDecision = useCallback((approved?: ApprovedHere) => {
     setFinished(true)
+    if (approved?.name) setApprovedHere(approved)
+    void load()
+  }, [load])
+  const afterApproval = useCallback((approved?: ApprovedHere) => {
+    if (approved?.name) setApprovedHere(approved)
     void load()
   }, [load])
 
@@ -253,7 +275,9 @@ export default function PublicDoc() {
     return () => { cancelled = true }
   }, [load])
 
-  const { loading, data, error } = state
+  const { loading, error } = state
+  // What the page draws: the payload, with an approval given here written in.
+  const data = state.data ? withApprovalHere(state.data, approvedHere) : null
   const retryRead = () => {
     setState({ loading: true, data: null, error: null })
     void load()
@@ -323,6 +347,7 @@ export default function PublicDoc() {
         <div className="pd-quote">
           <QuoteSummary
             pv={buildPortalView(data, new Date())}
+            company={data.company}
             job={data.contact?.job_title || data.contact?.name || 'Construction services'}
             address={data.contact?.address}
             standing={summaryStanding(customerStatus(data, new Date()))}
@@ -338,14 +363,14 @@ export default function PublicDoc() {
                 contractTotal={Number(data.contact?.amount || 0) || null}
                 initialName={data.contact?.name || ''}
                 onBeforeApprove={checkBeforeApprove}
-                onApproved={reload}
+                onApproved={afterApproval}
                 onStale={reload}
                 expected={shownProposal(data)}
               />
             </div>
           )}
           {proposalStatus === 'approved' && (
-            <ApprovedNote companyName={data.company?.name} />
+            <ApprovedNext pv={buildPortalView(data, new Date())} company={data.company} />
           )}
           {proposalStatus !== 'approved' && proposalStatus !== 'changes_requested' && !approvable(data, new Date()) && (
             <NotOpenNote
@@ -530,34 +555,6 @@ function moneyFmt(n: any) {
   return money(n, { cents: true })
 }
 
-function ApprovedNote({ companyName }: any) {
-  return (
-    <div
-      style={{
-        maxWidth: NOTE_WIDTH,
-        margin: '24px auto 0',
-        padding: '24px 24px',
-        borderRadius: 10,
-        background: 'rgba(45, 122, 79, 0.10)',
-        border: '1px solid rgba(45, 122, 79, 0.40)',
-        fontFamily: 'var(--font-body)',
-        color: '#141414',
-        textAlign: 'center'
-      }}
-    >
-      <div style={{
-        fontSize: 12, fontWeight: 700, letterSpacing: 0,
-        color: '#1D5536', marginBottom: 6
-      }}>
-        Proposal approved
-      </div>
-      <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>
-        {companyName ? `${companyName} has` : 'The contractor has'} a record of your approval. They'll be in touch with next steps.
-      </p>
-    </div>
-  )
-}
-
 function ChangesRequestedNote({ companyName, requestedNote, requestedAt }: any) {
   return (
     <div
@@ -707,6 +704,12 @@ function ProposalView({ data, portal }: { data: PublicDocPayload; portal?: Propo
     ...(mapped.exclusions || []),
     ...((contact?.exclusions_text || '').split(/\n+/).map((s: any) => s.trim()).filter(Boolean))
   ]
+  // The typed name and the date go on the signature line once the quote is
+  // approved, only when the link says who approved: a name is never guessed.
+  const approvedBy = String(contact?.approved_by_name || '').trim()
+  const approval = portalStatus(data) === 'approved' && approvedBy
+    ? { mode: 'approved', clientName: approvedBy, clientApprovedAt: contact?.approved_at || null }
+    : null
   return (
     <ProposalTemplate
       company={company}
@@ -737,6 +740,7 @@ function ProposalView({ data, portal }: { data: PublicDocPayload; portal?: Propo
         expiresAt: contact?.quote_expires_at || null
       }}
       status={portal ? (portalStatus(data) || 'sent') : customerStatus(data, new Date())}
+      approval={approval}
       portal={portal}
     />
   )

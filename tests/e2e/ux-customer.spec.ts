@@ -286,3 +286,122 @@ test('on a laptop the summary and the approval card are as wide as the letter an
   expect(Math.abs(card.x - letter.x)).toBeLessThanOrEqual(1)
   expect(Math.abs(card.width - letter.width)).toBeLessThanOrEqual(1)
 })
+
+/* ---- first-impression-2: after yes, what is due, how to pay and what comes next ---- */
+
+const PAY_LINK = 'https://pay.example.com/oakstone'
+
+for (const template of LETTER_TEMPLATES) {
+  test(`an approved ${template} quote states the deposit and offers the pay link on the first screen and under the letter (first-impression-2)`, async ({ page, context }) => {
+    await page.setViewportSize(PHONE)
+    const spies = await mockPortal(context, proposalPayload({
+      contact: { proposal_status: 'approved' },
+      company: { estimate_template: template, payment_link: PAY_LINK }
+    }))
+    await openQuote(page)
+
+    const pay = page.getByRole('link', { name: 'Pay deposit $10,229.00' })
+    await expect(pay).toHaveCount(2)
+    for (const link of await pay.all()) await expect(link).toHaveAttribute('href', PAY_LINK)
+    const top = (await pay.first().boundingBox())!
+    expect(top.y + top.height, 'the pay link is on the first screen').toBeLessThanOrEqual(PHONE.height)
+    expect(top.height).toBeGreaterThanOrEqual(44)
+    await expect(page.getByRole('region', { name: 'Summary' }).getByText('Approved', { exact: true })).toBeVisible()
+
+    // Under the letter: the deposit in dollars, the way to pay it and what comes next.
+    const after = page.getByRole('region', { name: 'Approved' })
+    await expect(after.getByText('Deposit due now: $10,229.00.')).toBeVisible()
+    await expect(after.getByRole('link', { name: 'Pay deposit $10,229.00' })).toBeVisible()
+    await expect(after.getByRole('list', { name: 'What happens next' }).getByRole('listitem')).toHaveText([
+      'You pay the deposit.',
+      'Oak and Stone Builders sends you a start date.',
+      'You pay 40% at material delivery and 10% at completion.'
+    ])
+    await expect(after.getByRole('link', { name: 'Call Oak and Stone Builders' })).toHaveAttribute('href', 'tel:6155550100')
+    expect(spies.stray).toEqual([])
+  })
+}
+
+test('an approved quote with no pay link gives the contractor\'s payment details, or says who will send them, with a number to call (first-impression-2)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  const spies = await mockPortal(context, proposalPayload({ contact: { proposal_status: 'approved' } }))
+  await openQuote(page)
+
+  // Neither a link nor details in Settings: who will send them, and a call link.
+  const summary = page.getByRole('region', { name: 'Summary' })
+  const after = page.getByRole('region', { name: 'Approved' })
+  await expect(page.getByRole('link', { name: /^Pay / })).toHaveCount(0)
+  await expect(summary.getByText('Oak and Stone Builders will send payment details.')).toBeVisible()
+  await expect(after.getByText('Oak and Stone Builders will send payment details.')).toBeVisible()
+  const call = summary.getByRole('link', { name: 'Call Oak and Stone Builders' })
+  await expect(call).toHaveAttribute('href', 'tel:6155550100')
+  const callBox = (await call.boundingBox())!
+  expect(callBox.height).toBeGreaterThanOrEqual(44)
+  expect(callBox.y + callBox.height).toBeLessThanOrEqual(PHONE.height)
+
+  // Payment details from Settings are printed as written.
+  spies.setPayload(proposalPayload({
+    contact: { proposal_status: 'approved' },
+    company: { payment_instructions: 'Zelle to 615 555 0100, or a check made out to Oak and Stone Builders.' }
+  }))
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await expect(summary.getByText('Zelle to 615 555 0100, or a check made out to Oak and Stone Builders.')).toBeVisible()
+  await expect(after.getByText('Zelle to 615 555 0100, or a check made out to Oak and Stone Builders.')).toBeVisible()
+  await expect(page.getByText('will send payment details')).toHaveCount(0)
+})
+
+test('an approved quote never states a deposit the contractor\'s own terms do not name (first-impression-2)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  await mockPortal(context, proposalPayload({
+    contact: { proposal_status: 'approved', terms_text: 'Half at rough in, the rest at the final walkthrough.' },
+    company: { payment_link: PAY_LINK }
+  }))
+  await openQuote(page)
+
+  await expect(page.getByText('$10,229.00')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Pay deposit/ })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Make a payment' })).toHaveCount(2)
+  await expect(page.getByRole('region', { name: 'Approved' }).getByText('Payment follows the payment terms above.')).toBeVisible()
+})
+
+test('approving a classic quote lands on what is due and how to pay it, and the signature line carries the name and date (first-impression-2)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  await page.clock.setFixedTime(new Date('2026-12-01T15:00:00.000Z'))
+  const spies = await mockPortal(context, proposalPayload({ company: { payment_link: PAY_LINK } }))
+  await openQuote(page)
+
+  await page.getByRole('link', { name: 'Review and approve' }).click()
+  await page.getByRole('checkbox', { name: /I have the authority/ }).check()
+  await page.getByRole('button', { name: 'Approve & notify contractor' }).click()
+  await expect.poll(() => spies.approve.length).toBe(1)
+
+  // Where the approval card was: the approval, the deposit and the way to pay it.
+  const after = page.getByRole('region', { name: 'Approved' })
+  await expect(after.getByText('Approved by Dana Whitfield on December 1.')).toBeVisible()
+  await expect(after.getByText('Deposit due now: $10,229.00.')).toBeVisible()
+  await expect(after.getByRole('link', { name: 'Pay deposit $10,229.00' })).toBeInViewport()
+  // The paper signature line is no longer blank above an online approval.
+  const acceptance = page.locator('.fh-doc-signatures')
+  await expect(acceptance.getByText('Dana Whitfield', { exact: true })).toBeVisible()
+  await expect(acceptance.getByText(/Date: Dec 1, 2026/)).toBeVisible()
+  await expect(page.getByText('Customer: Dana Whitfield')).toHaveCount(0)
+})
+
+test('a reopened approved quote from a quote record names who approved and when (first-impression-2)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  await page.clock.setFixedTime(new Date('2026-12-03T15:00:00.000Z'))
+  for (const template of LETTER_TEMPLATES) {
+    await context.unrouteAll({ behavior: 'ignoreErrors' })
+    await mockPortal(context, proposalPayload({
+      contact: { proposal_status: 'approved', approved_by_name: 'Dana Whitfield', approved_at: '2026-12-01T14:00:00.000Z' },
+      company: { estimate_template: template },
+      more: { quote_id: 'q-portal', status: 'approved' }
+    }))
+    await openQuote(page)
+    await expect(page.getByRole('region', { name: 'Summary' }).getByText('Approved by Dana Whitfield on December 1.'), template).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Approved' }).getByText('Approved by Dana Whitfield on December 1.'), template).toBeVisible()
+    // The signature line shows the typed name and the date, never a blank line.
+    await expect(page.getByText(/Approved electronically via secure link/), template).toBeVisible()
+    await expect(page.getByText(/Date: (Dec 1, 2026|12\/01\/2026)/).first(), template).toBeVisible()
+  }
+})

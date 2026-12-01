@@ -7,20 +7,26 @@
 // four screens down, so without this a phone's first screen asked for
 // nothing.
 //
+// Once the quote is approved the link gives way to what comes next: who
+// approved, the way to pay the deposit and who to call (ApprovedNext.tsx).
+//
 // Every figure and sentence comes from lib/portalView.ts, the same view
 // the phone first Fieldhorse theme draws, so the two never disagree about
 // the total or the deposit.
 
-import { depositNote, type PortalView } from '../../lib/portalView.ts'
+import { depositNote, type PortalView, type PublicDocCompany } from '../../lib/portalView.ts'
 import { money } from '../documents/format.ts'
+import { ApprovedSummary } from './ApprovedNext.tsx'
 import type { ApprovalJump } from './useApprovalJump.ts'
 import './customer-page.css'
 
 /** Where the quote stands for the customer, when it is not simply waiting on them. */
 export type SummaryStanding = { label: string; good?: boolean } | null
 
-export default function QuoteSummary({ pv, job, address, standing = null, jump = null }: {
+export default function QuoteSummary({ pv, company, job, address, standing = null, jump = null }: {
   pv: PortalView
+  /** The contractor, for the payment details and the call link once approved. */
+  company?: PublicDocCompany | null
   /** The job the quote is for. */
   job: string
   address?: string | null
@@ -50,10 +56,11 @@ export default function QuoteSummary({ pv, job, address, standing = null, jump =
           {validity && <p className="pd-summary__fine">{validity}</p>}
         </div>
         {jump && jump.state !== 'none' && (
-          <a className="pd-jump" href={`#${jump.targetId}`} data-state={jump.state} onClick={jump.onJump}>
+          <a className="pd-button pd-jump" href={`#${jump.targetId}`} data-state={jump.state} onClick={jump.onJump}>
             Review and approve
           </a>
         )}
+        {pv.approved && <ApprovedSummary pv={pv} company={company} />}
       </div>
     </section>
   )
