@@ -513,6 +513,22 @@
   outline-offset: 2px;
 }
 
+/* A press on Approve found the box unticked: the row is outlined and the
+   line under it says what to do. */
+.fhp-check.is-invalid {
+  border-radius: 7px;
+  outline: 2px solid color-mix(in srgb, var(--fh-danger) 60%, var(--fh-linen));
+  outline-offset: 4px;
+}
+
+.fhp-check__error {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--fh-danger) 50%, var(--fh-linen));
+}
+
 .fhp-error {
   margin: 0 0 16px;
   padding: 12px;

@@ -279,9 +279,18 @@ test('the approve bar is on the page and posts only when approving is tapped', a
   // Name and authority are still required. The signature starts empty: the
   // customer types it, nothing types it for them.
   await expect(page.getByLabel('Your full name')).toHaveValue('')
-  await expect(approve).toBeDisabled()
+  // The button is never switched off for a missing answer: a press says
+  // what is missing on the field and posts nothing (UI and UX audit,
+  // first-impression-13, forms-8 and a11y-6; this used to expect a
+  // disabled button).
+  await expect(approve).toBeEnabled()
+  await approve.click()
+  await expect(page.getByText('Type your full name.')).toBeVisible()
+  await expect(page.getByText('Tick the box to confirm you agree.')).toBeVisible()
   await page.getByRole('checkbox', { name: /I have the authority to approve this proposal/ }).check()
-  await expect(approve).toBeDisabled()
+  await approve.click()
+  await expect(page.getByLabel('Your full name')).toBeFocused()
+  expect(spies.approve).toHaveLength(0)
   await page.getByLabel('Your full name').fill('Marco Castellanos')
   await expect(approve).toBeEnabled()
   // Filling everything in sends nothing.
@@ -415,7 +424,12 @@ test('optional items are read only rows, and Ask about this opens request change
   await expect(note).toHaveValue('About “Stamped ashlar pattern”: ')
   // Nothing is sent until the customer writes something and taps Send.
   expect(spies.requestChanges).toHaveLength(0)
-  await expect(page.getByRole('button', { name: 'Send request' })).toBeDisabled()
+  // Send request is never switched off either: a press with only the lead
+  // in typed says what is missing and sends nothing (this used to expect a
+  // disabled button).
+  await page.getByRole('button', { name: 'Send request' }).click()
+  await expect(page.getByText('Say what you would like changed.')).toBeVisible()
+  expect(spies.requestChanges).toHaveLength(0)
 
   await page.getByLabel('Your full name').fill('Marco Castellanos')
   await note.fill('About “Stamped ashlar pattern”: Can you show me a photo?')

@@ -9,6 +9,7 @@
 // spies, so nothing is ever sent except by a tap the test makes. Any other
 // /api request, or any request to a Supabase host, is recorded as stray.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { contrastOf } from './helpers/contrast.ts'
 
 const PHONE = { width: 390, height: 844 }
 const LETTER_TEMPLATES = ['classic', 'slate', 'mint', 'editorial'] as const
@@ -483,3 +484,147 @@ for (const mode of ['day', 'night'] as const) {
     expect(seen.some((text) => text.includes('Loading your document'))).toBe(true)
   })
 }
+
+/* ---- first-impression-13, forms-8, a11y-6: Approve always answers ---- */
+
+const APPROVE_LABEL = { classic: 'Approve & notify contractor', fieldhorse: 'Approve this quote' } as const
+
+for (const template of ['classic', 'fieldhorse'] as const) {
+  for (const mode of ['day', 'night'] as const) {
+    test(`on the ${template} quote in ${mode} a press on Approve with something missing says what, moves focus there and posts nothing (first-impression-13, forms-8, a11y-6)`, async ({ page, context }) => {
+      await page.setViewportSize(PHONE)
+      await setThemeMode(context, mode)
+      const spies = await mockPortal(context, proposalPayload({ company: { estimate_template: template } }))
+      await openQuote(page)
+
+      const approve = page.getByRole('button', { name: APPROVE_LABEL[template] })
+      const name = page.getByLabel('Your full name')
+      const box = page.getByRole('checkbox', { name: /I have the authority/ })
+      // The classic page fills in the customer's name; the phone first page asks for it.
+      if (template === 'fieldhorse') await name.fill('Dana Whitfield')
+      await expect(name).toHaveValue('Dana Whitfield')
+
+      // Never a dead grey button.
+      await approve.scrollIntoViewIfNeeded()
+      await expect(approve).toBeEnabled()
+      await expect(approve).not.toHaveAttribute('aria-disabled', 'true')
+      expect(await approve.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
+
+      // The box is not ticked: the press says so beside the box, and nothing posts.
+      await approve.click()
+      const missing = page.getByRole('alert').filter({ hasText: 'Tick the box to confirm you agree.' })
+      await expect(missing).toBeVisible()
+      await expect(box).toBeFocused()
+      await expect(box).toHaveAttribute('aria-invalid', 'true')
+      const describedBy = await box.getAttribute('aria-describedby')
+      expect(describedBy, 'the message is tied to the box').toBeTruthy()
+      await expect(page.locator(`[id="${describedBy}"]`)).toContainText('Tick the box to confirm you agree.')
+      expect(await contrastOf(missing), 'the message is readable').toBeGreaterThanOrEqual(4.5)
+      expect(spies.approve).toHaveLength(0)
+
+      // Ticking it takes the message away.
+      await box.check()
+      await expect(missing).toHaveCount(0)
+      await expect(box).not.toHaveAttribute('aria-invalid', 'true')
+
+      // No name: the press says so on the name field and moves focus there.
+      await name.fill('')
+      await approve.click()
+      await expect(page.getByText('Type your full name.')).toBeVisible()
+      await expect(name).toBeFocused()
+      await expect(name).toHaveAttribute('aria-invalid', 'true')
+      expect(spies.approve).toHaveLength(0)
+
+      // With both in place the same button approves.
+      await name.fill('Dana Whitfield')
+      await approve.click()
+      await expect.poll(() => spies.approve.length).toBe(1)
+      expect(spies.approve[0]).toMatchObject({ signature_name: 'Dana Whitfield' })
+      expect(spies.stray).toEqual([])
+    })
+  }
+
+  test(`on the ${template} quote the keyboard reaches Approve, and the consent box is a full size, readable control (a11y-6, first-impression-13)`, async ({ page, context }) => {
+    await page.setViewportSize(PHONE)
+    await mockPortal(context, proposalPayload({ company: { estimate_template: template } }))
+    await openQuote(page)
+
+    const name = page.getByLabel('Your full name')
+    const box = page.getByRole('checkbox', { name: /I have the authority/ })
+    await name.focus()
+    await page.keyboard.press('Tab')
+    await expect(page.getByLabel('Note for the contractor (optional)')).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(box).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: APPROVE_LABEL[template] })).toBeFocused()
+
+    await expect(box).toHaveAttribute('aria-required', 'true')
+    const size = (await box.boundingBox())!
+    expect(Math.min(size.width, size.height), 'the box itself is at least 24 px').toBeGreaterThanOrEqual(24)
+    const label = page.locator('label').filter({ has: box })
+    expect((await label.boundingBox())!.height, 'the whole row is a 44 px target').toBeGreaterThanOrEqual(44)
+    expect(await label.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)), 'the sentence is at least 14 px').toBeGreaterThanOrEqual(14)
+    expect(await contrastOf(label)).toBeGreaterThanOrEqual(4.5)
+
+    // No example name that reads like a filled in value, and no sentence about typing a name that is already there.
+    await expect(page.getByPlaceholder('Jane Homeowner')).toHaveCount(0)
+    await expect(page.getByText(/Typing your full name below approves/)).toHaveCount(0)
+  })
+
+  test(`on the ${template} quote Send request answers a press the same way (forms-8, a11y-6)`, async ({ page, context }) => {
+    await page.setViewportSize(PHONE)
+    const spies = await mockPortal(context, proposalPayload({ company: { estimate_template: template } }))
+    await openQuote(page)
+
+    await page.getByRole('button', { name: template === 'classic' ? 'Request changes' : /Ask .* a question first/ }).click()
+    const send = page.getByRole('button', { name: 'Send request' })
+    const what = page.getByLabel('Changes needed')
+    await expect(page.getByPlaceholder('Jane Homeowner')).toHaveCount(0)
+    await expect(send).toBeEnabled()
+    await page.getByLabel('Your full name').fill('Dana Whitfield')
+    await send.click()
+    await expect(page.getByText('Say what you would like changed.')).toBeVisible()
+    await expect(what).toBeFocused()
+    await expect(what).toHaveAttribute('aria-invalid', 'true')
+    expect(spies.requestChanges).toHaveLength(0)
+
+    await what.fill('Can the stairs move to the left side?')
+    await page.getByLabel('Your full name').fill('')
+    await send.click()
+    await expect(page.getByText('Type your full name.')).toBeVisible()
+    await expect(page.getByLabel('Your full name')).toBeFocused()
+    expect(spies.requestChanges).toHaveLength(0)
+
+    await page.getByLabel('Your full name').fill('Dana Whitfield')
+    await send.click()
+    await expect.poll(() => spies.requestChanges.length).toBe(1)
+  })
+}
+
+test('on a change order a press on Approve with the box unticked says so and posts nothing (first-impression-13)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  const spies = await mockPortal(context, {
+    ok: true,
+    kind: 'change_order',
+    change_order_id: 'co-1',
+    contact: { id: 'job-co-0001', name: 'Dana Whitfield', address: '1150 Cherry Blossom Ln', job_title: 'Deck rebuild', stage: 'job', amount: 20458 },
+    company: { name: 'Oak and Stone Builders', phone: '615 555 0100', email: 'office@oakandstone.example', logo_url: null, estimate_template: 'classic' },
+    items: [],
+    payments: [],
+    changeOrders: [{ id: 'co-1', sequence_number: 1, title: 'Wider stairs', description: 'Stairs widened to 6 ft.', amount: 850, status: 'sent', updated_at: '2026-11-30T15:00:00.000Z' }],
+    insurance: null,
+    invoices: [],
+    photos: []
+  })
+  await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
+  const approve = page.getByRole('button', { name: 'Approve & notify contractor' })
+  await expect(approve).toBeEnabled()
+  await approve.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Tick the box to confirm you agree.' })).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: /I have the authority/ })).toBeFocused()
+  expect(spies.coApprove).toHaveLength(0)
+  await page.getByRole('checkbox', { name: /I have the authority/ }).check()
+  await approve.click()
+  await expect.poll(() => spies.coApprove.length).toBe(1)
+})
