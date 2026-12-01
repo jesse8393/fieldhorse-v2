@@ -5,6 +5,12 @@
 // client, title and notes are filled and the lead is marked quoted once
 // the quote saves.
 //
+// Quote this does not stop here when the lead already says who the quote
+// is for and what it is: there is nothing to confirm, so the draft is made
+// and the quote opens on its first line. A lead with nothing written down
+// still gets the form, so quotes do not pile up as Untitled quote, and so
+// does a lead that cannot be read or a form the person had already started.
+//
 // The company's default payment terms and expiry (Settings, Documents) are
 // copied into the new quote, so they are on it from the first second.
 //
@@ -15,11 +21,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Field } from '../../components/fh'
+import { Field, SkeletonRows } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import ClientField, { fetchClientPick, resolveClientId, restoredClientValue, type ClientFieldValue } from '../../components/ClientField.tsx'
 import { isEmail, syncClientContact } from '../../lib/clients.ts'
-import CreateShell, { Choices, useDraft } from '../new/CreateShell.tsx'
+import CreateShell, { Choices, readDraft, useDraft } from '../new/CreateShell.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
 import { useProfile } from '../../contexts/ProfileContext.tsx'
@@ -31,6 +37,9 @@ import { createUuid } from '../../lib/uuid.ts'
 import { JOB_TYPES, readLastJobType, writeLastJobType } from '../../lib/jobTypes.ts'
 import { hapticMedium } from '../../lib/haptics.ts'
 import { plainError } from '../../lib/serviceErrors.ts'
+import { recordRoute } from '../../lib/records.ts'
+import QuoteHeader from './QuoteHeader.tsx'
+import './quotes.css'
 
 type Form = {
   /** The quote's id, minted once per form so a retried save is the same quote. */
@@ -50,8 +59,8 @@ const EMPTY: Form = { requestId: '', client: '', clientId: '', email: '', phone:
 export default function QuoteNew() {
   const navigate = useNavigate()
   const { user } = useAuth()
-  const { orgId } = useMembership()
-  const { profile } = useProfile()
+  const { orgId, loading: membershipLoading } = useMembership()
+  const { profile, loading: profileLoading } = useProfile()
   const [params] = useSearchParams()
   const clientParam = params.get('client')
   const leadParam = params.get('lead')
@@ -63,6 +72,10 @@ export default function QuoteNew() {
   // quote (S21).
   const draftKind = leadParam ? `quote-lead-${leadParam}` : clientParam ? `quote-client-${clientParam}` : 'quote'
   const [lastJobType] = useState(readLastJobType)
+  // Quote this goes straight to the quote unless the person had already
+  // started this form for the lead (a draft is kept) or more needs asking.
+  const [straightThrough, setStraightThrough] = useState(() => Boolean(leadParam) && !text && !readDraft(draftKind))
+  const [fromLead, setFromLead] = useState<{ clientId: string; title: string; jobType: string | null } | null>(null)
   const { form, set, patch, done } = useDraft<Form>(draftKind, { ...EMPTY, requestId, jobType: lastJobType }, text ? { scope: text } : null)
   const quoteId = form.requestId || requestId
   const savingRef = useRef(false)
@@ -101,17 +114,63 @@ export default function QuoteNew() {
     setPrefillFailed(false)
     void supabase.from('fh_leads').select('*').eq('id', leadParam).maybeSingle().then(async ({ data, error }) => {
       if (!alive) return
-      if (error || !data) { setPrefillFailed(true); return }
+      if (error || !data) { setPrefillFailed(true); setStraightThrough(false); return }
       const draft = leadToQuoteDraft(data as LeadRow)
       // The lead's notes are the office's own (a budget, a gate code), never
       // the scope of work the customer reads, so they stay on the lead (S11).
       // A lead with no job type of its own keeps the remembered one.
       patch({ title: draft.title || '', ...(draft.job_type ? { jobType: draft.job_type } : {}) })
-      if (draft.client_id && !(await pickClient(draft.client_id)) && alive) setPrefillFailed(true)
+      const picked = draft.client_id ? await pickClient(draft.client_id) : false
+      if (!alive) return
+      if (draft.client_id && !picked) setPrefillFailed(true)
+      // Who it is for and what it is are both known: nothing left to ask.
+      const title = draft.title?.trim()
+      if (picked && draft.client_id && title) setFromLead({ clientId: draft.client_id, title, jobType: draft.job_type ?? null })
+      else setStraightThrough(false)
     })
     return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leadParam, prefillAttempt])
+
+  // The quote is saved: the lead points at it, the lists read again and the
+  // quote screen opens with its line editor ready for the first line.
+  async function openQuote(id: string, clientId: string) {
+    if (leadParam) {
+      try { await markLeadQuoted(leadParam, id) } catch { /* the quote is saved; the lead keeps its status */ }
+    }
+    done()
+    invalidateAfterQuoteWrite(queryClient, { quoteId: id, leadId: leadParam, clientId })
+    hapticMedium()
+    navigate(`${recordRoute('quote', id)}?lines=new`, { replace: true })
+  }
+
+  // Quote this, with nothing missing: make the draft and go. It waits for
+  // the company and the profile, which carry the org and the quote defaults.
+  useEffect(() => {
+    if (!straightThrough || !fromLead || !user || membershipLoading || profileLoading || savingRef.current) return
+    savingRef.current = true
+    void (async () => {
+      try {
+        const quote = await createQuote({
+          id: quoteId,
+          userId: user.id,
+          orgId,
+          clientId: fromLead.clientId,
+          leadId: leadParam,
+          title: fromLead.title,
+          jobType: fromLead.jobType,
+          ...newQuoteDefaults(profile?.preferences)
+        })
+        await openQuote(quote.id, fromLead.clientId)
+      } catch (e) {
+        // The form takes over, filled in, with what went wrong.
+        savingRef.current = false
+        setStraightThrough(false)
+        setError(plainError(e, 'Could not save this quote. Try again.', { kept: true, lead: true }))
+      }
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [straightThrough, fromLead, user, membershipLoading, profileLoading])
 
   function onClient(next: ClientFieldValue) {
     setClient(next)
@@ -144,20 +203,22 @@ export default function QuoteNew() {
         jobType: form.jobType,
         ...newQuoteDefaults(profile?.preferences)
       })
-      if (leadParam) {
-        try { await markLeadQuoted(leadParam, quote.id) } catch { /* the quote is saved; the lead keeps its status */ }
-      }
-      done()
       writeLastJobType(form.jobType)
-      invalidateAfterQuoteWrite(queryClient, { quoteId: quote.id, leadId: leadParam, clientId: picked.id })
-      hapticMedium()
-      // The quote screen opens with its line editor ready for the first line.
-      navigate(`/quotes/${quote.id}?lines=new`, { replace: true })
+      await openQuote(quote.id, picked.id)
     } catch (e) {
       savingRef.current = false
       setSaving(false)
       setError(plainError(e, 'Could not save this quote. Try again.', { kept: true, lead: true }))
     }
+  }
+
+  if (straightThrough && leadParam) {
+    return (
+      <div className="fhqt-page">
+        <QuoteHeader kicker="Quote" home={recordRoute('lead', leadParam)} />
+        <div className="fhqt-loading"><SkeletonRows rows={5} label="Starting the quote" /></div>
+      </div>
+    )
   }
 
   return (

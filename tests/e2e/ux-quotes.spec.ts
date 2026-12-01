@@ -668,3 +668,45 @@ test.describe('flows-sales-1: a company sets its payment terms and quote expiry 
     await expect(row).toContainText(/Expires /)
   })
 })
+
+/* ------------------------------------------------------------------ */
+
+test.describe('flows-sales-15: Quote this does not stop at a form that is already filled', () => {
+  const lead = (over: Row = {}): Row => ({
+    id: 'l-1', user_id: 'qa-user-1', client_id: 'cl-dana', origin_contact_id: null, status: 'open', title: 'Driveway replacement',
+    job_type: 'Concrete', source: 'Referral', referred_by: null, notes: null, last_contact: null, quote_id: null, follow_up_on: null,
+    created_at: iso(NOW - 2 * DAY), updated_at: iso(NOW - DAY), ...over
+  })
+
+  test('a lead with a client and a title lands on the new quote with its first line open', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, { fh_leads: [lead()], fh_quotes: [], fh_clients: [client()], fh_quote_items: [] })
+    await page.goto('/leads/l-1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('link', { name: 'Quote this' }).click()
+
+    await expect(page).toHaveURL(/\/quotes\/[0-9a-f-]{36}$/, { timeout: 30_000 })
+    await expect(page.getByRole('heading', { level: 1, name: 'Driveway replacement' })).toBeVisible()
+    await expect(page.getByRole('form', { name: 'Add a line' })).toBeVisible()
+    await page.waitForTimeout(500)
+    const made = writesTo(w, 'fh_quotes', 'POST')
+    expect(made.length).toBe(1)
+    expect(made[0].body).toMatchObject({ client_id: 'cl-dana', lead_id: 'l-1', title: 'Driveway replacement', job_type: 'Concrete', status: 'draft' })
+    // The lead points at its quote.
+    expect(writesTo(w, 'fh_leads', 'PATCH').at(-1)?.body).toMatchObject({ status: 'quoted', quote_id: made[0].body.id })
+    // Back goes to the lead, not to a form.
+    await page.getByRole('button', { name: 'Back' }).click()
+    await expect(page).toHaveURL(/\/leads\/l-1$/)
+  })
+
+  test('a lead with nothing written down still asks for the title', async ({ context, page }) => {
+    const w = await world(context, { fh_leads: [lead({ title: null })], fh_quotes: [], fh_clients: [client()], fh_quote_items: [] })
+    await page.goto('/leads/l-1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('link', { name: 'Quote this' }).click()
+    await expect(page).toHaveURL(/\/quotes\/new\?lead=l-1/)
+    await expect(page.getByLabel('Client')).toHaveValue('Dana Whitfield', { timeout: 30_000 })
+    await expect(page.getByLabel('Title')).toHaveValue('')
+    await expect(page.getByRole('button', { name: 'Save quote' })).toBeVisible()
+    await page.waitForTimeout(800)
+    expect(writesTo(w, 'fh_quotes', 'POST').length).toBe(0)
+  })
+})
