@@ -3,6 +3,7 @@ import {
   buildLeadRows, buildQuoteRows, followUpLine, jobsByLead, leadChip, leadFromText, leadStage, listedLeads, listedQuotes, nextVisitByLead, sortLeads, visitDay, visitTime
 } from './leadsView.ts'
 import type { LeadRow, QuoteRow } from './queries.ts'
+import { formatPhone } from './utils.ts'
 
 const CLIENT = { id: 'cl-1', name: 'Jeff Roy', phone: '555-0101', email: null, address: '412 Burkitt Station Rd' }
 const NOW = new Date(2026, 9, 8, 10, 0, 0)
@@ -151,25 +152,30 @@ describe('leadStage and the row chip', () => {
 // phone number go to their fields, the rest to Notes. When it cannot tell,
 // the words stay in Notes: a wrong guess costs more than an empty field.
 describe('leadFromText', () => {
+  // The number lands in the field the way the app writes a phone number.
+  const PHONE = formatPhone('6155550142')
+
   it('pulls the name and the phone out of the sentence and leaves the rest for Notes', () => {
     expect(leadFromText('Dana Whitfield 615 555 0142 wants her driveway replaced')).toEqual({
-      name: 'Dana Whitfield', phone: '(615) 555-0142', notes: 'wants her driveway replaced'
+      name: 'Dana Whitfield', phone: PHONE, notes: 'wants her driveway replaced'
     })
   })
 
   it('reads the usual ways a number is written or dictated', () => {
     for (const number of ['615-555-0142', '(615) 555-0142', '6155550142', '615.555.0142', '+1 615 555 0142', '1-615-555-0142', '+16155550142']) {
-      expect(leadFromText(`Dana Whitfield ${number} wants a patio`)).toEqual({ name: 'Dana Whitfield', phone: '(615) 555-0142', notes: 'wants a patio' })
+      const got = leadFromText(`Dana Whitfield ${number} wants a patio`)
+      expect(got).toEqual({ name: 'Dana Whitfield', phone: formatPhone(number), notes: 'wants a patio' })
+      expect(got.phone.replace(/\D/g, '')).toMatch(/^1?6155550142$/)
     }
   })
 
   it('drops the joining words and marks between the name, the number and the rest', () => {
-    const want = { name: 'Dana Whitfield', phone: '(615) 555-0142', notes: 'wants her driveway replaced.' }
+    const want = { name: 'Dana Whitfield', phone: PHONE, notes: 'wants her driveway replaced.' }
     expect(leadFromText('Dana Whitfield, 615-555-0142, wants her driveway replaced.')).toEqual(want)
     expect(leadFromText('Dana Whitfield at 615 555 0142. wants her driveway replaced.')).toEqual(want)
     expect(leadFromText('Dana Whitfield, her number is 615 555 0142, wants her driveway replaced.')).toEqual(want)
     expect(leadFromText('New lead: Dana Whitfield (615) 555-0142 wants her driveway replaced.')).toEqual(want)
-    expect(leadFromText('  Dana Whitfield 615 555 0142  ')).toEqual({ name: 'Dana Whitfield', phone: '(615) 555-0142', notes: '' })
+    expect(leadFromText('  Dana Whitfield 615 555 0142  ')).toEqual({ name: 'Dana Whitfield', phone: PHONE, notes: '' })
   })
 
   it('takes a first name alone, a title, and a family name with a particle', () => {
@@ -187,7 +193,7 @@ describe('leadFromText', () => {
       'Dana Whitfield from the church on Mill Creek Road is at 615 555 0142',
       '615 555 0142 Dana Whitfield wants a patio'
     ]) {
-      expect(leadFromText(text)).toEqual({ name: '', phone: '(615) 555-0142', notes: text })
+      expect(leadFromText(text)).toEqual({ name: '', phone: PHONE, notes: text })
     }
   })
 

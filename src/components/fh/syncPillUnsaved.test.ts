@@ -25,6 +25,6 @@ describe('syncPillState after a save that failed', () => {
 
   it('never writes a dash in anything a person reads', () => {
     const { label, spoken } = syncPillState({ online: true, queued: 0, lastSaveFailed: true })
-    expect(`${label} ${spoken}`).not.toMatch(/[‐-―-]/)
+    expect(`${label} ${spoken}`).not.toMatch(/[\u2010-\u2015-]/)
   })
 })
