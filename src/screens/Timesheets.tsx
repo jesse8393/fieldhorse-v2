@@ -16,7 +16,8 @@ import { useAuth } from '../contexts/AuthContext.tsx'
 import { toastSuccess, toastError, toastInfo } from '../lib/toast.ts'
 import TopbarWeather from '../components/desktop/TopbarWeather.tsx'
 import { startOfWeek, SCHEDULE_WEEK_START } from '../lib/scheduleDates.ts'
-import { Button as FhButton, EmptyState } from '../components/fh'
+import { Button as FhButton, EmptyState, Skeleton, SkeletonRows } from '../components/fh'
+import DataErrorState from '../components/DataErrorState.tsx'
 import PaletteKeyCap, { paletteShortcut } from '../components/desktop/PaletteKeyCap.tsx'
 import { plainError } from '../lib/serviceErrors.ts'
 import { timeOfDay } from '../lib/dates.ts'
@@ -52,7 +53,7 @@ export default function Timesheets() {
   const { orgId, orgName, role, loading: memLoading, canApproveTimesheets } = useMembership()
 
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
   const [punches, setPunches] = useState<PendingPunch[]>([])
   // A manager approves hours without seeing pay: no rate, no cost, no total.
   const [ratesVisible, setRatesVisible] = useState(true)
@@ -78,14 +79,16 @@ export default function Timesheets() {
   // so the screen always knows what waits outside the week it shows.
   const load = useCallback(async () => {
     setLoading(true)
-    setError(null)
+    setFailed(false)
     try {
       const res = await orgTimesheetsList()
       setPunches(res.punches || [])
       setRatesVisible(res.rates_visible !== false)
     } catch {
-      // Plain words, never the server's code or message (OPS-18).
-      setError('Could not load timesheets. Check your connection and try again.')
+      // The screen says so in plain words, never the server's code or
+      // message (OPS-18), and shows no rows or totals from an older read.
+      setPunches([])
+      setFailed(true)
     } finally {
       setLoading(false)
     }
@@ -293,7 +296,15 @@ export default function Timesheets() {
             </div>
             {/* One line carries what four tiles used to: on a phone the
                 tiles pushed every shift below the first screen. */}
-            {shown.length > 0 && (
+            {/* No number shows before a read has landed: zeros here read
+                as "nothing to approve" to an owner glancing before
+                payroll (states-8). */}
+            {loading && (
+              <p className="fh-ts-summary" aria-hidden="true">
+                <Skeleton width={200} height={14} />
+              </p>
+            )}
+            {!loading && !failed && shown.length > 0 && (
               <p className="fh-ts-summary">
                 {shown.length} {shown.length === 1 ? 'punch' : 'punches'} waiting ·
                 {' '}{fmtMinutes(totalMinutes)} total
@@ -304,19 +315,18 @@ export default function Timesheets() {
           </div>
         </section>
 
-        {error && (
-          <div className="fh-build-banner is-warn" style={{ cursor: 'default' }}>
-            <AlertTriangle size={14} />
-            <span>{error}</span>
-            <button type="button" className="fh-build-banner__cta" onClick={load} style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer' }}>Retry →</button>
-          </div>
+        {!loading && failed && (
+          <DataErrorState
+            title="Could not load timesheets"
+            message="Check your connection and try again."
+            actionLabel="Try again"
+            onRetry={load}
+          />
         )}
 
-        {loading && (
-          <div className="fh-build-table__empty">Loading timesheets…</div>
-        )}
+        {loading && <SkeletonRows rows={3} label="Loading timesheets" className="fh-ts-loading" />}
 
-        {!loading && !error && groups.length === 0 && olderCount > 0 && (
+        {!loading && !failed && groups.length === 0 && olderCount > 0 && (
           // This week is clear, but that is not an all clear.
           <EmptyState
             icon={Clock}
@@ -325,7 +335,7 @@ export default function Timesheets() {
           />
         )}
 
-        {!loading && !error && groups.length === 0 && olderCount === 0 && (
+        {!loading && !failed && groups.length === 0 && olderCount === 0 && (
           <EmptyState
             icon={CircleCheckBig}
             title="No timesheets are waiting for approval."
@@ -333,7 +343,7 @@ export default function Timesheets() {
           />
         )}
 
-        {!loading && groups.map((g) => {
+        {!loading && !failed && groups.map((g) => {
           const groupMinutes = g.rows.reduce((s, r) => s + r.minutes, 0)
           const groupCost    = g.rows.reduce((s, r) => s + (r.cost ?? 0), 0)
           return (

@@ -186,3 +186,52 @@ test.describe('flows-ops-m1: Timesheets opens on whatever is waiting', () => {
     await expect(page.getByText('No timesheets are waiting for approval.')).toBeVisible({ timeout: 30_000 })
   })
 })
+
+// states-8: while the read was out, and again after it failed, the screen
+// said 0 punches waiting, 0:00 hours and $0.
+test.describe('states-8: Timesheets shows no numbers it has not read', () => {
+  const zeros = (page: Page) => page.getByText(/\b0 punches waiting|\$0\b|\b0:00\b|No timesheets are waiting/)
+
+  test('a loading shape stands in until the read lands', async ({ context, page }) => {
+    await signIn(context)
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    await context.route('**/api/org-timesheets-list', async (route) => {
+      await gate
+      return route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ ok: true, caller_role: 'owner', org_id: 'org-1', punches: [PENDING, FLAGGED], rates_visible: true }),
+      })
+    })
+    await page.goto('/timesheets')
+    const screen = page.locator('[data-build-screen="Timesheets"]')
+    await expect(screen.getByRole('heading', { level: 1, name: 'Timesheets' })).toBeVisible({ timeout: 30_000 })
+    // Held for a second: nothing that reads as a count, a total or an all clear.
+    for (let pass = 0; pass < 4; pass++) {
+      expect(await zeros(page).count(), 'numbers shown before the read landed').toBe(0)
+      await page.waitForTimeout(250)
+    }
+    await expect(screen.locator('[aria-busy="true"]').first()).toBeVisible()
+    release()
+    await expect(page.getByText(/2 punches waiting/)).toBeVisible()
+    await expect(screen.locator('[aria-busy="true"]')).toHaveCount(0)
+  })
+
+  test('a failed read shows the error with Try again, then the shifts', async ({ context, page }) => {
+    await signIn(context)
+    const failing = { on: true }
+    await context.route('**/api/org-timesheets-list', (route) => failing.on
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'server_error' }) })
+      : route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ ok: true, caller_role: 'owner', org_id: 'org-1', punches: [PENDING, FLAGGED], rates_visible: true }),
+      }))
+    await page.goto('/timesheets')
+    await expect(page.getByText(/Could not load timesheets/)).toBeVisible({ timeout: 30_000 })
+    expect(await zeros(page).count(), 'numbers shown after a failed read').toBe(0)
+    failing.on = false
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByText(/2 punches waiting/)).toBeVisible()
+    await expect(page.getByText(/Could not load timesheets/)).toHaveCount(0)
+  })
+})
