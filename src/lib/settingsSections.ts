@@ -1,4 +1,5 @@
 import { mergeQuoteFollowUpPreferences } from './quoteFollowUp.ts'
+import { quoteDefaultsFromForm } from './quoteDefaults.ts'
 import { safePayUrl } from './payLink.ts'
 
 export const SETTINGS_SECTIONS = [
@@ -13,7 +14,7 @@ export type SettingsSection = typeof SETTINGS_SECTIONS[number]['id']
 
 export const SETTINGS_SECTION_FIELDS = {
   business: ['displayName', 'companyName', 'services'],
-  documents: ['companyPhone', 'companyEmail', 'companyWebsite', 'companyAddress', 'licenseNumber', 'insuredText', 'warrantyDefault', 'brandAccentHex', 'estimateTemplate'],
+  documents: ['companyPhone', 'companyEmail', 'companyWebsite', 'companyAddress', 'licenseNumber', 'insuredText', 'warrantyDefault', 'quoteTermsDefault', 'quoteExpiresDays', 'brandAccentHex', 'estimateTemplate'],
   payments: ['paymentLink', 'paymentInstructions'],
   rates: [],
   preferences: ['quoteFollowUpEnabled', 'quoteFollowUpDays'],
@@ -61,6 +62,9 @@ export function settingsSectionPatch(section: SettingsSection, form: Record<stri
       if (accent && !/^#[0-9a-fA-F]{6}$/.test(accent)) throw new Error('Enter a six digit brand color, such as #C9963A.')
       const email = nullIfBlank(form.companyEmail)
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a company email such as office@yourcompany.com, or leave it blank.')
+      // The quote defaults are saved to preferences by the screen
+      // (quoteDefaults.ts); here they are only checked, before any write.
+      quoteDefaultsFromForm(form)
       return {
         company_phone: nullIfBlank(form.companyPhone), company_email: email,
         company_website: nullIfBlank(form.companyWebsite), company_address: nullIfBlank(form.companyAddress),

@@ -77,6 +77,21 @@ describe('createQuote', () => {
     expect(callsOf(0, 'insert')[0][1]).toMatchObject({ user_id: 'user-1', org_id: 'org-1', client_id: 'client-1', lead_id: 'lead-1', title: 'Deck rebuild', status: 'draft' })
   })
 
+  // flows-sales-1: the company's default terms and expiry start every new quote.
+  it('carries the default payment terms and the expiry date into the new quote', async () => {
+    responses.push({ data: { ...quote, status: 'draft' }, error: null })
+    await createQuote({ userId: 'user-1', orgId: 'org-1', clientId: 'client-1', termsText: ' 30% deposit, balance due on completion. ', expiresAt: '2026-12-31T23:59:59.999Z' })
+    expect(callsOf(0, 'insert')[0][1]).toMatchObject({ terms_text: '30% deposit, balance due on completion.', expires_at: '2026-12-31T23:59:59.999Z' })
+  })
+
+  it('a quote made with no defaults has no terms and no expiry of its own', async () => {
+    responses.push({ data: { ...quote, status: 'draft' }, error: null })
+    await createQuote({ userId: 'user-1', orgId: 'org-1', clientId: 'client-1' })
+    const row = callsOf(0, 'insert')[0][1] as Record<string, unknown>
+    expect(row.terms_text).toBeNull()
+    expect('expires_at' in row).toBe(false)
+  })
+
   // Audit finding DATA-12: a save whose answer was lost must not make a second quote.
   it('sends the id the form minted, so a retry addresses the same quote', async () => {
     responses.push({ data: { ...quote, id: 'minted-1', status: 'draft' }, error: null })

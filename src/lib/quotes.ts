@@ -33,6 +33,8 @@ export async function createQuote(input: {
   title?: string | null
   scopeText?: string | null
   termsText?: string | null
+  /** When the quote stops being open to approve; the company's default expiry sets it. */
+  expiresAt?: string | null
   jobType?: string | null
 }): Promise<QuoteRow> {
   const row: QuoteInsert = {
@@ -44,6 +46,7 @@ export async function createQuote(input: {
     title: clean(input.title),
     scope_text: clean(input.scopeText),
     terms_text: clean(input.termsText),
+    ...(input.expiresAt ? { expires_at: input.expiresAt } : {}),
     job_type: clean(input.jobType),
     status: 'draft',
   }

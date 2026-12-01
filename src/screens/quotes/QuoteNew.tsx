@@ -5,6 +5,9 @@
 // client, title and notes are filled and the lead is marked quoted once
 // the quote saves.
 //
+// The company's default payment terms and expiry (Settings, Documents) are
+// copied into the new quote, so they are on it from the first second.
+//
 // A name that is not a client yet also gets an optional email and phone,
 // as New lead has, so the quote can be emailed or texted without a trip to
 // the client page first. A picked client shows neither: theirs are on file.
@@ -19,6 +22,8 @@ import { isEmail, syncClientContact } from '../../lib/clients.ts'
 import CreateShell, { Choices, useDraft } from '../new/CreateShell.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
+import { useProfile } from '../../contexts/ProfileContext.tsx'
+import { newQuoteDefaults } from '../../lib/quoteDefaults.ts'
 import { supabase } from '../../lib/supabase.ts'
 import { leadToQuoteDraft, markLeadQuoted, type LeadRow } from '../../lib/leads.ts'
 import { createQuote, invalidateAfterQuoteWrite } from '../../lib/quotes.ts'
@@ -46,6 +51,7 @@ export default function QuoteNew() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const { orgId } = useMembership()
+  const { profile } = useProfile()
   const [params] = useSearchParams()
   const clientParam = params.get('client')
   const leadParam = params.get('lead')
@@ -135,7 +141,8 @@ export default function QuoteNew() {
         leadId: leadParam,
         title: form.title,
         scopeText: form.scope,
-        jobType: form.jobType
+        jobType: form.jobType,
+        ...newQuoteDefaults(profile?.preferences)
       })
       if (leadParam) {
         try { await markLeadQuoted(leadParam, quote.id) } catch { /* the quote is saved; the lead keeps its status */ }

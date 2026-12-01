@@ -24,6 +24,13 @@ describe('independent settings sections', () => {
     expect(() => settingsSectionPatch('documents', { ...form, companyEmail: 'office at example' }, {})).toThrow('email')
     expect(settingsSectionPatch('documents', { ...form, companyEmail: '' }, {})).toMatchObject({ company_email: null })
   })
+  it('checks the quote expiry days with the documents section and leaves the write to the screen', () => {
+    expect(() => settingsSectionPatch('documents', { ...form, quoteExpiresDays: 'soon' }, {})).toThrow('how many days a quote stays open')
+    expect(settingsSectionPatch('documents', { ...form, quoteTermsDefault: 'Net 15.', quoteExpiresDays: '30' }, { theme: 'dark' })).not.toHaveProperty('preferences')
+    expect(settingsSectionDirty('documents', { ...form, quoteTermsDefault: 'Net 15.', quoteExpiresDays: '' }, { ...form, quoteTermsDefault: '', quoteExpiresDays: '' })).toBe(true)
+    // Another section never trips over a half typed days field.
+    expect(() => settingsSectionPatch('business', { ...form, quoteExpiresDays: 'soon' }, {})).not.toThrow()
+  })
   it('preserves unrelated preferences when saving quote reminders', () => {
     const patch = settingsSectionPatch('preferences', form, { theme: 'dark', example: true })
     expect(patch).toEqual({ preferences: { theme: 'dark', example: true, quote_follow_up: { enabled: true, days: 7 } } })

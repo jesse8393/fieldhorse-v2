@@ -613,3 +613,58 @@ test.describe('flows-sales-1 and first-impression-17: the owner sees the payment
     await expect(row).toContainText('Payment terms')
   })
 })
+
+/* ------------------------------------------------------------------ */
+
+test.describe('flows-sales-1: a company sets its payment terms and quote expiry once', () => {
+  test('Settings keeps default payment terms and how long a quote stays open', async ({ context, page }) => {
+    await world(context, { fh_quotes: [], fh_clients: [client()], fh_quote_items: [] })
+    const saves: Row[] = []
+    await context.route((url) => url.pathname.endsWith('/rest/v1/profiles'), (route) => {
+      const method = route.request().method()
+      if (method === 'POST' || method === 'PATCH') saves.push(route.request().postDataJSON())
+      return route.fallback()
+    })
+    await page.goto('/settings?section=documents', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const terms = page.getByLabel('Default payment terms')
+    await expect(terms).toBeVisible({ timeout: 30_000 })
+    const days = page.getByLabel('Quotes expire after (days)')
+    await expect(days).toBeVisible()
+    await terms.fill('30% deposit, balance due on completion.')
+    await days.fill('30')
+    await page.getByRole('button', { name: /^Save/ }).first().click()
+    const withPreferences = () => saves.filter((body) => body && body.preferences)
+    await expect.poll(() => withPreferences().length, { timeout: 30_000 }).toBeGreaterThan(0)
+    expect(withPreferences().at(-1)?.preferences).toMatchObject({
+      // What was there stays.
+      quote_follow_up: { enabled: true, days: 3 },
+      quote_defaults: { payment_terms: '30% deposit, balance due on completion.', expires_days: 30 }
+    })
+  })
+
+  test('a new quote starts with the company defaults already in it', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, {
+      fh_quotes: [], fh_clients: [client()], fh_quote_items: [],
+      profiles: [{
+        user_id: 'qa-user-1', full_name: 'Jesse Parker', company_name: 'Parker Construction Company', onboarded_at: iso(NOW - 90 * DAY),
+        logo_url: null, services: ['Concrete'], company_email: 'office@parker.example', brand_accent_hex: null,
+        preferences: { quote_follow_up: { enabled: true, days: 3 }, quote_defaults: { payment_terms: '30% deposit, balance due on completion.', expires_days: 30 } }
+      }]
+    })
+    await page.goto('/quotes/new?client=cl-dana', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.getByLabel('Client')).toHaveValue('Dana Whitfield', { timeout: 30_000 })
+    await page.getByLabel('Title').fill('Patio')
+    await page.getByRole('button', { name: 'Save quote' }).click()
+    await expect(page).toHaveURL(/\/quotes\/[0-9a-f-]{36}/, { timeout: 30_000 })
+    const made = writesTo(w, 'fh_quotes', 'POST')
+    expect(made.length).toBe(1)
+    expect(made[0].body.terms_text).toBe('30% deposit, balance due on completion.')
+    const expires = Date.parse(made[0].body.expires_at)
+    expect(Math.abs(expires - (Date.now() + 30 * DAY))).toBeLessThan(2 * DAY)
+    // On the quote from the first second.
+    const row = page.getByRole('link', { name: /Scope and terms/ })
+    await expect(row).toContainText('Payment terms')
+    await expect(row).toContainText(/Expires /)
+  })
+})
