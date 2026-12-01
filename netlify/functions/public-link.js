@@ -283,6 +283,8 @@ export default async function handler(req) {
   // 3. Build the company branding payload (matches what the in-app
   //    surfaces pass to ProposalTemplate / InvoiceTemplate).
   const company = { ...buildCompany(profile), timezone: await companyTimeZone(supabase, link.org_id || contact.org_id) }
+  // Who approved an approved proposal, and when, as the quote path sends.
+  const approved = link.kind === 'proposal' ? await approvedJobProposal(supabase, contact) : null
 
   // 4. Bump view counter + maybe write a contractor notification —
   //    both best-effort, neither blocks the response.
@@ -353,7 +355,9 @@ export default async function handler(req) {
       terms_text: contact.terms_text,
       scope_text: contact.scope_text,
       exclusions_text: contact.exclusions_text,
-      amount: contact.amount
+      amount: contact.amount,
+      approved_by_name: approved?.approved_by_name || null,
+      approved_at: approved?.approved_at || approved?.created_at || null
     },
     company,
     items: items || [],
@@ -439,6 +443,25 @@ async function handleClientInvoice(supabase, req, link) {
     invoices: rows,
     photos: []
   })
+}
+
+// Who approved a job's proposal, and when: the name typed at approval and
+// its time, from the approved version the job points at, and nothing else
+// from that row. The customer's page prints both beside what is due and on
+// the signature line. Null while the proposal is not approved; never throws.
+async function approvedJobProposal(supabase, contact) {
+  if (String(contact.proposal_status || '').toLowerCase() !== 'approved' || !contact.approved_quote_version_id) return null
+  try {
+    const { data } = await supabase
+      .from('fh_quote_versions')
+      .select('approved_by_name, approved_at, created_at')
+      .eq('id', contact.approved_quote_version_id)
+      .eq('contact_id', contact.id)
+      .maybeSingle()
+    return data || null
+  } catch {
+    return null
+  }
 }
 
 // Who to ask about a link that was revoked or has expired: the company's
