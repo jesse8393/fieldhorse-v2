@@ -579,3 +579,63 @@ test.describe('a failed save on a lead says one clear sentence, once (states-19)
     await expect(notes).toHaveValue('Wants the ramp before the new year.')
   })
 })
+
+test.describe('the pill does not say Synced after a save failed (states-m6)', () => {
+  test('it reads Not saved until the save goes through', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signInKeepingWrites(context, {
+      fh_clients: [client({ id: 'cl-pat', phone: '6155550111' })],
+      fh_leads: [lead({ id: 'l-pat', follow_up_on: '2026-10-09' })],
+      fh_quotes: [],
+      fh_schedule: []
+    })
+    await open(page, '/leads/l-pat')
+    const pill = page.locator('.fhl-head').getByRole('status')
+    const done = page.getByRole('button', { name: 'Follow up done' })
+    await expect(done).toBeVisible({ timeout: 30_000 })
+    await expect(pill).toContainText('Synced')
+    const letWritesThrough = await failWrites(page, 'fh_leads')
+
+    await done.click()
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(1)
+    // One screen, one story: the message says not saved, and so does the pill.
+    await expect(pill).toContainText('Not saved')
+    await expect(pill).not.toContainText('Synced')
+    await expect(pill).toContainText('The last change was not saved. Try again.')
+
+    // The retry works: the pill may say Synced again, and the message is gone.
+    await letWritesThrough()
+    await done.click()
+    await expect(pill).toContainText('Synced')
+    await expect(pill).not.toContainText('Not saved')
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
+  })
+
+  test('notes that did not save keep it at Not saved, even after another save works', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signInKeepingWrites(context, {
+      fh_clients: [client({ id: 'cl-pat', phone: '6155550111' })],
+      fh_leads: [lead({ id: 'l-pat', follow_up_on: '2026-10-09' })],
+      fh_quotes: [],
+      fh_schedule: []
+    })
+    await open(page, '/leads/l-pat')
+    const pill = page.locator('.fhl-head').getByRole('status')
+    const notes = page.getByLabel('Notes')
+    await expect(notes).toBeVisible({ timeout: 30_000 })
+    const letWritesThrough = await failWrites(page, 'fh_leads')
+    await notes.fill('Gate code 4411.')
+    await notes.blur()
+    await expect(pill).toContainText('Not saved')
+
+    await letWritesThrough()
+    await page.getByRole('button', { name: 'Follow up done' }).click()
+    await expect(page.getByText('No follow up set.')).toBeVisible()
+    // The notes are still only on this phone.
+    await expect(pill).toContainText('Not saved')
+    // Leaving the field again saves them, and then everything is saved.
+    await notes.focus()
+    await notes.blur()
+    await expect(pill).toContainText('Synced')
+  })
+})

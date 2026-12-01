@@ -583,7 +583,11 @@
   box-shadow: inset 0 0 0 2px var(--fh-ink-3);
 }
 
+/* Not saved: the dot turns to danger; the words carry the meaning. */
+.fhc-sync--unsaved { --fhc-sync-dot: var(--fh-danger); }
+
 /* Dots lifted toward linen so they read on the dark stage. */
+.fh-onyx-scope .fhc-sync--unsaved { --fhc-sync-dot: color-mix(in srgb, var(--fh-danger) 60%, var(--fh-linen)); }
 .fh-onyx-scope .fhc-sync--synced { --fhc-sync-dot: color-mix(in srgb, var(--fh-success) 70%, var(--fh-linen)); }
 .fh-onyx-scope .fhc-sync--syncing { --fhc-sync-dot: color-mix(in srgb, var(--fh-info) 55%, var(--fh-linen)); }
 

@@ -17,7 +17,7 @@
 // id, the screen renders `fallback`, the old detail screen, which follows
 // origin_contact_id to the new lead itself (MovedRecordRedirect).
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarPlus, ChevronLeft, FileText, HardHat, Mail, MessageSquare, Navigation, Phone } from 'lucide-react'
@@ -122,12 +122,32 @@ const SAVE_FAILED = {
 } as const
 type SaveKind = keyof typeof SAVE_FAILED
 
-function saySaveFailed(kind: SaveKind, cause: string) {
-  sonnerToast.error(SAVE_FAILED[kind], { id: `lead-${kind}-failed`, description: cause, duration: Infinity })
-}
-
-function saySaveWorked(kind: SaveKind) {
-  sonnerToast.dismiss(`lead-${kind}-failed`)
+// The same record feeds the sync pill (states-m6): while any save on the
+// lead has failed and not gone through since, the pill reads Not saved, so
+// the screen never says saved and not saved at once.
+function useSaveReport() {
+  const [failed, setFailed] = useState<ReadonlySet<SaveKind>>(new Set())
+  const mark = useCallback((kind: SaveKind, isFailed: boolean) => {
+    setFailed((prev) => {
+      if (prev.has(kind) === isFailed) return prev
+      const next = new Set(prev)
+      if (isFailed) next.add(kind)
+      else next.delete(kind)
+      return next
+    })
+  }, [])
+  const saySaveFailed = useCallback((kind: SaveKind, cause: string) => {
+    mark(kind, true)
+    sonnerToast.error(SAVE_FAILED[kind], { id: `lead-${kind}-failed`, description: cause, duration: Infinity })
+  }, [mark])
+  /** The save went through, or what it would have saved was given up. */
+  const saySaveWorked = useCallback((kind: SaveKind) => {
+    mark(kind, false)
+    sonnerToast.dismiss(`lead-${kind}-failed`)
+  }, [mark])
+  /** Another lead is on the screen: nothing of it has failed. */
+  const forget = useCallback(() => setFailed((prev) => (prev.size ? new Set() : prev)), [])
+  return { anyFailed: failed.size > 0, saySaveFailed, saySaveWorked, forget }
 }
 
 export type LeadDetailProps = {
@@ -145,6 +165,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const invalidateLeads = useInvalidateLeads()
+  const { anyFailed, saySaveFailed, saySaveWorked, forget: forgetFailedSaves } = useSaveReport()
   const leadQuery = useLead(id, user?.id)
   const lead = leadQuery.data ?? null
 
@@ -188,6 +209,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     setNotes(kept ? kept.form.notes : lead.notes ?? '')
     setNotesRestored(!!kept)
     savedNotes.current = lead.notes ?? ''
+    forgetFailedSaves()
   }
 
   // Saves the text that is in the field now. Called on blur, after a
@@ -226,6 +248,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     if (lead) clearDraft(notesDraftKind(lead.id))
     setNotes(savedNotes.current ?? '')
     setNotesRestored(false)
+    saySaveWorked('notes')
   }
 
   // After a pause in typing.
@@ -413,6 +436,8 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   }
   function closeContact(settle: () => void) {
     setEmailError('')
+    // Saved, or cancelled: either way nothing of it is left unsaved.
+    saySaveWorked('contact')
     contactEditor.close({ settle, fallback: () => editContactButton.current })
   }
   async function saveContact() {
@@ -434,7 +459,6 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     } finally {
       setSavingContact(false)
     }
-    saySaveWorked('contact')
     queryClient.setQueryData<LeadRow | null>(leadKey(lead.id), (prev) => (prev?.fh_clients ? { ...prev, fh_clients: { ...prev.fh_clients, ...patch } } : prev))
     // Everywhere else this client shows: the Leads list, the client's own
     // page and list, the quotes that carry the client, and Today.
@@ -528,7 +552,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
       <header className="fhl-head">
         <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
         <span className="fhl-head__kind">Lead</span>
-        <SyncPill className="fhl-head__sync" />
+        <SyncPill className="fhl-head__sync" failed={anyFailed} />
       </header>
 
       <div className="fhl-body">
