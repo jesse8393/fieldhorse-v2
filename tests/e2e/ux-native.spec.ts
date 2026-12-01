@@ -500,6 +500,9 @@ test.describe('text size', () => {
     await open(page, path)
     await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
     await expect(page.locator('#fh-main [aria-busy="true"]')).toHaveCount(0, { timeout: 20_000 })
+    // Today's forecast line is a placeholder until the (refused) weather
+    // read settles: both renders compare the same settled screen.
+    if (path === '/') await expect(page.getByText('Forecast unavailable right now.')).toBeVisible({ timeout: 20_000 })
     await page.waitForTimeout(700)
     return { context, page }
   }
