@@ -104,12 +104,6 @@
 .fhev-agenda__date { width: 100%; min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: transparent; border: 0; padding: 12px 0; color: var(--fh-ink); font: 600 15px/1.4 var(--fh-font-body); text-align: left; cursor: pointer; }
 .fhev-agenda__date > span:last-child { color: var(--fh-ink-3); font-size: 13px; font-weight: 400; flex-shrink: 0; }
 .fhev-agenda__events { list-style: none; margin: 0; padding: 0; }
-.fhev-agenda__event { border-left: 2px solid var(--fh-gold); padding: 0 0 8px 12px; margin-bottom: 12px; }
-.fhev-agenda__open { display: grid; gap: 4px; width: 100%; background: transparent; border: 0; padding: 4px 0 8px; text-align: left; color: var(--fh-ink-2); font: 400 14px/1.5 var(--fh-font-body); cursor: pointer; overflow-wrap: anywhere; }
-.fhev-agenda__open strong { font-size: 18px; color: var(--fh-ink); font-weight: 600; }
-.fhev-agenda__time { font-variant-numeric: tabular-nums; }
-.fhev-agenda__actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.fhev-agenda__actions .fhc-btn { min-height: 44px; padding-inline: 8px; }
 .fhev-agenda button:focus-visible { outline: 2px solid var(--fh-gold-ink); outline-offset: 3px; }
 .fhev-empty-day { padding: 24px 0; }
 
@@ -124,3 +118,54 @@
    so the options also must not shrink: the strip scrolls sideways
    instead of drawing one label over the next. */
 .v3-screen--schedule .dispatch-state__opt { min-height: 44px; min-width: 44px; flex-shrink: 0; }
+
+/* ---- A visit row, in the day list and in the week (craft-phone-4 and
+   craft-phone-12). One tap target: the time, who, what and where, and the
+   status. The time column has one width and right aligned tabular
+   figures, so a 7:00 am row and a 12:30 pm row start their text at the
+   same edge, 24 px from the times. The end time is written after the
+   text for a screen reader and drawn under the start time. ---- */
+.fhev-visit { min-width: 0; }
+.fhev-visit + .fhev-visit { border-top: 1px solid var(--fh-hairline); }
+.fhev-visit__main {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  grid-template-areas: "start body" "end body";
+  grid-template-rows: auto 1fr;
+  column-gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  margin: 0;
+  padding: 12px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fh-ink);
+  font-family: var(--fh-font-body);
+  text-align: left;
+  appearance: none;
+}
+.fhev-visit__main.is-interactive { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.fhev-visit__main.is-interactive:hover { background: color-mix(in srgb, var(--fh-ink) 4%, transparent); }
+.fhev-visit__main.is-interactive:active { background: color-mix(in srgb, var(--fh-ink) 8%, transparent); }
+.fhev-visit__main.is-interactive:focus-visible { outline: 2px solid var(--fh-focus); outline-offset: 2px; border-radius: 12px; }
+.fhev-visit__start,
+.fhev-visit__end { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fhev-visit__start { grid-area: start; font-size: 15px; line-height: 22px; font-weight: 600; }
+.fhev-visit__end { grid-area: end; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--fh-ink-3); }
+.fhev-visit__body { grid-area: body; display: grid; align-content: start; min-width: 0; padding-left: 12px; overflow-wrap: anywhere; }
+.fhev-visit__head { display: flex; align-items: flex-start; gap: 8px; }
+.fhev-visit__title { flex: 1; min-width: 0; font-size: 17px; line-height: 22px; font-weight: 600; }
+.fhev-visit__head .fhc-chip { flex-shrink: 0; }
+.fhev-visit__detail { font-size: 15px; line-height: 20px; color: var(--fh-ink-2); }
+.fhev-visit__where { font-size: 14px; line-height: 20px; color: var(--fh-ink-3); }
+
+/* ---- The visit's own screen (craft-phone-4): the record it is for at
+   the top, and Delete under Save at the very bottom, in the create
+   shell's column. ---- */
+.fhev-record { margin-bottom: 8px; border-bottom: 1px solid var(--fh-hairline); }
+.fhev-danger { display: grid; gap: 8px; padding: 8px var(--fh-gutter) 32px; }
+
+@media (min-width: 900px) {
+  .fhev-danger { max-width: 640px; margin-inline: auto; padding-left: var(--fh-gutter-desktop); padding-right: var(--fh-gutter-desktop); }
+}

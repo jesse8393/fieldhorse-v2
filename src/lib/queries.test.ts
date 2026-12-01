@@ -109,6 +109,17 @@ describe('dropScheduleEvent', () => {
     expect(client.getQueryState(visits)?.isInvalidated).toBe(true)
   })
 
+  it('leaves a schedule cache entry that is not a list of visits alone, such as a series count', () => {
+    const client = new QueryClient()
+    client.setQueryData(range, [{ id: 'e1' }, { id: 'e2' }])
+    client.setQueryData(['schedule', 'seriesCount', 'series-1'], 3)
+    client.setQueryData(['schedule', 'seriesCounts', ['series-1']], { 'series-1': 3 })
+    expect(() => dropScheduleEvent(client, 'e1')).not.toThrow()
+    expect(client.getQueryData(range)).toEqual([{ id: 'e2' }])
+    expect(client.getQueryData(['schedule', 'seriesCount', 'series-1'])).toBe(3)
+    expect(client.getQueryData(['schedule', 'seriesCounts', ['series-1']])).toEqual({ 'series-1': 3 })
+  })
+
   it('leaves a schedule query that has not loaded yet alone, never marking it loaded with no visits', () => {
     const client = new QueryClient()
     client.getQueryCache().build(client, { queryKey: range })

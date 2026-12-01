@@ -6,11 +6,15 @@
 // comes prefilled: the title reads Estimate and the where line carries the
 // client's name and address. Saving goes back to where the person came
 // from, the Schedule when there is nowhere to go back to.
+//
+// The edit screen is also where a visit is opened from the Schedule
+// (craft-phone-4): it links to the job, lead or quote the visit is for,
+// and Delete lives at the bottom of it, confirmed by a second tap.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Field, SkeletonRows } from '../../components/fh'
+import { Button, Field, Row, SkeletonRows } from '../../components/fh'
 import CreateShell, { Choices } from '../new/CreateShell.tsx'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import DraftRestored from '../../components/DraftRestored.tsx'
@@ -21,9 +25,12 @@ import { eventAssignees, canAllocateCrew, allocationConflicts, fetchAllocationEv
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { supabase } from '../../lib/supabase.ts'
 import { useOrgScope } from '../../lib/orgScope.ts'
-import { useCompanyJobs, useLeads, useQuotes, type JobRow, type LeadRow, type QuoteRow } from '../../lib/queries.ts'
+import { dropScheduleEvent, useCompanyJobs, useLeads, useQuotes, type JobRow, type LeadRow, type QuoteRow } from '../../lib/queries.ts'
 import { createScheduleEvents, invalidateVisitReads } from '../../lib/scheduleWrite.ts'
-import { toastError, toastSuccess } from '../../lib/toast.ts'
+import { toastError, toastSuccess, toastUndo } from '../../lib/toast.ts'
+import { useArmedId } from '../../lib/secondTap.ts'
+import { recordRoute } from '../../lib/records.ts'
+import type { Database } from '../../lib/database.types.ts'
 import { todayYmd, toYmd, dateAndTime, timeOfDay } from '../../lib/dates.ts'
 import { localDateTimeMs, eventDurationMs, scheduleOccurrences } from '../../lib/scheduleDates.ts'
 import { isMovedStage } from '../../lib/stages.ts'
@@ -53,18 +60,9 @@ type EventDraft = {
   assignedIds: string[]
 }
 
-type EventRow = {
-  id: string
-  title: string | null
-  description: string | null
-  start_at: string | null
-  end_at: string | null
-  contact_id: string | null
-  lead_id: string | null
-  quote_id: string | null
-  assigned_to?: string | null
-  assigned_user_ids?: string[] | null
-}
+// The whole row as the database holds it, so a deleted visit can be put
+// back exactly as it was.
+type EventRow = Database['public']['Tables']['fh_schedule']['Row']
 
 const REPEAT = [
   { value: 'once', label: 'One time' },
@@ -238,6 +236,65 @@ function EventForm({ event }: { event: EventRow | null }) {
   const [saving, setSaving] = useState(false)
   const [errors, setErrors] = useState<{ title?: string; when?: string; duration?: string; recurrence?: string; save?: string }>({})
 
+  // The record the saved visit is for, one tap away (OPS-17). It follows
+  // the visit as saved, not a link picked on this screen and not saved yet.
+  const savedLink = event ? linkFromRow(event) : null
+  const savedRecord = (() => {
+    if (!savedLink) return null
+    if (savedLink.kind !== 'job' && !membership.canSeeFinancials) return null
+    const job = savedLink.kind === 'job' ? jobs.find((j) => j.id === savedLink.id) : null
+    const lead = savedLink.kind === 'lead' ? leads.find((l) => l.id === savedLink.id) : null
+    const quote = savedLink.kind === 'quote' ? quotes.find((q) => q.id === savedLink.id) : null
+    const name = job ? jobLabel(job) : lead ? leadName(lead) : quote ? (quote.fh_clients?.name?.trim() || quote.title || '') : ''
+    const address = job ? job.address : lead ? lead.fh_clients?.address : quote ? quote.fh_clients?.address : null
+    return { kind: savedLink.kind, to: recordRoute(savedLink.kind, encodeURIComponent(savedLink.id)), name, address: address?.trim() || '' }
+  })()
+
+  // Deleting asks with a second tap on the same button (D57). One visit of
+  // a recurring series is removed alone; the whole series has its own
+  // button, which says how many visits it removes (OPS-03).
+  const deleteTap = useArmedId()
+  const seriesId = event?.recurring || null
+  const seriesCountQuery = useQuery({
+    queryKey: ['schedule', 'seriesCount', seriesId],
+    enabled: !!seriesId && mayAllocate,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('fh_schedule').select('id').eq('recurring', seriesId as string)
+      if (error) throw error
+      return (data ?? []).length
+    }
+  })
+  const seriesWhat = seriesCountQuery.data && seriesCountQuery.data > 1 ? `all ${seriesCountQuery.data} visits` : 'every visit in this series'
+
+  // Removes this visit, or every visit of its series, and offers Undo.
+  // The rows the database hands back are what Undo puts back, ids and all.
+  async function remove(what: 'event' | 'series') {
+    if (!event) return
+    const request = supabase.from('fh_schedule').delete()
+    // Matched by id or series only: RLS scopes the company, and asking
+    // for the rows back turns a delete of nothing into a visible failure.
+    const { data: removed, error } = await (what === 'series' && seriesId ? request.eq('recurring', seriesId) : request.eq('id', event.id)).select('*')
+    if (error) { toastError("Couldn't delete", plainError(error, 'Try again.')); return }
+    if (!removed?.length) {
+      toastError("Couldn't delete", what === 'series' ? 'This series was not removed. Refresh and try again.' : 'This event was not removed. Refresh and try again.')
+      return
+    }
+    form.done()
+    for (const row of removed) dropScheduleEvent(queryClient, row.id)
+    hapticMedium()
+    const n = removed.length
+    toastUndo(what === 'series' ? `Series deleted, ${n} ${countNoun(n, 'visit')}` : 'Event deleted', {
+      description: event.title || 'Tap Undo to restore',
+      onUndo: async () => {
+        const { error: undoError } = await supabase.from('fh_schedule').insert(removed)
+        if (undoError) { toastError("Couldn't undo", plainError(undoError, 'Try again.')); return }
+        invalidateSchedule()
+        toastSuccess('Restored', event.title || '')
+      }
+    })
+    goBack()
+  }
+
   // A visit linked to a job is named after the job until a title is typed.
   useEffect(() => {
     if (titleTyped || link?.kind !== 'job') return
@@ -364,6 +421,7 @@ function EventForm({ event }: { event: EventRow | null }) {
   )
 
   return (
+    <>
     <CreateShell
       title={editing ? 'Edit event' : 'Add event'}
       saveLabel={editing ? 'Save changes' : 'Save event'}
@@ -372,6 +430,16 @@ function EventForm({ event }: { event: EventRow | null }) {
       backTo="/schedule"
       onSave={save}
     >
+      {savedRecord && (
+        <Row
+          className="fhev-record"
+          title={savedRecord.name || `Linked ${savedRecord.kind}`}
+          subline={savedRecord.address || undefined}
+          next={`Open ${savedRecord.kind}`}
+          to={savedRecord.to}
+          aria-label={`Open ${savedRecord.kind}${savedRecord.name ? `, ${savedRecord.name}` : ''}`}
+        />
+      )}
       {form.restored && <DraftRestored onDiscard={form.discard} />}
       <Field
         label="Title"
@@ -422,5 +490,18 @@ function EventForm({ event }: { event: EventRow | null }) {
         </>
       )}
     </CreateShell>
+    {event && mayAllocate && (
+      <section className="fhev-danger" aria-label="Delete this event">
+        <Button variant="destructive" block onClick={() => deleteTap.tap('event', () => { void remove('event') })}>
+          {deleteTap.armedId === 'event' ? 'Tap again to delete' : 'Delete event'}
+        </Button>
+        {seriesId && (
+          <Button variant="destructive" block onClick={() => deleteTap.tap('series', () => { void remove('series') })}>
+            {deleteTap.armedId === 'series' ? `Tap again to delete ${seriesWhat}` : `Delete ${seriesWhat}`}
+          </Button>
+        )}
+      </section>
+    )}
+    </>
   )
 }

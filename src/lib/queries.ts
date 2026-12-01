@@ -347,7 +347,8 @@ export function useInvalidateClients() {
 
 export type ScheduleEvent =
   Database['public']['Tables']['fh_schedule']['Row'] & {
-    fh_contacts: Pick<Contact, 'name' | 'stage'> | null
+    // The job's address is the where line of a visit row on a phone.
+    fh_contacts: Pick<Contact, 'name' | 'stage' | 'address'> | null
   }
 
 export const scheduleKey = (
@@ -382,7 +383,7 @@ async function fetchScheduleRange(
   orgId?: string | null
 ): Promise<ScheduleEvent[]> {
   const { data, error } = await inScheduleRange(
-    scoped(supabase.from('fh_schedule').select('*, fh_contacts(name, stage)'), userId, orgId),
+    scoped(supabase.from('fh_schedule').select('*, fh_contacts(name, stage, address)'), userId, orgId),
     startIso,
     endIso
   )
@@ -437,7 +438,7 @@ async function fetchUpcoming(userId: string, orgId?: string | null): Promise<Sch
   const in7 = new Date(now)
   in7.setDate(in7.getDate() + 7)
   in7.setHours(0, 0, 0, 0)
-  const { data, error } = await scoped(supabase.from('fh_schedule').select('*, fh_contacts(name, stage)'), userId, orgId)
+  const { data, error } = await scoped(supabase.from('fh_schedule').select('*, fh_contacts(name, stage, address)'), userId, orgId)
     .gte('start_at', now.toISOString())
     .lt('start_at', in7.toISOString())
     .order('start_at', { ascending: true })
@@ -614,10 +615,11 @@ export function useInvalidateSchedule() {
 // scheduled" until its fetch lands). The booked list and the Jobs list
 // visits hold no visit ids, so they are refetched instead: the deleted
 // visit may have been its job's only one from today on, or the one its
-// chip read.
+// chip read. Entries under the schedule key that are not lists of visits
+// (a series count) are left as they are.
 export function dropScheduleEvent(client: QueryClient, evtId: string) {
-  const drop = (rows: ScheduleEvent[] | undefined) =>
-    rows?.filter((e) => e.id !== evtId)
+  const drop = <T,>(rows: T) =>
+    (Array.isArray(rows) ? rows.filter((e: { id?: string }) => e.id !== evtId) : rows) as T
   client.setQueriesData({ queryKey: ['schedule'] }, drop)
   client.setQueriesData({ queryKey: ['scheduleUpcoming'] }, drop)
   client.invalidateQueries({ queryKey: ['scheduleBooked'] })

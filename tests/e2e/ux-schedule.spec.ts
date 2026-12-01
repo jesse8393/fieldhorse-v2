@@ -64,7 +64,7 @@ async function feedSchedule(context: BrowserContext, rows: Visit[] = VISITS): Pr
       const series = (url.searchParams.get('recurring') || '').replace(/^eq\./, '')
       const gone = feed.rows.filter((r) => (id && r.id === id) || (series && r.recurring === series))
       feed.rows = feed.rows.filter((r) => !gone.includes(r))
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(gone.map((r) => ({ id: r.id }))) }).catch(() => {})
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(gone) }).catch(() => {})
     }
     if (request.method() === 'POST') {
       const body = request.postDataJSON()

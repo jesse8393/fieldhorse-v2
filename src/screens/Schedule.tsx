@@ -2,36 +2,30 @@ import WorkspaceHelp from '../components/experience/WorkspaceHelp.tsx'
 import { eventAssignees, canAllocateCrew } from '../lib/scheduleAllocation.ts'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
-import { Plus, Calendar as CalendarIcon, Clock, MapPin, ChevronLeft, ChevronRight, Trash2, Pencil } from 'lucide-react'
-import { toast, toastSuccess, toastUndo, toastError } from '../lib/toast.ts'
+import { Plus, Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react'
 import { SkeletonList } from '../components/Skeleton.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
 import { ScreenCloser, Eyebrow } from '../components/v3'
 import { Button, Chip, EmptyState } from '../components/fh'
-import { useArmedId } from '../lib/secondTap.ts'
-import { supabase } from '../lib/supabase.ts'
+import type { ChipTone } from '../components/fh/Chip.tsx'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
-import { invalidateVisitReads } from '../lib/scheduleWrite.ts'
 import {
   useScheduleEvents,
   useUpcomingEvents,
-  useDropScheduleEvent,
   useBookedVisits,
   useCompanyJobs
 } from '../lib/queries.ts'
 import { useProfile } from '../contexts/ProfileContext.tsx'
 import { getWeather } from '../lib/weather.ts'
 import { assessWorkWindow } from '../lib/forecastAssessment.ts'
-import { hapticTap, hapticMedium } from '../lib/haptics.ts'
+import { hapticTap } from '../lib/haptics.ts'
 import { useFhMotion } from '../lib/motion.ts'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
 import { SCHEDULE_WEEK_START, startOfWeek } from '../lib/scheduleDates.ts'
 import { jobLabel, trayJobs } from '../lib/scheduleBoard.ts'
 import './schedule/schedule-event.css'
-import { plainError } from '../lib/serviceErrors.ts'
 import { timeOfDay } from '../lib/dates.ts'
 import { visitInRange } from '../lib/scheduleRange.ts'
 const SnowSchedule = lazy(() => import('../components/desktop/SnowScheduleBuild.tsx'))
@@ -136,16 +130,10 @@ export default function Schedule() {
   // is scheduled only after a read that found nothing.
   const upcomingQuery = useUpcomingEvents(user?.id)
   const upcoming = upcomingQuery.data ?? []
-  const queryClient = useQueryClient()
-  const invalidateSchedule = () => invalidateVisitReads(queryClient)
-  const dropScheduleEvent = useDropScheduleEvent()
   const loading = eventsPending
   // The desktop board also waits while a new week or day loads, even when
   // an earlier read already holds some of its visits.
   const boardLoading = eventsPending || eventsPlaceholder
-  // Aliases so the existing delete/undo + FAB-save call sites keep working.
-  const load = invalidateSchedule
-  const loadUpcoming = invalidateSchedule
 
   const [weather, setWeather] = useState<any>(null)
   const [weatherFailed, setWeatherFailed] = useState(false)
@@ -172,22 +160,23 @@ export default function Schedule() {
   function openEditEvent(event: any) {
     if (event?.id) navigate(`/schedule/${encodeURIComponent(event.id)}/edit`)
   }
-  // A visit opens what it is for: the job, the lead or the quote (OPS-17).
-  // A visit for nothing opens its own edit screen for those who plan.
+  // The record a visit is for: the job, the lead or the quote.
   function recordRouteFor(event: any): string | null {
     if (event?.contact_id) return `/jobs/${encodeURIComponent(event.contact_id)}`
     if (event?.lead_id && mayOpenSales) return `/leads/${encodeURIComponent(event.lead_id)}`
     if (event?.quote_id && mayOpenSales) return `/quotes/${encodeURIComponent(event.quote_id)}`
     return null
   }
+  // A row is one tap target (craft-phone-4). For those who plan it opens
+  // the visit: its own screen, where the visit is changed or deleted and
+  // which links to the job, lead or quote it is for (OPS-17). Crew and
+  // foremen cannot change a visit, so their tap goes straight to the job.
   function openVisit(event: any) {
+    if (mayPlan) { openEditEvent(event); return }
     const to = recordRouteFor(event)
     if (to) navigate(to)
-    else if (mayPlan) openEditEvent(event)
   }
-  const canOpenVisit = (event: any) => !!recordRouteFor(event) || mayPlan
-  // Delete asks with a second tap on the row's own button (D57).
-  const deleteTap = useArmedId()
+  const canOpenVisit = (event: any) => mayPlan || !!recordRouteFor(event)
 
   // If the URL had ?d=year month day, consume it once so the back button
   // doesn't keep forcing the cursor back to that day.
@@ -199,102 +188,6 @@ export default function Schedule() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-
-  // Both DayView and WeekView delete affordances funnel through here: the
-  // first tap arms that row's button, the second deletes (with Undo).
-  function requestDeleteEvent(evtId: any) {
-    if (!evtId) return
-    deleteTap.tap(String(evtId), () => { void deleteEvent(evtId) })
-  }
-  // A whole recurring series is removed only from its own, separately
-  // labelled button (OPS-03).
-  function requestDeleteSeries(seriesId: any) {
-    if (!seriesId) return
-    deleteTap.tap(`series:${seriesId}`, () => { void deleteSeries(seriesId) })
-  }
-
-  async function deleteSeries(seriesId: any) {
-    if (!seriesId) return
-    const snapshot = (events || []).find((e: any) => e.recurring === seriesId) || (upcoming || []).find((e: any) => e.recurring === seriesId)
-    // Every occurrence sharing the series id (stored in `recurring`), and
-    // Undo restores the whole series.
-    // No user_id filter: the schedule is company wide (RLS scopes the
-    // org), so a teammate's event must delete too. .select('id') turns a
-    // zero row delete into a visible failure instead of a false success.
-    {
-      const { data: seriesRows } = await supabase
-        .from('fh_schedule').select('*').eq('recurring', seriesId)
-      const { data: removed, error: serr } = await supabase
-        .from('fh_schedule').delete().eq('recurring', seriesId).select('id')
-      if (serr) { toastError("Couldn't delete", plainError(serr, 'Try again.')); return }
-      if (!removed?.length) { toastError("Couldn't delete", 'This series was not removed. Refresh and try again.'); return }
-      for (const r of removed) dropScheduleEvent((r as any).id)
-      const n = removed.length
-      toastUndo(`Series deleted, ${n} ${n === 1 ? 'visit' : 'visits'}`, {
-        description: snapshot?.title || 'Tap Undo to restore',
-        onUndo: async () => {
-          // eslint-disable-next-line no-unused-vars
-          const rows = (seriesRows || []).map(({ fh_contacts, ...row }: any) => row)
-          if (rows.length) {
-            const { error: insErr } = await supabase.from('fh_schedule').insert(rows)
-            if (insErr) { toastError("Couldn't undo", plainError(insErr, 'Try again.')); return }
-          }
-          load(); loadUpcoming()
-          toastSuccess('Restored', snapshot?.title || '')
-        }
-      })
-    }
-  }
-
-  async function deleteEvent(evtId: any) {
-    if (!evtId) return
-    // Snapshot before deletion so Undo can re-insert. Strip generated
-    // fields and the joined relation; only re-insert the source row.
-    // One visit of a series is removed alone, by its id.
-    const snapshot = (events || []).find((e: any) => e.id === evtId) || (upcoming || []).find((e: any) => e.id === evtId)
-    const { data: removed, error } = await supabase.from('fh_schedule').delete().eq('id', evtId).select('id')
-    if (error) {
-      toastError("Couldn't delete", plainError(error, 'Try again.'))
-      return
-    }
-    if (!removed?.length) {
-      toastError("Couldn't delete", 'This event was not removed. Refresh and try again.')
-      return
-    }
-    // Optimistic cache removal so the row vanishes immediately, before
-    // the Undo toast resolves. Drops from both schedule queries.
-    dropScheduleEvent(evtId)
-    toastUndo('Event deleted', {
-      description: snapshot?.title || 'Tap Undo to restore',
-      onUndo: async () => {
-        if (!snapshot) return
-        // eslint-disable-next-line no-unused-vars
-        const { fh_contacts, ...row } = snapshot
-        const { error: insErr } = await supabase.from('fh_schedule').insert(row)
-        if (insErr) { toastError("Couldn't undo", plainError(insErr, 'Try again.')); return }
-        load()
-        loadUpcoming()
-        toastSuccess('Restored', snapshot.title || '')
-      }
-    })
-  }
-
-  // How many visits each recurring series on screen has, for the
-  // "Delete all N visits" button. Under the schedule key, so every visit
-  // write refreshes it.
-  const seriesIds = useMemo(() => [...new Set((events || []).map((e: any) => e.recurring).filter(Boolean))].sort() as string[], [events])
-  const seriesCountsQuery = useQuery({
-    queryKey: ['schedule', 'seriesCounts', seriesIds],
-    enabled: mayPlan && seriesIds.length > 0,
-    queryFn: async () => {
-      const { data, error } = await supabase.from('fh_schedule').select('id, recurring').in('recurring', seriesIds)
-      if (error) throw error
-      const counts: Record<string, number> = {}
-      for (const row of (data ?? []) as { recurring: string | null }[]) if (row.recurring) counts[row.recurring] = (counts[row.recurring] || 0) + 1
-      return counts
-    }
-  })
-  const seriesCounts = seriesCountsQuery.data ?? {}
 
   const hasCoords = profile?.location_lat != null && profile?.location_lon != null
 
@@ -362,6 +255,13 @@ export default function Schedule() {
   }
 
   const { stagger, item } = useFhMotion()
+
+  // The one visit still to come today that starts first. Only it is
+  // called Up next (OPS-21), in the day list and in the week.
+  const now = new Date()
+  const nextId = (events || [])
+    .filter((e: any) => deriveStatus(e, now) === 'Upcoming')
+    .sort((a: any, b: any) => Date.parse(a.start_at) - Date.parse(b.start_at))[0]?.id ?? null
 
   // The day list shows the selected day and nothing else, whatever the
   // read handed back: a visit that starts on the day, or one still running
@@ -614,14 +514,10 @@ export default function Schedule() {
           {dayEvents != null && view === 'day' && (
             <DayView
               events={dayEvents}
-              now={new Date()}
+              now={now}
+              nextId={nextId}
               onOpen={openVisit}
               canOpen={canOpenVisit}
-              onEdit={mayPlan ? openEditEvent : undefined}
-              onDelete={mayPlan ? requestDeleteEvent : undefined}
-              onDeleteSeries={mayPlan ? requestDeleteSeries : undefined}
-              seriesCounts={seriesCounts}
-              deleteArmedId={deleteTap.armedId}
               onAdd={mayPlan ? () => openNewEvent() : undefined}
             />
           )}
@@ -629,14 +525,11 @@ export default function Schedule() {
             <WeekView
               start={range.start}
               events={events}
+              now={now}
+              nextId={nextId}
               onOpen={openVisit}
               canOpen={canOpenVisit}
-              onEdit={mayPlan ? openEditEvent : undefined}
               onDay={(day: Date) => { setCursor(startOfDay(day)); setView('day') }}
-              onDelete={mayPlan ? requestDeleteEvent : undefined}
-              onDeleteSeries={mayPlan ? requestDeleteSeries : undefined}
-              seriesCounts={seriesCounts}
-              deleteArmedId={deleteTap.armedId}
             />
           )}
           {events != null && view === 'month' && (
@@ -742,7 +635,7 @@ const chevBtnStyle = {
   WebkitTapHighlightColor: 'transparent'
 }
 
-function DayView({ events, now, onOpen, canOpen, onEdit, onDelete, onDeleteSeries, seriesCounts, deleteArmedId, onAdd }: any) {
+function DayView({ events, now, nextId, onOpen, canOpen, onAdd }: any) {
   // Per-status counts, drive the All/Live/Upcoming/Done toggle badges
   // and let the filter persist even when zero of a bucket exists today.
   const [stateFilter, setStateFilter] = useState('all')
@@ -756,13 +649,6 @@ function DayView({ events, now, onOpen, canOpen, onEdit, onDelete, onDeleteSerie
       else c.upcoming++
     }
     return c
-  }, [events, now])
-
-  // The one visit still to come today that starts first.
-  const nextId = useMemo(() => {
-    const later = events.filter((e: any) => deriveStatus(e, now) === 'Upcoming')
-      .sort((a: any, b: any) => Date.parse(a.start_at) - Date.parse(b.start_at))
-    return later[0]?.id ?? null
   }, [events, now])
 
   const filtered = useMemo(() => {
@@ -824,61 +710,22 @@ function DayView({ events, now, onOpen, canOpen, onEdit, onDelete, onDeleteSerie
           </div>
         )
       ) : (
-        <ul className="fh-timeline fhev-day" aria-label="Daily agenda" style={{ listStyle: 'none', padding: 0, margin: '0 20px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {filtered.map((e: any, i: any) => {
-            const status = deriveStatus(e, now)
-            const isNext = status === 'Upcoming' && e.id === nextId
-            const start = fmtTime(e.start_at)
-            const end = e.end_at ? fmtTime(e.end_at) : null
-            const primary = e.fh_contacts?.name || e.title || 'Untitled'
-            const secondary = e.fh_contacts?.name && e.title ? e.title : (e.description || (e.contact_id ? '' : 'Manual event'))
-            const initial = (primary || '·').trim().charAt(0).toUpperCase()
-            // A lead's estimate or a quote's visit has no job behind it (D60).
-            const kind = e.lead_id ? 'Lead' : e.quote_id ? 'Quote' : null
-            return (
-              <ScheduleRow
-                key={e.id}
-                index={i}
-                primary={primary}
-                secondary={secondary}
-                kind={kind}
-                crewCount={eventAssignees(e).length}
-                startStr={start}
-                endStr={end}
-                status={status}
-                upNext={isNext}
-                initial={initial}
-                onClick={() => onOpen(e)}
-                onEdit={onEdit ? () => onEdit(e) : undefined}
-                onDelete={onDelete ? () => onDelete(e.id) : undefined}
-                deleteArmed={deleteArmedId === e.id}
-                seriesCount={e.recurring ? seriesCounts?.[e.recurring] : undefined}
-                onDeleteSeries={onDeleteSeries && e.recurring ? () => onDeleteSeries(e.recurring) : undefined}
-                seriesArmed={!!e.recurring && deleteArmedId === `series:${e.recurring}`}
-                isClickable={canOpen(e)}
-              />
-            )
-          })}
+        <ul className="fh-timeline fhev-day" aria-label="Daily agenda">
+          {filtered.map((e: any) => (
+            <VisitRow key={e.id} event={e} now={now} upNext={e.id === nextId} onOpen={canOpen(e) ? () => onOpen(e) : undefined} />
+          ))}
         </ul>
       )}
     </>
   )
 }
 
-/* Status taxonomy mirrors the mockup pill colors:
-     On Site    , currently happening, has a job (contact_id) → green
-     In Progress, currently happening, no contact (office/admin) → blue
-     Upcoming   , future today → gold
-     Scheduled  , future, not today → gray
-     Done       , past → muted gray (mockup doesn't show this; quiet) */
-const STATUS_TONE: Record<string, any> = {
-  'On Site':     { color: 'var(--v3-stage-active)', soft: 'rgba(45, 122, 79, 0.16)',   border: 'rgba(45, 122, 79, 0.40)' },
-  'In Progress': { color: 'var(--v3-stage-lead)',   soft: 'rgba(92, 92, 92, 0.14)', border: 'rgba(92, 92, 92, 0.40)' },
-  'Upcoming':    { color: 'var(--v3-primary-text)',      soft: 'var(--v3-primary-soft)',     border: 'var(--v3-border-gold)' },
-  'Scheduled':   { color: 'var(--v3-text-muted)',   soft: 'var(--v3-glass-tint)',       border: 'var(--v3-border-mid)' },
-  'Done':        { color: 'var(--v3-text-faint)',   soft: 'var(--v3-glass-tint)',       border: 'var(--v3-border)' }
-}
-
+/* What a visit is doing now:
+     On Site    , happening now, for a job
+     In Progress, happening now, for no job (office, an estimate)
+     Upcoming   , later today
+     Scheduled  , on a day still to come
+     Done       , over */
 function deriveStatus(e: any, now: any) {
   const start = e.start_at ? new Date(e.start_at).getTime() : null
   const end = e.end_at ? new Date(e.end_at).getTime() : null
@@ -891,100 +738,70 @@ function deriveStatus(e: any, now: any) {
   return 'Scheduled'
 }
 
-// Status → dispatch-state-pill variant + label mapping.
-// 5/17, ported from v3 design (screens-schedule-estimate.jsx +
-// styles-refine.css). LIVE shows the pulsing dot; UP NEXT and UPCOMING
-// share the muted "up" pill; DONE uses the soft-gold "done" pill;
-// SCHEDULED falls back to the neutral "default" pill.
-const PILL_FOR_STATUS: Record<string, any> = {
-  'On Site':     { variant: 'live',    label: 'Live' },
-  'In Progress': { variant: 'live',    label: 'Live' },
-  // Later today. Only the first of these is the next visit (OPS-21).
-  'Upcoming':    { variant: 'up',      label: 'Later today' },
-  'Scheduled':   { variant: 'default', label: 'Upcoming' },
-  'Done':        { variant: 'done',    label: 'Done' }
+// The word, and the chip tone, a status shows on a row. Later today is
+// every visit still to come today; only the first of them is the next
+// visit, and the row says Up next for it (OPS-21). A visit on a day still
+// to come says nothing: its date already does.
+const STATUS_CHIP: Record<string, { label: string; tone: ChipTone; dot?: boolean } | undefined> = {
+  'On Site':     { label: 'Live', tone: 'success', dot: true },
+  'In Progress': { label: 'Live', tone: 'success', dot: true },
+  'Upcoming':    { label: 'Later today', tone: 'neutral' },
+  'Done':        { label: 'Done', tone: 'success' }
 }
 
-// Split "8:15 am" into ["8:15", "am"] for the dispatch card time
-// column (hour stamp above, am or pm small caption below). Falls back to
-// the full string if no space is present.
-function splitTime(s: any) {
-  if (!s) return ['\u2003', '']
-  const idx = s.lastIndexOf(' ')
-  if (idx < 0) return [s, '']
-  return [s.slice(0, idx), s.slice(idx + 1)]
+// What a row says about a visit: who it is for, what it is, and where.
+function visitWords(e: any) {
+  const who = (e.fh_contacts?.name || '').trim()
+  const title = (e.title || '').trim()
+  const primary = who || title || 'Untitled'
+  const what = who && title && title !== who ? title : ''
+  // The job's address, or the where line typed on the visit when it says
+  // more than the row already does.
+  const typed = (e.description || '').trim()
+  const where = (e.fh_contacts?.address || '').trim() || (typed && typed !== primary ? typed : '')
+  return { primary, what, where }
 }
 
-function ScheduleRow({ upNext, index, primary, secondary, kind, crewCount, startStr, endStr, status, onClick, onEdit, onDelete, deleteArmed, onDeleteSeries, seriesCount, seriesArmed, isClickable }: any) {
-  // Full-width event content and explicit actions remain usable with touch or keyboard.
-  const pill = upNext ? { variant: 'up', label: 'Up next' } : (PILL_FOR_STATUS[status] || PILL_FOR_STATUS.Scheduled)
-  const isLive = pill.variant === 'live'
-  const [hrPart, apPart] = splitTime(startStr)
-
+// One visit, in the day list and in the week (craft-phone-4): the time,
+// who, what and where, and its status. The whole row is the one thing to
+// tap. Changing and deleting a visit live on the visit's own screen.
+function VisitRow({ event, now, upNext, onOpen }: { event: any; now: Date; upNext: boolean; onOpen?: () => void }) {
+  const status = deriveStatus(event, now)
+  const chip = upNext ? { label: 'Up next', tone: 'info' as ChipTone, dot: false } : STATUS_CHIP[status]
+  const { primary, what, where } = visitWords(event)
+  // A lead's estimate or a quote's visit has no job behind it (D60).
+  const kind = event.lead_id ? 'Lead' : event.quote_id ? 'Quote' : null
+  const crew = eventAssignees(event).length
+  const detail = [what, crew > 0 ? `${crew} crew assigned` : ''].filter(Boolean).join(' · ')
+  // Read in this order by a screen reader. On screen the end time sits
+  // under the start time (schedule-event.css).
+  const body = (
+    <>
+      <span className="fhev-visit__start">{fmtTime(event.start_at)}</span>
+      <span className="fhev-visit__body">
+        <span className="fhev-visit__head">
+          <span className="fhev-visit__title">{primary}</span>
+          {kind && <Chip label={kind} />}
+          {chip && <Chip label={chip.label} tone={chip.tone} dot={chip.dot} />}
+        </span>
+        {detail && <span className="fhev-visit__detail">{detail}</span>}
+        {where && <span className="fhev-visit__where">{where}</span>}
+      </span>
+      {event.end_at && <span className="fhev-visit__end"><span className="fhc-vh">Ends </span>{fmtTime(event.end_at)}</span>}
+    </>
+  )
   return (
-    <motion.li
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      whileHover={isClickable ? { y: -2 } : undefined}
-      transition={{
-        opacity: { delay: Math.min(index * 0.04, 0.25), duration: 0.24, ease: [0.2, 0.8, 0.2, 1] },
-        y: { type: 'spring', stiffness: 620, damping: 28 }
-      }}
-      className={`dispatch-card${isLive ? ' is-live' : ''}`}
-      style={{ position: 'relative' }}
-    >
-      <button
-        type="button"
-        className="dispatch-card__tap"
-        onClick={isClickable ? onClick : undefined}
-        disabled={!isClickable}
-      >
-        <div className="dispatch-card__top">
-          <div className="dispatch-card__time">
-            <div className="dispatch-card__hr">{hrPart}</div>
-            {apPart && <div className="dispatch-card__ap">{apPart}</div>}
-          </div>
-          <div className="dispatch-card__body">
-            <div className="dispatch-card__head-row">
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="dispatch-card__title">
-                  {primary}
-                  {kind && <Chip label={kind} style={{ marginLeft: 8, verticalAlign: 'middle' }} />}
-                </div>
-                {secondary && (
-                  <div className="dispatch-card__sub">{secondary}</div>
-                )}
-              </div>
-              <span className={`dispatch-state-pill dispatch-state-pill--${pill.variant}`}>
-                {pill.label}
-              </span>
-            </div>
-            {crewCount > 0 && <div className="dispatch-card__sub">{crewCount} crew assigned</div>}
-            {endStr && (
-              <div className="dispatch-card__addr">
-                <Clock size={10} aria-hidden="true" />
-                Ends {endStr}
-              </div>
-            )}
-          </div>
-        </div>
-      </button>
-      {(onEdit || onDelete) && <div className="fhev-day__actions">
-        {onEdit && <Button size="mini" variant="quiet" icon={Pencil} onClick={onEdit}>Edit event</Button>}
-        {onDelete && <Button size="mini" variant="destructive" icon={Trash2}
-          onClick={onDelete} aria-label={deleteArmed ? 'Tap again to delete' : 'Delete event'}
-          aria-pressed={deleteArmed ? true : undefined}>
-          {deleteArmed ? 'Tap again' : 'Delete'}
-        </Button>}
-        {onDeleteSeries && <SeriesDelete count={seriesCount} armed={seriesArmed} onTap={onDeleteSeries} />}
-      </div>}
-    </motion.li>
+    <li className="fhev-visit">
+      {onOpen
+        ? <button type="button" className="fhev-visit__main is-interactive" onClick={onOpen}>{body}</button>
+        : <div className="fhev-visit__main">{body}</div>}
+    </li>
   )
 }
 
-// On a phone, event titles need the full reading width. A week grid
-// reduced each appointment to 30 px and left manual events with a dead tap.
-function WeekView({ start, events, onOpen, canOpen, onEdit, onDay, onDelete, onDeleteSeries, seriesCounts, deleteArmedId }: any) {
+// On a phone a week is an agenda: a week grid reduced each appointment to
+// 30 px. Each day lists its visits in the same rows the day list uses.
+function WeekView({ start, events, now, nextId, onOpen, canOpen, onDay }: any) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i))
     .filter(day => events.some((event: any) => sameDay(new Date(event.start_at), day)))
   if (!days.length) return <EmptyState icon={CalendarIcon} title="No visits this week. Choose a day above to plan one." />
@@ -1003,41 +820,13 @@ function WeekView({ start, events, onOpen, canOpen, onEdit, onDay, onDelete, onD
             </button>
             {dayEvents.length > 0 && <ul className="fhev-agenda__events">
               {dayEvents.map((event: any) => (
-                <li key={event.id} className="fhev-agenda__event">
-                  <button type="button" className="fhev-agenda__open" disabled={!canOpen(event)} onClick={() => onOpen(event)}>
-                    <span className="fhev-agenda__time">{fmtTime(event.start_at)}{event.end_at ? ` to ${fmtTime(event.end_at)}` : ''}</span>
-                    <strong>{event.title || event.fh_contacts?.name || 'Untitled event'}</strong>
-                    {event.fh_contacts?.name && event.title !== event.fh_contacts.name && <span>{event.fh_contacts.name}</span>}
-                    {eventAssignees(event).length > 0 && <span>{eventAssignees(event).length} crew assigned</span>}
-                  </button>
-                  {(onEdit || onDelete) && <div className="fhev-agenda__actions">
-                    {onEdit && <Button size="mini" variant="quiet" icon={Pencil} onClick={() => onEdit(event)}>Edit event</Button>}
-                    {onDelete && <Button size="mini" variant="destructive" icon={Trash2}
-                      aria-label={deleteArmedId === event.id ? 'Tap again to delete' : 'Delete event'}
-                      aria-pressed={deleteArmedId === event.id || undefined}
-                      onClick={() => onDelete(event.id)}>{deleteArmedId === event.id ? 'Tap again to delete' : 'Delete'}</Button>}
-                    {onDeleteSeries && event.recurring && <SeriesDelete count={seriesCounts?.[event.recurring]} armed={deleteArmedId === `series:${event.recurring}`} onTap={() => onDeleteSeries(event.recurring)} />}
-                  </div>}
-                </li>
+                <VisitRow key={event.id} event={event} now={now} upNext={event.id === nextId} onOpen={canOpen(event) ? () => onOpen(event) : undefined} />
               ))}
             </ul>}
           </section>
         )
       })}
     </div>
-  )
-}
-
-// Removes every visit of a recurring series. Its own label says how many,
-// before the first tap, so it is never mistaken for deleting one visit.
-function SeriesDelete({ count, armed, onTap }: { count?: number; armed: boolean; onTap: () => void }) {
-  const what = count && count > 1 ? `all ${count} visits` : 'every visit in this series'
-  return (
-    <Button size="mini" variant="destructive" icon={Trash2} onClick={onTap}
-      aria-label={armed ? `Tap again to delete ${what}` : `Delete ${what}`}
-      aria-pressed={armed || undefined}>
-      {armed ? `Tap again to delete ${what}` : `Delete ${what}`}
-    </Button>
   )
 }
 
