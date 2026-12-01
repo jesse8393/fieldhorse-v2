@@ -42,11 +42,13 @@ export default function LeadsList() {
   const { count, showMore } = useListWindow(`leads:${user?.id || ''}`)
   const shown = rows.slice(0, count)
 
+  // With nothing to go back to, Back opens Jobs in this screen's place,
+  // so it always leads out and never returns to where it started.
   function goBack() {
     hapticTap()
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
     if (idx > 0) navigate(-1)
-    else navigate('/jobs')
+    else navigate('/jobs', { replace: true })
   }
 
   let body

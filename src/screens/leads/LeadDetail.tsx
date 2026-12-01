@@ -287,11 +287,15 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     invalidateVisitReads(queryClient)
   }
 
+  // Back goes to the screen the person came from. When the lead is the
+  // first screen opened (a notification, a shared link) there is none, so
+  // it goes to the Leads list in this screen's place: pushed instead, the
+  // list's own Back would return here and the two would loop (nav-copy-10).
   function goBack() {
     hapticTap()
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
     if (idx > 0) navigate(-1)
-    else navigate('/leads')
+    else navigate('/leads', { replace: true })
   }
 
   // Keeping the lead up to date (S13): Reopen a lost lead, mark the follow

@@ -470,3 +470,24 @@ test.describe('Edit details keeps keyboard focus (a11y-4)', () => {
     await expect(edit).toBeFocused()
   })
 })
+
+test.describe('Back from a lead opened first never loops (nav-copy-10)', () => {
+  test('a lead opened from a link goes back to Leads, then to Jobs, and stays out', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    // The first screen of the visit, as a notification tapped on a closed app opens it.
+    await open(page, '/leads/l-lead1')
+    await expect(page.getByRole('heading', { level: 1, name: 'Jeff Roy' })).toBeVisible({ timeout: 30_000 })
+    const back = page.locator('main').getByRole('button', { name: 'Back' })
+
+    await back.click()
+    await expect(page).toHaveURL(/\/leads$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Leads' })).toBeVisible()
+
+    await back.click()
+    // Not the lead again: the list's own parent.
+    await expect(page).toHaveURL(/\/jobs$/)
+    // Nothing was stacked up behind: the visit is still one screen deep.
+    expect(await page.evaluate(() => (window.history.state as { idx?: number } | null)?.idx ?? 0)).toBe(0)
+  })
+})
