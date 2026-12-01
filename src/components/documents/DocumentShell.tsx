@@ -41,6 +41,7 @@ import { formatPhone } from '../../lib/utils.ts'
  * @param {Array}     [props.metaRows]   , [{ label, value, strong? }] date/term rows under the number
  * @param {object}    [props.status]     , { label, tone } chip next to the doc type
  * @param {ReactNode} [props.hero]       , full-width summary band under the letterhead
+ * @param {string}    [props.trustLine]  , the license and insured line under the company name (quotes)
  * @param {object}    props.recipient    , { name, address, phone, email }
  * @param {string}    [props.recipientLabel], 'PREPARED FOR' | 'BILLED TO'
  * @param {object}    [props.project]    , { title, address } second column of the parties row
@@ -54,6 +55,7 @@ export default function DocumentShell({
   metaRows = [],
   status = null,
   hero = null,
+  trustLine = '',
   recipient = {},
   recipientLabel = 'Prepared for',
   project = null,
@@ -103,7 +105,7 @@ export default function DocumentShell({
           }}
         >
           <div style={{ flex: '1 1 300px', minWidth: 0, maxWidth: 460 }}>
-            <CompanyIdentity company={company} contactLine={contactLine} />
+            <CompanyIdentity company={company} contactLine={contactLine} trustLine={trustLine} />
           </div>
           <div style={{ flexShrink: 0, marginLeft: 'auto' }}>
             <DocMeta docType={docType} number={number} metaRows={metaRows} status={status} />
@@ -143,7 +145,7 @@ export default function DocumentShell({
    Internal blocks
    ───────────────────────────────────────────────────────── */
 
-function CompanyIdentity({ company, contactLine }: any) {
+function CompanyIdentity({ company, contactLine, trustLine }: any) {
   return (
     <div className="fh-doc-identity" style={{ minWidth: 0, display: 'flex', gap: 12, alignItems: 'flex-start' }}>
       {company?.logo_url && (
@@ -176,6 +178,11 @@ function CompanyIdentity({ company, contactLine }: any) {
         {contactLine && (
           <div style={{ marginTop: 2, fontSize: 12, color: DOC_COLORS.inkMuted, lineHeight: 1.45 }}>
             {contactLine}
+          </div>
+        )}
+        {trustLine && (
+          <div style={{ marginTop: 2, fontSize: 12, color: DOC_COLORS.inkMuted, lineHeight: 1.45 }}>
+            {trustLine}
           </div>
         )}
       </div>

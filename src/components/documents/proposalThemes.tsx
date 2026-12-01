@@ -30,7 +30,7 @@ import { useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Phone } from 'lucide-react'
 import { DOC_COLORS, DOC_FONTS, THEME_PALETTES } from './tokens.ts'
-import { money, longDate, zonedDocumentDate } from './format.ts'
+import { money, longDate, trustLine, zonedDocumentDate } from './format.ts'
 import { formatPhone } from '../../lib/utils.ts'
 import InsuranceModeBlock from './InsuranceModeBlock.tsx'
 import ChangeOrdersBlock from './ChangeOrdersBlock.tsx'
@@ -594,6 +594,10 @@ function addressLines(party: any): string[] {
   const contact = [formatPhone(party.phone), party.email].filter(Boolean).join(' · ')
   if (contact) out.push(contact)
   if (party.website) out.push(party.website)
+  // The contractor's license and insured line from Settings; a customer
+  // has neither, so their lines end here.
+  const trust = trustLine(party)
+  if (trust) out.push(trust)
   return out
 }
 function qtyLabel(it: ProposalLineItem) {

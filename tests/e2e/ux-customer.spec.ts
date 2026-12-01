@@ -628,3 +628,24 @@ test('on a change order a press on Approve with the box unticked says so and pos
   await approve.click()
   await expect.poll(() => spies.coApprove.length).toBe(1)
 })
+
+/* ---- first-impression-16: the license and insured line from Settings ---- */
+
+for (const template of LETTER_TEMPLATES) {
+  test(`the ${template} quote prints the contractor's license number and insured line (first-impression-16)`, async ({ page, context }) => {
+    await page.setViewportSize(PHONE)
+    const spies = await mockPortal(context, proposalPayload({ company: { estimate_template: template } }))
+    await openQuote(page)
+    const letter = page.locator('article')
+    await expect(letter.getByText('Licensed and insured, license TN 74211')).toBeVisible()
+
+    // Only the parts that are filled in.
+    spies.setPayload(proposalPayload({ company: { estimate_template: template, insured_text: '' } }))
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(letter.getByText('License TN 74211')).toBeVisible()
+    spies.setPayload(proposalPayload({ company: { estimate_template: template, insured_text: '', license_number: '' } }))
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(page.getByText('$20,458.00').first()).toBeVisible()
+    await expect(page.getByText(/licen|insured/i)).toHaveCount(0)
+  })
+}

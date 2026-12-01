@@ -30,6 +30,7 @@ import {
 import { mapItemsToScope } from '../components/documents/mapItems.ts'
 import { DOC_COLORS, THEME_PALETTES, hexToRgb } from '../components/documents/tokens.ts'
 import { groupPhotosByTag } from '../components/documents/photoGroups.ts'
+import { trustLine as companyTrustLine } from '../components/documents/format.ts'
 
 // Palette colors from tokens.ts, the same values the HTML documents use, so
 // the PDF matches the preview the contractor approved.
@@ -545,11 +546,13 @@ function moneyCompact(n) {
 // billboard), small-caps doc type + full number + Issued/Due meta on
 // the right, and the brand accent reduced to a thin top keyline. Used
 // by all customer facing PDFs (invoice, quote, statement) so they read
-// like the on-screen premium documents. No license/insured lines.
+// like the on-screen premium documents. The license and insured line
+// prints only when the caller passes it: the quote does, as its page does
+// (first-impression-16); the invoice and the statement do not.
 // ============================================================
 function drawModernLetterhead(doc, {
   pageWidth, margin, docType, number, company, logo, brandRGB,
-  metaRows = []
+  metaRows = [], trustLine = ''
 }) {
   const topY = 15
   const rightCol = pageWidth - margin
@@ -596,6 +599,11 @@ function drawModernLetterhead(doc, {
   const contactLine = [formatPhone(company?.phone), company?.email, company?.website].filter(Boolean).join('  ·  ')
   if (contactLine) {
     const lines = doc.splitTextToSize(contactLine, Math.max(60, identityW))
+    doc.text(lines, nameX, ly)
+    ly += lines.length * 4.2
+  }
+  if (trustLine) {
+    const lines = doc.splitTextToSize(String(trustLine), Math.max(60, identityW))
     doc.text(lines, nameX, ly)
     ly += lines.length * 4.2
   }
@@ -1632,6 +1640,9 @@ function themedAddressLines(party) {
   const c = [formatPhone(party.phone), party.email].filter(Boolean).join(' · ')
   if (c) out.push(c)
   if (party.website) out.push(String(party.website))
+  // The contractor's license and insured line; a customer has neither.
+  const trust = companyTrustLine(party)
+  if (trust) out.push(trust)
   return out
 }
 
@@ -1848,7 +1859,7 @@ export async function generateQuote({
   if (expiresAt) estMetaRows.push({ label: 'Valid until', value: formatDocDate(expiresAt), strong: true })
   let cursor = drawModernLetterhead(doc, {
     pageWidth, margin, docType: 'Estimate', number, company, logo, brandRGB,
-    metaRows: estMetaRows
+    metaRows: estMetaRows, trustLine: companyTrustLine(company)
   })
 
   // Parties

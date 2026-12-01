@@ -25,7 +25,7 @@ import LineItemsTable from './LineItemsTable.tsx'
 import InsuranceModeBlock from './InsuranceModeBlock.tsx'
 import ChangeOrdersBlock from './ChangeOrdersBlock.tsx'
 import { DOC_COLORS, DOC_FONTS, resolveBrandGold } from './tokens.ts'
-import { money, longDate, shortDate } from './format.ts'
+import { money, longDate, shortDate, trustLine } from './format.ts'
 import { proposalNumber } from './numbers.ts'
 import { groupPhotosByTag } from './photoGroups.ts'
 import { SlateProposal, MintProposal, EditorialProposal, FieldhorseProposal } from './proposalThemes.tsx'
@@ -166,6 +166,7 @@ export default function ProposalTemplate({
         expiresAt && { label: 'Valid until', value: longDate(expiresAt, company?.timezone), strong: true }
       ].filter(Boolean)}
       status={statusChip}
+      trustLine={trustLine(company)}
       recipient={contact}
       recipientLabel="Prepared for"
       project={projectTitle ? { title: projectTitle, address: project?.address || '' } : null}

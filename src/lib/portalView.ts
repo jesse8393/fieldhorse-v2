@@ -31,6 +31,7 @@
 import { proposalIssuedAt } from './proposalDate.ts'
 import { initialsFor } from '../components/fh/Monogram.tsx'
 import { proposalNumber } from '../components/documents/numbers.ts'
+import { trustLine } from '../components/documents/format.ts'
 import { quoteNumber as quoteRecordNumber } from './quotes.ts'
 import { parseDateOnly } from './dates.ts'
 import { moneyCents } from './format.ts'
@@ -347,13 +348,9 @@ function coverPhoto(photos: PublicDocPhoto[] | null | undefined): PublicDocPhoto
   return withUrl[withUrl.length - 1]
 }
 
+// The one sentence every quote template prints (documents/format.ts).
 function trustLineFor(company: PublicDocCompany): string | null {
-  const insured = text(company.insured_text)
-  const license = text(company.license_number)
-  if (insured && license) return `${insured}, license ${license}`
-  if (insured) return insured
-  if (license) return `License ${license}`
-  return null
+  return trustLine(company) || null
 }
 
 /**
