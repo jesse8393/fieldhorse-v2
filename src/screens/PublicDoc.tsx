@@ -321,7 +321,9 @@ export default function PublicDoc() {
           portal={{
             payload: data,
             onAsk: canAsk ? onAsk : undefined,
-            jump: approvable(data, new Date()) ? jump : undefined,
+            // Not once an approval or a question went out from this page,
+            // even when the read after it failed and the quote looks open.
+            jump: approvable(data, new Date()) && !finished ? jump : undefined,
             approveBar: approvable(data, new Date()) ? (
               <div id={jump.targetId} ref={jump.target} tabIndex={-1} className="pd-jump-target">
                 <ApproveProposalBar
@@ -370,7 +372,9 @@ export default function PublicDoc() {
             job={data.contact?.job_title || data.contact?.name || 'Construction services'}
             address={data.contact?.address}
             standing={summaryStanding(customerStatus(data, new Date()))}
-            jump={approvable(data, new Date()) ? jump : null}
+            // Not once an approval or a request went out from this page,
+            // even when the read after it failed and the quote looks open.
+            jump={approvable(data, new Date()) && !approvedHere && !askedHere ? jump : null}
           />
           <ProposalView data={data} />
           {(approvable(data, new Date()) || (askedHere && proposalStatus === 'changes_requested')) && (

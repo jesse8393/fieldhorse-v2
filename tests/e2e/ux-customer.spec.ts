@@ -79,6 +79,8 @@ function proposalPayload({ contact = {}, company = {}, items = ITEMS, payments =
 type Payload = Record<string, unknown>
 
 type Spies = {
+  /** Set to make every read of the link fail once an approval has been recorded. */
+  downAfterApprove: boolean
   approve: Array<Record<string, unknown>>
   coApprove: Array<Record<string, unknown>>
   requestChanges: Array<Record<string, unknown>>
@@ -93,6 +95,7 @@ async function mockPortal(context: BrowserContext, initial: Payload, { delayMs =
   let current = initial
   let failure: { status: number; body: Record<string, unknown> } | null = null
   const spies: Spies = {
+    downAfterApprove: false,
     approve: [],
     coApprove: [],
     requestChanges: [],
@@ -127,6 +130,7 @@ async function mockPortal(context: BrowserContext, initial: Payload, { delayMs =
     // What the server does: the proposal is approved from now on.
     const was = current as { contact: Record<string, unknown> }
     current = { ...current, contact: { ...was.contact, proposal_status: 'approved' } }
+    if (spies.downAfterApprove) failure = { status: 503, body: { ok: false, error: 'read_failed', message: 'We could not load this document just now. Please try again.' } }
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -286,6 +290,43 @@ test('on a laptop the summary and the approval card are as wide as the letter an
   const card = (await page.locator('#approve').boundingBox())!
   expect(Math.abs(card.x - letter.x)).toBeLessThanOrEqual(1)
   expect(Math.abs(card.width - letter.width)).toBeLessThanOrEqual(1)
+})
+
+test('a seven figure total stays whole on one line in the summary of a narrow phone (first-impression-3)', async ({ page, context }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await mockPortal(context, proposalPayload({
+    contact: { amount: 1234567.89 },
+    items: [{ id: 'big', section: 'Build', description: 'Custom home, turnkey', qty: 1, rate: 1234567.89, amount: 1234567.89, is_optional: false, is_excluded: false, sort_order: 1 }]
+  }))
+  await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
+  const summary = page.getByRole('region', { name: 'Summary' })
+  const total = summary.getByText('$1,234,567.89', { exact: true })
+  await expect(total).toBeVisible()
+  const box = (await total.boundingBox())!
+  const card = (await summary.boundingBox())!
+  expect(box.height, 'one line').toBeLessThanOrEqual(44)
+  expect(box.x + box.width, 'inside the card').toBeLessThanOrEqual(card.x + card.width - 12)
+  expect(await total.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'not clipped').toBe(true)
+  // Review and approve is still on this small first screen.
+  const jump = (await page.getByRole('link', { name: 'Review and approve' }).boundingBox())!
+  expect(jump.y + jump.height).toBeLessThanOrEqual(568)
+})
+
+test('a customer who has just approved or asked is not offered Review and approve again, even when the page cannot read the link (flows-sales-m1)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  const spies = await mockPortal(context, proposalPayload())
+  await openQuote(page)
+  const jump = page.getByRole('link', { name: 'Review and approve' })
+  await jump.click()
+  await page.getByRole('checkbox', { name: /I have the authority/ }).check()
+  // The approval is recorded, then the link stops answering.
+  spies.downAfterApprove = true
+  await page.getByRole('button', { name: 'Approve & notify contractor' }).click()
+  await expect.poll(() => spies.approve.length).toBe(1)
+  await expect(page.getByText('Thanks, Dana.')).toBeVisible()
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await expect(page.getByRole('region', { name: 'Summary' })).toBeInViewport()
+  await expect(jump).toHaveCount(0)
 })
 
 /* ---- first-impression-2: after yes, what is due, how to pay and what comes next ---- */

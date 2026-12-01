@@ -16,6 +16,7 @@
 
 import { depositNote, type PortalView, type PublicDocCompany } from '../../lib/portalView.ts'
 import { money } from '../documents/format.ts'
+import { useFitWidth } from '../../lib/useFitWidth.ts'
 import { ApprovedSummary } from './ApprovedNext.tsx'
 import type { ApprovalJump } from './useApprovalJump.ts'
 import './customer-page.css'
@@ -35,6 +36,10 @@ export default function QuoteSummary({ pv, company, job, address, standing = nul
   jump?: ApprovalJump | null
 }) {
   const note = depositNote(pv)
+  // One line, never broken inside the number: a total too wide for a
+  // narrow phone is scaled down to fit (the --fh-fit factor).
+  const totalText = money(pv.total, { cents: true })
+  const totalRef = useFitWidth<HTMLParagraphElement>(totalText)
   const validity = pv.validUntil && !pv.closed && !pv.approved
     ? `${pv.expired ? 'Expired' : 'Valid until'} ${pv.validUntil}`
     : ''
@@ -51,7 +56,7 @@ export default function QuoteSummary({ pv, company, job, address, standing = nul
       <div className="pd-summary__side">
         <div className="pd-summary__money">
           <p className="pd-summary__label">Total</p>
-          <p className="pd-summary__total">{money(pv.total, { cents: true })}</p>
+          <p className="pd-summary__total" ref={totalRef}>{totalText}</p>
           {note && <p className="pd-summary__note">{note}</p>}
           {validity && <p className="pd-summary__fine">{validity}</p>}
         </div>

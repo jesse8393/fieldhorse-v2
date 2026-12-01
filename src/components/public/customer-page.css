@@ -25,6 +25,7 @@
   font-family: var(--font-body);
   color: #141414;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
@@ -62,6 +63,7 @@
 
 .pd-summary__money {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
 }
 
@@ -72,12 +74,18 @@
   color: #5C5C5C;
 }
 
+/* One line: useFitWidth scales a total too wide for the card (--fh-fit). */
 .pd-summary__total {
-  font-size: 36px;
-  line-height: 40px;
+  font-size: calc(36px * var(--fh-fit, 1));
+  line-height: calc(40px * var(--fh-fit, 1));
   font-weight: 700;
   letter-spacing: 0;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pd-summary .pd-summary__total {
+  overflow-wrap: normal;
 }
 
 .pd-summary__note {
@@ -276,6 +284,7 @@
    on the right, so the card stays short above the letter. */
 .pd-summary__side {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
