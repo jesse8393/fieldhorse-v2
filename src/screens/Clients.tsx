@@ -5,7 +5,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Plus, Search, Briefcase, ChevronRight, AlertTriangle, Phone } from 'lucide-react'
 import { hapticTap, hapticMedium } from '../lib/haptics.ts'
-import { SkeletonList } from '../components/Skeleton.tsx'
+import { SkeletonRows } from '../components/fh/Skeleton.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
 import LoadingValue from '../components/LoadingValue.tsx'
 import { useHistoryEntryState } from '../lib/useHistoryEntryState.ts'
@@ -352,13 +352,7 @@ export default function Clients() {
           padding: '0 var(--v3-gutter) 24px'
         }}
       >
-        {loading && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {[0, 1, 2, 3, 4].map((i) => (
-              <div key={i} className="v3-skeleton" style={{ height: 64, borderRadius: 10 }} />
-            ))}
-          </div>
-        )}
+        {loading && <SkeletonRows rows={5} label="Loading customers" />}
         {!loading && rows.length === 0 && (
           <div style={{
             padding: '32px 24px', borderRadius: 10,

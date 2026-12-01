@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import { Plus, Calendar as CalendarIcon, Clock, MapPin, ChevronLeft, ChevronRight, Trash2, Pencil } from 'lucide-react'
 import { toast, toastSuccess, toastUndo, toastError } from '../lib/toast.ts'
-import { SkeletonList } from '../components/Skeleton.tsx'
+import { SkeletonRows } from '../components/fh/Skeleton.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
 import { ScreenCloser, Eyebrow } from '../components/v3'
 import { Button, Chip, EmptyState } from '../components/fh'
@@ -580,7 +580,7 @@ export default function Schedule() {
           is a job block with time, name, sub, status pill, avatar group. */}
       <SwipeShell onShift={shift}>
         <motion.div variants={item} style={{ padding: '0 var(--v3-gutter) 24px' }}>
-          {loading && events == null && <SkeletonList rows={5} card={false} />}
+          {loading && events == null && <SkeletonRows rows={5} label="Loading the schedule" />}
           {/* A failed first read says so, never a blank day (OPS-18). */}
           {eventsFailed && events == null && (
             <DataErrorState
@@ -1067,7 +1067,7 @@ function MobileUnscheduledJobs({ onSchedule }: { onSchedule: (job: import('../li
   return (
     <section className="fhev-unscheduled" aria-label="Unscheduled jobs">
       <h2>Unscheduled jobs</h2>
-      {jobs.isPending || booked.isPending ? <SkeletonList rows={2} card={false} /> : <>
+      {jobs.isPending || booked.isPending ? <SkeletonRows rows={2} label="Loading unscheduled jobs" /> : <>
         {failed && <div role="alert"><p>Could not refresh unscheduled jobs.</p><Button variant="secondary" size="mini" onClick={() => { void jobs.refetch(); void booked.refetch() }}>Try again</Button></div>}
         {available && available.length === 0 && (hasAnyJob
           ? <p>Every active job has a date.</p>

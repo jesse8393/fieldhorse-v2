@@ -344,3 +344,32 @@ test.describe('a record opens with its name and Back while it loads (states-14)'
     }
   })
 })
+
+test.describe('loading shapes look like the screen that follows (craft-phone-m4)', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Measured on the phone screens the finding names')
+
+  test('Schedule, a job and Customers load as rounded rows, and the job keeps its Back', async ({ context, page }) => {
+    await signIn(context)
+    const slow = await slowReads(context, 6000)
+    slow.on = true
+    for (const path of ['/schedule', '/jobs/c-job1', '/clients']) {
+      await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      const main = page.locator('#fh-main')
+      await expect(main.locator('[aria-busy="true"]').first(), `${path} is loading`).toBeVisible({ timeout: 30_000 })
+      await expect(main.locator('.fhc-skel-row').first(), `${path} loads as rows`).toBeVisible()
+      const shapes = await main.evaluate((root) => {
+        const px = (el: Element) => parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0
+        return {
+          rows: root.querySelectorAll('.fhc-skel-row').length,
+          // The old slabs: square blocks from the first design.
+          slabs: root.querySelectorAll('.fh-skel, .v3-skeleton').length,
+          sharpest: Math.min(...Array.from(root.querySelectorAll('.fhc-skel'), px))
+        }
+      })
+      expect(shapes.rows, `${path} rows`).toBeGreaterThanOrEqual(3)
+      expect(shapes.slabs, `${path} square slabs`).toBe(0)
+      expect(shapes.sharpest, `${path} smallest corner radius`).toBeGreaterThanOrEqual(10)
+      if (path.startsWith('/jobs/')) await expect(main.getByRole('button', { name: /^Back/ })).toBeVisible()
+    }
+  })
+})
