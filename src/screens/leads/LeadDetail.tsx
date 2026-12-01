@@ -189,6 +189,15 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     // here reads it again, so the lead says what it became at once.
     refetchOnMount: 'always'
   })
+  // Both are read again each time the lead opens, because they change on
+  // other screens. `stageRead` names the lead whose reads are back: until
+  // then what was kept from the last visit may be out of date, and the
+  // screen must not offer Schedule estimate over a visit just booked, or
+  // Mark lost on a lead that has since become a job. With no signal the
+  // reads wait, and the screen goes on what it has.
+  const [stageRead, setStageRead] = useState<string | null>(null)
+  const stageReading = visitQuery.isFetching || quotesQuery.isFetching
+  useEffect(() => { if (leadId && !stageReading) setStageRead(leadId) }, [leadId, stageReading])
   const notesQuery = useQuery({
     queryKey: ['leadEarlierNotes', id, lead?.origin_contact_id ?? null],
     queryFn: () => fetchEarlierNotes(id, lead?.origin_contact_id ?? null),
@@ -320,7 +329,9 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     }
     for (const kind of [notesDraftKind(lead.id), `edit:lead-details:${lead.id}`, `edit:lead-contact:${lead.id}`]) clearDraft(kind)
     toastInfo('Lead deleted', hadVisit ? 'Its estimate visit is still on the schedule.' : undefined)
-    // Replaced, so Back from the list does not return to a lead that is gone.
+    // Out of the list at once, and replaced, so Back from the list does not
+    // return to a lead that is gone.
+    queryClient.setQueriesData<LeadRow[]>({ queryKey: ['leads'] }, (rows) => rows?.filter((row) => row.id !== lead.id))
     navigate('/leads', { replace: true })
     invalidateLeads()
     invalidateVisitReads(queryClient)
@@ -520,10 +531,10 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   const jobQuoteId = jobId ? quotesQuery.data?.find((q) => q.job_id === jobId && (q.lead_id === lead.id || q.id === lead.quote_id))?.id ?? lead.quote_id : null
   const stage = leadStage(lead, { jobId, hasVisit: !!visitAt })
   // The stage rests on two reads that land after the lead: its quotes and
-  // its next visit. Until both are in, the gold button holds its place
+  // its next visit. Until both are back, the gold button holds its place
   // with no label to press, so a tap never books a second visit or lands
   // on an action the lead has moved past.
-  const settling = quotesQuery.isLoading || visitQuery.isLoading
+  const settling = stageRead !== lead.id
   // A lead with a quote is part of a deal's record and is kept.
   const canDelete = !settling && stage !== 'job' && !lead.quote_id && !(quotesQuery.data ?? []).some((q) => q.lead_id === lead.id)
   const deleteButton = canDelete && (
@@ -689,7 +700,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
         {stage !== 'lost' && (
           <div className="fhl-actions">
             {settling ? (
-              <Button variant="primary" size="lg" block loading>{quoted ? 'Open the quote' : 'Schedule estimate'}</Button>
+              <Button variant="primary" size="lg" block loading>Next step</Button>
             ) : stage === 'job' && jobId ? (
               <>
                 <Button variant="primary" size="lg" block icon={HardHat} to={recordRoute('job', jobId)}>
@@ -729,7 +740,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
           </div>
         )}
 
-        {stage !== 'lost' && stage !== 'job' && (
+        {stage !== 'lost' && stage !== 'job' && !(settling && quoted) && (
           <section className="fhl-section" aria-labelledby="fhl-follow-title">
             <h2 className="fhl-section__title" id="fhl-follow-title">Follow up</h2>
             {!lead.follow_up_on && <p className="fhl-muted">No follow up set.</p>}

@@ -341,6 +341,33 @@ test.describe("the lead's gold button follows its state (flows-sales-12)", () =>
     expect(live.fh_schedule).toEqual([])
   })
 
+  test('back from booking a visit, Schedule estimate is not offered while the visit is still being read', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    const live = await signInKeepingWrites(context, BASE)
+    await open(page, '/leads')
+    await page.getByRole('link', { name: /Pat Lindqvist/ }).click({ timeout: 30_000 })
+    await expect(gold(page)).toHaveText('Schedule estimate')
+    // On to the event screen and back, with the visit booked meanwhile and
+    // the lead's read of it slow, as on a weak signal.
+    await gold(page).click()
+    await expect(page).toHaveURL(/\/schedule\/new\?lead=l-pat$/)
+    await expect(page.getByRole('heading', { name: 'Add event' })).toBeVisible({ timeout: 30_000 })
+    live.fh_schedule.push({ ...visit({ id: 's-est', lead_id: 'l-pat', start_at: daysAhead(2), end_at: daysAhead(2) }) })
+    await page.route(/\/rest\/v1\/fh_schedule\?.*lead_id=eq\.l-pat/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      await route.fallback()
+    })
+    await page.goBack()
+    await expect(page).toHaveURL(/\/leads\/l-pat$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Pat Lindqvist' })).toBeVisible()
+    // What the lead remembered (no visit) is not trusted for the gold button:
+    // looked at now, while the read is still out.
+    await expect(gold(page)).toHaveAttribute('aria-busy', 'true')
+    expect(await page.getByRole('link', { name: 'Schedule estimate' }).count()).toBe(0)
+    await expect(gold(page)).toHaveText('Quote this', { timeout: 10_000 })
+    await expect(page.getByRole('link', { name: 'Schedule estimate' })).toHaveCount(0)
+  })
+
   for (const mode of ['day', 'night'] as const) {
     test(`the visit's controls can be read and tapped in ${mode}`, async ({ context, page, isMobile }) => {
       test.skip(!isMobile, 'Tap targets are a phone measure')
