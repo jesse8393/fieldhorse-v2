@@ -1,11 +1,20 @@
 import type { CSSProperties } from 'react'
+import { WifiOff } from 'lucide-react'
+import Icon from './Icon.tsx'
 import { cx } from './cx.ts'
+import { deviceWord, useOnline } from '../../lib/connection.ts'
 
 // Loading placeholders shaped like the data they stand in for (spec 7 and
 // 9.13). No spinners. A slow, faint shimmer that holds still under
 // prefers-reduced-motion. Every piece is aria-hidden; wrap a loading
 // region in SkeletonRows, or give it role="status" and a hidden
 // "Loading" line yourself.
+//
+// With no signal a read is paused and will not land, so a loading list
+// does not shimmer at it for good: SkeletonRows says the list is not on
+// this device yet (NotSaved), and any single placeholder holds still
+// (the shell marks the page, see ConnectionLine). Both go back to loading
+// by themselves when the signal returns.
 
 export type SkeletonShape = 'line' | 'block' | 'circle'
 
@@ -61,8 +70,20 @@ export type SkeletonRowsProps = {
   className?: string
 }
 
+/** What stands in a list's place when it is not saved on this device and there is no signal. */
+export function NotSaved({ className }: { className?: string }) {
+  return (
+    <p className={cx('fhc-skel-away', className)} role="status">
+      <Icon icon={WifiOff} size={18} />
+      <span>No signal. This is not saved on this {deviceWord()} yet.</span>
+    </p>
+  )
+}
+
 /** A loading list: Row shaped placeholders in a polite status region. */
 export function SkeletonRows({ rows = 3, label = 'Loading', className }: SkeletonRowsProps) {
+  const online = useOnline()
+  if (!online) return <NotSaved className={className} />
   return (
     <div className={cx('fhc-skel-rows', className)} role="status" aria-live="polite" aria-busy="true">
       <span className="fhc-vh">{label}</span>

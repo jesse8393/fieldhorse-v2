@@ -21,13 +21,6 @@ export type NoSignalProps = {
   testId?: string
 }
 
-/** "phone", "tablet" or "computer": what the person is holding, so the words are true. */
-export function deviceWord(): 'phone' | 'tablet' | 'computer' {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'phone'
-  if (window.matchMedia('(max-width: 599px)').matches) return 'phone'
-  return window.matchMedia('(pointer: coarse)').matches ? 'tablet' : 'computer'
-}
-
 export default function NoSignal({ title, sub, note, onRetry, retrying = false, onBack, testId }: NoSignalProps) {
   return (
     <div className="fhc-nosignal" role="status" aria-live="polite" data-testid={testId}>

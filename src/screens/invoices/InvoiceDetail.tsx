@@ -22,9 +22,10 @@ import { invoiceReference } from '../../lib/invoiceReference.ts'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { BellRing, ChevronLeft, DollarSign, FileDown, Link as LinkIcon, Send } from 'lucide-react'
-import { Button, Chip, Field, IconButton, Row, SkeletonRows, formatMoney } from '../../components/fh'
+import { Button, Chip, Field, IconButton, Row, formatMoney } from '../../components/fh'
 import type { ChipTone } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
+import RecordLoading from '../../components/RecordLoading.tsx'
 import InvoiceBillingReview from '../../components/InvoiceBillingReview.tsx'
 import { buildInvoicePdf, setInvoiceStatus } from '../../lib/invoices.ts'
 import { mintPublicLink } from '../../lib/publicLink.ts'
@@ -264,7 +265,7 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
           <h1 className="fhinv-title" ref={titleRef} tabIndex={-1}>Invoice</h1>
         </header>
         <div className="fhinv-state">
-          <SkeletonRows rows={5} label="Loading invoice" />
+          <RecordLoading noun="invoice" id={id} nameAs="p" onRetry={() => { void query.refetch() }} />
         </div>
       </div>
     )

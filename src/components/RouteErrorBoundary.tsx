@@ -2,7 +2,8 @@ import React from 'react'
 import { isChunkLoadError, isScreenNotLoaded, recoverFromChunkError } from '../lib/lazyWithRetry.ts'
 import { reportClientError } from '../lib/reportClientError.ts'
 import { warmFieldScreens } from '../lib/routePrefetch.ts'
-import NoSignal, { deviceWord } from './NoSignal.tsx'
+import { deviceWord } from '../lib/connection.ts'
+import NoSignal from './NoSignal.tsx'
 
 /**
  * Screen-level error boundary. Wraps the routed <Outlet /> inside

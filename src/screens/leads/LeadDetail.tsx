@@ -17,8 +17,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarPlus, ChevronLeft, FileText, MessageSquare, Navigation, Phone } from 'lucide-react'
-import { Button, Chip, Field, IconButton, SkeletonRows, SyncPill } from '../../components/fh'
+import { Button, Chip, Field, IconButton, SyncPill } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
+import RecordLoading from '../../components/RecordLoading.tsx'
 import DraftRestored from '../../components/DraftRestored.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { supabase } from '../../lib/supabase.ts'
@@ -297,7 +298,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
           <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
           <span className="fhl-head__kind">Lead</span>
         </header>
-        <div className="fhl-body"><SkeletonRows rows={4} label="Loading the lead" /></div>
+        <div className="fhl-body"><RecordLoading noun="lead" id={id} onRetry={() => { void leadQuery.refetch() }} /></div>
       </div>
     )
   }

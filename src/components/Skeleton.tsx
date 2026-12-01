@@ -1,6 +1,9 @@
 // Skeleton loader with gold shimmer sweep. Compose the primitives to match
 // the shape of content that's loading. Respects prefers-reduced-motion.
 
+import { NotSaved } from './fh/Skeleton.tsx'
+import { useOnline } from '../lib/connection.ts'
+
 export function SkeletonBlock({ w = '100%', h = 14, r = 2, className = '', style }: any) {
   return (
     <span
@@ -40,6 +43,9 @@ export function SkeletonCard({ avatar = true, amount = true }: any) {
 }
 
 export function SkeletonList({ rows = 4, card = true }: any) {
+  // With no signal the read is paused: say so instead of shimmering for good.
+  const online = useOnline()
+  if (!online) return <NotSaved />
   return (
     <div className="fh-skel-list" aria-busy="true" role="status" aria-label="Loading">
       {Array.from({ length: rows }, (_, i) =>

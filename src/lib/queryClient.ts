@@ -13,8 +13,17 @@
 // A query or a save that fails is reported to /api/client-error (see
 // reportClientError.ts), so a failure in production is seen by someone.
 
-import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query'
+import { MutationCache, QueryCache, QueryClient, onlineManager } from '@tanstack/react-query'
 import { reportClientError } from './reportClientError.ts'
+
+// TanStack takes the phone to be online until the browser fires an
+// "offline" event. An app opened in a dead zone gets no such event, so
+// every read was sent, failed after its retries, and the saved lists grew
+// red "could not refresh" cards about 15 seconds in (UI and UX audit,
+// states-3). Starting from what the browser reports pauses the reads
+// instead: the saved data stays as it is, and they run when the "online"
+// event comes.
+if (typeof navigator !== 'undefined' && navigator.onLine === false) onlineManager.setOnline(false)
 
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({ onError: (error) => reportClientError('query', error) }),

@@ -1393,6 +1393,32 @@
   animation: fhc-shimmer 1.6s var(--ease) infinite;
 }
 
+/* No signal: a read cannot land, so placeholders hold still and a
+   loading list says it is not on this device yet (NotSaved). */
+[data-fh-offline] .fhc-skel::after,
+[data-fh-offline] .fh-skel::after,
+[data-fh-offline] .fh-skel-card::after,
+[data-fh-offline] .fh-skel-stat::after,
+[data-fh-offline] .v3-skeleton {
+  animation: none;
+}
+
+.fhc-skel-away {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 16px 0;
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fh-ink-2);
+}
+
+.fhc-skel-away svg {
+  flex: none;
+}
+
 .fhc-skel-row {
   display: flex;
   align-items: flex-start;
@@ -1490,6 +1516,141 @@
   line-height: 20px;
   color: var(--fh-ink-2);
   text-align: center;
+}
+
+/* ================================================================
+   ConnectionLine: the one line under the app header that says what
+   the connection is doing (components/ConnectionLine.tsx). Empty,
+   it takes no room.
+   ================================================================ */
+
+.fhc-connline {
+  position: sticky;
+  /* The header's height, set by the component. */
+  top: 0;
+  /* Under the header (30), over the page. */
+  z-index: 29;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 16px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--fh-hairline);
+  background: var(--fh-tray);
+  color: var(--fh-ink-2);
+  font-family: var(--fh-font-body);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  text-align: center;
+}
+
+.fhc-connline:empty {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* No header above it: clear the status bar itself. */
+.fhc-connline.is-top:not(:empty) {
+  padding-top: calc(4px + env(safe-area-inset-top, 0px));
+}
+
+.fhc-connline svg {
+  flex: none;
+}
+
+/* ================================================================
+   RecordLoading: a record's screen until its own read lands
+   (components/RecordLoading.tsx). The name and Back first, then
+   placeholders shaped like the screen that follows.
+   ================================================================ */
+
+.fhc-recload {
+  padding: 8px 20px 32px;
+  color: var(--fh-ink);
+  font-family: var(--fh-font-body);
+}
+
+/* Inside a screen that draws its own header and gutters. */
+.fhc-recload--plain {
+  padding: 0;
+}
+
+.fhc-recload__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  margin: 0 0 4px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--fh-ink-3);
+  font: 500 14px/20px var(--fh-font-body);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.fhc-recload__back:focus-visible {
+  outline: 2px solid var(--fh-focus);
+  outline-offset: 2px;
+  border-radius: 7px;
+}
+
+.fhc-recload__name {
+  margin: 8px 0 12px;
+  font: 700 30px/36px var(--fh-font-body);
+  letter-spacing: var(--fh-tracking-title);
+  color: var(--fh-ink);
+  overflow-wrap: anywhere;
+}
+
+p.fhc-recload__name {
+  font-size: 24px;
+  line-height: 30px;
+}
+
+.fhc-recload__sub {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fh-ink-2);
+}
+
+.fhc-recload__body {
+  display: grid;
+  gap: 12px;
+}
+
+.fhc-recload__ghost-name {
+  margin-top: 12px;
+}
+
+.fhc-recload__tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.fhc-recload__tabs {
+  display: flex;
+  gap: 24px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--fh-hairline);
+}
+
+.fhc-recload__facts {
+  display: grid;
+  gap: 12px;
+  padding: 4px 0 8px;
+}
+
+.fhc-recload--away .fhc-nosignal {
+  min-height: min(48dvh, 400px);
 }
 
 /* ================================================================
