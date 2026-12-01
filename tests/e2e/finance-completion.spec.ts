@@ -143,7 +143,7 @@ test('similar drafts require review before a send begins', async ({ context, pag
   await page.goto('/invoices/draft-finance')
   const review = page.getByRole('region', { name: 'Billing review' })
   await expect(review.locator('a[href="/invoices/similar-finance"]')).toBeVisible()
-  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await page.getByRole('button', { name: 'Send invoice', exact: true }).click()
   await expect(page.getByText('Review similar invoices', { exact: true })).toBeVisible()
   expect(sends).toBe(0)
   await expect(review.getByRole('checkbox')).not.toBeChecked()

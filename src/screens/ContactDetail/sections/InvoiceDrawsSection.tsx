@@ -1,12 +1,16 @@
 import { createUuid } from '../../../lib/uuid.ts'
 // src/screens/ContactDetail/sections/InvoiceDrawsSection.tsx
 //
-// Progress-billing surface. Lists every fh_invoices row (draw) issued
-// against the contract and lets the contractor add, edit, download
-// the PDF, send via Resend, mark paid, or void each one.
+// A job's invoices. Lists every fh_invoices row billed against the
+// contract and lets the contractor edit, download the PDF, email, mark
+// paid, or void each one. A new invoice is made on the New invoice screen
+// (/invoices/new?job=), the one Invoice this opens, so a job has one way
+// to make an invoice with one set of words, fields and defaults
+// (flows-ops-9). The record is called an invoice here, as on every other
+// screen; "draw" lives on in the code's names and in titles people type.
 //
-// Schema: fh_invoices (migration 021). Each row stamps:
-//   Draw # · title · amount · status · issued/due dates
+// Schema: fh_invoices (migration 021). Each row shows:
+//   number · title · amount · status · issued/due dates
 //
 // Math conventions used here + in the per-draw PDF call:
 //   contractTotal     = contact.amount + sum(approved change orders)
@@ -103,10 +107,9 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
   const loadFailed = drawsQuery.isError
   const drawsError = drawsQuery.error
   useEffect(() => {
-    if (drawsError) toastError("Couldn't load draws", plainError(drawsError, 'Try again.'))
+    if (drawsError) toastError("Couldn't load invoices", plainError(drawsError, 'Try again.'))
   }, [drawsError])
   const [editingId, setEditingId] = useState<any>(null)
-  const [creating, setCreating] = useState(false)
   const [busyId, setBusyId] = useState<any>(null)
   // Who an armed Email will go to: read on the first tap and shown on the
   // button, so the second tap sends to the address the person just read.
@@ -150,18 +153,19 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
   // query, so a payment recorded here refreshes it.
   const refreshJob = () => queryClient.invalidateQueries({ queryKey: ['jobDetail', contactId] })
 
+  // Saves an edit to one invoice. New invoices are made on the New invoice
+  // screen (flows-ops-9), so this only ever updates.
   async function handleSave(payload: any) {
-    if (!contact?.id || !userId) return false
+    if (!contact?.id || !userId || !payload.id) return false
     try {
       const amount = Number(payload.amount)
       if (!Number.isFinite(amount) || amount <= 0) {
-        toastError('Amount required', 'Enter a positive amount for this draw.')
+        toastError('Amount required', 'Enter a positive amount for this invoice.')
         return false
       }
       const row = {
         contact_id: contact.id,
-        user_id: userId,
-        title: payload.title?.trim() || `Draw ${(draws.length || 0) + 1}`,
+        title: payload.title?.trim() || 'Invoice',
         amount,
         status: payload.status || 'draft',
         issued_at: payload.issued_at || null,
@@ -170,43 +174,33 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
         description: payload.description?.trim() || null
       }
       const context = await fetchInvoiceReviewContext(contact.id, contact.client_id)
-      const review = reviewInvoice({ invoice: { ...row, id: payload.id || 'new' }, ...context })
+      const review = reviewInvoice({ invoice: { ...row, id: payload.id }, ...context })
       const prior = context.invoices.find(invoice => invoice.id === payload.id)
       if (review.excess > 0 && (!prior || amount > Number(prior.amount))) {
-        throw new Error('This draw exceeds approved contract value. Reduce or void unused drafts, or approve added scope first.')
+        throw new Error('This invoice exceeds approved contract value. Reduce or void unused drafts, or approve added scope first.')
       }
-      // A paid draw keeps its amount and status (M-12), as the invoice's
+      // A paid invoice keeps its amount and status (M-12), as the invoice's
       // own edit screen does: changing them would leave the payment that
       // paid it describing a different bill. An update never re-owns the
       // row either: it stays with whoever made it.
       const stored = draws.find((d: any) => d.id === payload.id)
       const paid = String(stored?.status || prior?.status || '').toLowerCase() === 'paid'
-      if (payload.id && paid && (toCents(amount) !== toCents(stored?.amount ?? prior?.amount) || row.status !== 'paid')) {
-        throw new Error('A paid draw keeps its amount and status. Delete or change its payment first.')
+      if (paid && (toCents(amount) !== toCents(stored?.amount ?? prior?.amount) || row.status !== 'paid')) {
+        throw new Error('A paid invoice keeps its amount and status. Delete or change its payment first.')
       }
-      let res
-      if (payload.id) {
-        const { user_id: _owner, ...editable } = row
-        const { amount: _amount, status: _status, ...paidEditable } = editable
-        res = await supabase
-          .from('fh_invoices')
-          .update(paid ? paidEditable : editable)
-          .eq('id', payload.id)
-          .select('*')
-          .single()
-      } else {
-        res = await supabase
-          .from('fh_invoices')
-          .insert({ ...row, sequence_number: 0 })
-          .select('*')
-          .single()
-      }
+      const { amount: _amount, status: _status, ...paidEditable } = row
+      const res = await supabase
+        .from('fh_invoices')
+        .update(paid ? paidEditable : row)
+        .eq('id', payload.id)
+        .select('*')
+        .single()
       if (res.error) throw res.error
-      toastSuccess(payload.id ? 'Draw updated' : 'Draw added', res.data?.sequence_number ? drawNumber(res.data) : '')
+      toastSuccess('Invoice updated', res.data?.sequence_number ? drawNumber(res.data) : '')
       await fetchDraws()
       return true
     } catch (e: any) {
-      toastError("Couldn't save draw", plainError(e, 'Try again.'))
+      toastError("Couldn't save invoice", plainError(e, 'Try again.'))
       return false
     }
   }
@@ -224,15 +218,15 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
     if (!contact?.id || !userId || loadFailed) return
     if (liveDraws.length > 0) {
       toastError(
-        'Draws already exist',
-        'Delete or void the existing draws first if you want to start over from terms.'
+        'Invoices already exist',
+        'Delete or void the existing invoices first if you want to start over from terms.'
       )
       return
     }
     if (contractTotal <= 0) {
       toastError(
         'No contract total yet',
-        'Set the contract amount (or add quote items) before generating draws.'
+        'Set the contract amount (or add quote items) before generating invoices.'
       )
       return
     }
@@ -242,7 +236,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
     if (!schedule) {
       toastError(
         'Payment terms not read',
-        'The job\'s payment terms name no deposit this can read. Add the draws by hand.'
+        'The job\'s payment terms name no deposit this can read. Add the invoices by hand.'
       )
       return
     }
@@ -265,12 +259,12 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
       })))
       if (error) throw error
       toastSuccess(
-        `Generated ${schedule.length} ${countNoun(schedule.length, 'draw')}`,
+        `Generated ${schedule.length} ${countNoun(schedule.length, 'invoice')}`,
         `Filled from the payment terms: ${schedule.map((d) => money(d.amount)).join(', ')}`
       )
       await fetchDraws()
     } catch (e: any) {
-      toastError("Couldn't generate draws", plainError(e, 'Try again.'))
+      toastError("Couldn't generate invoices", plainError(e, 'Try again.'))
       // The write may have reached the server with its answer lost. Read
       // the draws again before Generate is offered, so a retry cannot add
       // a second set.
@@ -327,7 +321,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
         .update({ status: 'void' })
         .eq('id', draw.id)
       if (error) throw error
-      toastSuccess('Draw voided', drawNumber(draw))
+      toastSuccess('Invoice voided', drawNumber(draw))
       await fetchDraws()
     } catch (e: any) {
       toastError("Couldn't void", plainError(e, 'Try again.'))
@@ -341,7 +335,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
   // and unlinks its payments. Void keeps that record on the books.
   function handleDelete(draw: any) {
     if (draw?.status !== 'draft') {
-      toastError('Only drafts can be deleted', 'Void this draw instead so it stays on the books.')
+      toastError('Only drafts can be deleted', 'Void this invoice instead so it stays on the books.')
       return
     }
     armedTap.tap(`delete:${draw.id}`, () => { void deleteNow(draw) })
@@ -354,7 +348,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
         .delete()
         .eq('id', draw.id)
       if (error) throw error
-      toastSuccess('Draw deleted', '')
+      toastSuccess('Invoice deleted', '')
       await fetchDraws()
     } catch (e: any) {
       toastError("Couldn't delete", plainError(e, 'Try again.'))
@@ -468,7 +462,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
       if (!result?.doc) throw new Error('PDF generator returned no document')
       const { downloadPdf } = await loadPdf()
       downloadPdf(result)
-      toastSuccess('Draw PDF downloaded', result.filename)
+      toastSuccess('Invoice PDF downloaded', result.filename)
     } catch (e: any) {
       toastError("Couldn't generate PDF", plainError(e, 'Try again.'))
     } finally {
@@ -514,7 +508,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
       setSendTo({ id: draw.id, to })
       armedTap.tap(key, () => {})
     } catch (e: any) {
-      toastError("Couldn't send draw", plainError(e, 'The draw was not sent. Try again.'))
+      toastError("Couldn't send invoice", plainError(e, 'The invoice was not sent. Try again.'))
     } finally {
       readingRecipient.current = false
     }
@@ -558,7 +552,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
         const { error: upErr } = await supabase.storage
           .from('job-files')
           .upload(path, blob, { upsert: false, contentType: 'application/pdf' })
-        if (upErr) throw new Error(plainError(upErr, 'The draw PDF could not be saved, so nothing was sent. Try again.'))
+        if (upErr) throw new Error(plainError(upErr, 'The invoice PDF could not be saved, so nothing was sent. Try again.'))
         file = { path, filename: result.filename as string }
         intent.upload = file
 
@@ -610,7 +604,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
         return
       }
       if (!sendRes.ok || !sendBody?.ok) {
-        throw new Error(plainError({ ...sendBody, status: sendRes.status }, 'The draw was not sent. Try again.'))
+        throw new Error(plainError({ ...sendBody, status: sendRes.status }, 'The invoice was not sent. Try again.'))
       }
       endSendIntent(intentKey, intent)
 
@@ -625,13 +619,13 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
           .from('fh_invoices')
           .update({ status: 'sent', issued_at: issuedAt })
           .eq('id', draw.id))
-        if (flipErr) toastError('Draw not marked sent', 'The email went, but the draw status did not update. Refresh and check it.')
+        if (flipErr) toastError('Invoice not marked sent', 'The email went, but the invoice status did not update. Refresh and check it.')
       }
-      toastSuccess(`Draw sent to ${recipientEmail}`, file.filename)
+      toastSuccess(`Invoice sent to ${recipientEmail}`, file.filename)
       delivered = true
       await fetchDraws()
     } catch (e: any) {
-      toastError("Couldn't send draw", plainError(e, 'The draw was not sent. Try again.'))
+      toastError("Couldn't send invoice", plainError(e, 'The invoice was not sent. Try again.'))
     } finally {
       end(delivered)
       setBusyId(null)
@@ -643,7 +637,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
     if (draws.length === 0) return null
     return (
       <Shell>
-        <Header count={draws.length} canAdd={false} />
+        <Header count={draws.length} />
         <Summary contractTotal={contractTotal} drawsIssued={drawsIssued} previouslyPaid={previouslyPaid} unbilled={unbilled} />
         <List draws={draws} drawNumber={drawNumber} readOnly />
       </Shell>
@@ -654,9 +648,8 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
     <Shell>
       <Header
         count={draws.length}
-        canAdd={!creating && editingId == null}
-        onAdd={() => setCreating(true)}
-        canGenerate={!loading && !drawsQuery.isFetching && !loadFailed && liveDraws.length === 0 && contractTotal > 0 && !creating && editingId == null}
+        newInvoiceHref={`/invoices/new?job=${contact.id}`}
+        canGenerate={!loading && !drawsQuery.isFetching && !loadFailed && liveDraws.length === 0 && contractTotal > 0 && editingId == null}
         onGenerate={handleGenerateFromTerms}
         generating={busyId === '__generate__'}
       />
@@ -666,25 +659,6 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
         previouslyPaid={previouslyPaid}
         unbilled={unbilled}
       />
-      {creating && (
-        <Editor
-          isNew
-          unbilled={unbilled}
-          initial={{
-            title: `Draw ${(draws.length || 0) + 1}`,
-            amount: '',
-            status: 'draft',
-            issued_at: null,
-            due_at: null,
-            notes: '',
-            // Prefilled with the job title (D62) so the stored column is
-            // filled; Jesse can change it before saving.
-            description: contact?.job_title || ''
-          }}
-          onSave={async (payload: any) => { const ok = await handleSave(payload); if (ok) setCreating(false) }}
-          onCancel={() => setCreating(false)}
-        />
-      )}
       {loading ? (
         <div style={{ padding: 16, textAlign: 'center', color: 'var(--v3-text-muted)', fontSize: 12 }}>
           Loading…
@@ -730,7 +704,7 @@ function Shell({ children }: any) {
   )
 }
 
-function Header({ count, canAdd, onAdd, canGenerate, onGenerate, generating }: any) {
+function Header({ count, newInvoiceHref, canGenerate, onGenerate, generating }: any) {
   return (
     <div style={{
       display: 'flex', alignItems: 'center', gap: 8,
@@ -741,7 +715,7 @@ function Header({ count, canAdd, onAdd, canGenerate, onGenerate, generating }: a
     }}>
       <FileText size={14} aria-hidden="true" style={{ color: 'var(--v3-primary-text)' }} />
       <Eyebrow tone="gold">
-        Invoice draws
+        Invoices
         {count > 0 && (
           <span style={{ marginLeft: 8, color: 'var(--v3-text-muted)' }}>
             · {count}
@@ -754,7 +728,7 @@ function Header({ count, canAdd, onAdd, canGenerate, onGenerate, generating }: a
             type="button"
             onClick={onGenerate}
             disabled={generating}
-            title="Fill the draws from the job's payment terms"
+            title="Fill the invoices from the job's payment terms"
             style={{
               display: 'inline-flex', alignItems: 'center', gap: 4,
               padding: '8px 12px', borderRadius: 10,
@@ -770,21 +744,20 @@ function Header({ count, canAdd, onAdd, canGenerate, onGenerate, generating }: a
             {generating ? 'Generating…' : 'Generate from terms'}
           </button>
         )}
-        {canAdd && (
-          <button
-            type="button"
-            onClick={onAdd}
+        {/* The same New invoice screen Invoice this opens (flows-ops-9). */}
+        {newInvoiceHref && (
+          <Link
+            to={newInvoiceHref}
             style={{
               display: 'inline-flex', alignItems: 'center', gap: 4,
-              padding: '8px 12px', borderRadius: 10,
+              minHeight: 44, padding: '8px 12px', borderRadius: 10,
               background: 'transparent', border: '1px solid var(--v3-border-strong)',
-              color: 'var(--v3-text)',
-              fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600,
-              cursor: 'pointer'
+              color: 'var(--v3-text)', textDecoration: 'none',
+              fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600
             }}
           >
-            <Plus size={12} aria-hidden="true" /> Add draw
-          </button>
+            <Plus size={12} aria-hidden="true" /> New invoice
+          </Link>
         )}
       </div>
     </div>
@@ -798,7 +771,7 @@ function Summary({ contractTotal, drawsIssued, previouslyPaid, unbilled }: any) 
   // row + larger type via the .fh-draws-summary class.
   const cells = [
     { label: 'Contract total', value: money(contractTotal) },
-    { label: 'Drawn so far',   value: money(drawsIssued) },
+    { label: 'Invoiced so far', value: money(drawsIssued) },
     { label: 'Paid to date',   value: money(previouslyPaid), color: 'var(--v3-success-text)' },
     { label: 'Unbilled',       value: money(unbilled),       color: 'var(--v3-primary-text)' }
   ]
@@ -838,7 +811,7 @@ function List({ draws, drawNumber, editingId, busyId, sendingIds, readOnly, arme
         color: 'var(--v3-text-muted)', fontSize: 14, fontFamily: 'var(--font-body)'
       }}>
         <FileText size={20} aria-hidden="true" style={{ opacity: 0.55, marginBottom: 6 }} />
-        <div>No draws yet. Add one to start progress billing this contract.</div>
+        <div>No invoices yet. New invoice bills this job.</div>
       </div>
     )
   }
@@ -936,7 +909,7 @@ function Row({ draw, number, busy, readOnly, onEdit, onDownload, onSend, onMarkP
           color: isVoid ? 'var(--v3-text-muted)' : 'var(--v3-text)',
           textDecoration: isVoid ? 'line-through' : 'none'
         }}>
-          {draw.title || `Draw ${draw.sequence_number}`}
+          {draw.title || number}
         </div>
         <div style={{ marginTop: 4, display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 12, color: 'var(--v3-text-muted)' }}>
           {draw.issued_at && <span style={{ whiteSpace: 'nowrap' }}>Issued {shortDate(draw.issued_at)}</span>}
@@ -980,9 +953,10 @@ function Row({ draw, number, busy, readOnly, onEdit, onDownload, onSend, onMarkP
   )
 }
 
-function Editor({ initial, isNew, unbilled, onSave, onCancel }: any) {
-  // A paid draw keeps its amount and status (M-12).
-  const locked = !isNew && String(initial?.status || '').toLowerCase() === 'paid'
+// Edits one invoice in place. A new one is made on the New invoice screen.
+function Editor({ initial, onSave, onCancel }: any) {
+  // A paid invoice keeps its amount and status (M-12).
+  const locked = String(initial?.status || '').toLowerCase() === 'paid'
   const [form, setForm] = useState({
     id: initial.id || null,
     title: initial.title || '',
@@ -1002,7 +976,7 @@ function Editor({ initial, isNew, unbilled, onSave, onCancel }: any) {
     // invalid one, so garbage input can't slip through as $0.
     const amt = Number(form.amount)
     if (!Number.isFinite(amt) || amt <= 0) {
-      toastError('Amount required', 'Enter a positive amount for this draw.')
+      toastError('Amount required', 'Enter a positive amount for this invoice.')
       return
     }
     setSaving(true)
@@ -1011,7 +985,7 @@ function Editor({ initial, isNew, unbilled, onSave, onCancel }: any) {
   }
 
   return (
-    <div className="fh-draws-editor" style={{ padding: 16, background: 'var(--v3-surface-2)', borderTop: isNew ? 'none' : '1px solid var(--v3-border)' }}>
+    <div className="fh-draws-editor" style={{ padding: 16, background: 'var(--v3-surface-2)', borderTop: '1px solid var(--v3-border)' }}>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 160px', gap: 12 }}>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span style={labelStyle}>Title</span>
@@ -1038,7 +1012,7 @@ function Editor({ initial, isNew, unbilled, onSave, onCancel }: any) {
               onChange={(e) => { if (!locked) set('amount', moneyInput(e.target.value)) }}
               readOnly={locked}
               aria-readonly={locked || undefined}
-              placeholder={unbilled > 0 ? String(unbilled) : '0'}
+              placeholder="0"
               style={{ ...inputStyle, paddingLeft: 24 }}
             />
           </div>
@@ -1112,7 +1086,7 @@ function Editor({ initial, isNew, unbilled, onSave, onCancel }: any) {
           Cancel
         </button>
         <button type="button" onClick={submit} disabled={saving} style={primaryBtnStyle}>
-          {saving ? 'Saving…' : isNew ? 'Add draw' : 'Save changes'}
+          {saving ? 'Saving…' : 'Save changes'}
         </button>
       </div>
     </div>

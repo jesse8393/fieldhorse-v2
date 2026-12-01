@@ -370,3 +370,50 @@ test.describe('flows-ops-12 and craft-phone-18: the invoice screen has one main 
     await nothingRunsOffTheSide(page, '/invoices/inv-oak-1 at 320 px')
   })
 })
+
+// flows-ops-9: a job had two ways to make an invoice with different words,
+// fields and defaults: Invoice this (the New invoice screen) and Add draw
+// (a form inside the Invoices tab that could also mark an invoice sent
+// without sending it). The tab's button now opens the same New invoice
+// screen, and the tab calls the record an invoice, as every other screen
+// does.
+test.describe('flows-ops-9: a job has one way to make an invoice', () => {
+  test('the Invoices tab opens New invoice for the job and holds no form', async ({ context, page }, testInfo) => {
+    await signIn(context, { tables: tables() })
+    if (onPhone(testInfo.project.name)) await phone(page)
+    else await page.clock.setFixedTime(NOW)
+    await page.goto('/jobs/c-kessler?tab=draws', { waitUntil: 'domcontentloaded' })
+    const tab = page.locator('.fh-draws')
+    await expect(tab.locator('.fh-draws-row')).toHaveCount(1, { timeout: 30_000 })
+
+    // One word for the record, the one the rest of the app uses.
+    await expect(tab).not.toContainText(/draw/i)
+    await expect(tab.getByText('Invoices', { exact: false }).first()).toBeVisible()
+    // No form lives in the tab.
+    await expect(tab.locator('input, textarea, select')).toHaveCount(0)
+    await expect(tab.getByRole('button', { name: /add draw/i })).toHaveCount(0)
+
+    const create = tab.getByRole('link', { name: 'New invoice' })
+    await expect(create).toHaveAttribute('href', '/invoices/new?job=c-kessler')
+    expect((await create.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await create.click()
+    await expect(page).toHaveURL(/\/invoices\/new\?job=c-kessler$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'New invoice' })).toBeVisible()
+    await expect(page.getByLabel('Client')).toHaveValue('Kessler Farm Supply', { timeout: 30_000 })
+    // The same defaults Invoice this gives: what is left to invoice, and a due date.
+    await expect(page.getByLabel('Amount')).toHaveValue('22260')
+    await expect(page.getByRole('group', { name: 'Due' }).locator('button[aria-pressed="true"]')).toHaveCount(1)
+  })
+
+  test('Invoice this on the job opens the very same screen', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'the phone job page carries Invoice this in its action bar')
+    await signIn(context, { tables: tables() })
+    await phone(page)
+    await page.goto('/jobs/c-kessler', { waitUntil: 'domcontentloaded' })
+    const cta = page.getByRole('button', { name: 'Invoice this' }).or(page.getByRole('link', { name: 'Invoice this' })).first()
+    await expect(cta).toBeVisible({ timeout: 30_000 })
+    await cta.click()
+    await expect(page).toHaveURL(/\/invoices\/new\?job=c-kessler$/)
+    await expect(page.getByLabel('Amount')).toHaveValue('22260', { timeout: 30_000 })
+  })
+})
