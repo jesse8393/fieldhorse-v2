@@ -555,6 +555,13 @@
   overflow-wrap: anywhere;
 }
 
+.fhqt-next__line--clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
 .fhqt-next__note,
 .fhqt-next .fhqt-total__hint {
   margin: -4px 0 0;

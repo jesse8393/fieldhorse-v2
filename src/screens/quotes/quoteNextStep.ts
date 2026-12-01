@@ -7,7 +7,7 @@
 //                       again is a quieter button that asks for a second tap,
 //                       so one stray tap never emails the customer twice.
 //   changed since sent  Send again, one tap: the customer has not been told.
-//   changes requested   Send the revision
+//   changes requested   Send the revision, under what the customer asked
 //   approved            Make this a job
 //   became a job        Open the job
 //   expired             Set a new date. It cannot go out until it has one:
@@ -161,6 +161,17 @@ export function changedLine({ sentAt, who }: { sentAt: string | null | undefined
   const date = shortDate(sentAt)
   const told = who === 'customer' ? 'The customer has' : `${who} has`
   return `Changed since it was sent${date ? ` ${date}` : ''}. ${told} not been told.`
+}
+
+/**
+ * A change request leads with what the customer asked, in their words:
+ * "Dana asked for changes: Please separate the cabinet allowance." When no
+ * words came with it, the line says what to do next.
+ */
+export function requestLine({ who, note }: { who: string; note: string | null | undefined }): string {
+  const asked = `${who === 'customer' ? 'The customer' : who} asked for changes`
+  const words = String(note ?? '').trim()
+  return words ? `${asked}: ${words}` : `${asked}. Update the quote, then send the revision.`
 }
 
 /** "Expired Nov 29. Set a new date before it goes out again." */

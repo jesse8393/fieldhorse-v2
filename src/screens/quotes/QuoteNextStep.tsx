@@ -34,7 +34,7 @@ import { sendKey, startSend, useSendInFlight } from '../../lib/invoiceSends.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
 import { quoteStatusView, type QuoteWithClient } from './quoteShape.ts'
 import { canMarkSent, companyFromProfile, downloadQuotePdf, markQuoteSent, mintQuoteLink, sendQuoteByEmail } from './quoteDocument.ts'
-import { changedLine, changedSinceSent, expiredLine, quoteNextStep, textLinkHref, waitingLine, type QuoteStepButton } from './quoteNextStep.ts'
+import { changedLine, changedSinceSent, expiredLine, quoteNextStep, requestLine, textLinkHref, waitingLine, type QuoteStepButton } from './quoteNextStep.ts'
 
 // What Approve, Send and the share rows say when the lines could not be
 // read: never that there are none.
@@ -247,7 +247,7 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
 
   const line = step.state === 'sent' ? waitingLine({ sentAt: quote.sent_at, who, sentTo })
     : step.state === 'changed' ? changedLine({ sentAt: quote.sent_at, who })
-    : step.state === 'changes_requested' ? `${who === 'customer' ? 'The customer' : who} asked for changes. Update the quote, then send the revision.`
+    : step.state === 'changes_requested' ? requestLine({ who, note: quote.change_request_note })
     : step.state === 'expired' ? expiredLine(quote.expires_at)
     : step.state === 'job' ? 'This quote became a job. The job carries the schedule, the crew and the money.'
     : null
@@ -315,7 +315,8 @@ export function QuoteNextStepCard({ api }: { api: QuoteNextStepApi }) {
 
   return (
     <div className="fhqt-next" role="group" aria-label="Next step">
-      {api.line && <p className="fhqt-next__line">{api.line}</p>}
+      {/* A long request is cut to three lines here; the panel at the top of the quote has all of it. */}
+      {api.line && <p className={step.state === 'changes_requested' ? 'fhqt-next__line fhqt-next__line--clamp' : 'fhqt-next__line'}>{api.line}</p>}
       {api.emailField && (
         <Field
           ref={api.emailRef}

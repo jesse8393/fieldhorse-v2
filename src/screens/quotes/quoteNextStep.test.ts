@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { changedSinceSent, quoteNextStep, textLinkHref, waitingLine } from './quoteNextStep.ts'
+import { changedSinceSent, quoteNextStep, requestLine, textLinkHref, waitingLine } from './quoteNextStep.ts'
 
 const HOUR = 3600e3
 const SENT = Date.parse('2026-12-01T15:00:00Z')
@@ -116,6 +116,16 @@ describe('waitingLine', () => {
   })
   it('still reads when the time is missing', () => {
     expect(waitingLine({ sentAt: null, who: 'Dana', now })).toBe('Sent. Waiting on Dana.')
+  })
+})
+
+describe('requestLine', () => {
+  it('leads with what the customer asked, in their words', () => {
+    expect(requestLine({ who: 'Dana', note: ' Please separate the cabinet allowance. ' })).toBe('Dana asked for changes: Please separate the cabinet allowance.')
+  })
+  it('says what to do when no words came with the request', () => {
+    expect(requestLine({ who: 'Dana', note: null })).toBe('Dana asked for changes. Update the quote, then send the revision.')
+    expect(requestLine({ who: 'customer', note: '  ' })).toBe('The customer asked for changes. Update the quote, then send the revision.')
   })
 })
 

@@ -240,6 +240,22 @@ test.describe('flows-sales-3 and first-impression-m7: the gold button follows th
     await expect(next(page).getByRole('button', { name: 'Send again' })).toBeEnabled()
   })
 
+  test('a quote with changes requested leads with what the customer asked', async ({ context, page }) => {
+    await world(context, {
+      fh_quotes: [quote({
+        status: 'changes_requested', sent_at: iso(NOW - 3 * DAY), updated_at: iso(NOW - 2 * HOUR),
+        change_request_note: 'Please separate the cabinet allowance.', change_requested_at: iso(NOW - 2 * HOUR)
+      })],
+      fh_clients: [client()], fh_quote_items: ITEMS
+    })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    await expect(next(page).locator('.fhqt-next__line')).toHaveText('Dana asked for changes: Please separate the cabinet allowance.')
+    const gold = page.locator('.fhc-btn--primary')
+    await expect(gold).toHaveCount(1)
+    await expect(gold).toHaveText('Send the revision')
+  })
+
   test('an approved quote leads with Make this a job, above the dock', async ({ context, page }, info) => {
     await phone(page, info)
     const w = await world(context, {
