@@ -25,7 +25,7 @@ function builder(): unknown {
 
 vi.mock('./supabase.ts', () => ({ supabase: { from: (table: string) => { const b = builder(); builders[builders.length - 1].push(['from', table]); return b } } }))
 
-const { contactChanges, createLead, deleteLead, leadToQuoteDraft, markLeadLost, markLeadQuoted, updateLeadClient } = await import('./leads.ts')
+const { contactChanges, createLead, deleteLead, leadToQuoteDraft, markLeadLost, markLeadQuoted, updateLead, updateLeadClient } = await import('./leads.ts')
 
 function callsOf(index: number, method: string) {
   return builders[index].filter((c) => c[0] === method)
@@ -174,5 +174,22 @@ describe('deleteLead (flows-sales-17)', () => {
   it('says so when no row was removed', async () => {
     responses.push({ data: [], error: null })
     await expect(deleteLead('lead-1')).rejects.toThrow('This lead may already be gone. Refresh and try again.')
+  })
+})
+
+// states-19: a failed save names one cause. The writers pass the cause on
+// as it came, and the screen words it once.
+describe('a lead save that fails', () => {
+  it('passes the cause on instead of blaming the connection for everything', async () => {
+    const server = { code: 'XX000', message: 'internal server error' }
+    responses.push({ data: null, error: server })
+    await expect(updateLead('lead-1', { follow_up_on: null })).rejects.toBe(server)
+    responses.push({ data: null, error: server })
+    await expect(markLeadLost('lead-1')).rejects.toBe(server)
+  })
+
+  it('says the lead may be gone when no row changed', async () => {
+    responses.push({ data: [], error: null })
+    await expect(updateLead('lead-1', { follow_up_on: null })).rejects.toThrow('This lead may have been removed. Refresh and try again.')
   })
 })

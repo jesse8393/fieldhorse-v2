@@ -43,7 +43,7 @@ import { useEditDraft } from '../../lib/useEditDraft.ts'
 import { useInlineEditor } from './useInlineEditor.ts'
 import { formatPhone } from '../../lib/utils.ts'
 import { hapticTap } from '../../lib/haptics.ts'
-import { toastError, toastInfo } from '../../lib/toast.ts'
+import { sonnerToast, toastInfo } from '../../lib/toast.ts'
 import './leads.css'
 import { plainError } from '../../lib/serviceErrors.ts'
 
@@ -104,6 +104,30 @@ function noteDay(iso: string | null): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+// A save on the lead that did not go through is said once (states-19): the
+// title names what was not saved and the line under it gives the one cause
+// (no signal, our side, a role), never a second guess after it. Each kind
+// of save keeps one message, so trying again replaces it instead of
+// stacking a copy, and it goes away when that save works. Like every error
+// it stays until closed (lib/toast.ts).
+const SAVE_FAILED = {
+  lead: 'Could not save the lead',
+  notes: 'Could not save the notes',
+  contact: 'Could not save the contact',
+  lost: 'Could not mark the lead lost',
+  delete: 'Could not delete the lead',
+  visit: 'Could not cancel the visit'
+} as const
+type SaveKind = keyof typeof SAVE_FAILED
+
+function saySaveFailed(kind: SaveKind, cause: string) {
+  sonnerToast.error(SAVE_FAILED[kind], { id: `lead-${kind}-failed`, description: cause, duration: Infinity })
+}
+
+function saySaveWorked(kind: SaveKind) {
+  sonnerToast.dismiss(`lead-${kind}-failed`)
 }
 
 export type LeadDetailProps = {
@@ -172,7 +196,11 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   // never left behind. resilientUpdate queues the write when offline.
   const latest = useRef({ notes, leadId: lead?.id ?? null })
   latest.current = { notes, leadId: lead?.id ?? null }
+  const notesTimer = useRef<number | undefined>(undefined)
   async function saveNotes() {
+    // One edit, one save: this one covers what the pause in typing would
+    // have sent, so a save the server refuses is not sent a second time.
+    window.clearTimeout(notesTimer.current)
     const { notes: text, leadId: target } = latest.current
     if (!target) return
     const next = text.trim()
@@ -183,9 +211,10 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     const res = await resilientUpdate('fh_leads', { id: target }, { notes: next || null }, { userId: user?.id })
     if (res.error) {
       savedNotes.current = before
-      toastError('Could not save the notes.', 'Check your connection and try again.')
+      saySaveFailed('notes', plainError(res.error, 'Try again.'))
       return
     }
+    saySaveWorked('notes')
     if (latest.current.notes.trim() === next) clearDraft(notesDraftKind(target))
     if (latest.current.leadId === target) setNotesRestored(false)
     queryClient.setQueryData<LeadRow | null>(leadKey(target), (prev) => (prev ? { ...prev, notes: next || null } : prev))
@@ -203,6 +232,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   useEffect(() => {
     if (notesSeeded === null) return
     const t = window.setTimeout(() => { void saveNotesRef.current() }, NOTES_SAVE_MS)
+    notesTimer.current = t
     return () => window.clearTimeout(t)
   }, [notes, notesSeeded])
 
@@ -239,10 +269,11 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     setLosing(true)
     try {
       await markLeadLost(lead.id)
+      saySaveWorked('lost')
       queryClient.setQueryData<LeadRow | null>(leadKey(lead.id), (prev) => (prev ? { ...prev, status: 'lost' } : prev))
       invalidateLeads()
-    } catch {
-      toastError('Could not mark the lead lost.', 'Check your connection and try again.')
+    } catch (e) {
+      saySaveFailed('lost', plainError(e, 'Try again.'))
     } finally {
       setLosing(false)
     }
@@ -261,7 +292,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
       await deleteLead(lead.id)
     } catch (e) {
       setDeleting(false)
-      toastError('Could not delete the lead', plainError(e, 'Check your connection and try again.'))
+      saySaveFailed('delete', plainError(e, 'Try again.'))
       return
     }
     for (const kind of [notesDraftKind(lead.id), `edit:lead-details:${lead.id}`, `edit:lead-contact:${lead.id}`]) clearDraft(kind)
@@ -282,7 +313,8 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     setCancelling(true)
     const res = await deleteScheduleEvent(visitId)
     setCancelling(false)
-    if ('error' in res) { toastError('Could not cancel the visit', res.error); return }
+    if ('error' in res) { saySaveFailed('visit', res.error); return }
+    saySaveWorked('visit')
     queryClient.setQueryData<Visit | null>(['leadNextVisit', id], (prev) => (prev?.id === visitId ? null : prev))
     invalidateVisitReads(queryClient)
   }
@@ -308,12 +340,13 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     setBusy(true)
     try {
       await updateLead(lead.id, patch)
+      saySaveWorked('lead')
       queryClient.setQueryData<LeadRow | null>(leadKey(lead.id), (prev) => (prev ? { ...prev, ...patch } as LeadRow : prev))
       invalidateLeads(lead.id)
       void queryClient.invalidateQueries({ queryKey: homeDashboardKey(user?.id).slice(0, 2) })
       return true
     } catch (e) {
-      toastError(plainError(e, 'Could not save the lead.'), 'Check your connection and try again.')
+      saySaveFailed('lead', plainError(e, 'Try again.'))
       return false
     } finally {
       setBusy(false)
@@ -396,11 +429,12 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
       await updateLeadClient(lead.client_id, patch)
     } catch (e) {
       // The editor stays open with what was typed.
-      toastError('Could not save the contact', plainError(e, 'Check your connection and try again.'))
+      saySaveFailed('contact', plainError(e, 'Try again.'))
       return
     } finally {
       setSavingContact(false)
     }
+    saySaveWorked('contact')
     queryClient.setQueryData<LeadRow | null>(leadKey(lead.id), (prev) => (prev?.fh_clients ? { ...prev, fh_clients: { ...prev.fh_clients, ...patch } } : prev))
     // Everywhere else this client shows: the Leads list, the client's own
     // page and list, the quotes that carry the client, and Today.

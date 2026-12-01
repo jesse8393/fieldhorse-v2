@@ -491,3 +491,91 @@ test.describe('Back from a lead opened first never loops (nav-copy-10)', () => {
     expect(await page.evaluate(() => (window.history.state as { idx?: number } | null)?.idx ?? 0)).toBe(0)
   })
 })
+
+/** Makes every write to a table answer as a server that fell over. Returns a way to let writes through again. */
+async function failWrites(page: Page, table: string): Promise<() => Promise<void>> {
+  const pattern = new RegExp(`/rest/v1/${table}\\?`)
+  const handler = async (route: import('@playwright/test').Route) => {
+    const method = route.request().method()
+    if (method === 'GET' || method === 'HEAD') return route.fallback()
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 'XX000', message: 'internal server error', details: null, hint: null }) })
+  }
+  await page.route(pattern, handler)
+  return () => page.unroute(pattern, handler)
+}
+
+const count = (text: string, part: string) => text.split(part).length - 1
+
+test.describe('a failed save on a lead says one clear sentence, once (states-19)', () => {
+  const DUE: Rows = {
+    fh_clients: [client({ id: 'cl-pat', phone: '6155550111' })],
+    fh_leads: [lead({ id: 'l-pat', follow_up_on: '2026-10-09' })],
+    fh_quotes: [],
+    fh_schedule: []
+  }
+  const toasts = (page: Page) => page.locator('[data-sonner-toast]')
+
+  test('Follow up done refused by the server: one message with one cause, and a second try does not stack another', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signInKeepingWrites(context, DUE)
+    await open(page, '/leads/l-pat')
+    const done = page.getByRole('button', { name: 'Follow up done' })
+    await expect(done).toBeVisible({ timeout: 30_000 })
+    await failWrites(page, 'fh_leads')
+
+    await done.click()
+    await expect(toasts(page)).toHaveCount(1)
+    const said = (await toasts(page).innerText()).replace(/\s+/g, ' ')
+    expect(count(said, 'Could not save the lead')).toBe(1)
+    // The cause is the server, said once. Not the connection, and not twice.
+    expect(said).toContain('Something went wrong on our side. Try again in a minute.')
+    expect(said).not.toContain('Check your connection')
+
+    await done.click()
+    await page.waitForTimeout(800)
+    await expect(toasts(page)).toHaveCount(1)
+  })
+
+  test('Follow up done with no signal says so, and nothing about a second cause', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signInKeepingWrites(context, DUE)
+    await open(page, '/leads/l-pat')
+    const done = page.getByRole('button', { name: 'Follow up done' })
+    await expect(done).toBeVisible({ timeout: 30_000 })
+    // No signal: the phone knows it, and nothing reaches the server (the
+    // mock answers before the network, so its routes are cut as well).
+    await context.setOffline(true)
+    await page.route(/\/rest\/v1\//, (route) => route.abort('internetdisconnected'))
+    await done.click()
+    // The request is retried for some seconds before it gives up.
+    await expect(toasts(page)).toHaveCount(1, { timeout: 25_000 })
+    const said = (await toasts(page).innerText()).replace(/\s+/g, ' ')
+    expect(count(said, 'Could not save the lead')).toBe(1)
+    expect(said).toContain('No signal right now. Try again when the signal is back.')
+    expect(said).not.toContain('Check your connection')
+    await context.setOffline(false)
+  })
+
+  test('notes the server refuses: one save is sent and one message shows', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signInKeepingWrites(context, DUE)
+    const writes = watchWrites(page, 'fh_leads')
+    await open(page, '/leads/l-pat')
+    const notes = page.getByLabel('Notes')
+    await expect(notes).toBeVisible({ timeout: 30_000 })
+    await failWrites(page, 'fh_leads')
+
+    await notes.fill('Wants the ramp before the new year.')
+    await notes.blur()
+    await expect(toasts(page)).toHaveCount(1)
+    // Past the pause that saves after typing stops: it must not send the same edit again.
+    await page.waitForTimeout(1500)
+    expect(writes.length).toBe(1)
+    await expect(toasts(page)).toHaveCount(1)
+    const said = (await toasts(page).innerText()).replace(/\s+/g, ' ')
+    expect(count(said, 'Could not save the notes')).toBe(1)
+    expect(count(said, 'Try again')).toBe(1)
+    // What was typed is still in the field, to be saved on the next try.
+    await expect(notes).toHaveValue('Wants the ramp before the new year.')
+  })
+})

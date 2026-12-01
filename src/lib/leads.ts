@@ -63,7 +63,9 @@ async function setLeadStatus(leadId: string, patch: { status: LeadStatus; quote_
     .from('fh_leads')
     .update(patch)
     .eq('id', leadId)
-  if (error) throw new Error(error.message)
+  // The cause as it came, for the screen to word (no signal, our side, a
+  // role): never the database's own text.
+  if (error) throw error
 }
 
 // Called once the quote made from this lead has saved (D60).
@@ -79,12 +81,15 @@ export type LeadUpdate = Database['public']['Tables']['fh_leads']['Update']
 
 /**
  * Edits a lead in place: what they need, job type, source, the follow up
- * date, or Reopen (status open). Throws a sentence the screen can show
- * when nothing was saved, including when no row changed.
+ * date, or Reopen (status open). Throws when nothing was saved: the cause
+ * as it came, for the screen to word in one sentence, or our own sentence
+ * when no row changed. It used to throw "Check your connection" for every
+ * cause, which the screen then said twice (states-19).
  */
 export async function updateLead(leadId: string, patch: LeadUpdate): Promise<void> {
   const { data, error } = await supabase.from('fh_leads').update(patch).eq('id', leadId).select('id')
-  if (error || !data?.length) throw new Error('Could not save the lead. Check your connection and try again.')
+  if (error) throw error
+  if (!data?.length) throw new Error('This lead may have been removed. Refresh and try again.')
 }
 
 /**
