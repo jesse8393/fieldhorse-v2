@@ -6,6 +6,7 @@ import { Button, Chip, EmptyState, IconButton, Row, formatMoney } from '../../co
 import type { ChipTone } from '../../components/fh'
 import { invoiceCountLine, invoiceCounts, isOutstandingInvoiceRow, type MoneyInvoiceRow } from '../../lib/moneyView.ts'
 import { useInfiniteRender } from '../../lib/useInfiniteRender.ts'
+import { useFitWidth } from '../../lib/useFitWidth.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import type {
   AgingTotals,
@@ -234,12 +235,15 @@ export function BalancesPanel({
   onFilterChange: (next: MoneyFilter) => void
 }) {
   const { visible, sentinelRef, hasMore } = useInfiniteRender(rows, filter)
+  // One line, scaled down when a large total is wider than the card.
+  const totalText = formatMoney(totals.total)
+  const totalRef = useFitWidth<HTMLParagraphElement>(totalText)
 
   return (
     <div className="fhm-panel">
       <section className="fhm-aging" aria-label="Contract balances by reference age">
         <p className="fhm-aging__label">Remaining contract value</p>
-        <p className="fhm-aging__total">{formatMoney(totals.total)}</p>
+        <p className="fhm-aging__total" ref={totalRef}>{totalText}</p>
         <p className="fhm-panel__intro">Contract value less payments, including unbilled work. Reference age uses the oldest open invoice date, otherwise the job creation date. Overdue invoices appear separately on Money.</p>
         <dl className="fhm-aging__facts">
           {AGING.map((b) => (

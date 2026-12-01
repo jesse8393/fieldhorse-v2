@@ -155,3 +155,96 @@ test.describe('who owes you agrees with each statement', () => {
   })
 })
 
+/* ---------------- flows-ops-5, craft-phone-m1 ---------------- */
+
+// Seven figure money: the widest a contractor's figures get.
+function bigTables(): Tables {
+  const t = auditTables({ contractOak: 9999999 })
+  t.fh_invoices = (t.fh_invoices as Array<Record<string, unknown>>).map((inv) => inv.id === 'inv-oak-1' ? { ...inv, amount: 9876543.21 } : inv)
+  t.fh_payments = [...t.fh_payments, { id: 'p-oak', user_id: 'qa-user-1', kind: null, contact_id: 'c-oak', invoice_id: 'inv-oak-1', amount: 1111111.11, method: 'check', reference: null, paid_on: dateOnly(-2), created_at: at(-2) }]
+  return t
+}
+
+type MoneyBreak = { text: string; where: string; lines: number; right: number; room: number; viewport: number }
+
+/**
+ * Every dollar figure under `root` that wraps onto a second line, runs past
+ * the screen edge or runs out of the box that holds it.
+ */
+async function moneyBreaks(page: Page, root: string): Promise<{ checked: number; broken: MoneyBreak[] }> {
+  return page.evaluate((selector) => {
+    const out: MoneyBreak[] = []
+    let checked = 0
+    for (const scope of Array.from(document.querySelectorAll(selector))) {
+      const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const whole = node.textContent || ''
+        // Each figure on its own: a sentence may wrap between words, a
+        // figure may not wrap inside itself.
+        for (const m of whole.matchAll(/\$\d[\d,]*\.\d\d/g)) {
+          const range = document.createRange()
+          range.setStart(node, m.index ?? 0)
+          range.setEnd(node, (m.index ?? 0) + m[0].length)
+          const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0.5)
+          if (rects.length === 0) continue
+          checked++
+          const tops = new Set(rects.map((r) => Math.round(r.top / 4)))
+          const right = Math.max(...rects.map((r) => r.right))
+          let block = node.parentElement as HTMLElement
+          while (block && getComputedStyle(block).display.startsWith('inline')) block = block.parentElement as HTMLElement
+          const room = block.getBoundingClientRect().right
+          if (tops.size > 1 || right > innerWidth + 0.5 || right > room + 1) {
+            out.push({ text: m[0], where: String(block.className).split(' ')[0] || block.tagName.toLowerCase(), lines: tops.size, right: Math.round(right), room: Math.round(room), viewport: innerWidth })
+          }
+        }
+      }
+    }
+    return { checked, broken: out }
+  }, root)
+}
+
+const NARROW = [
+  { width: 320, height: 568 },
+  { width: 375, height: 667 },
+  { width: 390, height: 844 }
+]
+
+test.describe('money figures stay whole on a phone', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone widths')
+
+  for (const size of NARROW) {
+    test(`job money and Mark complete at ${size.width} wide`, async ({ context, page }) => {
+      await page.setViewportSize(size)
+      await open(context, page, '/jobs/c-oak?tab=financials', bigTables())
+      const hero = page.locator('.fh-job-money .fh-invoice-detail__hero')
+      await expect(hero).toContainText('$8,888,887.89', { timeout: 30_000 })
+      await page.evaluate(() => document.fonts.ready)
+      const job = await moneyBreaks(page, '.fh-job-money')
+      expect(job.checked).toBeGreaterThan(0)
+      expect(job.broken).toEqual([])
+
+      await go(page, '/jobs/c-oak/complete')
+      const facts = page.locator('.fhja-facts')
+      await expect(facts).toContainText('$9,999,999.00', { timeout: 30_000 })
+      await expect(facts).toContainText('$8,888,887.89')
+      await page.evaluate(() => document.fonts.ready)
+      const complete = await moneyBreaks(page, '.fhja-facts')
+      expect(complete.checked).toBe(3)
+      expect(complete.broken).toEqual([])
+    })
+
+    test(`Money, its pages and the statement at ${size.width} wide`, async ({ context, page }) => {
+      await page.setViewportSize(size)
+      await open(context, page, '/invoices', bigTables())
+      await expect(page.getByRole('link', { name: /^Statements/ })).toBeVisible({ timeout: 30_000 })
+      for (const path of ['/invoices', '/invoices?panel=statements', '/invoices?panel=invoices', '/invoices?panel=balances', '/clients/cl-oak/statement']) {
+        if (path !== '/invoices') await go(page, path)
+        await expect(page.getByText(/\$\d,\d{3},\d{3}\.\d\d/).first()).toBeVisible({ timeout: 30_000 })
+        await page.evaluate(() => document.fonts.ready)
+        const found = await moneyBreaks(page, 'main')
+        expect(found.checked, path).toBeGreaterThan(0)
+        expect(found.broken, path).toEqual([])
+      }
+    })
+  }
+})

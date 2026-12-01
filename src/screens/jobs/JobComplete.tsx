@@ -21,6 +21,7 @@ import { useEditDraft } from '../../lib/useEditDraft.ts'
 import DraftRestored from '../../components/DraftRestored.tsx'
 import { hapticError, hapticSuccess } from '../../lib/haptics.ts'
 import { todayYmd } from '../../lib/dates.ts'
+import { useFitWidth } from '../../lib/useFitWidth.ts'
 import { useSecondTap } from '../../lib/secondTap.ts'
 import { endSendIntent, sendIntent, sendKey, startSend, useSendInFlight } from '../../lib/invoiceSends.ts'
 import { JobScreenFallback, money, useJobScreen } from './jobScreen.tsx'
@@ -32,6 +33,19 @@ async function loadPdf(): Promise<any> {
 }
 
 const WARRANTIES = WARRANTY_PRESETS.map((w) => ({ value: String(w.id), label: w.label }))
+
+// One fact on one line: a label and a figure that never breaks inside
+// itself. On a phone the facts are rows; from 600 px they are three tiles,
+// and a figure still too wide for its tile is scaled down to fit (flows-ops-5).
+function Fact({ label, value, owed = false }: { label: string; value: string; owed?: boolean }) {
+  const ref = useFitWidth<HTMLElement>(value)
+  return (
+    <div className={`fhja-fact${owed ? ' fhja-fact--owed' : ''}`}>
+      <dt>{label}</dt>
+      <dd ref={ref}>{value}</dd>
+    </div>
+  )
+}
 const SIGNOFFS = SIGNOFF_METHODS.map((m) => ({ value: m.id, label: m.label }))
 
 export default function JobComplete() {
@@ -280,11 +294,11 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
           : `Closes ${contact.name || 'this job'} with the warranty and the customer's approval on record.`}
       </p>
       <dl className="fhja-facts">
-        <div className="fhja-fact"><dt>Contract</dt><dd>{money(contractTotal)}</dd></div>
-        <div className="fhja-fact"><dt>Paid</dt><dd>{money(totals.paid)}</dd></div>
+        <Fact label="Contract" value={money(contractTotal)} />
+        <Fact label="Paid" value={money(totals.paid)} />
         {balance > 0
-          ? <div className="fhja-fact fhja-fact--owed"><dt>Balance</dt><dd>{money(balance)}</dd></div>
-          : <div className="fhja-fact"><dt>Photos</dt><dd>{totals.photoCount}</dd></div>}
+          ? <Fact label="Balance" value={money(balance)} owed />
+          : <Fact label="Photos" value={String(totals.photoCount)} />}
       </dl>
       <Choices label="Warranty" options={WARRANTIES} value={warrantyMonths} onChange={(v) => setWarrantyMonths(v || warrantyMonths)} />
       {Number(warrantyMonths) > 0 && (
