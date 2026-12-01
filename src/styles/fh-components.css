@@ -1531,9 +1531,10 @@
   /* Under the header (30), over the page. */
   z-index: 29;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 0 8px;
   min-height: 32px;
   padding: 4px 16px;
   box-sizing: border-box;

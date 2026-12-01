@@ -31,7 +31,7 @@ describe('connectionMessage', () => {
 
   it('says offline and when what is on screen was saved', () => {
     expect(connectionMessage({ online: false, queued: 0, savedAt: at(2026, 12, 1, 9, 41), now: NOW }))
-      .toEqual({ kind: 'offline', text: 'Offline. Showing what was saved at 9:41 am.' })
+      .toEqual({ kind: 'offline', text: 'Offline. Showing what was saved at 9:41 am.', retry: false })
   })
 
   it('makes no claim about a time it does not know', () => {
@@ -43,6 +43,19 @@ describe('connectionMessage', () => {
       .toBe('Offline. Showing what was saved at 9:41 am. 1 change will sync when the signal is back.')
     expect(connectionMessage({ online: false, queued: 2.9, savedAt: null, now: NOW })?.text)
       .toBe('Offline. 2 changes will sync when the signal is back.')
+  })
+
+  it('says when reads are dying or slow while the browser still reports a connection, with Try again (states-7)', () => {
+    expect(connectionMessage({ online: true, queued: 0, savedAt: null, now: NOW, health: 'failing' }))
+      .toEqual({ kind: 'failing', text: "Can't reach Fieldhorse. Still trying.", retry: true })
+    expect(connectionMessage({ online: true, queued: 0, savedAt: null, now: NOW, health: 'slow' }))
+      .toEqual({ kind: 'slow', text: 'Still loading. The signal looks weak.', retry: true })
+    expect(connectionMessage({ online: true, queued: 0, savedAt: null, now: NOW, health: 'ok' })).toBeNull()
+  })
+
+  it('says offline, not slow, once the browser knows there is no connection', () => {
+    expect(connectionMessage({ online: false, queued: 0, savedAt: null, now: NOW, health: 'failing' })?.kind).toBe('offline')
+    expect(connectionMessage({ online: false, queued: 0, savedAt: null, now: NOW, health: 'slow' })?.kind).toBe('offline')
   })
 
   it('never writes a dash or an exclamation mark', () => {

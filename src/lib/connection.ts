@@ -3,7 +3,9 @@
 // The shell shows one quiet line under the header (ConnectionLine), on
 // every screen, so nobody has to guess why a list is not moving:
 //
-//   no signal   "Offline. Showing what was saved at 9:41 am."
+//   no signal        "Offline. Showing what was saved at 9:41 am."
+//   reads are dying  "Can't reach Fieldhorse. Still trying."   Try again
+//   reads are slow   "Still loading. The signal looks weak."   Try again
 //
 // The words here are pure functions of what is known, so they can be
 // tested without a browser. The line reads the same connection state as
@@ -12,6 +14,7 @@
 import { useSyncExternalStore } from 'react'
 import { onlineManager, type QueryClient } from '@tanstack/react-query'
 import { timeOfDay } from './dates.ts'
+import type { ReadHealth } from './readHealth.ts'
 
 /**
  * True while TanStack's reads run. Offline they pause, and a paused read
@@ -77,21 +80,30 @@ export type ConnectionInput = {
   /** oldestSavedAt, or null. */
   savedAt: number | null
   now: number
+  /** How the reads are doing (lib/readHealth.ts). Left out, they are fine. */
+  health?: ReadHealth
 }
 
 export type ConnectionMessage = {
-  kind: 'offline'
+  kind: 'offline' | 'failing' | 'slow'
   text: string
+  /** Offer Try again beside the words. */
+  retry: boolean
 }
 
 /** The line under the header, or null when there is nothing to say. */
-export function connectionMessage({ online, queued, savedAt, now }: ConnectionInput): ConnectionMessage | null {
-  if (online) return null
+export function connectionMessage({ online, queued, savedAt, now, health = 'ok' }: ConnectionInput): ConnectionMessage | null {
+  if (online) {
+    // The browser says online, but the reads say otherwise.
+    if (health === 'failing') return { kind: 'failing', text: "Can't reach Fieldhorse. Still trying.", retry: true }
+    if (health === 'slow') return { kind: 'slow', text: 'Still loading. The signal looks weak.', retry: true }
+    return null
+  }
   const n = Number.isFinite(queued) && queued > 0 ? Math.floor(queued) : 0
   const parts = ['Offline.']
   // With nothing saved on screen there is no time to give, and the screen
   // itself says what is missing.
   if (savedAt) parts.push(`Showing what was saved ${savedAtWords(savedAt, now)}.`)
   if (n > 0) parts.push(`${n === 1 ? '1 change' : `${n} changes`} will sync when the signal is back.`)
-  return { kind: 'offline', text: parts.join(' ') }
+  return { kind: 'offline', text: parts.join(' '), retry: false }
 }

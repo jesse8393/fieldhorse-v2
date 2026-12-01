@@ -373,3 +373,115 @@ test.describe('loading shapes look like the screen that follows (craft-phone-m4)
     }
   })
 })
+
+/** Loads a screen's code without opening it, as a hover on its tab does, so its data is not saved yet. */
+async function warmJobsCode(page: Page) {
+  await page.evaluate(() => import(/* @vite-ignore */ `${'/src/screens/Work.tsx'}`).then(() => true, () => false))
+}
+
+/** Records every sentence the line under the header says from now on. */
+async function recordLine(page: Page) {
+  await page.evaluate(() => {
+    const said: string[] = []
+    ;(window as unknown as { __lineSaid: string[] }).__lineSaid = said
+    const line = document.querySelector('[data-testid="connection-line"]')
+    if (!line) return
+    new MutationObserver(() => {
+      const text = (line.textContent || '').trim()
+      if (text && said[said.length - 1] !== text) said.push(text)
+    }).observe(line, { childList: true, subtree: true, characterData: true })
+  })
+  return () => page.evaluate(() => (window as unknown as { __lineSaid: string[] }).__lineSaid)
+}
+
+test.describe('a dead or weak signal is said in seconds (states-7)', () => {
+  test('reads that die at once: the line says so, the screen shows its error by 9 seconds, and both mend by themselves', async ({ context, page }, testInfo) => {
+    test.slow()
+    const phone = isPhone(testInfo.project.name)
+    await signIn(context)
+    await openToday(page)
+    await warmJobsCode(page)
+
+    // The phone still says online, but no read is answered.
+    const dead = { on: true, attempts: 0 }
+    await context.route((url) => url.hostname.endsWith('supabase.co') && url.pathname.startsWith('/rest/v1/'), (route) => {
+      if (!dead.on) return route.fallback()
+      dead.attempts += 1
+      return route.abort('internetdisconnected')
+    })
+    const line = page.getByTestId('connection-line')
+    const started = Date.now()
+    await tapJobs(page, phone)
+    await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible({ timeout: 30_000 })
+
+    // Said in seconds, in the one place, with a way to ask again.
+    await expect(line).toContainText("Can't reach Fieldhorse. Still trying.", { timeout: 5_000 })
+    await expect(line.getByRole('button', { name: 'Try again' })).toBeVisible()
+    expect(await page.evaluate(() => navigator.onLine)).toBe(true)
+
+    // The screen's own error, with its retry, after one round of tries and not two.
+    const error = page.locator('#fh-main [role="alert"]').filter({ has: page.getByRole('button') }).first()
+    await expect(error).toBeVisible({ timeout: 12_000 })
+    expect(Date.now() - started, 'time to the error with a retry').toBeLessThan(10_500)
+
+    // The signal returns: the app is still trying, so the list arrives with no tap.
+    dead.on = false
+    await expect(page.locator('#fh-main').getByText('$45,900.00 in progress').first()).toBeVisible({ timeout: 30_000 })
+    await expect(line).toBeHidden({ timeout: 10_000 })
+    await expect(page.locator('#fh-main [role="alert"]')).toHaveCount(0)
+  })
+
+  test('a slow load says it is still trying after a few seconds, and offers Try again', async ({ context, page }, testInfo) => {
+    const phone = isPhone(testInfo.project.name)
+    await signIn(context)
+    const slow = await slowReads(context, 8000)
+    await openToday(page)
+    await warmJobsCode(page)
+    const line = page.getByTestId('connection-line')
+    const said = await recordLine(page)
+
+    slow.on = true
+    await tapJobs(page, phone)
+    await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible({ timeout: 30_000 })
+    // Not in the first moments: an ordinary load says nothing.
+    await page.waitForTimeout(2000)
+    expect(await said()).toEqual([])
+    // Then one calm line, while the list is still loading.
+    await expect(line).toContainText('Still loading. The signal looks weak.', { timeout: 5_000 })
+    await expect(line.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await expect(page.locator('#fh-main [aria-busy="true"]').first()).toBeVisible()
+
+    // Try again asks afresh; with the signal better the list lands and the line goes.
+    slow.on = false
+    await line.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.locator('#fh-main').getByText('$45,900.00 in progress').first()).toBeVisible({ timeout: 8_000 })
+    await expect(line).toBeHidden({ timeout: 10_000 })
+  })
+
+  test('one dropped request mends without a word', async ({ context, page }, testInfo) => {
+    const phone = isPhone(testInfo.project.name)
+    await signIn(context)
+    await openToday(page)
+    await warmJobsCode(page)
+    // Each read loses its first try, as on a flaky tower, and is answered on the next.
+    const seen = new Set<string>()
+    const drop = { on: true, dropped: 0 }
+    await context.route((url) => url.hostname.endsWith('supabase.co') && url.pathname.startsWith('/rest/v1/fh_'), (route) => {
+      const url = route.request().url()
+      if (drop.on && route.request().method() === 'GET' && !seen.has(url)) {
+        seen.add(url)
+        drop.dropped += 1
+        return route.abort('connectionreset')
+      }
+      return route.fallback()
+    })
+    const said = await recordLine(page)
+    await tapJobs(page, phone)
+    await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('#fh-main').getByText('$45,900.00 in progress').first()).toBeVisible({ timeout: 10_000 })
+    expect(drop.dropped).toBeGreaterThan(0)
+    await expect(page.locator('#fh-main [role="alert"]')).toHaveCount(0)
+    await page.waitForTimeout(2500)
+    expect(await said()).toEqual([])
+  })
+})

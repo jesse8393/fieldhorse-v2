@@ -1,9 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { WifiOff } from 'lucide-react'
+import { WifiLow, WifiOff } from 'lucide-react'
+import Button from './fh/Button.tsx'
 import Icon from './fh/Icon.tsx'
 import { useSyncInput } from './fh/SyncPill.tsx'
 import { connectionMessage, oldestSavedAt } from '../lib/connection.ts'
+import { readHealth } from '../lib/readHealth.ts'
+import { REFRESH_EVENT } from '../lib/refreshOnReturn.ts'
 
 // One quiet line under the header, on every screen, that says what the
 // connection is doing (lib/connection.ts has the words). It reads the same
@@ -61,7 +64,19 @@ export default function ConnectionLine() {
     return () => { delete root.dataset.fhOffline }
   }, [online])
 
-  const message = connectionMessage({ online, queued, savedAt, now: Date.now() })
+  // Slow or dying reads, while the browser still says online.
+  const health = useSyncExternalStore(readHealth.subscribe, readHealth.get, () => 'ok' as const)
+  const message = connectionMessage({ online, queued, savedAt, now: Date.now(), health })
+
+  // Ask afresh for whatever is still loading or has failed. A read that is
+  // stuck on a dead connection often lands when it is simply sent again.
+  function tryAgain() {
+    void client.refetchQueries({
+      type: 'active',
+      predicate: (query) => query.state.fetchStatus === 'fetching' || query.state.status !== 'success'
+    })
+    window.dispatchEvent(new Event(REFRESH_EVENT))
+  }
 
   return (
     <div
@@ -72,8 +87,9 @@ export default function ConnectionLine() {
       data-testid="connection-line"
     >{message && (
       <>
-        <Icon icon={WifiOff} size={18} />
+        <Icon icon={message.kind === 'slow' ? WifiLow : WifiOff} size={18} />
         <span className="fhc-connline__text">{message.text}</span>
+        {message.retry && <Button variant="quiet" size="mini" onClick={tryAgain}>Try again</Button>}
       </>
     )}</div>
   )
