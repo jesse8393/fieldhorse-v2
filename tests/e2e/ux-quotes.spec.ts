@@ -440,6 +440,7 @@ test.describe('flows-sales-5 and first-impression-7: a client with no email is n
     await expect(text).toBeVisible()
     const href = (await text.getAttribute('href')) || ''
     expect(href.startsWith('sms:6155550142?body=')).toBe(true)
+    expect(href).toContain('/p/')
     const body = decodeURIComponent(href.split('?body=')[1])
     const token = /\/p\/([A-Za-z0-9]+)/.exec(body)?.[1]
     expect(token, body).toBeTruthy()

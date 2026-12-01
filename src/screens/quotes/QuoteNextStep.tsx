@@ -289,7 +289,7 @@ export type QuoteNextStepApi = ReturnType<typeof useQuoteNextStep>
 /** The status line, the one gold button for this status, the quieter action and why a button waits. */
 export function QuoteNextStepCard({ api }: { api: QuoteNextStepApi }) {
   const { quote, step, busy } = api
-  const sendBusy = busy === 'send' || busy === 'share' || api.emailOut
+  const sendBusy = busy === 'send' || api.emailOut
 
   function primary(button: QuoteStepButton) {
     if (button.action === 'open_job') {
@@ -331,7 +331,12 @@ export function QuoteNextStepCard({ api }: { api: QuoteNextStepApi }) {
           error={api.emailError}
           helper={`No email on file for ${api.who}. This one is saved to the client.`}
           onChange={(e) => api.onEmail(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); api.onSend() } }}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return
+            e.preventDefault()
+            // The keyboard's send key does what the button would, and waits when it waits.
+            if (!api.sendDisabled) (step.primary?.action === 'send' ? api.onSend : api.onQuietSend)()
+          }}
         />
       )}
       {step.primary && primary(step.primary)}

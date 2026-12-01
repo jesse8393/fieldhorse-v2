@@ -185,5 +185,7 @@ export function textLinkHref({ phone, url, who, company, title }: { phone: strin
   const what = title?.trim() ? `your quote for ${title.trim()}` : 'your quote'
   const from = company?.trim() ? ` from ${company.trim()}` : ''
   const body = `${hello}here is ${what}${from}. You can look it over and approve it here: ${url}`
-  return `sms:${number}?body=${encodeURIComponent(body)}`
+  // A slash and a colon may stand as they are in this part of an address,
+  // so the link in it stays readable.
+  return `sms:${number}?body=${encodeURIComponent(body).replace(/%2F/g, '/').replace(/%3A/g, ':')}`
 }

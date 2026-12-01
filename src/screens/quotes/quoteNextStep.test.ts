@@ -123,6 +123,9 @@ describe('textLinkHref', () => {
   it('opens Messages to the phone on file with the customer link in the body', () => {
     const href = textLinkHref({ phone: '(615) 555-0142', url: 'https://app.example/p/abc123', who: 'Dana', company: 'Parker Construction', title: 'Driveway replacement' })
     expect(href.startsWith('sms:6155550142?body=')).toBe(true)
+    // The link reads as a link inside the address, and nothing breaks out of the body.
+    expect(href).toContain('https://app.example/p/abc123')
+    expect(href.split('?body=')[1]).not.toMatch(/[\s&#?]/)
     const body = decodeURIComponent(href.split('?body=')[1])
     expect(body).toContain('https://app.example/p/abc123')
     expect(body).toContain('Dana')
