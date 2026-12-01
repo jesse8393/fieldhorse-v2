@@ -1,11 +1,18 @@
 // New invoice (PHASE9_PLAN Task 8, SPEC D59, D61, D62). An invoice needs a
 // client and an amount. It may bill one of that client's open jobs, picked
 // from a short list on the screen (prefilled from ?job=, as Invoice this
-// sends it), in which case the amount starts at the job's balance and the
-// description at the job title. With no job it bills the client directly
-// through fh_invoices.client_id.
+// and the job's Invoices tab send it). With no job it bills the client
+// directly through fh_invoices.client_id.
+//
+// For a job, chips under the amount fill what is worth billing
+// (invoiceAmounts.ts; flows-ops-14, flows-sales-m3): the deposit the
+// payment terms ask for while nothing is invoiced, a tenth, a quarter or
+// half of the contract, or the balance not invoiced yet. The screen opens
+// on the deposit when one is owed first, else on the balance, and names
+// the invoice to match (Deposit, Draw 2, Final balance) until the person
+// types a description of their own.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Field, formatMoney } from '../../components/fh'
@@ -23,8 +30,22 @@ import { recordRoute } from '../../lib/records.ts'
 import { hapticMedium } from '../../lib/haptics.ts'
 import { plainError } from '../../lib/serviceErrors.ts'
 import { shortDate } from './useInvoiceScreen.ts'
+import { toCents } from '../../lib/cents.ts'
+import { amountChoices, amountText, startingChoice, termsDeposit, type AmountChoice, type TermsDeposit } from './invoiceAmounts.ts'
 
-type Job = { id: string; job_title: string | null; name: string | null; amount: number | null; client_id: string | null; stage: string | null }
+type Job = { id: string; job_title: string | null; name: string | null; amount: number | null; client_id: string | null; stage: string | null; terms_text: string | null }
+const JOB_COLUMNS = 'id, job_title, name, amount, client_id, stage, terms_text'
+
+/** What a job has left to invoice, read fresh, and what its terms ask for first. */
+type Billing = {
+  jobId: string
+  contractTotal: number | null
+  uninvoiced: number
+  /** Invoices on the job that are not void. */
+  invoiceCount: number
+  deposit: TermsDeposit | null
+  jobTitle: string
+}
 
 type Form = {
   /** The invoice's id, minted once per form so a retried save is the same invoice (DATA-12). */
@@ -72,12 +93,26 @@ function dueAt(days: string): string {
   return d.toISOString()
 }
 
-// The job's balance: contract plus approved change orders, less what has
-// been paid (the figure Invoice this hands over, D61).
-async function jobBalance(jobId: string, _amount: number | null): Promise<number> {
-  const context = await fetchInvoiceReviewContext(jobId)
-  if (context.contractTotal == null) return 0
-  return Math.max(0, Math.round((context.contractTotal - context.invoices.reduce((sum, invoice) => sum + (Number.isFinite(Number(invoice.amount)) ? Math.max(0, Number(invoice.amount)) : 0), 0)) * 100) / 100)
+// What is left to invoice: the contract plus approved change orders, less
+// every invoice that is not void (the figure Invoice this hands over, D61).
+// The deposit is looked for only while the job has no invoice. Blank terms
+// carry the default deposit only on a job a quote became, since only that
+// customer was shown it.
+async function jobBilling(job: Job): Promise<Billing> {
+  const context = await fetchInvoiceReviewContext(job.id)
+  const contractTotal = context.contractTotal
+  const invoiced = context.invoices.reduce((sum, invoice) => sum + (Number.isFinite(Number(invoice.amount)) ? Math.max(0, Number(invoice.amount)) : 0), 0)
+  const uninvoiced = contractTotal == null ? 0 : Math.max(0, Math.round((contractTotal - invoiced) * 100) / 100)
+  let deposit: TermsDeposit | null = null
+  if (contractTotal != null && context.invoices.length === 0) {
+    let fromQuote = false
+    if (!String(job.terms_text ?? '').trim()) {
+      const { data } = await supabase.from('fh_quotes').select('id').eq('job_id', job.id).limit(1)
+      fromQuote = (data?.length ?? 0) > 0
+    }
+    deposit = termsDeposit({ contractTotal, termsText: job.terms_text, fromQuote })
+  }
+  return { jobId: job.id, contractTotal, uninvoiced, invoiceCount: context.invoices.length, deposit, jobTitle: job.job_title || '' }
 }
 
 export default function InvoiceNew() {
@@ -100,6 +135,14 @@ export default function InvoiceNew() {
   const [jobs, setJobs] = useState<Job[]>([])
   const [saving, setSaving] = useState(false)
   const [errors, setErrors] = useState<{ client?: string; amount?: string; save?: string }>({})
+  const [billing, setBilling] = useState<Billing | null>(null)
+  // The description this screen filled in last. While the field still
+  // holds it (or is empty) a chip may rename the invoice; typed words stay.
+  const autoDescription = useRef<string | null>(null)
+  const choices = useMemo(
+    () => (billing && billing.jobId === form.jobId ? amountChoices(billing) : []),
+    [billing, form.jobId]
+  )
 
   function applyPick(c: ClientPick) {
     setClient({ text: c.name, picked: c })
@@ -119,14 +162,18 @@ export default function InvoiceNew() {
     if (!jobParam) return
     let alive = true
     void (async () => {
-      const { data } = await supabase.from('fh_contacts').select('id, job_title, name, amount, client_id, stage').eq('id', jobParam).maybeSingle()
+      const { data } = await supabase.from('fh_contacts').select(JOB_COLUMNS).eq('id', jobParam).maybeSingle()
       if (!alive || !data) return
       const job = data as Job
-      let balance: number
-      try { balance = await jobBalance(job.id, job.amount) }
+      let read: Billing
+      try { read = await jobBilling(job) }
       catch { if (alive) setErrors({ save: 'Could not verify existing invoices. Retry before billing this job.' }); return }
       if (!alive) return
-      patch({ jobId: job.id, amount: balance > 0 ? String(balance) : '', description: job.job_title || '' })
+      const start = startingChoice(amountChoices(read))
+      const description = start?.name || job.job_title || ''
+      autoDescription.current = description
+      setBilling(read)
+      patch({ jobId: job.id, amount: start ? amountText(start.amount) : '', description })
       if (job.client_id) {
         const c = await fetchClientPick(job.client_id)
         if (alive && c) applyPick(c)
@@ -143,7 +190,7 @@ export default function InvoiceNew() {
     let alive = true
     void supabase
       .from('fh_contacts')
-      .select('id, job_title, name, amount, client_id, stage')
+      .select(JOB_COLUMNS)
       .eq('client_id', clientId)
       .in('stage', JOB_STAGES)
       .order('created_at', { ascending: false })
@@ -157,13 +204,49 @@ export default function InvoiceNew() {
     patch({ client: next.text, clientId: next.picked?.id || '', jobId: next.picked?.id === form.clientId ? form.jobId : '' })
   }
 
+  // True while the description is still the one this screen wrote, or empty.
+  const descriptionIsOurs = () => form.description.trim() === '' || form.description === autoDescription.current
+
   async function pickJob(job: Job | null) {
     if (!job) { patch({ jobId: '' }); return }
-    let balance: number
-    try { balance = await jobBalance(job.id, job.amount) }
+    let read: Billing
+    try { read = await jobBilling(job) }
     catch { setErrors({ save: 'Could not verify existing invoices. Retry before billing this job.' }); return }
-    patch({ jobId: job.id, amount: String(balance), description: form.description || job.job_title || '' })
+    const start = startingChoice(amountChoices(read))
+    const rename = descriptionIsOurs()
+    const description = rename ? start?.name || job.job_title || '' : form.description
+    if (rename) autoDescription.current = description
+    setBilling(read)
+    patch({ jobId: job.id, amount: start ? amountText(start.amount) : '', description })
   }
+
+  // A draft brought back names its job: read what the job has left, so the
+  // chips show, and leave what was typed alone.
+  const billedJobId = billing?.jobId
+  useEffect(() => {
+    if (!form.jobId || billedJobId === form.jobId) return
+    const job = jobs.find((j) => j.id === form.jobId)
+    if (!job) return
+    let alive = true
+    void jobBilling(job).then((read) => { if (alive) setBilling(read) }).catch(() => { /* no chips; Save still checks the contract */ })
+    return () => { alive = false }
+  }, [form.jobId, jobs, billedJobId])
+
+  function pickAmount(choice: AmountChoice) {
+    const rename = descriptionIsOurs()
+    if (rename) autoDescription.current = choice.name
+    patch({ amount: amountText(choice.amount), ...(rename ? { description: choice.name } : {}) })
+    setErrors((e) => ({ ...e, amount: undefined }))
+  }
+
+  // The chip whose amount is in the field, if any.
+  const chosen = choices.find((c) => toCents(c.amount) === toCents(form.amount))?.key ?? ''
+  const amountsNote = !billing || billing.contractTotal == null ? '' : [
+    choices.some((c) => c.key === 'deposit') && billing.deposit ? `The payment terms ask for a ${formatMoney(billing.deposit.amount)} deposit.` : '',
+    billing.invoiceCount === 0
+      ? `Nothing on the ${formatMoney(billing.contractTotal)} contract is invoiced yet.`
+      : `${formatMoney(billing.uninvoiced)} of the ${formatMoney(billing.contractTotal)} contract is not invoiced yet.`
+  ].filter(Boolean).join(' ')
 
   async function save() {
     if (!user || savingRef.current) return
@@ -230,6 +313,17 @@ export default function InvoiceNew() {
         </fieldset>
       )}
       <Field label="Amount" inputMode="decimal" placeholder="0.00" value={form.amount} error={errors.amount} onChange={(e) => set('amount', moneyInput(e.target.value))} />
+      {choices.length > 0 && (
+        <>
+          <Choices
+            label="Quick amounts"
+            options={choices.map((c) => ({ value: c.key, label: c.label }))}
+            value={chosen}
+            onChange={(key) => { const choice = choices.find((c) => c.key === key); if (choice) pickAmount(choice) }}
+          />
+          <p className="fhnew-note">{amountsNote}</p>
+        </>
+      )}
       <Field label="Description" helper="Prints on the invoice. Name separate installments clearly, such as Draw 2 or Final balance." value={form.description} onChange={(e) => set('description', e.target.value)} />
       {/* Tapping the chosen term again keeps it: an invoice always has one. */}
       <Choices label="Due" options={DUE} value={due} onChange={(v) => { if (v) set('due', v) }} />

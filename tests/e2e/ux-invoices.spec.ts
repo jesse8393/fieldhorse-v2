@@ -417,3 +417,146 @@ test.describe('flows-ops-9: a job has one way to make an invoice', () => {
     await expect(page.getByLabel('Amount')).toHaveValue('22260', { timeout: 30_000 })
   })
 })
+
+// flows-ops-14: New invoice offered only the full balance not yet invoiced,
+// so a deposit or a draw had to be worked out and typed. Chips under the
+// amount now fill a share of the contract or the balance, never more than
+// what is left to invoice, and name the invoice to match.
+test.describe('flows-ops-14: the amount field offers the useful amounts', () => {
+  const quick = (page: Page) => page.getByRole('group', { name: 'Quick amounts' })
+  async function openNew(page: Page, jobId: string) {
+    await page.goto(`/invoices/new?job=${jobId}`, { waitUntil: 'domcontentloaded' })
+    await expect(page.getByLabel('Client')).toHaveValue(/.+/, { timeout: 30_000 })
+    await expect(quick(page)).toBeVisible({ timeout: 30_000 })
+  }
+
+  test('a share of the contract or the balance is one tap', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: tables() })
+    await phone(page)
+    // Kessler: a $31,800.00 contract with $9,540.00 invoiced.
+    await openNew(page, 'c-kessler')
+    const amount = page.getByLabel('Amount')
+    const description = page.getByLabel('Description')
+    await expect(quick(page).getByRole('button')).toHaveText(['10%', '25%', '50%', 'Balance'])
+    await expect(page.getByText('$22,260.00 of the $31,800.00 contract is not invoiced yet.', { exact: true })).toBeVisible()
+
+    // It opens on the balance, named as the last bill of the job.
+    await expect(amount).toHaveValue('22260')
+    await expect(quick(page).locator('button[aria-pressed="true"]')).toHaveText('Balance')
+    await expect(description).toHaveValue('Final balance')
+
+    await quick(page).getByRole('button', { name: '25%' }).click()
+    await expect(amount).toHaveValue('7950')
+    await expect(description).toHaveValue('Draw 2')
+    await expect(quick(page).locator('button[aria-pressed="true"]')).toHaveText('25%')
+
+    await quick(page).getByRole('button', { name: '50%' }).click()
+    await expect(amount).toHaveValue('15900')
+    await quick(page).getByRole('button', { name: '10%' }).click()
+    await expect(amount).toHaveValue('3180')
+    await quick(page).getByRole('button', { name: 'Balance' }).click()
+    await expect(amount).toHaveValue('22260')
+    await expect(description).toHaveValue('Final balance')
+
+    // A typed amount belongs to no chip, and typed words are kept.
+    await amount.fill('1234.56')
+    await expect(quick(page).locator('button[aria-pressed="true"]')).toHaveCount(0)
+    await description.fill('North wall footing')
+    await quick(page).getByRole('button', { name: '25%' }).click()
+    await expect(amount).toHaveValue('7950')
+    await expect(description).toHaveValue('North wall footing')
+
+    // Every chip is a full size target.
+    for (const box of await quick(page).getByRole('button').evaluateAll((list) => list.map((b) => b.getBoundingClientRect().height))) {
+      expect(box).toBeGreaterThanOrEqual(44)
+    }
+    await nothingRunsOffTheSide(page, '/invoices/new?job=c-kessler')
+  })
+
+  test('no chip fills more than what is left to invoice', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    // A $10,000.00 contract with $7,000.00 invoiced: half would be too much.
+    const nearlyDone = job({ id: 'c-near', client_id: 'cl-oak', job_title: 'Curb repair', amount: 10000 })
+    const billed = invoice({ id: 'inv-near-1', client_id: 'cl-oak', contact_id: 'c-near', title: 'Deposit', amount: 7000, status: 'paid' })
+    await signIn(context, { tables: tables({ fh_contacts: [...JOBS, nearlyDone], fh_invoices: [...INVOICES, billed] }) })
+    await phone(page)
+    await openNew(page, 'c-near')
+    await expect(quick(page).getByRole('button')).toHaveText(['10%', '25%', 'Balance'])
+    await quick(page).getByRole('button', { name: 'Balance' }).click()
+    await expect(page.getByLabel('Amount')).toHaveValue('3000')
+  })
+
+  test('a job that is fully invoiced offers none', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: tables() })
+    await phone(page)
+    await page.goto('/invoices/new?job=c-tuttle', { waitUntil: 'domcontentloaded' })
+    await expect(page.getByLabel('Client')).toHaveValue('Graham and Lena Tuttle', { timeout: 30_000 })
+    await expect(quick(page)).toHaveCount(0)
+    await expect(page.getByLabel('Amount')).toHaveValue('')
+  })
+})
+
+// flows-sales-m3: a quote whose terms ask for a deposit became a job, and
+// the job's first invoice opened with the whole contract. It now opens on
+// the deposit the customer was shown, named Deposit.
+test.describe('flows-sales-m3: the first invoice of a job offers the deposit from its quote', () => {
+  const quick = (page: Page) => page.getByRole('group', { name: 'Quick amounts' })
+  const driveway = job({ id: 'c-drive', client_id: 'cl-brennan', job_title: 'Concrete driveway', amount: 11925, terms_text: '30% deposit, balance due on completion.' })
+
+  test('it opens on the deposit, named Deposit, with the full balance one tap away', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: tables({ fh_contacts: [...JOBS, driveway] }) })
+    await phone(page)
+    await page.goto('/invoices/new?job=c-drive', { waitUntil: 'domcontentloaded' })
+    await expect(quick(page)).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByLabel('Amount')).toHaveValue('3577.50')
+    await expect(page.getByLabel('Description')).toHaveValue('Deposit')
+    await expect(quick(page).getByRole('button')).toHaveText(['Deposit', '10%', '25%', '50%', 'Balance'])
+    await expect(quick(page).locator('button[aria-pressed="true"]')).toHaveText('Deposit')
+    await expect(page.getByText('The payment terms ask for a $3,577.50 deposit. Nothing on the $11,925.00 contract is invoiced yet.', { exact: true })).toBeVisible()
+
+    await quick(page).getByRole('button', { name: 'Balance' }).click()
+    await expect(page.getByLabel('Amount')).toHaveValue('11925')
+    await expect(page.getByLabel('Description')).toHaveValue('Concrete driveway')
+    await nothingRunsOffTheSide(page, '/invoices/new?job=c-drive')
+  })
+
+  test('once the deposit is invoiced the next invoice opens on the balance', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    const deposit = invoice({ id: 'inv-drive-1', client_id: 'cl-brennan', contact_id: 'c-drive', title: 'Deposit', amount: 3577.5 })
+    await signIn(context, { tables: tables({ fh_contacts: [...JOBS, driveway], fh_invoices: [...INVOICES, deposit] }) })
+    await phone(page)
+    await page.goto('/invoices/new?job=c-drive', { waitUntil: 'domcontentloaded' })
+    await expect(quick(page)).toBeVisible({ timeout: 30_000 })
+    await expect(quick(page).getByRole('button', { name: 'Deposit' })).toHaveCount(0)
+    await expect(page.getByLabel('Amount')).toHaveValue('8347.50')
+    await expect(page.getByLabel('Description')).toHaveValue('Final balance')
+  })
+
+  test('a job that did not come from a quote and has no terms is offered no deposit', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    const plain = job({ id: 'c-plain', client_id: 'cl-oak', job_title: 'Sidewalk patch', amount: 8000 })
+    await signIn(context, { tables: tables({ fh_contacts: [...JOBS, plain] }) })
+    await phone(page)
+    await page.goto('/invoices/new?job=c-plain', { waitUntil: 'domcontentloaded' })
+    await expect(quick(page)).toBeVisible({ timeout: 30_000 })
+    await expect(quick(page).getByRole('button')).toHaveText(['10%', '25%', '50%', 'Balance'])
+    await expect(page.getByLabel('Amount')).toHaveValue('8000')
+    await expect(page.getByLabel('Description')).toHaveValue('Sidewalk patch')
+  })
+
+  test('a quote with no written terms was shown the default half, so its job offers that', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    const walk = job({ id: 'c-walk', client_id: 'cl-oak', job_title: 'Front walk', amount: 8000 })
+    const quote = { id: 'q-walk', user_id: USER, org_id: 'org-1', client_id: 'cl-oak', title: 'Front walk', amount: 8000, status: 'approved', job_id: 'c-walk', terms_text: null, scope_text: null, exclusions_text: null, job_type: null, sent_at: at(-12), expires_at: null, change_request_note: null, change_requested_at: null, approved_version_id: null, lead_id: null, origin_contact_id: null, created_at: at(-20), updated_at: at(-10), fh_clients: client('cl-oak') }
+    await signIn(context, { tables: tables({ fh_contacts: [...JOBS, walk], fh_quotes: [quote] }) })
+    await phone(page)
+    await page.goto('/invoices/new?job=c-walk', { waitUntil: 'domcontentloaded' })
+    await expect(quick(page)).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByLabel('Amount')).toHaveValue('4000')
+    await expect(page.getByLabel('Description')).toHaveValue('Deposit')
+    await expect(quick(page).getByRole('button')).toHaveText(['Deposit', '10%', '25%', 'Balance'])
+  })
+})
