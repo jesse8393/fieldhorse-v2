@@ -1,5 +1,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
+import { contrastOf } from './helpers/contrast.ts'
+import { nothingRunsOffTheSide } from './helpers/overflow.ts'
 
 // Making and sending an invoice, from the UI and UX audit of December 2026.
 // Each test names the finding it pins. The people and companies are made
@@ -234,5 +236,137 @@ test.describe('flows-ops-3: a new invoice always has a due date', () => {
     await expect(page.getByRole('region', { name: 'Overdue' }).getByRole('link', { name: /Oak Hollow Community Church/ }).first()).toBeVisible({ timeout: 30_000 })
     await page.goto('/', { waitUntil: 'domcontentloaded' })
     await expect(page.getByText('Oak Hollow Community Church invoice is 60 days overdue')).toBeVisible({ timeout: 30_000 })
+  })
+})
+
+// flows-ops-12 and craft-phone-18: the invoice screen stacked seven full
+// width buttons under a text box. Collect payment was the gold one even on
+// a draft that had never been sent, and the customer's address was not on
+// the screen until after the email had gone. The screen now follows the
+// quote screen: one filled button for the likely next step (Send on a
+// draft, Collect payment once sent, none once paid), the rest as a list of
+// rows, the address printed before any tap, and Void at the bottom.
+test.describe('flows-ops-12 and craft-phone-18: the invoice screen has one main button and a tidy list', () => {
+  async function openInvoice(page: Page, id: string) {
+    await page.goto(`/invoices/${id}`, { waitUntil: 'domcontentloaded' })
+    await expect(page.locator('.fhinv-actions')).toBeVisible({ timeout: 30_000 })
+  }
+  const screen = (page: Page) => page.locator('.fhinv')
+  // The words on every filled (gold) button on the screen.
+  const filled = (page: Page) => screen(page).locator('.fhc-btn--primary').allInnerTexts()
+  // Every control on the screen in reading order, by its words.
+  const controls = (page: Page) => screen(page).evaluate((root) =>
+    Array.from(root.querySelectorAll<HTMLElement>('a, button, textarea, input'))
+      .filter((el) => el.getBoundingClientRect().height > 0)
+      .map((el) => (el.querySelector('.fhc-row__title')?.textContent || el.getAttribute('aria-label') || el.innerText || el.tagName).trim().split('\n')[0]))
+  const topOf = async (page: Page, locator: ReturnType<Page['locator']>) => (await locator.boundingBox())!.y
+
+  test('a draft leads with Send and names the address before any tap', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: tables() })
+    const sends = await stubSends(context)
+    await phone(page)
+    await openInvoice(page, 'inv-brennan-1')
+
+    expect(await filled(page), 'the one filled button').toEqual(['Send invoice'])
+    await expect(page.locator('.fhinv-hero').getByText('Sends to colin.brennan@example.com', { exact: true })).toBeVisible()
+    // Collect payment is still one tap away, as a row.
+    const collect = page.locator('.fhinv-actions').getByRole('link', { name: 'Collect payment', exact: true })
+    await expect(collect).toHaveAttribute('href', '/invoices/inv-brennan-1/payment')
+    await expect(collect).not.toHaveClass(/fhc-btn/)
+    expect(sends).toHaveLength(0)
+
+    await page.getByRole('button', { name: 'Send invoice', exact: true }).click()
+    await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
+    expect(sends[0].recipient_email).toBe('colin.brennan@example.com')
+  })
+
+  test('a draft with no email says so and points at the client instead of sending', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    const noEmail = { ...client('cl-brennan'), email: null }
+    const jobs = JOBS.map((j) => j.id === 'c-brennan' ? { ...j, email: null, fh_clients: noEmail } : j)
+    const invoices = INVOICES.map((i) => i.id === 'inv-brennan-1' ? { ...i, fh_clients: noEmail } : i)
+    const clients = CLIENTS.map((c) => ({ ...(c.id === 'cl-brennan' ? noEmail : c), user_id: USER, company_name: null, created_at: at(-90) }))
+    await signIn(context, { tables: tables({ fh_contacts: jobs, fh_invoices: invoices, fh_clients: clients }) })
+    const sends = await stubSends(context)
+    await phone(page)
+    await openInvoice(page, 'inv-brennan-1')
+    const hero = page.locator('.fhinv-hero')
+    await expect(hero.getByText('No email on file.')).toBeVisible()
+    const add = hero.getByRole('link', { name: 'Add an email' })
+    await expect(add).toHaveAttribute('href', '/clients/cl-brennan')
+    expect((await add.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    const send = page.getByRole('button', { name: 'Send invoice', exact: true })
+    await expect(send).toBeDisabled()
+    await expect(send).toHaveAccessibleDescription(/No email on file/)
+    await send.click({ force: true })
+    await page.waitForTimeout(500)
+    expect(sends).toHaveLength(0)
+  })
+
+  test('a sent invoice leads with Collect payment, lists the rest as rows, and ends with Void', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: tables() })
+    await phone(page)
+    await openInvoice(page, 'inv-oak-1')
+
+    expect(await filled(page), 'the one filled button').toEqual(['Collect payment'])
+    // No stack of outlined buttons: everything else is a row or sits apart.
+    await expect(screen(page).locator('.fhc-btn--secondary')).toHaveCount(0)
+    await expect(page.locator('.fhinv-hero').getByText('Sends to facilities@oakhollow.example.org', { exact: true })).toBeVisible()
+
+    const rows = page.locator('.fhinv-actions .fhc-row__title')
+    await expect(rows).toHaveText(['Resend', 'Remind', 'PDF', 'Share link', 'Open job'])
+    // Each row is a full size target and names itself by its title.
+    for (const name of ['Resend', 'PDF', 'Share link']) {
+      const row = page.locator('.fhinv-actions').getByRole('button', { name, exact: true })
+      expect((await row.boundingBox())!.height, `${name} row height`).toBeGreaterThanOrEqual(44)
+    }
+    await expect(page.locator('.fhinv-actions').getByRole('button', { name: 'Resend', exact: true })).toHaveAccessibleDescription(/facilities@oakhollow\.example\.org/)
+
+    // Collect payment sits above the description, within reach of a thumb.
+    const collect = page.locator('.fhinv-actions').getByRole('link', { name: 'Collect payment', exact: true })
+    const description = page.getByLabel('Description, shows on the invoice')
+    expect(await topOf(page, collect)).toBeLessThan(await topOf(page, description))
+    expect(await topOf(page, collect), 'Collect payment is on the first screen').toBeLessThan(PHONE.height - 150)
+
+    // Void is the last control on the screen.
+    const order = await controls(page)
+    expect(order[order.length - 1]).toBe('Void')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+
+  test('a paid invoice has nothing loud', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: tables() })
+    await phone(page)
+    await openInvoice(page, 'inv-tuttle-1')
+    expect(await filled(page)).toEqual([])
+    await expect(page.locator('.fhinv-actions .fhc-row__title')).toHaveText(['PDF', 'Share link', 'Open job'])
+    await expect(page.getByRole('button', { name: 'Void', exact: true })).toHaveCount(0)
+    await expect(page.locator('.fhinv-hero').getByText(/Sends to/)).toHaveCount(0)
+  })
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`the address and the rows read clearly in ${mode}`, async ({ context, page }, testInfo) => {
+      test.skip(!onPhone(testInfo.project.name), 'phone layout')
+      await signIn(context, { mode, tables: tables() })
+      await phone(page)
+      await openInvoice(page, 'inv-oak-1')
+      expect(await contrastOf(page.locator('.fhinv-hero__to')), 'address line').toBeGreaterThanOrEqual(4.5)
+      expect(await contrastOf(page.locator('.fhinv-actions .fhc-row__title').first()), 'row title').toBeGreaterThanOrEqual(4.5)
+      expect(await contrastOf(page.locator('.fhinv-actions .fhc-row__sub').first()), 'row subline').toBeGreaterThanOrEqual(4.5)
+      expect(await contrastOf(page.locator('.fhinv-actions .fhinv-chevron').first()), 'chevron').toBeGreaterThanOrEqual(3)
+      await nothingRunsOffTheSide(page, `/invoices/inv-oak-1 in ${mode}`)
+    })
+  }
+
+  test('the rows fit a 320 px phone', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: tables() })
+    await page.setViewportSize({ width: 320, height: 568 })
+    await page.clock.setFixedTime(NOW)
+    await openInvoice(page, 'inv-oak-1')
+    await nothingRunsOffTheSide(page, '/invoices/inv-oak-1 at 320 px')
   })
 })

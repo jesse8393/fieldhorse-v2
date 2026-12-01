@@ -9,10 +9,10 @@ import { documentSendKey } from '../../netlify/functions/lib/email.js'
 import { NOW as FORMATS_NOW, TABLES as FORMATS_TABLES, contact as formatsContact, invoice as formatsInvoice } from './helpers/formatsSeed.ts'
 
 // The invoice screen's actions (Phase 9, Task 12, decisions D57 and D62):
-// the gold Collect payment, then Resend (Send on a draft), PDF and Share
-// link, stacked so they fit a 320 px phone and keep their labels at every
-// width. /invoices/:id is an fh_invoices row; the default fixture inv1 is
-// Harold Wickham's open progress draw.
+// the gold Collect payment, then Resend, PDF and Share link as rows in a
+// list (flows-ops-12, craft-phone-18), which fit a 320 px phone and keep
+// their names at every width. /invoices/:id is an fh_invoices row; the
+// default fixture inv1 is Harold Wickham's open progress draw.
 
 async function installSession(context: BrowserContext) {
   await installMock(context)
@@ -33,7 +33,8 @@ async function openInvoice(page: Page, id = 'inv1') {
   await expect(page.locator('.fhinv-actions')).toBeVisible({ timeout: 30_000 })
 }
 
-// Collect payment is a link to its screen; the rest are buttons.
+// Collect payment is a link to its screen; the rest are rows that act as
+// buttons, each named by its title alone.
 function action(page: Page, name: string) {
   const bar = page.locator('.fhinv-actions')
   return name === 'Collect payment'
@@ -41,11 +42,12 @@ function action(page: Page, name: string) {
     : bar.getByRole('button', { name, exact: true })
 }
 
-// How many lines a control's words take, from the line boxes of its text.
+// How many lines a control's name takes, from the line boxes of its text.
+// A row's name is its title; the line under the title may wrap.
 function labelLines(page: Page, name: string) {
   return action(page, name).evaluate((control) => {
     const tops = new Set<number>()
-    const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT)
+    const walker = document.createTreeWalker(control.querySelector('.fhc-row__title') ?? control, NodeFilter.SHOW_TEXT)
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (!node.textContent?.trim()) continue
       const range = document.createRange()
