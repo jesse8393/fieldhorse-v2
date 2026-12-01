@@ -1,24 +1,30 @@
 // A customer's statement, /clients/:id/statement (Phase 9, Task 14, D57).
 // It took the place of the statement sheet the customer page and Money's
 // Who owes you opened: every open invoice across the customer's
-// properties rolled into one document, previewed per property, then
-// emailed, downloaded or shared as a link. The figures come from the same
-// gatherStatement the PDF, the email and the customer link use, to the
-// cent: Total due is what is owed on issued invoices (invoices billed to
-// the client directly included), and contract money not yet invoiced is
-// listed apart, outside Total due.
+// properties rolled into one document, then emailed, downloaded or shared
+// as a link. Each sent invoice still owed on is a row with its number,
+// what it is for, when it was sent and is due, how late it is, its
+// amount, what was paid and its balance, and it opens the invoice
+// (flows-ops-23). The figures come from the same gatherStatement the PDF,
+// the email, the customer link and Money's Who owes you use, to the cent:
+// Total due is what is owed on issued invoices (invoices billed to the
+// client directly included), and contract money not yet invoiced is
+// listed apart, under its own heading, outside Total due.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
-import { Button, IconButton, SkeletonRows } from '../../components/fh'
+import { Button, Chip, IconButton, SkeletonRows } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { useClientDetail } from '../../lib/queries.ts'
 import { companyFromProfile } from '../../lib/invoices.ts'
 import { useDocumentProfile } from '../../lib/companyBranding.ts'
-import { gatherStatement, downloadStatement, sendStatementEmail, statementMoneyQuery } from '../../lib/statement.ts'
+import { daysPastDue, gatherStatement, downloadStatement, sendStatementEmail, statementMoneyQuery, type StatementInvoiceLine } from '../../lib/statement.ts'
+import { invoiceReference } from '../../lib/invoiceReference.ts'
+import { parseDateOnly } from '../../lib/dates.ts'
+import { useNow } from '../../lib/useNow.ts'
 import { mintPublicLink, listClientStatementLinks, buildPublicUrl } from '../../lib/publicLink.ts'
 import { toast, toastSuccess, toastInfo } from '../../lib/toast.ts'
 import { moneyExact } from '../../lib/format.ts'
@@ -31,6 +37,16 @@ import { plainError } from '../../lib/serviceErrors.ts'
 // A statement is a financial document: every figure here must match the
 // PDF and the email to the cent, never a "$12K" abbreviation.
 const money = moneyExact
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** "Nov 27", with the year when it is not this year. */
+function shortDate(value: string | null | undefined, now: Date): string {
+  const d = parseDateOnly(value ?? null)
+  if (!d) return ''
+  const base = `${MONTHS[d.getMonth()]} ${d.getDate()}`
+  return d.getFullYear() === now.getFullYear() ? base : `${base}, ${d.getFullYear()}`
+}
 
 export default function ClientStatement() {
   const { id } = useParams()
@@ -64,8 +80,12 @@ export default function ClientStatement() {
     [bundle, moneyQuery.data]
   )
   const moneyReady = !!moneyQuery.data
+  const invoices = data.invoices ?? []
+  const now = useNow()
   // The client's own company, whoever builds the statement (DATA-06).
   const documentProfile = useDocumentProfile(client?.org_id)
+  // Invoice numbers as the customer reads them on the PDF (formats-1).
+  const companyName = companyFromProfile(documentProfile.profile).name
   const loadCompany = async () => companyFromProfile(await documentProfile.load())
   const recipientEmail = (client?.email || '').trim()
   const title = client?.company_name || client?.name || 'client'
@@ -83,7 +103,7 @@ export default function ClientStatement() {
     setBusy('download')
     try {
       await downloadStatement({ company: await loadCompany(), client, data })
-      toastSuccess('Statement downloaded', `${money(data.totalDue)} across ${data.lines.length} invoice${data.lines.length === 1 ? '' : 's'}`)
+      toastSuccess('Statement downloaded', `${money(data.totalDue)} across ${invoices.length} invoice${invoices.length === 1 ? '' : 's'}`)
     } catch (e: any) {
       toast('Could not generate the statement', { description: plainError(e, 'Try again.') })
     } finally {
@@ -145,8 +165,12 @@ export default function ClientStatement() {
     <div className="fhcs">
       <header className="fhcs-head">
         <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
+        {/* "Statement" on its own line and the customer under it, so a long
+            name never takes the title to three lines (flows-ops-23). */}
         <h1 className="fhcs-title" ref={titleRef} tabIndex={-1}>
-          {loading && !client ? 'Statement' : `Statement for ${title}`}
+          {loading && !client ? 'Statement' : (
+            <>Statement<span className="fhc-vh"> for</span> <span className="fhcs-title__name">{title}</span></>
+          )}
         </h1>
       </header>
       <p className="fhcs-lede">Every open invoice across all properties, rolled into one document.</p>
@@ -181,33 +205,23 @@ export default function ClientStatement() {
 
       {client && moneyReady && (
         <div className="fhcs-body">
-          {data.lines.length === 0 && (
+          {invoices.length === 0 && (
             <p className="fhcs-empty">
               Nothing outstanding for this client right now. Statements roll up what is owed on sent invoices across every property.
             </p>
           )}
 
-          {data.lines.length === 0 && data.notInvoiced.length > 0 && <NotInvoiced data={data} />}
-
-          {data.lines.length > 0 && (
+          {invoices.length > 0 && (
             <>
-              <ul className="fhcs-lines" aria-label="Open balances by property">
-                {data.lines.map((l, i) => (
-                  <li key={i} className="fhcs-line">
-                    <div className="fhcs-line__text">
-                      <span className="fhcs-line__property">{l.property}</span>
-                      <span className="fhcs-line__paid">{money(l.paid)} paid of {money(l.contract)}</span>
-                    </div>
-                    <span className="fhcs-line__balance">{money(l.balance)}</span>
-                  </li>
+              <ul className="fhcs-invoices" aria-label="Open invoices">
+                {invoices.map((l) => (
+                  <InvoiceLine key={l.invoiceId} line={l} reference={invoiceReference({ id: l.invoiceId, sequence_number: l.sequenceNumber, contact_id: l.contactId, client_id: l.clientId, issued_at: l.issuedAt, created_at: l.createdAt }, companyName)} now={now} />
                 ))}
               </ul>
               <div className="fhcs-total">
                 <span className="fhcs-total__label">Total due</span>
                 <span className="fhcs-total__amount">{money(data.totalDue)}</span>
               </div>
-
-              {data.notInvoiced.length > 0 && <NotInvoiced data={data} />}
 
               <div className="fhcs-actions">
                 <Button
@@ -229,26 +243,63 @@ export default function ClientStatement() {
               </div>
             </>
           )}
+
+          {data.notInvoiced.length > 0 && <NotInvoiced data={data} />}
         </div>
       )}
     </div>
   )
 }
 
+// One sent invoice still owed on: what it is for and its balance, then its
+// number and job, when it was sent and is due, how late it is, and its
+// amount and what was paid. The row opens the invoice.
+function InvoiceLine({ line, reference, now }: { line: StatementInvoiceLine; reference: string; now: Date }) {
+  const late = daysPastDue(line.dueAt, now)
+  const sent = shortDate(line.issuedAt || line.createdAt, now)
+  const due = shortDate(line.dueAt, now)
+  const dueDay = parseDateOnly(line.dueAt)
+  const dueToday = !!dueDay && dueDay.toDateString() === now.toDateString()
+  return (
+    <li className="fhcs-invoice">
+      <Link className="fhcs-invoice__link" to={`/invoices/${line.invoiceId}`}>
+        <span className="fhcs-invoice__top">
+          <span className="fhcs-invoice__title">{line.title}</span>
+          <span className="fhcs-invoice__balance">{money(line.balance)}</span>
+        </span>
+        <span className="fhcs-invoice__meta">
+          <span className="fhcs-invoice__ref">{reference}</span>
+          {line.property !== line.title && <span>{line.property}</span>}
+        </span>
+        <span className="fhcs-invoice__meta">
+          {sent && <span>{`Sent ${sent}`}</span>}
+          {due && <span>{dueToday ? 'Due today' : `Due ${due}`}</span>}
+          {late > 0 && <Chip label={`${late} ${late === 1 ? 'day' : 'days'} overdue`} tone="danger" />}
+        </span>
+        <span className="fhcs-invoice__meta">
+          <span>{`Amount ${money(line.amount)}`}</span>
+          <span>{`Paid ${money(line.paid)}`}</span>
+        </span>
+      </Link>
+    </li>
+  )
+}
+
 // Contract money nobody has invoiced yet: shown so the contractor sees it,
-// never part of Total due.
+// in its own quiet block, never part of Total due.
 function NotInvoiced({ data }: { data: ReturnType<typeof gatherStatement> }) {
   return (
-    <ul className="fhcs-lines" aria-label="Not yet invoiced">
-        {data.notInvoiced.map((l, i) => (
-          <li key={i} className="fhcs-line">
-            <div className="fhcs-line__text">
-              <span className="fhcs-line__property">{l.property}</span>
-              <span className="fhcs-line__paid">Not invoiced yet, not in the total</span>
-            </div>
+    <section className="fhcs-later" aria-labelledby="fhcs-later-title">
+      <h2 className="fhcs-later__title" id="fhcs-later-title">Not invoiced yet</h2>
+      <p className="fhcs-later__note">Contract work still to bill, by job. It is not part of the total above.</p>
+      <ul className="fhcs-lines">
+        {data.notInvoiced.map((l) => (
+          <li key={l.contactId} className="fhcs-line">
+            <span className="fhcs-line__property">{l.property}</span>
             <span className="fhcs-line__balance">{money(l.balance)}</span>
           </li>
         ))}
-    </ul>
+      </ul>
+    </section>
   )
 }

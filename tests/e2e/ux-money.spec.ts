@@ -248,3 +248,49 @@ test.describe('money figures stay whole on a phone', () => {
     })
   }
 })
+
+/* ---------------- flows-ops-23 ---------------- */
+
+test.describe('a statement lists the invoices it covers', () => {
+  test('each open invoice with its number, dates, amount, paid, balance and how late it is', async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize({ width: 390, height: 844 })
+    await open(context, page, '/clients/cl-oak/statement')
+    const total = page.locator('.fhcs-total__amount')
+    await expect(total).toHaveText('$13,860.00', { timeout: 30_000 })
+
+    const invoices = page.getByRole('list', { name: 'Open invoices' })
+    const row = invoices.getByRole('link', { name: /RCC-COAK-1049/ })
+    await expect(row).toHaveCount(1)
+    await expect(row).toHaveAttribute('href', '/invoices/inv-oak-1')
+    for (const text of ['RCC-COAK-1049', 'Mobilization and materials', 'Sent Nov 12', 'Due Nov 27', '4 days overdue', 'Amount $13,860.00', 'Paid $0.00', '$13,860.00']) {
+      await expect(row.getByText(text, { exact: true }), text).toBeVisible()
+    }
+    // The rows add up to Total due.
+    const balances = await invoices.locator('.fhcs-invoice__balance').allInnerTexts()
+    expect(balances.reduce((sum, b) => sum + moneyText(b), 0)).toBe(moneyText(await total.innerText()))
+
+    // Work not invoiced yet sits apart, under its own heading, after the total.
+    const later = page.getByRole('region', { name: 'Not invoiced yet' })
+    await expect(later.getByText('Parking lot patch and curb repair', { exact: true })).toBeVisible()
+    await expect(later.getByText('$32,340.00', { exact: true })).toBeVisible()
+
+    // The heading fits in two lines.
+    const lines = await page.getByRole('heading', { level: 1 }).evaluate((h) => {
+      const range = document.createRange()
+      range.selectNodeContents(h)
+      // Lines drawn on screen; text hidden for screen readers is 1 px.
+      return new Set(Array.from(range.getClientRects()).filter((r) => r.width > 1.5 && r.height > 1.5).map((r) => Math.round(r.top / 4))).size
+    })
+    expect(lines).toBeLessThanOrEqual(2)
+  })
+
+  test('an invoice not yet due says when it falls due and is not called late', async ({ context, page }) => {
+    await open(context, page, '/clients/cl-tuttle/statement')
+    const row = page.getByRole('list', { name: 'Open invoices' }).getByRole('link', { name: /RCC-TTLE-1052/ })
+    await expect(row).toBeVisible({ timeout: 30_000 })
+    await expect(row.getByText('Due Dec 10', { exact: true })).toBeVisible()
+    await expect(row.getByText(/overdue/)).toHaveCount(0)
+    // Only the sent final is listed; the paid deposit is not.
+    await expect(page.getByRole('list', { name: 'Open invoices' }).getByRole('link')).toHaveCount(1)
+  })
+})

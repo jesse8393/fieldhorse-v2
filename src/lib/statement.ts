@@ -34,6 +34,7 @@ const loadPdf = () => import('./pdf.js')
 
 import { amountsDueByInvoice, isOpenInvoice, knownContractTotal, type DueInvoice } from './invoiceSettlement.ts'
 import { parseDateOnly } from './dates.ts'
+import { invoiceReference } from './invoiceReference.ts'
 import { plainError } from './serviceErrors.ts'
 import { endSendIntent, sendIntent, sendKey } from './invoiceSends.ts'
 
@@ -288,7 +289,7 @@ function gatherFromInvoices(
  */
 export async function fetchStatementMoney(clientId: string, jobIds: string[]): Promise<{ invoices: StatementInvoice[]; payments: StatementPayment[] }> {
   const { supabase } = await import('./supabase.ts')
-  const invoiceColumns = 'id, contact_id, client_id, title, amount, status, due_at, sequence_number, created_at'
+  const invoiceColumns = 'id, contact_id, client_id, title, amount, status, due_at, sequence_number, issued_at, created_at'
   const [byClient, byJob] = await Promise.all([
     supabase.from('fh_invoices').select(invoiceColumns).eq('client_id', clientId).neq('status', 'void'),
     jobIds.length > 0
@@ -333,6 +334,33 @@ function uniqueById<T extends { id: string }>(rows: T[]): T[] {
   return [...seen.values()]
 }
 
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** One open invoice as the statement PDF prints it. */
+export type StatementPdfInvoice = { number: string; title: string; due: string; amount: number; paid: number; balance: number }
+
+/**
+ * The statement's open invoices as the PDF table rows, the same rows the
+ * statement screen lists: the number the customer reads on the invoice,
+ * what it is for, when it is due and how late it is, its amount, what was
+ * paid and its balance (flows-ops-23).
+ */
+export function statementPdfInvoices(data: StatementData, companyName: string | null | undefined, now: Date): StatementPdfInvoice[] {
+  return (data.invoices ?? []).map((l) => {
+    const due = parseDateOnly(l.dueAt)
+    const late = daysPastDue(l.dueAt, now)
+    const day = due ? `${SHORT_MONTHS[due.getMonth()]} ${due.getDate()}, ${due.getFullYear()}` : ''
+    return {
+      number: invoiceReference({ id: l.invoiceId, sequence_number: l.sequenceNumber, contact_id: l.contactId, client_id: l.clientId, issued_at: l.issuedAt, created_at: l.createdAt }, companyName),
+      title: l.title,
+      due: late > 0 ? `${day}\n${late} ${late === 1 ? 'day' : 'days'} overdue` : day,
+      amount: l.amount,
+      paid: l.paid,
+      balance: l.balance
+    }
+  })
+}
+
 /** Build the statement PDF result (doc + filename + totalDue). */
 export async function buildStatementPdf({ company, client, data }: {
   company: any
@@ -346,6 +374,7 @@ export async function buildStatementPdf({ company, client, data }: {
     company,
     client,
     lines: data.lines,
+    invoices: statementPdfInvoices(data, company?.name, new Date()),
     statementId: client?.id
   } as any)
 }

@@ -12,7 +12,8 @@ afterAll(() => {
   else process.env.TZ = originalTz
 })
 
-import { daysPastDue, gatherStatement } from './statement.ts'
+import { daysPastDue, gatherStatement, statementPdfInvoices } from './statement.ts'
+import { generateStatement } from './pdf.js'
 
 describe('gatherStatement invoice lines', () => {
   const jobs = [
@@ -61,5 +62,33 @@ describe('daysPastDue', () => {
     expect(daysPastDue('2026-12-01', now)).toBe(0)
     expect(daysPastDue('2026-12-09', now)).toBe(0)
     expect(daysPastDue(null, now)).toBe(0)
+  })
+})
+
+describe('the statement PDF', () => {
+  const now = new Date(2026, 11, 1, 6, 30)
+  const s = gatherStatement(
+    [{ id: 'c-oak', job_title: 'Parking lot patch and curb repair', stage: 'job', amount: 46200 }],
+    [],
+    [],
+    { invoices: [{ id: 'i-oak-1', contact_id: 'c-oak', title: 'Mobilization and materials', amount: 13860, status: 'sent', sequence_number: 1049, issued_at: '2026-11-12T12:30:00Z', due_at: '2026-11-27', created_at: '2026-11-12T12:30:00Z' }] }
+  )
+
+  it('prints the same invoices the screen lists, with the number, due date and how late', () => {
+    const rows = statementPdfInvoices(s, 'Red Clay Concrete and Roofing', now)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ title: 'Mobilization and materials', due: 'Nov 27, 2026\n4 days overdue', amount: 13860, paid: 0, balance: 13860 })
+    expect(rows[0].number).toMatch(/^RCC-[A-Z0-9]+-1049$/)
+  })
+
+  it('draws one row per invoice and the same Total due', async () => {
+    const rows = statementPdfInvoices(s, 'Red Clay Concrete and Roofing', now)
+    const pdf: any = await generateStatement({ company: { name: 'Red Clay Concrete and Roofing' }, client: { name: 'Oak Hollow Community Church' }, lines: s.lines, invoices: rows } as any)
+    const text = [...String(pdf.doc.output()).matchAll(/\(((?:\\.|[^\\()])*)\)\s*Tj/g)].map((m: any) => m[1])
+    expect(text).toContain(rows[0].number)
+    expect(text).toContain('Mobilization and materials')
+    expect(text).toContain('4 days overdue')
+    expect(text).toContain('1 invoice')
+    expect(pdf.totalDue).toBe(s.totalDue)
   })
 })
