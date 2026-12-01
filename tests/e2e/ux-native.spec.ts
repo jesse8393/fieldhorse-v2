@@ -5,9 +5,9 @@
 // answers the way mobile/app/index.tsx does.
 //
 // Nothing here sends anything and nothing leaves the mock.
-import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
-import { bootstrapScript, routeNavigation, type NativeInfo } from '../../mobile/lib/shell.ts'
+import { SHELL_FEATURES, bootstrapScript, parseWebMessage, routeNavigation, shareContent, type NativeInfo } from '../../mobile/lib/shell.ts'
 
 const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 FieldhorseApp/1.0.0'
 const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 15; Pixel 8 Build/AP3A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 FieldhorseApp/1.0.0'
@@ -20,7 +20,7 @@ async function asTheApp(context: BrowserContext, info: Partial<NativeInfo> = {})
     w.__posted = []
     w.ReactNativeWebView = { postMessage(text: string) { w.__posted.push(JSON.parse(text)) } }
   })
-  await context.addInitScript(bootstrapScript({ platform: 'ios', version: '1.0.0', ...info }))
+  await context.addInitScript(bootstrapScript({ platform: 'ios', version: '1.1.0', features: [...SHELL_FEATURES], ...info }))
 }
 
 const posted = (page: Page) => page.evaluate(() => (window as any).__posted as any[])
@@ -46,6 +46,111 @@ test.describe('map links', () => {
       const href = await navigate.getAttribute('href')
       expect(href).toMatch(/^https:\/\/(maps\.apple\.com|www\.google\.com\/maps)\//)
       expect(routeNavigation(href!, new URL(page.url()).origin)).toBe('system')
+      await context.close()
+    })
+  }
+})
+
+test.describe('share link', () => {
+  // native-feel-3: Share link copied to the clipboard and, when the copy
+  // was refused, showed the raw address in a toast.
+  const QUOTE_LINE = [{
+    id: 'qi1', user_id: 'qa-user-1', quote_id: 'q-quote', contact_id: null, section: null, description: 'Excavate and grade',
+    qty: 1100, unit: 'sq ft', rate: 2, amount: 2200, notes: null, is_optional: false, is_excluded: false, sort_order: 0,
+    created_at: '2026-10-01T12:00:00Z', updated_at: '2026-10-01T12:00:00Z',
+  }]
+
+  async function phone(browser: Browser, options: { app?: Partial<NativeInfo> | false; refuseCopy?: boolean } = {}) {
+    const context = await browser.newContext({ viewport: PHONE, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+    await signIn(context, { tables: { fh_quote_items: QUOTE_LINE } })
+    // The mock cannot store a new link row: answer the insert the way the database does.
+    await context.route('**/rest/v1/fh_public_links**', async (route) => {
+      const request = route.request()
+      if (request.method() !== 'POST') return route.fallback()
+      const body = request.postDataJSON()
+      const row = { id: 'pl-1', org_id: 'org-1', created_at: new Date().toISOString(), revoked_at: null, ...(Array.isArray(body) ? body[0] : body) }
+      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(row) })
+    })
+    if (options.app !== false) await asTheApp(context, options.app)
+    await context.addInitScript((refuse) => {
+      const w = window as any
+      w.__copied = []
+      w.__refuseCopy = refuse
+      const writeText = (text: string) => {
+        if (w.__refuseCopy) return Promise.reject(new DOMException('not allowed', 'NotAllowedError'))
+        w.__copied.push(text)
+        return Promise.resolve()
+      }
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    }, options.refuseCopy === true)
+    return { context, page: await context.newPage() }
+  }
+
+  const toastText = (page: Page) => page.locator('[data-sonner-toast]').allInnerTexts().then((all) => all.join(' | '))
+  const shares = async (page: Page) => (await posted(page)).filter((m) => m.type === 'share')
+
+  async function tapInvoiceShare(page: Page) {
+    await open(page, '/invoices/inv1')
+    const share = page.getByRole('button', { name: /Share link/ }).first()
+    await expect(share).toBeVisible({ timeout: 30_000 })
+    await share.tap()
+  }
+
+  async function tapQuoteShare(page: Page) {
+    await open(page, '/quotes/q-quote')
+    const share = page.locator('#fh-main li', { hasText: 'Copy a share link' }).getByRole('button').first()
+    await expect(share).toBeEnabled({ timeout: 30_000 })
+    await share.tap()
+  }
+
+  for (const [screen, tapShare, title] of [
+    ['an invoice', tapInvoiceShare, /^Invoice/],
+    ['a quote', tapQuoteShare, /^Proposal for/],
+  ] as const) {
+    test(`on ${screen} it opens the phone's share sheet with the customer link`, async ({ browser }) => {
+      const { context, page } = await phone(browser)
+      await tapShare(page)
+      await expect.poll(async () => (await shares(page)).length, { timeout: 15_000 }).toBe(1)
+      const [message] = await shares(page)
+      expect(message.url).toContain(`${new URL(page.url()).origin}/p/`)
+      expect(message.title).toMatch(title)
+      // The shell's own reader takes it, and hands the sheet the link.
+      const parsed = parseWebMessage(JSON.stringify(message), new URL(page.url()).origin)
+      expect(parsed).toMatchObject({ type: 'share', url: message.url })
+      expect(shareContent(parsed as Extract<typeof parsed, { type: 'share' }>, 'ios').content).toMatchObject({ url: message.url })
+      await page.waitForTimeout(600)
+      expect(await page.evaluate(() => (window as any).__copied)).toEqual([])
+      expect(await toastText(page)).not.toContain('http')
+      await context.close()
+    })
+  }
+
+  test('an older app that cannot share keeps the copy to the clipboard', async ({ browser }) => {
+    const { context, page } = await phone(browser, { app: { version: '1.0.0', features: undefined } })
+    await tapInvoiceShare(page)
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Share link copied' })).toBeVisible({ timeout: 15_000 })
+    expect(await shares(page)).toEqual([])
+    expect((await page.evaluate(() => (window as any).__copied as string[]))[0]).toContain('/p/')
+    await context.close()
+  })
+
+  for (const [screen, tapShare] of [['an invoice', tapInvoiceShare], ['a quote', tapQuoteShare]] as const) {
+    test(`in a browser a refused copy on ${screen} offers Copy link and never shows the address`, async ({ browser }) => {
+      const { context, page } = await phone(browser, { app: false, refuseCopy: true })
+      await tapShare(page)
+      const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Share link ready' })
+      await expect(toast).toBeVisible({ timeout: 15_000 })
+      expect(await toastText(page)).not.toContain('http')
+      const copy = toast.getByRole('button', { name: 'Copy link' })
+      const box = await copy.boundingBox()
+      expect(box!.height).toBeGreaterThanOrEqual(44)
+      expect(box!.width).toBeGreaterThanOrEqual(44)
+      // The tap on Copy link is a tap of its own, which the browser allows.
+      await page.evaluate(() => { (window as any).__refuseCopy = false })
+      await copy.tap()
+      await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Share link copied' })).toBeVisible()
+      expect((await page.evaluate(() => (window as any).__copied as string[]))[0]).toContain('/p/')
+      expect(await toastText(page)).not.toContain('http')
       await context.close()
     })
   }

@@ -4,7 +4,8 @@
 // the web app has is here on day one and changes ship with every web
 // deploy. Around it, the parts a browser tab cannot do well:
 // * push notifications through Apple and Google (lib/nativePush.ts),
-// * PDFs and exports through the share sheet (lib/saveFile.ts),
+// * PDFs and exports through the share sheet (lib/saveFile.ts), and a
+//   customer link through the same sheet (Share link on a quote or invoice),
 // * other web sites in the in-app browser, and phone, text, mail and map
 //   links in their own apps (lib/shell.ts routeNavigation),
 // * a tapped notification opens its record,
@@ -12,7 +13,7 @@
 //   site, the hardware Back button on Android, and a reload if the system
 //   ends the page's process.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, BackHandler, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ActivityIndicator, BackHandler, Linking, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native'
 import { WebView, type WebViewMessageEvent, type WebViewNavigation } from 'react-native-webview'
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes'
 import * as Notifications from 'expo-notifications'
@@ -23,17 +24,19 @@ import { StatusBar } from 'expo-status-bar'
 import { registerForPush } from '../lib/nativePush'
 import { saveAndShare } from '../lib/saveFile'
 import {
+  SHELL_FEATURES,
   WEB_APP_URL,
   bootstrapScript,
   deliverScript,
   notificationPath,
   parseWebMessage,
   routeNavigation,
+  shareContent,
 } from '../lib/shell'
 
 const PLATFORM = Platform.OS === 'android' ? 'android' : 'ios'
 const VERSION = Constants.expoConfig?.version ?? '1.0.0'
-const BOOTSTRAP = bootstrapScript({ platform: PLATFORM, version: VERSION })
+const BOOTSTRAP = bootstrapScript({ platform: PLATFORM, version: VERSION, features: [...SHELL_FEATURES] })
 const INK = '#141414'
 
 function openOutside(url: string) {
@@ -111,6 +114,11 @@ export default function Shell() {
       try {
         await saveAndShare(message.filename, message.mimeType, message.base64)
       } catch { /* the share sheet was closed or the file could not be written */ }
+    } else if (message.type === 'share') {
+      const { content, options } = shareContent(message, PLATFORM)
+      try {
+        await Share.share(content, options)
+      } catch { /* the share sheet could not open */ }
     }
     // push:unregister needs nothing here: the page released the token with
     // the server, and nothing is sent to a released token.

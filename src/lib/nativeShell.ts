@@ -4,9 +4,15 @@
 // a browser tab cannot do well: Apple and Google push notifications, the
 // share sheet for PDFs and exports, and the system's own camera and photo
 // prompts. Before the page loads it sets window.FieldhorseNative to
-// { platform, version }; messages go to it through
+// { platform, version } and, from the second release on, the list of
+// what it can do (features); messages go to it through
 // window.ReactNativeWebView.postMessage, and it answers with a
 // 'fieldhorse-native' window event whose detail is the message.
+//
+// The web app ships on its own schedule, so a page can meet an app older
+// than it is. Anything the first release could not do is asked for only
+// when the app lists it (nativeCan), and the page keeps its browser
+// behaviour otherwise.
 //
 // In a plain browser every helper here does nothing and says so.
 
@@ -16,6 +22,7 @@ export type ToNative =
   | { type: 'push:register' }
   | { type: 'push:unregister' }
   | { type: 'file:save'; filename: string; mimeType: string; base64: string }
+  | { type: 'share'; url: string; title?: string; text?: string }
 
 export type FromNative =
   | { type: 'push:status'; status: 'granted'; token: string; platform: 'ios' | 'android' }
@@ -48,6 +55,13 @@ export function nativeShell(): NativeInfo | null {
 
 export function isNativeShell(): boolean {
   return nativeShell() !== null
+}
+
+/** Whether this build of the app says it can do something the first release could not. */
+export function nativeCan(feature: string): boolean {
+  if (!nativeShell()) return false
+  const features = (win()?.FieldhorseNative as { features?: unknown } | undefined)?.features
+  return Array.isArray(features) && features.includes(feature)
 }
 
 /** Sends a message to the app. False in a plain browser. */
@@ -101,6 +115,29 @@ export async function saveFileNatively(filename: string, mimeType: string, blob:
   } catch {
     return false
   }
+}
+
+/** A link into this site, the only kind the app agrees to share. */
+function isOwnLink(url: string): boolean {
+  try {
+    return new URL(url).origin === win()?.location?.origin
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Opens the phone's share sheet (Messages, Mail, Copy, AirDrop) for a
+ * customer link, with the line that goes with it. False in a plain
+ * browser, in an app too old to share, and for a link to another site;
+ * the caller then copies the link as before.
+ */
+export function shareNatively(link: { url: string; title?: string; text?: string }): boolean {
+  if (!nativeCan('share') || !isOwnLink(link.url)) return false
+  const message: ToNative = { type: 'share', url: link.url }
+  if (link.title) message.title = link.title
+  if (link.text) message.text = link.text
+  return postToNative(message)
 }
 
 /**

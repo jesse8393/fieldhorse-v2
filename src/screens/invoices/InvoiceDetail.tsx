@@ -31,6 +31,7 @@ import { mintPublicLink } from '../../lib/publicLink.ts'
 import { supabase } from '../../lib/supabase.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
+import { shareOrCopyLink } from '../../lib/shareLink.ts'
 import { parseDateOnly } from '../../lib/dates.ts'
 import type { InvoiceRecord } from '../../lib/queries.ts'
 import { goBackFrom, shortDate, useInvoiceScreen } from './useInvoiceScreen.ts'
@@ -191,12 +192,10 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
         userId: user.id,
         kind: 'invoice'
       })
-      try {
-        await navigator.clipboard.writeText(link.url)
-        toastSuccess('Share link copied', 'Send it however you want, text, email, anything.')
-      } catch {
-        toastSuccess('Share link ready', link.url)
-      }
+      await shareOrCopyLink(
+        { url: link.url, title: `Invoice for ${figures?.to.name || 'your project'}` },
+        { copied: 'Share link copied', hint: 'Send it however you want, text, email, anything.', ready: 'Share link ready' }
+      )
     } catch (e) {
       toastError("Couldn't mint share link", plainError(e, 'Try again.'))
     } finally {

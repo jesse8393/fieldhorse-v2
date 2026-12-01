@@ -63,6 +63,15 @@ export type WebMessage =
   | { type: 'push:register' }
   | { type: 'push:unregister' }
   | { type: 'file:save'; filename: string; mimeType: string; base64: string }
+  | { type: 'share'; url: string; title: string; text: string }
+
+/**
+ * What this build of the app can do beyond the first release, announced to
+ * the page before it loads. The web app ships on its own schedule, so it
+ * asks before it relies on one: an older app that cannot open the share
+ * sheet keeps the page's own copy to the clipboard.
+ */
+export const SHELL_FEATURES = ['share'] as const
 
 /** File types the page may hand over to save or share. */
 export const SAVE_TYPES: Record<string, { ext: string; uti: string }> = {
@@ -70,8 +79,31 @@ export const SAVE_TYPES: Record<string, { ext: string; uti: string }> = {
   'text/csv': { ext: 'csv', uti: 'public.comma-separated-values-text' },
 }
 
+const SHARE_URL_MAX = 2000
+const SHARE_TITLE_MAX = 200
+const SHARE_TEXT_MAX = 1000
+
+/** An optional line of text from the page: a string within its limit, or nothing. */
+function optionalLine(value: unknown, max: number): string | null {
+  if (value === undefined || value === null) return ''
+  if (typeof value !== 'string' || value.length > max) return null
+  return value.trim()
+}
+
+/** A link into the web app itself, the only kind the page may ask to share. */
+function isAppLink(value: unknown, appUrl: string): value is string {
+  if (typeof value !== 'string' || value.length > SHARE_URL_MAX) return false
+  try {
+    const link = new URL(value)
+    const app = new URL(appUrl)
+    return (link.protocol === 'https:' || link.protocol === 'http:') && link.origin === app.origin
+  } catch {
+    return false
+  }
+}
+
 /** A message from the page, or null for anything the app does not handle. */
-export function parseWebMessage(text: string): WebMessage | null {
+export function parseWebMessage(text: string, appUrl: string = WEB_APP_URL): WebMessage | null {
   let raw: unknown
   try {
     raw = JSON.parse(text)
@@ -86,7 +118,40 @@ export function parseWebMessage(text: string): WebMessage | null {
     if (!SAVE_TYPES[m.mimeType]) return null
     return { type: 'file:save', filename: m.filename, mimeType: m.mimeType, base64: m.base64 }
   }
+  if (m.type === 'share') {
+    if (!isAppLink(m.url, appUrl)) return null
+    const title = optionalLine(m.title, SHARE_TITLE_MAX)
+    const line = optionalLine(m.text, SHARE_TEXT_MAX)
+    if (title === null || line === null) return null
+    return { type: 'share', url: m.url, title, text: line || title }
+  }
   return null
+}
+
+/**
+ * What the phone's share sheet is given for a link. An iPhone takes the
+ * line and the link as two things, so Messages and Mail lay them out their
+ * own way. Android takes one message, so the link goes on its last line.
+ */
+export function shareContent(
+  message: Extract<WebMessage, { type: 'share' }>,
+  platform: 'ios' | 'android',
+): {
+  content: { url: string; message?: string } | { message: string; title?: string }
+  options: { subject?: string; dialogTitle?: string }
+} {
+  const { url, title, text } = message
+  if (platform === 'ios') {
+    return {
+      content: text ? { url, message: text } : { url },
+      options: title ? { subject: title } : {},
+    }
+  }
+  const body = text ? `${text}\n${url}` : url
+  return {
+    content: title ? { message: body, title } : { message: body },
+    options: title ? { dialogTitle: title } : {},
+  }
 }
 
 /** A file name the phone accepts: no folders, no reserved characters, the right extension. */
@@ -109,7 +174,12 @@ export function notificationPath(data: unknown): string | null {
 }
 
 /** What the app tells the page about itself before the page loads. */
-export type NativeInfo = { platform: 'ios' | 'android'; version: string }
+export type NativeInfo = {
+  platform: 'ios' | 'android'
+  version: string
+  /** See SHELL_FEATURES. */
+  features?: string[]
+}
 
 /** Runs before the page loads: tells it that it is inside the app. */
 export function bootstrapScript(info: NativeInfo): string {

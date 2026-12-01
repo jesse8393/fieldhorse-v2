@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
+  SHELL_FEATURES,
   bootstrapScript,
   deliverScript,
   notificationPath,
   parseWebMessage,
   routeNavigation,
   safeFileName,
+  shareContent,
 } from './shell'
 
 // The phone app shows the live web app in a WebView and adds the native
@@ -77,6 +79,62 @@ describe('parseWebMessage', () => {
     expect(parseWebMessage('{"type":"file:save","filename":"a.pdf","mimeType":"application/pdf"}')).toBeNull()
     expect(parseWebMessage('{"type":"file:save","filename":"a.exe","mimeType":"application/x-msdownload","base64":"AA=="}')).toBeNull()
     expect(parseWebMessage('"push:register"')).toBeNull()
+  })
+})
+
+// Share link on a quote, an invoice, a job's money and a partner invite
+// asks the phone for its share sheet. Only a link into the web app itself
+// is shared, so the page can never make the phone offer some other site.
+describe('share messages', () => {
+  const link = `${APP}/p/6Mig4kQ2`
+
+  it('reads a customer link with its title and the line that goes with it', () => {
+    expect(parseWebMessage(JSON.stringify({ type: 'share', url: link, title: 'Proposal for Jeff Roy' }), APP))
+      .toEqual({ type: 'share', url: link, title: 'Proposal for Jeff Roy', text: 'Proposal for Jeff Roy' })
+    expect(parseWebMessage(JSON.stringify({ type: 'share', url: link, title: 'Partner invite', text: 'Manage Roy driveway with me:' }), APP))
+      .toEqual({ type: 'share', url: link, title: 'Partner invite', text: 'Manage Roy driveway with me:' })
+    expect(parseWebMessage(JSON.stringify({ type: 'share', url: link }), APP))
+      .toEqual({ type: 'share', url: link, title: '', text: '' })
+  })
+
+  it('refuses a link to anywhere but the web app', () => {
+    expect(parseWebMessage(JSON.stringify({ type: 'share', url: 'https://evil.example/p/x', title: 'Invoice' }), APP)).toBeNull()
+    expect(parseWebMessage(JSON.stringify({ type: 'share', url: `${APP}.evil.example/p/x` }), APP)).toBeNull()
+    expect(parseWebMessage(JSON.stringify({ type: 'share', url: 'http://animated-kheer-db7c2c.netlify.app/p/x' }), APP)).toBeNull()
+    expect(parseWebMessage(JSON.stringify({ type: 'share', url: 'javascript:alert(1)' }), APP)).toBeNull()
+    expect(parseWebMessage(JSON.stringify({ type: 'share', url: '/p/x' }), APP)).toBeNull()
+    expect(parseWebMessage(JSON.stringify({ type: 'share', title: 'No link' }), APP)).toBeNull()
+    expect(parseWebMessage(JSON.stringify({ type: 'share', url: 42 }), APP)).toBeNull()
+  })
+
+  it('refuses a link, a title or a line too long to be one', () => {
+    expect(parseWebMessage(JSON.stringify({ type: 'share', url: `${APP}/p/${'a'.repeat(2100)}` }), APP)).toBeNull()
+    expect(parseWebMessage(JSON.stringify({ type: 'share', url: link, title: 'T'.repeat(201) }), APP)).toBeNull()
+    expect(parseWebMessage(JSON.stringify({ type: 'share', url: link, text: 't'.repeat(1001) }), APP)).toBeNull()
+    expect(parseWebMessage(JSON.stringify({ type: 'share', url: link, title: { toString: 1 } }), APP)).toBeNull()
+  })
+
+  it('gives the iPhone the line and the link as two things to share', () => {
+    expect(shareContent({ type: 'share', url: link, title: 'Proposal for Jeff Roy', text: 'Proposal for Jeff Roy' }, 'ios')).toEqual({
+      content: { url: link, message: 'Proposal for Jeff Roy' },
+      options: { subject: 'Proposal for Jeff Roy' },
+    })
+    expect(shareContent({ type: 'share', url: link, title: '', text: '' }, 'ios')).toEqual({ content: { url: link }, options: {} })
+  })
+
+  it('gives Android one message that ends with the link', () => {
+    expect(shareContent({ type: 'share', url: link, title: 'Proposal for Jeff Roy', text: 'Proposal for Jeff Roy' }, 'android')).toEqual({
+      content: { message: `Proposal for Jeff Roy\n${link}`, title: 'Proposal for Jeff Roy' },
+      options: { dialogTitle: 'Proposal for Jeff Roy' },
+    })
+    expect(shareContent({ type: 'share', url: link, title: '', text: '' }, 'android')).toEqual({ content: { message: link }, options: {} })
+  })
+
+  it('tells the page it can share, so an older app keeps the copy', () => {
+    expect(SHELL_FEATURES).toContain('share')
+    const win: Record<string, unknown> = {}
+    new Function('window', 'document', bootstrapScript({ platform: 'ios', version: '1.0.0', features: [...SHELL_FEATURES] }))(win, {})
+    expect((win.FieldhorseNative as { features: string[] }).features).toContain('share')
   })
 })
 

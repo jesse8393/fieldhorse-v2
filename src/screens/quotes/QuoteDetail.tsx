@@ -14,7 +14,8 @@
 // new record.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { isNativeShell, saveFileNatively } from '../../lib/nativeShell.ts'
+import { isNativeShell, saveFileNatively, shareNatively } from '../../lib/nativeShell.ts'
+import { copyLink } from '../../lib/shareLink.ts'
 import type { ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -274,13 +275,16 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
 
   const onShare = () => run('share', async () => {
     const url = await mintQuoteLink(quote, userId as string)
+    const title = `Proposal for ${client?.name || 'your project'}`
+    // Inside the phone app its own share sheet takes the link.
+    if (shareNatively({ url, title })) return
     // On an iPhone added to the home screen the share sheet is how a link
     // goes out, so offer it while the tap is still fresh. Cancellation
     // leaves the clipboard and lifecycle alone; refusal permits copying.
     let shared = false
     if (isIosStandalone() && typeof navigator.share === 'function') {
       try {
-        await navigator.share({ title: `Proposal for ${client?.name || 'your project'}`, url })
+        await navigator.share({ title, url })
         shared = true
       } catch (error) {
         if (error instanceof Error && error.name === 'AbortError') return
@@ -288,12 +292,7 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
       }
     }
     if (!shared) {
-      try {
-        await navigator.clipboard.writeText(url)
-        toastSuccess('Share link copied', 'Send via text, email, however you like.')
-      } catch {
-        toastSuccess('Share link ready', url)
-      }
+      await copyLink(url, { copied: 'Share link copied', hint: 'Send via text, email, however you like.', ready: 'Share link ready' })
     }
   }, "Couldn't make the share link")
 

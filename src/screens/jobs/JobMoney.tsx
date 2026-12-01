@@ -29,6 +29,7 @@ async function loadPdf(): Promise<any> {
   return import('../../lib/pdf.js')
 }
 import { toastSuccess, toastError } from '../../lib/toast.ts'
+import { shareOrCopyLink } from '../../lib/shareLink.ts'
 import { mintPublicLink } from '../../lib/publicLink.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { useArmedId } from '../../lib/secondTap.ts'
@@ -349,14 +350,12 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
         userId: user!.id,
         kind: 'invoice'
       })
-      try {
-        await navigator.clipboard.writeText(link.url)
-        toastSuccess('Share link copied', 'Send it however you want, text, email, anything.')
-      } catch {
-        // Clipboard write blocked (Safari permission), still show
-        // the link so the operator can touch and hold to copy.
-        toastSuccess('Share link ready', link.url)
-      }
+      // The phone app opens its share sheet; a browser copies, and offers
+      // a Copy link button when it refuses the copy (lib/shareLink.ts).
+      await shareOrCopyLink(
+        { url: link.url, title: `Invoice for ${contact.name || 'your project'}` },
+        { copied: 'Share link copied', hint: 'Send it however you want, text, email, anything.', ready: 'Share link ready' }
+      )
     } catch (e: any) {
       toastError("Couldn't mint share link", plainError(e, 'Try again.'))
     } finally {

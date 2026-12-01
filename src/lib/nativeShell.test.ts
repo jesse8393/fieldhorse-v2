@@ -9,10 +9,13 @@ type Listener = (event: { detail: unknown }) => void
 let listeners: Listener[]
 let posted: unknown[]
 
+const ORIGIN = 'https://app.fieldhorse.test'
+
 function fakeWindow(native?: Record<string, unknown>) {
   listeners = []
   posted = []
   const win: Record<string, unknown> = {
+    location: { origin: ORIGIN },
     addEventListener: (type: string, fn: Listener) => { if (type === 'fieldhorse-native') listeners.push(fn) },
     removeEventListener: (type: string, fn: Listener) => { listeners = listeners.filter((l) => l !== fn) },
   }
@@ -118,6 +121,56 @@ describe('nativeShell', () => {
     stop()
     answer({ type: 'navigate', path: '/later' })
     expect(seen).toEqual([{ type: 'navigate', path: '/jobs/abc' }])
+  })
+})
+
+// Share link on a quote, an invoice, a job's money and a partner invite:
+// the app opens the phone's share sheet. The app says whether it can
+// (mobile/lib/shell.ts SHELL_FEATURES), because the first release could not.
+describe('sharing a link through the app', () => {
+  const link = { url: `${ORIGIN}/p/6Mig4kQ2`, title: 'Proposal for Jeff Roy' }
+
+  it('asks an app that can share for its share sheet', async () => {
+    fakeWindow({ platform: 'ios', version: '1.1.0', features: ['share'] })
+    const shell = await load()
+    expect(shell.nativeCan('share')).toBe(true)
+    expect(shell.shareNatively(link)).toBe(true)
+    expect(posted).toEqual([{ type: 'share', url: link.url, title: 'Proposal for Jeff Roy' }])
+  })
+
+  it('sends the line that goes with the link when there is one', async () => {
+    fakeWindow({ platform: 'android', version: '1.1.0', features: ['share'] })
+    const shell = await load()
+    expect(shell.shareNatively({ url: link.url, title: 'Partner invite', text: 'Manage Roy driveway with me:' })).toBe(true)
+    expect(posted).toEqual([{ type: 'share', url: link.url, title: 'Partner invite', text: 'Manage Roy driveway with me:' }])
+  })
+
+  it('leaves an older app that cannot share alone, so the page copies instead', async () => {
+    fakeWindow({ platform: 'ios', version: '1.0.0' })
+    const shell = await load()
+    expect(shell.nativeCan('share')).toBe(false)
+    expect(shell.shareNatively(link)).toBe(false)
+    expect(posted).toEqual([])
+  })
+
+  it('never asks the app to share a link to another site, which it would refuse', async () => {
+    fakeWindow({ platform: 'ios', version: '1.1.0', features: ['share'] })
+    const shell = await load()
+    expect(shell.shareNatively({ url: 'https://evil.example/p/x' })).toBe(false)
+    expect(shell.shareNatively({ url: 'not a link' })).toBe(false)
+    expect(posted).toEqual([])
+  })
+
+  it('does nothing in a plain browser', async () => {
+    const shell = await load()
+    expect(shell.nativeCan('share')).toBe(false)
+    expect(shell.shareNatively(link)).toBe(false)
+  })
+
+  it('ignores a malformed list of what the app can do', async () => {
+    fakeWindow({ platform: 'ios', version: '1.1.0', features: 'share' })
+    const shell = await load()
+    expect(shell.nativeCan('share')).toBe(false)
   })
 })
 
