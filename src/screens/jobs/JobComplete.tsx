@@ -65,8 +65,10 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
   const [totals, setTotals] = useState({ paid: 0, photoCount: 0, approvedCO: 0 })
   const [warrantyStart, setWarrantyStart] = useState(todayYmd())
   const [warrantyMonths, setWarrantyMonths] = useState('12')
-  const [signoffMethod, setSignoffMethod] = useState('verbal')
-  const [signoffName, setSignoffName] = useState(contact.name || '')
+  // No sign off until the owner says how the customer approved: a default
+  // recorded "signed off (verbal)" for jobs nobody approved (flows-ops-24).
+  const [signoffMethod, setSignoffMethod] = useState('')
+  const [signoffName, setSignoffName] = useState('')
   // The closing note stays on the device until the closeout is saved, so a
   // reload keeps it (D23). It starts from the closeout on file, once read.
   // When the closeout could not be read, the note on file is not known, so
@@ -101,8 +103,10 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
       if (row) {
         setWarrantyStart(row.warranty_start_date || todayYmd())
         setWarrantyMonths(String(row.warranty_months ?? 12))
-        setSignoffMethod(row.signoff_method || 'verbal')
-        setSignoffName(row.signoff_name || '')
+        // A record with no name on it was closed without a sign off.
+        const signed = !!String(row.signoff_name || '').trim()
+        setSignoffMethod(signed ? row.signoff_method || '' : '')
+        setSignoffName(signed ? String(row.signoff_name) : '')
       }
       setLoading(false)
     }).catch(() => { if (alive) setLoading(false) })
@@ -116,9 +120,11 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
 
   async function save() {
     if (saving || loading) return
-    if (signoffMethod === 'signature_typed' && !signoffName.trim()) {
+    if (signoffMethod && !signoffName.trim()) {
       hapticError()
-      setError('A typed signature needs the customer name.')
+      setError(signoffMethod === 'signature_typed'
+        ? 'A typed signature needs the customer name.'
+        : 'Add who approved it, or tap the method again if nobody signed off.')
       return
     }
     setSaving(true)
@@ -131,13 +137,13 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
           warranty_start_date: warrantyStart || null,
           warranty_months: Number(warrantyMonths) || 0,
           signoff_method: signoffMethod,
-          signoff_name: signoffName,
+          signoff_name: signoffMethod ? signoffName : '',
           notes
         }
       })
       hapticSuccess()
       closing.done()
-      toastSuccess(onFile ? 'Closeout updated' : 'Job marked complete', signoffName ? `Signed off by ${signoffName.trim()}` : 'Closeout recorded')
+      toastSuccess(onFile ? 'Closeout updated' : 'Job marked complete', signoffMethod && signoffName.trim() ? `Signed off by ${signoffName.trim()}` : 'No customer sign off recorded')
       await data.fetchAll()
       goBack()
     } catch (e) {
@@ -291,7 +297,7 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
       <p className="fhja-lede">
         {onFile
           ? `The record for ${contact.name || 'this job'}. Correct it here, or reopen the job to put it back on the board.`
-          : `Closes ${contact.name || 'this job'} with the warranty and the customer's approval on record.`}
+          : `Closes ${contact.name || 'this job'} and records the warranty and any customer approval.`}
       </p>
       <dl className="fhja-facts">
         <Fact label="Contract" value={money(contractTotal)} />
@@ -300,19 +306,37 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
           ? <Fact label="Balance" value={money(balance)} owed />
           : <Fact label="Photos" value={String(totals.photoCount)} />}
       </dl>
+      {balance > 0 && (
+        <p className="fhja-owed">{`${money(balance)} is still owed. Marking the job complete does not mark it paid.`}</p>
+      )}
       <Choices label="Warranty" options={WARRANTIES} value={warrantyMonths} onChange={(v) => setWarrantyMonths(v || warrantyMonths)} />
       {Number(warrantyMonths) > 0 && (
         <Field label="Warranty starts" type="date" value={warrantyStart} onChange={(e) => setWarrantyStart(e.target.value)} />
       )}
-      <Choices label="Customer approval" options={SIGNOFFS} value={signoffMethod} onChange={(v) => setSignoffMethod(v || signoffMethod)} />
-      <Field
-        label={signoffMethod === 'signature_typed' ? 'Customer name, as signed' : 'Approved by'}
-        value={signoffName}
-        autoComplete="off"
-        placeholder={contact.name || 'Customer name'}
-        error={error && signoffMethod === 'signature_typed' && !signoffName.trim() ? error : undefined}
-        onChange={(e) => { setSignoffName(e.target.value); setError(undefined) }}
+      {/* None pressed means no sign off. A tap on how the customer
+          approved fills in the customer, a tap on it again clears it. */}
+      <Choices
+        label="Customer approval"
+        options={SIGNOFFS}
+        value={signoffMethod}
+        onChange={(v) => {
+          setSignoffMethod(v)
+          setError(undefined)
+          if (v && !signoffName.trim()) setSignoffName(contact.name || '')
+        }}
       />
+      {signoffMethod ? (
+        <Field
+          label={signoffMethod === 'signature_typed' ? 'Customer name, as signed' : 'Approved by'}
+          value={signoffName}
+          autoComplete="off"
+          placeholder={contact.name || 'Customer name'}
+          error={error && !signoffName.trim() ? error : undefined}
+          onChange={(e) => { setSignoffName(e.target.value); setError(undefined) }}
+        />
+      ) : (
+        <p className="fhja-hint">No customer sign off recorded. Tap how they approved, if they did.</p>
+      )}
       {closing.restored && <DraftRestored onDiscard={closing.discard} />}
       <Field label="Closing note" multiline rows={3} value={notes} placeholder="Punch list done, keys handed over" onChange={(e) => closing.set('notes', e.target.value)} />
       {onFile && (

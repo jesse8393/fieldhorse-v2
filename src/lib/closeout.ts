@@ -142,9 +142,11 @@ export async function saveCloseout({ userId, contact, payload, advanceStage = tr
   // Best-effort activity note, surfaces on the Activity tab without
   // needing a dedicated event composer.
   try {
+    // A sign off has a name; with none, nobody approved on record, and the
+    // method the table requires is not a fact about the customer (flows-ops-24).
     const signLine = row.signoff_name
       ? `${row.signoff_name} signed off (${row.signoff_method.replace('_', ' ')})`
-      : `Closed (${row.signoff_method.replace('_', ' ')})`
+      : 'Closed, no customer sign off recorded'
     await supabase.from('fh_notes').insert({
       user_id: userId,
       contact_id: contact.id,

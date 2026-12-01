@@ -2201,14 +2201,19 @@ export async function generateCertificate({
     in_person: 'In person walkthrough',
     signature_typed: 'Typed signature'
   })[closeout.signoff_method] || 'Verbal confirmation'
+  // A closeout with no name on it was closed without a customer sign off:
+  // the certificate says so instead of naming the customer (flows-ops-24).
+  const signedBy = String(closeout.signoff_name || '').trim()
   cursor = drawCertSection(doc, {
     margin, pageWidth, pageHeight, paintPage, y: cursor,
     label: 'Customer approval',
-    rows: [
-      { k: 'Signed by', v: closeout.signoff_name || contact.name || '' },
-      { k: 'Method', v: methodLabel },
-      { k: 'Signed on', v: closeout.signoff_at ? formatDocDate(closeout.signoff_at) : formatDocDate(closedAt) }
-    ]
+    rows: signedBy
+      ? [
+          { k: 'Signed by', v: signedBy },
+          { k: 'Method', v: methodLabel },
+          { k: 'Signed on', v: closeout.signoff_at ? formatDocDate(closeout.signoff_at) : formatDocDate(closedAt) }
+        ]
+      : [{ k: 'Sign off', v: 'Not recorded' }]
   })
 
   if (closeout.notes && String(closeout.notes).trim()) {

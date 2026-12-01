@@ -9,6 +9,7 @@
 // customers have contract money left, three have a sent invoice unpaid.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
+import { contrastOf } from './helpers/contrast.ts'
 
 test.use({ timezoneId: 'America/Chicago' })
 
@@ -292,5 +293,68 @@ test.describe('a statement lists the invoices it covers', () => {
     await expect(row.getByText(/overdue/)).toHaveCount(0)
     // Only the sent final is listed; the paid deposit is not.
     await expect(page.getByRole('list', { name: 'Open invoices' }).getByRole('link')).toHaveCount(1)
+  })
+})
+
+/* ---------------- flows-ops-24 ---------------- */
+
+function restWrites(page: Page) {
+  const writes: { method: string; url: string; body: any }[] = []
+  page.on('request', (req) => {
+    if (req.method() !== 'GET' && req.method() !== 'HEAD' && req.url().includes('/rest/v1/')) {
+      let body: any = null
+      try { body = req.postDataJSON() } catch { /* none */ }
+      writes.push({ method: req.method(), url: req.url(), body })
+    }
+  })
+  return writes
+}
+
+test.describe('Mark complete records only the sign off that happened', () => {
+  test('with nothing chosen it records no sign off and says the money is still owed', async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize({ width: 390, height: 844 })
+    const writes = restWrites(page)
+    await open(context, page, '/jobs/c-tuttle/complete')
+    await expect(page.getByText('Mark this job complete', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
+    const approval = page.getByRole('group', { name: 'Customer approval' })
+    await expect(approval.getByRole('button')).toHaveCount(5)
+    await expect(approval.locator('[aria-pressed="true"]')).toHaveCount(0)
+    await expect(page.getByLabel('Approved by')).toHaveCount(0)
+    await expect(page.getByText('$9,030.00 is still owed. Marking the job complete does not mark it paid.', { exact: true })).toBeVisible()
+
+    await page.getByRole('button', { name: 'Mark complete', exact: true }).click()
+    await expect.poll(() => writes.some((w) => w.method === 'POST' && w.url.includes('/fh_closeouts'))).toBe(true)
+    const closeout = writes.find((w) => w.method === 'POST' && w.url.includes('/fh_closeouts'))
+    expect(closeout?.body?.signoff_name ?? null).toBeNull()
+    await expect.poll(() => writes.some((w) => w.method === 'POST' && w.url.includes('/fh_notes'))).toBe(true)
+    const note = writes.find((w) => w.method === 'POST' && w.url.includes('/fh_notes'))
+    expect(String(note?.body?.text)).not.toMatch(/signed off|verbal/i)
+    expect(String(note?.body?.text)).toMatch(/no customer sign off recorded/i)
+  })
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`the money still owed and the sign off hint read clearly in ${mode}`, async ({ context, page }) => {
+      await open(context, page, '/jobs/c-tuttle/complete', auditTables(), mode)
+      const owed = page.locator('.fhja-owed')
+      await expect(owed).toBeVisible({ timeout: 30_000 })
+      await expect.poll(() => contrastOf(owed)).toBeGreaterThanOrEqual(4.5)
+      await expect.poll(() => contrastOf(page.locator('.fhja-hint'))).toBeGreaterThanOrEqual(4.5)
+    })
+  }
+
+  test('one tap on how they approved fills in the customer and records it', async ({ context, page }) => {
+    const writes = restWrites(page)
+    await open(context, page, '/jobs/c-tuttle/complete')
+    const approval = page.getByRole('group', { name: 'Customer approval' })
+    await approval.getByRole('button', { name: 'Verbal', exact: true }).click({ timeout: 30_000 })
+    await expect(approval.getByRole('button', { name: 'Verbal', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByLabel('Approved by')).toHaveValue('Graham and Lena Tuttle')
+
+    await page.getByRole('button', { name: 'Mark complete', exact: true }).click()
+    await expect.poll(() => writes.some((w) => w.method === 'POST' && w.url.includes('/fh_notes'))).toBe(true)
+    const closeout = writes.find((w) => w.method === 'POST' && w.url.includes('/fh_closeouts'))
+    expect(closeout?.body).toMatchObject({ signoff_method: 'verbal', signoff_name: 'Graham and Lena Tuttle' })
+    const note = writes.find((w) => w.method === 'POST' && w.url.includes('/fh_notes'))
+    expect(String(note?.body?.text)).toBe('Graham and Lena Tuttle signed off (verbal)')
   })
 })

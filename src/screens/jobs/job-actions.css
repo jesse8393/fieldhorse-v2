@@ -99,6 +99,24 @@
   }
 }
 
+/* Money still owed when the job closes, under the facts. */
+.fhja-owed {
+  margin: -8px 0 16px;
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--fh-danger-ink);
+}
+
+/* No customer sign off chosen yet, under the approval choices. */
+.fhja-hint {
+  margin: 0 0 12px;
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--fh-ink-2);
+}
+
 /* ---- Recent partners: one tap fills the form ---- */
 .fhja-recent {
   display: grid;
