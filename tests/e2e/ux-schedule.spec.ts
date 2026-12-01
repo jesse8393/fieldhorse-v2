@@ -4,6 +4,8 @@
 // themselves, as the database would, and can hold, fail or slow it.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { signIn, type SignInOptions } from './helpers/signIn.ts'
+import { textSize } from './helpers/bigText.ts'
+import { nothingRunsOffTheSide } from './helpers/overflow.ts'
 import { USER } from '../../scripts/qa-mock.mjs'
 
 test.use({ timezoneId: 'America/Chicago' })
@@ -47,19 +49,22 @@ type Feed = {
   deletes: string[]
   inserts: unknown[]
   deleteDelayMs: number
+  /** Answer a delete with a server error. */
+  deleteFail: boolean
 }
 
 // Answers the Schedule's range read from `feed.rows` the way the database
 // does (a visit that starts in the range, or started before it and is
 // still running), and answers a delete or an insert so the rows change.
 async function feedSchedule(context: BrowserContext, rows: Visit[] = VISITS): Promise<Feed> {
-  const feed: Feed = { rows: rows.slice(), hold: null, fail: false, delayMs: 0, reads: [], deletes: [], inserts: [], deleteDelayMs: 0 }
+  const feed: Feed = { rows: rows.slice(), hold: null, fail: false, delayMs: 0, reads: [], deletes: [], inserts: [], deleteDelayMs: 0, deleteFail: false }
   await context.route('**/rest/v1/fh_schedule*', async (route) => {
     const request = route.request()
     const url = new URL(request.url())
     if (request.method() === 'DELETE') {
       feed.deletes.push(decodeURIComponent(url.search))
       if (feed.deleteDelayMs) await new Promise((r) => setTimeout(r, feed.deleteDelayMs))
+      if (feed.deleteFail) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'upstream request timeout' }) }).catch(() => {})
       const id = (url.searchParams.get('id') || '').replace(/^eq\./, '')
       const series = (url.searchParams.get('recurring') || '').replace(/^eq\./, '')
       const gone = feed.rows.filter((r) => (id && r.id === id) || (series && r.recurring === series))
@@ -342,6 +347,81 @@ test.describe('craft-phone-12: the day list lines up', () => {
   }
 })
 
+test.describe('craft-phone-12: the times hold at a bigger text size', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone Schedule')
+
+  // Chrome on Android applies the system font size as text-size-adjust:
+  // the text grows and the lengths stay put. A time that cannot fit its
+  // column must wrap, never run off the left edge of the screen.
+  test('at 150 percent text every time is whole and the names still line up', async ({ context, page }) => {
+    await textSize(context, 150)
+    await openPhone(context, page, { width: 360, height: 780 })
+    await expect(dayList(page).locator('li')).toHaveCount(3)
+    const measured = await dayList(page).evaluate((list) => {
+      const rail = list.getBoundingClientRect().left + parseFloat(getComputedStyle(list, '::before').left)
+      const boxes = (test: (text: string) => boolean) => {
+        const out: { text: string; left: number; right: number }[] = []
+        const walker = document.createTreeWalker(list, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const text = (node.textContent || '').trim()
+          if (!text || !test(text)) continue
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          for (const box of Array.from(range.getClientRects())) out.push({ text, left: box.left, right: box.right })
+        }
+        return out
+      }
+      return {
+        rail,
+        listLeft: list.getBoundingClientRect().left,
+        times: boxes((text) => /^\d{1,2}:\d{2}/.test(text)),
+        names: boxes((text) => ['Plumbing Bellevue', 'Harold Wickham', 'Walk the lot'].includes(text))
+      }
+    })
+    const at = JSON.stringify(measured)
+    expect(measured.times.length, at).toBeGreaterThanOrEqual(6)
+    for (const time of measured.times) {
+      expect(time.left, at).toBeGreaterThanOrEqual(measured.listLeft - 0.5)
+      expect(measured.rail - time.right, at).toBeGreaterThanOrEqual(4)
+    }
+    expect(new Set(measured.names.map((name) => Math.round(name.left))).size, at).toBe(1)
+    expect(measured.names[0].left - measured.rail, at).toBeGreaterThanOrEqual(8)
+    await nothingRunsOffTheSide(page, 'the day list at 150 percent text')
+  })
+
+  test('at 150 percent text the title, the week and the month keep their words apart', async ({ context, page }) => {
+    await textSize(context, 150)
+    await openPhone(context, page, { width: 360, height: 780 })
+    await expect(dayList(page).locator('li')).toHaveCount(3)
+    // The title never runs under New event: the button moves below it.
+    const head = await page.evaluate(() => {
+      const box = (el: Element) => { const b = el.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom } }
+      const title = document.createRange()
+      title.selectNodeContents(document.querySelector('#fh-main h1')!)
+      return { title: box(title as unknown as Element), button: box(document.querySelector('.fhs-screen-head .fhc-btn')!) }
+    })
+    const apart = head.title.right <= head.button.left + 0.5 || head.title.bottom <= head.button.top + 0.5 || head.button.bottom <= head.title.top + 0.5
+    expect(apart, JSON.stringify(head)).toBe(true)
+    // Words inside a cell stay inside it, and do not sit on each other.
+    const inside = (selector: string) => page.evaluate((sel) => Array.from(document.querySelectorAll(sel)).flatMap((cell) => {
+      const frame = cell.getBoundingClientRect()
+      const parts = Array.from(cell.children).filter((el) => (el.textContent || '').trim()).map((el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect() })
+      const out: string[] = []
+      parts.forEach((part, i) => {
+        if (part.top < frame.top - 1 || part.bottom > frame.bottom + 1) out.push(`${(cell.textContent || '').trim()}: text outside its cell`)
+        if (i > 0 && part.top < parts[i - 1].bottom - 4) out.push(`${(cell.textContent || '').trim()}: lines overlap`)
+      })
+      return out
+    }), selector)
+    expect(await inside('.fhev-week-strip .dispatch-day')).toEqual([])
+    await nothingRunsOffTheSide(page, 'the day view at 150 percent text')
+    await page.getByRole('tab', { name: 'Month', exact: true }).click()
+    await expect(page.locator('.fh-month__cell')).toHaveCount(42)
+    expect(await inside('.fh-month__cell')).toEqual([])
+    await nothingRunsOffTheSide(page, 'the month at 150 percent text')
+  })
+})
+
 /** The space a list has: from under the header to the top of the dock. */
 async function frame(page: Page) {
   return page.evaluate(() => ({
@@ -609,6 +689,23 @@ test.describe('states-18: deleting a visit', () => {
     expect(feed.inserts[0]).toMatchObject({ id: 's-1', title: 'Pour driveway, crew A', contact_id: 'c-job1', start_at: at(1, 7) })
     await expect(dayList(page).locator('li')).toHaveCount(3)
     await expect(dayList(page).getByText('Pour driveway, crew A')).toBeVisible()
+  })
+
+  test('a delete that fails gives the button back and says so in plain words', async ({ context, page }) => {
+    const feed = await openPhone(context, page)
+    await dayList(page).getByRole('button', { name: /Pour driveway, crew A/ }).click()
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Pour driveway, crew A')
+    feed.deleteFail = true
+    await page.getByRole('button', { name: 'Delete event', exact: true }).click()
+    await page.waitForTimeout(600)
+    await page.getByRole('button', { name: 'Tap again to delete', exact: true }).click()
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: "Couldn't delete" })).toBeVisible()
+    await expect(page.getByText('upstream request timeout')).toHaveCount(0)
+    // Still on the visit, with Delete and Save usable again.
+    await expect(page).toHaveURL(/\/schedule\/s-1\/edit$/)
+    await expect(page.locator('.fhev-danger [aria-busy="true"]')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Delete event', exact: true })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeEnabled()
   })
 
   test('a whole series deletes from its own control, which says how many', async ({ context, page }) => {

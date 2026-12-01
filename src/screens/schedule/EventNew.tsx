@@ -277,30 +277,32 @@ function EventForm({ event }: { event: EventRow | null }) {
   async function remove(what: 'event' | 'series') {
     if (!event || deleting || saving) return
     setDeleting(what)
-    const request = supabase.from('fh_schedule').delete()
-    // Matched by id or series only: RLS scopes the company, and asking
-    // for the rows back turns a delete of nothing into a visible failure.
-    const { data: removed, error } = await (what === 'series' && seriesId ? request.eq('recurring', seriesId) : request.eq('id', event.id)).select('*')
-    if (error) { setDeleting(null); toastError("Couldn't delete", plainError(error, 'Try again.')); return }
-    if (!removed?.length) {
+    try {
+      const request = supabase.from('fh_schedule').delete()
+      // Matched by id or series only: RLS scopes the company, and asking
+      // for the rows back turns a delete of nothing into a visible failure.
+      const { data: removed, error } = await (what === 'series' && seriesId ? request.eq('recurring', seriesId) : request.eq('id', event.id)).select('*')
+      if (error) throw error
+      if (!removed?.length) throw new Error(what === 'series' ? 'This series was not removed. Refresh and try again.' : 'This event was not removed. Refresh and try again.')
+      form.done()
+      for (const row of removed) dropScheduleEvent(queryClient, row.id)
+      hapticMedium()
+      const n = removed.length
+      toastUndo(what === 'series' ? `Series deleted, ${n} ${countNoun(n, 'visit')}` : 'Event deleted', {
+        description: event.title || 'Tap Undo to restore',
+        onUndo: async () => {
+          const { error: undoError } = await supabase.from('fh_schedule').insert(removed)
+          if (undoError) { toastError("Couldn't undo", plainError(undoError, 'Try again.')); return }
+          invalidateSchedule()
+          toastSuccess('Restored', event.title || '')
+        }
+      })
+      goBack()
+    } catch (e) {
+      // The button comes back, with the reason.
       setDeleting(null)
-      toastError("Couldn't delete", what === 'series' ? 'This series was not removed. Refresh and try again.' : 'This event was not removed. Refresh and try again.')
-      return
+      toastError("Couldn't delete", plainError(e, 'Try again.'))
     }
-    form.done()
-    for (const row of removed) dropScheduleEvent(queryClient, row.id)
-    hapticMedium()
-    const n = removed.length
-    toastUndo(what === 'series' ? `Series deleted, ${n} ${countNoun(n, 'visit')}` : 'Event deleted', {
-      description: event.title || 'Tap Undo to restore',
-      onUndo: async () => {
-        const { error: undoError } = await supabase.from('fh_schedule').insert(removed)
-        if (undoError) { toastError("Couldn't undo", plainError(undoError, 'Try again.')); return }
-        invalidateSchedule()
-        toastSuccess('Restored', event.title || '')
-      }
-    })
-    goBack()
   }
 
   // A visit linked to a job is named after the job until a title is typed.

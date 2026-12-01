@@ -2394,7 +2394,7 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
 .fh-weatherbar--poor .fh-weatherbar__dot { background: var(--alert-red); color: var(--alert-red); }
 
 /* The day list. Its timeline line runs down the gap between the time
-   column (64 px, schedule-event.css) and the text, 12 px clear of both,
+   column (72 px, schedule-event.css) and the text, 12 px clear of both,
    so it never crosses a letter (craft-phone-12). */
 .fh-timeline {
   list-style: none;
@@ -2407,7 +2407,7 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   position: absolute;
   top: 12px;
   bottom: 12px;
-  left: 76px;
+  left: 84px;
   width: 1px;
   background: var(--fh-hairline);
 }
@@ -2539,7 +2539,7 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   align-items: flex-start;
   justify-content: space-between;
   min-width: 0;
-  height: 52px;
+  min-height: 52px;
   padding: 4px;
   background: var(--surface-2);
   border: 1px solid transparent;

@@ -74,14 +74,18 @@
    then the list. Nothing above the list changes height when data lands
    (states-15). ---- */
 .fhev-head { padding: 8px var(--fh-gutter) 0; }
-.fhev-head__text { flex: 1; min-width: 0; }
+/* The title takes the room New event leaves. When a bigger text size
+   leaves the word Schedule no room, the button moves under it. */
+.v3-screen--schedule .fhs-screen-head > .fhev-head__text { flex: 1 1 0; min-width: min-content; }
 .v3-screen--schedule .fhs-screen-head h1 { margin: 0; font-family: var(--font-display); font-size: 30px; line-height: 30px; letter-spacing: 0; color: var(--fh-ink); }
-/* One line always, so the count arriving never pushes the week down. */
-.fhev-head__meta { margin: 0; min-height: 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: var(--fh-font-body); font-size: 13px; line-height: 16px; font-weight: 500; color: var(--fh-ink-2); font-variant-numeric: tabular-nums; }
+/* The line is there before the count is, so the count arriving does not
+   push the week down. It wraps rather than cuts off when a narrow phone
+   or a bigger text size leaves it no room. */
+.fhev-head__meta { margin: 0; min-height: 16px; font-family: var(--fh-font-body); font-size: 13px; line-height: 16px; font-weight: 500; color: var(--fh-ink-2); font-variant-numeric: tabular-nums; }
 
 /* The week: seven cells of one height, with room held for the day's high. */
 .dispatch-strip.fhev-week-strip { display: grid; grid-template-columns: repeat(7, minmax(44px, 1fr)); gap: 4px; margin: 8px 0 0; padding: 0 16px; overflow-x: auto; }
-.fhev-week-strip .dispatch-day { width: 100%; min-width: 0; height: 60px; padding: 4px 0; gap: 0; justify-content: center; }
+.fhev-week-strip .dispatch-day { width: 100%; min-width: 0; min-height: 60px; padding: 4px 0; gap: 0; justify-content: center; }
 .fhev-week-strip .dispatch-day__dow { line-height: 14px; }
 .fhev-week-strip .dispatch-day__num { line-height: 24px; }
 .dispatch-day__temp { display: inline-flex; align-items: center; gap: 4px; min-height: 14px; font-family: var(--fh-font-body); font-size: 12px; line-height: 14px; font-weight: 600; color: var(--fh-ink-3); font-variant-numeric: tabular-nums; }
@@ -109,7 +113,7 @@
 .fhev-list--month .fh-data-error { margin-bottom: 8px; }
 .fhev-none { margin: 0; padding: 24px 0; text-align: center; font-family: var(--fh-font-body); font-size: 14px; line-height: 20px; color: var(--fh-ink-2); }
 .fhev-none strong { color: var(--fh-ink); }
-.fhev-skel__row { display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: 12px; min-height: 64px; padding: 12px 0; }
+.fhev-skel__row { display: grid; grid-template-columns: 72px minmax(0, 1fr); column-gap: 12px; min-height: 64px; padding: 12px 0; }
 .fhev-skel__row + .fhev-skel__row { border-top: 1px solid var(--fh-hairline); }
 .fhev-skel__time { display: grid; justify-items: end; align-content: start; gap: 8px; padding-top: 4px; }
 .fhev-skel__body { display: grid; align-content: start; gap: 8px; padding: 4px 0 0 12px; }
@@ -164,13 +168,15 @@
    craft-phone-12). One tap target: the time, who, what and where, and the
    status. The time column has one width and right aligned tabular
    figures, so a 7:00 am row and a 12:30 pm row start their text at the
-   same edge, 24 px from the times. The end time is written after the
-   text for a screen reader and drawn under the start time. ---- */
+   same edge, 24 px from the times. 72 px holds "12:30 pm" on one line;
+   at a bigger system text size a time wraps onto two lines instead of
+   running into the names. The end time is written after the text for a
+   screen reader and drawn under the start time. ---- */
 .fhev-visit { min-width: 0; }
 .fhev-visit + .fhev-visit { border-top: 1px solid var(--fh-hairline); }
 .fhev-visit__main {
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
+  grid-template-columns: 72px minmax(0, 1fr);
   grid-template-areas: "start body" "end body";
   grid-template-rows: auto 1fr;
   column-gap: 12px;
@@ -191,7 +197,7 @@
 .fhev-visit__main.is-interactive:active { background: color-mix(in srgb, var(--fh-ink) 8%, transparent); }
 .fhev-visit__main.is-interactive:focus-visible { outline: 2px solid var(--fh-focus); outline-offset: 2px; border-radius: 12px; }
 .fhev-visit__start,
-.fhev-visit__end { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fhev-visit__end { text-align: right; font-variant-numeric: tabular-nums; }
 .fhev-visit__start { grid-area: start; font-size: 15px; line-height: 22px; font-weight: 600; }
 .fhev-visit__end { grid-area: end; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--fh-ink-3); }
 .fhev-visit__body { grid-area: body; display: grid; align-content: start; min-width: 0; padding-left: 12px; overflow-wrap: anywhere; }

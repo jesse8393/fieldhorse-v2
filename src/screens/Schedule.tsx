@@ -377,8 +377,9 @@ export default function Schedule() {
               >
                 <span className="dispatch-day__dow">{dayName}</span>
                 <span className="dispatch-day__num">{dayNum}</span>
+                {/* A space holds the line until the forecast lands, at any text size. */}
                 <span className="dispatch-day__temp">
-                  {forecastFor && forecastFor.high != null && <>{Math.round(forecastFor.high)}°</>}
+                  {forecastFor && forecastFor.high != null ? <>{Math.round(forecastFor.high)}°</> : '\u00a0'}
                   {rainLikely && !isToday && <span className="dispatch-day__pip" />}
                 </span>
               </button>
