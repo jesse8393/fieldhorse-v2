@@ -209,6 +209,14 @@ async function setThemeMode(context: BrowserContext, mode: 'day' | 'night') {
   }, mode)
 }
 
+// The card that replaces the page when the link itself is dead. It is
+// headed by a sentence ("This link is no longer available.") since the UI
+// and UX audit (nav-copy-m5); it used to carry the one word label
+// "Unavailable", which these checks looked for.
+function deadLinkCard(page: Page) {
+  return page.getByRole('heading', { level: 1, name: /^This link/ })
+}
+
 async function openPortal(page: Page) {
   await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
@@ -886,7 +894,7 @@ test('a 409 from the approve endpoint shows the quote as it is now', async ({ pa
   await expect.poll(() => spies.approve.length).toBe(1)
   await expect(page.getByText('Approved', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Approve this quote' })).toHaveCount(0)
-  await expect(page.getByText('Unavailable')).toHaveCount(0)
+  await expect(deadLinkCard(page)).toHaveCount(0)
   expect(spies.stray).toEqual([])
 })
 
@@ -902,7 +910,7 @@ test('a 410 from the approve endpoint shows the reason and keeps the page', asyn
   expect(spies.approve).toHaveLength(1)
   // The quote stays on the page; no error card replaces it.
   await expect(page.getByRole('heading', { level: 1, name: 'Hi Marco, your quote is ready.' })).toBeVisible()
-  await expect(page.getByText('Unavailable')).toHaveCount(0)
+  await expect(deadLinkCard(page)).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Total' }).getByText('$18,458.00', { exact: true })).toBeVisible()
 })
 
@@ -948,7 +956,7 @@ test('a failed read before approving posts nothing and keeps the quote on the pa
   expect(spies.approve).toHaveLength(0)
   await expect(page.getByRole('heading', { level: 1, name: 'Hi Marco, your quote is ready.' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Total' }).getByText('$18,458.00', { exact: true })).toBeVisible()
-  await expect(page.getByText('Unavailable')).toHaveCount(0)
+  await expect(deadLinkCard(page)).toHaveCount(0)
 
   // Back up: the next tap checks again and approves.
   spies.setLinkFailure(null)
@@ -985,7 +993,7 @@ test('a link revoked, expired or removed while the page is open says why when Ap
   expect(spies.approve).toHaveLength(0)
   await expect(page.getByRole('heading', { level: 1, name: 'Hi Marco, your quote is ready.' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Total' }).getByText('$18,458.00', { exact: true })).toBeVisible()
-  await expect(page.getByText('Unavailable')).toHaveCount(0)
+  await expect(deadLinkCard(page)).toHaveCount(0)
   // A refused link takes no question either, so none is offered.
   await expect(page.getByText('Stamped ashlar pattern', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /Ask about this/ })).toHaveCount(0)
@@ -1084,7 +1092,7 @@ test('after a question is sent, Ask about this stays gone even when the page can
   await expect(page.getByText('Your feedback is with the contractor.')).toBeVisible()
   await expect(page.getByRole('button', { name: /Ask about this/ })).toHaveCount(0)
   await expect(page.getByText('Stamped ashlar pattern', { exact: true })).toBeVisible()
-  await expect(page.getByText('Unavailable')).toHaveCount(0)
+  await expect(deadLinkCard(page)).toHaveCount(0)
   await expect(page.getByRole('heading', { level: 1, name: 'Hi Marco, your quote is ready.' })).toBeVisible()
   expect(spies.requestChanges).toHaveLength(1)
   expect(spies.stray).toEqual([])
@@ -1172,7 +1180,7 @@ test('a question sent after the link was revoked says so and leaves no Ask butto
   // The quote stays on the page to read.
   await expect(page.getByRole('heading', { level: 1, name: 'Hi Marco, your quote is ready.' })).toBeVisible()
   await expect(page.getByText('Stamped ashlar pattern', { exact: true })).toBeVisible()
-  await expect(page.getByText('Unavailable')).toHaveCount(0)
+  await expect(deadLinkCard(page)).toHaveCount(0)
   expect(spies.requestChanges).toHaveLength(1)
   expect(spies.approve).toHaveLength(0)
   expect(spies.stray).toEqual([])
@@ -1315,7 +1323,7 @@ test('a failed reload after approval keeps the thank you, not an error', async (
 
   await expect.poll(() => spies.approve.length).toBe(1)
   await expect(page.getByText('Thanks, Marco.')).toBeVisible()
-  await expect(page.getByText('Unavailable')).toHaveCount(0)
+  await expect(deadLinkCard(page)).toHaveCount(0)
   await expect(page.getByRole('heading', { level: 1, name: 'Hi Marco, your quote is ready.' })).toBeVisible()
   // The quote is approved, so the optional row offers no question, even
   // though the page could not read the link again to learn it.

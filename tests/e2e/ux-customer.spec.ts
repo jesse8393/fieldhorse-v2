@@ -711,3 +711,37 @@ test('an invoice with a payment link is headed by what the button pays (first-im
   await expect(page.getByText('Pay this invoice', { exact: true })).toBeVisible()
   await expect(page.getByText('Pay your balance')).toHaveCount(0)
 })
+
+/* ---- nav-copy-m5: an expired or wrong link ---- */
+
+test('an expired link says what happened, who to ask and how to reach them (nav-copy-m5)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  const spies = await mockPortal(context, proposalPayload())
+  spies.setFailure({ status: 404, body: { ok: false, error: 'expired', message: 'This link has expired.', company: { name: 'Oak and Stone Builders', phone: '615 555 0100' } } })
+  await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
+
+  await expect(page.getByRole('heading', { level: 1, name: 'This link has expired.' })).toBeVisible()
+  await expect(page.getByText('Ask Oak and Stone Builders for a new one.')).toBeVisible()
+  const call = page.getByRole('link', { name: 'Call Oak and Stone Builders' })
+  await expect(call).toHaveAttribute('href', 'tel:6155550100')
+  expect((await call.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  // A sentence, not a one word label, and a tab that says what this is.
+  await expect(page.getByText('Unavailable', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+  await expect.poll(() => page.title()).toBe('Link expired')
+  expect(spies.stray).toEqual([])
+})
+
+test('a wrong or removed link says to ask the sender for a new one (nav-copy-m5)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  const spies = await mockPortal(context, proposalPayload())
+  spies.setFailure({ status: 404, body: { ok: false, error: 'not_found', message: 'This link is no longer available.' } })
+  await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
+
+  await expect(page.getByRole('heading', { level: 1, name: 'This link is no longer available.' })).toBeVisible()
+  await expect(page.getByText('Ask the company that sent it for a new one.')).toBeVisible()
+  await expect(page.getByText('Unavailable', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /^Call / })).toHaveCount(0)
+  await expect.poll(() => page.title()).toBe('Link not available')
+  expect(await page.title()).not.toMatch(/fieldhorse/i)
+})

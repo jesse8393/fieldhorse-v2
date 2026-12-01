@@ -47,13 +47,16 @@ import { formatPhone } from '../lib/utils.ts'
 
 // `error` is what the customer reads when there is no document to show;
 // `retry` is set when the read failed (no answer, a server error) rather
-// than the link being refused, so the page offers Try again; `contractor`
-// is who to call about a refused link, when the server names them.
+// than the link being refused, so the page offers Try again; `refusal` says
+// why the server refused the link (it expired, or it is gone: revoked,
+// removed or never existed), so the page says who to ask for a new one;
+// `contractor` is who that is, when the server names them.
 type PublicDocState = {
   loading: boolean
   data: PublicDocPayload | null
   error: string | null
   retry?: boolean
+  refusal?: 'expired' | 'gone' | null
   contractor?: { name: string; phone: string } | null
 }
 
@@ -188,7 +191,7 @@ export default function PublicDoc() {
   // approval never replaces the thank you with an error.
   const load = useCallback(async (): Promise<LinkRead> => {
     if (!token) return { ok: false, refused: null }
-    const keepOrFail = (message: string, more: Pick<PublicDocState, 'retry' | 'contractor'> = {}) => {
+    const keepOrFail = (message: string, more: Pick<PublicDocState, 'retry' | 'refusal' | 'contractor'> = {}) => {
       setState((prev) => (prev.data ? prev : { loading: false, data: null, error: message, ...more }))
     }
     try {
@@ -201,6 +204,7 @@ export default function PublicDoc() {
           isRefusal ? (body?.message || 'This link is no longer available.') : (body?.message || READ_FAILED),
           {
             retry: !isRefusal,
+            refusal: !isRefusal ? null : body?.error === 'expired' ? 'expired' : 'gone',
             contractor: isRefusal && typeof company?.name === 'string' && company.name
               ? { name: company.name, phone: typeof company.phone === 'string' ? company.phone : '' }
               : null
@@ -275,6 +279,11 @@ export default function PublicDoc() {
   // Until the document names its sender, the tab names no one: never the
   // app, on a page that belongs to the contractor.
   useEffect(() => { document.title = 'Document' }, [token])
+  // A link the server refused says so in the tab too.
+  useEffect(() => {
+    if (state.data || !state.refusal) return
+    document.title = state.refusal === 'expired' ? 'Link expired' : 'Link not available'
+  }, [state.data, state.refusal])
 
   useEffect(() => {
     let cancelled = false
@@ -346,7 +355,12 @@ export default function PublicDoc() {
     <main className="pdl-ground">
       {loading && <DocumentLoading />}
       {!loading && error && (
-        <ErrorState message={error} onRetry={state.retry ? retryRead : undefined} contractor={state.contractor} />
+        <ErrorState
+          message={error}
+          onRetry={state.retry ? retryRead : undefined}
+          askForNew={Boolean(state.refusal)}
+          contractor={state.contractor}
+        />
       )}
       {!loading && data && data.kind === 'proposal' && (
         <div className="pd-quote">
@@ -639,10 +653,16 @@ function NotOpenNote({ companyName, phone, docLabel, expired = false }: {
   )
 }
 
-function ErrorState({ message, onRetry, contractor }: {
+// There is no document to show. The sentence says what happened; a link the
+// server refused (expired, revoked, removed, mistyped) also says who to ask
+// for a new one, with a link to call them when the server names them; a
+// read that failed offers Try again.
+function ErrorState({ message, onRetry, contractor, askForNew = false }: {
   message: string
   onRetry?: () => void
   contractor?: { name: string; phone: string } | null
+  /** The link itself is dead: say who to ask for a new one. */
+  askForNew?: boolean
 }) {
   const tel = String(contractor?.phone || '').replace(/[^0-9+]/g, '')
   return (
@@ -654,24 +674,18 @@ function ErrorState({ message, onRetry, contractor }: {
         textAlign: 'center', boxShadow: '0 24px 48px -24px rgba(20, 20, 20,0.2)'
       }}
     >
-      <div style={{
-        fontSize: 12, fontWeight: 700, letterSpacing: 0,
-        color: '#7A5A1F', marginBottom: 10
-      }}>
-        {onRetry ? 'Could not load' : 'Unavailable'}
-      </div>
-      <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5, color: '#141414' }}>
+      <h1 style={{ margin: 0, fontSize: 18, lineHeight: 1.4, fontWeight: 700, letterSpacing: 0, color: '#141414' }}>
         {message}
-      </p>
-      {contractor && (
-        <p style={{ margin: '12px 0 0', fontSize: 14, lineHeight: 1.5, color: '#141414' }}>
-          Questions? Ask {contractor.name}.
+      </h1>
+      {askForNew && (
+        <p style={{ margin: '12px 0 0', fontSize: 15, lineHeight: 1.5, color: '#141414' }}>
+          Ask {contractor?.name || 'the company that sent it'} for a new one.
         </p>
       )}
       {contractor && tel && (
-        <a href={`tel:${tel}`} style={{ display: 'inline-block', marginTop: 8, minHeight: 44, lineHeight: '44px', fontSize: 14, fontWeight: 700, color: '#141414' }}>
-          Call {contractor.name}
-        </a>
+        <div style={{ marginTop: 8 }}>
+          <a className="pd-link" href={`tel:${tel}`}>Call {contractor.name}</a>
+        </div>
       )}
       {onRetry && (
         <button
