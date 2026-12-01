@@ -21,7 +21,7 @@ function oneLine(el: EventTarget | null): el is HTMLInputElement {
 }
 
 /** The fields of a form a keyboard types into, in the order they are shown. */
-function typingFields(form: HTMLFormElement): TypingField[] {
+export function typingFields(form: HTMLFormElement): TypingField[] {
   return Array.from(form.querySelectorAll<TypingField>('input, textarea')).filter((el) => {
     if (el.disabled || el.readOnly || el.getClientRects().length === 0) return false
     return el instanceof HTMLTextAreaElement || TYPED.includes(el.type)

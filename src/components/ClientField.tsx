@@ -17,6 +17,7 @@ import { useOrgScope } from '../lib/orgScope.ts'
 import { findOrCreateClient } from '../lib/clients.ts'
 import { escapeLikeText, ilikeAnyOf, phoneMatches } from '../lib/searchFilter.ts'
 import { fieldAfterReturn, touchKeyboard } from '../screens/new/returnKey.ts'
+import { isTouched, useDiscards } from '../screens/new/draftSession.ts'
 
 export type ClientPick = {
   id: string
@@ -168,6 +169,31 @@ export default function ClientField({ userId, value, onChange, label = 'Client',
   const [search, setSearch] = useState<{ scope: string; retry: number; term: string; rows: ClientPick[]; failed: boolean } | null>(null)
   const listId = useId()
 
+  // The client the screen itself put in the field (a quote opened from a
+  // client's page), as against one the person typed or picked, or one a
+  // draft brought back. Discard on the create screen returns to it, or to
+  // an empty field when there is none.
+  const fromScreen = useRef<ClientFieldValue>({ text: '', picked: null })
+  const opened = useRef(value)
+  const lastSent = useRef<ClientFieldValue | null>(null)
+  function send(next: ClientFieldValue) {
+    lastSent.current = next
+    onChange(next)
+  }
+  useEffect(() => {
+    if (value !== opened.current && value !== lastSent.current && !isTouched()) fromScreen.current = value
+  }, [value])
+  const discards = useDiscards()
+  const discardsSeen = useRef(discards)
+  useEffect(() => {
+    if (discards === discardsSeen.current) return
+    discardsSeen.current = discards
+    setActiveIndex(-1)
+    setDismissed(false)
+    send(fromScreen.current)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [discards])
+
   useEffect(() => {
     if (!userId || orgScope === undefined) return
     let alive = true
@@ -207,7 +233,7 @@ export default function ClientField({ userId, value, onChange, label = 'Client',
 
   function pick(c: ClientPick) {
     setActiveIndex(-1)
-    onChange({ text: c.name, picked: c })
+    send({ text: c.name, picked: c })
     onPick?.(c)
   }
 
@@ -243,7 +269,7 @@ export default function ClientField({ userId, value, onChange, label = 'Client',
         onChange={(e) => {
           setDismissed(false)
           setActiveIndex(-1)
-          onChange({ text: e.target.value, picked: null })
+          send({ text: e.target.value, picked: null })
         }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

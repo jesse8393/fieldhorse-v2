@@ -380,3 +380,131 @@ test('on a short laptop window Save is on screen when a create form opens, and d
     expect((await saveInView(page)).top, path).toBe(first.top)
   }
 })
+
+// forms-7: a create form brought back yesterday's half typed work with no
+// notice and no way to clear it. It says so now, with a Discard that asks
+// for a second tap.
+test.describe('a create form that brings back earlier work', () => {
+  /** Leaves by the form's own Back, then opens the form again as a fresh page would. */
+  async function leaveAndReopen(page: Page, path: string, heading: string) {
+    await page.getByRole('button', { name: 'Back' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toHaveCount(0)
+    await open(page, path, heading)
+  }
+
+  async function discard(page: Page) {
+    const notice = page.locator('.fh-draft-restored')
+    await notice.getByRole('button', { name: 'Discard' }).click()
+    const again = notice.getByRole('button', { name: 'Tap again to discard' })
+    await expect(again).toBeVisible()
+    // The second tap counts once it is clearly a decision, not a bounce.
+    await page.waitForTimeout(600)
+    await again.click()
+    await expect(notice).toHaveCount(0)
+  }
+
+  const draftStored = (page: Page, kind: string) => page.evaluate((key) => localStorage.getItem(key) !== null, `fh:draft:${kind}`)
+
+  test('New job says it restored unsaved changes, and Discard clears them', async ({ context, page }) => {
+    await signIn(context)
+    await open(page, '/jobs/new', 'New job')
+    await page.getByLabel('Title').fill('Shed slab')
+    await page.getByLabel('Price').fill('4200')
+    await leaveAndReopen(page, '/jobs/new', 'New job')
+    await expect(page.getByLabel('Title')).toHaveValue('Shed slab')
+    const notice = page.locator('.fh-draft-restored')
+    await expect(notice).toContainText('Unsaved changes restored')
+    await expect(notice).toHaveAttribute('role', 'status')
+    // It sits under the title, above the first field.
+    const order = await page.evaluate(() => {
+      const top = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().top
+      return top('.fhnew-title') < top('.fh-draft-restored') && top('.fh-draft-restored') < top('.fhnew-body .fhc-field__control')
+    })
+    expect(order).toBe(true)
+    await discard(page)
+    await expect(page.getByLabel('Title')).toHaveValue('')
+    await expect(page.getByLabel('Price')).toHaveValue('')
+    // Typing starts again in the first field, as on a fresh form.
+    await expect(page.getByRole('combobox', { name: /^Client/ })).toBeFocused()
+    await page.waitForTimeout(700)
+    expect(await draftStored(page, 'job')).toBe(false)
+    // Nothing comes back the next time either.
+    await leaveAndReopen(page, '/jobs/new', 'New job')
+    await expect(page.getByLabel('Title')).toHaveValue('')
+    await expect(notice).toHaveCount(0)
+  })
+
+  for (const [path, heading, field, kind] of [
+    ['/leads/new', 'New lead', 'What they need', 'lead'],
+    ['/clients/new', 'New client', 'Company', 'client'],
+    ['/quotes/new', 'New quote', 'Title', 'quote'],
+    ['/invoices/new', 'New invoice', 'Description', 'invoice'],
+    ['/miles/new', 'Log miles', 'Purpose', 'miles'],
+    ['/subs/new', 'New sub', 'Trade', 'sub']
+  ] as const) {
+    test(`${heading} says so when it brings back what was typed`, async ({ context, page }) => {
+      await signIn(context)
+      await open(page, path, heading)
+      await page.getByLabel(field).fill('Typed and left')
+      await leaveAndReopen(page, path, heading)
+      await expect(page.getByLabel(field)).toHaveValue('Typed and left')
+      await expect(page.locator('.fh-draft-restored')).toContainText('Unsaved changes restored')
+      await discard(page)
+      await expect(page.getByLabel(field)).toHaveValue('')
+      await page.waitForTimeout(700)
+      expect(await draftStored(page, kind)).toBe(false)
+    })
+  }
+
+  test('Discard also clears a client that was picked', async ({ context, page }) => {
+    await signIn(context)
+    await open(page, '/quotes/new', 'New quote')
+    const client = page.getByRole('combobox', { name: /^Client/ })
+    await client.fill('Je')
+    await page.getByRole('option', { name: /Jeff Roy/ }).click()
+    await expect(page.getByText('Saves to Jeff Roy.')).toBeVisible()
+    await leaveAndReopen(page, '/quotes/new', 'New quote')
+    await expect(client).toHaveValue('Jeff Roy')
+    await expect(page.getByText('Saves to Jeff Roy.')).toBeVisible()
+    await discard(page)
+    await expect(client).toHaveValue('')
+    await expect(page.getByText('Saves to Jeff Roy.')).toHaveCount(0)
+  })
+
+  test('a form that was only opened and left has nothing to restore', async ({ context, page }) => {
+    await signIn(context)
+    for (const [path, heading, kind] of [['/jobs/new', 'New job', 'job'], ['/leads/new', 'New lead', 'lead']] as const) {
+      await open(page, path, heading)
+      await page.waitForTimeout(700)
+      await leaveAndReopen(page, path, heading)
+      await page.waitForTimeout(300)
+      await expect(page.locator('.fh-draft-restored')).toHaveCount(0)
+      expect(await draftStored(page, kind)).toBe(false)
+    }
+  })
+
+  test('a quote opened for a client keeps that client: it is not a draft, and Discard leaves it', async ({ context, page }) => {
+    await signIn(context)
+    const client = page.getByRole('combobox', { name: /^Client/ })
+    await open(page, '/quotes/new?client=cl-1', 'New quote')
+    await expect(client).toHaveValue('Jeff Roy')
+    await page.waitForTimeout(700)
+    // Opened and left: the client the screen filled in is not unsaved work.
+    await leaveAndReopen(page, '/quotes/new?client=cl-1', 'New quote')
+    await expect(client).toHaveValue('Jeff Roy')
+    await page.waitForTimeout(300)
+    await expect(page.locator('.fh-draft-restored')).toHaveCount(0)
+    // Typed and left: the title comes back with the notice, and Discard
+    // goes back to the form as it opened, with the client still there.
+    await page.getByLabel('Title').fill('Driveway replacement')
+    await leaveAndReopen(page, '/quotes/new?client=cl-1', 'New quote')
+    await expect(page.getByLabel('Title')).toHaveValue('Driveway replacement')
+    await expect(page.locator('.fh-draft-restored')).toBeVisible()
+    await expect(client).toHaveValue('Jeff Roy')
+    await page.waitForTimeout(300)
+    await discard(page)
+    await expect(page.getByLabel('Title')).toHaveValue('')
+    await expect(client).toHaveValue('Jeff Roy')
+    await expect(page.getByText('Saves to Jeff Roy.')).toBeVisible()
+  })
+})

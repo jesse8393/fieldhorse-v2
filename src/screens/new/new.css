@@ -41,6 +41,11 @@
   outline: none;
 }
 
+/* ---- Earlier work brought back: one quiet line under the title ---- */
+.fhnew-restored {
+  padding: 0 var(--fh-gutter) 4px;
+}
+
 /* ---- The body: one column of fields ---- */
 .fhnew-body {
   display: flex;
@@ -328,6 +333,7 @@ body:has(form.fhnew) [role="region"][aria-label="Install Fieldhorse"] {
     padding: 12px var(--fh-gutter-desktop) 8px 20px;
   }
 
+  .fhnew-restored,
   .fhnew-body,
   .fhnew-rows,
   .fhnew-lede,
