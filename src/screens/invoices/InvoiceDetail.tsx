@@ -378,7 +378,11 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
             />
           )}
           {canRemind && (
-            <ActionRow title="Remind" sub="Opens a reminder to check before it goes." to={`/invoices/${invoice.id}/remind`} />
+            <ActionRow
+              title="Remind"
+              sub={figures.reminded ? `Last reminded ${figures.reminded}.` : 'Opens a reminder to check before it goes.'}
+              to={`/invoices/${invoice.id}/remind`}
+            />
           )}
           <ActionRow
             title="PDF"

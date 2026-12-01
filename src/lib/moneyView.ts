@@ -284,6 +284,11 @@ function classify(inv: Invoice, ctx: Context): Classified {
       note = dueDay ? `Due ${shortDate(dueDay, ctx.now)}` : ''
   }
 
+  // An open invoice that has been reminded says when, so the owner can see
+  // who was already chased (flows-ops-11). On the line under the name,
+  // which the phone and the desktop both show.
+  const reminded = issued ? parseDateOnly(inv.last_reminded_at ?? null) : null
+
   // An invoice with no job bills its client directly (D62): the client
   // names the row, and the row goes to the invoice's own screen.
   const client = inv.fh_clients
@@ -291,7 +296,7 @@ function classify(inv: Invoice, ctx: Context): Classified {
   const row: MoneyInvoiceRow = {
     id: inv.id,
     title: customerName(job, client),
-    subline: `${job?.job_title ? `${job.job_title}, ${lowerFirst(title)}` : title} · ${invoiceReference(inv, ctx.companyName)}`,
+    subline: `${job?.job_title ? `${job.job_title}, ${lowerFirst(title)}` : title} · ${invoiceReference(inv, ctx.companyName)}${reminded ? ` · reminded ${shortDate(reminded, ctx.now)}` : ''}`,
     amount: owed,
     note,
     chip,

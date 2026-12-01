@@ -2265,6 +2265,7 @@ export type Database = {
           due_at: string | null
           id: string
           issued_at: string | null
+          last_reminded_at?: string | null
           notes: string | null
           org_id: string | null
           sequence_number: number
@@ -2282,6 +2283,7 @@ export type Database = {
           due_at?: string | null
           id?: string
           issued_at?: string | null
+          last_reminded_at?: string | null
           notes?: string | null
           org_id?: string | null
           sequence_number: number
@@ -2299,6 +2301,7 @@ export type Database = {
           due_at?: string | null
           id?: string
           issued_at?: string | null
+          last_reminded_at?: string | null
           notes?: string | null
           org_id?: string | null
           sequence_number?: number

@@ -50,6 +50,18 @@ export function shortDate(value: string | null | undefined, now: Date): string {
   return d.getFullYear() === now.getFullYear() ? base : `${base}, ${d.getFullYear()}`
 }
 
+/**
+ * When an invoice was last reminded, in words: "today" on the day, else
+ * the date ("Nov 28"). Empty when no reminder is recorded, which is also
+ * what a database that does not have the column yet gives.
+ */
+export function remindedWords(value: string | null | undefined, now: Date): string {
+  const d = parseDateOnly(value ?? null)
+  if (!d) return ''
+  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
+  return sameDay ? 'today' : shortDate(value, now)
+}
+
 export function invoiceTitle(invoice: Pick<InvoiceRecord, 'title' | 'sequence_number'> | null | undefined): string {
   return (invoice?.title || '').trim() || (invoice ? `Invoice #${invoice.sequence_number}` : 'Invoice')
 }
@@ -69,8 +81,13 @@ export type InvoiceFigures = {
   linkedPayments: InvoiceRecordBundle['payments']
   /** The Description column's words: the invoice's own, else the job title. */
   description: string
-  /** "Sent Oct 1, due Oct 15" or just one of them; "due on receipt" when sent with no due date. */
+  /**
+   * "Sent Oct 1, due Oct 15" or just one of them; "due on receipt" when
+   * sent with no due date; ", reminded Nov 28" once a reminder has gone.
+   */
   dates: string
+  /** "today" or "Nov 28": when the last reminder went (flows-ops-11). Empty when none has. */
+  reminded: string
   /** Where the record the invoice hangs off lives: the job's money tab, else the client. */
   recordHref: string | null
   recordLabel: string
@@ -89,7 +106,10 @@ export function describeInvoice(record: InvoiceRecordBundle, now: Date): Invoice
   // Sent with no due date: due the day it went out, as classifyInvoice
   // counts it (flows-ops-3), and the line says so.
   const dueWords = dueDay ? `${sent ? 'due' : 'Due'} ${dueDay}` : sent && standing.issued ? 'due on receipt' : ''
-  const dates = [sent && `Sent ${sent}`, dueWords].filter(Boolean).join(', ')
+  // The send function records each email of an invoice that was already
+  // out (flows-ops-11); the mark is part of the invoice's status line.
+  const reminded = sent ? remindedWords(invoice.last_reminded_at, now) : ''
+  const dates = [sent && `Sent ${sent}`, dueWords, reminded && `reminded ${reminded}`].filter(Boolean).join(', ')
   return {
     title: invoiceTitle(invoice),
     to,
@@ -100,6 +120,7 @@ export function describeInvoice(record: InvoiceRecordBundle, now: Date): Invoice
     linkedPayments: payments.filter((p) => p.invoice_id === invoice.id),
     description: invoiceDescription(invoice, job),
     dates,
+    reminded,
     recordHref: job ? `/jobs/${job.id}?tab=financials` : client ? `/clients/${client.id}` : null,
     recordLabel: job ? 'Open job' : 'Open client'
   }

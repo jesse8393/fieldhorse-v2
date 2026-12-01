@@ -342,6 +342,22 @@ export default async (request) => {
     }
   }
 
+  // 6b. An invoice that was already out has just been emailed again: a
+  // reminder, whichever button sent it. Record when, so the invoice can
+  // say "reminded Nov 28" and nobody is chased twice by accident
+  // (flows-ops-11). A write of its own, and best effort: the email has
+  // gone, and a database that does not have the column yet (migration
+  // 20261201130000) must not turn that into an error. A paid invoice sent
+  // again is a copy for the customer's records, not a reminder.
+  const reminder = Boolean(invoiceRow && ['sent', 'overdue', 'viewed'].includes(invoiceRow.status))
+  if (reminder) {
+    const { error: remindErr } = await supabase
+      .from('fh_invoices')
+      .update({ last_reminded_at: sentAtIso })
+      .eq('id', invoice_id)
+    if (remindErr) console.warn('[send-invoice] reminder time not saved', remindErr)
+  }
+
   // 7. Log activity on the job. Best-effort, never blocks the success
   // response. fh_contacts has no invoice_sent_at column today, so the
   // activity log is the source of truth for "did we email this invoice".
@@ -352,7 +368,7 @@ export default async (request) => {
       await supabase.from('fh_notes').insert({
         user_id: sender_user_id,
         contact_id,
-        text: `Invoice sent to ${normalizedEmail}${amountLabel ? ` (${amountLabel})` : ''}`,
+        text: `${reminder ? 'Reminder' : 'Invoice'} sent to ${normalizedEmail}${amountLabel ? ` (${amountLabel})` : ''}`,
         category: 'activity'
       })
     } catch (e) {
@@ -363,7 +379,8 @@ export default async (request) => {
   return json({
     ok: true,
     email_id: emailId,
-    sent_at: sentAtIso
+    sent_at: sentAtIso,
+    reminder
   })
 }
 

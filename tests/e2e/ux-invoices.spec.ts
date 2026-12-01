@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { restResponse } from '../../scripts/qa-mock.mjs'
 import { signIn } from './helpers/signIn.ts'
 import { contrastOf } from './helpers/contrast.ts'
 import { nothingRunsOffTheSide } from './helpers/overflow.ts'
@@ -558,5 +559,95 @@ test.describe('flows-sales-m3: the first invoice of a job offers the deposit fro
     await expect(page.getByLabel('Amount')).toHaveValue('4000')
     await expect(page.getByLabel('Description')).toHaveValue('Deposit')
     await expect(quick(page).getByRole('button')).toHaveText(['Deposit', '10%', '25%', 'Balance'])
+  })
+})
+
+// flows-ops-11: sending a reminder left no mark. The invoice, the job's
+// list and Money read exactly as before, so the owner could not tell who
+// had already been chased. The send function now records when an invoice
+// that is already out is emailed again, and the screens say so.
+test.describe('flows-ops-11: a reminder leaves a mark', () => {
+  // A backend that keeps what it is told, as the real one does: reads of
+  // fh_invoices come from this list, and the send stub marks the invoice
+  // the way netlify/functions/send-invoice.js does.
+  async function keepInvoices(context: BrowserContext, rows: Array<Record<string, unknown>>) {
+    const invoices = rows.map((row) => ({ ...row }))
+    await context.route('**/rest/v1/fh_invoices*', async (route) => {
+      const request = route.request()
+      if (request.method() !== 'GET' && request.method() !== 'HEAD') return route.fallback()
+      const response = restResponse(request.url(), { method: request.method(), headers: request.headers(), tables: { fh_invoices: invoices } })
+      await route.fulfill({ status: response.status, body: response.body, contentType: 'application/json', headers: response.headers })
+    })
+    await context.route('**/storage/v1/object/**', (route) => route.fulfill({ status: 200, json: { Key: 'job-files/qa-invoice.pdf' } }))
+    const sends: Send[] = []
+    await context.route('**/api/send-invoice', async (route) => {
+      const body = route.request().postDataJSON()
+      sends.push(body)
+      const row = invoices.find((i) => i.id === body.invoice_id)!
+      const reminder = ['sent', 'overdue', 'viewed'].includes(String(row.status))
+      if (row.status !== 'paid') Object.assign(row, { status: 'sent', issued_at: row.issued_at || NOW.toISOString() })
+      if (reminder) row.last_reminded_at = NOW.toISOString()
+      row.updated_at = NOW.toISOString()
+      await route.fulfill({ status: 200, json: { ok: true, sent_at: NOW.toISOString(), reminder } })
+    })
+    return sends
+  }
+
+  test('after Send reminder the invoice, the reminder screen, the job list and Money say it was reminded', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: tables() })
+    const sends = await keepInvoices(context, INVOICES)
+    await phone(page)
+
+    // Before: nothing says reminded.
+    await page.goto('/invoices/inv-oak-1', { waitUntil: 'domcontentloaded' })
+    const hero = page.locator('.fhinv-hero')
+    await expect(hero.getByText('Sent Nov 12, due Nov 27', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('.fhinv')).not.toContainText(/reminded/i)
+
+    await page.locator('.fhinv-actions').getByRole('link', { name: 'Remind', exact: true }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Send a reminder' })).toBeVisible()
+    await expect(page.locator('.fhinv-facts')).not.toContainText(/reminded/i)
+    await page.getByRole('button', { name: 'Send reminder' }).click()
+    await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
+
+    // Back on the invoice, the status line carries the mark.
+    await expect(page).toHaveURL(/\/invoices\/inv-oak-1$/, { timeout: 30_000 })
+    await expect(hero.getByText('Sent Nov 12, due Nov 27, reminded today', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('.fhinv-actions').getByRole('link', { name: 'Remind', exact: true })).toHaveAccessibleDescription(/Last reminded today/)
+
+    // The reminder screen says when the last one went, before another is sent.
+    await page.locator('.fhinv-actions').getByRole('link', { name: 'Remind', exact: true }).click()
+    const facts = page.locator('.fhinv-facts')
+    await expect(facts.getByText('Last reminded', { exact: true })).toBeVisible()
+    await expect(facts.getByText('Today', { exact: true })).toBeVisible()
+
+    // The job's Invoices list and Money's Overdue list say so too.
+    await page.goto('/jobs/c-oak?tab=draws', { waitUntil: 'domcontentloaded' })
+    await expect(page.locator('.fh-draws-row').filter({ hasText: 'Mobilization and materials' }).getByText('Reminded Dec 1', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await page.goto('/invoices', { waitUntil: 'domcontentloaded' })
+    await expect(page.getByRole('region', { name: 'Overdue' }).getByText(/reminded Dec 1/).first()).toBeVisible({ timeout: 30_000 })
+  })
+
+  test('an invoice reminded last week says which day', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    const reminded = INVOICES.map((i) => i.id === 'inv-oak-1' ? { ...i, last_reminded_at: at(-3) } : i)
+    await signIn(context, { tables: tables({ fh_invoices: reminded }) })
+    await phone(page)
+    await page.goto('/invoices/inv-oak-1', { waitUntil: 'domcontentloaded' })
+    await expect(page.locator('.fhinv-hero').getByText('Sent Nov 12, due Nov 27, reminded Nov 28', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await nothingRunsOffTheSide(page, '/invoices/inv-oak-1 with a reminder')
+  })
+
+  test('a first send is not called a reminder', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: tables() })
+    const sends = await keepInvoices(context, INVOICES)
+    await phone(page)
+    await page.goto('/invoices/inv-brennan-1', { waitUntil: 'domcontentloaded' })
+    await page.getByRole('button', { name: 'Send invoice', exact: true }).click()
+    await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
+    await expect(page.locator('.fhinv-hero').getByText(/^Sent Dec 1, due Dec 14$/)).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('.fhinv-hero')).not.toContainText(/reminded/i)
   })
 })

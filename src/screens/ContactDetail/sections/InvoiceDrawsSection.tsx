@@ -914,6 +914,8 @@ function Row({ draw, number, busy, readOnly, onEdit, onDownload, onSend, onMarkP
         <div style={{ marginTop: 4, display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 12, color: 'var(--v3-text-muted)' }}>
           {draw.issued_at && <span style={{ whiteSpace: 'nowrap' }}>Issued {shortDate(draw.issued_at)}</span>}
           {draw.due_at && <span style={{ whiteSpace: 'nowrap' }}>Due {shortDate(draw.due_at)}</span>}
+          {/* When it was last emailed again after it first went out (flows-ops-11). */}
+          {draw.last_reminded_at && !isVoid && <span style={{ whiteSpace: 'nowrap' }}>Reminded {shortDate(draw.last_reminded_at)}</span>}
           {draw.notes && <span style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>· {draw.notes}</span>}
         </div>
         <div style={{ marginTop: 6, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
