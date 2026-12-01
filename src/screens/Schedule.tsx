@@ -33,6 +33,7 @@ import { jobLabel, trayJobs } from '../lib/scheduleBoard.ts'
 import './schedule/schedule-event.css'
 import { plainError } from '../lib/serviceErrors.ts'
 import { timeOfDay } from '../lib/dates.ts'
+import { visitInRange } from '../lib/scheduleRange.ts'
 const SnowSchedule = lazy(() => import('../components/desktop/SnowScheduleBuild.tsx'))
 
 const VIEWS = [
@@ -107,11 +108,11 @@ export default function Schedule() {
     return { start: gridStart, end: gridEnd, monthStart, monthEnd }
   }, [view, cursor])
 
-  // TanStack Query replaces the manual events/upcoming/loading useState
-  // + load()/loadUpcoming() callbacks. keepPreviousData inside the hook
-  // preserves the "keep the grid rendered during a view switch" behavior
-  // the old setLoading guard provided. events defaults to null on first
-  // load so the skeleton-vs-empty distinction below still holds.
+  // The visits of the range on screen. While that range's own read is out
+  // the hook gives only what an earlier read of a wider range already
+  // holds for it (a day inside a week that was read), never the rows of
+  // the range that was on screen before. events is null until something is
+  // known, so the skeleton, the empty day and the failed read stay apart.
   // The board says a range could not be read only when no read of it has
   // worked (isLoadingError). After a failed refresh the visits it read stay
   // on screen, and a range that read as empty keeps saying so.
@@ -120,12 +121,16 @@ export default function Schedule() {
     isPending: eventsPending,
     isPlaceholderData: eventsPlaceholder,
     isLoadingError: eventsFailed,
+    fetchStatus: eventsFetchStatus,
     refetch: refetchEvents
   } = useScheduleEvents(
     user?.id,
     range.start.toISOString(),
     range.end.toISOString()
   )
+  // With no signal the read waits instead of failing. With nothing saved
+  // for the range either, the screen says so rather than loading forever.
+  const eventsWaitingForSignal = events == null && eventsPending && eventsFetchStatus === 'paused'
   // Up next keeps its read's state, so the desktop rail can show a
   // skeleton while it is out and an error when it fails, and says nothing
   // is scheduled only after a read that found nothing.
@@ -135,9 +140,8 @@ export default function Schedule() {
   const invalidateSchedule = () => invalidateVisitReads(queryClient)
   const dropScheduleEvent = useDropScheduleEvent()
   const loading = eventsPending
-  // The desktop board also waits while a new week or day loads: until then
-  // the cache holds the last range (keepPreviousData), whose visits the
-  // board filters out, so it would read as an empty week.
+  // The desktop board also waits while a new week or day loads, even when
+  // an earlier read already holds some of its visits.
   const boardLoading = eventsPending || eventsPlaceholder
   // Aliases so the existing delete/undo + FAB-save call sites keep working.
   const load = invalidateSchedule
@@ -359,9 +363,18 @@ export default function Schedule() {
 
   const { stagger, item } = useFhMotion()
 
+  // The day list shows the selected day and nothing else, whatever the
+  // read handed back: a visit that starts on the day, or one still running
+  // into it from the night before.
+  const dayStartIso = cursor.toISOString()
+  const dayEndIso = addDays(cursor, 1).toISOString()
+  const dayEvents = useMemo(
+    () => (events ? events.filter((e: any) => visitInRange(e, dayStartIso, dayEndIso)) : null),
+    [events, dayStartIso, dayEndIso]
+  )
   // The header names one day, so count that day's visits, not every
   // event in the fetched week or month grid.
-  const cursorDayCount = (events || []).filter((e: any) => sameDay(new Date(e.start_at), cursor)).length
+  const cursorDayCount = dayEvents?.length ?? 0
 
   // Phase 7, desktop-first composition. At >=900px the planner +
   // upcoming rail workspace replaces the narrow mobile dispatch
@@ -579,8 +592,16 @@ export default function Schedule() {
       {/* TIMELINE, vertical time-block list. Matches mockup: each row
           is a job block with time, name, sub, status pill, avatar group. */}
       <SwipeShell onShift={shift}>
-        <motion.div variants={item} style={{ padding: '0 var(--v3-gutter) 24px' }}>
-          {loading && events == null && <SkeletonList rows={5} card={false} />}
+        <motion.div variants={item} className="fhev-list" style={{ padding: '0 var(--v3-gutter) 24px' }}>
+          {loading && events == null && !eventsWaitingForSignal && <SkeletonList rows={5} card={false} />}
+          {eventsWaitingForSignal && (
+            <DataErrorState
+              title={`No signal. This ${view} is not saved on this phone yet.`}
+              message=""
+              actionLabel="Try again"
+              onRetry={() => { void refetchEvents() }}
+            />
+          )}
           {/* A failed first read says so, never a blank day (OPS-18). */}
           {eventsFailed && events == null && (
             <DataErrorState
@@ -590,9 +611,9 @@ export default function Schedule() {
               onRetry={() => { void refetchEvents() }}
             />
           )}
-          {events != null && view === 'day' && (
+          {dayEvents != null && view === 'day' && (
             <DayView
-              events={events}
+              events={dayEvents}
               now={new Date()}
               onOpen={openVisit}
               canOpen={canOpenVisit}

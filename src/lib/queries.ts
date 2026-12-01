@@ -29,6 +29,7 @@ import { activeCompanyFrom, onlyActiveCompany, type ActiveCompany } from './acti
 import { OPEN_INVOICE_STATUSES } from './invoiceSettlement.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import type { Database } from './database.types.ts'
+import { knownRangeRows, type RangeRead } from './scheduleRange.ts'
 
 export type Contact = Database['public']['Tables']['fh_contacts']['Row']
 export type Client = Database['public']['Tables']['fh_clients']['Row']
@@ -390,15 +391,44 @@ async function fetchScheduleRange(
   return (data ?? []) as ScheduleEvent[]
 }
 
+/**
+ * What earlier reads already hold for a range: the visits of the latest
+ * read of a wider range that covers it (the week or month around a day),
+ * cut down to the range. Undefined when no read covers it.
+ */
+export function knownScheduleRows(
+  client: QueryClient,
+  userId: string | undefined,
+  orgId: string | null | undefined,
+  startIso: string,
+  endIso: string
+): ScheduleEvent[] | undefined {
+  const reads: RangeRead<ScheduleEvent>[] = []
+  for (const query of client.getQueryCache().findAll({ queryKey: ['schedule', userId, orgId ?? null] })) {
+    const [, , , start, end] = query.queryKey
+    const rows = query.state.data
+    if (typeof start !== 'string' || typeof end !== 'string' || !Array.isArray(rows)) continue
+    reads.push({ start, end, rows: rows as ScheduleEvent[], readAt: query.state.dataUpdatedAt })
+  }
+  return knownRangeRows(reads, startIso, endIso)
+}
+
 export function useScheduleEvents(userId: string | undefined, startIso: string, endIso: string) {
   const orgId = useOrgScope(userId)
+  const client = useQueryClient()
+  // While a range's own read is out, show only what an earlier read
+  // already holds for that range, never the last range's rows: those
+  // belong to other days (a day once listed the day before's visits under
+  // its own date). With nothing known the caller shows its loading shape.
+  const known = useCallback(
+    () => knownScheduleRows(client, userId, orgId, startIso, endIso),
+    [client, userId, orgId, startIso, endIso]
+  )
   return useQuery({
     queryKey: scheduleKey(userId, orgId, startIso, endIso),
     queryFn: () => fetchScheduleRange(userId as string, startIso, endIso, orgId),
     enabled: !!userId && orgId !== undefined,
-    // Keep the prior range's events on screen while a view switch
-    // (day→week→month) refetches, matching the old setLoading guard.
-    placeholderData: keepPreviousData
+    placeholderData: known
   })
 }
 

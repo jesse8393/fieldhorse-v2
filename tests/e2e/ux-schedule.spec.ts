@@ -1,0 +1,633 @@
+// The Schedule screen after the December 2026 UI and UX audit (lane
+// schedule, part 1). Each test names its finding. The shared mock ignores
+// the or= filter the range read uses, so these tests answer the range read
+// themselves, as the database would, and can hold, fail or slow it.
+import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { signIn, type SignInOptions } from './helpers/signIn.ts'
+import { USER } from '../../scripts/qa-mock.mjs'
+
+test.use({ timezoneId: 'America/Chicago' })
+
+// Tuesday, December 1, 2026 at 9:00 am Central. The week on screen runs
+// Sunday Nov 29 to Saturday Dec 5.
+const NOW = new Date('2026-12-01T15:00:00Z')
+const at = (day: number, hour: number, minute = 0) => new Date(Date.UTC(2026, 11, day, hour + 6, minute)).toISOString()
+
+type Visit = Record<string, unknown> & { id: string; start_at: string; end_at: string; contact_id: string | null; title: string }
+
+const visit = (row: Partial<Visit> & Pick<Visit, 'id' | 'start_at' | 'end_at' | 'title'>): Visit => ({
+  user_id: USER.id, org_id: 'org-1', contact_id: null, lead_id: null, quote_id: null, description: null, recurring: null,
+  status: 'scheduled', assigned_to: null, assigned_user_ids: [], created_at: '2026-11-20T12:00:00Z', ...row
+})
+
+const TUESDAY = ['Pour driveway, crew A', 'Set forms and rebar', 'Walk the lot']
+const THURSDAY = ['Saw cut joints', 'Final walkthrough']
+const VISITS: Visit[] = [
+  visit({ id: 's-1', contact_id: 'c-job1', title: TUESDAY[0], start_at: at(1, 7), end_at: at(1, 11, 30) }),
+  visit({ id: 's-2', contact_id: 'c-job2', title: TUESDAY[1], start_at: at(1, 12, 30), end_at: at(1, 15) }),
+  visit({ id: 's-3', title: TUESDAY[2], description: 'Oak Hollow, lot 14', start_at: at(1, 16, 30), end_at: at(1, 17, 30) }),
+  visit({ id: 's-4', contact_id: 'c-job1', title: THURSDAY[0], start_at: at(3, 8), end_at: at(3, 10) }),
+  visit({ id: 's-5', contact_id: 'c-job2', title: THURSDAY[1], start_at: at(3, 13), end_at: at(3, 14) }),
+  visit({ id: 's-6', contact_id: 'c-job1', title: 'Strip forms', start_at: at(8, 9), end_at: at(8, 10) })
+]
+// What the read embeds for a visit's job.
+const JOBS: Record<string, { name: string; stage: string; address: string | null }> = {
+  'c-job1': { name: 'Plumbing Bellevue', stage: 'job', address: '412 Burkitt Station Rd' },
+  'c-job2': { name: 'Harold Wickham', stage: 'invoice', address: null }
+}
+
+type Feed = {
+  rows: Visit[]
+  /** While set, range reads wait for it. */
+  hold: Promise<void> | null
+  /** Answer range reads with a server error. */
+  fail: boolean
+  delayMs: number
+  reads: { start: string; end: string }[]
+  deletes: string[]
+  inserts: unknown[]
+  deleteDelayMs: number
+}
+
+// Answers the Schedule's range read from `feed.rows` the way the database
+// does (a visit that starts in the range, or started before it and is
+// still running), and answers a delete or an insert so the rows change.
+async function feedSchedule(context: BrowserContext, rows: Visit[] = VISITS): Promise<Feed> {
+  const feed: Feed = { rows: rows.slice(), hold: null, fail: false, delayMs: 0, reads: [], deletes: [], inserts: [], deleteDelayMs: 0 }
+  await context.route('**/rest/v1/fh_schedule*', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    if (request.method() === 'DELETE') {
+      feed.deletes.push(decodeURIComponent(url.search))
+      if (feed.deleteDelayMs) await new Promise((r) => setTimeout(r, feed.deleteDelayMs))
+      const id = (url.searchParams.get('id') || '').replace(/^eq\./, '')
+      const series = (url.searchParams.get('recurring') || '').replace(/^eq\./, '')
+      const gone = feed.rows.filter((r) => (id && r.id === id) || (series && r.recurring === series))
+      feed.rows = feed.rows.filter((r) => !gone.includes(r))
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(gone.map((r) => ({ id: r.id }))) }).catch(() => {})
+    }
+    if (request.method() === 'POST') {
+      const body = request.postDataJSON()
+      const sent = (Array.isArray(body) ? body : [body]) as Visit[]
+      feed.inserts.push(...sent)
+      feed.rows.push(...sent)
+      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(sent.map((r) => ({ id: r.id }))) }).catch(() => {})
+    }
+    if (request.method() !== 'GET') return route.fallback()
+    const end = (url.searchParams.getAll('start_at').find((v) => v.startsWith('lt.')) || '').slice(3)
+    const start = /start_at\.gte\."([^"]+)"/.exec(url.searchParams.get('or') || '')?.[1]
+    if (!end || !start) return route.fallback()
+    feed.reads.push({ start, end })
+    if (feed.delayMs) await new Promise((r) => setTimeout(r, feed.delayMs))
+    if (feed.hold) await feed.hold
+    if (feed.fail) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'upstream request timeout' }) }).catch(() => {})
+    const from = Date.parse(start)
+    const to = Date.parse(end)
+    const answer = feed.rows
+      .filter((r) => Date.parse(r.start_at) < to && (Date.parse(r.start_at) >= from || Date.parse(r.end_at) > from))
+      .map((r) => ({ ...r, fh_contacts: (r.contact_id && JOBS[r.contact_id]) || null }))
+      .sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at))
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(answer) }).catch(() => {})
+  })
+  return feed
+}
+
+type OpenOptions = SignInOptions & { width?: number; height?: number; rows?: Visit[]; path?: string; view?: 'day' | 'week' | 'month' }
+
+async function openPhone(context: BrowserContext, page: Page, { width = 390, height = 844, rows = VISITS, path = '/schedule', view = 'day', ...sign }: OpenOptions = {}) {
+  await signIn(context, { ...sign, tables: { fh_schedule: rows, ...sign.tables } })
+  await context.addInitScript((v) => { if (!localStorage.getItem('fh:schedule:view')) localStorage.setItem('fh:schedule:view', v) }, view)
+  await context.route('https://api.open-meteo.com/**', (route) => route.abort())
+  const feed = await feedSchedule(context, rows)
+  await page.clock.setFixedTime(NOW)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width, height })
+  await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await expect(page.getByRole('heading', { level: 1, name: 'Schedule' })).toBeVisible({ timeout: 30_000 })
+  return feed
+}
+
+const main = (page: Page) => page.locator('#fh-main')
+const dayList = (page: Page) => page.getByRole('list', { name: 'Daily agenda' })
+const strip = (page: Page) => page.getByLabel('Selected calendar week')
+const pressedDay = (page: Page) => strip(page).locator('[aria-pressed="true"]')
+
+/** A promise the test settles, to hold a read open. */
+function gate() {
+  let release!: () => void
+  const wait = new Promise<void>((resolve) => { release = resolve })
+  return { wait, release }
+}
+
+/** The titles from `titles` that are on screen right now, read once without waiting. */
+async function titlesOnScreen(page: Page, titles: string[]) {
+  const text = await main(page).innerText()
+  return titles.filter((title) => text.includes(title))
+}
+
+test.describe('states-1: the list only ever shows the day that was asked for', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone Schedule')
+
+  test('a day tapped while its read is out shows the loading shape, never the day before', async ({ context, page }) => {
+    const feed = await openPhone(context, page)
+    for (const title of TUESDAY) await expect(dayList(page).getByText(title)).toBeVisible()
+
+    const held = gate()
+    feed.hold = held.wait
+    await strip(page).getByRole('button', { name: 'Thursday, December 3' }).click()
+    await expect(pressedDay(page)).toHaveAccessibleName('Thursday, December 3')
+    // Read at once and then again while the read is still out: Tuesday's
+    // visits are never under Thursday, not even for a moment.
+    for (let i = 0; i < 5; i++) {
+      expect(await titlesOnScreen(page, TUESDAY), 'Tuesday visits under Thursday').toEqual([])
+      await page.waitForTimeout(250)
+    }
+    await expect(main(page)).toContainText('Thu, Dec 3')
+    await expect(main(page).locator('.fhev-list [aria-busy="true"]')).toBeVisible()
+    await expect(main(page).getByText('Day’s clear.')).toHaveCount(0)
+    expect(feed.reads.length).toBeGreaterThan(1)
+
+    held.release()
+    for (const title of THURSDAY) await expect(dayList(page).getByText(title)).toBeVisible()
+    expect(await titlesOnScreen(page, TUESDAY)).toEqual([])
+  })
+
+  test('Next week while its read is out shows no visit from this week', async ({ context, page }) => {
+    const feed = await openPhone(context, page)
+    await expect(dayList(page).getByText(TUESDAY[0])).toBeVisible()
+    const held = gate()
+    feed.hold = held.wait
+    await page.getByRole('button', { name: 'Next week', exact: true }).click()
+    await expect(pressedDay(page)).toHaveAccessibleName('Tuesday, December 8')
+    for (let i = 0; i < 4; i++) {
+      expect(await titlesOnScreen(page, TUESDAY)).toEqual([])
+      await page.waitForTimeout(250)
+    }
+    held.release()
+    await expect(dayList(page).getByText('Strip forms')).toBeVisible()
+  })
+
+  test('with no signal and no saved copy the day says so, with Try again', async ({ context, page }) => {
+    await openPhone(context, page)
+    await expect(dayList(page).getByText(TUESDAY[0])).toBeVisible()
+    await context.setOffline(true)
+    await strip(page).getByRole('button', { name: 'Thursday, December 3' }).click()
+    await expect(pressedDay(page)).toHaveAccessibleName('Thursday, December 3')
+    expect(await titlesOnScreen(page, TUESDAY)).toEqual([])
+    const notice = main(page).getByRole('alert').filter({ hasText: 'No signal. This day is not saved on this phone yet.' })
+    await expect(notice).toBeVisible()
+    expect(await titlesOnScreen(page, TUESDAY)).toEqual([])
+    await expect(main(page).getByText('Day’s clear.')).toHaveCount(0)
+    // Try again with still no signal changes nothing and breaks nothing.
+    await notice.getByRole('button', { name: 'Try again', exact: true }).click()
+    await expect(notice).toBeVisible()
+    expect(await titlesOnScreen(page, TUESDAY)).toEqual([])
+    // When the signal is back the day reads on its own.
+    await context.setOffline(false)
+    for (const title of THURSDAY) await expect(dayList(page).getByText(title)).toBeVisible()
+    await expect(notice).toHaveCount(0)
+  })
+
+  test('a day whose read fails says so with Try again, never the day before', async ({ context, page }) => {
+    const feed = await openPhone(context, page)
+    await expect(dayList(page).getByText(TUESDAY[0])).toBeVisible()
+    feed.fail = true
+    await strip(page).getByRole('button', { name: 'Thursday, December 3' }).click()
+    await expect(pressedDay(page)).toHaveAccessibleName('Thursday, December 3')
+    expect(await titlesOnScreen(page, TUESDAY)).toEqual([])
+    const error = main(page).getByRole('alert').filter({ hasText: "Couldn't load the schedule" })
+    await expect(error).toBeVisible({ timeout: 30_000 })
+    expect(await titlesOnScreen(page, TUESDAY)).toEqual([])
+    feed.fail = false
+    await error.getByRole('button', { name: 'Try again', exact: true }).click()
+    for (const title of THURSDAY) await expect(dayList(page).getByText(title)).toBeVisible()
+  })
+
+  test('a day inside a week that was already read shows its own visits at once', async ({ context, page }) => {
+    const feed = await openPhone(context, page, { view: 'week' })
+    await expect(page.getByLabel('Weekly agenda').getByText(THURSDAY[0])).toBeVisible()
+    const held = gate()
+    feed.hold = held.wait
+    await strip(page).getByRole('button', { name: 'Thursday, December 3' }).click()
+    // The week's read already holds Thursday, so its two visits show while
+    // the day's own read is still out, and nothing from another day does.
+    for (const title of THURSDAY) await expect(dayList(page).getByText(title)).toBeVisible()
+    expect(await titlesOnScreen(page, TUESDAY)).toEqual([])
+    await expect(dayList(page).locator('li')).toHaveCount(2)
+    held.release()
+    await expect(dayList(page).locator('li')).toHaveCount(2)
+  })
+})
+
+test.describe('craft-phone-4: a visit is one row that opens the visit', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone Schedule')
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`Day and Week rows carry no Edit or Delete and show the address, in ${mode} mode`, async ({ context, page }) => {
+      await openPhone(context, page, { mode })
+      const rows = dayList(page).locator('li')
+      await expect(rows).toHaveCount(3)
+      await expect(dayList(page).getByRole('button', { name: /Delete|Edit event/ })).toHaveCount(0)
+      // One tap target a row.
+      for (let i = 0; i < 3; i++) await expect(rows.nth(i).locator('button, a')).toHaveCount(1)
+      // Time, who, what and where on the row of a job that has an address.
+      const first = rows.first()
+      await expect(first).toContainText('7:00 am')
+      await expect(first).toContainText('Plumbing Bellevue')
+      await expect(first).toContainText('Pour driveway, crew A')
+      await expect(first).toContainText('412 Burkitt Station Rd')
+      const box = (await first.boundingBox())!
+      expect(box.height).toBeGreaterThanOrEqual(44)
+      expect(box.height).toBeLessThanOrEqual(120)
+
+      await page.getByRole('tab', { name: 'Week', exact: true }).click()
+      const week = page.getByLabel('Weekly agenda')
+      await expect(week.getByText('Final walkthrough')).toBeVisible()
+      await expect(week.getByRole('button', { name: /Delete|Edit event/ })).toHaveCount(0)
+      const weekRow = week.locator('li').filter({ hasText: 'Pour driveway, crew A' })
+      await expect(weekRow.locator('button, a')).toHaveCount(1)
+      await expect(weekRow).toContainText('412 Burkitt Station Rd')
+      // Day and Week name a visit the same way: who first, then what.
+      const order = async (row: typeof weekRow) => (await row.innerText()).indexOf('Plumbing Bellevue') < (await row.innerText()).indexOf('Pour driveway, crew A')
+      expect(await order(weekRow)).toBe(true)
+    })
+  }
+
+  test('a row opens the visit, which links to its job and deletes with a second tap', async ({ context, page }) => {
+    const feed = await openPhone(context, page)
+    await dayList(page).getByRole('button', { name: /Pour driveway, crew A/ }).click()
+    await expect(page).toHaveURL(/\/schedule\/s-1\/edit$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Edit event' })).toBeVisible()
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Pour driveway, crew A')
+    await expect(page.getByRole('link', { name: /Open job/ })).toHaveAttribute('href', '/jobs/c-job1')
+
+    const remove = page.getByRole('button', { name: 'Delete event', exact: true })
+    await expect(remove).toBeVisible()
+    expect((await remove.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await remove.click()
+    const again = page.getByRole('button', { name: 'Tap again to delete', exact: true })
+    await expect(again).toBeVisible()
+    expect(feed.deletes).toEqual([])
+    await page.waitForTimeout(600)
+    await again.click()
+    await expect.poll(() => feed.deletes.length).toBe(1)
+    expect(feed.deletes[0]).toContain('id=eq.s-1')
+    expect(feed.deletes[0]).not.toContain('recurring')
+    // Back on the Schedule, without the visit.
+    await expect(page).toHaveURL(/\/schedule(\?|$)/)
+    await expect(dayList(page).locator('li')).toHaveCount(2)
+    expect(await titlesOnScreen(page, [TUESDAY[0]])).toEqual([])
+  })
+
+  test('crew open the job from a row and get no way to change the visit', async ({ context, page }) => {
+    await openPhone(context, page, { role: 'crew' })
+    const rows = dayList(page).locator('li')
+    await expect(rows).toHaveCount(3)
+    await expect(dayList(page).getByRole('button', { name: /Delete|Edit event/ })).toHaveCount(0)
+    // A visit for nothing has nowhere to go for someone who cannot plan.
+    await expect(rows.filter({ hasText: 'Walk the lot' }).locator('button, a')).toHaveCount(0)
+    await dayList(page).getByRole('button', { name: /Pour driveway, crew A/ }).click()
+    await expect(page).toHaveURL(/\/jobs\/c-job1$/)
+  })
+})
+
+test.describe('craft-phone-12: the day list lines up', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone Schedule')
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`names start at one edge, clear of the timeline line, in ${mode} mode`, async ({ context, page }) => {
+      await openPhone(context, page, { mode })
+      await expect(dayList(page).locator('li')).toHaveCount(3)
+      const measured = await dayList(page).evaluate((list) => {
+        const rail = list.getBoundingClientRect().left + parseFloat(getComputedStyle(list, '::before').left)
+        const railWidth = parseFloat(getComputedStyle(list, '::before').width) || 0
+        const edges = (text: string) => {
+          const walker = document.createTreeWalker(list, NodeFilter.SHOW_TEXT)
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if ((node.textContent || '').trim() !== text) continue
+            const range = document.createRange()
+            range.selectNodeContents(node)
+            const box = range.getBoundingClientRect()
+            return { left: box.left, right: box.right }
+          }
+          return null
+        }
+        return {
+          rail,
+          railWidth,
+          names: ['Plumbing Bellevue', 'Harold Wickham', 'Walk the lot'].map((t) => edges(t)),
+          details: ['Pour driveway, crew A', 'Set forms and rebar', 'Oak Hollow, lot 14'].map((t) => edges(t)),
+          times: Array.from(list.querySelectorAll('li')).map((row) => {
+            const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+            let right = 0
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+              if (!/^\d{1,2}:\d{2}/.test((node.textContent || '').trim())) continue
+              const range = document.createRange()
+              range.selectNodeContents(node)
+              right = Math.max(right, range.getBoundingClientRect().right)
+            }
+            return right
+          })
+        }
+      })
+      const at = JSON.stringify(measured)
+      expect(measured.names.every(Boolean) && measured.details.every(Boolean), at).toBe(true)
+      const lefts = [...measured.names, ...measured.details].map((edge) => Math.round(edge!.left))
+      // 7:00 am and 12:30 pm rows start their text at the same place.
+      expect(new Set(lefts).size, at).toBe(1)
+      // The line sits between the times and the text, 8 px clear of both.
+      expect(lefts[0] - (measured.rail + measured.railWidth), at).toBeGreaterThanOrEqual(8)
+      for (const right of measured.times) expect(measured.rail - right, at).toBeGreaterThanOrEqual(4)
+    })
+  }
+})
+
+/** The space a list has: from under the header to the top of the dock. */
+async function frame(page: Page) {
+  return page.evaluate(() => ({
+    top: document.querySelector('.fh-app-header')!.getBoundingClientRect().bottom,
+    bottom: document.querySelector('.fhs-dock')!.getBoundingClientRect().top
+  }))
+}
+
+test.describe('craft-phone-3: visits come before controls', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone Schedule')
+
+  for (const [width, height] of [[375, 667], [390, 844]] as const) {
+    test(`three visits fit on the first screen at ${width} by ${height}`, async ({ context, page }) => {
+      await openPhone(context, page, { width, height })
+      const rows = dayList(page).locator('li')
+      await expect(rows).toHaveCount(3)
+      const { top, bottom } = await frame(page)
+      const boxes = await rows.evaluateAll((all) => all.map((row) => { const b = row.getBoundingClientRect(); return { top: b.top, bottom: b.bottom } }))
+      const at = JSON.stringify({ top, bottom, boxes })
+      // The first visit starts in the top 35 percent of the space.
+      expect((boxes[0].top - top) / (bottom - top), at).toBeLessThanOrEqual(0.35)
+      // All three end above the dock.
+      expect(boxes.filter((b) => b.bottom <= bottom).length, at).toBe(3)
+      // Every control above the list is still a full touch target.
+      const controls = page.locator('.fhev-week-strip button, .fhev-view-controls button, .fhs-screen-head .fhc-btn')
+      for (const control of await controls.all()) {
+        const box = (await control.boundingBox())!
+        expect(Math.round(box.height), await control.innerText()).toBeGreaterThanOrEqual(44)
+        expect(Math.round(box.width), await control.innerText()).toBeGreaterThanOrEqual(44)
+      }
+    })
+  }
+
+  test('the status filter shows on a day busy enough to need it, with its counts', async ({ context, page }) => {
+    const busy = Array.from({ length: 6 }, (_, i) => visit({ id: `b-${i}`, title: `Stop ${i + 1}`, start_at: at(1, 7 + i * 2), end_at: at(1, 8 + i * 2) }))
+    await openPhone(context, page, { rows: busy })
+    await expect(dayList(page).locator('li')).toHaveCount(6)
+    const filter = page.getByRole('tablist', { name: 'Filter schedule by status' })
+    await expect(filter.getByRole('tab')).toHaveCount(4)
+    await filter.getByRole('tab', { name: /Done/ }).click()
+    await expect(dayList(page).locator('li')).toHaveCount(1)
+    // A quiet day has no filter in the way, and no filter left applied.
+    await strip(page).getByRole('button', { name: 'Thursday, December 3' }).click()
+    await expect(main(page).getByText('Day’s clear.')).toBeVisible()
+    await expect(page.getByRole('tablist', { name: 'Filter schedule by status' })).toHaveCount(0)
+  })
+})
+
+test.describe('craft-phone-m2: Month shows the month', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone Schedule')
+
+  for (const [width, height] of [[390, 844], [375, 667]] as const) {
+    test(`no week strip above the month, and all six weeks fit at ${width} by ${height}`, async ({ context, page }) => {
+      await openPhone(context, page, { width, height, view: 'month' })
+      await expect(page.getByRole('tab', { name: 'Month', exact: true })).toHaveAttribute('aria-selected', 'true')
+      const cells = page.locator('.fh-month__cell')
+      await expect(cells).toHaveCount(42)
+      await expect(strip(page)).toHaveCount(0)
+      await expect(main(page)).toContainText('December 2026')
+      const { top, bottom } = await frame(page)
+      const boxes = await cells.evaluateAll((all) => all.map((cell) => { const b = cell.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, width: b.width, height: b.height } }))
+      const at = JSON.stringify({ top, bottom, first: boxes[0], last: boxes[41] })
+      expect(boxes.every((b) => b.bottom <= bottom), at).toBe(true)
+      expect(boxes.every((b) => b.width >= 44 && b.height >= 44), at).toBe(true)
+      // The grid starts in the top third of the space, not two thirds down.
+      expect((boxes[0].top - top) / (bottom - top), at).toBeLessThanOrEqual(0.4)
+      // The arrows move by month, and a day opens that day.
+      await page.getByRole('button', { name: 'Next month', exact: true }).click()
+      await expect(main(page)).toContainText('January 2027')
+      await page.getByRole('button', { name: 'Previous month', exact: true }).click()
+      await cells.filter({ hasText: /^3\s*2$/ }).first().click()
+      await expect(page.getByRole('tab', { name: 'Day', exact: true })).toHaveAttribute('aria-selected', 'true')
+      await expect(pressedDay(page)).toHaveAccessibleName('Thursday, December 3')
+    })
+  }
+})
+
+test.describe('states-15: nothing above the list moves when data lands', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone Schedule')
+
+  test('the week strip and the view control stay put on a slow first open', async ({ context, page }) => {
+    await signIn(context, { tables: { fh_schedule: VISITS } })
+    const feed = await feedSchedule(context)
+    // A forecast, so the strip also gets its temperatures late.
+    await context.route('https://api.open-meteo.com/**', async (route) => {
+      await new Promise((r) => setTimeout(r, 1500))
+      const days = Array.from({ length: 7 }, (_, d) => new Date(Date.UTC(2026, 11, 1 + d)).toISOString().slice(0, 10))
+      const hours = Array.from({ length: 7 * 24 }, (_, i) => new Date(Date.UTC(2026, 11, 1, i)).toISOString().slice(0, 13) + ':00')
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+        timezone: 'America/Chicago',
+        current: { time: hours[15], temperature_2m: 64, relative_humidity_2m: 58, precipitation: 0, wind_speed_10m: 5, weather_code: 1, is_day: 1 },
+        hourly: { time: hours, temperature_2m: hours.map(() => 66), precipitation_probability: hours.map(() => 5), precipitation: hours.map(() => 0), wind_speed_10m: hours.map(() => 6), relative_humidity_2m: hours.map(() => 55), weather_code: hours.map(() => 1) },
+        daily: { time: days, temperature_2m_max: [78, 80, 79, 76, 81, 83, 82], temperature_2m_min: [58, 60, 61, 57, 59, 62, 63], precipitation_probability_max: [5, 5, 10, 20, 10, 5, 5], precipitation_sum: [0, 0, 0, 0, 0, 0, 0], wind_speed_10m_max: [8, 7, 9, 10, 7, 6, 7] }
+      }) }).catch(() => {})
+    })
+    await context.addInitScript(() => {
+      const meter = { total: 0, entries: [] as { value: number; nodes: string[] }[] }
+      ;(window as unknown as { __shift: typeof meter }).__shift = meter
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean; sources?: { node?: Node }[] })[]) {
+          if (entry.hadRecentInput) continue
+          meter.total += entry.value
+          meter.entries.push({ value: entry.value, nodes: (entry.sources || []).map((s) => (s.node instanceof Element ? `${s.node.tagName}.${String(s.node.className).slice(0, 50)}` : '')) })
+        }
+      }).observe({ type: 'layout-shift', buffered: true })
+    })
+    await page.clock.setFixedTime(NOW)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.locator('.fhs-dock')).toBeVisible({ timeout: 30_000 })
+    await page.waitForLoadState('networkidle').catch(() => {})
+    await page.waitForTimeout(1000)
+
+    // Every read now takes a second and a half, as on a weak signal.
+    feed.delayMs = 1500
+    await context.route('**/rest/v1/**', async (route) => {
+      if (route.request().method() === 'GET') await new Promise((r) => setTimeout(r, 1500))
+      return route.fallback()
+    })
+    await page.evaluate(() => {
+      const meter = (window as unknown as { __shift: { total: number; entries: unknown[] } }).__shift
+      meter.total = 0
+      meter.entries = []
+      window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: '/schedule' } }))
+    })
+    await expect(strip(page)).toBeVisible()
+    const tops = () => page.evaluate(() => ['.fhev-week-strip', '.fhev-view-controls'].map((sel) => Math.round(document.querySelector(sel)!.getBoundingClientRect().top)))
+    const early = await tops()
+    await expect(dayList(page).locator('li')).toHaveCount(3, { timeout: 20_000 })
+    await page.waitForTimeout(2500)
+    const late = await tops()
+    const shift = await page.evaluate(() => (window as unknown as { __shift: { total: number; entries: unknown[] } }).__shift)
+    expect(late, JSON.stringify(shift)).toEqual(early)
+    expect(shift.total, JSON.stringify(shift)).toBeLessThan(0.1)
+  })
+})
+
+test.describe('nav-copy-11 and states-m2: the Schedule remembers the day', () => {
+  test('a phone comes back to the day it was on after a visit, New event, Save and Today', async ({ context, page, isMobile }) => {
+    test.skip(!isMobile, 'Phone Schedule')
+    await openPhone(context, page)
+    await expect(dayList(page).locator('li')).toHaveCount(3)
+    const onThursday = async () => {
+      await expect(page).toHaveURL(/\/schedule\?d=2026-12-03$/)
+      await expect(pressedDay(page)).toHaveAccessibleName('Thursday, December 3')
+      await expect(main(page)).toContainText('Thu, Dec 3')
+      for (const title of THURSDAY) await expect(dayList(page).getByText(title)).toBeVisible()
+    }
+    // Picking days does not pile up history: Back still leaves the Schedule.
+    await strip(page).getByRole('button', { name: 'Wednesday, December 2' }).click()
+    await strip(page).getByRole('button', { name: 'Thursday, December 3' }).click()
+    await onThursday()
+
+    // Open a visit and come Back.
+    await dayList(page).getByRole('button', { name: /Saw cut joints/ }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Edit event' })).toBeVisible()
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await onThursday()
+
+    // New event, then the browser's Back.
+    await page.getByRole('button', { name: 'New event', exact: true }).first().click()
+    await expect(page.getByLabel('Date', { exact: true })).toHaveValue('2026-12-03')
+    await page.goBack()
+    await onThursday()
+
+    // Save a change.
+    await dayList(page).getByRole('button', { name: /Saw cut joints/ }).click()
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Saw cut joints')
+    await page.getByLabel('Where', { exact: true }).fill('North gate')
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await onThursday()
+
+    // The view is remembered with the day.
+    await page.getByRole('tab', { name: 'Week', exact: true }).click()
+    await page.getByLabel('Weekly agenda').getByRole('button', { name: /Final walkthrough/ }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Edit event' })).toBeVisible()
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(page.getByRole('tab', { name: 'Week', exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expect(pressedDay(page)).toHaveAccessibleName('Thursday, December 3')
+
+    // Today clears the day from the address.
+    await page.getByRole('button', { name: 'Today', exact: true }).click()
+    await expect(pressedDay(page)).toHaveAccessibleName('Tuesday, December 1')
+    await expect(page).toHaveURL(/\/schedule$/)
+  })
+
+  test('picking days never adds a history entry', async ({ context, page, isMobile }) => {
+    test.skip(!isMobile, 'Phone Schedule')
+    await signIn(context, { tables: { fh_schedule: VISITS } })
+    await feedSchedule(context)
+    await page.clock.setFixedTime(NOW)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/jobs', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Schedule' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Schedule' })).toBeVisible({ timeout: 30_000 })
+    await strip(page).getByRole('button', { name: 'Wednesday, December 2' }).click()
+    await strip(page).getByRole('button', { name: 'Thursday, December 3' }).click()
+    await expect(page).toHaveURL(/\/schedule\?d=2026-12-03$/)
+    await page.goBack()
+    await expect(page).toHaveURL(/\/jobs$/)
+  })
+
+  test('a crew member who opens a job from a day comes back to that day', async ({ context, page, isMobile }) => {
+    test.skip(!isMobile, 'Phone Schedule')
+    await openPhone(context, page, { role: 'crew' })
+    await strip(page).getByRole('button', { name: 'Thursday, December 3' }).click()
+    await dayList(page).getByRole('button', { name: /Saw cut joints/ }).click()
+    await expect(page).toHaveURL(/\/jobs\/c-job1$/)
+    // Wait for the job itself: until it draws, the Schedule is still mounted.
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Slab \+ trench/)
+    await page.goBack()
+    await expect(pressedDay(page)).toHaveAccessibleName('Thursday, December 3')
+    for (const title of THURSDAY) await expect(dayList(page).getByText(title)).toBeVisible()
+  })
+
+  test('the desktop board comes back to the week it was on', async ({ context, page, isMobile }) => {
+    test.skip(isMobile, 'Desktop Schedule board')
+    await signIn(context, { tables: { fh_schedule: VISITS } })
+    await feedSchedule(context)
+    await page.clock.setFixedTime(NOW)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/schedule', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.locator('.fh-build-weekplan')).toBeVisible({ timeout: 30_000 })
+    await page.locator('#fh-main').getByRole('button', { name: 'Next week', exact: true }).click()
+    await expect(page.getByText('Dec 6 to 12, 2026', { exact: true })).toBeVisible()
+    await page.locator('.fhsch-event').filter({ hasText: 'Strip forms' }).first().click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Edit event' })).toBeVisible()
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(page.locator('.fh-build-weekplan')).toBeVisible()
+    await expect(page.getByText('Dec 6 to 12, 2026', { exact: true })).toBeVisible()
+    await expect(page.locator('.fhsch-event').filter({ hasText: 'Strip forms' }).first()).toBeVisible()
+  })
+})
+
+test.describe('states-18: deleting a visit', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone Schedule')
+
+  test('the confirming tap shows it is working, sends one delete, and Undo puts the visit back', async ({ context, page }) => {
+    const feed = await openPhone(context, page)
+    await dayList(page).getByRole('button', { name: /Pour driveway, crew A/ }).click()
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Pour driveway, crew A')
+    feed.deleteDelayMs = 2000
+    await page.getByRole('button', { name: 'Delete event', exact: true }).click()
+    await page.waitForTimeout(600)
+    const again = page.getByRole('button', { name: 'Tap again to delete', exact: true })
+    await again.click()
+    // Busy at once, and it stays the same button: a third tap does nothing.
+    const busy = page.locator('.fhev-danger [aria-busy="true"]')
+    await expect(busy).toBeVisible({ timeout: 300 })
+    await busy.click({ force: true })
+    await busy.click({ force: true })
+    await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
+    await expect.poll(() => feed.deletes.length, { timeout: 10_000 }).toBe(1)
+    await expect(page).toHaveURL(/\/schedule(\?|$)/, { timeout: 10_000 })
+    expect(feed.deletes.length).toBe(1)
+    await expect(dayList(page).locator('li')).toHaveCount(2)
+
+    // Undo restores the same visit, id and all.
+    const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Event deleted' })
+    await expect(toast).toBeVisible()
+    await toast.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect.poll(() => feed.inserts.length).toBe(1)
+    expect(feed.inserts[0]).toMatchObject({ id: 's-1', title: 'Pour driveway, crew A', contact_id: 'c-job1', start_at: at(1, 7) })
+    await expect(dayList(page).locator('li')).toHaveCount(3)
+    await expect(dayList(page).getByText('Pour driveway, crew A')).toBeVisible()
+  })
+
+  test('a whole series deletes from its own control, which says how many', async ({ context, page }) => {
+    const series = [1, 8, 15].map((day, i) => visit({ id: `w-${i}`, title: 'Weekly cure check', recurring: 'series-1', start_at: at(day, 10), end_at: at(day, 11) }))
+    const feed = await openPhone(context, page, { rows: series })
+    await dayList(page).getByRole('button', { name: /Weekly cure check/ }).click()
+    const all = page.getByRole('button', { name: 'Delete all 3 visits', exact: true })
+    await expect(all).toBeVisible()
+    await all.click()
+    await page.waitForTimeout(600)
+    await page.getByRole('button', { name: 'Tap again to delete all 3 visits', exact: true }).click()
+    await expect.poll(() => feed.deletes.length).toBe(1)
+    expect(feed.deletes[0]).toContain('recurring=eq.series-1')
+    await expect(page).toHaveURL(/\/schedule(\?|$)/)
+    await expect(main(page).getByText('Day’s clear.')).toBeVisible()
+    const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Series deleted, 3 visits' })
+    await expect(toast).toBeVisible()
+    await toast.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect.poll(() => feed.inserts.length).toBe(3)
+    await expect(dayList(page).getByText('Weekly cure check')).toBeVisible()
+  })
+})
