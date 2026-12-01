@@ -3,6 +3,11 @@
 // It never mints a link or calls a send route. While the lines load it
 // waits, and when their read failed it says so with Try again, never a
 // proposal with no lines. Download the PDF saves the same document.
+//
+// The preview ends with the quote's own next step (QuoteNextStep.tsx): the
+// person who just read the proposal sends it from here instead of going
+// Back to find the button. It is the same component over the same state as
+// the quote's capsule, so the two can never send the same quote twice.
 
 import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
@@ -11,18 +16,17 @@ import DataErrorState from '../../components/DataErrorState.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { useLinkedClientEmail } from '../../lib/queries.ts'
 import { useDocumentProfile } from '../../lib/companyBranding.ts'
-import { previewAsName } from '../../lib/quoteView.ts'
+import { buildQuoteView, previewAsName } from '../../lib/quoteView.ts'
 import { recordRoute } from '../../lib/records.ts'
-import { hapticTap } from '../../lib/haptics.ts'
-import { toastError, toastSuccess } from '../../lib/toast.ts'
+import { toastSuccess } from '../../lib/toast.ts'
 import { DocumentPreviewPane, loadPreviewPhotos } from '../ContactDetail/sections/DocumentPreviewPane.tsx'
 import { useQuoteItems } from '../ContactDetail/sections/QuoteItems.tsx'
 import QuoteHeader from './QuoteHeader.tsx'
 import { useQuote } from './useQuote.ts'
 import { quoteAsContact, type QuoteWithClient } from './quoteShape.ts'
-import { buildQuotePdf, companyFromProfile, downloadQuotePdf, legacyContactId, NoLinesError } from './quoteDocument.ts'
+import { buildQuotePdf, companyFromProfile, downloadQuotePdf, legacyContactId } from './quoteDocument.ts'
+import { QuoteNextStepCard, useQuoteNextStep, useQuoteRun } from './QuoteNextStep.tsx'
 import './quotes.css'
-import { plainError } from '../../lib/serviceErrors.ts'
 
 export default function QuotePreview() {
   const { id = '' } = useParams()
@@ -42,10 +46,10 @@ export default function QuotePreview() {
       </div>
     )
   }
-  return <Preview quote={state.quote} home={home} />
+  return <Preview quote={state.quote} home={home} refresh={state.refresh} />
 }
 
-function Preview({ quote, home }: { quote: QuoteWithClient; home: string }) {
+function Preview({ quote, home, refresh }: { quote: QuoteWithClient; home: string; refresh: () => Promise<void> }) {
   const { user } = useAuth()
   // The quote's own company, whoever previews it (DATA-06).
   const documentProfile = useDocumentProfile(quote.org_id)
@@ -77,21 +81,19 @@ function Preview({ quote, home }: { quote: QuoteWithClient; home: string }) {
     return () => { alive = false }
   }, [source, userId])
 
-  const [downloading, setDownloading] = useState(false)
-  async function download() {
-    if (!userId || downloading) return
-    hapticTap()
-    setDownloading(true)
-    try {
-      const result = await buildQuotePdf({ quote, company: companyFromProfile(await documentProfile.load()), userId, recipientEmail: email })
-      await downloadQuotePdf(result)
-      toastSuccess('Quote downloaded', result.filename)
-    } catch (e) {
-      toastError("Couldn't download", e instanceof NoLinesError ? e.message : plainError(e, 'The PDF could not be made. Try again.'))
-    } finally {
-      setDownloading(false)
-    }
-  }
+  // The quote's next step, the same one its capsule shows.
+  const runner = useQuoteRun(userId)
+  const canSend = useMemo(() => buildQuoteView(items.rows).canSend, [items.rows])
+  const next = useQuoteNextStep({
+    quote, refresh, userId, runner, documentProfile,
+    lines: { rows: items.rows, loading: items.loading, failed: linesFailed, canSend, lineSaving: false, switchSaving: false }
+  })
+
+  const download = () => runner.run('download', async () => {
+    const result = await buildQuotePdf({ quote, company: companyFromProfile(await documentProfile.load()), userId: userId as string, recipientEmail: email })
+    await downloadQuotePdf(result)
+    toastSuccess('Quote downloaded', result.filename)
+  }, "Couldn't download")
 
   return (
     <div className="fhqt-page">
@@ -110,8 +112,9 @@ function Preview({ quote, home }: { quote: QuoteWithClient; home: string }) {
           onRetry={() => { void items.fetchRows() }}
         />
       </div>
-      <div className="fhqt-job">
-        <Button variant="secondary" size="lg" block loading={downloading} disabled={items.loading || linesFailed} onClick={() => void download()}>
+      <div className="fhqt-foot">
+        <QuoteNextStepCard api={next} />
+        <Button variant="secondary" size="md" block loading={runner.busy === 'download'} disabled={next.waiting || linesFailed} onClick={() => void download()}>
           Download the PDF
         </Button>
       </div>

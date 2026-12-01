@@ -628,6 +628,13 @@
   border-radius: 12px;
 }
 
+/* The foot of the preview: the quote's next step, then Download. */
+.fhqt-foot {
+  display: grid;
+  gap: 12px;
+  margin-top: 24px;
+}
+
 .fhqt-card {
   display: grid;
   gap: 4px;

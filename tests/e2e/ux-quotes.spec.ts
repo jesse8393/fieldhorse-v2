@@ -518,3 +518,41 @@ test.describe('flows-sales-5 and first-impression-7: a client with no email is n
     await expect(page.getByLabel('Phone')).toHaveCount(0)
   })
 })
+
+/* ------------------------------------------------------------------ */
+
+test.describe('flows-sales-19: the proposal preview ends with the quote\'s own next step', () => {
+  test('a draft can be sent from the foot of the preview, once', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, { fh_quotes: [quote()], fh_clients: [client()], fh_quote_items: ITEMS })
+    await openQuote(page, '/quotes/q-1/preview')
+    await expect(page.getByRole('group', { name: 'Proposal preview' }).getByText('Excavate and grade').first()).toBeVisible({ timeout: 30_000 })
+
+    const gold = page.locator('.fhc-btn--primary')
+    await expect(gold).toHaveCount(1)
+    await expect(gold).toHaveText('Send for approval')
+    // The same step as the quote, then Download, in that order.
+    const download = page.getByRole('button', { name: 'Download the PDF' })
+    expect((await gold.boundingBox())!.y).toBeLessThan((await download.boundingBox())!.y)
+
+    await gold.click()
+    await expect.poll(() => w.sends.length, { timeout: 30_000 }).toBe(1)
+    await expect(page.locator('.fhc-btn--primary')).toHaveCount(0)
+    await expect(next(page)).toContainText('Sent today to dana@whitfield.example. Waiting on Dana.')
+    await next(page).getByRole('button', { name: 'Send again' }).click()
+    await page.waitForTimeout(800)
+    expect(w.sends.length).toBe(1)
+  })
+
+  test('the preview of a sent quote offers no gold send', async ({ context, page }) => {
+    await world(context, {
+      fh_quotes: [quote({ status: 'sent', sent_at: iso(NOW - DAY), updated_at: iso(NOW - DAY) })], fh_clients: [client()], fh_quote_items: ITEMS
+    })
+    await openQuote(page, '/quotes/q-1/preview')
+    await expect(page.getByRole('group', { name: 'Proposal preview' }).getByText('Excavate and grade').first()).toBeVisible({ timeout: 30_000 })
+    await expect(next(page)).toContainText('Sent yesterday. Waiting on Dana.')
+    await expect(page.getByRole('button', { name: 'Send for approval' })).toHaveCount(0)
+    await expect(page.locator('.fhc-btn--primary')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Download the PDF' })).toBeVisible()
+  })
+})
