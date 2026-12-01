@@ -358,3 +358,67 @@ test.describe('Mark complete records only the sign off that happened', () => {
     expect(String(note?.body?.text)).toBe('Graham and Lena Tuttle signed off (verbal)')
   })
 })
+
+/* ---------------- craft-phone-25 ---------------- */
+
+/** The contrast of a control's edge (its border, else an inset box shadow ring) against the page behind it; 1 when it has none. */
+function edgeContrast(locator: ReturnType<Page['locator']>): Promise<number> {
+  return locator.evaluate((el) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1
+    const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
+    const rgba = (css: string): number[] => {
+      ctx.clearRect(0, 0, 1, 1)
+      ctx.fillStyle = '#000'
+      ctx.fillStyle = css
+      ctx.fillRect(0, 0, 1, 1)
+      const d = ctx.getImageData(0, 0, 1, 1).data
+      return [d[0], d[1], d[2], d[3] / 255]
+    }
+    const over = (top: number[], a: number, bottom: number[]) => [0, 1, 2].map((i) => top[i] * a + bottom[i] * (1 - a))
+    let behind = [255, 255, 255]
+    const chain: Element[] = []
+    for (let n = el.parentElement; n; n = n.parentElement) chain.unshift(n)
+    for (const n of chain) {
+      const c = rgba(getComputedStyle(n).backgroundColor)
+      if (c[3] > 0) behind = over(c, c[3], behind)
+    }
+    const style = getComputedStyle(el)
+    let css = ''
+    if (parseFloat(style.borderTopWidth) > 0 && style.borderTopStyle !== 'none') css = style.borderTopColor
+    else {
+      const ring = /^(rgba?\([^)]*\)|#[0-9a-f]+)\s+0px 0px 0px ([\d.]+)px inset/i.exec(style.boxShadow) || /inset\s+(rgba?\([^)]*\))\s+0px 0px 0px ([\d.]+)px/i.exec(style.boxShadow)
+      if (ring && parseFloat(ring[2]) > 0) css = ring[1]
+    }
+    if (!css) return 1
+    const c = rgba(css)
+    const fore = over(c, c[3], behind)
+    const lum = (v: number[]) => v.map((x) => { const s = x / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 }).reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i], 0)
+    const a = lum(fore), b = lum(behind)
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  })
+}
+
+test.describe('the top of Money', () => {
+  for (const mode of ['day', 'night'] as const) {
+    test(`one company mark, and Quotes and Reports look tappable, in ${mode}`, async ({ context, page, isMobile }) => {
+      if (isMobile) await page.setViewportSize({ width: 390, height: 844 })
+      await open(context, page, '/invoices', auditTables(), mode)
+      const vault = page.locator('.fhc-vault')
+      await expect(vault).toBeVisible({ timeout: 30_000 })
+      // The company's initials sit in the header; the card does not repeat them.
+      await expect(vault.locator('.fhc-monogram')).toHaveCount(0)
+
+      const links = isMobile ? ['Quotes', 'Reports'] : ['Reports']
+      for (const name of links) {
+        const link = page.getByRole('link', { name, exact: true })
+        await expect(link).toBeVisible()
+        const box = await link.boundingBox()
+        expect(box && box.height >= 44, `${name} is 44 px tall`).toBe(true)
+        // An edge, drawn as a border or as the design system's inset ring,
+        // that reads at 3 to 1 against the page (WCAG 1.4.11).
+        await expect.poll(() => edgeContrast(link), { message: `${name} edge` }).toBeGreaterThanOrEqual(3)
+      }
+    })
+  }
+})

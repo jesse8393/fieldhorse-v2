@@ -25,8 +25,6 @@ import { ReconciliationLinks, ReconciliationPanel } from './Reconciliation.tsx'
 import { Link } from 'react-router-dom'
 import { ChevronRight, Receipt } from 'lucide-react'
 import { Button, Chip, EmptyState, Row, Skeleton, SkeletonRows, VaultCard, formatMoney } from '../../components/fh'
-import Monogram from '../../components/fh/Monogram.tsx'
-import { useProfile } from '../../contexts/ProfileContext.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import ListMore from '../../components/ListMore.tsx'
@@ -133,7 +131,6 @@ export default function MoneyPhone({
   now,
   onStatement
 }: MoneyPhoneProps) {
-  const { profile } = useProfile()
   const { user } = useAuth()
   const company = useActiveCompany()
   const companyName = useDocumentCompanyName(company?.orgId)
@@ -196,7 +193,9 @@ export default function MoneyPhone({
     <div className="v3-screen fhm">
       <header className="fhm-head">
         <h1 className="fhm-title" ref={titleRef} tabIndex={-1}>Money</h1>
-        <div className="fhm-head__actions"><Button variant="primary" size="mini" to="/invoices/new">New invoice</Button><Button variant="quiet" size="mini" to="/quotes">Quotes</Button><Button variant="quiet" size="mini" to="/analytics">Reports</Button></div>
+        {/* Quotes and Reports are links to other screens: outlined, so they
+            read as something to tap beside the filled New invoice (craft-phone-25). */}
+        <div className="fhm-head__actions"><Button variant="primary" size="mini" to="/invoices/new">New invoice</Button><Button variant="secondary" size="mini" className="fhm-head__link" to="/quotes">Quotes</Button><Button variant="secondary" size="mini" className="fhm-head__link" to="/analytics">Reports</Button></div>
       </header>
 
       <div className="fhm-vault">
@@ -212,7 +211,6 @@ export default function MoneyPhone({
               { label: `${month} so far`, value: view.monthToDate },
               { label: 'Tracked margin', value: view.marginPct == null ? 'None yet' : marginPercent(view.marginPct) }
             ]}
-            corner={<Monogram name={profile?.company_name} logoUrl={profile?.logo_url} size={32} />}
           />
         )}
       </div>

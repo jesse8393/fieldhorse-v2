@@ -32,8 +32,6 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ChevronRight, Plus, Receipt } from 'lucide-react'
 import { ArrowLeft } from 'lucide-react'
 import { Button, EmptyState, IconButton, Skeleton, SkeletonRows, VaultCard, formatMoney } from '../fh'
-import Monogram from '../fh/Monogram.tsx'
-import { useProfile } from '../../contexts/ProfileContext.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import DataErrorState from '../DataErrorState.tsx'
 import { useActiveCompany, useQuotes } from '../../lib/queries.ts'
@@ -64,7 +62,6 @@ export default function SnowInvoicesBuild({
   onStatement,
   onPayRow
 }: SnowInvoicesBuildProps) {
-  const { profile } = useProfile()
   const { user } = useAuth()
   const navigate = useNavigate()
   const company = useActiveCompany()
@@ -137,7 +134,7 @@ export default function SnowInvoicesBuild({
       <header className="fhmd-toolbar">
         <h1 className="fhmd-title" ref={titleRef} tabIndex={-1}>Money</h1>
         <div className="fhmd-toolbar__actions">
-          <Button variant="quiet" size="md" to="/analytics">Reports</Button>
+          <Button variant="secondary" size="md" className="fhmd-toolbar__link" to="/analytics">Reports</Button>
           <Button variant="primary" size="md" icon={Plus} to="/invoices/new">New invoice</Button>
         </div>
       </header>
@@ -157,7 +154,6 @@ export default function SnowInvoicesBuild({
                   { label: `${month} so far`, value: view.monthToDate },
                   { label: 'Tracked margin', value: view.marginPct == null ? 'None yet' : marginPercent(view.marginPct) }
                 ]}
-                corner={<Monogram name={profile?.company_name} logoUrl={profile?.logo_url} size={32} />}
               />
             )}
             {!pending && view && <p className="fhmd-quiet">{view.marginNote}. Untracked costs excluded.</p>}
