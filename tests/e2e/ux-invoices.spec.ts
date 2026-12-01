@@ -1,0 +1,159 @@
+import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { signIn } from './helpers/signIn.ts'
+
+// Making and sending an invoice, from the UI and UX audit of December 2026.
+// Each test names the finding it pins. The people and companies are made
+// up. Every send is stubbed: nothing leaves the machine.
+
+const PHONE = { width: 390, height: 844 }
+// Tuesday 1 December 2026, noon in Central time.
+const NOW = new Date('2026-12-01T18:00:00Z')
+const DAY = 86_400_000
+const at = (days: number) => new Date(NOW.getTime() + days * DAY).toISOString()
+const USER = 'qa-user-1'
+
+const CLIENTS = [
+  { id: 'cl-tuttle', name: 'Graham and Lena Tuttle', phone: '918-555-0188', email: 'lena.tuttle@example.com', address: '57 Ridgecrest Ct, Jenks, OK' },
+  { id: 'cl-kessler', name: 'Kessler Farm Supply', phone: '918-555-0163', email: 'orders@kesslerfarm.example.com', address: '9800 E 71st St, Tulsa, OK' },
+  { id: 'cl-oak', name: 'Oak Hollow Community Church', phone: '918-555-0124', email: 'facilities@oakhollow.example.org', address: '3300 S Memorial Dr, Tulsa, OK' },
+  { id: 'cl-brennan', name: 'Colin Brennan', phone: '918-555-0151', email: 'colin.brennan@example.com', address: '19 Sandstone Pl, Owasso, OK' }
+]
+const client = (id: string) => CLIENTS.find((c) => c.id === id)!
+
+function job(partial: { id: string; client_id: string } & Record<string, unknown>) {
+  const c = client(partial.client_id)
+  return {
+    user_id: USER, org_id: 'org-1', stage: 'job', name: c.name, phone: c.phone, email: c.email, address: c.address,
+    notes: null, scope_text: null, terms_text: null, milestones: [], created_at: at(-30), updated_at: at(-1),
+    proposal_status: 'approved', follow_up_on: null, completed_at: null, invoice_no: null, cost: null,
+    job_type: 'Concrete', referred_by: null, fh_clients: c, ...partial
+  }
+}
+
+function invoice(partial: { id: string; client_id: string } & Record<string, unknown>) {
+  return {
+    user_id: USER, org_id: 'org-1', description: null, notes: null, status: 'sent', sequence_number: 1,
+    issued_at: at(-5), due_at: at(9), created_at: at(-5), updated_at: at(-1), fh_clients: client(partial.client_id), ...partial
+  }
+}
+
+const JOBS = [
+  job({ id: 'c-tuttle', client_id: 'cl-tuttle', job_title: 'Stamped patio and front walk', amount: 12900 }),
+  job({ id: 'c-kessler', client_id: 'cl-kessler', job_title: 'Shop slab, 40 by 60 with thickened edges', amount: 31800 }),
+  job({ id: 'c-oak', client_id: 'cl-oak', job_title: 'Parking lot patch and curb repair', amount: 46200 }),
+  job({ id: 'c-brennan', client_id: 'cl-brennan', job_title: 'Storm damage reroof, 28 squares', amount: 17850 })
+]
+
+const INVOICES = [
+  invoice({ id: 'inv-tuttle-1', client_id: 'cl-tuttle', contact_id: 'c-tuttle', title: 'Deposit', amount: 3870, status: 'paid', sequence_number: 1041, issued_at: at(-34), due_at: at(-27), created_at: at(-34) }),
+  invoice({ id: 'inv-tuttle-2', client_id: 'cl-tuttle', contact_id: 'c-tuttle', title: 'Final balance', amount: 9030, sequence_number: 1052 }),
+  invoice({ id: 'inv-kessler-1', client_id: 'cl-kessler', contact_id: 'c-kessler', title: 'Deposit, shop slab', amount: 9540, sequence_number: 1053, issued_at: at(-3), due_at: at(11), created_at: at(-3) }),
+  invoice({ id: 'inv-oak-1', client_id: 'cl-oak', contact_id: 'c-oak', title: 'Mobilization and materials', amount: 13860, sequence_number: 1049, issued_at: at(-19), due_at: at(-4), created_at: at(-19) }),
+  invoice({ id: 'inv-brennan-1', client_id: 'cl-brennan', contact_id: 'c-brennan', title: 'Insurance first check', amount: 8925, status: 'draft', sequence_number: 1054, issued_at: null, due_at: at(13), created_at: at(-1) })
+]
+
+const PAYMENTS = [
+  { id: 'p-1', user_id: USER, org_id: 'org-1', contact_id: 'c-tuttle', invoice_id: 'inv-tuttle-1', amount: 3870, method: 'check', reference: '2291', kind: 'deposit', paid_on: at(-31).slice(0, 10), created_at: at(-31) }
+]
+
+function tables(over: Record<string, object[]> = {}) {
+  return {
+    fh_contacts: JOBS,
+    fh_clients: CLIENTS.map((c) => ({ ...c, user_id: USER, company_name: null, created_at: at(-90) })),
+    fh_invoices: INVOICES,
+    fh_payments: PAYMENTS,
+    fh_change_orders: [],
+    fh_quotes: [],
+    fh_leads: [],
+    fh_schedule: [],
+    fh_notes: [],
+    ...over
+  }
+}
+
+type Send = { invoice_id: string; recipient_email: string }
+
+/** Answers the PDF upload and the send function, and keeps what was asked. */
+async function stubSends(context: BrowserContext) {
+  await context.route('**/storage/v1/object/**', (route) => route.fulfill({ status: 200, json: { Key: 'job-files/qa-invoice.pdf' } }))
+  const sends: Send[] = []
+  await context.route('**/api/send-invoice', async (route) => {
+    sends.push(route.request().postDataJSON())
+    await route.fulfill({ status: 200, json: { ok: true } })
+  })
+  return sends
+}
+
+async function phone(page: Page) {
+  await page.setViewportSize(PHONE)
+  await page.clock.setFixedTime(NOW)
+}
+
+const onPhone = (name: string) => name.startsWith('mobile')
+
+// flows-ops-4: in a job's Invoices list each row ended in a strip of icons
+// with no words, and one tap on the paper plane emailed the customer at
+// once. Every control now says what it does, and the email goes out only
+// on a second tap, after the button has shown the address it will go to.
+test.describe('flows-ops-4: a job invoice row never emails on one tap', () => {
+  test('every control in a row has words, and Email asks for a second tap with the address', async ({ context, page }, testInfo) => {
+    await signIn(context, { tables: tables() })
+    const sends = await stubSends(context)
+    // 390 by 844 on the phone project, the desktop window on the other.
+    if (onPhone(testInfo.project.name)) await phone(page)
+    else await page.clock.setFixedTime(NOW)
+    await page.goto('/jobs/c-tuttle?tab=draws', { waitUntil: 'domcontentloaded' })
+    const rows = page.locator('.fh-draws-row')
+    await expect(rows).toHaveCount(2, { timeout: 30_000 })
+
+    // Every button and link in every row shows text a person can read.
+    const wordless = await rows.evaluateAll((list) => list.flatMap((row) =>
+      Array.from(row.querySelectorAll<HTMLElement>('button, a'))
+        .filter((control) => control.innerText.trim().length < 2)
+        .map((control) => control.getAttribute('aria-label') || control.outerHTML.slice(0, 80))
+    ))
+    expect(wordless, 'controls with no visible words').toEqual([])
+
+    // Each one is a full size target.
+    const small = await rows.evaluateAll((list) => list.flatMap((row) =>
+      Array.from(row.querySelectorAll<HTMLElement>('button, a'))
+        .map((control) => ({ name: control.innerText.trim(), box: control.getBoundingClientRect() }))
+        .filter(({ box }) => box.height < 44 || box.width < 44)
+        .map(({ name, box }) => `${name} ${Math.round(box.width)}x${Math.round(box.height)}`)
+    ))
+    expect(small, 'controls under 44 px').toEqual([])
+
+    // One tap on Email on the invoice that is already sent: nothing goes.
+    const sent = rows.filter({ hasText: 'Final balance' })
+    await sent.getByRole('button', { name: /^Email/ }).click()
+    const armed = sent.getByRole('button', { name: 'Tap again to email lena.tuttle@example.com' })
+    await expect(armed).toBeVisible()
+    await page.waitForTimeout(900)
+    expect(sends, 'one tap sends nothing').toHaveLength(0)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
+    // The second tap on the same control sends it there.
+    await armed.click()
+    await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
+    expect(sends[0].invoice_id).toBe('inv-tuttle-2')
+    expect(sends[0].recipient_email).toBe('lena.tuttle@example.com')
+  })
+
+  test('a fast double tap on Email sends nothing, and the wait wears off', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: tables() })
+    const sends = await stubSends(context)
+    await phone(page)
+    await page.goto('/jobs/c-tuttle?tab=draws', { waitUntil: 'domcontentloaded' })
+    const sent = page.locator('.fh-draws-row').filter({ hasText: 'Final balance' })
+    const email = sent.getByRole('button', { name: /^(Email|Tap again to email)/ })
+    await expect(email).toBeVisible({ timeout: 30_000 })
+    await email.dblclick()
+    await page.waitForTimeout(900)
+    expect(sends, 'a double tap sends nothing').toHaveLength(0)
+    // Left alone, the button goes back to resting.
+    await page.waitForTimeout(4_500)
+    await expect(sent.getByRole('button', { name: /^Tap again to email/ })).toHaveCount(0, { timeout: 10_000 })
+    expect(sends).toHaveLength(0)
+  })
+})

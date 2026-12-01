@@ -19,11 +19,11 @@ import { createUuid } from '../../../lib/uuid.ts'
 // Cash jobs / small projects don't need to touch this, the existing
 // single-invoice flow on the Invoice sub-tab stays exactly as it was.
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Plus, FileEdit, Send, Download, Check, X, Trash2, FileText } from 'lucide-react'
+import { Plus, FileText } from 'lucide-react'
 import { supabase, authHeaders } from '../../../lib/supabase.ts'
 import { parseDateOnly, toYmd } from '../../../lib/dates.ts'
 import { useDocumentProfile } from '../../../lib/companyBranding.ts'
@@ -108,6 +108,10 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
   const [editingId, setEditingId] = useState<any>(null)
   const [creating, setCreating] = useState(false)
   const [busyId, setBusyId] = useState<any>(null)
+  // Who an armed Email will go to: read on the first tap and shown on the
+  // button, so the second tap sends to the address the person just read.
+  const [sendTo, setSendTo] = useState<{ id: string; to: ReturnType<typeof billTo> } | null>(null)
+  const readingRecipient = useRef(false)
   // A draw's email is kept app wide (lib/invoiceSends), so a draw whose
   // email is going out from the job's money view or its own screen is busy
   // here too.
@@ -472,40 +476,68 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
     }
   }
 
-  // Email a single draw via the existing /api/send-invoice Netlify
-  // function. Mirrors the InvoiceDetail send flow exactly: build PDF →
-  // upload to job-files (server uses service-role to pull it) → POST
-  // to send-invoice → flip the draw's status to 'sent' on success.
-  //
-  // Requires an email on file: the linked client's, read fresh, else the
-  // job row's own (drawRecipient). With neither, a friendly toast points
-  // the operator at the right place to fill it in.
-  async function handleSend(draw: any) {
-    if (busyId) return
-    if (!user?.id) return
-    if (draw.status === 'draft') {
-      const review = reviewInvoice({ invoice: draw, invoices: draws, contractTotal })
-      if (review.excess > 0 || review.duplicates.length) {
-        navigate(`/invoices/${draw.id}`)
-        toastError('Review this draft before sending', 'Check similar invoices and approved contract value.')
-        return
-      }
+  // A draft that bills past the contract, or looks like another invoice,
+  // is reviewed on its own screen before it can go out.
+  function draftNeedsReview(draw: any) {
+    if (draw.status !== 'draft') return false
+    const review = reviewInvoice({ invoice: draw, invoices: draws, contractTotal })
+    if (review.excess <= 0 && !review.duplicates.length) return false
+    navigate(`/invoices/${draw.id}`)
+    toastError('Review this draft before sending', 'Check similar invoices and approved contract value.')
+    return true
+  }
+
+  // Email asks with a second tap on the same button (flows-ops-4). The
+  // first tap reads who the invoice bills (drawRecipient) and puts the
+  // address on the button: "Tap again to email lena@example.com". The
+  // second tap, within 4 seconds, sends it there. One tap emails nobody.
+  // Without an email on file, a toast points at the place to add one.
+  async function handleSendTap(draw: any) {
+    if (busyId || !user?.id || readingRecipient.current) return
+    const key = `send:${draw.id}`
+    if (armedTap.armedId === key && sendTo && sendTo.id === draw.id) {
+      const to = sendTo.to
+      armedTap.tap(key, () => { void handleSend(draw, to) })
+      return
     }
-    // One email of this draw at a time, from any screen.
-    const end = startInvoiceSend(draw.id, { reminder: false })
-    if (!end) return
-    let delivered = false
-    setBusyId(draw.id)
+    if (draftNeedsReview(draw)) return
+    readingRecipient.current = true
     try {
       const to = await drawRecipient()
-      const recipientEmail = to.email
-      if (!recipientEmail) {
+      if (!to.email) {
         toastError(
           'Add a client email first',
           `Open ${to.name || 'this contact'} to add an email, then try again.`
         )
         return
       }
+      setSendTo({ id: draw.id, to })
+      armedTap.tap(key, () => {})
+    } catch (e: any) {
+      toastError("Couldn't send draw", plainError(e, 'The draw was not sent. Try again.'))
+    } finally {
+      readingRecipient.current = false
+    }
+  }
+
+  // Email a single draw via the existing /api/send-invoice Netlify
+  // function. Mirrors the InvoiceDetail send flow exactly: build PDF →
+  // upload to job-files (server uses service-role to pull it) → POST
+  // to send-invoice → flip the draw's status to 'sent' on success.
+  //
+  // `to` is who the armed button named (handleSendTap), so the email goes
+  // to the address the person read before the second tap.
+  async function handleSend(draw: any, to: ReturnType<typeof billTo>) {
+    if (busyId) return
+    if (!user?.id) return
+    if (draftNeedsReview(draw)) return
+    // One email of this draw at a time, from any screen.
+    const end = startInvoiceSend(draw.id, { reminder: false })
+    if (!end) return
+    let delivered = false
+    setBusyId(draw.id)
+    try {
+      const recipientEmail = to.email
       // One send id per send of this draw, kept for every retry until the
       // email goes out or the draw, its amount due or its recipient
       // changes. A retry sends the same id and the PDF the first try
@@ -672,7 +704,8 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
           onDelete={handleDelete}
           armedKey={armedTap.armedId}
           onDownload={handleDownload}
-          onSend={handleSend}
+          onSend={handleSendTap}
+          sendTo={sendTo}
         />
       )}
     </Shell>
@@ -797,7 +830,7 @@ function Summary({ contractTotal, drawsIssued, previouslyPaid, unbilled }: any) 
   )
 }
 
-function List({ draws, drawNumber, editingId, busyId, sendingIds, readOnly, armedKey, onEdit, onCancelEdit, onSave, onMarkPaid, onVoid, onDelete, onDownload, onSend }: any) {
+function List({ draws, drawNumber, editingId, busyId, sendingIds, readOnly, armedKey, sendTo, onEdit, onCancelEdit, onSave, onMarkPaid, onVoid, onDelete, onDownload, onSend }: any) {
   if (draws.length === 0) {
     return (
       <div style={{
@@ -829,6 +862,7 @@ function List({ draws, drawNumber, editingId, busyId, sendingIds, readOnly, arme
               onDelete={() => onDelete?.(d)}
               voidArmed={armedKey === `void:${d.id}`}
               deleteArmed={armedKey === `delete:${d.id}`}
+              sendArmedTo={armedKey === `send:${d.id}` && sendTo?.id === d.id ? sendTo.to.email : ''}
             />
           )}
         </li>
@@ -837,46 +871,52 @@ function List({ draws, drawNumber, editingId, busyId, sendingIds, readOnly, arme
   )
 }
 
-function Row({ draw, number, busy, readOnly, onEdit, onDownload, onSend, onMarkPaid, onVoid, onDelete, voidArmed = false, deleteArmed = false }: any) {
+function Row({ draw, number, busy, readOnly, onEdit, onDownload, onSend, onMarkPaid, onVoid, onDelete, voidArmed = false, deleteArmed = false, sendArmedTo = '' }: any) {
   const isPaid = draw.status === 'paid'
   const isVoid = draw.status === 'void'
   const isOverdue = draw.status === 'overdue'
   // Below 600 px the buttons take a row of their own (OPS-14): beside the
   // title they covered it and squeezed the dates to a word per line.
   const narrow = useMediaQuery('(max-width: 599px)')
+  // What a screen reader hears after the word on each button, so six rows
+  // of "Email" can be told apart.
+  const name = draw.title || number
 
+  // Every action says what it does in words (flows-ops-4): the icons alone
+  // could not be told apart, and one of them emailed the customer. The
+  // words need room, so the buttons take a line of their own at every width.
   const actions = !readOnly && (
-    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: narrow ? 'flex-start' : 'flex-end', ...(narrow ? { gridColumn: '1 / -1' } : null) }}>
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: narrow ? 'flex-start' : 'flex-end', gridColumn: '1 / -1' }}>
       {!isVoid && (
-        <IconBtn onClick={onSend} disabled={busy} title="Email to client" aria-label="Email draw to client">
-          <Send size={12} aria-hidden="true" />
-        </IconBtn>
+        <RowBtn onClick={onSend} disabled={busy} title={sendArmedTo ? `Tap again to email ${sendArmedTo}` : 'Email to client. Asks for a second tap first.'} aria-label={sendArmedTo ? `Tap again to email ${sendArmedTo}` : `Email ${name}`}>
+          {sendArmedTo ? `Tap again to email ${sendArmedTo}` : 'Email'}
+        </RowBtn>
       )}
       {!isVoid && (
-        <IconBtn onClick={onDownload} disabled={busy} title="Download PDF" aria-label="Download draw PDF">
-          <Download size={12} aria-hidden="true" />
-        </IconBtn>
+        <RowBtn onClick={onDownload} disabled={busy} title="Download PDF" aria-label={`PDF ${name}`}>
+          PDF
+        </RowBtn>
       )}
       {!isPaid && !isVoid && (
-        <IconBtn onClick={onMarkPaid} disabled={busy} title="Mark paid" aria-label="Mark draw paid">
-          <Check size={12} aria-hidden="true" />
-        </IconBtn>
+        <RowBtn onClick={onMarkPaid} disabled={busy} title="Mark paid" aria-label={`Mark paid ${name}`}>
+          Mark paid
+        </RowBtn>
       )}
       {!isVoid && (
-        <IconBtn onClick={onEdit} disabled={busy} title="Edit" aria-label="Edit draw">
-          <FileEdit size={12} aria-hidden="true" />
-        </IconBtn>
+        <RowBtn onClick={onEdit} disabled={busy} title="Edit" aria-label={`Edit ${name}`}>
+          Edit
+        </RowBtn>
       )}
       {!isVoid && (
-        <IconBtn onClick={onVoid} disabled={busy} title={voidArmed ? 'Tap again to void. It stops counting toward the unbilled total.' : 'Void'} aria-label={voidArmed ? 'Tap again to void' : 'Void draw'} wide={voidArmed}>
-          {voidArmed ? <span style={{ fontSize: 12, fontWeight: 700, padding: '0 8px', whiteSpace: 'nowrap' }}>Tap again to void</span> : <X size={12} aria-hidden="true" />}
-        </IconBtn>
+        <RowBtn onClick={onVoid} disabled={busy} title={voidArmed ? 'Tap again to void. It stops counting toward the unbilled total.' : 'Void'} aria-label={voidArmed ? 'Tap again to void' : `Void ${name}`}>
+          {voidArmed ? 'Tap again to void' : 'Void'}
+        </RowBtn>
       )}
       {/* Drafts only: a sent or paid draw is voided, never deleted. */}
       {draw.status === 'draft' && (
-        <IconBtn onClick={onDelete} tone="danger" title={deleteArmed ? 'Tap again to delete. This cannot be undone.' : 'Delete'} aria-label={deleteArmed ? 'Tap again to delete' : 'Delete draw'} wide={deleteArmed}>
-          {deleteArmed ? <span style={{ fontSize: 12, fontWeight: 700, padding: '0 8px', whiteSpace: 'nowrap' }}>Tap again to delete</span> : <Trash2 size={12} aria-hidden="true" />}
-        </IconBtn>
+        <RowBtn onClick={onDelete} tone="danger" title={deleteArmed ? 'Tap again to delete. This cannot be undone.' : 'Delete'} aria-label={deleteArmed ? 'Tap again to delete' : `Delete ${name}`}>
+          {deleteArmed ? 'Tap again to delete' : 'Delete'}
+        </RowBtn>
       )}
     </div>
   )
@@ -934,9 +974,8 @@ function Row({ draw, number, busy, readOnly, onEdit, onDownload, onSend, onMarkP
         }}>
           {money(draw.amount)}
         </div>
-        {!narrow && actions}
       </div>
-      {narrow && actions}
+      {actions}
     </div>
   )
 }
@@ -1094,8 +1133,9 @@ function Tag({ tone, children }: any) {
   )
 }
 
-// `wide` lets an armed button carry its words (Tap again to delete).
-function IconBtn({ children, onClick, disabled, tone, title, wide = false, ...rest }: any) {
+// One action on a row: its word on a 44 px target. The words may wrap,
+// so an armed Email can carry a long address on a narrow phone.
+function RowBtn({ children, onClick, disabled, tone, title, ...rest }: any) {
   const danger = tone === 'danger'
   return (
     <button
@@ -1105,11 +1145,13 @@ function IconBtn({ children, onClick, disabled, tone, title, wide = false, ...re
       title={title}
       {...rest}
       style={{
-        width: wide ? 'auto' : 26, height: 26, borderRadius: 10,
+        minWidth: 44, maxWidth: '100%', minHeight: 44, padding: '8px 12px', borderRadius: 10,
         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
         background: 'transparent',
         border: `1px solid ${danger ? 'rgba(192, 57, 43, 0.35)' : 'var(--v3-border-strong)'}`,
         color: danger ? 'var(--v3-danger-text)' : 'var(--v3-text)',
+        fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, lineHeight: '16px',
+        textAlign: 'left', overflowWrap: 'anywhere',
         cursor: disabled ? 'wait' : 'pointer',
         opacity: disabled ? 0.6 : 1
       }}

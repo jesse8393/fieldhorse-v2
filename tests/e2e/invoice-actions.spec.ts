@@ -521,9 +521,16 @@ test("emailing a draw from the job's invoices goes to the client's current email
   await installShedInvoice(context)
   const sends = await captureInvoiceSends(context)
   await page.goto('/jobs/c-job1?tab=draws', { waitUntil: 'domcontentloaded', timeout: 20_000 })
-  const email = page.getByRole('button', { name: 'Email draw to client' }).first()
+  const row = page.locator('.fh-draws-row').first()
+  const email = row.getByRole('button', { name: /^Email/ })
   await expect(email).toBeVisible({ timeout: 30_000 })
   await email.click()
+  // Email asks for a second tap, with the address on the button (flows-ops-4).
+  const again = row.getByRole('button', { name: 'Tap again to email jeff@roy.com' })
+  await expect(again).toBeVisible()
+  await page.waitForTimeout(600)
+  expect(sends).toHaveLength(0)
+  await again.click()
   await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
   expect(sends[0].recipient_email).toBe('jeff@roy.com')
 })
@@ -631,7 +638,7 @@ test('a paid draw cannot be edited to a new amount or set back to draft', async 
   const patches: any[] = []
   page.on('request', (r) => { if (r.method() === 'PATCH' && r.url().includes('/fh_invoices')) patches.push(r.postDataJSON()) })
   await page.goto('/jobs/c-job1?tab=draws', { waitUntil: 'domcontentloaded', timeout: 20_000 })
-  const edit = page.getByRole('button', { name: 'Edit draw' }).first()
+  const edit = page.locator('.fh-draws-row').getByRole('button', { name: /^Edit / }).first()
   await expect(edit).toBeVisible({ timeout: 30_000 })
   await edit.click()
   const editor = page.locator('.fh-draws-editor')
@@ -713,7 +720,7 @@ test.describe('money editors keep two decimals', () => {
   test('draw editor', async ({ page, context }) => {
     await installShedInvoice(context)
     await page.goto('/jobs/c-job1?tab=draws', { waitUntil: 'domcontentloaded' })
-    const edit = page.getByRole('button', { name: 'Edit draw' }).first()
+    const edit = page.locator('.fh-draws-row').getByRole('button', { name: /^Edit / }).first()
     await expect(edit).toBeVisible({ timeout: 30_000 })
     await edit.click()
     const amount = page.locator('.fh-draws-editor').getByLabel('Amount')
@@ -856,7 +863,7 @@ for (const width of [320, 390, 412]) {
     await expect(row).toBeVisible({ timeout: 30_000 })
     const title = row.getByText('Deposit', { exact: true })
     const titleBox = (await title.boundingBox())!
-    for (const name of ['Email draw to client', 'Download draw PDF', 'Edit draw']) {
+    for (const name of [/^Email /, /^PDF /, /^Edit /]) {
       const b = (await row.getByRole('button', { name }).boundingBox())!
       const overlaps = b.x < titleBox.x + titleBox.width && b.x + b.width > titleBox.x && b.y < titleBox.y + titleBox.height && b.y + b.height > titleBox.y
       expect(overlaps, `${name} covers the title`).toBe(false)
@@ -941,7 +948,7 @@ test.describe('an invoice email going out is busy on every screen', () => {
     await emailFromJobMoney(page, sends)
     await goInApp(page, '/jobs/c-job2?tab=draws')
     const row = page.locator('.fh-draws-row').filter({ hasText: 'Progress draw 1' })
-    const draw = row.getByRole('button', { name: 'Email draw to client' })
+    const draw = row.getByRole('button', { name: /^Email / })
     await expect(draw).toBeVisible({ timeout: 30_000 })
     const disabled = await draw.isDisabled()
     await draw.click({ force: true })
