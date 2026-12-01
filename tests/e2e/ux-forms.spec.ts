@@ -1,0 +1,159 @@
+// The create screens, as one careful form (the forms lane of the UI and UX
+// audit). Every screen here is built on CreateShell and Field, so each rule
+// is checked on several screens to show it comes from the shared pieces.
+import { expect, test, type Page } from '@playwright/test'
+import { signIn } from './helpers/signIn.ts'
+import { isReadOnlyRpc } from './helpers/readRpc.ts'
+
+async function open(page: Page, path: string, heading: string) {
+  await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible({ timeout: 30_000 })
+}
+
+/** Every write the page sends to the mock, as "METHOD table". */
+function writes(page: Page) {
+  const sent: string[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (!url.pathname.startsWith('/rest/v1/') || ['GET', 'HEAD', 'OPTIONS'].includes(request.method())) return
+    if (isReadOnlyRpc(request.url())) return
+    sent.push(`${request.method()} ${url.pathname.replace('/rest/v1/', '')}`)
+  })
+  return sent
+}
+
+function focusedLabel(page: Page) {
+  return page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null
+    if (!el || !el.id) return el?.tagName ?? ''
+    return document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent?.trim() ?? el.tagName
+  })
+}
+
+// forms-1 and flows-sales-9: on a phone the keyboard's Return key saved the
+// whole record from the first field, so a half typed name became a client
+// and an empty quote. Return now moves to the next field, and only the last
+// field saves.
+test.describe('Return on a phone keyboard', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone keyboard')
+
+  test('Return in the client field of New quote picks the one match and moves on, saving nothing', async ({ context, page }) => {
+    await signIn(context)
+    const sent = writes(page)
+    await open(page, '/quotes/new', 'New quote')
+    const client = page.getByRole('combobox', { name: /^Client/ })
+    await client.fill('Je')
+    await expect(page.getByRole('option', { name: /Jeff Roy/ })).toBeVisible()
+    await expect(client).toHaveAttribute('enterkeyhint', 'next')
+    await client.press('Enter')
+    await expect(page.getByLabel('Title')).toBeFocused()
+    await expect(page.getByText('Saves to Jeff Roy.')).toBeVisible()
+    await page.waitForTimeout(400)
+    await expect(page).toHaveURL(/\/quotes\/new$/)
+    expect(sent).toEqual([])
+  })
+
+  test('Return with several matches marks the first, and the next Return picks it', async ({ context, page }) => {
+    await signIn(context, { tables: { fh_clients: [
+      { id: 'cl-1', name: 'Jordan Taylor', phone: '555-0101', address: '10 North Street', user_id: 'qa-user-1', org_id: 'org-1' },
+      { id: 'cl-2', name: 'Jordan Reed', phone: '555-0102', address: '20 South Street', user_id: 'qa-user-1', org_id: 'org-1' }
+    ] } })
+    const sent = writes(page)
+    await open(page, '/quotes/new', 'New quote')
+    const client = page.getByRole('combobox', { name: /^Client/ })
+    await client.fill('Jordan')
+    const matches = page.getByRole('listbox', { name: 'Matching clients' }).getByRole('option')
+    await expect(matches).toHaveCount(2)
+    await client.press('Enter')
+    await expect(matches.first()).toHaveAttribute('aria-selected', 'true')
+    await expect(client).toBeFocused()
+    await client.press('Enter')
+    await expect(page.getByText('Saves to Jordan Taylor.')).toBeVisible()
+    await expect(page.getByLabel('Title')).toBeFocused()
+    await expect(page).toHaveURL(/\/quotes\/new$/)
+    expect(sent).toEqual([])
+  })
+
+  test('Return after a name on New lead moves to Phone and saves nothing', async ({ context, page }) => {
+    await signIn(context)
+    const sent = writes(page)
+    await open(page, '/leads/new', 'New lead')
+    const name = page.getByRole('combobox', { name: /^Name/ })
+    await name.fill('Pat Lindqvist')
+    await name.press('Enter')
+    await expect(page.getByLabel('Phone')).toBeFocused()
+    await page.waitForTimeout(400)
+    await expect(page).toHaveURL(/\/leads\/new$/)
+    expect(sent).toEqual([])
+  })
+
+  test('Return after a name on New client moves to Company and saves nothing', async ({ context, page }) => {
+    await signIn(context)
+    const sent = writes(page)
+    await open(page, '/clients/new', 'New client')
+    await page.getByLabel('Name').fill('Maria Lopez')
+    await page.getByLabel('Name').press('Enter')
+    await expect(page.getByLabel('Company')).toBeFocused()
+    await page.waitForTimeout(400)
+    await expect(page).toHaveURL(/\/clients\/new$/)
+    expect(sent).toEqual([])
+  })
+
+  test('Return after a title on Add event moves on and schedules nothing', async ({ context, page }) => {
+    await signIn(context)
+    const sent = writes(page)
+    await open(page, '/schedule/new', 'Add event')
+    const title = page.getByLabel('Title')
+    await title.fill('Pour footings')
+    await title.press('Enter')
+    await expect(title).not.toBeFocused()
+    expect(await page.evaluate(() => ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName ?? ''))).toBe(true)
+    await page.waitForTimeout(400)
+    await expect(page).toHaveURL(/\/schedule\/new$/)
+    expect(sent).toEqual([])
+  })
+
+  test('the key reads next on every field but the last, which reads done and saves', async ({ context, page }) => {
+    await signIn(context)
+    const sent = writes(page)
+    await open(page, '/subs/new', 'New sub')
+    const name = page.getByLabel('Name')
+    await name.click()
+    await name.fill('Ace Pumping')
+    await expect(name).toHaveAttribute('enterkeyhint', 'next')
+    await name.press('Enter')
+    await expect(page.getByLabel('Trade')).toBeFocused()
+    await expect(page.getByLabel('Trade')).toHaveAttribute('enterkeyhint', 'next')
+    await page.getByLabel('Trade').press('Enter')
+    const phone = page.getByLabel('Phone')
+    await expect(phone).toBeFocused()
+    await expect(phone).toHaveAttribute('enterkeyhint', 'done')
+    expect(sent).toEqual([])
+    await phone.press('Enter')
+    await expect.poll(() => sent).toEqual(['POST fh_subs'])
+  })
+
+  test('Return in a notes box is a new line, not a save', async ({ context, page }) => {
+    await signIn(context)
+    const sent = writes(page)
+    await open(page, '/clients/new', 'New client')
+    await page.getByLabel('Name').fill('Maria Lopez')
+    const notes = page.getByLabel('Notes')
+    await notes.click()
+    await page.keyboard.type('Gate code 4411')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('Dog in yard')
+    await expect(notes).toHaveValue('Gate code 4411\nDog in yard')
+    expect(sent).toEqual([])
+  })
+})
+
+test('Enter on a desktop keyboard still saves the form', async ({ context, page, isMobile }) => {
+  test.skip(isMobile, 'Desktop keyboard')
+  await signIn(context)
+  const sent = writes(page)
+  await open(page, '/subs/new', 'New sub')
+  await page.getByLabel('Name').fill('Ace Pumping')
+  await page.getByLabel('Name').press('Enter')
+  await expect.poll(() => sent).toEqual(['POST fh_subs'])
+})

@@ -9,12 +9,13 @@
 // The storage, and who each draft belongs to, is lib/drafts.ts.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
 import { Button, IconButton } from '../../components/fh'
 import { hapticTap } from '../../lib/haptics.ts'
 import { clearDraft, readDraft, writeDraft } from '../../lib/drafts.ts'
+import { fieldAfterReturn, labelReturnKey, touchKeyboard } from './returnKey.ts'
 import './new.css'
 
 export { draftKey, readDraft, writeDraft, clearDraft } from '../../lib/drafts.ts'
@@ -122,8 +123,28 @@ export default function CreateShell({ title, saveLabel, saving = false, saveDisa
     setSubmitAttempt(attempt => attempt + 1)
   }
 
+  // On a phone, Return moves to the next field instead of saving a form
+  // that is half filled in (returnKey.ts). The key is labelled to match as
+  // each field takes focus, and again as typing changes what it will do.
+  function onKeyDown(e: KeyboardEvent<HTMLFormElement>) {
+    if (e.key !== 'Enter' || e.defaultPrevented || e.nativeEvent.isComposing) return
+    if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || !touchKeyboard()) return
+    const next = fieldAfterReturn(e.target)
+    if (!next) return
+    e.preventDefault()
+    next.focus()
+  }
+
   return (
-    <form ref={formRef} className="fhnew" onSubmit={submit} noValidate>
+    <form
+      ref={formRef}
+      className="fhnew"
+      onSubmit={submit}
+      onKeyDown={onKeyDown}
+      onFocus={(e) => labelReturnKey(e.target)}
+      onInput={() => labelReturnKey(document.activeElement)}
+      noValidate
+    >
       <header className="fhnew-head">
         <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
         <h1 className="fhnew-title" ref={titleRef} tabIndex={-1}>{title}</h1>

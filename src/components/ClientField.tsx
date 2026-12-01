@@ -16,6 +16,7 @@ import { supabase } from '../lib/supabase.ts'
 import { useOrgScope } from '../lib/orgScope.ts'
 import { findOrCreateClient } from '../lib/clients.ts'
 import { escapeLikeText, ilikeAnyOf, phoneMatches } from '../lib/searchFilter.ts'
+import { fieldAfterReturn, touchKeyboard } from '../screens/new/returnKey.ts'
 
 export type ClientPick = {
   id: string
@@ -256,9 +257,23 @@ export default function ClientField({ userId, value, onChange, label = 'Client',
             e.preventDefault()
             setDismissed(true)
             setActiveIndex(-1)
-          } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && showList && (activeClient || exact)) {
-            e.preventDefault()
-            pick(activeClient || exact!)
+          } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && showList) {
+            // On a phone Return never saves a name that is still being
+            // typed while matches are showing: it picks the one match, or
+            // marks the first of several so the next Return picks it, and
+            // then moves to the next field. A new client is made from
+            // Return only when no match is on screen.
+            const phone = touchKeyboard()
+            const chosen = activeClient || exact || (phone && matches.length === 1 ? matches[0] : null)
+            if (chosen) {
+              e.preventDefault()
+              const next = phone ? fieldAfterReturn(e.currentTarget) : null
+              pick(chosen)
+              next?.focus()
+            } else if (phone) {
+              e.preventDefault()
+              setActiveIndex(0)
+            }
           }
         }}
       />
