@@ -184,7 +184,10 @@ export default function CreateShell({ title, saveLabel, saving = false, saveDisa
     hapticTap()
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
     if (idx > 0) navigate(-1)
-    else navigate(backTo)
+    // Opened as the first screen (a link, a notification): the parent takes
+    // this screen's place in the history. Pushed on top instead, the
+    // parent's own Back would come straight back here, for ever.
+    else navigate(backTo, { replace: true })
   }
 
   // A draft that came back says so under the title (forms-7). Discard puts

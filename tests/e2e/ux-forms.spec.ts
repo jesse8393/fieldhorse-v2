@@ -508,3 +508,53 @@ test.describe('a create form that brings back earlier work', () => {
     await expect(page.getByText('Saves to Jeff Roy.')).toBeVisible()
   })
 })
+
+// nav-copy-10: opened as the first screen (a link, a notification tapped
+// on a closed app), a create screen's Back pushed its parent onto the
+// history, and the parent's Back came straight back to the form, for ever.
+// Back now replaces the form with its parent, so the way out is one tap.
+test.describe('Back on a create screen that was opened first', () => {
+  const idx = (page: Page) => page.evaluate(() => (window.history.state as { idx?: number } | null)?.idx ?? 0)
+
+  for (const [path, heading] of [['/leads/new', 'New lead'], ['/quotes/new', 'New quote'], ['/jobs/new', 'New job']] as const) {
+    test(`Back from ${path} goes to New once and never returns to the form`, async ({ context, page }) => {
+      await signIn(context)
+      await open(page, path, heading)
+      const entries = await page.evaluate(() => window.history.length)
+      await page.getByRole('button', { name: 'Back' }).click()
+      await expect(page).toHaveURL(/\/new$/)
+      await expect(page.getByRole('heading', { level: 1, name: 'New', exact: true })).toBeVisible()
+      // The form was replaced, not stacked under New.
+      expect(await idx(page)).toBe(0)
+      expect(await page.evaluate(() => window.history.length)).toBe(entries)
+      for (let tap = 0; tap < 3; tap += 1) {
+        const back = page.getByRole('button', { name: 'Back' })
+        if (await back.count() === 0) break
+        await back.first().click()
+        await page.waitForTimeout(300)
+        expect(new URL(page.url()).pathname, `tap ${tap + 2}`).not.toBe(path)
+      }
+    })
+  }
+
+  test('Back from New sub opened first goes to the sub list and stays there', async ({ context, page }) => {
+    await signIn(context)
+    await open(page, '/subs/new', 'New sub')
+    await page.getByRole('button', { name: 'Back' }).click()
+    await expect(page).toHaveURL(/\/subs$/)
+    expect(await idx(page)).toBe(0)
+  })
+
+  test('Back from a form reached inside the app still goes back one screen', async ({ context, page }) => {
+    await signIn(context)
+    await open(page, '/new', 'New')
+    await page.getByRole('link', { name: /^Lead/ }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'New lead' })).toBeVisible({ timeout: 30_000 })
+    await page.getByRole('button', { name: 'Back' }).click()
+    await expect(page).toHaveURL(/\/new$/)
+    expect(await idx(page)).toBe(0)
+    // Forward still leads to the form: nothing was thrown away.
+    await page.goForward()
+    await expect(page).toHaveURL(/\/leads\/new$/)
+  })
+})
