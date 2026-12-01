@@ -266,16 +266,23 @@ function EventForm({ event }: { event: EventRow | null }) {
   })
   const seriesWhat = seriesCountQuery.data && seriesCountQuery.data > 1 ? `all ${seriesCountQuery.data} visits` : 'every visit in this series'
 
+  // Which delete is on its way. From the confirming tap until the answer
+  // the button shows it is working and takes no more taps, and nothing
+  // else on the screen can be saved or deleted (states-18).
+  const [deleting, setDeleting] = useState<'event' | 'series' | null>(null)
+
   // Removes this visit, or every visit of its series, and offers Undo.
   // The rows the database hands back are what Undo puts back, ids and all.
   async function remove(what: 'event' | 'series') {
-    if (!event) return
+    if (!event || deleting || saving) return
+    setDeleting(what)
     const request = supabase.from('fh_schedule').delete()
     // Matched by id or series only: RLS scopes the company, and asking
     // for the rows back turns a delete of nothing into a visible failure.
     const { data: removed, error } = await (what === 'series' && seriesId ? request.eq('recurring', seriesId) : request.eq('id', event.id)).select('*')
-    if (error) { toastError("Couldn't delete", plainError(error, 'Try again.')); return }
+    if (error) { setDeleting(null); toastError("Couldn't delete", plainError(error, 'Try again.')); return }
     if (!removed?.length) {
+      setDeleting(null)
       toastError("Couldn't delete", what === 'series' ? 'This series was not removed. Refresh and try again.' : 'This event was not removed. Refresh and try again.')
       return
     }
@@ -330,7 +337,7 @@ function EventForm({ event }: { event: EventRow | null }) {
   const visitPreview = useMemo(() => scheduleOccurrences(date, time, Number(duration), repeat === 'series' ? Number(every) : 7, repeat === 'series' ? Number(occurrences) : 1), [date, time, duration, repeat, every, occurrences])
 
   async function save() {
-    if (saving) return
+    if (saving || deleting) return
     const next: typeof errors = {}
     if (!title.trim()) next.title = 'Give the event a title.'
     const startMs = localDateTimeMs(date, time)
@@ -426,6 +433,7 @@ function EventForm({ event }: { event: EventRow | null }) {
       title={editing ? 'Edit event' : 'Add event'}
       saveLabel={editing ? 'Save changes' : 'Save event'}
       saving={saving}
+      saveDisabled={!!deleting}
       error={errors.save}
       backTo="/schedule"
       onSave={save}
@@ -492,11 +500,13 @@ function EventForm({ event }: { event: EventRow | null }) {
     </CreateShell>
     {event && mayAllocate && (
       <section className="fhev-danger" aria-label="Delete this event">
-        <Button variant="destructive" block onClick={() => deleteTap.tap('event', () => { void remove('event') })}>
+        <Button variant="destructive" block loading={deleting === 'event'} disabled={deleting === 'series' || saving}
+          onClick={() => deleteTap.tap('event', () => { void remove('event') })}>
           {deleteTap.armedId === 'event' ? 'Tap again to delete' : 'Delete event'}
         </Button>
         {seriesId && (
-          <Button variant="destructive" block onClick={() => deleteTap.tap('series', () => { void remove('series') })}>
+          <Button variant="destructive" block loading={deleting === 'series'} disabled={deleting === 'event' || saving}
+            onClick={() => deleteTap.tap('series', () => { void remove('series') })}>
             {deleteTap.armedId === 'series' ? `Tap again to delete ${seriesWhat}` : `Delete ${seriesWhat}`}
           </Button>
         )}
