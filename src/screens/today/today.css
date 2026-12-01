@@ -279,6 +279,19 @@
   padding-top: 16px;
 }
 
+/* ---- First steps: a paper card like Needs an answer ---- */
+
+:is(.fht, .fhtd) .fht-section.fht-section--start {
+  padding: 20px 20px 8px;
+  border: 1px solid var(--fh-hairline);
+  border-radius: var(--fh-r-card);
+  background: var(--fh-paper);
+}
+
+.fht-start__chevron {
+  color: var(--fh-ink-3);
+}
+
 /* ---- A visit: time column, job, detail, chip; the address below ---- */
 
 .fht-visit {

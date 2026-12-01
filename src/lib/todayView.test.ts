@@ -293,6 +293,36 @@ describe('buildTodayView', () => {
     expect(visitRoute(visit('n', null, at(9), at(10), { stage: null }))).toBeNull()
   })
 
+  // first-impression-21: the first real steps, not "Plan the week" with
+  // nothing to plan.
+  it('offers the first steps not yet done on an empty day, and Plan the week only with work to plan', () => {
+    const fresh = buildTodayView({ bundle: bundle({ setup: { customers: false, quotes: false, jobs: false } }), now: at(8) })
+    expect(fresh.getStarted.map((step) => step.key)).toEqual(['customers', 'quote', 'job'])
+    expect(fresh.getStarted[0]).toMatchObject({ path: '/clients/new', action: { label: 'Import', path: '/import' } })
+    expect(fresh.getStarted[1]).toMatchObject({ path: '/quotes/new' })
+    expect(fresh.getStarted[2]).toMatchObject({ path: '/jobs/new' })
+    expect(fresh.planWeek).toBe(false)
+
+    const quoted = buildTodayView({
+      bundle: bundle({ setup: { customers: true, quotes: true, jobs: false }, stageRail: [{ key: 'quote', count: 1, total: 900 }] }),
+      now: at(8)
+    })
+    expect(quoted.getStarted.map((step) => step.key)).toEqual(['job'])
+    expect(quoted.planWeek).toBe(true)
+
+    const done = buildTodayView({ bundle: bundle({ setup: { customers: true, quotes: true, jobs: true } }), now: at(8) })
+    expect(done.getStarted).toEqual([])
+    expect(done.planWeek).toBe(true)
+  })
+
+  it('keeps the first steps off a day with visits, and off a bundle cached before it knew them', () => {
+    const busy = buildTodayView({ bundle: bundle({ setup: { customers: false, quotes: false, jobs: false }, todayOnSite: threeStops() }), now: at(8) })
+    expect(busy.getStarted).toEqual([])
+    const cached = buildTodayView({ bundle: bundle(), now: at(8) })
+    expect(cached.getStarted).toEqual([])
+    expect(cached.planWeek).toBe(true)
+  })
+
   it('treats a visit with no end as over once it starts', () => {
     const view = buildTodayView({ bundle: bundle({ todayOnSite: [visit('v1', 'job-1', at(9), null)] }), now: at(9, 5) })
     expect(view.nextStop).toBeNull()

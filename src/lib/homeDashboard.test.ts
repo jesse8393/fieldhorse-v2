@@ -436,6 +436,23 @@ describe('what waits on the owner after a yes, and a lead with no next step', ()
   })
 })
 
+// first-impression-21: a brand new owner's empty Today offered "Plan the
+// week" with nothing to plan. The bundle says which first steps are done.
+describe('first steps', () => {
+  it('says which first steps are done once the customer read came back', () => {
+    expect(buildHomeDashboardBundle(baseSource({ hasCustomer: false })).setup).toEqual({ customers: false, quotes: false, jobs: false })
+    expect(buildHomeDashboardBundle(baseSource({ hasCustomer: true, quotes: [quote({ id: 'q-1' })] })).setup).toEqual({ customers: true, quotes: true, jobs: false })
+    // A lead has a client, so customers are in even before the read says so.
+    expect(buildHomeDashboardBundle(baseSource({ hasCustomer: false, leads: [lead({ id: 'l-1' })] })).setup?.customers).toBe(true)
+    const job = { id: 'job-1', name: 'Deck', amount: 0, stage: 'job', created_at: null, updated_at: null, completed_at: null, follow_up_on: null, proposal_status: null }
+    expect(buildHomeDashboardBundle(baseSource({ hasCustomer: true, contacts: [job] })).setup?.jobs).toBe(true)
+  })
+
+  it('leaves the first steps unknown when the customers were not read', () => {
+    expect(buildHomeDashboardBundle(baseSource()).setup).toBeUndefined()
+  })
+})
+
 describe('today and tomorrow on site', () => {
   it('carries the address, the job title and tomorrow from the source', () => {
     const bundle = buildHomeDashboardBundle(baseSource({

@@ -33,6 +33,16 @@ export type TodayNextStop = {
   photoUrl: string | null
 }
 
+/** One first step a new company has not taken yet (first-impression-21). */
+export type GetStartedStep = {
+  key: 'customers' | 'quote' | 'job'
+  title: string
+  subline: string
+  path: string
+  /** A second way in, such as Import beside Add your first customer. */
+  action?: { label: string; path: string; ariaLabel: string }
+}
+
 export type TodayView = {
   evening: boolean
   title: [string, string]
@@ -47,6 +57,39 @@ export type TodayView = {
   day: HomeTodayOnSite[]
   done: HomeTodayOnSite[]
   tomorrow: HomeTodayOnSite[]
+  /** On a day with no visits, the first steps the company has not taken. */
+  getStarted: GetStartedStep[]
+  /** Whether Plan the week has anything to plan: a job, an open lead or quote. */
+  planWeek: boolean
+}
+
+const FIRST_STEPS: GetStartedStep[] = [
+  {
+    key: 'customers',
+    title: 'Add your first customer',
+    subline: 'Or bring your whole list in from a spreadsheet.',
+    path: '/clients/new',
+    action: { label: 'Import', path: '/import', ariaLabel: 'Import, bring your customers in from a spreadsheet' }
+  },
+  { key: 'quote', title: 'Make your first quote', subline: 'Price the work and send it for a yes.', path: '/quotes/new' },
+  { key: 'job', title: 'Add your first job', subline: 'Work you have already won, with its price.', path: '/jobs/new' }
+]
+
+/**
+ * The first steps still to take, on a day with no visits so they never push
+ * the day's stops down. A bundle cached before it knew them shows none.
+ */
+function firstSteps(bundle: HomeDashboardBundle, dayIsEmpty: boolean): GetStartedStep[] {
+  const setup = bundle.setup
+  if (!setup || !dayIsEmpty) return []
+  const done = { customers: setup.customers, quote: setup.quotes, job: setup.jobs }
+  return FIRST_STEPS.filter((step) => !done[step.key])
+}
+
+/** Something to put on the schedule: a job, or an open lead or quote. */
+function hasWorkToPlan(bundle: HomeDashboardBundle): boolean {
+  if (!bundle.setup || bundle.setup.jobs) return true
+  return (bundle.stageRail ?? []).some((stage) => (stage.key === 'lead' || stage.key === 'quote' || stage.key === 'job') && stage.count > 0)
 }
 
 export type TodayViewInput = {
@@ -206,7 +249,9 @@ export function buildTodayView({ bundle, now, lat, lon, weather }: TodayViewInpu
     answersTotal,
     day,
     done,
-    tomorrow
+    tomorrow,
+    getStarted: firstSteps(bundle, day.length === 0),
+    planWeek: hasWorkToPlan(bundle)
   }
 }
 

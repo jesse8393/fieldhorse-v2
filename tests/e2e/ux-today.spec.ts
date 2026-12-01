@@ -138,3 +138,34 @@ test('the headline follows the clock: in the afternoon it never names the 7:00 a
   await expect(headline).not.toContainText('7:00 am')
   await expect(page.getByRole('region', { name: 'Your day' }).getByText('Done', { exact: true })).toHaveCount(2)
 })
+
+// first-impression-21: a brand new owner's empty Today offered "Plan the
+// week" with nothing to plan, and no first steps.
+test('a brand new owner gets the first real steps, each gone once its record exists', async ({ context, page, isMobile }) => {
+  const viewport = isMobile ? PHONE : DESKTOP
+  await openToday(context, page, { viewport })
+  const start = page.getByRole('region', { name: 'Get started' })
+  await expect(start).toBeVisible()
+  await expect(start.getByRole('link', { name: /Add your first customer/ })).toHaveAttribute('href', '/clients/new')
+  await expect(start.getByRole('link', { name: 'Import, bring your customers in from a spreadsheet' })).toHaveAttribute('href', '/import')
+  await expect(start.getByRole('link', { name: /Make your first quote/ })).toHaveAttribute('href', '/quotes/new')
+  await expect(start.getByRole('link', { name: /Add your first job/ })).toHaveAttribute('href', '/jobs/new')
+  await expect(page.getByRole('link', { name: 'Plan the week' })).toHaveCount(0)
+  expect(await page.locator('main .fhc-btn--primary').count()).toBeLessThanOrEqual(1)
+
+  // A quote made: its step is done, and there is a quote to plan for.
+  await page.close()
+  const second = await context.newPage()
+  await openToday(context, second, { viewport, tables: { fh_clients: [DANA], fh_quotes: [{ ...DANA_YES, status: 'sent' }] } })
+  const after = second.getByRole('region', { name: 'Get started' })
+  await expect(after.getByRole('link', { name: /Add your first job/ })).toBeVisible()
+  await expect(after.getByRole('link', { name: /Make your first quote/ })).toHaveCount(0)
+  await expect(after.getByRole('link', { name: /Add your first customer/ })).toHaveCount(0)
+  await expect(second.getByRole('link', { name: 'Plan the week' })).toHaveAttribute('href', '/schedule')
+})
+
+test('the first steps are gone once a customer, a quote and a job exist', async ({ context, page, isMobile }) => {
+  await openToday(context, page, { viewport: isMobile ? PHONE : DESKTOP, tables: { fh_clients: [DANA], fh_quotes: [{ ...DANA_YES, status: 'sent' }], fh_contacts: [JOB] } })
+  await expect(page.getByRole('link', { name: 'Plan the week' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Get started' })).toHaveCount(0)
+})

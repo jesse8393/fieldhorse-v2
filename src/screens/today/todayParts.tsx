@@ -16,6 +16,8 @@ import type { LucideIcon } from 'lucide-react'
 import { Button, Chip, Icon, PhotoCard, Row, Skeleton } from '../../components/fh/index.ts'
 import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite } from '../../lib/homeDashboard.ts'
 import { detailRoute } from '../../lib/stages.ts'
+import { isOwnerOrAdmin } from '../../lib/permissions.ts'
+import { useMembership } from '../../contexts/MembershipContext.tsx'
 import {
   answerButtonPath,
   answerCopy,
@@ -25,7 +27,7 @@ import {
   tomorrowLine,
   visitRoute
 } from '../../lib/todayView.ts'
-import type { TodayNextStop, TodayView, TodayWeather } from '../../lib/todayView.ts'
+import type { GetStartedStep, TodayNextStop, TodayView, TodayWeather } from '../../lib/todayView.ts'
 import './today.css'
 
 // The pieces of Today that the phone (TodayPhone.tsx) and the desktop
@@ -260,6 +262,39 @@ export function AnswersMore({ view, showAll }: { view: TodayView; showAll: boole
         <p className="fht-more__note">{`Showing ${listed} of ${view.answersTotal}, most urgent first.`}</p>
       )}
     </div>
+  )
+}
+
+/* ---------------- First steps ---------------- */
+
+/**
+ * A new company's first steps on an empty day (first-impression-21): add a
+ * customer or import them, make a quote, add a job. Each row leaves once
+ * its record exists and the card leaves with the last. For the owner and
+ * admins, who set the company up.
+ */
+export function GetStarted({ steps }: { steps: GetStartedStep[] }) {
+  const { role } = useMembership()
+  if (steps.length === 0 || !isOwnerOrAdmin(role)) return null
+  return (
+    <section className="fht-section fht-section--start" aria-labelledby="fht-start">
+      <SectionHead id="fht-start" title="Get started" end={<span className="fht-head__count">{`${3 - steps.length} of 3 done`}</span>} />
+      <ul className="fht-list">
+        {steps.map((step) => (
+          <Row
+            key={step.key}
+            as="li"
+            to={step.path}
+            title={step.title}
+            subline={step.subline}
+            next={step.action ? undefined : <Icon icon={ChevronRight} size={18} className="fht-start__chevron" />}
+            action={step.action && (
+              <Button size="mini" to={step.action.path} aria-label={step.action.ariaLabel}>{step.action.label}</Button>
+            )}
+          />
+        ))}
+      </ul>
+    </section>
   )
 }
 

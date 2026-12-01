@@ -28,6 +28,7 @@ import type { HomeTodayOnSite } from '../../lib/homeDashboard.ts'
 import {
   AnswerList,
   AnswersMore,
+  GetStarted,
   NextStopCard,
   SectionHead,
   StageHero,
@@ -255,7 +256,7 @@ export default function SnowHomeBuild({
         </ul>
       </section>
     )
-  } else {
+  } else if (view.planWeek) {
     daySections = (
       <EmptyState
         className="fhtd-empty"
@@ -275,6 +276,7 @@ export default function SnowHomeBuild({
         <div className="fhtd-main">
           {stage}
           {next && <NextStopCard next={next} maps={maps} ratio="21 / 8" />}
+          <GetStarted steps={view.getStarted} />
           {daySections}
         </div>
         {side}

@@ -19,6 +19,7 @@ import type { TodayScreenProps } from './todayParts.tsx'
 import {
   AnswerList,
   AnswersMore,
+  GetStarted,
   NextStopCard,
   SectionHead,
   StageHero,
@@ -216,7 +217,7 @@ export default function TodayPhone({
         </ul>
       </section>
     )
-  } else {
+  } else if (view.planWeek) {
     daySections = (
       <EmptyState
         className="fht-empty"
@@ -237,6 +238,7 @@ export default function TodayPhone({
         )}
         <TodayQuickActions />
         {answersSection}
+        <GetStarted steps={view.getStarted} />
         {daySections}
         <WorkspaceHelp topic="today" />
       </div>

@@ -226,7 +226,14 @@ export type HomeDashboardBundle = {
    */
   nextActionsTotal?: number
   photoUrlByJob: Record<string, string>
+  /**
+   * The company's first steps, each true once its record exists: a
+   * customer, a quote, a job. Missing on a bundle cached by an older build.
+   */
+  setup?: HomeSetup
 }
+
+export type HomeSetup = { customers: boolean; quotes: boolean; jobs: boolean }
 
 export type HomeDashboardSource = {
   now: Date
@@ -253,6 +260,8 @@ export type HomeDashboardSource = {
    * then no lead is called one with no next step.
    */
   leadIdsWithVisit?: string[]
+  /** Whether the company has a customer at all. Left out when not read. */
+  hasCustomer?: boolean
   sentChangeOrders: ChangeOrderRow[]
   openInvoices: InvoiceRow[]
   /**
@@ -806,6 +815,14 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
     nextActions: actions,
     nextActionsTotal: actions.length,
     photoUrlByJob: source.photoUrlByJob,
+    // Every lead, quote and job has a client, so any of them means a customer.
+    ...(source.hasCustomer === undefined ? {} : {
+      setup: {
+        customers: source.hasCustomer || contacts.length > 0 || (source.leads ?? []).length > 0 || (source.quotes ?? []).length > 0,
+        quotes: (source.quotes ?? []).length > 0,
+        jobs: contacts.length > 0,
+      },
+    }),
   }
 }
 
@@ -942,6 +959,12 @@ export async function fetchHomeDashboard(
       .range(from, to)
   )
 
+  // One customer is enough to know the company has one (Today's first steps).
+  const customerQuery = (orgId
+    ? supabase.from('fh_clients').select('id').eq('org_id', orgId)
+    : supabase.from('fh_clients').select('id').eq('user_id', userId)
+  ).limit(1)
+
   const sentChangeOrdersPromise = fetchAllLabelled<ChangeOrderRow>('sent change orders', (from, to) =>
     (orgId
       ? supabase.from('fh_change_orders').select('id, contact_id, sequence_number, title, amount, updated_at').eq('org_id', orgId)
@@ -985,6 +1008,7 @@ export async function fetchHomeDashboard(
     tomorrowSchedRes,
     settledInvoices,
     quotes,
+    customerRes,
   ] = await Promise.all([
     contactsPromise,
     overdueScheduleQuery,
@@ -997,11 +1021,13 @@ export async function fetchHomeDashboard(
     tomorrowScheduleQuery,
     settledInvoicesPromise,
     quotesPromise,
+    customerQuery,
   ])
 
   assertOk('overdue schedule', overdueSchedRes)
   assertOk('today schedule', todaySchedRes)
   assertOk('tomorrow schedule', tomorrowSchedRes)
+  assertOk('customers', customerRes)
 
   // Of the jobs with a past visit, the ones that also have a visit from
   // today on are on track. Read only for those jobs.
@@ -1039,6 +1065,7 @@ export async function fetchHomeDashboard(
     leads,
     quotes,
     leadIdsWithVisit: [...new Set(visitedParts.flat())],
+    hasCustomer: (customerRes.data ?? []).length > 0,
     sentChangeOrders,
     openInvoices,
     settledInvoices,
