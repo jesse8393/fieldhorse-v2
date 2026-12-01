@@ -24,6 +24,7 @@ import { money } from '../documents/format.ts'
 import { companyShortName } from '../../lib/quoteMoney.ts'
 import { personFirstName } from '../../lib/quoteView.ts'
 import '../documents/fieldhorse-proposal.css'
+import './customer-page.css'
 import { errorKind, plainError } from '../../lib/serviceErrors.ts'
 import { dateAndTime } from '../../lib/dates.ts'
 
@@ -343,7 +344,7 @@ export default function ApproveProposalBar({
     return (
       <div style={panelStyle} aria-live="polite">
         <div style={eyebrowStyle}>Changes requested</div>
-        <h3 style={headlineStyle}>Your feedback is with the contractor.</h3>
+        <h2 style={headlineStyle}>Your feedback is with the contractor.</h2>
         <p style={bodyStyle}>
           {companyName || 'The contractor'} will review your request and send a revised proposal before approval.
         </p>
@@ -361,9 +362,9 @@ export default function ApproveProposalBar({
     return (
       <div style={panelStyle} aria-live="polite">
         <div style={eyebrowStyle}>Approved</div>
-        <h3 style={headlineStyle}>
+        <h2 style={headlineStyle}>
           Thanks, {done.name.split(' ')[0] || done.name}.
-        </h3>
+        </h2>
         <p style={bodyStyle}>
           {companyName ? `${companyName} has been notified` : 'The contractor has been notified'} of your approval{contactName ? ` for ${contactName}` : ''}.
           You can reopen this link to view the approved {docLabel}.
@@ -380,13 +381,16 @@ export default function ApproveProposalBar({
 
   if (requestMode && !isCO) {
     return (
-      <form style={panelStyle} onSubmit={submitChangeRequest} noValidate>
-        <div style={eyebrowStyle}>Request changes</div>
-        <h3 style={headlineStyle}>What should be revised?</h3>
-        <p style={bodyStyle}>
-          Tell {companyName || 'the contractor'} what needs attention. Approval will pause until a revised proposal is sent.
-        </p>
+      <form style={panelStyle} className="pd-approve" onSubmit={submitChangeRequest} noValidate>
+        <div className="pd-approve__lead">
+          <div style={eyebrowStyle}>Request changes</div>
+          <h2 style={headlineStyle}>What should be revised?</h2>
+          <p style={bodyStyle}>
+            Tell {companyName || 'the contractor'} what needs attention. Approval will pause until a revised proposal is sent.
+          </p>
+        </div>
 
+        <div className="pd-approve__form">
         <label style={fieldStackStyle}>
           <span style={labelStyle}>Your full name</span>
           <input
@@ -447,12 +451,17 @@ export default function ApproveProposalBar({
             {busy ? 'Sending request...' : 'Send request'}
           </button>
         </div>
+        </div>
       </form>
     )
   }
 
   return (
-    <form style={panelStyle} onSubmit={submit} noValidate>
+    // On a laptop or an iPad the card is as wide as the letter, and what is
+    // being approved sits beside the form (customer-page.css), so no field
+    // or consent line runs the width of the page. On a phone they stack.
+    <form style={panelStyle} className="pd-approve" onSubmit={submit} noValidate>
+      <div className="pd-approve__lead">
       <div style={eyebrowStyle}>Approve this {docLabel}</div>
       {/* A question to the customer about the job, by first name: "Ready to
           start, Dana?". A company has no first name, so it reads "Ready to
@@ -470,7 +479,9 @@ export default function ApproveProposalBar({
           ? <> The {isCO ? 'updated contract total' : 'approved contract total'} is <strong style={{ color: '#141414' }}>{moneyFmt(contractTotal)}</strong>.</>
           : null}
       </p>
+      </div>
 
+      <div className="pd-approve__form">
       <label style={fieldStackStyle}>
         <span style={labelStyle}>Your full name</span>
         <input
@@ -510,7 +521,10 @@ export default function ApproveProposalBar({
           aria-describedby={missing.consent ? consentErrorId : undefined}
           disabled={busy}
           onChange={(e) => tickConsent(e.target.checked)}
-          style={{ flex: 'none', margin: 0, width: 24, height: 24, cursor: 'pointer', accentColor: 'var(--fh-gold)' }}
+          // The cream panel is the same in Day and in Night, so the box
+          // is drawn light in both: at night an empty box drew dark and
+          // read as filled in.
+          style={{ flex: 'none', margin: 0, width: 24, height: 24, cursor: 'pointer', accentColor: 'var(--fh-gold)', colorScheme: 'light' }}
         />
         <span>
           I have the authority to approve this {docLabel} on behalf of {contactName || 'the property owner'}, and I agree to the scope and terms shown above. Approving creates a binding record with my name, the date, and my IP address.
@@ -545,6 +559,7 @@ export default function ApproveProposalBar({
           Request changes
         </button>
       )}
+      </div>
     </form>
   )
 }

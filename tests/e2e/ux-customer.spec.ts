@@ -290,6 +290,28 @@ test('on a laptop the summary and the approval card are as wide as the letter an
   const card = (await page.locator('#approve').boundingBox())!
   expect(Math.abs(card.x - letter.x)).toBeLessThanOrEqual(1)
   expect(Math.abs(card.width - letter.width)).toBeLessThanOrEqual(1)
+  // Inside the wide card the form keeps to a readable column: no field,
+  // button or consent line runs the width of the letter.
+  for (const control of [approve, page.getByLabel('Your full name'), page.getByLabel('Note for the contractor (optional)'), page.locator('label').filter({ has: page.getByRole('checkbox') })]) {
+    expect((await control.boundingBox())!.width).toBeLessThanOrEqual(560)
+  }
+})
+
+test('on an iPad the approval form and the request form keep to a readable column (craft-wide-m1)', async ({ page, context }) => {
+  await page.setViewportSize({ width: 820, height: 1180 })
+  await mockPortal(context, proposalPayload())
+  await openQuote(page)
+  await page.getByRole('link', { name: 'Review and approve' }).click()
+  const name = page.getByLabel('Your full name')
+  await expect(name).toBeInViewport()
+  expect((await name.boundingBox())!.width).toBeLessThanOrEqual(560)
+  expect((await page.getByRole('button', { name: 'Approve & notify contractor' }).boundingBox())!.width).toBeLessThanOrEqual(560)
+  await page.getByRole('button', { name: 'Request changes' }).click()
+  expect((await page.getByLabel('Changes needed').boundingBox())!.width).toBeLessThanOrEqual(560)
+  // Nothing is cut off or pushed past the card.
+  const card = (await page.locator('#approve').boundingBox())!
+  const send = (await page.getByRole('button', { name: 'Send request' }).boundingBox())!
+  expect(send.x + send.width).toBeLessThanOrEqual(card.x + card.width - 12)
 })
 
 test('a seven figure total stays whole on one line in the summary of a narrow phone (first-impression-3)', async ({ page, context }) => {
