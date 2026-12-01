@@ -633,3 +633,60 @@ test.describe('Android system bars', () => {
     await iphone.context.close()
   })
 })
+
+test.describe('the dock and the keyboard', () => {
+  // native-feel-20: when the keyboard makes the web view itself shorter, as
+  // an Android WebView can, the dock stayed on screen over the form.
+  const ANDROID = { width: 412, height: 915 }
+  const KEYBOARD = 336
+
+  async function newLead(browser: Browser, userAgent: string) {
+    const context = await browser.newContext({ viewport: ANDROID, userAgent, hasTouch: true, isMobile: true })
+    await signIn(context)
+    const page = await context.newPage()
+    await open(page, '/leads/new')
+    const field = page.locator('#fh-main input').first()
+    await expect(field).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('.fhs-dock')).toBeVisible()
+    return { context, page, field }
+  }
+
+  test('on Android the dock leaves while a field has focus and the window is shorter, and comes back', async ({ browser }) => {
+    const { context, page, field } = await newLead(browser, ANDROID_UA)
+    const dock = page.locator('.fhs-dock')
+    const header = await page.locator('.fh-app-header').boundingBox()
+    await field.tap()
+    await page.setViewportSize({ width: ANDROID.width, height: ANDROID.height - KEYBOARD })
+    await expect(dock).toBeHidden()
+    // The whole height under the header is the form's.
+    const room = (ANDROID.height - KEYBOARD) - (header!.y + header!.height)
+    expect(room).toBeGreaterThanOrEqual(500)
+    // The keyboard closes: the window is tall again and the dock returns.
+    await page.setViewportSize(ANDROID)
+    await expect(dock).toBeVisible()
+    // Shorter again, then the field is left: the dock returns then too.
+    await page.setViewportSize({ width: ANDROID.width, height: ANDROID.height - KEYBOARD })
+    await expect(dock).toBeHidden()
+    await field.evaluate((el: HTMLInputElement) => el.blur())
+    await expect(dock).toBeVisible()
+    await context.close()
+  })
+
+  test('with no field in focus a shorter window keeps its dock', async ({ browser }) => {
+    const { context, page } = await newLead(browser, ANDROID_UA)
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await page.setViewportSize({ width: ANDROID.width, height: ANDROID.height - KEYBOARD })
+    await page.waitForTimeout(400)
+    await expect(page.locator('.fhs-dock')).toBeVisible()
+    await context.close()
+  })
+
+  test('on an iPhone, where the keyboard covers the page instead, a shorter window changes nothing', async ({ browser }) => {
+    const { context, page, field } = await newLead(browser, IPHONE_UA)
+    await field.tap()
+    await page.setViewportSize({ width: ANDROID.width, height: ANDROID.height - KEYBOARD })
+    await page.waitForTimeout(400)
+    await expect(page.locator('.fhs-dock')).toBeVisible()
+    await context.close()
+  })
+})
