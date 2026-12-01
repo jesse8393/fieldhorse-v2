@@ -4,14 +4,15 @@
 // PDF, the send and the customer page read what is saved. Saving goes back
 // to the quote, where the deposit follows what the payment terms name.
 
-import { useRef, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { Button, Field, SkeletonRows } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import DraftRestored from '../../components/DraftRestored.tsx'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
 import { dateInputToTimestamp, timestampToDateInput } from '../../lib/dueDate.ts'
 import { recordRoute } from '../../lib/records.ts'
+import { shortDate } from '../ContactDetail/lib/quoteStatus.ts'
 import QuoteHeader, { useGoBack } from './QuoteHeader.tsx'
 import { useQuote } from './useQuote.ts'
 import type { QuoteWithClient } from './quoteShape.ts'
@@ -61,6 +62,19 @@ function TermsForm({ quote, patch, home }: { quote: QuoteWithClient; patch: Retu
   const { title, scope, exclusions, terms, expires } = draft.form
   const [saving, setSaving] = useState(false)
   const titleRef = useRef<HTMLHeadingElement>(null)
+
+  // Set a new date on an expired quote lands here with ?focus=expires: the
+  // date is the one thing to change, so it is on screen and ready to type.
+  const [params] = useSearchParams()
+  const toExpires = params.get('focus') === 'expires'
+  const expiresRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (!toExpires) return
+    expiresRef.current?.scrollIntoView({ block: 'center' })
+    expiresRef.current?.focus({ preventScroll: true })
+  }, [toExpires])
+  const savedExpiry = quote.expires_at ? new Date(quote.expires_at).getTime() : NaN
+  const lapsed = Number.isFinite(savedExpiry) && savedExpiry < Date.now() && expires === timestampToDateInput(quote.expires_at)
 
   async function save() {
     if (saving) return
@@ -119,10 +133,13 @@ function TermsForm({ quote, patch, home }: { quote: QuoteWithClient; patch: Retu
           onChange={(e) => draft.set('terms', e.target.value)}
         />
         <Field
+          ref={expiresRef}
           label="Quote expires"
           type="date"
           value={expires}
-          helper="Optional. Helps customers act before pricing changes."
+          helper={lapsed
+            ? `This date passed ${shortDate(quote.expires_at)}, so the customer can no longer approve. Pick a new one and the quote can go out again.`
+            : 'Optional. Helps customers act before pricing changes.'}
           onChange={(e) => draft.set('expires', e.target.value)}
         />
         <Button type="submit" variant="primary" size="lg" block loading={saving}>Save terms</Button>

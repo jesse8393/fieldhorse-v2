@@ -538,6 +538,33 @@
   color: var(--fh-ink-3);
 }
 
+/* The next step (QuoteNextStep.tsx): what the quote is waiting on, the one
+   gold button for its status, then the quieter action. The same block ends
+   the proposal preview. */
+.fhqt-next {
+  display: grid;
+  gap: 12px;
+}
+
+.fhqt-next__line {
+  margin: 0;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--fh-ink);
+  overflow-wrap: anywhere;
+}
+
+.fhqt-next__note,
+.fhqt-next .fhqt-total__hint {
+  margin: -4px 0 0;
+  text-align: center;
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--fh-ink-3);
+}
+
 /* ================================================================
    The rows that keep the rest of the quote reachable
    ================================================================ */

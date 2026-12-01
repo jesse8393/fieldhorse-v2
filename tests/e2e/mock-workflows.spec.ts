@@ -483,11 +483,11 @@ test('keeps customer quote change requests in the workflow', async ({ page }, te
 
   // The quote is its own screen on every device (Phase 9, D53, D57,
   // tests/e2e/quote.spec.ts): the request sits in a panel at the top and
-  // Send for approval waits under the total.
+  // Send the revision waits under the total (flows-sales-3).
   await openRoute(page, '/quotes/q-change')
   await expect(page.locator('.fhqt-page')).toBeVisible({ timeout: 30_000 })
   await expect(page.getByRole('region', { name: 'Customer requested changes' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Send for approval' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Send the revision' })).toBeVisible()
   await expect(page.getByText('Please separate the cabinet allowance.', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /approve quote/i })).toHaveCount(0)
   await expect(page.getByRole('link', { name: /approve quote/i })).toHaveCount(0)

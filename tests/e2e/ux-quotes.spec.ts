@@ -1,0 +1,372 @@
+// Quotes: sending, status and terms (the UI and UX audit of 2026-12-01,
+// lane quotes). From an open quote the owner always sees the one right next
+// step, sends it in one or two taps even to a client with no email on file,
+// and never tells a customer something the owner did not choose.
+//
+// Nothing here sends anything. The send route, the storage upload and every
+// table a quote touches are answered from this file: writes stick for the
+// life of one browser context, so a send turns the quote to Sent and an
+// email typed on the quote is on the client afterwards, as on the database.
+import { expect, test, type BrowserContext, type Page, type TestInfo } from '@playwright/test'
+import { signIn } from './helpers/signIn.ts'
+import { contrastOf } from './helpers/contrast.ts'
+import { queryRows, restResponse } from '../../scripts/qa-mock.mjs'
+
+const NOW = Date.now()
+const HOUR = 3600e3
+const DAY = 24 * HOUR
+const iso = (ms: number) => new Date(ms).toISOString()
+
+type Row = Record<string, any>
+type World = {
+  T: Record<string, Row[]>
+  /** Every body posted to /api/send-quote. */
+  sends: Row[]
+  /** Every write to a table this file answers. */
+  writes: { table: string; method: string; body: any; url: string }[]
+  rpc: { name: string; body: any }[]
+}
+
+const STATEFUL = ['fh_quotes', 'fh_clients', 'fh_quote_items', 'fh_public_links', 'fh_leads']
+const RESERVED = ['select', 'order', 'limit', 'offset', 'on_conflict', 'columns']
+
+// Invented people. Dana has an email and a phone unless a test takes one away.
+function client(over: Row = {}): Row {
+  return {
+    id: 'cl-dana', user_id: 'qa-user-1', name: 'Dana Whitfield', company_name: null, phone: '(615) 555-0142',
+    email: 'dana@whitfield.example', address: '18 Larkspur Ln', notes: null, created_at: iso(NOW - 60 * DAY), ...over
+  }
+}
+
+function quote(over: Row = {}): Row {
+  return {
+    id: 'q-1', user_id: 'qa-user-1', client_id: 'cl-dana', origin_contact_id: null, lead_id: null, job_id: null,
+    title: 'Driveway replacement', amount: 3150, status: 'draft', sent_at: null, expires_at: null,
+    scope_text: null, terms_text: null, exclusions_text: null, job_type: null, change_request_note: null,
+    change_requested_at: null, approved_version_id: null, created_at: iso(NOW - 3 * DAY), updated_at: iso(NOW - 2 * DAY),
+    ...over
+  }
+}
+
+function item(id: string, description: string, over: Row = {}): Row {
+  return {
+    id, user_id: 'qa-user-1', quote_id: 'q-1', contact_id: null, section: null, description, qty: 1, unit: null,
+    rate: 0, amount: 0, notes: null, is_optional: false, is_excluded: false, sort_order: 0,
+    created_at: iso(NOW - 2 * DAY), updated_at: iso(NOW - 2 * DAY), ...over
+  }
+}
+
+const ITEMS = [
+  item('qi1', 'Excavate and grade', { qty: 1100, unit: 'sq ft', rate: 2, amount: 2200, sort_order: 0 }),
+  item('qi2', 'Pump truck', { qty: 1, unit: 'day', rate: 950, amount: 950, sort_order: 1 })
+]
+
+/** Signs in and answers the quote tables, the send and the upload from memory. */
+async function world(context: BrowserContext, seed: Record<string, Row[]>, mode: 'day' | 'night' = 'day'): Promise<World> {
+  const T: Record<string, Row[]> = {}
+  for (const name of STATEFUL) T[name] = (seed[name] ?? []).map((row) => ({ org_id: 'org-1', ...row }))
+  const rest = Object.fromEntries(Object.entries(seed).filter(([name]) => !STATEFUL.includes(name)))
+  await signIn(context, { mode, tables: rest })
+  const w: World = { T, sends: [], writes: [], rpc: [] }
+  // A quote and a lead carry their client the way the join does.
+  const link = () => {
+    for (const name of ['fh_quotes', 'fh_leads']) {
+      for (const row of T[name]) row.fh_clients = T.fh_clients.find((c) => c.id === row.client_id) ?? null
+    }
+  }
+  const json = (status: number, body: unknown) => ({ status, contentType: 'application/json', body: typeof body === 'string' ? body : JSON.stringify(body) })
+
+  await context.route((url) => STATEFUL.some((name) => url.pathname.endsWith(`/rest/v1/${name}`)), async (route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    const table = url.pathname.split('/rest/v1/')[1]
+    const method = req.method().toUpperCase()
+    const headers = req.headers()
+    link()
+    if (method === 'GET' || method === 'HEAD') {
+      const r = restResponse(req.url(), { method, headers, tables: T })
+      return route.fulfill({ status: r.status, contentType: 'application/json', body: r.body, headers: r.headers })
+    }
+    let body: any = null
+    try { body = req.postDataJSON() } catch { body = null }
+    w.writes.push({ table, method, body, url: req.url() })
+    const filters = new URLSearchParams(url.searchParams)
+    for (const key of RESERVED) filters.delete(key)
+    const stamp = new Date().toISOString()
+    let affected: Row[] = []
+    if (method === 'POST') {
+      for (const given of Array.isArray(body) ? body : [body]) {
+        if (given?.id && T[table].some((row) => row.id === given.id)) {
+          return route.fulfill(json(409, { code: '23505', message: 'duplicate key value violates unique constraint', details: null, hint: null }))
+        }
+        const base = table === 'fh_quotes' ? quote({ id: undefined, title: null, amount: 0 }) : table === 'fh_clients' ? client({ id: undefined, name: null, phone: null, email: null, address: null }) : {}
+        const row = { ...base, org_id: 'org-1', created_at: stamp, updated_at: stamp, ...given, id: given?.id ?? `${table}-${T[table].length + 1}` }
+        T[table].push(row)
+        affected.push(row)
+      }
+    } else if (method === 'PATCH') {
+      affected = queryRows(T[table], filters).rows
+      for (const row of affected) Object.assign(row, body, { updated_at: stamp })
+    } else if (method === 'DELETE') {
+      affected = queryRows(T[table], filters).rows
+      T[table] = T[table].filter((row) => !affected.includes(row))
+    }
+    // As the database does: a line write keeps the quote's amount in step,
+    // which moves the quote's updated_at too.
+    if (table === 'fh_quote_items') {
+      for (const id of new Set(affected.map((row) => row.quote_id))) {
+        const q = T.fh_quotes.find((row) => row.id === id)
+        if (!q) continue
+        q.amount = T.fh_quote_items.filter((i) => i.quote_id === id && !i.is_optional && !i.is_excluded).reduce((sum, i) => sum + Number(i.amount || 0), 0)
+        q.updated_at = stamp
+      }
+    }
+    link()
+    if (!/return=representation/.test(headers.prefer || '')) return route.fulfill({ status: method === 'POST' ? 201 : 204, body: '' })
+    if ((headers.accept || '').includes('vnd.pgrst.object')) {
+      if (affected.length !== 1) return route.fulfill(json(406, { code: 'PGRST116', details: `The result contains ${affected.length} rows`, hint: null, message: 'JSON object requested, multiple (or no) rows returned' }))
+      return route.fulfill(json(200, affected[0]))
+    }
+    return route.fulfill(json(method === 'POST' ? 201 : 200, affected))
+  })
+
+  // The send: recorded, never sent. The quote reads Sent afterwards, as the
+  // real function leaves it.
+  await context.route('**/api/send-quote', (route) => {
+    const body = route.request().postDataJSON() ?? {}
+    w.sends.push(body)
+    const q = T.fh_quotes.find((row) => row.id === body.quote_id)
+    if (q) {
+      const stamp = new Date().toISOString()
+      if (q.status !== 'approved') q.status = 'sent'
+      q.sent_at = stamp
+      q.updated_at = stamp
+    }
+    return route.fulfill(json(200, { ok: true }))
+  })
+  await context.route('**/storage/v1/object/**', (route) =>
+    route.request().method() === 'POST' ? route.fulfill(json(200, { Key: 'job-files/qa.pdf' })) : route.fallback())
+  await context.route('**/rest/v1/rpc/fh_make_job_from_quote', (route) => {
+    const body = route.request().postDataJSON() ?? {}
+    w.rpc.push({ name: 'fh_make_job_from_quote', body })
+    const q = T.fh_quotes.find((row) => row.id === body.p_quote_id)
+    if (q) q.job_id = 'c-job1'
+    return route.fulfill(json(200, JSON.stringify('c-job1')))
+  })
+  return w
+}
+
+const isPhone = (info: TestInfo) => info.project.name.startsWith('mobile')
+
+/** The audit's phone: 390 by 844. */
+async function phone(page: Page, info: TestInfo) {
+  test.skip(!isPhone(info), 'Phone layout')
+  await page.setViewportSize({ width: 390, height: 844 })
+}
+
+async function openQuote(page: Page, path = '/quotes/q-1') {
+  await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await expect(page.locator('.fhqt-page')).toBeVisible({ timeout: 30_000 })
+}
+
+const capsule = (page: Page) => page.locator('.fhqt-total')
+const next = (page: Page) => page.getByRole('group', { name: 'Next step' })
+const chip = (page: Page) => page.locator('.fhqt-head .fhc-chip')
+const lines = (page: Page) => page.getByRole('list', { name: 'Line items' })
+const writesTo = (w: World, table: string, method: string) => w.writes.filter((x) => x.table === table && x.method === method)
+
+/* ------------------------------------------------------------------ */
+
+test.describe('flows-sales-3 and first-impression-m7: the gold button follows the status', () => {
+  test('a draft sends once, then waits: Send again is quieter and asks for a second tap', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, { fh_quotes: [quote()], fh_clients: [client()], fh_quote_items: ITEMS })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+
+    const gold = capsule(page).locator('.fhc-btn--primary')
+    await expect(gold).toHaveText('Send for approval')
+    await gold.click()
+    await expect.poll(() => w.sends.length, { timeout: 30_000 }).toBe(1)
+    await expect(chip(page)).toHaveText('Sent')
+
+    // Sent: nothing gold, and never a second Send for approval.
+    await expect(page.getByRole('button', { name: 'Send for approval' })).toHaveCount(0)
+    await expect(capsule(page).locator('.fhc-btn--primary')).toHaveCount(0)
+    await expect(next(page)).toContainText('Sent today to dana@whitfield.example. Waiting on Dana.')
+
+    // One tap on Send again emails nobody.
+    const again = next(page).getByRole('button', { name: 'Send again' })
+    await expect(again).toBeVisible()
+    await again.click()
+    await expect(next(page).getByRole('button', { name: 'Tap again to send it again' })).toBeVisible()
+    await page.waitForTimeout(1500)
+    expect(w.sends.length).toBe(1)
+
+    // The second, deliberate tap does.
+    await next(page).getByRole('button', { name: 'Tap again to send it again' }).click()
+    await expect.poll(() => w.sends.length, { timeout: 30_000 }).toBe(2)
+  })
+
+  test('a sent quote opens waiting, with when it was sent', async ({ context, page }) => {
+    await world(context, {
+      fh_quotes: [quote({ status: 'sent', sent_at: iso(NOW - DAY), updated_at: iso(NOW - DAY) })], fh_clients: [client()], fh_quote_items: ITEMS
+    })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    await expect(next(page)).toContainText('Sent yesterday. Waiting on Dana.')
+    await expect(page.getByRole('button', { name: 'Send for approval' })).toHaveCount(0)
+    await expect(page.locator('.fhc-btn--primary')).toHaveCount(0)
+    await expect(next(page).getByRole('button', { name: 'Send again' })).toBeEnabled()
+  })
+
+  test('an approved quote leads with Make this a job, above the dock', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, {
+      fh_quotes: [quote({ status: 'approved', sent_at: iso(NOW - DAY), updated_at: iso(NOW - HOUR) })], fh_clients: [client()], fh_quote_items: ITEMS
+    })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+
+    const gold = page.locator('.fhc-btn--primary')
+    await expect(gold).toHaveCount(1)
+    await expect(gold).toHaveText('Make this a job')
+    // On the first screen, clear of the dock, with nothing scrolled.
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
+    const box = await gold.boundingBox()
+    const dockTop = await page.getByRole('navigation', { name: 'Primary' }).evaluate((el) => el.getBoundingClientRect().top)
+    expect(box!.y + box!.height).toBeLessThanOrEqual(dockTop)
+    expect(box!.y).toBeLessThan(764)
+    // One button makes the job: no second one further down.
+    await expect(page.getByRole('button', { name: 'Make this a job' })).toHaveCount(1)
+
+    // Send again is still there, quieter, and one tap sends nothing.
+    await next(page).getByRole('button', { name: 'Send again' }).click()
+    await page.waitForTimeout(800)
+    expect(w.sends.length).toBe(0)
+
+    await gold.click()
+    await expect.poll(() => w.rpc.length, { timeout: 30_000 }).toBe(1)
+    expect(w.rpc[0].body).toEqual({ p_quote_id: 'q-1' })
+  })
+
+  test('an approved quote leads with Make this a job on a desktop', async ({ context, page }, info) => {
+    test.skip(isPhone(info), 'Desktop layout')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await world(context, {
+      fh_quotes: [quote({ status: 'approved', sent_at: iso(NOW - DAY), updated_at: iso(NOW - HOUR) })], fh_clients: [client()], fh_quote_items: ITEMS
+    })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    const gold = page.locator('.fhc-btn--primary')
+    await expect(gold).toHaveCount(1)
+    await expect(gold).toHaveText('Make this a job')
+    const box = await gold.boundingBox()
+    expect(box!.y + box!.height).toBeLessThan(900)
+  })
+
+  test('a quote that became a job leads with Open the job', async ({ context, page }) => {
+    await world(context, {
+      fh_quotes: [quote({ status: 'approved', sent_at: iso(NOW - DAY), updated_at: iso(NOW - HOUR), job_id: 'c-job1' })], fh_clients: [client()], fh_quote_items: ITEMS
+    })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    const gold = page.locator('.fhc-btn--primary')
+    await expect(gold).toHaveCount(1)
+    await expect(gold).toHaveText('Open the job')
+    await expect(gold).toHaveAttribute('href', /\/jobs\/c-job1$/)
+    await expect(page.getByRole('button', { name: 'Make this a job' })).toHaveCount(0)
+  })
+
+  test('the waiting line reads in Day and in Night', async ({ context, page }, info) => {
+    await phone(page, info)
+    for (const mode of ['day', 'night'] as const) {
+      await context.clearCookies()
+      await page.goto('about:blank')
+      await world(context, {
+        fh_quotes: [quote({ status: 'sent', sent_at: iso(NOW - DAY), updated_at: iso(NOW - DAY) })], fh_clients: [client()], fh_quote_items: ITEMS
+      }, mode)
+      await openQuote(page)
+      await page.evaluate((m) => { localStorage.setItem('fh:theme-mode', m) }, mode)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      const line = next(page).locator('.fhqt-next__line')
+      await expect(line).toBeVisible({ timeout: 30_000 })
+      expect(await contrastOf(line), `${mode} contrast`).toBeGreaterThanOrEqual(4.5)
+      const again = next(page).getByRole('button', { name: 'Send again' })
+      expect((await again.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    }
+  })
+})
+
+/* ------------------------------------------------------------------ */
+
+test.describe('flows-sales-m2: an expired quote does not go out as it is', () => {
+  test('it leads with a new date, then sends', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, {
+      fh_quotes: [quote({ status: 'sent', sent_at: iso(NOW - 10 * DAY), updated_at: iso(NOW - 10 * DAY), expires_at: iso(NOW - 2 * DAY) })],
+      fh_clients: [client()], fh_quote_items: ITEMS
+    })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    await expect(chip(page)).toHaveText('Expired')
+
+    // No send of any kind while it is expired.
+    await expect(next(page)).toContainText(/Expired .+\. Set a new date before it goes out again\./)
+    await expect(next(page).getByRole('button', { name: /send/i })).toHaveCount(0)
+    await expect(next(page).getByRole('link', { name: 'Text the link' })).toHaveCount(0)
+    const share = page.getByRole('list', { name: 'Share or download' })
+    await expect(share.getByRole('button', { name: /Copy a share link/ })).toBeDisabled()
+    await expect(share.getByRole('button', { name: /Send for electronic signature/ })).toBeDisabled()
+
+    const gold = capsule(page).locator('.fhc-btn--primary')
+    await expect(gold).toHaveText('Set a new date')
+    await gold.click()
+    await expect(page).toHaveURL(/\/quotes\/q-1\/terms/)
+    const expires = page.getByLabel('Quote expires')
+    await expect(expires).toBeFocused()
+    expect(w.sends.length).toBe(0)
+
+    // A new date, saved: the quote may go out again, and says it changed.
+    await expires.fill(new Date(NOW + 30 * DAY).toISOString().slice(0, 10))
+    await page.getByRole('button', { name: 'Save terms' }).click()
+    await expect(page).toHaveURL(/\/quotes\/q-1$/)
+    await expect(chip(page)).toHaveText('Sent')
+    await expect(capsule(page).locator('.fhc-btn--primary')).toHaveText('Send again')
+    await capsule(page).locator('.fhc-btn--primary').click()
+    await expect.poll(() => w.sends.length, { timeout: 30_000 }).toBe(1)
+  })
+})
+
+/* ------------------------------------------------------------------ */
+
+test.describe('flows-sales-16: a change after the send is said on the quote', () => {
+  test('editing a line on a sent quote says so, and Send again leads until it is resent', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, {
+      fh_quotes: [quote({ status: 'sent', sent_at: iso(NOW - HOUR), updated_at: iso(NOW - HOUR) })], fh_clients: [client()], fh_quote_items: ITEMS
+    })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    await expect(page.locator('.fhqt-page')).not.toContainText('Changed since it was sent')
+    await expect(capsule(page).locator('.fhc-btn--primary')).toHaveCount(0)
+
+    await lines(page).getByText('Pump truck').click()
+    const form = page.getByRole('form', { name: 'Edit line' })
+    await form.getByLabel('Rate').fill('1250')
+    await form.getByRole('button', { name: 'Save changes' }).click()
+    await expect(capsule(page).getByText('$3,450.00', { exact: true })).toBeVisible()
+
+    await expect(next(page)).toContainText(/Changed since it was sent .+\. Dana has not been told\./)
+    const gold = capsule(page).locator('.fhc-btn--primary')
+    await expect(gold).toHaveText('Send again')
+    await page.waitForTimeout(600)
+    await gold.click()
+    await expect.poll(() => w.sends.length, { timeout: 30_000 }).toBe(1)
+
+    // Resent: the note goes, and the quote waits again.
+    await expect(page.locator('.fhqt-page')).not.toContainText('Changed since it was sent')
+    await expect(capsule(page).locator('.fhc-btn--primary')).toHaveCount(0)
+    await expect(next(page)).toContainText('Sent today to dana@whitfield.example. Waiting on Dana.')
+  })
+})

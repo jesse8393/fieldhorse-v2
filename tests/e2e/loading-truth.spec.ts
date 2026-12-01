@@ -1154,7 +1154,8 @@ test.describe('Quote lines', () => {
   const screen = (page: Page) => page.locator('.fhqt-page')
   const lines = (page: Page) => page.getByRole('list', { name: 'Line items' })
   const total = (page: Page) => page.locator('.fhqt-total')
-  const send = (page: Page) => total(page).getByRole('button', { name: 'Send for approval' })
+  // The mock's quote is already sent, so its send is the quieter Send again (flows-sales-3).
+  const send = (page: Page) => total(page).getByRole('button', { name: 'Send again' })
   // Approve quote is a link while it can be taken, a disabled row while it waits.
   const approveLink = (page: Page) => page.getByRole('link', { name: /^Approve quote/ })
   const approveWaiting = (page: Page) => page.getByRole('button', { name: /^Approve quote/ })
