@@ -226,13 +226,15 @@ export type InvoiceStanding = {
  * amountsDueByInvoice. A draft, paid or void invoice keeps its own amount.
  */
 export function classifyInvoice(
-  inv: { status?: string | null; due_at?: string | null; amount?: number | string | null },
+  inv: { status?: string | null; due_at?: string | null; issued_at?: string | null; amount?: number | string | null },
   owed: number | null | undefined,
   now: Date
 ): InvoiceStanding {
   const raw = String(inv.status || 'draft').toLowerCase()
   const issued = isOpenInvoice(inv)
-  const due = parseDateOnly(inv.due_at ?? null)
+  // An issued bill with no due date is due the day it was sent, so it
+  // still turns overdue and is chased (flows-ops-3).
+  const due = parseDateOnly(inv.due_at ?? null) ?? (issued ? parseDateOnly(inv.issued_at ?? null) : null)
   const dueDay = due ? startOfDay(due) : null
   const until = dueDay ? dayDiff(startOfDay(now), dueDay) : null
   const daysLate = until != null && until < 0 ? -until : 0

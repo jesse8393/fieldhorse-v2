@@ -157,3 +157,82 @@ test.describe('flows-ops-4: a job invoice row never emails on one tap', () => {
     expect(sends).toHaveLength(0)
   })
 })
+
+// flows-ops-3: New invoice opened with no Due chosen, saved due_at null, and
+// an invoice with no due date was never shown as overdue. A new invoice now
+// starts on a term (on receipt, or the one used last on this device), shows
+// the day that makes it due, and always saves a due date.
+test.describe('flows-ops-3: a new invoice always has a due date', () => {
+  async function openNew(page: Page, jobId = 'c-kessler') {
+    await page.goto(`/invoices/new?job=${jobId}`, { waitUntil: 'domcontentloaded' })
+    await expect(page.getByLabel('Client')).toHaveValue(/.+/, { timeout: 30_000 })
+    await expect(page.getByLabel('Amount')).toHaveValue(/\d/, { timeout: 30_000 })
+  }
+  const dueChips = (page: Page) => page.getByRole('group', { name: 'Due' }).getByRole('button')
+  const pressed = (page: Page) => page.getByRole('group', { name: 'Due' }).locator('button[aria-pressed="true"]')
+
+  function invoicePosts(page: Page) {
+    const posts: Array<{ due_at: string | null }> = []
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/rest/v1/fh_invoices')) posts.push(request.postDataJSON())
+    })
+    return posts
+  }
+
+  test('Due starts on receipt, shows the day, and Save sends a due date', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: tables() })
+    await phone(page)
+    const posts = invoicePosts(page)
+    await openNew(page)
+    await expect(dueChips(page)).toHaveCount(4)
+    await expect(pressed(page)).toHaveCount(1)
+    await expect(pressed(page)).toHaveText('On receipt')
+    await expect(page.getByText('Due today, Dec 1.', { exact: true })).toBeVisible()
+
+    // Tapping the chosen term again does not clear it.
+    await pressed(page).click()
+    await expect(pressed(page)).toHaveCount(1)
+    await expect(pressed(page)).toHaveText('On receipt')
+
+    await page.getByRole('button', { name: 'Save invoice' }).click()
+    await expect.poll(() => posts.length, { timeout: 30_000 }).toBe(1)
+    expect(posts[0].due_at, 'the saved invoice has a due date').toBeTruthy()
+    expect(new Date(posts[0].due_at!).toLocaleDateString('en-US', { timeZone: 'America/Chicago' })).toBe('12/1/2026')
+  })
+
+  test('the term used last on this device starts the next invoice', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: tables() })
+    await phone(page)
+    const posts = invoicePosts(page)
+    await openNew(page)
+    await dueChips(page).filter({ hasText: '14 days' }).click()
+    await expect(pressed(page)).toHaveText('14 days')
+    await expect(page.getByText('Due Dec 15.', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Save invoice' }).click()
+    await expect.poll(() => posts.length, { timeout: 30_000 }).toBe(1)
+    expect(new Date(posts[0].due_at!).toLocaleDateString('en-US', { timeZone: 'America/Chicago' })).toBe('12/15/2026')
+    await expect(page).toHaveURL(/\/invoices\/inv-/, { timeout: 30_000 })
+
+    await openNew(page, 'c-oak')
+    await expect(pressed(page)).toHaveCount(1)
+    await expect(pressed(page)).toHaveText('14 days')
+  })
+
+  test('an old invoice sent with no due date reads as overdue on its own screen', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    const old = invoice({ id: 'inv-old', client_id: 'cl-oak', contact_id: 'c-oak', title: 'Mobilization and materials', amount: 13860, sequence_number: 1049, issued_at: at(-60), due_at: null, created_at: at(-60) })
+    await signIn(context, { tables: tables({ fh_invoices: [old] }) })
+    await phone(page)
+    await page.goto('/invoices/inv-old', { waitUntil: 'domcontentloaded' })
+    const hero = page.locator('.fhinv-hero')
+    await expect(hero.getByText('60 days overdue', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(hero.getByText('Sent Oct 2, due on receipt', { exact: true })).toBeVisible()
+    // Money lists it under Overdue, and Today asks about it.
+    await page.goto('/invoices', { waitUntil: 'domcontentloaded' })
+    await expect(page.getByRole('region', { name: 'Overdue' }).getByRole('link', { name: /Oak Hollow Community Church/ }).first()).toBeVisible({ timeout: 30_000 })
+    await page.goto('/', { waitUntil: 'domcontentloaded' })
+    await expect(page.getByText('Oak Hollow Community Church invoice is 60 days overdue')).toBeVisible({ timeout: 30_000 })
+  })
+})

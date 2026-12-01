@@ -69,7 +69,7 @@ export type InvoiceFigures = {
   linkedPayments: InvoiceRecordBundle['payments']
   /** The Description column's words: the invoice's own, else the job title. */
   description: string
-  /** "Sent Oct 1, due Oct 15" or just one of them. */
+  /** "Sent Oct 1, due Oct 15" or just one of them; "due on receipt" when sent with no due date. */
   dates: string
   /** Where the record the invoice hangs off lives: the job's money tab, else the client. */
   recordHref: string | null
@@ -86,7 +86,10 @@ export function describeInvoice(record: InvoiceRecordBundle, now: Date): Invoice
   const status = standing.status
   const sent = invoice.status !== 'draft' ? shortDate(invoice.issued_at, now) : ''
   const dueDay = shortDate(invoice.due_at, now)
-  const dates = [sent && `Sent ${sent}`, dueDay && `${sent ? 'due' : 'Due'} ${dueDay}`].filter(Boolean).join(', ')
+  // Sent with no due date: due the day it went out, as classifyInvoice
+  // counts it (flows-ops-3), and the line says so.
+  const dueWords = dueDay ? `${sent ? 'due' : 'Due'} ${dueDay}` : sent && standing.issued ? 'due on receipt' : ''
+  const dates = [sent && `Sent ${sent}`, dueWords].filter(Boolean).join(', ')
   return {
     title: invoiceTitle(invoice),
     to,

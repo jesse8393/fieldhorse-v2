@@ -22,6 +22,7 @@ import { JOB_STAGES } from '../../lib/stages.ts'
 import { recordRoute } from '../../lib/records.ts'
 import { hapticMedium } from '../../lib/haptics.ts'
 import { plainError } from '../../lib/serviceErrors.ts'
+import { shortDate } from './useInvoiceScreen.ts'
 
 type Job = { id: string; job_title: string | null; name: string | null; amount: number | null; client_id: string | null; stage: string | null }
 
@@ -46,8 +47,26 @@ const DUE = [
   { value: '30', label: '30 days' }
 ]
 
-function dueAt(days: string): string | null {
-  if (days === '') return null
+// A new invoice always has a due date (flows-ops-3): with none, it could
+// never turn overdue, so it was never chased. Due starts on the term this
+// device used last, else on receipt, and one chip is always chosen.
+const DEFAULT_DUE = '0'
+const DUE_KEY = 'fh:invoice-due-term'
+
+function rememberedDue(): string {
+  try {
+    const saved = localStorage.getItem(DUE_KEY)
+    return DUE.some((d) => d.value === saved) ? String(saved) : DEFAULT_DUE
+  } catch {
+    return DEFAULT_DUE
+  }
+}
+
+function rememberDue(days: string) {
+  try { localStorage.setItem(DUE_KEY, days) } catch { /* private mode: the next invoice starts on receipt */ }
+}
+
+function dueAt(days: string): string {
   const d = new Date()
   d.setDate(d.getDate() + Number(days))
   return d.toISOString()
@@ -71,7 +90,10 @@ export default function InvoiceNew() {
   const text = params.get('text')
   const queryClient = useQueryClient()
   const [requestId] = useState(createUuid)
-  const { form, set, patch, done } = useDraft<Form>('invoice', { ...EMPTY, requestId }, text ? { description: text } : null)
+  const [startDue] = useState(rememberedDue)
+  const { form, set, patch, done } = useDraft<Form>('invoice', { ...EMPTY, requestId, due: startDue }, text ? { description: text } : null)
+  // A draft kept from before Due had a default holds none: it starts on one too.
+  const due = DUE.some((d) => d.value === form.due) ? form.due : startDue
   const invoiceId = form.requestId || requestId
   const savingRef = useRef(false)
   const [client, setClient] = useState<ClientFieldValue>({ text: form.client, picked: null })
@@ -158,7 +180,8 @@ export default function InvoiceNew() {
       if (!picked) throw new Error('Enter a client.')
       const context = await fetchInvoiceReviewContext(form.jobId || null, picked.id)
       // Under its own id, so a first try that saved is not counted against this one.
-      const review = reviewInvoice({ invoice: { id: invoiceId, contact_id: form.jobId || null, client_id: picked.id, amount, title: form.description, due_at: dueAt(form.due), status: 'draft' }, ...context })
+      const dueDate = dueAt(due)
+      const review = reviewInvoice({ invoice: { id: invoiceId, contact_id: form.jobId || null, client_id: picked.id, amount, title: form.description, due_at: dueDate, status: 'draft' }, ...context })
       if (review.excess > 0) throw new Error(`Only ${formatMoney(review.available ?? 0)} remains unreserved on this contract. Review existing drafts or approve added scope before billing more.`)
       const { data, error } = await createInvoice({
         id: invoiceId,
@@ -168,11 +191,12 @@ export default function InvoiceNew() {
         title: form.description.trim() || 'Invoice',
         description: form.description,
         amount,
-        due_at: dueAt(form.due),
+        due_at: dueDate,
         notes: form.instructions
       })
       if (error || !data) throw new Error(error?.message || 'Could not save this invoice.')
       done()
+      rememberDue(due)
       invalidateAfterInvoiceCreate(queryClient, { clientId: picked.id, jobId: form.jobId || null })
       hapticMedium()
       navigate(recordRoute('invoice', data.id), { replace: true })
@@ -207,7 +231,9 @@ export default function InvoiceNew() {
       )}
       <Field label="Amount" inputMode="decimal" placeholder="0.00" value={form.amount} error={errors.amount} onChange={(e) => set('amount', moneyInput(e.target.value))} />
       <Field label="Description" helper="Prints on the invoice. Name separate installments clearly, such as Draw 2 or Final balance." value={form.description} onChange={(e) => set('description', e.target.value)} />
-      <Choices label="Due" options={DUE} value={form.due} onChange={(v) => set('due', v)} />
+      {/* Tapping the chosen term again keeps it: an invoice always has one. */}
+      <Choices label="Due" options={DUE} value={due} onChange={(v) => { if (v) set('due', v) }} />
+      <p className="fhnew-note">{`Due ${due === '0' ? 'today, ' : ''}${shortDate(dueAt(due), new Date())}.`}</p>
       <Field label="Payment instructions" multiline placeholder="Check, Zelle, or card by link" value={form.instructions} onChange={(e) => set('instructions', e.target.value)} />
     </CreateShell>
   )
