@@ -411,3 +411,129 @@ test.describe('flows-ops-m2: a shift with the wrong hours can be corrected', () 
     await expect(page).toHaveURL(/\/timesheets$/)
   })
 })
+
+// ── Team ────────────────────────────────────────────────────────────────
+
+const member = (id: string, userId: string, role: string, name: string, extra: Record<string, unknown> = {}) => ({
+  id, user_id: userId, role, name, email: `${name.split(' ')[0].toLowerCase()}@redclayexample.com`, is_self: false,
+  joined_at: '2026-05-01T15:00:00Z', invited_by: null, default_hourly_rate: null, company_name: null, ...extra,
+})
+const TEAM = {
+  ok: true, caller_role: 'owner', org_id: 'org-1',
+  members: [
+    member('m1', 'qa-user-1', 'owner', 'Dana Whitfield', { is_self: true }),
+    member('m2', 'crew-luis', 'foreman', 'Luis Ortega', { default_hourly_rate: 28 }),
+    member('m3', 'crew-jo', 'crew', 'Jo Pruitt'),
+  ],
+  invites: [{ id: 'inv-1', email: 'riley@redclayexample.com', role: 'crew', expires_at: '2026-12-08T15:00:00Z', accepted_at: null, created_at: '2026-12-01T15:00:00Z', invited_by: 'qa-user-1' }],
+}
+
+async function serveTeam(context: BrowserContext, delayMs: { ms: number } = { ms: 0 }) {
+  await context.route('**/api/org-members-list', async (route) => {
+    if (delayMs.ms) await new Promise((resolve) => setTimeout(resolve, delayMs.ms))
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(TEAM) })
+  })
+}
+
+const MEMBER_ROW = '.fh-build-table__row.is-team'
+
+/** How much of an element's own text it shows: its box, and whether the text is cut. */
+function shown(page: Page, text: string) {
+  return page.locator(MEMBER_ROW).getByText(text).first().evaluate((el) => {
+    const box = el.getBoundingClientRect()
+    return { width: el.clientWidth || box.width, cut: el.scrollWidth > el.clientWidth + 1, left: box.left, right: box.right }
+  })
+}
+
+// craft-phone-2: on a phone the second and third members had a name cell
+// 0 px wide, the role picker ran past the edge, and the rate box showed
+// the six characters backslash u 2 0 0 3.
+test.describe('craft-phone-2: Team on a phone says who each row is', () => {
+  for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
+    test(`names, emails and controls fit at ${size.width} wide`, async ({ context, page }, testInfo) => {
+      test.skip(!isPhone(testInfo.project.name), 'the phone layout')
+      await signIn(context)
+      await serveTeam(context)
+      await page.setViewportSize(size)
+      await page.goto('/team')
+      await expect(page.locator(MEMBER_ROW)).toHaveCount(3, { timeout: 30_000 })
+
+      for (const person of TEAM.members) {
+        for (const text of [person.name, person.email]) {
+          const cell = await shown(page, text)
+          expect(cell.width, `${text} has room`).toBeGreaterThan(0)
+          expect(cell.cut, `${text} is shown whole`).toBe(false)
+          expect(cell.left).toBeGreaterThanOrEqual(0)
+          expect(cell.right).toBeLessThanOrEqual(size.width)
+        }
+      }
+
+      // No raw escape text in any hint.
+      const placeholders = await page.locator('input[placeholder]').evaluateAll((inputs) => inputs.map((input) => input.getAttribute('placeholder') || ''))
+      expect(placeholders.filter((hint) => hint.includes('\\'))).toEqual([])
+      const rate = page.getByRole('spinbutton', { name: 'Hourly rate for Jo Pruitt' })
+      await expect(rate).toHaveAttribute('placeholder', '0.00')
+
+      // Every control of every member is on screen, with the gutter kept, and 44 px.
+      const controls = page.locator(`${MEMBER_ROW} select, ${MEMBER_ROW} input, ${MEMBER_ROW} button`)
+      expect(await controls.count()).toBe(6)
+      for (const box of await controls.evaluateAll((els) => els.map((el) => { const b = el.getBoundingClientRect(); return { left: b.left, right: b.right, width: b.width, height: b.height, what: el.getAttribute('aria-label') || el.tagName } }))) {
+        expect(box.left, box.what).toBeGreaterThanOrEqual(16)
+        expect(box.right, box.what).toBeLessThanOrEqual(size.width - 16)
+        expect(box.height, box.what).toBeGreaterThanOrEqual(44)
+        expect(box.width, box.what).toBeGreaterThanOrEqual(44)
+      }
+      // Role names read as words in the picker.
+      const options = await page.getByRole('combobox', { name: 'Role for Luis Ortega' }).locator('option').allTextContents()
+      expect(options).toEqual(['Foreman', 'Admin', 'Manager', 'Crew'])
+      await nothingRunsOffTheSide(page, `team at ${size.width}`)
+    })
+  }
+})
+
+// craft-wide-7: on a desktop each member's rate, role and remove controls
+// fell out of the table: the role menu was 991 px wide on a line of its own.
+test.describe('craft-wide-7: Team keeps each member\'s controls in the member\'s row', () => {
+  test('rate, role and remove sit on the name\'s line at 1440 wide', async ({ context, page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'the desktop table')
+    await signIn(context)
+    await serveTeam(context)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/team')
+    const row = page.locator(MEMBER_ROW, { hasText: 'Luis Ortega' })
+    await expect(row).toBeVisible({ timeout: 30_000 })
+    const middle = async (locator: ReturnType<Page['locator']>) => { const b = (await locator.boundingBox())!; return b.y + b.height / 2 }
+    const nameLine = await middle(row.getByText('Luis Ortega'))
+    const role = row.getByRole('combobox')
+    const rate = row.getByRole('spinbutton')
+    const remove = row.getByRole('button', { name: 'Remove member' })
+    expect((await role.boundingBox())!.width, 'the role menu is a menu, not a banner').toBeLessThanOrEqual(200)
+    for (const control of [role, rate, remove]) {
+      expect(Math.abs(await middle(control) - nameLine), 'on the name\'s line').toBeLessThanOrEqual(12)
+    }
+    await expect(rate).toHaveAttribute('placeholder', '0.00')
+    // The head names the columns the controls sit in.
+    await expect(page.locator('.fh-build-table__head.is-team')).toContainText('Rate')
+  })
+
+  for (const size of [{ width: 820, height: 1180 }, { width: 507, height: 1024 }, { width: 1180, height: 820 }]) {
+    test(`names and emails are whole at ${size.width} wide`, async ({ context, page }, testInfo) => {
+      test.skip(isPhone(testInfo.project.name), 'iPad and split view widths')
+      await signIn(context)
+      await serveTeam(context)
+      await page.setViewportSize(size)
+      await page.goto('/team')
+      await expect(page.locator(MEMBER_ROW)).toHaveCount(3, { timeout: 30_000 })
+      for (const person of TEAM.members) {
+        for (const text of [person.name, person.email]) {
+          const cell = await shown(page, text)
+          expect(cell.width, `${text} has room`).toBeGreaterThan(0)
+          expect(cell.cut, `${text} is shown whole`).toBe(false)
+        }
+      }
+      const selects = await page.locator(`${MEMBER_ROW} select`).evaluateAll((els) => els.map((el) => el.getBoundingClientRect().right))
+      for (const right of selects) expect(right).toBeLessThanOrEqual(size.width)
+      await nothingRunsOffTheSide(page, `team at ${size.width}`)
+    })
+  }
+})

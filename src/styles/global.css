@@ -4853,13 +4853,212 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
    ============================================================
    Team roster + pending invites. All gated >=900px. */
 
+/* Team members. One row, two shapes. From 1280 px a table line: Name,
+   Email, Role, Rate, Joined and remove, each control in its member's row
+   and its own column (craft-wide-7). Under 1280 px a card: the name and
+   the email on full lines, then the role picker and the hourly rate on
+   one line with remove at the end, so a phone always says whose row it
+   is (craft-phone-2). */
+@media (max-width: 899px) {
+  .fh-app--glass .fh-build-page[data-build-screen="Team"] .fh-build-main {
+    padding-inline: 4px;
+  }
+  .fh-build-page[data-build-screen="Team"] :is(.fh-build-card, .fh-build-focus) {
+    padding-inline: 0;
+  }
+}
+
+.fh-build-table__head.is-team {
+  display: none;
+}
+
+.fh-build-table__row.is-team {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  width: auto;
+  min-width: 0;
+  padding: 16px 0;
+  border-top: 1px solid var(--fh-hairline);
+  border-bottom: 0;
+  color: var(--fh-ink-2);
+  font-size: 14px;
+  cursor: default;
+}
+
+.fh-build-table__row.is-team:hover {
+  background: transparent;
+}
+
+.fh-team-name {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.fh-build-table__row.is-team .fh-team-name > strong {
+  min-width: 0;
+  color: var(--fh-ink);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.fh-team-email {
+  flex: 1 1 100%;
+  min-width: 0;
+  color: var(--fh-ink-2);
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.fh-team-email:empty,
+.fh-team-rate:empty,
+.fh-team-joined:empty,
+.fh-team-remove:empty {
+  display: none;
+}
+
+/* The card's order: who, then when they joined, then what can be changed. */
+.fh-team-role { order: 2; }
+.fh-team-rate { order: 3; }
+.fh-team-joined { order: 4; }
+.fh-team-remove { order: 5; margin-left: auto; }
+
+.fh-build-table__row.is-team.is-manageable > .fh-team-joined {
+  flex: 1 1 100%;
+  order: 1;
+  margin-bottom: 8px;
+}
+
+.fh-build-table__row.is-team.is-manageable > .fh-team-role {
+  flex: 1 1 120px;
+  max-width: 200px;
+  min-width: 0;
+}
+
+.fh-team-role > select.fh-build-select {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px;
+  font-size: 16px;
+}
+
+.fh-team-rate {
+  color: var(--fh-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.fh-team-rate > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--fh-ink-3);
+  font-size: 14px;
+}
+
+.fh-team-rate input.fh-build-select {
+  width: 88px;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px;
+  font-size: 16px;
+}
+
+.fh-team-remove > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--v3-danger-text);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fh-team-remove > button:hover {
+  background: var(--v3-danger-soft);
+}
+
 @media (min-width: 900px) {
-  /* Team table — name / email / role / joined / chev */
+  .fh-build-table__row.is-team {
+    padding-inline: 16px;
+  }
+}
+
+@media (min-width: 1280px) {
   .fh-build-table__head.is-team,
   .fh-build-table__row.is-team {
-    grid-template-columns: 1.2fr 1.4fr 110px 110px 14px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) 150px 130px 110px 44px;
+    align-items: center;
+    gap: 12px;
   }
+  .fh-build-table__head.is-team {
+    padding-inline: 16px;
+  }
+  .fh-build-table__row.is-team {
+    padding-block: 8px;
+    min-height: 60px;
+  }
+  .fh-build-table__row.is-team > *,
+  .fh-build-table__row.is-team.is-manageable > .fh-team-joined {
+    flex: none;
+    order: 0;
+  }
+  .fh-build-table__row.is-team .fh-team-name > strong {
+    font-size: 14px;
+  }
+  .fh-build-table__row.is-team.is-manageable > .fh-team-joined {
+    margin-bottom: 0;
+  }
+  .fh-build-table__row.is-team.is-manageable > .fh-team-role {
+    max-width: none;
+  }
+  /* The empty cells keep their columns in a table line. */
+  .fh-team-email:empty,
+  .fh-team-rate:empty,
+  .fh-team-joined:empty,
+  .fh-team-remove:empty {
+    display: block;
+  }
+  .fh-team-joined__label {
+    display: none;
+  }
+  .fh-team-remove {
+    justify-self: end;
+    margin-left: 0;
+  }
+  .fh-team-remove > button {
+    padding: 0;
+  }
+  /* Armed, "Tap again to remove" takes the Joined column too. */
+  .fh-build-table__row.is-team.is-removing > .fh-team-joined {
+    display: none;
+  }
+  .fh-build-table__row.is-team.is-removing > .fh-team-remove {
+    grid-column: span 2;
+  }
+  .fh-build-table__row.is-team.is-removing > .fh-team-remove > button {
+    padding: 0 8px;
+  }
+}
 
+@media (min-width: 900px) {
   /* Pending-invite row inside the rail card */
   .fh-build-invite-row {
     display: flex;
@@ -5665,7 +5864,6 @@ select[style*="outline"]:focus-visible,
   .fh-build-table__head.is-invoices,  .fh-build-table__row.is-invoices,
   .fh-build-table__head.is-clients,   .fh-build-table__row.is-clients,
   .fh-build-table__head.is-subs,      .fh-build-table__row.is-subs,
-  .fh-build-table__head.is-team,      .fh-build-table__row.is-team,
   .fh-build-table__head.is-tasks,     .fh-build-table__row.is-tasks {
     min-width: 640px;
   }
