@@ -14,6 +14,13 @@
   width: 100%;
   max-width: 640px;
   margin-inline: auto;
+  padding-bottom: 24px;
+}
+
+/* A create form ends with its Save bar, which keeps its own distance from
+   the bottom of the page. */
+form.fhnew {
+  padding-bottom: 0;
 }
 
 /* ---- Title row: back and the title ---- */
@@ -318,6 +325,14 @@ body:has(form.fhnew) [role="region"][aria-label="Install Fieldhorse"] {
 
 /* ---- Desktop: one column, like the phone, in the shell ---- */
 @media (min-width: 900px) {
+  .fhnew {
+    padding-bottom: 32px;
+  }
+
+  form.fhnew {
+    padding-bottom: 0;
+  }
+
   /* No dock here. The bar sticks 64 px above the bottom of the window,
      which is where the shell's own padding ends the page, so it does not
      move when the form reaches its end. */
