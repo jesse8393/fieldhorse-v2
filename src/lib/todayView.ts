@@ -12,6 +12,7 @@ import { dayWindows, resolveTheme } from './themeMode.ts'
 import { hourlyStrip, weatherLabel, workWindow } from './weather.ts'
 import { moneyCents } from './format.ts'
 import { recordRoute } from './records.ts'
+import { scheduleEstimateRoute } from './leadsView.ts'
 
 const DAY_MS = 86_400_000
 
@@ -394,7 +395,7 @@ export function tomorrowLine(tomorrow: HomeTodayOnSite[], forecast?: unknown): s
 
 /* ---------------- Needs an answer ---------------- */
 
-export type AnswerAction = 'Remind' | 'Nudge' | 'Reply' | 'Schedule' | 'Close job' | 'Add phone' | 'Invoice'
+export type AnswerAction = 'Remind' | 'Nudge' | 'Reply' | 'Schedule' | 'Close job' | 'Add phone' | 'Invoice' | 'Make job'
 export type AnswerDot = 'danger' | 'neutral' | 'info'
 export type AnswerCopy = { title: string; subline: string; actionLabel: AnswerAction; dot: AnswerDot }
 
@@ -421,6 +422,30 @@ export function answerRemindPath(action: HomeNextAction): string | null {
   if (action.kind !== 'inv-overdue') return null
   const invoiceId = action.invoiceId || action.id.replace(/^inv-overdue-/, '')
   return invoiceId ? `/invoices/${encodeURIComponent(invoiceId)}/remind` : null
+}
+
+/**
+ * Where a row's mini button goes when it is not where the row goes: Schedule
+ * on a lead with no next step books its estimate, while the row opens the
+ * lead. Null when the button and the row go to the same place.
+ */
+export function answerButtonPath(action: HomeNextAction): string | null {
+  if (action.kind === 'lead-new' && action.recordId) return scheduleEstimateRoute(action.recordId)
+  return null
+}
+
+/** When a lead came in, by local calendar day: "added today", "added yesterday", "added 3 days ago". */
+function addedAgo(iso: string, now: Date): string {
+  const ms = parse(iso)
+  if (Number.isNaN(ms)) return ''
+  const added = new Date(ms)
+  const days = Math.max(0, Math.round((
+    new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+    - new Date(added.getFullYear(), added.getMonth(), added.getDate()).getTime()
+  ) / DAY_MS))
+  if (days === 0) return 'added today'
+  if (days === 1) return 'added yesterday'
+  return `added ${days} days ago`
 }
 
 /** Missing lead contact details open the existing customer editor. */
@@ -464,6 +489,11 @@ export function answerCopy(action: HomeNextAction, now: Date): AnswerCopy {
     }
     case 'viewed-quiet':
       return { title: `${name} opened the quote, no reply`, subline: sentence([money, `viewed ${days} ago`]), actionLabel: 'Nudge', dot }
+    case 'quote-approved':
+      // The customer said yes; the quote's own screen makes the job.
+      return { title: `${name} approved the quote`, subline: sentence([money, action.detail, 'no job yet']), actionLabel: 'Make job', dot }
+    case 'lead-new':
+      return { title: `${name} has no next step`, subline: sentence([action.detail, addedAgo(action.dueIso, now)]), actionLabel: 'Schedule', dot }
     case 'quote-changes':
       // The customer's own note, shown as they wrote it.
       return { title: `${name} asked for quote changes`, subline: action.detail, actionLabel: 'Reply', dot }

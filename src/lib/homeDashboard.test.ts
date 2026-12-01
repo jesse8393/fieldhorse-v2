@@ -380,6 +380,62 @@ describe('buildHomeDashboardBundle', () => {
   })
 })
 
+// flows-sales-4: when a customer says yes, Today said nothing, and a new
+// lead with no next step was nowhere on it.
+describe('what waits on the owner after a yes, and a lead with no next step', () => {
+  it('asks to make a job of an approved quote that has none, first of all', () => {
+    const bundle = buildHomeDashboardBundle(baseSource({
+      leads: [lead({ id: 'lead-late', follow_up_on: '2026-06-10' })],
+      quotes: [
+        quote({ id: 'quote-yes', status: 'approved', amount: 11925, title: 'Deck rebuild', updated_at: '2026-06-17T15:00:00.000Z', fh_clients: { name: 'Dana Whitfield' } }),
+        quote({ id: 'quote-made', status: 'approved', amount: 5000, job_id: 'job-9' }),
+        quote({ id: 'quote-changes', status: 'changes_requested', change_requested_at: '2026-06-17T12:00:00.000Z' }),
+      ],
+    }))
+    const approved = bundle.nextActions.filter((a) => a.kind === 'quote-approved')
+    expect(approved).toHaveLength(1)
+    expect(approved[0]).toMatchObject({
+      id: 'quote-approved-quote-yes',
+      recordKind: 'quote',
+      recordId: 'quote-yes',
+      contactName: 'Dana Whitfield',
+      contactAmount: 11925,
+      detail: 'Deck rebuild',
+      verb: 'Make job',
+      urgencyTone: 'success',
+    })
+    expect(bundle.nextActions[0].id).toBe('quote-approved-quote-yes')
+    expect(bundle.nextActionsTotal).toBe(3)
+  })
+
+  it('lists a lead with no visit, no quote and no follow up date, oldest first, at most three', () => {
+    const leads = [
+      lead({ id: 'lead-new', created_at: '2026-06-18T10:00:00.000Z', fh_clients: { name: 'Pat Lindqvist' } }),
+      lead({ id: 'lead-old', created_at: '2026-06-01T10:00:00.000Z', fh_clients: { name: 'Old lead' } }),
+      lead({ id: 'lead-mid', created_at: '2026-06-10T10:00:00.000Z' }),
+      lead({ id: 'lead-mid2', created_at: '2026-06-12T10:00:00.000Z' }),
+      lead({ id: 'lead-visit', created_at: '2026-05-01T10:00:00.000Z' }),
+      lead({ id: 'lead-quoted', created_at: '2026-05-01T10:00:00.000Z', quote_id: 'quote-1' }),
+      lead({ id: 'lead-quote-points', created_at: '2026-05-01T10:00:00.000Z' }),
+      lead({ id: 'lead-follow', created_at: '2026-05-01T10:00:00.000Z', follow_up_on: '2026-07-01' }),
+      lead({ id: 'lead-lost', created_at: '2026-05-01T10:00:00.000Z', status: 'lost' }),
+    ]
+    const bundle = buildHomeDashboardBundle(baseSource({
+      leads,
+      quotes: [quote({ id: 'quote-2', lead_id: 'lead-quote-points' })],
+      leadIdsWithVisit: ['lead-visit'],
+    }))
+    const rows = bundle.nextActions.filter((a) => a.kind === 'lead-new')
+    expect(rows.map((a) => a.recordId)).toEqual(['lead-old', 'lead-mid', 'lead-mid2'])
+    expect(rows[0]).toMatchObject({ recordKind: 'lead', contactName: 'Old lead', verb: 'Schedule', detail: 'Driveway' })
+  })
+
+  it('lists no lead as without a next step when the visits were not read', () => {
+    const bundle = buildHomeDashboardBundle(baseSource({ leads: [lead({ id: 'lead-new' })] }))
+    expect(bundle.nextActions.filter((a) => a.kind === 'lead-new')).toEqual([])
+  })
+})
+
 describe('today and tomorrow on site', () => {
   it('carries the address, the job title and tomorrow from the source', () => {
     const bundle = buildHomeDashboardBundle(baseSource({

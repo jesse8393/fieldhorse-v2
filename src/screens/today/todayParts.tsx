@@ -17,6 +17,7 @@ import { Button, Chip, Icon, PhotoCard, Row, Skeleton } from '../../components/f
 import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite } from '../../lib/homeDashboard.ts'
 import { detailRoute } from '../../lib/stages.ts'
 import {
+  answerButtonPath,
   answerCopy,
   navigateHref,
   saleVisitDetail,
@@ -232,7 +233,7 @@ export function AnswerList({ answers, now, actionPath }: { answers: HomeNextActi
             title={copy.title}
             subline={copy.subline}
             action={
-              <Button size="mini" to={path} aria-label={`${copy.actionLabel}, ${copy.title}`}>
+              <Button size="mini" to={answerButtonPath(action) ?? path} aria-label={`${copy.actionLabel}, ${copy.title}`}>
                 {copy.actionLabel}
               </Button>
             }

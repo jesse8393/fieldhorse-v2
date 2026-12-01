@@ -80,3 +80,31 @@ test.describe('an estimate visit reads like any other stop', () => {
     await expect(page.getByRole('region', { name: 'Next stop' }).getByRole('link', { name: 'Open lead' })).toHaveAttribute('href', '/leads/l-dana')
   })
 })
+
+// flows-sales-4: when a customer said yes, Today said nothing, and a new
+// lead with no next step was nowhere on it.
+const DANA_YES = {
+  id: 'q-dana', user_id: 'qa-user-1', client_id: DANA.id, lead_id: null, job_id: null, title: 'Deck rebuild', amount: 11925, status: 'approved',
+  sent_at: iso(NINE_AM.getTime() - 3 * DAY), expires_at: null, change_request_note: null, change_requested_at: null, approved_version_id: null,
+  scope_text: null, terms_text: null, exclusions_text: null, job_type: null, origin_contact_id: null,
+  created_at: iso(NINE_AM.getTime() - 4 * DAY), updated_at: iso(NINE_AM.getTime() - 2 * HOUR), fh_clients: DANA
+}
+const PAT = { ...DANA, id: 'cl-pat', name: 'Pat Lindqvist', phone: null, address: null }
+const PAT_LEAD = { ...DANA_LEAD, id: 'l-pat', client_id: PAT.id, title: 'Patio', created_at: iso(NINE_AM.getTime() - HOUR), updated_at: iso(NINE_AM.getTime() - HOUR), fh_clients: PAT }
+
+test('Needs an answer leads with an approved quote that has no job, and lists a lead with no next step', async ({ context, page, isMobile }) => {
+  await openToday(context, page, {
+    viewport: isMobile ? PHONE : DESKTOP,
+    tables: { fh_clients: [DANA, PAT], fh_quotes: [DANA_YES], fh_leads: [PAT_LEAD] }
+  })
+  const answers = page.getByRole('region', { name: 'Needs an answer' })
+  const rows = answers.getByRole('listitem')
+  await expect(rows.first()).toContainText('Dana Whitfield approved the quote')
+  await expect(rows.first()).toContainText('$11,925.00, Deck rebuild, no job yet')
+  await expect(answers.getByRole('link', { name: 'Make job, Dana Whitfield approved the quote' })).toHaveAttribute('href', '/quotes/q-dana')
+
+  const pat = rows.filter({ hasText: 'Pat Lindqvist has no next step' })
+  await expect(pat).toContainText('Patio, added today')
+  await expect(pat.getByRole('link', { name: 'Schedule, Pat Lindqvist has no next step' })).toHaveAttribute('href', '/schedule/new?lead=l-pat')
+  await expect(pat.getByRole('link', { name: /Pat Lindqvist has no next step/ }).first()).toHaveAttribute('href', '/leads/l-pat')
+})

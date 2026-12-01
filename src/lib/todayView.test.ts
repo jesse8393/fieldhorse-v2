@@ -3,6 +3,7 @@ import { fetchHomeDashboard } from './homeDashboard.ts'
 import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite } from './homeDashboard.ts'
 import { dayHeadline, nightHeadline } from './todayHeadline.ts'
 import {
+  answerButtonPath,
   answerCopy,
   answerRemindPath,
   answerRepairPath,
@@ -651,6 +652,35 @@ describe('answerCopy', () => {
       urgencyTone: 'danger'
     }), now)
     expect(copy).toMatchObject({ title: 'Taylor Reed asked for quote changes', subline: 'Please separate the cabinet allowance.', actionLabel: 'Reply' })
+  })
+
+  // flows-sales-4: a yes from the customer, and a lead with nothing planned.
+  it('asks to make a job of an approved quote, with its money and what it is for', () => {
+    const approved = action(11, {
+      kind: 'quote-approved',
+      recordKind: 'quote',
+      recordId: 'quote-yes',
+      contactName: 'Dana Whitfield',
+      contactAmount: 11925,
+      detail: 'Deck rebuild',
+      urgencyTone: 'success'
+    })
+    expect(answerCopy(approved, now)).toEqual({
+      title: 'Dana Whitfield approved the quote',
+      subline: '$11,925.00, Deck rebuild, no job yet',
+      actionLabel: 'Make job',
+      dot: 'info'
+    })
+    expect(answerButtonPath(approved)).toBeNull()
+  })
+
+  it('offers to schedule the estimate for a lead with no next step', () => {
+    const fresh = action(12, { kind: 'lead-new', recordKind: 'lead', recordId: 'lead-pat', contactName: 'Pat Lindqvist', detail: 'Patio', dueIso: at(7, 0, -2).toISOString() })
+    expect(answerCopy(fresh, now)).toMatchObject({ title: 'Pat Lindqvist has no next step', subline: 'Patio, added 2 days ago', actionLabel: 'Schedule' })
+    expect(answerCopy({ ...fresh, dueIso: at(7).toISOString() }, now).subline).toBe('Patio, added today')
+    // Yesterday evening is yesterday, though fewer than 24 hours have passed.
+    expect(answerCopy({ ...fresh, dueIso: at(17, 0, -1).toISOString() }, now).subline).toBe('Patio, added yesterday')
+    expect(answerButtonPath(fresh)).toBe('/schedule/new?lead=lead-pat')
   })
 
   it('maps every kind to one of the mini actions and every tone to a dot', () => {
