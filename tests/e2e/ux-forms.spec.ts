@@ -381,6 +381,34 @@ test('on a short laptop window Save is on screen when a create form opens, and d
   }
 })
 
+// The Save bar sits where a toast used to float, and an error toast stays
+// until it is closed. After a failed save the next thing to do is tap Save
+// again, so the toast sits above the bar instead of on it.
+test('the error toast after a failed save sits above Save, not on it', async ({ context, page, isMobile }) => {
+  await signIn(context, { tables: { fh_schedule: [] } })
+  await context.route('**/rest/v1/fh_schedule*', (route) => route.request().method() === 'POST' ? route.abort('connectionreset') : route.fallback())
+  const sizes = isMobile ? [[390, 844], [375, 667]] : [[900, 800], [1366, 768]]
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height })
+    await open(page, '/schedule/new', 'Add event')
+    await page.getByLabel('Title', { exact: true }).fill('Site work')
+    await page.locator('form.fhnew button[type=submit]').click()
+    const toast = page.locator('[data-sonner-toast][data-type="error"]')
+    await expect(toast).toBeVisible()
+    await page.waitForTimeout(600)
+    const at = await saveInView(page)
+    const toastBox = await toast.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      return { top: Math.round(r.top), bottom: Math.round(r.bottom) }
+    })
+    const size = `${width}x${height}: ${JSON.stringify({ at, toastBox })}`
+    expect(at.bottom, `${size}: Save is held in its bar`).toBeLessThan(at.screen)
+    expect(at.clear, `${size}: nothing is painted over Save`).toBe(true)
+    expect(toastBox.bottom <= at.top || toastBox.top >= at.bottom, `${size}: the toast and Save do not overlap`).toBe(true)
+    expect(toastBox.top, `${size}: the toast is on screen`).toBeGreaterThan(0)
+  }
+})
+
 // forms-7: a create form brought back yesterday's half typed work with no
 // notice and no way to clear it. It says so now, with a Discard that asks
 // for a second tap.

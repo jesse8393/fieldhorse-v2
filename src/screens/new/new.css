@@ -319,6 +319,17 @@ body:has(form.fhnew) [role="region"][aria-label="Install Fieldhorse"] {
   display: none !important;
 }
 
+/* A toast floats at the same height, and an error toast stays until it is
+   closed, while after a failed save the next thing to do is tap Save
+   again. On a create form the toasts sit above the bar instead: 8 px above
+   its top (the dock's height, 32 px, the 64 px bar). Sonner reads its
+   distance from the bottom from these two properties, the second one at
+   600 px and under. */
+body:has(form.fhnew) [data-sonner-toaster] {
+  --offset-bottom: calc(var(--fh-mobile-dock-height) + 104px) !important;
+  --mobile-offset-bottom: calc(var(--fh-mobile-dock-height) + 104px) !important;
+}
+
 .fhnew-select { appearance: auto; -webkit-appearance: auto; margin-bottom: 12px; }
 .fhnew-optional { float: right; font-size: 13px; font-weight: 400; color: var(--fh-ink-3); }
 .fhnew :is(input, textarea, select, .fhnew-error) { scroll-margin-block: 96px; }
@@ -342,6 +353,10 @@ body:has(form.fhnew) [role="region"][aria-label="Install Fieldhorse"] {
 
   .fhnew-save::after {
     height: 64px;
+  }
+
+  body:has(form.fhnew) [data-sonner-toaster] {
+    --offset-bottom: 136px !important;
   }
 
   .fhnew-head {
