@@ -129,7 +129,7 @@ export default function TimesheetEdit() {
 
   async function save() {
     if (saving) return
-    if (problem) { setError(problem.message); return }
+    if (problem) { setError(problem.text); return }
     if (!nowIn || !nowOut) return
     if (!changed) { setError('Change a time or the break first.'); return }
     setSaving(true)
@@ -179,7 +179,7 @@ export default function TimesheetEdit() {
                 <strong>{hours(nowMinutes)}{rate != null ? ` · ${money((nowMinutes / 60) * rate)}` : ''}</strong>
               </>
             ) : (
-              <span>{problem?.message || 'Enter both times.'}</span>
+              <span>{problem?.text || 'Enter both times.'}</span>
             )}
           </dd>
         </div>
@@ -192,14 +192,14 @@ export default function TimesheetEdit() {
         type="datetime-local"
         value={clockIn}
         onChange={(e) => { setClockIn(e.target.value); setError(undefined) }}
-        error={problem?.field === 'in' ? problem.message : undefined}
+        error={problem?.field === 'in' ? problem.text : undefined}
       />
       <Field
         label="Clock out"
         type="datetime-local"
         value={clockOut}
         onChange={(e) => { setClockOut(e.target.value); setError(undefined) }}
-        error={problem?.field === 'out' ? problem.message : undefined}
+        error={problem?.field === 'out' ? problem.text : undefined}
       />
       <Field
         label="Break, in minutes"
@@ -209,7 +209,7 @@ export default function TimesheetEdit() {
         step={5}
         value={breakText}
         onChange={(e) => { setBreakText(e.target.value); setError(undefined) }}
-        error={problem?.field === 'break' ? problem.message : undefined}
+        error={problem?.field === 'break' ? problem.text : undefined}
       />
       <Field
         label="Note"

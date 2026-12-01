@@ -279,20 +279,21 @@ export function workedSpan(inAt: Date, outAt: Date, breakMinutes: number): numbe
   return Math.max(0, Math.round((outAt.getTime() - inAt.getTime()) / 60_000) - (breakMinutes || 0))
 }
 
-export type ShiftProblem = { field: 'in' | 'out' | 'break'; message: string }
+/** `text` is our own sentence for the person, never a caught error's words. */
+export type ShiftProblem = { field: 'in' | 'out' | 'break'; text: string }
 
 /**
  * What is wrong with a corrected shift, on the field to fix, or null when
  * it can be saved. The same rules org-punch-edit applies on the server.
  */
 export function shiftProblem(inAt: Date | null, outAt: Date | null, breakMinutes: number, now: Date = new Date()): ShiftProblem | null {
-  if (!inAt) return { field: 'in', message: 'Enter the clock in date and time.' }
-  if (!outAt) return { field: 'out', message: 'Enter the clock out date and time.' }
+  if (!inAt) return { field: 'in', text: 'Enter the clock in date and time.' }
+  if (!outAt) return { field: 'out', text: 'Enter the clock out date and time.' }
   const span = outAt.getTime() - inAt.getTime()
-  if (span <= 0) return { field: 'out', message: 'Clock out has to be after clock in.' }
-  if (span > 24 * 3600_000) return { field: 'out', message: 'A shift can be at most 24 hours. Check the dates.' }
-  if (outAt.getTime() > now.getTime() + 5 * 60_000) return { field: 'out', message: 'Clock out cannot be in the future.' }
-  if (!Number.isInteger(breakMinutes) || breakMinutes < 0) return { field: 'break', message: 'Enter the break in whole minutes, or leave it at 0.' }
-  if (breakMinutes >= Math.round(span / 60_000)) return { field: 'break', message: 'The break has to be shorter than the shift.' }
+  if (span <= 0) return { field: 'out', text: 'Clock out has to be after clock in.' }
+  if (span > 24 * 3600_000) return { field: 'out', text: 'A shift can be at most 24 hours. Check the dates.' }
+  if (outAt.getTime() > now.getTime() + 5 * 60_000) return { field: 'out', text: 'Clock out cannot be in the future.' }
+  if (!Number.isInteger(breakMinutes) || breakMinutes < 0) return { field: 'break', text: 'Enter the break in whole minutes, or leave it at 0.' }
+  if (breakMinutes >= Math.round(span / 60_000)) return { field: 'break', text: 'The break has to be shorter than the shift.' }
   return null
 }
