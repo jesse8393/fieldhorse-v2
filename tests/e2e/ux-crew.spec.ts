@@ -270,3 +270,21 @@ test.describe('a11y-12 and a11y-m2: the selected choice can be read on copper', 
     })
   }
 })
+
+// a11y-m5: the window switch showed which choice was on only by colour.
+test('a11y-m5: the window switch says which choice is selected', async ({ context, page }) => {
+  await signIn(context)
+  await serveTimesheets(context, [PENDING, FLAGGED])
+  await page.goto('/timesheets')
+  const group = page.getByRole('group', { name: 'Window' })
+  await expect(group).toBeVisible({ timeout: 30_000 })
+  const all = group.getByRole('button', { name: 'All pending' })
+  const week = group.getByRole('button', { name: 'This week' })
+  await expect(group.locator('button[aria-pressed="true"]')).toHaveCount(1)
+  await expect(all).toHaveAttribute('aria-pressed', 'true')
+  await expect(week).toHaveAttribute('aria-pressed', 'false')
+  await week.click()
+  await expect(week).toHaveAttribute('aria-pressed', 'true')
+  await expect(all).toHaveAttribute('aria-pressed', 'false')
+  await expect(group.locator('button[aria-pressed="true"]')).toHaveCount(1)
+})

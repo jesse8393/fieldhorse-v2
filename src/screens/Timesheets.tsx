@@ -277,11 +277,13 @@ export default function Timesheets() {
           </div>
 
           <div className="fh-build-focus">
-            <div className="fh-build-eyebrow">Window</div>
-            <div className="fh-build-view-toggle fh-build-view-toggle--inline">
+            <div className="fh-build-eyebrow" id="fh-ts-window">Window</div>
+            {/* The choice that is on is said, not only coloured (a11y-m5). */}
+            <div className="fh-build-view-toggle fh-build-view-toggle--inline" role="group" aria-labelledby="fh-ts-window">
               <button
                 type="button"
                 className={windowMode === 'all' ? 'is-active' : ''}
+                aria-pressed={windowMode === 'all'}
                 onClick={() => setWindowMode('all')}
               >
                 All pending
@@ -289,6 +291,7 @@ export default function Timesheets() {
               <button
                 type="button"
                 className={windowMode === 'week' ? 'is-active' : ''}
+                aria-pressed={windowMode === 'week'}
                 onClick={() => setWindowMode('week')}
               >
                 This week
