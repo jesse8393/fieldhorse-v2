@@ -10,7 +10,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
 import { Button, IconButton, SkeletonRows } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
@@ -210,6 +210,13 @@ export default function ClientStatement() {
               {data.notInvoiced.length > 0 && <NotInvoiced data={data} />}
 
               <div className="fhcs-actions">
+                {/* Where Email statement goes, on the screen before it is
+                    tapped (flows-ops-12). */}
+                <p className="fhcs-to" id="fhcs-to">
+                  {recipientEmail
+                    ? `Sends to ${recipientEmail}`
+                    : <>No email on file. <Link className="fhcs-to__add" to={home}>Add an email</Link></>}
+                </p>
                 <Button
                   variant="primary"
                   size="lg"
@@ -217,6 +224,7 @@ export default function ClientStatement() {
                   loading={busy === 'email' || emailOut}
                   disabled={!!busy && busy !== 'email'}
                   title={recipientEmail ? `Email to ${recipientEmail}` : 'No client email on file'}
+                  aria-describedby="fhcs-to"
                 >
                   Email statement
                 </Button>

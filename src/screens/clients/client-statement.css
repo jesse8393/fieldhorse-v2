@@ -135,6 +135,28 @@
   padding-top: 8px;
 }
 
+/* Where Email statement goes, or that there is no address yet. */
+.fhcs-to {
+  margin: 0;
+  font-family: var(--fh-font-body);
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--fh-ink-2);
+  overflow-wrap: anywhere;
+}
+
+/* A 44 px target that leaves the line where it was. */
+.fhcs-to__add {
+  display: inline-flex;
+  align-items: center;
+  padding-block: 12px;
+  margin-block: -12px;
+  font-weight: 600;
+  color: var(--fh-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 @media (min-width: 900px) {
   .fhcs-head {
     padding: 12px var(--fh-gutter-desktop) 8px 20px;

@@ -263,10 +263,11 @@ test.describe('flows-ops-12 and craft-phone-18: the invoice screen has one main 
   const topOf = async (page: Page, locator: ReturnType<Page['locator']>) => (await locator.boundingBox())!.y
 
   test('a draft leads with Send and names the address before any tap', async ({ context, page }, testInfo) => {
-    test.skip(!onPhone(testInfo.project.name), 'phone layout')
     await signIn(context, { tables: tables() })
     const sends = await stubSends(context)
-    await phone(page)
+    // 390 by 844 on the phone project, the desktop window on the other.
+    if (onPhone(testInfo.project.name)) await phone(page)
+    else await page.clock.setFixedTime(NOW)
     await openInvoice(page, 'inv-brennan-1')
 
     expect(await filled(page), 'the one filled button').toEqual(['Send invoice'])
@@ -306,9 +307,9 @@ test.describe('flows-ops-12 and craft-phone-18: the invoice screen has one main 
   })
 
   test('a sent invoice leads with Collect payment, lists the rest as rows, and ends with Void', async ({ context, page }, testInfo) => {
-    test.skip(!onPhone(testInfo.project.name), 'phone layout')
     await signIn(context, { tables: tables() })
-    await phone(page)
+    if (onPhone(testInfo.project.name)) await phone(page)
+    else await page.clock.setFixedTime(NOW)
     await openInvoice(page, 'inv-oak-1')
 
     expect(await filled(page), 'the one filled button').toEqual(['Collect payment'])
@@ -329,7 +330,7 @@ test.describe('flows-ops-12 and craft-phone-18: the invoice screen has one main 
     const collect = page.locator('.fhinv-actions').getByRole('link', { name: 'Collect payment', exact: true })
     const description = page.getByLabel('Description, shows on the invoice')
     expect(await topOf(page, collect)).toBeLessThan(await topOf(page, description))
-    expect(await topOf(page, collect), 'Collect payment is on the first screen').toBeLessThan(PHONE.height - 150)
+    expect(await topOf(page, collect), 'Collect payment is on the first screen').toBeLessThan(page.viewportSize()!.height - 150)
 
     // Void is the last control on the screen.
     const order = await controls(page)
@@ -361,6 +362,43 @@ test.describe('flows-ops-12 and craft-phone-18: the invoice screen has one main 
       await nothingRunsOffTheSide(page, `/invoices/inv-oak-1 in ${mode}`)
     })
   }
+
+  // The statement's email, the other send flows-ops-12 names: the address
+  // is on the screen before Email statement is tapped.
+  test('a statement names the address before Email statement is tapped', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: tables() })
+    const posts: string[] = []
+    await context.route('**/api/send-statement', async (route) => {
+      posts.push(route.request().postData() || '')
+      await route.fulfill({ status: 200, json: { ok: true } })
+    })
+    await phone(page)
+    await page.goto('/clients/cl-oak/statement', { waitUntil: 'domcontentloaded' })
+    const send = page.getByRole('button', { name: 'Email statement' })
+    await expect(send).toBeVisible({ timeout: 30_000 })
+    const line = page.getByText('Sends to facilities@oakhollow.example.org', { exact: true })
+    await expect(line).toBeVisible()
+    // Right above the button it describes.
+    expect((await line.boundingBox())!.y).toBeLessThan((await send.boundingBox())!.y)
+    await expect(send).toHaveAccessibleDescription(/facilities@oakhollow\.example\.org/)
+    expect(await contrastOf(line)).toBeGreaterThanOrEqual(4.5)
+    expect(posts).toHaveLength(0)
+    await nothingRunsOffTheSide(page, '/clients/cl-oak/statement')
+  })
+
+  test('a statement for a client with no email says so and links to the client', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    const clients = CLIENTS.map((c) => ({ ...c, email: c.id === 'cl-oak' ? null : c.email, user_id: USER, company_name: null, created_at: at(-90) }))
+    await signIn(context, { tables: tables({ fh_clients: clients }) })
+    await phone(page)
+    await page.goto('/clients/cl-oak/statement', { waitUntil: 'domcontentloaded' })
+    await expect(page.getByRole('button', { name: 'Email statement' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText('No email on file.')).toBeVisible()
+    const add = page.locator('.fhcs').getByRole('link', { name: 'Add an email' })
+    await expect(add).toHaveAttribute('href', '/clients/cl-oak')
+    expect((await add.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  })
 
   test('the rows fit a 320 px phone', async ({ context, page }, testInfo) => {
     test.skip(!onPhone(testInfo.project.name), 'phone layout')
