@@ -65,6 +65,7 @@ export type WebMessage =
   | { type: 'file:save'; filename: string; mimeType: string; base64: string }
   | { type: 'share'; url: string; title: string; text: string }
   | { type: 'chrome'; top: 'dark' | 'light' }
+  | { type: 'ready' }
 
 /**
  * What this build of the app can do beyond the first release, announced to
@@ -139,6 +140,7 @@ export function parseWebMessage(text: string, appUrl: string = WEB_APP_URL): Web
     if (!SAVE_TYPES[m.mimeType]) return null
     return { type: 'file:save', filename: m.filename, mimeType: m.mimeType, base64: m.base64 }
   }
+  if (m.type === 'ready') return { type: 'ready' }
   if (m.type === 'chrome') {
     return m.top === 'dark' || m.top === 'light' ? { type: 'chrome', top: m.top } : null
   }
@@ -216,9 +218,30 @@ export type NativeInfo = {
   features?: string[]
 }
 
+/** The splash screen's colour (app.json), and the shell's own background. */
+export const SPLASH_COLOR = '#141414'
+
+/**
+ * One loading sequence. The splash stays until the page says its first
+ * real screen has painted (a 'ready' message), so nobody sees a white
+ * page and then a second logo screen on the way in. Two nets keep it from
+ * outstaying a slow start: a while after the page's load event (an older
+ * web build, or a page that is not the app, never says ready), and the
+ * guard counted from launch.
+ */
+export const SPLASH_AFTER_LOAD_MS = 3000
+export const SPLASH_GUARD_MS = 8000
+
+// Runs in the page, before it has drawn anything: the splash colour goes
+// behind the page (in Day the page itself starts white), so if the splash
+// does leave on one of its nets, what is under it is the same colour. The
+// page takes the class off when it says ready; it comes off by itself
+// after the guard, for a document that is not the app.
+const BOOT_PAINT = `try{(function(){var d=document;function paint(){var r=d.documentElement;if(!r)return false;if(r.classList.contains('fh-native-boot'))return true;r.classList.add('fh-native-boot');var s=d.createElement('style');s.id='fh-native-boot';s.textContent='html.fh-native-boot,html.fh-native-boot body{background:${SPLASH_COLOR} !important}';r.appendChild(s);return true}if(!paint())new MutationObserver(function(_,o){if(paint())o.disconnect()}).observe(d,{childList:true});setTimeout(function(){if(d.documentElement)d.documentElement.classList.remove('fh-native-boot')},${SPLASH_GUARD_MS + 2000})})()}catch(e){}`
+
 /** Runs before the page loads: tells it that it is inside the app. */
 export function bootstrapScript(info: NativeInfo): string {
-  return `window.FieldhorseNative = ${JSON.stringify(info)}; true;`
+  return `window.FieldhorseNative = ${JSON.stringify(info)}; ${BOOT_PAINT}; true;`
 }
 
 /** Delivers a message to the page as a 'fieldhorse-native' window event. */

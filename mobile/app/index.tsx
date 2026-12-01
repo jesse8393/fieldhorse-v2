@@ -29,6 +29,9 @@ import { registerForPush } from '../lib/nativePush'
 import { saveAndShare } from '../lib/saveFile'
 import {
   SHELL_FEATURES,
+  SPLASH_AFTER_LOAD_MS,
+  SPLASH_COLOR,
+  SPLASH_GUARD_MS,
   WEB_APP_URL,
   WEB_VIEW_BEHAVIOR,
   bootstrapScript,
@@ -43,7 +46,7 @@ import {
 const PLATFORM = Platform.OS === 'android' ? 'android' : 'ios'
 const VERSION = Constants.expoConfig?.version ?? '1.0.0'
 const BOOTSTRAP = bootstrapScript({ platform: PLATFORM, version: VERSION, features: [...SHELL_FEATURES] })
-const INK = '#141414'
+const INK = SPLASH_COLOR
 
 function openOutside(url: string) {
   const where = routeNavigation(url)
@@ -72,12 +75,24 @@ export default function Shell() {
     web.current?.injectJavaScript(deliverScript(detail))
   }, [])
 
-  const hideSplash = useCallback(() => { void SplashScreen.hideAsync().catch(() => {}) }, [])
+  // One loading sequence: the splash stays until the page says its first
+  // real screen has painted ('ready'), so there is no white page and no
+  // second logo screen in between. It never outstays a slow start: it
+  // leaves a while after the load if the page has not spoken, and at the
+  // guard whatever happens (lib/shell.ts).
+  const lateSplash = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const hideSplash = useCallback(() => {
+    if (lateSplash.current) clearTimeout(lateSplash.current)
+    lateSplash.current = null
+    void SplashScreen.hideAsync().catch(() => {})
+  }, [])
 
-  // The splash never outstays a slow first load.
   useEffect(() => {
-    const t = setTimeout(hideSplash, 8000)
-    return () => clearTimeout(t)
+    const t = setTimeout(hideSplash, SPLASH_GUARD_MS)
+    return () => {
+      clearTimeout(t)
+      if (lateSplash.current) clearTimeout(lateSplash.current)
+    }
   }, [hideSplash])
 
   // A tapped notification opens its record: in place once the page is up,
@@ -116,7 +131,9 @@ export default function Shell() {
   const onMessage = useCallback(async (event: WebViewMessageEvent) => {
     const message = parseWebMessage(event.nativeEvent.data)
     if (!message) return
-    if (message.type === 'push:register') {
+    if (message.type === 'ready') {
+      hideSplash()
+    } else if (message.type === 'push:register') {
       send(await registerForPush())
     } else if (message.type === 'file:save') {
       try {
@@ -132,7 +149,7 @@ export default function Shell() {
     }
     // push:unregister needs nothing here: the page released the token with
     // the server, and nothing is sent to a released token.
-  }, [send])
+  }, [send, hideSplash])
 
   const onShouldStartLoadWithRequest = useCallback((request: ShouldStartLoadRequest) => {
     // Frames inside the page (a map, a video) load where they are.
@@ -148,7 +165,8 @@ export default function Shell() {
   }, [])
 
   const onLoadEnd = useCallback(() => {
-    hideSplash()
+    if (lateSplash.current) clearTimeout(lateSplash.current)
+    lateSplash.current = setTimeout(hideSplash, SPLASH_AFTER_LOAD_MS)
   }, [hideSplash])
 
   const onLoad = useCallback(() => {

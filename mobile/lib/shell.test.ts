@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   SHELL_FEATURES,
+  SPLASH_AFTER_LOAD_MS,
+  SPLASH_GUARD_MS,
   WEB_VIEW_BEHAVIOR,
   bootstrapScript,
   deliverScript,
@@ -181,6 +183,83 @@ describe('the WebView', () => {
   it('keeps the header and dock still: no rubber band at the ends of a scroll', () => {
     expect(WEB_VIEW_BEHAVIOR.bounces).toBe(false)
     expect(WEB_VIEW_BEHAVIOR.overScrollMode).toBe('never')
+  })
+})
+
+// One loading sequence: the splash stays until the page says its first
+// real screen has painted, so nobody sees a white page and then a second
+// logo screen on the way in.
+describe('the splash waits for the first real screen', () => {
+  it('reads the page saying it is ready', () => {
+    expect(parseWebMessage('{"type":"ready"}')).toEqual({ type: 'ready' })
+  })
+
+  it('never outstays a slow start: a late fallback after the load, and the guard', () => {
+    expect(SPLASH_GUARD_MS).toBe(8000)
+    expect(SPLASH_AFTER_LOAD_MS).toBeGreaterThanOrEqual(2000)
+    expect(SPLASH_AFTER_LOAD_MS).toBeLessThan(SPLASH_GUARD_MS)
+  })
+
+  // What the script does to a page, played on a small stand in for one.
+  function page(withRoot = true) {
+    const classes = new Set<string>()
+    const styles: { id: string; textContent: string }[] = []
+    const timers: { fn: () => void; ms: number }[] = []
+    const root = {
+      classList: { add: (c: string) => classes.add(c), remove: (c: string) => classes.delete(c), contains: (c: string) => classes.has(c) },
+      appendChild: (el: { id: string; textContent: string }) => { styles.push(el) },
+    }
+    const document = {
+      documentElement: withRoot ? root : null as typeof root | null,
+      createElement: () => ({ id: '', textContent: '' }),
+    }
+    let observer: (() => void) | null = null
+    class MutationObserver {
+      fn: (records: unknown[], self: MutationObserver) => void
+      constructor(fn: (records: unknown[], self: MutationObserver) => void) { this.fn = fn }
+      observe() { observer = () => this.fn([], this) }
+      disconnect() { observer = null }
+    }
+    const setTimeout = (fn: () => void, ms: number) => { timers.push({ fn, ms }) }
+    const win: Record<string, unknown> = {}
+    const run = (script: string) => new Function('window', 'document', 'MutationObserver', 'setTimeout', script)(win, document, MutationObserver, setTimeout)
+    return { win, classes, styles, timers, document, root, run, mutate: () => observer?.() }
+  }
+
+  it('paints the splash colour behind the page before anything else draws', () => {
+    const p = page()
+    p.run(bootstrapScript({ platform: 'ios', version: '1.1.0' }))
+    expect(p.win.FieldhorseNative).toMatchObject({ platform: 'ios' })
+    expect(p.classes.has('fh-native-boot')).toBe(true)
+    expect(p.styles).toHaveLength(1)
+    expect(p.styles[0].textContent).toContain('#141414')
+    expect(p.styles[0].textContent).toContain('html.fh-native-boot')
+  })
+
+  it('waits for the page to have a root when it runs before one exists', () => {
+    const p = page(false)
+    p.run(bootstrapScript({ platform: 'android', version: '1.1.0' }))
+    expect(p.win.FieldhorseNative).toMatchObject({ platform: 'android' })
+    expect(p.styles).toHaveLength(0)
+    p.document.documentElement = p.root
+    p.mutate()
+    expect(p.classes.has('fh-native-boot')).toBe(true)
+    expect(p.styles).toHaveLength(1)
+  })
+
+  it('takes the colour away by itself if the page never says it is ready', () => {
+    const p = page()
+    p.run(bootstrapScript({ platform: 'ios', version: '1.1.0' }))
+    expect(p.timers).toHaveLength(1)
+    expect(p.timers[0].ms).toBeGreaterThanOrEqual(SPLASH_GUARD_MS)
+    p.timers[0].fn()
+    expect(p.classes.has('fh-native-boot')).toBe(false)
+  })
+
+  it('still announces the app when the page will not let it paint', () => {
+    const win: Record<string, unknown> = {}
+    new Function('window', 'document', bootstrapScript({ platform: 'ios', version: '1.1.0' }))(win, { get documentElement() { throw new Error('no') } })
+    expect(win.FieldhorseNative).toEqual({ platform: 'ios', version: '1.1.0' })
   })
 })
 

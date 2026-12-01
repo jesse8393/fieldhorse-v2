@@ -13,6 +13,51 @@ import NativePullToRefresh from './NativePullToRefresh.tsx'
 //   or light, so the clock is drawn in the colour that reads on it.
 // * A pull at the top of a screen reads its data again in place
 //   (NativePullToRefresh), once the app no longer reloads on a pull.
+// * The page says when its first real screen has painted, and the app
+//   keeps its splash up until then: one loading sequence, with no blank
+//   page and no second logo screen in between.
+
+/** The screen that only says the app is loading (AppLoading in App.tsx). */
+const BOOT_SCREEN = '[data-fh-boot]'
+/** The class the app's bootstrap script paints the splash colour with (mobile/lib/shell.ts). */
+const BOOT_PAINT = 'fh-native-boot'
+/** Ready is said once for each load of the page. */
+let readySaid = false
+
+/**
+ * Says ready to the app, once, when a real screen is on the page: the app
+ * shell with its header, Sign in, or any other route, but not the loading
+ * screen and not an empty stage. The page goes back to its own colours
+ * first and is given two frames to paint them, so the splash lifts onto
+ * the finished screen.
+ */
+function sayReadyOnFirstScreen(): () => void {
+  const root = document.getElementById('root')
+  let seen = false
+  let frame = 0
+  const observer = new MutationObserver(() => check())
+  function check() {
+    if (seen || readySaid || !root || document.querySelector(BOOT_SCREEN)) return
+    // A screen with nothing to read yet is not a screen: Sign in holds an
+    // empty stage while the session is checked.
+    if (!root.textContent?.trim()) return
+    seen = true
+    observer.disconnect()
+    document.documentElement.classList.remove(BOOT_PAINT)
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        readySaid = true
+        postToNative({ type: 'ready' })
+      })
+    })
+  }
+  if (root) observer.observe(root, { childList: true, subtree: true, characterData: true })
+  check()
+  return () => {
+    observer.disconnect()
+    cancelAnimationFrame(frame)
+  }
+}
 
 /**
  * Tells the app what is under the status bar, and again whenever that
@@ -64,5 +109,6 @@ export default function NativeNavigation() {
     if (path) navigate(path)
   }), [navigate])
   useEffect(() => (isNativeShell() ? watchStatusBar() : undefined), [])
+  useEffect(() => (isNativeShell() ? sayReadyOnFirstScreen() : undefined), [])
   return nativeCan('pull') ? <NativePullToRefresh /> : null
 }

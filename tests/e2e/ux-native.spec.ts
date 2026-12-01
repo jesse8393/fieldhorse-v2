@@ -20,7 +20,26 @@ async function asTheApp(context: BrowserContext, info: Partial<NativeInfo> = {})
   await context.addInitScript(() => {
     const w = window as any
     w.__posted = []
-    w.ReactNativeWebView = { postMessage(text: string) { w.__posted.push(JSON.parse(text)) } }
+    w.ReactNativeWebView = {
+      postMessage(text: string) {
+        const message = JSON.parse(text)
+        w.__posted.push(message)
+        // What is on screen at the moment the page says it is ready.
+        if (message.type === 'ready') {
+          w.__atReady = {
+            header: !!document.querySelector('.fh-app-header'),
+            loader: !!document.querySelector('[data-fh-boot]'),
+            signIn: document.querySelector('#fh-login-title')?.textContent === 'Sign in',
+            bootPaint: document.documentElement.classList.contains('fh-native-boot'),
+            background: getComputedStyle(document.body).backgroundColor,
+          }
+        }
+      },
+    }
+    // What is behind the page at its load event, when the splash used to leave.
+    window.addEventListener('load', () => {
+      w.__atLoad = { html: getComputedStyle(document.documentElement).backgroundColor, body: getComputedStyle(document.body).backgroundColor }
+    })
   })
   await context.addInitScript(bootstrapScript({ platform: 'ios', version: '1.1.0', features: [...SHELL_FEATURES], ...info }))
 }
@@ -369,5 +388,83 @@ test.describe('pull to refresh', () => {
       await expect(page.locator('.fhn-pull')).toHaveCount(0)
       await context.close()
     }
+  })
+})
+
+test.describe('one loading sequence', () => {
+  // native-feel-9: the splash left at the page's load event, on a blank
+  // white page, then came a second logo screen, then a skeleton.
+  const ONYX = 'rgb(20, 20, 20)'
+  const readies = async (page: Page) => (await posted(page)).filter((m) => m.type === 'ready')
+
+  async function shellPhone(browser: Browser, mode: 'day' | 'night', signedIn: boolean) {
+    const context = await browser.newContext({ viewport: PHONE, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+    if (signedIn) await signIn(context, { mode })
+    else await signedOut(context, mode)
+    await asTheApp(context)
+    return { context, page: await context.newPage() }
+  }
+
+  for (const mode of ['day', 'night'] as const) {
+    for (const path of ['/', '/jobs/c-job1']) {
+      test(`the page says ready once ${path} has its header, ${mode}`, async ({ browser }) => {
+        const { context, page } = await shellPhone(browser, mode, true)
+        await open(page, path)
+        await expect.poll(async () => (await readies(page)).length, { timeout: 30_000 }).toBe(1)
+        const atReady = await page.evaluate(() => (window as any).__atReady)
+        expect(atReady).toMatchObject({ header: true, loader: false, bootPaint: false })
+        // The page is in its own colours again by the time the splash leaves.
+        expect(atReady.background).not.toBe(ONYX)
+        // Up to then the splash colour was behind the page, in Day too.
+        const atLoad = await page.evaluate(() => (window as any).__atLoad)
+        expect([atLoad.html, atLoad.body]).toContain(ONYX)
+        // It is said once, however long the screen stays open.
+        await page.waitForTimeout(1500)
+        expect((await readies(page)).length).toBe(1)
+        await context.close()
+      })
+    }
+
+    test(`signed out, the page says ready with Sign in on screen, ${mode}`, async ({ browser }) => {
+      const { context, page } = await shellPhone(browser, mode, false)
+      await open(page, '/login')
+      await expect.poll(async () => (await readies(page)).length, { timeout: 30_000 }).toBe(1)
+      expect(await page.evaluate(() => (window as any).__atReady)).toMatchObject({ signIn: true, loader: false, bootPaint: false })
+      await context.close()
+    })
+
+    test(`while the workspace loads the page stays the splash colour and has not said ready, ${mode}`, async ({ browser }) => {
+      const { context, page } = await shellPhone(browser, mode, true)
+      // Hold the profile read, so Loading workspace stays up.
+      let release = () => {}
+      const held = new Promise<void>((resolve) => { release = resolve })
+      await context.route('**/rest/v1/profiles**', async (route) => { await held; await route.fallback() })
+      await open(page, '/')
+      const loader = page.locator('[data-fh-boot]')
+      await expect(loader).toBeVisible({ timeout: 30_000 })
+      await expect(loader).toHaveCSS('background-color', ONYX)
+      // Linen on onyx, well past 4.5 to 1.
+      await expect(loader).toHaveCSS('color', 'rgb(245, 245, 245)')
+      expect(await readies(page)).toEqual([])
+      release()
+      await expect.poll(async () => (await readies(page)).length, { timeout: 30_000 }).toBe(1)
+      await context.close()
+    })
+  }
+
+  test('in a plain browser the loading screen keeps the theme colours', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: PHONE, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+    await signIn(context, { mode: 'day' })
+    let release = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    await context.route('**/rest/v1/profiles**', async (route) => { await held; await route.fallback() })
+    const page = await context.newPage()
+    await open(page, '/')
+    const loader = page.getByRole('status').filter({ hasText: 'Loading workspace' })
+    await expect(loader).toBeVisible({ timeout: 30_000 })
+    await expect(loader).not.toHaveCSS('background-color', ONYX)
+    expect(await page.evaluate(() => document.documentElement.classList.contains('fh-native-boot'))).toBe(false)
+    release()
+    await context.close()
   })
 })
