@@ -443,3 +443,30 @@ test.describe('a lead made in error can be removed (flows-sales-17)', () => {
     await expect(page.getByRole('button', { name: 'Delete lead' })).toBeVisible()
   })
 })
+
+test.describe('Edit details keeps keyboard focus (a11y-4)', () => {
+  test('opening moves focus into the editor, and saving or cancelling gives it back', async ({ context, page }) => {
+    await signInKeepingWrites(context, {
+      fh_clients: [client({ id: 'cl-pat', phone: '6155550111' })],
+      fh_leads: [lead({ id: 'l-pat' })]
+    })
+    await open(page, '/leads/l-pat')
+    const edit = page.getByRole('button', { name: 'Edit details' })
+    await edit.focus({ timeout: 30_000 })
+    await page.keyboard.press('Enter')
+    const need = page.getByRole('textbox', { name: 'What they need' })
+    await expect(need).toBeFocused()
+
+    // Cancel: back on the control that opened the editor.
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await expect(edit).toBeFocused()
+
+    // Save: the same.
+    await page.keyboard.press('Enter')
+    await expect(need).toBeFocused()
+    await need.fill('Shed slab, 12 by 16')
+    await page.getByRole('button', { name: 'Save details' }).click()
+    await expect(page.getByText('Shed slab, 12 by 16')).toBeVisible()
+    await expect(edit).toBeFocused()
+  })
+})

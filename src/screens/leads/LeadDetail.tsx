@@ -321,16 +321,23 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   const detailsDraft = useEditDraft(lead ? `edit:lead-details:${lead.id}` : null, { title: lead?.title ?? '', job_type: lead?.job_type ?? '', source: lead?.source ?? '' })
   const details = detailsDraft.form
   const setDetails = detailsDraft.update
-  const [editingOpen, setEditing] = useState(false)
-  const editing = editingOpen || detailsDraft.dirty
+  // Opening the editor puts focus in its first field, and Save or Cancel
+  // hand it back to Edit details, so a keyboard or a screen reader is never
+  // left on nothing (a11y-4).
+  const detailsEditor = useInlineEditor()
+  const editing = detailsEditor.open || detailsDraft.dirty
+  const needField = useRef<HTMLInputElement>(null)
+  const editDetailsButton = useRef<HTMLButtonElement>(null)
   function startEditing() {
     if (!lead) return
     hapticTap()
-    setEditing(true)
+    detailsEditor.openAt(() => needField.current, () => editDetailsButton.current)
+  }
+  function closeDetails(settle: () => void) {
+    detailsEditor.close({ settle, fallback: () => editDetailsButton.current })
   }
   function cancelEditing() {
-    detailsDraft.discard()
-    setEditing(false)
+    closeDetails(detailsDraft.discard)
   }
   async function saveDetails() {
     const ok = await patchLead({
@@ -338,10 +345,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
       job_type: details.job_type || null,
       source: details.source || null
     })
-    if (ok) {
-      detailsDraft.done()
-      setEditing(false)
-    }
+    if (ok) closeDetails(detailsDraft.done)
   }
 
   // The phone, email and address live on the lead's client. They are
@@ -570,7 +574,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
           {editing ? (
             <div className="fhl-edit">
               {detailsDraft.restored && <DraftRestored onDiscard={cancelEditing} />}
-              <Field label="What they need" value={details.title} onChange={(e) => setDetails((d) => ({ ...d, title: e.target.value }))} />
+              <Field ref={needField} label="What they need" value={details.title} onChange={(e) => setDetails((d) => ({ ...d, title: e.target.value }))} />
               <Choices label="Job type" options={JOB_TYPES} value={details.job_type} onChange={(v) => setDetails((d) => ({ ...d, job_type: v }))} />
               <Choices label="Source" options={LEAD_SOURCES} value={details.source} onChange={(v) => setDetails((d) => ({ ...d, source: v }))} />
               <div className="fhl-line__actions">
@@ -589,7 +593,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
                 </p>
               )}
               <span className="fhl-line__actions">
-                <Button variant="secondary" size="mini" onClick={startEditing}>Edit details</Button>
+                <Button ref={editDetailsButton} variant="secondary" size="mini" onClick={startEditing}>Edit details</Button>
               </span>
             </>
           )}
