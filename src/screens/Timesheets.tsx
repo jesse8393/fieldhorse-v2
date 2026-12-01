@@ -14,10 +14,10 @@ import { orgPunchApprove, orgPunchFlag, orgTimesheetsList, type PendingPunch } f
 import { recalcCost } from '../lib/stages.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { toastSuccess, toastError, toastInfo } from '../lib/toast.ts'
-import MiniMetric from '../components/MiniMetric.tsx'
 import TopbarWeather from '../components/desktop/TopbarWeather.tsx'
 import { startOfWeek, SCHEDULE_WEEK_START } from '../lib/scheduleDates.ts'
 import { Button } from '../ui/index.ts'
+import { Button as FhButton } from '../components/fh'
 import PaletteKeyCap, { paletteShortcut } from '../components/desktop/PaletteKeyCap.tsx'
 import { plainError } from '../lib/serviceErrors.ts'
 import { timeOfDay } from '../lib/dates.ts'
@@ -55,6 +55,8 @@ export default function Timesheets() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [punches, setPunches] = useState<PendingPunch[]>([])
+  // A manager approves hours without seeing pay: no rate, no cost, no total.
+  const [ratesVisible, setRatesVisible] = useState(true)
   const [approving, setApproving] = useState<Record<string, boolean>>({})
   // The punch whose flag reason is being typed on its row (no prompt box).
   const [flagDraft, setFlagDraft] = useState<{ id: string; reason: string } | null>(null)
@@ -80,6 +82,7 @@ export default function Timesheets() {
       }
       const res = await orgTimesheetsList(opts)
       setPunches(res.punches || [])
+      setRatesVisible(res.rates_visible !== false)
     } catch {
       // Plain words, never the server's code or message (OPS-18).
       setError('Could not load timesheets. Check your connection and try again.')
@@ -280,17 +283,14 @@ export default function Timesheets() {
                 All pending
               </button>
             </div>
-            <p>
+            {/* One line carries what four tiles used to: on a phone the
+                tiles pushed every shift below the first screen. */}
+            <p className="fh-ts-summary">
               {punches.length} {punches.length === 1 ? 'punch' : 'punches'} waiting ·
               {' '}{fmtMinutes(totalMinutes)} total
+              {ratesVisible && totalCost > 0 ? ` · ${fmtMoney(totalCost)}` : ''}
+              {flaggedCount > 0 ? ` · ${flaggedCount} flagged or invalid` : ''}
             </p>
-          </div>
-
-          <div className="fh-build-mini-grid">
-            <MiniMetric label="Pending punches" value={String(punches.length)} accent />
-            <MiniMetric label="Total hours" value={fmtMinutes(totalMinutes)} />
-            <MiniMetric label="Est. labor cost" value={fmtMoney(totalCost)} />
-            <MiniMetric label="Flagged" value={String(flaggedCount)} tone={flaggedCount > 0 ? 'warn' : undefined} />
           </div>
         </section>
 
@@ -320,107 +320,112 @@ export default function Timesheets() {
           const groupMinutes = g.rows.reduce((s, r) => s + r.minutes, 0)
           const groupCost    = g.rows.reduce((s, r) => s + (r.cost ?? 0), 0)
           return (
-            <section key={g.user_id} className="fh-build-card" style={{ marginBottom: 18 }}>
-              <header className="fh-build-card-head">
-                <div>
+            <section key={g.user_id} className="fh-build-card fh-ts-group">
+              <header className="fh-build-card-head fh-ts-group__head">
+                <div className="fh-ts-group__who">
                   <div className="fh-build-eyebrow">{g.name}</div>
-                  {g.email && (
-                    <div style={{ fontSize: 12, color: 'var(--v3-text-muted)', marginTop: 2 }}>
-                      {g.email}
-                    </div>
-                  )}
+                  {g.email && <div className="fh-ts-group__email">{g.email}</div>}
                 </div>
-                <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                  <span style={{ fontSize: 12, color: 'var(--v3-text-secondary)' }}>
-                    {g.rows.length} punch{g.rows.length === 1 ? '' : 'es'} ·
-                    {' '}{fmtMinutes(groupMinutes)}
-                    {groupCost > 0 ? ` · ${fmtMoney(groupCost)}` : ''}
-                  </span>
-                  <button
-                    type="button"
-                    className="fh-build-primary-btn"
-                    // Flagged AND zero-length rows stay OUT of "Approve
-                    // all", disputed or invalid punches must be resolved
-                    // (or explicitly approved) on their own row, not
-                    // swept through with the batch.
-                    onClick={() => approve(g.rows.filter((r) => !r.flagged && !r.invalid && !needsOtherApprover(r)).map((r) => r.id))}
-                    disabled={g.rows.every((r) => r.flagged || r.invalid || needsOtherApprover(r)) || g.rows.some((r) => approving[r.id])}
-                  >
-                    <CheckCheck size={13} /> Approve all
-                  </button>
-                </div>
+                <span className="fh-ts-group__sum">
+                  {g.rows.length} punch{g.rows.length === 1 ? '' : 'es'} ·
+                  {' '}{fmtMinutes(groupMinutes)}
+                  {groupCost > 0 ? ` · ${fmtMoney(groupCost)}` : ''}
+                </span>
+                <button
+                  type="button"
+                  className="fh-build-primary-btn fh-ts-group__all"
+                  // Flagged AND zero-length rows stay OUT of "Approve
+                  // all", disputed or invalid punches must be resolved
+                  // (or explicitly approved) on their own row, not
+                  // swept through with the batch.
+                  onClick={() => approve(g.rows.filter((r) => !r.flagged && !r.invalid && !needsOtherApprover(r)).map((r) => r.id))}
+                  disabled={g.rows.every((r) => r.flagged || r.invalid || needsOtherApprover(r)) || g.rows.some((r) => approving[r.id])}
+                >
+                  <CheckCheck size={13} /> Approve all
+                </button>
               </header>
 
               <div className="fh-build-table__head is-timesheet">
                 <span>Date</span>
                 <span>Job</span>
                 <span>In → Out</span>
-                <span>Hours</span>
-                <span>Cost</span>
+                <span className="fh-build-num">Hours</span>
+                <span className="fh-build-num">Cost</span>
                 <span>Status</span>
                 <span />
               </div>
 
-              {g.rows.map((r) => (
+              {g.rows.map((r) => {
+                // Why a shift is held, said on the row: a title only shows
+                // on hover, which a phone does not have.
+                const held = r.flagged
+                  ? `Flagged${r.flag_reason ? `: ${r.flag_reason}` : ''}`
+                  : r.invalid
+                    ? 'Clock out is not after clock in, so this cannot be approved.'
+                    : needsOtherApprover(r)
+                      ? 'Another owner, admin or manager has to approve your own hours.'
+                      : null
+                return (
                 <Fragment key={r.id}>
+                {/* One row, two shapes (the Timesheets rules in global.css):
+                    a table line on a wide screen, and under 1280 px a card
+                    with the actions on their own line, so Approve and Flag
+                    are always on screen (flows-ops-1). */}
                 <div className="fh-build-table__row is-timesheet">
-                  <span className="fh-build-rel">{fmtDate(r.punch_in_at)}</span>
+                  <span className="fh-build-rel fh-ts-date">{fmtDate(r.punch_in_at)}</span>
                   {r.contact_id ? (
                     <button
                       type="button"
+                      className="fh-ts-job"
                       onClick={() => navigate(`/jobs/${r.contact_id}`)}
-                      style={{ background: 'transparent', border: 'none', color: 'var(--v3-text)', textAlign: 'left', cursor: 'pointer', padding: 0, fontFamily: 'inherit', fontSize: 14, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}
                     >
-                      {r.contact_name || 'Open job'} <ChevronRight size={11} />
+                      <span>{r.contact_name || 'Open job'}</span> <ChevronRight size={14} aria-hidden="true" />
                     </button>
                   ) : (
-                    <span className="fh-build-rel">No job linked</span>
+                    <span className="fh-build-rel fh-ts-job">No job linked</span>
                   )}
-                  <span className="fh-build-rel">{fmtTime(r.punch_in_at)} to {fmtTime(r.punch_out_at)}</span>
-                  <span className="fh-build-num">{fmtMinutes(r.minutes)}</span>
-                  <span className="fh-build-num">{fmtMoney(r.cost)}</span>
-                  <span>
+                  <span className="fh-build-rel fh-ts-times">{fmtTime(r.punch_in_at)} to {fmtTime(r.punch_out_at)}</span>
+                  <span className="fh-build-num fh-ts-hours">{fmtMinutes(r.minutes)}</span>
+                  <span className="fh-build-num fh-ts-cost">{fmtMoney(r.cost)}</span>
+                  <span className="fh-ts-status">
                     {r.flagged ? (
-                      <span className="fh-build-dot is-warn" title={r.flag_reason || ''}>Flagged</span>
+                      <span className="fh-build-dot is-warn">Flagged</span>
                     ) : r.invalid ? (
-                      <span className="fh-build-dot is-bad" title="Clock out is not after clock in">Invalid</span>
+                      <span className="fh-build-dot is-bad">Invalid</span>
                     ) : needsOtherApprover(r) ? (
-                      <span className="fh-build-dot is-neutral" title="Another owner, admin or manager has to approve your own hours">Your hours</span>
+                      <span className="fh-build-dot is-neutral">Your hours</span>
                     ) : (
                       <span className="fh-build-dot is-neutral">Pending</span>
                     )}
                   </span>
-                  <span style={{ display: 'inline-flex', gap: 4 }}>
-                    <button
-                      type="button"
-                      className="fh-build-icon-action"
+                  {held && <span className="fh-ts-held">{held}</span>}
+                  <span className="fh-ts-actions">
+                    <FhButton
+                      size="md"
+                      icon={AlertTriangle}
                       onClick={() => r.flagged
                         ? clearFlag(r.id)
                         : setFlagDraft((d) => d?.id === r.id ? null : { id: r.id, reason: '' })}
                       disabled={!!approving[r.id]}
                       aria-expanded={r.flagged ? undefined : flagDraft?.id === r.id}
                       aria-label={r.flagged ? 'Clear flag' : 'Flag punch'}
-                      title={r.flagged ? 'Clear flag' : 'Flag or reject'}
-                      style={{ color: r.flagged ? 'var(--v3-primary-text)' : undefined }}
                     >
-                      <AlertTriangle size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className="fh-build-icon-action"
+                      {r.flagged ? 'Clear flag' : 'Flag'}
+                    </FhButton>
+                    <FhButton
+                      size="md"
+                      icon={Check}
                       onClick={() => approve([r.id])}
                       disabled={!!approving[r.id] || r.invalid || needsOtherApprover(r)}
                       aria-label="Approve punch"
-                      title={r.invalid ? 'Fix the clock times before approving' : needsOtherApprover(r) ? 'Another approver has to sign off your own hours' : 'Approve'}
                     >
-                      <Check size={14} />
-                    </button>
+                      Approve
+                    </FhButton>
                   </span>
                 </div>
                 {flagDraft?.id === r.id && (
                   <form
-                    className="fh-build-table__row"
-                    style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}
+                    className="fh-build-table__row fh-ts-flag"
                     onSubmit={(e) => { e.preventDefault(); void flag(r.id, flagDraft.reason) }}
                   >
                     <input
@@ -431,14 +436,14 @@ export default function Timesheets() {
                       value={flagDraft.reason}
                       onChange={(e) => setFlagDraft({ id: r.id, reason: e.target.value })}
                       onKeyDown={(e) => { if (e.key === 'Escape') setFlagDraft(null) }}
-                      style={{ flex: '1 1 240px', minHeight: 36, padding: '0 12px', borderRadius: 10, border: '1px solid var(--v3-border)', background: 'var(--v3-surface)', color: 'var(--v3-text)', fontFamily: 'inherit', fontSize: 14 }}
                     />
-                    <Button type="submit" size="sm" disabled={!!approving[r.id]}>Save flag</Button>
-                    <Button type="button" size="sm" variant="ghost" onClick={() => setFlagDraft(null)}>Cancel</Button>
+                    <FhButton type="submit" size="md" disabled={!!approving[r.id]}>Save flag</FhButton>
+                    <FhButton size="md" variant="quiet" onClick={() => setFlagDraft(null)}>Cancel</FhButton>
                   </form>
                 )}
                 </Fragment>
-              ))}
+                )
+              })}
             </section>
           )
         })}

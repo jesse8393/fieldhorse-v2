@@ -4892,14 +4892,275 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
 }
 
 /* ============================================================
-   BUILD DIRECTION — Phase B pass 3 (Timesheets)
+   Timesheets
    ============================================================
-   Date / Job / In→Out / Hours / Cost / Status / approve-btn. */
+   One shift row, two shapes. From 1280 px it is a table line: Date,
+   Job, In to Out, Hours, Cost, Status, then the actions. Under
+   1280 px there is no room for seven columns and 44 px controls with
+   their words, so each shift is a card: date and status, the job, the
+   times with hours and cost, then the actions on a line of their own.
+   The controls are never past the right edge (flows-ops-1) and never
+   squeezed under 44 px (craft-wide-m2). */
 
+/* A phone gets the 20 px gutter the rebuilt screens use, not the 48 px
+   the older build pages inherit, so a shift card has room for its
+   actions at 320 px. */
+@media (max-width: 899px) {
+  .fh-app--glass .fh-build-page[data-build-screen="Timesheets"] .fh-build-main {
+    padding-inline: 4px;
+  }
+  .fh-build-page[data-build-screen="Timesheets"] :is(.fh-build-card, .fh-build-focus) {
+    padding-inline: 0;
+  }
+}
+
+.fh-ts-group {
+  margin-bottom: 16px;
+}
+
+.fh-ts-group__head {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.fh-ts-group__who {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.fh-ts-group__email {
+  margin-top: 4px;
+  color: var(--fh-ink-3);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.fh-ts-group__sum {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--fh-ink-2);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fh-ts-summary {
+  font-variant-numeric: tabular-nums;
+}
+
+.fh-ts-group__all {
+  flex: none;
+  min-height: 44px;
+}
+
+.fh-build-table__head.is-timesheet {
+  display: none;
+}
+
+.fh-build-table__row.is-timesheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "date    status  status"
+    "job     job     job"
+    "times   hours   cost"
+    "held    held    held"
+    "actions actions actions";
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+  padding: 16px 0;
+  border-top: 1px solid var(--fh-hairline);
+  border-bottom: 0;
+  color: var(--fh-ink-2);
+  font-size: 14px;
+  cursor: default;
+}
+
+.fh-build-table__row.is-timesheet:hover {
+  background: transparent;
+}
+
+.fh-build-page .fh-build-table__row.is-timesheet > .fh-ts-date { grid-area: date; }
+.fh-build-table__row.is-timesheet > .fh-ts-times { grid-area: times; }
+.fh-build-table__row.is-timesheet > .fh-ts-status { grid-area: status; justify-self: end; }
+.fh-build-table__row.is-timesheet > .fh-ts-held { grid-area: held; }
+.fh-build-table__row.is-timesheet > .fh-ts-actions { grid-area: actions; }
+
+.fh-build-table__row.is-timesheet > .fh-ts-job {
+  grid-area: job;
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fh-ink);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+}
+
+.fh-build-table__row.is-timesheet > button.fh-ts-job {
+  cursor: pointer;
+}
+
+.fh-ts-job > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fh-ts-job > svg {
+  flex: none;
+  color: var(--fh-ink-3);
+}
+
+.fh-build-page .fh-build-table__row.is-timesheet > .fh-ts-times {
+  color: var(--fh-ink);
+  font-size: 15px;
+}
+
+.fh-build-table__row.is-timesheet > .fh-ts-hours {
+  grid-area: hours;
+  color: var(--fh-ink);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.fh-build-table__row.is-timesheet > .fh-ts-cost {
+  grid-area: cost;
+  color: var(--fh-ink-2);
+  font-size: 15px;
+}
+
+/* The flagged word keeps its colour at every width, not only from 900 px. */
+.fh-ts-status > .fh-build-dot.is-warn {
+  color: var(--v3-primary-text);
+}
+
+.fh-ts-held {
+  color: var(--fh-ink-2);
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* Two controls a finger can tell apart: each 44 px or taller with its
+   word, 8 px between them. On a phone they share the card's width. */
+.fh-ts-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.fh-ts-actions > .fhc-btn {
+  flex: 1 1 0;
+  min-width: 44px;
+  padding-inline: 8px;
+}
+
+.fh-build-table__row.fh-ts-flag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 16px;
+  border: 0;
+  cursor: default;
+}
+
+.fh-ts-flag > input {
+  flex: 1 1 240px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--fh-edge-strong);
+  border-radius: 12px;
+  background: var(--fh-paper);
+  color: var(--fh-ink);
+  font-family: inherit;
+  font-size: 16px;
+}
+
+/* A narrow phone has room for the words or the icons, not both. */
+@media (max-width: 599px) {
+  .fh-ts-actions .fhc-btn__label > svg {
+    display: none;
+  }
+}
+
+@media (min-width: 600px) {
+  .fh-ts-group__who {
+    flex: 1 1 200px;
+  }
+  .fh-ts-group__sum {
+    flex: none;
+  }
+  .fh-ts-actions {
+    justify-content: flex-end;
+  }
+  .fh-ts-actions > .fhc-btn {
+    flex: none;
+    padding-inline: 16px;
+  }
+}
+
+/* The card's head is inset 16 px from 900 px; the rows line up with it. */
 @media (min-width: 900px) {
+  .fh-build-table__row.is-timesheet,
+  .fh-build-table__row.fh-ts-flag {
+    width: auto;
+    padding-inline: 16px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .fh-build-table__head.is-timesheet {
+    display: grid;
+  }
   .fh-build-table__head.is-timesheet,
   .fh-build-table__row.is-timesheet {
-    grid-template-columns: 110px minmax(0, 1.2fr) 140px 70px 80px 110px 36px;
+    grid-template-columns: 110px minmax(0, 1.2fr) 150px 64px 72px 100px 236px;
+  }
+  .fh-build-table__head.is-timesheet {
+    padding-inline: 16px;
+  }
+  .fh-build-table__row.is-timesheet {
+    grid-template-areas:
+      "date job times hours cost status actions"
+      "held held held  held  held held   held";
+    gap: 0 12px;
+    padding-block: 8px;
+  }
+  .fh-build-table__row.is-timesheet > .fh-ts-status {
+    justify-self: start;
+  }
+  .fh-build-table__row.is-timesheet > .fh-ts-job {
+    font-size: 14px;
+  }
+  .fh-build-table__row.is-timesheet > :is(.fh-ts-hours, .fh-ts-cost) {
+    font-size: 14px;
+    font-weight: 400;
+  }
+  .fh-build-page .fh-build-table__row.is-timesheet > .fh-ts-times {
+    font-size: 14px;
+  }
+  .fh-ts-held {
+    padding-bottom: 8px;
+  }
+  .fh-ts-actions {
+    margin-top: 0;
+  }
+  .fh-ts-actions > .fhc-btn {
+    padding-inline: 12px;
+  }
+  .fh-build-table__row.fh-ts-flag {
+    padding-bottom: 12px;
   }
 }
 
@@ -5322,7 +5583,6 @@ select[style*="outline"]:focus-visible,
   .fh-build-table__head.is-clients,   .fh-build-table__row.is-clients,
   .fh-build-table__head.is-subs,      .fh-build-table__row.is-subs,
   .fh-build-table__head.is-team,      .fh-build-table__row.is-team,
-  .fh-build-table__head.is-timesheet, .fh-build-table__row.is-timesheet,
   .fh-build-table__head.is-tasks,     .fh-build-table__row.is-tasks {
     min-width: 640px;
   }

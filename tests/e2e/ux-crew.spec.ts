@@ -1,0 +1,118 @@
+// Crew lane of the December 2026 UI and UX audit: Timesheets, Team and the
+// invite screen. Each test names the finding it pins and measures what the
+// finding measured: where a control sits, how big it is, what the screen
+// says while a read is out, and what is sent when a control is tapped.
+import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { signIn } from './helpers/signIn.ts'
+import { nothingRunsOffTheSide } from './helpers/overflow.ts'
+
+const isPhone = (project: string) => project.startsWith('mobile')
+
+type Punch = Record<string, unknown> & { id: string; punch_in_at: string; punch_out_at: string }
+
+/** One pending shift as /api/org-timesheets-list answers it. */
+function punch(id: string, userId: string, name: string, inAt: string, outAt: string, extra: Record<string, unknown> = {}): Punch {
+  const minutes = Math.max(0, Math.round((new Date(outAt).getTime() - new Date(inAt).getTime()) / 60_000))
+  return {
+    id, user_id: userId, user_name: name, user_email: `${name.split(' ')[0].toLowerCase()}@redclayexample.com`,
+    contact_id: 'c-job1', contact_name: 'Plumbing Bellevue', punch_in_at: inAt, punch_out_at: outAt,
+    minutes, hourly_rate: 28, cost: Number(((minutes / 60) * 28).toFixed(2)), break_minutes: 0, notes: null,
+    flagged: false, flag_reason: null, ...extra,
+  }
+}
+
+/** Answers the timesheets read with these shifts and records each request body. */
+async function serveTimesheets(context: BrowserContext, punches: Punch[]) {
+  const bodies: Record<string, unknown>[] = []
+  await context.route('**/api/org-timesheets-list', (route) => {
+    bodies.push(route.request().postDataJSON() || {})
+    return route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ ok: true, caller_role: 'owner', org_id: 'org-1', punches, rates_visible: true }),
+    })
+  })
+  return bodies
+}
+
+// Monday 30 November and Sunday 29 November 2026, Central time.
+const PENDING = punch('tp-1', 'crew-luis', 'Luis Ortega', '2026-11-30T13:02:00Z', '2026-11-30T21:34:00Z')
+const FLAGGED = punch('tp-3', 'crew-jo', 'Jo Pruitt', '2026-11-29T12:55:00Z', '2026-11-30T01:40:00Z', { flagged: true, flag_reason: 'Over 12 hours' })
+
+const SHIFT_ROW = '.fh-build-table__row.is-timesheet'
+const ROW_CONTROLS = 'button[aria-label="Approve punch"], button[aria-label="Flag punch"], button[aria-label="Clear flag"]'
+
+async function rowControlBoxes(page: Page) {
+  return page.locator(ROW_CONTROLS).evaluateAll((buttons) => buttons.map((button) => {
+    const box = button.getBoundingClientRect()
+    return { name: button.getAttribute('aria-label') || '', left: box.left, right: box.right, top: box.top, width: box.width, height: box.height }
+  }))
+}
+
+// flows-ops-1: on a phone the per shift Approve and Flag buttons sat past
+// the right edge (Approve at 433 to 465 px on a 390 px screen) and nothing
+// scrolled to them, so a single shift could not be approved, flagged or
+// unflagged.
+test.describe('flows-ops-1: a shift can be approved and flagged on a phone', () => {
+  for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
+    test(`Approve, Flag and Clear flag are on screen and 44 px at ${size.width} wide`, async ({ context, page }, testInfo) => {
+      test.skip(!isPhone(testInfo.project.name), 'the phone layout')
+      await signIn(context)
+      await serveTimesheets(context, [PENDING, FLAGGED])
+      const approvals: Record<string, unknown>[] = []
+      await context.route('**/api/org-punch-approve', (route) => {
+        approvals.push(route.request().postDataJSON())
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, approved_count: 1, approved_ids: ['tp-1'] }) })
+      })
+      await page.setViewportSize(size)
+      await page.goto('/timesheets?window=all')
+      await expect(page.getByRole('button', { name: 'Approve punch' }).first()).toBeVisible({ timeout: 30_000 })
+
+      const boxes = await rowControlBoxes(page)
+      expect(boxes.map((b) => b.name).sort()).toEqual(['Approve punch', 'Approve punch', 'Clear flag', 'Flag punch'])
+      for (const box of boxes) {
+        expect(box.left, `${box.name} starts on screen`).toBeGreaterThanOrEqual(0)
+        expect(box.right, `${box.name} ends on screen`).toBeLessThanOrEqual(size.width)
+        expect(box.width, `${box.name} is wide enough to tap`).toBeGreaterThanOrEqual(44)
+        expect(box.height, `${box.name} is tall enough to tap`).toBeGreaterThanOrEqual(44)
+      }
+      // The whole row reads without a sideways scroll, status included.
+      await nothingRunsOffTheSide(page, `timesheets at ${size.width}`)
+      for (const row of await page.locator(SHIFT_ROW).all()) {
+        expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+      }
+
+      const luis = page.locator(SHIFT_ROW, { hasText: '7:02 am' })
+      await luis.getByRole('button', { name: 'Approve punch' }).tap()
+      await expect.poll(() => approvals.length).toBe(1)
+      expect(approvals[0].punch_ids).toEqual(['tp-1'])
+    })
+  }
+})
+
+// craft-wide-m2: from 900 px the two icon buttons were squeezed to 16 px
+// wide, 4 px apart, and a tap in the gap approved the shift.
+test.describe('craft-wide-m2: the row controls on a desktop and an iPad', () => {
+  for (const size of [{ width: 1180, height: 820 }, { width: 1440, height: 900 }, { width: 1024, height: 1366 }, { width: 820, height: 1180 }]) {
+    test(`Flag and Approve are 44 px and at least 8 px apart at ${size.width} wide`, async ({ context, page }, testInfo) => {
+      test.skip(isPhone(testInfo.project.name), 'desktop and iPad widths')
+      await signIn(context)
+      await serveTimesheets(context, [PENDING, FLAGGED])
+      await page.setViewportSize(size)
+      await page.goto('/timesheets?window=all')
+      const row = page.locator(SHIFT_ROW, { hasText: '7:02 am' })
+      await expect(row).toBeVisible({ timeout: 30_000 })
+      const flag = await row.getByRole('button', { name: 'Flag punch' }).boundingBox()
+      const approve = await row.getByRole('button', { name: 'Approve punch' }).boundingBox()
+      for (const box of [flag!, approve!]) {
+        expect(box.width).toBeGreaterThanOrEqual(44)
+        expect(box.height).toBeGreaterThanOrEqual(44)
+        expect(box.x + box.width).toBeLessThanOrEqual(size.width)
+      }
+      const [first, second] = [flag!, approve!].sort((a, b) => a.x - b.x)
+      expect(second.x - (first.x + first.width), 'gap between Flag and Approve').toBeGreaterThanOrEqual(8)
+      // Approve says so in words, not only with a tick.
+      await expect(row.getByRole('button', { name: 'Approve punch' })).toContainText('Approve')
+      await nothingRunsOffTheSide(page, `timesheets at ${size.width}`)
+    })
+  }
+})
