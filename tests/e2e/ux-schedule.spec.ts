@@ -658,6 +658,29 @@ test.describe('nav-copy-11 and states-m2: the Schedule remembers the day', () =>
   })
 })
 
+// craft-phone-4 on the desktop: the board opens the same visit screen, so
+// Delete is there too, in the form's column and the same width armed or not.
+test('on the desktop Delete event sits under Save in the same column', async ({ context, page, isMobile }) => {
+  test.skip(isMobile, 'Desktop visit screen')
+  await signIn(context, { tables: { fh_schedule: VISITS } })
+  await feedSchedule(context)
+  await page.clock.setFixedTime(NOW)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/schedule/s-1/edit', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const save = page.getByRole('button', { name: 'Save changes', exact: true })
+  const remove = page.getByRole('button', { name: 'Delete event', exact: true })
+  await expect(remove).toBeVisible({ timeout: 30_000 })
+  const a = (await save.boundingBox())!
+  const b = (await remove.boundingBox())!
+  expect(Math.abs(a.x - b.x)).toBeLessThanOrEqual(1)
+  expect(Math.abs(a.width - b.width)).toBeLessThanOrEqual(1)
+  expect(b.y).toBeGreaterThan(a.y + a.height)
+  await remove.click()
+  const armed = (await page.getByRole('button', { name: 'Tap again to delete', exact: true }).boundingBox())!
+  expect(Math.abs(armed.x - b.x)).toBeLessThanOrEqual(1)
+  expect(Math.abs(armed.width - b.width)).toBeLessThanOrEqual(1)
+})
+
 test.describe('states-18: deleting a visit', () => {
   test.skip(({ isMobile }) => !isMobile, 'Phone Schedule')
 

@@ -212,7 +212,7 @@
    shell's column. ---- */
 .fhev-record { margin-bottom: 8px; border-bottom: 1px solid var(--fh-hairline); }
 .fhev-record__open { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-family: var(--fh-font-body); font-size: 14px; line-height: 18px; font-weight: 600; color: var(--fh-gold-ink); }
-.fhev-danger { display: grid; gap: 8px; padding: 8px var(--fh-gutter) 32px; }
+.fhev-danger { display: grid; gap: 8px; box-sizing: border-box; width: 100%; padding: 8px var(--fh-gutter) 32px; }
 
 @media (min-width: 900px) {
   .fhev-danger { max-width: 640px; margin-inline: auto; padding-left: var(--fh-gutter-desktop); padding-right: var(--fh-gutter-desktop); }
