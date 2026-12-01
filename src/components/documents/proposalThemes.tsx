@@ -43,6 +43,7 @@ import DocumentLogo, { useDocumentLogo } from './DocumentLogo.tsx'
 import { cx } from '../fh/cx.ts'
 import { useFitWidth } from '../../lib/useFitWidth.ts'
 import { approvalNote, buildPortalView, depositNote, type PortalView, type PublicDocPayload, type PublicDocPayment } from '../../lib/portalView.ts'
+import type { ApprovalJump } from '../public/useApprovalJump.ts'
 import './fieldhorse-proposal.css'
 
 export type ProposalLineItem = {
@@ -90,14 +91,16 @@ export type ProposalView = {
 /**
  * What the public page hands the Fieldhorse theme besides the shared view:
  * the /api/public-link payload (the portal view model reads it), the
- * approve bar to draw in the bottom capsule while the quote is open, and
- * what "Ask about this" does, given the item and the button tapped (focus
- * goes back to it when the customer leaves the question). The in app
- * preview passes none of it.
+ * approve bar to draw in the bottom capsule while the quote is open, the
+ * Review and approve link under the total that jumps to it, and what "Ask
+ * about this" does, given the item and the button tapped (focus goes back
+ * to it when the customer leaves the question). The in app preview passes
+ * none of it.
  */
 export type ProposalPortal = {
   payload: PublicDocPayload
   approveBar?: ReactNode
+  jump?: ApprovalJump
   onAsk?: (itemTitle: string, opener?: HTMLElement) => void
 }
 
@@ -867,6 +870,9 @@ export function FieldhorseProposal({ view }: { view: ProposalView }) {
     )
   } else if (pv.expired) capsule = <NotOpenCapsule pv={pv} callDigits={callDigits} />
   else if (portal?.approveBar) capsule = portal.approveBar
+  // The way to say yes, on the first screen: a jump to the approve bar,
+  // only while that bar is what the capsule holds.
+  const jump = portal?.jump && capsule === portal.approveBar && portal.jump.state !== 'none' ? portal.jump : null
 
   return (
     <article className="fhp" aria-label={`Quote from ${pv.companyName}`}>
@@ -910,6 +916,19 @@ export function FieldhorseProposal({ view }: { view: ProposalView }) {
           <p className="fhp-total__label">Total</p>
           <p className="fhp-total__amount" ref={totalRef}>{totalText}</p>
           {sentence && <p className="fhp-total__note">{sentence}</p>}
+          {jump && (
+            <Button
+              variant="primary"
+              size="md"
+              block
+              className="fhp-jump"
+              href={`#${jump.targetId}`}
+              data-state={jump.state}
+              onClick={jump.onJump}
+            >
+              Review and approve
+            </Button>
+          )}
         </section>
 
         {pv.included.length > 0 && (

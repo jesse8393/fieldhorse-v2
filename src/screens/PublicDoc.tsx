@@ -32,6 +32,8 @@ import {
   resolveBrandGold
 } from '../components/documents'
 import ApproveProposalBar, { type ApproveCheck } from '../components/public/ApproveProposalBar.tsx'
+import QuoteSummary, { type SummaryStanding } from '../components/public/QuoteSummary.tsx'
+import { useApprovalJump } from '../components/public/useApprovalJump.ts'
 import type { ProposalPortal } from '../components/documents/proposalThemes.tsx'
 import '../components/documents/fieldhorse-proposal.css'
 import { safePayUrl } from '../lib/payLink.ts'
@@ -54,6 +56,11 @@ type PublicDocState = {
 }
 
 const READ_FAILED = 'We could not load this document just now. Please try again.'
+
+// How wide a card under a document is: the letter's width under a quote
+// (customer-page.css sets --pd-width there), 760 px under the narrower
+// change order and statement cards.
+const NOTE_WIDTH = 'var(--pd-width, 760px)'
 
 // The Fieldhorse theme draws its own approve capsule and fills the page;
 // every other template keeps the classic page and bar.
@@ -87,6 +94,17 @@ function customerStatus(payload: PublicDocPayload, now: Date): string {
   if (status === 'rejected') return 'rejected'
   if (pv.closed || status === 'draft') return 'closed'
   return 'sent'
+}
+
+// The same standing as a chip on the summary above the letter. A quote that
+// waits on the customer shows none: the Review and approve link says it.
+function summaryStanding(status: string): SummaryStanding {
+  if (status === 'approved') return { label: 'Approved', good: true }
+  if (status === 'changes_requested') return { label: 'Changes requested' }
+  if (status === 'expired') return { label: 'Expired' }
+  if (status === 'rejected') return { label: 'Declined' }
+  if (status === 'closed') return { label: 'Not open' }
+  return null
 }
 
 // What the customer is agreeing to, posted with an approval so the server
@@ -136,6 +154,8 @@ export default function PublicDoc() {
   const onAsk = useCallback((item: string, opener?: HTMLElement) => {
     setAsk((prev) => ({ id: (prev?.id ?? 0) + 1, text: `About \u201c${item}\u201d: `, opener: opener ?? null }))
   }, [])
+  // The Review and approve link on the first screen and the card it jumps to.
+  const jump = useApprovalJump()
   // The payload on the page, for the check before an approval posts.
   const shown = useRef<PublicDocPayload | null>(null)
   shown.current = state.data
@@ -258,21 +278,24 @@ export default function PublicDoc() {
           portal={{
             payload: data,
             onAsk: canAsk ? onAsk : undefined,
+            jump: approvable(data, new Date()) ? jump : undefined,
             approveBar: approvable(data, new Date()) ? (
-              <ApproveProposalBar
-                skin="fieldhorse"
-                token={token}
-                companyName={data.company?.name || ''}
-                contactName={data.contact?.name || ''}
-                contractTotal={pv.total > 0 ? pv.total : (Number(data.contact?.amount || 0) || null)}
-                onBeforeApprove={checkBeforeApprove}
-                onApproved={afterDecision}
-                onRequested={afterDecision}
-                onStale={reload}
-                requestSeed={ask}
-                canAsk={canAsk}
-                expected={shownProposal(data)}
-              />
+              <div id={jump.targetId} ref={jump.target} tabIndex={-1} className="pd-jump-target">
+                <ApproveProposalBar
+                  skin="fieldhorse"
+                  token={token}
+                  companyName={data.company?.name || ''}
+                  contactName={data.contact?.name || ''}
+                  contractTotal={pv.total > 0 ? pv.total : (Number(data.contact?.amount || 0) || null)}
+                  onBeforeApprove={checkBeforeApprove}
+                  onApproved={afterDecision}
+                  onRequested={afterDecision}
+                  onStale={reload}
+                  requestSeed={ask}
+                  canAsk={canAsk}
+                  expected={shownProposal(data)}
+                />
+              </div>
             ) : pv.open ? (
               // Open by its dates, but declined or never sent.
               <NotOpenNote companyName={data.company?.name} phone={data.company?.phone} docLabel="quote" />
@@ -297,20 +320,29 @@ export default function PublicDoc() {
         <ErrorState message={error} onRetry={state.retry ? retryRead : undefined} contractor={state.contractor} />
       )}
       {!loading && data && data.kind === 'proposal' && (
-        <>
+        <div className="pd-quote">
+          <QuoteSummary
+            pv={buildPortalView(data, new Date())}
+            job={data.contact?.job_title || data.contact?.name || 'Construction services'}
+            address={data.contact?.address}
+            standing={summaryStanding(customerStatus(data, new Date()))}
+            jump={approvable(data, new Date()) ? jump : null}
+          />
           <ProposalView data={data} />
           {approvable(data, new Date()) && (
-            <ApproveProposalBar
-              token={token}
-              companyName={data.company?.name || ''}
-              contactName={data.contact?.name || ''}
-              contractTotal={Number(data.contact?.amount || 0) || null}
-              initialName={data.contact?.name || ''}
-              onBeforeApprove={checkBeforeApprove}
-              onApproved={reload}
-              onStale={reload}
-              expected={shownProposal(data)}
-            />
+            <div id={jump.targetId} ref={jump.target} tabIndex={-1} className="pd-jump-target">
+              <ApproveProposalBar
+                token={token}
+                companyName={data.company?.name || ''}
+                contactName={data.contact?.name || ''}
+                contractTotal={Number(data.contact?.amount || 0) || null}
+                initialName={data.contact?.name || ''}
+                onBeforeApprove={checkBeforeApprove}
+                onApproved={reload}
+                onStale={reload}
+                expected={shownProposal(data)}
+              />
+            </div>
           )}
           {proposalStatus === 'approved' && (
             <ApprovedNote companyName={data.company?.name} />
@@ -330,7 +362,7 @@ export default function PublicDoc() {
               requestedAt={data.contact?.quote_change_requested_at}
             />
           )}
-        </>
+        </div>
       )}
       {!loading && data && data.kind === 'invoice'  && <InvoiceView  data={data} />}
       {!loading && data && data.kind === 'change_order' && (
@@ -502,7 +534,7 @@ function ApprovedNote({ companyName }: any) {
   return (
     <div
       style={{
-        maxWidth: 760,
+        maxWidth: NOTE_WIDTH,
         margin: '24px auto 0',
         padding: '24px 24px',
         borderRadius: 10,
@@ -530,7 +562,7 @@ function ChangesRequestedNote({ companyName, requestedNote, requestedAt }: any) 
   return (
     <div
       style={{
-        maxWidth: 760,
+        maxWidth: NOTE_WIDTH,
         margin: '24px auto 0',
         padding: '24px 24px',
         borderRadius: 10,
@@ -585,7 +617,7 @@ function NotOpenNote({ companyName, phone, docLabel, expired = false }: {
     <section
       aria-label={expired ? `This ${docLabel} has expired` : `This ${docLabel} is not open`}
       style={{
-        maxWidth: 760, margin: '24px auto 0', padding: '24px 24px', borderRadius: 10,
+        maxWidth: NOTE_WIDTH, margin: '24px auto 0', padding: '24px 24px', borderRadius: 10,
         background: '#FFFFFF', border: '1px solid rgba(20, 20, 20, 0.16)',
         fontFamily: 'var(--font-body)', color: '#141414', textAlign: 'center'
       }}

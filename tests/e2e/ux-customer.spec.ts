@@ -197,3 +197,92 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1920, height: 1080 },
     expect(name.width).toBeLessThanOrEqual(560)
   })
 }
+
+/* ---- first-impression-3 and flows-sales-m1: the first screen of a quote ---- */
+
+for (const template of [...LETTER_TEMPLATES, 'fieldhorse']) {
+  test(`the ${template} quote shows who it is from, the job, the total and a way to say yes on a phone's first screen (first-impression-3, flows-sales-m1)`, async ({ page, context }) => {
+    await page.setViewportSize(PHONE)
+    const spies = await mockPortal(context, proposalPayload({ company: { estimate_template: template } }))
+    await openQuote(page)
+
+    // One control on the first screen that leads to the approval card.
+    const jump = page.getByRole('link', { name: 'Review and approve' })
+    await expect(jump).toBeVisible()
+    const jumpBox = (await jump.boundingBox())!
+    expect(jumpBox.y + jumpBox.height, 'Review and approve sits on the first screen').toBeLessThanOrEqual(PHONE.height)
+    expect(jumpBox.height, 'and is a full size phone target').toBeGreaterThanOrEqual(44)
+
+    // The contractor, the job, the total and the deposit in dollars, before any scrolling.
+    const firstScreen = await page.evaluate((fold) => {
+      const seen: Array<{ text: string; size: number }> = []
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const parent = node.parentElement
+        const text = (node.textContent || '').trim()
+        if (!parent || !text) continue
+        const box = parent.getBoundingClientRect()
+        if (box.height === 0 || box.bottom > fold || box.top < 0) continue
+        if (getComputedStyle(parent).visibility === 'hidden') continue
+        seen.push({ text, size: parseFloat(getComputedStyle(parent).fontSize) })
+      }
+      return seen
+    }, PHONE.height)
+    const sizeOf = (wanted: string) => Math.max(0, ...firstScreen.filter((s) => s.text.includes(wanted)).map((s) => s.size))
+    expect(sizeOf('Oak and Stone Builders'), 'the contractor is named on the first screen').toBeGreaterThan(0)
+    expect(sizeOf('Deck rebuild'), 'the job is named on the first screen').toBeGreaterThan(0)
+    expect(sizeOf('$20,458.00'), 'the total is on the first screen in at least 24 px type').toBeGreaterThanOrEqual(24)
+    expect(sizeOf('$10,229.00'), 'the deposit is stated in dollars on the first screen').toBeGreaterThan(0)
+
+    // A jump inside the page: the approval card comes into view, nothing opens over the page and nothing posts.
+    await jump.click()
+    await expect(page.getByLabel('Your full name')).toBeInViewport()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(new URL(page.url()).pathname).toBe('/p/t1')
+    // Once the card is in view the jump has nothing left to do.
+    await expect(jump).toBeHidden()
+    expect(spies.approve).toHaveLength(0)
+    expect(spies.stray).toEqual([])
+  })
+}
+
+test('Review and approve is offered only while the quote can be approved (flows-sales-m1)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  const spies = await mockPortal(context, proposalPayload({ contact: { proposal_status: 'approved' } }))
+  await openQuote(page)
+  const jump = page.getByRole('link', { name: 'Review and approve' })
+  await expect(jump).toHaveCount(0)
+
+  for (const contact of [
+    { proposal_status: 'changes_requested', quote_change_request_note: 'Can the stairs move to the left side?', quote_change_requested_at: '2026-12-01T14:00:00.000Z' },
+    { quote_expires_at: '2026-10-05' },
+    { stage: 'lost' },
+    { proposal_status: 'rejected' }
+  ]) {
+    spies.setPayload(proposalPayload({ contact }))
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(page.getByText('$20,458.00').first()).toBeVisible()
+    await expect(jump, JSON.stringify(contact)).toHaveCount(0)
+  }
+})
+
+test('on a laptop the summary and the approval card are as wide as the letter and line up with it (first-impression-3, craft-wide-m1)', async ({ page, context }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockPortal(context, proposalPayload())
+  await openQuote(page)
+
+  const letter = (await page.locator('.fh-doc-shell').boundingBox())!
+  const summary = (await page.getByRole('region', { name: 'Summary' }).boundingBox())!
+  expect(Math.abs(summary.x - letter.x)).toBeLessThanOrEqual(1)
+  expect(Math.abs(summary.width - letter.width)).toBeLessThanOrEqual(1)
+
+  const jump = page.getByRole('link', { name: 'Review and approve' })
+  await expect(jump).toBeVisible()
+  expect((await jump.boundingBox())!.width, 'the jump is a button, not a bar across the card').toBeLessThanOrEqual(360)
+  await jump.click()
+  const approve = page.getByRole('button', { name: 'Approve & notify contractor' })
+  await expect(approve).toBeInViewport()
+  const card = (await page.locator('#approve').boundingBox())!
+  expect(Math.abs(card.x - letter.x)).toBeLessThanOrEqual(1)
+  expect(Math.abs(card.width - letter.width)).toBeLessThanOrEqual(1)
+})

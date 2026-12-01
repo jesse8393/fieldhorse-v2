@@ -214,6 +214,17 @@
   color: var(--fh-ink-2);
 }
 
+/* Review and approve, under the total: a jump down to the approve capsule.
+   It keeps its space once the capsule is in view, so the page does not
+   move under the customer's thumb, and only stops showing. */
+.fhp .fhp-total .fhp-jump {
+  margin-top: 16px;
+}
+
+.fhp .fhp-total .fhp-jump[data-state='hidden'] {
+  visibility: hidden;
+}
+
 .fhp-section {
   margin-top: 28px;
 }

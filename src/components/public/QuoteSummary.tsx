@@ -1,0 +1,60 @@
+// src/components/public/QuoteSummary.tsx
+//
+// The first thing a customer sees above a letter paper quote on /p/:token:
+// who it is from, the job, the total, what is due to start, and one link,
+// Review and approve, that jumps down to the approval card. The letter
+// templates put the total a screen or more down and the approval three or
+// four screens down, so without this a phone's first screen asked for
+// nothing.
+//
+// Every figure and sentence comes from lib/portalView.ts, the same view
+// the phone first Fieldhorse theme draws, so the two never disagree about
+// the total or the deposit.
+
+import { depositNote, type PortalView } from '../../lib/portalView.ts'
+import { money } from '../documents/format.ts'
+import type { ApprovalJump } from './useApprovalJump.ts'
+import './customer-page.css'
+
+/** Where the quote stands for the customer, when it is not simply waiting on them. */
+export type SummaryStanding = { label: string; good?: boolean } | null
+
+export default function QuoteSummary({ pv, job, address, standing = null, jump = null }: {
+  pv: PortalView
+  /** The job the quote is for. */
+  job: string
+  address?: string | null
+  standing?: SummaryStanding
+  /** Set while the quote can be approved on this page. */
+  jump?: ApprovalJump | null
+}) {
+  const note = depositNote(pv)
+  const validity = pv.validUntil && !pv.closed && !pv.approved
+    ? `${pv.expired ? 'Expired' : 'Valid until'} ${pv.validUntil}`
+    : ''
+  return (
+    <section className="pd-summary" aria-label="Summary">
+      <div>
+        <p className="pd-summary__from">
+          <span>{pv.companyName}</span>
+          {standing && <span className={standing.good ? 'pd-chip pd-chip--good' : 'pd-chip'}>{standing.label}</span>}
+        </p>
+        <h1 className="pd-summary__job">{job}</h1>
+        {address && <p className="pd-summary__where">{address}</p>}
+      </div>
+      <div className="pd-summary__side">
+        <div className="pd-summary__money">
+          <p className="pd-summary__label">Total</p>
+          <p className="pd-summary__total">{money(pv.total, { cents: true })}</p>
+          {note && <p className="pd-summary__note">{note}</p>}
+          {validity && <p className="pd-summary__fine">{validity}</p>}
+        </div>
+        {jump && jump.state !== 'none' && (
+          <a className="pd-jump" href={`#${jump.targetId}`} data-state={jump.state} onClick={jump.onJump}>
+            Review and approve
+          </a>
+        )}
+      </div>
+    </section>
+  )
+}

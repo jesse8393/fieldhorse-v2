@@ -696,7 +696,8 @@ function formatStamp(iso: any) {
 }
 
 const panelStyle: import('react').CSSProperties = {
-  maxWidth: 760,
+  // The letter's width under a quote (customer-page.css), 760 px elsewhere.
+  maxWidth: 'var(--pd-width, 760px)',
   margin: '24px auto 0',
   padding: '24px 24px 24px',
   borderRadius: 10,

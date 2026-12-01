@@ -1,0 +1,173 @@
+/*
+ * The customer's page around a letter paper quote (/p/:token, the Classic,
+ * Slate, Mint and Editorial templates): the summary above the letter and
+ * the cards under it. Class prefix pd-. The page is the contractor's, on a
+ * cream ground in Day and in Night, so these rules use the document colors
+ * and only the brand copper comes from a token.
+ */
+
+/* The summary and the cards under a quote are as wide as the letter. */
+.pd-quote {
+  --pd-width: 816px;
+}
+
+/* ---- The summary: who, what, how much, and how to say yes ---- */
+
+.pd-summary {
+  box-sizing: border-box;
+  max-width: var(--pd-width, 760px);
+  margin: 0 auto 16px;
+  padding: 20px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  border: 1px solid rgba(20, 20, 20, 0.16);
+  box-shadow: 0 24px 48px -32px rgba(20, 20, 20, 0.25);
+  font-family: var(--font-body);
+  color: #141414;
+  display: grid;
+  gap: 16px;
+}
+
+.pd-summary p,
+.pd-summary h1 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pd-summary__from {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+}
+
+.pd-summary__job {
+  margin-top: 4px;
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.pd-summary__where {
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 20px;
+  color: #5C5C5C;
+}
+
+.pd-summary__money {
+  display: grid;
+  gap: 4px;
+}
+
+.pd-summary__label {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: #5C5C5C;
+}
+
+.pd-summary__total {
+  font-size: 36px;
+  line-height: 40px;
+  font-weight: 700;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.pd-summary__note {
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.pd-summary__fine {
+  font-size: 13px;
+  line-height: 18px;
+  color: #5C5C5C;
+}
+
+.pd-chip {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid #5C5C5C;
+  background: #F2EDE4;
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 700;
+  color: #141414;
+  white-space: nowrap;
+}
+
+.pd-chip--good {
+  border-color: #2D7A4F;
+  color: #1D5536;
+}
+
+/* The one action on the first screen. A link, since it goes somewhere on
+   this page; it looks like the Approve button it leads to. */
+.pd-jump {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 24px;
+  border-radius: 10px;
+  background: var(--fh-gold);
+  color: var(--fh-on-gold);
+  font-size: 16px;
+  line-height: 20px;
+  font-weight: 700;
+  text-decoration: none;
+  box-shadow: 0 6px 16px rgba(173, 64, 41, 0.3);
+}
+
+.pd-jump:focus-visible {
+  outline: 2px solid #141414;
+  outline-offset: 2px;
+}
+
+.pd-jump[data-state='hidden'] {
+  visibility: hidden;
+}
+
+/* The approval card the jump leads to takes focus from it without a ring
+   of its own: the fields inside show theirs. */
+.pd-jump-target {
+  scroll-margin-top: 12px;
+  outline: none;
+}
+
+.pd-quote > .pd-jump-target {
+  max-width: var(--pd-width);
+  margin: 0 auto;
+}
+
+/* A laptop or an iPad: who and what on the left, the money and the action
+   on the right, so the card stays short above the letter. */
+.pd-summary__side {
+  display: grid;
+  gap: 16px;
+}
+
+@media (min-width: 720px) {
+  .pd-summary {
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);
+    align-items: start;
+    gap: 16px 32px;
+    padding: 24px 28px;
+  }
+}
+
+/* A printed copy is the letter alone. */
+@media print {
+  .pd-jump {
+    display: none;
+  }
+}
