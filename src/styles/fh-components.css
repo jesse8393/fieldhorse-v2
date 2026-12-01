@@ -1463,6 +1463,36 @@
 }
 
 /* ================================================================
+   NoSignal: what a screen says when it is not on this device and
+   there is no signal to fetch it (components/NoSignal.tsx).
+   ================================================================ */
+
+.fhc-nosignal {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 4px;
+  min-height: min(60dvh, 480px);
+}
+
+.fhc-nosignal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.fhc-nosignal__note {
+  margin: 0;
+  padding: 0 20px 16px;
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fh-ink-2);
+  text-align: center;
+}
+
+/* ================================================================
    KeyCap
    ================================================================ */
 

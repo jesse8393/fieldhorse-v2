@@ -1,6 +1,8 @@
 import React from 'react'
-import { isChunkLoadError, reloadOnceForStaleChunk } from '../lib/lazyWithRetry.ts'
+import { isChunkLoadError, isScreenNotLoaded, recoverFromChunkError } from '../lib/lazyWithRetry.ts'
 import { reportClientError } from '../lib/reportClientError.ts'
+import { warmFieldScreens } from '../lib/routePrefetch.ts'
+import NoSignal, { deviceWord } from './NoSignal.tsx'
 
 /**
  * Screen-level error boundary. Wraps the routed <Outlet /> inside
@@ -11,21 +13,56 @@ import { reportClientError } from '../lib/reportClientError.ts'
  * resetKey; when it changes, the boundary clears its error state so
  * the new route can render normally.
  *
- * A screen chunk that no longer exists after a deploy triggers one page
- * reload to fetch the new build (lib/lazyWithRetry.ts) instead of the
- * error card; a second failure in the same build shows the card.
+ * A screen whose code could not be fetched is not a crash (see
+ * lib/lazyWithRetry.ts). After a deploy the page reloads once for the new
+ * build. With no signal the app stays up: the screen's place says it is
+ * not on the phone yet, with Try again and Back, and it opens by itself
+ * when the browser reports the signal back. Nothing reloads while there
+ * is no signal, so nothing the person was doing is thrown away.
  *
  * The card shows plain words; the developer message sits behind the
  * Error details toggle, and the crash is reported to /api/client-error.
  */
-export default class RouteErrorBoundary extends React.Component<{ children?: React.ReactNode; resetKey?: any }, { error: any; reloading: boolean }> {
+type Phase =
+  // A real error: the card.
+  | 'crash'
+  // A chunk failed; asking the server whether it is the build or the signal.
+  | 'checking'
+  // No signal: the screen is not on this device yet.
+  | 'offline'
+  // The page is reloading for the new build.
+  | 'reloading'
+
+type State = { error: any; phase: Phase; retrying: boolean; note: string }
+
+const CLEAR: State = { error: null, phase: 'crash', retrying: false, note: '' }
+const STILL_NO_SIGNAL = 'Still no signal.'
+
+export default class RouteErrorBoundary extends React.Component<{ children?: React.ReactNode; resetKey?: any }, State> {
+  // A Try again is in flight, so the next "not loaded" is its answer.
+  private tried = false
+
   constructor(props: any) {
     super(props)
-    this.state = { error: null, reloading: false }
+    this.state = CLEAR
   }
 
-  static getDerivedStateFromError(error: any) {
-    return { error }
+  static getDerivedStateFromError(error: any): Partial<State> {
+    // Decided here, before anything paints, so a missing chunk never
+    // flashes the crash card.
+    const phase: Phase = isScreenNotLoaded(error) ? 'offline' : isChunkLoadError(error) ? 'checking' : 'crash'
+    return { error, phase, retrying: false }
+  }
+
+  componentDidMount() {
+    window.addEventListener('online', this.handleOnline)
+    // While the signal is good, bring the screens a crew needs onto the
+    // phone, so a later dead zone finds them there.
+    warmFieldScreens()
+  }
+
+  componentWillUnmount() {
+    window.removeEventListener('online', this.handleOnline)
   }
 
   componentDidUpdate(prevProps: any) {
@@ -33,21 +70,76 @@ export default class RouteErrorBoundary extends React.Component<{ children?: Rea
     // crashed screen would leave the boundary stuck even after the
     // user clicks away to a healthy route.
     if (this.state.error && prevProps.resetKey !== this.props.resetKey) {
+      this.tried = false
       // eslint-disable-next-line react/no-did-update-set-state
-      this.setState({ error: null, reloading: false })
+      this.setState(CLEAR)
     }
   }
 
   componentDidCatch(error: any, info: any) {
+    if (isScreenNotLoaded(error)) {
+      if (this.tried) this.setState({ note: STILL_NO_SIGNAL })
+      this.tried = false
+      return
+    }
+    if (isChunkLoadError(error)) {
+      // The build changed (reload once) or there is no signal (stay).
+      void recoverFromChunkError(error).then((outcome) => {
+        if (this.state.error !== error) return
+        if (outcome === 'reloading') this.setState({ phase: 'reloading' })
+        else if (outcome === 'offline') this.setState({ phase: 'offline' })
+        else {
+          this.setState({ phase: 'crash' })
+          reportClientError('route', error)
+        }
+      })
+      return
+    }
     // eslint-disable-next-line no-console
     console.error('[fieldhorse] route crash', error, info)
-    // A stale chunk after a deploy reloads once and is not a bug; anything
-    // else is reported so a crash in production is seen.
-    if (isChunkLoadError(error) && reloadOnceForStaleChunk()) this.setState({ reloading: true })
-    else reportClientError('route', error)
+    reportClientError('route', error)
+  }
+
+  handleOnline = () => {
+    if (this.state.error && this.state.phase === 'offline') void this.handleTryAgain()
+  }
+
+  handleTryAgain = async () => {
+    const { error, retrying } = this.state
+    if (!error || retrying) return
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.setState({ note: STILL_NO_SIGNAL })
+      return
+    }
+    if (isScreenNotLoaded(error)) {
+      // Ask for the code again and render the screen; if the signal is
+      // still gone it comes straight back here.
+      this.tried = true
+      error.retry()
+      this.setState({ ...CLEAR })
+      return
+    }
+    this.setState({ retrying: true, note: '' })
+    const outcome = await recoverFromChunkError(error, { asked: true })
+    if (this.state.error !== error) return
+    if (outcome === 'reloading') this.setState({ phase: 'reloading', retrying: false })
+    else this.setState({ retrying: false, note: STILL_NO_SIGNAL })
+  }
+
+  // Back to the screen the person came from; a cold open has none, so home.
+  handleBack = () => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
+    if (idx > 0) window.history.back()
+    else window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: '/' } }))
   }
 
   handleHome = () => {
+    // A full load clears whatever crashed. With no signal that load would
+    // end on the browser's error page, so go home inside the app instead.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: '/' } }))
+      return
+    }
     this.setState({ error: null })
     if (typeof window !== 'undefined') {
       window.location.assign('/')
@@ -55,13 +147,31 @@ export default class RouteErrorBoundary extends React.Component<{ children?: Rea
   }
 
   handleReload = () => {
+    // With no signal a reload ends on the browser's error page.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.setState({ note: 'No signal right now. Reload when it is back.' })
+      return
+    }
     this.setState({ error: null })
     if (typeof window !== 'undefined') window.location.reload()
   }
 
   render() {
     if (!this.state.error) return this.props.children
-    if (this.state.reloading) return null
+    if (this.state.phase === 'reloading' || this.state.phase === 'checking') return null
+    if (this.state.phase === 'offline') {
+      return (
+        <NoSignal
+          testId="screen-not-loaded"
+          title={`This screen is not on the ${deviceWord()} yet.`}
+          sub="It will open when the signal is back."
+          note={this.state.note}
+          retrying={this.state.retrying}
+          onRetry={() => { void this.handleTryAgain() }}
+          onBack={this.handleBack}
+        />
+      )
+    }
 
     const msg = this.state.error?.message || String(this.state.error)
 
@@ -95,6 +205,9 @@ export default class RouteErrorBoundary extends React.Component<{ children?: Rea
           >
             The rest of the app is still working. Try reloading or jump back home.
           </p>
+          {this.state.note && (
+            <p className="v3-caption" role="status" style={{ marginTop: 8, lineHeight: 1.5 }}>{this.state.note}</p>
+          )}
 
           <details
             style={{

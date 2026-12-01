@@ -1,18 +1,25 @@
-// Recovery from stale chunks after a deploy.
+// A screen's code that fails to load: a new build, or no signal.
 //
-// Route screens and sheets are split into hashed chunks. When a deploy
-// lands while the app is open (or an installed PWA wakes on an old
-// index.html), the old chunk names are gone: the request falls through
-// to the SPA rewrite, comes back as HTML, and the dynamic import fails.
-// React.lazy caches that failure, so the screen stays broken until a
-// full reload. One reload fetches the new build and fixes it.
+// Route screens and sections are split into hashed chunks. Two things make
+// the import of one fail, and they need opposite answers.
 //
-// The reload is one shot per build: a sessionStorage key that includes
-// the build id records the attempt, so a chunk that is genuinely broken
-// shows the error screen instead of reloading forever. Without storage
-// there is no way to remember the attempt, so no automatic reload.
+// A deploy landed while the app was open (or an installed PWA woke on an
+// old index.html): the old chunk names are gone, the request comes back as
+// a 404 or as the SPA page, and the import fails. One reload fetches the
+// new build and fixes it. The reload is one shot per build: a
+// sessionStorage key that includes the build id records the attempt, so a
+// chunk that is genuinely broken shows the error screen instead of
+// reloading forever. Without storage there is no way to remember the
+// attempt, so no automatic reload.
+//
+// The phone has no signal: a reload then has nothing to load, and the
+// person lands on the browser's error page with whatever they were doing
+// thrown away. So before any reload the chunk is asked for once more
+// (recoverFromChunkError). No answer means no signal: the app stays up,
+// the screen says it is not on the phone yet (ScreenNotLoadedError, shown
+// by RouteErrorBoundary) and it opens when the signal is back.
 
-import { lazy, type ComponentType } from 'react'
+import { createElement, lazy, useSyncExternalStore, type ComponentProps, type ComponentType } from 'react'
 
 declare const __FH_BUILD_SHA__: string
 
@@ -32,12 +39,18 @@ function buildId(): string {
   return typeof __FH_BUILD_SHA__ === 'string' ? __FH_BUILD_SHA__ : 'dev'
 }
 
+function browserOnline(): boolean {
+  return typeof navigator === 'undefined' || navigator.onLine !== false
+}
+
 /**
  * Reload the page to pick up the new build, at most once per build per
- * tab. Returns true when a reload was started.
+ * tab. Returns true when a reload was started. Never while the browser
+ * reports no connection: the reload would end on its error page.
  */
 export function reloadOnceForStaleChunk(): boolean {
   if (typeof window === 'undefined') return false
+  if (!browserOnline()) return false
   const key = `${RELOAD_KEY_PREFIX}${buildId()}`
   try {
     if (window.sessionStorage.getItem(key)) return false
@@ -49,6 +62,96 @@ export function reloadOnceForStaleChunk(): boolean {
   return true
 }
 
+/**
+ * The screen's code could not be fetched because there is no signal. It
+ * carries `retry`, which asks for the code again; a boundary that shows
+ * this calls it and renders its children again.
+ */
+export class ScreenNotLoadedError extends Error {
+  retry: () => void
+  constructor(cause: unknown, retry: () => void) {
+    super('This screen is not on the phone yet')
+    this.name = 'ScreenNotLoadedError'
+    ;(this as { cause?: unknown }).cause = cause
+    this.retry = retry
+  }
+}
+
+export function isScreenNotLoaded(err: unknown): err is ScreenNotLoadedError {
+  return !!err && (err as { name?: unknown }).name === 'ScreenNotLoadedError' && typeof (err as { retry?: unknown }).retry === 'function'
+}
+
+// The failed file, when the browser names it (Chrome and Firefox do, and
+// Vite's CSS preload gives a path). Safari does not, so this module's own
+// file stands in: the same server, the same build.
+const NAMED_FILE = /(https?:\/\/[^\s'")]+|\/[\w./@-]+\.(?:m?js|css|tsx?))/
+
+export function chunkUrl(err: unknown, origin: string, fallback: string): string {
+  const message = (err as { message?: unknown } | null)?.message
+  const named = typeof message === 'string' ? NAMED_FILE.exec(message)?.[1] : undefined
+  try {
+    const url = new URL(named || fallback, origin)
+    if (url.protocol === 'http:' || url.protocol === 'https:') {
+      // Its own address, so no cache answers for the server.
+      url.searchParams.set('fh-signal', String(Date.now()))
+      return url.href
+    }
+  } catch { /* fall through to the origin */ }
+  return `${origin}/?fh-signal=${Date.now()}`
+}
+
+const PROBE_TIMEOUT_MS = 4000
+
+/** True when the server answers at all. A 404 is an answer: the build changed. */
+async function serverAnswers(err: unknown): Promise<boolean> {
+  if (!browserOnline()) return false
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return true
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS)
+  try {
+    // HEAD: nothing to download, and the service worker leaves it alone.
+    await fetch(chunkUrl(err, window.location.origin, import.meta.url), { method: 'HEAD', cache: 'no-store', signal: controller.signal })
+    return true
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export type ChunkRecovery =
+  // The page is reloading for the new build.
+  | 'reloading'
+  // No signal: stay in the app and say the screen is not on the phone yet.
+  | 'offline'
+  // The server answers and a reload was already tried: a real error.
+  | 'failed'
+
+let recovering: Promise<ChunkRecovery> | null = null
+
+/**
+ * Decide what a failed chunk needs. `asked` is a person's Try again (or the
+ * signal coming back while they wait): then the reload is not held to once
+ * per build, because the browser will not fetch a failed import a second
+ * time on the same page (Chrome keeps the failure), so a reload is the
+ * only way to the screen.
+ */
+export function recoverFromChunkError(err: unknown, opts: { asked?: boolean } = {}): Promise<ChunkRecovery> {
+  if (recovering) return recovering
+  const run = (async (): Promise<ChunkRecovery> => {
+    if (!(await serverAnswers(err))) return 'offline'
+    if (opts.asked && typeof window !== 'undefined') {
+      window.location.reload()
+      return 'reloading'
+    }
+    return reloadOnceForStaleChunk() ? 'reloading' : 'failed'
+  })()
+  recovering = run
+  // A reload in progress stays the answer for every later caller.
+  void run.then((outcome) => { if (outcome !== 'reloading') recovering = null }, () => { recovering = null })
+  return run
+}
+
 // Stays pending: the page is about to reload, so keep showing the
 // Suspense fallback instead of flashing an error card.
 function untilReload<T>(): Promise<T> {
@@ -56,20 +159,49 @@ function untilReload<T>(): Promise<T> {
 }
 
 /**
- * React.lazy with stale chunk recovery. A failed import triggers the one
- * shot reload; if that was already used, the error reaches the nearest
- * error boundary as before.
+ * React.lazy for a screen. A failed import reloads once when the build
+ * changed, and with no signal throws ScreenNotLoadedError to the nearest
+ * boundary. React.lazy keeps a failure for good, so each retry gets a new
+ * lazy component behind the same wrapper.
  */
-export function lazyWithRetry<T extends ComponentType<any>>(factory: () => Promise<{ default: T }>) {
-  return lazy(() =>
-    factory().then(
-      // Empty result: main.tsx's vite:preloadError handler swallowed the
-      // failure because it already started the reload.
-      (mod) => mod ?? untilReload<{ default: T }>(),
-      (err) => {
-        if (isChunkLoadError(err) && reloadOnceForStaleChunk()) return untilReload<{ default: T }>()
-        throw err
-      }
+export function lazyWithRetry<T extends ComponentType<any>>(factory: () => Promise<{ default: T }>): ComponentType<ComponentProps<T>> {
+  const listeners = new Set<() => void>()
+  let asked = false
+
+  function retry() {
+    asked = true
+    current = attempt()
+    for (const listener of listeners) listener()
+  }
+
+  function attempt() {
+    return lazy(() =>
+      factory().then(
+        // Empty result: nothing to render yet, wait for the reload.
+        (mod) => mod ?? untilReload<{ default: T }>(),
+        async (err) => {
+          if (!isChunkLoadError(err)) throw err
+          const wasAsked = asked
+          asked = false
+          const outcome = await recoverFromChunkError(err, { asked: wasAsked })
+          if (outcome === 'reloading') return untilReload<{ default: T }>()
+          if (outcome === 'offline') throw new ScreenNotLoadedError(err, retry)
+          throw err
+        }
+      )
     )
-  )
+  }
+
+  let current = attempt()
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
+  }
+  const read = () => current
+
+  function LazyScreen(props: ComponentProps<T>) {
+    const Current = useSyncExternalStore(subscribe, read, read) as ComponentType<any>
+    return createElement(Current, props)
+  }
+  return LazyScreen
 }

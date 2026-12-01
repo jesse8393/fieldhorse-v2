@@ -8,6 +8,10 @@
 //
 // Fire-and-forget: failures are ignored (the router import will retry
 // with real error handling on actual navigation).
+//
+// warmFieldScreens goes further for the screens used at a job site: it
+// fetches them soon after the app opens, so they are on the phone before
+// the signal drops (UI and UX audit, states-2).
 
 const ROUTE_CHUNKS: Record<string, () => Promise<unknown>> = {
   '/jobs':        () => import('../screens/Work.tsx'),
@@ -38,6 +42,20 @@ const ROUTE_CHUNKS: Record<string, () => Promise<unknown>> = {
 
 const warmed = new Set<string>()
 
+// Imports made ahead of need, here and in warmFieldScreens. One that fails
+// is nobody's problem yet: main.tsx leaves it alone, and the screen's own
+// import decides what to do when the person opens it.
+let ahead = 0
+
+export function isLoadingAhead(): boolean {
+  return ahead > 0
+}
+
+function loadAhead(load: () => Promise<unknown>): Promise<boolean> {
+  ahead += 1
+  return load().then(() => true, () => false).finally(() => { ahead -= 1 })
+}
+
 /** Prefetch the lazy chunk for a nav destination ('/jobs?view=doing' ok). */
 export function prefetchRoute(to: string) {
   const path = to.split('?')[0].split('#')[0]
@@ -45,5 +63,83 @@ export function prefetchRoute(to: string) {
   const load = ROUTE_CHUNKS[path]
   if (!load) return
   warmed.add(path)
-  load().catch(() => { warmed.delete(path) })
+  void loadAhead(load).then((ok) => { if (!ok) warmed.delete(path) })
+}
+
+// The screens a crew opens at a job site, and the parts of the job page
+// that load on demand (its photos, tasks and schedule). Where a service
+// worker runs it already keeps every screen; in the App Store shell's web
+// view and in a browser without one, a screen first opened in a dead zone
+// had no code to run. So once the app is up and the signal is good, these
+// are fetched in the background, one at a time, a few hundred kilobytes in
+// all. The order is how much a person in the field needs each one.
+export const FIELD_SCREENS: Array<() => Promise<unknown>> = [
+  () => import('../screens/Work.tsx'),
+  () => import('../screens/ContactDetail/index.tsx'),
+  () => import('../screens/ContactDetail/tabs/Files.tsx'),
+  () => import('../screens/ContactDetail/tabs/Details.tsx'),
+  () => import('../screens/Schedule.tsx'),
+  () => import('../screens/Capture.tsx'),
+  () => import('../screens/Crew.tsx'),
+  () => import('../screens/Tasks.tsx'),
+  () => import('../screens/Notes.tsx'),
+  () => import('../screens/Clients.tsx'),
+  () => import('../screens/ClientDetail.tsx')
+]
+
+const WARM_AFTER_MS = 3000
+let warming = false
+
+type WarmEnv = {
+  /** False skips the work: the dev server would compile every screen on each page load. */
+  enabled: boolean
+  online: () => boolean
+  saveData: () => boolean
+  /** Run when the browser is idle. */
+  idle: (run: () => void) => void
+  whenOnline: (run: () => void) => void
+  screens: Array<() => Promise<unknown>>
+}
+
+/**
+ * Fetch the field screens one after another while the browser is idle.
+ * Stops at the first one that fails (no signal, or a new build) and picks
+ * up when the signal is back. Skipped when the person asked the browser to
+ * save data. Resolves with how many were fetched, for the tests.
+ */
+export function warmScreens(env: WarmEnv): Promise<number> {
+  return new Promise((resolve) => {
+    if (!env.enabled || env.saveData()) { resolve(0); return }
+    let next = 0
+    const step = () => {
+      if (next >= env.screens.length) { resolve(next); return }
+      if (!env.online()) { env.whenOnline(() => env.idle(step)); return }
+      void loadAhead(env.screens[next]).then((ok) => {
+        if (!ok) { resolve(next); return }
+        next += 1
+        env.idle(step)
+      })
+    }
+    env.idle(step)
+  })
+}
+
+/** Start warming once per page load, a few seconds after the app is up. */
+export function warmFieldScreens() {
+  if (warming || typeof window === 'undefined') return
+  warming = true
+  const idle = (run: () => void) => {
+    if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(() => run(), { timeout: 4000 })
+    else window.setTimeout(run, 300)
+  }
+  window.setTimeout(() => {
+    void warmScreens({
+      enabled: import.meta.env.PROD,
+      online: () => navigator.onLine !== false,
+      saveData: () => Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData),
+      idle,
+      whenOnline: (run) => window.addEventListener('online', run, { once: true }),
+      screens: FIELD_SCREENS
+    })
+  }, WARM_AFTER_MS)
 }
