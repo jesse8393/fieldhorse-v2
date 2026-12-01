@@ -4,10 +4,12 @@
 // where (the address with Navigate), each corrected in place and saved to
 // the client they live on, what they need, notes saved in place
 // (on blur, after a pause in typing, and when the screen or page goes away)
-// with the sync pill, the next estimate visit when one is booked,
-// the two buttons Schedule estimate and Quote this, Mark lost with a
-// second tap on the same button, and the notes left on the contact row
-// the migration moved, under Earlier notes. No sheet, no dialog.
+// with the sync pill, the next estimate visit when one is booked (with
+// Change, and Cancel visit on a second tap), one gold button that follows
+// the lead's state (Schedule estimate, then Quote this, then Open the
+// quote, then Open the job), Mark lost with a second tap on the same
+// button, and the notes left on the contact row the migration moved, under
+// Earlier notes. No sheet, no dialog.
 //
 // The id may be an old fh_contacts id (a link saved before the move) or a
 // contact that still lives on fh_contacts. When no fh_leads row has the
@@ -17,7 +19,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarPlus, ChevronLeft, FileText, Mail, MessageSquare, Navigation, Phone } from 'lucide-react'
+import { CalendarPlus, ChevronLeft, FileText, HardHat, Mail, MessageSquare, Navigation, Phone } from 'lucide-react'
 import { Button, Chip, Field, IconButton, SkeletonRows, SyncPill } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import DraftRestored from '../../components/DraftRestored.tsx'
@@ -29,10 +31,12 @@ import { isEmail } from '../../lib/clients.ts'
 import { homeDashboardKey } from '../../lib/homeDashboard.ts'
 import { JOB_TYPES } from '../../lib/jobTypes.ts'
 import { Choices, LEAD_SOURCES } from '../new/CreateShell.tsx'
-import { leadName, leadNeed, scheduleEstimateRoute, visitDay, visitTime } from '../../lib/leadsView.ts'
+import { jobsByLead, leadName, leadNeed, leadStage, scheduleEstimateRoute, visitDay, visitTime, type QuoteLink } from '../../lib/leadsView.ts'
 import { newRecordRoute, recordRoute } from '../../lib/records.ts'
 import { navigateHrefHere } from '../../lib/todayView.ts'
 import { resilientUpdate } from '../../lib/outbox.ts'
+import { deleteScheduleEvent, invalidateVisitReads } from '../../lib/scheduleWrite.ts'
+import { useSecondTap } from '../../lib/secondTap.ts'
 import { clearDraft, startEdit, writeDraft } from '../../lib/drafts.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
 import { useInlineEditor } from './useInlineEditor.ts'
@@ -62,6 +66,15 @@ async function fetchNextVisit(leadId: string): Promise<Visit | null> {
     .limit(1)
   if (error) throw error
   return ((data ?? []) as Visit[])[0] ?? null
+}
+
+// The quotes made from this lead: the ones that name it and the one it
+// names. One with a job means the lead became that job.
+async function fetchLeadQuotes(leadId: string, quoteId: string | null): Promise<QuoteLink[]> {
+  const quotes = supabase.from('fh_quotes').select('id, lead_id, job_id')
+  const { data, error } = await (quoteId ? quotes.or(`lead_id.eq.${leadId},id.eq.${quoteId}`) : quotes.eq('lead_id', leadId))
+  if (error) throw error
+  return (data ?? []) as QuoteLink[]
 }
 
 // Notes on the lead itself and notes left on the contact row it came
@@ -120,6 +133,14 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     enabled: !!lead,
     // Schedule estimate books the visit on another screen; coming back here
     // reads it again so the next visit shows at once (DATA-13).
+    refetchOnMount: 'always'
+  })
+  const quotesQuery = useQuery({
+    queryKey: ['leadQuotes', id, lead?.quote_id ?? null],
+    queryFn: () => fetchLeadQuotes(id, lead?.quote_id ?? null),
+    enabled: !!lead,
+    // A quote is approved and made a job on other screens; coming back
+    // here reads it again, so the lead says what it became at once.
     refetchOnMount: 'always'
   })
   const notesQuery = useQuery({
@@ -224,6 +245,20 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     } finally {
       setLosing(false)
     }
+  }
+
+  // Cancel visit: a second tap on the same button, then the visit is
+  // removed from the schedule and the lead offers Schedule estimate again.
+  const cancelVisitTap = useSecondTap()
+  const [cancelling, setCancelling] = useState(false)
+  async function cancelVisit(visitId: string) {
+    if (cancelling) return
+    setCancelling(true)
+    const res = await deleteScheduleEvent(visitId)
+    setCancelling(false)
+    if ('error' in res) { toastError('Could not cancel the visit', res.error); return }
+    queryClient.setQueryData<Visit | null>(['leadNextVisit', id], (prev) => (prev?.id === visitId ? null : prev))
+    invalidateVisitReads(queryClient)
   }
 
   function goBack() {
@@ -383,13 +418,28 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   // knows what to do with both.
   if (!lead) return <>{fallback}</>
 
+  // Where the lead stands decides its chip and its one gold button
+  // (flows-sales-12). A lead whose quote has a job became that job
+  // (flows-sales-8): it says so, opens the job, and no longer offers
+  // Schedule estimate, a follow up or Mark lost.
   const lost = lead.status === 'lost'
   const quoted = lead.status === 'quoted'
-  const statusChip = lost
-    ? <Chip label="Lost" tone="neutral" />
-    : quoted
-      ? <Chip label="Quoted" tone="success" />
-      : null
+  const jobId = jobsByLead([lead], quotesQuery.data).get(lead.id) ?? null
+  const jobQuoteId = jobId ? quotesQuery.data?.find((q) => q.job_id === jobId && (q.lead_id === lead.id || q.id === lead.quote_id))?.id ?? lead.quote_id : null
+  const stage = leadStage(lead, { jobId, hasVisit: !!visitAt })
+  // The stage rests on two reads that land after the lead: its quotes and
+  // its next visit. Until both are in, the gold button holds its place
+  // with no label to press, so a tap never books a second visit or lands
+  // on an action the lead has moved past.
+  const settling = quotesQuery.isLoading || visitQuery.isLoading
+  const visit = visitAt ? visitQuery.data ?? null : null
+  const statusChip = stage === 'job'
+    ? <Chip label="Became a job" tone="success" />
+    : lost
+      ? <Chip label="Lost" tone="neutral" />
+      : quoted && !quotesQuery.isLoading
+        ? <Chip label="Quoted" tone="success" />
+        : null
   const notesList = notesQuery.data ?? []
 
   return (
@@ -506,37 +556,75 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
           )}
         </section>
 
-        {!lost && (
-          <div className="fhl-actions">
-            <Button variant="primary" size="lg" block icon={CalendarPlus} to={scheduleEstimateRoute(lead.id)}>
-              Schedule estimate
-            </Button>
-            {quoted && lead.quote_id ? (
-              <Button variant="secondary" size="lg" block icon={FileText} to={recordRoute('quote', lead.quote_id)}>
-                Open the quote
-              </Button>
-            ) : (
-              <Button variant="secondary" size="lg" block icon={FileText} to={newRecordRoute('quote', { lead: lead.id })}>
-                Quote this
-              </Button>
-            )}
-          </div>
-        )}
-
-        {visitAt && (
+        {visit && visitAt && (
           <section className="fhl-section fhl-visit" aria-label="Next estimate visit">
             <h2 className="fhl-section__title">Next estimate visit</h2>
             <p className="fhl-visit__when">
               <span className="fhl-visit__day">{visitDay(visitAt)}</span>
               <span className="fhl-visit__time">{visitTime(visitAt)}</span>
             </p>
-            {visitQuery.data?.title && visitQuery.data.title !== 'Estimate' && (
-              <p className="fhl-muted">{visitQuery.data.title}</p>
+            {visit.title && visit.title !== 'Estimate' && (
+              <p className="fhl-muted">{visit.title}</p>
             )}
+            <span className="fhl-line__actions">
+              <Button variant="secondary" size="mini" to={`/schedule/${encodeURIComponent(visit.id)}/edit`}>Change</Button>
+              <Button
+                variant={cancelVisitTap.armed ? 'destructive' : 'quiet'}
+                size="mini"
+                disabled={cancelling}
+                aria-live="polite"
+                onClick={() => { hapticTap(); cancelVisitTap.tap(() => { void cancelVisit(visit.id) }) }}
+              >
+                {cancelVisitTap.armed ? 'Tap again to cancel the visit' : 'Cancel visit'}
+              </Button>
+            </span>
           </section>
         )}
 
-        {!lost && (
+        {stage !== 'lost' && (
+          <div className="fhl-actions">
+            {settling ? (
+              <Button variant="primary" size="lg" block loading>{quoted ? 'Open the quote' : 'Schedule estimate'}</Button>
+            ) : stage === 'job' && jobId ? (
+              <>
+                <Button variant="primary" size="lg" block icon={HardHat} to={recordRoute('job', jobId)}>
+                  Open the job
+                </Button>
+                {jobQuoteId && (
+                  <Button variant="secondary" size="lg" block icon={FileText} to={recordRoute('quote', jobQuoteId)}>
+                    Open the quote
+                  </Button>
+                )}
+              </>
+            ) : stage === 'quoted' && lead.quote_id ? (
+              <>
+                <Button variant="primary" size="lg" block icon={FileText} to={recordRoute('quote', lead.quote_id)}>
+                  Open the quote
+                </Button>
+                {!visit && (
+                  <Button variant="secondary" size="lg" block icon={CalendarPlus} to={scheduleEstimateRoute(lead.id)}>
+                    Schedule estimate
+                  </Button>
+                )}
+              </>
+            ) : stage === 'visit' ? (
+              <Button variant="primary" size="lg" block icon={FileText} to={newRecordRoute('quote', { lead: lead.id })}>
+                Quote this
+              </Button>
+            ) : (
+              <>
+                <Button variant="primary" size="lg" block icon={CalendarPlus} to={scheduleEstimateRoute(lead.id)}>
+                  Schedule estimate
+                </Button>
+                <Button variant="secondary" size="lg" block icon={FileText} to={newRecordRoute('quote', { lead: lead.id })}>
+                  Quote this
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+
+        {stage !== 'lost' && stage !== 'job' && (
           <section className="fhl-section" aria-labelledby="fhl-follow-title">
             <h2 className="fhl-section__title" id="fhl-follow-title">Follow up</h2>
             {!lead.follow_up_on && <p className="fhl-muted">No follow up set.</p>}
@@ -589,7 +677,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
           </section>
         )}
 
-        {lost && (
+        {stage === 'lost' && (
           <div className="fhl-lost">
             <Button variant="secondary" size="md" disabled={busy} onClick={() => { hapticTap(); void patchLead({ status: 'open' }) }}>
               Reopen
@@ -597,7 +685,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
           </div>
         )}
 
-        {!lost && (
+        {stage !== 'lost' && stage !== 'job' && !settling && (
           <div className="fhl-lost">
             <Button
               variant={armed ? 'destructive' : 'quiet'}

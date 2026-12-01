@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  buildLeadRows, buildQuoteRows, followUpLine, leadChip, listedLeads, nextVisitByLead, sortLeads, visitDay, visitTime
+  buildLeadRows, buildQuoteRows, followUpLine, jobsByLead, leadChip, leadStage, listedLeads, listedQuotes, nextVisitByLead, sortLeads, visitDay, visitTime
 } from './leadsView.ts'
 import type { LeadRow, QuoteRow } from './queries.ts'
 
@@ -96,5 +96,53 @@ describe('visitTime', () => {
   it('writes the time with am or pm in lower case', () => {
     expect(visitTime(new Date(2026, 10, 18, 9, 0))).toBe('9:00 am')
     expect(visitTime(new Date(2026, 10, 18, 16, 30))).toBe('4:30 pm')
+  })
+})
+
+// flows-sales-8: a deal that became a job is one job. Its lead and its
+// quote stay as records, and stop being counted as open work.
+describe('a lead whose quote became a job', () => {
+  const won = lead({ id: 'l-won', status: 'quoted', quote_id: 'q-won' })
+  const wonQuote = quote({ id: 'q-won', lead_id: 'l-won', job_id: 'c-won', status: 'approved' })
+
+  it('finds the job through the quote, from either link', () => {
+    expect([...jobsByLead([won], [wonQuote])]).toEqual([['l-won', 'c-won']])
+    // The quote names its lead, though the lead never got its quote_id.
+    expect(jobsByLead([lead({ id: 'l-won' })], [wonQuote]).get('l-won')).toBe('c-won')
+    // The lead names its quote, though the quote has no lead_id (an older row).
+    expect(jobsByLead([won], [quote({ id: 'q-won', job_id: 'c-won' })]).get('l-won')).toBe('c-won')
+    // A quote with no job, or no quotes at all, makes no lead a job.
+    expect(jobsByLead([won], [quote({ id: 'q-won', lead_id: 'l-won' })]).size).toBe(0)
+    expect(jobsByLead([won], undefined).size).toBe(0)
+  })
+
+  it('is not an open lead, and its quote is not an open quote', () => {
+    const leads = [lead({ id: 'a' }), won, lead({ id: 'c', status: 'lost' })]
+    expect(listedLeads(leads, [wonQuote]).map((r) => r.id)).toEqual(['a'])
+    expect(listedQuotes([wonQuote, quote({ id: 'q-open', status: 'sent' }), quote({ id: 'q-lost', status: 'lost' })]).map((q) => q.id)).toEqual(['q-open'])
+    expect(buildLeadRows(leads, { now: NOW, quotes: [wonQuote] }).map((r) => r.id)).toEqual(['a'])
+    expect(buildQuoteRows([wonQuote], { showMoney: true })).toEqual([])
+  })
+
+  it('stays listed while its quote has no job yet', () => {
+    expect(listedLeads([won], [quote({ id: 'q-won', lead_id: 'l-won', status: 'approved' })]).map((r) => r.id)).toEqual(['l-won'])
+  })
+})
+
+// flows-sales-12: the stage decides the chip on a row and which button
+// is gold on the lead.
+describe('leadStage and the row chip', () => {
+  it('goes job, lost, quoted, visit booked, open', () => {
+    expect(leadStage({ status: 'quoted', quote_id: 'q' }, { jobId: 'c-won', hasVisit: true })).toBe('job')
+    expect(leadStage({ status: 'lost', quote_id: null }, { jobId: null, hasVisit: true })).toBe('lost')
+    expect(leadStage({ status: 'quoted', quote_id: 'q' }, { jobId: null, hasVisit: true })).toBe('quoted')
+    expect(leadStage({ status: 'open', quote_id: null }, { jobId: null, hasVisit: true })).toBe('visit')
+    expect(leadStage({ status: 'open', quote_id: null }, { jobId: null, hasVisit: false })).toBe('open')
+    // Marked quoted, but the quote is gone: the lead can be quoted again.
+    expect(leadStage({ status: 'quoted', quote_id: null }, { jobId: null, hasVisit: false })).toBe('open')
+  })
+
+  it('says Quoted on a row even with an estimate visit on the books', () => {
+    expect(leadChip({ status: 'quoted' }, new Date(2026, 9, 10, 9))).toEqual({ label: 'Quoted', tone: 'success' })
   })
 })

@@ -4,6 +4,7 @@
 // deal has moved on.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
+import { contrastOf } from './helpers/contrast.ts'
 import { queryRows, restResponse } from '../../scripts/qa-mock.mjs'
 
 const NOW = '2026-10-08T15:00:00.000Z'
@@ -221,5 +222,168 @@ test.describe('a lead is quick to correct (flows-sales-7, forms-10)', () => {
     await expect(page.getByText('(615) 555-0111')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Edit contact' })).toBeFocused()
     expect(writes).toEqual([])
+  })
+})
+
+/** A job as fh_contacts holds it. */
+function job(partial: Record<string, unknown>) {
+  return {
+    user_id: USER, org_id: 'org-1', client_id: 'cl-pat', stage: 'job', name: 'Pat Lindqvist', client_name: 'Pat Lindqvist', job_title: 'Shed slab',
+    amount: 4200, phone: '6155550111', email: null, address: '88 Mill Creek Rd', notes: null, scope_text: null, milestones: [],
+    proposal_status: null, follow_up_on: null, completed_at: null, invoice_no: null, created_at: NOW, updated_at: NOW, ...partial
+  }
+}
+
+/** A time some days from now, at 9:00 am Central, as fh_schedule holds it. */
+function daysAhead(days: number): string {
+  const d = new Date(Date.now() + days * 86400000)
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 15, 0)).toISOString()
+}
+
+test.describe('a deal that became a job is one job (flows-sales-8)', () => {
+  // One client, one lead, its approved quote and the job that quote became.
+  const WON: Rows = {
+    fh_clients: [client({ id: 'cl-pat', phone: '6155550111', address: '88 Mill Creek Rd' })],
+    fh_leads: [lead({ id: 'l-won', status: 'quoted', quote_id: 'q-won' })],
+    fh_quotes: [quote({ id: 'q-won', lead_id: 'l-won', job_id: 'c-won', status: 'approved' })],
+    fh_contacts: [job({ id: 'c-won' })],
+    fh_schedule: [], fh_invoices: [], fh_payments: [], fh_notes: []
+  }
+
+  test('the Jobs screen counts it once', async ({ context, page, isMobile }) => {
+    // The phone and the desktop draw the same list with the same counts.
+    if (isMobile) await page.setViewportSize(PHONE)
+    await signInKeepingWrites(context, WON)
+    await open(page, '/jobs')
+    const count = (name: RegExp) => page.getByRole('tab', { name }).locator('.fhjl-tab__count')
+    await expect(count(/^Jobs/)).toHaveText('1', { timeout: 30_000 })
+    await expect(count(/^All/)).toHaveText('1')
+    await expect(count(/^Leads/)).toHaveText('0')
+    await expect(count(/^Quotes/)).toHaveText('0')
+    // One row for the deal: the job.
+    await expect(page.locator('main').getByText('Shed slab', { exact: true })).toHaveCount(1)
+  })
+
+  test('the Leads list no longer lists it as open', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signInKeepingWrites(context, WON)
+    await open(page, '/leads')
+    await expect(page.getByText('No open leads.')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText('1 open lead.')).toHaveCount(0)
+    await expect(page.getByRole('link', { name: /Pat Lindqvist/ })).toHaveCount(0)
+  })
+
+  test('the lead says it became a job, opens the job, and stops asking for work', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signInKeepingWrites(context, WON)
+    await open(page, '/leads/l-won')
+    await expect(page.getByRole('heading', { level: 1, name: 'Pat Lindqvist' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('region', { name: 'Who' }).getByText('Became a job', { exact: true })).toBeVisible()
+    const gold = page.locator('main .fhc-btn--primary')
+    await expect(gold).toHaveCount(1)
+    await expect(gold).toHaveText('Open the job')
+    await expect(gold).toHaveAttribute('href', '/jobs/c-won')
+    await expect(page.getByRole('link', { name: 'Open the quote' })).toHaveAttribute('href', '/quotes/q-won')
+    await expect(page.getByRole('link', { name: 'Schedule estimate' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Quote this' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /mark lost/i })).toHaveCount(0)
+    await expect(page.getByLabel('Follow up on')).toHaveCount(0)
+  })
+})
+
+test.describe("the lead's gold button follows its state (flows-sales-12)", () => {
+  const BASE: Rows = {
+    fh_clients: [client({ id: 'cl-pat', phone: '6155550111', address: '88 Mill Creek Rd' })],
+    fh_leads: [lead({ id: 'l-pat' })],
+    fh_quotes: [],
+    fh_schedule: []
+  }
+  const gold = (page: Page) => page.locator('main .fhc-btn--primary')
+
+  test('with nothing booked it is Schedule estimate, with Quote this beside it', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signInKeepingWrites(context, BASE)
+    await open(page, '/leads/l-pat')
+    await expect(gold(page)).toHaveText('Schedule estimate', { timeout: 30_000 })
+    await expect(gold(page)).toHaveCount(1)
+    await expect(page.getByRole('link', { name: 'Quote this' })).toBeVisible()
+  })
+
+  test('with a visit booked it is Quote this, and the visit can be opened or cancelled from the lead', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    const live = await signInKeepingWrites(context, {
+      ...BASE,
+      fh_schedule: [visit({ id: 's-est', lead_id: 'l-pat', start_at: daysAhead(2), end_at: daysAhead(2) })]
+    })
+    const writes = watchWrites(page, 'fh_schedule')
+    await open(page, '/leads/l-pat')
+    const block = page.getByRole('region', { name: 'Next estimate visit' })
+    await expect(block).toBeVisible({ timeout: 30_000 })
+    await expect(gold(page)).toHaveText('Quote this')
+    await expect(gold(page)).toHaveCount(1)
+    await expect(gold(page)).toHaveAttribute('href', '/quotes/new?lead=l-pat')
+    // No second visit by accident: nothing on the lead books one now.
+    await expect(page.getByRole('link', { name: 'Schedule estimate' })).toHaveCount(0)
+    // The visit opens for a change of day or time.
+    await expect(block.getByRole('link', { name: 'Change' })).toHaveAttribute('href', '/schedule/s-est/edit')
+
+    // Cancel takes a second tap on the same button, then the visit is gone
+    // and the lead offers Schedule estimate again.
+    await block.getByRole('button', { name: 'Cancel visit' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(writes).toEqual([])
+    await page.waitForTimeout(600)
+    await block.getByRole('button', { name: 'Tap again to cancel the visit' }).click()
+    await expect.poll(() => writes.length).toBe(1)
+    expect(writes[0]).toMatch(/^DELETE \?id=eq\.s-est/)
+    await expect(block).toHaveCount(0)
+    await expect(gold(page)).toHaveText('Schedule estimate')
+    expect(live.fh_schedule).toEqual([])
+  })
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`the visit's controls can be read and tapped in ${mode}`, async ({ context, page, isMobile }) => {
+      test.skip(!isMobile, 'Tap targets are a phone measure')
+      await page.setViewportSize(PHONE)
+      await signIn(context, {
+        mode,
+        tables: {
+          fh_clients: BASE.fh_clients, fh_leads: [{ ...BASE.fh_leads[0], fh_clients: BASE.fh_clients[0] }], fh_quotes: [],
+          fh_schedule: [visit({ id: 's-est', lead_id: 'l-pat', start_at: daysAhead(2), end_at: daysAhead(2) })]
+        }
+      })
+      await open(page, '/leads/l-pat')
+      const block = page.getByRole('region', { name: 'Next estimate visit' })
+      const change = block.getByRole('link', { name: 'Change' })
+      const cancel = block.getByRole('button', { name: 'Cancel visit' })
+      await expect(change).toBeVisible({ timeout: 30_000 })
+      for (const control of [change, cancel]) {
+        const box = await control.boundingBox()
+        expect(box!.height).toBeGreaterThanOrEqual(44)
+        expect(box!.width).toBeGreaterThanOrEqual(44)
+        expect(await contrastOf(control)).toBeGreaterThanOrEqual(4.5)
+      }
+      await cancel.click()
+      const armed = block.getByRole('button', { name: 'Tap again to cancel the visit' })
+      await expect(armed).toBeVisible()
+      expect(await contrastOf(armed)).toBeGreaterThanOrEqual(4.5)
+      // The armed label is longer: it still fits the phone.
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    })
+  }
+
+  test('once quoted it is Open the quote', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signInKeepingWrites(context, {
+      ...BASE,
+      fh_leads: [lead({ id: 'l-pat', status: 'quoted', quote_id: 'q-pat' })],
+      fh_quotes: [quote({ id: 'q-pat', lead_id: 'l-pat', status: 'sent' })]
+    })
+    await open(page, '/leads/l-pat')
+    await expect(gold(page)).toHaveText('Open the quote', { timeout: 30_000 })
+    await expect(gold(page)).toHaveCount(1)
+    await expect(gold(page)).toHaveAttribute('href', '/quotes/q-pat')
+    await expect(page.getByRole('link', { name: 'Schedule estimate' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Who' }).getByText('Quoted', { exact: true })).toBeVisible()
   })
 })

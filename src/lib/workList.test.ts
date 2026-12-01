@@ -37,6 +37,16 @@ describe('shared work inventory', () => {
     expect(searchWorkJobs([match, job('other')], [match, match], '5551234567')).toEqual([match])
     expect(searchWorkJobs([job('old', 'lead')], [job('old', 'quote')], 'old')).toEqual([])
   })
+  it('counts a deal that became a job once, as the job (flows-sales-8)', () => {
+    const view = buildWorkList({
+      ...input,
+      jobs: [job('c-won')],
+      leads: [{ ...lead('l-won'), status: 'quoted', quote_id: 'q-won' }],
+      quotes: [{ ...quote('q-won'), status: 'approved', lead_id: 'l-won', job_id: 'c-won' }]
+    })
+    expect(view.counts).toEqual({ all: 1, leads: 0, quotes: 0, jobs: 1, done: 0 })
+    expect(view.groups.flatMap((group) => group.rows.map((row) => row.to))).toEqual(['/jobs/c-won'])
+  })
   it('counts searched sales records and excludes lost sales', () => {
     const view = buildWorkList({ ...input, jobs: [], leads: [lead('matching'), { ...lead('hidden'), status: 'lost' }], quotes: [], search: 'matching' })
     expect(view.counts.all).toBe(1)

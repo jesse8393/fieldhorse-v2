@@ -17,9 +17,56 @@ export type LeadChip = { label: string; tone: ChipTone }
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
-/** Leads the list shows: open and quoted. Lost leads are kept, not listed. */
-export function listedLeads(leads: LeadRow[]): LeadRow[] {
-  return leads.filter((l) => l.status !== 'lost')
+/** What a quote says about the lead it was made from and the job it became. */
+export type QuoteLink = Pick<QuoteRow, 'id' | 'lead_id' | 'job_id'>
+
+/**
+ * The job each lead became, by lead id. A lead is a job once a quote made
+ * from it has one: the quote names its lead (lead_id) and the lead names
+ * its quote (quote_id), and either link counts. Nothing is written for
+ * this. The lead, the quote and the job stay three records; what changes
+ * is that one deal is counted once, as the job.
+ */
+export function jobsByLead(leads: Pick<LeadRow, 'id' | 'quote_id'>[], quotes: QuoteLink[] | undefined): Map<string, string> {
+  const out = new Map<string, string>()
+  const jobOfQuote = new Map<string, string>()
+  for (const q of quotes ?? []) {
+    if (!q.job_id) continue
+    jobOfQuote.set(q.id, q.job_id)
+    if (q.lead_id) out.set(q.lead_id, q.job_id)
+  }
+  for (const l of leads) {
+    const jobId = l.quote_id ? jobOfQuote.get(l.quote_id) : undefined
+    if (jobId && !out.has(l.id)) out.set(l.id, jobId)
+  }
+  return out
+}
+
+/**
+ * Leads the list shows and counts: open and quoted. Lost leads are kept,
+ * not listed, and so is a lead whose quote became a job, which is open
+ * work on the Jobs list now, not here.
+ */
+export function listedLeads(leads: LeadRow[], quotes?: QuoteLink[]): LeadRow[] {
+  const won = jobsByLead(leads, quotes)
+  return leads.filter((l) => l.status !== 'lost' && !won.has(l.id))
+}
+
+export type LeadStage = 'job' | 'lost' | 'quoted' | 'visit' | 'open'
+
+/**
+ * Where a lead stands, which decides the gold button on its screen: a job
+ * to open, nothing while lost, its quote to open, Quote this once an
+ * estimate visit is booked, and Schedule estimate before that.
+ */
+export function leadStage(
+  lead: Pick<LeadRow, 'status' | 'quote_id'>,
+  { jobId, hasVisit }: { jobId: string | null | undefined; hasVisit: boolean }
+): LeadStage {
+  if (jobId) return 'job'
+  if (lead.status === 'lost') return 'lost'
+  if (lead.status === 'quoted' && lead.quote_id) return 'quoted'
+  return hasVisit ? 'visit' : 'open'
 }
 
 /**
@@ -75,11 +122,14 @@ export function followUpLine(lead: Pick<LeadRow, 'follow_up_on'>, now: Date): st
   return `Follow up ${MONTHS[d.getMonth()]} ${d.getDate()}`
 }
 
-/** The chip on a lead row: an estimate on the books, else its status. */
+/**
+ * The chip on a lead row: how far the lead has come. Quoted is further
+ * than an estimate on the books, so it wins when both are true.
+ */
 export function leadChip(lead: Pick<LeadRow, 'status'>, visit: Date | undefined): LeadChip | null {
   if (lead.status === 'lost') return { label: 'Lost', tone: 'neutral' }
-  if (visit) return { label: 'Estimate booked', tone: 'info' }
   if (lead.status === 'quoted') return { label: 'Quoted', tone: 'success' }
+  if (visit) return { label: 'Estimate booked', tone: 'info' }
   return null
 }
 
@@ -109,9 +159,13 @@ export function quoteChip(quote: Pick<QuoteRow, 'status'>): LeadChip | null {
   return QUOTE_CHIPS[quote.status] ?? null
 }
 
-/** Quotes the Jobs screen's Quotes tab shows: everything not lost. */
+/**
+ * Quotes the Jobs screen's Quotes tab shows and counts: every quote that
+ * is not lost and has not become a job. One that has a job is on the Jobs
+ * tab as that job.
+ */
 export function listedQuotes(quotes: QuoteRow[]): QuoteRow[] {
-  return quotes.filter((q) => q.status !== 'lost')
+  return quotes.filter((q) => q.status !== 'lost' && !q.job_id)
 }
 
 /** Where Schedule estimate goes (D60). Task 13 builds the screen. */
@@ -129,14 +183,15 @@ function matches(search: string, parts: (string | null | undefined)[]): boolean 
 
 /**
  * The Leads tab: open and quoted leads, soonest follow up first, narrowed
- * by the search (who, what, phone, address).
+ * by the search (who, what, phone, address). Pass the quotes so a lead
+ * whose quote became a job is left to the Jobs tab.
  */
 export function buildLeadRows(
   leads: LeadRow[],
-  { search = '', visits, now }: { search?: string; visits?: LeadVisit[]; now: Date }
+  { search = '', visits, now, quotes }: { search?: string; visits?: LeadVisit[]; now: Date; quotes?: QuoteLink[] }
 ): JobsRowView[] {
   const nextVisit = nextVisitByLead(visits, now)
-  return sortLeads(listedLeads(leads))
+  return sortLeads(listedLeads(leads, quotes))
     .filter((l) => matches(search, [l.fh_clients?.name, l.title, l.job_type, l.fh_clients?.phone, l.fh_clients?.address]))
     .map((l) => ({
       id: l.id,
@@ -150,8 +205,9 @@ export function buildLeadRows(
 }
 
 /**
- * The Quotes tab: every quote not lost, the latest touched first, with its
- * amount when the role may see money and a chip for its status.
+ * The Quotes tab: every open quote (not lost, not yet a job), the latest
+ * touched first, with its amount when the role may see money and a chip
+ * for its status.
  */
 export function buildQuoteRows(
   quotes: QuoteRow[],
