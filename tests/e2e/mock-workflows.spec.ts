@@ -534,19 +534,35 @@ test('imports a dropped CSV and explains files it cannot use', async ({ page }) 
 
 // D24: "This week" on Timesheets starts on Sunday like Schedule and Money,
 // and its top bar shows the pinned location's weather, not a fixed line.
+// Since the December 2026 audit (flows-ops-m1) the screen reads every
+// pending punch once and cuts the week from that, so the Sunday start is
+// checked on what the week shows, not on a date sent to the server.
 test('Timesheets this week starts on Sunday and the top bar has no fixed weather text', async ({ context, page }, testInfo) => {
   test.skip(!testInfo.project.name.startsWith('desktop'), 'Desktop top bar')
   // Monday 16 November 2026, 10 am in Chicago.
   await page.clock.setFixedTime(new Date('2026-11-16T16:00:00Z'))
   const bodies: Record<string, unknown>[] = []
+  // Sunday 15 November at local midnight in Chicago is 06:00 UTC: one
+  // shift starts half an hour before it and one half an hour after.
+  const shift = (id: string, inAt: string, outAt: string) => ({
+    id, user_id: 'u-crew', user_name: 'Sam Crew', user_email: null, contact_id: null, contact_name: null,
+    punch_in_at: inAt, punch_out_at: outAt, minutes: 480, hourly_rate: 30, cost: 240, break_minutes: 0,
+    notes: null, flagged: false, flag_reason: null
+  })
+  const punches = [
+    shift('p-sat', '2026-11-15T05:30:00.000Z', '2026-11-15T13:30:00.000Z'),
+    shift('p-sun', '2026-11-15T06:30:00.000Z', '2026-11-15T14:30:00.000Z')
+  ]
   await context.route('**/api/org-timesheets-list', (route) => {
     bodies.push(route.request().postDataJSON())
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, caller_role: 'owner', org_id: 'org-1', punches: [] }) })
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, caller_role: 'owner', org_id: 'org-1', punches }) })
   })
-  await page.goto('/timesheets', { waitUntil: 'domcontentloaded' })
+  await page.goto('/timesheets?window=week', { waitUntil: 'domcontentloaded' })
   await expect.poll(() => bodies.length).toBeGreaterThan(0)
-  // Sunday 15 November at local midnight in Chicago is 06:00 UTC.
-  expect(bodies[0].from).toBe('2026-11-15T06:00:00.000Z')
+  const rows = page.locator('.fh-build-table__row.is-timesheet')
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('Sun, Nov 15')
+  await expect(rows).toContainText('12:30 am')
   await expect(page.locator('[data-build-screen="Timesheets"]')).toBeVisible()
   await expect(page.getByText('Weather not set', { exact: true })).toHaveCount(0)
 })

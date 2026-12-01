@@ -116,3 +116,73 @@ test.describe('craft-wide-m2: the row controls on a desktop and an iPad', () => 
     })
   }
 })
+
+// flows-ops-m1: on a Monday morning Timesheets opened on "This week" and
+// said nothing was waiting while last week's shifts sat behind "All pending".
+test.describe('flows-ops-m1: Timesheets opens on whatever is waiting', () => {
+  const LAST_WEEK = [
+    punch('tp-1', 'crew-luis', 'Luis Ortega', '2026-11-30T13:02:00Z', '2026-11-30T21:34:00Z'),
+    punch('tp-2', 'crew-jo', 'Jo Pruitt', '2026-11-30T13:10:00Z', '2026-11-30T21:30:00Z'),
+    punch('tp-3', 'crew-jo', 'Jo Pruitt', '2026-11-29T12:55:00Z', '2026-11-30T01:40:00Z', { flagged: true, flag_reason: 'Over 12 hours' }),
+    punch('tp-5', 'qa-user-1', 'Dana Whitfield', '2026-11-30T13:05:00Z', '2026-11-30T21:20:00Z', { is_self: true }),
+  ]
+
+  /** Answers as the real function does: only shifts inside the window it is sent. */
+  async function serveLikeTheServer(context: BrowserContext, punches: Punch[]) {
+    await context.route('**/api/org-timesheets-list', (route) => {
+      const body = (route.request().postDataJSON() || {}) as { from?: string; to?: string }
+      const inWindow = punches.filter((p) => (!body.from || p.punch_in_at >= body.from) && (!body.to || p.punch_in_at < body.to))
+      return route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ ok: true, caller_role: 'owner', org_id: 'org-1', punches: inWindow, rates_visible: true }),
+      })
+    })
+  }
+
+  test('last week\'s shifts show on first load on a Monday', async ({ context, page }) => {
+    // Monday 7 December 2026, 8:00 am Central.
+    await page.clock.setFixedTime(new Date('2026-12-07T14:00:00Z'))
+    await signIn(context)
+    await serveLikeTheServer(context, LAST_WEEK)
+    await page.goto('/timesheets')
+    await expect(page.locator(SHIFT_ROW)).toHaveCount(4, { timeout: 30_000 })
+    await expect(page.getByText(/4 punches waiting/)).toBeVisible()
+    await expect(page.getByText('No timesheets are waiting for approval.')).toHaveCount(0)
+  })
+
+  test('This week never reads as an all clear while older shifts wait', async ({ context, page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-07T14:00:00Z'))
+    await signIn(context)
+    await serveLikeTheServer(context, LAST_WEEK)
+    await page.goto('/timesheets')
+    await expect(page.locator(SHIFT_ROW)).toHaveCount(4, { timeout: 30_000 })
+    await page.getByRole('button', { name: 'This week' }).click()
+    await expect(page.locator(SHIFT_ROW)).toHaveCount(0)
+    await expect(page.getByText('No timesheets are waiting for approval.')).toHaveCount(0)
+    await expect(page.getByText('Nothing from this week. 4 older punches are waiting.')).toBeVisible()
+    // One tap back to them.
+    await page.getByRole('button', { name: 'Review all pending' }).click()
+    await expect(page.locator(SHIFT_ROW)).toHaveCount(4)
+  })
+
+  test('This week holds the shifts from Sunday on, and an empty queue says so', async ({ context, page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-07T14:00:00Z'))
+    await signIn(context)
+    // Saturday 5 December 11:30 pm and Sunday 6 December 0:30 am, Central.
+    const shifts = [
+      punch('tp-sat', 'crew-jo', 'Jo Pruitt', '2026-12-05T21:30:00Z', '2026-12-06T05:30:00Z'),
+      punch('tp-sun', 'crew-jo', 'Jo Pruitt', '2026-12-06T06:30:00Z', '2026-12-06T14:30:00Z'),
+    ]
+    await serveLikeTheServer(context, shifts)
+    await page.goto('/timesheets?window=week')
+    await expect(page.locator(SHIFT_ROW)).toHaveCount(1, { timeout: 30_000 })
+    await expect(page.locator(SHIFT_ROW)).toContainText('Sun, Dec 6')
+    await page.getByRole('button', { name: 'All pending' }).click()
+    await expect(page.locator(SHIFT_ROW)).toHaveCount(2)
+
+    await context.unroute('**/api/org-timesheets-list')
+    await serveLikeTheServer(context, [])
+    await page.reload()
+    await expect(page.getByText('No timesheets are waiting for approval.')).toBeVisible({ timeout: 30_000 })
+  })
+})

@@ -8,7 +8,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Bell, Check, CheckCheck, ChevronRight, CircleCheckBig, Search, AlertTriangle, Users } from 'lucide-react'
+import { Bell, Check, CheckCheck, ChevronRight, CircleCheckBig, Clock, Search, AlertTriangle, Users } from 'lucide-react'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import { orgPunchApprove, orgPunchFlag, orgTimesheetsList, type PendingPunch } from '../lib/orgApi.ts'
 import { recalcCost } from '../lib/stages.ts'
@@ -16,8 +16,7 @@ import { useAuth } from '../contexts/AuthContext.tsx'
 import { toastSuccess, toastError, toastInfo } from '../lib/toast.ts'
 import TopbarWeather from '../components/desktop/TopbarWeather.tsx'
 import { startOfWeek, SCHEDULE_WEEK_START } from '../lib/scheduleDates.ts'
-import { Button } from '../ui/index.ts'
-import { Button as FhButton } from '../components/fh'
+import { Button as FhButton, EmptyState } from '../components/fh'
 import PaletteKeyCap, { paletteShortcut } from '../components/desktop/PaletteKeyCap.tsx'
 import { plainError } from '../lib/serviceErrors.ts'
 import { timeOfDay } from '../lib/dates.ts'
@@ -61,26 +60,27 @@ export default function Timesheets() {
   // The punch whose flag reason is being typed on its row (no prompt box).
   const [flagDraft, setFlagDraft] = useState<{ id: string; reason: string } | null>(null)
   // Filter window in the URL (?window=) so it survives refresh and is
-  // shareable (UI audit #30). 'all' or 'thisWeek' (Sunday to now).
+  // shareable (UI audit #30). The screen opens on everything that is
+  // waiting: it used to open on this week, and on a Monday morning said
+  // nothing was waiting while last week's shifts sat behind the other
+  // choice (flows-ops-m1). ?window=week narrows to Sunday to now.
   const [searchParams, setSearchParams] = useSearchParams()
-  const windowMode: 'all' | 'thisWeek' = searchParams.get('window') === 'all' ? 'all' : 'thisWeek'
-  const setWindowMode = (next: 'all' | 'thisWeek') => {
+  const windowParam = searchParams.get('window')
+  const windowMode: 'all' | 'week' = windowParam === 'week' || windowParam === 'thisWeek' ? 'week' : 'all'
+  const setWindowMode = (next: 'all' | 'week') => {
     const sp = new URLSearchParams(searchParams)
-    if (next === 'thisWeek') sp.delete('window')
+    if (next === 'all') sp.delete('window')
     else sp.set('window', next)
     setSearchParams(sp, { replace: true })
   }
 
+  // One read holds every pending punch; "This week" is cut from it here,
+  // so the screen always knows what waits outside the week it shows.
   const load = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      const opts: { from?: string; to?: string } = {}
-      if (windowMode === 'thisWeek') {
-        // The same week as Schedule and Money, which start on Sunday.
-        opts.from = startOfWeek(new Date(), SCHEDULE_WEEK_START).toISOString()
-      }
-      const res = await orgTimesheetsList(opts)
+      const res = await orgTimesheetsList()
       setPunches(res.punches || [])
       setRatesVisible(res.rates_visible !== false)
     } catch {
@@ -89,7 +89,7 @@ export default function Timesheets() {
     } finally {
       setLoading(false)
     }
-  }, [windowMode])
+  }, [])
 
   // Reload when the workspace changes, not only when membership first loads.
   useEffect(() => { if (!memLoading) load() }, [memLoading, load, orgId])
@@ -101,10 +101,18 @@ export default function Timesheets() {
     [role],
   )
 
+  // The same week as Schedule and Money, which start on Sunday.
+  const shown = useMemo(() => {
+    if (windowMode === 'all') return punches
+    const weekStart = startOfWeek(new Date(), SCHEDULE_WEEK_START).getTime()
+    return punches.filter((p) => new Date(p.punch_in_at).getTime() >= weekStart)
+  }, [punches, windowMode])
+  const olderCount = punches.length - shown.length
+
   // Group by user for batch-approve.
   const groups = useMemo(() => {
     const map = new Map<string, { user_id: string; name: string; email: string | null; rows: PendingPunch[] }>()
-    for (const p of punches) {
+    for (const p of shown) {
       const key = p.user_id
       if (!map.has(key)) {
         map.set(key, {
@@ -117,7 +125,7 @@ export default function Timesheets() {
       map.get(key)!.rows.push(p)
     }
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name))
-  }, [punches])
+  }, [shown])
 
   // Refresh the cached job cost for the contacts behind these punch
   // ids, approval can stamp rates (repricing unrated hours) and
@@ -204,10 +212,10 @@ export default function Timesheets() {
   // counting them here made the approval screen disagree with job cost.
   // Zero-length punches (invalid) count as needing attention too, the
   // audit found 0:00 shifts sitting approvable with FLAGGED reading 0.
-  const unflagged = punches.filter((p) => !p.flagged && !p.invalid)
+  const unflagged = shown.filter((p) => !p.flagged && !p.invalid)
   const totalMinutes = unflagged.reduce((s, p) => s + p.minutes, 0)
   const totalCost    = unflagged.reduce((s, p) => s + (p.cost ?? 0), 0)
-  const flaggedCount = punches.filter((p) => p.flagged || p.invalid).length
+  const flaggedCount = shown.filter((p) => p.flagged || p.invalid).length
 
   // Role-gate the entire screen at first paint; backend re-checks anyway.
   if (!memLoading && !canApproveTimesheets) {
@@ -270,27 +278,29 @@ export default function Timesheets() {
             <div className="fh-build-view-toggle fh-build-view-toggle--inline">
               <button
                 type="button"
-                className={windowMode === 'thisWeek' ? 'is-active' : ''}
-                onClick={() => setWindowMode('thisWeek')}
-              >
-                This week
-              </button>
-              <button
-                type="button"
                 className={windowMode === 'all' ? 'is-active' : ''}
                 onClick={() => setWindowMode('all')}
               >
                 All pending
               </button>
+              <button
+                type="button"
+                className={windowMode === 'week' ? 'is-active' : ''}
+                onClick={() => setWindowMode('week')}
+              >
+                This week
+              </button>
             </div>
             {/* One line carries what four tiles used to: on a phone the
                 tiles pushed every shift below the first screen. */}
-            <p className="fh-ts-summary">
-              {punches.length} {punches.length === 1 ? 'punch' : 'punches'} waiting ·
-              {' '}{fmtMinutes(totalMinutes)} total
-              {ratesVisible && totalCost > 0 ? ` · ${fmtMoney(totalCost)}` : ''}
-              {flaggedCount > 0 ? ` · ${flaggedCount} flagged or invalid` : ''}
-            </p>
+            {shown.length > 0 && (
+              <p className="fh-ts-summary">
+                {shown.length} {shown.length === 1 ? 'punch' : 'punches'} waiting ·
+                {' '}{fmtMinutes(totalMinutes)} total
+                {ratesVisible && totalCost > 0 ? ` · ${fmtMoney(totalCost)}` : ''}
+                {flaggedCount > 0 ? ` · ${flaggedCount} flagged or invalid` : ''}
+              </p>
+            )}
           </div>
         </section>
 
@@ -306,14 +316,21 @@ export default function Timesheets() {
           <div className="fh-build-table__empty">Loading timesheets…</div>
         )}
 
-        {!loading && !error && groups.length === 0 && (
-          <div className="fh-build-table__empty fh-build-table__empty--action">
-            <CircleCheckBig size={20} aria-hidden="true" />
-            <span>No timesheets are waiting for approval.</span>
-            <Button type="button" variant="outline" leftIcon={Users} onClick={() => navigate('/crew')}>
-              Open crew
-            </Button>
-          </div>
+        {!loading && !error && groups.length === 0 && olderCount > 0 && (
+          // This week is clear, but that is not an all clear.
+          <EmptyState
+            icon={Clock}
+            title={`Nothing from this week. ${olderCount} older ${olderCount === 1 ? 'punch is' : 'punches are'} waiting.`}
+            action={<FhButton size="md" onClick={() => setWindowMode('all')}>Review all pending</FhButton>}
+          />
+        )}
+
+        {!loading && !error && groups.length === 0 && olderCount === 0 && (
+          <EmptyState
+            icon={CircleCheckBig}
+            title="No timesheets are waiting for approval."
+            action={<FhButton size="md" icon={Users} to="/crew">Open crew</FhButton>}
+          />
         )}
 
         {!loading && groups.map((g) => {
