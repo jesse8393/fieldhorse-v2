@@ -4,6 +4,10 @@
 // lead it came from when Quote this opened it (?lead=), in which case the
 // client, title and notes are filled and the lead is marked quoted once
 // the quote saves.
+//
+// A name that is not a client yet also gets an optional email and phone,
+// as New lead has, so the quote can be emailed or texted without a trip to
+// the client page first. A picked client shows neither: theirs are on file.
 
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -11,6 +15,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Field } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import ClientField, { fetchClientPick, resolveClientId, restoredClientValue, type ClientFieldValue } from '../../components/ClientField.tsx'
+import { isEmail, syncClientContact } from '../../lib/clients.ts'
 import CreateShell, { Choices, useDraft } from '../new/CreateShell.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
@@ -27,12 +32,15 @@ type Form = {
   requestId: string
   client: string
   clientId: string
+  /** For a name that is not a client yet. */
+  email: string
+  phone: string
   title: string
   jobType: string
   scope: string
 }
 
-const EMPTY: Form = { requestId: '', client: '', clientId: '', title: '', jobType: '', scope: '' }
+const EMPTY: Form = { requestId: '', client: '', clientId: '', email: '', phone: '', title: '', jobType: '', scope: '' }
 
 export default function QuoteNew() {
   const navigate = useNavigate()
@@ -57,6 +65,9 @@ export default function QuoteNew() {
   const [error, setError] = useState('')
   // A missing client is the client field's error, so the field says it (A11Y-08).
   const [clientError, setClientError] = useState('')
+  const [emailError, setEmailError] = useState('')
+  // A typed name that no client was picked for: it becomes a new client on save.
+  const newName = !client.picked && client.text.trim().length > 1
   // Quote this could not read the lead or its client: say so, with Retry,
   // instead of opening a blank quote as if there were nothing to fill (S23).
   const [prefillFailed, setPrefillFailed] = useState(false)
@@ -105,12 +116,17 @@ export default function QuoteNew() {
   async function save() {
     if (!user || savingRef.current) return
     if (!client.text.trim()) { setClientError('Enter a client.'); return }
+    const contact = newName ? { email: form.email.trim(), phone: form.phone.trim() } : { email: '', phone: '' }
+    if (contact.email && !isEmail(contact.email)) { setEmailError('Enter an email like name@example.com.'); return }
     savingRef.current = true
     setSaving(true)
     setError('')
     try {
-      const picked = await resolveClientId(client, { userId: user.id, orgId })
+      const picked = await resolveClientId(client, { userId: user.id, orgId }, contact)
       if (!picked) throw new Error('Enter a client.')
+      // The typed name may be a client already: what was typed still reaches
+      // them, and what they had is kept in their notes.
+      if (contact.email || contact.phone) await syncClientContact(picked.id, contact)
       const quote = await createQuote({
         id: quoteId,
         userId: user.id,
@@ -148,6 +164,12 @@ export default function QuoteNew() {
         />
       )}
       <ClientField userId={user?.id} value={client} onChange={onClient} error={clientError} autoFocus={!clientParam && !leadParam} />
+      {newName && (
+        <>
+          <Field label="Email" type="email" inputMode="email" autoComplete="off" autoCapitalize="none" spellCheck={false} value={form.email} error={emailError} onChange={(e) => { setEmailError(''); set('email', e.target.value) }} />
+          <Field label="Phone" type="tel" inputMode="tel" autoComplete="off" value={form.phone} onChange={(e) => set('phone', e.target.value)} />
+        </>
+      )}
       <Field label="Title" placeholder="Driveway replacement" value={form.title} onChange={(e) => set('title', e.target.value)} />
       <Choices label="Job type" options={JOB_TYPES} value={form.jobType} onChange={(v) => set('jobType', v)} />
       <Field label="Scope" multiline placeholder="What the price covers" value={form.scope} onChange={(e) => set('scope', e.target.value)} />

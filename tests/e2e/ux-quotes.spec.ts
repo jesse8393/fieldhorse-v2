@@ -156,6 +156,26 @@ async function world(context: BrowserContext, seed: Record<string, Row[]>, mode:
   return w
 }
 
+// Text the link hands the message to the phone's Messages app by opening an
+// sms: address. The test browser has no such app and takes no more taps
+// once the address is opened, so the test stands in for Messages, as
+// communication-history.spec.ts does: it keeps each address the page opens
+// and stays on the page, the way a phone comes back to the browser after.
+async function catchHandoffs(context: BrowserContext) {
+  await context.addInitScript(() => {
+    const handoffs: string[] = []
+    Object.assign(window, { __handoffs: handoffs })
+    const navigation = (window as unknown as { navigation?: EventTarget }).navigation
+    navigation?.addEventListener('navigate', (event) => {
+      const { destination } = event as Event & { destination: { url: string } }
+      if (!/^(sms|mailto|tel):/.test(destination.url)) return
+      handoffs.push(destination.url)
+      event.preventDefault()
+    })
+  })
+}
+const handoffs = (page: Page) => page.evaluate(() => (window as unknown as { __handoffs: string[] }).__handoffs)
+
 const isPhone = (info: TestInfo) => info.project.name.startsWith('mobile')
 
 /** The audit's phone: 390 by 844. */
@@ -368,5 +388,133 @@ test.describe('flows-sales-16: a change after the send is said on the quote', ()
     await expect(page.locator('.fhqt-page')).not.toContainText('Changed since it was sent')
     await expect(capsule(page).locator('.fhc-btn--primary')).toHaveCount(0)
     await expect(next(page)).toContainText('Sent today to dana@whitfield.example. Waiting on Dana.')
+  })
+})
+
+/* ------------------------------------------------------------------ */
+
+test.describe('flows-sales-5 and first-impression-7: a client with no email is not a dead end', () => {
+  const noEmail = () => ({ fh_quotes: [quote()], fh_clients: [client({ email: null })], fh_quote_items: ITEMS })
+
+  test('the email is asked for on the quote, saved to the client and the quote sends', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, noEmail())
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+
+    const email = next(page).getByLabel('Email for Dana')
+    await expect(email).toBeVisible()
+    await expect(email).toHaveAttribute('type', 'email')
+    // The old dead end: a sentence with nothing to tap, and a button that only copied.
+    await expect(page.getByRole('button', { name: 'Copy approval link' })).toHaveCount(0)
+    const gold = capsule(page).locator('.fhc-btn--primary')
+    await expect(gold).toHaveText('Send for approval')
+
+    // Nothing typed: the field says what it needs, and nothing is sent.
+    await gold.click()
+    await expect(next(page).getByText('Enter an email like name@example.com.')).toBeVisible()
+    expect(w.sends.length).toBe(0)
+
+    await email.fill('Dana@Whitfield.example')
+    await page.waitForTimeout(600)
+    await gold.click()
+    await expect.poll(() => w.sends.length, { timeout: 30_000 }).toBe(1)
+    expect(w.sends[0]).toMatchObject({ quote_id: 'q-1', recipient_email: 'dana@whitfield.example' })
+    const saved = writesTo(w, 'fh_clients', 'PATCH')
+    expect(saved.length).toBe(1)
+    expect(saved[0].body).toMatchObject({ email: 'dana@whitfield.example' })
+    expect(saved[0].url).toContain('id=eq.cl-dana')
+    // The address is on the client now, so the field is gone.
+    await expect(chip(page)).toHaveText('Sent')
+    await expect(next(page).getByLabel('Email for Dana')).toHaveCount(0)
+  })
+
+  test('with a phone on file, Text the link opens Messages with the customer link', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, noEmail())
+    await catchHandoffs(context)
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+
+    const text = next(page).getByRole('link', { name: 'Text the link' })
+    await expect(text).toBeVisible()
+    const href = (await text.getAttribute('href')) || ''
+    expect(href.startsWith('sms:6155550142?body=')).toBe(true)
+    const body = decodeURIComponent(href.split('?body=')[1])
+    const token = /\/p\/([A-Za-z0-9]+)/.exec(body)?.[1]
+    expect(token, body).toBeTruthy()
+    expect((await text.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+
+    // The link is made the way Copy a share link makes it, when it is tapped.
+    expect(writesTo(w, 'fh_public_links', 'POST').length).toBe(0)
+    await text.click()
+    await expect.poll(() => writesTo(w, 'fh_public_links', 'POST').length, { timeout: 30_000 }).toBe(1)
+    expect(writesTo(w, 'fh_public_links', 'POST')[0].body).toMatchObject({ quote_id: 'q-1', kind: 'proposal', token })
+    // Messages got Dana's number and the link that was just saved. Our servers send nothing.
+    await expect.poll(() => handoffs(page)).toEqual([href])
+    expect(w.sends.length).toBe(0)
+
+    // The app cannot know the text went out, so Mark as sent comes up beside it.
+    await expect(chip(page)).toHaveText('Draft')
+    const mark = next(page).getByRole('button', { name: 'Mark as sent' })
+    await expect(mark).toBeVisible()
+    await page.waitForTimeout(600)
+    await mark.click()
+    await expect.poll(() => writesTo(w, 'fh_quotes', 'PATCH').length, { timeout: 30_000 }).toBe(1)
+    expect(writesTo(w, 'fh_quotes', 'PATCH')[0].body).toMatchObject({ status: 'sent' })
+    await expect(chip(page)).toHaveText('Sent')
+  })
+
+  test('no phone on file: no Text the link', async ({ context, page }) => {
+    await world(context, { fh_quotes: [quote()], fh_clients: [client({ email: null, phone: null })], fh_quote_items: ITEMS })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    await expect(next(page).getByLabel('Email for Dana')).toBeVisible()
+    await expect(next(page).getByRole('link', { name: 'Text the link' })).toHaveCount(0)
+  })
+
+  test('New quote asks for the email and phone of a new name, and the quote sends without leaving it', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, { fh_quotes: [], fh_clients: [client()], fh_quote_items: [] })
+    await page.goto('/quotes/new', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const name = page.getByLabel('Client')
+    await expect(name).toBeVisible({ timeout: 30_000 })
+    // Nothing extra until a name is typed that is not a client yet.
+    await expect(page.getByLabel('Email')).toHaveCount(0)
+    await name.fill('Marcus Oyelaran')
+    await expect(page.getByLabel('Email')).toBeVisible()
+    await expect(page.getByLabel('Phone')).toBeVisible()
+    await page.getByLabel('Email').fill('marcus@oyelaran.example')
+    await page.getByLabel('Title').fill('Garage slab')
+
+    let taps = 0
+    await page.getByRole('button', { name: 'Save quote' }).click(); taps += 1
+    await expect(page).toHaveURL(/\/quotes\/[0-9a-f-]{36}/, { timeout: 30_000 })
+    const made = writesTo(w, 'fh_clients', 'POST')
+    expect(made.length).toBe(1)
+    expect(made[0].body).toMatchObject({ name: 'Marcus Oyelaran', email: 'marcus@oyelaran.example' })
+
+    const add = page.getByRole('form', { name: 'Add a line' })
+    await add.getByLabel('Description').fill('Pour and finish'); taps += 1
+    await add.getByLabel('Rate').fill('4200'); taps += 1
+    await add.getByRole('button', { name: 'Add line', exact: true }).click(); taps += 1
+    const gold = capsule(page).locator('.fhc-btn--primary')
+    await expect(gold).toHaveText('Send for approval')
+    await expect(next(page).getByLabel(/^Email for/)).toHaveCount(0)
+    await expect(gold).toBeEnabled()
+    await page.waitForTimeout(600)
+    await gold.click(); taps += 1
+    await expect.poll(() => w.sends.length, { timeout: 30_000 }).toBe(1)
+    expect(w.sends[0]).toMatchObject({ recipient_email: 'marcus@oyelaran.example' })
+    // From the New quote form to the email: five taps, where it took nine.
+    expect(taps).toBeLessThanOrEqual(5)
+  })
+
+  test('picking an existing client on New quote shows no extra fields', async ({ context, page }) => {
+    await world(context, { fh_quotes: [], fh_clients: [client()], fh_quote_items: [] })
+    await page.goto('/quotes/new?client=cl-dana', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.getByLabel('Client')).toHaveValue('Dana Whitfield', { timeout: 30_000 })
+    await expect(page.getByLabel('Email')).toHaveCount(0)
+    await expect(page.getByLabel('Phone')).toHaveCount(0)
   })
 })

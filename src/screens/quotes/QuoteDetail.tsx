@@ -192,8 +192,7 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
   const lineSaving = Boolean(lines.lineSaving)
   const next = useQuoteNextStep({
     quote, refresh, userId, runner, documentProfile,
-    lines: { rows: lines.effective, loading: items.loading, failed: linesFailed, canSend: live.canSend, lineSaving, switchSaving: lines.switchSaving },
-    onCopyLink: () => { void onShare() }
+    lines: { rows: lines.effective, loading: items.loading, failed: linesFailed, canSend: live.canSend, lineSaving, switchSaving: lines.switchSaving }
   })
   const { status, step, waiting, needsLines, recipientEmail, hasEmail, emailKnown, emailFailed, refreshLists } = next
   refreshListsRef.current = refreshLists
@@ -403,11 +402,6 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
         <span className="fhqt-client__number">{number}</span>
       </p>
       {status.sub && <p className="fhqt-sub">{status.sub}</p>}
-      {emailKnown && !hasEmail && !approved && (
-        <p className="fhqt-sub">
-          No email on file for {who}. Copy an approval link to text or paste. Copying keeps the current quote status.
-        </p>
-      )}
       {emailFailed && (
         <div className="fhqt-retry">
           <p className="fhqt-sub">Couldn't check the email for {who}. {next.sendLabel} waits until it can.</p>
@@ -499,7 +493,7 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
         <h2 className="fhqt-share__title" id="fhqt-share-title">Share or download</h2>
         <ul className="fhqt-rows" aria-label="Share or download">
           <Row as="li" title="Copy a share link" subline={needsLines ? linesLine : expired ? expiredLine : 'Makes a customer link. Copying does not change the quote status.'} next={chevron} disabled={waiting || needsLines || expired} onClick={onShare} />
-          {canMarkSent(quote.status) && !quote.job_id && <Row as="li" title="Mark as sent" subline="Use after you have shared the proposal with the customer." next={chevron} disabled={waiting || needsLines} onClick={next.onMarkSent} />}
+          {canMarkSent(quote.status) && !quote.job_id && !next.markInCapsule && <Row as="li" title="Mark as sent" subline="Use after you have shared the proposal with the customer." next={chevron} disabled={waiting || needsLines} onClick={next.onMarkSent} />}
           <Row as="li" title="Open the PDF" subline={needsLines ? linesLine : 'Builds the proposal and opens it in a new tab.'} next={chevron} disabled={waiting || needsLines} onClick={onOpenPdf} />
           <Row as="li" title="Download the PDF" subline={needsLines ? linesLine : 'Saves a copy to this device.'} next={chevron} disabled={waiting || needsLines} onClick={onDownload} />
           <Row as="li" title="Send for electronic signature" subline={esignLine} next={chevron} disabled={waiting || needsLines || expired || !hasEmail} onClick={onEsign} />

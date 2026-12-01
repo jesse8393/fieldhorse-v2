@@ -929,7 +929,8 @@ test.describe('The quote screen', () => {
     await signIn(context, {
       tables: {
         fh_clients: [{ id: 'cl-1', user_id: 'qa-user-1', name: 'Jeff Roy', phone: '555-0101', email: null }],
-        fh_quote_items: QUOTE_ITEMS
+        fh_quote_items: QUOTE_ITEMS,
+        fh_quotes: [DRAFT_QUOTE]
       }
     })
     await openQuote(page)

@@ -225,9 +225,13 @@ export async function sendQuoteForSignature(input: BuildInput): Promise<'sent' |
   return 'sent'
 }
 
-/** Mints the customer link for the quote and returns its URL. */
-export async function mintQuoteLink(quote: QuoteWithClient, userId: string): Promise<string> {
-  const link = await mintPublicLink({ quoteId: quote.id, contactId: legacyContactId(quote), userId, kind: 'proposal' })
+/**
+ * Mints the customer link for the quote and returns its URL. Text the link
+ * passes the token its sms: link already carries, so the link the customer
+ * is texted is the one saved here.
+ */
+export async function mintQuoteLink(quote: QuoteWithClient, userId: string, token?: string): Promise<string> {
+  const link = await mintPublicLink({ quoteId: quote.id, contactId: legacyContactId(quote), userId, kind: 'proposal', token })
   return link.url
 }
 

@@ -118,7 +118,9 @@ const lines = (page: Page) => page.getByRole('list', { name: 'Line items' })
 test.describe('the quote screen', () => {
   test('a quote opens with its lines and no sheet', async ({ context, page }) => {
     const noErrors = failOnPageErrors(page)
-    await signIn(context, { tables: { fh_quote_items: ITEMS } })
+    // The quote written out, so its send and its lines share one clock:
+    // lines saved after the send would read as changed since it was sent.
+    await signIn(context, { tables: { fh_quote_items: ITEMS, fh_quotes: [quoteRow()] } })
     await openQuote(page)
 
     // The client, the title and the status.
@@ -326,11 +328,13 @@ test.describe('the quote screen', () => {
     })
     await openQuote(page)
 
-    await expect(total(page).getByText('Copies a link')).toBeVisible()
+    // No email on file: the capsule asks for one (flows-sales-5), and the
+    // link is copied from Share or download.
+    await expect(total(page).getByLabel('Email for Jeff')).toBeVisible()
     await expect(page.locator('.fhqt-page').getByText(/No email on file/)).toBeVisible()
     const patches: object[] = []
     page.on('request', (r) => { if (r.method() === 'PATCH' && r.url().includes('/rest/v1/fh_quotes')) patches.push(r.postDataJSON()) })
-    await total(page).getByRole('button', { name: 'Copy approval link' }).click()
+    await page.getByRole('list', { name: 'Share or download' }).getByRole('button', { name: /^Copy a share link/ }).click()
     await expect.poll(() => calls.publicLinks, { timeout: 30_000 }).toBe(1)
     await expect(page.getByText(/Share link (copied|ready)/).first()).toBeVisible()
     expect(patches).toEqual([])
@@ -349,7 +353,8 @@ test.describe('the quote screen', () => {
     const client = { ...CLIENT, name: 'Elite pools', email: null }
     await signIn(context, {
       tables: {
-        fh_quotes: [quoteRow({ fh_clients: client })],
+        // A draft, whose capsule asks for the email that is not on file.
+        fh_quotes: [quoteRow({ status: 'draft', sent_at: null, fh_clients: client })],
         fh_clients: [clientRow({ name: 'Elite pools', email: null })],
         fh_quote_items: ITEMS
       }
