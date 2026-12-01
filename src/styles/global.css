@@ -5044,6 +5044,8 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
 }
 
 .fh-ts-held {
+  display: grid;
+  gap: 4px;
   color: var(--fh-ink-2);
   font-size: 14px;
   line-height: 1.4;
@@ -5094,6 +5096,14 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   }
 }
 
+/* Three words side by side on the narrowest phones: each keeps one line. */
+@media (max-width: 359px) {
+  .fh-ts-actions > .fhc-btn {
+    padding-inline: 4px;
+    font-size: 15px;
+  }
+}
+
 @media (min-width: 600px) {
   .fh-ts-group__who {
     flex: 1 1 200px;
@@ -5108,6 +5118,79 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
     flex: none;
     padding-inline: 16px;
   }
+}
+
+/* Edit times, /timesheets/:id/edit: what the times were beside what they
+   will be, each with its hours and cost. */
+.fh-tsedit-compare {
+  display: grid;
+  gap: 0;
+  margin: 0 0 16px;
+  border: 1px solid var(--fh-edge);
+  border-radius: 14px;
+  background: var(--fh-paper);
+}
+
+.fh-tsedit-compare > div {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+.fh-tsedit-compare > div + div {
+  border-top: 1px solid var(--fh-hairline);
+}
+
+.fh-tsedit-compare dt {
+  color: var(--fh-ink-3);
+  font-size: 14px;
+  line-height: 24px;
+}
+
+.fh-tsedit-compare dd {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0;
+  color: var(--fh-ink-2);
+  font-size: 16px;
+  line-height: 24px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fh-tsedit-compare dd > strong {
+  color: var(--fh-ink);
+  font-weight: 600;
+}
+
+.fh-tsedit-compare > .is-new dd {
+  color: var(--fh-ink);
+}
+
+.fh-tsedit-loading {
+  display: grid;
+  gap: 16px;
+}
+
+.fh-tsedit-notes {
+  margin-top: 8px;
+  color: var(--fh-ink-2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.fh-tsedit-notes > h2 {
+  margin: 0 0 4px;
+  color: var(--fh-ink-3);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.fh-tsedit-notes > p {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
 }
 
 /* The card's head is inset 16 px from 900 px; the rows line up with it. */
@@ -5125,7 +5208,7 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   }
   .fh-build-table__head.is-timesheet,
   .fh-build-table__row.is-timesheet {
-    grid-template-columns: 110px minmax(0, 1.2fr) 150px 64px 72px 100px 236px;
+    grid-template-columns: 110px minmax(0, 1.2fr) 150px 64px 72px 100px 372px;
   }
   .fh-build-table__head.is-timesheet {
     padding-inline: 16px;

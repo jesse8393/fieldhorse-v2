@@ -243,3 +243,29 @@ export function orgPunchFlag(
 }> {
   return callJson('/api/org-punch-flag', withOrg({ punch_ids: punchIds, flagged, flag_reason: flagReason }))
 }
+
+/**
+ * Correct the clock times of one pending punch (owner, admin or manager).
+ * The server keeps the old times, who changed them and the note in the
+ * punch's notes.
+ */
+export function orgPunchEdit(
+  punchId: string,
+  times: { punchInAt: string; punchOutAt: string; breakMinutes?: number; note?: string },
+): Promise<{
+  ok: true
+  /** False when the times sent were the ones already saved. */
+  changed: boolean
+  punch: { id: string; punch_in_at: string; punch_out_at: string; break_minutes: number; minutes: number; notes: string | null }
+}> {
+  let tz: string | undefined
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone } catch { tz = undefined }
+  return callJson('/api/org-punch-edit', withOrg({
+    punch_id: punchId,
+    punch_in_at: times.punchInAt,
+    punch_out_at: times.punchOutAt,
+    break_minutes: times.breakMinutes,
+    note: times.note,
+    tz,
+  }))
+}

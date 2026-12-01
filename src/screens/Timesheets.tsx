@@ -8,7 +8,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Bell, Check, CheckCheck, ChevronRight, CircleCheckBig, Clock, Search, AlertTriangle, Users } from 'lucide-react'
+import { Bell, Check, CheckCheck, ChevronRight, CircleCheckBig, Clock, Pencil, Search, AlertTriangle, Users } from 'lucide-react'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import { orgPunchApprove, orgPunchFlag, orgTimesheetsList, type PendingPunch } from '../lib/orgApi.ts'
 import { recalcCost } from '../lib/stages.ts'
@@ -161,7 +161,7 @@ export default function Timesheets() {
       if (invalidCount > 0) {
         toastInfo(
           invalidCount === 1 ? 'One punch has no worked time' : `${invalidCount} punches have no worked time`,
-          'They were not approved. Flag them so the clock times get fixed.',
+          'They were not approved. Edit the times to fix them.',
         )
       }
       // Optimistic: drop the approved rows.
@@ -391,10 +391,13 @@ export default function Timesheets() {
                 const held = r.flagged
                   ? `Flagged${r.flag_reason ? `: ${r.flag_reason}` : ''}`
                   : r.invalid
-                    ? 'Clock out is not after clock in, so this cannot be approved.'
+                    ? 'Clock out is not after clock in, so this cannot be approved. Edit the times to fix it.'
                     : needsOtherApprover(r)
                       ? 'Another owner, admin or manager has to approve your own hours.'
                       : null
+                // The last time an approver corrected this shift: who, when
+                // and what the times were, as org-punch-edit wrote it.
+                const changed = (r.notes || '').split('\n').reverse().find((line) => line.startsWith('Times changed by')) || null
                 return (
                 <Fragment key={r.id}>
                 {/* One row, two shapes (the Timesheets rules in global.css):
@@ -428,8 +431,20 @@ export default function Timesheets() {
                       <span className="fh-build-dot is-neutral">Pending</span>
                     )}
                   </span>
-                  {held && <span className="fh-ts-held">{held}</span>}
+                  {(held || changed) && (
+                    <span className="fh-ts-held">
+                      {held && <span>{held}</span>}
+                      {changed && <span>{changed}</span>}
+                    </span>
+                  )}
                   <span className="fh-ts-actions">
+                    {/* A wrong clock time is fixed on its own screen. An
+                        admin or manager cannot change their own hours. */}
+                    {!needsOtherApprover(r) && (
+                      <FhButton size="md" icon={Pencil} to={`/timesheets/${r.id}/edit`} state={{ punch: r }}>
+                        Edit times
+                      </FhButton>
+                    )}
                     <FhButton
                       size="md"
                       icon={AlertTriangle}

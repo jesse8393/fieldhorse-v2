@@ -99,3 +99,44 @@ describe('punchOut', () => {
     await expect(punchOut({ punchId: 'p1' })).rejects.toMatchObject({ message: 'Server error' })
   })
 })
+
+// Edit times (flows-ops-m2): the form's own checks, the same ones the
+// server makes in org-punch-edit, so a wrong time is caught as it is typed.
+describe('correcting a shift', async () => {
+  const { toLocalInput, fromLocalInput, shiftProblem, workedSpan } = await import('./timePunches.ts')
+  const at = (h: number, m = 0, day = 29) => new Date(2026, 10, day, h, m)
+  const NOW = new Date(2026, 11, 1, 9, 0)
+
+  it('round trips a time through the date and time field in local time', () => {
+    const local = toLocalInput(at(6, 55).toISOString())
+    expect(local).toBe('2026-11-29T06:55')
+    expect(fromLocalInput(local)?.getTime()).toBe(at(6, 55).getTime())
+    expect(toLocalInput('not a date')).toBe('')
+    expect(fromLocalInput('')).toBeNull()
+    expect(fromLocalInput('nonsense')).toBeNull()
+  })
+
+  it('counts worked minutes less the break', () => {
+    expect(workedSpan(at(6, 55), at(15, 30), 0)).toBe(515)
+    expect(workedSpan(at(6, 55), at(15, 30), 30)).toBe(485)
+    expect(workedSpan(at(15, 30), at(6, 55), 0)).toBe(0)
+  })
+
+  it('passes a normal day and a shift that crosses midnight', () => {
+    expect(shiftProblem(at(6, 55), at(15, 30), 30, NOW)).toBeNull()
+    expect(shiftProblem(at(22, 0), at(6, 0, 30), 0, NOW)).toBeNull()
+  })
+
+  it('names the field and says what is wrong in plain words', () => {
+    expect(shiftProblem(null, at(15, 30), 0, NOW)).toMatchObject({ field: 'in' })
+    expect(shiftProblem(at(6, 55), null, 0, NOW)).toMatchObject({ field: 'out' })
+    expect(shiftProblem(at(15, 30), at(6, 55), 0, NOW)).toEqual({ field: 'out', message: 'Clock out has to be after clock in.' })
+    expect(shiftProblem(at(6, 55), at(6, 55), 0, NOW)).toMatchObject({ field: 'out' })
+    expect(shiftProblem(at(6, 55, 28), at(15, 30), 0, NOW)).toEqual({ field: 'out', message: 'A shift can be at most 24 hours. Check the dates.' })
+    expect(shiftProblem(at(6, 0, 31), at(14, 0, 31), 0, NOW)).toEqual({ field: 'out', message: 'Clock out cannot be in the future.' })
+    expect(shiftProblem(at(6, 55), at(15, 30), 515, NOW)).toEqual({ field: 'break', message: 'The break has to be shorter than the shift.' })
+    expect(shiftProblem(at(6, 55), at(15, 30), -5, NOW)).toMatchObject({ field: 'break' })
+    expect(shiftProblem(at(6, 55), at(15, 30), 12.5, NOW)).toMatchObject({ field: 'break' })
+    expect(shiftProblem(at(6, 55), at(15, 30), Number.NaN, NOW)).toMatchObject({ field: 'break' })
+  })
+})

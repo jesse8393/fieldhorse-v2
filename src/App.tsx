@@ -27,6 +27,7 @@ const OrgInvite      = lazy(() => import('./screens/OrgInvite.tsx'))
 const Team           = lazy(() => import('./screens/Team.tsx'))
 const Crew           = lazy(() => import('./screens/Crew.tsx'))
 const Timesheets     = lazy(() => import('./screens/Timesheets.tsx'))
+const TimesheetEdit  = lazy(() => import('./screens/TimesheetEdit.tsx'))
 const Tasks          = lazy(() => import('./screens/Tasks.tsx'))
 const SubPortal      = lazy(() => import('./screens/SubPortal.tsx'))
 const Privacy        = lazy(() => import('./screens/Privacy.tsx'))
@@ -343,6 +344,7 @@ export default function App() {
           <Route path="/team/invite" element={<TeamInvite />} />
           <Route path="/crew" element={<Crew />} />
           <Route path="/timesheets" element={<Timesheets />} />
+          <Route path="/timesheets/:id/edit" element={<TimesheetEdit />} />
           <Route path="/tasks" element={<Tasks />} />
           <Route path="/sub-portal" element={<SubPortal />} />
           <Route path="/sub-portal/profile" element={<SubPortalProfile />} />

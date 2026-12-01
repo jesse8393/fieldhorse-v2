@@ -57,6 +57,7 @@ const SCREENS: Array<[RegExp, string]> = [
   [/^\/team\/invite$/, 'Invite a teammate'],
   [/^\/team$/, 'Team'],
   [/^\/crew$/, 'Crew'],
+  [/^\/timesheets\/[^/]+\/edit$/, 'Edit times'],
   [/^\/timesheets$/, 'Timesheets'],
   [/^\/tasks$/, 'Tasks'],
   [/^\/subs\/new$/, 'New sub'],

@@ -288,3 +288,126 @@ test('a11y-m5: the window switch says which choice is selected', async ({ contex
   await expect(all).toHaveAttribute('aria-pressed', 'false')
   await expect(group.locator('button[aria-pressed="true"]')).toHaveCount(1)
 })
+
+// flows-ops-m2: nothing on Timesheets could change a clock time, so a
+// forgotten clock out could only be paid as it stood or left flagged.
+test.describe('flows-ops-m2: a shift with the wrong hours can be corrected', () => {
+  /** A stand in for the list, edit and approve functions that keeps what was saved. */
+  async function serveStatefulTimesheets(context: BrowserContext, punches: Punch[]) {
+    const store = punches.map((p) => ({ ...p }))
+    const edits: Record<string, unknown>[] = []
+    const approvals: string[][] = []
+    const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
+    await context.route('**/api/org-timesheets-list', (route) => route.fulfill(json({ ok: true, caller_role: 'owner', org_id: 'org-1', punches: store, rates_visible: true })))
+    await context.route('**/api/org-punch-edit', (route) => {
+      const body = route.request().postDataJSON() as { punch_id: string; punch_in_at: string; punch_out_at: string; break_minutes?: number; note?: string }
+      edits.push(body)
+      const row = store.find((p) => p.id === body.punch_id)
+      if (!row) return route.fulfill(json({ error: 'not_found', message: 'That shift could not be found.' }, 404))
+      const breakMinutes = body.break_minutes ?? 0
+      const minutes = Math.round((Date.parse(body.punch_out_at) - Date.parse(body.punch_in_at)) / 60_000) - breakMinutes
+      Object.assign(row, {
+        punch_in_at: body.punch_in_at, punch_out_at: body.punch_out_at, break_minutes: breakMinutes, minutes,
+        cost: Number(((minutes / 60) * 28).toFixed(2)), invalid: minutes <= 0,
+        notes: `Times changed by Dana Whitfield on Dec 1, 2026. Was Sun, Nov 29, 6:55 am to 7:40 pm.${body.note ? ` Note: ${body.note}.` : ''}`,
+      })
+      return route.fulfill(json({ ok: true, changed: true, punch: { id: row.id, punch_in_at: row.punch_in_at, punch_out_at: row.punch_out_at, break_minutes: breakMinutes, minutes, notes: row.notes } }))
+    })
+    await context.route('**/api/org-punch-approve', (route) => {
+      const ids = (route.request().postDataJSON() as { punch_ids: string[] }).punch_ids
+      approvals.push(ids)
+      for (const id of ids) store.splice(store.findIndex((p) => p.id === id), 1)
+      return route.fulfill(json({ ok: true, approved_count: ids.length, approved_ids: ids }))
+    })
+    return { edits, approvals }
+  }
+
+  test('an approver fixes a forgotten clock out, sees the new hours and cost, then approves', async ({ context, page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-01T15:00:00Z'))
+    await signIn(context)
+    const { edits, approvals } = await serveStatefulTimesheets(context, [FLAGGED, PENDING])
+    await page.goto('/timesheets')
+    const row = page.locator(SHIFT_ROW, { hasText: '6:55 am' })
+    await expect(row).toContainText('12:45', { timeout: 30_000 })
+    await expect(row).toContainText('$357')
+    const edit = row.getByRole('link', { name: 'Edit times' })
+    const box = await edit.boundingBox()
+    expect(box!.height).toBeGreaterThanOrEqual(44)
+    expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+    await edit.click()
+
+    // A full screen with Back, not a pop up.
+    await expect(page).toHaveURL(/\/timesheets\/tp-3\/edit$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Edit times' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
+    await expect(page.locator('[role="dialog"], [aria-modal="true"]')).toHaveCount(0)
+
+    // What the times were stays on screen beside what they will be.
+    const compare = page.getByLabel('Times before and after')
+    await expect(compare).toContainText('Sun, Nov 29, 6:55 am to 7:40 pm')
+    await expect(compare).toContainText('12:45 · $357')
+    await page.getByLabel('Clock out').fill('2026-11-29T15:30')
+    await expect(compare).toContainText('Sun, Nov 29, 6:55 am to 7:40 pm')
+    await expect(compare).toContainText('Sun, Nov 29, 6:55 am to 3:30 pm')
+    await expect(compare).toContainText('8:35 · $240')
+    await page.getByLabel('Note', { exact: true }).fill('Forgot to clock out')
+    await page.getByRole('button', { name: 'Save times' }).click()
+
+    await expect(page).toHaveURL(/\/timesheets$/)
+    expect(edits).toHaveLength(1)
+    expect(edits[0]).toMatchObject({
+      punch_id: 'tp-3', punch_in_at: '2026-11-29T12:55:00.000Z', punch_out_at: '2026-11-29T21:30:00.000Z',
+      break_minutes: 0, note: 'Forgot to clock out', tz: 'America/Chicago',
+    })
+    const fixed = page.locator(SHIFT_ROW, { hasText: '6:55 am' })
+    await expect(fixed).toContainText('6:55 am to 3:30 pm')
+    await expect(fixed).toContainText('8:35')
+    await expect(fixed).toContainText('$240')
+    // The trail is on the row for the next person who looks.
+    await expect(fixed).toContainText('Times changed by Dana Whitfield on Dec 1, 2026. Was Sun, Nov 29, 6:55 am to 7:40 pm. Note: Forgot to clock out.')
+    await fixed.getByRole('button', { name: 'Approve punch' }).click()
+    await expect.poll(() => approvals).toEqual([['tp-3']])
+    await expect(page.locator(SHIFT_ROW, { hasText: '6:55 am' })).toHaveCount(0)
+  })
+
+  test('a wrong time is caught on its field and nothing is sent', async ({ context, page }, testInfo) => {
+    await page.clock.setFixedTime(new Date('2026-12-01T15:00:00Z'))
+    await signIn(context)
+    const { edits } = await serveStatefulTimesheets(context, [FLAGGED, PENDING])
+    if (isPhone(testInfo.project.name)) await page.setViewportSize({ width: 320, height: 568 })
+    // Opened straight from its address: the shift is read again.
+    await page.goto('/timesheets/tp-3/edit')
+    const clockOut = page.getByLabel('Clock out')
+    await expect(clockOut).toHaveValue('2026-11-29T19:40', { timeout: 30_000 })
+    await expect(page.getByLabel('Clock in')).toHaveValue('2026-11-29T06:55')
+    await nothingRunsOffTheSide(page, 'edit times')
+    for (const field of [page.getByLabel('Clock in'), clockOut, page.getByLabel('Break, in minutes'), page.getByLabel('Note', { exact: true })]) {
+      expect(await field.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16)
+      expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    }
+
+    await clockOut.fill('2026-11-29T05:00')
+    await page.getByRole('button', { name: 'Save times' }).click()
+    await expect(page.getByText('Clock out has to be after clock in.').first()).toBeVisible()
+    await expect(clockOut).toHaveAttribute('aria-invalid', 'true')
+    // Saving the times as they already are is refused too.
+    await clockOut.fill('2026-11-29T19:40')
+    await page.getByRole('button', { name: 'Save times' }).click()
+    await expect(page.getByText('Change a time or the break first.')).toBeVisible()
+    expect(edits).toEqual([])
+
+    // Back leaves the shift as it was.
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(page).toHaveURL(/\/timesheets$/)
+    await expect(page.locator(SHIFT_ROW, { hasText: '6:55 am' })).toContainText('12:45')
+  })
+
+  test('a shift that is no longer waiting says so and offers the way back', async ({ context, page }) => {
+    await signIn(context)
+    await serveStatefulTimesheets(context, [PENDING])
+    await page.goto('/timesheets/tp-gone/edit')
+    await expect(page.getByText(/not waiting for approval any more/)).toBeVisible({ timeout: 30_000 })
+    await page.getByRole('button', { name: 'Back to Timesheets' }).click()
+    await expect(page).toHaveURL(/\/timesheets$/)
+  })
+})
