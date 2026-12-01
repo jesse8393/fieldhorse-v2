@@ -8,8 +8,9 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { signIn } from './helpers/signIn.ts'
+import { nothingRunsOffTheSide } from './helpers/overflow.ts'
 import { installMock } from '../../scripts/qa-mock.mjs'
-import { SHELL_FEATURES, bootstrapScript, parseWebMessage, routeNavigation, shareContent, type NativeInfo } from '../../mobile/lib/shell.ts'
+import { SHELL_FEATURES, bootstrapScript, pageTextScale, parseWebMessage, routeNavigation, shareContent, type NativeInfo } from '../../mobile/lib/shell.ts'
 
 const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 FieldhorseApp/1.0.0'
 const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 15; Pixel 8 Build/AP3A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 FieldhorseApp/1.0.0'
@@ -465,6 +466,98 @@ test.describe('one loading sequence', () => {
     await expect(loader).not.toHaveCSS('background-color', ONYX)
     expect(await page.evaluate(() => document.documentElement.classList.contains('fh-native-boot'))).toBe(false)
     release()
+    await context.close()
+  })
+})
+
+test.describe('text size', () => {
+  // native-feel-14: every size in the app is in px and the shell pinned
+  // the WebView's zoom, so nothing followed the phone's text size.
+
+  /** The drawn height of every piece of text on the screen, in page order. */
+  const textHeights = (page: Page) => page.evaluate(() => {
+    const heights: number[] = []
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent?.trim()) continue
+      const parent = node.parentElement
+      if (!parent || parent.closest('.fhc-vh, [hidden], script, style, .fhs-dock__label')) continue
+      range.selectNodeContents(node)
+      const rect = range.getClientRects()[0]
+      if (rect && rect.width > 0 && rect.height > 0) heights.push(Math.round(rect.height * 10) / 10)
+    }
+    return heights
+  })
+
+  async function screen(browser: Browser, path: string, info: Partial<NativeInfo>) {
+    const context = await browser.newContext({ viewport: PHONE, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+    await signIn(context)
+    await context.route('https://api.open-meteo.com/**', (route) => route.abort())
+    await asTheApp(context, info)
+    const page = await context.newPage()
+    await page.clock.setFixedTime(new Date('2026-10-08T15:40:00Z'))
+    await open(page, path)
+    await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('#fh-main [aria-busy="true"]')).toHaveCount(0, { timeout: 20_000 })
+    await page.waitForTimeout(700)
+    return { context, page }
+  }
+
+  for (const path of ['/', '/jobs', '/jobs/c-job1', '/invoices/inv1']) {
+    test(`with the phone at 130 percent every piece of text on ${path} grows, and nothing leaves the screen`, async ({ browser }) => {
+      const usual = await screen(browser, path, {})
+      const before = await textHeights(usual.page)
+      await usual.context.close()
+
+      const { context, page } = await screen(browser, path, { textScale: pageTextScale('ios', 1.3) })
+      const after = await textHeights(page)
+      expect(after.length, 'the same pieces of text').toBe(before.length)
+      const grew = after.filter((height, i) => height >= before[i] * 1.25).length
+      expect(grew, `${grew} of ${before.length} pieces of text grew by a quarter or more`).toBe(before.length)
+
+      // Nothing is drawn past the side, and every dock tab is still on screen.
+      await nothingRunsOffTheSide(page, path)
+      const tabs = await page.locator('.fhs-dock a, .fhs-dock button').evaluateAll((els) => els.map((el) => {
+        const r = el.getBoundingClientRect()
+        return { left: r.left, right: r.right, width: r.width, height: r.height }
+      }))
+      expect(tabs.length).toBeGreaterThanOrEqual(5)
+      for (const tab of tabs) {
+        expect(tab.left).toBeGreaterThanOrEqual(0)
+        expect(tab.right).toBeLessThanOrEqual(PHONE.width)
+        expect(tab.height).toBeGreaterThanOrEqual(44)
+      }
+      await context.close()
+    })
+  }
+
+  test('a change of the setting while the app is open is followed, within 100 to 150 percent', async ({ browser }) => {
+    const { context, page } = await screen(browser, '/jobs', {})
+    const h1 = page.locator('#fh-main h1').first()
+    const height = () => h1.evaluate((el) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return range.getClientRects()[0].height
+    })
+    const usual = await height()
+    const say = (scale: number) => page.evaluate((value) => {
+      window.dispatchEvent(new CustomEvent('fieldhorse-native', { detail: { type: 'text:scale', scale: value } }))
+    }, scale)
+    await say(1.5)
+    await expect.poll(height).toBeGreaterThanOrEqual(usual * 1.45)
+    await say(3)
+    await page.waitForTimeout(300)
+    expect(await height()).toBeLessThanOrEqual(usual * 1.55)
+    await say(1)
+    await expect.poll(height).toBeLessThanOrEqual(usual * 1.02)
+    await context.close()
+  })
+
+  test('on Android the WebView zooms the text, so the page is told nothing and does not grow it twice', async ({ browser }) => {
+    const { context, page } = await screen(browser, '/jobs', { platform: 'android', textScale: pageTextScale('android', 1.3) })
+    expect(await page.evaluate(() => (window as any).FieldhorseNative.textScale)).toBeUndefined()
+    expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('text-size-adjust'))).toBe('')
     await context.close()
   })
 })

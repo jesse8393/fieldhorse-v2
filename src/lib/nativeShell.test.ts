@@ -174,6 +174,65 @@ describe('sharing a link through the app', () => {
   })
 })
 
+// The app follows the phone's text size. On an iPhone the app passes the
+// setting on and the page grows its own text; every size in the app is in
+// px, so the root font size alone would move nothing.
+describe('text size from the phone', () => {
+  function fakeRoot() {
+    const props = new Map<string, string>()
+    return {
+      props,
+      style: {
+        setProperty: (name: string, value: string) => { props.set(name, value) },
+        removeProperty: (name: string) => { props.delete(name) },
+      },
+    }
+  }
+
+  it('reads the scale the app passed, inside 100 to 150 percent', async () => {
+    fakeWindow({ platform: 'ios', version: '1.1.0', textScale: 1.3 })
+    expect((await load()).nativeTextScale()).toBe(1.3)
+    fakeWindow({ platform: 'ios', version: '1.1.0', textScale: 3.1 })
+    expect((await load()).nativeTextScale()).toBe(1.5)
+    fakeWindow({ platform: 'ios', version: '1.1.0', textScale: 0.8 })
+    expect((await load()).nativeTextScale()).toBe(1)
+  })
+
+  it('is the usual size when the app says nothing, or nothing usable, and in a browser', async () => {
+    fakeWindow({ platform: 'android', version: '1.1.0' })
+    expect((await load()).nativeTextScale()).toBe(1)
+    fakeWindow({ platform: 'ios', version: '1.1.0', textScale: 'big' })
+    expect((await load()).nativeTextScale()).toBe(1)
+    fakeWindow()
+    expect((await load()).nativeTextScale()).toBe(1)
+  })
+
+  it('grows the text alone, the way the phone setting does in a browser', async () => {
+    const shell = await load()
+    const root = fakeRoot()
+    shell.applyTextScale(1.3, root)
+    expect(root.props.get('-webkit-text-size-adjust')).toBe('130%')
+    expect(root.props.get('text-size-adjust')).toBe('130%')
+  })
+
+  it('goes back to the usual size when the setting does', async () => {
+    const shell = await load()
+    const root = fakeRoot()
+    shell.applyTextScale(1.5, root)
+    shell.applyTextScale(1, root)
+    expect([...root.props.keys()]).toEqual([])
+  })
+
+  it('keeps a change of setting inside the same limits', async () => {
+    const shell = await load()
+    const root = fakeRoot()
+    shell.applyTextScale(4, root)
+    expect(root.props.get('text-size-adjust')).toBe('150%')
+    shell.applyTextScale('huge', root)
+    expect([...root.props.keys()]).toEqual([])
+  })
+})
+
 describe('appPathFromNative', () => {
   it('accepts a path inside the app, and nothing that leaves it', async () => {
     const shell = await load()

@@ -1,6 +1,14 @@
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { appPathFromNative, isNativeShell, nativeCan, onNativeMessage, postToNative } from '../lib/nativeShell.ts'
+import {
+  appPathFromNative,
+  applyTextScale,
+  isNativeShell,
+  nativeCan,
+  nativeTextScale,
+  onNativeMessage,
+  postToNative,
+} from '../lib/nativeShell.ts'
 import { statusBarTone, type Tone } from '../lib/nativeChrome.ts'
 import NativePullToRefresh from './NativePullToRefresh.tsx'
 
@@ -16,6 +24,13 @@ import NativePullToRefresh from './NativePullToRefresh.tsx'
 // * The page says when its first real screen has painted, and the app
 //   keeps its splash up until then: one loading sequence, with no blank
 //   page and no second logo screen in between.
+// * The page's text follows the phone's text size on an iPhone (on
+//   Android the WebView zooms it).
+
+// What the app said before the page loaded is applied here, as this module
+// loads and before React draws anything, so no screen is drawn at the
+// usual size first and then jumps.
+if (isNativeShell()) applyTextScale(nativeTextScale())
 
 /** The screen that only says the app is loading (AppLoading in App.tsx). */
 const BOOT_SCREEN = '[data-fh-boot]'
@@ -104,6 +119,7 @@ function watchStatusBar(): () => void {
 export default function NativeNavigation() {
   const navigate = useNavigate()
   useEffect(() => onNativeMessage((message) => {
+    if (message.type === 'text:scale') applyTextScale(message.scale)
     if (message.type !== 'navigate') return
     const path = appPathFromNative(message.path)
     if (path) navigate(path)

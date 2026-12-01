@@ -13,11 +13,13 @@
 // * a tapped notification opens its record,
 // * a pull at the top that refreshes the data on screen: the page does it
 //   (the WebView's own pull would reload the whole app),
+// * text that follows the phone's text size (lib/shell.ts textZoomFor and
+//   pageTextScale),
 // * a No signal screen with Try again when the first load cannot reach the
 //   site, the hardware Back button on Android, and a reload if the system
 //   ends the page's process.
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, BackHandler, Linking, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, BackHandler, Linking, Platform, Pressable, Share, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { WebView, type WebViewMessageEvent, type WebViewNavigation } from 'react-native-webview'
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes'
 import * as Notifications from 'expo-notifications'
@@ -37,15 +39,16 @@ import {
   bootstrapScript,
   deliverScript,
   notificationPath,
+  pageTextScale,
   parseWebMessage,
   routeNavigation,
   shareContent,
   statusBarStyle,
+  textZoomFor,
 } from '../lib/shell'
 
 const PLATFORM = Platform.OS === 'android' ? 'android' : 'ios'
 const VERSION = Constants.expoConfig?.version ?? '1.0.0'
-const BOOTSTRAP = bootstrapScript({ platform: PLATFORM, version: VERSION, features: [...SHELL_FEATURES] })
 const INK = SPLASH_COLOR
 
 function openOutside(url: string) {
@@ -74,6 +77,23 @@ export default function Shell() {
   const send = useCallback((detail: unknown) => {
     web.current?.injectJavaScript(deliverScript(detail))
   }, [])
+
+  // The phone's text size. On Android the WebView zooms its own text; on
+  // an iPhone the page is told the scale and grows its text itself.
+  const { fontScale } = useWindowDimensions()
+  const textScale = pageTextScale(PLATFORM, fontScale)
+
+  // What the page is told before it loads. It is also what a later reload
+  // starts from, so it follows the phone's settings.
+  const bootstrap = useMemo(
+    () => bootstrapScript({ platform: PLATFORM, version: VERSION, features: [...SHELL_FEATURES], textScale }),
+    [textScale],
+  )
+
+  // A change of the setting while the app is open reaches the page at once.
+  useEffect(() => {
+    if (textScale !== undefined && loaded.current) send({ type: 'text:scale', scale: textScale })
+  }, [textScale, send])
 
   // One loading sequence: the splash stays until the page says its first
   // real screen has painted ('ready'), so there is no white page and no
@@ -196,7 +216,7 @@ export default function Shell() {
           containerStyle={styles.web}
           originWhitelist={['*']}
           applicationNameForUserAgent={`FieldhorseApp/${VERSION}`}
-          injectedJavaScriptBeforeContentLoaded={BOOTSTRAP}
+          injectedJavaScriptBeforeContentLoaded={bootstrap}
           onMessage={onMessage}
           onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
           onOpenWindow={(e) => openOutside(e.nativeEvent.targetUrl)}
@@ -221,7 +241,7 @@ export default function Shell() {
           mediaCapturePermissionGrantType="grantIfSameHostElsePrompt"
           allowFileAccess={false}
           setBuiltInZoomControls={false}
-          textZoom={100}
+          textZoom={textZoomFor(fontScale)}
           webviewDebuggingEnabled={__DEV__}
           startInLoadingState
           renderLoading={() => (

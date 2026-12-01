@@ -30,6 +30,7 @@ export type FromNative =
   | { type: 'push:status'; status: 'granted'; token: string; platform: 'ios' | 'android' }
   | { type: 'push:status'; status: 'denied' | 'unavailable' }
   | { type: 'navigate'; path: string }
+  | { type: 'text:scale'; scale: number }
 
 export type NativePushResult =
   | { status: 'granted'; token: string; platform: 'ios' | 'android' }
@@ -116,6 +117,42 @@ export async function saveFileNatively(filename: string, mimeType: string, blob:
     return postToNative({ type: 'file:save', filename, mimeType, base64: await toBase64(blob) })
   } catch {
     return false
+  }
+}
+
+// The phone's text size. The app passes the setting on an iPhone
+// (FieldhorseNative.textScale at start, a 'text:scale' message when it
+// changes) and the page grows its own text. On Android the WebView zooms
+// the text itself and the app passes nothing. The range is the one the
+// layouts were checked at.
+const TEXT_SCALE_MIN = 1
+const TEXT_SCALE_MAX = 1.5
+
+function clampTextScale(scale: unknown): number {
+  if (typeof scale !== 'number' || !Number.isFinite(scale)) return TEXT_SCALE_MIN
+  return Math.max(TEXT_SCALE_MIN, Math.min(TEXT_SCALE_MAX, scale))
+}
+
+/** The text scale the app asked for, 1 to 1.5. 1 when it asked for nothing, and in a plain browser. */
+export function nativeTextScale(): number {
+  if (!nativeShell()) return TEXT_SCALE_MIN
+  return clampTextScale((win()?.FieldhorseNative as { textScale?: unknown } | undefined)?.textScale)
+}
+
+type StyleRoot = { style: { setProperty: (name: string, value: string) => void; removeProperty: (name: string) => unknown } }
+
+/**
+ * Grows the page's text alone, as the phone's setting does in a browser:
+ * text-size-adjust on the root, so lengths stay put and every piece of
+ * text grows, whatever unit its size is written in. (Every size in the
+ * app is in px, so a larger root font size would move nothing.)
+ */
+export function applyTextScale(scale: unknown, root: StyleRoot | null = typeof document === 'undefined' ? null : document.documentElement): void {
+  if (!root) return
+  const clamped = clampTextScale(scale)
+  for (const property of ['-webkit-text-size-adjust', 'text-size-adjust']) {
+    if (clamped === TEXT_SCALE_MIN) root.style.removeProperty(property)
+    else root.style.setProperty(property, `${Math.round(clamped * 100)}%`)
   }
 }
 

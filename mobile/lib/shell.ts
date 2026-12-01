@@ -216,6 +216,40 @@ export type NativeInfo = {
   version: string
   /** See SHELL_FEATURES. */
   features?: string[]
+  /** See pageTextScale. */
+  textScale?: number
+}
+
+/**
+ * The phone's text size setting, kept inside the range the web app's
+ * layouts were checked at (100 to 150 percent). A phone set to smaller
+ * text keeps the designed size: the smallest labels are 12 px already.
+ */
+export const TEXT_SCALE_MIN = 1
+export const TEXT_SCALE_MAX = 1.5
+
+function clampTextScale(fontScale: unknown): number {
+  if (typeof fontScale !== 'number' || !Number.isFinite(fontScale)) return TEXT_SCALE_MIN
+  return Math.round(Math.max(TEXT_SCALE_MIN, Math.min(TEXT_SCALE_MAX, fontScale)) * 100) / 100
+}
+
+/**
+ * The Android WebView's text zoom, in percent, for the phone's font scale.
+ * Every size in the web app is in px, so the WebView's zoom is what makes
+ * its text follow the phone's setting; it was pinned at 100.
+ */
+export function textZoomFor(fontScale: unknown): number {
+  return Math.round(clampTextScale(fontScale) * 100)
+}
+
+/**
+ * The text scale the page is told, at start and when the setting changes.
+ * An iPhone's WebView has no text zoom, so the page grows its own text
+ * (src/lib/nativeShell.ts applyTextScale). On Android the WebView has
+ * already zoomed it, so the page is told nothing and does not grow it twice.
+ */
+export function pageTextScale(platform: 'ios' | 'android', fontScale: unknown): number | undefined {
+  return platform === 'ios' ? clampTextScale(fontScale) : undefined
 }
 
 /** The splash screen's colour (app.json), and the shell's own background. */

@@ -7,11 +7,13 @@ import {
   bootstrapScript,
   deliverScript,
   notificationPath,
+  pageTextScale,
   parseWebMessage,
   routeNavigation,
   safeFileName,
   shareContent,
   statusBarStyle,
+  textZoomFor,
 } from './shell'
 
 // The phone app shows the live web app in a WebView and adds the native
@@ -260,6 +262,45 @@ describe('the splash waits for the first real screen', () => {
     const win: Record<string, unknown> = {}
     new Function('window', 'document', bootstrapScript({ platform: 'ios', version: '1.1.0' }))(win, { get documentElement() { throw new Error('no') } })
     expect(win.FieldhorseNative).toEqual({ platform: 'ios', version: '1.1.0' })
+  })
+})
+
+// The app follows the phone's text size. Every size in the web app is in
+// px, so nothing grew with the phone's setting, and the WebView's own
+// zoom was pinned at 100 percent.
+describe('text size', () => {
+  it('zooms the text in the Android WebView by the phone setting', () => {
+    expect(textZoomFor(1)).toBe(100)
+    expect(textZoomFor(1.15)).toBe(115)
+    expect(textZoomFor(1.3)).toBe(130)
+  })
+
+  it('stays inside the sizes the layouts were checked at: 100 to 150 percent', () => {
+    expect(textZoomFor(0.85)).toBe(100)
+    expect(textZoomFor(2)).toBe(150)
+    expect(textZoomFor(3.1)).toBe(150)
+  })
+
+  it('reads a setting it cannot use as the usual size', () => {
+    expect(textZoomFor(Number.NaN)).toBe(100)
+    expect(textZoomFor(undefined)).toBe(100)
+    expect(textZoomFor(0)).toBe(100)
+  })
+
+  it('tells the page the scale on an iPhone, where the page grows its own text', () => {
+    expect(pageTextScale('ios', 1.235)).toBe(1.24)
+    expect(pageTextScale('ios', 3.1)).toBe(1.5)
+    expect(pageTextScale('ios', 0.82)).toBe(1)
+  })
+
+  it('tells the page nothing on Android, where the WebView already zoomed the text', () => {
+    expect(pageTextScale('android', 1.3)).toBeUndefined()
+  })
+
+  it('hands the scale to the page before it loads', () => {
+    const win: Record<string, unknown> = {}
+    new Function('window', bootstrapScript({ platform: 'ios', version: '1.1.0', textScale: pageTextScale('ios', 1.3) }))(win)
+    expect(win.FieldhorseNative).toEqual({ platform: 'ios', version: '1.1.0', textScale: 1.3 })
   })
 })
 
