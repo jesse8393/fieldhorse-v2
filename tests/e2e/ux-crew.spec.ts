@@ -537,3 +537,45 @@ test.describe('craft-wide-7: Team keeps each member\'s controls in the member\'s
     })
   }
 })
+
+// states-15 (Team): the list moved 54 px under the finger each time the
+// roster landed.
+test('states-15: nothing on Team moves when the roster lands', async ({ context, page }, testInfo) => {
+  test.skip(!isPhone(testInfo.project.name), 'measured on a phone')
+  await signIn(context)
+  const delay = { ms: 0 }
+  await serveTeam(context, delay)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await context.addInitScript(() => {
+    const cls = { total: 0, moved: [] as string[] }
+    ;(window as unknown as { __cls: typeof cls }).__cls = cls
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries() as Array<PerformanceEntry & { value: number; hadRecentInput: boolean; sources?: Array<{ node: Node | null; previousRect: DOMRectReadOnly; currentRect: DOMRectReadOnly }> }>) {
+        if (entry.hadRecentInput) continue
+        cls.total += entry.value
+        for (const source of entry.sources || []) {
+          const node = source.node as Element | null
+          cls.moved.push(`${node && node.nodeType === 1 ? `${node.tagName.toLowerCase()}.${String(node.className).slice(0, 50)}` : 'text'} ${Math.round(source.previousRect.y)} to ${Math.round(source.currentRect.y)}`)
+        }
+      }
+    }).observe({ type: 'layout-shift', buffered: true })
+  })
+  await page.goto('/')
+  await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+  await page.waitForLoadState('networkidle')
+  // Every roster read from here takes a second and a half.
+  delay.ms = 1500
+  const openTeam = async () => {
+    await page.evaluate(() => { const cls = (window as unknown as { __cls: { total: number; moved: string[] } }).__cls; cls.total = 0; cls.moved = [] })
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: '/team' } })))
+    await expect(page.locator(MEMBER_ROW)).toHaveCount(3, { timeout: 30_000 })
+    await page.waitForTimeout(800)
+    return page.evaluate(() => (window as unknown as { __cls: { total: number; moved: string[] } }).__cls)
+  }
+  const first = await openTeam()
+  expect(first.total, `first open moved: ${first.moved.join('; ')}`).toBeLessThan(0.1)
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: '/' } })))
+  await page.waitForTimeout(600)
+  const second = await openTeam()
+  expect(second.total, `second open moved: ${second.moved.join('; ')}`).toBeLessThan(0.1)
+})

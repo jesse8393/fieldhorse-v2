@@ -4994,6 +4994,12 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   background: var(--v3-danger-soft);
 }
 
+/* Loading: each placeholder is as tall as a member card. */
+.fh-team-loading > .fhc-skel-row {
+  min-height: 114px;
+  padding: 16px 0;
+}
+
 @media (min-width: 900px) {
   .fh-build-table__row.is-team {
     padding-inline: 16px;
@@ -5055,6 +5061,13 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   }
   .fh-build-table__row.is-team.is-removing > .fh-team-remove > button {
     padding: 0 8px;
+  }
+  .fh-team-loading {
+    padding-inline: 16px;
+  }
+  .fh-team-loading > .fhc-skel-row {
+    min-height: 60px;
+    padding: 12px 0;
   }
 }
 

@@ -20,6 +20,7 @@ import { ORG_ROLES } from '../lib/permissions.ts'
 import { toastSuccess, toastError } from '../lib/toast.ts'
 import MiniMetric from '../components/MiniMetric.tsx'
 import { useSecondTap } from '../lib/secondTap.ts'
+import { SkeletonRows } from '../components/fh'
 import { Eyebrow } from '../components/v3'
 import PaletteKeyCap, { paletteShortcut } from '../components/desktop/PaletteKeyCap.tsx'
 import { teamLoadError, plainError } from '../lib/serviceErrors.ts'
@@ -40,6 +41,19 @@ function fmtExpires(iso: string | null): string {
   if (days === 0) return 'today'
   if (days === 1) return 'tomorrow'
   return `${days}d`
+}
+
+// How many members the roster held the last time it loaded, per workspace,
+// to size the loading placeholder. Three when nothing is remembered.
+const COUNT_KEY = 'fh:team:count:'
+function lastCount(orgId: string | null | undefined): number {
+  try {
+    const n = Number(window.localStorage.getItem(COUNT_KEY + (orgId || '')))
+    return Number.isInteger(n) && n > 0 ? Math.min(n, 12) : 3
+  } catch { return 3 }
+}
+function rememberCount(orgId: string | null | undefined, count: number) {
+  try { window.localStorage.setItem(COUNT_KEY + (orgId || ''), String(count)) } catch { /* private mode */ }
 }
 
 export default function Team() {
@@ -69,6 +83,7 @@ export default function Team() {
       if (request !== requestId.current) return
       if (orgId && res.org_id !== orgId) throw new Error('workspace_mismatch')
       setMembers(res.members || [])
+      rememberCount(orgId, (res.members || []).length)
       setInvites(res.invites || [])
       setReadOnly(Boolean(res.read_only))
       setInvitesAvailable(res.invites_available !== false)
@@ -137,7 +152,10 @@ export default function Team() {
             <p style={{ fontSize: 16, fontWeight: 700, color: 'var(--v3-text)', margin: '8px 0 4px', textTransform: 'capitalize' }}>
               {role || 'No membership'}
             </p>
-            {canInviteMembers && !readOnly && !error && !loading && (
+            {/* Shown as soon as the role is known, not when the roster
+                lands: appearing late, it pushed the whole list down 54 px
+                under the finger on every open (states-15). */}
+            {canInviteMembers && !readOnly && !error && (
               <button
                 type="button"
                 className="fh-build-primary-btn"
@@ -153,7 +171,7 @@ export default function Team() {
             <MiniMetric label="Active members" value={count(activeCount)} accent />
             <MiniMetric label="Owners + admins" value={count(ownerCount + members.filter((m) => m.role === 'admin').length)} />
             <MiniMetric label="Foremen + crew" value={count(fieldCount)} />
-            <MiniMetric label="Pending invites" value={invitesAvailable ? count(invites.length) : <span style={{ fontSize: 16 }}>Unavailable</span>} tone={!loading && !error && invites.length > 0 ? 'warn' : undefined} />
+            <MiniMetric label="Pending invites" value={loading || invitesAvailable ? count(invites.length) : <span style={{ fontSize: 16 }}>Unavailable</span>} tone={!loading && !error && invites.length > 0 ? 'warn' : undefined} />
           </div>
         </section>
 
@@ -187,9 +205,10 @@ export default function Team() {
               <span />
             </div>
 
-            {loading && (
-              <div className="fh-build-table__empty">Loading team…</div>
-            )}
+            {/* As many placeholder rows as the roster held last time, each
+                the height of a member row, so what sits under the list
+                does not move when the names land (states-15). */}
+            {loading && <SkeletonRows rows={lastCount(orgId)} label="Loading team" className="fh-team-loading" />}
             {!loading && error && (
               <div className="fh-build-table__empty">Roster unavailable. Team membership could not be checked.</div>
             )}
