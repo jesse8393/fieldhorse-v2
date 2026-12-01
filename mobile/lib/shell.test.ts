@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  CLEAR_BOOT_PAINT,
   SHELL_FEATURES,
   SPLASH_AFTER_LOAD_MS,
   SPLASH_GUARD_MS,
@@ -264,6 +265,20 @@ describe('the splash waits for the first real screen', () => {
     expect(p.timers[0].ms).toBeGreaterThanOrEqual(SPLASH_GUARD_MS)
     p.timers[0].fn()
     expect(p.classes.has('fh-native-boot')).toBe(false)
+  })
+
+  // An older web build never says ready and never takes the colour off.
+  // When the splash leaves on one of its nets, the app takes it off itself,
+  // so that page is not left dark behind its own dark text.
+  it('takes the colour away when the splash leaves without the page having spoken', () => {
+    const p = page()
+    p.run(bootstrapScript({ platform: 'ios', version: '1.1.0' }))
+    expect(p.classes.has('fh-native-boot')).toBe(true)
+    p.run(CLEAR_BOOT_PAINT)
+    expect(p.classes.has('fh-native-boot')).toBe(false)
+    // And it is harmless on a page that has no root yet.
+    const empty = page(false)
+    expect(() => empty.run(CLEAR_BOOT_PAINT)).not.toThrow()
   })
 
   it('still announces the app when the page will not let it paint', () => {

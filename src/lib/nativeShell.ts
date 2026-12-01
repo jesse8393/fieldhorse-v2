@@ -2,17 +2,22 @@
 //
 // The app (mobile/, a WebView shell) shows this same web app and adds what
 // a browser tab cannot do well: Apple and Google push notifications, the
-// share sheet for PDFs and exports, and the system's own camera and photo
-// prompts. Before the page loads it sets window.FieldhorseNative to
-// { platform, version } and, from the second release on, the list of
-// what it can do (features); messages go to it through
-// window.ReactNativeWebView.postMessage, and it answers with a
-// 'fieldhorse-native' window event whose detail is the message.
+// share sheet for PDFs, exports and customer links, a status bar that
+// suits the page, and the system's own camera and photo prompts.
+//
+// Before the page loads the app sets window.FieldhorseNative:
+//   platform, version   always
+//   features            what it can do beyond the first release
+//   textScale           the phone's text size, on an iPhone
+//   insets              the status bar and system buttons, on Android
+// Messages go to it through window.ReactNativeWebView.postMessage (ToNative
+// below), and it answers with a 'fieldhorse-native' window event whose
+// detail is the message (FromNative below).
 //
 // The web app ships on its own schedule, so a page can meet an app older
 // than it is. Anything the first release could not do is asked for only
 // when the app lists it (nativeCan), and the page keeps its browser
-// behaviour otherwise.
+// behaviour otherwise. Messages an older app does not know it ignores.
 //
 // In a plain browser every helper here does nothing and says so.
 

@@ -31,6 +31,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { registerForPush } from '../lib/nativePush'
 import { saveAndShare } from '../lib/saveFile'
 import {
+  CLEAR_BOOT_PAINT,
   SHELL_FEATURES,
   SPLASH_AFTER_LOAD_MS,
   SPLASH_COLOR,
@@ -115,6 +116,8 @@ export default function Shell() {
   const hideSplash = useCallback(() => {
     if (lateSplash.current) clearTimeout(lateSplash.current)
     lateSplash.current = null
+    // The splash colour painted behind the page has done its job.
+    web.current?.injectJavaScript(CLEAR_BOOT_PAINT)
     void SplashScreen.hideAsync().catch(() => {})
   }, [])
 

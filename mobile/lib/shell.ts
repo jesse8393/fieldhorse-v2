@@ -1,9 +1,11 @@
 // mobile/lib/shell.ts
 //
 // The phone app is the web app in a WebView, plus what a browser tab cannot
-// do well: Apple and Google push, the share sheet for PDFs and exports, the
-// in-app browser for other sites, and the phone, mail and maps apps for
-// their links. The page and the app talk through window.FieldhorseNative,
+// do well: Apple and Google push, the share sheet for PDFs, exports and
+// customer links, the in-app browser for other sites, the phone, mail and
+// maps apps for their links, a status bar that suits the page, one loading
+// sequence, and text and system bars that follow the phone. The page and
+// the app talk through window.FieldhorseNative,
 // window.ReactNativeWebView.postMessage and a 'fieldhorse-native' window
 // event (src/lib/nativeShell.ts is the page's half).
 //
@@ -305,6 +307,14 @@ export const SPLASH_GUARD_MS = 8000
 // page takes the class off when it says ready; it comes off by itself
 // after the guard, for a document that is not the app.
 const BOOT_PAINT = `try{(function(){var d=document;function paint(){var r=d.documentElement;if(!r)return false;if(r.classList.contains('fh-native-boot'))return true;r.classList.add('fh-native-boot');var s=d.createElement('style');s.id='fh-native-boot';s.textContent='html.fh-native-boot,html.fh-native-boot body{background:${SPLASH_COLOR} !important}';r.appendChild(s);return true}if(!paint())new MutationObserver(function(_,o){if(paint())o.disconnect()}).observe(d,{childList:true});setTimeout(function(){if(d.documentElement)d.documentElement.classList.remove('fh-native-boot')},${SPLASH_GUARD_MS + 2000})})()}catch(e){}`
+
+/**
+ * Takes the splash colour off the page. The app runs it whenever the
+ * splash leaves: a page that said ready has done this already, and an
+ * older web build, which never does, is not left dark behind its own
+ * dark text.
+ */
+export const CLEAR_BOOT_PAINT = `try{document.documentElement.classList.remove('fh-native-boot')}catch(e){}; true;`
 
 /** Runs before the page loads: tells it that it is inside the app. */
 export function bootstrapScript(info: NativeInfo): string {
