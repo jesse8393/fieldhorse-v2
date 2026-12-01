@@ -422,7 +422,14 @@
 
 /* ---- The bottom onyx capsule: approve, ask, approved, pay ---- */
 
+/* The capsule sits in the quote's own column on a laptop or an iPad, its
+   fields and buttons under the lines above them, never the whole window
+   wide. On a phone the 12 px side padding is all that shows. */
 .fhp-dock {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--fhp-col) + 24px);
+  margin: 0 auto;
   padding: 28px 12px 0;
 }
 
