@@ -348,7 +348,7 @@ export function tomorrowLine(tomorrow: HomeTodayOnSite[], forecast?: unknown): s
 
 /* ---------------- Needs an answer ---------------- */
 
-export type AnswerAction = 'Remind' | 'Nudge' | 'Reply' | 'Schedule' | 'Close job' | 'Add phone' | 'Invoice'
+export type AnswerAction = 'Remind' | 'Remind again' | 'Nudge' | 'Reply' | 'Schedule' | 'Close job' | 'Add phone' | 'Invoice'
 export type AnswerDot = 'danger' | 'neutral' | 'info'
 export type AnswerCopy = { title: string; subline: string; actionLabel: AnswerAction; dot: AnswerDot }
 
@@ -399,7 +399,12 @@ export function answerCopy(action: HomeNextAction, now: Date): AnswerCopy {
     case 'inv-overdue': {
       const due = new Date(parse(action.dueIso))
       const dueOn = Number.isNaN(due.getTime()) ? null : `due ${due.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
-      return { title: `${name} invoice is ${days} overdue`, subline: sentence([money, dueOn]), actionLabel: 'Remind', dot }
+      // The debt stays on the list after a reminder; the row says when it
+      // went, so the owner can tell who was already chased (flows-ops-11).
+      const sent = action.remindedIso ? new Date(parse(action.remindedIso)) : null
+      const reminded = !sent || Number.isNaN(sent.getTime()) ? null
+        : `reminded ${sent.toDateString() === now.toDateString() ? 'today' : sent.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
+      return { title: `${name} invoice is ${days} overdue`, subline: sentence([money, dueOn, reminded]), actionLabel: reminded ? 'Remind again' : 'Remind', dot }
     }
     case 'invoice':
       return { title: `${name} is ready to bill`, subline: sentence([money && `${money} contract balance`, 'work is done']), actionLabel: 'Invoice', dot }

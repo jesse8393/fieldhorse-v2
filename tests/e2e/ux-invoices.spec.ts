@@ -665,6 +665,14 @@ test.describe('flows-ops-11: a reminder leaves a mark', () => {
     await expect(page.locator('.fh-draws-row').filter({ hasText: 'Mobilization and materials' }).getByText('Reminded Dec 1', { exact: true })).toBeVisible({ timeout: 30_000 })
     await page.goto('/invoices', { waitUntil: 'domcontentloaded' })
     await expect(page.getByRole('region', { name: 'Overdue' }).getByText(/reminded Dec 1/).first()).toBeVisible({ timeout: 30_000 })
+
+    // Today keeps the debt on its list, says it was reminded, and offers Remind again.
+    await page.goto('/', { waitUntil: 'domcontentloaded' })
+    await expect(page.getByText('Oak Hollow Community Church invoice is 4 days overdue')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText('$13,860.00, due Nov 27, reminded today', { exact: true })).toBeVisible()
+    const again = page.getByRole('link', { name: /^Remind again, Oak Hollow Community Church/ })
+    await expect(again).toHaveAttribute('href', '/invoices/inv-oak-1/remind')
+    expect((await again.boundingBox())!.height).toBeGreaterThanOrEqual(36)
   })
 
   test('an invoice reminded last week says which day', async ({ context, page }, testInfo) => {
