@@ -103,6 +103,9 @@
 
 /* The list, and its loading shape: rows the size of a visit row. */
 .fhev-list { padding: 4px var(--fh-gutter) 24px; }
+/* Month: a 12 px edge, so seven columns clear 44 px on a 360 px phone. */
+.fhev-list--month { padding-left: 12px; padding-right: 12px; }
+.fhev-list--month .fh-data-error { margin-bottom: 8px; }
 .fhev-none { margin: 0; padding: 24px 0; text-align: center; font-family: var(--fh-font-body); font-size: 14px; line-height: 20px; color: var(--fh-ink-2); }
 .fhev-none strong { color: var(--fh-ink); }
 .fhev-skel__row { display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: 12px; min-height: 64px; padding: 12px 0; }

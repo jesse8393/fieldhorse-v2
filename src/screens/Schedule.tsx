@@ -346,8 +346,10 @@ export default function Schedule() {
 
       {/* One week of dates, Sunday first; selecting a date opens its
           daily agenda. Every cell keeps the same height whether or not
-          the forecast has arrived. */}
-      <motion.div variants={item}>
+          the forecast has arrived. Month view has the whole month under
+          the controls instead, so the week is not drawn twice
+          (craft-phone-m2). */}
+      {view !== 'month' && <motion.div variants={item}>
         <div ref={weekStripRef} className="dispatch-strip fhev-week-strip" aria-label="Selected calendar week">
           {Array.from({ length: 7 }, (_, i) => {
             const today = startOfDay(new Date())
@@ -377,7 +379,7 @@ export default function Schedule() {
             )
           })}
         </div>
-      </motion.div>
+      </motion.div>}
 
       {/* One row of controls: the view, and moving through the calendar. */}
       <motion.div variants={item} className="fhev-view-controls">
@@ -425,8 +427,8 @@ export default function Schedule() {
       {/* The list. A sideways swipe past 60 px moves one day, week or
           month, as calendar apps do; scrolling up and down still works. */}
       <SwipeShell onShift={shift}>
-        <motion.div variants={item} className="fhev-list">
-          {loading && events == null && !eventsWaitingForSignal && <VisitsLoading />}
+        <motion.div variants={item} className={`fhev-list${view === 'month' ? ' fhev-list--month' : ''}`}>
+          {loading && events == null && !eventsWaitingForSignal && view !== 'month' && <VisitsLoading />}
           {eventsWaitingForSignal && (
             <DataErrorState
               title={`No signal. This ${view} is not saved on this phone yet.`}
@@ -465,9 +467,11 @@ export default function Schedule() {
               onDay={(day: Date) => { setCursor(startOfDay(day)); setView('day') }}
             />
           )}
-          {events != null && view === 'month' && (
-            // The range read covers the six weeks of the grid, so days of
-            // the months either side show their counts too. Tapping a day
+          {view === 'month' && (
+            // The days of a month are known before its visits are, so the
+            // grid is there from the start and the counts fill in. The
+            // range read covers the six weeks of the grid, so days of the
+            // months either side show their counts too. Tapping a day
             // opens that day.
             <MonthView
               cursor={cursor}
@@ -783,7 +787,8 @@ function WeekView({ start, events, now, nextId, onOpen, canOpen, onDay }: any) {
 function MonthView({ cursor, events, onDay }: any) {
   // 6-week grid (always 42 cells) so the layout is stable across
   // months. Days from the prev/next month are rendered dimmed instead
-  // of as blank slots, matches every standard calendar app.
+  // of as blank slots, matches every standard calendar app. `events` is
+  // null while the month's visits are still being read.
   const monthStart = new Date(cursor.getFullYear(), cursor.getMonth(), 1)
   const gridStart = addDays(monthStart, -monthStart.getDay())
   const today = startOfDay(new Date())
@@ -791,22 +796,24 @@ function MonthView({ cursor, events, onDay }: any) {
   const currentMonth = cursor.getMonth()
 
   return (
-    <div className="fh-month">
-      {['S','M','T','W','T','F','S'].map((d, i) => <span key={i} className="fh-month__dow">{d}</span>)}
+    <div className="fh-month" aria-busy={events == null ? true : undefined}>
+      {['S','M','T','W','T','F','S'].map((d, i) => <span key={i} className="fh-month__dow" aria-hidden="true">{d}</span>)}
       {cells.map((d) => {
-        const dayEvents = events.filter((e: any) => sameDay(new Date(e.start_at), d))
+        const count = (events || []).filter((e: any) => sameDay(new Date(e.start_at), d)).length
         const inMonth = d.getMonth() === currentMonth
         const isToday = sameDay(d, today)
         const cls = [
           'fh-month__cell',
-          dayEvents.length ? 'has-events' : '',
+          count ? 'has-events' : '',
           inMonth ? '' : 'is-out',
           isToday ? 'is-today' : ''
         ].filter(Boolean).join(' ')
+        const name = d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
         return (
-          <button key={d.toISOString()} type="button" className={cls} onClick={() => onDay(d)}>
+          <button key={d.toISOString()} type="button" className={cls} onClick={() => onDay(d)}
+            aria-label={count ? `${name}, ${count} ${count === 1 ? 'visit' : 'visits'}` : name}>
             <span className="fh-month__num">{d.getDate()}</span>
-            {dayEvents.length > 0 && <span className="fh-month__count">{dayEvents.length}</span>}
+            {count > 0 && <span className="fh-month__count">{count}</span>}
           </button>
         )
       })}

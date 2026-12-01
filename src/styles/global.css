@@ -2515,50 +2515,49 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   color: var(--v3-text);
 }
 
+/* Month view on a phone (craft-phone-m2): the month sits straight under
+   the controls with no frame around it, so seven columns of 44 px or
+   more fit a 360 px screen and all six weeks end above the dock at
+   375 by 667. */
 .fh-month {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-md);
-  padding: var(--space-2);
-  background: var(--surface-1);
 }
 .fh-month__dow {
-  padding: 8px 0;
+  padding: 4px 0;
   text-align: center;
   font-family: var(--font-display);
   font-size: 12px;
+  line-height: 16px;
   letter-spacing: 0;
-  color: var(--ink-muted);
+  color: var(--fh-ink-3);
 }
 .fh-month__cell {
-  aspect-ratio: 1 / 1;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: space-between;
-  padding: 8px;
+  min-width: 0;
+  height: 52px;
+  padding: 4px;
   background: var(--surface-2);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   color: var(--ink-strong);
   cursor: pointer;
   transition: border-color 140ms var(--ease), background 140ms var(--ease);
-  min-height: 52px;
 }
 .fh-month__cell:hover { border-color: var(--field-gold); background: color-mix(in srgb, var(--field-gold) 8%, var(--surface-2)); }
 .fh-month__cell.has-events {
   background: color-mix(in srgb, var(--field-gold) 10%, var(--surface-2));
   border-color: color-mix(in srgb, var(--field-gold) 25%, transparent);
 }
-/* Days from the previous/next month — rendered dimmed instead of as
-   blank slots, so the calendar grid always reads as a continuous flow
-   even when the month doesn't start on Sunday. */
-.fh-month__cell.is-out {
-  opacity: 0.32;
-}
-.fh-month__cell.is-out .fh-month__num { color: var(--ink-muted); }
+/* Days of the months either side stay in the grid, so it reads as one
+   run of days. They are quieter, never faded: the number keeps a
+   readable contrast. */
+.fh-month__cell.is-out:not(.has-events) { background: transparent; }
+.fh-month__cell.is-out .fh-month__num { color: var(--fh-ink-3); }
 /* Today gets a clear gold ring so the user can find "now" at a glance. */
 .fh-month__cell.is-today {
   border-color: var(--field-gold-bright);
@@ -2566,12 +2565,12 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
 }
 .fh-month__num {
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: 14px;
   line-height: 1;
 }
 .fh-month__count {
   font-size: 12px;
-  padding: 4px 8px;
+  padding: 4px 4px;
   background: var(--field-gold);
   color: var(--v3-on-primary);
   border-radius: 10px;
@@ -2602,13 +2601,6 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   .fh-week__evt span { font-size: 12px; }
   .fh-week__evt strong { font-size: 12px; }
 
-  /* Month view: same clip-to-viewport guarantee; cells stay readable
-     because the content already scales. */
-  .fh-month { grid-template-columns: repeat(7, minmax(0, 1fr)); padding: 4px; }
-  .fh-month__cell { padding: 4px; min-height: 44px; }
-  .fh-month__num { font-size: 14px; }
-  .fh-month__count { font-size: 12px; padding: 4px 4px; }
-  .fh-month__dow { font-size: 12px; padding: 4px 0; }
 }
 
 /* Fixed-viewport corner brackets for AppShell. Respect notch + home indicator. */
