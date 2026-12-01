@@ -7,6 +7,7 @@ import { useProfile } from './contexts/ProfileContext.tsx'
 import { useMediaQuery } from './lib/useMediaQuery.ts'
 import { lazyWithRetry as lazy } from './lib/lazyWithRetry.ts'
 import AppShell from './components/AppShell.tsx'
+import { DocumentLoadingPage } from './components/public/DocumentLoading.tsx'
 
 // Eager, must be in main bundle
 //   Login: gates everything; can't lazy-load the login screen
@@ -140,6 +141,9 @@ function Gated({ children }: { children: ReactNode }) {
 // own Suspense inside AppShell so the header + nav stay mounted while
 // the inner screen chunk loads.
 function PublicFallback() {
+  // A customer's document link is the contractor's page: it names no app
+  // while its code loads (first-impression-4).
+  if (window.location.pathname.startsWith('/p/')) return <DocumentLoadingPage />
   return <AppLoading label="Loading Fieldhorse" />
 }
 

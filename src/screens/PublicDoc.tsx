@@ -34,6 +34,7 @@ import {
 import ApproveProposalBar, { type ApproveCheck } from '../components/public/ApproveProposalBar.tsx'
 import QuoteSummary, { type SummaryStanding } from '../components/public/QuoteSummary.tsx'
 import ApprovedNext from '../components/public/ApprovedNext.tsx'
+import DocumentLoading from '../components/public/DocumentLoading.tsx'
 import { useApprovalJump } from '../components/public/useApprovalJump.ts'
 import type { ProposalPortal } from '../components/documents/proposalThemes.tsx'
 import '../components/documents/fieldhorse-proposal.css'
@@ -331,15 +332,10 @@ export default function PublicDoc() {
   }
 
   return (
-    <main
-      style={{
-        minHeight: '100vh',
-        background: '#F2EDE4',
-        padding: 'calc(24px + env(safe-area-inset-top, 0px)) 12px 40px',
-        boxSizing: 'border-box'
-      }}
-    >
-      {loading && <Loading />}
+    // The same cream ground the loading screen draws (document-loading.css),
+    // so the page does not move when the document lands.
+    <main className="pdl-ground">
+      {loading && <DocumentLoading />}
       {!loading && error && (
         <ErrorState message={error} onRetry={state.retry ? retryRead : undefined} contractor={state.contractor} />
       )}
@@ -628,21 +624,6 @@ function NotOpenNote({ companyName, phone, docLabel, expired = false }: {
         </a>
       )}
     </section>
-  )
-}
-
-function Loading() {
-  return (
-    <div
-      style={{
-        maxWidth: 600, margin: '20vh auto',
-        padding: 24, background: 'white', borderRadius: 10,
-        fontFamily: 'var(--font-body)', color: '#5C5C5C',
-        textAlign: 'center', boxShadow: '0 24px 48px -24px rgba(20, 20, 20,0.15)'
-      }}
-    >
-      Loading…
-    </div>
   )
 }
 

@@ -405,3 +405,81 @@ test('a reopened approved quote from a quote record names who approved and when 
     await expect(page.getByText(/Date: (Dec 1, 2026|12\/01\/2026)/).first(), template).toBeVisible()
   }
 })
+
+/* ---- first-impression-4 and states-m5: what the customer sees while the link loads ---- */
+
+test('while a customer link loads the page has the shape of a document and says so (states-m5)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  // Every layout shift the page makes, from the first paint on.
+  await context.addInitScript(() => {
+    const w = window as unknown as { __shift: number }
+    w.__shift = 0
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries() as unknown as Array<{ value: number; hadRecentInput: boolean }>) {
+        if (!entry.hadRecentInput) w.__shift += entry.value
+      }
+    }).observe({ type: 'layout-shift', buffered: true })
+  })
+  await mockPortal(context, proposalPayload(), { delayMs: 3000 })
+  await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
+
+  // Announced, in words, well before the answer comes.
+  const status = page.getByRole('status')
+  await expect(status).toBeVisible({ timeout: 2500 })
+  await expect(status).toContainText('Loading your document')
+  await expect(page.getByText('Loading…')).toHaveCount(0)
+  expect(await page.title(), 'the tab names no app').not.toMatch(/fieldhorse/i)
+
+  // The shape of a letter: a sheet nearly as wide as the phone, with a
+  // letterhead, a total and line rows drawn as placeholders.
+  const sheet = (await status.locator('.pdl__paper').boundingBox())!
+  const ground = (await page.locator('main').boundingBox())!
+  expect(sheet.width, 'the sheet fills the page but for its 12 px margins').toBeGreaterThanOrEqual(ground.width - 25)
+  expect(sheet.height).toBeGreaterThanOrEqual(400)
+  expect(await status.locator('.pdl__bar').count()).toBeGreaterThanOrEqual(8)
+
+  // The document lands without throwing the page about.
+  await expect(page.getByText('$20,458.00').first()).toBeVisible()
+  await expect(status).toHaveCount(0)
+  const shift = await page.evaluate(() => (window as unknown as { __shift: number }).__shift)
+  expect(shift, 'layout shift while loading and landing').toBeLessThan(0.1)
+})
+
+for (const mode of ['day', 'night'] as const) {
+  test(`in ${mode} a customer link never opens on the app's own brand screen while its code loads (first-impression-4)`, async ({ page, context }) => {
+    await page.setViewportSize(PHONE)
+    await setThemeMode(context, mode)
+    await mockPortal(context, proposalPayload(), { delayMs: 200 })
+    // The page's own code arrives late, as it does on a slow phone.
+    let release = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    await context.route('**/src/screens/PublicDoc.tsx*', async (route) => {
+      await held
+      await route.continue()
+    })
+    // Everything the customer could read, sampled until the quote shows.
+    await context.addInitScript(() => {
+      const w = window as unknown as { __seen: string[] }
+      w.__seen = []
+      setInterval(() => {
+        const text = (document.body?.innerText || '').trim().slice(0, 300)
+        if (text && !w.__seen.includes(text)) w.__seen.push(text)
+      }, 30)
+    })
+    await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
+
+    // While the code is on its way: a light, neutral page that says it is loading.
+    const status = page.getByRole('status')
+    await expect(status).toContainText('Loading your document')
+    await expect(page.getByText(/fieldhorse/i)).toHaveCount(0)
+    const ground = await page.locator('main').evaluate((el) => getComputedStyle(el).backgroundColor)
+    expect(ground, 'the cream ground of the contractor\'s page, in Day and in Night').toBe('rgb(242, 237, 228)')
+    await expect(status.locator('.pdl__paper')).toBeVisible()
+
+    release()
+    await expect(page.getByText('$20,458.00').first()).toBeVisible()
+    const seen = await page.evaluate(() => (window as unknown as { __seen: string[] }).__seen)
+    expect(seen.filter((text) => /field\s?horse/i.test(text)), 'the app is never named on the way to the quote').toEqual([])
+    expect(seen.some((text) => text.includes('Loading your document'))).toBe(true)
+  })
+}
