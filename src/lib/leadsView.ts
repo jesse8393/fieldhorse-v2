@@ -9,6 +9,7 @@ import type { LeadRow, LeadVisit, QuoteRow } from './queries.ts'
 import type { ChipTone } from '../components/fh/Chip.tsx'
 import { parseDateOnly, timeOfDay } from './dates.ts'
 import { moneyCents } from './format.ts'
+import { formatPhone } from './utils.ts'
 import { recordRoute } from './records.ts'
 import type { JobsRowView } from './jobsList.ts'
 
@@ -166,6 +167,66 @@ export function quoteChip(quote: Pick<QuoteRow, 'status'>): LeadChip | null {
  */
 export function listedQuotes(quotes: QuoteRow[]): QuoteRow[] {
   return quotes.filter((q) => q.status !== 'lost' && !q.job_id)
+}
+
+// ---- A sentence from Capture, sorted into New lead's fields ----
+
+// A North American number as people write or dictate it: 615 555 0142,
+// 615-555-0142, (615) 555-0142, 6155550142, with or without a leading 1.
+// The first group is what sits before it, so a longer run of digits (an
+// invoice number, a zip plus four) is never cut into a phone number.
+const PHONE_IN_TEXT = /(^|[^\d])((?:\+?1[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4})(?!\d)/
+// Words that introduce a name, and words that join a name to its number.
+const BEFORE_NAME = new Set(['new', 'lead', 'call', 'called', 'caller', 'customer', 'client', 'name'])
+const AFTER_NAME = new Set(['at', 'on', 'is', 'his', 'her', 'their', 'the', 'phone', 'cell', 'mobile', 'number', 'tel'])
+// Small words inside a family name: Ana de la Cruz, Jan van der Berg.
+const NAME_PARTICLES = new Set(['de', 'la', 'del', 'da', 'di', 'van', 'von', 'der', 'den', 'and'])
+// A lone capitalised word may just be how the sentence began.
+const NOT_A_NAME = new Set([
+  'driveway', 'patio', 'slab', 'sidewalk', 'walkway', 'concrete', 'fence', 'deck', 'roof', 'estimate', 'quote', 'bid',
+  'job', 'voicemail', 'message', 'missed', 'referral', 'homeowner', 'neighbor', 'someone', 'guy', 'lady', 'man', 'woman',
+  'tenant', 'landlord', 'owner', 'office', 'callback', 'need', 'needs', 'want', 'wants', 'please', 'hi', 'hello', 'hey'
+])
+const NAME_WORD = /^[A-Z][A-Za-z'’.-]*$/
+const EDGE_MARKS = /^[\s,;:.()\-–—]+|[\s,;:.()\-–—]+$/g
+
+/**
+ * The words before a phone number, when they plainly are a name: one to
+ * four capitalised words (a small particle may sit between them), once
+ * the words that introduce a name or join it to the number are set aside.
+ * Empty when it cannot tell.
+ */
+function nameBeforeNumber(before: string): string {
+  const words = before.replace(EDGE_MARKS, '').split(/\s+/).filter(Boolean)
+  const bare = (w: string) => w.replace(EDGE_MARKS, '').toLowerCase()
+  while (words.length && AFTER_NAME.has(bare(words[words.length - 1]))) words.pop()
+  while (words.length && BEFORE_NAME.has(bare(words[0]))) words.shift()
+  if (words.length === 0 || words.length > 4) return ''
+  const last = words.length - 1
+  words[0] = words[0].replace(/^[\s,;:()\-–—]+/, '')
+  words[last] = words[last].replace(/[\s,;:()\-–—]+$/, '')
+  const named = words.every((w, i) => NAME_WORD.test(w) || (i > 0 && i < last && NAME_PARTICLES.has(w)))
+  if (!named || NOT_A_NAME.has(bare(words[0]))) return ''
+  return words.join(' ')
+}
+
+/**
+ * Pure. What New lead starts with when Capture hands it a sentence
+ * (flows-sales-18): the first phone number goes to Phone, the words before
+ * it go to Name when they plainly are one, and what follows is the note.
+ * When the name is not plain, the whole sentence stays in Notes as it was
+ * said, with only the number copied out; with no number, nothing is
+ * guessed at all. Everything stays editable and nothing is saved here.
+ */
+export function leadFromText(text: string): { name: string; phone: string; notes: string } {
+  const said = text.trim()
+  const found = PHONE_IN_TEXT.exec(said)
+  if (!found) return { name: '', phone: '', notes: said }
+  const start = found.index + found[1].length
+  const phone = formatPhone(found[2])
+  const name = nameBeforeNumber(said.slice(0, start))
+  if (!name) return { name: '', phone, notes: said }
+  return { name, phone, notes: said.slice(start + found[2].length).replace(/^[\s,;:.)\-–—]+/, '').trimEnd() }
 }
 
 /** Where Schedule estimate goes (D60). Task 13 builds the screen. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  buildLeadRows, buildQuoteRows, followUpLine, jobsByLead, leadChip, leadStage, listedLeads, listedQuotes, nextVisitByLead, sortLeads, visitDay, visitTime
+  buildLeadRows, buildQuoteRows, followUpLine, jobsByLead, leadChip, leadFromText, leadStage, listedLeads, listedQuotes, nextVisitByLead, sortLeads, visitDay, visitTime
 } from './leadsView.ts'
 import type { LeadRow, QuoteRow } from './queries.ts'
 
@@ -144,5 +144,62 @@ describe('leadStage and the row chip', () => {
 
   it('says Quoted on a row even with an estimate visit on the books', () => {
     expect(leadChip({ status: 'quoted' }, new Date(2026, 9, 10, 9))).toEqual({ label: 'Quoted', tone: 'success' })
+  })
+})
+
+// flows-sales-18: Capture hands a sentence to New lead. The name and the
+// phone number go to their fields, the rest to Notes. When it cannot tell,
+// the words stay in Notes: a wrong guess costs more than an empty field.
+describe('leadFromText', () => {
+  it('pulls the name and the phone out of the sentence and leaves the rest for Notes', () => {
+    expect(leadFromText('Dana Whitfield 615 555 0142 wants her driveway replaced')).toEqual({
+      name: 'Dana Whitfield', phone: '(615) 555-0142', notes: 'wants her driveway replaced'
+    })
+  })
+
+  it('reads the usual ways a number is written or dictated', () => {
+    for (const number of ['615-555-0142', '(615) 555-0142', '6155550142', '615.555.0142', '+1 615 555 0142', '1-615-555-0142', '+16155550142']) {
+      expect(leadFromText(`Dana Whitfield ${number} wants a patio`)).toEqual({ name: 'Dana Whitfield', phone: '(615) 555-0142', notes: 'wants a patio' })
+    }
+  })
+
+  it('drops the joining words and marks between the name, the number and the rest', () => {
+    const want = { name: 'Dana Whitfield', phone: '(615) 555-0142', notes: 'wants her driveway replaced.' }
+    expect(leadFromText('Dana Whitfield, 615-555-0142, wants her driveway replaced.')).toEqual(want)
+    expect(leadFromText('Dana Whitfield at 615 555 0142. wants her driveway replaced.')).toEqual(want)
+    expect(leadFromText('Dana Whitfield, her number is 615 555 0142, wants her driveway replaced.')).toEqual(want)
+    expect(leadFromText('New lead: Dana Whitfield (615) 555-0142 wants her driveway replaced.')).toEqual(want)
+    expect(leadFromText('  Dana Whitfield 615 555 0142  ')).toEqual({ name: 'Dana Whitfield', phone: '(615) 555-0142', notes: '' })
+  })
+
+  it('takes a first name alone, a title, and a family name with a particle', () => {
+    expect(leadFromText('Mike 6155550142 needs a patio').name).toBe('Mike')
+    expect(leadFromText('Mrs. O\'Neal-Reyes 615 555 0142').name).toBe('Mrs. O\'Neal-Reyes')
+    expect(leadFromText('Ana de la Cruz 615 555 0142 fence').name).toBe('Ana de la Cruz')
+  })
+
+  it('keeps the whole sentence in Notes when the words before the number are not plainly a name', () => {
+    for (const text of [
+      'call Dana back at 615 555 0142 about the driveway',
+      'Need a quote for a driveway 615 555 0142',
+      'dana whitfield 6155550142 driveway',
+      'Driveway 615 555 0142 cracked near the garage',
+      'Dana Whitfield from the church on Mill Creek Road is at 615 555 0142',
+      '615 555 0142 Dana Whitfield wants a patio'
+    ]) {
+      expect(leadFromText(text)).toEqual({ name: '', phone: '(615) 555-0142', notes: text })
+    }
+  })
+
+  it('leaves everything in Notes when there is no phone number', () => {
+    for (const text of [
+      'Dana Whitfield wants her driveway replaced',
+      'Dana Whitfield 555 0142',
+      '412 Burkitt Station Rd, 1200 square feet, by 10/15/2026, about $12,500',
+      'Invoice 61555501423 was short'
+    ]) {
+      expect(leadFromText(text)).toEqual({ name: '', phone: '', notes: text })
+    }
+    expect(leadFromText('   ')).toEqual({ name: '', phone: '', notes: '' })
   })
 })

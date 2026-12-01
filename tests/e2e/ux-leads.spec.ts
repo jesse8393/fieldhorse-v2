@@ -639,3 +639,34 @@ test.describe('the pill does not say Synced after a save failed (states-m6)', ()
     await expect(pill).toContainText('Synced')
   })
 })
+
+test.describe("Capture's Lead row hands over what was said (flows-sales-18)", () => {
+  const SAID = 'Dana Whitfield 615 555 0142 wants her driveway replaced'
+
+  test('the name and the phone are in their fields and the rest is in Notes', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    const posts: string[] = []
+    page.on('request', (req) => { if (req.method() === 'POST' && /\/rest\/v1\/fh_(leads|clients)/.test(req.url())) posts.push(req.url()) })
+    await open(page, `/leads/new?text=${encodeURIComponent(SAID)}`)
+    await expect(page.getByRole('heading', { name: 'New lead' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByLabel('Name')).toHaveValue('Dana Whitfield')
+    const phone = await page.getByLabel('Phone').inputValue()
+    expect(phone.replace(/\D/g, '')).toBe('6155550142')
+    await expect(page.getByLabel('Notes')).toHaveValue('wants her driveway replaced')
+    // Nothing is guessed into the other fields, and nothing saves until Save lead.
+    await expect(page.getByLabel('What they need')).toHaveValue('')
+    await expect(page.getByLabel('Address')).toHaveValue('')
+    await page.waitForTimeout(500)
+    expect(posts).toEqual([])
+  })
+
+  test('words it cannot place stay in Notes as they were said', async ({ context, page }) => {
+    await signIn(context)
+    const said = 'call Dana back about the driveway'
+    await open(page, `/leads/new?text=${encodeURIComponent(said)}`)
+    await expect(page.getByLabel('Notes')).toHaveValue(said, { timeout: 30_000 })
+    await expect(page.getByLabel('Name')).toHaveValue('')
+    await expect(page.getByLabel('Phone')).toHaveValue('')
+  })
+})
