@@ -249,6 +249,9 @@ export type Database = {
         Row: {
           assigned_to: string | null
           booking_type_id: string | null
+          bridge_skipped: string | null
+          bridged_at: string | null
+          call_outcome: string | null
           client_id: string
           contact_id: string | null
           created_at: string
@@ -258,6 +261,7 @@ export type Database = {
           manage_token: string
           notes: string | null
           org_id: string
+          outcome_at: string | null
           reminders_sent: number[]
           schedule_id: string | null
           source: string
@@ -268,6 +272,9 @@ export type Database = {
         Insert: {
           assigned_to?: string | null
           booking_type_id?: string | null
+          bridge_skipped?: string | null
+          bridged_at?: string | null
+          call_outcome?: string | null
           client_id: string
           contact_id?: string | null
           created_at?: string
@@ -277,6 +284,7 @@ export type Database = {
           manage_token?: string
           notes?: string | null
           org_id: string
+          outcome_at?: string | null
           reminders_sent?: number[]
           schedule_id?: string | null
           source?: string
@@ -287,6 +295,9 @@ export type Database = {
         Update: {
           assigned_to?: string | null
           booking_type_id?: string | null
+          bridge_skipped?: string | null
+          bridged_at?: string | null
+          call_outcome?: string | null
           client_id?: string
           contact_id?: string | null
           created_at?: string
@@ -296,6 +307,7 @@ export type Database = {
           manage_token?: string
           notes?: string | null
           org_id?: string
+          outcome_at?: string | null
           reminders_sent?: number[]
           schedule_id?: string | null
           source?: string
@@ -5749,6 +5761,10 @@ export type Database = {
         }
         Returns: Json
       }
+      fh_call_outcome: {
+        Args: { p_appointment_id: string; p_outcome: string }
+        Returns: Json
+      }
       fh_campaign_cancel: {
         Args: { p_campaign_id: string }
         Returns: undefined
@@ -6257,6 +6273,10 @@ export type Database = {
         Returns: undefined
       }
       fh_outbox_release_holds: { Args: never; Returns: number }
+      fh_owner_takeover: {
+        Args: { p_client_id: string; p_org_id: string; p_source: string }
+        Returns: undefined
+      }
       fh_pick_phone_number: {
         Args: { p_org_id: string; p_tag?: string }
         Returns: string

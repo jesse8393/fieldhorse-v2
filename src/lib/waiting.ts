@@ -1,0 +1,545 @@
+// src/lib/waiting.ts
+//
+// "Waits for you" (docs/superpowers/plans/2026-11-30-parker-leads-phase-1.md,
+// Task 9; spec section 7): every agent draft and escalation that waits on
+// the owner, and the two lead buttons, take over and the call outcome.
+//
+// Reads: fh_agent_runs with status proposed (the worker holds a draft there
+// and writes why in error; proposal.refused_booking is a booking it would
+// not make, proposal.actions may hold a {type: 'book'} it will make on
+// approval), and a lead's booked phone calls in fh_appointments.
+// Writes: fh_agent_run_approve (send, with the text as edited),
+// fh_agent_run_reject (skip), fh_owner_takeover and fh_call_outcome. The
+// last three refuse anyone but an owner, admin or manager with 42501.
+//
+// The first half is pure and unit tested (src/lib/waiting.test.ts). Every
+// write says what went wrong in plain words through WaitingError, so a
+// screen never shows a database message, and every write refuses up front
+// with no signal: nothing here waits to go out later. Nothing under the
+// 'waiting' key is saved to the offline cache (lib/queryPersistence.ts), so
+// a draft read back from an old cache is never offered as current.
+
+import { onlineManager, useQuery } from '@tanstack/react-query'
+import { supabase } from './supabase.ts'
+import { draftText } from './inbox.ts'
+import { useOrgScope } from './orgScope.ts'
+import { useAuth } from '../contexts/AuthContext.tsx'
+import type { Json } from './database.types.ts'
+
+/** The status of an agent run that waits for a person. */
+export const WAITING_STATUS = 'proposed'
+
+/** Parker works in Central time; booking times read in it (spec section 9). */
+export const COMPANY_ZONE = 'America/Chicago'
+
+// ---------------------------------------------------------------------------
+// Shapes
+// ---------------------------------------------------------------------------
+
+export type WaitingKind = 'draft' | 'escalation'
+
+/** A booking an agent proposed: the booking type and the start it would book. */
+export type BookingRef = { bookingTypeKey: string; start: string }
+
+/** A booking the worker refused, with its reason (such as "time not offered"). */
+export type RefusedBooking = BookingRef & { reason: string }
+
+export type WaitingItem = {
+  runId: string
+  clientId: string
+  clientName: string
+  town: string | null
+  agentName: string
+  /** A draft has text to send or a booking to make; an escalation needs the owner. */
+  kind: WaitingKind
+  body: string | null
+  /** The agent's note to the owner (proposal.escalate). */
+  summary: string | null
+  /** Why the worker held it (the run's error), raw. holdReasonLine words it. */
+  holdReason: string | null
+  refusedBooking: RefusedBooking | null
+  createdAt: string
+  /** The conversation the run answers, for "See the conversation". */
+  conversationId: string | null
+  /** The channel and subject the proposal names. */
+  channel: string | null
+  subject: string | null
+  /** What Send books (proposal.actions {type: 'book'}), or null. */
+  booking: BookingRef | null
+}
+
+/** One fh_agent_runs row as loadWaiting reads it. */
+export type WaitingRunRow = {
+  id: string
+  client_id: string | null
+  conversation_id: string | null
+  proposal: Json | null
+  error: string | null
+  created_at: string
+  fh_agents: { name: string | null } | null
+  fh_clients: { name: string | null; company_name: string | null; address: string | null } | null
+}
+
+export const WAITING_SELECT =
+  'id, client_id, conversation_id, proposal, error, created_at, fh_agents(name), fh_clients(name, company_name, address)'
+
+type JsonObject = Record<string, Json | undefined>
+
+function asObject(value: Json | null | undefined): JsonObject | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as JsonObject) : null
+}
+
+function asText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+// ---------------------------------------------------------------------------
+// The town in an address
+// ---------------------------------------------------------------------------
+
+const ZIP = /\b\d{5}(?:-\d{4})?\b/
+const STATES = new Set(
+  ('alabama alaska arizona arkansas california colorado connecticut delaware florida georgia hawaii idaho illinois indiana iowa kansas '
+    + 'kentucky louisiana maine maryland massachusetts michigan minnesota mississippi missouri montana nebraska nevada ohio oklahoma '
+    + 'oregon pennsylvania tennessee tenn texas utah vermont virginia washington wisconsin wyoming').split(' ')
+    .concat(['new hampshire', 'new jersey', 'new mexico', 'new york', 'north carolina', 'north dakota', 'rhode island', 'south carolina', 'south dakota', 'west virginia'])
+)
+
+function isStateOrZip(part: string): boolean {
+  const rest = part.replace(ZIP, '').trim()
+  return rest !== part.trim() || /^[A-Za-z]{2}$/.test(rest) || STATES.has(rest.toLowerCase())
+}
+
+/**
+ * The town in a free text address: "418 Kingwood Dr, Murfreesboro, TN 37130"
+ * reads "Murfreesboro". Null when there is none to read (a street alone).
+ */
+export function townFromAddress(address: string | null | undefined): string | null {
+  const parts = String(address ?? '').split(/[\n,]/).map((p) => p.trim()).filter(Boolean)
+  if (parts.length > 1 && isStateOrZip(parts[parts.length - 1])) parts.pop()
+  const town = parts[parts.length - 1]
+  if (!town || /\d/.test(town) || isStateOrZip(town)) return null
+  return town
+}
+
+// ---------------------------------------------------------------------------
+// A run as a card
+// ---------------------------------------------------------------------------
+
+function bookingFrom(value: Json | undefined): BookingRef | null {
+  const o = asObject(value)
+  const key = asText(o?.booking_type_key)
+  const start = asText(o?.start)
+  return key && start ? { bookingTypeKey: key, start } : null
+}
+
+/** One waiting run as the screen shows it, or null for a run with no client (nothing to act on). */
+export function toWaitingItem(row: WaitingRunRow): WaitingItem | null {
+  if (!row.client_id) return null
+  const proposal = asObject(row.proposal) ?? {}
+  const body = draftText(row.proposal ?? undefined) || null
+  const actions = Array.isArray(proposal.actions) ? proposal.actions : []
+  const book = actions.find((a) => asObject(a)?.type === 'book')
+  const booking = bookingFrom(book)
+  const refused = bookingFrom(proposal.refused_booking)
+  const client = row.fh_clients
+  return {
+    runId: row.id,
+    clientId: row.client_id,
+    clientName: asText(client?.name) || asText(client?.company_name) || 'Client',
+    town: townFromAddress(client?.address),
+    agentName: asText(row.fh_agents?.name) || 'Agent',
+    kind: body || booking ? 'draft' : 'escalation',
+    body,
+    summary: asText(proposal.escalate) || null,
+    holdReason: asText(row.error) || null,
+    refusedBooking: refused ? { ...refused, reason: asText(asObject(proposal.refused_booking)?.reason) } : null,
+    createdAt: row.created_at,
+    conversationId: row.conversation_id ?? null,
+    channel: asText(proposal.channel) || null,
+    subject: asText(proposal.subject) || null,
+    booking
+  }
+}
+
+function newestFirst(a: WaitingItem, b: WaitingItem): number {
+  const ta = Date.parse(a.createdAt)
+  const tb = Date.parse(b.createdAt)
+  return (Number.isFinite(tb) ? tb : -Infinity) - (Number.isFinite(ta) ? ta : -Infinity) || 0
+}
+
+/** Every draft and escalation in the company that waits on the owner, newest first. */
+export async function loadWaiting(orgId: string): Promise<WaitingItem[]> {
+  const { data, error } = await supabase
+    .from('fh_agent_runs')
+    .select(WAITING_SELECT)
+    .eq('org_id', orgId)
+    .eq('status', WAITING_STATUS)
+    .order('created_at', { ascending: false })
+    .limit(100)
+  if (error) throw error
+  return ((data ?? []) as unknown as WaitingRunRow[])
+    .map(toWaitingItem)
+    .filter((item): item is WaitingItem => item !== null)
+    .sort(newestFirst)
+}
+
+// ---------------------------------------------------------------------------
+// Why it waits, in plain words
+// ---------------------------------------------------------------------------
+
+// The reasons automation-worker writes when it holds a draft (agentRun:
+// forcedDraftReason, autoBlock and hold), each as a short line the owner
+// reads. "You" is the owner; nothing here is ever sent to a customer.
+const HOLD_LINES: Record<string, string> = {
+  'time not offered': 'It tried to book a time it never offered.',
+  'message confirms a time that was not booked': 'The text promises a time nobody booked.',
+  'daily agent text ceiling reached': 'This client hit the daily limit on agent texts.',
+  'daily agent message cap reached': 'This client hit the daily limit on texts agents start.',
+  'draft names the owner': 'The draft uses your name. Customers should never see it.',
+  'owner is handling this client': 'You took this client over.',
+  'conversation too long to check': 'The conversation was too long to check for words like lawyer or insurance.',
+  'escalation keyword in a client message': 'They mentioned something like a lawyer, insurance or a complaint.',
+  'agent requested owner review': 'The agent asked you to look first.',
+  'draft mentions a dollar amount': 'The draft mentions a dollar amount.',
+  'could not verify owner name': 'Could not check the draft for your name.',
+  'could not verify daily agent message cap': "Could not count today's texts to this client.",
+  'could not verify owner handling': 'Could not check whether you took this client over.'
+}
+
+const TYPE_LABELS: Record<string, string> = { phone_call: 'Phone call', free_estimate: 'Estimate visit' }
+
+/** "Phone call", "Estimate visit", or the key in words. */
+export function bookingTypeLabel(key: string | null | undefined): string {
+  const k = String(key ?? '').trim()
+  if (TYPE_LABELS[k]) return TYPE_LABELS[k]
+  const words = k.replace(/[_\s]+/g, ' ').trim()
+  return words ? words[0].toUpperCase() + words.slice(1) : 'Booking'
+}
+
+function withArticle(label: string): string {
+  const lower = label.toLowerCase()
+  return `${/^[aeiou]/.test(lower) ? 'an' : 'a'} ${lower}`
+}
+
+/**
+ * A database message from fh_agent_run_approve in plain words, or '' when
+ * it is not one this screen knows. A raw message is never shown.
+ */
+function plainDetail(detail: string): string {
+  const d = detail.trim()
+  const upcoming = /already has an upcoming (\w+) booked for (.+?)\.?$/i.exec(d)
+  if (upcoming) return `They already have ${withArticle(bookingTypeLabel(upcoming[1]))} booked for ${upcoming[2].replace(/\b(AM|PM)\b/, (s) => s.toLowerCase())}.`
+  if (/owner is handling this client/i.test(d)) return 'You took this client over.'
+  if (/no phone number/i.test(d)) return 'This client has no phone number.'
+  if (/visit is booked only after a call/i.test(d)) return 'A visit can be booked only after you mark the call Book a visit.'
+  if (/no time zone offset|not a time|can book only/i.test(d)) return 'The booking time in it was not valid.'
+  if (/matched another client/i.test(d)) return 'The booking matched another client with this phone number.'
+  if (/agent run (is \w+|not found)/i.test(d)) return 'It was already handled.'
+  return ''
+}
+
+/** Why a draft or escalation waits, in one short line. Never shows the raw reason. */
+export function holdReasonLine(reason: string | null | undefined, kind: WaitingKind): string {
+  const r = String(reason ?? '').trim()
+  if (!r) return kind === 'draft' ? 'This agent waits for your OK before it sends.' : 'The agent handed this one to you.'
+  const known = HOLD_LINES[r.toLowerCase()]
+  if (known) return known
+  const failed = /^booking failed:\s*(.*)$/is.exec(r)
+  if (failed) return ['The booking did not go through.', plainDetail(failed[1])].filter(Boolean).join(' ')
+  const unsent = /^not sent:\s*(.*)$/is.exec(r)
+  if (unsent) return ['It could not send.', plainDetail(unsent[1])].filter(Boolean).join(' ')
+  return 'Held for a check before sending.'
+}
+
+// ---------------------------------------------------------------------------
+// Booking times
+// ---------------------------------------------------------------------------
+
+// As automation-worker reads a start: only with a zone (Z or an offset).
+const START_WITH_OFFSET = /(Z|[+-]\d\d:?\d\d)$/
+
+const TIME_FORMAT = new Intl.DateTimeFormat('en-US', {
+  timeZone: COMPANY_ZONE, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+})
+
+/** "Wed, Dec 2 at 10:00 am" in Central time, or null when the start is not a time with a zone. */
+export function companyTimeLabel(start: string | null | undefined): string | null {
+  const s = String(start ?? '').trim()
+  if (!START_WITH_OFFSET.test(s)) return null
+  const ms = Date.parse(s)
+  if (!Number.isFinite(ms)) return null
+  const part = (type: string) => TIME_FORMAT.formatToParts(new Date(ms)).find((p) => p.type === type)?.value ?? ''
+  return `${part('weekday')}, ${part('month')} ${part('day')} at ${part('hour')}:${part('minute')} ${part('dayPeriod').toLowerCase()}`
+}
+
+/** What Send books: "Phone call", "Thu, Dec 3 at 2:30 pm". */
+export function bookingView(booking: BookingRef): { what: string; when: string } {
+  return { what: bookingTypeLabel(booking.bookingTypeKey), when: companyTimeLabel(booking.start) ?? `"${booking.start}"` }
+}
+
+/** A refused booking: the type, the time the agent tried (in Central time, or as written), and why. */
+export function refusedBookingView(refused: RefusedBooking): { what: string; when: string; why: string } {
+  return {
+    ...bookingView(refused),
+    why: refused.reason.trim().toLowerCase() === 'time not offered'
+      ? 'That time was never offered, so nothing was booked.'
+      : 'It was not booked.'
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Failures in plain words
+// ---------------------------------------------------------------------------
+
+/** A write that failed, with the line to show. `gone` means someone already handled the run. */
+export class WaitingError extends Error {
+  readonly code: string | null
+  readonly gone: boolean
+  constructor(message: string, options: { code?: string | null; gone?: boolean } = {}) {
+    super(message)
+    this.name = 'WaitingError'
+    this.code = options.code ?? null
+    this.gone = options.gone ?? false
+  }
+}
+
+const NETWORK = /failed to fetch|networkerror|network ?error|load failed|network request failed|fetch failed|internet connection|network connection was lost/i
+
+function fieldsOf(error: unknown): { code: string; message: string } {
+  if (error && typeof error === 'object') {
+    const e = error as { code?: unknown; message?: unknown }
+    return { code: typeof e.code === 'string' ? e.code : '', message: typeof e.message === 'string' ? e.message : '' }
+  }
+  return { code: '', message: typeof error === 'string' ? error : '' }
+}
+
+const OUTCOME_LABELS: Record<CallOutcome, string> = {
+  book_visit: 'Book a visit',
+  quote_no_visit: 'Quote, no visit',
+  not_fit: 'Not a fit'
+}
+
+function sendError(error: unknown): WaitingError {
+  const { code, message } = fieldsOf(error)
+  if (NETWORK.test(message)) return new WaitingError('No signal. Nothing was sent.', { code })
+  if (/agent run (is \w+|not found)/i.test(message)) return new WaitingError('This one was already handled.', { code, gone: true })
+  if (code === '42501') {
+    return new WaitingError(/owner is handling/i.test(message)
+      ? 'You took this client over, so nothing was sent.'
+      : 'Only an owner, admin or manager can send this.', { code })
+  }
+  const detail = plainDetail(message)
+  if (detail) return new WaitingError(`Nothing was sent. ${detail}`, { code })
+  return new WaitingError("We couldn't confirm this went out. Check the conversation before sending again.", { code })
+}
+
+function skipError(error: unknown): WaitingError {
+  const { code, message } = fieldsOf(error)
+  if (NETWORK.test(message)) return new WaitingError('No signal. Nothing changed.', { code })
+  return new WaitingError('Could not skip this. Try again.', { code })
+}
+
+function takeOverError(error: unknown): WaitingError {
+  const { code, message } = fieldsOf(error)
+  if (NETWORK.test(message)) return new WaitingError('No signal. Nothing changed.', { code })
+  if (code === '42501') return new WaitingError('Only an owner, admin or manager can take over a client.', { code })
+  return new WaitingError('Could not take this client over. Try again.', { code })
+}
+
+function outcomeError(error: unknown): WaitingError {
+  const { code, message } = fieldsOf(error)
+  if (NETWORK.test(message)) return new WaitingError('No signal. Nothing was saved.', { code })
+  if (code === '42501') return new WaitingError('Only an owner, admin or manager can record how a call went.', { code })
+  const earlier = /already has an outcome:\s*(\w+)/i.exec(message)
+  if (earlier) {
+    const label = OUTCOME_LABELS[earlier[1] as CallOutcome]
+    return new WaitingError(label ? `This call is already marked ${label}.` : 'This call already has an outcome.', { code })
+  }
+  if (/cancelled/i.test(message)) return new WaitingError('This call was cancelled.', { code })
+  if (/only a booked phone call/i.test(message)) return new WaitingError('Only a booked phone call has an outcome.', { code })
+  return new WaitingError('Could not save how the call went. Try again.', { code })
+}
+
+function requireSignal(message: string) {
+  if (!onlineManager.isOnline()) throw new WaitingError(message)
+}
+
+// ---------------------------------------------------------------------------
+// Writes
+// ---------------------------------------------------------------------------
+
+/**
+ * Send: approve the run with the text as edited (fh_agent_run_approve,
+ * p_body). Pass null to approve a run that only books a time; any text
+ * passed must have words, because an empty p_body would send the agent's
+ * original words instead. Resolves the message id, or null when no text
+ * went out.
+ */
+export async function send(runId: string, body: string | null): Promise<string | null> {
+  const text = body === null ? null : body.trim()
+  if (text === '') throw new WaitingError('Write the text before sending.')
+  requireSignal('No signal. Nothing was sent.')
+  const { data, error } = await supabase.rpc('fh_agent_run_approve', text === null
+    ? { p_agent_run_id: runId }
+    : { p_agent_run_id: runId, p_body: text })
+  if (error) throw sendError(error)
+  return (data as string | null) ?? null
+}
+
+/** Skip: turn the run down (fh_agent_run_reject). Nothing is sent. */
+export async function skip(runId: string): Promise<void> {
+  requireSignal('No signal. Nothing changed.')
+  const { error } = await supabase.rpc('fh_agent_run_reject', { p_agent_run_id: runId, p_reason: 'skipped' })
+  if (error) throw skipError(error)
+}
+
+/**
+ * Take over: the owner handles this client from now on. Agents and
+ * workflows stop on them for good (fh_owner_takeover, source app_button).
+ * Pass the company when it is known; otherwise the client's is read first.
+ */
+export async function takeOver(clientId: string, orgId?: string | null): Promise<void> {
+  requireSignal('No signal. Nothing changed.')
+  let org = orgId ?? null
+  if (!org) {
+    const { data, error } = await supabase.from('fh_clients').select('org_id').eq('id', clientId).maybeSingle()
+    if (error) throw takeOverError(error)
+    org = (data as { org_id: string | null } | null)?.org_id ?? null
+    if (!org) throw new WaitingError('Could not take this client over. Try again.')
+  }
+  const { error } = await supabase.rpc('fh_owner_takeover', { p_org_id: org, p_client_id: clientId, p_source: 'app_button' })
+  if (error) throw takeOverError(error)
+}
+
+export type CallOutcome = 'book_visit' | 'quote_no_visit' | 'not_fit'
+
+export type CallOutcomeResult = { quotePath?: string; needsOwner: boolean; already: boolean }
+
+/** The three outcome buttons, in order, with what each starts. */
+export const CALL_OUTCOMES: Array<{ key: CallOutcome; label: string; hint: string }> = [
+  { key: 'book_visit', label: OUTCOME_LABELS.book_visit, hint: 'The agent texts visit times and books one.' },
+  { key: 'quote_no_visit', label: OUTCOME_LABELS.quote_no_visit, hint: 'Opens a new quote. Agents stop on this lead.' },
+  { key: 'not_fit', label: OUTCOME_LABELS.not_fit, hint: 'The agent writes a polite note for your OK.' }
+]
+
+export function outcomeLabel(outcome: CallOutcome): string {
+  return OUTCOME_LABELS[outcome]
+}
+
+/**
+ * Records how a booked phone call went (fh_call_outcome). quote_no_visit
+ * comes back with the new quote's path; needsOwner means no agent will
+ * follow up; already means the same outcome was recorded before.
+ */
+export async function setCallOutcome(appointmentId: string, outcome: CallOutcome): Promise<CallOutcomeResult> {
+  requireSignal('No signal. Nothing was saved.')
+  const { data, error } = await supabase.rpc('fh_call_outcome', { p_appointment_id: appointmentId, p_outcome: outcome })
+  if (error) throw outcomeError(error)
+  const result = asObject(data as Json) ?? {}
+  const quotePath = asText(result.quote_path)
+  return {
+    ...(quotePath.startsWith('/') ? { quotePath } : {}),
+    needsOwner: result.needs_owner === true,
+    already: result.already === true
+  }
+}
+
+/** What the lead screen says after an outcome is recorded. */
+export function callOutcomeNote(outcome: CallOutcome, result: Pick<CallOutcomeResult, 'needsOwner' | 'already'>): { title: string; body: string } {
+  const label = OUTCOME_LABELS[outcome]
+  if (result.already) return { title: `Already marked ${label}`, body: 'Nothing new was started.' }
+  if (result.needsOwner) return { title: `Marked ${label}`, body: 'No agent will follow up on this one. Text them yourself.' }
+  switch (outcome) {
+    case 'book_visit': return { title: `Marked ${label}`, body: 'The agent will text them visit times.' }
+    case 'not_fit': return { title: `Marked ${label}`, body: 'The agent is writing a short, polite note. It waits for your OK.' }
+    default: return { title: `Marked ${label}`, body: 'Agents stopped on this lead. Quote it when you are ready.' }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// A lead's booked calls
+// ---------------------------------------------------------------------------
+
+export type CallAppointment = {
+  id: string
+  start_at: string
+  status: string
+  call_outcome: string | null
+  fh_booking_types: { location_mode: string | null } | null
+}
+
+const CANCELLED = new Set(['cancelled', 'canceled'])
+
+/**
+ * The booked phone call that waits for an outcome: the latest one whose
+ * start time has passed, that was not cancelled and has no outcome yet.
+ * Null when there is none, so the panel shows only after a call.
+ */
+export function callNeedingOutcome<T extends CallAppointment>(appointments: T[], now: number): T | null {
+  let pick: T | null = null
+  let pickAt = -Infinity
+  for (const a of appointments) {
+    if (a.fh_booking_types?.location_mode !== 'phone' || a.call_outcome || CANCELLED.has(String(a.status).toLowerCase())) continue
+    const at = Date.parse(a.start_at)
+    if (!Number.isFinite(at) || at > now || at <= pickAt) continue
+    pick = a
+    pickAt = at
+  }
+  return pick
+}
+
+/** A client's phone calls and visits, newest first, for the call outcome panel. */
+export async function loadClientCalls(orgId: string, clientId: string): Promise<CallAppointment[]> {
+  const { data, error } = await supabase
+    .from('fh_appointments')
+    .select('id, start_at, status, call_outcome, fh_booking_types(location_mode)')
+    .eq('org_id', orgId)
+    .eq('client_id', clientId)
+    .order('start_at', { ascending: false })
+    .limit(20)
+  if (error) throw error
+  return (data ?? []) as unknown as CallAppointment[]
+}
+
+/** True when the owner already took this client over (tag owner_handling). */
+export async function loadOwnerHandling(orgId: string, clientId: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('fh_client_tags')
+    .select('tag')
+    .eq('org_id', orgId)
+    .eq('client_id', clientId)
+    .eq('tag', 'owner_handling')
+    .limit(1)
+  if (error) throw error
+  return (data ?? []).length > 0
+}
+
+// ---------------------------------------------------------------------------
+// Reads as queries
+// ---------------------------------------------------------------------------
+
+export const waitingKeys = {
+  all: ['waiting'] as const,
+  list: (orgId: string | null | undefined) => ['waiting', 'list', orgId ?? null] as const,
+  calls: (orgId: string | null | undefined, clientId: string | null | undefined) => ['waiting', 'calls', orgId ?? null, clientId ?? null] as const,
+  handling: (orgId: string | null | undefined, clientId: string | null | undefined) => ['waiting', 'handling', orgId ?? null, clientId ?? null] as const
+}
+
+/**
+ * The waiting list for the active company. The header badge and the screen
+ * share it. Read again every time the screen opens, so a draft sent or
+ * skipped on another device is never offered here.
+ */
+export function useWaiting({ enabled = true }: { enabled?: boolean } = {}) {
+  const { user } = useAuth()
+  const orgId = useOrgScope(user?.id)
+  const query = useQuery({
+    queryKey: waitingKeys.list(orgId),
+    queryFn: () => loadWaiting(orgId as string),
+    enabled: enabled && typeof orgId === 'string',
+    staleTime: 15_000,
+    refetchOnMount: 'always'
+  })
+  return { ...query, orgId }
+}

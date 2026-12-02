@@ -34,6 +34,12 @@ describe('shouldPersistQuery', () => {
     expect(shouldPersistQuery(query(['inbox', 'thread', 'org-1', 'conv-1', 'conversation']))).toBe(false)
   })
 
+  it('never saves the waiting list or a lead call read, so an old draft is never offered as current', () => {
+    expect(shouldPersistQuery(query(['waiting', 'list', 'org-1']))).toBe(false)
+    expect(shouldPersistQuery(query(['waiting', 'calls', 'org-1', 'cl-1']))).toBe(false)
+    expect(shouldPersistQuery(query(['waiting', 'handling', 'org-1', 'cl-1']))).toBe(false)
+  })
+
   it('keeps the messaging switch, which lives outside the inbox key', () => {
     expect(shouldPersistQuery(query(['inboxEngine', 'org-1']))).toBe(true)
   })
