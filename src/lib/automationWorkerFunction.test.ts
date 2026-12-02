@@ -386,6 +386,26 @@ describe('agent booking tools', () => {
     expect(f.proposed().proposal.actions.some((a: any) => a.type === 'book')).toBe(false)
   })
 
+  // Without an offset a time means whatever zone the server runs in.
+  it('a start with no offset is refused, the same time with one is booked', async () => {
+    // The offered time as this machine's wall clock, which Date.parse would read as that very slot.
+    const at = new Date(Date.parse('2026-12-03T15:30:00Z'))
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const wall = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`
+    expect(Date.parse(`${wall}:00`)).toBe(at.getTime())
+    for (const start of [`${wall}:00`, `${wall}:00.000`, wall]) {
+      const f = agentFixture({ ...caller, content: [bookCall(start)] })
+      expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'proposed', reason: 'time not offered' })
+      expect(f.proposed().proposal.actions).toEqual([])
+      expect(f.proposed().proposal.refused_booking).toMatchObject({ start, reason: 'time not offered' })
+    }
+    for (const start of ['2026-12-03T09:30:00-06:00', '2026-12-03T09:30:00-0600', '2026-12-03T15:30:00Z']) {
+      const f = agentFixture({ ...caller, content: [bookCall(start)] })
+      expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
+      expect(f.proposed().proposal.actions).toEqual([bookAction])
+    }
+  })
+
   it('a time past the first six is not offered either', async () => {
     const f = agentFixture({ ...caller, content: [propose('Thursday at noon works.'), { type: 'tool_use', name: 'book_call', input: { start: '2026-12-03T18:00:00Z' } }] })
     expect((await f.worker.runAgent(f.db, row)).result.reason).toBe('time not offered')

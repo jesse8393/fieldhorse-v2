@@ -318,6 +318,8 @@ const BOOKING_TOOLS: Record<string, { typeKey: string; heading: string }> = {
   book_visit: { typeKey: "free_estimate", heading: "AVAILABLE VISIT TIMES" },
 };
 const SLOTS_OFFERED = 6;
+/** A booking start must say its offset ("Z" or "+00:00"); a bare wall time is ambiguous. */
+const START_WITH_OFFSET = /(Z|[+-]\d\d:?\d\d)$/;
 const SLOT_DAYS = 7;
 const DEFAULT_TIMEZONE = "America/Chicago";
 /** A client message inside this window makes the agent's text a reply, which the daily agent started cap does not count. */
@@ -548,7 +550,8 @@ async function runAgent(db: any, row: Outbox) {
   // refused: it is recorded for the owner but never becomes an action.
   let bookAction: BookAction | null = null;
   if (booking) {
-    const ms = Date.parse(booking.start);
+    // A start without an offset would be read in the server's own zone, so it is never taken as an offered time.
+    const ms = START_WITH_OFFSET.test(booking.start) ? Date.parse(booking.start) : NaN;
     const slot = offered[booking.tool].find((s) => s.ms === ms);
     const typeKey = BOOKING_TOOLS[booking.tool].typeKey;
     if (slot) { bookAction = { type: "book", booking_type_key: typeKey, start: slot.start }; proposal.actions.push(bookAction); }
