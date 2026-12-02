@@ -42,6 +42,7 @@ import { formatFromHeader, renderParagraphs, textField, documentSendKey, sendVia
 import { isOwnedStoragePath } from './lib/storagePath.js'
 import { moneyCents } from './lib/money.js'
 import { quoteMoney } from '../../src/lib/quoteMoney.ts'
+import { formatPhone } from '../../src/lib/utils.ts'
 
 export default async (request) => {
   if (request.method === 'OPTIONS') {
@@ -243,7 +244,7 @@ export default async (request) => {
     'Reply directly to this email if you have any questions.',
     '',
     senderLine,
-    ...(phone ? [phone] : [])
+    ...(phone ? [formatPhone(phone)] : [])
   ].join('\n')
 
   const html = renderQuoteHtml({
@@ -481,12 +482,13 @@ export function renderQuoteHtml({ greeting, customMessage, jobTitle, approveUrl,
           ${validUntil ? `<p style="margin:${totalLabel ? '4px' : '0'} 0 0;font-size:14px;color:#5C5C5C;">Valid until ${safe(validUntil)}</p>` : ''}
         </td></tr>`
     : ''
-  // The sign off names the company once, with its phone to call.
+  // The sign off names the company once, with its phone to call, written
+  // the way the attached PDF writes it (formatPhone).
   const tel = telTarget(phone)
   const phoneLine = phone
     ? `<p style="margin:0;font-size:16px;color:#141414;">${tel
-      ? `<a href="tel:${safe(tel)}" style="display:inline-block;padding:12px 0;color:#141414;">${safe(phone)}</a>`
-      : safe(phone)}</p>`
+      ? `<a href="tel:${safe(tel)}" style="display:inline-block;padding:12px 0;color:#141414;">${safe(formatPhone(phone))}</a>`
+      : safe(formatPhone(phone))}</p>`
     : ''
   return `<!doctype html>
 <html lang="en">

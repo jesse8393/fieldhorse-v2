@@ -129,6 +129,21 @@ describe('the quote email states the quote (first-impression-22)', () => {
     expect(mail.text).toContain('(512) 555-0142 ext. 12')
   })
 
+  // The same number reads the same way in the email as on the attached
+  // PDF, whatever way it was typed in Settings (formatPhone).
+  it('prints the phone the way the PDF does', async () => {
+    for (const typed of ['5125550142', '512-555-0142', '+1 512 555 0142']) {
+      outbound.length = 0
+      db.tables.profiles[0].company_phone = typed
+      const mail = await mailFrom('send-quote', quoteBody)
+      expect(readText(mail.html), typed).toContain(PHONE)
+      expect(mail.text, typed).toContain(PHONE)
+      expect(mail.html, typed).toContain('href="tel:')
+      expect(readText(mail.html), typed).not.toContain(typed)
+      expect(mail.text, typed).not.toContain(typed)
+    }
+  })
+
   it('links only a number a phone can dial, and prints the rest as typed', async () => {
     const { renderQuoteHtml } = await import('../../netlify/functions/send-quote.js')
     const telOf = (phone: string) => /href="tel:([^"]*)"/.exec(renderQuoteHtml({ greeting: 'Hi Dana,', senderLine: COMPANY, phone }))?.[1] ?? ''
