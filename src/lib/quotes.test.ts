@@ -150,6 +150,36 @@ describe('duplicateQuote', () => {
     expect(builders).toHaveLength(2)
   })
 
+  // A quote priced by its own amount, with no lines yet, keeps that price on
+  // the copy instead of coming out at $0.00.
+  it('carries the amount of a quote priced without lines', async () => {
+    responses.push({ data: [], error: null })
+    responses.push({ data: { ...quote, id: 'copy-1', status: 'draft', amount: 46200 }, error: null })
+    await duplicateQuote({ source: { ...quote, amount: 46200 } as any, userId: 'user-1', orgId: 'org-1', defaults })
+    expect(callsOf(1, 'insert')[0][1]).toMatchObject({ amount: 46200 })
+  })
+
+  it('leaves the amount to the lines when the quote has them, or has only optional ones', async () => {
+    responses.push({ data: [line('a', 0)], error: null })
+    responses.push({ data: { ...quote, id: 'copy-1', status: 'draft' }, error: null })
+    responses.push({ data: null, error: null })
+    await duplicateQuote({ source: { ...quote, amount: 20 } as any, userId: 'user-1', orgId: 'org-1', defaults })
+    expect('amount' in (callsOf(1, 'insert')[0][1] as Record<string, unknown>)).toBe(false)
+
+    // Only optional lines: the database sets the amount to the priced lines
+    // as they are written, so the copy's amount goes back on after them.
+    builders.length = 0
+    responses.push({ data: [line('b', 0, { is_optional: true })], error: null })
+    responses.push({ data: { ...quote, id: 'copy-2', status: 'draft' }, error: null })
+    responses.push({ data: null, error: null })
+    responses.push({ data: { ...quote, id: 'copy-2', status: 'draft', amount: 9000 }, error: null })
+    const copy = await duplicateQuote({ source: { ...quote, amount: 9000 } as any, userId: 'user-1', orgId: 'org-1', defaults })
+    expect(callsOf(1, 'insert')[0][1]).toMatchObject({ amount: 9000 })
+    expect(callsOf(3, 'update')[0][1]).toEqual({ amount: 9000 })
+    expect(callsOf(3, 'eq')[0]).toEqual(['eq', 'id', 'copy-2'])
+    expect(copy.amount).toBe(9000)
+  })
+
   it('makes nothing when the lines cannot be read', async () => {
     responses.push({ data: null, error: { message: 'offline' } })
     await expect(duplicateQuote({ source: quote as any, userId: 'user-1', orgId: 'org-1', defaults })).rejects.toThrow('offline')

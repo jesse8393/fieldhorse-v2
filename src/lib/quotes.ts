@@ -37,6 +37,8 @@ export async function createQuote(input: {
   /** When the quote stops being open to approve; the company's default expiry sets it. */
   expiresAt?: string | null
   jobType?: string | null
+  /** The quote's own price, for a quote priced before any line is (Duplicate). */
+  amount?: number | null
 }): Promise<QuoteRow> {
   const row: QuoteInsert = {
     ...(input.id ? { id: input.id } : {}),
@@ -50,6 +52,7 @@ export async function createQuote(input: {
     terms_text: clean(input.termsText),
     ...(input.expiresAt ? { expires_at: input.expiresAt } : {}),
     job_type: clean(input.jobType),
+    ...(input.amount != null ? { amount: input.amount } : {}),
     status: 'draft',
   }
   const { data, error } = await supabase
@@ -75,9 +78,10 @@ export async function createQuote(input: {
  * (optional and not included ones too, with their sections and notes). The
  * lines are read from the database, so the copy is what is saved. The copy
  * takes the company's default expiry, never the old date, and the company's
- * default terms when the quote had none of its own. The lines go in with
- * one write; when that fails the new draft is taken away again, so there is
- * never a half copy.
+ * default terms when the quote had none of its own. A quote with no line in
+ * its total is priced by its own amount, and the copy keeps that amount;
+ * otherwise the lines set it. The lines go in with one write; when that
+ * fails the new draft is taken away again, so there is never a half copy.
  */
 export async function duplicateQuote(input: {
   source: QuoteRow
@@ -95,6 +99,8 @@ export async function duplicateQuote(input: {
     .order('sort_order', { ascending: true })
     .order('created_at', { ascending: true })
   if (read.error) throw new Error(read.error.message)
+  const lines = (read.data || []) as QuoteItemRow[]
+  const pricedByLines = lines.some((line) => !line.is_optional && !line.is_excluded)
   const copy = await createQuote({
     id: input.id,
     userId: input.userId,
@@ -105,9 +111,9 @@ export async function duplicateQuote(input: {
     exclusionsText: source.exclusions_text,
     termsText: clean(source.terms_text) ?? input.defaults.termsText,
     expiresAt: input.defaults.expiresAt,
-    jobType: source.job_type
+    jobType: source.job_type,
+    ...(pricedByLines ? {} : { amount: source.amount })
   })
-  const lines = (read.data || []) as QuoteItemRow[]
   if (lines.length === 0) return copy
   const { error } = await supabase.from('fh_quote_items').insert(lines.map((line, index) => ({
     user_id: input.userId,
@@ -127,6 +133,12 @@ export async function duplicateQuote(input: {
   if (error) {
     await supabase.from('fh_quotes').delete().eq('id', copy.id)
     throw new Error(error.message)
+  }
+  // Writing lines sets the quote's amount to its priced lines, none here,
+  // so the copy's own amount goes back on after them.
+  if (!pricedByLines && Number(source.amount)) {
+    const priced = await supabase.from('fh_quotes').update({ amount: source.amount }).eq('id', copy.id).select('*').maybeSingle()
+    if (!priced.error && priced.data) return priced.data as QuoteRow
   }
   return copy
 }
