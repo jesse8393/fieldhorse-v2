@@ -1011,3 +1011,41 @@ test.describe('flows-ops-19: a booked crew member says which visit is in the way
     await expect(crew).toContainText('1 assigned')
   })
 })
+
+test.describe('craft-wide-11: a click on an empty hour adds a visit there', () => {
+  test.skip(({ isMobile }) => isMobile, 'Desktop Schedule board')
+
+  test('at 1440 by 900 the click opens Add event on that day and hour', async ({ context, page }) => {
+    await signIn(context, { tables: { fh_schedule: VISITS } })
+    await feedSchedule(context)
+    await page.clock.setFixedTime(NOW)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/schedule', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.locator('.fh-build-weekplan')).toBeVisible({ timeout: 30_000 })
+    const slot = page.locator('[data-slot="2026-12-05T14"]')
+    expect(await slot.evaluate((el) => getComputedStyle(el).cursor)).toBe('pointer')
+    await slot.click()
+    await expect(page).toHaveURL(/\/schedule\/new\?date=2026-12-05&time=14%3A00$/)
+    await expect(page.getByLabel('Date', { exact: true })).toHaveValue('2026-12-05')
+    await expect(page.getByLabel('Time', { exact: true })).toHaveValue('14:00')
+    // Back returns to the same week.
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(page.locator('.fh-build-weekplan')).toBeVisible()
+  })
+
+  test.describe('on an iPad in landscape', () => {
+    test.use({ hasTouch: true })
+    test('a tap on an empty hour opens Add event there too', async ({ context, page }) => {
+      await signIn(context, { tables: { fh_schedule: VISITS } })
+      await feedSchedule(context)
+      await page.clock.setFixedTime(NOW)
+      await page.setViewportSize({ width: 1180, height: 820 })
+      await page.goto('/schedule', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      await expect(page.locator('.fh-build-weekplan')).toBeVisible({ timeout: 30_000 })
+      await page.locator('[data-slot="2026-12-04T10"]').tap()
+      await expect(page).toHaveURL(/\/schedule\/new\?date=2026-12-04&time=10%3A00$/)
+      await expect(page.getByLabel('Time', { exact: true })).toHaveValue('10:00')
+    })
+  })
+})

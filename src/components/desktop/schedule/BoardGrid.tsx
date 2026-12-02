@@ -2,7 +2,8 @@ import { eventAssignees } from '../../../lib/scheduleAllocation.ts'
 // The Day and Week board (spec 9.10): hourly slots on a paper panel, the
 // today column tinted with a gold dot and a 2 px gold now line, and visit
 // blocks laid out side by side with packDay. Every slot is a drop target
-// for the Unscheduled tray's cards (@dnd-kit/core).
+// for the Unscheduled tray's cards (@dnd-kit/core), and a click or a tap
+// on one adds a visit at that day and hour (craft-wide-11).
 
 import { useMemo, useRef, type CSSProperties } from 'react'
 import { useDroppable } from '@dnd-kit/core'
@@ -31,13 +32,23 @@ function sameDay(a: Date, b: Date) {
   return ymdKey(a) === ymdKey(b)
 }
 
-function Slot({ day, hour, past }: { day: Date; hour: number; past: boolean }) {
+function Slot({ day, hour, past, onAdd }: { day: Date; hour: number; past: boolean; onAdd?: () => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: slotId(day, hour), data: { day, hour } })
+  const className = `fhsch-slot${past ? ' is-past' : ''}${isOver ? ' is-over' : ''}`
+  const slot = `${ymdKey(day)}T${String(hour).padStart(2, '0')}`
+  if (!onAdd) return <div ref={setNodeRef} className={className} data-slot={slot} />
+  // Out of the tab order: a keyboard adds a visit with New event, and
+  // eighty empty hours would be eighty stops on the way to the visits.
+  const at = hour === 12 ? 'noon' : `${hour % 12 || 12} ${hour < 12 ? 'am' : 'pm'}`
   return (
-    <div
+    <button
       ref={setNodeRef}
-      className={`fhsch-slot${past ? ' is-past' : ''}${isOver ? ' is-over' : ''}`}
-      data-slot={`${ymdKey(day)}T${String(hour).padStart(2, '0')}`}
+      type="button"
+      tabIndex={-1}
+      className={`${className} is-addable`}
+      data-slot={slot}
+      aria-label={`Add a visit ${FULL_WEEKDAYS[day.getDay()]}, ${MONTHS[day.getMonth()]} ${day.getDate()} at ${at}`}
+      onClick={onAdd}
     />
   )
 }
@@ -54,9 +65,11 @@ type BoardGridProps = {
   now: Date
   onOpenEvent?: (event: BoardEvent) => void
   onOpenDay: (day: Date) => void
+  /** A click or a tap on an empty hour: add a visit then. */
+  onAddAt?: (day: Date, hour: number) => void
 }
 
-export default function BoardGrid({ days, view, events, loading, failed = false, onRetry, now, onOpenEvent, onOpenDay }: BoardGridProps) {
+export default function BoardGrid({ days, view, events, loading, failed = false, onRetry, now, onOpenEvent, onOpenDay, onAddAt }: BoardGridProps) {
   const { first, last } = useMemo(() => boardHours(days, events), [days, events])
   const hours = useMemo(() => Array.from({ length: last - first }, (_, i) => first + i), [first, last])
 
@@ -134,7 +147,8 @@ export default function BoardGrid({ days, view, events, loading, failed = false,
               </button>
               <div className="fhsch-day__body" style={{ height: bodyHeight }}>
                 {hours.map((h) => (
-                  <Slot key={h} day={day} hour={h} past={new Date(day.getFullYear(), day.getMonth(), day.getDate(), h).getTime() < now.getTime()} />
+                  <Slot key={h} day={day} hour={h} past={new Date(day.getFullYear(), day.getMonth(), day.getDate(), h).getTime() < now.getTime()}
+                    onAdd={onAddAt ? () => onAddAt(day, h) : undefined} />
                 ))}
                 {isToday && nowInRange && (
                   <div className="fhsch-now" style={{ top: nowTop }} aria-hidden="true">

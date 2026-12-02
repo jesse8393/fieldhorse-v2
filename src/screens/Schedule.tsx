@@ -173,10 +173,12 @@ export default function Schedule() {
   const mayPlan = canAllocateCrew(membership.role)
   const mayOpenSales = membership.canSeeFinancials
 
-  function openNewEvent(preset?: { contactId: string; title: string }) {
+  function openNewEvent(preset?: { contactId: string; title: string }, at?: { day: Date; hour: number }) {
     const sp = new URLSearchParams()
-    // The day picked on the Schedule (OPS-10).
-    sp.set('date', dayKey(cursor))
+    // The day picked on the Schedule (OPS-10), or the day and hour clicked
+    // on the desktop board (craft-wide-11).
+    sp.set('date', dayKey(at?.day ?? cursor))
+    if (at) sp.set('time', `${String(at.hour).padStart(2, '0')}:00`)
     if (preset) {
       sp.set('job', preset.contactId)
       if (preset.title) sp.set('title', preset.title)
@@ -322,6 +324,7 @@ export default function Schedule() {
             onNewJob={() => navigate('/jobs/new')}
             onScheduleJob={(job) => openNewEvent({ contactId: job.id, title: jobLabel(job) })}
             onOpenEvent={openEditEvent}
+            onAddAt={mayPlan ? (day, hour) => openNewEvent(undefined, { day, hour }) : undefined}
           />
         </Suspense>
       </>

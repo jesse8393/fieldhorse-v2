@@ -109,6 +109,8 @@ type Props = {
   /** A tray card's Schedule button: the Add event sheet with the job preset. */
   onScheduleJob?: (job: JobRow) => void
   onOpenEvent?: (event: EventRow) => void
+  /** A click on an empty hour of the week or day board: add a visit then (craft-wide-11). */
+  onAddAt?: (day: Date, hour: number) => void
 }
 
 const VIEWS: { key: BoardView; label: string }[] = [
@@ -162,7 +164,7 @@ export default function SnowScheduleBuild(props: Props) {
   const {
     events: eventsIn, loading, failed = false, onRetry, cursor, setCursor,
     upcoming, upcomingLoading = false, upcomingFailed = false, onRetryUpcoming,
-    view: viewIn, setView, weather, onAddEvent, onNewJob, onScheduleJob, onOpenEvent,
+    view: viewIn, setView, weather, onAddEvent, onNewJob, onScheduleJob, onOpenEvent, onAddAt,
   } = props
 
   const events = useMemo<EventRow[]>(() => eventsIn || [], [eventsIn])
@@ -481,6 +483,7 @@ export default function SnowScheduleBuild(props: Props) {
                 now={now}
                 onOpenEvent={onOpenEvent}
                 onOpenDay={openDay}
+                onAddAt={onAddAt}
               />
             )}
           </div>
