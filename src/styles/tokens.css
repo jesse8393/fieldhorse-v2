@@ -52,13 +52,16 @@
   --fh-stage-edge: transparent;
   --fh-scrim: linear-gradient(180deg, rgba(22, 20, 15, 0) 0%, rgba(22, 20, 15, 0.78) 100%);
 
-  /* ---- Status, jewel tones (spec 5.4). Every color travels with a word. ---- */
-  --fh-success: #626262;
-  --fh-success-fill: #EEEEEE;
-  --fh-success-ink: #454545;
-  --fh-info: #626262;
-  --fh-info-fill: #EEEEEE;
-  --fh-info-ink: #454545;
+  /* ---- Status, jewel tones (spec 5.4). Every color travels with a word. ----
+     Green means on site, paid, approved or done; blue means booked. The
+     owner chose these on 2026-12-02 so a glance finds what is finished.
+     Ink on fill measures 5.9 to 1 (green) and 7.1 to 1 (blue). */
+  --fh-success: #2E7D43;
+  --fh-success-fill: #E2F0E4;
+  --fh-success-ink: #1D6633;
+  --fh-info: #2F5E9E;
+  --fh-info-fill: #E3ECF8;
+  --fh-info-ink: #1F4D8A;
   --fh-danger: #B3362A;
   --fh-danger-fill: #F2DCD8;
   --fh-danger-ink: #7E2419;
@@ -345,12 +348,13 @@
   --fh-stage: #262626;
   --fh-stage-edge: rgba(173, 64, 41, 0.32);
 
-  --fh-success: #ABABAB;
-  --fh-success-fill: #303030;
-  --fh-success-ink: #D4D4D4;
-  --fh-info: #ABABAB;
-  --fh-info-fill: #303030;
-  --fh-info-ink: #D4D4D4;
+  /* Night status tones: ink on fill measures 8.7 to 1 (green) and 8.4 to 1 (blue). */
+  --fh-success: #6DBB83;
+  --fh-success-fill: #17301F;
+  --fh-success-ink: #9FD8AE;
+  --fh-info: #7FA6DE;
+  --fh-info-fill: #182840;
+  --fh-info-ink: #A8C5EE;
   --fh-danger: #D6735F;
   --fh-danger-fill: #3A1F1A;
   --fh-danger-ink: #E8B3A8;
