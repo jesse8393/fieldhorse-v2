@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { holdFocusThroughSwap } from './layoutSwapFocus.ts'
 
 /**
  * useMediaQuery, subscribe to a CSS media-query string.
@@ -41,7 +42,23 @@ export function useMediaQuery(query: string): boolean {
   return matches
 }
 
+const DESKTOP = '(min-width: 900px)'
+
+// Crossing 900 px swaps a screen's layouts and takes the field being typed
+// in off the page; the field is noted here, before any screen draws again,
+// and takes the focus back in the new layout (lib/layoutSwapFocus.ts,
+// craft-wide-13). Made when this file loads, so this list's change event
+// fires before the ones the screens listen to, and kept in a variable so
+// it lasts as long as the page.
+let swapWatch: MediaQueryList | null = null
+if (typeof window !== 'undefined' && window.matchMedia) {
+  try {
+    swapWatch = window.matchMedia(DESKTOP)
+    swapWatch.addEventListener('change', holdFocusThroughSwap)
+  } catch { swapWatch = null }
+}
+
 /** Convenience: true when the viewport is >=900px (the desktop break). */
 export function useIsDesktop() {
-  return useMediaQuery('(min-width: 900px)')
+  return useMediaQuery(DESKTOP)
 }

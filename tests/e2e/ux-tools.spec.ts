@@ -571,3 +571,64 @@ test.describe('Add task says what it needs (forms-8)', () => {
     await expect.poll(() => writes.filter((w) => w.method === 'POST').length).toBe(1)
   })
 })
+
+// craft-wide-13: turning an iPad from 820 to 1180 px wide swaps the phone
+// and desktop layouts. The Inbox reply lost its focus, and its words when
+// the turn came within half a second of the last key; Customers search and
+// Settings fields lost their focus.
+test.describe('Turning the iPad keeps the field (craft-wide-13)', () => {
+  test.use({ hasTouch: true })
+  test.beforeEach(async ({}, testInfo) => {
+    test.skip(testInfo.project.name.startsWith('mobile'), 'iPad sizes, set here')
+  })
+  const PORTRAIT = { width: 820, height: 1180 }
+  const LANDSCAPE = { width: 1180, height: 820 }
+
+  test('an Inbox reply keeps its words and the keyboard, both ways', async ({ context, page }) => {
+    await signIn(context, { tables: ONE_CONVERSATION })
+    await page.setViewportSize(PORTRAIT)
+    await open(page, '/inbox/conv-ana')
+    const reply = page.getByRole('textbox', { name: 'Write a reply' })
+    await reply.click()
+    await page.keyboard.type('Half typed reply')
+    await page.setViewportSize(LANDSCAPE)
+    await expect(page.getByRole('complementary', { name: 'Conversations' })).toBeVisible()
+    await expect(reply).toHaveValue('Half typed reply')
+    await expect(reply).toBeFocused()
+    await page.keyboard.type(', then more')
+    await page.setViewportSize(PORTRAIT)
+    await expect(page.getByRole('complementary', { name: 'Conversations' })).toHaveCount(0)
+    await expect(reply).toHaveValue('Half typed reply, then more')
+    await expect(reply).toBeFocused()
+    await page.reload()
+    await expect(reply).toHaveValue('Half typed reply, then more')
+  })
+
+  test('Customers search and a Settings field take the focus back after the turn', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize(PORTRAIT)
+    await open(page, '/clients')
+    // Typed at a person's pace: the search follows the address, which
+    // drops letters typed faster than it updates.
+    await page.getByRole('textbox', { name: 'Search customers' }).click()
+    await page.keyboard.type('kess', { delay: 60 })
+    await expect(page.getByRole('textbox', { name: 'Search customers' })).toHaveValue('kess')
+    await page.setViewportSize(LANDSCAPE)
+    await expect(page.getByRole('textbox', { name: 'Search clients' })).toBeFocused()
+    await expect(page.getByRole('textbox', { name: 'Search clients' })).toHaveValue('kess')
+    await page.keyboard.type('ler', { delay: 60 })
+    await page.setViewportSize(PORTRAIT)
+    await expect(page.getByRole('textbox', { name: 'Search customers' })).toBeFocused()
+    await expect(page.getByRole('textbox', { name: 'Search customers' })).toHaveValue('kessler')
+
+    await open(page, '/settings')
+    const company = page.getByRole('textbox', { name: 'Company name' })
+    await company.click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' LLC')
+    const typed = await company.inputValue()
+    await page.setViewportSize(LANDSCAPE)
+    await expect(company).toBeFocused()
+    await expect(company).toHaveValue(typed)
+  })
+})

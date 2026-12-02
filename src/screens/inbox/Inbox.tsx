@@ -200,13 +200,7 @@ export default function Inbox() {
   }
 
   const openRow = conversationId ? rows.find((r) => r.conversation_id === conversationId) : undefined
-
-  // A phone shows one thing at a time: the thread when one is open. Keyed
-  // by conversation, as on a desktop, so typed words, a draft's edits and
-  // dictation never carry over to another customer.
-  if (!isDesktop && conversationId && engine === true) {
-    return <Thread key={conversationId} conversationId={conversationId} row={openRow} />
-  }
+  const threadOpen = Boolean(conversationId) && engine === true
 
   const list = (
     <InboxList
@@ -218,16 +212,24 @@ export default function Inbox() {
     />
   )
 
-  if (isDesktop) {
+  // With a thread open, a phone and a desktop draw the same tree, and the
+  // phone leaves the list out of it. Turning an iPad between 820 and 1180
+  // px wide then keeps the one thread on the page, with the reply being
+  // typed, its caret and the keyboard (craft-wide-13). The thread is keyed
+  // by conversation, so typed words, a draft's edits and dictation never
+  // carry over to another customer.
+  if (isDesktop || threadOpen) {
     return (
-      <div className="fhi fhi--split">
-        <aside className="fhi-split__list" aria-label="Conversations">
-          {header}{navigation}
-          {list}
-        </aside>
+      <div className={isDesktop ? 'fhi fhi--split' : undefined}>
+        {isDesktop && (
+          <aside className="fhi-split__list" aria-label="Conversations">
+            {header}{navigation}
+            {list}
+          </aside>
+        )}
         <section className="fhi-split__detail" aria-label="Conversation">
-          {conversationId && engine === true ? (
-            <Thread key={conversationId} conversationId={conversationId} row={openRow} embedded />
+          {threadOpen && conversationId ? (
+            <Thread key={conversationId} conversationId={conversationId} row={openRow} embedded={isDesktop} />
           ) : (
             <div className="fhi-split__empty">
               <EmptyState
