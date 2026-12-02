@@ -546,7 +546,7 @@ test.describe('one name per screen', () => {
       await open(page, path)
       await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
       const heading = await headingOf(page)
-      const expected = path === '/no-such-screen' ? 'Page not found · Fieldhorse' : `${heading} · Fieldhorse`
+      const expected = `${heading} · Fieldhorse`
       await expect.poll(() => page.title(), path).not.toBe('')
       const title = await page.title()
       if (title !== expected) off.push(`${path}: heading ${heading}, title ${title}`)
