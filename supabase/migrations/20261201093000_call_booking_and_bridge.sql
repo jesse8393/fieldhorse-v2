@@ -49,7 +49,10 @@
 --                          the message status as it is, or sets the message
 --                          status the result names, and emits no message.sent.
 --                          It marked every such message sent before. A booked
---                          call the worker found expired escalates once.
+--                          call the worker found expired, or one that failed
+--                          for good, escalates once. A failure reported for a
+--                          row already done, canceled or failed changes
+--                          nothing (a lost reply never requeues it).
 --   fh_appointments        a unique index: one booked or confirmed appointment
 --                          per booking type, client and start, Jobber's own
 --                          mirrored visits (source jobber) aside. A second one
@@ -146,7 +149,7 @@ begin
              else 'something went wrong placing the call' end;
   perform public.fh_notify_org(p_org_id, 'escalation',
     'Booked call not placed: ' || coalesce(v_name, 'a customer'),
-    'Fieldhorse did not ring you for the ' || v_when || ' call because ' || v_why || '. '
+    'Fieldhorse did not ring you for ' || coalesce('the ' || v_when || ' call', 'a booked call') || ' because ' || v_why || '. '
       || case when p_reason = 'client_opted_out_texts' then 'You decide whether to call them.' else 'Follow up with them yourself.' end,
     v_link, 'owners');
 exception when others then
@@ -633,9 +636,23 @@ CREATE OR REPLACE FUNCTION public.fh_outbox_complete(p_id uuid, p_ok boolean, p_
  SET search_path TO 'pg_catalog', 'public'
 AS $function$
 declare o record; v_backoff interval; v_skipped boolean := coalesce(p_result, '{}'::jsonb) ? 'skipped';
+  v_call_start timestamptz;
 begin
   select * into o from public.fh_outbox where id = p_id;
   if o.id is null then return; end if;
+  -- A booked call's time, for a notice: expires_at less 10 minutes, else the appointment's start.
+  if o.kind = 'call' and o.payload ? 'appointment_id' then
+    begin
+      v_call_start := (o.payload->>'expires_at')::timestamptz - interval '10 minutes';
+    exception when others then
+      v_call_start := null;
+    end;
+    if v_call_start is null then
+      select ap.start_at into v_call_start from public.fh_appointments ap
+       where ap.id = case when o.payload->>'appointment_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                          then (o.payload->>'appointment_id')::uuid end;
+    end if;
+  end if;
   if p_ok then
     update public.fh_outbox set status = 'done', result = coalesce(p_result,'{}'::jsonb), done_at = now(), locked_at = null, locked_by = null, last_error = null, updated_at = now() where id = p_id;
     -- A job the worker skipped (the message was canceled, already sent, or a booked call expired) sent
@@ -649,8 +666,7 @@ begin
       -- A booked call the worker found past its expires_at: the owners hear once, as when the tick cancels one.
       if o.kind = 'call' and p_result->>'skipped' = 'booked call expired' and o.payload ? 'appointment_id' then
         begin
-          perform public.fh_booked_call_escalate(o.org_id, o.client_id,
-            (o.payload->>'expires_at')::timestamptz - interval '10 minutes', 'call_expired');
+          perform public.fh_booked_call_escalate(o.org_id, o.client_id, v_call_start, 'call_expired');
         exception when others then
           raise warning 'fh_outbox_complete: booked call %: %', o.id, sqlerrm;
         end;
@@ -672,6 +688,9 @@ begin
       values (o.org_id, o.run_id, o.kind, 'info', jsonb_build_object('outbox_id', o.id, 'sent', not v_skipped, 'result', coalesce(p_result,'{}'::jsonb)));
     end if;
   else
+    -- A failure reported for a row that already finished (a lost reply after it completed) changes nothing:
+    -- it is never queued again and never told twice.
+    if o.status in ('done', 'canceled', 'failed') then return; end if;
     if p_retryable and o.attempts < o.max_attempts then
       v_backoff := make_interval(mins => (2 ^ least(o.attempts, 6))::int);
       update public.fh_outbox set status = 'queued', next_attempt_at = now() + v_backoff, last_error = p_error, locked_at = null, locked_by = null, updated_at = now() where id = p_id;
@@ -691,6 +710,14 @@ begin
       end if;
       if o.agent_run_id is not null then
         update public.fh_agent_runs set status = 'failed', error = p_error, updated_at = now() where id = o.agent_run_id and status in ('pending','running');
+      end if;
+      -- A booked call that failed for good did not ring the owner: the owners hear once.
+      if o.kind = 'call' and o.payload ? 'appointment_id' then
+        begin
+          perform public.fh_booked_call_escalate(o.org_id, o.client_id, v_call_start, 'error');
+        exception when others then
+          raise warning 'fh_outbox_complete: booked call %: %', o.id, sqlerrm;
+        end;
       end if;
     end if;
   end if;

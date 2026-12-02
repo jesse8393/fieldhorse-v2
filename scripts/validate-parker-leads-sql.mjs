@@ -2395,6 +2395,82 @@ try {
     assert.equal(await sentEvents(real), 1)
   })
 
+  const failJob = (boxId, retryable, error = 'twilio 400: synthetic') =>
+    db.query("select public.fh_outbox_complete($1, false, '{}'::jsonb, $2, $3)", [boxId, error, retryable])
+
+  await test('a booked call that fails for good tells the owner once; a retry or a text does not', async () => {
+    await ready()
+    const { appointment: a } = await bookedCall({ name: 'Fails For Good' })
+    const retry = await bookedCall({ name: 'Will Retry', phone: '+16155550841' })
+    await automationTick()
+    const call = await callFor(a)
+    await failJob(call.id, false)
+    assert.deepEqual([(await box(call.id)).status, (await message(call.message_id)).status], ['failed', 'failed'])
+    const notes = await escalationsFor('Fails For Good')
+    assert.equal(notes.length, 2, 'one notice, to the owner and the manager')
+    assert.match(notes[0].body, /something went wrong placing the call/)
+    assert.ok(notes[0].link.startsWith('/leads/'))
+    // The same failure reported again (a lost reply) changes nothing and says nothing twice.
+    await failJob(call.id, false)
+    assert.equal((await escalationsFor('Fails For Good')).length, 2)
+    // A failure that will be retried is not a notice.
+    await failJob((await callFor(retry.appointment)).id, true)
+    assert.equal((await callFor(retry.appointment)).status, 'queued')
+    assert.equal((await escalationsFor('Will Retry')).length, 0)
+    // A text that fails for good is not a booked call.
+    const text = await enqueue(await addClient({ name: 'Text Fails', phone: '+16155550842' }), { body: 'Hello' })
+    await failJob((await outboxFor(text)).id, false)
+    assert.equal((await escalations()).length, 2)
+  })
+
+  await test('a failure reported after a row finished never requeues it', async () => {
+    await ready()
+    const { appointment: a } = await bookedCall({ name: 'Sent Then Lost' })
+    const gone = await bookedCall({ name: 'Canceled Then Lost', phone: '+16155550851' })
+    await automationTick()
+    const call = await callFor(a)
+    // The worker completed it, but the reply was lost, so it reports a failure for the same row.
+    await db.query("select public.fh_outbox_complete($1, true, $2::jsonb)", [call.id, JSON.stringify({ provider: 'twilio', provider_message_id: 'CA_SYNTHETIC', status: 'sent' })])
+    const before = await box(call.id)
+    for (const retryable of [true, false]) await failJob(call.id, retryable)
+    const after = await box(call.id)
+    assert.deepEqual([after.status, after.attempts, String(after.next_attempt_at), after.last_error],
+      ['done', before.attempts, String(before.next_attempt_at), before.last_error], 'still done, never queued again')
+    assert.equal((await message(call.message_id)).status, 'sent')
+    const canceled = await callFor(gone.appointment)
+    await db.query("update public.fh_appointments set status = 'cancelled' where id = $1", [gone.appointment])
+    await automationTick()
+    for (const retryable of [true, false]) await failJob(canceled.id, retryable)
+    assert.equal((await box(canceled.id)).status, 'canceled')
+    assert.equal((await message(canceled.message_id)).status, 'canceled')
+    assert.equal((await escalations()).length, 0, 'no notice for either')
+  })
+
+  await test('a booked call notice names the time even when the row has no expires_at', async () => {
+    await ready()
+    const { appointment: a } = await bookedCall({ name: 'No Expiry Skip', startsIn: '-3 minutes' })
+    const failed = await bookedCall({ name: 'No Expiry Fail', phone: '+16155550861', startsIn: '-3 minutes' })
+    await automationTick()
+    // Rows made by hand, or by an older dispatch, carry no expires_at.
+    await db.query("update public.fh_outbox set payload = payload - 'expires_at' where kind = 'call'")
+    const when = async apptId => (await one("select to_char(start_at at time zone 'America/Chicago', 'FMHH12:MI AM') as t from public.fh_appointments where id = $1", [apptId])).t
+    await db.query("select public.fh_outbox_complete($1, true, $2::jsonb)", [(await callFor(a)).id, JSON.stringify({ skipped: 'booked call expired', status: 'canceled' })])
+    await failJob((await callFor(failed.appointment)).id, false)
+    for (const [name, apptId] of [['No Expiry Skip', a], ['No Expiry Fail', failed.appointment]]) {
+      const [n] = await escalationsFor(name)
+      assert.ok(n?.body, `${name}: the notice has a body`)
+      assert.ok(n.body.includes(`the ${await when(apptId)} call`), `${name}: it names the booked time from the appointment`)
+    }
+    // An appointment that cannot be found still gets a readable notice.
+    const lost = await bookedCall({ name: 'No Appointment', phone: '+16155550862' })
+    await automationTick()
+    const row = await callFor(lost.appointment)
+    await db.query("update public.fh_outbox set payload = (payload - 'expires_at') || jsonb_build_object('appointment_id', $2::text) where id = $1", [row.id, id(98)])
+    await failJob(row.id, false)
+    const [n] = await escalationsFor('No Appointment')
+    assert.match(n.body, /^Fieldhorse did not ring you for a booked call because something went wrong placing the call\./)
+  })
+
   await test('Task 5 functions: grants, search path and security', async () => {
     const procs = await rows(`select p.proname, p.prosecdef, array_to_string(p.proconfig, ',') as config,
         has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as auth,
