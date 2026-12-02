@@ -103,9 +103,9 @@ test.describe('share link', () => {
     created_at: '2026-10-01T12:00:00Z', updated_at: '2026-10-01T12:00:00Z',
   }]
 
-  async function phone(browser: Browser, options: { app?: Partial<NativeInfo> | false; refuseCopy?: boolean } = {}) {
+  async function phone(browser: Browser, options: { app?: Partial<NativeInfo> | false; refuseCopy?: boolean; tables?: Record<string, unknown[]> } = {}) {
     const context = await browser.newContext({ viewport: PHONE, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
-    await signIn(context, { tables: { fh_quote_items: QUOTE_LINE } })
+    await signIn(context, { tables: { fh_quote_items: QUOTE_LINE, ...options.tables } })
     // The mock cannot store a new link row: answer the insert the way the database does.
     await context.route('**/rest/v1/fh_public_links**', async (route) => {
       const request = route.request()
@@ -141,7 +141,7 @@ test.describe('share link', () => {
 
   async function tapQuoteShare(page: Page) {
     await open(page, '/quotes/q-quote')
-    const share = page.locator('#fh-main li', { hasText: 'Copy a share link' }).getByRole('button').first()
+    const share = page.locator('#fh-main li', { hasText: /Copy a share link|Share a link/ }).getByRole('button').first()
     await expect(share).toBeEnabled({ timeout: 30_000 })
     await share.tap()
   }
@@ -167,6 +167,32 @@ test.describe('share link', () => {
       await context.close()
     })
   }
+
+  // Inside the app both ways to send the quote's link open the share
+  // sheet, so neither may promise a copy. A browser still copies.
+  test('inside the app the quote offers to share its link, not copy it', async ({ browser }) => {
+    const noEmail = { id: 'cl-1', user_id: 'qa-user-1', name: 'Jeff Roy', phone: '555-0101', email: null, address: '412 Burkitt Station Rd', company_name: null, created_at: '2026-09-01T12:00:00Z' }
+    for (const app of [{}, false] as const) {
+      const { context, page } = await phone(browser, { app, tables: { fh_clients: [noEmail] } })
+      await open(page, '/quotes/q-quote')
+      const rows = page.getByRole('list', { name: 'Share or download' })
+      const total = page.locator('.fhqt-total')
+      await expect(total.getByRole('button', { name: /approval link/ })).toBeEnabled({ timeout: 30_000 })
+      if (app) {
+        await expect(rows.getByRole('button', { name: /^Share a link/ })).toBeVisible()
+        expect(await rows.innerText()).toContain("Opens your phone's share sheet")
+        await expect(total.getByRole('button', { name: 'Share approval link' })).toBeVisible()
+        await expect(total.getByText('Shares a link')).toBeVisible()
+        const said = [await rows.innerText(), await total.innerText(), await page.locator('.fhqt-sub').allInnerTexts().then((all) => all.join(' '))].join(' ')
+        expect(said).not.toMatch(/\bcop(y|ies|ying)\b/i)
+      } else {
+        await expect(rows.getByRole('button', { name: /^Copy a share link/ })).toBeVisible()
+        await expect(total.getByRole('button', { name: 'Copy approval link' })).toBeVisible()
+        await expect(total.getByText('Copies a link')).toBeVisible()
+      }
+      await context.close()
+    }
+  })
 
   test('an older app that cannot share keeps the copy to the clipboard', async ({ browser }) => {
     const { context, page } = await phone(browser, { app: { version: '1.0.0', features: undefined } })

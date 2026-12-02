@@ -14,7 +14,7 @@
 // new record.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { isNativeShell, saveFileNatively, shareNatively } from '../../lib/nativeShell.ts'
+import { isNativeShell, nativeCan, saveFileNatively, shareNatively } from '../../lib/nativeShell.ts'
 import { copyLink } from '../../lib/shareLink.ts'
 import type { ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -213,7 +213,10 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
   const emailRetrying = linked.isError && linked.isFetching
   const emailKnown = !emailPending && !emailFailed
   const hasEmail = emailKnown && recipientEmail !== ''
-  const sendLabel = emailKnown && !hasEmail ? 'Copy approval link' : approved ? 'Send again' : 'Send for approval'
+  // Inside the phone app the link goes to its share sheet (onShare), so
+  // nothing here promises a copy there.
+  const sharesLink = nativeCan('share')
+  const sendLabel = emailKnown && !hasEmail ? (sharesLink ? 'Share approval link' : 'Copy approval link') : approved ? 'Send again' : 'Send for approval'
 
   const [busy, setBusy] = useState<Busy>(null)
   // The same busy flag, read at once: two taps in one frame both saw null.
@@ -237,7 +240,7 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
     ? (linesFailed ? LINES_FAILED : 'Add at least one line')
     : emailFailed
       ? "Couldn't check the email"
-      : emailKnown && !hasEmail ? 'Copies a link' : undefined
+      : emailKnown && !hasEmail ? (sharesLink ? 'Shares a link' : 'Copies a link') : undefined
 
   const build = async () => buildQuotePdf({ quote, company: await loadCompany(), userId: userId as string, recipientEmail: hasEmail ? recipientEmail : null })
 
@@ -490,7 +493,9 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
       {status.sub && <p className="fhqt-sub">{status.sub}</p>}
       {emailKnown && !hasEmail && !approved && (
         <p className="fhqt-sub">
-          No email on file for {who}. Copy an approval link to text or paste. Copying keeps the current quote status.
+          {sharesLink
+            ? <>No email on file for {who}. Share an approval link by text or any app. Sharing keeps the current quote status.</>
+            : <>No email on file for {who}. Copy an approval link to text or paste. Copying keeps the current quote status.</>}
         </p>
       )}
       {emailFailed && (
@@ -591,7 +596,7 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
       <section className="fhqt-share" aria-labelledby="fhqt-share-title">
         <h2 className="fhqt-share__title" id="fhqt-share-title">Share or download</h2>
         <ul className="fhqt-rows" aria-label="Share or download">
-          <Row as="li" title="Copy a share link" subline={needsLines ? linesLine : 'Makes a customer link. Copying does not change the quote status.'} next={chevron} disabled={waiting || needsLines} onClick={onShare} />
+          <Row as="li" title={sharesLink ? 'Share a link' : 'Copy a share link'} subline={needsLines ? linesLine : sharesLink ? "Opens your phone's share sheet. Sharing does not change the quote status." : 'Makes a customer link. Copying does not change the quote status.'} next={chevron} disabled={waiting || needsLines} onClick={onShare} />
           {canMarkSent(quote.status) && !quote.job_id && <Row as="li" title="Mark as sent" subline="Use after you have shared the proposal with the customer." next={chevron} disabled={waiting || needsLines} onClick={onMarkSent} />}
           {/* The phone app has no tabs: one row opens its share sheet. */}
           {!isNativeShell() && <Row as="li" title="Open the PDF" subline={needsLines ? linesLine : 'Builds the proposal and opens it in a new tab.'} next={chevron} disabled={waiting || needsLines} onClick={onOpenPdf} />}
