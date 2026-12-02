@@ -8,6 +8,7 @@ import { useOrgScope } from './orgScope.ts'
 import { OPEN_INVOICE_STATUSES, amountsDueByInvoice, knownContractTotal } from './invoiceSettlement.ts'
 import { classifyInvoice } from './moneyView.ts'
 import { moneyExact } from './format.ts'
+import { orgTimesheetsList, type PendingPunch } from './orgApi.ts'
 import type { RecordKind } from './records.ts'
 import type { Database } from './database.types.ts'
 
@@ -107,6 +108,7 @@ export type HomeActionIntent =
   | 'change_order_followup'
   | 'make_job'
   | 'schedule_estimate'
+  | 'approve_timesheets'
 
 export type HomeNextAction = {
   id: string
@@ -121,8 +123,9 @@ export type HomeNextAction = {
     | 'inv-overdue'
     | 'quote-approved'
     | 'lead-new'
-  /** Which record the row opens (D53): a lead, a quote or a job. */
-  recordKind: Extract<RecordKind, 'lead' | 'quote' | 'job'>
+    | 'timesheets'
+  /** Which record the row opens (D53): a lead, a quote or a job, or the timesheets waiting. */
+  recordKind: Extract<RecordKind, 'lead' | 'quote' | 'job'> | 'timesheets'
   /** That record's id. */
   recordId: string
   /** The job's id, or '' when the row is about a lead or a quote. */
@@ -271,6 +274,36 @@ export type HomeDashboardSource = {
    */
   settledInvoices?: InvoiceRow[]
   approvedChangeOrders: ApprovedCoRow[]
+}
+
+/** Shifts clocked out and waiting for approval, and their hours. */
+export type PendingTimesheets = { count: number; minutes: number }
+
+/**
+ * Every shift waiting counts; the hours are those of the shifts that are
+ * neither flagged nor zero length, as the Timesheets total reads them.
+ */
+export function pendingTimesheetsSummary(punches: Pick<PendingPunch, 'minutes' | 'flagged' | 'invalid'>[]): PendingTimesheets {
+  const minutes = punches
+    .filter((punch) => !punch.flagged && !punch.invalid)
+    .reduce((sum, punch) => sum + Number(punch.minutes || 0), 0)
+  return { count: punches.length, minutes }
+}
+
+/**
+ * The shifts waiting for approval, for Today's Needs an answer
+ * (nav-copy-17). Only for those who approve them; read again each time
+ * Today opens, since approving happens on Timesheets.
+ */
+export function usePendingTimesheets(orgId: string | null | undefined, canApprove: boolean) {
+  return useQuery({
+    queryKey: ['todayTimesheets', orgId ?? null],
+    queryFn: async () => pendingTimesheetsSummary((await orgTimesheetsList()).punches ?? []),
+    enabled: canApprove && !!orgId,
+    staleTime: 30_000,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+  })
 }
 
 export const homeDashboardKey = (userId: string | undefined, orgId?: string | null) =>

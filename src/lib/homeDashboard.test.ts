@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeAll, afterAll } from 'vitest'
-import { buildHomeDashboardBundle, coverPhotoJobIds, homeCoversKey, type HomeDashboardSource } from './homeDashboard.ts'
+import { buildHomeDashboardBundle, coverPhotoJobIds, homeCoversKey, pendingTimesheetsSummary, type HomeDashboardSource } from './homeDashboard.ts'
 
 // These checks read the local hour, day or week. Pin Central time, where
 // Jesse works, so the result is the same on every machine and in CI (UTC).
@@ -450,6 +450,20 @@ describe('first steps', () => {
 
   it('leaves the first steps unknown when the customers were not read', () => {
     expect(buildHomeDashboardBundle(baseSource()).setup).toBeUndefined()
+  })
+})
+
+// nav-copy-17: crew hours waiting for approval showed nowhere until the
+// owner opened Timesheets.
+describe('pendingTimesheetsSummary', () => {
+  it('counts every shift waiting, and the hours of the ones that count, as Timesheets does', () => {
+    expect(pendingTimesheetsSummary([
+      { minutes: 480, flagged: false, invalid: false },
+      { minutes: 510, flagged: false },
+      { minutes: 120, flagged: true },
+      { minutes: 0, flagged: false, invalid: true },
+    ])).toEqual({ count: 4, minutes: 990 })
+    expect(pendingTimesheetsSummary([])).toEqual({ count: 0, minutes: 0 })
   })
 })
 

@@ -6,6 +6,7 @@ import {
   answerButtonPath,
   answerCopy,
   answerRemindPath,
+  answerTimesheetsPath,
   answerRepairPath,
   buildTodayView,
   currentForecast,
@@ -321,6 +322,26 @@ describe('buildTodayView', () => {
     const cached = buildTodayView({ bundle: bundle(), now: at(8) })
     expect(cached.getStarted).toEqual([])
     expect(cached.planWeek).toBe(true)
+  })
+
+  // nav-copy-17: crew hours waiting for approval are something waiting on
+  // the owner, with the count, and they open Timesheets on what is waiting.
+  it('lists the shifts waiting for approval among what needs an answer, and counts them', () => {
+    const actions = [action(1, { urgency: -1, id: 'yes' }), action(2, { urgency: 3 })]
+    const view = buildTodayView({ bundle: bundle({ nextActions: actions, nextActionsTotal: 2 }), now: at(8), timesheets: { count: 3, minutes: 1470 } })
+    expect(view.answersTotal).toBe(3)
+    expect(view.answers.map((a) => a.id)).toEqual(['yes', 'timesheets', 'a-2'])
+    const row = view.answers[1]
+    expect(answerCopy(row, at(8))).toMatchObject({ title: '3 shifts waiting for approval', subline: '24 h 30 min of crew time', actionLabel: 'Review' })
+    expect(answerTimesheetsPath(row)).toBe('/timesheets?window=all')
+    expect(answerTimesheetsPath(actions[0])).toBeNull()
+  })
+
+  it('says nothing about timesheets when none wait, or they were not read', () => {
+    expect(buildTodayView({ bundle: bundle(), now: at(8), timesheets: { count: 0, minutes: 0 } }).answersTotal).toBe(0)
+    expect(buildTodayView({ bundle: bundle(), now: at(8), timesheets: null }).answersTotal).toBe(0)
+    const one = buildTodayView({ bundle: bundle(), now: at(8), timesheets: { count: 1, minutes: 45 } }).answers[0]
+    expect(answerCopy(one, at(8))).toMatchObject({ title: '1 shift waiting for approval', subline: '45 min of crew time' })
   })
 
   it('treats a visit with no end as over once it starts', () => {

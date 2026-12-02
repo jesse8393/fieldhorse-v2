@@ -6,7 +6,7 @@
 // display mode: Night mode at noon still shows the day view, and the
 // evening view shows in Day mode after sunset.
 
-import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite } from './homeDashboard.ts'
+import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite, PendingTimesheets } from './homeDashboard.ts'
 import { clockTime, dayHeadline, nightHeadline } from './todayHeadline.ts'
 import { dayWindows, resolveTheme } from './themeMode.ts'
 import { hourlyStrip, weatherLabel, workWindow } from './weather.ts'
@@ -98,6 +98,8 @@ export type TodayViewInput = {
   lat?: number | null
   lon?: number | null
   weather?: TodayWeather | null
+  /** Shifts waiting for approval, for those who approve them; null when not read. */
+  timesheets?: PendingTimesheets | null
 }
 
 /** After sunset at the location (7 pm without one), and past noon. */
@@ -195,7 +197,49 @@ export function weatherLine(weather: TodayWeather | null | undefined): string | 
   return line || null
 }
 
-export function buildTodayView({ bundle, now, lat, lon, weather }: TodayViewInput): TodayView {
+/** "24 h 30 min", "17 h", "45 min". */
+function crewTime(minutes: number): string {
+  const total = Math.max(0, Math.round(minutes))
+  const hours = Math.floor(total / 60)
+  const rest = total % 60
+  if (hours === 0) return `${rest} min`
+  return rest ? `${hours} h ${rest} min` : `${hours} h`
+}
+
+/**
+ * The shifts waiting for approval as a row of Needs an answer
+ * (nav-copy-17), after a yes from a customer and asked changes, before the
+ * follow ups. Null when none wait.
+ */
+export function timesheetsAction(pending: PendingTimesheets | null | undefined, now: Date): HomeNextAction | null {
+  if (!pending || pending.count <= 0) return null
+  const shifts = pending.count === 1 ? '1 shift' : `${pending.count} shifts`
+  return {
+    id: 'timesheets',
+    kind: 'timesheets',
+    recordKind: 'timesheets',
+    recordId: '',
+    contactId: '',
+    verb: 'Review',
+    contactName: '',
+    contactAmount: 0,
+    dueIso: now.toISOString(),
+    dueKind: 'waited',
+    title: `${shifts} waiting for approval`,
+    detail: `${crewTime(pending.minutes)} of crew time`,
+    urgencyLabel: 'Timesheets',
+    urgencyTone: 'warn',
+    urgency: 0.75,
+    intent: 'approve_timesheets'
+  }
+}
+
+/** Review on the shifts waiting opens Timesheets on everything waiting, not this week alone. */
+export function answerTimesheetsPath(action: HomeNextAction): string | null {
+  return action.kind === 'timesheets' ? '/timesheets?window=all' : null
+}
+
+export function buildTodayView({ bundle, now, lat, lon, weather, timesheets }: TodayViewInput): TodayView {
   const nowMs = now.getTime()
   const { day, tomorrow } = placeByDay(bundle, now)
   const done = day.filter((item) => isOver(item, nowMs))
@@ -230,10 +274,13 @@ export function buildTodayView({ bundle, now, lat, lon, weather }: TodayViewInpu
     }
   }
 
-  const actions = bundle.nextActions ?? []
+  const listed = bundle.nextActions ?? []
+  const hours = timesheetsAction(timesheets, now)
   // The bundle keeps the most urgent few and counts them all. A bundle
   // cached by an older build has no total, so count what it lists.
-  const answersTotal = Math.max(bundle.nextActionsTotal ?? 0, actions.length)
+  const answersTotal = Math.max(bundle.nextActionsTotal ?? 0, listed.length) + (hours ? 1 : 0)
+  // The bundle's order is by urgency; the shifts waiting take their place in it.
+  const actions = hours ? [...listed, hours].sort((a, b) => a.urgency - b.urgency) : listed
   const evening = isEvening(now, lat, lon)
   const title = evening
     ? nightHeadline({ stopsToday: done.length, openAnswers: answersTotal }).title
@@ -440,7 +487,7 @@ export function tomorrowLine(tomorrow: HomeTodayOnSite[], forecast?: unknown): s
 
 /* ---------------- Needs an answer ---------------- */
 
-export type AnswerAction = 'Remind' | 'Nudge' | 'Reply' | 'Schedule' | 'Close job' | 'Add phone' | 'Invoice' | 'Make job'
+export type AnswerAction = 'Remind' | 'Nudge' | 'Reply' | 'Schedule' | 'Close job' | 'Add phone' | 'Invoice' | 'Make job' | 'Review'
 export type AnswerDot = 'danger' | 'neutral' | 'info'
 export type AnswerCopy = { title: string; subline: string; actionLabel: AnswerAction; dot: AnswerDot }
 
@@ -534,6 +581,8 @@ export function answerCopy(action: HomeNextAction, now: Date): AnswerCopy {
     }
     case 'viewed-quiet':
       return { title: `${name} opened the quote, no reply`, subline: sentence([money, `viewed ${days} ago`]), actionLabel: 'Nudge', dot }
+    case 'timesheets':
+      return { title: action.title, subline: action.detail, actionLabel: 'Review', dot }
     case 'quote-approved':
       // The customer said yes; the quote's own screen makes the job.
       return { title: `${name} approved the quote`, subline: sentence([money, action.detail, 'no job yet']), actionLabel: 'Make job', dot }

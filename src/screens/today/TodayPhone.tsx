@@ -99,7 +99,8 @@ export default function TodayPhone({
   forecastError,
   hasLocation,
   onPinLocation,
-  actionPath
+  actionPath,
+  timesheets
 }: TodayPhoneProps) {
   const stageRef = useRef<HTMLDivElement>(null)
   const headerMode = useHeaderOverStage(stageRef)
@@ -107,7 +108,7 @@ export default function TodayPhone({
   const showAllAnswers = params.get('answers') === 'all'
 
   const weather = hasLocation ? todayWeather(forecast, services) : null
-  const view = bundle ? buildTodayView({ bundle, now, lat, lon, weather }) : null
+  const view = bundle ? buildTodayView({ bundle, now, lat, lon, weather, timesheets }) : null
   const evening = view?.evening ?? false
 
   const maps = deviceMaps()

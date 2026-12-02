@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Button, Chip, Icon, PhotoCard, Row, Skeleton } from '../../components/fh/index.ts'
-import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite } from '../../lib/homeDashboard.ts'
+import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite, PendingTimesheets } from '../../lib/homeDashboard.ts'
 import { detailRoute } from '../../lib/stages.ts'
 import { isOwnerOrAdmin } from '../../lib/permissions.ts'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
@@ -54,6 +54,8 @@ export type TodayScreenProps = {
   onPinLocation: () => void
   /** The job page link for a next action, at the right tab and intent. */
   actionPath: (action: HomeNextAction) => string
+  /** Shifts waiting for approval, for those who approve them; null when not read. */
+  timesheets?: PendingTimesheets | null
 }
 
 /* ---------------- Small pieces ---------------- */

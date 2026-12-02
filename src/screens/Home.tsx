@@ -5,9 +5,9 @@ import { useMembership } from '../contexts/MembershipContext.tsx'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useProfile } from '../contexts/ProfileContext.tsx'
 import { weatherQuery } from '../lib/weather.ts'
-import { answerRemindPath, answerRepairPath, currentForecast } from '../lib/todayView.ts'
+import { answerRemindPath, answerRepairPath, answerTimesheetsPath, currentForecast } from '../lib/todayView.ts'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
-import { useHomeDashboard, useHomeDashboardRealtime } from '../lib/homeDashboard.ts'
+import { useHomeDashboard, useHomeDashboardRealtime, usePendingTimesheets } from '../lib/homeDashboard.ts'
 import type { HomeNextAction } from '../lib/homeDashboard.ts'
 import { lazyWithRetry } from '../lib/lazyWithRetry.ts'
 import { recordRoute } from '../lib/records.ts'
@@ -51,6 +51,8 @@ export default function Home() {
   const membership = useMembership()
   const dashboard = useHomeDashboard(user?.id, membership.orgId)
   useHomeDashboardRealtime(user?.id, membership.orgId)
+  // Shifts waiting for approval, for those who approve them (nav-copy-17).
+  const pendingTimesheets = usePendingTimesheets(membership.orgId, !membership.loading && membership.canApproveTimesheets).data ?? null
   const dashboardData = dashboard.data
   // The thrown message names the query for the logs; the card says what
   // to do in plain words (raw-errors-5).
@@ -109,6 +111,7 @@ export default function Home() {
           hasLocation={hasCoords}
           onPinLocation={pinLocation}
           actionPath={nextActionPath}
+          timesheets={pendingTimesheets}
         />
       </Suspense>
     )
@@ -132,6 +135,7 @@ export default function Home() {
       hasLocation={hasCoords}
       onPinLocation={pinLocation}
       actionPath={nextActionPath}
+      timesheets={pendingTimesheets}
     />
   )
 }
@@ -150,6 +154,8 @@ function jobActionPath(contactId: any, tab?: any, intent?: any) {
 // A lead or a quote opens its own screen (D53); a job row keeps the tab
 // and the action it asks for.
 function nextActionPath(action: HomeNextAction) {
+  const timesheets = answerTimesheetsPath(action)
+  if (timesheets) return timesheets
   const repair = answerRepairPath(action)
   if (repair) return repair
   const remind = answerRemindPath(action)

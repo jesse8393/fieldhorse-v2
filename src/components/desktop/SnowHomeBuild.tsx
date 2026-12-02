@@ -115,13 +115,14 @@ export default function SnowHomeBuild({
   forecastError,
   hasLocation,
   onPinLocation,
-  actionPath
+  actionPath,
+  timesheets
 }: TodayScreenProps) {
   const [params] = useSearchParams()
   const showAllAnswers = params.get('answers') === 'all'
 
   const weather = hasLocation ? todayWeather(forecast, services) : null
-  const view = bundle ? buildTodayView({ bundle, now, lat, lon, weather }) : null
+  const view = bundle ? buildTodayView({ bundle, now, lat, lon, weather, timesheets }) : null
   const evening = view?.evening ?? false
   const maps = deviceMaps()
 

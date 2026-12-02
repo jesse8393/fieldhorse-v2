@@ -223,3 +223,50 @@ for (const mode of ['day', 'night'] as const) {
     expect(ratio, `ring contrast ${ratio.toFixed(2)} to 1`).toBeGreaterThanOrEqual(3)
   })
 }
+
+// nav-copy-17 and flows-ops-7: crew hours waiting for approval showed
+// nowhere on Today; the owner found them through the avatar menu.
+const punch = (id: string, name: string, minutes: number, inAt: string, outAt: string) => ({
+  id, user_id: `u-${name}`, user_name: name, user_email: null, contact_id: 'c-job1', contact_name: 'Marisol Avery',
+  punch_in_at: inAt, punch_out_at: outAt, minutes, hourly_rate: 30, cost: (minutes / 60) * 30, break_minutes: 0,
+  notes: null, flagged: false, flag_reason: null, invalid: false, is_self: false
+})
+const PENDING = {
+  ok: true, caller_role: 'owner', org_id: 'org-1', rates_visible: true, has_more: false, next_offset: null,
+  punches: [
+    punch('p1', 'Rafael Ortiz', 480, '2026-11-30T13:00:00Z', '2026-11-30T21:00:00Z'),
+    punch('p2', 'Kim Tran', 540, '2026-11-30T13:00:00Z', '2026-11-30T22:00:00Z')
+  ]
+}
+
+for (const role of ['owner', 'manager']) {
+  test(`shifts waiting for approval show on Today for the ${role}, with the count, and open Timesheets`, async ({ context, page, isMobile }) => {
+    await signIn(context, { role, tables: { ...EMPTY, fh_clients: [DANA], fh_contacts: [JOB] } })
+    await context.route('**/api/org-timesheets-list', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...PENDING, caller_role: role }) }))
+    await context.route('https://api.open-meteo.com/**', (route) => route.abort('internetdisconnected'))
+    await page.setViewportSize(isMobile ? PHONE : DESKTOP)
+    await page.clock.setFixedTime(NINE_AM)
+    await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const answers = page.getByRole('region', { name: 'Needs an answer' })
+    const row = answers.getByRole('listitem').filter({ hasText: '2 shifts waiting for approval' })
+    await expect(row).toContainText('17 h of crew time')
+    const review = row.getByRole('link', { name: 'Review, 2 shifts waiting for approval' })
+    await expect(review).toHaveAttribute('href', '/timesheets?window=all')
+    await review.click()
+    await expect(page.getByText(/2 punches waiting/)).toBeVisible({ timeout: 30_000 })
+  })
+}
+
+test('crew, who cannot approve, never ask for the shifts waiting', async ({ context, page, isMobile }) => {
+  await signIn(context, { role: 'crew', tables: { ...EMPTY, fh_clients: [DANA], fh_contacts: [JOB] } })
+  let asked = 0
+  await context.route('**/api/org-timesheets-list', (route) => { asked += 1; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(PENDING) }) })
+  await context.route('https://api.open-meteo.com/**', (route) => route.abort('internetdisconnected'))
+  await page.setViewportSize(isMobile ? PHONE : DESKTOP)
+  await page.clock.setFixedTime(NINE_AM)
+  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await expect(page).toHaveURL(/\/crew/, { timeout: 30_000 })
+  await page.waitForLoadState('networkidle')
+  expect(asked).toBe(0)
+  await expect(page.getByText(/waiting for approval/)).toHaveCount(0)
+})
