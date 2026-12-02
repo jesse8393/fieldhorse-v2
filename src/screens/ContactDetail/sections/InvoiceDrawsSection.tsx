@@ -41,6 +41,7 @@ import { useAuth } from '../../../contexts/AuthContext.tsx'
 // of the service worker precache and of the Financials tab's own chunk.
 const loadPdf = () => import('../../../lib/pdf.js')
 import { toastSuccess, toastError } from '../../../lib/toast.ts'
+import { toastVoided } from '../../invoices/voidUndo.ts'
 // Cents aware: whole amounts print as "$1,250", amounts with cents keep
 // them, so a generated $1,249.75 draw never reads "$1,250".
 import { money } from '../../../components/documents/format.ts'
@@ -246,13 +247,25 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
 
   async function voidNow(draw: any) {
     setBusyId(draw.id)
+    // The status before, which Undo puts back (states-18), as Void on the
+    // invoice's own screen does.
+    const before = String(draw.status || 'draft')
     try {
       const { error } = await supabase
         .from('fh_invoices')
         .update({ status: 'void' })
         .eq('id', draw.id)
       if (error) throw error
-      toastSuccess('Invoice voided', drawNumber(draw))
+      toastVoided({
+        invoiceId: draw.id,
+        before,
+        name: drawNumber(draw),
+        onRestored: () => {
+          void fetchDraws()
+          void queryClient.invalidateQueries({ queryKey: ['homeDashboard'] })
+          void queryClient.invalidateQueries({ queryKey: ['invoices'] })
+        }
+      })
       await fetchDraws()
     } catch (e: any) {
       toastError("Couldn't void", plainError(e, 'Try again.'))

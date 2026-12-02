@@ -1159,4 +1159,34 @@ test.describe('states-18: voiding an invoice shows it is working and can be undo
     await expect(page.locator('.fhinv-danger button')).toHaveText('Void', { timeout: 30_000 })
     await expect(page.locator('.fhinv-hero__amount')).toHaveText('$13,860.00')
   })
+
+  // After review: the job's Invoices list voids too, and its toast had no
+  // Undo while the invoice screen's did.
+  test('Undo after Void on the job\'s Invoices list puts the invoice back', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: payingTables() })
+    const live = await keepTables(context, payingTables())
+    // The real clock: the second tap is told from a double tap by the time between taps.
+    await page.setViewportSize(PHONE)
+    await page.goto('/jobs/c-oak?tab=draws', { waitUntil: 'domcontentloaded' })
+    const row = page.locator('.fh-draws-row').filter({ hasText: 'Mobilization and materials' })
+    const title = row.getByText('Mobilization and materials', { exact: true })
+    await row.getByRole('button', { name: /^Void/ }).click()
+    await page.waitForTimeout(700)
+    await row.getByRole('button', { name: 'Tap again to void' }).click()
+    const invoiceRow = () => live.state.fh_invoices.find((r) => r.id === 'inv-oak-1')!
+    await expect.poll(() => invoiceRow().status, { timeout: 30_000 }).toBe('void')
+    await expect(title).toHaveCSS('text-decoration-line', 'line-through', { timeout: 30_000 })
+
+    const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Invoice voided' })
+    await toast.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect.poll(() => invoiceRow().status, { timeout: 30_000 }).toBe('sent')
+    // Only a void is undone: the write asks for the invoice still void.
+    const back = live.of('fh_invoices', 'PATCH').at(-1)!
+    expect(back.body).toEqual({ status: 'sent' })
+    expect(back.query.getAll('status')).toEqual(['eq.void'])
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Invoice restored' })).toBeVisible()
+    await expect(title).toHaveCSS('text-decoration-line', 'none', { timeout: 30_000 })
+    await expect(row.getByRole('button', { name: /^Void/ })).toBeVisible()
+  })
 })

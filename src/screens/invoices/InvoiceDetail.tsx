@@ -41,7 +41,8 @@ import { buildInvoicePdf, setInvoiceStatus } from '../../lib/invoices.ts'
 import { mintPublicLink } from '../../lib/publicLink.ts'
 import { supabase } from '../../lib/supabase.ts'
 import { hapticTap } from '../../lib/haptics.ts'
-import { toastError, toastSuccess, toastUndo } from '../../lib/toast.ts'
+import { toastError, toastSuccess } from '../../lib/toast.ts'
+import { toastVoided } from './voidUndo.ts'
 import { parseDateOnly } from '../../lib/dates.ts'
 import type { InvoiceRecord } from '../../lib/queries.ts'
 import { goBackFrom, shortDate, useInvoiceScreen } from './useInvoiceScreen.ts'
@@ -242,26 +243,16 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
       return
     }
     patchInvoice({ status: 'void' })
-    toastUndo('Invoice voided', {
-      description: 'It no longer asks for payment.',
-      onUndo: () => unvoid(invoice.id, before, jobId)
+    // Undo, from the toast, after this screen may have gone (voidUndo.ts).
+    toastVoided({
+      invoiceId: invoice.id,
+      before,
+      onRestored: () => {
+        refresh()
+        if (jobId) void queryClient.invalidateQueries({ queryKey: ['jobDetail', jobId] })
+      }
     })
     refresh()
-  }
-
-  // Undo of Void, from the toast, after this screen may have gone. Only an
-  // invoice that is still void is put back, so a later change stands.
-  async function unvoid(invoiceId: string, status: string, jobId: string | null) {
-    const { data, error } = await supabase.from('fh_invoices')
-      .update({ status }).eq('id', invoiceId).eq('status', 'void').select('id')
-    if (error || !data?.length) {
-      toastError("Couldn't restore the invoice", error ? plainError(error, 'It is still void. Try again.') : 'It changed since it was voided, so it was left as it is.')
-      return
-    }
-    toastSuccess('Invoice restored', status === 'draft' ? 'It is a draft again.' : 'It asks for payment again.')
-    refresh()
-    if (jobId) void queryClient.invalidateQueries({ queryKey: ['jobDetail', jobId] })
-    void queryClient.invalidateQueries({ queryKey: ['homeDashboard'] })
   }
 
   const back = () => goBackFrom(navigate, '/invoices')

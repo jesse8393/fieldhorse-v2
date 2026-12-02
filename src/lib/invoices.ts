@@ -353,6 +353,22 @@ export async function setInvoiceStatus(invoice: Pick<InvoiceRow, 'id'>, status: 
 }
 
 /**
+ * Undo of Void (states-18): puts a voided invoice back to the status it had
+ * before, but only while it is still void, so a change made since stands.
+ * `restored` is false when nothing was void to put back.
+ */
+export async function restoreVoidedInvoice(invoiceId: string, status: string): Promise<{ error: unknown; restored: boolean }> {
+  const { data, error } = await supabase
+    .from('fh_invoices')
+    .update({ status })
+    .eq('id', invoiceId)
+    .eq('status', 'void')
+    .select('id')
+  if (error) return { error, restored: false }
+  return { error: null, restored: (data?.length ?? 0) > 0 }
+}
+
+/**
  * What an invoice is for, in the customer's words: the invoice's own
  * description, else the job title, else a generic line. Every PDF, email
  * and screen path that prints the Description column goes through this so
