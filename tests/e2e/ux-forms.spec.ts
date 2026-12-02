@@ -890,6 +890,26 @@ test.describe('phone fields', () => {
     await expect(phone).toHaveValue('6155550199')
   })
 
+  // The same, when the screen moves to the field rather than Tab, and when
+  // a saved number is selected and typed over: the old number went to the
+  // end of the new one (61555501826155550199).
+  test('a filled phone field the screen moves to, or one selected whole, takes a new number in place of the old', async ({ context, page }) => {
+    await signIn(context)
+    await context.route('**/api/sub-portal-context', (route) => route.fulfill({ json: { matched_profiles: [{ id: 'sub-profile', name: 'Test subcontractor', phone: '6155550182' }] } }))
+    await open(page, '/sub-portal/profile', 'Edit profile')
+    const phone = page.getByLabel('Phone', { exact: true })
+    await expect(phone).toHaveValue('(615) 555-0182')
+    await phone.focus()
+    await expect(phone).toHaveValue('6155550182')
+    expect(await phone.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd])).toEqual([0, 10])
+    await page.keyboard.type('6155550199')
+    await expect(phone).toHaveValue('6155550199')
+    await phone.blur()
+    await expect(phone).toHaveValue('(615) 555-0199')
+    await phone.fill('6155550142')
+    await expect(phone).toHaveValue('6155550142')
+  })
+
   test('words in Phone are refused with a plain sentence, and nothing saves', async ({ context, page }) => {
     await signIn(context)
     const sent = writes(page)
@@ -935,6 +955,114 @@ test.describe('phone fields', () => {
     await expect(page.locator('.fhc-field', { has: subPhone }).locator('.fhc-field__error')).toHaveText(PHONE_ERROR)
     await page.waitForTimeout(500)
     expect(sent).toEqual([])
+  })
+
+  // Review of forms-15: outside a create form a phone field said the words
+  // in it were wrong, and the form saved them anyway. Each form with a
+  // phone field now refuses to save past one, says so at the field even
+  // when it was never left, and moves there.
+  test('the job Subs section refuses words in Phone and saves nothing', async ({ context, page }) => {
+    await signIn(context)
+    const sent = writes(page)
+    await page.goto('/jobs/c-job1?tab=subs', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('button', { name: 'Add sub' }).filter({ visible: true }).first().click({ timeout: 30_000 })
+    const form = page.getByRole('form', { name: 'New sub' })
+    await form.getByLabel('Name', { exact: true }).fill('Ace Pumping')
+    const phone = form.getByLabel('Phone', { exact: true })
+    await phone.fill('ask Dave')
+    // Enter in the field saves without leaving it first.
+    await phone.press('Enter')
+    await expect(phone).toHaveAttribute('aria-invalid', 'true')
+    await expect(phone).toBeFocused()
+    await expect(form.getByText(PHONE_ERROR, { exact: true })).toBeVisible()
+    // The message makes Phone taller, and Rate beside it stays level with it.
+    const top = (label: string) => form.getByLabel(label, { exact: true }).evaluate((el) => Math.round(el.getBoundingClientRect().top))
+    expect(await top('Rate')).toBe(await top('Phone'))
+    await page.waitForTimeout(500)
+    expect(sent.filter((write) => write.includes('fh_subs'))).toEqual([])
+    await phone.fill('6155550142')
+    await form.getByRole('button', { name: 'Save sub' }).click()
+    await expect.poll(() => sent).toContain('POST fh_subs')
+  })
+
+  test('a press on Save straight from a wrong phone lands on Save, which says why it will not save', async ({ context, page }) => {
+    await signIn(context)
+    const sent = writes(page)
+    await page.goto('/jobs/c-job1?tab=subs', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('button', { name: 'Add sub' }).filter({ visible: true }).first().click({ timeout: 30_000 })
+    const form = page.getByRole('form', { name: 'New sub' })
+    await form.getByLabel('Name', { exact: true }).fill('Ace Pumping')
+    const phone = form.getByLabel('Phone', { exact: true })
+    await phone.fill('ask Dave')
+    // Leaving Phone shows its message, which makes the form taller. The
+    // message waits for the press to land, so Save does not move from under
+    // it, and Save itself refuses and goes back to Phone.
+    await form.getByRole('button', { name: 'Save sub' }).click()
+    await expect(phone).toBeFocused()
+    await expect(form.getByText(PHONE_ERROR, { exact: true })).toBeVisible()
+    await page.waitForTimeout(500)
+    expect(sent.filter((write) => write.includes('fh_subs'))).toEqual([])
+  })
+
+  test('Capture refuses words in a lead\'s Phone and saves nothing', async ({ context, page }) => {
+    await signIn(context)
+    await page.route('**/api/claude', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ content: [{ type: 'text', text: JSON.stringify({ kind: 'lead', summary: 'New lead', job_id: null, confidence: 0.9, name: 'Dana Whit', title: 'Patio' }) }] })
+    }))
+    const sent = writes(page)
+    await page.goto('/capture', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('textbox', { name: 'Or type it' }).fill('Dana Whit wants a patio')
+    await page.getByRole('button', { name: 'File it', exact: true }).click()
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    const phone = page.getByLabel('Phone', { exact: true })
+    await phone.fill('call after 5')
+    await phone.press('Enter')
+    await expect(phone).toHaveAttribute('aria-invalid', 'true')
+    await expect(phone).toBeFocused()
+    await expect(page.locator('.fhc-field', { has: phone }).locator('.fhc-field__error')).toHaveText(PHONE_ERROR)
+    await page.waitForTimeout(500)
+    expect(sent).toEqual([])
+    await phone.fill('6155550142')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect.poll(() => sent).toContain('POST fh_leads')
+  })
+
+  test('Capture opens a lead\'s fields when its Phone came back as words, and saves nothing', async ({ context, page }) => {
+    await signIn(context)
+    await page.route('**/api/claude', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ content: [{ type: 'text', text: JSON.stringify({ kind: 'lead', summary: 'New lead', job_id: null, confidence: 0.9, name: 'Dana Whit', phone: 'after 5', title: 'Patio' }) }] })
+    }))
+    const sent = writes(page)
+    await page.goto('/capture', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('textbox', { name: 'Or type it' }).fill('Dana Whit wants a patio, call after 5')
+    await page.getByRole('button', { name: 'File it', exact: true }).click()
+    // Save straight away, without Edit.
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    const phone = page.getByLabel('Phone', { exact: true })
+    await expect(phone).toBeFocused()
+    await expect(phone).toHaveAttribute('aria-invalid', 'true')
+    await expect(page.locator('.fhc-field', { has: phone }).locator('.fhc-field__error')).toHaveText(PHONE_ERROR)
+    await page.waitForTimeout(500)
+    expect(sent.filter((write) => write.includes('fh_leads'))).toEqual([])
+  })
+
+  test('the sub portal profile refuses words in Phone and saves nothing', async ({ context, page }) => {
+    await signIn(context)
+    await context.route('**/api/sub-portal-context', (route) => route.fulfill({ json: { matched_profiles: [{ id: 'sub-profile', name: 'Test subcontractor', phone: '6155550182' }] } }))
+    const updates: string[] = []
+    await context.route('**/api/sub-profile-update', (route) => { updates.push(route.request().url()); return route.fulfill({ json: { ok: true } }) })
+    await open(page, '/sub-portal/profile', 'Edit profile')
+    const phone = page.getByLabel('Phone', { exact: true })
+    await phone.fill('ask Dave')
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await expect(phone).toHaveAttribute('aria-invalid', 'true')
+    await expect(phone).toBeFocused()
+    await page.waitForTimeout(500)
+    expect(updates).toEqual([])
   })
 })
 

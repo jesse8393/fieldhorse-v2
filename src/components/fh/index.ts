@@ -30,7 +30,7 @@ export type {
   IconButtonSize
 } from './IconButton.tsx'
 
-export { default as Field } from './Field.tsx'
+export { default as Field, refuseWrongPhones } from './Field.tsx'
 export type { FieldProps, FieldOwnProps, FieldInputProps, FieldTextareaProps } from './Field.tsx'
 
 export { default as Chip } from './Chip.tsx'

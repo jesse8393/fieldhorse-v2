@@ -386,8 +386,11 @@
    Field
    ================================================================ */
 
+/* Label and input keep to the top, so a field in a row beside a taller one
+   (one showing an error) stays level with it. */
 .fhc-field {
   display: grid;
+  align-content: start;
   gap: 8px;
   min-width: 0;
 }

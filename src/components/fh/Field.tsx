@@ -28,7 +28,8 @@ import { formatPhone, isPhoneNumber } from '../../lib/utils.ts'
 // in, through the app's one phone formatter, and shows the digits as typed
 // while it has focus; the value saved is what was typed. Words or too few
 // digits are refused at the field once it is left, or when the form is
-// saved (forms-15). CreateShell will not save past one.
+// saved (forms-15). CreateShell will not save past one, and a form that
+// saves by itself asks refuseWrongPhones before it saves.
 //
 // A field the form cannot save without (required) says Required at the
 // right of its label and is aria-required; an optional field carries no
@@ -71,6 +72,55 @@ export const FieldCheckContext = createContext(0)
 
 export const PHONE_ERROR = 'Enter a phone number, such as 615 555 0142.'
 
+// Sent to a phone field's input when its form refuses to save past it, so
+// the field says why even if it was never left.
+const PHONE_CHECK = 'fh:phone-check'
+
+/** The phone fields in a form that hold words or too few digits. */
+export function wrongPhones(form: HTMLFormElement | null | undefined): HTMLInputElement[] {
+  if (!form) return []
+  return Array.from(form.querySelectorAll<HTMLInputElement>('input[type="tel"]')).filter((el) => !isPhoneNumber(el.value))
+}
+
+/**
+ * For a form that saves by itself, not through CreateShell (which does this
+ * on its own): when a phone field holds words or too few digits, each such
+ * field says so, the first takes focus, and this returns true, so the form
+ * does not save. A phone number, or nothing, returns false.
+ */
+export function refuseWrongPhones(form: HTMLFormElement | null | undefined): boolean {
+  const wrong = wrongPhones(form)
+  for (const el of wrong) el.dispatchEvent(new Event(PHONE_CHECK))
+  wrong[0]?.focus()
+  return wrong.length > 0
+}
+
+// Whether a mouse button or a finger is down, watched from the first phone
+// field on. A tap sends its mouse down and up too, after the finger lifts.
+let pressing = false
+let watchingPresses = false
+function watchPresses() {
+  if (watchingPresses || typeof document === 'undefined') return
+  watchingPresses = true
+  document.addEventListener('mousedown', () => { pressing = true }, true)
+  document.addEventListener('mouseup', () => { pressing = false }, true)
+}
+
+/**
+ * Runs once the press that is down now has landed, its click included, or
+ * at once when nothing is pressed. A message that appears as a field is
+ * left makes the form taller; shown while the press that left the field is
+ * still down, it moves the button pressed from under it, and the press
+ * misses (Save on a phone).
+ */
+function afterPress(run: () => void) {
+  if (!pressing) {
+    run()
+    return
+  }
+  window.addEventListener('mouseup', () => { window.setTimeout(run, 0) }, { once: true, capture: true })
+}
+
 /** True when the form holds a field labelled Notes, where words about calling belong. */
 function formHasNotes(el: HTMLInputElement | null): boolean {
   return !!el?.form && Array.from(el.form.querySelectorAll('label')).some((label) => label.textContent?.trim() === 'Notes')
@@ -102,6 +152,14 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
   const own = useRef<HTMLInputElement | null>(null)
   const [notesNearby, setNotesNearby] = useState(false)
   useEffect(() => { if (tel) setNotesNearby(formHasNotes(own.current)) }, [tel])
+  useEffect(() => {
+    const el = own.current
+    if (!tel || !el) return
+    watchPresses()
+    const check = () => setLeft(true)
+    el.addEventListener(PHONE_CHECK, check)
+    return () => el.removeEventListener(PHONE_CHECK, check)
+  }, [tel])
   const phoneWrong = tel && controlled && (left || attempts > 0) && !isPhoneNumber(plain)
   const ownError = phoneWrong ? `${PHONE_ERROR}${notesNearby ? ' Put notes in Notes.' : ''}` : null
   const screenError = error != null && error !== false && error !== ''
@@ -141,13 +199,13 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
         setFocused(true)
         // The plain figure goes in before it is selected, so the render
         // that follows finds it there and leaves the selection alone.
-        // Putting it in moves the caret to the end, so a field the keyboard
-        // reached all selected (Tab) is selected again: what is typed next
-        // replaces the old number instead of joining it.
+        // Putting it in moves the caret to the end, so a field reached by
+        // the keyboard (Tab) or moved to by the screen is selected whole:
+        // what is typed next replaces the old number instead of joining it.
+        // A press places the caret where it lands, as usual.
         if (controlled && el.value !== plain) {
-          const whole = el.value !== '' && el.selectionStart === 0 && el.selectionEnd === el.value.length
           el.value = plain
-          if (whole) selectAll(el)
+          if (!pressing) selectAll(el)
         }
       }
       if (selects && el.value !== '' && !el.readOnly) {
@@ -161,7 +219,8 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
     }
     events.onBlur = (e: FocusEvent<HTMLInputElement>) => {
       if (formats) setFocused(false)
-      if (tel) setLeft(true)
+      // The message waits for a press that left the field to land.
+      if (tel) afterPress(() => setLeft(true))
       input.onBlur?.(e)
     }
   }

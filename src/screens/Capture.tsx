@@ -44,7 +44,8 @@ import {
 } from 'lucide-react'
 import Button from '../components/fh/Button.tsx'
 import Chip from '../components/fh/Chip.tsx'
-import Field from '../components/fh/Field.tsx'
+import Field, { refuseWrongPhones } from '../components/fh/Field.tsx'
+import { isPhoneNumber } from '../lib/utils.ts'
 import Icon from '../components/fh/Icon.tsx'
 import IconButton from '../components/fh/IconButton.tsx'
 import Row from '../components/fh/Row.tsx'
@@ -389,11 +390,21 @@ export default function Capture() {
   // it calls the latest submit so it sees the loaded roster.
   const submitRef = useRef(submit)
   submitRef.current = submit
+  // A lead's phone holding words is refused at its field (forms-15). The
+  // fields open first when they are closed, and the field says why.
+  const leadPhoneRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null)
+  const [phoneRefused, setPhoneRefused] = useState(0)
+  useEffect(() => { if (phoneRefused) refuseWrongPhones(leadPhoneRef.current?.form) }, [phoneRefused])
 
   /* ── commit ────────────────────────────────────────────────── */
   async function save(forced?: CaptureIntent) {
     const it = forced ?? intent
     if (!it || !user || phase === 'saving' || membershipLoading) return
+    if (!forced && it.kind === 'lead' && it.phone && !isPhoneNumber(it.phone)) {
+      setEditing(true)
+      setPhoneRefused((n) => n + 1)
+      return
+    }
     // Membership can change while the confirmation is open. The database
     // remains authoritative; avoid offering a write this role cannot make.
     if (!canCreateFinancialDocs && (it.kind === 'payment' || it.kind === 'lead')) {
@@ -671,6 +682,7 @@ export default function Capture() {
                         onChange={(e) => patch({ name: e.target.value })}
                       />
                       <Field
+                        ref={leadPhoneRef}
                         type="tel"
                         label="Phone"
                         value={intent.phone || ''}
