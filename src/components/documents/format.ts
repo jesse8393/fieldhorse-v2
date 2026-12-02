@@ -14,6 +14,23 @@ export function money(n: number | string | null | undefined, _options: { cents?:
   return moneyCents(n)
 }
 
+/**
+ * The contractor's insured line and license number from Settings as one
+ * sentence, "Licensed and insured, license TN 74211", for under the company
+ * name on a quote: on every template, on the customer's page and on the
+ * PDF. Only the parts that are filled in are printed; '' when neither is.
+ * A number typed with the word already ("License #74211", "Lic. 74211") is
+ * printed as typed, so the word is never said twice.
+ */
+export function trustLine(company: { insured_text?: string | null; license_number?: string | null } | null | undefined): string {
+  const insured = String(company?.insured_text ?? '').trim()
+  const license = String(company?.license_number ?? '').trim()
+  if (!license) return insured
+  const named = /^lic/i.test(license)
+  if (insured) return `${insured}, ${named ? license : `license ${license}`}`
+  return named ? license : `License ${license}`
+}
+
 // Date-only columns (paid_on, due_at-as-date, warranty dates) must be
 // parsed as LOCAL calendar dates, not UTC, otherwise a payment dated
 // "2026-06-01" prints as "May 31" on the customer's invoice in every US

@@ -1,0 +1,88 @@
+/*
+ * The loading state of a customer's document (/p/:token). Class prefix
+ * pdl-. The ground is the cream of the contractor's page in Day and in
+ * Night; the sheet is the letter's width, so the document lands where its
+ * placeholder was.
+ */
+
+.pdl-ground {
+  box-sizing: border-box;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: calc(24px + env(safe-area-inset-top, 0px)) 12px 48px;
+  background: #F2EDE4;
+  /* The page is light in Night too, so the keyboard ring is the dark one
+     whatever the theme: Night's light ring vanished on the cream and the
+     white cards (a11y-2). */
+  --fh-focus: #141414;
+}
+
+.pdl {
+  max-width: 816px;
+  margin: 0 auto;
+  font-family: var(--font-body, system-ui, sans-serif);
+}
+
+.pdl__label {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: #5C5C5C;
+  text-align: center;
+}
+
+.pdl__paper {
+  box-sizing: border-box;
+  min-height: 70vh;
+  padding: 24px 20px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  box-shadow: 0 24px 48px -32px rgba(20, 20, 20, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pdl__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.pdl__rule {
+  width: 100%;
+  height: 1px;
+  margin: 8px 0;
+  border: 0;
+  background: rgba(20, 20, 20, 0.1);
+}
+
+.pdl__bar {
+  display: block;
+  height: 14px;
+  border-radius: 7px;
+  background: rgba(20, 20, 20, 0.1);
+  animation: pdl-breathe 1.4s ease-in-out infinite;
+}
+
+.pdl__bar--name { width: 52%; height: 20px; }
+.pdl__bar--tag { width: 22%; }
+.pdl__bar--line { width: 64%; }
+.pdl__bar--title { width: 44%; height: 24px; }
+.pdl__bar--total { width: 58%; height: 36px; }
+.pdl__bar--item { width: 58%; }
+.pdl__bar--amount { width: 20%; }
+
+@keyframes pdl-breathe {
+  50% { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pdl__bar { animation: none; }
+}
+
+@media (min-width: 720px) {
+  .pdl__paper { padding: 48px; }
+}

@@ -125,16 +125,32 @@
   overflow-wrap: anywhere;
 }
 
-/* The company's initials in brushed gold on onyx. */
-.fhp .fhp-brand .fhc-monogram__initials {
-  background: var(--fh-gold-brushed);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
+/* The company's initials keep the Monogram's own light copper, the copper
+   made for onyx (fh-shell.css): the brushed gold clipped to the letters
+   here read 3.1 to 1 on the tile (a11y-19). */
 
 .fhp-call {
   flex: none;
+}
+
+/* On the narrowest phones the monogram and the round Call and Print buttons
+   take the first row, and the company's name and its trust line the full
+   width under them: beside two buttons at 320 px they were squeezed to
+   three and four lines. */
+@media (max-width: 359px) {
+  .fhp-brand {
+    flex-wrap: wrap;
+    row-gap: 12px;
+  }
+
+  .fhp-brand > :first-child {
+    margin-right: auto;
+  }
+
+  .fhp-brand__text {
+    order: 1;
+    flex: 1 0 100%;
+  }
 }
 
 .fhp-headline {
@@ -212,6 +228,17 @@
   font-size: 16px;
   line-height: 22px;
   color: var(--fh-ink-2);
+}
+
+/* Review and approve, under the total: a jump down to the approve capsule.
+   It keeps its space once the capsule is in view, so the page does not
+   move under the customer's thumb, and only stops showing. */
+.fhp .fhp-total .fhp-jump {
+  margin-top: 16px;
+}
+
+.fhp .fhp-total .fhp-jump[data-state='hidden'] {
+  visibility: hidden;
 }
 
 .fhp-section {
@@ -296,6 +323,12 @@
   display: grid;
   gap: 20px;
   padding: 20px 0 4px;
+}
+
+/* Closed on screen until the customer opens it; on paper it always shows
+   (the print rules at the end of this file). */
+.fhp-details--print {
+  display: none;
 }
 
 .fhp-details__title {
@@ -422,7 +455,14 @@
 
 /* ---- The bottom onyx capsule: approve, ask, approved, pay ---- */
 
+/* The capsule sits in the quote's own column on a laptop or an iPad, its
+   fields and buttons under the lines above them, never the whole window
+   wide. On a phone the 12 px side padding is all that shows. */
 .fhp-dock {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--fhp-col) + 24px);
+  margin: 0 auto;
   padding: 28px 12px 0;
 }
 
@@ -493,6 +533,22 @@
 .fhp-check input:focus-visible {
   outline: 2px solid var(--fh-focus-on-onyx);
   outline-offset: 2px;
+}
+
+/* A press on Approve found the box unticked: the row is outlined and the
+   line under it says what to do. */
+.fhp-check.is-invalid {
+  border-radius: 7px;
+  outline: 2px solid color-mix(in srgb, var(--fh-danger) 60%, var(--fh-linen));
+  outline-offset: 4px;
+}
+
+.fhp-check__error {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--fh-danger) 50%, var(--fh-linen));
 }
 
 .fhp-error {
@@ -609,4 +665,58 @@
 
 .fhp-foot p {
   margin: 0;
+}
+
+/* A printed copy: the page as it looks in Day, dark grounds included, so
+   the light words on the onyx header are never lost on white paper; without
+   the approval form, the jump to it or the buttons on the page, and with
+   the full details (scope, payment terms, warranty) whether they were open
+   or not (first-impression-15). A phone in Night still prints a white page
+   with dark words, not a page of black ink: the Day values are restated
+   here for the page, and the onyx header and capsules keep their own scope. */
+@media print {
+  .fhp-ground {
+    --fh-plaster: #FFFFFF;
+    --fh-paper: #FFFFFF;
+    --fh-tray: #F5F5F5;
+    --fh-hairline: #DEDEDE;
+    --fh-hairline-soft: #EEEEEE;
+    --fh-edge: #D4D4D4;
+    --fh-ink: #202020;
+    --fh-ink-2: #545454;
+    --fh-ink-3: #626262;
+    --fh-ink-4: #858585;
+    --fh-focus: #202020;
+    --fh-gold-ink: #AD4029;
+    --fh-stage: var(--fh-onyx);
+    --fh-stage-edge: transparent;
+    --fh-success: #626262;
+    --fh-success-fill: #EEEEEE;
+    --fh-success-ink: #454545;
+    --fh-info: #626262;
+    --fh-info-fill: #EEEEEE;
+    --fh-info-ink: #454545;
+    --fh-danger: #B3362A;
+    --fh-danger-fill: #F2DCD8;
+    --fh-danger-ink: #7E2419;
+    --fh-wash: rgba(32, 32, 32, 0.05);
+    --fh-wash-2: rgba(32, 32, 32, 0.08);
+    --fh-shadow-soft: none;
+    color-scheme: light;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .fhp-details--print {
+    display: grid;
+  }
+
+  .fhp-dock:has(> form),
+  .fhp-jump,
+  .fhp-call,
+  .fhp-keep,
+  .fhp-ask,
+  .fhp-details-toggle {
+    display: none !important;
+  }
 }

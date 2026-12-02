@@ -1,0 +1,462 @@
+/*
+ * The customer's page around a letter paper quote (/p/:token, the Classic,
+ * Slate, Mint and Editorial templates): the summary above the letter and
+ * the cards under it. Class prefix pd-. The page is the contractor's, on a
+ * cream ground in Day and in Night, so these rules use the document colors
+ * and only the brand copper comes from a token.
+ */
+
+/* The summary and the cards under a quote are as wide as the letter. */
+.pd-quote {
+  --pd-width: 816px;
+}
+
+/* ---- The summary: who, what, how much, and how to say yes ---- */
+
+.pd-summary {
+  box-sizing: border-box;
+  max-width: var(--pd-width, 760px);
+  margin: 0 auto 16px;
+  padding: 20px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  border: 1px solid rgba(20, 20, 20, 0.16);
+  box-shadow: 0 24px 48px -32px rgba(20, 20, 20, 0.25);
+  font-family: var(--font-body);
+  color: #141414;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.pd-summary p,
+.pd-summary h1 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pd-summary__from {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+}
+
+.pd-summary__job {
+  margin-top: 4px;
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.pd-summary__where {
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 20px;
+  color: #5C5C5C;
+}
+
+.pd-summary__money {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+.pd-summary__label {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: #5C5C5C;
+}
+
+/* One line: useFitWidth scales a total too wide for the card (--fh-fit). */
+.pd-summary__total {
+  font-size: calc(36px * var(--fh-fit, 1));
+  line-height: calc(40px * var(--fh-fit, 1));
+  font-weight: 700;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pd-summary .pd-summary__total {
+  overflow-wrap: normal;
+}
+
+.pd-summary__note {
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.pd-summary__fine {
+  font-size: 13px;
+  line-height: 18px;
+  color: #5C5C5C;
+}
+
+.pd-chip {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid #5C5C5C;
+  background: #F2EDE4;
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 700;
+  color: #141414;
+  white-space: nowrap;
+}
+
+.pd-chip--good {
+  border-color: #2D7A4F;
+  color: #1D5536;
+}
+
+/* The page's own gold button: Review and approve on the first screen, and
+   the pay link once the quote is approved. A link, since it goes somewhere;
+   it looks like the Approve button it leads to. */
+.pd-button {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 8px 24px;
+  border-radius: 10px;
+  background: var(--fh-gold);
+  color: var(--fh-on-gold);
+  font-size: 16px;
+  line-height: 20px;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  box-shadow: 0 6px 16px rgba(173, 64, 41, 0.3);
+}
+
+.pd-button:focus-visible,
+.pd-link:focus-visible {
+  outline: 2px solid #141414;
+  outline-offset: 2px;
+}
+
+.pd-jump[data-state='hidden'] {
+  visibility: hidden;
+}
+
+/* A plain link with a full size target: Call the contractor. */
+.pd-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 700;
+  color: #141414;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+/* ---- After approval: what is due, how to pay, what comes next ---- */
+
+.pd-next {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.pd-next > .pd-button {
+  justify-self: stretch;
+}
+
+.pd-how {
+  display: grid;
+  gap: 4px;
+}
+
+.pd-how__label {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: #5C5C5C;
+}
+
+.pd-how__text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  color: #141414;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pd-approved {
+  box-sizing: border-box;
+  max-width: var(--pd-width, 760px);
+  margin: 24px auto 0;
+  padding: 24px;
+  border-radius: 10px;
+  background: rgba(45, 122, 79, 0.10);
+  border: 1px solid rgba(45, 122, 79, 0.40);
+  font-family: var(--font-body);
+  color: #141414;
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+
+.pd-approved > .pd-button {
+  justify-self: stretch;
+}
+
+.pd-approved p,
+.pd-approved h2,
+.pd-approved h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pd-approved__eyebrow {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  color: #1D5536;
+}
+
+.pd-approved__title {
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.pd-approved__text {
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.pd-approved__due {
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pd-approved__steps-title {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: #5C5C5C;
+}
+
+.pd-steps {
+  margin: 4px 0 0;
+  padding: 0 0 0 20px;
+  list-style: decimal outside;
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.pd-steps li + li {
+  margin-top: 4px;
+}
+
+/* The approval card the jump leads to takes focus from it without a ring
+   of its own: the fields inside show theirs. */
+.pd-jump-target {
+  scroll-margin-top: 12px;
+  outline: none;
+}
+
+.pd-quote > .pd-jump-target {
+  max-width: var(--pd-width);
+  margin: 0 auto;
+}
+
+/* A laptop or an iPad: who and what on the left, the money and the action
+   on the right, so the card stays short above the letter. */
+.pd-summary__side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+@media (min-width: 720px) {
+  .pd-summary {
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);
+    align-items: start;
+    gap: 16px 32px;
+    padding: 24px 28px;
+  }
+
+  /* Under the letter the pay link is a button, not a bar across the card. */
+  .pd-approved > .pd-button {
+    justify-self: start;
+    min-width: 320px;
+  }
+}
+
+/* ---- The approval card under a letter (ApproveProposalBar) ---- */
+
+/* A laptop or an iPad: what is being approved on the left, the form on the
+   right, each a readable column, in a card as wide as the letter. */
+@media (min-width: 760px) {
+  .pd-approve {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    align-items: start;
+    gap: 0 32px;
+  }
+}
+
+/* ---- How to pay an invoice or a statement (PayCard) ---- */
+
+/* An invoice is as wide as its letter. */
+.pd-invoice {
+  --pd-width: 816px;
+}
+
+.pd-pay {
+  box-sizing: border-box;
+  max-width: var(--pd-width, 760px);
+  margin: 0 auto 16px;
+  padding: 20px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  border: 1px solid rgba(20, 20, 20, 0.16);
+  box-shadow: 0 24px 48px -32px rgba(20, 20, 20, 0.25);
+  font-family: var(--font-body);
+  color: #141414;
+  display: grid;
+  gap: 12px;
+}
+
+.pd-pay p {
+  margin: 0;
+}
+
+.pd-pay__title {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+}
+
+.pd-pay__text {
+  font-size: 15px;
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pd-pay__actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+/* A plain way to reach the contractor, as a full size button: Call, Text
+   or Email. */
+.pd-action {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 10px;
+  border: 1px solid #5C5C5C;
+  background: #FFFFFF;
+  color: #141414;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.pd-action:focus-visible {
+  outline: 2px solid #141414;
+  outline-offset: 2px;
+}
+
+/* A laptop or an iPad: buttons, not bars across the card. */
+@media (min-width: 720px) {
+  .pd-pay > .pd-button {
+    justify-self: start;
+    min-width: 320px;
+  }
+
+  .pd-pay__actions {
+    grid-template-columns: repeat(auto-fit, minmax(200px, 260px));
+  }
+}
+
+/* ---- Keep a copy (KeepCopy) ---- */
+
+.pd-keep {
+  box-sizing: border-box;
+  max-width: var(--pd-width, 760px);
+  margin: -12px auto 4px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.pd-keep__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #141414;
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pd-keep__button:hover {
+  background: rgba(20, 20, 20, 0.06);
+}
+
+.pd-keep__button:focus-visible {
+  outline: 2px solid #141414;
+  outline-offset: 2px;
+}
+
+/* A printed copy is the document alone, on white: its approval if it has
+   one, never the form, the pay card, the summary above it or anything to
+   tap. */
+@media print {
+  .pdl-ground {
+    min-height: 0;
+    padding: 0;
+    background: #FFFFFF;
+  }
+
+  .pd-keep,
+  .pd-summary,
+  .pd-pay,
+  form.pd-approve,
+  .pd-jump,
+  .pd-button,
+  .pd-action,
+  .pd-link {
+    display: none !important;
+  }
+
+  .pd-sheet {
+    box-shadow: none !important;
+  }
+}

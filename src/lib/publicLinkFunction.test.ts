@@ -613,3 +613,54 @@ describe('the link carries the company time zone', () => {
     expect(body.company.timezone).toBe('America/Chicago')
   })
 })
+
+// UI and UX audit, first-impression-2: an approved quote says who approved
+// and when, on the page and on its signature line. A quote record's link
+// already carried both; a job's proposal link carried neither.
+describe('an approved job proposal link names who approved and when', () => {
+  const tables = (over: Row = {}, versions: Row[] = []) => baseTables({
+    fh_public_links: [link({ token: 'jp', kind: 'proposal', contact_id: 'job-1' })],
+    fh_contacts: [job({ stage: 'quote', proposal_status: 'sent', ...over })],
+    fh_quote_items: [{ id: 'ji', quote_id: null, contact_id: 'job-1', description: 'Patio', qty: 1, rate: 20000, amount: 20000, sort_order: 0 }],
+    fh_quote_versions: versions
+  })
+
+  it('carries the typed name and the time once the customer approves through the link', async () => {
+    seedDb(tables())
+    const before = await getLink('jp')
+    expect(before.body.contact.approved_by_name).toBeNull()
+    expect(before.body.contact.approved_at).toBeNull()
+
+    const approved = await post(approveHandler, { token: 'jp', signature_name: 'Dana Smith', expected_total: 20000 })
+    expect(approved.status).toBe(200)
+    const after = await getLink('jp')
+    expect(after.body.contact.proposal_status).toBe('approved')
+    expect(after.body.contact.approved_by_name).toBe('Dana Smith')
+    expect(after.body.contact.approved_at).toBe(approved.body.approved_at)
+  })
+
+  it('names no one while the proposal is not approved, whatever version rows the job has', async () => {
+    seedDb(tables(
+      { approved_quote_version_id: 'v-old' },
+      [{ id: 'v-old', contact_id: 'job-1', status: 'superseded', approved_by_name: 'Dana Smith', approved_at: '2026-10-02T00:00:00.000Z', created_at: '2026-10-02T00:00:00.000Z' }]
+    ))
+    const { body } = await getLink('jp')
+    expect(body.contact.approved_by_name).toBeNull()
+    expect(body.contact.approved_at).toBeNull()
+  })
+
+  it('reads only the version the job points at, and sends none of its other columns', async () => {
+    seedDb(tables(
+      { proposal_status: 'approved', approved_quote_version_id: 'v-2' },
+      [
+        { id: 'v-1', contact_id: 'job-1', status: 'superseded', approved_by_name: 'Someone Else', approved_at: '2026-10-02T00:00:00.000Z', created_at: '2026-10-02T00:00:00.000Z' },
+        { id: 'v-2', contact_id: 'job-1', status: 'approved', approved_by_name: 'Dana Smith', approved_at: null, created_at: '2026-10-05T15:00:00.000Z', client_ip: '203.0.113.9', signature_data: 'Dana Smith', approval_note: 'Start in May' }
+      ]
+    ))
+    const { body } = await getLink('jp')
+    expect(body.contact.approved_by_name).toBe('Dana Smith')
+    // No approval time on the row: the time the version was recorded.
+    expect(body.contact.approved_at).toBe('2026-10-05T15:00:00.000Z')
+    expect(JSON.stringify(body)).not.toMatch(/203\.0\.113\.9|Start in May|Someone Else/)
+  })
+})

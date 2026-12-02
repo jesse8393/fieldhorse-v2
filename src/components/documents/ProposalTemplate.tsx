@@ -25,7 +25,7 @@ import LineItemsTable from './LineItemsTable.tsx'
 import InsuranceModeBlock from './InsuranceModeBlock.tsx'
 import ChangeOrdersBlock from './ChangeOrdersBlock.tsx'
 import { DOC_COLORS, DOC_FONTS, resolveBrandGold } from './tokens.ts'
-import { money, longDate, shortDate } from './format.ts'
+import { money, longDate, shortDate, trustLine } from './format.ts'
 import { proposalNumber } from './numbers.ts'
 import { groupPhotosByTag } from './photoGroups.ts'
 import { SlateProposal, MintProposal, EditorialProposal, FieldhorseProposal } from './proposalThemes.tsx'
@@ -166,6 +166,7 @@ export default function ProposalTemplate({
         expiresAt && { label: 'Valid until', value: longDate(expiresAt, company?.timezone), strong: true }
       ].filter(Boolean)}
       status={statusChip}
+      trustLine={trustLine(company)}
       recipient={contact}
       recipientLabel="Prepared for"
       project={projectTitle ? { title: projectTitle, address: project?.address || '' } : null}
@@ -509,6 +510,9 @@ function Row({ label, value, muted }: any) {
  *                 approves via the secure-link bar below the document)
  *   - approved  → the recorded typed signature in serif italic, with
  *                 the date and an "approved electronically" record line
+ *   - approved, but nothing says who approved → no signature lines at
+ *                 all: blank paper lines above "Approved electronically"
+ *                 read as a contract nobody signed
  */
 function ApprovalLines({ company, contact, approval, status }: any) {
   // Stamp a signature ONLY when we have a real approval record, a typed
@@ -528,7 +532,7 @@ function ApprovalLines({ company, contact, approval, status }: any) {
       <p style={{ margin: '0 0 20px', fontFamily: DOC_FONTS.body, fontSize: 12, lineHeight: 1.55, color: DOC_COLORS.inkMid, maxWidth: '64ch' }}>
         Signing below (or approving through the secure link this estimate was delivered with) authorizes {company?.name || 'the contractor'} to perform the work described above and forms a binding agreement under the stated terms.
       </p>
-      <div className="fh-doc-signatures" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
+      {(stamped || !isApproved) && <div className="fh-doc-signatures" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
         <SigLine
           label="Customer"
           name={stamped ? (approval?.clientName || contact?.name) : null}
@@ -547,7 +551,7 @@ function ApprovalLines({ company, contact, approval, status }: any) {
           timeZone={company?.timezone}
           stamped={stamped}
         />
-      </div>
+      </div>}
       {stamped ? (
         <p style={{ margin: '14px 0 0', fontSize: 12, color: DOC_COLORS.inkFaint, lineHeight: 1.5 }}>
           Approved electronically via secure link. Name, date, and network address are recorded with this approval.
@@ -595,9 +599,13 @@ function SigLine({ label, name, nameUnder, dataUrl, date, timeZone, stamped }: a
         <span style={{ fontWeight: 700, letterSpacing: 0, textTransform: 'uppercase' }}>
           {label}{!stamped && nameUnder ? `: ${nameUnder}` : ''}
         </span>
-        <span style={{ fontSize: 12 }}>
-          Date{date ? `: ${shortDate(date, timeZone)}` : ''}
-        </span>
+        {/* A blank Date is for signing on paper; a signed line with no
+            date recorded prints none. */}
+        {(date || !stamped) && (
+          <span style={{ fontSize: 12 }}>
+            Date{date ? `: ${shortDate(date, timeZone)}` : ''}
+          </span>
+        )}
       </div>
     </div>
   )
@@ -607,6 +615,8 @@ function statusToChip(status: any) {
   switch (String(status || 'draft').toLowerCase()) {
     case 'approved': return { label: 'Approved', tone: 'green' }
     case 'sent':     return { label: 'Sent',     tone: 'gold' }
+    // The same quote from the customer's side of the link (PublicDoc).
+    case 'awaiting': return { label: 'Awaiting your approval', tone: 'gold' }
     case 'viewed':   return { label: 'Viewed',   tone: 'gold' }
     case 'changes_requested': return { label: 'Changes requested', tone: 'red' }
     case 'expired':  return { label: 'Expired',  tone: 'red' }

@@ -468,6 +468,10 @@ test('keeps customer quote change requests in the workflow', async ({ page }, te
     requester_name: 'Taylor Reed',
     request_text: 'Please separate the cabinet allowance.',
   })
+  // The page reads the link again once the request is sent, so the letter
+  // says Changes requested at once (UI and UX audit, first-impression-25).
+  // Wait for that read before watching for the one the reload makes.
+  await expect(page.locator('article').getByText('Changes requested', { exact: true })).toBeVisible()
   const refreshedLink = page.waitForResponse((response) => (
     response.url().includes('/api/public-link?token=qa-proposal')
   ))

@@ -20,6 +20,7 @@ import { loadAccessibleRow, brandingUserIdFor } from './lib/orgAccess.js'
 import { hashIdentifier, checkRateLimit, checkDailySendCap, DAILY_SEND_LIMIT_MESSAGE } from './lib/rateLimit.js'
 import { isOwnedStoragePath } from './lib/storagePath.js'
 import { moneyCents } from './lib/money.js'
+import { howToPay } from '../../src/components/documents/howToPay.ts'
 
 export default async (request) => {
   if (request.method === 'OPTIONS') {
@@ -111,7 +112,7 @@ export default async (request) => {
   const brandingUserId = (await brandingUserIdFor(supabase, client)) || sender_user_id
   const { data: profile } = await supabase
     .from('profiles')
-    .select('full_name, company_name, company_email, payment_link, payment_instructions')
+    .select('full_name, company_name, company_email, company_phone, payment_link, payment_instructions')
     .eq('user_id', brandingUserId)
     .maybeSingle()
 
@@ -153,20 +154,25 @@ export default async (request) => {
   const senderLine = companyName || 'Your contractor'
   const payLink = (profile?.payment_link || '').trim()
   const payInstructions = (profile?.payment_instructions || '').trim()
+  // With no payment link and no payment details, still say how to pay:
+  // call or text the company, else email it, in the words the customer's
+  // page uses (howToPay, first-impression-5).
+  const how = howToPay({ name: companyName, phone: profile?.company_phone, email: profile?.company_email, payment_link: payLink, payment_instructions: payInstructions })
+  const payNote = payInstructions || (how.tel || how.email ? how.ask : '')
 
   const text = [
     greeting,
     '',
     `Attached is your current statement of open invoices across all properties.${amountLabel ? ` Total due: ${amountLabel}.` : ''}`,
     ...(payLink ? ['', `Pay online: ${payLink}`] : []),
-    ...(payInstructions ? ['', payInstructions] : []),
+    ...(payNote ? ['', payNote] : []),
     '',
     'Reply directly to this email with any questions or to confirm payment.',
     '',
     senderLine
   ].join('\n')
 
-  const html = renderStatementHtml({ greeting, clientLabel, amountLabel, senderLine, payLink, payInstructions })
+  const html = renderStatementHtml({ greeting, clientLabel, amountLabel, senderLine, payLink, payInstructions: payNote })
   const safeFilename = (textField(filename) || `statement-${client.id}.pdf`).replace(/[^a-z0-9._-]/gi, '_')
 
   // 5. Send via Resend.

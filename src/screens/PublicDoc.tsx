@@ -31,29 +31,46 @@ import {
   mapItemsToScope,
   resolveBrandGold
 } from '../components/documents'
+import { ContactLinks } from '../components/documents/DocumentShell.tsx'
+import { DOC_COLORS, DOC_FONTS } from '../components/documents/tokens.ts'
+import { statementInvoices } from '../components/public/statementInvoices.ts'
 import ApproveProposalBar, { type ApproveCheck } from '../components/public/ApproveProposalBar.tsx'
+import QuoteSummary, { type SummaryStanding } from '../components/public/QuoteSummary.tsx'
+import ApprovedNext from '../components/public/ApprovedNext.tsx'
+import DocumentLoading from '../components/public/DocumentLoading.tsx'
+import PayCard from '../components/public/PayCard.tsx'
+import KeepCopy from '../components/public/KeepCopy.tsx'
+import { documentTitle } from '../components/public/documentTitle.ts'
+import { useApprovalJump } from '../components/public/useApprovalJump.ts'
 import type { ProposalPortal } from '../components/documents/proposalThemes.tsx'
 import '../components/documents/fieldhorse-proposal.css'
-import { safePayUrl } from '../lib/payLink.ts'
 import { buildPortalView, portalStatus, quoteFingerprint, type PublicDocPayload } from '../lib/portalView.ts'
 import { gatherStatement } from '../lib/statement.ts'
 import { publicInvoiceView } from '../components/public/invoiceView.ts'
 import { money } from '../components/documents/format.ts'
-import { formatPhone } from '../lib/utils.ts'
 
 // `error` is what the customer reads when there is no document to show;
 // `retry` is set when the read failed (no answer, a server error) rather
-// than the link being refused, so the page offers Try again; `contractor`
-// is who to call about a refused link, when the server names them.
+// than the link being refused, so the page offers Try again; `refusal` says
+// why the server refused the link (it expired, or it is gone: revoked,
+// removed or never existed), so the page says who to ask for a new one;
+// `contractor` is who that is, when the server names them.
 type PublicDocState = {
   loading: boolean
   data: PublicDocPayload | null
   error: string | null
   retry?: boolean
+  refusal?: 'expired' | 'gone' | null
   contractor?: { name: string; phone: string } | null
 }
 
 const READ_FAILED = 'We could not load this document just now. Please try again.'
+const LINK_GONE = 'This link is no longer available.'
+
+// How wide a card under a document is: the letter's width under a quote
+// (customer-page.css sets --pd-width there), 760 px under the narrower
+// change order and statement cards.
+const NOTE_WIDTH = 'var(--pd-width, 760px)'
 
 // The Fieldhorse theme draws its own approve capsule and fills the page;
 // every other template keeps the classic page and bar.
@@ -77,8 +94,9 @@ function approvable(payload: PublicDocPayload, now: Date): boolean {
 }
 
 // The status chip the classic letter shows the customer: where the quote
-// stands for them, never an internal state (Draft, Viewed) or a Sent chip
-// on a quote that is no longer open.
+// stands for them, never an internal state (Draft, Viewed) and never the
+// contractor's word for it (Sent): an open quote is awaiting their
+// approval.
 function customerStatus(payload: PublicDocPayload, now: Date): string {
   const status = portalStatus(payload)
   if (status === 'approved' || status === 'changes_requested') return status
@@ -86,7 +104,32 @@ function customerStatus(payload: PublicDocPayload, now: Date): string {
   if (pv.expired) return 'expired'
   if (status === 'rejected') return 'rejected'
   if (pv.closed || status === 'draft') return 'closed'
-  return 'sent'
+  return 'awaiting'
+}
+
+// The same standing as a chip on the summary above the letter. A quote that
+// waits on the customer shows none: the Review and approve link says it.
+function summaryStanding(status: string): SummaryStanding {
+  if (status === 'approved') return { label: 'Approved', good: true }
+  if (status === 'changes_requested') return { label: 'Changes requested' }
+  if (status === 'expired') return { label: 'Expired' }
+  if (status === 'rejected') return { label: 'Declined' }
+  if (status === 'closed') return { label: 'Not open' }
+  return null
+}
+
+// The name and time of an approval given on this page.
+type ApprovedHere = { name: string; at: string }
+
+// A job's proposal link does not say who approved and when (D12); a quote
+// record's link does. Until the link says it, the page remembers the
+// approval it just recorded, so the customer reads their own name and the
+// date beside what is due, and on the signature line.
+function withApprovalHere(payload: PublicDocPayload, here: ApprovedHere | null): PublicDocPayload {
+  if (!here || portalStatus(payload) !== 'approved') return payload
+  const contact = payload.contact || {}
+  if (contact.approved_by_name || contact.approved_at) return payload
+  return { ...payload, contact: { ...contact, approved_by_name: here.name, approved_at: here.at } }
 }
 
 // What the customer is agreeing to, posted with an approval so the server
@@ -133,9 +176,17 @@ export default function PublicDoc() {
   // removed). The server takes no question then, so the page offers none;
   // a read that works clears it.
   const [linkRefused, setLinkRefused] = useState(false)
+  // The approval recorded on this page, if any (see withApprovalHere).
+  const [approvedHere, setApprovedHere] = useState<ApprovedHere | null>(null)
+  // Set once the classic bar has sent a request for changes. The page then
+  // reads the link again, so the letter and the summary say Changes
+  // requested, and the bar stays to show its own confirmation.
+  const [askedHere, setAskedHere] = useState(false)
   const onAsk = useCallback((item: string, opener?: HTMLElement) => {
     setAsk((prev) => ({ id: (prev?.id ?? 0) + 1, text: `About \u201c${item}\u201d: `, opener: opener ?? null }))
   }, [])
+  // The Review and approve link on the first screen and the card it jumps to.
+  const jump = useApprovalJump()
   // The payload on the page, for the check before an approval posts.
   const shown = useRef<PublicDocPayload | null>(null)
   shown.current = state.data
@@ -145,7 +196,7 @@ export default function PublicDoc() {
   // approval never replaces the thank you with an error.
   const load = useCallback(async (): Promise<LinkRead> => {
     if (!token) return { ok: false, refused: null }
-    const keepOrFail = (message: string, more: Pick<PublicDocState, 'retry' | 'contractor'> = {}) => {
+    const keepOrFail = (message: string, more: Pick<PublicDocState, 'retry' | 'refusal' | 'contractor'> = {}) => {
       setState((prev) => (prev.data ? prev : { loading: false, data: null, error: message, ...more }))
     }
     try {
@@ -155,9 +206,14 @@ export default function PublicDoc() {
         const isRefusal = res.status === 404 || res.status === 410
         const company = body?.company
         keepOrFail(
-          isRefusal ? (body?.message || 'This link is no longer available.') : (body?.message || READ_FAILED),
+          // The server says a link the sender turned off was "revoked"; the
+          // customer reads plain words for it.
+          isRefusal
+            ? (body?.error === 'revoked' ? LINK_GONE : (body?.message || LINK_GONE))
+            : (body?.message || READ_FAILED),
           {
             retry: !isRefusal,
+            refusal: !isRefusal ? null : body?.error === 'expired' ? 'expired' : 'gone',
             contractor: isRefusal && typeof company?.name === 'string' && company.name
               ? { name: company.name, phone: typeof company.phone === 'string' ? company.phone : '' }
               : null
@@ -174,10 +230,9 @@ export default function PublicDoc() {
       }
       setLinkRefused(false)
       setState({ loading: false, data: body, error: null })
-      // Brand the browser tab as the contractor's, not ours.
-      const co = body.company?.name || 'Document'
-      const proj = body.contact?.job_title || body.contact?.name || ''
-      document.title = `${co}${proj ? `, ${proj}` : ''}`
+      // Brand the browser tab as the contractor's, not ours, and name the
+      // document and its number first: Save as PDF names the file after it.
+      document.title = documentTitle(body as PublicDocPayload)
       return { ok: true, payload: body as PublicDocPayload }
     } catch {
       keepOrFail(READ_FAILED, { retry: true })
@@ -190,8 +245,17 @@ export default function PublicDoc() {
   // After an approval or a question on the Fieldhorse page: read the link
   // again so the page shows what the server now holds, as reopening it
   // would, and drop the question buttons whatever that read brings.
-  const afterDecision = useCallback(() => {
+  const afterDecision = useCallback((approved?: ApprovedHere) => {
     setFinished(true)
+    if (approved?.name) setApprovedHere(approved)
+    void load()
+  }, [load])
+  const afterApproval = useCallback((approved?: ApprovedHere) => {
+    if (approved?.name) setApprovedHere(approved)
+    void load()
+  }, [load])
+  const afterRequest = useCallback(() => {
+    setAskedHere(true)
     void load()
   }, [load])
 
@@ -223,6 +287,11 @@ export default function PublicDoc() {
   // Until the document names its sender, the tab names no one: never the
   // app, on a page that belongs to the contractor.
   useEffect(() => { document.title = 'Document' }, [token])
+  // A link the server refused says so in the tab too.
+  useEffect(() => {
+    if (state.data || !state.refusal) return
+    document.title = state.refusal === 'expired' ? 'Link expired' : 'Link not available'
+  }, [state.data, state.refusal])
 
   useEffect(() => {
     let cancelled = false
@@ -233,7 +302,9 @@ export default function PublicDoc() {
     return () => { cancelled = true }
   }, [load])
 
-  const { loading, data, error } = state
+  const { loading, error } = state
+  // What the page draws: the payload, with an approval given here written in.
+  const data = state.data ? withApprovalHere(state.data, approvedHere) : null
   const retryRead = () => {
     setState({ loading: true, data: null, error: null })
     void load()
@@ -258,21 +329,26 @@ export default function PublicDoc() {
           portal={{
             payload: data,
             onAsk: canAsk ? onAsk : undefined,
+            // Not once an approval or a question went out from this page,
+            // even when the read after it failed and the quote looks open.
+            jump: approvable(data, new Date()) && !finished ? jump : undefined,
             approveBar: approvable(data, new Date()) ? (
-              <ApproveProposalBar
-                skin="fieldhorse"
-                token={token}
-                companyName={data.company?.name || ''}
-                contactName={data.contact?.name || ''}
-                contractTotal={pv.total > 0 ? pv.total : (Number(data.contact?.amount || 0) || null)}
-                onBeforeApprove={checkBeforeApprove}
-                onApproved={afterDecision}
-                onRequested={afterDecision}
-                onStale={reload}
-                requestSeed={ask}
-                canAsk={canAsk}
-                expected={shownProposal(data)}
-              />
+              <div id={jump.targetId} ref={jump.target} tabIndex={-1} className="pd-jump-target">
+                <ApproveProposalBar
+                  skin="fieldhorse"
+                  token={token}
+                  companyName={data.company?.name || ''}
+                  contactName={data.contact?.name || ''}
+                  contractTotal={pv.total > 0 ? pv.total : (Number(data.contact?.amount || 0) || null)}
+                  onBeforeApprove={checkBeforeApprove}
+                  onApproved={afterDecision}
+                  onRequested={afterDecision}
+                  onStale={reload}
+                  requestSeed={ask}
+                  canAsk={canAsk}
+                  expected={shownProposal(data)}
+                />
+              </div>
             ) : pv.open ? (
               // Open by its dates, but declined or never sent.
               <NotOpenNote companyName={data.company?.name} phone={data.company?.phone} docLabel="quote" />
@@ -284,36 +360,52 @@ export default function PublicDoc() {
   }
 
   return (
-    <main
-      style={{
-        minHeight: '100vh',
-        background: '#F2EDE4',
-        padding: 'calc(24px + env(safe-area-inset-top, 0px)) 12px 40px',
-        boxSizing: 'border-box'
-      }}
-    >
-      {loading && <Loading />}
+    // The same cream ground the loading screen draws (document-loading.css),
+    // so the page does not move when the document lands.
+    <main className="pdl-ground">
+      {loading && <DocumentLoading />}
       {!loading && error && (
-        <ErrorState message={error} onRetry={state.retry ? retryRead : undefined} contractor={state.contractor} />
+        <ErrorState
+          message={error}
+          onRetry={state.retry ? retryRead : undefined}
+          askForNew={Boolean(state.refusal)}
+          contractor={state.contractor}
+        />
       )}
       {!loading && data && data.kind === 'proposal' && (
-        <>
+        <div className="pd-quote">
+          <KeepCopy />
+          <QuoteSummary
+            pv={buildPortalView(data, new Date())}
+            company={data.company}
+            job={data.contact?.job_title || data.contact?.name || 'Construction services'}
+            address={data.contact?.address}
+            standing={summaryStanding(customerStatus(data, new Date()))}
+            // Not once an approval or a request went out from this page,
+            // even when the read after it failed and the quote looks open.
+            jump={approvable(data, new Date()) && !approvedHere && !askedHere ? jump : null}
+          />
           <ProposalView data={data} />
-          {approvable(data, new Date()) && (
-            <ApproveProposalBar
-              token={token}
-              companyName={data.company?.name || ''}
-              contactName={data.contact?.name || ''}
-              contractTotal={Number(data.contact?.amount || 0) || null}
-              initialName={data.contact?.name || ''}
-              onBeforeApprove={checkBeforeApprove}
-              onApproved={reload}
-              onStale={reload}
-              expected={shownProposal(data)}
-            />
+          {(approvable(data, new Date()) || (askedHere && proposalStatus === 'changes_requested')) && (
+            <div id={jump.targetId} ref={jump.target} tabIndex={-1} className="pd-jump-target">
+              <ApproveProposalBar
+                token={token}
+                companyName={data.company?.name || ''}
+                contactName={data.contact?.name || ''}
+                contractTotal={Number(data.contact?.amount || 0) || null}
+                initialName={data.contact?.name || ''}
+                onBeforeApprove={checkBeforeApprove}
+                onApproved={afterApproval}
+                // Read the link again once a request is sent, so the chip
+                // on the letter and the summary say Changes requested.
+                onRequested={afterRequest}
+                onStale={reload}
+                expected={shownProposal(data)}
+              />
+            </div>
           )}
           {proposalStatus === 'approved' && (
-            <ApprovedNote companyName={data.company?.name} />
+            <ApprovedNext pv={buildPortalView(data, new Date())} company={data.company} />
           )}
           {proposalStatus !== 'approved' && proposalStatus !== 'changes_requested' && !approvable(data, new Date()) && (
             <NotOpenNote
@@ -323,14 +415,14 @@ export default function PublicDoc() {
               expired={buildPortalView(data, new Date()).expired}
             />
           )}
-          {proposalStatus === 'changes_requested' && (
+          {proposalStatus === 'changes_requested' && !askedHere && (
             <ChangesRequestedNote
               companyName={data.company?.name}
               requestedNote={data.contact?.quote_change_request_note}
               requestedAt={data.contact?.quote_change_requested_at}
             />
           )}
-        </>
+        </div>
       )}
       {!loading && data && data.kind === 'invoice'  && <InvoiceView  data={data} />}
       {!loading && data && data.kind === 'change_order' && (
@@ -371,7 +463,8 @@ function ChangeOrderView({ data, token, onApproved }: any) {
 
   return (
     <>
-      <div style={{
+      <KeepCopy />
+      <div className="pd-sheet" style={{
         maxWidth: 760, margin: '0 auto',
         padding: '32px 24px 24px',
         borderRadius: 10, background: 'white',
@@ -384,12 +477,13 @@ function ChangeOrderView({ data, token, onApproved }: any) {
             {company?.logo_url && (
               <img src={company.logo_url} alt="" style={{ height: 34, marginBottom: 8, display: 'block' }} />
             )}
-            <div style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 20, fontWeight: 600, letterSpacing: 0 }}>
+            <div style={{ fontFamily: DOC_FONTS.body, fontSize: 20, fontWeight: 700, letterSpacing: 0, lineHeight: 1.2 }}>
               {company?.name || 'Contractor'}
             </div>
             {(company?.phone || company?.email) && (
-              <div style={{ fontSize: 12, color: '#5C5C5C', marginTop: 2 }}>
-                {[formatPhone(company.phone), company.email].filter(Boolean).join(' · ')}
+              // The phone and the email are links a customer can tap.
+              <div style={{ fontSize: 12, color: '#5C5C5C' }}>
+                <ContactLinks company={{ phone: company.phone, email: company.email }} />
               </div>
             )}
           </div>
@@ -397,7 +491,7 @@ function ChangeOrderView({ data, token, onApproved }: any) {
             <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0, color: brand }}>
               Change order
             </div>
-            <div style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 24, fontWeight: 600 }}>
+            <div style={{ fontFamily: DOC_FONTS.body, fontSize: 20, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
               #{co.sequence_number}
             </div>
           </div>
@@ -483,8 +577,9 @@ function MoneyRow({ label, value, strong, accent, testId }: any) {
         {label}
       </span>
       <span data-testid={testId} style={{
-        fontFamily: "'Cormorant Garamond', Georgia, serif",
-        fontSize: strong ? 22 : 17, fontWeight: 600,
+        fontFamily: DOC_FONTS.body,
+        fontSize: strong ? 20 : 16, fontWeight: strong ? 700 : 600,
+        fontVariantNumeric: 'tabular-nums',
         color: accent || '#141414'
       }}>
         {value}
@@ -498,39 +593,11 @@ function moneyFmt(n: any) {
   return money(n, { cents: true })
 }
 
-function ApprovedNote({ companyName }: any) {
-  return (
-    <div
-      style={{
-        maxWidth: 760,
-        margin: '24px auto 0',
-        padding: '24px 24px',
-        borderRadius: 10,
-        background: 'rgba(45, 122, 79, 0.10)',
-        border: '1px solid rgba(45, 122, 79, 0.40)',
-        fontFamily: 'var(--font-body)',
-        color: '#141414',
-        textAlign: 'center'
-      }}
-    >
-      <div style={{
-        fontSize: 12, fontWeight: 700, letterSpacing: 0,
-        color: '#1D5536', marginBottom: 6
-      }}>
-        Proposal approved
-      </div>
-      <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>
-        {companyName ? `${companyName} has` : 'The contractor has'} a record of your approval. They'll be in touch with next steps.
-      </p>
-    </div>
-  )
-}
-
 function ChangesRequestedNote({ companyName, requestedNote, requestedAt }: any) {
   return (
     <div
       style={{
-        maxWidth: 760,
+        maxWidth: NOTE_WIDTH,
         margin: '24px auto 0',
         padding: '24px 24px',
         borderRadius: 10,
@@ -585,7 +652,7 @@ function NotOpenNote({ companyName, phone, docLabel, expired = false }: {
     <section
       aria-label={expired ? `This ${docLabel} has expired` : `This ${docLabel} is not open`}
       style={{
-        maxWidth: 760, margin: '24px auto 0', padding: '24px 24px', borderRadius: 10,
+        maxWidth: NOTE_WIDTH, margin: '24px auto 0', padding: '24px 24px', borderRadius: 10,
         background: '#FFFFFF', border: '1px solid rgba(20, 20, 20, 0.16)',
         fontFamily: 'var(--font-body)', color: '#141414', textAlign: 'center'
       }}
@@ -602,25 +669,16 @@ function NotOpenNote({ companyName, phone, docLabel, expired = false }: {
   )
 }
 
-function Loading() {
-  return (
-    <div
-      style={{
-        maxWidth: 600, margin: '20vh auto',
-        padding: 24, background: 'white', borderRadius: 10,
-        fontFamily: 'var(--font-body)', color: '#5C5C5C',
-        textAlign: 'center', boxShadow: '0 24px 48px -24px rgba(20, 20, 20,0.15)'
-      }}
-    >
-      Loading…
-    </div>
-  )
-}
-
-function ErrorState({ message, onRetry, contractor }: {
+// There is no document to show. The sentence says what happened; a link the
+// server refused (expired, revoked, removed, mistyped) also says who to ask
+// for a new one, with a link to call them when the server names them; a
+// read that failed offers Try again.
+function ErrorState({ message, onRetry, contractor, askForNew = false }: {
   message: string
   onRetry?: () => void
   contractor?: { name: string; phone: string } | null
+  /** The link itself is dead: say who to ask for a new one. */
+  askForNew?: boolean
 }) {
   const tel = String(contractor?.phone || '').replace(/[^0-9+]/g, '')
   return (
@@ -632,24 +690,18 @@ function ErrorState({ message, onRetry, contractor }: {
         textAlign: 'center', boxShadow: '0 24px 48px -24px rgba(20, 20, 20,0.2)'
       }}
     >
-      <div style={{
-        fontSize: 12, fontWeight: 700, letterSpacing: 0,
-        color: '#7A5A1F', marginBottom: 10
-      }}>
-        {onRetry ? 'Could not load' : 'Unavailable'}
-      </div>
-      <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5, color: '#141414' }}>
+      <h1 style={{ margin: 0, fontSize: 18, lineHeight: 1.4, fontWeight: 700, letterSpacing: 0, color: '#141414' }}>
         {message}
-      </p>
-      {contractor && (
-        <p style={{ margin: '12px 0 0', fontSize: 14, lineHeight: 1.5, color: '#141414' }}>
-          Questions? Ask {contractor.name}.
+      </h1>
+      {askForNew && (
+        <p style={{ margin: '12px 0 0', fontSize: 15, lineHeight: 1.5, color: '#141414' }}>
+          Ask {contractor?.name || 'the company that sent it'} for a new one.
         </p>
       )}
       {contractor && tel && (
-        <a href={`tel:${tel}`} style={{ display: 'inline-block', marginTop: 8, minHeight: 44, lineHeight: '44px', fontSize: 14, fontWeight: 700, color: '#141414' }}>
-          Call {contractor.name}
-        </a>
+        <div style={{ marginTop: 8 }}>
+          <a className="pd-link" href={`tel:${tel}`}>Call {contractor.name}</a>
+        </div>
       )}
       {onRetry && (
         <button
@@ -675,6 +727,12 @@ function ProposalView({ data, portal }: { data: PublicDocPayload; portal?: Propo
     ...(mapped.exclusions || []),
     ...((contact?.exclusions_text || '').split(/\n+/).map((s: any) => s.trim()).filter(Boolean))
   ]
+  // The typed name and the date go on the signature line once the quote is
+  // approved, only when the link says who approved: a name is never guessed.
+  const approvedBy = String(contact?.approved_by_name || '').trim()
+  const approval = portalStatus(data) === 'approved' && approvedBy
+    ? { mode: 'approved', clientName: approvedBy, clientApprovedAt: contact?.approved_at || null }
+    : null
   return (
     <ProposalTemplate
       company={company}
@@ -705,6 +763,7 @@ function ProposalView({ data, portal }: { data: PublicDocPayload; portal?: Propo
         expiresAt: contact?.quote_expires_at || null
       }}
       status={portal ? (portalStatus(data) || 'sent') : customerStatus(data, new Date())}
+      approval={approval}
       portal={portal}
     />
   )
@@ -732,9 +791,12 @@ function InvoiceView({ data }: any) {
       }]
     : undefined
   return (
-    <>
-    {/* The Pay button quotes the same number as the page's "Amount due". */}
-    {view.amountDue > 0 && <PayNowBar company={company} amount={view.amountDue} />}
+    <div className="pd-invoice">
+    <KeepCopy />
+    {/* What the page asks for and how to pay it; the button quotes the
+        same number as the page's "Amount due". A paid invoice asks for
+        nothing. */}
+    {view.amountDue > 0 && <PayCard company={company} amount={view.amountDue} heading="Pay this invoice" />}
     <InvoiceTemplate
       company={company}
       contact={contact}
@@ -760,8 +822,9 @@ function InvoiceView({ data }: any) {
       insurance={insurance}
       changeOrders={changeOrders}
       photos={photos || []}
+      asPage
     />
-    </>
+    </div>
   )
 }
 
@@ -783,8 +846,9 @@ function StatementView({ data }: any) {
 
   return (
     <>
-      {rolled.totalDue > 0 && <PayNowBar company={company} amount={rolled.totalDue} />}
-      <div style={{
+      <KeepCopy />
+      {rolled.totalDue > 0 && <PayCard company={company} amount={rolled.totalDue} heading="Pay your balance" />}
+      <div className="pd-sheet" style={{
         maxWidth: 760, margin: '0 auto',
         padding: '32px 24px 24px',
         borderRadius: 10, background: 'white',
@@ -797,12 +861,13 @@ function StatementView({ data }: any) {
             {company?.logo_url && (
               <img src={company.logo_url} alt="" style={{ height: 34, marginBottom: 8, display: 'block' }} />
             )}
-            <div style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 20, fontWeight: 600, letterSpacing: 0 }}>
+            <div style={{ fontFamily: DOC_FONTS.body, fontSize: 20, fontWeight: 700, letterSpacing: 0, lineHeight: 1.2 }}>
               {company?.name || 'Contractor'}
             </div>
             {(company?.phone || company?.email) && (
-              <div style={{ fontSize: 12, color: '#5C5C5C', marginTop: 2 }}>
-                {[formatPhone(company.phone), company.email].filter(Boolean).join(' · ')}
+              // The phone and the email are links a customer can tap.
+              <div style={{ fontSize: 12, color: '#5C5C5C' }}>
+                <ContactLinks company={{ phone: company.phone, email: company.email }} />
               </div>
             )}
           </div>
@@ -832,24 +897,50 @@ function StatementView({ data }: any) {
           </div>
         ) : (
           <div style={{ marginTop: 20, borderTop: '1px solid #F2EDE4' }}>
-            {rolled.lines.map((l: any) => (
-              <div key={l.contactId} style={{
-                display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12,
-                padding: '12px 0', borderBottom: '1px solid #F2EDE4'
-              }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 14, fontWeight: 600, color: '#141414', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {l.property}
+            {rolled.lines.map((l: any) => {
+              // The open invoices behind the line: each number, what it is
+              // for and when it is due, the late one in red.
+              const open = statementInvoices({
+                lineId: l.contactId,
+                lineName: l.property,
+                invoices: data.invoices,
+                companyName: company?.name,
+                clientId: client?.id,
+                timeZone: company?.timezone
+              })
+              return (
+                <div key={l.contactId} style={{ padding: '12px 0', borderBottom: '1px solid #F2EDE4' }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 14, fontWeight: 600, color: '#141414', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {l.property}
+                      </div>
+                      <div style={{ fontSize: 12, color: '#5C5C5C', marginTop: 2 }}>
+                        {moneyFmt(l.paid)} paid of {moneyFmt(l.contract)}
+                      </div>
+                    </div>
+                    <span style={{ flexShrink: 0, fontFamily: DOC_FONTS.body, fontSize: 16, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#141414' }}>
+                      {moneyFmt(l.balance)}
+                    </span>
                   </div>
-                  <div style={{ fontSize: 12, color: '#5C5C5C', marginTop: 2 }}>
-                    {moneyFmt(l.paid)} paid of {moneyFmt(l.contract)}
-                  </div>
+                  {open.length > 0 && (
+                    <ul aria-label={`Invoices for ${l.property}`} style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, display: 'grid', gap: 4 }}>
+                      {open.map((inv) => (
+                        <li key={inv.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, fontSize: 13, lineHeight: 1.45, color: '#141414' }}>
+                          <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                            {inv.label}
+                            {inv.due && <>, <span style={inv.pastDue ? { color: DOC_COLORS.alertRed, fontWeight: 700 } : { color: '#5C5C5C' }}>{inv.due}</span></>}
+                          </span>
+                          {open.length > 1 && (
+                            <span style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums', color: '#5C5C5C' }}>{moneyFmt(inv.owed)}</span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
-                <span style={{ flexShrink: 0, fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 20, fontWeight: 600, color: '#141414' }}>
-                  {moneyFmt(l.balance)}
-                </span>
-              </div>
-            ))}
+              )
+            })}
             <MoneyRow label="Total due" value={moneyFmt(rolled.totalDue)} strong accent={brand} testId="statement-total-due" />
           </div>
         )}
@@ -869,54 +960,5 @@ function StatementView({ data }: any) {
         )}
       </div>
     </>
-  )
-}
-
-/* Customer facing "Pay now" bar, the contractor's bring-your-own pay
-   link (Venmo / Zelle / Square / Stripe Payment Link) plus any
-   instructions. Renders nothing when the contractor hasn't set a link.
-   Cream-paper aesthetic to match the document, not the app chrome. */
-function PayNowBar({ company, amount }: any) {
-  const brand = resolveBrandGold(company)
-  const link = (company?.payment_link || '').trim()
-  const instructions = (company?.payment_instructions || '').trim()
-  if (!link && !instructions) return null
-  // Allow-list the scheme so a pasted `javascript:`/`data:` link can
-  // never become an href on this customer facing page.
-  const url = safePayUrl(link)
-  const amountLabel = amount > 0 ? money(amount, { cents: true }) : ''
-  return (
-    <div style={{
-      maxWidth: 760, margin: '0 auto 16px',
-      padding: '24px 24px', borderRadius: 10,
-      background: '#F2EDE4', border: '1px solid rgba(201, 150, 58, 0.45)',
-      boxShadow: '0 24px 64px -32px rgba(20, 20, 20, 0.25)',
-      fontFamily: 'var(--font-body)', color: '#141414',
-      textAlign: 'center'
-    }}>
-      <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0, color: brand, marginBottom: 10 }}>
-        Pay your balance
-      </div>
-      {url && (
-        <a
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{
-            display: 'inline-block', padding: '12px 24px', borderRadius: 10,
-            background: 'linear-gradient(135deg, #C9963A 0%, #C9963A 100%)',
-            color: '#141414', fontSize: 14, fontWeight: 700, textDecoration: 'none',
-            letterSpacing: 0, boxShadow: '0 6px 16px rgba(201, 150, 58, 0.3)'
-          }}
-        >
-          Pay{amountLabel ? ` ${amountLabel}` : ''} now
-        </a>
-      )}
-      {instructions && (
-        <p style={{ margin: `${url ? 14 : 0}px 0 0`, fontSize: 14, lineHeight: 1.5, color: '#5C5C5C', whiteSpace: 'pre-wrap' }}>
-          {instructions}
-        </p>
-      )}
-    </div>
   )
 }
