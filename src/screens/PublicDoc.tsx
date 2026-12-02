@@ -32,6 +32,7 @@ import {
   resolveBrandGold
 } from '../components/documents'
 import { ContactLinks } from '../components/documents/DocumentShell.tsx'
+import { DOC_FONTS } from '../components/documents/tokens.ts'
 import ApproveProposalBar, { type ApproveCheck } from '../components/public/ApproveProposalBar.tsx'
 import QuoteSummary, { type SummaryStanding } from '../components/public/QuoteSummary.tsx'
 import ApprovedNext from '../components/public/ApprovedNext.tsx'
@@ -470,7 +471,7 @@ function ChangeOrderView({ data, token, onApproved }: any) {
             {company?.logo_url && (
               <img src={company.logo_url} alt="" style={{ height: 34, marginBottom: 8, display: 'block' }} />
             )}
-            <div style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 20, fontWeight: 600, letterSpacing: 0 }}>
+            <div style={{ fontFamily: DOC_FONTS.body, fontSize: 20, fontWeight: 700, letterSpacing: 0, lineHeight: 1.2 }}>
               {company?.name || 'Contractor'}
             </div>
             {(company?.phone || company?.email) && (
@@ -484,7 +485,7 @@ function ChangeOrderView({ data, token, onApproved }: any) {
             <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0, color: brand }}>
               Change order
             </div>
-            <div style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 24, fontWeight: 600 }}>
+            <div style={{ fontFamily: DOC_FONTS.body, fontSize: 20, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
               #{co.sequence_number}
             </div>
           </div>
@@ -570,8 +571,9 @@ function MoneyRow({ label, value, strong, accent, testId }: any) {
         {label}
       </span>
       <span data-testid={testId} style={{
-        fontFamily: "'Cormorant Garamond', Georgia, serif",
-        fontSize: strong ? 22 : 17, fontWeight: 600,
+        fontFamily: DOC_FONTS.body,
+        fontSize: strong ? 20 : 16, fontWeight: strong ? 700 : 600,
+        fontVariantNumeric: 'tabular-nums',
         color: accent || '#141414'
       }}>
         {value}
@@ -853,7 +855,7 @@ function StatementView({ data }: any) {
             {company?.logo_url && (
               <img src={company.logo_url} alt="" style={{ height: 34, marginBottom: 8, display: 'block' }} />
             )}
-            <div style={{ fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 20, fontWeight: 600, letterSpacing: 0 }}>
+            <div style={{ fontFamily: DOC_FONTS.body, fontSize: 20, fontWeight: 700, letterSpacing: 0, lineHeight: 1.2 }}>
               {company?.name || 'Contractor'}
             </div>
             {(company?.phone || company?.email) && (
@@ -902,7 +904,7 @@ function StatementView({ data }: any) {
                     {moneyFmt(l.paid)} paid of {moneyFmt(l.contract)}
                   </div>
                 </div>
-                <span style={{ flexShrink: 0, fontFamily: "'Cormorant Garamond', Georgia, serif", fontSize: 20, fontWeight: 600, color: '#141414' }}>
+                <span style={{ flexShrink: 0, fontFamily: DOC_FONTS.body, fontSize: 16, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#141414' }}>
                   {moneyFmt(l.balance)}
                 </span>
               </div>

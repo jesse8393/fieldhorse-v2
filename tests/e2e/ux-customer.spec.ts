@@ -1199,3 +1199,33 @@ test('a change order lets the customer ask a question or say no, and call the co
   await expect(page.getByRole('button', { name: 'Approve & notify contractor' })).toBeVisible()
   expect(spies.stray).toEqual([])
 })
+
+/* ---- first-impression-m5: one typeface across a contractor's documents ---- */
+
+const firstFamily = (css: string) => css.split(',')[0].replace(/['"]/g, '').trim()
+
+test('the change order and the statement are set in the typeface of the quote and the invoice (first-impression-m5)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  const spies = await mockPortal(context, invoicePayload())
+  await openDoc(page, 'Billed to')
+  const family = (locator: ReturnType<Page['locator']>) => locator.evaluate((el) => getComputedStyle(el).fontFamily)
+  const invoiceFamily = firstFamily(await family(page.getByRole('article').getByText('Oak and Stone Builders', { exact: true }).first()))
+  expect(invoiceFamily).toBe('Manrope')
+
+  spies.setPayload(changeOrderPayload())
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await expect(page.getByText('Pergola over dining area')).toBeVisible()
+  for (const text of ['Oak and Stone Builders', '#1', '$25,408.00', '+$4,950.00']) {
+    const el = page.getByText(text, { exact: true }).first()
+    expect(firstFamily(await family(el)), text).toBe(invoiceFamily)
+    expect(await el.evaluate((e) => getComputedStyle(e).fontVariantNumeric), text).toContain(text.startsWith('Oak') ? '' : 'tabular-nums')
+  }
+
+  spies.setPayload(statementPayload())
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await expect(page.getByText('Statement for')).toBeVisible()
+  for (const el of [page.getByText('Oak and Stone Builders', { exact: true }).first(), page.getByTestId('statement-total-due'), page.getByText('$1,850.50', { exact: true }).first()]) {
+    expect(firstFamily(await family(el))).toBe(invoiceFamily)
+  }
+  await expect(page.getByTestId('statement-total-due')).toHaveCSS('font-variant-numeric', 'tabular-nums')
+})
