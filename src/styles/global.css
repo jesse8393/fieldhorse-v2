@@ -5404,6 +5404,15 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   padding-inline: 8px;
 }
 
+/* Approve is the action an owner takes most, so it carries the copper
+   edge and ink (5.9 to 1 on paper by Day, more by Night) where Edit times
+   and Flag keep the plain edge. Approve all stays the one filled copper
+   control for each person. Off, it looks like any button that is off. */
+.fh-ts-actions > .fh-ts-approve:not(:disabled) {
+  box-shadow: inset 0 0 0 2px var(--fh-gold-ink);
+  color: var(--fh-gold-ink);
+}
+
 .fh-build-table__row.fh-ts-flag {
   display: flex;
   flex-wrap: wrap;

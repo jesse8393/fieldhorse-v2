@@ -464,6 +464,7 @@ export default function Timesheets() {
                     <FhButton
                       size="md"
                       icon={Check}
+                      className="fh-ts-approve"
                       onClick={() => approve([r.id])}
                       disabled={!!approving[r.id] || r.invalid || needsOtherApprover(r)}
                       aria-label="Approve punch"

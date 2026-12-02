@@ -91,6 +91,30 @@ test.describe('flows-ops-1: a shift can be approved and flagged on a phone', () 
   }
 })
 
+// Review of flows-ops-1: Approve, the action an owner takes most, looked
+// the same as Flag and Edit times.
+for (const mode of ['day', 'night'] as const) {
+  test(`flows-ops-1: Approve stands out from Flag and Edit times in ${mode === 'day' ? 'Day' : 'Night'}`, async ({ context, page }) => {
+    await signIn(context, { mode })
+    await serveTimesheets(context, [PENDING])
+    await page.goto('/timesheets')
+    const row = page.locator(SHIFT_ROW, { hasText: '7:02 am' })
+    const approve = row.getByRole('button', { name: 'Approve punch' })
+    await expect(approve).toBeEnabled({ timeout: 30_000 })
+    const look = (locator: ReturnType<Page['locator']>) => locator.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return { color: style.color, edge: style.boxShadow }
+    })
+    const flag = await look(row.getByRole('button', { name: 'Flag punch' }))
+    const edit = await look(row.getByRole('link', { name: 'Edit times' }))
+    const mine = await look(approve)
+    expect(mine.color, 'Approve is not in Flag\'s ink').not.toBe(flag.color)
+    expect(mine.color).not.toBe(edit.color)
+    expect(mine.edge, 'Approve is edged in its own colour').toContain(mine.color)
+    expect(await contrastOf(approve), 'Approve reads on its ground').toBeGreaterThanOrEqual(4.5)
+  })
+}
+
 // Review of flows-ops-1: on a manager's own row Flag was a worded 44 px
 // button the server always refuses (own_punch); Edit times was already
 // hidden there and Approve was off.
