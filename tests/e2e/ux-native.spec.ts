@@ -1015,3 +1015,73 @@ test.describe('words that talk about a browser', () => {
     await context.close()
   })
 })
+
+test.describe('a phone on its side', () => {
+  // native-feel-16: turned on its side, a notched iPhone put the logo,
+  // Back, titles and buttons under the notch. Rotation stays (the iPad
+  // needs it); the header and the page keep clear of the side insets.
+  type Side = { name: string; size: { width: number; height: number }; insets: { top: number; bottom: number; left: number; right: number } }
+  const IPHONE: Side = { name: 'an iPhone', size: { width: 844, height: 390 }, insets: { top: 0, bottom: 21, left: 47, right: 47 } }
+  // A Pro Max on its side is past 900 px, where the wide layout and its own header padding take over.
+  const PRO_MAX: Side = { name: 'a Pro Max', size: { width: 932, height: 430 }, insets: { top: 0, bottom: 21, left: 59, right: 59 } }
+
+  async function checkSideways(browser: Browser, side: Side, mode: 'day' | 'night', paths: string[]) {
+    const context = await browser.newContext({ viewport: side.size, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+    await signIn(context, { mode })
+    await asTheApp(context)
+    const page = await context.newPage()
+    const cdp = await context.newCDPSession(page)
+    await cdp.send('Emulation.setSafeAreaInsetsOverride' as any, { insets: side.insets } as any)
+    for (const path of paths) {
+      await open(page, path)
+      await expect(page.locator('.fh-app-header')).toBeVisible({ timeout: 30_000 })
+      await page.waitForTimeout(1200)
+      const found = await page.evaluate((inset) => {
+        const seen = (el: Element) => {
+          const r = el.getBoundingClientRect()
+          const s = getComputedStyle(el)
+          return r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight && s.visibility !== 'hidden' && s.opacity !== '0'
+        }
+        const name = (el: Element) => `${(el.getAttribute('aria-label') || (el as HTMLElement).innerText || '').replace(/\s+/g, ' ').trim().slice(0, 24)}`
+        const controls = Array.from(document.querySelectorAll('a[href], button, input, select, textarea, [role="button"], [role="tab"]')).filter(seen)
+        const header = document.querySelector('.fh-app-header')!.getBoundingClientRect()
+        return {
+          count: controls.length,
+          left: controls.filter((el) => el.getBoundingClientRect().left < inset.left - 0.5).map((el) => `${name(el)} at ${Math.round(el.getBoundingClientRect().left)}`),
+          right: controls.filter((el) => el.getBoundingClientRect().right > innerWidth - inset.right + 0.5).map((el) => `${name(el)} ends ${Math.round(innerWidth - el.getBoundingClientRect().right)} from the edge`),
+          // The header's own colour still runs edge to edge.
+          header: { left: header.left, width: header.width },
+          overflow: document.documentElement.scrollWidth > innerWidth + 1,
+        }
+      }, side.insets)
+      expect(found.count, path).toBeGreaterThan(5)
+      expect(found.left, path).toEqual([])
+      expect(found.right, path).toEqual([])
+      expect(found.header, path).toEqual({ left: 0, width: side.size.width })
+      expect(found.overflow, path).toBe(false)
+    }
+    await context.close()
+  }
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`nothing to tap sits under the notch on ${IPHONE.name}, ${mode}`, async ({ browser }) => {
+      await checkSideways(browser, IPHONE, mode, ['/', '/jobs', '/jobs/c-job1', '/leads/new', '/invoices/inv1', '/quotes/q-quote', '/workspace', '/capture'])
+    })
+  }
+
+  test(`nothing to tap sits under the notch on ${PRO_MAX.name}`, async ({ browser }) => {
+    await checkSideways(browser, PRO_MAX, 'day', ['/', '/jobs/c-job1', '/leads/new', '/money'])
+  })
+
+  test('upright, with no side insets, the gutters are as they were', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: PHONE, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+    await signIn(context)
+    await asTheApp(context)
+    const page = await context.newPage()
+    await open(page, '/jobs')
+    await expect(page.locator('.fh-app-header')).toBeVisible({ timeout: 30_000 })
+    expect(Math.round((await page.locator('.fh-glass-wordmark').boundingBox())!.x)).toBe(16)
+    expect(Math.round((await page.locator('#fh-main').boundingBox())!.x)).toBe(0)
+    await context.close()
+  })
+})

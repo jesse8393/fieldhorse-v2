@@ -1,11 +1,14 @@
 /* Approved light-glass workspace. Chrome provides depth; reading surfaces stay
    solid. This scoped migration replaces the old sidebar geometry without
-   changing route access, job sections, or the document rendering system. */
+   changing route access, job sections, or the document rendering system.
+   The page column and the header's ends keep clear of the side safe areas
+   (a notched phone on its side); the header's colour still runs edge to
+   edge. */
 .fh-app--glass {
   background: radial-gradient(ellipse at 70% 0, var(--fh-ambient), transparent 50%), var(--fh-plaster);
   min-height: 100dvh;
 }
-.fh-app--glass .fh-app__main { padding-left: 0; padding-right: 0; width: 100%; margin-left: 0; }
+.fh-app--glass .fh-app__main { padding-left: var(--fh-safe-left); padding-right: var(--fh-safe-right); width: 100%; margin-left: 0; }
 .fh-app--glass .fh-app__main-inner { margin-inline: auto; padding-inline: 0; }
 .fh-app--glass.fh-app--layout-responsive .fh-app__main-inner { width: 100%; max-width: 1600px; }
 .fh-app--glass.fh-app--layout-mobile-frame .fh-app__main-inner { max-width: 720px; }
@@ -28,6 +31,10 @@ body:has(.fh-app--glass) .fh-app-header.fh-glass-header {
   margin-left: 0;
   min-height: 72px;
   padding: calc(12px + var(--fh-safe-top)) 32px 12px;
+  /* The side safe areas, as a clear border the header's colour fills:
+     each screen sets its own header padding, some with !important. */
+  border-left: var(--fh-safe-left) solid transparent;
+  border-right: var(--fh-safe-right) solid transparent;
   gap: 24px;
   border-bottom: 1px solid var(--fh-hairline);
   background: var(--fh-glass) !important;

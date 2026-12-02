@@ -202,6 +202,11 @@
      the top or bottom edge reads these, not env() itself. */
   --fh-safe-top: max(env(safe-area-inset-top, 0px), var(--fh-native-inset-top, 0px));
   --fh-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--fh-native-inset-bottom, 0px));
+  /* The sides, which only a phone on its side has: the notch on one end,
+     the rounded corner or the system buttons on the other. Gutters add
+     these to their own width, so they are unchanged upright. */
+  --fh-safe-left: max(env(safe-area-inset-left, 0px), var(--fh-native-inset-left, 0px));
+  --fh-safe-right: max(env(safe-area-inset-right, 0px), var(--fh-native-inset-right, 0px));
 
   /* Motion */
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
