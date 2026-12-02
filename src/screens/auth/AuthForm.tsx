@@ -315,7 +315,7 @@ export default function AuthForm({
         ) : (
           <p className="fha-agree">
             By creating an account you agree to the <Link to="/terms">Terms</Link> and
-            the <Link to="/privacy">Privacy policy</Link>.
+            the <Link to="/privacy">Privacy policy</Link>. Questions? <Link to="/support">Get help</Link>.
           </p>
         )}
       </form>

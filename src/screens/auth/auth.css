@@ -374,7 +374,8 @@ html:has(.fha) {
 /* ---- Under the buttons ----
    Sign in: Forgot password and Get help share one row, so the column is no
    taller than it was with Forgot password alone. Create account: the
-   agreement line, with its two links. */
+   agreement line, with Terms, Privacy policy and Get help inside it, so
+   the way to ask costs no extra row. */
 .fha-more {
   display: flex;
   flex-wrap: wrap;

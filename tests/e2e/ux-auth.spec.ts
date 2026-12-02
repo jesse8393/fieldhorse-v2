@@ -93,6 +93,10 @@ test.describe('first-impression-20: the sign up screen', () => {
       await expect(page.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/privacy')
       expect(await contrastOf(page.locator('.fha-agree'))).toBeGreaterThanOrEqual(4.5)
       for (const name of ['Terms', 'Privacy policy']) expect((await boxOf(page.getByRole('link', { name }))).height).toBeGreaterThanOrEqual(44)
+      // And a way to ask, as on sign in.
+      const help = page.getByRole('link', { name: 'Get help', exact: true })
+      await expect(help).toHaveAttribute('href', '/support')
+      expect((await boxOf(help)).height).toBeGreaterThanOrEqual(44)
 
       // A 3 character password is caught here, at the field, and nothing goes out.
       await page.getByLabel('Email').fill('riley@oakandstone.example')
@@ -106,6 +110,14 @@ test.describe('first-impression-20: the sign up screen', () => {
       expect(posts(calls, '/signup')).toEqual([])
     })
   }
+
+  test('on a 1366 by 657 desktop, Create account with its help link still fits the window', async ({ context, page }) => {
+    await stubAuth(context)
+    await page.setViewportSize({ width: 1366, height: 657 })
+    await page.goto('/login?mode=signup')
+    await expect(page.getByRole('link', { name: 'Get help', exact: true })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(657)
+  })
 
   test('the landing page names the act the same way', async ({ context, page }) => {
     await stubAuth(context)
