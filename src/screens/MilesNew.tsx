@@ -2,10 +2,11 @@
 // mileage sheet Reports opened: the date, the miles, what the drive was
 // for and the job it belongs to, with the deduction worked out as the
 // miles are typed. One gold Save writes the fh_mileage row and goes back
-// to Reports, which reads the new total.
+// to Reports, which reads the new total. Capture opens it too, as its
+// Miles row; opened from a job there, ?job= fills the Job field.
 
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Field } from '../components/fh'
 import CreateShell, { useDraft } from './new/CreateShell.tsx'
 import { useAuth } from '../contexts/AuthContext.tsx'
@@ -30,9 +31,12 @@ export default function MilesNew() {
   const navigate = useNavigate()
   const refresh = useInvalidateAnalytics()
   const today = useMemo(() => todayYmd(), [])
+  const [params] = useSearchParams()
+  const jobParam = params.get('job')
   // What is typed stays on the device until the save lands (D23). An
-  // empty date means today, so a draft never pins an old day.
-  const { form, set, done } = useDraft('miles', { droveOn: '', miles: '', purpose: '', contactId: '' })
+  // empty date means today, so a draft never pins an old day. A job
+  // passed in (?job=) starts a fresh drive on that job.
+  const { form, set, done } = useDraft('miles', { droveOn: '', miles: '', purpose: '', contactId: '' }, jobParam ? { contactId: jobParam } : null)
   const droveOn = form.droveOn || today
   const { miles, purpose, contactId } = form
   const setDroveOn = (value: string) => set('droveOn', value)

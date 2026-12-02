@@ -147,11 +147,12 @@ test.describe('capture screen', () => {
 
     const starts = page.getByRole('list', { name: 'Or start with' })
     await expect(starts).toBeVisible()
-    await expect(starts.getByRole('listitem')).toHaveCount(5)
+    await expect(starts.getByRole('listitem')).toHaveCount(6)
     await expect(starts.getByRole('link', { name: /^Note/ })).toHaveAttribute('href', '/notes')
     await expect(starts.getByRole('link', { name: /^Lead/ })).toHaveAttribute('href', '/leads/new')
     await expect(starts.getByRole('link', { name: /^Quote/ })).toHaveAttribute('href', '/quotes/new')
     await expect(starts.getByRole('button', { name: /^Expense/ })).toBeVisible()
+    await expect(starts.getByRole('link', { name: /^Miles/ })).toHaveAttribute('href', '/miles/new')
     await expect(starts.getByRole('link', { name: /^Time/ })).toHaveAttribute('href', '/crew')
     // Photos and invoices always belong to a job, so they wait for one.
     await expect(starts.getByRole('link', { name: /^Photo/ })).toHaveCount(0)
@@ -178,6 +179,7 @@ test.describe('capture screen', () => {
     await expect(starts.getByRole('link', { name: /^Time/ })).toBeVisible()
     await expect(starts.getByRole('link', { name: /^Lead/ })).toHaveCount(0)
     await expect(starts.getByRole('link', { name: /^Quote/ })).toHaveCount(0)
+    await expect(starts.getByRole('link', { name: /^Miles/ })).toHaveCount(0)
     await expect(page.getByText('A task, expense, visit or note.', { exact: true })).toBeVisible()
   })
 

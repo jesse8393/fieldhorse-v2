@@ -39,7 +39,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import type { LucideIcon } from 'lucide-react'
 import {
-  Camera, ChevronLeft, ChevronRight, Clock, FileText, HandCoins, Keyboard, Mic,
+  Camera, Car, ChevronLeft, ChevronRight, Clock, FileText, HandCoins, Keyboard, Mic,
   NotepadText, ReceiptText, Square, Users
 } from 'lucide-react'
 import Button from '../components/fh/Button.tsx'
@@ -442,6 +442,7 @@ export default function Capture() {
 
   const starts = startRows({
     job: attachedJob,
+    jobId: attachedJobId,
     canSee,
     text: text.trim(),
     onExpense: () => fileRef.current?.click()
@@ -791,8 +792,10 @@ type StartRow = {
   onClick?: () => void
 }
 
-function startRows({ job, canSee, text, onExpense }: {
+function startRows({ job, jobId, canSee, text, onExpense }: {
   job: CaptureContact | null
+  /** The job Capture was opened on (?job=), known before its row loads. */
+  jobId: string | null
   canSee: (to: string) => boolean
   /** What was dictated or typed so far, carried into the create screens. */
   text: string
@@ -812,6 +815,8 @@ function startRows({ job, canSee, text, onExpense }: {
       : false,
     // The receipt snap lands on this card as an expense to confirm.
     { key: 'expense', icon: ReceiptText, title: 'Expense', hint: 'Snap the receipt.', onClick: onExpense },
+    // Mileage sits beside expenses; opened on a job, the drive files there.
+    canSee('/miles/new') && { key: 'miles', icon: Car, title: 'Miles', hint: 'Log a drive.', to: jobId ? `/miles/new?job=${encodeURIComponent(jobId)}` : '/miles/new' },
     canSee('/crew') && { key: 'time', icon: Clock, title: 'Time', hint: 'Clock in to a job.', to: '/crew' }
   ]
   return rows.filter((r): r is StartRow => !!r)
