@@ -6,6 +6,9 @@
 // here (replayed as an upsert, so it never lands twice), a clock out as an
 // update of that id. The same times went from the phone before, so the
 // database trusts nothing new. With signal they go straight out as before.
+//
+// Undo after a clock out (flows-ops-16) clears the end time again, the
+// one change a member may make to their own unapproved shift.
 
 import { isNetworkError, pendingWritesFor, resilientInsert, resilientUpdate, type OutboxEntry } from './outbox.ts'
 import { createUuid } from './uuid.ts'
@@ -141,4 +144,18 @@ export async function clockOut(opts: { punch: TimePunch; hourlyRate?: number | n
   if (result.error) throw result.error
   rememberActive(null)
   return { punch: { ...punch, ...patch } as TimePunch, queued: result.queued }
+}
+
+/**
+ * Undo a clock out (flows-ops-16): the same shift runs on from its clock
+ * in. Row level security lets a member change their own shift until it is
+ * approved, and the one open shift per person rule still holds. With no
+ * signal it waits in the queue behind the clock out it undoes.
+ */
+export async function reopenPunch(punch: TimePunch): Promise<ClockResult> {
+  const patch = { punch_out_at: null, punch_out_lat: null, punch_out_lon: null, punch_out_accuracy_m: null }
+  const result = await resilientUpdate(TABLE, { id: punch.id }, patch, { userId: punch.user_id })
+  if (result.error) throw result.error
+  rememberActive(punch.id)
+  return { punch: { ...punch, ...patch }, queued: result.queued }
 }

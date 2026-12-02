@@ -5133,6 +5133,14 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   gap: 8px;
   margin-top: 12px;
 }
+/* Clock out is the danger tint with its ink, 4.5 to 1 or more in Day and
+   in Night; the white on the bright danger it had read 2.8 at night. */
+.fh-crew-workspace .fh-crew-clock-out,
+.fh-app--glass .fh-crew-workspace .fh-crew-clock-out:not(:disabled) {
+  background: var(--fh-danger-fill);
+  color: var(--fh-danger-ink);
+  border: 1px solid color-mix(in srgb, var(--fh-danger) 42%, transparent);
+}
 /* A clock in or out kept on the phone with no signal says so under the
    shift's times until it has been sent (states-4). */
 .fh-crew-workspace .fh-crew-saved {

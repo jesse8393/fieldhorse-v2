@@ -842,3 +842,52 @@ test.describe('states-4: the clock works with no signal', () => {
     await expect(card.getByText('Saved on this phone. It will send when the signal is back.')).toHaveCount(0)
   })
 })
+
+// flows-ops-16: one tap on a small Clock out ended the shift with no way
+// back; the slip left a "6:30 am to 6:30 am, 0:00" shift behind.
+test.describe('flows-ops-16: a slip on Clock out can be undone', () => {
+  test('Undo right after Clock out keeps the same shift running', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'the phone layout')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await crewSignIn(context, page, crewDay(6, 58))
+    const punches = await livePunches(context)
+    await gotoCrew(page)
+    const card = page.getByRole('group', { name: 'Your clock' })
+
+    await page.getByRole('button', { name: 'Clock in', exact: true }).click()
+    await expect(card).toContainText('Since 6:58 am')
+    const clockOut = page.getByRole('button', { name: 'Clock out', exact: true })
+    expect((await clockOut.boundingBox())!.height).toBeGreaterThanOrEqual(56)
+    // Clock out reads on its ground in Day (this test) as in Night.
+    expect(await contrastOf(clockOut)).toBeGreaterThanOrEqual(4.5)
+    await clockOut.click()
+
+    await expect(card).toContainText('Clocked out at 6:58 am')
+    const undo = card.getByRole('button', { name: 'Undo clock out' })
+    await expect(undo).toBeVisible()
+    const box = (await undo.boundingBox())!
+    expect(box.height).toBeGreaterThanOrEqual(44)
+    expect(punches.rows[0].punch_out_at).toBe(crewDay(6, 58))
+
+    await undo.click()
+    await expect(card).toContainText('On the clock')
+    await expect(card).toContainText('Since 6:58 am')
+    await expect(page.getByRole('button', { name: 'Clock out', exact: true })).toBeEnabled()
+    // The same shift runs on: no second shift, and no 0:00 shift left behind.
+    expect(punches.rows).toHaveLength(1)
+    expect(punches.rows[0].punch_out_at).toBeNull()
+    expect(punches.writes.filter((w) => w.method === 'POST')).toHaveLength(1)
+    const shifts = page.getByRole('region', { name: 'Recent shifts' })
+    await expect(shifts.getByText('Active', { exact: true })).toBeVisible()
+    await expect(shifts.getByText('Pending', { exact: true })).toHaveCount(0)
+  })
+
+  test('Clock out reads on its ground at night', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'the phone layout')
+    await page.clock.setFixedTime(new Date(crewDay(9)))
+    await signIn(context, { role: 'crew', mode: 'night', tables: { ...CREW_TABLES, fh_time_punches: [punchRow({ id: 'tp-open', contact_id: 'c-avery', punch_in_at: crewDay(6, 55) })] } })
+    await gotoCrew(page)
+    const clockOut = page.getByRole('button', { name: 'Clock out', exact: true })
+    expect(await contrastOf(clockOut)).toBeGreaterThanOrEqual(4.5)
+  })
+})

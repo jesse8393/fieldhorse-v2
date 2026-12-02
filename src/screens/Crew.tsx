@@ -23,7 +23,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
-  Bell, Clock, PlayCircle, Search, Square,
+  Bell, Clock, PlayCircle, RotateCcw, Search, Square,
   ListChecks, AlertTriangle, ChevronRight,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext.tsx'
@@ -33,9 +33,10 @@ import {
   getActivePunch, listMyRecentPunches, workedMinutes, fetchMyDefaultRate, ALREADY_CLOCKED_OUT,
   type TimePunch,
 } from '../lib/timePunches.ts'
-import { clockIn, clockOut, noSignal, queuedIds, queuedPunchWrites, withQueuedPunches } from '../lib/punchQueue.ts'
+import { clockIn, clockOut, noSignal, queuedIds, queuedPunchWrites, reopenPunch, withQueuedPunches } from '../lib/punchQueue.ts'
 import { subscribeOutbox } from '../lib/outbox.ts'
 import { toastSuccess, toastError } from '../lib/toast.ts'
+import { plainError } from '../lib/serviceErrors.ts'
 import { recalcCost } from '../lib/stages.ts'
 import OrgSwitcher from '../components/OrgSwitcher.tsx'
 import PaletteKeyCap, { paletteShortcut } from '../components/desktop/PaletteKeyCap.tsx'
@@ -65,6 +66,9 @@ function fmtTime(iso: string | null): string {
     return timeOfDay(iso)
   } catch { return '\u2003' }
 }
+
+// How long Undo clock out stays on the card.
+const UNDO_MS = 60_000
 
 function fmtDayHeading(d: Date): string {
   return d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
@@ -107,6 +111,9 @@ export default function Crew() {
   const [queued, setQueued] = useState<ReadonlySet<string>>(() => new Set())
   // The shift this screen just clocked out, for the line that says when.
   const [lastOut, setLastOut] = useState<TimePunch | null>(null)
+  // For a minute after Clock out the same shift can be taken back up, so a
+  // slip of the thumb is one more tap to repair (flows-ops-16).
+  const [undoable, setUndoable] = useState(false)
   // Queued clock outs whose job cost is worked out again once they send.
   const recalcAfterSync = useRef(new Map<string, string>())
   // Which job the next clock in attaches to. Defaults to today's first
@@ -128,6 +135,12 @@ export default function Crew() {
     const t = window.setInterval(() => setNowTick((n) => n + 1), 60_000)
     return () => window.clearInterval(t)
   }, [activePunch])
+
+  useEffect(() => {
+    if (!undoable) return
+    const t = window.setTimeout(() => setUndoable(false), UNDO_MS)
+    return () => window.clearTimeout(t)
+  }, [undoable, lastOut])
 
   const load = useCallback(async () => {
     if (!user) return
@@ -275,6 +288,7 @@ export default function Crew() {
       loadSeq.current += 1
       setActivePunch(p)
       setLastOut(null)
+      setUndoable(false)
       if (kept) setQueued((ids) => new Set(ids).add(p.id))
       toastSuccess('Clocked in')
     } catch (e: any) {
@@ -312,6 +326,7 @@ export default function Crew() {
       loadSeq.current += 1
       setActivePunch(null)
       setLastOut(ended)
+      setUndoable(true)
       if (kept) setQueued((ids) => new Set(ids).add(ended.id))
       toastSuccess('Clocked out')
       // With no signal a read would only fail: the queue reads again once it sends.
@@ -326,6 +341,38 @@ export default function Crew() {
       } else {
         toastError('Clock out failed', 'Check your connection and try again.')
       }
+    } finally {
+      setPunching(false)
+    }
+  }
+
+  // Undo clock out: the shift that just ended runs on, the same row with
+  // its end time cleared, so no second shift and no 0:00 shift is left.
+  async function doUndo() {
+    if (!user || punching || !lastOut) return
+    setPunching(true)
+    try {
+      const { punch: back, queued: kept } = await reopenPunch(lastOut)
+      loadSeq.current += 1
+      setActivePunch(back)
+      setLastOut(null)
+      setUndoable(false)
+      if (kept) setQueued((ids) => new Set(ids).add(back.id))
+      else if (back.contact_id) recalcCost(back.contact_id, user.id).catch(() => {})
+      toastSuccess('Back on the clock', `Since ${fmtTime(back.punch_in_at)}`)
+      if (!kept) await load()
+    } catch (e: any) {
+      const code = String(e?.code || '')
+      const msg = String(e?.message || '')
+      setUndoable(false)
+      if (code === '23505' || msg.includes('one_active_per_user')) {
+        toastError("Couldn't undo", 'Another shift is running. Clock out of it first.')
+      } else if (code === 'nothing_updated') {
+        toastError("Couldn't undo", 'This shift can no longer be changed. Ask your manager to correct it.')
+      } else {
+        toastError("Couldn't undo", plainError(e, 'Your shift stays clocked out. Try again.'))
+      }
+      await load()
     } finally {
       setPunching(false)
     }
@@ -358,10 +405,9 @@ export default function Crew() {
   const clockOutButton = (
     <button
       type="button"
-      className="fh-build-primary-btn fh-crew-clock-btn"
+      className="fh-build-primary-btn fh-crew-clock-btn fh-crew-clock-out"
       onClick={doClockOut}
       disabled={punching}
-      style={{ background: 'var(--v3-danger-bright)', color: '#F2EDE4' }}
     >
       <Square size={13} /> {punching ? 'Clocking out…' : 'Clock out'}
     </button>
@@ -495,6 +541,13 @@ export default function Crew() {
                       {fmtMinutes(workedMinutes(lastOut))} this shift
                     </p>
                     {savedHere(lastOut)}
+                    {undoable && (
+                      <div className="fh-crew-clock-row">
+                        <button type="button" className="fh-build-secondary-btn fh-crew-clock-btn" onClick={doUndo} disabled={punching}>
+                          <RotateCcw size={16} /> Undo clock out
+                        </button>
+                      </div>
+                    )}
                   </>
                 ) : (
                   <p style={{ fontSize: 16, fontWeight: 700, color: 'var(--v3-text)', margin: '8px 0 4px' }}>
