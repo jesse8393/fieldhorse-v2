@@ -34,20 +34,15 @@ function sameDay(a: Date, b: Date) {
 
 function Slot({ day, hour, past, onAdd }: { day: Date; hour: number; past: boolean; onAdd?: () => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: slotId(day, hour), data: { day, hour } })
-  const className = `fhsch-slot${past ? ' is-past' : ''}${isOver ? ' is-over' : ''}`
-  const slot = `${ymdKey(day)}T${String(hour).padStart(2, '0')}`
-  if (!onAdd) return <div ref={setNodeRef} className={className} data-slot={slot} />
-  // Out of the tab order: a keyboard adds a visit with New event, and
-  // eighty empty hours would be eighty stops on the way to the visits.
-  const at = hour === 12 ? 'noon' : `${hour % 12 || 12} ${hour < 12 ? 'am' : 'pm'}`
+  // An empty hour takes a click or a tap, as a calendar's grid does, and
+  // is not a button of its own: eighty empty hours would be eighty stops
+  // for a screen reader on the way to the visits. A keyboard or a screen
+  // reader adds a visit with New event.
   return (
-    <button
+    <div
       ref={setNodeRef}
-      type="button"
-      tabIndex={-1}
-      className={`${className} is-addable`}
-      data-slot={slot}
-      aria-label={`Add a visit ${FULL_WEEKDAYS[day.getDay()]}, ${MONTHS[day.getMonth()]} ${day.getDate()} at ${at}`}
+      className={`fhsch-slot${past ? ' is-past' : ''}${isOver ? ' is-over' : ''}${onAdd ? ' is-addable' : ''}`}
+      data-slot={`${ymdKey(day)}T${String(hour).padStart(2, '0')}`}
       onClick={onAdd}
     />
   )

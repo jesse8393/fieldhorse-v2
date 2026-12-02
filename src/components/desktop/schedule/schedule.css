@@ -356,16 +356,8 @@
   border-bottom: 1px solid var(--fh-hairline-soft);
 }
 
-/* An empty hour is a button: a click or a tap adds a visit there. */
+/* An empty hour takes a click or a tap: it adds a visit there. */
 .fhsch-slot.is-addable {
-  display: block;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-bottom: 1px solid var(--fh-hairline-soft);
-  border-radius: 0;
-  background: transparent;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
