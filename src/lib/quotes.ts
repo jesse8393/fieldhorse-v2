@@ -32,6 +32,7 @@ export async function createQuote(input: {
   leadId?: string | null
   title?: string | null
   scopeText?: string | null
+  exclusionsText?: string | null
   termsText?: string | null
   /** When the quote stops being open to approve; the company's default expiry sets it. */
   expiresAt?: string | null
@@ -45,6 +46,7 @@ export async function createQuote(input: {
     lead_id: input.leadId || null,
     title: clean(input.title),
     scope_text: clean(input.scopeText),
+    ...(input.exclusionsText !== undefined ? { exclusions_text: clean(input.exclusionsText) } : {}),
     terms_text: clean(input.termsText),
     ...(input.expiresAt ? { expires_at: input.expiresAt } : {}),
     job_type: clean(input.jobType),
@@ -65,6 +67,68 @@ export async function createQuote(input: {
     if (!existing.error && existing.data) return existing.data as QuoteRow
   }
   throw new Error(error?.message || 'Could not confirm this quote was saved. Try again.')
+}
+
+/**
+ * Duplicate (flows-sales-14): a new draft for the same client with the
+ * quote's title, scope, exclusions, payment terms, job type and every line
+ * (optional and not included ones too, with their sections and notes). The
+ * lines are read from the database, so the copy is what is saved. The copy
+ * takes the company's default expiry, never the old date, and the company's
+ * default terms when the quote had none of its own. The lines go in with
+ * one write; when that fails the new draft is taken away again, so there is
+ * never a half copy.
+ */
+export async function duplicateQuote(input: {
+  source: QuoteRow
+  userId: string
+  orgId: string | null
+  /** The company's defaults for a new quote (newQuoteDefaults). */
+  defaults: { termsText: string | null; expiresAt: string | null }
+  id?: string
+}): Promise<QuoteRow> {
+  const { source } = input
+  const read = await supabase
+    .from('fh_quote_items')
+    .select('*')
+    .eq('quote_id', source.id)
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: true })
+  if (read.error) throw new Error(read.error.message)
+  const copy = await createQuote({
+    id: input.id,
+    userId: input.userId,
+    orgId: input.orgId,
+    clientId: source.client_id,
+    title: source.title,
+    scopeText: source.scope_text,
+    exclusionsText: source.exclusions_text,
+    termsText: clean(source.terms_text) ?? input.defaults.termsText,
+    expiresAt: input.defaults.expiresAt,
+    jobType: source.job_type
+  })
+  const lines = (read.data || []) as QuoteItemRow[]
+  if (lines.length === 0) return copy
+  const { error } = await supabase.from('fh_quote_items').insert(lines.map((line, index) => ({
+    user_id: input.userId,
+    quote_id: copy.id,
+    contact_id: null,
+    section: line.section,
+    description: line.description,
+    qty: line.qty,
+    unit: line.unit,
+    rate: line.rate,
+    amount: line.amount,
+    notes: line.notes,
+    is_optional: line.is_optional,
+    is_excluded: line.is_excluded,
+    sort_order: index
+  })))
+  if (error) {
+    await supabase.from('fh_quotes').delete().eq('id', copy.id)
+    throw new Error(error.message)
+  }
+  return copy
 }
 
 /**

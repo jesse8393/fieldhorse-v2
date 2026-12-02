@@ -16,6 +16,7 @@
 // new record.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { isNativeShell, saveFileNatively } from '../../lib/nativeShell.ts'
 import type { ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -23,9 +24,12 @@ import { ChevronRight } from 'lucide-react'
 import { Button, Chip, Icon, Row, SkeletonRows } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
+import { useProfile } from '../../contexts/ProfileContext.tsx'
 import { supabase } from '../../lib/supabase.ts'
 import { useDocumentProfile } from '../../lib/companyBranding.ts'
-import { quoteNumber } from '../../lib/quotes.ts'
+import { duplicateQuote, invalidateAfterQuoteWrite, quoteNumber } from '../../lib/quotes.ts'
+import { newQuoteDefaults } from '../../lib/quoteDefaults.ts'
+import { createUuid } from '../../lib/uuid.ts'
 import { recordRoute } from '../../lib/records.ts'
 import { buildQuoteView, previewAsLabel, previewAsName, quoteCapsule } from '../../lib/quoteView.ts'
 import { termsOrStandard } from '../../lib/quoteMoney.ts'
@@ -138,6 +142,8 @@ type ScreenProps = {
 
 function QuoteScreen({ quote, refresh }: ScreenProps) {
   const { user } = useAuth()
+  const { profile } = useProfile()
+  const queryClient = useQueryClient()
   const navigate = useNavigate()
   const userId = user?.id
   const titleRef = useRef<HTMLHeadingElement>(null)
@@ -350,6 +356,27 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
     }, "Couldn't reopen the quote")
   }
 
+  // Duplicate (flows-sales-14): a new draft for the same customer with these
+  // lines and terms, opened at once. The copy's id is minted per tap, so a
+  // tap whose answer was lost and is tried again is the same copy.
+  const copyId = useRef(createUuid())
+  const onDuplicate = () => {
+    if (settling()) return
+    void run('duplicate', async () => {
+      const copy = await duplicateQuote({
+        id: copyId.current,
+        source: quote,
+        userId: userId as string,
+        orgId: quote.org_id ?? null,
+        defaults: newQuoteDefaults(profile?.preferences)
+      })
+      copyId.current = createUuid()
+      invalidateAfterQuoteWrite(queryClient, { quoteId: copy.id, clientId: copy.client_id })
+      toastSuccess('Copy made', 'A new draft with the same lines and terms.')
+      navigate(recordRoute('quote', copy.id))
+    }, "Couldn't duplicate the quote")
+  }
+
   // Delete asks with a second tap on the same button (D57), for four seconds.
   const del = useConfirmTap()
   const armed = del.armed
@@ -497,6 +524,14 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
             {...approveTarget(quote.id, waiting || !live.canSend)}
           />
         )}
+        <Row
+          as="li"
+          title="Duplicate this quote"
+          subline={busy === 'duplicate' ? 'Making the copy' : `A new draft for ${who} with these lines and terms.`}
+          next={chevron}
+          disabled={busy !== null || items.loading || linesFailed}
+          onClick={onDuplicate}
+        />
       </ul>
 
       <section className="fhqt-share" aria-labelledby="fhqt-share-title">

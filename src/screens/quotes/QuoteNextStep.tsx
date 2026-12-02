@@ -40,7 +40,7 @@ import { changedLine, changedSinceSent, expiredLine, quoteNextStep, requestLine,
 // read: never that there are none.
 export const LINES_FAILED = "We couldn't load the lines."
 
-export type QuoteBusy = 'send' | 'mark' | 'text' | 'share' | 'pdf' | 'download' | 'esign' | 'job' | 'delete' | 'revise' | 'lost' | 'reopen' | null
+export type QuoteBusy = 'send' | 'mark' | 'text' | 'share' | 'pdf' | 'download' | 'esign' | 'job' | 'delete' | 'revise' | 'lost' | 'reopen' | 'duplicate' | 'customer' | null
 
 /**
  * One action at a time on a quote screen. The flag is also read at once

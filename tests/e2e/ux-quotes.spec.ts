@@ -997,3 +997,46 @@ test.describe('flows-sales-13: the Quotes list says who has waited longest', () 
     }
   })
 })
+
+test.describe('flows-sales-14: Duplicate makes a new draft from a quote', () => {
+  test('one tap copies the customer, lines and terms into a new draft and opens it', async ({ context, page }, info) => {
+    await phone(page, info)
+    const source = quote({
+      status: 'sent', sent_at: iso(NOW - 9 * DAY), expires_at: iso(NOW - DAY), job_type: 'Concrete',
+      scope_text: 'Tear out and repour the driveway.', exclusions_text: 'Permits.', terms_text: '30% deposit, balance at completion.'
+    })
+    const four = [
+      ...ITEMS,
+      item('qi3', 'Saw cut control joints', { qty: 1, unit: 'ea', rate: 450, amount: 450, sort_order: 2, section: 'Labor', notes: 'Every 10 ft' }),
+      item('qi4', 'Sealer', { qty: 1100, unit: 'sq ft', rate: 0.5, amount: 550, sort_order: 3, is_optional: true })
+    ]
+    const w = await world(context, { fh_quotes: [source], fh_clients: [client()], fh_quote_items: four })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    const duplicate = page.getByRole('button', { name: /Duplicate this quote/ })
+    await expect(duplicate).toContainText('A new draft for Dana with these lines and terms.')
+    await duplicate.click()
+
+    await expect(page).toHaveURL(/\/quotes\/(?!q-1)[0-9a-f-]{36}$/, { timeout: 30_000 })
+    const id = page.url().split('/').pop()!
+    await expect(chip(page)).toHaveText('Draft')
+    await expect(page.getByRole('heading', { level: 1, name: 'Driveway replacement' })).toBeVisible()
+    await expect(lines(page).getByText('Saw cut control joints')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Optional for Dana' })).toBeVisible()
+
+    const copy = w.T.fh_quotes.find((q) => q.id === id)!
+    expect(copy).toMatchObject({
+      status: 'draft', client_id: 'cl-dana', title: 'Driveway replacement', job_type: 'Concrete', sent_at: null,
+      scope_text: 'Tear out and repour the driveway.', exclusions_text: 'Permits.', terms_text: '30% deposit, balance at completion.'
+    })
+    // The copy never takes the old date, which has passed.
+    expect(copy.expires_at ?? null).toBeNull()
+    const copied = w.T.fh_quote_items.filter((i) => i.quote_id === id).sort((a, b) => a.sort_order - b.sort_order)
+    expect(copied.map((i) => [i.description, i.qty, i.unit, i.rate, i.amount, i.section, i.notes, i.is_optional])).toEqual(
+      four.map((i) => [i.description, i.qty, i.unit, i.rate, i.amount, i.section, i.notes, i.is_optional]))
+    // The quote it came from is as it was.
+    expect(w.T.fh_quotes.find((q) => q.id === 'q-1')).toMatchObject({ status: 'sent' })
+    expect(w.T.fh_quote_items.filter((i) => i.quote_id === 'q-1')).toHaveLength(4)
+    expect(w.sends).toHaveLength(0)
+  })
+})
