@@ -1297,6 +1297,25 @@ test('a printed phone first quote with no lines still carries its terms (first-i
   await expect(page.getByRole('button', { name: /Full details|Hide details/ })).toBeHidden()
 })
 
+test('on a 320 px phone the phone first header keeps the company name and its trust line readable beside Call and Print (first-impression-15)', async ({ page, context }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await mockPortal(context, proposalPayload({ company: { estimate_template: 'fieldhorse' } }))
+  await openQuote(page)
+  const lines = (box: { height: number }, lineHeight: number) => Math.round(box.height / lineHeight)
+  const name = (await page.locator('.fhp-brand__name').boundingBox())!
+  const trust = (await page.locator('.fhp-brand__trust').boundingBox())!
+  expect(lines(name, 24), 'the company name, in lines').toBe(1)
+  expect(lines(trust, 18), 'the license and insured line, in lines').toBeLessThanOrEqual(2)
+  // Both round buttons keep their 44 px and sit on the monogram's row.
+  const mark = (await page.locator('.fhp-brand > :first-child').boundingBox())!
+  for (const name of ['Call Oak and Stone Builders', KEEP]) {
+    const button = (await page.getByRole(name === KEEP ? 'button' : 'link', { name }).boundingBox())!
+    expect(button.height).toBeGreaterThanOrEqual(44)
+    expect(Math.abs((button.y + button.height / 2) - (mark.y + mark.height / 2)), `${name} on the monogram's row`).toBeLessThanOrEqual(4)
+    expect(button.x + button.width).toBeLessThanOrEqual(320)
+  }
+})
+
 /* ---- first-impression-23: a change order can be asked about, or turned down ---- */
 
 test('a change order lets the customer ask a question or say no, and call the contractor (first-impression-23)', async ({ page, context }) => {
