@@ -892,8 +892,13 @@ test('margin and health count an approved change order', async ({ context, page 
     }
   })
   await open(page, '/jobs/c-co')
+  // The contract counts the approved change order: $10,000 and $5,000, with
+  // $12,000 paid. The money line at the top says it (the Overview's
+  // contract card, which said "80% collected", was removed: flows-ops-10).
+  const line = page.getByRole('list', { name: 'Money on this job' })
+  await expect(line.getByRole('button', { name: 'Contract $15,000.00' })).toBeVisible({ timeout: 30_000 })
+  await expect(line.getByRole('button', { name: 'Balance $3,000.00' })).toBeVisible()
   await openMoreAboutJob(page)
-  await expect(page.getByText('80% collected').filter({ visible: true }).first()).toBeVisible({ timeout: 30_000 })
   // The margin chip sits in the header strip, which this layout keeps in
   // the page but out of view.
   await expect(page.getByText('20.0% margin').first()).toBeAttached()
