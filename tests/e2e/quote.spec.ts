@@ -398,11 +398,11 @@ test.describe('the quote screen', () => {
     const editor = page.getByRole('form', { name: 'Edit line' })
     await expect(editor).toBeVisible()
     await expect(editor.getByLabel('Description')).toHaveValue('Pump truck')
-    await expect(editor.getByLabel('Rate')).toHaveValue('950')
+    await expect(editor.getByLabel('Rate')).toHaveValue('950.00')
 
     // The amount follows quantity and rate while it still equals their product.
     await editor.getByLabel('Rate').fill('1000')
-    await expect(editor.getByLabel('Amount')).toHaveValue('1000')
+    await expect(editor.getByLabel('Amount')).toHaveValue('1,000.00')
 
     const saved = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes('/rest/v1/fh_quote_items'))
     await editor.getByRole('button', { name: 'Save changes' }).click()
@@ -421,7 +421,7 @@ test.describe('the quote screen', () => {
     await lines(page).getByRole('button', { name: /Form and pour/ }).click()
     const editor = page.getByRole('form', { name: 'Edit line' })
     await editor.getByLabel('Quantity').fill('4')
-    await expect(editor.getByLabel('Amount')).toHaveValue('1333.32')
+    await expect(editor.getByLabel('Amount')).toHaveValue('1,333.32')
     const saved = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes('/rest/v1/fh_quote_items'))
     await editor.getByRole('button', { name: 'Save changes' }).click()
     expect((await saved).postDataJSON()).toMatchObject({ qty: 4, rate: 333.33, amount: 1333.32 })
@@ -453,7 +453,7 @@ test.describe('the quote screen', () => {
     await editor.getByLabel('Quantity').fill('2')
     await editor.getByLabel('Unit').fill('loads')
     await editor.getByLabel('Rate').fill('390')
-    await expect(editor.getByLabel('Amount')).toHaveValue('780')
+    await expect(editor.getByLabel('Amount')).toHaveValue('780.00')
 
     const saved = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/rest/v1/fh_quote_items'))
     await editor.getByRole('button', { name: 'Add line', exact: true }).click()
@@ -494,7 +494,7 @@ test.describe('the quote screen', () => {
     await expect(page.getByText(/TypeError|Failed to fetch/)).toHaveCount(0)
     await expect(editor).toBeVisible()
     await expect(editor.getByLabel('Description')).toHaveValue('Haul off spoils')
-    await expect(editor.getByLabel('Amount')).toHaveValue('780')
+    await expect(editor.getByLabel('Amount')).toHaveValue('780.00')
     await expect(lines(page).getByText('Haul off spoils')).toHaveCount(0)
     await expect(total(page).getByText('$3,150.00', { exact: true })).toBeVisible()
   })
@@ -1199,7 +1199,7 @@ test.describe('typed words on the quote line and approval screens', () => {
     await page.reload()
     const back = page.getByRole('form', { name: 'Edit line' })
     await expect(back.getByLabel('Description')).toHaveValue('Pump truck, 52 meter boom')
-    await expect(back.getByLabel('Rate')).toHaveValue('1150')
+    await expect(back.getByLabel('Rate')).toHaveValue('1,150.00')
   })
 
   test('a new line being added stays open with what was typed through a reload', async ({ context, page }) => {

@@ -1,9 +1,9 @@
 import { createContext, forwardRef, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
-import type { FocusEvent, InputHTMLAttributes, MouseEvent, ReactNode, Ref, TextareaHTMLAttributes } from 'react'
+import type { ChangeEvent, FocusEvent, InputHTMLAttributes, MouseEvent, ReactNode, Ref, TextareaHTMLAttributes } from 'react'
 import { CircleAlert } from 'lucide-react'
 import Icon from './Icon.tsx'
 import { cx } from './cx.ts'
-import { groupMoney, holdsNumber, keyboardHints, selectAll } from './fieldInput.ts'
+import { groupMoney, holdsNumber, keyboardHints, moneyTyped, selectAll } from './fieldInput.ts'
 import { formatPhone, isPhoneNumber } from '../../lib/utils.ts'
 
 // Text field (spec section 7): label above, a 16 px input outlined in
@@ -22,7 +22,9 @@ import { formatPhone, isPhoneNumber } from '../../lib/utils.ts'
 // A money field (money) has a dollar sign inside its left edge and reads
 // 125,000.00 when it is not being typed in. While it has focus it shows
 // the plain figure, all selected, so the cursor never fights the commas
-// and the value the screen holds is always the plain figure (forms-6).
+// and the value the screen holds is always the plain figure (forms-6). It
+// is a text input whatever type the screen gives, and keeps digits, one
+// point and a leading minus of what is typed or pasted.
 //
 // A phone field (type tel) reads (615) 555-0142 when it is not being typed
 // in, through the app's one phone formatter, and shows the digits as typed
@@ -192,8 +194,18 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
       input.onMouseUp?.(e)
     }
   }
+  if (money) {
+    // A text input takes anything, so the field keeps the figure itself:
+    // digits, one point and a leading minus, whatever is typed or pasted.
+    events.onChange = (e: ChangeEvent<HTMLInputElement>) => {
+      const el = e.currentTarget
+      const figure = moneyTyped(el.value)
+      if (figure !== el.value) el.value = figure
+      input.onChange?.(e)
+    }
+  }
   if (selects || formats) {
-    events.onFocus = (e: FocusEvent<HTMLInputElement>) => {
+    events.onFocus =(e: FocusEvent<HTMLInputElement>) => {
       const el = e.currentTarget
       if (formats) {
         setFocused(true)
@@ -260,10 +272,12 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
         money ? (
           <div className="fhc-field__box">
             <span className="fhc-field__prefix" aria-hidden="true">$</span>
+            {/* Text, whatever type the screen gives: a number input cannot
+                show 1,240.50. */}
             <input
               ref={setRefs}
-              type="text"
               {...input}
+              type="text"
               value={shown}
               {...events}
               {...shared}

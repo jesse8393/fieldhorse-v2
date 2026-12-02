@@ -620,6 +620,8 @@ function SelectionOptionFields({ option, index, onChange, onRemove, canRemove }:
   onRemove: () => void
   canRemove: boolean
 }) {
+  // The price as typed, so 12. keeps its point until the next digit.
+  const [priceDraft, setPriceDraft] = useState<string | null>(null)
   return (
     <fieldset className="fh-selection-option">
       <legend>Option {index + 1}</legend>
@@ -627,7 +629,18 @@ function SelectionOptionFields({ option, index, onChange, onRemove, canRemove }:
         <Field label="Option label" value={option.label} onChange={(e) => onChange({ label: e.target.value })} placeholder="Porcelain tile" />
         <Field label="Brand" value={option.brand || ''} onChange={(e) => onChange({ brand: e.target.value })} />
         <Field label="SKU / model" value={option.sku || ''} onChange={(e) => onChange({ sku: e.target.value })} />
-        <Field label="Price ($)" type="number" inputMode="decimal" step="0.01" value={option.price ?? ''} onChange={(e) => onChange({ price: e.target.value === '' ? null : Number(e.target.value) })} />
+        <Field
+          label="Price"
+          money
+          value={priceDraft ?? (option.price == null ? '' : String(option.price))}
+          onChange={(e) => {
+            const typed = e.target.value
+            const n = Number(typed)
+            setPriceDraft(typed)
+            onChange({ price: typed === '' || !Number.isFinite(n) ? null : n })
+          }}
+          onBlur={() => setPriceDraft(null)}
+        />
       </div>
       <button type="button" onClick={onRemove} disabled={!canRemove} aria-label={`Remove option ${index + 1}`} style={{ ...chipBtnGhost, color: canRemove ? 'var(--v3-danger-text)' : 'var(--v3-text-muted)' }}><X size={16} aria-hidden="true" />Remove option</button>
     </fieldset>

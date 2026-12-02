@@ -613,6 +613,7 @@ export default function Capture() {
                   <div className="fh-capture__pair">
                     <Field
                       label="Amount"
+                      money
                       inputMode="decimal"
                       placeholder="0.00"
                       value={amountDraft ?? (intent.amount != null ? String(intent.amount) : '')}

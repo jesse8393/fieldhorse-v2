@@ -550,6 +550,7 @@ function LineEditor({ draftKind, row, defaultSection, suggestions, onSave, onClo
             inputMode="decimal"
             min="0"
             step="any"
+            money
             value={draft.rate}
             error={errors.rate}
             onChange={(e) => change('rate', e.target.value)}
@@ -560,6 +561,7 @@ function LineEditor({ draftKind, row, defaultSection, suggestions, onSave, onClo
             inputMode="decimal"
             min="0"
             step="any"
+            money
             value={draft.amount}
             error={errors.amount}
             onChange={(e) => change('amount', e.target.value)}

@@ -840,6 +840,80 @@ test.describe('money fields', () => {
     await expect(amount).toHaveValue('1,240.50')
     await dollarInside(page, amount)
   })
+
+  // Review of forms-6: the money look stopped at the create forms. A quote
+  // line's Rate and Amount, an amount in Capture, a sub's rate and a
+  // selection's price showed bare digits; and a money field given a type of
+  // number could never read 1,240.50.
+  test('a quote line\'s Rate and Amount read as money, and a letter never lands in them', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/quotes/q-quote', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('button', { name: 'Add a line' }).click({ timeout: 30_000 })
+    const editor = page.getByRole('form', { name: 'Add a line' })
+    await editor.getByLabel('Description', { exact: true }).fill('Haul off spoils')
+    await editor.getByLabel('Quantity', { exact: true }).fill('2')
+    // Page wide, so the dollar sign is found beside each.
+    const rate = page.getByLabel('Rate', { exact: true })
+    const amount = page.getByLabel('Amount', { exact: true })
+    await rate.fill('1240.5')
+    await rate.blur()
+    await expect(rate).toHaveValue('1,240.50')
+    await expect(amount).toHaveValue('2,481.00')
+    await dollarInside(page, rate)
+    await dollarInside(page, amount)
+    await rate.fill('12a')
+    await expect(rate).toHaveValue('12')
+    await rate.fill('1240.5')
+    const saved = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/rest/v1/fh_quote_items'))
+    await editor.getByRole('button', { name: 'Add line', exact: true }).click()
+    expect((await saved).postDataJSON()).toMatchObject({ rate: 1240.5, amount: 2481 })
+  })
+
+  test('a sub\'s rate on the job reads as money', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/jobs/c-job1?tab=subs', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('button', { name: 'Add sub' }).filter({ visible: true }).first().click({ timeout: 30_000 })
+    await expect(page.getByRole('form', { name: 'New sub' })).toBeVisible()
+    const rate = page.getByLabel('Rate', { exact: true })
+    await rate.fill('1240.5')
+    await rate.blur()
+    await expect(rate).toHaveValue('1,240.50')
+    await dollarInside(page, rate)
+  })
+
+  test('an amount in Capture reads as money', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.route('**/api/claude', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ content: [{ type: 'text', text: JSON.stringify({ kind: 'expense', summary: 'Lumber', job_id: 'c-job1', confidence: 0.9, amount: 1240.5, text: 'Lumber' }) }] })
+    }))
+    await page.goto('/capture', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('textbox', { name: 'Or type it' }).fill('Lumber 1240.50 for the Roy job')
+    await page.getByRole('button', { name: 'File it', exact: true }).click()
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    const amount = page.getByLabel('Amount', { exact: true })
+    await expect(amount).toHaveValue('1,240.50')
+    await dollarInside(page, amount)
+  })
+
+  test('a selection\'s price reads as money, and keeps its point while typed', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/jobs/c-job1?tab=selections', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('button', { name: '+ New selection', exact: true }).click({ timeout: 30_000 })
+    await expect(page.getByRole('group', { name: 'Option 1', exact: true })).toBeVisible()
+    const price = page.getByLabel('Price', { exact: true })
+    await price.fill('12.')
+    await expect(price).toHaveValue('12.')
+    await price.fill('1240.5')
+    await price.blur()
+    await expect(price).toHaveValue('1,240.50')
+    await dollarInside(page, price)
+  })
 })
 
 // forms-15: phone fields took anything and never formatted. "call after 5"

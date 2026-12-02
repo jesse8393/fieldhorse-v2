@@ -146,7 +146,7 @@ export default function SubsSection({ contact, subs = [], userId, fetchAll }: an
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }}>
             <Field label="Phone" type="tel" inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-            <Field label="Rate" inputMode="decimal" value={form.rate} placeholder="0" onChange={(e) => setForm({ ...form, rate: e.target.value.replace(/[^0-9.]/g, '') })} />
+            <Field label="Rate" money value={form.rate} placeholder="0" onChange={(e) => setForm({ ...form, rate: e.target.value.replace(/[^0-9.]/g, '') })} />
           </div>
           <Choices label="Status" options={SUB_STATUSES} value={form.status} onChange={(v) => setForm({ ...form, status: v || form.status })} />
           <Button type="submit" variant="secondary" size="lg" block loading={saving} disabled={!form.name.trim()}>Save sub</Button>

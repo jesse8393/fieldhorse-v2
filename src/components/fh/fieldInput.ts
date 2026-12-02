@@ -30,6 +30,20 @@ export function groupMoney(raw: string): string {
   return `${parts[1]}${whole}.${(parts[3] ?? '').padEnd(2, '0')}`
 }
 
+/**
+ * What a money field keeps of what is typed or pasted: digits and the first
+ * point, so $1,240.50 pasted reads 1240.50 and a letter never lands. A
+ * leading minus stays, for the screen to refuse: dropped quietly it would
+ * turn a credit into a charge. The figure is never cut; a screen that
+ * allows two places of cents says so.
+ */
+export function moneyTyped(raw: string): string {
+  const sign = /^\s*-/.test(raw) ? '-' : ''
+  const cleaned = raw.replace(/[^0-9.]/g, '')
+  const point = cleaned.indexOf('.')
+  return sign + (point < 0 ? cleaned : cleaned.slice(0, point + 1) + cleaned.slice(point + 1).replace(/\./g, ''))
+}
+
 export type KeyboardHints = {
   autoCapitalize?: string
   autoCorrect?: string
