@@ -1011,3 +1011,64 @@ test.describe('flows-ops-m3: an extra zero is caught, and a payment can be taken
     await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Payment taken back' })).toContainText('The invoice is owed again.')
   })
 })
+
+// states-18 (the invoice's part): Void confirms with a second tap, and on
+// a slow connection that tap must show it is working and take no third
+// tap as another void. Voiding only changes the invoice's status, so it
+// can be put back honestly: the toast now offers Undo, which returns the
+// invoice to the status it had.
+test.describe('states-18: voiding an invoice shows it is working and can be undone', () => {
+  test('the confirming tap is busy at once on a slow save and a third tap sends nothing', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: payingTables() })
+    const live = await keepTables(context, payingTables())
+    // Every invoice write takes 2.5 seconds.
+    await context.route('**/rest/v1/fh_invoices*', async (route) => {
+      if (route.request().method() === 'PATCH') await new Promise((r) => setTimeout(r, 2_500))
+      return route.fallback()
+    })
+    // The real clock: Void tells a decision from a double tap by the time between taps.
+    await page.setViewportSize(PHONE)
+    await page.goto('/invoices/inv-oak-1', { waitUntil: 'domcontentloaded' })
+    const danger = page.locator('.fhinv-danger button')
+    await expect(danger).toHaveText('Void', { timeout: 30_000 })
+    await danger.click()
+    await expect(danger).toHaveText('Tap again to void')
+    await page.waitForTimeout(700)
+    await danger.click()
+    await page.waitForTimeout(300)
+    await expect(danger, 'busy within 300 ms of the confirming tap').toHaveAttribute('aria-busy', 'true')
+    await danger.click({ force: true })
+    await expect.poll(() => live.state.fh_invoices.find((r) => r.id === 'inv-oak-1')!.status, { timeout: 30_000 }).toBe('void')
+    const voids = live.of('fh_invoices', 'PATCH').filter((w) => (w.body as { status?: string }).status === 'void')
+    expect(voids, 'one void, however many taps').toHaveLength(1)
+  })
+
+  test('Undo after Void puts the invoice back as it was', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: payingTables() })
+    const live = await keepTables(context, payingTables())
+    // The real clock: Void tells a decision from a double tap by the time between taps.
+    await page.setViewportSize(PHONE)
+    await page.goto('/invoices/inv-oak-1', { waitUntil: 'domcontentloaded' })
+    const danger = page.locator('.fhinv-danger button')
+    await expect(danger).toHaveText('Void', { timeout: 30_000 })
+    await danger.click()
+    await page.waitForTimeout(700)
+    await danger.click()
+    const invoiceRow = () => live.state.fh_invoices.find((r) => r.id === 'inv-oak-1')!
+    await expect.poll(() => invoiceRow().status, { timeout: 30_000 }).toBe('void')
+    await expect(page.locator('.fhinv-hero__amount')).toHaveText('Void', { timeout: 30_000 })
+
+    const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Invoice voided' })
+    await toast.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect.poll(() => invoiceRow().status, { timeout: 30_000 }).toBe('sent')
+    // Only a void is undone: the write asks for the invoice still void.
+    const back = live.of('fh_invoices', 'PATCH').at(-1)!
+    expect(back.body).toEqual({ status: 'sent' })
+    expect(back.query.getAll('status')).toEqual(['eq.void'])
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Invoice restored' })).toBeVisible()
+    await expect(page.locator('.fhinv-danger button')).toHaveText('Void', { timeout: 30_000 })
+    await expect(page.locator('.fhinv-hero__amount')).toHaveText('$13,860.00')
+  })
+})

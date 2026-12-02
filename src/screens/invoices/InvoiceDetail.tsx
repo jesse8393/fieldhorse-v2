@@ -15,7 +15,9 @@ import { invoiceReference } from '../../lib/invoiceReference.ts'
 // and links to the client. Remind sends the same email again from its own
 // screen (decision D6); PDF downloads it; Share link mints a customer
 // link. Void sits last on the screen and confirms with a second tap on
-// the same button within 4 seconds (D57). While an email of this invoice
+// the same button within 4 seconds (D57); the confirming tap shows it is
+// working at once, and the toast offers Undo, which puts the status back
+// (states-18): voiding changes nothing else, so it can be undone honestly. While an email of this invoice
 // is going out, Collect payment and Void wait, and a line under the list
 // says why: the email landing marks the invoice sent, so a payment or a
 // void recorded meanwhile would read as sent again (review of Phase 8,
@@ -26,6 +28,7 @@ import { invoiceReference } from '../../lib/invoiceReference.ts'
 // prints in the PDF Description column and the email (D62).
 
 import { useEffect, useId, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ChevronLeft, DollarSign, Send } from 'lucide-react'
 import { Button, Chip, Field, IconButton, Row, SkeletonRows, formatMoney } from '../../components/fh'
@@ -37,7 +40,7 @@ import { buildInvoicePdf, setInvoiceStatus } from '../../lib/invoices.ts'
 import { mintPublicLink } from '../../lib/publicLink.ts'
 import { supabase } from '../../lib/supabase.ts'
 import { hapticTap } from '../../lib/haptics.ts'
-import { toastError, toastSuccess } from '../../lib/toast.ts'
+import { toastError, toastSuccess, toastUndo } from '../../lib/toast.ts'
 import { parseDateOnly } from '../../lib/dates.ts'
 import type { InvoiceRecord } from '../../lib/queries.ts'
 import { goBackFrom, shortDate, useInvoiceScreen } from './useInvoiceScreen.ts'
@@ -75,6 +78,7 @@ export default function InvoiceDetail() {
 
 function InvoiceDetailScreen({ id }: { id: string | undefined }) {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const { user, query, record, figures, billingReview, loadCompany, companyName, now, sending, refresh, patchInvoice, send } = useInvoiceScreen(id)
   const waitId = useId()
   const noEmailId = useId()
@@ -227,6 +231,9 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
     if (voidTimer.current) clearTimeout(voidTimer.current)
     setVoidArmed(false)
     setVoiding(true)
+    // The status before, which Undo puts back.
+    const before = invoice.status
+    const jobId = record?.job?.id ?? null
     const { error } = await setInvoiceStatus(invoice, 'void')
     setVoiding(false)
     if (error) {
@@ -234,8 +241,26 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
       return
     }
     patchInvoice({ status: 'void' })
-    toastSuccess('Invoice voided', '')
+    toastUndo('Invoice voided', {
+      description: 'It no longer asks for payment.',
+      onUndo: () => unvoid(invoice.id, before, jobId)
+    })
     refresh()
+  }
+
+  // Undo of Void, from the toast, after this screen may have gone. Only an
+  // invoice that is still void is put back, so a later change stands.
+  async function unvoid(invoiceId: string, status: string, jobId: string | null) {
+    const { data, error } = await supabase.from('fh_invoices')
+      .update({ status }).eq('id', invoiceId).eq('status', 'void').select('id')
+    if (error || !data?.length) {
+      toastError("Couldn't restore the invoice", error ? plainError(error, 'It is still void. Try again.') : 'It changed since it was voided, so it was left as it is.')
+      return
+    }
+    toastSuccess('Invoice restored', status === 'draft' ? 'It is a draft again.' : 'It asks for payment again.')
+    refresh()
+    if (jobId) void queryClient.invalidateQueries({ queryKey: ['jobDetail', jobId] })
+    void queryClient.invalidateQueries({ queryKey: ['homeDashboard'] })
   }
 
   const back = () => goBackFrom(navigate, '/invoices')
