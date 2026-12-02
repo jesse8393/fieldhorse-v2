@@ -362,6 +362,20 @@ alter table public.fh_workflow_runs add column exclusive boolean not null defaul
 alter table public.fh_workflow_run_events add column step_id text;
 alter table public.fh_org_settings add column updated_at timestamptz not null default now();
 `
+// Row level security and grants on the tables Parker's data file writes, as production has them (pg_policies and
+// role_table_grants read only on 2026-12-02), so the file can run as Parker's owner. org_members keeps only the
+// own row half of production's org_members_sel (the other half calls fh_can_read_org_members, not built here).
+const DATA_POLICIES = `
+${['fh_agents', 'fh_booking_types', 'fh_org_settings', 'fh_workflow_versions', 'fh_workflows'].map(t => `
+alter table public.${t} enable row level security;
+create policy ${t}_read on public.${t} for select to authenticated using (org_id in (select public.auth_user_org_ids()));
+create policy ${t}_write on public.${t} for all to authenticated using (public.fh_is_org_manager(org_id)) with check (public.fh_is_org_manager(org_id));
+grant select, insert, update on public.${t} to authenticated;`).join('')}
+alter table public.org_members enable row level security;
+create policy org_members_sel on public.org_members for select to authenticated using (user_id = (select auth.uid()));
+grant select on public.org_members to authenticated;
+grant execute on function public.fh_workflow_validate(jsonb), public.fh_workflow_publish(uuid, boolean) to authenticated;
+`
 // Production triggers and policies on the tables above that these checks rely on.
 const LIVE_TRIGGERS = `
 create trigger fh_messages_after_insert_trg after insert on public.fh_messages for each row execute function public.fh_messages_after_insert();
@@ -441,6 +455,7 @@ async function makeDb() {
   }
   await db.exec(LIVE_TRIGGERS)
   await db.exec(LIVE_GRANTS)
+  await db.exec(DATA_POLICIES)
   const migration = await readOptional(CAPTURE)
   if (migration) {
     await db.exec(migration)
@@ -3573,7 +3588,7 @@ ${anchor}`)
     const c = await ctxWith(client, { appointment_id: appt })
     assert.deepEqual([c.appointment.id, c.appointment.key, c.appointment.type, c.appointment.location_mode, c.appointment.status, c.appointment.location],
       [appt, 'phone_call', 'Synthetic phone_call', 'phone', 'booked', 'Phone call'])
-    assert.equal(c.appointment.start_local, 'Thu Dec 03 at 09:00 AM', 'the start in Central time, written as the reminder sweep writes it')
+    assert.equal(c.appointment.start_local, 'Thu, Dec 3 at 9:00 AM', 'the start in Central time, as a person writes it')
     assert.equal((await ctxWith(other, { appointment_id: appt })).appointment, null, "another client's appointment is not this one's")
     assert.equal((await ctxWith(client, { appointment_id: 'not a uuid' })).appointment, null)
     assert.equal((await ctx(client)).appointment, null, 'no event, no appointment')
@@ -3663,13 +3678,20 @@ ${anchor}`)
     }
   }
   const linkFor = client => `https://fieldhorse.app/inbox?client=${client}`
+  /** Waits that are due within the next minute come due now, as if a minute passed. */
+  const minuteLater = () => db.query("update public.fh_workflow_runs set wait_until = now() - interval '1 second' where status = 'waiting' and wait_until <= now() + interval '61 seconds'")
+  /** An owner alert sent and older than the five minute repeat window. */
+  const alertSentLongAgo = async org => {
+    await db.query("update public.fh_owner_alerts set created_at = created_at - interval '10 minutes' where org_id = $1", [org])
+    await db.query("update public.fh_outbox set status = 'done' where org_id = $1 and payload->>'owner_alert' = 'true'", [org])
+  }
   const alertBodies = async () => (await toOwner(REAL_PARKER)).map(o => o.payload.body)
   const workflowTexts = client => rows(`select body, status, hold_reason from public.fh_messages
      where client_id = $1 and direction = 'outbound' and sent_by_kind = 'workflow' order by created_at, id`, [client])
   const agentRunsFor = client => rows('select * from public.fh_agent_runs where client_id = $1 order by created_at, id', [client])
   const runsOf = async (key, client) => rows(`select r.* from public.fh_workflow_runs r join public.fh_workflows w on w.id = r.workflow_id
      where w.key = $1 and r.client_id = $2 order by r.started_at`, [key, client])
-  const startLocal = async apptId => (await one(`select to_char(start_at at time zone 'America/Chicago', 'Dy Mon DD at HH12:MI AM') as s
+  const startLocal = async apptId => (await one(`select to_char(start_at at time zone 'America/Chicago', 'Dy, Mon FMDD "at" FMHH12:MI AM') as s
      from public.fh_appointments where id = $1`, [apptId])).s
   async function parkerState() {
     return {
@@ -3720,7 +3742,7 @@ ${anchor}`)
     assert.equal(agent.lead_qualifier.autonomy, 'auto_within_rules')
     assert.deepEqual(agent.lead_qualifier.tools, ['propose_message', 'add_tag', 'escalate', 'book_call', 'book_visit'])
     assert.deepEqual(agent.lead_qualifier.guardrails, {
-      custom_rule: true, business_hours_only: true, never_promise_price: true, never_name_owner: true,
+      custom_rule: true, business_hours_only: true, never_promise_price: true, never_name_owner: true, no_dashes: true,
       max_messages_per_client_per_day: 3, max_agent_texts_per_client_per_day: 10,
       escalate_keywords: ['lawyer', 'attorney', 'refund', 'sue', 'complaint', 'bbb', 'roofer', 'suing', 'lawsuit', 'insurance', 'claim', 'adjuster'],
     }, 'added into the existing object: its own key and word stay')
@@ -3741,7 +3763,7 @@ ${anchor}`)
     assert.deepEqual([call.name, call.duration_min, call.slot_interval_min, call.location_mode, call.min_notice_hours, call.max_days_ahead,
       call.max_per_day, call.buffer_after_min, call.reminder_offsets_min, call.status],
     ['Phone call with a Parker representative', 15, 30, 'phone', 2, 7, 8, 15, [60], 'active'])
-    assert.deepEqual(call.availability.mon, [['08:00', '18:00']])
+    assert.deepEqual(call.availability.mon, [['08:30', '18:00']])
     assert.deepEqual(call.availability.sat, [])
 
     assert.deepEqual((await one('select to_jsonb(a) as a from public.fh_agents a where id = $1', [otherAgent])).a, before, 'another company is untouched')
@@ -3787,18 +3809,27 @@ ${anchor}`)
     assert.deepEqual(await parkerState(), before, 'the raise undid everything')
   })
 
-  await test('the phone call type offers weekday half hours from 8 am to 5:30 pm Central, never in quiet hours', async () => {
+  await test('the phone call type offers weekday half hours from 8:30 am to 5:30 pm Central, 8 a day, never in quiet hours', async () => {
     await realParker()
     await applyData()
-    const slots = (await one("select public.fh_booking_slots($1, 'phone_call', (now() at time zone 'America/Chicago')::date + 1, 7) as s", [REAL_KEY])).s.slots
-    assert.ok(slots.length > 0)
-    const local = await rows(`select extract(isodow from (s->>'start')::timestamptz at time zone 'America/Chicago')::int as dow,
-        to_char((s->>'start')::timestamptz at time zone 'America/Chicago', 'HH24:MI') as at
-       from jsonb_array_elements($1::jsonb) s`, [JSON.stringify(slots)])
-    assert.ok(local.every(s => s.dow <= 5), 'weekdays only')
-    assert.ok(local.every(s => s.at >= '08:00' && s.at <= '17:30' && ['00', '30'].includes(s.at.slice(3))), 'on the half hour, 8:00 to 5:30')
-    const perDay = Object.values(local.reduce((m, s) => ({ ...m, [s.dow]: (m[s.dow] ?? 0) + 1 }), {}))
-    assert.ok(perDay.every(n => n <= 8), 'at most 8 a day')
+    const offered = async () => {
+      const slots = (await one("select public.fh_booking_slots($1, 'phone_call', (now() at time zone 'America/Chicago')::date + 1, 7) as s", [REAL_KEY])).s.slots
+      const local = await rows(`select (s->>'day') as day, extract(isodow from (s->>'start')::timestamptz at time zone 'America/Chicago')::int as dow,
+          to_char((s->>'start')::timestamptz at time zone 'America/Chicago', 'HH24:MI') as at
+         from jsonb_array_elements($1::jsonb) s order by (s->>'start')::timestamptz`, [JSON.stringify(slots)])
+      return Object.values(local.reduce((m, s) => ({ ...m, [s.day]: { dow: s.dow, at: [...(m[s.day]?.at ?? []), s.at] } }), {}))
+    }
+    const days = await offered()
+    assert.ok(days.length >= 4, 'about a week of weekdays')
+    for (const day of days) {
+      assert.ok(day.dow <= 5, 'weekdays only')
+      assert.deepEqual(day.at, ['08:30', '09:00', '09:30', '10:00', '10:30', '11:00', '11:30', '12:00'], 'the first 8 half hours of the day')
+    }
+    // With the day's cap out of the way the whole window shows: 8:30 to 5:30, never inside 9 pm to 7 am.
+    await db.query("update public.fh_booking_types set max_per_day = 50 where org_id = $1 and key = 'phone_call'", [REAL_PARKER])
+    const whole = ['08:30', '09:00', '09:30', '10:00', '10:30', '11:00', '11:30', '12:00', '12:30', '13:00', '13:30', '14:00', '14:30',
+      '15:00', '15:30', '16:00', '16:30', '17:00', '17:30']
+    for (const day of await offered()) assert.deepEqual(day.at, whole)
   })
 
   await test('a website lead gets one owner alert and one first text, and a double submit adds neither', async () => {
@@ -3856,8 +3887,11 @@ ${anchor}`)
     assert.deepEqual([runs[0].mode, runs[0].trigger_kind, runs[0].status], ['auto', 'workflow', 'pending'])
     assert.equal(await count("select 1 from public.fh_outbox where kind = 'agent' and agent_run_id = $1", [runs[0].id]), 1)
     assert.deepEqual(await workflowTexts(client), [], 'no canned text: the lead qualifier answers what they asked')
-    // Their next text goes to lead_qualifier_ai and ends speed_to_lead's wait.
+    // Their next text goes to lead_qualifier_ai (after its one minute wait) and ends speed_to_lead's wait.
     await inbound(client, 'A wood privacy fence, about 200 feet', REAL_PARKER)
+    await runEngine()
+    assert.equal((await agentRunsFor(client)).length, 1, 'lead_qualifier_ai waits a minute first')
+    await minuteLater()
     await runEngine()
     assert.equal((await agentRunsFor(client)).length, 2)
     const [stl] = await runsOf('speed_to_lead', client)
@@ -3968,6 +4002,119 @@ ${anchor}`)
     assert.equal(runs[0].input.instructions, `Our phone call with this lead ${await startLocal(lead.appt)} did not connect. `
       + 'Apologize briefly in one short sentence without saying why, then offer two or three of the AVAILABLE CALL TIMES for a new call.')
     assert.deepEqual((await agentRunsFor(handled.client)).filter(r => r.input.instructions), [])
+  })
+
+  await test('the data file refuses to run before the render context migration', async () => {
+    await realParker()
+    const before = await parkerState()
+    await db.exec('alter function public.fh_town_from_address(text) rename to fh_town_from_address_hidden')
+    try {
+      await assert.rejects(applyData(), /20261202090000/)
+    } finally {
+      await db.exec('alter function public.fh_town_from_address_hidden(text) rename to fh_town_from_address')
+    }
+    assert.deepEqual(await parkerState(), before)
+  })
+
+  await test("Parker's owner, signed in under RLS, applies the file and runs the README dry run", async () => {
+    await realParker()
+    const before = await parkerState()
+    let raised
+    try {
+      await db.exec(`do $dry$ declare r jsonb; begin
+        perform set_config('request.jwt.claims', '{"sub":"${REAL_OWNER}","role":"authenticated"}', true);
+        perform set_config('request.jwt.claim.sub', '${REAL_OWNER}', true);
+        set local role authenticated;
+        execute $file$${dataSql}$file$;
+        execute $file$${dataSql}$file$;
+        reset role;
+        select jsonb_build_object(
+          'versions', (select jsonb_object_agg(w.key, v.version) from public.fh_workflows w join public.fh_workflow_versions v on v.id = w.active_version_id where w.org_id = '${REAL_PARKER}'),
+          'published_by', (select jsonb_agg(distinct v.published_by) from public.fh_workflow_versions v where v.org_id = '${REAL_PARKER}' and v.published_at > now() - interval '1 hour' and v.published_by is not null),
+          'paused', (select bool_and(status = 'paused') from public.fh_workflows where org_id = '${REAL_PARKER}'),
+          'no_dashes', (select bool_and((guardrails->>'no_dashes')::boolean) from public.fh_agents where org_id = '${REAL_PARKER}'),
+          'phone_call', (select count(*) from public.fh_booking_types where org_id = '${REAL_PARKER}' and key = 'phone_call'),
+          'alert_phone', (select owner_alert_phone from public.fh_org_settings where org_id = '${REAL_PARKER}')) into r;
+        raise exception 'dry run: %', r;
+      end $dry$;`)
+    } catch (error) { raised = error }
+    assert.match(raised?.message ?? '', /^dry run: /, raised?.message)
+    assert.deepEqual(JSON.parse(raised.message.slice('dry run: '.length)), {
+      versions: { appointment_confirmation: 2, call_reschedule: 1, existing_client_request: 1, lead_qualifier_ai: 2, missed_call_text_back: 2, speed_to_lead: 2 },
+      published_by: [REAL_OWNER], paused: true, no_dashes: true, phone_call: 1, alert_phone: JESSE })
+    assert.deepEqual(await parkerState(), before, 'the raise undid everything')
+    // And for real, twice, as the owner.
+    await asUser(REAL_OWNER, () => applyData())
+    const first = await parkerState()
+    await asUser(REAL_OWNER, () => applyData())
+    assert.deepEqual(await parkerState(), first)
+    assert.equal(first.settings.owner_alert_phone, JESSE)
+    assert.ok(first.workflows.every(w => w.status === 'paused'))
+  })
+
+  await test('a client the owner took over who sends a new request still alerts the owner, and nothing else happens', async () => {
+    await realParker()
+    await applyData()
+    await activate()
+    const client = await addClient({ org: REAL_PARKER, name: 'Owner Has It', phone: '+16155550790' })
+    await db.query("select public.fh_tag_add($1, $2, 'owner_handling', 'manual')", [REAL_PARKER, client])
+    await submit({ name: 'Owner Has It', phone: '615-555-0790', message: 'One more thing, a gate too' }, { key: REAL_KEY })
+    await runEngine()
+    assert.deepEqual(await alertBodies(), [`New lead: Owner Has It, town not given.\nOne more thing, a gate too. From the website. Reply 1 to take this one.\n${linkFor(client)}`])
+    assert.deepEqual(await workflowTexts(client), [])
+    assert.deepEqual(await agentRunsFor(client), [])
+    assert.ok(!(await tagsOf(client)).includes('agent_lead'))
+    const [run] = await runsOf('speed_to_lead', client)
+    assert.deepEqual([run.status, run.ended_reason], ['completed', 'end'])
+  })
+
+  await test('a burst of texts to lead_qualifier_ai becomes one run and one agent reply that sees them all', async () => {
+    await realParker()
+    await applyData()
+    await activate()
+    const client = await addClient({ org: REAL_PARKER, name: 'Burst Texter', phone: '+16155550791' })
+    await db.query("insert into public.fh_leads(org_id, user_id, client_id, title, source) values ($1, $2, $3, 'Fence', 'website')", [REAL_PARKER, REAL_OWNER, client])
+    await db.query("select public.fh_tag_add($1, $2, 'agent_lead', 'workflow')", [REAL_PARKER, client])
+    await inbound(client, 'Hi, about the fence', REAL_PARKER)
+    await runEngine()
+    await inbound(client, 'It is about 200 feet, wood', REAL_PARKER)
+    await runEngine()
+    assert.equal((await runsOf('lead_qualifier_ai', client)).length, 1, 'the waiting run keeps the second text from starting another')
+    assert.deepEqual(await agentRunsFor(client), [], 'nothing answers before the minute is up')
+    await minuteLater()
+    await runEngine()
+    const runs = await agentRunsFor(client)
+    assert.equal(runs.length, 1)
+    assert.equal(runs[0].mode, 'auto')
+    assert.equal((await runsOf('lead_qualifier_ai', client))[0].status, 'completed')
+    // A text after that starts a new run.
+    await inbound(client, 'Any day next week works', REAL_PARKER)
+    await runEngine()
+    await minuteLater()
+    await runEngine()
+    assert.equal((await agentRunsFor(client)).length, 2)
+  })
+
+  await test('a repeat request after the first run ended alerts the owner again but sends no second canned text', async () => {
+    await realParker()
+    await applyData()
+    await activate()
+    const form = { name: 'Mary Smith', phone: '615-555-0792', message: 'Back deck is rotting' }
+    const { client_id: client } = await submit(form, { key: REAL_KEY })
+    await runEngine()
+    await inbound(client, 'Thanks, call me anytime', REAL_PARKER)
+    await runEngine()
+    assert.equal((await runsOf('speed_to_lead', client))[0].ended_reason, 'replied')
+    await alertSentLongAgo(REAL_PARKER)
+    await submit({ ...form, message: 'Also the front steps' }, { key: REAL_KEY })
+    await runEngine()
+    assert.equal((await alertBodies()).length, 2, 'the owner hears about the new request')
+    assert.match((await alertBodies())[1], /^New lead: Mary Smith, town not given\.\nAlso the front steps\. From the website\. Reply 1 to take this one\./, 'what they said this time')
+    assert.deepEqual((await workflowTexts(client)).map(t => t.body), [
+      'Hi Mary, this is Parker Construction Co. We got your request and are glad you reached out. What kind of project are you planning?'])
+    const runs = await runsOf('speed_to_lead', client)
+    assert.equal(runs.length, 2)
+    assert.deepEqual([runs[1].status, runs[1].ended_reason], ['completed', 'end'], 'a repeat request gets the alert only, no nudges')
   })
 
   await test('an opted out person who fills out the form: the owner hears, they get nothing', async () => {

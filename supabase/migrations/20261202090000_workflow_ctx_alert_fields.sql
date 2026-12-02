@@ -24,9 +24,9 @@
 --     appointment    when the event carries an appointment_id of this client in this company:
 --                    id, key and type (the booking type's key and name), location_mode,
 --                    start_at, end_at, status, location, source, and start_local, the start in
---                    the company's zone written the way the reminder sweep writes it
---                    ("Thu Dec 03 at 09:00 AM"); otherwise null. The reminder sweep still sets
---                    its own appointment over this one.
+--                    the company's zone as a person writes it ("Thu, Dec 3 at 9:00 AM");
+--                    otherwise null. The reminder sweep still sets its own appointment over
+--                    this one (its start_local reads "Thu Dec 03 at 09:00 AM").
 --     town           the town of the job or client address, else "town not given"
 --     summary        what the person said (the event's message, else the open lead's notes,
 --                    else its title), one line of at most 160 characters ending in a stop,
@@ -181,7 +181,7 @@ begin
     'appointment', case when v_appt.id is null then null else jsonb_build_object(
       'id', v_appt.id, 'key', v_appt.type_key, 'type', v_appt.type_name, 'location_mode', v_appt.location_mode,
       'start_at', v_appt.start_at, 'end_at', v_appt.end_at, 'status', v_appt.status, 'location', v_appt.location, 'source', v_appt.source,
-      'start_local', to_char(v_appt.start_at at time zone public.fh_org_tz(v_c.org_id), 'Dy Mon DD at HH12:MI AM')
+      'start_local', to_char(v_appt.start_at at time zone public.fh_org_tz(v_c.org_id), 'Dy, Mon FMDD "at" FMHH12:MI AM')
     ) end,
     -- flat aliases for short merge fields
     'greeting', public.fh_greeting(v_c.name),

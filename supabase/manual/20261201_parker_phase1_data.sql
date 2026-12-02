@@ -11,12 +11,13 @@
 --   2. Booking type phone_call, "Phone call with a Parker representative":
 --      15 minutes on the half hour, by phone, 2 hours notice, up to 7 days
 --      out, 8 a day, 15 minutes after each, a reminder 60 minutes before,
---      weekdays 08:00 to 18:00 Central (never inside the owner alert quiet
+--      weekdays 08:30 to 18:00 Central (never inside the owner alert quiet
 --      hours, 9 pm to 7 am). Hours, length and notice wait on Jesse.
 --   3. Agents lead_qualifier, follow_up and client_comms: new prompts (texting
 --      for Parker Construction Co., a Parker representative, the services and
 --      area, the price line), and guardrails added into each agent's existing
---      object (escalation words joined to the ones there). lead_qualifier also
+--      object (escalation words joined to the ones there, and no_dashes, which
+--      has the worker rewrite or hold a draft with a dash). lead_qualifier also
 --      runs auto_within_rules with propose_message, add_tag, escalate,
 --      book_call and book_visit. The other two keep their autonomy (draft)
 --      and tools. Every agent keeps its status.
@@ -32,9 +33,9 @@
 -- will see. scripts/validate-parker-leads-sql.mjs applies this file twice on
 -- PGlite and runs the workflows end to end.
 --
--- Depends on 20261202090000_workflow_ctx_alert_fields (appointment.start_local,
--- town, summary and lead_channel in the render context) being applied before
--- any of these workflows is turned on. The file itself applies without it.
+-- Needs 20261202090000_workflow_ctx_alert_fields (appointment.start_local,
+-- town, summary and lead_channel in the render context) applied first, and
+-- raises without it.
 --
 -- Applies twice with the same result. Runs as the database owner (SQL editor)
 -- or as a signed in owner or manager of Parker (RLS allows that); refuses
@@ -65,17 +66,17 @@ $settings_parker$::jsonb;
   "max_per_day": 8,
   "location_mode": "phone",
   "availability": {
-    "mon": [["08:00", "18:00"]],
-    "tue": [["08:00", "18:00"]],
-    "wed": [["08:00", "18:00"]],
-    "thu": [["08:00", "18:00"]],
-    "fri": [["08:00", "18:00"]],
+    "mon": [["08:30", "18:00"]],
+    "tue": [["08:30", "18:00"]],
+    "wed": [["08:30", "18:00"]],
+    "thu": [["08:30", "18:00"]],
+    "fri": [["08:30", "18:00"]],
     "sat": [],
     "sun": []
   },
   "reminder_offsets_min": [60],
   "confirmation_sms": "You are all set. A Parker representative will call you {{appointment.start_local}} from this number. Reply here if you need a different time.",
-  "reminder_sms": "Reminder from Parker Construction Co.: a Parker representative will call you at {{appointment.start_local}}. Reply here if anything changes."
+  "reminder_sms": "Reminder from Parker Construction Co.: a Parker representative will call you {{appointment.start_local}}. Reply here if anything changes."
 }
 $bt_phone_call$::jsonb;
 
@@ -91,7 +92,8 @@ $bt_phone_call$::jsonb;
     "max_agent_texts_per_client_per_day": 10,
     "business_hours_only": true,
     "never_promise_price": true,
-    "never_name_owner": true
+    "never_name_owner": true,
+    "no_dashes": true
   }
 }
 $agent_lead_qualifier$::jsonb || jsonb_build_object('system_prompt', btrim($prompt_lead_qualifier$
@@ -124,7 +126,8 @@ $prompt_lead_qualifier$, E' \n')),
     "max_agent_texts_per_client_per_day": 10,
     "business_hours_only": true,
     "never_promise_price": true,
-    "never_name_owner": true
+    "never_name_owner": true,
+    "no_dashes": true
   }
 }
 $agent_follow_up$::jsonb || jsonb_build_object('system_prompt', btrim($prompt_follow_up$
@@ -153,7 +156,8 @@ $prompt_follow_up$, E' \n')),
     "max_agent_texts_per_client_per_day": 10,
     "business_hours_only": true,
     "never_promise_price": true,
-    "never_name_owner": true
+    "never_name_owner": true,
+    "no_dashes": true
   }
 }
 $agent_client_comms$::jsonb || jsonb_build_object('system_prompt', btrim($prompt_client_comms$
@@ -179,19 +183,18 @@ $prompt_client_comms$, E' \n'))
     jsonb_build_object('key', 'speed_to_lead') || $wf_speed_to_lead$
 {
   "name": "Speed to Lead",
-  "description": "New leads from the website, Meta, the office line and voicemail. You get a text right away. Website and Meta leads get a first text within a minute, a text to the office line gets the lead qualifier, and anyone who goes quiet gets three light nudges.",
+  "description": "New leads from the website, Meta, the office line and voicemail. You get a text right away, even for a client you took over. A new website or Meta lead gets a first text within a minute, a text to the office line gets the lead qualifier, and anyone who goes quiet gets three light nudges. A repeat request only alerts you.",
   "category": "lead",
   "definition": {
     "version": 2,
-    "start": "tag_lead",
+    "start": "notify",
     "triggers": [
       {
         "type": "lead.captured",
         "filter": {
           "all": [
             { "op": "in", "field": "event.lead_channel", "value": ["website", "meta", "office_line", "voicemail"] },
-            { "op": "is_false", "field": "event.has_open_job" },
-            { "op": "not_contains", "field": "client.tags", "value": "owner_handling" }
+            { "op": "is_false", "field": "event.has_open_job" }
           ]
         }
       }
@@ -203,18 +206,35 @@ $prompt_client_comms$, E' \n'))
       "allow_multiple_active": false
     },
     "steps": {
-      "tag_lead": { "type": "add_tag", "tag": "agent_lead", "next": "notify" },
       "notify": {
         "type": "notify",
         "kind": "new_lead",
         "title": "New lead: {{name}}, {{town}}.",
         "body": "{{summary}} From {{lead_channel}}. Reply 1 to take this one.",
-        "next": "route"
+        "next": "handled"
       },
+      "handled": {
+        "type": "branch",
+        "branches": [
+          { "key": "owner_handling", "filter": { "op": "contains", "field": "client.tags", "value": "owner_handling" }, "next": "end" }
+        ],
+        "else": "tag_lead"
+      },
+      "tag_lead": { "type": "add_tag", "tag": "agent_lead", "next": "route" },
       "route": {
         "type": "branch",
         "branches": [
-          { "key": "form", "filter": { "op": "in", "field": "event.lead_channel", "value": ["website", "meta"] }, "next": "sms_first" },
+          {
+            "key": "form_new",
+            "filter": {
+              "all": [
+                { "op": "in", "field": "event.lead_channel", "value": ["website", "meta"] },
+                { "op": "is_true", "field": "event.is_new_lead" }
+              ]
+            },
+            "next": "sms_first"
+          },
+          { "key": "form_repeat", "filter": { "op": "in", "field": "event.lead_channel", "value": ["website", "meta"] }, "next": "end" },
           { "key": "office_line", "filter": { "op": "eq", "field": "event.lead_channel", "value": "office_line" }, "next": "agent_first" }
         ],
         "else": "wait_reply"
@@ -258,11 +278,11 @@ $wf_speed_to_lead$::jsonb,
     jsonb_build_object('key', 'lead_qualifier_ai') || $wf_lead_qualifier_ai$
 {
   "name": "AI Lead Qualifier",
-  "description": "When a new lead texts back, the lead qualifier answers within the rules, one question at a time, toward a phone call with a Parker representative. Leads you took over, current clients and anything waiting on you are left alone.",
+  "description": "When a new lead texts back, the lead qualifier answers a minute later, so a few quick texts get one reply, within the rules and one question at a time, toward a phone call with a Parker representative. Leads you took over, current clients and anything waiting on you are left alone.",
   "category": "ai",
   "definition": {
     "version": 2,
-    "start": "agent",
+    "start": "wait",
     "triggers": [
       {
         "type": "message.inbound",
@@ -284,6 +304,7 @@ $wf_speed_to_lead$::jsonb,
       "allow_multiple_active": false
     },
     "steps": {
+      "wait": { "type": "wait", "duration": "PT1M", "next": "agent" },
       "agent": { "type": "agent", "agent_key": "lead_qualifier", "mode": "auto", "next": "end" },
       "end": { "type": "end" }
     }
@@ -505,6 +526,10 @@ $wf_appointment_confirmation$::jsonb
   v_errs text[];
 begin
   perform set_config('lock_timeout', '5s', true);
+
+  if to_regprocedure('public.fh_town_from_address(text)') is null then
+    raise exception 'parker phase 1 data: apply 20261202090000_workflow_ctx_alert_fields first (the copy needs appointment.start_local, town, summary and lead_channel)';
+  end if;
 
   if auth.uid() is not null and not public.fh_is_org_manager(c_org) then
     raise exception 'parker phase 1 data: only an owner or manager of Parker may apply this' using errcode = '42501';

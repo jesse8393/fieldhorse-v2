@@ -22,7 +22,7 @@ const PRICE_LINE = 'Every project is different, so pricing gets covered on your 
 const INSTANT = '{{greeting}}, this is Parker Construction Co. We got your request and are glad you reached out. What kind of project are you planning?'
 const MISSED_CALL = 'Hi, this is Parker Construction Co. Sorry we missed your call. What can we help you with? Just reply here.'
 const CALL_CONFIRMATION = 'You are all set. A Parker representative will call you {{appointment.start_local}} from this number. Reply here if you need a different time.'
-const CALL_REMINDER = 'Reminder from Parker Construction Co.: a Parker representative will call you at {{appointment.start_local}}. Reply here if anything changes.'
+const CALL_REMINDER = 'Reminder from Parker Construction Co.: a Parker representative will call you {{appointment.start_local}}. Reply here if anything changes.'
 const NUDGE_2 = '{{greeting}}, Parker Construction Co. again. Is text the easiest way to reach you? Happy to answer any questions right here.'
 const NUDGE_3 = '{{greeting}}, just checking in from Parker Construction Co. Still thinking about your project? Reply with a good time and we will set up a quick call.'
 const NUDGE_4 = '{{greeting}}, this is our last check in from Parker Construction Co. Whenever you are ready, just reply here.'
@@ -205,9 +205,10 @@ check('lead qualifier runs within the rules with the booking tools', () => {
   assert.equal(lq.autonomy, 'auto_within_rules')
   assert.deepEqual([...lq.tools].sort(), [...LEAD_TOOLS].sort())
 })
-check('lead qualifier guardrails: send window, no price, no owner name, the caps and every escalation word', () => {
+check('lead qualifier guardrails: send window, no price, no owner name, no dashes, the caps and every escalation word', () => {
   const g = agents.lead_qualifier.guardrails
   assert.equal(g.business_hours_only, true)
+  assert.equal(g.no_dashes, true, 'the worker rewrites or holds a draft with a dash, and holds general contractor')
   assert.equal(g.never_promise_price, true)
   assert.equal(g.never_name_owner, true)
   assert.equal(g.max_messages_per_client_per_day, 3)
@@ -254,44 +255,54 @@ check('owner alerts: new lead and booked call, word for word, never the word sto
 })
 
 // ---------------------------------------------------------------------------- workflow shape (plan Task 10 and its review notes)
-check('speed to lead v2: new leads from the four channels, not current clients, not taken over', () => {
+check('speed to lead v2: new leads from the four channels, not current clients; a client the owner took over still alerts', () => {
   const { type, conds } = triggerOf('speed_to_lead')
   assert.equal(type, 'lead.captured')
   assert.deepEqual([...findCond(conds, 'event.lead_channel', 'in').value].sort(), [...LEAD_CHANNELS].sort())
   assert.ok(findCond(conds, 'event.has_open_job', 'is_false'), 'has_open_job not true')
-  assert.equal(findCond(conds, 'client.tags', 'not_contains')?.value, 'owner_handling')
+  assert.ok(!conds.some(c => c.field === 'client.tags'), 'no tag keeps the owner from hearing about a new request')
   const def = workflows.speed_to_lead.definition
   assert.equal(def.settings.goal.event, 'appointment.booked')
   assert.equal(def.settings.stop_on_reply, true)
   for (const [, s] of steps('speed_to_lead')) assert.ok(!['call', 'send_email'].includes(s.type), `no ${s.type} step`)
 })
-check('speed to lead v2: notify new_lead first, then the office line lead gets lead_qualifier in auto right away', () => {
+check('speed to lead v2: the alert first; a client the owner took over stops there; then the agent_lead tag and the route', () => {
   const def = workflows.speed_to_lead.definition
-  let at = def.start
-  const seen = []
-  while (at && def.steps[at].type !== 'notify') { seen.push(def.steps[at].type); at = def.steps[at].next }
-  assert.deepEqual(seen.filter(t => t !== 'add_tag'), [], 'nothing but a tag before the owner alert')
-  const notifyStep = def.steps[at]
-  assert.equal(notifyStep.kind, 'new_lead')
-  const route = def.steps[notifyStep.next]
+  const first = def.steps[def.start]
+  assert.deepEqual([first.type, first.kind], ['notify', 'new_lead'], 'the owner alert is the first step')
+  const handled = def.steps[first.next]
+  assert.equal(handled.type, 'branch')
+  const took = handled.branches.find(b => conditions(b.filter).some(c => c.field === 'client.tags' && c.op === 'contains' && c.value === 'owner_handling'))
+  assert.ok(took, 'branches on owner_handling')
+  assert.equal(def.steps[took.next].type, 'end', 'a client the owner took over gets nothing more')
+  const tag = def.steps[handled.else]
+  assert.deepEqual([tag.type, tag.tag], ['add_tag', 'agent_lead'])
+  const route = def.steps[tag.next]
   assert.equal(route.type, 'branch')
   const office = route.branches.find(b => conditions(b.filter).some(c => c.field === 'event.lead_channel' && [c.value].flat().includes('office_line')))
   const agent = def.steps[office.next]
-  assert.deepEqual([agent.type, agent.agent_key, agent.mode], ['agent', 'lead_qualifier', 'auto'])
-  const forms = route.branches.find(b => conditions(b.filter).some(c => [c.value].flat().includes('website') && [c.value].flat().includes('meta')))
-  assert.equal(def.steps[forms.next].body, INSTANT)
+  assert.deepEqual([agent.type, agent.agent_key, agent.mode], ['agent', 'lead_qualifier', 'auto'], 'the office line lead gets lead_qualifier in auto right away')
+  const forms = route.branches.filter(b => conditions(b.filter).some(c => [c.value].flat().includes('website') && [c.value].flat().includes('meta')))
+  const fresh = forms.find(b => conditions(b.filter).some(c => c.field === 'event.is_new_lead' && c.op === 'is_true'))
+  assert.ok(fresh, 'the canned first text needs a new lead')
+  assert.equal(def.steps[fresh.next].body, INSTANT)
+  assert.ok(route.branches.indexOf(fresh) < route.branches.indexOf(forms.find(b => b !== fresh) ?? fresh), 'a new lead is matched first')
+  for (const b of forms.filter(b => b !== fresh)) assert.notEqual(def.steps[b.next].type, 'send_sms', 'a repeat request gets no canned text')
   assert.ok(!route.branches.some(b => conditions(b.filter).some(c => [c.value].flat().includes('voicemail'))), 'voicemail gets no first text here (missed call text back sent one)')
 })
-check('lead qualifier ai v2: open leads only, never owner_handling, active_client or needs_owner; lead_qualifier auto, no wait', () => {
+check('lead qualifier ai v2: open leads only, never owner_handling, active_client or needs_owner; a one minute wait, then lead_qualifier auto', () => {
   const { type, conds } = triggerOf('lead_qualifier_ai')
   assert.equal(type, 'message.inbound')
   assert.ok(findCond(conds, 'lead.id', 'exists'), 'an open lead')
   const without = conds.filter(c => c.field === 'client.tags' && c.op === 'not_contains').map(c => c.value).sort()
   for (const tag of ['active_client', 'needs_owner', 'owner_handling']) assert.ok(without.includes(tag), tag)
-  const kinds = steps('lead_qualifier_ai').map(([, s]) => s.type)
-  assert.ok(!kinds.includes('wait'), 'no wait')
-  const [, agent] = stepsOf('lead_qualifier_ai', 'agent')[0]
-  assert.deepEqual([agent.agent_key, agent.mode], ['lead_qualifier', 'auto'])
+  const def = workflows.lead_qualifier_ai.definition
+  const wait = def.steps[def.start]
+  assert.deepEqual([wait.type, wait.duration, wait.business_hours ?? false], ['wait', 'PT1M', false], 'a burst of texts becomes one run')
+  const agent = def.steps[wait.next]
+  assert.deepEqual([agent.type, agent.agent_key, agent.mode], ['agent', 'lead_qualifier', 'auto'])
+  assert.equal(def.settings.allow_multiple_active, false, 'the waiting run keeps a second one out')
+  assert.equal(def.settings.stop_on_reply, false, 'a second text does not end the waiting run')
 })
 check('missed call text back v2: includes canceled, alerts only for a known party', () => {
   const { type, conds } = triggerOf('missed_call_text_back')
@@ -339,7 +350,7 @@ check('phone call booking type as the plan sets it', () => {
   for (const [k, v] of Object.entries(want)) assert.deepEqual(phoneCall[k], v, k)
   const weekdays = ['mon', 'tue', 'wed', 'thu', 'fri']
   assert.deepEqual(Object.keys(phoneCall.availability).sort(), [...weekdays, 'sat', 'sun'].sort())
-  for (const d of weekdays) assert.deepEqual(phoneCall.availability[d], [['08:00', '18:00']], d)
+  for (const d of weekdays) assert.deepEqual(phoneCall.availability[d], [['08:30', '18:00']], d)
   assert.deepEqual([phoneCall.availability.sat, phoneCall.availability.sun], [[], []])
 })
 check('no call slot falls in the owner alert quiet hours (9 pm to 7 am)', () => {
