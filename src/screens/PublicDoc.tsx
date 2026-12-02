@@ -32,7 +32,8 @@ import {
   resolveBrandGold
 } from '../components/documents'
 import { ContactLinks } from '../components/documents/DocumentShell.tsx'
-import { DOC_FONTS } from '../components/documents/tokens.ts'
+import { DOC_COLORS, DOC_FONTS } from '../components/documents/tokens.ts'
+import { statementInvoices } from '../components/public/statementInvoices.ts'
 import ApproveProposalBar, { type ApproveCheck } from '../components/public/ApproveProposalBar.tsx'
 import QuoteSummary, { type SummaryStanding } from '../components/public/QuoteSummary.tsx'
 import ApprovedNext from '../components/public/ApprovedNext.tsx'
@@ -891,24 +892,50 @@ function StatementView({ data }: any) {
           </div>
         ) : (
           <div style={{ marginTop: 20, borderTop: '1px solid #F2EDE4' }}>
-            {rolled.lines.map((l: any) => (
-              <div key={l.contactId} style={{
-                display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12,
-                padding: '12px 0', borderBottom: '1px solid #F2EDE4'
-              }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 14, fontWeight: 600, color: '#141414', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {l.property}
+            {rolled.lines.map((l: any) => {
+              // The open invoices behind the line: each number, what it is
+              // for and when it is due, the late one in red.
+              const open = statementInvoices({
+                lineId: l.contactId,
+                lineName: l.property,
+                invoices: data.invoices,
+                companyName: company?.name,
+                clientId: client?.id,
+                timeZone: company?.timezone
+              })
+              return (
+                <div key={l.contactId} style={{ padding: '12px 0', borderBottom: '1px solid #F2EDE4' }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 14, fontWeight: 600, color: '#141414', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {l.property}
+                      </div>
+                      <div style={{ fontSize: 12, color: '#5C5C5C', marginTop: 2 }}>
+                        {moneyFmt(l.paid)} paid of {moneyFmt(l.contract)}
+                      </div>
+                    </div>
+                    <span style={{ flexShrink: 0, fontFamily: DOC_FONTS.body, fontSize: 16, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#141414' }}>
+                      {moneyFmt(l.balance)}
+                    </span>
                   </div>
-                  <div style={{ fontSize: 12, color: '#5C5C5C', marginTop: 2 }}>
-                    {moneyFmt(l.paid)} paid of {moneyFmt(l.contract)}
-                  </div>
+                  {open.length > 0 && (
+                    <ul aria-label={`Invoices for ${l.property}`} style={{ listStyle: 'none', margin: '8px 0 0', padding: 0, display: 'grid', gap: 4 }}>
+                      {open.map((inv) => (
+                        <li key={inv.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, fontSize: 13, lineHeight: 1.45, color: '#141414' }}>
+                          <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                            {inv.label}
+                            {inv.due && <>, <span style={inv.pastDue ? { color: DOC_COLORS.alertRed, fontWeight: 700 } : { color: '#5C5C5C' }}>{inv.due}</span></>}
+                          </span>
+                          {open.length > 1 && (
+                            <span style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums', color: '#5C5C5C' }}>{moneyFmt(inv.owed)}</span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
-                <span style={{ flexShrink: 0, fontFamily: DOC_FONTS.body, fontSize: 16, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#141414' }}>
-                  {moneyFmt(l.balance)}
-                </span>
-              </div>
-            ))}
+              )
+            })}
             <MoneyRow label="Total due" value={moneyFmt(rolled.totalDue)} strong accent={brand} testId="statement-total-due" />
           </div>
         )}

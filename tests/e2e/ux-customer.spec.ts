@@ -1229,3 +1229,25 @@ test('the change order and the statement are set in the typeface of the quote an
   }
   await expect(page.getByTestId('statement-total-due')).toHaveCSS('font-variant-numeric', 'tabular-nums')
 })
+
+/* ---- first-impression-m6: a statement lists each invoice, its due date and whether it is late ---- */
+
+test('a statement lists each open invoice with its number and due date, and marks the one past due (first-impression-m6)', async ({ page, context }) => {
+  await page.clock.install({ time: new Date('2026-12-02T10:00:00-06:00') })
+  await page.setViewportSize(PHONE)
+  await mockPortal(context, statementPayload())
+  await openDoc(page, 'Statement for')
+
+  // Under each job, its open invoices: the number, what it is for when the
+  // job's name does not say it, and when it is due.
+  const deck = page.getByRole('list', { name: 'Invoices for Deck rebuild' }).getByRole('listitem')
+  await expect(deck).toHaveCount(1)
+  await expect(deck).toHaveText(/^OSB-JOB1-01, Deposit, due December 10, 2026/)
+  await expect(deck).not.toContainText('past due')
+  const fence = page.getByRole('list', { name: 'Invoices for Fence repair' }).getByRole('listitem')
+  await expect(fence).toHaveCount(1)
+  await expect(fence).toHaveText(/^OSB-JOB2-01, past due since November 10, 2026/)
+  await expect(fence.getByText(/past due/)).toHaveCSS('color', 'rgb(192, 57, 43)')
+  // The total due is unchanged.
+  await expect(page.getByTestId('statement-total-due')).toHaveText('$12,079.50')
+})
