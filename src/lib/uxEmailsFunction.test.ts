@@ -118,6 +118,35 @@ describe('the quote email states the quote (first-impression-22)', () => {
     expect(mail.html).not.toContain('tel:')
   })
 
+  // The phone field is free text. A tap calls the main number only: the
+  // digits of an extension or a second number used to be run onto it,
+  // which made a number that does not exist.
+  it('calls the main number when the phone has an extension', async () => {
+    db.tables.profiles[0].company_phone = '(512) 555-0142 ext. 12'
+    const mail = await mailFrom('send-quote', quoteBody)
+    expect(mail.html).toContain('href="tel:5125550142"')
+    expect(readText(mail.html)).toContain('(512) 555-0142 ext. 12')
+    expect(mail.text).toContain('(512) 555-0142 ext. 12')
+  })
+
+  it('links only a number a phone can dial, and prints the rest as typed', async () => {
+    const { renderQuoteHtml } = await import('../../netlify/functions/send-quote.js')
+    const telOf = (phone: string) => /href="tel:([^"]*)"/.exec(renderQuoteHtml({ greeting: 'Hi Dana,', senderLine: COMPANY, phone }))?.[1] ?? ''
+    expect(telOf('512-555-0142 x12')).toBe('5125550142')
+    expect(telOf('512.555.0142 extension 3')).toBe('5125550142')
+    expect(telOf('512-555-0142 or 512-555-0199')).toBe('5125550142')
+    expect(telOf('512-555-0142, 512-555-0199')).toBe('5125550142')
+    expect(telOf('Office 512-555-0142 / cell 512-555-0199')).toBe('5125550142')
+    expect(telOf('+1 512 555 0142')).toBe('+15125550142')
+    expect(telOf('1-512-555-0142')).toBe('15125550142')
+    expect(telOf('+44 20 7946 0958')).toBe('+442079460958')
+    // Too short, or two numbers run together: no link, the text stays.
+    for (const phone of ['555-0142', '5125550142 5125550199', 'call the office']) {
+      expect(telOf(phone), phone).toBe('')
+      expect(renderQuoteHtml({ greeting: 'Hi Dana,', senderLine: COMPANY, phone })).toContain(phone)
+    }
+  })
+
   it('writes a date in another year with its year', async () => {
     db.tables.fh_quotes[0].expires_at = '2027-01-16T05:59:59.999Z'
     const mail = await mailFrom('send-quote', quoteBody)

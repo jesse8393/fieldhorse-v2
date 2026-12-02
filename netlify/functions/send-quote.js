@@ -449,12 +449,21 @@ export function validUntilLabel(value, timeZone = DEFAULT_TIME_ZONE, now = new D
   return when.year === day(now, zone).year ? label : `${label}, ${when.year}`
 }
 
-// A phone number as a tel: link target: its digits, with a leading plus
-// kept. '' when it has too few digits to dial.
+// What ends the main number in the free text phone field: an extension
+// ("x12", "ext. 12", "extension 12", "#12") or a second number (after a
+// comma, a semicolon, "or", "and", "&", or a slash with a space beside it).
+const AFTER_MAIN_NUMBER = /(?<![a-z])(?:extension|ext\.?|x)\s*(?=\d)|#|,|;|&|\bor\b|\band\b|\s\/|\/\s/i
+
+// The tel: link target for the company phone: the main number's digits,
+// with a leading plus kept. Only a number a phone can dial gets a link: ten
+// digits, eleven starting with 1, or a plus and 8 to 15 digits. '' for
+// anything else, which then prints as plain text. An extension is never
+// run onto the number; the reader sees it in the text.
 function telTarget(phone) {
-  const digits = String(phone || '').replace(/\D/g, '')
-  if (digits.length < 7) return ''
-  return `${String(phone).trim().startsWith('+') ? '+' : ''}${digits}`
+  const main = String(phone || '').split(AFTER_MAIN_NUMBER)[0]
+  const digits = main.replace(/\D/g, '')
+  if (/^\D*\+/.test(main)) return digits.length >= 8 && digits.length <= 15 ? `+${digits}` : ''
+  return digits.length === 10 || (digits.length === 11 && digits.startsWith('1')) ? digits : ''
 }
 
 export function renderQuoteHtml({ greeting, customMessage, jobTitle, approveUrl, senderLine, totalLabel, validUntil, phone }) {
