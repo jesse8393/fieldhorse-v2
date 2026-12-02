@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ACTIVE_ORG_HEADER, READ_TIMEOUT_MS, detectSessionInUrl, fetchWithActiveOrg, setActiveOrgId, supabase } from './supabase.ts'
 import { isNetworkError } from './outbox.ts'
+import { readHealth } from './readHealth.ts'
 
 function stubFetch() {
   const calls: Array<{ url: string; init?: RequestInit }> = []
@@ -159,5 +160,66 @@ describe('reads that never answer', () => {
     const read = fetchWithActiveOrg('https://p.supabase.co/rest/v1/fh_leads', { method: 'GET', signal: controller.signal })
     controller.abort()
     await expect(read).rejects.toBeTruthy()
+  })
+})
+
+describe('reads report how they went (states-7)', () => {
+  const read = 'https://p.supabase.co/rest/v1/fh_leads?select=*'
+
+  // The tracker is the app's one: an answered read clears whatever the
+  // tests above left in it.
+  beforeEach(async () => {
+    stubFetch()
+    await fetchWithActiveOrg(read, { method: 'GET' })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  const dead = () => vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+
+  it('reads that die with no answer are failing within seconds, and one answer mends it', async () => {
+    vi.useFakeTimers()
+    dead()
+    await expect(fetchWithActiveOrg(read, { method: 'GET' })).rejects.toThrow('Failed to fetch')
+    // One dropped request is not news yet.
+    expect(readHealth.get()).toBe('ok')
+    await vi.advanceTimersByTimeAsync(1000)
+    await expect(fetchWithActiveOrg(read, { method: 'GET' })).rejects.toThrow('Failed to fetch')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(readHealth.get()).toBe('failing')
+
+    stubFetch()
+    await fetchWithActiveOrg(read, { method: 'GET' })
+    expect(readHealth.get()).toBe('ok')
+  })
+
+  it('a server error is an answer: the connection works', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"message":"boom"}', { status: 500 })))
+    await fetchWithActiveOrg(read, { method: 'GET' })
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(readHealth.get()).toBe('ok')
+  })
+
+  it('a failed write, upload or sign in says nothing about the reads', async () => {
+    vi.useFakeTimers()
+    dead()
+    for (const [url, method] of [['https://p.supabase.co/rest/v1/fh_notes', 'POST'], ['https://p.supabase.co/storage/v1/object/job-photos/a.jpg', 'POST'], ['https://p.supabase.co/auth/v1/token', 'POST']]) {
+      await expect(fetchWithActiveOrg(url, { method })).rejects.toThrow()
+    }
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(readHealth.get()).toBe('ok')
+  })
+
+  it('a browser that already says offline is not reported as failing reads', async () => {
+    vi.useFakeTimers()
+    dead()
+    vi.stubGlobal('navigator', { onLine: false })
+    await expect(fetchWithActiveOrg(read, { method: 'GET' })).rejects.toThrow()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(readHealth.get()).toBe('ok')
   })
 })

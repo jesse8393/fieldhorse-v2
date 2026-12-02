@@ -47,7 +47,7 @@ test('failed team setup stays distinct from an empty roster and retry recovers',
   await expect(page.getByText('Active members · 0', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('main')).toHaveCount(1)
   ready = true
-  await page.getByRole('button', { name: /Retry/ }).click()
+  await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(page.getByText('Workspace owner', { exact: false })).toBeVisible()
   await expect(page.getByText('Active members · 1', { exact: true })).toBeVisible()

@@ -1077,9 +1077,12 @@ test.describe('money on a phone', () => {
     await voidIt.click()
     await expect(page.locator('.fhinv-actions').getByRole('button', { name: 'Tap again to void' })).toBeVisible()
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    // The arming wears off after 4 seconds.
+    // The arming waits for the person (a11y-1): still armed after 4
+    // seconds, and back to Void once they tap somewhere else.
     await page.waitForTimeout(4_300)
-    await expect(voidIt).toBeVisible()
+    await expect(page.locator('.fhinv-actions').getByRole('button', { name: 'Tap again to void' })).toBeVisible()
+    await page.locator('#fh-main h1').first().click()
+    await expect(voidIt).toBeVisible({ timeout: 1_000 })
   })
 
   test('a waiting quote opens its canonical quote screen', async ({ context, page }) => {

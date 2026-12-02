@@ -176,6 +176,20 @@ export default function JobsPhone({
     if (leadsFailed) void leadsQuery.refetch()
     if (quotesFailed) void quotesQuery.refetch()
   }
+  // An error names the part of the list that failed (states-16).
+  const listWords = (parts: (string | false)[]) => {
+    const named = parts.filter((part): part is string => Boolean(part))
+    return named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}` : named[0] || 'jobs'
+  }
+  const leadsShown = leadsFailed && (tab === 'all' || tab === 'leads')
+  const quotesShown = quotesFailed && (tab === 'all' || tab === 'quotes')
+  const salesWords = listWords([leadsShown && 'leads', quotesShown && 'quotes'])
+  const failedWords = listWords([Boolean(loadError) && tab !== 'leads' && tab !== 'quotes' && 'jobs', leadsShown && 'leads', quotesShown && 'quotes'])
+  const retryFailed = () => {
+    if (loadError) onRetry()
+    retrySales()
+  }
+  const retryLabel = retrying ? 'Trying again' : 'Try again'
 
   // Each change rewrites only its own keys, on the address as it is now.
   // The updater's own argument is the address of the last render, which
@@ -239,6 +253,12 @@ export default function JobsPhone({
   const query = search.trim()
   const hasRows = view.groups.length > 0
   const tabLoading = !fieldView && ((tab === 'all' && salesPending) || (tab === 'leads' && leadsQuery.isPending) || (tab === 'quotes' && quotesQuery.isPending))
+  // Nothing yet at all (no job, lost ones included, no lead and no quote,
+  // and every read answered): the sort, the filter, the tabs and search
+  // have nothing to work on, so the empty state alone shows, with the
+  // create button for the tab asked for, once (craft-phone-m3).
+  const noRecords = !loading && !salesPending && !loadError && !leadsFailed && !quotesFailed && !query
+    && view.counts.all === 0 && !jobs.some((row) => row.stage === 'lost')
 
   let body: ReactNode
   // All mixes jobs with leads and quotes, which land later (they wait on
@@ -247,14 +267,14 @@ export default function JobsPhone({
   if ((loading || tabLoading) && (!hasRows || tab === 'all')) {
     body = <SkeletonRows rows={6} label="Loading jobs" />
   } else if (salesError && !hasRows) {
-    body = <DataErrorState title="Could not load sales records" message="Your leads and quotes could not be loaded. Try again." onRetry={retrySales} />
+    body = <DataErrorState title={`Couldn't load your ${failedWords}`} onRetry={retryFailed} actionLabel={retryLabel} />
   } else if (loadError && !hasRows && tab !== 'leads' && tab !== 'quotes') {
     body = (
       <DataErrorState
-        title="Could not load your jobs"
+        title="Couldn't load your jobs"
         message={loadError}
         onRetry={onRetry}
-        actionLabel={retrying ? 'Retrying' : 'Retry'}
+        actionLabel={retryLabel}
       />
     )
   } else if (!hasRows) {
@@ -286,7 +306,7 @@ export default function JobsPhone({
           icon={HardHat}
           title={EMPTY_TAB.all}
           sub="Start with a customer and clear scope."
-          action={<div className="fh-empty-actions">{canSee('/jobs/new') && <Button variant="primary" size="md" to="/jobs/new">Create a job</Button>}{canSee('/import') && <Button variant="secondary" size="md" to="/import">Import from Jobber</Button>}</div>}
+          action={<div className="fh-empty-actions">{noRecords && canSee('/jobs/new') && <Button variant="primary" size="md" icon={Plus} to="/jobs/new">New job</Button>}{canSee('/import') && <Button variant="quiet" size="md" to="/import">Import from Jobber</Button>}</div>}
         />
       )
     }
@@ -327,20 +347,22 @@ export default function JobsPhone({
       <div className="fhjl-head">
         <h1 className="fhjl-title">Jobs</h1>
         <div className="fhjl-head__actions">
-          {canSee('/jobs/new') && <Button variant="primary" size="mini" icon={Plus} to="/jobs/new">New job</Button>}
-          {onNewLead && (
+          {canSee('/jobs/new') && !noRecords && <Button variant="primary" size="mini" icon={Plus} to="/jobs/new">New job</Button>}
+          {onNewLead && !(noRecords && tab === 'leads') && (
             <Button variant="secondary" size="mini" icon={Plus} onClick={onNewLead}>
               New lead
             </Button>
           )}
-          <IconButton
-            aria-label="Search jobs"
-            icon={Search}
-            size={44}
-            aria-expanded={desktop ? undefined : searchOpen}
-            aria-controls={desktop || searchOpen ? searchFieldId : undefined}
-            onClick={desktop ? () => searchRef.current?.focus() : toggleSearch}
-          />
+          {!noRecords && (
+            <IconButton
+              aria-label="Search jobs"
+              icon={Search}
+              size={44}
+              aria-expanded={desktop ? undefined : searchOpen}
+              aria-controls={desktop || searchOpen ? searchFieldId : undefined}
+              onClick={desktop ? () => searchRef.current?.focus() : toggleSearch}
+            />
+          )}
         </div>
       </div>
 
@@ -348,7 +370,7 @@ export default function JobsPhone({
       {/* The filter and the sort are chips under the title (D57): lost
           jobs show at the end of the list and never count toward the tabs;
           sorting by amount is offered only to roles that may see money. */}
-      <div className="fhjl-chips" role="group" aria-label={filterTitle}>
+      {!noRecords && <div className="fhjl-chips" role="group" aria-label={filterTitle}>
         <button
           type="button"
           role="switch"
@@ -374,9 +396,9 @@ export default function JobsPhone({
             ))}
           </div>
         )}
-      </div>
+      </div>}
 
-      {(searchOpen || desktop) && (
+      {(searchOpen || desktop) && !noRecords && (
         <div className="fhjl-search">
           <Field
             ref={searchRef}
@@ -396,7 +418,7 @@ export default function JobsPhone({
         </div>
       )}
 
-      <div className="fhjl-tabs" role="tablist" aria-label="Job stages" onKeyDown={handleTablistKeyDown}>
+      {!noRecords && <div className="fhjl-tabs" role="tablist" aria-label="Job stages" onKeyDown={handleTablistKeyDown}>
         {tabs.map((t) => {
           const selected = t.id === tab
           return (
@@ -417,18 +439,18 @@ export default function JobsPhone({
             </button>
           )
         })}
-      </div>
+      </div>}
 
-      <div className="fhjl-list" {...tabPanelProps(idBase, tab)}>
-        {salesError && hasRows && <div className="fhjl-notice"><DataErrorState compact title="Some sales records could not load" message="These results may be incomplete. Retry to refresh your leads and quotes." onRetry={retrySales} /></div>}
+      <div className="fhjl-list" {...(noRecords ? {} : tabPanelProps(idBase, tab))}>
+        {salesError && hasRows && <div className="fhjl-notice"><DataErrorState compact title={`Couldn't load your ${salesWords}`} message="The rest of the list is below." onRetry={retrySales} /></div>}
         {loadError && hasRows && (
           <div className="fhjl-notice">
             <DataErrorState
               compact
-              title="Could not refresh"
-              message="Showing the last loaded results."
+              title={jobs.length ? "Couldn't refresh your jobs" : "Couldn't load your jobs"}
+              message={jobs.length ? 'Showing the jobs last loaded.' : 'Your leads and quotes are below.'}
               onRetry={onRetry}
-              actionLabel={retrying ? 'Retrying' : 'Retry'}
+              actionLabel={retryLabel}
             />
           </div>
         )}

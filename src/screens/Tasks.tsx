@@ -27,8 +27,11 @@ import { fetchAllRows, chunkIds, scoped } from '../lib/queries.ts'
 import { orgMembersList, type OrgMember } from '../lib/orgApi.ts'
 import { toastError, toastSuccess, toastUndo } from '../lib/toast.ts'
 import { Button } from '../ui/index.ts'
+import { Button as FhButton, EmptyState, Skeleton, SkeletonRows } from '../components/fh'
+import DataErrorState from '../components/DataErrorState.tsx'
 import './tasks.css'
 import { plainError } from '../lib/serviceErrors.ts'
+import { useRefreshOnReturn } from '../lib/refreshOnReturn.ts'
 
 type TaskRow = {
   id: string
@@ -120,11 +123,16 @@ export default function Tasks() {
     else newTaskRef.current?.focus()
   }, [composerOpen, loading, error])
 
-  const load = useCallback(async () => {
+  // `quiet` reads again without the loading line: what is on screen stays
+  // until the new rows land, and a failed quiet read changes nothing.
+  const load = useCallback(async (quiet?: unknown) => {
     if (!user?.id || memLoading || !canSeeAllJobs) return
+    const silent = quiet === true
     const revision = ++loadRevision.current
-    setLoading(true)
-    setError(null)
+    if (!silent) {
+      setLoading(true)
+      setError(null)
+    }
     try {
       const [list, membersRes, activeJobs] = await Promise.all([
         fetchAllRows<TaskRow>((from, to) => scoped(supabase.from('fh_job_todos')
@@ -148,11 +156,15 @@ export default function Tasks() {
       setJobNames(jobNames)
       setAllJobs(activeJobs.map(job => ({ id: job.id, name: job.job_title || job.name || 'Untitled job' })))
     } catch (error: any) {
-      if (revision === loadRevision.current) setError(plainError(error, 'Could not load tasks.'))
+      if (revision === loadRevision.current && !silent) setError(plainError(error, 'Could not load tasks.'))
     } finally {
-      if (revision === loadRevision.current) setLoading(false)
+      if (revision === loadRevision.current && !silent) setLoading(false)
     }
   }, [user?.id, orgId, memLoading, canSeeAllJobs])
+
+  // Back from the pocket: a task added from the office shows up (states-11).
+  // Not over a first load in progress, and not under a half written task.
+  useRefreshOnReturn(() => { if (!loading && !composerOpen) void load(!error) })
 
   useEffect(() => {
     const revision = loadRevision
@@ -280,37 +292,43 @@ export default function Tasks() {
     )
   }
 
+  // No open task at all: the counters and the person picker have nothing
+  // to count or pick, so the shared empty state alone shows, with New task
+  // once (craft-phone-m3, states-17).
+  const noTasks = !loading && !error && tasks.length === 0
+
   return (
     <div className="fh-tasks" data-build-screen="Tasks" data-build-route="/tasks">
       <header className="fh-tasks-heading">
         <div><h1 ref={headingRef} tabIndex={-1}>Tasks</h1><p>Open work across your jobs.</p></div>
-        {!composerOpen && <Button ref={newTaskRef} type="button" leftIcon={Plus} disabled={loading || Boolean(error)} onClick={() => setComposerOpen(true)}>New task</Button>}
+        {!composerOpen && !noTasks && <Button ref={newTaskRef} type="button" leftIcon={Plus} disabled={loading || Boolean(error)} onClick={() => setComposerOpen(true)}>New task</Button>}
       </header>
 
-      <dl className="fh-tasks-summary" aria-label="Task summary">
+      {!noTasks && !error && <dl className="fh-tasks-summary" aria-label="Task summary">
         {[
           ['Total open', kpi.total], ['Overdue', kpi.overdue],
           ['Due today', kpi.today], ['Unassigned', kpi.unassigned]
-        ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{loading ? '…' : error ? 'Not available' : value}</dd></div>)}
-      </dl>
+        ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{loading ? <Skeleton width={28} height={24} /> : error ? 'Not available' : value}</dd></div>)}
+      </dl>}
 
-      <div className="fh-tasks-filter">
+      {!noTasks && !error && <div className="fh-tasks-filter">
         <label htmlFor="task-assignee-filter">Show tasks for</label>
         <select id="task-assignee-filter" value={filterAssignee} onChange={e => setFilterAssignee(e.target.value)}>
           <option value="">Everyone</option><option value="__mine__">Just mine</option><option value="__unassigned__">Unassigned</option>
           {members.map(m => <option key={m.user_id} value={m.user_id}>{m.is_self ? 'You' : (m.name || m.email || 'Teammate')}</option>)}
         </select>
         {!loading && !error && <span role="status">{filteredTasks.length} {filteredTasks.length === 1 ? 'task' : 'tasks'}</span>}
-      </div>
+      </div>}
 
-      {error && <div className="fh-tasks-error" role="alert"><AlertTriangle size={20} /><span>{error}</span><Button type="button" variant="outline" onClick={load}>Retry</Button></div>}
+      {error && <DataErrorState title="Couldn't load tasks" message={error} onRetry={load} />}
       {composerOpen && <TaskComposer jobs={allJobs} members={members} onCancel={closeComposer}
         onCreate={async input => { const ok = await createTask(input); if (ok) closeComposer() }} />}
-      {loading && <p role="status">Loading tasks…</p>}
-      {!loading && !error && filteredTasks.length === 0 && <div className="fh-tasks-empty">
+      {loading && <SkeletonRows rows={4} label="Loading tasks" />}
+      {noTasks && !composerOpen && <EmptyState icon={ClipboardCheck} title="No open tasks." action={<FhButton variant="primary" icon={Plus} onClick={() => setComposerOpen(true)}>New task</FhButton>} />}
+      {!loading && !error && tasks.length > 0 && filteredTasks.length === 0 && <div className="fh-tasks-empty">
         <ClipboardCheck size={24} aria-hidden="true" />
-        <p>{tasks.length === 0 ? 'No open tasks.' : 'No tasks match this assignee.'}</p>
-        {tasks.length > 0 && <Button type="button" variant="outline" onClick={() => setFilterAssignee('')}>Clear filter</Button>}
+        <p>No tasks match this assignee.</p>
+        <Button type="button" variant="outline" onClick={() => setFilterAssignee('')}>Clear filter</Button>
       </div>}
 
       {!loading && !error && BUCKETS.map(bucket => {

@@ -350,11 +350,11 @@ test('Quote this says when the lead could not be read, and fills it on Retry', a
     return route.abort('internetdisconnected')
   })
   await open(page, '/quotes/new?lead=l-notes')
-  const notice = page.getByRole('alert').filter({ hasText: 'Could not fill this quote from the lead' })
+  const notice = page.getByRole('alert').filter({ hasText: "Couldn't fill this quote from the lead" })
   await expect(notice).toBeVisible({ timeout: 30_000 })
   await expect(page.getByLabel('Title')).toHaveValue('')
   signal = true
-  await notice.getByRole('button', { name: 'Retry', exact: true }).click()
+  await notice.getByRole('button', { name: 'Try again', exact: true }).click()
   await expect(page.getByLabel('Title')).toHaveValue('Backyard drainage')
   await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy')
   await expect(notice).toHaveCount(0)

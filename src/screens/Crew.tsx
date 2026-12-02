@@ -510,7 +510,7 @@ export default function Crew() {
                 </button>
               </header>
               {schedule === null ? (
-                <div className="fh-build-table__empty">{failed ? "Couldn't load today's schedule." : 'Loading…'}</div>
+                failed ? <div className="fh-build-table__empty">Couldn't load today's schedule.</div> : <SkeletonRows rows={2} label="Loading today's schedule" />
               ) : schedule.length === 0 ? (
                 <div className="fh-build-table__empty">Nothing on the books today.</div>
               ) : (
@@ -561,7 +561,7 @@ export default function Crew() {
                 </div>
               </header>
               {recentPunches === null ? (
-                <div className="fh-build-table__empty">{failed ? "Couldn't load your recent shifts." : 'Loading…'}</div>
+                failed ? <div className="fh-build-table__empty">Couldn't load your recent shifts.</div> : <SkeletonRows rows={2} label="Loading your recent shifts" />
               ) : recentPunches.length === 0 ? (
                 <div className="fh-build-table__empty">No shifts logged yet.</div>
               ) : (

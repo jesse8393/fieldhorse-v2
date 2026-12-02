@@ -1,7 +1,8 @@
 // Pure state for the SyncPill (spec 7 and 9.13), kept free of imports so
 // it can be unit tested without the outboxes or Supabase.
 //
-//   offline                 Offline, with the queued count when there is one
+//   offline                 Offline, with the queued count when there is one,
+//                           and only the promise that is true (see below)
 //   online, something left  Syncing (the outboxes drain on reconnect)
 //   online, nothing left    Synced
 
@@ -41,7 +42,11 @@ export function syncPillState({ online, queued }: SyncPillInput): SyncPillState 
       detail: n > 0 ? `${n} queued` : null,
       spoken: n > 0
         ? `Offline. ${changes(n)} saved on this phone, they will sync when you are back.`
-        : 'Offline. New changes will be saved on this phone.'
+        // Only what goes through the outboxes is kept: notes (the Notes
+        // screen, a job, a lead, a capture), a job's photos and a job's
+        // tasks. A payment, a send, a new record or a setting needs a
+        // signal, so the sentence does not promise them (states-4).
+        : 'Offline. Notes, photos and job tasks you add are saved on this phone. Most other changes need a signal.'
     }
   }
 

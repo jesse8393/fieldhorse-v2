@@ -11,7 +11,7 @@ import {
   Plus, Receipt, DollarSign, Clock
 } from 'lucide-react'
 import { hapticTap, hapticMedium, hapticError } from '../lib/haptics.ts'
-import { SkeletonList } from '../components/Skeleton.tsx'
+import RecordLoading from '../components/RecordLoading.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
 import CustomerBlockers from '../components/CustomerBlockers.tsx'
 import { SegmentedTabs, Eyebrow, StampNumber } from '../components/v3'
@@ -225,10 +225,12 @@ export default function ClientDetail() {
   // this component (loading → not-found → desktop branch → mobile).
   const isDesktop = useIsDesktop()
 
+  // The client's name and Back at once, then its shape; with no signal and
+  // nothing saved it says so (components/RecordLoading.tsx).
   if (loading) {
     return (
-      <div className="v3-screen" style={{ paddingBottom: 48, padding: '24px 24px 48px', background: 'var(--v3-bg)' }}>
-        <SkeletonList rows={4} card={false} />
+      <div className="v3-screen" style={{ background: 'var(--v3-bg)' }}>
+        <RecordLoading noun="client" id={id} backLabel="Customers" onBack={() => navigate('/clients')} onRetry={() => { void refetch() }} />
       </div>
     )
   }

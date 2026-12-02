@@ -10,7 +10,7 @@ import { SkeletonList } from '../../../components/Skeleton.tsx'
 import { dateInputToTimestamp, timestampToDateInput, dueStatus } from '../../../lib/dueDate.ts'
 import { orgMembersList, type OrgMember } from '../../../lib/orgApi.ts'
 import { Eyebrow } from '../../../components/v3'
-import { plainError } from '../../../lib/serviceErrors.ts'
+import { errorKind, plainError } from '../../../lib/serviceErrors.ts'
 
 /**
  * Tasks section, backed by fh_job_todos. Owns its own fetch (independent of
@@ -76,10 +76,14 @@ export default function TodosSection({ jobId, userId, compact = false, onOpenTas
     return m
   })()
 
+  // A read after the first keeps the tasks on screen while it runs, and
+  // one that fails with no signal keeps them too, with any change saved on
+  // the phone laid over them: the shell's line already says offline.
+  const shownOnce = useRef(false)
   const fetchRows = useCallback(async (fromJobRead = false) => {
     if (!jobId) return
     const version = ++readVersion.current
-    setLoading(true)
+    if (!shownOnce.current) setLoading(true)
     // Org-scoped RLS (fh_job_todos_own / fh_job_todos_partner) already
     // restricts visibility to teammates and accepted partners, so we
     // can drop the legacy `user_id = me` filter and show every task
@@ -97,9 +101,8 @@ export default function TodosSection({ jobId, userId, compact = false, onOpenTas
         .order('created_at', { ascending: false })
     const pending = await pendingWritesFor('fh_job_todos', userId)
     if (version !== readVersion.current) return
-    setLoadError(!!error)
-    if (!error) {
-      const merged = new Map((data || []).map(row => [row.id, row as any]))
+    const withPending = (base: any[]) => {
+      const merged = new Map(base.map(row => [row.id, row as any]))
       for (const entry of pending) {
         if (entry.kind === 'insert' && entry.row?.job_id === jobId) {
           merged.set(entry.row.id, { done: false, created_at: entry.created_at, ...entry.row })
@@ -107,7 +110,17 @@ export default function TodosSection({ jobId, userId, compact = false, onOpenTas
           merged.set(entry.match?.id, { ...merged.get(entry.match?.id), ...entry.patch })
         }
       }
-      setRows(Array.from(merged.values()))
+      return Array.from(merged.values())
+    }
+    if (error && shownOnce.current && errorKind(error) === 'offline') {
+      setRows(withPending)
+      setLoading(false)
+      return
+    }
+    setLoadError(!!error)
+    if (!error) {
+      setRows(withPending(data || []))
+      shownOnce.current = true
     }
     setLoading(false)
   }, [jobId, userId, queryClient])

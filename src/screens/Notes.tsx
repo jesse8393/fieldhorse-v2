@@ -27,7 +27,7 @@ import { Eyebrow } from '../components/v3'
 import DataErrorState from '../components/DataErrorState.tsx'
 import DraftRestored from '../components/DraftRestored.tsx'
 import { useEditDraft } from '../lib/useEditDraft.ts'
-import { SkeletonRows } from '../components/fh'
+import { EmptyState, SkeletonRows } from '../components/fh'
 import { keepFocusOnRetry } from '../lib/retryFocus.ts'
 import { filterReports, reportJobLabel, reportStats } from '../lib/reportHistory.ts'
 import ReportDetails from '../components/ReportDetails.tsx'
@@ -314,11 +314,11 @@ export default function Notes() {
         <input type="date" value={historyTo} min={historyFrom || undefined} onChange={event => setHistoryFilter('to', event.target.value)} style={historyControl} />
       </label>
     </div>
-    {!contactsReady && <p role={contactsError ? 'alert' : 'status'} style={{ lineHeight: 1.5 }}>
-      {contactsError ? 'Job names could not load. Report text and dates remain available.' : 'Loading job names…'}
+    {!contactsReady && !contactsError && <p role="status" style={{ lineHeight: 1.5 }}>
+      Loading job names…
       {historyLinkage === 'unavailable' && ' Unavailable job filtering is paused. Showing reports matching your other filters.'}
-      {contactsError && <button type="button" className="fh-build-inline-link" style={{ minHeight: 44, marginLeft: 8 }} onClick={() => { void retryContacts() }}>Retry job lookup</button>}
     </p>}
+    {contactsError && <DataErrorState compact title="Couldn't load job names" message={`Report text and dates are still here.${historyLinkage === 'unavailable' ? ' Unavailable job filtering is paused. Showing reports matching your other filters.' : ''}`} onRetry={() => { void retryContacts() }} />}
     {historyFrom && historyTo && historyFrom > historyTo && <p role="alert">Through date must be on or after From date.</p>}
     {historyFiltered && <button type="button" className="fh-build-secondary-btn" style={{ marginTop: 12, minHeight: 44 }} onClick={() => {
       const next = new URLSearchParams(searchParams)
@@ -394,6 +394,7 @@ export default function Notes() {
           contacts={contacts}
           contactsReady={contactsReady}
           contactsError={contactsError}
+          onRetryContacts={() => { void retryContacts() }}
           recent={recent}
           historySearch={historySearch}
           historyMore={historyMore}
@@ -549,9 +550,10 @@ export default function Notes() {
           paddingTop: 12,
           borderTop: '1px solid var(--v3-border)'
         }}>
-          <RecordPicker label="Link this note to a job" disabled={!contactsReady} loading={!contactsReady && !contactsError} error={contactsError ? 'Job names unavailable. Retry job lookup below.' : undefined} value={contactId} onChange={setContactId}
+          <RecordPicker label="Link this note to a job" disabled={!contactsReady} loading={!contactsReady && !contactsError} value={contactId} onChange={setContactId}
             options={contacts.map((c) => ({ value: c.id, label: reportJobLabel(c) }))}
             clearLabel="No job link" placeholder="Search customer, job, address or reference" />
+          {contactsError && <DataErrorState compact title="Couldn't load job names" message="The note saves without a job link." onRetry={() => { void retryContacts() }} />}
 
           <button
             type="button"
@@ -675,13 +677,11 @@ export default function Notes() {
             ))}
           </div>
         ) : recent.length === 0 ? (
-          <div className="v3-empty" style={{ marginTop: 4 }}>
-            <Activity size={22} color="var(--v3-text-muted)" style={{ margin: '0 auto 8px' }} />
-            <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--v3-text)', marginBottom: 4 }}>
-              {historyFiltered ? 'No reports match your search.' : 'Nothing logged yet.'}
-            </div>
-            <div style={{ fontSize: 14 }}>{historyFiltered ? 'Try another word or adjust your filters.' : 'Use the capture above. Voice or type, both work.'}</div>
-          </div>
+          <EmptyState
+            icon={Activity}
+            title={historyFiltered ? 'No reports match your search.' : 'Nothing logged yet.'}
+            sub={historyFiltered ? 'Try another word or adjust your filters.' : 'Use the capture above. Voice or type, both work.'}
+          />
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 4 }}>
             <AnimatePresence>
@@ -806,15 +806,11 @@ export default function Notes() {
           {loading ? (
             <SkeletonRows rows={2} label="Loading action items" />
           ) : actionItems.length === 0 ? (
-            <div className="v3-empty" style={{ marginTop: 4 }}>
-              <ClipboardCheck size={22} color="var(--v3-text-muted)" style={{ margin: '0 auto 8px' }} />
-              <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--v3-text)', marginBottom: 4 }}>
-                No action items yet.
-              </div>
-              <div style={{ fontSize: 14, lineHeight: 1.5 }}>
-                Tap <strong style={{ color: 'var(--v3-primary-text)' }}>AI parse</strong> on a note above to extract action items, risks, and materials.
-              </div>
-            </div>
+            <EmptyState
+              icon={ClipboardCheck}
+              title="No action items yet."
+              sub={<>Tap <strong>AI parse</strong> on a note above to pull out action items, risks and materials.</>}
+            />
           ) : (
             <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
               {actionItems.map((a, i) => {

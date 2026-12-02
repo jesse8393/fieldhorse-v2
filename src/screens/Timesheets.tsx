@@ -20,6 +20,8 @@ import { startOfWeek, SCHEDULE_WEEK_START } from '../lib/scheduleDates.ts'
 import { Button } from '../ui/index.ts'
 import PaletteKeyCap, { paletteShortcut } from '../components/desktop/PaletteKeyCap.tsx'
 import { plainError } from '../lib/serviceErrors.ts'
+import DataErrorState from '../components/DataErrorState.tsx'
+import { SkeletonRows } from '../components/fh'
 import { timeOfDay } from '../lib/dates.ts'
 
 // HH:MM format, see comment in screens/Crew.tsx. Bebas Neue
@@ -80,9 +82,10 @@ export default function Timesheets() {
       }
       const res = await orgTimesheetsList(opts)
       setPunches(res.punches || [])
-    } catch {
-      // Plain words, never the server's code or message (OPS-18).
-      setError('Could not load timesheets. Check your connection and try again.')
+    } catch (e) {
+      // Plain words, never the server's code or message (OPS-18), and
+      // the kind of failure, not a guess at the signal (states-16).
+      setError(plainError(e, 'Try again in a moment.'))
     } finally {
       setLoading(false)
     }
@@ -280,30 +283,27 @@ export default function Timesheets() {
                 All pending
               </button>
             </div>
-            <p>
+            {/* A failed read shows no zeros as if they were counted (states-16). */}
+            {!error && <p>
               {punches.length} {punches.length === 1 ? 'punch' : 'punches'} waiting ·
               {' '}{fmtMinutes(totalMinutes)} total
-            </p>
+            </p>}
           </div>
 
-          <div className="fh-build-mini-grid">
+          {!error && <div className="fh-build-mini-grid">
             <MiniMetric label="Pending punches" value={String(punches.length)} accent />
             <MiniMetric label="Total hours" value={fmtMinutes(totalMinutes)} />
             <MiniMetric label="Est. labor cost" value={fmtMoney(totalCost)} />
             <MiniMetric label="Flagged" value={String(flaggedCount)} tone={flaggedCount > 0 ? 'warn' : undefined} />
-          </div>
+          </div>}
         </section>
 
         {error && (
-          <div className="fh-build-banner is-warn" style={{ cursor: 'default' }}>
-            <AlertTriangle size={14} />
-            <span>{error}</span>
-            <button type="button" className="fh-build-banner__cta" onClick={load} style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer' }}>Retry →</button>
-          </div>
+          <DataErrorState title="Couldn't load timesheets" message={error} onRetry={load} />
         )}
 
         {loading && (
-          <div className="fh-build-table__empty">Loading timesheets…</div>
+          <SkeletonRows rows={4} label="Loading timesheets" />
         )}
 
         {!loading && !error && groups.length === 0 && (

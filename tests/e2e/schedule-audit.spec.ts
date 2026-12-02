@@ -282,7 +282,7 @@ test('a failed timesheets read shows plain words and no empty line', async ({ co
   await signIn(context)
   await context.route('**/api/org-timesheets-list', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'server_error' }) }))
   await page.goto('/timesheets')
-  await expect(page.getByText(/Could not load timesheets/)).toBeVisible()
+  await expect(page.getByText(/Couldn't load timesheets/)).toBeVisible()
   await expect(page.getByText('server_error')).toHaveCount(0)
   await expect(page.getByText('No timesheets are waiting for approval.')).toHaveCount(0)
 })
@@ -292,7 +292,12 @@ test('a failed timesheets read shows plain words and no empty line', async ({ co
 for (const mode of ['day', 'night'] as const) {
   test(`the day's status counts are readable in ${mode} mode`, async ({ context, page, isMobile }) => {
     test.skip(!isMobile, 'Phone Day view')
-    await signIn(context, { mode })
+    // A day with a visit: a clear day shows its empty state alone, with no
+    // counts to read (craft-phone-m3).
+    await signIn(context, { mode, tables: { fh_schedule: [{
+      id: 'a04-visit', user_id: 'qa-user-1', org_id: 'org-1', contact_id: 'c-job1', lead_id: null, title: 'Pour slab',
+      start_at: '2026-10-31T14:00:00Z', end_at: '2026-10-31T15:00:00Z', status: 'scheduled', assigned_to: null, assigned_user_ids: []
+    }] } })
     await page.clock.setFixedTime(new Date('2026-10-31T13:00:00Z'))
     await page.goto('/schedule?d=2026-10-31')
     await page.getByRole('tab', { name: 'Day', exact: true }).click()

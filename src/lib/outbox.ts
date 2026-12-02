@@ -3,10 +3,17 @@
 // Offline write queue, dead-zone insurance for every field write.
 //
 // The app's writes go straight to Supabase; on a jobsite with no signal
-// they failed and the data was simply lost. This module gives the app
-// one rule instead: A WRITE NEVER FAILS FOR LACK OF SIGNAL. It either
-// lands now, or it's queued in IndexedDB (Blobs included, so photos
-// survive) and drained automatically when the network returns.
+// they failed and the data was simply lost. This module gives the writes
+// that go through it one rule instead: A WRITE NEVER FAILS FOR LACK OF
+// SIGNAL. It either lands now, or it's queued in IndexedDB (Blobs
+// included, so photos survive) and drained automatically when the
+// network returns.
+//
+// Not every save goes through here. Today it is notes (the Notes screen,
+// a job's notes, a lead's notes, captures), a job's photos and a job's
+// tasks. Everything else still needs a signal, and the words the app
+// shows offline (components/fh/syncPillState.ts) say so: when a new kind
+// of save starts using the outbox, add it there.
 //
 // Idempotency: every queued insert carries a client-generated uuid `id`
 // and is drained with upsert(onConflict id, ignoreDuplicates), so a
@@ -34,7 +41,7 @@
 //     access to, a 413 photo): drop it and say what was not saved.
 
 import { getActiveOrgId, supabase } from './supabase.ts'
-import { toastError, toastSuccess } from './toast.ts'
+import { settleOfflineUndo, toastError, toastSuccess } from './toast.ts'
 import { createUuid } from './uuid.ts'
 import { queryClient } from './queryClient.ts'
 
@@ -656,6 +663,8 @@ export async function flushOutbox(opts: { ignoreBackoff?: boolean } = {}): Promi
   }
   if (synced.length > 0) {
     const n = synced.length
+    // An Undo still saying "waiting to sync" is no longer true.
+    settleOfflineUndo()
     toastSuccess('Back online', `${n} offline ${n === 1 ? 'item' : 'items'} synced`)
   }
   if (dropped.length > 0) {

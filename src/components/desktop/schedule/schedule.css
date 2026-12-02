@@ -542,6 +542,14 @@
   pointer-events: none;
 }
 
+/* A failed read over the empty board takes its own clicks. */
+.fhsch-hint__error {
+  max-width: 480px;
+  margin: 0 auto;
+  text-align: left;
+  pointer-events: auto;
+}
+
 .fhsch-loading {
   position: absolute;
   top: 56px;

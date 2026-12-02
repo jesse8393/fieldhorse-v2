@@ -23,6 +23,7 @@ import { useSecondTap } from '../lib/secondTap.ts'
 import { Eyebrow } from '../components/v3'
 import PaletteKeyCap, { paletteShortcut } from '../components/desktop/PaletteKeyCap.tsx'
 import { teamLoadError, plainError } from '../lib/serviceErrors.ts'
+import DataErrorState from '../components/DataErrorState.tsx'
 
 function fmtJoined(iso: string | null): string {
   if (!iso) return '\u2003'
@@ -149,20 +150,18 @@ export default function Team() {
             )}
           </div>
 
-          <div className="fh-build-mini-grid">
+          {/* A failed read says so once, below: no "Unavailable" counters
+              beside it, a second error look (states-16). */}
+          {!error && <div className="fh-build-mini-grid">
             <MiniMetric label="Active members" value={count(activeCount)} accent />
             <MiniMetric label="Owners + admins" value={count(ownerCount + members.filter((m) => m.role === 'admin').length)} />
             <MiniMetric label="Foremen + crew" value={count(fieldCount)} />
             <MiniMetric label="Pending invites" value={invitesAvailable ? count(invites.length) : <span style={{ fontSize: 16 }}>Unavailable</span>} tone={!loading && !error && invites.length > 0 ? 'warn' : undefined} />
-          </div>
+          </div>}
         </section>
 
         {error && (
-          <div role="alert" className="fh-build-banner is-warn" style={{ cursor: 'default' }}>
-            <X size={14} />
-            <span>{error}</span>
-            <button type="button" className="fh-build-banner__cta" onClick={load} style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer' }}>Retry →</button>
-          </div>
+          <DataErrorState title="Couldn't load your team" message={error} onRetry={load} />
         )}
 
         {readOnly && (
@@ -172,7 +171,7 @@ export default function Team() {
           </div>
         )}
 
-        <section className="fh-build-content-grid fh-build-content-grid--clients">
+        {!error && <section className="fh-build-content-grid fh-build-content-grid--clients">
           <section className="fh-build-card fh-build-table">
             <header className="fh-build-card-head">
               <div className="fh-build-eyebrow">Active members{!loading && !error ? ` · ${members.length}` : ''}</div>
@@ -281,7 +280,7 @@ export default function Team() {
               </button>
             </section>
           </aside>
-        </section>
+        </section>}
       </div>
 
     </div>

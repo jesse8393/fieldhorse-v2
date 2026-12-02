@@ -35,6 +35,9 @@ export default function LeadsList() {
   // Long lists draw 40 rows at a time.
   const { count, showMore } = useListWindow(`leads:${user?.id || ''}`)
   const shown = rows.slice(0, count)
+  // No open lead: the empty state holds New lead, so the header does not
+  // repeat it (craft-phone-m3).
+  const noLeads = leadsQuery.isSuccess && rows.length === 0
 
   function goBack() {
     hapticTap()
@@ -45,7 +48,7 @@ export default function LeadsList() {
 
   let body
   if (leadsQuery.isPending) {
-    body = <SkeletonRows rows={6} label="Loading leads" />
+    body = <SkeletonRows rows={6} label="Loading leads" away />
   } else if (leadsQuery.isError) {
     body = (
       <DataErrorState
@@ -60,7 +63,7 @@ export default function LeadsList() {
       <EmptyState
         icon={Users}
         title="No open leads."
-        action={<Button variant="secondary" size="md" icon={Plus} to={newRecordRoute('lead')}>New lead</Button>}
+        action={<Button variant="primary" size="md" icon={Plus} to={newRecordRoute('lead')}>New lead</Button>}
       />
     )
   } else {
@@ -94,7 +97,7 @@ export default function LeadsList() {
       <header className="fhl-head">
         <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
         <h1 className="fhl-list-title">Leads</h1>
-        <Button variant="secondary" size="mini" icon={Plus} to={newRecordRoute('lead')}>New lead</Button>
+        {!noLeads && <Button variant="secondary" size="mini" icon={Plus} to={newRecordRoute('lead')}>New lead</Button>}
       </header>
       {leadsQuery.isSuccess && rows.length > 0 && (
         <p className="fhl-count">{rows.length === 1 ? '1 open lead.' : `${rows.length} open leads.`}</p>

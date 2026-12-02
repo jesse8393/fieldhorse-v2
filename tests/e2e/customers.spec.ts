@@ -137,7 +137,7 @@ test.describe('duplicates are reviewed on a screen', () => {
       ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'upstream connect error' }) })
       : route.fallback())
     await open(page, '/clients/merge')
-    await expect(page.getByText('Could not load your clients', { exact: false })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText("Couldn't load your clients", { exact: false })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText('All clean.')).toHaveCount(0)
     await expect(page.getByText(/Nice cleanup/)).toHaveCount(0)
     await expect(page.getByRole('button', { name: /Try again|Retry/ })).toBeVisible()
@@ -398,8 +398,10 @@ test.describe('the customer page', () => {
     await page.waitForTimeout(300)
     expect(writes).toEqual([])
 
-    // Left alone, the button goes back to resting and nothing is written.
-    await expect(del).toBeVisible({ timeout: 6000 })
+    // A tap anywhere else puts the button back and nothing is written. It
+    // no longer goes back on a clock (a11y-1).
+    await page.locator('#fh-main h1').first().click()
+    await expect(del).toBeVisible()
     expect(writes).toEqual([])
 
     await del.click()

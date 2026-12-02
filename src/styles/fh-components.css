@@ -226,6 +226,18 @@
   color: color-mix(in srgb, var(--fh-danger) 50%, var(--fh-linen));
 }
 
+/* A button armed by its first tap, waiting for the second that confirms
+   (lib/secondTap.ts sets data-armed): a tinted danger fill and a heavy
+   danger edge, so the next tap reads plainly as the decision. */
+[data-armed='true'],
+.fhc-btn[data-armed='true'],
+.fh-onyx-scope [data-armed='true'] {
+  background: var(--fh-danger-fill);
+  box-shadow: inset 0 0 0 2px var(--fh-danger);
+  color: var(--fh-danger-ink);
+  font-weight: 600;
+}
+
 /* Disabled */
 .fhc-btn:disabled,
 .fhc-btn.is-disabled {
@@ -1393,6 +1405,32 @@
   animation: fhc-shimmer 1.6s var(--ease) infinite;
 }
 
+/* No signal: a read cannot land, so placeholders hold still and a
+   loading list says it is not on this device yet (NotSaved). */
+[data-fh-offline] .fhc-skel::after,
+[data-fh-offline] .fh-skel::after,
+[data-fh-offline] .fh-skel-card::after,
+[data-fh-offline] .fh-skel-stat::after,
+[data-fh-offline] .v3-skeleton {
+  animation: none;
+}
+
+.fhc-skel-away {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 16px 0;
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fh-ink-2);
+}
+
+.fhc-skel-away svg {
+  flex: none;
+}
+
 .fhc-skel-row {
   display: flex;
   align-items: flex-start;
@@ -1460,6 +1498,189 @@
 
 .fhc-empty__action {
   margin-top: 4px;
+}
+
+/* ================================================================
+   NoSignal: what a screen says when it is not on this device and
+   there is no signal to fetch it (components/NoSignal.tsx).
+   ================================================================ */
+
+.fhc-nosignal {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 4px;
+  min-height: min(60dvh, 480px);
+}
+
+.fhc-nosignal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+/* A page outside the app shell (AppErrorBoundary): the whole screen. */
+.fhc-page-away {
+  display: grid;
+  align-content: center;
+  min-height: 100dvh;
+  padding: 24px 16px;
+  background: var(--fh-canvas);
+  color: var(--fh-ink);
+}
+
+.fhc-nosignal__note {
+  margin: 0;
+  padding: 0 20px 16px;
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fh-ink-2);
+  text-align: center;
+}
+
+/* ================================================================
+   ConnectionLine: the one line under the app header that says what
+   the connection is doing (components/ConnectionLine.tsx). Empty,
+   it takes no room.
+   ================================================================ */
+
+.fhc-connline {
+  position: sticky;
+  /* The header's height, set by the component. */
+  top: 0;
+  /* Under the header (30), over the page. */
+  z-index: 29;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 8px;
+  min-height: 32px;
+  padding: 4px 16px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--fh-hairline);
+  background: var(--fh-tray);
+  color: var(--fh-ink-2);
+  font-family: var(--fh-font-body);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  text-align: center;
+}
+
+.fhc-connline:empty {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* No header above it: clear the status bar itself. */
+.fhc-connline.is-top:not(:empty) {
+  padding-top: calc(4px + env(safe-area-inset-top, 0px));
+}
+
+.fhc-connline__text {
+  /* A wrapped line splits evenly, never one word alone below. */
+  text-wrap: balance;
+}
+
+.fhc-connline__text svg {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: -4px;
+}
+
+/* ================================================================
+   RecordLoading: a record's screen until its own read lands
+   (components/RecordLoading.tsx). The name and Back first, then
+   placeholders shaped like the screen that follows.
+   ================================================================ */
+
+.fhc-recload {
+  padding: 8px 20px 32px;
+  color: var(--fh-ink);
+  font-family: var(--fh-font-body);
+}
+
+/* Inside a screen that draws its own header and gutters. */
+.fhc-recload--plain {
+  padding: 0;
+}
+
+.fhc-recload__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  margin: 0 0 4px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--fh-ink-3);
+  font: 500 14px/20px var(--fh-font-body);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.fhc-recload__back:focus-visible {
+  outline: 2px solid var(--fh-focus);
+  outline-offset: 2px;
+  border-radius: 7px;
+}
+
+.fhc-recload__name {
+  margin: 8px 0 12px;
+  font: 700 30px/36px var(--fh-font-body);
+  letter-spacing: var(--fh-tracking-title);
+  color: var(--fh-ink);
+  overflow-wrap: anywhere;
+}
+
+p.fhc-recload__name {
+  font-size: 24px;
+  line-height: 30px;
+}
+
+.fhc-recload__sub {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fh-ink-2);
+}
+
+.fhc-recload__body {
+  display: grid;
+  gap: 12px;
+}
+
+.fhc-recload__ghost-name {
+  margin-top: 12px;
+}
+
+.fhc-recload__tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.fhc-recload__tabs {
+  display: flex;
+  gap: 24px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--fh-hairline);
+}
+
+.fhc-recload__facts {
+  display: grid;
+  gap: 12px;
+  padding: 4px 0 8px;
+}
+
+.fhc-recload--away .fhc-nosignal {
+  min-height: min(48dvh, 400px);
 }
 
 /* ================================================================

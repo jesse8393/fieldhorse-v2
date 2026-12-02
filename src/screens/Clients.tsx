@@ -3,9 +3,9 @@ import { phoneMatches } from '../lib/searchFilter.ts'
 import { lazy, Suspense, useCallback, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Plus, Search, Briefcase, ChevronRight, AlertTriangle, Phone } from 'lucide-react'
+import { Plus, Search, ChevronRight, AlertTriangle, Phone, Users } from 'lucide-react'
 import { hapticTap, hapticMedium } from '../lib/haptics.ts'
-import { SkeletonList } from '../components/Skeleton.tsx'
+import { SkeletonRows } from '../components/fh/Skeleton.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
 import LoadingValue from '../components/LoadingValue.tsx'
 import { useHistoryEntryState } from '../lib/useHistoryEntryState.ts'
@@ -16,7 +16,7 @@ import { rollupByClient } from '../lib/rollups.ts'
 import { findDuplicateClusters, loadNotDuplicates } from '../lib/clientMerge.ts'
 import { clientActivity } from '../lib/clientActivity.ts'
 import { FilterPill, Eyebrow } from '../components/v3'
-import { Button } from '../components/fh'
+import { Button, EmptyState } from '../components/fh'
 const SnowClients = lazy(() => import('../components/desktop/SnowClientsBuild.tsx'))
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
 import { keepFocusOnRetry } from '../lib/retryFocus.ts'
@@ -238,17 +238,24 @@ export default function Clients() {
     )
   }
 
+  // No customer yet: the count, the totals, search and filters have
+  // nothing to show, so the shared empty state alone shows, with New
+  // customer once (craft-phone-m3, states-17).
+  const noCustomers = !loading && rows.length === 0
+
   return (
     <motion.div className="v3-screen v3-screen--clients" variants={stagger} initial="hidden" animate="show" style={{ paddingBottom: 48, position: 'relative', background: 'var(--v3-bg)' }}>
       <motion.div className="fh-clients__cockpit" variants={item}>
         <header className="fh-customers-heading">
           <h1>Customers</h1>
-          <p>{loading ? <LoadingValue label="Loading your accounts" width={72} height={16} /> : `${rows.length} ${rows.length === 1 ? 'account' : 'accounts'} on file`}</p>
-          <Button variant="primary" icon={Plus} onClick={() => { hapticMedium(); openNew() }}>
-            New customer
-          </Button>
+          {!noCustomers && <p>{loading ? <LoadingValue label="Loading your accounts" width={72} height={16} /> : `${rows.length} ${rows.length === 1 ? 'account' : 'accounts'} on file`}</p>}
+          {!noCustomers && (
+            <Button variant="primary" icon={Plus} onClick={() => { hapticMedium(); openNew() }}>
+              New customer
+            </Button>
+          )}
         </header>
-        <section className="fh-customers-metrics" aria-label="Customer totals">
+        {!noCustomers && <section className="fh-customers-metrics" aria-label="Customer totals">
           <div>
             <span>Won contract value</span>
             <strong>{loading ? <LoadingValue label="Loading won contract value" width={96} height={28} /> : money(totalLifetime)}</strong>
@@ -257,12 +264,12 @@ export default function Clients() {
             <span>Contract balance</span>
             <strong>{loading ? <LoadingValue label="Loading contract balance" width={96} height={28} /> : money(screenStats.outstanding)}</strong>
           </div>
-        </section>
+        </section>}
       </motion.div>
 
       <div style={{ margin: '0 24px 20px' }}><WorkspaceHelp topic="customers" /></div>
       {/* Search + filter row, unified gutter, FilterPill primitive */}
-      <motion.div className="fh-clients__filters" variants={item} style={{ padding: '0 24px 12px' }}>
+      {!noCustomers && <motion.div className="fh-clients__filters" variants={item} style={{ padding: '0 24px 12px' }}>
         <div style={{ position: 'relative' }}>
           <Search size={14} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--v3-text-muted)', pointerEvents: 'none' }} />
           <input
@@ -291,7 +298,7 @@ export default function Clients() {
             </FilterPill>
           ))}
         </div>
-      </motion.div>
+      </motion.div>}
 
       {/* DUPLICATES BANNER, only when clusters detected. Tapping opens
           the merge screen. */}
@@ -352,51 +359,14 @@ export default function Clients() {
           padding: '0 var(--v3-gutter) 24px'
         }}
       >
-        {loading && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {[0, 1, 2, 3, 4].map((i) => (
-              <div key={i} className="v3-skeleton" style={{ height: 64, borderRadius: 10 }} />
-            ))}
-          </div>
-        )}
-        {!loading && rows.length === 0 && (
-          <div style={{
-            padding: '32px 24px', borderRadius: 10,
-            background: 'var(--v3-surface)',
-            border: '1px dashed var(--v3-border-strong)',
-            textAlign: 'center', color: 'var(--v3-text-muted)', fontFamily: 'var(--font-body)',
-            display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12
-          }}>
-            <div style={{
-              width: 44, height: 44, borderRadius: 10,
-              background: 'var(--v3-surface-2)',
-              border: '1px solid color-mix(in srgb, var(--v3-primary) 22%, transparent)',
-              display: 'grid', placeItems: 'center',
-              color: 'var(--v3-primary-text)'
-            }}>
-              <Briefcase size={18} aria-hidden="true" />
-            </div>
-            <div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--v3-text)' }}>
-                No accounts yet
-              </div>
-              <p style={{ margin: '4px 0 0', fontSize: 14, color: 'var(--v3-text-muted)', lineHeight: 1.5, maxWidth: 320 }}>
-                A client is the person you work for. Bills get sent to them, jobs roll up to them.
-              </p>
-            </div>
-            <button type="button" onClick={() => openNew()} style={{
-              background: 'var(--v3-primary)',
-              color: 'var(--v3-on-primary)',
-              border: '1px solid color-mix(in srgb, var(--v3-primary) 55%, transparent)',
-              padding: '12px 16px', borderRadius: 10,
-              fontWeight: 700, fontSize: 14,
-              letterSpacing: 0,
-              cursor: 'pointer',
-              boxShadow: 'none'
-            }}>
-              Add your first client
-            </button>
-          </div>
+        {loading && <SkeletonRows rows={5} label="Loading customers" />}
+        {noCustomers && (
+          <EmptyState
+            icon={Users}
+            title="No customers yet."
+            sub="A customer is the person you work for. Invoices go to them, and their jobs roll up to them."
+            action={<Button variant="primary" icon={Plus} onClick={() => { hapticMedium(); openNew() }}>New customer</Button>}
+          />
         )}
         {!loading && rows.length > 0 && filtered.length === 0 && (
           <div className="v3-empty">

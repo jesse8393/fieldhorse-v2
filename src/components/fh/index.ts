@@ -57,7 +57,7 @@ export type { PhotoCardProps, PhotoCardWithPhotoProps, PhotoCardWithoutPhotoProp
 export { default as VaultCard } from './VaultCard.tsx'
 export type { VaultCardProps, VaultFact } from './VaultCard.tsx'
 
-export { default as Skeleton, SkeletonRow, SkeletonRows } from './Skeleton.tsx'
+export { default as Skeleton, NotSaved, SkeletonRow, SkeletonRows } from './Skeleton.tsx'
 export type { SkeletonProps, SkeletonShape, SkeletonRowsProps } from './Skeleton.tsx'
 
 export { default as EmptyState } from './EmptyState.tsx'

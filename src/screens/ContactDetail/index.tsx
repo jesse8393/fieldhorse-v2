@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useMemo, useEffect, useRef } from 'react'
+import { Suspense, useState, useMemo, useEffect, useRef } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { XCircle, ArrowRight } from 'lucide-react'
@@ -13,9 +13,7 @@ import { MovedRecordRedirect } from '../../components/MovedRecordRedirect.tsx'
 import { toastSuccess, toastError } from '../../lib/toast.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { useSecondTap } from '../../lib/secondTap.ts'
-import { SkeletonBlock as SkeletonBlock_, SkeletonList as SkeletonList_ } from '../../components/Skeleton.tsx'
-const SkeletonBlock = SkeletonBlock_ as any
-const SkeletonList = SkeletonList_ as any
+import RecordLoading from '../../components/RecordLoading.tsx'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import { Eyebrow } from '../../components/v3'
 import { useJobData } from './hooks/useJobData.ts'
@@ -28,6 +26,9 @@ import OverviewTab from './tabs/Overview.tsx'
 // ContactDetail route chunk. Overview stays eager because it's the
 // default tab (and would otherwise flash a suspense fallback on every
 // detail-page open).
+// lazyWithRetry: with no signal a missing part says so in its own place
+// (PartBoundary around tabPanels) instead of taking the job page down.
+const lazy = lazyWithRetry
 const DetailsTab = lazy(() => import('./tabs/Details.tsx'))
 const FinancialsTab = lazy(() => import('./tabs/Financials.tsx'))
 const FilesTab = lazy(() => import('./tabs/Files.tsx'))
@@ -37,6 +38,8 @@ const MaterialsSection = lazy(() => import('./sections/Materials.tsx'))
 const ChangeOrdersSection = lazy(() => import('./sections/ChangeOrdersSection.tsx'))
 const SnowJobDetailBuild = lazy(() => import('../../components/desktop/SnowJobDetailBuild.tsx'))
 import { useIsDesktop } from '../../lib/useMediaQuery.ts'
+import { lazyWithRetry } from '../../lib/lazyWithRetry.ts'
+import PartBoundary from '../../components/PartBoundary.tsx'
 import { useHideDock } from '../../lib/dockVisibility.ts'
 import { openCapture } from '../../lib/captureAttach.ts'
 import { jobMoney } from './lib/spine.ts'
@@ -46,6 +49,7 @@ import JobHeaderPhone, { JobSectionTabs } from './phone/JobHeaderPhone.tsx'
 import JobActionCapsule from './phone/JobActionCapsule.tsx'
 import { useJobPhotos } from './phone/SpineList.tsx'
 import { plainError } from '../../lib/serviceErrors.ts'
+import { takeJobPhotos } from '../../lib/jobPhotoKeep.ts'
 
 // Tab fallback for Suspense, replaces fallback={null}, which made tab
 // taps look broken (active state animates, then blank space for the
@@ -455,16 +459,18 @@ export default function ContactDetail() {
     setIsEditing(!isEditing, sp)
   }
 
-  // Loading skeleton
+  // Loading: the job's name and Back at once, then its shape; with no
+  // signal and nothing saved it says so (components/RecordLoading.tsx).
   if (loading) {
     return (
-      <div style={{ padding: '24px', minHeight: '100%', background: 'var(--v3-bg)' }}>
-        <SkeletonBlock w="40%" h={14} />
-        <div style={{ height: 12 }} />
-        <SkeletonBlock w="70%" h={48} />
-        <div style={{ height: 24 }} />
-        <SkeletonList rows={4} card={false} />
-      </div>
+      <RecordLoading
+        noun="job"
+        shape="job"
+        id={id}
+        backLabel={routeHome === '/quotes' ? 'Quotes' : routeHome === '/leads' ? 'Leads' : 'Jobs'}
+        onBack={() => navigate(routeHome)}
+        onRetry={() => { void fetchAll() }}
+      />
     )
   }
 
@@ -580,7 +586,7 @@ export default function ContactDetail() {
   // onOpenMarkComplete (a dead Mark complete button), and Quote, Details
   // and Financials lost their insurance and change order data.
   const tabPanels = (
-    <>
+    <PartBoundary resetKey={tab}>
       {tab === 'overview' && (
         <OverviewTab
           contact={contact}
@@ -689,7 +695,7 @@ export default function ContactDetail() {
           />
         </Suspense>
       )}
-    </>
+    </PartBoundary>
   )
 
   return (
@@ -845,7 +851,8 @@ export default function ContactDetail() {
 
         <JobActionCapsule
           action={stageCta}
-          onPhotos={(files) => { setPendingPhotos(files); openSection('files') }}
+          // Kept in the outbox when the Photos section is not on the phone (lib/jobPhotoKeep.ts).
+          onPhotos={(files) => { void takeJobPhotos(files, { jobId: contact.id, userId: user?.id, section: () => import('./tabs/Files.tsx'), open: (taken) => { setPendingPhotos(taken); openSection('files') } }) }}
           onVoice={() => openCapture({ jobId: contact.id })}
         />
       </div>

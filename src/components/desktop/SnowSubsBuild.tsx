@@ -13,6 +13,7 @@ import {
 import { useNavigate } from 'react-router-dom'
 import { countNoun, money, moneyCents } from '../../lib/format.ts'
 import MiniMetric from '../MiniMetric.tsx'
+import DataErrorState from '../DataErrorState.tsx'
 import { Button, EmptyState } from '../fh'
 
 type Sub = {
@@ -37,6 +38,9 @@ type Props = {
   /** How many subs there are before the search and trade filter. */
   total: number
   loading: boolean
+  /** The read failed with nothing saved: the shared error, not an empty network. */
+  failed?: boolean
+  onRetry?: () => void
   q: string
   setQ: (s: string) => void
   tradeFilter: string
@@ -79,7 +83,7 @@ function insuranceStatus(
 export default function SnowSubsBuild(props: Props) {
   const navigate = useNavigate()
   const {
-    filtered, total, loading, q, setQ, tradeFilter, setTradeFilter, allTrades, screenStats,
+    filtered, total, loading, failed = false, onRetry, q, setQ, tradeFilter, setTradeFilter, allTrades, screenStats,
     onAddSub, onOpenSub,
   } = props
 
@@ -186,8 +190,9 @@ export default function SnowSubsBuild(props: Props) {
             {loading && (
               <div className="fh-build-table__empty">Loading vendor network...</div>
             )}
+            {failed && <DataErrorState title="Couldn't load your subs" onRetry={onRetry} />}
             {/* No subs at all is not a filter result: say what goes here. */}
-            {!loading && total === 0 && (
+            {!loading && !failed && total === 0 && (
               <EmptyState
                 icon={Hammer}
                 title="No subs yet."

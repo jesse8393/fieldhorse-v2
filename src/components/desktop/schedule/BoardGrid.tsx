@@ -22,6 +22,7 @@ import {
   ymdKey
 } from '../../../lib/scheduleBoard.ts'
 import { keepFocusOnRetry } from '../../../lib/retryFocus.ts'
+import DataErrorState from '../../DataErrorState.tsx'
 import { HOUR_PX, type BoardEvent } from './types.ts'
 
 const FULL_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -208,21 +209,18 @@ export default function BoardGrid({ days, view, events, loading, failed = false,
         </div>
       )}
       {empty && (failed ? (
-        <div className="fhsch-hint" role="alert">
-          {view === 'day' ? "Couldn't load this day." : "Couldn't load this week."} Check your connection and try again.{' '}
-          {/* The hint lets clicks fall through to the slots; Try again takes them. */}
-          <span style={{ pointerEvents: 'auto' }}>
-            <Button
-              variant="quiet"
-              size="mini"
-              onClick={() => {
+        <div className="fhsch-hint">
+          {/* The hint lets clicks fall through to the slots; the error takes them. */}
+          <div className="fhsch-hint__error">
+            <DataErrorState
+              compact
+              title={view === 'day' ? "Couldn't load this day" : "Couldn't load this week"}
+              onRetry={() => {
                 keepFocusOnRetry(boardRef.current)
                 onRetry?.()
               }}
-            >
-              Try again
-            </Button>
-          </span>
+            />
+          </div>
         </div>
       ) : (
         <p className="fhsch-hint">

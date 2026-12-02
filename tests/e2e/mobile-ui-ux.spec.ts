@@ -96,7 +96,7 @@ for (const surface of ['phone', 'desktop'] as const) {
     const search = surface === 'phone' ? page.locator('.fhsr') : page.getByRole('dialog', { name: 'Command palette' })
     const input = surface === 'phone' ? search.getByLabel('Search', { exact: true }) : search.getByRole('combobox')
     await input.fill('Slab')
-    await search.getByRole('button', { name: 'Retry', exact: true }).press('Enter')
+    await search.getByRole('button', { name: 'Try again', exact: true }).press('Enter')
     await expect(input).toBeFocused()
     await expect(input).toHaveValue('Slab')
     const invoices = surface === 'phone' ? search.getByRole('heading', { name: 'Invoices', exact: true }) : search.getByRole('group', { name: 'Invoices', exact: true })
@@ -126,7 +126,14 @@ for (const surface of ['phone', 'desktop'] as const) {
 }
 
 test('estimate choices and communication filters stay accessible on narrow phones', async ({ context, page }) => {
-  await signIn(context)
+  // One partner, so Partners has filters at all: with none it shows only
+  // its empty state (states-17).
+  await signIn(context, { tables: { fh_job_partners: [{
+    id: 'share-1', job_id: 'c-job1', invited_by_user_id: 'qa-user-1', partner_user_id: null,
+    partner_name: 'Trusted partner', partner_email: 'partner@example.com', partner_role: 'Foreman',
+    status: 'pending', invited_at: '2026-10-01T00:00:00Z', deleted_by_partner_at: null,
+    fh_contacts: { id: 'c-job1', name: 'Shared project', job_title: 'Scope', stage: 'job' }
+  }] } })
   await page.setViewportSize({ width: 320, height: 844 })
   await page.goto('/bid')
   const jobType = page.getByRole('combobox', { name: 'Job type Optional' })

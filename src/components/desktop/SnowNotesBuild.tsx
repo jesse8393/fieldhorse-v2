@@ -1,4 +1,5 @@
 import RecordPicker from '../RecordPicker.tsx'
+import DataErrorState from '../DataErrorState.tsx'
 // SnowNotesBuild, desktop /notes in the Build direction.
 //
 // Drop-in for SnowNotes at >=900px. Treats notes as field intelligence
@@ -67,6 +68,8 @@ type Props = {
   contacts: Contact[]
   contactsReady: boolean
   contactsError: boolean
+  /** Read the job names again, from the shared error state under the picker. */
+  onRetryContacts?: () => void
   recent: Note[]
   historySearch: ReactNode
   historyMore: ReactNode
@@ -109,7 +112,7 @@ function relTime(iso: any) {
 
 export default function SnowNotesBuild(props: Props) {
   const {
-    loading, readError = null, reportsRef, contacts, contactsReady, contactsError, recent, historySearch, historyMore, historyQuery, onShowUnlinked, actionItems, cockpitStats,
+    loading, readError = null, reportsRef, contacts, contactsReady, contactsError, onRetryContacts, recent, historySearch, historyMore, historyQuery, onShowUnlinked, actionItems, cockpitStats,
     draft, setDraft, contactId, setContactId,
     saving, parsing, parsed, parseError,
     voiceState, onStartVoice, onStopVoice, onParse, onSave,
@@ -219,10 +222,11 @@ export default function SnowNotesBuild(props: Props) {
 
                 <div className="fh-build-capture__row">
                   <RecordPicker id="report-job" label="Link to job" disabled={!contactsReady} loading={!contactsReady && !contactsError}
-                    error={contactsError ? 'Job names unavailable. Retry job lookup below.' : undefined} value={contactId || ''} onChange={setContactId}
+                    value={contactId || ''} onChange={setContactId}
                     options={contacts.map((c) => ({ value: c.id, label: reportJobLabel(c) }))}
                     clearLabel="No job link" placeholder="Search customer, job, address or reference" />
                 </div>
+                {contactsError && <DataErrorState compact title="Couldn't load job names" message="The note saves without a job link." onRetry={onRetryContacts} />}
 
                 {parseError && (
                   <div className="fh-build-capture__error">{parseError}</div>

@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import { Plus, Calendar as CalendarIcon, Clock, MapPin, ChevronLeft, ChevronRight, Trash2, Pencil } from 'lucide-react'
 import { toast, toastSuccess, toastUndo, toastError } from '../lib/toast.ts'
-import { SkeletonList } from '../components/Skeleton.tsx'
+import { SkeletonRows } from '../components/fh/Skeleton.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
 import { ScreenCloser, Eyebrow } from '../components/v3'
 import { Button, Chip, EmptyState } from '../components/fh'
@@ -580,7 +580,7 @@ export default function Schedule() {
           is a job block with time, name, sub, status pill, avatar group. */}
       <SwipeShell onShift={shift}>
         <motion.div variants={item} style={{ padding: '0 var(--v3-gutter) 24px' }}>
-          {loading && events == null && <SkeletonList rows={5} card={false} />}
+          {loading && events == null && <SkeletonRows rows={5} label="Loading the schedule" />}
           {/* A failed first read says so, never a blank day (OPS-18). */}
           {eventsFailed && events == null && (
             <DataErrorState
@@ -601,7 +601,6 @@ export default function Schedule() {
               onDeleteSeries={mayPlan ? requestDeleteSeries : undefined}
               seriesCounts={seriesCounts}
               deleteArmedId={deleteTap.armedId}
-              onAdd={mayPlan ? () => openNewEvent() : undefined}
             />
           )}
           {events != null && view === 'week' && (
@@ -721,7 +720,7 @@ const chevBtnStyle = {
   WebkitTapHighlightColor: 'transparent'
 }
 
-function DayView({ events, now, onOpen, canOpen, onEdit, onDelete, onDeleteSeries, seriesCounts, deleteArmedId, onAdd }: any) {
+function DayView({ events, now, onOpen, canOpen, onEdit, onDelete, onDeleteSeries, seriesCounts, deleteArmedId }: any) {
   // Per-status counts, drive the All/Live/Upcoming/Done toggle badges
   // and let the filter persist even when zero of a bucket exists today.
   const [stateFilter, setStateFilter] = useState('all')
@@ -756,11 +755,11 @@ function DayView({ events, now, onOpen, canOpen, onEdit, onDelete, onDeleteSerie
 
   return (
     <>
-      {/* DISPATCH STATE TOGGLE, All / Live / Upcoming / Done. Always
-          visible (even on empty days) so the operator immediately sees
-          the state taxonomy and can filter live work. Ported from the
-          v3 design's dispatch-state pattern. */}
-      <div className="dispatch-state" role="tablist" aria-label="Filter schedule by status">
+      {/* DISPATCH STATE TOGGLE, All / Live / Upcoming / Done, ported
+          from the v3 design's dispatch-state pattern. A clear day has
+          nothing to filter, so it shows the empty state alone, under the
+          header's New event (craft-phone-m3). */}
+      {events.length > 0 && <div className="dispatch-state" role="tablist" aria-label="Filter schedule by status">
         {[
           { id: 'all',      label: 'All',      count: counts.all },
           { id: 'live',     label: 'Live',     count: counts.live },
@@ -778,7 +777,7 @@ function DayView({ events, now, onOpen, canOpen, onEdit, onDelete, onDeleteSerie
             {opt.label} <b>{opt.count}</b>
           </button>
         ))}
-      </div>
+      </div>}
 
       {filtered.length === 0 ? (
         events.length === 0 ? (
@@ -786,7 +785,6 @@ function DayView({ events, now, onOpen, canOpen, onEdit, onDelete, onDeleteSerie
             className="fhev-empty-day"
             icon={CalendarIcon}
             title="Day’s clear."
-            action={onAdd ? <Button icon={Plus} onClick={() => { hapticTap(); onAdd() }}>New event</Button> : undefined}
           />
         ) : (
           // Filtered-empty (events exist, just none in this bucket).
@@ -1067,11 +1065,11 @@ function MobileUnscheduledJobs({ onSchedule }: { onSchedule: (job: import('../li
   return (
     <section className="fhev-unscheduled" aria-label="Unscheduled jobs">
       <h2>Unscheduled jobs</h2>
-      {jobs.isPending || booked.isPending ? <SkeletonList rows={2} card={false} /> : <>
-        {failed && <div role="alert"><p>Could not refresh unscheduled jobs.</p><Button variant="secondary" size="mini" onClick={() => { void jobs.refetch(); void booked.refetch() }}>Try again</Button></div>}
+      {jobs.isPending || booked.isPending ? <SkeletonRows rows={2} label="Loading unscheduled jobs" /> : <>
+        {failed && <DataErrorState compact title="Couldn't load unscheduled jobs" onRetry={() => { void jobs.refetch(); void booked.refetch() }} />}
         {available && available.length === 0 && (hasAnyJob
           ? <p>Every active job has a date.</p>
-          : <div><p>No jobs yet.</p><Button variant="primary" size="mini" to="/jobs/new">New job</Button></div>)}
+          : <div><p>No jobs yet.</p><Button variant="secondary" size="mini" to="/jobs/new">New job</Button></div>)}
         {available && available.length > 0 && <details><summary>Show {available.length} unscheduled jobs</summary><ul>{available.map((job) => <li key={job.id}><div><strong>{jobLabel(job)}</strong>{job.address && <p>{job.address}</p>}</div><Button variant="secondary" size="mini" aria-label={`Schedule ${jobLabel(job)}`} onClick={() => onSchedule(job)}>Schedule</Button></li>)}</ul></details>}
       </>}
     </section>
