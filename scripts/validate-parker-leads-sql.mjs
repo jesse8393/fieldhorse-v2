@@ -2109,18 +2109,25 @@ try {
   async function proposedBooking(client, key, start, { body = 'You are all set. See you then.' } = {}) {
     const run = await agentRun(client, 'proposed')
     await db.query('update public.fh_agent_runs set proposal = $2::jsonb where id = $1',
-      [run, JSON.stringify({ channel: 'sms', body, actions: [{ type: 'book', booking_type_key: key, start: start.toISOString() }] })])
+      [run, JSON.stringify({ channel: 'sms', body, actions: [{ type: 'book', booking_type_key: key, start: typeof start === 'string' ? start : start.toISOString() }] })])
     return run
   }
+  /** Tomorrow at a time on the company's clock. */
+  const tomorrowAt = async time => (await one("select (((now() at time zone 'America/Chicago')::date + 1) + $1::time) at time zone 'America/Chicago' as s", [time])).s
   const approve = (run, session = db) => session.query('select public.fh_agent_run_approve($1) as m', [run]).then(r => r.rows[0].m)
 
   await test('approving a draft with a book action books it', async () => {
     await bookingType('free_estimate', 'at_client_address', { minutes: 60 })
     const client = await addClient({ name: 'Visit Person', phone: '+16155550671', email: 'visit@example.invalid' })
     await db.query("insert into public.fh_consent(client_id, org_id, email_status) values ($1, $2, 'opted_out')", [client, PARKER])
+    await db.query("insert into public.fh_client_attribution(client_id, org_id, first_source, last_source) values ($1, $2, 'website', 'website')", [client, PARKER])
     const start = await tomorrowAt10()
     const run = await proposedBooking(client, 'free_estimate', start)
     const msg = await asUser(OWNER, () => approve(run))
+    // fh_book_appointment touches attribution whatever it is given (null becomes booking_page), so an agent
+    // booking says agent: last_source moves to agent and the first source stays.
+    assert.deepEqual(Object.values(await one('select first_source, last_source from public.fh_client_attribution where client_id = $1', [client])),
+      ['website', 'agent'])
     const booked = await rows(`select a.*, t.key from public.fh_appointments a join public.fh_booking_types t on t.id = a.booking_type_id
       where a.client_id = $1`, [client])
     assert.equal(booked.length, 1)
@@ -2149,11 +2156,20 @@ try {
     const kept = await one('select status, proposal from public.fh_agent_runs where id = $1', [repeat])
     assert.equal(kept.status, 'executed')
     assert.deepEqual(kept.proposal.booked_appointment_ids, [(await one('select id from public.fh_appointments where client_id = $1', [client])).id])
-    // The worker in auto mode (Task 6): it books first, then approves as the service role; approve books nothing more.
-    const workerRun = await proposedBooking(client, 'phone_call', start, { body: 'You are set.' })
-    assert.ok(await approve(workerRun))
-    assert.equal((await one('select status from public.fh_agent_runs where id = $1', [workerRun])).status, 'executed')
-    assert.equal(await count('select 1 from public.fh_appointments where client_id = $1', [client]), 1)
+    // The worker in auto mode (Task 6): it saves the run with the book action and approves as the service role,
+    // so approve books it and queues the text in one transaction.
+    const auto = await addClient({ name: 'Worker Person', phone: '+16155550683' })
+    const workerStart = await tomorrowAt('10:30')
+    const workerRun = await proposedBooking(auto, 'phone_call', workerStart, { body: 'You are set.' })
+    const workerMsg = await approve(workerRun)
+    const workerDone = await one('select status, proposal from public.fh_agent_runs where id = $1', [workerRun])
+    assert.equal(workerDone.status, 'executed')
+    const workerBooked = await rows('select id, start_at, status from public.fh_appointments where client_id = $1', [auto])
+    assert.equal(workerBooked.length, 1, 'one appointment')
+    assert.equal(new Date(workerBooked[0].start_at).getTime(), workerStart.getTime())
+    assert.deepEqual(workerDone.proposal.booked_appointment_ids, [workerBooked[0].id])
+    const texts = await rows("select id, status, channel from public.fh_messages where client_id = $1", [auto])
+    assert.deepEqual(texts.map(t => [t.id, t.status, t.channel]), [[workerMsg, 'queued', 'sms']], 'one queued text')
     // Someone else holds the time now.
     const other = await addClient({ name: 'Other Person', phone: '+16155550682' })
     const run = await proposedBooking(other, 'phone_call', start, { body: 'Booked for 10.' })
@@ -2178,6 +2194,71 @@ try {
     const emailOnly = await proposedBooking(noPhone, 'phone_call', start)
     await assert.rejects(asUser(OWNER, () => approve(emailOnly)), e => e.code === '22023')
     assert.equal(await count('select 1 from public.fh_appointments'), 0)
+  })
+
+  await test('one booking per type, client and time: the index refuses a second active one', async () => {
+    const type = await bookingType('phone_call', 'phone')
+    const client = await addClient({ name: 'Index Person', phone: '+16155550771' })
+    const start = await tomorrowAt10()
+    const add = status => db.query(`insert into public.fh_appointments(org_id, booking_type_id, client_id, start_at, end_at, status, source)
+      values ($1, $2, $3, $4, $4::timestamptz + interval '15 minutes', $5, 'agent')`, [PARKER, type, client, start, status])
+    await add('booked')
+    await assert.rejects(add('confirmed'), e => e.code === '23505' && e.constraint === 'fh_appointments_one_active_booking_idx')
+    await add('cancelled')
+    await add('rescheduled')
+    assert.equal(await count('select 1 from public.fh_appointments where client_id = $1', [client]), 3, 'a cancelled or moved one sits beside it')
+    const idx = await one("select indexdef from pg_indexes where schemaname = 'public' and indexname = 'fh_appointments_one_active_booking_idx'")
+    assert.match(idx.indexdef, /UNIQUE INDEX .* \(booking_type_id, client_id, start_at\) WHERE \(status = ANY \(ARRAY\['booked'::text, 'confirmed'::text\]\)\)/)
+  })
+
+  await test('a client with an upcoming booking of that type at another time is not booked again', async () => {
+    const type = await bookingType('phone_call', 'phone')
+    await bookingType('free_estimate', 'at_client_address', { minutes: 60 })
+    const client = await addClient({ name: 'Has A Call', phone: '+16155550781' })
+    const add = (who, start, status = 'booked') => db.query(`insert into public.fh_appointments(org_id, booking_type_id, client_id, start_at, end_at, status, source)
+      values ($1, $2, $3, $4, $4::timestamptz + interval '15 minutes', $5, 'agent')`, [PARKER, type, who, start, status])
+    await add(client, await tomorrowAt10(), 'confirmed')
+    const second = await proposedBooking(client, 'phone_call', await tomorrowAt('11:00'))
+    await assert.rejects(asUser(OWNER, () => approve(second)), e => /already has an upcoming phone_call/.test(e.message))
+    await assert.rejects(approve(second), /already has an upcoming phone_call/, 'the worker is refused the same way')
+    assert.equal((await one('select status from public.fh_agent_runs where id = $1', [second])).status, 'proposed', 'the draft stays for the owner')
+    assert.equal(await count('select 1 from public.fh_messages where client_id = $1', [client]), 0)
+    assert.equal(await count('select 1 from public.fh_appointments where client_id = $1', [client]), 1)
+    // Another type is fine, signed in.
+    const visit = await proposedBooking(client, 'free_estimate', await tomorrowAt('14:00'))
+    assert.ok(await asUser(OWNER, () => approve(visit)))
+    // A call from yesterday that was never closed out does not block a new one.
+    const past = await addClient({ name: 'Old Call', phone: '+16155550782' })
+    await db.query(`insert into public.fh_appointments(org_id, booking_type_id, client_id, start_at, end_at, source)
+      values ($1, $2, $3, now() - interval '1 day', now() - interval '1 day' + interval '15 minutes', 'agent')`, [PARKER, type, past])
+    assert.ok(await approve(await proposedBooking(past, 'phone_call', await tomorrowAt('11:30'))))
+    assert.equal(await count('select 1 from public.fh_appointments where client_id = $1', [past]), 2)
+  })
+
+  await test('the server books only a time with an offset, and a visit only after a call the owner marked book visit', async () => {
+    const call = await bookingType('phone_call', 'phone')
+    await bookingType('free_estimate', 'at_client_address', { minutes: 60 })
+    const client = await addClient({ name: 'Visit Rules', phone: '+16155550791' })
+    const local = (await one("select to_char(((now() at time zone 'America/Chicago')::date + 1) + time '10:00', 'YYYY-MM-DD\"T\"HH24:MI:SS') as s")).s
+    for (const start of [local, local.slice(0, 10)]) {
+      const run = await proposedBooking(client, 'phone_call', start)
+      await assert.rejects(approve(run), e => e.code === '22023' && /offset/.test(e.message), `${start} has no offset`)
+      await assert.rejects(asUser(OWNER, () => approve(run)), e => e.code === '22023' && /offset/.test(e.message), 'nor for the owner')
+    }
+    assert.equal(await count('select 1 from public.fh_appointments'), 0)
+    const visit = await proposedBooking(client, 'free_estimate', await tomorrowAt('13:00'))
+    await assert.rejects(approve(visit), e => e.code === '42501' && /visit/.test(e.message), 'no call yet')
+    const callAt = (status, outcome) => db.query(`insert into public.fh_appointments(org_id, booking_type_id, client_id, start_at, end_at, status, source, call_outcome)
+      values ($1, $2, $3, now() - interval '2 hours', now() - interval '105 minutes', $4, 'agent', $5) returning id`, [PARKER, call, client, status, outcome])
+    await callAt('completed', 'not_fit')
+    await assert.rejects(approve(visit), e => e.code === '42501', 'the call was not a fit')
+    await db.query("update public.fh_appointments set call_outcome = 'book_visit', status = 'cancelled' where client_id = $1", [client])
+    await assert.rejects(approve(visit), e => e.code === '42501', 'that call was cancelled')
+    assert.equal(await count('select 1 from public.fh_messages where client_id = $1', [client]), 0)
+    await db.query("update public.fh_appointments set status = 'completed' where client_id = $1", [client])
+    assert.ok(await approve(visit), 'after a call marked book visit the worker books the visit')
+    assert.equal(await count(`select 1 from public.fh_appointments a join public.fh_booking_types t on t.id = a.booking_type_id
+      where a.client_id = $1 and t.key = 'free_estimate'`, [client]), 1)
   })
 
   await test('the server cannot approve for a client the owner took over', async () => {
@@ -2314,6 +2395,49 @@ try {
     assert.equal(result.already, true)
     assert.equal(result.agent_run_id, first.agent_run_id)
     assert.equal(await count('select 1 from public.fh_agent_runs'), 1)
+  })
+
+  await twoSessionTest('a booking page booking and an approval for the same time book once', async (a, b) => {
+    await bookingType('phone_call', 'phone')
+    const client = await addClient({ name: 'Race Person', phone: '+16155550801' })
+    const start = await tomorrowAt10()
+    const run = await proposedBooking(client, 'phone_call', start)
+    // The booking page books the same call and has not committed yet.
+    await a.query('begin')
+    const page = (await a.query("select public.fh_book_appointment('pk-parker', 'phone_call', $1, 'Race Person', '+16155550801') as r", [start])).rows[0].r
+    // The worker approves its draft at the same moment: it cannot see that booking yet.
+    const pid = (await b.query('select pg_backend_pid() as pid')).rows[0].pid
+    const approved = settle(approve(run, b))
+    let waited = false
+    for (let i = 0; i < 50 && !waited; i++) {
+      waited = (await count("select 1 from pg_stat_activity where pid = $1 and wait_event_type = 'Lock'", [pid])) > 0
+      if (!waited) await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    assert.ok(waited, 'the approval waits for the booking page')
+    await a.query('commit')
+    const { error } = await approved
+    if (error) throw error
+    assert.equal(await count('select 1 from public.fh_appointments where client_id = $1', [client]), 1, 'booked once')
+    const done = await one('select status, proposal from public.fh_agent_runs where id = $1', [run])
+    assert.equal(done.status, 'executed', 'the unique index answer is the already booked skip, not an error')
+    assert.deepEqual(done.proposal.booked_appointment_ids, [page.appointment_id])
+  })
+
+  await twoSessionTest('two approvals for one client at the same moment book one call', async (a, b) => {
+    await bookingType('phone_call', 'phone')
+    const client = await addClient({ name: 'Twice Person', phone: '+16155550802' })
+    const first = await proposedBooking(client, 'phone_call', await tomorrowAt10())
+    const second = await proposedBooking(client, 'phone_call', await tomorrowAt('11:00'), { body: 'Booked for 11.' })
+    await a.query('begin')
+    await approve(first, a)
+    const pid = (await b.query('select pg_backend_pid() as pid')).rows[0].pid
+    const later = settle(approve(second, b))
+    assert.ok(await waitsForLock(pid), 'the second approval waits for the first, per client')
+    await a.query('commit')
+    const { error } = await later
+    assert.match(error?.message ?? '', /already has an upcoming phone_call/)
+    assert.equal(await count('select 1 from public.fh_appointments where client_id = $1', [client]), 1)
+    assert.equal((await one('select status from public.fh_agent_runs where id = $1', [second])).status, 'proposed')
   })
 
   if (failed.length) {

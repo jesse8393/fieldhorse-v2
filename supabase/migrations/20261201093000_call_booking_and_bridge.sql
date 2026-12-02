@@ -33,7 +33,20 @@
 --                          over cannot text or book after him. A signed in
 --                          caller must be an owner, admin or manager (42501
 --                          for crew, foremen and anyone else; it was any
---                          member before).
+--                          member before). Bookings for one client are made
+--                          one approval at a time (an advisory lock), a start
+--                          must carry a time zone offset, a client with an
+--                          upcoming booking of that type at another time is
+--                          refused (55000), and without a signed in person a
+--                          free_estimate needs a phone_call the owner marked
+--                          book_visit (42501). When the booking page booked
+--                          the same call at the same moment, the unique index
+--                          answer is the already booked skip.
+--   fh_appointments        a unique index: one booked or confirmed appointment
+--                          per booking type, client and start. A second one
+--                          from any path, the booking page included, is
+--                          refused (23505); a client merge that would bring
+--                          two together is refused too.
 --
 -- New
 --   fh_appointments.bridged_at       when the tick handled the booked call
@@ -74,6 +87,13 @@ comment on column public.fh_appointments.bridge_skipped is
 -- Finds booked calls due now without scanning past appointments.
 create index if not exists fh_appointments_due_calls_idx on public.fh_appointments (start_at)
   where bridged_at is null and status in ('booked', 'confirmed');
+
+-- One active booking per booking type, client and time, whichever path books
+-- it (the booking page, an approval, the worker). Production had no rows that
+-- break it on 2026-12-01 (it had no appointments at all).
+create unique index if not exists fh_appointments_one_active_booking_idx
+  on public.fh_appointments (booking_type_id, client_id, start_at)
+  where status in ('booked', 'confirmed');
 
 -- One escalation notice to the owners (and a text when an owner alert can go)
 -- that a booked call did not ring them, and why. The link opens the client's
@@ -449,6 +469,7 @@ CREATE OR REPLACE FUNCTION public.fh_agent_run_approve(p_agent_run_id uuid, p_bo
 AS $function$
 declare ar record; v_channel text; v_body text; v_subject text; v_msg uuid; a jsonb;
   v_key text; v_start timestamptz; v_client record; v_public_key text; v_booked jsonb; v_appt uuid; v_appts uuid[];
+  v_constraint text; v_other timestamptz;
 begin
   select * into ar from public.fh_agent_runs where id = p_agent_run_id for update;
   if ar.id is null then raise exception 'agent run not found'; end if;
@@ -461,6 +482,10 @@ begin
     raise exception 'the owner is handling this client' using errcode = '42501';
   end if;
   -- Bookings first ({type: 'book', booking_type_key, start}): when one fails, nothing is sent.
+  -- One approval at a time books for a client, so two drafts approved at once cannot both book.
+  if exists (select 1 from jsonb_array_elements(coalesce(ar.proposal->'actions','[]'::jsonb)) x where x->>'type' = 'book') then
+    perform pg_advisory_xact_lock(hashtextextended('fh_agent_run_approve:book:' || ar.client_id::text, 0));
+  end if;
   for a in select * from jsonb_array_elements(coalesce(ar.proposal->'actions','[]'::jsonb)) loop
     continue when a->>'type' is distinct from 'book';
     v_key := a->>'booking_type_key';
@@ -473,6 +498,10 @@ begin
       v_start := null;
     end;
     if v_start is null then raise exception 'booking start is not a time' using errcode = '22023'; end if;
+    -- A time without an offset would be read on the database clock, not the company's.
+    if btrim(a->>'start') !~* '^[0-9]{4}-[0-9]{2}-[0-9]{2}[t ][0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)? ?(z|[+-][0-9]{2}(:?[0-9]{2})?)$' then
+      raise exception 'booking start % has no time zone offset', a->>'start' using errcode = '22023';
+    end if;
     -- The same booking already made (by the worker, or an earlier try) is not made twice.
     select ap.id into v_appt from public.fh_appointments ap
       join public.fh_booking_types t on t.id = ap.booking_type_id
@@ -480,18 +509,53 @@ begin
        and ap.start_at = v_start and ap.status in ('booked', 'confirmed')
      limit 1;
     if v_appt is null then
+      -- A draft can be approved hours after the worker looked: one upcoming booking of a type per client.
+      select ap.start_at into v_other from public.fh_appointments ap
+        join public.fh_booking_types t on t.id = ap.booking_type_id
+       where ap.org_id = ar.org_id and ap.client_id = ar.client_id and t.key = v_key
+         and ap.start_at > now() and ap.status in ('booked', 'confirmed')
+       order by ap.start_at
+       limit 1;
+      if v_other is not null then
+        raise exception 'the client already has an upcoming % booked for %', v_key,
+          to_char(v_other at time zone public.fh_org_tz(ar.org_id), 'FMDay FMMonth FMDD at FMHH12:MI AM') using errcode = '55000';
+      end if;
+      -- The server books a visit only after a call the owner marked book_visit; a signed in person may book one directly.
+      if auth.uid() is null and v_key = 'free_estimate' and not exists (
+           select 1 from public.fh_appointments ap join public.fh_booking_types t on t.id = ap.booking_type_id
+            where ap.org_id = ar.org_id and ap.client_id = ar.client_id and t.key = 'phone_call'
+              and ap.call_outcome = 'book_visit' and ap.status <> 'cancelled') then
+        raise exception 'a visit is booked only after a call the owner marked book visit' using errcode = '42501';
+      end if;
       select c.name, c.phone, c.address into v_client from public.fh_clients c where c.id = ar.client_id;
       -- By phone only: fh_book_appointment opts any email it is given in to email.
       if public.fh_normalize_phone(v_client.phone) is null then
         raise exception 'the client has no phone number to book with' using errcode = '22023';
       end if;
       select s.public_key into v_public_key from public.fh_org_settings s where s.org_id = ar.org_id;
-      v_booked := public.fh_book_appointment(v_public_key, v_key, v_start, v_client.name, v_client.phone, null, v_client.address,
-        null, jsonb_build_object('source', 'agent'), false);
-      if (v_booked->>'client_id')::uuid is distinct from ar.client_id then
-        raise exception 'the booking matched another client with this phone';
+      -- fh_book_appointment touches the client's attribution whatever it is given (null becomes booking_page),
+      -- so the booking says it came from the agent.
+      begin
+        v_booked := public.fh_book_appointment(v_public_key, v_key, v_start, v_client.name, v_client.phone, null, v_client.address,
+          null, jsonb_build_object('source', 'agent'), false);
+      exception when unique_violation then
+        -- Another path (the booking page) booked the same call at the same moment: that is the already booked skip.
+        get stacked diagnostics v_constraint = constraint_name;
+        if v_constraint is distinct from 'fh_appointments_one_active_booking_idx' then raise; end if;
+        v_booked := null;
+        select ap.id into v_appt from public.fh_appointments ap
+          join public.fh_booking_types t on t.id = ap.booking_type_id
+         where ap.org_id = ar.org_id and ap.client_id = ar.client_id and t.key = v_key
+           and ap.start_at = v_start and ap.status in ('booked', 'confirmed')
+         limit 1;
+        if v_appt is null then raise; end if;
+      end;
+      if v_booked is not null then
+        if (v_booked->>'client_id')::uuid is distinct from ar.client_id then
+          raise exception 'the booking matched another client with this phone';
+        end if;
+        v_appt := (v_booked->>'appointment_id')::uuid;
       end if;
-      v_appt := (v_booked->>'appointment_id')::uuid;
     end if;
     v_appts := array_append(v_appts, v_appt);
     v_appt := null;
