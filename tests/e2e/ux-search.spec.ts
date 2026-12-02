@@ -293,3 +293,38 @@ test.describe('search before and while typing (nav-copy-13)', () => {
     await expect(page.getByRole('region', { name: 'Clients' }).getByRole('button', { name: /615 555 0144/ })).toBeVisible()
   })
 })
+
+// states-m3: a result used to replace the search in history, so Back from
+// it skipped the results and the typed text was gone.
+test.describe('Back from a result (states-m3)', () => {
+  test('returns to the results with the query still in the box', async ({ context, page }) => {
+    await searchSetUp(context, page)
+    await open(page, '/')
+    await page.getByRole('button', { name: 'Search everything' }).click()
+    await expect(page).toHaveURL(/\/search/)
+    await searchFor(page, 'Kessler')
+    const job = page.getByRole('region', { name: 'Jobs' }).getByRole('button', { name: /Brandon and Ashley Kessler/ })
+    await job.click()
+    await expect(page).toHaveURL(/\/jobs\/c-kessler$/)
+
+    await page.goBack()
+    await expect(page).toHaveURL(/\/search\?q=Kessler$/)
+    await expect(page.getByLabel('Search', { exact: true })).toHaveValue('Kessler')
+    await expect(job).toBeVisible()
+
+    // Back from Search itself still returns to where the search started.
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(page).toHaveURL(/\/$/)
+  })
+
+  test('typing keeps one history entry, so Back leaves Search in one step', async ({ context, page }) => {
+    await searchSetUp(context, page)
+    await open(page, '/')
+    await page.getByRole('button', { name: 'Search everything' }).click()
+    const field = await searchFor(page, 'Kes')
+    await field.fill('Kessler')
+    await expect(page).toHaveURL(/\/search\?q=Kessler$/)
+    await page.goBack()
+    await expect(page).toHaveURL(/\/$/)
+  })
+})

@@ -14,13 +14,21 @@
 // amount whole at its end, so a long name never pushes them off a phone.
 // Nothing matched offers the next step: a new customer with that name.
 //
+// The query lives in the address (/search?q=avery, replaced as it is
+// typed, so typing adds no history), and a result opens with a normal
+// push. Back from a record returns to the results with the query in the
+// box and the list where it was; Back from Search itself still returns to
+// where the search started (states-m3). This reverses the earlier choice
+// to let the record take this screen's place in history, a habit kept
+// from when search was a pop up.
+//
 // Uses the same universalSearch lib as the palette so result shapes and
 // company scoping stay shared, and the same list of the app's screens and
 // commands (lib/searchPlaces.ts), so typing a screen's name, such as
 // Timesheets, offers it under Go to (nav-copy-7).
 
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { LucideIcon } from 'lucide-react'
 import { Briefcase, Calendar, ChevronLeft, ChevronRight, ClipboardCheck, FileText, Paperclip, Receipt, Target, UserPlus, Users, UsersRound } from 'lucide-react'
 import { recentRecords, universalSearch, type SearchResult, type SearchResults } from '../lib/universalSearch.ts'
@@ -62,17 +70,28 @@ const GROUP_TO_KIND: Record<string, string> = {
   leads: 'lead', quotes: 'quote', jobs: 'job', invoices: 'invoice', clients: 'client', tasks: 'task', teammates: 'teammate', notes: 'note', events: 'event', files: 'file'
 }
 
+type Answer = { userId: string; scope: OrgScope; role: OrgRole; query: string; data: SearchResults }
+
+// The last answer, kept while the app is open, so Back from a result
+// draws the list at once and the shell can put the scroll back where it was.
+let lastAnswer: Answer | null = null
+
 export default function Search() {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { user } = useAuth()
   const orgScope = useOrgScope(user?.id)
   // Invoices are found and shown by their printed number (formats-1).
   const companyName = useDocumentCompanyName(orgScope)
   const { role, canSeeAllJobs, isPartner, loading: membershipLoading, error: membershipError, refresh: refreshMembership } = useMembership()
   const engineEnabled = useEngineEnabled()
-  const [query, setQuery] = useState('')
+  const [query, setQueryState] = useState(() => searchParams.get('q') ?? '')
   // null while idle, a result set once a query has been answered.
-  const [snapshot, setSnapshot] = useState<{ userId: string; scope: OrgScope; role: OrgRole; query: string; data: SearchResults } | null>(null)
+  const [snapshot, setSnapshotState] = useState<Answer | null>(() => (lastAnswer && lastAnswer.query === query.trim() ? lastAnswer : null))
+  const setSnapshot = (answer: Answer | null) => {
+    if (answer) lastAnswer = answer
+    setSnapshotState(answer)
+  }
   // Drop stale rows during the render that changes access or workspace.
   const results = !membershipLoading && !membershipError && snapshot?.userId === user?.id && snapshot?.scope === orgScope && snapshot?.role === role && snapshot?.query === query.trim()
     ? snapshot.data
@@ -87,7 +106,30 @@ export default function Search() {
   const [recent, setRecent] = useState<{ userId: string; scope: OrgScope; role: OrgRole; rows: SearchResult[] } | null>(null)
   const recentRows = recent && recent.userId === user?.id && recent.scope === orgScope && recent.role === role ? recent.rows : []
 
-  useEffect(() => { inputRef.current?.focus({ preventScroll: true }) }, [])
+  // A fresh search takes focus; one Back returned to keeps the keyboard
+  // down so the list stays in view.
+  const startedEmpty = useRef(query === '')
+  useEffect(() => { if (startedEmpty.current) inputRef.current?.focus({ preventScroll: true }) }, [])
+
+  // The query in the address, replaced as it is typed. A change made
+  // elsewhere (the header's Search pressed again) is taken into the box.
+  const urlQuery = searchParams.get('q') ?? ''
+  const written = useRef(urlQuery)
+  useEffect(() => {
+    if (urlQuery === written.current) return
+    written.current = urlQuery
+    setQueryState(urlQuery)
+  }, [urlQuery])
+  function setQuery(value: string) {
+    setQueryState(value)
+    written.current = value
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      if (value) next.set('q', value)
+      else next.delete('q')
+      return next
+    }, { replace: true })
+  }
 
   useEffect(() => {
     if (!user?.id || membershipLoading || membershipError || !role || orgScope === undefined) return
@@ -129,11 +171,10 @@ export default function Search() {
     else navigate('/', { replace: true })
   }
 
-  // The record takes this screen's place in history, so Back from it
-  // returns to the page the search started on.
+  // A result opens on top of the results, so Back returns to them.
   function go(to: string) {
     hapticTap()
-    navigate(to, { replace: true })
+    navigate(to)
   }
 
   const q = query.trim()
@@ -173,7 +214,7 @@ export default function Search() {
             {places.screens.length > 0 && <PlaceGroup id="fhsr-screens" heading="Go to" places={places.screens} onGo={go} />}
           </div>
         )}
-        {q && searching && <p className="fhsr-note" aria-live="polite">Searching</p>}
+        {q && searching && !results && <p className="fhsr-note" aria-live="polite">Searching</p>}
         {q && !searching && searchFailed && (
           <DataErrorState
             compact
