@@ -565,6 +565,28 @@ test('Add change order puts focus in Title and Cancel gives it back to Add', asy
   await expect(edit).toBeFocused()
 })
 
+// a11y-4: a trade on Inspections opened its log below the grid with focus
+// left on the tile, and Cancel dropped focus on nothing.
+test('an inspection log takes focus and Cancel gives it back to its trade', async ({ context, page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith('mobile'), 'phone layout')
+  await page.setViewportSize(PHONE)
+  await signIn(context, { tables: { fh_inspections: [] } })
+  await page.goto('/jobs/c-job1?tab=inspections', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const region = page.getByRole('region', { name: 'Inspections workspace' })
+  const track = region.getByRole('switch', { name: 'Toggle inspections tracking' })
+  await expect(track).toBeVisible({ timeout: 30_000 })
+  if ((await track.getAttribute('aria-checked')) !== 'true') await track.click()
+  const trade = region.getByRole('button', { name: /^Framing/ })
+  await expect(trade).toBeVisible()
+  await trade.focus()
+  await page.keyboard.press('Enter')
+  const form = region.getByRole('form', { name: 'Log Framing' })
+  await expect(form.getByRole('radio', { name: 'Pass' })).toBeFocused()
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(form).toHaveCount(0)
+  await expect(trade).toBeFocused()
+})
+
 // forms-m3: an expense saved with no amount went in as $0.00 with no
 // question asked.
 test('an expense needs an amount, and the field says so', async ({ context, page }, testInfo) => {

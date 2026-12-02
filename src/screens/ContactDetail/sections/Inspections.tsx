@@ -39,6 +39,16 @@ export default function InspectionsSection({ contact, inspections = [], userId, 
   }, [inspections])
 
   const [activeTrade, setActiveTrade] = useState<any>(null)
+  // Closing a trade's log (Cancel or a save) gives focus back to the
+  // trade's tile, which opened it (a11y-4).
+  const gridRef = useRef<HTMLDivElement>(null)
+  const lastTrade = useRef<string | null>(null)
+  useEffect(() => {
+    if (!activeTrade && lastTrade.current) {
+      gridRef.current?.querySelector<HTMLButtonElement>(`[data-trade="${CSS.escape(lastTrade.current)}"]`)?.focus()
+    }
+    lastTrade.current = activeTrade
+  }, [activeTrade])
 
   async function logResult(trade: any, result: any, notes: any) {
     // supabase-js returns { error } instead of throwing (network, RLS).
@@ -106,7 +116,7 @@ export default function InspectionsSection({ contact, inspections = [], userId, 
           <Eyebrow as="div">
             Trades
           </Eyebrow>
-          <div style={{
+          <div ref={gridRef} style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
             gap: 8
@@ -120,6 +130,7 @@ export default function InspectionsSection({ contact, inspections = [], userId, 
                 <motion.button
                   key={t}
                   type="button"
+                  data-trade={t}
                   whileTap={{ scale: 0.97 }}
                   aria-pressed={activeTrade === t}
                   onClick={() => { hapticTap(); setActiveTrade(activeTrade === t ? null : t) }}
@@ -194,6 +205,9 @@ function InspectionLog({ trade, onCancel, onSave }: { trade: string; onCancel: (
   // The ref is read at once; the state shows Save as working.
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
+  // The log takes focus as it opens, on the chosen result (a11y-4).
+  const resultRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => { resultRef.current?.focus() }, [])
 
   async function save() {
     if (savingRef.current) return
@@ -232,6 +246,7 @@ function InspectionLog({ trade, onCancel, onSave }: { trade: string; onCancel: (
           return (
             <button
               key={r}
+              ref={on ? resultRef : undefined}
               type="button"
               role="radio"
               aria-checked={on}
