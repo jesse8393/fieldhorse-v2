@@ -78,8 +78,11 @@ export default class PartBoundary extends React.Component<Props, State> {
   render() {
     const { error, note } = this.state
     if (!error) return this.props.children
-    if (!isScreenNotLoaded(error) && !isChunkLoadError(error)) throw error
-    if (this.props.quiet) return null
+    // A quiet extra swallows any failed load. A part says only what is
+    // true: its code is not here for want of a signal. A chunk that fails
+    // with the server answering is a real error, for the screen's boundary.
+    if (this.props.quiet && (isScreenNotLoaded(error) || isChunkLoadError(error))) return null
+    if (!isScreenNotLoaded(error)) throw error
     return (
       <NoSignal
         testId="part-not-loaded"
