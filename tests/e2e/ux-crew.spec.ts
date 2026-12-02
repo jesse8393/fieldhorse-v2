@@ -91,6 +91,26 @@ test.describe('flows-ops-1: a shift can be approved and flagged on a phone', () 
   }
 })
 
+// Review of flows-ops-1: on a manager's own row Flag was a worded 44 px
+// button the server always refuses (own_punch); Edit times was already
+// hidden there and Approve was off.
+test('flows-ops-1: a manager\'s own row offers no control that is sure to fail', async ({ context, page }) => {
+  await signIn(context, { role: 'manager' })
+  const OWN = punch('tp-5', 'qa-user-1', 'Dana Whitfield', '2026-11-30T13:05:00Z', '2026-11-30T21:20:00Z', { is_self: true })
+  await serveTimesheets(context, [PENDING, OWN])
+  await page.goto('/timesheets')
+  const own = page.locator(SHIFT_ROW, { hasText: '7:05 am' })
+  await expect(own).toContainText('Another owner, admin or manager has to approve your own hours.', { timeout: 30_000 })
+  await expect(own.getByRole('button', { name: /flag/i })).toHaveCount(0)
+  await expect(own.getByRole('link', { name: 'Edit times' })).toHaveCount(0)
+  await expect(own.getByRole('button', { name: 'Approve punch' })).toBeDisabled()
+  // A teammate's row keeps all three.
+  const theirs = page.locator(SHIFT_ROW, { hasText: '7:02 am' })
+  await expect(theirs.getByRole('button', { name: 'Flag punch' })).toBeEnabled()
+  await expect(theirs.getByRole('link', { name: 'Edit times' })).toBeVisible()
+  await expect(theirs.getByRole('button', { name: 'Approve punch' })).toBeEnabled()
+})
+
 // craft-wide-m2: from 900 px the two icon buttons were squeezed to 16 px
 // wide, 4 px apart, and a tap in the gap approved the shift.
 test.describe('craft-wide-m2: the row controls on a desktop and an iPad', () => {

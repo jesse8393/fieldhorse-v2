@@ -439,24 +439,28 @@ export default function Timesheets() {
                   )}
                   <span className="fh-ts-actions">
                     {/* A wrong clock time is fixed on its own screen. An
-                        admin or manager cannot change their own hours. */}
+                        admin or manager cannot change, flag or approve
+                        their own hours, so their row offers neither of the
+                        first two and says why on the held line. */}
                     {!needsOtherApprover(r) && (
                       <FhButton size="md" icon={Pencil} to={`/timesheets/${r.id}/edit`} state={{ punch: r }}>
                         Edit times
                       </FhButton>
                     )}
-                    <FhButton
-                      size="md"
-                      icon={AlertTriangle}
-                      onClick={() => r.flagged
-                        ? clearFlag(r.id)
-                        : setFlagDraft((d) => d?.id === r.id ? null : { id: r.id, reason: '' })}
-                      disabled={!!approving[r.id]}
-                      aria-expanded={r.flagged ? undefined : flagDraft?.id === r.id}
-                      aria-label={r.flagged ? 'Clear flag' : 'Flag punch'}
-                    >
-                      {r.flagged ? 'Clear flag' : 'Flag'}
-                    </FhButton>
+                    {!needsOtherApprover(r) && (
+                      <FhButton
+                        size="md"
+                        icon={AlertTriangle}
+                        onClick={() => r.flagged
+                          ? clearFlag(r.id)
+                          : setFlagDraft((d) => d?.id === r.id ? null : { id: r.id, reason: '' })}
+                        disabled={!!approving[r.id]}
+                        aria-expanded={r.flagged ? undefined : flagDraft?.id === r.id}
+                        aria-label={r.flagged ? 'Clear flag' : 'Flag punch'}
+                      >
+                        {r.flagged ? 'Clear flag' : 'Flag'}
+                      </FhButton>
+                    )}
                     <FhButton
                       size="md"
                       icon={Check}
