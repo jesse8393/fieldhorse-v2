@@ -97,6 +97,7 @@ export default function Login() {
         title={{ signin: 'Sign in', signup: 'Create account' }}
         submitLabel={{ signin: 'Sign in', signup: 'Create account' }}
         switchLabel={{ signin: 'Create account', signup: 'Sign in instead' }}
+        confirmPath={hasExplicitTarget ? afterAuthTarget : undefined}
         unavailable={isSupabaseConfigured ? undefined : MISSING_ENV}
         onSubmit={submit}
       >

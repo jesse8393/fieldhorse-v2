@@ -245,6 +245,18 @@ test.describe('first-impression-10: check your email is a state of its own', () 
     await expect(page.getByLabel('Email')).toBeFocused()
   })
 
+  test('the email sent again lands where the first one would', async ({ context, page }) => {
+    const calls = await stubAuth(context, 'confirm')
+    await page.goto('/login?mode=signup&next=%2Finvite%2Ftok123')
+    await page.getByLabel('Email').fill('riley@oakandstone.example')
+    await page.getByLabel('Password', { exact: true }).fill('abcdef12')
+    await page.getByRole('button', { name: 'Create account', exact: true }).click()
+    await page.getByRole('button', { name: 'Send it again' }).click()
+    await expect(page.getByRole('status')).toContainText('Sent again')
+    expect(decodeURIComponent(posts(calls, '/signup')[0].url)).toContain('/invite/tok123')
+    expect(decodeURIComponent(posts(calls, '/resend')[0].url)).toContain('/invite/tok123')
+  })
+
   test('a reset link sent reads the same way', async ({ context, page }) => {
     const calls = await stubAuth(context)
     await page.goto('/login')
