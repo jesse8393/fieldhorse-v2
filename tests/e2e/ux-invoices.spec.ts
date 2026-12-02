@@ -672,7 +672,27 @@ test.describe('flows-ops-11: a reminder leaves a mark', () => {
     await expect(page.getByText('$13,860.00, due Nov 27, reminded today', { exact: true })).toBeVisible()
     const again = page.getByRole('link', { name: /^Remind again, Oak Hollow Community Church/ })
     await expect(again).toHaveAttribute('href', '/invoices/inv-oak-1/remind')
-    expect((await again.boundingBox())!.height).toBeGreaterThanOrEqual(36)
+    expect((await again.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  })
+
+  // The path the finding names, inside the app with no reload: Today,
+  // Remind, Send reminder, and back on Today the row already says so. The
+  // send refreshed only the invoice, so Today kept its old row for up to
+  // 30 seconds.
+  test('back on Today after Send reminder, the row says it was reminded without a reload', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: tables() })
+    const sends = await keepInvoices(context, INVOICES)
+    await phone(page)
+    await page.goto('/', { waitUntil: 'domcontentloaded' })
+    await expect(page.getByText('Oak Hollow Community Church invoice is 4 days overdue')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText('$13,860.00, due Nov 27', { exact: true })).toBeVisible()
+    await page.getByRole('link', { name: /^Remind, Oak Hollow Community Church/ }).click()
+    await page.getByRole('button', { name: 'Send reminder' }).click()
+    await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
+    await expect(page).toHaveURL(/:\d+\/$/, { timeout: 30_000 })
+    await expect(page.getByText('$13,860.00, due Nov 27, reminded today', { exact: true })).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByRole('link', { name: /^Remind again, Oak Hollow Community Church/ })).toBeVisible()
   })
 
   test('an invoice reminded last week says which day', async ({ context, page }, testInfo) => {

@@ -623,6 +623,8 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
       }
       toastSuccess(`Invoice sent to ${recipientEmail}`, file.filename)
       delivered = true
+      // Today names past due invoices and when each was last reminded.
+      void queryClient.invalidateQueries({ queryKey: ['homeDashboard'] })
       await fetchDraws()
     } catch (e: any) {
       toastError("Couldn't send invoice", plainError(e, 'The invoice was not sent. Try again.'))

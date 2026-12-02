@@ -921,6 +921,9 @@ export function useInvalidateInvoiceRecord() {
   return (id: string | undefined) => {
     client.invalidateQueries({ queryKey: invoiceRecordKey(id) })
     client.invalidateQueries({ queryKey: ['invoices'] })
+    // Today lists past due invoices and when each was reminded
+    // (flows-ops-11); its own live update is off while another screen is open.
+    client.invalidateQueries({ queryKey: ['homeDashboard'] })
   }
 }
 
