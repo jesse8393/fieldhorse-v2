@@ -13,6 +13,7 @@ import { todayYmd } from './dates.ts'
 import type { Database } from './database.types.ts'
 import { plainError } from './serviceErrors.ts'
 import { endSendIntent, sendIntent, sendKey } from './invoiceSends.ts'
+import { asIfSentNow } from './invoiceTerms.ts'
 
 // pdf.js pulls in jspdf (~390KB). Load it lazily at call time so merely
 // importing this module (Invoices, ClientDetail, PublicDoc route graphs)
@@ -378,6 +379,8 @@ export type InvoicePdfArgs = {
   invoices?: DueInvoice[] | null
   /** What this invoice still owes, when the caller has it; else it is worked out here. */
   amountDue?: number | null
+  /** When the PDF is made; a draft's due date counts from it (flows-ops-3). */
+  now?: Date
 }
 
 /**
@@ -388,7 +391,10 @@ export type InvoicePdfArgs = {
  * contract: the PDF skips the Contract position block and the hero asks
  * for the invoice less its payments.
  */
-export function invoicePdfInput({ invoice, contact, client = null, company, payments = [], changeOrders = [], insurance = null, invoices = null, amountDue = null }: InvoicePdfArgs) {
+export function invoicePdfInput({ invoice: stored, contact, client = null, company, payments = [], changeOrders = [], insurance = null, invoices = null, amountDue = null, now = new Date() }: InvoicePdfArgs) {
+  // A draft's PDF goes to the customer now, so its due date is its term
+  // counted from today, the date the send function gives it (flows-ops-3).
+  const invoice = asIfSentNow(stored, now)
   const job = contact || null
   const recipient = billTo(job, client)
   // generateInvoice folds approved COs into the balance summary itself

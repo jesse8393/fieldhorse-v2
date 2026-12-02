@@ -36,6 +36,7 @@
 
 import { reviewInvoice } from '../../src/lib/invoiceReview.js'
 import { knownContractTotal } from '../../src/lib/invoiceSettlement.ts'
+import { dueOnSend } from '../../src/lib/invoiceTerms.ts'
 import { createClient } from '@supabase/supabase-js'
 import { supabaseServiceConfig } from './lib/serviceConfig.js'
 import { renderPayBlock as payBlock, formatFromHeader, renderParagraphs, textField, documentSendKey, sendViaResend, sendFailure, greetingFor, EMAIL_HEAD } from './lib/email.js'
@@ -157,7 +158,7 @@ export default async (request) => {
   if (invoice_id) {
     const access = await loadAccessibleRow(supabase, {
       table: 'fh_invoices', id: invoice_id, callerId: sender_user_id,
-      select: 'contact_id, client_id, title, description, amount, status, due_at, updated_at, sequence_number, issued_at'
+      select: 'contact_id, client_id, title, description, amount, status, due_at, updated_at, sequence_number, issued_at, created_at'
     })
     if (access.error === 'lookup_failed') return json({ error: 'billing_review_unavailable', message: 'Could not verify current billing. Try again.' }, 503)
     const invoice = access.row
@@ -325,10 +326,15 @@ export default async (request) => {
   // email went out stays, and a paid invoice is never demoted. A failed
   // write answers an error; trying again is safe, the idempotency key
   // keeps the provider from mailing the customer twice.
+  //
+  // A draft going out for the first time keeps its term and counts it
+  // from now (flows-ops-3): a draft saved On receipt two days ago is due
+  // today, not two days overdue on arrival (lib/invoiceTerms dueOnSend).
   if (invoiceRow && invoiceRow.status !== 'paid') {
+    const dueAt = invoiceRow.status === 'draft' ? dueOnSend(invoiceRow, sentAtIso) : null
     const { error: statusErr } = await supabase
       .from('fh_invoices')
-      .update({ status: 'sent', issued_at: invoiceRow.issued_at || sentAtIso })
+      .update({ status: 'sent', issued_at: invoiceRow.issued_at || sentAtIso, ...(dueAt ? { due_at: dueAt } : {}) })
       .eq('id', invoice_id)
       .eq('status', invoiceRow.status)
     if (statusErr) {

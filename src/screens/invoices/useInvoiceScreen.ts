@@ -35,6 +35,7 @@ import { useNow } from '../../lib/useNow.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { parseDateOnly } from '../../lib/dates.ts'
+import { draftDueWords, termDays } from '../../lib/invoiceTerms.ts'
 import { plainError } from '../../lib/serviceErrors.ts'
 
 // How long after an email lands a tap on its button is taken as aimed at the busy button.
@@ -84,6 +85,7 @@ export type InvoiceFigures = {
   /**
    * "Sent Oct 1, due Oct 15" or just one of them; "due on receipt" when
    * sent with no due date; ", reminded Nov 28" once a reminder has gone.
+   * A draft says its term: "Due on receipt", "Due 14 days after it is sent".
    */
   dates: string
   /** "today" or "Nov 28": when the last reminder went (flows-ops-11). Empty when none has. */
@@ -105,7 +107,13 @@ export function describeInvoice(record: InvoiceRecordBundle, now: Date): Invoice
   const dueDay = shortDate(invoice.due_at, now)
   // Sent with no due date: due the day it went out, as classifyInvoice
   // counts it (flows-ops-3), and the line says so.
-  const dueWords = dueDay ? `${sent ? 'due' : 'Due'} ${dueDay}` : sent && standing.issued ? 'due on receipt' : ''
+  // A draft's due date moves to its term counted from the send
+  // (lib/invoiceTerms), so a draft says the term, never a day that may pass
+  // before it goes out.
+  const term = invoice.status === 'draft' ? termDays(invoice.created_at, invoice.due_at) : null
+  const dueWords = term != null
+    ? draftDueWords(term)
+    : dueDay ? `${sent ? 'due' : 'Due'} ${dueDay}` : sent && standing.issued ? 'due on receipt' : ''
   // The send function records each email of an invoice that was already
   // out (flows-ops-11); the mark is part of the invoice's status line.
   const reminded = sent ? remindedWords(invoice.last_reminded_at, now) : ''

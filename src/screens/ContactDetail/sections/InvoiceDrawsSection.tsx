@@ -49,6 +49,7 @@ import { reviewInvoice } from '../../../lib/invoiceReview.js'
 import { billTo, invoiceAmountDue, invoiceDescription, jobInvoicesKey, readJobInvoices, retryOnce } from '../../../lib/invoices.ts'
 import { invoicesPaidInFull } from '../../../lib/invoiceSettlement.ts'
 import { drawsFromTerms } from '../../../lib/paymentSchedule.ts'
+import { asIfSentNow } from '../../../lib/invoiceTerms.ts'
 import { quoteMoney } from '../../../lib/quoteMoney.ts'
 import { toCents } from '../../../lib/cents.ts'
 import { useMembership } from '../../../contexts/MembershipContext.tsx'
@@ -397,6 +398,9 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
   // job_title slot carries "Draw N of M, {label}" so the invoice
   // letterhead title reflects which draw the customer is receiving.
   async function buildDrawPdf(draw: any, to: ReturnType<typeof billTo>) {
+    // A draft's due date is its term counted from today, the date the send
+    // function gives it (flows-ops-3).
+    const outgoing = asIfSentNow(draw)
     const allActiveDraws = draws.filter((d) => d.status !== 'void')
     const drawCount = allActiveDraws.length
     const drawTitle = draw.title?.trim()
@@ -423,10 +427,10 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
         }
       ],
       notes: draw.notes || '',
-      dueDate: draw.due_at ? shortDate(draw.due_at) : '',
-      dueDateIso: draw.due_at || null,
+      dueDate: outgoing.due_at ? shortDate(outgoing.due_at) : '',
+      dueDateIso: outgoing.due_at || null,
       invoiceId: draw.id,
-      currentInvoice: draw,
+      currentInvoice: outgoing,
       invoices: draws,
       payments,
       // RAW contract amount, generateInvoice folds approved COs in from

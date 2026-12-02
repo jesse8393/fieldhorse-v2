@@ -3,6 +3,7 @@ import { restResponse } from '../../scripts/qa-mock.mjs'
 import { signIn } from './helpers/signIn.ts'
 import { contrastOf } from './helpers/contrast.ts'
 import { nothingRunsOffTheSide } from './helpers/overflow.ts'
+import { dueOnSend } from '../../src/lib/invoiceTerms.ts'
 
 // Making and sending an invoice, from the UI and UX audit of December 2026.
 // Each test names the finding it pins. The people and companies are made
@@ -93,6 +94,35 @@ async function phone(page: Page) {
 }
 
 const onPhone = (name: string) => name.startsWith('mobile')
+
+// A backend that keeps what it is told, as the real one does: reads of
+// fh_invoices come from this list, and the send stub marks the invoice
+// the way netlify/functions/send-invoice.js does: a draft is marked sent
+// with its term counted from the send (dueOnSend), and an invoice that was
+// already out is marked reminded.
+async function keepInvoices(context: BrowserContext, rows: Array<Record<string, unknown>>) {
+  const invoices = rows.map((row) => ({ ...row }))
+  await context.route('**/rest/v1/fh_invoices*', async (route) => {
+    const request = route.request()
+    if (request.method() !== 'GET' && request.method() !== 'HEAD') return route.fallback()
+    const response = restResponse(request.url(), { method: request.method(), headers: request.headers(), tables: { fh_invoices: invoices } })
+    await route.fulfill({ status: response.status, body: response.body, contentType: 'application/json', headers: response.headers })
+  })
+  await context.route('**/storage/v1/object/**', (route) => route.fulfill({ status: 200, json: { Key: 'job-files/qa-invoice.pdf' } }))
+  const sends: Send[] = []
+  await context.route('**/api/send-invoice', async (route) => {
+    const body = route.request().postDataJSON()
+    sends.push(body)
+    const row = invoices.find((i) => i.id === body.invoice_id)!
+    const reminder = ['sent', 'overdue', 'viewed'].includes(String(row.status))
+    const dueAt = row.status === 'draft' ? dueOnSend(row as { created_at?: string; due_at?: string }, NOW.toISOString()) : null
+    if (row.status !== 'paid') Object.assign(row, { status: 'sent', issued_at: row.issued_at || NOW.toISOString(), ...(dueAt ? { due_at: dueAt } : {}) })
+    if (reminder) row.last_reminded_at = NOW.toISOString()
+    row.updated_at = NOW.toISOString()
+    await route.fulfill({ status: 200, json: { ok: true, sent_at: NOW.toISOString(), reminder } })
+  })
+  return sends
+}
 
 // flows-ops-4: in a job's Invoices list each row ended in a strip of icons
 // with no words, and one tap on the paper plane emailed the customer at
@@ -237,6 +267,34 @@ test.describe('flows-ops-3: a new invoice always has a due date', () => {
     await expect(page.getByRole('region', { name: 'Overdue' }).getByRole('link', { name: /Oak Hollow Community Church/ }).first()).toBeVisible({ timeout: 30_000 })
     await page.goto('/', { waitUntil: 'domcontentloaded' })
     await expect(page.getByText('Oak Hollow Community Church invoice is 60 days overdue')).toBeVisible({ timeout: 30_000 })
+  })
+
+  // After review: the due date counted from the day the draft was saved,
+  // so a draft saved On receipt and sent two days later arrived two days
+  // overdue and Today chased it at once. A draft says its term, and the
+  // term counts from the day it goes out.
+  test('a draft saved On receipt two days ago is due the day it goes out', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    const draft = invoice({ id: 'inv-kessler-2', client_id: 'cl-kessler', contact_id: 'c-kessler', title: 'Progress draw', amount: 6000, status: 'draft', sequence_number: 1055, issued_at: null, created_at: at(-2), due_at: at(-2) })
+    const rows = [...INVOICES, draft]
+    await signIn(context, { tables: tables({ fh_invoices: rows }) })
+    const sends = await keepInvoices(context, rows)
+    await phone(page)
+    await page.goto('/invoices/inv-kessler-2', { waitUntil: 'domcontentloaded' })
+    const hero = page.locator('.fhinv-hero')
+    // Before it goes out, the term, not a day that has already passed.
+    await expect(hero.getByText('Due on receipt', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(hero).not.toContainText('Nov 29')
+
+    await page.getByRole('button', { name: 'Send invoice', exact: true }).click()
+    await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
+    await expect(hero.getByText('Sent Dec 1, due Dec 1', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(hero.locator('.fhc-chip')).toHaveText('Sent')
+    await expect(hero).not.toContainText(/overdue/)
+    // Today does not chase it.
+    await page.goto('/', { waitUntil: 'domcontentloaded' })
+    await expect(page.getByText('Oak Hollow Community Church invoice is 4 days overdue')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText(/Kessler Farm Supply invoice is .* overdue/)).toHaveCount(0)
   })
 })
 
@@ -605,32 +663,6 @@ test.describe('flows-sales-m3: the first invoice of a job offers the deposit fro
 // had already been chased. The send function now records when an invoice
 // that is already out is emailed again, and the screens say so.
 test.describe('flows-ops-11: a reminder leaves a mark', () => {
-  // A backend that keeps what it is told, as the real one does: reads of
-  // fh_invoices come from this list, and the send stub marks the invoice
-  // the way netlify/functions/send-invoice.js does.
-  async function keepInvoices(context: BrowserContext, rows: Array<Record<string, unknown>>) {
-    const invoices = rows.map((row) => ({ ...row }))
-    await context.route('**/rest/v1/fh_invoices*', async (route) => {
-      const request = route.request()
-      if (request.method() !== 'GET' && request.method() !== 'HEAD') return route.fallback()
-      const response = restResponse(request.url(), { method: request.method(), headers: request.headers(), tables: { fh_invoices: invoices } })
-      await route.fulfill({ status: response.status, body: response.body, contentType: 'application/json', headers: response.headers })
-    })
-    await context.route('**/storage/v1/object/**', (route) => route.fulfill({ status: 200, json: { Key: 'job-files/qa-invoice.pdf' } }))
-    const sends: Send[] = []
-    await context.route('**/api/send-invoice', async (route) => {
-      const body = route.request().postDataJSON()
-      sends.push(body)
-      const row = invoices.find((i) => i.id === body.invoice_id)!
-      const reminder = ['sent', 'overdue', 'viewed'].includes(String(row.status))
-      if (row.status !== 'paid') Object.assign(row, { status: 'sent', issued_at: row.issued_at || NOW.toISOString() })
-      if (reminder) row.last_reminded_at = NOW.toISOString()
-      row.updated_at = NOW.toISOString()
-      await route.fulfill({ status: 200, json: { ok: true, sent_at: NOW.toISOString(), reminder } })
-    })
-    return sends
-  }
-
   test('after Send reminder the invoice, the reminder screen, the job list and Money say it was reminded', async ({ context, page }, testInfo) => {
     test.skip(!onPhone(testInfo.project.name), 'phone layout')
     await signIn(context, { tables: tables() })
@@ -711,9 +743,11 @@ test.describe('flows-ops-11: a reminder leaves a mark', () => {
     const sends = await keepInvoices(context, INVOICES)
     await phone(page)
     await page.goto('/invoices/inv-brennan-1', { waitUntil: 'domcontentloaded' })
+    // A draft made yesterday due in 14 days: its term counts from the send.
+    await expect(page.locator('.fhinv-hero').getByText('Due 14 days after it is sent', { exact: true })).toBeVisible({ timeout: 30_000 })
     await page.getByRole('button', { name: 'Send invoice', exact: true }).click()
     await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
-    await expect(page.locator('.fhinv-hero').getByText(/^Sent Dec 1, due Dec 14$/)).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('.fhinv-hero').getByText(/^Sent Dec 1, due Dec 15$/)).toBeVisible({ timeout: 30_000 })
     await expect(page.locator('.fhinv-hero')).not.toContainText(/reminded/i)
   })
 })
