@@ -195,6 +195,12 @@ describe('the WebView', () => {
   it('raises the keyboard for a field the page focuses', () => {
     expect(WEB_VIEW_BEHAVIOR.keyboardDisplayRequiresUserAction).toBe(false)
   })
+
+  // A long press on a dock tab or a row is a long press on a link, and an
+  // iPhone WebView answers it with a preview of the web address.
+  it('shows no web link preview on a long press', () => {
+    expect(WEB_VIEW_BEHAVIOR.allowsLinkPreview).toBe(false)
+  })
 })
 
 // One loading sequence: the splash stays until the page says its first

@@ -96,12 +96,18 @@ export const SHELL_FEATURES = ['share', 'pull'] as const
  * iPhone WebView raises the keyboard only for a focus a tap caused unless
  * this is off, which cost one more tap. Fields the page focuses later
  * (the reply field after a send) follow something the person did.
+ *
+ * allowsLinkPreview: off. The dock tabs, the rows and the wordmark are
+ * links, and a long press on one opened a preview of the web address on
+ * an iPhone. The page also turns off text selection and the callout on
+ * its controls (src/styles/fh-components.css).
  */
 export const WEB_VIEW_BEHAVIOR = {
   pullToRefreshEnabled: false,
   bounces: false,
   overScrollMode: 'never',
   keyboardDisplayRequiresUserAction: false,
+  allowsLinkPreview: false,
 } as const
 
 /** File types the page may hand over to save or share. */

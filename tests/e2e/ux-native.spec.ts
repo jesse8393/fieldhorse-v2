@@ -849,3 +849,79 @@ test.describe('signed out', () => {
     await context.close()
   })
 })
+
+test.describe('a long press', () => {
+  // native-feel-12: a long press on the dock, the header, a row or a
+  // button selected its text, or opened a preview of the web address
+  // (the shell's allowsLinkPreview is pinned in mobile/lib/shell.test.ts,
+  // and the callout rule in src/styles/touchControls.test.ts).
+  const controls = (page: Page) => page.evaluate(() => {
+    const seen = (el: Element) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight }
+    const all = Array.from(document.querySelectorAll("a[href^='/'], button, [role='button'], [role='tab'], summary")).filter(seen)
+    return {
+      count: all.length,
+      selectable: all.filter((el) => getComputedStyle(el).userSelect !== 'none').map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]} ${(el.getAttribute('aria-label') || (el as HTMLElement).innerText || '').trim().slice(0, 24)}`),
+    }
+  })
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`the dock, the header, rows, tabs and buttons do not select, ${mode}`, async ({ browser }) => {
+      const context = await browser.newContext({ viewport: PHONE, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+      await signIn(context, { mode })
+      await asTheApp(context)
+      const page = await context.newPage()
+      for (const path of ['/', '/jobs', '/jobs/c-job1', '/quotes/q-quote']) {
+        await open(page, path)
+        await expect(page.locator('.fhs-dock, .fhj-capsule').first()).toBeVisible({ timeout: 30_000 })
+        await page.waitForTimeout(800)
+        const found = await controls(page)
+        expect(found.count, path).toBeGreaterThan(8)
+        expect(found.selectable, path).toEqual([])
+      }
+      await context.close()
+    })
+  }
+
+  test('text a person may copy stays selectable: an address, a phone number, an amount, a field', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: PHONE, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+    await signIn(context)
+    await asTheApp(context)
+    const page = await context.newPage()
+    // Selection is off for a piece of text when it, or anything around it, says none.
+    const selectable = (locator: ReturnType<Page['locator']>) => locator.evaluate((el) => {
+      for (let node: Element | null = el; node; node = node.parentElement) {
+        if (getComputedStyle(node).userSelect === 'none') return false
+      }
+      return true
+    })
+    await open(page, '/jobs/c-job1')
+    const address = page.locator('#fh-main').getByText('412 Burkitt Station Rd').first()
+    await expect(address).toBeVisible({ timeout: 30_000 })
+    expect(await selectable(address)).toBe(true)
+    await open(page, '/clients/cl-1')
+    const phone = page.locator('#fh-main').getByText('555-0101').first()
+    await expect(phone).toBeVisible({ timeout: 30_000 })
+    expect(await selectable(phone)).toBe(true)
+    await open(page, '/invoices/inv1')
+    const amount = page.locator('.fhinv-hero__amount')
+    await expect(amount).toBeVisible({ timeout: 30_000 })
+    expect(await selectable(amount)).toBe(true)
+    await open(page, '/leads/new')
+    const field = page.locator('#fh-main input[type="text"], #fh-main input:not([type])').first()
+    await expect(field).toBeVisible({ timeout: 30_000 })
+    expect(await selectable(field)).toBe(true)
+    await context.close()
+  })
+
+  test('a desktop keeps its mouse selection as it was', async ({ browser }) => {
+    // This project plays a phone: say plainly that this is a mouse.
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, hasTouch: false, isMobile: false, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' })
+    await signIn(context)
+    const page = await context.newPage()
+    await open(page, '/jobs')
+    const link = page.locator(".fh-glass-nav a[href='/jobs']")
+    await expect(link).toBeVisible({ timeout: 30_000 })
+    expect(await link.evaluate((el) => getComputedStyle(el).userSelect)).not.toBe('none')
+    await context.close()
+  })
+})
