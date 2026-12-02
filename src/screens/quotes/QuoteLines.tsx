@@ -13,10 +13,10 @@
 // screen, an optional switch just flipped included, through onChange, and
 // prints the total from them.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
-import { Plus, Receipt } from 'lucide-react'
-import { Button, EmptyState, Field, Row, SkeletonRows } from '../../components/fh'
+import { ChevronDown, Plus, Receipt } from 'lucide-react'
+import { Button, EmptyState, Field, Icon, Row, SkeletonRows } from '../../components/fh'
 import { cx } from '../../components/fh/cx.ts'
 import { formatMoney } from '../../components/fh/money.ts'
 import DataErrorState from '../../components/DataErrorState.tsx'
@@ -170,7 +170,9 @@ export default function QuoteLines({ items, quoteId, userId, who, money, focusRe
   // save whose answer was lost, tapped again, is the same line (DATA-12).
   const newLineId = useRef(createUuid())
   const root = useRef<HTMLDivElement>(null)
+  // The section and unit the last added line used carry to the next one.
   const lastSection = useRef('')
+  const lastUnit = useRef('')
 
   // Whatever opened the editor gets focus back when it closes, so a
   // keyboard user lands where they were and not at the top of the page.
@@ -216,6 +218,7 @@ export default function QuoteLines({ items, quoteId, userId, who, money, focusRe
     if (!editing) return false
     if (!editing.id) {
       lastSection.current = values.section || ''
+      lastUnit.current = values.unit || ''
       // Wait for the insert: a line that fails stays in the editor as typed.
       const row = await addItem({ ...values, id: newLineId.current })
       if (row) newLineId.current = createUuid()
@@ -237,6 +240,7 @@ export default function QuoteLines({ items, quoteId, userId, who, money, focusRe
       draftKind={lineDraftKind(quoteId)}
       row={editRow}
       defaultSection={lastSection.current}
+      defaultUnit={lastUnit.current}
       suggestions={suggestions}
       onSave={save}
       onClose={close}
@@ -399,6 +403,8 @@ type LineEditorProps = {
   row: any | null
   /** The section the last added line used, carried to the next one. */
   defaultSection: string
+  /** The unit the last added line used, carried the same way. */
+  defaultUnit: string
   suggestions: ItemSuggestion[]
   /** Saves the line. Resolves true when it went through. */
   onSave: (values: LineValues) => Promise<boolean> | boolean
@@ -412,7 +418,7 @@ type LineEditorProps = {
 // A confirming tap this soon after the arming one is the same double tap.
 const CONFIRM_AFTER_MS = 500
 
-function LineEditor({ draftKind, row, defaultSection, suggestions, onSave, onClose: close, onDelete, onMove, canMoveUp = false, canMoveDown = false }: LineEditorProps) {
+function LineEditor({ draftKind, row, defaultSection, defaultUnit, suggestions, onSave, onClose: close, onDelete, onMove, canMoveUp = false, canMoveDown = false }: LineEditorProps) {
   const adding = !row
   // Delete line asks with a second tap on the same button (rule 2, S18).
   const [deleteArmed, setDeleteArmed] = useState(false)
@@ -429,7 +435,7 @@ function LineEditor({ draftKind, row, defaultSection, suggestions, onSave, onClo
     line.discard()
     onDelete()
   }
-  const seed = row ? seedFromRow(row) : { ...emptyDraft(), section: defaultSection }
+  const seed = row ? seedFromRow(row) : { ...emptyDraft(), section: defaultSection, unit: defaultUnit }
   const line = useEditDraft<LineDraft>(draftKind, seed, { from: row ? { line: row.id, ...seed } : NEW_LINE })
   const draft = line.form
   const setDraft = (next: LineDraft | ((d: LineDraft) => LineDraft)) => line.update(typeof next === 'function' ? next : () => next)
@@ -442,11 +448,30 @@ function LineEditor({ draftKind, row, defaultSection, suggestions, onSave, onClo
   const [saving, setSaving] = useState(false)
   const [descFocused, setDescFocused] = useState(false)
   const descRef = useRef<HTMLInputElement | null>(null)
-  useEffect(() => { descRef.current?.focus({ preventScroll: true }) }, [])
+  const qtyRef = useRef<HTMLInputElement | null>(null)
+  const formRef = useRef<HTMLFormElement | null>(null)
+  // The whole editor comes into view where it opened, its Add buttons clear
+  // of the dock, and the description takes the focus.
+  const bringIntoView = () => {
+    descRef.current?.focus({ preventScroll: true })
+    formRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }
+  useEffect(bringIntoView, [])
+
+  // Where it counts, Section and Notes are rarely changed, so they wait
+  // behind one row that opens in place (flows-sales-6). A line that already
+  // uses one of them opens with them showing.
+  const [more, setMore] = useState(() => Boolean(draft.section || draft.notes || draft.is_optional || draft.is_excluded) && !adding)
+  const moreId = useId()
 
   const matches = descFocused ? matchSuggestions(suggestions, draft.description) : []
   const kind = draft.is_excluded ? 'excluded' : draft.is_optional ? 'optional' : 'base'
   const title = adding ? 'Add a line' : 'Edit line'
+  const moreSummary = [
+    KINDS.find((k) => k.id === kind)?.label,
+    draft.section.trim(),
+    draft.notes.trim() && 'with a note'
+  ].filter(Boolean).join(', ')
 
   function change(key: string, value: unknown) {
     patchDraft(setDraft, key, value)
@@ -468,9 +493,10 @@ function LineEditor({ draftKind, row, defaultSection, suggestions, onSave, onClo
     if (!ok) return
     line.done()
     if (again) {
-      // Quotes are usually entered a section at a time, so the section stays.
-      setDraft({ ...emptyDraft(), section: draft.section })
-      requestAnimationFrame(() => descRef.current?.focus())
+      // Quotes are usually entered a section at a time, often in one unit,
+      // so the section and the unit stay.
+      setDraft({ ...emptyDraft(), section: draft.section, unit: draft.unit })
+      requestAnimationFrame(bringIntoView)
     } else {
       onClose()
     }
@@ -488,7 +514,7 @@ function LineEditor({ draftKind, row, defaultSection, suggestions, onSave, onClo
 
   return (
     <li className="fhqt-edit">
-      <form aria-label={title} className="fhqt-form" noValidate onKeyDown={onKeyDown} onSubmit={(e) => { e.preventDefault(); void submit(false) }}>
+      <form ref={formRef} aria-label={title} className="fhqt-form" noValidate onKeyDown={onKeyDown} onSubmit={(e) => { e.preventDefault(); void submit(false) }}>
         <h3 className="fhqt-form__title">{title}</h3>
         {line.restored && <DraftRestored onDiscard={line.discard} />}
         <div className="fhqt-form__suggest">
@@ -511,7 +537,12 @@ function LineEditor({ draftKind, row, defaultSection, suggestions, onSave, onClo
                     type="button"
                     className="fhqt-suggest__item"
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => { applySuggestion(setDraft, s); setDescFocused(false) }}
+                    onClick={() => {
+                      applySuggestion(setDraft, s)
+                      setDescFocused(false)
+                      // The description is done: the quantity is next, ready to type over.
+                      qtyRef.current?.focus()
+                    }}
                   >
                     <span className="fhqt-suggest__name">{s.description}</span>
                     <span className="fhqt-suggest__rate">
@@ -526,6 +557,7 @@ function LineEditor({ draftKind, row, defaultSection, suggestions, onSave, onClo
 
         <div className="fhqt-form__pair">
           <Field
+            ref={qtyRef}
             label="Quantity"
             type="number"
             inputMode="decimal"
@@ -541,6 +573,7 @@ function LineEditor({ draftKind, row, defaultSection, suggestions, onSave, onClo
             value={draft.unit}
             placeholder="sq ft, hr, ea"
             autoComplete="off"
+            {...selectOnFocus}
             onChange={(e) => change('unit', e.target.value)}
           />
         </div>
@@ -570,67 +603,88 @@ function LineEditor({ draftKind, row, defaultSection, suggestions, onSave, onClo
           />
         </div>
 
-        <div className="fhqt-kind">
-          <span className="fhqt-kind__label" id="fhqt-kind-label">Where it counts</span>
-          <div className="fhqt-seg" role="radiogroup" aria-labelledby="fhqt-kind-label">
-            {KINDS.map((k) => (
-              <button
-                key={k.id}
-                type="button"
-                role="radio"
-                aria-checked={kind === k.id}
-                className={cx('fhqt-seg__option', kind === k.id && 'is-on')}
-                onClick={() => change('kind', k.id)}
-              >
-                {k.label}
-              </button>
-            ))}
-          </div>
-          <p className="fhqt-kind__help">
-            Lines in the total make up the price. Optional and not included lines show on the proposal and never add up.
-          </p>
+        <div className="fhqt-form__actions">
+          {adding ? (
+            <>
+              <Button variant="secondary" block loading={saving} onClick={() => void submit(true)}>
+                Add and start another
+              </Button>
+              <Button type="submit" variant="quiet" block disabled={saving}>Add line</Button>
+            </>
+          ) : (
+            <Button type="submit" variant="secondary" block loading={saving}>Save changes</Button>
+          )}
         </div>
 
-        <Field
-          label="Section"
-          value={draft.section}
-          placeholder="Labor, Materials, Subs"
-          autoComplete="off"
-          list="fhqt-section-suggestions"
-          onChange={(e) => change('section', e.target.value)}
-        />
-        <datalist id="fhqt-section-suggestions">
-          {SECTION_SUGGESTIONS.map((s) => <option key={s} value={s} />)}
-        </datalist>
+        <div className="fhqt-more">
+          <button
+            type="button"
+            className="fhqt-more__toggle"
+            aria-expanded={more}
+            aria-controls={moreId}
+            onClick={() => setMore((open) => !open)}
+          >
+            <span className="fhqt-more__body">
+              <span className="fhqt-more__title">Where it counts, section and notes</span>
+              <span className="fhqt-more__sub">{moreSummary}</span>
+            </span>
+            <Icon icon={ChevronDown} size={18} className={cx('fhqt-more__chevron', more && 'is-open')} />
+          </button>
+          {more && (
+            <div className="fhqt-more__panel" id={moreId}>
+              <div className="fhqt-kind">
+                <span className="fhqt-kind__label" id="fhqt-kind-label">Where it counts</span>
+                <div className="fhqt-seg" role="radiogroup" aria-labelledby="fhqt-kind-label">
+                  {KINDS.map((k) => (
+                    <button
+                      key={k.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={kind === k.id}
+                      className={cx('fhqt-seg__option', kind === k.id && 'is-on')}
+                      onClick={() => change('kind', k.id)}
+                    >
+                      {k.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="fhqt-kind__help">
+                  Lines in the total make up the price. Optional and not included lines show on the proposal and never add up.
+                </p>
+              </div>
 
-        <Field
-          label="Notes"
-          value={draft.notes}
-          placeholder="Such as broom finish"
-          autoComplete="off"
-          onChange={(e) => change('notes', e.target.value)}
-        />
+              <Field
+                label="Section"
+                value={draft.section}
+                placeholder="Labor, Materials, Subs"
+                autoComplete="off"
+                list="fhqt-section-suggestions"
+                onChange={(e) => change('section', e.target.value)}
+              />
+              <datalist id="fhqt-section-suggestions">
+                {SECTION_SUGGESTIONS.map((s) => <option key={s} value={s} />)}
+              </datalist>
+
+              <Field
+                label="Notes"
+                value={draft.notes}
+                placeholder="Such as broom finish"
+                autoComplete="off"
+                onChange={(e) => change('notes', e.target.value)}
+              />
+            </div>
+          )}
+        </div>
 
         <div className="fhqt-form__actions">
-          <Button type="submit" variant="secondary" block loading={saving}>
-            {adding ? 'Add line' : 'Save changes'}
-          </Button>
-          {adding ? (
-            <Button variant="quiet" block disabled={saving} onClick={() => void submit(true)}>
-              Add and start another
-            </Button>
-          ) : (
-            <>
-              {onMove && (
-                <div className="fhqt-form__pair">
-                  <Button variant="quiet" block disabled={!canMoveUp} onClick={() => onMove(-1)}>Move up</Button>
-                  <Button variant="quiet" block disabled={!canMoveDown} onClick={() => onMove(1)}>Move down</Button>
-                </div>
-              )}
-              {onDelete && (
-                <Button variant="destructive" block onClick={tapDelete}>{deleteArmed ? 'Tap again to delete line' : 'Delete line'}</Button>
-              )}
-            </>
+          {!adding && onMove && (
+            <div className="fhqt-form__pair">
+              <Button variant="quiet" block disabled={!canMoveUp} onClick={() => onMove(-1)}>Move up</Button>
+              <Button variant="quiet" block disabled={!canMoveDown} onClick={() => onMove(1)}>Move down</Button>
+            </div>
+          )}
+          {!adding && onDelete && (
+            <Button variant="destructive" block onClick={tapDelete}>{deleteArmed ? 'Tap again to delete line' : 'Delete line'}</Button>
           )}
           <Button variant="quiet" block onClick={onClose}>Cancel</Button>
         </div>

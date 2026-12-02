@@ -1278,6 +1278,8 @@ test.describe('Quote lines', () => {
     failing.on = true
     await lines(page).getByRole('button', { name: /Pump truck/ }).click()
     const editor = page.getByRole('form', { name: 'Edit line' })
+    // Notes waits behind one row in the line editor (flows-sales-6).
+    await editor.getByRole('button', { name: /Where it counts, section and notes/ }).click()
     await editor.getByLabel('Notes').fill('Half day minimum')
     await editor.getByRole('button', { name: 'Save changes' }).click()
     await expect(page.getByText("Couldn't refresh the lines")).toBeVisible({ timeout: 15_000 })

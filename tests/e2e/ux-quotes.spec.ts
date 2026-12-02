@@ -732,7 +732,81 @@ test.describe('flows-sales-15: Quote this does not stop at a form that is alread
 /* Part 2: lines, the list and reuse.                                  */
 /* ------------------------------------------------------------------ */
 
+const dockTop = (page: Page) => page.getByRole('navigation', { name: 'Primary' }).evaluate((el) => el.getBoundingClientRect().top)
 const addForm = (page: Page) => page.getByRole('form', { name: 'Add a line' })
+
+test.describe('flows-sales-6: a line is description, quantity, unit and rate, then Add', () => {
+  test('Add and start another is on the first screen, above the optional blocks', async ({ context, page }, info) => {
+    await phone(page, info)
+    await world(context, { fh_quotes: [quote()], fh_clients: [client()], fh_quote_items: ITEMS })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    await page.getByRole('button', { name: 'Add a line', exact: true }).click()
+    const form = addForm(page)
+    await expect(form.getByLabel('Description')).toBeFocused()
+    await page.waitForTimeout(400)
+
+    // Both Add buttons sit above the dock with nothing scrolled by hand.
+    const bottom = await dockTop(page)
+    for (const name of ['Add and start another', 'Add line']) {
+      const box = (await form.getByRole('button', { name, exact: true }).boundingBox())!
+      expect(box.y, `${name} below the header`).toBeGreaterThan(56)
+      expect(box.y + box.height, `${name} above the dock`).toBeLessThanOrEqual(bottom)
+    }
+    // Where it counts, Section and Notes wait behind one row that opens in place.
+    await expect(form.getByRole('radiogroup')).toHaveCount(0)
+    await expect(form.getByLabel('Section')).toHaveCount(0)
+    await expect(form.getByLabel('Notes')).toHaveCount(0)
+    const more = form.getByRole('button', { name: /Where it counts, section and notes/ })
+    await expect(more).toHaveAttribute('aria-expanded', 'false')
+    // The needed fields come first, then the two Add buttons, then the rest
+    // (the saved lines offered under Description aside).
+    const order = await form.evaluate((el) => [...el.querySelectorAll('input, button:not(.fhqt-suggest__item)')].map((n) => (n as HTMLInputElement).labels?.[0]?.textContent || n.textContent?.trim() || ''))
+    expect(order.slice(0, 7)).toEqual(['Description', 'Quantity', 'Unit', 'Rate', 'Amount', 'Add and start another', 'Add line'])
+    await more.click()
+    await expect(more).toHaveAttribute('aria-expanded', 'true')
+    await expect(form.getByRole('radio', { name: 'Optional' })).toBeVisible()
+    await expect(form.getByLabel('Section')).toBeVisible()
+    await expect(form.getByLabel('Notes')).toBeVisible()
+  })
+
+  test('Add and start another keeps the unit, as it keeps the section', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, { fh_quotes: [quote()], fh_clients: [client()], fh_quote_items: ITEMS })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    await page.getByRole('button', { name: 'Add a line', exact: true }).click()
+    const form = addForm(page)
+    await form.getByLabel('Description').fill('Remove old driveway')
+    await form.getByLabel('Quantity').fill('900')
+    await form.getByLabel('Unit').fill('sq ft')
+    await form.getByLabel('Rate').fill('2.5')
+    await form.getByRole('button', { name: 'Add and start another', exact: true }).click()
+    await expect.poll(() => writesTo(w, 'fh_quote_items', 'POST').length).toBe(1)
+    await expect(form.getByLabel('Description')).toHaveValue('')
+    await expect(form.getByLabel('Description')).toBeFocused()
+    await expect(form.getByLabel('Unit')).toHaveValue('sq ft')
+    // The row says what the next line carries.
+    await expect(form.getByRole('button', { name: /Where it counts, section and notes/ })).toContainText('In the total')
+  })
+
+  test('picking a saved line moves on to Quantity, ready to type over', async ({ context, page }, info) => {
+    await phone(page, info)
+    await world(context, { fh_quotes: [quote()], fh_clients: [client()], fh_quote_items: ITEMS })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    await page.getByRole('button', { name: 'Add a line', exact: true }).click()
+    const form = addForm(page)
+    await form.getByLabel('Description').pressSequentially('Exc')
+    await page.getByRole('list', { name: /Suggestions/ }).getByRole('button', { name: /Excavate and grade/ }).click()
+    const qty = form.getByLabel('Quantity')
+    await expect(qty).toBeFocused()
+    await page.keyboard.type('900')
+    await expect(qty).toHaveValue('900')
+    await expect(form.getByLabel('Unit')).toHaveValue('sq ft')
+    await expect(form.getByLabel('Amount')).toHaveValue('1800')
+  })
+})
 
 test.describe('forms-3: typing in a number that starts filled replaces it', () => {
   test('Quantity 12 at Rate 850 reads 12, 850 and 10200', async ({ context, page }) => {
@@ -762,4 +836,3 @@ test.describe('forms-3: typing in a number that starts filled replaces it', () =
     await expect(rate).toHaveValue('900')
   })
 })
-
