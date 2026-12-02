@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 
+// What the gate reads: the member's role and whether agents are on for the company (useAgentsOn).
+const gate = vi.hoisted(() => ({ isOwnerOrAdmin: false, agentsOn: undefined as boolean | undefined }))
 vi.mock('../../lib/supabase.ts', () => ({ supabase: {} }))
-vi.mock('../../contexts/MembershipContext.tsx', () => ({ useMembership: () => ({ orgId: null, isOwnerOrAdmin: false }) }))
+vi.mock('../../contexts/MembershipContext.tsx', () => ({ useMembership: () => ({ orgId: null, isOwnerOrAdmin: gate.isOwnerOrAdmin }) }))
+vi.mock('../../lib/waiting.ts', () => ({ useAgentsOn: () => gate.agentsOn }))
 
-import { GoogleCalendarCard, type GoogleCalendarCardProps } from './GoogleCalendarConnect.tsx'
+import { CalendarSettingsGate, GoogleCalendarCard, type GoogleCalendarCardProps } from './GoogleCalendarConnect.tsx'
 import { calendarConnectionFromRow, calendarReturnNotice, lastSyncedLabel } from '../../lib/googleCalendar.ts'
 
 // The words a person reads on the card, without markup.
@@ -128,5 +131,27 @@ describe('calendarConnectionFromRow', () => {
     expect(calendarReturnNotice('denied')).toMatchObject({ tone: 'error' })
     expect(calendarReturnNotice('something')).toBeNull()
     expect(calendarReturnNotice(null)).toBeNull()
+  })
+})
+
+// Shyld and every other company see Settings as before: the calendar card
+// shows only where the agents are on (engine on and an owner alert phone,
+// useAgentsOn), and only to an owner or admin.
+describe('the Settings calendar gate', () => {
+  const shown = (isOwnerOrAdmin: boolean, agentsOn: boolean | undefined) => {
+    gate.isOwnerOrAdmin = isOwnerOrAdmin
+    gate.agentsOn = agentsOn
+    return renderToStaticMarkup(<CalendarSettingsGate><span>calendar card</span></CalendarSettingsGate>).includes('calendar card')
+  }
+
+  it('shows the card to an owner or admin where the agents are on', () => {
+    expect(shown(true, true)).toBe(true)
+  })
+
+  it('hides it where the agents are off or still loading, and from everyone else', () => {
+    expect(shown(true, false)).toBe(false)
+    expect(shown(true, undefined)).toBe(false)
+    expect(shown(false, true)).toBe(false)
+    expect(shown(false, false)).toBe(false)
   })
 })

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { CalendarDays } from 'lucide-react'
 import Button from '../fh/Button.tsx'
@@ -8,6 +8,7 @@ import Skeleton from '../fh/Skeleton.tsx'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
 import { plainError } from '../../lib/serviceErrors.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
+import { useAgentsOn } from '../../lib/waiting.ts'
 import {
   calendarReturnNotice,
   disconnectCalendar,
@@ -137,6 +138,19 @@ export function GoogleCalendarCard({
       )}
     </div>
   )
+}
+
+/**
+ * The calendar card's place in Settings: only where the agents are on for
+ * the company (useAgentsOn: engine on and an owner alert phone, the rule the
+ * Waits for you screen uses) and only for an owner or admin, so Shyld and
+ * every other company see Settings as before. Nothing while it loads.
+ */
+export function CalendarSettingsGate({ children }: { children: ReactNode }) {
+  const { isOwnerOrAdmin } = useMembership()
+  const agentsOn = useAgentsOn()
+  if (!isOwnerOrAdmin || agentsOn !== true) return null
+  return <>{children}</>
 }
 
 export default function GoogleCalendarConnect() {
