@@ -64,6 +64,7 @@ type PublicDocState = {
 }
 
 const READ_FAILED = 'We could not load this document just now. Please try again.'
+const LINK_GONE = 'This link is no longer available.'
 
 // How wide a card under a document is: the letter's width under a quote
 // (customer-page.css sets --pd-width there), 760 px under the narrower
@@ -204,7 +205,11 @@ export default function PublicDoc() {
         const isRefusal = res.status === 404 || res.status === 410
         const company = body?.company
         keepOrFail(
-          isRefusal ? (body?.message || 'This link is no longer available.') : (body?.message || READ_FAILED),
+          // The server says a link the sender turned off was "revoked"; the
+          // customer reads plain words for it.
+          isRefusal
+            ? (body?.error === 'revoked' ? LINK_GONE : (body?.message || LINK_GONE))
+            : (body?.message || READ_FAILED),
           {
             retry: !isRefusal,
             refusal: !isRefusal ? null : body?.error === 'expired' ? 'expired' : 'gone',

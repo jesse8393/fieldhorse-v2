@@ -820,6 +820,20 @@ test('a wrong or removed link says to ask the sender for a new one (nav-copy-m5)
   expect(await page.title()).not.toMatch(/fieldhorse/i)
 })
 
+test('a link the sender turned off reads as no longer available, in plain words (nav-copy-m5)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  const spies = await mockPortal(context, proposalPayload())
+  // The server's own words for this are "revoked by the sender".
+  spies.setFailure({ status: 404, body: { ok: false, error: 'revoked', message: 'This link has been revoked by the sender.', company: { name: 'Oak and Stone Builders', phone: '615 555 0100' } } })
+  await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
+
+  await expect(page.getByRole('heading', { level: 1, name: 'This link is no longer available.' })).toBeVisible()
+  await expect(page.getByText('Ask Oak and Stone Builders for a new one.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Call Oak and Stone Builders' })).toHaveAttribute('href', 'tel:6155550100')
+  await expect(page.getByText(/revoke/i)).toHaveCount(0)
+  await expect.poll(() => page.title()).toBe('Link not available')
+})
+
 /* ---- Part 2: the invoice, the statement, the change order and a copy to keep ---- */
 
 const COMPANY = {

@@ -52,7 +52,7 @@ function unreachableText(companyName: string, retry: string, nothingYet: string)
 function approveErrorText(error: unknown, message: unknown, docLabel: string, companyName: string, fallback: string): string {
   if (error === 'already_approved') return `This ${docLabel} has already been approved, thank you.`
   if (error === 'expired') return 'This link has expired. Please ask the contractor for a fresh one.'
-  if (error === 'revoked') return 'This link has been revoked.'
+  if (error === 'revoked') return 'This link is no longer available.'
   if (error === 'quote_expired') return `This quote has expired. Ask ${companyName || 'the contractor'} for an updated one.`
   if (error === 'empty_proposal') return 'This proposal is empty, please contact the sender.'
   if (error === 'gone') return `This ${docLabel} is no longer open for approval.`
@@ -280,7 +280,7 @@ export default function ApproveProposalBar({
         const friendly =
           body?.error === 'already_approved' ? `This ${docLabel} has already been approved.`
           : body?.error === 'expired' ? 'This link has expired. Please ask the contractor for a fresh one.'
-          : body?.error === 'revoked' ? 'This link has been revoked.'
+          : body?.error === 'revoked' ? 'This link is no longer available.'
           : body?.error === 'gone' ? (isCO ? 'This change order is no longer open.' : 'This proposal is no longer open for changes.')
           : body?.error === 'rate_limited' ? 'Too many requests. Please wait a minute and try again.'
           : body?.message || 'We could not send your request. Please try again.'

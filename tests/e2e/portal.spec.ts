@@ -906,7 +906,7 @@ test('a 410 from the approve endpoint shows the reason and keeps the page', asyn
   spies.setApproveReply({ status: 410, body: { ok: false, error: 'revoked' }, after: 'down' })
   await page.getByRole('button', { name: 'Approve this quote' }).click()
 
-  await expect(page.getByRole('alert')).toHaveText('This link has been revoked.')
+  await expect(page.getByRole('alert')).toHaveText('This link is no longer available.')
   expect(spies.approve).toHaveLength(1)
   // The quote stays on the page; no error card replaces it.
   await expect(page.getByRole('heading', { level: 1, name: 'Hi Marco, your quote is ready.' })).toBeVisible()
@@ -976,7 +976,7 @@ test('a link revoked, expired or removed while the page is open says why when Ap
   // and what the customer reads: the same words the approve endpoint's
   // answer gets, never a retry that cannot work.
   const refusals: Array<[Record<string, unknown>, string]> = [
-    [{ ok: false, error: 'revoked', message: 'This link has been revoked by the sender.' }, 'This link has been revoked.'],
+    [{ ok: false, error: 'revoked', message: 'This link has been revoked by the sender.' }, 'This link is no longer available.'],
     [{ ok: false, error: 'expired', message: 'This link has expired.' }, 'This link has expired. Please ask the contractor for a fresh one.'],
     [{ ok: false, error: 'gone', message: 'This document is no longer available.' }, 'This proposal is no longer open for approval.'],
     [{ ok: false, error: 'not_found', message: 'This link is no longer available.' }, 'This link is no longer available.']
@@ -1173,7 +1173,7 @@ test('a question sent after the link was revoked says so and leaves no Ask butto
 
   await expect.poll(() => spies.requestChanges.length).toBe(1)
   await expect.poll(() => spies.reads).toBeGreaterThan(reads)
-  await expect(page.getByRole('alert')).toHaveText('This link has been revoked.')
+  await expect(page.getByRole('alert')).toHaveText('This link is no longer available.')
   await expect(page.getByRole('button', { name: 'Send request' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Ask about this/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /question first/ })).toHaveCount(0)
@@ -1822,7 +1822,7 @@ test('a revoked link names the contractor and offers to call them', async ({ pag
   const spies = await mockPortal(context, proposalPayload())
   spies.setLinkFailure({ status: 404, body: { ok: false, error: 'revoked', message: 'This link has been revoked by the sender.', company: { name: 'Parker Construction', phone: '615 555 0100' } } })
   await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
-  await expect(page.getByText('This link has been revoked by the sender.')).toBeVisible()
+  await expect(page.getByText('This link is no longer available.')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Call Parker Construction' })).toHaveAttribute('href', 'tel:6155550100')
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
 })
