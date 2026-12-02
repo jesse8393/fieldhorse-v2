@@ -3,7 +3,7 @@ import { Clock, Play, Square, AlertTriangle } from 'lucide-react'
 import { supabase } from '../lib/supabase.ts'
 import { todayYmd } from '../lib/dates.ts'
 import { recalcCost } from '../lib/stages.ts'
-import { ALREADY_CLOCKED_OUT, fetchMyDefaultRate, getActivePunchForContact, punchIn as dbPunchIn, punchOut as dbPunchOut } from '../lib/timePunches.ts'
+import { ALREADY_CLOCKED_OUT, fetchMyDefaultRate, getActivePunchForContact, publishActivePunch, punchIn as dbPunchIn, punchOut as dbPunchOut } from '../lib/timePunches.ts'
 import { laborBooksAsExpense } from '../lib/labor.ts'
 import { toastSuccess, toastError } from '../lib/toast.ts'
 import { hapticTap, hapticSuccess } from '../lib/haptics.ts'
@@ -112,6 +112,8 @@ export default function TimeClockCard({ contact, userId, onLogged }: any) {
       const active = await getActivePunchForContact(userId, contact.id)
       if (cancelled) return
       if (active) {
+        // The header's On the clock reads the same shift (flows-ops-m6).
+        publishActivePunch(userId, active)
         setPunchId(active.id)
         const ms = new Date(active.punch_in_at).getTime()
         if (Number.isFinite(ms)) {
@@ -206,7 +208,7 @@ export default function TimeClockCard({ contact, userId, onLogged }: any) {
             // operator's job cost stays accurate. A shift already clocked
             // out elsewhere still books this meter, as before; the message
             // says it had ended.
-            if (punchErr?.message === ALREADY_CLOCKED_OUT) endedElsewhere = true
+            if (punchErr?.message === ALREADY_CLOCKED_OUT) { endedElsewhere = true; publishActivePunch(userId, null) }
             else console.warn('[TimeClockCard] punch close failed', punchErr)
           }
         }
@@ -243,6 +245,7 @@ export default function TimeClockCard({ contact, userId, onLogged }: any) {
           if (punchErr?.message !== ALREADY_CLOCKED_OUT) throw punchErr
           // It ended elsewhere: its time stays as it was, and this meter
           // stops instead of failing on every Log time.
+          publishActivePunch(userId, null)
           writeActiveStart(contact.id, null)
           setStart(null)
           setPunchId(null)

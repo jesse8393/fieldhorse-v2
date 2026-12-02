@@ -45,6 +45,35 @@ export function rememberActive(id: string | null) {
   } catch {}
 }
 
+// ── The running shift, for the screens that show it (flows-ops-m6) ──
+//
+// Every read of the signed in person's active punch, and every clock in
+// and out, says here what the running shift now is, so the header can show
+// it on every screen without a read of its own after each change.
+
+/** What is known of one person's running shift, and when it was learned. */
+export type KnownActivePunch = { punch: TimePunch | null; at: number }
+
+const knownActive = new Map<string, KnownActivePunch>()
+const activeListeners = new Set<() => void>()
+
+/** Says what the person's running shift now is: a punch, or none. */
+export function publishActivePunch(userId: string, punch: TimePunch | null) {
+  knownActive.set(userId, { punch, at: Date.now() })
+  activeListeners.forEach((listener) => { try { listener() } catch { /* the listener's own */ } })
+}
+
+/** The person's running shift as last learned, or undefined when nothing is known yet. */
+export function knownActivePunch(userId: string): KnownActivePunch | undefined {
+  return knownActive.get(userId)
+}
+
+/** Called after each change to what is known; returns the unsubscribe. */
+export function subscribeActivePunch(listener: () => void): () => void {
+  activeListeners.add(listener)
+  return () => { activeListeners.delete(listener) }
+}
+
 /** Best-effort geolocation. Resolves with nulls if the browser
  *  refuses or geolocation isn't available, never rejects. */
 async function tryGeolocate(): Promise<{ lat: number | null; lon: number | null; acc: number | null }> {
@@ -95,6 +124,7 @@ export async function getActivePunch(userId: string, options: PunchReadOptions =
     return null
   }
   if (data) rememberActive(data.id)
+  publishActivePunch(userId, (data as TimePunch | null) ?? null)
   return (data as TimePunch | null) ?? null
 }
 
@@ -159,6 +189,7 @@ export async function punchIn(opts: {
     .single()
   if (error) throw error
   rememberActive((data as TimePunch).id)
+  publishActivePunch(opts.userId, data as TimePunch)
   return data as TimePunch
 }
 
@@ -206,6 +237,7 @@ export async function punchOut(opts: {
   if (error) throw error
   rememberActive(null)
   if (!data) throw new Error(ALREADY_CLOCKED_OUT)
+  publishActivePunch((data as TimePunch).user_id, null)
   return data as TimePunch
 }
 

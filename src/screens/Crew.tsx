@@ -30,7 +30,7 @@ import { useAuth } from '../contexts/AuthContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import { supabase } from '../lib/supabase.ts'
 import {
-  getActivePunch, listMyRecentPunches, workedMinutes, fetchMyDefaultRate, ALREADY_CLOCKED_OUT,
+  getActivePunch, listMyRecentPunches, workedMinutes, fetchMyDefaultRate, publishActivePunch, ALREADY_CLOCKED_OUT,
   type TimePunch,
 } from '../lib/timePunches.ts'
 import { clockIn, clockOut, noSignal, queuedIds, queuedPunchWrites, reopenPunch, withQueuedPunches } from '../lib/punchQueue.ts'
@@ -188,7 +188,10 @@ export default function Crew() {
     if (active.status === 'fulfilled') {
       const entries = waiting.status === 'fulfilled' ? waiting.value : []
       const known = recent.status === 'fulfilled' ? recent.value : []
-      setActivePunch(withQueuedPunches(active.value, known, entries))
+      const running = withQueuedPunches(active.value, known, entries)
+      setActivePunch(running)
+      // The header shows the same running shift, a queued one included.
+      publishActivePunch(user.id, running)
       setQueued(queuedIds(entries))
       setPunchStale(false)
     } else {
@@ -331,6 +334,7 @@ export default function Crew() {
         // It ended elsewhere, or on an older screen: its time stays as it
         // was, the card lets go of it, and the page reads the clock again.
         setActivePunch(null)
+        publishActivePunch(user.id, null)
         toastError('Already clocked out', 'This shift had already ended. Its time stays as it was.')
         await load()
       } else {

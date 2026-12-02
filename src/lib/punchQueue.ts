@@ -12,7 +12,7 @@
 
 import { isNetworkError, pendingWritesFor, resilientInsert, resilientUpdate, type OutboxEntry } from './outbox.ts'
 import { createUuid } from './uuid.ts'
-import { punchIn, punchOut, rememberActive, type TimePunch } from './timePunches.ts'
+import { publishActivePunch, punchIn, punchOut, rememberActive, type TimePunch } from './timePunches.ts'
 
 const TABLE = 'fh_time_punches'
 
@@ -113,7 +113,9 @@ export async function clockIn(opts: { userId: string; contactId?: string | null;
   const result = await resilientInsert(TABLE, row, { userId: opts.userId })
   if (result.error) throw result.error
   rememberActive(result.id)
-  return { punch: localPunch({ ...row, id: result.id, org_id: opts.orgId ?? null }), queued: result.queued }
+  const punch = localPunch({ ...row, id: result.id, org_id: opts.orgId ?? null })
+  publishActivePunch(opts.userId, punch)
+  return { punch, queued: result.queued }
 }
 
 /**
@@ -143,6 +145,7 @@ export async function clockOut(opts: { punch: TimePunch; hourlyRate?: number | n
   const result = await resilientUpdate(TABLE, { id: punch.id }, patch, { userId: punch.user_id })
   if (result.error) throw result.error
   rememberActive(null)
+  publishActivePunch(punch.user_id, null)
   return { punch: { ...punch, ...patch } as TimePunch, queued: result.queued }
 }
 
@@ -157,5 +160,7 @@ export async function reopenPunch(punch: TimePunch): Promise<ClockResult> {
   const result = await resilientUpdate(TABLE, { id: punch.id }, patch, { userId: punch.user_id })
   if (result.error) throw result.error
   rememberActive(punch.id)
-  return { punch: { ...punch, ...patch }, queued: result.queued }
+  const back = { ...punch, ...patch }
+  publishActivePunch(punch.user_id, back)
+  return { punch: back, queued: result.queued }
 }

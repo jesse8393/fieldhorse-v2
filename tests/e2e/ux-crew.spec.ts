@@ -950,3 +950,62 @@ test.describe('a11y-3: the Clock in to picker has an edge you can see', () => {
     })
   }
 })
+
+// flows-ops-m6: once clocked in, nothing outside the crew home said so,
+// so a forgotten clock out went unnoticed.
+test.describe('flows-ops-m6: the running shift shows on every screen', () => {
+  const chip = (page: Page) => page.getByRole('link', { name: /^On the clock/ })
+
+  test('the header says On the clock with the time, opens the clock, and goes after Clock out', async ({ context, page }, testInfo) => {
+    if (isPhone(testInfo.project.name)) await page.setViewportSize({ width: 390, height: 844 })
+    await crewSignIn(context, page, crewDay(9, 9))
+    await livePunches(context, [punchRow({ id: 'tp-open', contact_id: 'c-avery', punch_in_at: crewDay(6, 55) })])
+    const width = page.viewportSize()!.width
+    for (const path of ['/jobs', '/schedule', '/jobs/c-avery', '/capture']) {
+      await page.goto(path)
+      await expect(chip(page), path).toBeVisible({ timeout: 20_000 })
+      await expect(chip(page)).toContainText('2:14')
+      await expect(chip(page)).toHaveAttribute('aria-label', 'On the clock for 2 hours 14 minutes. Open your clock.')
+      const box = (await chip(page).boundingBox())!
+      expect(box.height, `${path}: tall enough to tap`).toBeGreaterThanOrEqual(44)
+      expect(box.x + box.width, `${path}: on screen`).toBeLessThanOrEqual(width)
+    }
+    await chip(page).click()
+    await expect(page).toHaveURL(/\/crew$/)
+    // The crew home has the clock itself; the header does not repeat it.
+    await expect(page.getByRole('button', { name: 'Clock out', exact: true })).toBeEnabled()
+    await expect(chip(page)).toHaveCount(0)
+    await page.getByRole('button', { name: 'Clock out', exact: true }).click()
+    await expect(page.getByRole('group', { name: 'Your clock' })).toContainText('Clocked out at 9:09 am')
+
+    await page.goto('/jobs')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await page.waitForTimeout(500)
+    await expect(chip(page)).toHaveCount(0)
+  })
+
+  test('with no shift running the header is as it was', async ({ context, page }) => {
+    await crewSignIn(context, page, crewDay(9, 9))
+    await livePunches(context, [])
+    await page.goto('/jobs')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await page.waitForTimeout(1000)
+    await expect(chip(page)).toHaveCount(0)
+  })
+
+  test('the header still fits at 320 wide for an owner on the clock', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'the phone layout')
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.clock.setFixedTime(new Date(crewDay(9, 9)))
+    await signIn(context)
+    await livePunches(context, [punchRow({ id: 'tp-open', contact_id: 'c-job1', punch_in_at: crewDay(6, 55) })])
+    await page.goto('/jobs')
+    await expect(chip(page)).toBeVisible({ timeout: 20_000 })
+    await nothingRunsOffTheSide(page, 'header with the running shift at 320')
+    const boxes = await page.locator('.fh-app-header :is(a, button)').evaluateAll((els) => els.filter((e) => (e as HTMLElement).offsetParent).map((e) => { const r = e.getBoundingClientRect(); return { name: e.getAttribute('aria-label') || '', left: r.left, right: r.right } }))
+    const sorted = boxes.sort((a, b) => a.left - b.left)
+    for (let i = 1; i < sorted.length; i += 1) {
+      expect(sorted[i].left, `${sorted[i].name} does not overlap ${sorted[i - 1].name}`).toBeGreaterThanOrEqual(sorted[i - 1].right - 0.5)
+    }
+  })
+})

@@ -7,6 +7,7 @@ import { headerFullName, headerName, profileCompanyIsWorkspace } from '../lib/he
 import Icon from './fh/Icon.tsx'
 import Monogram from './fh/Monogram.tsx'
 import NotificationsBell from './NotificationsBell.tsx'
+import OnTheClock from './OnTheClock.tsx'
 import { TODAY, SCHEDULE, JOBS, MONEY, INBOX, isActive } from '../lib/navItems.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
 import { useEngineEnabled } from '../lib/inbox.ts'
@@ -65,6 +66,7 @@ export default function AppHeader() {
         </button>
       )}
       <div className="fhs-header__actions">
+        <OnTheClock />
         {canSee('/capture') && (
           <button type="button" className="fh-glass-capture" aria-label={`Capture (${captureKeys.spoken})`} aria-keyshortcuts={captureKeys.combo} onClick={() => openCapture()} title={`Capture a note, photo, or update (${captureKeys.keys})`}>
             <Icon icon={Mic} size={18} /><span>Capture</span>
