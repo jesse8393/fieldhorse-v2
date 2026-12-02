@@ -70,3 +70,20 @@ test('recording your own payment sends you no notification (owner call 11)', asy
   await page.waitForLoadState('networkidle')
   expect(posts).not.toContain('fh_notifications')
 })
+
+// The review of call 10: with the ring gone, the next action card sat in
+// the first of two columns on a tablet, beside an empty 40 percent hole.
+test('with no score, the next action card takes the whole row on a tablet (owner call 10)', async ({ context, page }, testInfo) => {
+  test.skip(!isPhone(testInfo.project.name), 'Phone and tablet job page')
+  await page.setViewportSize({ width: 820, height: 1180 })
+  await signIn(context)
+  await openJobMore(page, '/jobs/c-job1')
+  const grid = page.locator('#fhj-more-body .v3-overview-grid')
+  await expect(grid).toBeVisible()
+  const widths = await grid.evaluate((el) => ({
+    grid: el.getBoundingClientRect().width,
+    children: Array.from(el.children).map((c) => c.getBoundingClientRect().width)
+  }))
+  expect(widths.children).toHaveLength(1)
+  expect(widths.children[0]).toBeGreaterThan(widths.grid - 1)
+})

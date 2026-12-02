@@ -438,6 +438,11 @@ export default function OverviewTab({
           grid-template-columns: 1.5fr 1fr;
           align-items: start;
         }
+        /* A card alone (no score until a job has milestones, owner call
+           10) takes the whole row instead of sitting beside a hole. */
+        .v3-overview-grid > :only-child {
+          grid-column: 1 / -1;
+        }
       }
     `}</style>
   )
