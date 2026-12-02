@@ -502,13 +502,18 @@ function LineEditor({ draftKind, row, defaultSection, defaultUnit, suggestions, 
     }
   }
 
-  // Enter in a single line field saves, like the desktop card.
+  // Return moves on to the next field, as the keyboard's Next key says,
+  // so a line is never added half typed (flows-sales-9). Only the last
+  // field, or the button, adds the line.
   function onKeyDown(e: KeyboardEvent<HTMLFormElement>) {
     if (e.key === 'Escape') { e.preventDefault(); onClose(); return }
-    if (e.key !== 'Enter' || e.defaultPrevented) return
-    if ((e.target as HTMLElement).tagName !== 'INPUT') return
-    if (matches.length > 0) return
+    if (e.key !== 'Enter' || e.defaultPrevented || e.nativeEvent.isComposing) return
+    const field = e.target as HTMLElement
+    if (field.tagName !== 'INPUT') return
     e.preventDefault()
+    const fields = [...e.currentTarget.querySelectorAll<HTMLInputElement>('input:not([type="hidden"]):not(:disabled)')]
+    const next = fields[fields.indexOf(field as HTMLInputElement) + 1]
+    if (next) { next.focus(); return }
     void submit(false)
   }
 
@@ -525,6 +530,7 @@ function LineEditor({ draftKind, row, defaultSection, defaultUnit, suggestions, 
             error={errors.description}
             placeholder="What is this line for?"
             autoComplete="off"
+            enterKeyHint="next"
             onChange={(e) => change('description', e.target.value)}
             onFocus={() => setDescFocused(true)}
             onBlur={() => window.setTimeout(() => setDescFocused(false), 180)}
@@ -559,6 +565,7 @@ function LineEditor({ draftKind, row, defaultSection, defaultUnit, suggestions, 
           <Field
             ref={qtyRef}
             label="Quantity"
+            enterKeyHint="next"
             type="number"
             inputMode="decimal"
             min="0"
@@ -570,6 +577,7 @@ function LineEditor({ draftKind, row, defaultSection, defaultUnit, suggestions, 
           />
           <Field
             label="Unit"
+            enterKeyHint="next"
             value={draft.unit}
             placeholder="sq ft, hr, ea"
             autoComplete="off"
@@ -581,6 +589,7 @@ function LineEditor({ draftKind, row, defaultSection, defaultUnit, suggestions, 
         <div className="fhqt-form__pair">
           <Field
             label="Rate"
+            enterKeyHint="next"
             type="number"
             inputMode="decimal"
             min="0"
@@ -592,6 +601,7 @@ function LineEditor({ draftKind, row, defaultSection, defaultUnit, suggestions, 
           />
           <Field
             label="Amount"
+            enterKeyHint={more ? 'next' : 'done'}
             type="number"
             inputMode="decimal"
             min="0"
@@ -655,6 +665,7 @@ function LineEditor({ draftKind, row, defaultSection, defaultUnit, suggestions, 
 
               <Field
                 label="Section"
+                enterKeyHint="next"
                 value={draft.section}
                 placeholder="Labor, Materials, Subs"
                 autoComplete="off"
@@ -667,6 +678,7 @@ function LineEditor({ draftKind, row, defaultSection, defaultUnit, suggestions, 
 
               <Field
                 label="Notes"
+                enterKeyHint="done"
                 value={draft.notes}
                 placeholder="Such as broom finish"
                 autoComplete="off"
