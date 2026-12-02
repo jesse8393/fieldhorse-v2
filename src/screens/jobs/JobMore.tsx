@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft } from 'lucide-react'
 import { Button, IconButton, Row, SkeletonRows } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
@@ -29,6 +30,7 @@ export default function JobMore() {
   const { user, data, home, goBack } = useJobScreen(id)
   const navigate = useNavigate()
   const location = useLocation()
+  const queryClient = useQueryClient()
   // Opened from the job page, which is then one step back: Edit job details
   // and Set follow up return to that job instead of stacking a second copy
   // of it, so the job's Back still leaves the job in one step (native-feel-11).
@@ -75,7 +77,17 @@ export default function JobMore() {
       return
     }
     toastSuccess('Deleted', `${name} and everything attached removed`)
-    navigate('/jobs', { replace: true })
+    // The lists it was on read again, so the screen Back returns to does not
+    // show it from memory.
+    void queryClient.invalidateQueries({ queryKey: ['jobs'] })
+    void queryClient.invalidateQueries({ queryKey: ['homeDashboard'] })
+    // Back past the job that is gone, to where the person opened it, so the
+    // phone's own Back never lands on it (states-18). The Jobs list in this
+    // screen's place when nothing is behind it.
+    const at = (window.history.state as { idx?: number } | null)?.idx ?? 0
+    if (fromJob && at >= 2) navigate(-2)
+    else if (!fromJob && at >= 1) navigate(-1)
+    else navigate('/jobs', { replace: true })
   }
 
   async function lost() {

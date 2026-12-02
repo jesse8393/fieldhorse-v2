@@ -181,6 +181,30 @@ test.describe('Back on a job goes back', () => {
     expect(await idx(page)).toBe(before)
   })
 
+  // states-18 (review): after Delete job on More, the phone's own Back
+  // landed on the job that was just deleted.
+  test('after Delete job on More, the phone\'s Back does not land on the deleted job', async ({ context, page }) => {
+    await signIn(context)
+    await page.goto('/schedule', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const toJob = jobLink(page, 'c-job1')
+    await expect(toJob).toBeVisible({ timeout: 30_000 })
+    const before = await idx(page)
+    await toJob.click()
+    await openJobPage(page)
+    await page.getByLabel('More actions for this job').click()
+    await page.getByRole('button', { name: 'Delete job', exact: true }).click()
+    const again = page.getByRole('button', { name: 'Tap again to delete', exact: true })
+    await expect(again).toBeVisible()
+    // A second tap sooner than half a second is read as a bounce.
+    await page.waitForTimeout(600)
+    await again.click()
+    await expect.poll(() => here(page), { timeout: 15_000 }).toBe('/')
+    expect(await idx(page), 'back where the person opened the job').toBe(before)
+    await page.goBack().catch(() => null)
+    expect(new URL(page.url()).pathname).not.toMatch(/^\/jobs\/c-job1/)
+  })
+
   test('Add phone opens the edit in place, so Back after it still leaves the job', async ({ context, page }, testInfo) => {
     test.skip(!testInfo.project.name.startsWith('mobile'), 'phone header')
     await page.setViewportSize(PHONE)
