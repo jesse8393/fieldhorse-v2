@@ -987,17 +987,34 @@ test.describe('flows-sales-10: an address typed for a customer who has none is s
     await expect(page).toHaveURL(/\/schedule(\?|$)/)
     expect(patches).toEqual([])
   })
-  test('an older visit whose where line is the customer name never saves the name as an address', async ({ context, page }) => {
+  test('an older visit whose where line is the customer name opens with the address empty and never saves the name', async ({ context, page }) => {
     const patches: string[] = []
     page.on('request', (r) => { if (r.method() === 'PATCH' && r.url().includes('/rest/v1/fh_clients')) patches.push(r.url()) })
-    const old = visit({ id: 'est-old', lead_id: DANA_LEAD, title: 'Estimate', description: 'Dana Whitfield', start_at: at(3, 9), end_at: at(3, 10) })
+    // Typed on the old screen, in any case and with a stray space.
+    const old = visit({ id: 'est-old', lead_id: DANA_LEAD, title: 'Estimate', description: 'dana whitfield ', start_at: at(3, 9), end_at: at(3, 10) })
     await openForm(context, page, '/schedule/est-old/edit', { rows: [...VISITS, old], tables: { fh_clients: [{ ...DANA, user_id: USER.id }], fh_leads: [danaLead(null)] } })
-    await expect(form(page).getByLabel('Address', { exact: true })).toHaveValue('Dana Whitfield')
+    // A place field never opens holding a person's name.
+    const field = form(page).getByLabel('Address', { exact: true })
+    await expect(field).toHaveValue('')
+    await expect(form(page).getByText('Saves to Dana Whitfield', { exact: true })).toBeVisible()
     const saved = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes('/rest/v1/fh_schedule'))
     await form(page).getByRole('button', { name: 'Save changes', exact: true }).click()
-    await saved
+    expect(((await saved).postDataJSON() as { description: unknown }).description).toBeNull()
     await expect(page).toHaveURL(/\/schedule(\?|$)/)
     expect(patches).toEqual([])
+  })
+
+  test('an older visit whose where line is a real address saves it to the customer on Save changes', async ({ context, page }) => {
+    const sent: Record<string, unknown>[] = []
+    page.on('request', (r) => { if (r.method() === 'PATCH' && r.url().includes('/rest/v1/fh_clients')) sent.push(r.postDataJSON() as Record<string, unknown>) })
+    const old = visit({ id: 'est-addr', lead_id: DANA_LEAD, title: 'Estimate', description: '88 Mill Creek Rd, Smyrna', start_at: at(3, 9), end_at: at(3, 10) })
+    await openForm(context, page, '/schedule/est-addr/edit', { rows: [...VISITS, old], tables: { fh_clients: [{ ...DANA, user_id: USER.id }], fh_leads: [danaLead(null)] } })
+    await expect(form(page).getByLabel('Address', { exact: true })).toHaveValue('88 Mill Creek Rd, Smyrna')
+    // The line under the field says it saves to her, and Save does.
+    await expect(form(page).getByText('Saves to Dana Whitfield', { exact: true })).toBeVisible()
+    await form(page).getByRole('button', { name: 'Save changes', exact: true }).click()
+    await expect(page).toHaveURL(/\/schedule(\?|$)/)
+    expect(sent).toEqual([expect.objectContaining({ address: '88 Mill Creek Rd, Smyrna' })])
   })
 })
 

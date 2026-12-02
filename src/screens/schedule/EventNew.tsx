@@ -150,6 +150,11 @@ export default function EventNew() {
   return <EventForm key={`${orgScope || 'personal'}:${eventState.row?.id ?? 'new'}`} event={eventState.row} />
 }
 
+/** The same words, whatever the case and the spaces around them. */
+function sameWords(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase()
+}
+
 function newId(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID()
   // Older browsers: a version 4 shaped id from Math.random.
@@ -328,6 +333,18 @@ function EventForm({ event }: { event: EventRow | null }) {
   }, [link, leads, quotes])
   const addressForCustomer = !!linkedCustomer && !linkedCustomer.address
 
+  // An older visit's where line can hold the customer's name, typed on the
+  // old screen. A name is no place: the field opens with the customer's
+  // address instead, or empty, and Save never keeps the name as the place
+  // (flows-sales-10). Once, and only while the field still holds it.
+  const nameCleared = useRef(false)
+  useEffect(() => {
+    const saved = event?.description || ''
+    if (nameCleared.current || !linkedCustomer?.name || !sameWords(saved, linkedCustomer.name)) return
+    nameCleared.current = true
+    if (sameWords(where, saved)) follow({ where: linkedCustomer.address })
+  }, [event, linkedCustomer, where, follow])
+
   // The where line follows the linked record's address until something is
   // typed (D60): the customer's for a lead or a quote, the site's for a
   // job. A place, never a person's name (flows-sales-10).
@@ -347,9 +364,9 @@ function EventForm({ event }: { event: EventRow | null }) {
   async function saveAddressToCustomer() {
     const address = where.trim()
     if (!addressForCustomer || !linkedCustomer || !address) return
-    // Only a place typed on this screen: an older visit's where line can
-    // hold the customer's name, which is no address.
-    if (address === (event?.description || '').trim() || address === linkedCustomer.name) return
+    // Never a person's name as their address. A place an older visit
+    // carries is saved like one typed now: the field says it saves.
+    if (sameWords(address, linkedCustomer.name)) return
     try {
       await syncClientContact(linkedCustomer.id, { address })
       void queryClient.invalidateQueries({ queryKey: ['leads'] })
