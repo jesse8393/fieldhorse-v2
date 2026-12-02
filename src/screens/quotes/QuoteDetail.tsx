@@ -443,7 +443,9 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
         {client ? <Link to={recordRoute('client', client.id)} className="fhqt-client__link">{client.name || 'Client'}</Link> : <span>No client</span>}
         <span className="fhqt-client__number">{number}</span>
       </p>
-      {status.sub && <p className="fhqt-sub">{status.sub}</p>}
+      {/* While a sent quote waits, the capsule says when it went (and the
+          terms row when it runs out), so this line would only repeat it. */}
+      {status.sub && step.state !== 'sent' && step.state !== 'changed' && <p className="fhqt-sub">{status.sub}</p>}
       {emailFailed && (
         <div className="fhqt-retry">
           <p className="fhqt-sub">Couldn't check the email for {who}. {next.sendLabel} waits until it can.</p>

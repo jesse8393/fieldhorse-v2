@@ -238,6 +238,8 @@ test.describe('flows-sales-3 and first-impression-m7: the gold button follows th
     await expect(page.getByRole('button', { name: 'Send for approval' })).toHaveCount(0)
     await expect(page.locator('.fhc-btn--primary')).toHaveCount(0)
     await expect(next(page).getByRole('button', { name: 'Send again' })).toBeEnabled()
+    // Said once: the capsule carries it, so the line under the title does not repeat it.
+    expect((await page.locator('.fhqt-page').innerText()).match(/Sent yesterday/g)).toHaveLength(1)
   })
 
   test('a quote with changes requested leads with what the customer asked', async ({ context, page }) => {
