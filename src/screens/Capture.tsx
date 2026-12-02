@@ -77,7 +77,7 @@ import { pushOutbox } from '../lib/captureOutbox.ts'
 import { compressImageToDataUrl, parseExpenseFromImage } from '../lib/docIntelligence.ts'
 import { fileJobPhotos } from '../lib/capturePhotos.ts'
 import { jobPhotosKey } from './ContactDetail/lib/jobPhotos.ts'
-import { speechErrorFeedback } from '../lib/speech.ts'
+import { canRecognizeSpeech, hasKeyboardDictation, speechErrorFeedback, speechRecognitionCtor } from '../lib/speech.ts'
 import { createUuid } from '../lib/uuid.ts'
 import './capture.css'
 import { plainError } from '../lib/serviceErrors.ts'
@@ -160,10 +160,20 @@ export default function Capture() {
   const paymentIdRef = useRef(createUuid())
   const ids = useId()
   const titleRef = useRef<HTMLHeadingElement>(null)
+  const fieldRef = useRef<HTMLTextAreaElement>(null)
   // Back with words not saved yet asks with a second tap (D57).
   const leaveTap = useSecondTap()
+  // Decided when the screen draws, not at the tap (native-feel-m3): with
+  // no speech recognition (Android's WebView) Capture leads with typing,
+  // the text box takes focus so the keyboard and its own microphone come
+  // up, and no microphone is offered that cannot work.
+  const [canTalk] = useState(canRecognizeSpeech)
+  const [dictation] = useState(hasKeyboardDictation)
 
-  useEffect(() => { titleRef.current?.focus({ preventScroll: true }) }, [])
+  useEffect(() => {
+    if (canTalk) titleRef.current?.focus({ preventScroll: true })
+    else fieldRef.current?.focus({ preventScroll: true })
+  }, [canTalk])
 
   /* ── roster: jobs, leads and quotes for matching, plus the attached record ── */
   useEffect(() => {
@@ -300,7 +310,7 @@ export default function Capture() {
 
   /* ── voice ─────────────────────────────────────────────────── */
   function startVoice() {
-    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+    const SR = speechRecognitionCtor<any>()
     if (!SR) {
       toastInfo('Voice not supported here', 'Type it instead, same magic.')
       return
@@ -532,9 +542,8 @@ export default function Capture() {
   const voiceStatus = phase === 'parsing'
     ? (source === 'receipt' ? 'Reading the receipt' : 'Filing it')
     : listening ? 'Listening' : 'Tap to talk'
-  const voiceHint = listening
-    ? 'Tap the square to finish.'
-    : canCreateFinancialDocs ? 'A payment, task, lead or note.' : 'A task, expense, visit or note.'
+  const kinds = canCreateFinancialDocs ? 'a payment, task, lead or note' : 'a task, expense, visit or note'
+  const voiceHint = listening ? 'Tap the square to finish.' : `${kinds[0].toUpperCase()}${kinds.slice(1)}.`
 
   // File it is waiting for words: say so under it (craft-phone-19).
   const waiting = phase === 'input' && !listening && !text.trim()
@@ -624,7 +633,7 @@ export default function Capture() {
 
         {!inConfirm && !inPhoto && (
           <div className="fh-capture__panel">
-            <div className="fh-capture__voice">
+            {canTalk && <div className="fh-capture__voice">
               <button
                 type="button"
                 className={`fh-capture__mic${listening ? ' is-listening' : ''}`}
@@ -639,12 +648,14 @@ export default function Capture() {
                 <span className="fh-capture__voice-hint">{voiceHint}</span>
               </div>
               {listening && <span className="fh-capture__time">{clock(elapsedMs)}</span>}
-            </div>
+            </div>}
 
             {words.restored && <DraftRestored onDiscard={words.discard} />}
             <Field
+              ref={fieldRef}
               multiline
-              label="Or type it"
+              label={canTalk ? 'Or type it' : `Type ${kinds}`}
+              helper={!canTalk && dictation ? 'To talk, tap the microphone on your keyboard.' : undefined}
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder={canCreateFinancialDocs ? 'Got a $2,500.00 deposit check from Henderson.' : 'The delivery arrived and the north gate is locked.'}
@@ -667,7 +678,7 @@ export default function Capture() {
             >
               File it
             </Button>
-            {waiting && <p className="fh-capture__wait" id={`${ids}-wait`}>Say or type something to file it.</p>}
+            {waiting && <p className="fh-capture__wait" id={`${ids}-wait`}>{canTalk ? 'Say or type something to file it.' : 'Type something to file it.'}</p>}
           </div>
         )}
 

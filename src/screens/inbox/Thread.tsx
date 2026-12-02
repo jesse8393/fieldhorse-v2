@@ -42,7 +42,7 @@ import DraftRestored from '../../components/DraftRestored.tsx'
 import { useJobs, type JobRow } from '../../lib/queries.ts'
 import { useHideDock } from '../../lib/dockVisibility.ts'
 import { hapticTap } from '../../lib/haptics.ts'
-import { speechErrorFeedback } from '../../lib/speech.ts'
+import { speechErrorFeedback, speechRecognitionCtor } from '../../lib/speech.ts'
 import { toastError, toastInfo } from '../../lib/toast.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
 import {
@@ -116,8 +116,7 @@ type Recognition = {
 }
 
 function speechCtor(): (new () => Recognition) | null {
-  const w = window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition }
-  return w.SpeechRecognition || w.webkitSpeechRecognition || null
+  return speechRecognitionCtor<Recognition>()
 }
 
 // ---------------------------------------------------------------------------
@@ -359,6 +358,9 @@ export default function Thread({ conversationId, row: listRow, embedded = false 
   // from one that was stopped, aborted or replaced is ignored.
   const recRef = useRef<Recognition | null>(null)
   const [listening, setListening] = useState(false)
+  // No speech recognition here (Android's WebView): no Dictate button, and
+  // the keyboard's own microphone types into the reply (native-feel-m3).
+  const [canTalk] = useState(() => speechCtor() !== null)
 
   /** Ends dictation now: the handlers come off before abort, so nothing heard later lands. */
   const endVoice = useCallback(() => {
@@ -560,7 +562,7 @@ export default function Thread({ conversationId, row: listRow, embedded = false 
           ) : null}
           {reply.restored && <DraftRestored onDiscard={reply.discard} />}
           <div className="fhi-composer__row">
-            <div className="fhi-composer__field">
+            <div className={`fhi-composer__field${canTalk ? '' : ' is-typed'}`}>
               <textarea
                 ref={fieldRef}
                 className="fhi-composer__input"
@@ -573,16 +575,18 @@ export default function Thread({ conversationId, row: listRow, embedded = false 
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={onKeyDown}
               />
-              <button
-                type="button"
-                className={`fhi-composer__mic${listening ? ' is-listening' : ''}`}
-                aria-label="Dictate a reply"
-                aria-pressed={listening}
-                disabled={!canWrite || sending}
-                onClick={() => (listening ? stopVoice() : startVoice())}
-              >
-                <Icon icon={Mic} size={22} />
-              </button>
+              {canTalk && (
+                <button
+                  type="button"
+                  className={`fhi-composer__mic${listening ? ' is-listening' : ''}`}
+                  aria-label="Dictate a reply"
+                  aria-pressed={listening}
+                  disabled={!canWrite || sending}
+                  onClick={() => (listening ? stopVoice() : startVoice())}
+                >
+                  <Icon icon={Mic} size={22} />
+                </button>
+              )}
             </div>
             <IconButton
               type="submit"

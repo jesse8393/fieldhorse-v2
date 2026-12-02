@@ -86,6 +86,8 @@ type Props = {
   parsed: any
   parseError: string | null
   voiceState?: any
+  /** False where the browser has no speech recognition: no Voice button. */
+  canTalk?: boolean
   onStartVoice: () => void
   onStopVoice: () => void
   onParse: () => void
@@ -112,7 +114,7 @@ export default function SnowNotesBuild(props: Props) {
     loading, readError = null, reportsRef, contacts, contactsReady, contactsError, recent, historySearch, historyMore, historyQuery, onShowUnlinked, actionItems, cockpitStats,
     draft, setDraft, contactId, setContactId,
     saving, parsing, parsed, parseError,
-    voiceState, onStartVoice, onStopVoice, onParse, onSave,
+    voiceState, canTalk = true, onStartVoice, onStopVoice, onParse, onSave,
     onMarkDone, onDelete, onOpenJob,
   } = props
 
@@ -196,14 +198,16 @@ export default function SnowNotesBuild(props: Props) {
             <section className="fh-build-card fh-build-capture">
               <header className="fh-build-card-head">
                 <div className="fh-build-eyebrow">Capture report</div>
-                <button
-                  type="button"
-                  className={`fh-build-mic-btn${listening ? ' is-on' : ''}`}
-                  onClick={listening ? onStopVoice : onStartVoice}
-                  aria-label={listening ? 'Stop voice capture' : 'Start voice capture'}
-                >
-                  <Mic size={14} /> {listening ? 'Stop' : 'Voice'}
-                </button>
+                {canTalk && (
+                  <button
+                    type="button"
+                    className={`fh-build-mic-btn${listening ? ' is-on' : ''}`}
+                    onClick={listening ? onStopVoice : onStartVoice}
+                    aria-label={listening ? 'Stop voice capture' : 'Start voice capture'}
+                  >
+                    <Mic size={14} /> {listening ? 'Stop' : 'Voice'}
+                  </button>
+                )}
               </header>
 
               <div className="fh-build-capture__body">

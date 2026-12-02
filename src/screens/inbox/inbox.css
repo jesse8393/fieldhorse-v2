@@ -601,6 +601,11 @@
   outline: none;
 }
 
+/* No microphone beside the words: the right side gets the same room. */
+.fhi-composer__field.is-typed .fhi-composer__input {
+  padding-right: 16px;
+}
+
 .fhi-composer__input::placeholder {
   color: var(--fh-ink-3);
   opacity: 1;

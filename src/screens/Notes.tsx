@@ -13,7 +13,7 @@ import { useNotesBundle, notesKey } from '../lib/queries.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { claudeMessage } from '../lib/anthropic.ts'
 import { toastSuccess, toastUndo, toastError, toastInfo } from '../lib/toast.ts'
-import { speechErrorFeedback } from '../lib/speech.ts'
+import { canRecognizeSpeech, speechErrorFeedback, speechRecognitionCtor } from '../lib/speech.ts'
 import { hapticTap, hapticSuccess } from '../lib/haptics.ts'
 import { canHover } from '../lib/hover.ts'
 import { resilientInsert } from '../lib/outbox.ts'
@@ -79,7 +79,12 @@ export default function Notes() {
   const [voiceState, setVoiceState] = useState('idle') // idle | listening | error
   const [focused, setFocused] = useState(false)
   const recognitionRef = useRef<any>(null)
+  const reportFieldRef = useRef<HTMLTextAreaElement>(null)
   const [searchParams, setSearchParams] = useSearchParams()
+  // Where the browser or web view has no speech recognition, no Voice
+  // button is offered: the keyboard's own microphone types into the
+  // report (native-feel-m3).
+  const [canTalk] = useState(canRecognizeSpeech)
 
   // Optimistic local edits write straight to the cached notes array so
   // the feed updates without a refetch; the cache is the source of truth.
@@ -97,7 +102,8 @@ export default function Notes() {
       searchParams.delete('link')
     }
     if (voice) {
-      startVoice()
+      if (canTalk) startVoice()
+      else reportFieldRef.current?.focus()
       searchParams.delete('voice')
     }
     if (link || voice) setSearchParams(searchParams, { replace: true })
@@ -121,7 +127,7 @@ export default function Notes() {
   useEffect(() => abortVoice, [])
 
   function startVoice() {
-    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+    const SR = speechRecognitionCtor<any>()
     if (!SR) {
       setVoiceState('error')
       toastInfo('Voice not supported here', 'Type the note instead.')
@@ -422,6 +428,7 @@ export default function Notes() {
           parsed={parsed}
           parseError={parseError}
           voiceState={voiceState}
+          canTalk={canTalk}
           onStartVoice={startVoice}
           onStopVoice={stopVoice}
           onParse={parseWithAI}
@@ -461,7 +468,7 @@ export default function Notes() {
               Capture what happened. Add AI summaries when you need them.
             </div>
           </div>
-          <VoiceButton listening={listening} onStart={startVoice} onStop={stopVoice} />
+          {canTalk && <VoiceButton listening={listening} onStart={startVoice} onStop={stopVoice} />}
         </div>
 
         {/* Stat row, only render once we've loaded (notes can be empty
@@ -505,6 +512,7 @@ export default function Notes() {
       >
         {report.restored && <DraftRestored onDiscard={report.discard} />}
         <textarea
+          ref={reportFieldRef}
           aria-label="Field report"
           className="fh-notes-textarea"
           value={draft}

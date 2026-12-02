@@ -222,3 +222,76 @@ test.describe('File it while it waits (craft-phone-19)', () => {
     })
   }
 })
+
+// A web view with no speech recognition, as Android's WebView is.
+async function noSpeech(page: Page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'SpeechRecognition', { value: undefined, configurable: true })
+    Object.defineProperty(window, 'webkitSpeechRecognition', { value: undefined, configurable: true })
+  })
+}
+
+const ONE_CONVERSATION = {
+  fh_org_settings: [{ engine_enabled: true }],
+  fh_v_inbox: [{
+    org_id: 'org-1', conversation_id: 'conv-ana', client_id: 'cl-ana', client_name: 'Ana Whitlock', company_name: null,
+    last_preview: 'Can the crew start at 8?', last_message_at: iso(Date.now() - HOUR), last_channel: 'sms',
+    unread_count: 1, pending_drafts: 0, held_messages: 0, latest_stage: 'job', starred: false, status: 'open',
+    snoozed_until: null, email: null, phone: '555-0142'
+  }]
+}
+
+// native-feel-m3: Capture led with a 56 px Tap to talk that, where the web
+// view has no speech recognition, only answered "Voice not supported
+// here". The choice is made when the screen draws, not at the tap.
+test.describe('No speech recognition (native-feel-m3)', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('mobile'), 'Phone web view')
+    await page.setViewportSize({ width: 412, height: 915 })
+  })
+
+  test('Capture leads with typing, focused, and points to the keyboard microphone', async ({ context, page }) => {
+    await noSpeech(page)
+    await signIn(context)
+    await open(page, '/capture')
+    const field = page.getByRole('textbox', { name: 'Type a payment, task, lead or note' })
+    await expect(field).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Start talking' })).toHaveCount(0)
+    await expect(page.getByText('Tap to talk')).toHaveCount(0)
+    await expect(page.getByText('To talk, tap the microphone on your keyboard.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'File it' })).toHaveAccessibleDescription('Type something to file it.')
+  })
+
+  test('the job page microphone opens Capture ready to type, with no dead end', async ({ context, page }) => {
+    await noSpeech(page)
+    await signIn(context)
+    await open(page, '/jobs/c-job1')
+    await page.getByRole('button', { name: 'Capture a voice note for this job' }).click()
+    await expect(page).toHaveURL(/\/capture\?job=c-job1$/)
+    await expect(page.getByRole('textbox', { name: 'Type a payment, task, lead or note' })).toBeFocused()
+    await expect(page.getByText('To talk, tap the microphone on your keyboard.')).toBeVisible()
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Voice not supported' })).toHaveCount(0)
+  })
+
+  test('Notes and an Inbox reply offer no microphone that cannot work', async ({ context, page }) => {
+    await noSpeech(page)
+    await signIn(context, { tables: ONE_CONVERSATION })
+    await open(page, '/notes')
+    await expect(page.getByRole('textbox', { name: 'Field report' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Start voice capture' })).toHaveCount(0)
+    await open(page, '/inbox/conv-ana')
+    await expect(page.getByRole('textbox', { name: 'Write a reply' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Dictate a reply' })).toHaveCount(0)
+  })
+
+  test('where speech recognition exists, the microphones stay', async ({ context, page }) => {
+    await signIn(context, { tables: ONE_CONVERSATION })
+    await open(page, '/capture')
+    await expect(page.getByRole('button', { name: 'Start talking' })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Or type it' })).toBeVisible()
+    await open(page, '/notes')
+    await expect(page.getByRole('button', { name: 'Start voice capture' })).toBeVisible()
+    await open(page, '/inbox/conv-ana')
+    await expect(page.getByRole('button', { name: 'Dictate a reply' })).toBeVisible()
+  })
+})
