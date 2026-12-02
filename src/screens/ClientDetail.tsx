@@ -41,6 +41,7 @@ import { moneyCents } from '../lib/format.ts'
 import { formatPhone } from '../lib/utils.ts'
 import { useFitWidth } from '../lib/useFitWidth.ts'
 import LoadingValue from '../components/LoadingValue.tsx'
+import { clientStatus } from '../lib/clientStatus.ts'
 
 // One customer's money to the cent, the figure Money and the statement
 // show, never "$12K" (formats-4).
@@ -74,10 +75,10 @@ export default function ClientDetail() {
   const invalidateClients = useInvalidateClients()
   const client = bundle?.client ?? null
   const jobs = useMemo(() => bundle?.jobs ?? [], [bundle?.jobs])
-  const leads = bundle?.leads ?? []
-  const quotes = bundle?.quotes ?? []
+  const leads = useMemo(() => bundle?.leads ?? [], [bundle?.leads])
+  const quotes = useMemo(() => bundle?.quotes ?? [], [bundle?.quotes])
   const invoices = useMemo(() => bundle?.invoices ?? [], [bundle?.invoices])
-  const notes = bundle?.notes ?? []
+  const notes = useMemo(() => bundle?.notes ?? [], [bundle?.notes])
   const files = bundle?.files ?? []
   const payments = useMemo(() => bundle?.payments ?? [], [bundle?.payments])
   const changeOrders = useMemo(() => bundle?.changeOrders ?? [], [bundle?.changeOrders])
@@ -131,6 +132,12 @@ export default function ClientDetail() {
   const lifetime = rollup.lifetime
   const outstanding = rollup.outstanding
   const activeCount = rollup.activeCount
+  // The word under the name, from the customer's real records: a lead
+  // saved a minute ago reads Lead, never Inactive (flows-sales-21).
+  const status = useMemo(
+    () => clientStatus({ lastActivityAt: client?.last_activity_at, jobs, leads, quotes, invoices, notes, payments }),
+    [client?.last_activity_at, jobs, leads, quotes, invoices, notes, payments]
+  )
 
   // Statement rollup, the SAME computation the statement screen and PDF use,
   // so the "Statement · $X across N properties" button always agrees
@@ -321,6 +328,7 @@ export default function ClientDetail() {
           lifetime={lifetime}
           outstanding={outstanding}
           activeCount={activeCount}
+          status={status}
           jobs={jobs}
           payments={payments}
           tabs={TABS}
@@ -420,14 +428,10 @@ export default function ClientDetail() {
                 {shownClient.name}
               </h1>
               <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                {pending ? null : activeCount > 0 ? (
-                  <Eyebrow style={{ gap: 4, fontVariantNumeric: 'tabular-nums' }}>
-                    <span aria-hidden="true" style={{ width: 5, height: 5, borderRadius: '50%', background: 'currentColor' }} />
-                    Active
-                  </Eyebrow>
-                ) : (
+                {!pending && status.label && (
                   <Eyebrow style={{ gap: 4 }}>
-                    Inactive
+                    {status.tone !== 'neutral' && <span aria-hidden="true" style={{ width: 5, height: 5, borderRadius: '50%', background: 'currentColor' }} />}
+                    {status.label}
                   </Eyebrow>
                 )}
                 {shownClient.company_name && (

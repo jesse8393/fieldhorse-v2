@@ -208,3 +208,22 @@ test('states-13: a customer opened from the list shows at once and reads everyth
   expect(reads.filter((r) => r.after > ANSWER_MS - 500), 'reads that waited for an earlier answer').toEqual([])
   expect(content, 'the figures after one round of answers').toBeLessThan(2 * ANSWER_MS - 100)
 })
+
+test('flows-sales-21: a person who called today with an open lead is a Lead, not Inactive', async ({ context, page }, testInfo) => {
+  const PAT = { id: 'cl-pat', user_id: USER.id, name: 'Pat Lindqvist', phone: '918-555-0142', email: null, address: null, company_name: null, created_at: iso(NOW - 60_000), last_activity_at: null }
+  await signIn(context, {
+    tables: {
+      ...BOOK,
+      fh_clients: [PAT],
+      fh_contacts: [],
+      fh_invoices: [],
+      fh_payments: [],
+      fh_leads: [{ id: 'l-pat', user_id: USER.id, client_id: 'cl-pat', title: 'Patio slab', job_type: 'Concrete', status: 'open', follow_up_on: null, created_at: iso(NOW - 60_000), updated_at: iso(NOW - 60_000) }]
+    }
+  })
+  await page.goto('/clients/cl-pat', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await expect(page.getByRole('heading', { level: 1, name: 'Pat Lindqvist' })).toBeVisible({ timeout: 30_000 })
+  const header = isPhone(testInfo) ? page.locator('.fh-client-detail__hero') : page.locator('.fh-build-hero-row--detail')
+  await expect(header.getByText('Lead', { exact: true })).toBeVisible()
+  await expect(header).not.toContainText(/Inactive|Dormant/)
+})

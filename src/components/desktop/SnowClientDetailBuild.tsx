@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import { moneyCents, moneyFull } from '../../lib/format.ts'
 import { formatPhone } from '../../lib/utils.ts'
-import { clientActivity } from '../../lib/clientActivity.ts'
+import type { ClientStatus } from '../../lib/clientStatus.ts'
 import MiniMetric from '../MiniMetric.tsx'
 import PaletteKeyCap, { paletteShortcut } from './PaletteKeyCap.tsx'
 
@@ -23,6 +23,8 @@ type Props = {
   lifetime: number
   outstanding: number
   activeCount: number
+  /** The word under the name and the latest activity (lib/clientStatus.ts). */
+  status: ClientStatus
   jobs?: any[]
   payments?: any[]
   tabs: Tab[]
@@ -53,18 +55,10 @@ function relTime(iso: any) {
 
 export default function SnowClientDetailBuild(props: Props) {
   const {
-    client, lifetime, outstanding, activeCount, jobs = [],
+    client, lifetime, outstanding, activeCount, status, jobs = [],
     tabs, activeTab, onTabChange,
     onBack, onEdit, onDelete, deleteArmed = false, onNewDeal, onStatement, isEditing, children,
   } = props
-
-  const activity = clientActivity(client?.last_activity_at)
-  const status: { label: string; tone: 'good' | 'warn' | 'neutral' } = (() => {
-    if (activeCount > 0) {
-      return activity.state === 'stale' ? { label: 'Cooling', tone: 'warn' } : { label: 'Active', tone: 'good' }
-    }
-    return { label: 'Dormant', tone: 'neutral' }
-  })()
 
   // Open value = sum of amount on active jobs (not invoiced/closed)
   const openValue = (jobs || [])
@@ -137,9 +131,11 @@ export default function SnowClientDetailBuild(props: Props) {
             <div className="fh-build-good">Relationship file</div>
             <h1 className="fh-build-title fh-build-title--name">{client?.name || 'Unnamed client'}</h1>
             <div className="fh-build-detail-sub">
-              <span className={`fh-build-dot is-${status.tone}`}>{status.label}</span>
-              <span className="fh-build-dot-sep">·</span>
-              <span className="fh-build-rel">{activity.lastTouch ? `Last touch ${relTime(activity.lastTouch)}` : 'Activity date unavailable'}</span>
+              {status.label && <>
+                <span className={`fh-build-dot is-${status.tone}`}>{status.label}</span>
+                <span className="fh-build-dot-sep">·</span>
+              </>}
+              <span className="fh-build-rel">{status.lastTouch ? `Last touch ${relTime(status.lastTouch)}` : 'Activity date unavailable'}</span>
             </div>
           </div>
 
