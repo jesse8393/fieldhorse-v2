@@ -438,6 +438,45 @@ test.describe('first-impression-8: an invited teammate joins in one pass', () =>
     expect(accepts).toEqual([])
   })
 
+  test('Forgot password on the invite sends a link that comes back to the invite', async ({ context, page }) => {
+    const calls = await stubAuth(context)
+    await stubInvite(context)
+    await page.goto('/invite/tok123')
+    await page.getByRole('button', { name: 'I have an account', exact: true }).click()
+    await page.getByRole('button', { name: 'Forgot password?' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Check your email' })).toBeVisible()
+    await page.getByRole('button', { name: 'Send it again' }).click()
+    await expect(page.getByRole('status')).toContainText('Sent again')
+    const recovers = posts(calls, '/recover')
+    expect(recovers).toHaveLength(2)
+    for (const call of recovers) {
+      const to = new URL(new URL(call.url).searchParams.get('redirect_to') || '')
+      expect(to.pathname).toBe('/reset-password')
+      expect(to.searchParams.get('next')).toBe('/invite/tok123?join=1')
+    }
+    expect(posts(calls, '/recover')[0].body).toContain('riley@example.com')
+  })
+
+  test('after a new password, the reset goes on to the invite and joins', async ({ context, page }) => {
+    await signIn(context)
+    const accepts = await stubInvite(context, { ...INVITE, email: USER.email })
+    await page.goto(`/reset-password?next=${encodeURIComponent('/invite/tok123?join=1')}`)
+    await page.getByLabel('New password', { exact: true }).fill('abcdef12')
+    await page.getByLabel('Confirm password', { exact: true }).fill('abcdef12')
+    await page.getByRole('button', { name: 'Update password' }).click()
+    await expect.poll(() => accepts.length, { timeout: 15_000 }).toBe(1)
+    await expect(page).not.toHaveURL(/\/(invite|reset-password)/, { timeout: 15_000 })
+  })
+
+  test('a reset link with a next path off this site still goes home', async ({ context, page }) => {
+    await signIn(context)
+    await page.goto(`/reset-password?next=${encodeURIComponent('//evil.example/steal')}`)
+    await page.getByLabel('New password', { exact: true }).fill('abcdef12')
+    await page.getByLabel('Confirm password', { exact: true }).fill('abcdef12')
+    await page.getByRole('button', { name: 'Update password' }).click()
+    await expect(page).toHaveURL((url) => url.origin === new URL(page.url()).origin && url.pathname === '/', { timeout: 15_000 })
+  })
+
   test('signed in as someone else, Not now leaves without signing out', async ({ context, page }) => {
     // The owner checking the link they just made, for example.
     await signIn(context)

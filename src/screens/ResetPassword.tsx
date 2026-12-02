@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { supabase } from '../lib/supabase.ts'
 import { Button, Chip } from '../components/fh'
@@ -7,6 +7,7 @@ import AuthShell from './auth/AuthShell.tsx'
 import PasswordField from './auth/PasswordField.tsx'
 import { PASSWORD_MIN_LENGTH, PASSWORD_RULE, PASSWORD_TOO_SHORT } from './auth/authRules.ts'
 import { plainError } from '../lib/serviceErrors.ts'
+import { safeNextPath } from '../lib/nextPath.ts'
 
 type Problem = { field: 'password' | 'confirm'; message: string } | null
 
@@ -16,6 +17,10 @@ type Problem = { field: 'password' | 'confirm'; message: string } | null
 export default function ResetPassword() {
   const { updatePassword } = useAuth()
   const navigate = useNavigate()
+  // Where the link was sent from wants the person back (an invite, which
+  // then joins by itself). Only a path on this site is followed.
+  const [params] = useSearchParams()
+  const next = safeNextPath(params.get('next')) ?? '/'
   const [ready, setReady] = useState(false)
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -62,7 +67,7 @@ export default function ResetPassword() {
       const { error } = await updatePassword(password)
       if (error) throw error
       setNotice('Password updated. Redirecting…')
-      setTimeout(() => navigate('/', { replace: true }), 1200)
+      setTimeout(() => navigate(next, { replace: true }), 1200)
     } catch (err: any) {
       const message = plainError(err, 'Could not update your password. Try again.')
       // A password the server turns down is about the new password field.

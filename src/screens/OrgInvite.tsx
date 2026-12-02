@@ -181,6 +181,7 @@ export default function OrgInvite() {
           fixedEmail={invite.email}
           confirmPath={`/invite/${token}?join=1`}
           confirmNext={`Open it to finish making your account and join ${org}.`}
+          resetNext={`/invite/${token}?join=1`}
           onSubmit={join}
         />
       </AuthShell>

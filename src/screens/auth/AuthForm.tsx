@@ -34,6 +34,8 @@ export type AuthFormProps = {
   confirmPath?: string
   /** What opening the confirmation link does, after "We sent a link to ...". */
   confirmNext?: string
+  /** Where Reset password goes after a new password, a same origin path. */
+  resetNext?: string
   /** Shown instead of sending anything, when the app cannot reach its server. */
   unavailable?: string
   /** Signs in or up. Throws the provider's error. */
@@ -84,6 +86,7 @@ export default function AuthForm({
   fixedEmail,
   confirmPath,
   confirmNext = 'Open it to finish making your account.',
+  resetNext,
   unavailable,
   onSubmit,
   children
@@ -142,7 +145,7 @@ export default function AuthForm({
     show({})
     setBusy(true)
     try {
-      const { error } = await sendPasswordReset(address)
+      const { error } = await sendPasswordReset(address, resetNext)
       if (error) throw error
       linkSent({ kind: 'reset', email: address })
     } catch (err) {
@@ -189,7 +192,7 @@ export default function AuthForm({
     setResend({ state: 'sending' })
     try {
       const { error } = sent.kind === 'reset'
-        ? await sendPasswordReset(sent.email)
+        ? await sendPasswordReset(sent.email, resetNext)
         : await supabase.auth.resend({
           type: 'signup',
           email: sent.email,

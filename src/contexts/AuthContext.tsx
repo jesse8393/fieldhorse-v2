@@ -114,7 +114,8 @@ type AuthContextValue = {
   // invite page, say). Must be a same origin path.
   signUp: (email: string, password: string, redirectPath?: string) => Promise<any>
   signOut: () => Promise<any>
-  sendPasswordReset: (email: string) => Promise<any>
+  /** nextPath: where Reset password goes once the new password is saved. */
+  sendPasswordReset: (email: string, nextPath?: string) => Promise<any>
   updatePassword: (password: string) => Promise<any>
 }
 
@@ -222,9 +223,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await boundaryRef.current?.flush()
       return res
     },
-    sendPasswordReset: (email) =>
+    sendPasswordReset: (email, nextPath) =>
       supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/reset-password`
+        redirectTo: `${window.location.origin}/reset-password${nextPath ? `?next=${encodeURIComponent(nextPath)}` : ''}`
       }),
     updatePassword: (password) => supabase.auth.updateUser({ password })
   }), [session, user, loading])
