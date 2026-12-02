@@ -63,8 +63,9 @@ export function howToPay(company: Company): HowToPay {
 
 /**
  * The day a paid invoice was paid: the latest payment against it, else the
- * latest payment on the job, as the payment's date (YYYY-MM-DD or a time).
- * null when no payment says.
+ * latest payment on the job that names no invoice, as the payment's date
+ * (YYYY-MM-DD or a time). A payment against another invoice never dates
+ * this one. null when no payment says.
  */
 export function paidOn(
   payments: Array<{ invoice_id?: string | null; paid_on?: string | null; created_at?: string | null }> | null | undefined,
@@ -74,7 +75,9 @@ export function paidOn(
     .map((p) => ({ invoice: p?.invoice_id || null, on: String(p?.paid_on || p?.created_at || '').trim() }))
     .filter((p) => p.on)
   const own = invoiceId ? dated.filter((p) => p.invoice === invoiceId) : []
-  const pool = own.length > 0 ? own : dated
+  const pool = !invoiceId ? dated
+    : own.length > 0 ? own
+    : dated.filter((p) => !p.invoice)
   if (pool.length === 0) return null
   return pool.reduce((latest, p) => (p.on.slice(0, 10) > latest.slice(0, 10) ? p.on : latest), pool[0].on)
 }

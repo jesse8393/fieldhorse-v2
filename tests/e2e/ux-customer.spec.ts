@@ -975,6 +975,23 @@ test('a paid invoice says when it was paid and never asks for payment (first-imp
   await expect(page.getByRole('link', { name: /^(Pay|Call|Text) / })).toHaveCount(0)
 })
 
+test('a paid invoice never borrows the date another invoice was paid (first-impression-5)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  // The deposit was paid on November 18; the second draw is marked paid with
+  // no payment recorded against it.
+  await mockPortal(context, invoicePayload({
+    invoices: [
+      { ...DEPOSIT_INVOICE, status: 'paid' },
+      { ...DEPOSIT_INVOICE, id: 'inv-2', sequence_number: 2, title: 'Framing draw', amount: 6000, status: 'paid', issued_at: '2026-11-24T12:00:00.000Z' }
+    ],
+    payments: [{ id: 'pay-1', contact_id: 'job-1', invoice_id: 'inv-1', amount: 10229, paid_on: '2026-11-18', method: 'check', kind: 'deposit' }]
+  }))
+  await openDoc(page, 'Billed to')
+  await expect(page.getByRole('heading', { level: 1, name: /^Invoice OSB-JOB1-02 / })).toHaveCount(1)
+  await expect(page.getByText('Paid in full. Thank you.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Paid in full on November 18, 2026. Thank you.')).toHaveCount(0)
+})
+
 test('a statement from a company with no payment link says to call or text them to pay (first-impression-5)', async ({ page, context }) => {
   await page.setViewportSize(PHONE)
   await mockPortal(context, statementPayload())

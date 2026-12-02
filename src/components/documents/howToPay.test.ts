@@ -39,9 +39,12 @@ describe('paidOn', () => {
   it('is the latest payment against the invoice', () => {
     expect(paidOn(payments, 'inv-1')).toBe('2026-11-22')
   })
-  it('is the latest payment on the job when none names the invoice', () => {
-    expect(paidOn(payments, 'inv-9')).toBe('2026-11-30')
+  it('is the latest payment on the job that names no invoice when none names this one', () => {
+    expect(paidOn([...payments, { invoice_id: null, paid_on: '2026-11-25' }], 'inv-9')).toBe('2026-11-25')
     expect(paidOn(payments)).toBe('2026-11-30')
+  })
+  it('never borrows the date of a payment against another invoice', () => {
+    expect(paidOn(payments, 'inv-9')).toBeNull()
   })
   it('is null with no dated payment', () => {
     expect(paidOn([], 'inv-1')).toBeNull()
