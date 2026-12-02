@@ -174,6 +174,33 @@ for (const file of auditedFiles) {
     }
 }
 
+// No monospace type anywhere a person can read it: screens, the App Store
+// shell, emails, PDFs (the owner, 2026-12-02). Numbers, ids and codes use
+// the body face; tabular-nums keeps digits lined up where that matters.
+const monoFace = /\b(?:ui-monospace|monospace|SFMono[\w-]*|SF Mono|Menlo|Monaco|Consolas|Courier(?: New)?|Lucida Console|Liberation Mono|DejaVu Sans Mono|Roboto Mono|Fira (?:Code|Mono)|JetBrains Mono|Source Code Pro|IBM Plex Mono|Space Mono|Ubuntu Mono|Cascadia (?:Code|Mono)|Inconsolata)\b/i
+const monoFiles = [...auditedFiles, ...walk(join(root, 'supabase/functions'))]
+for (const file of monoFiles) {
+  if (!extensions.has(extname(file)) || file.endsWith('database.types.ts')) continue
+  const text = readFileSync(file, 'utf8')
+  const declarations = /(?:font-family|fontFamily|--font[\w-]*|(?<![\w-])font)\s*:\s*([^;}\n]*)/gi
+  for (const match of text.matchAll(declarations)) {
+    if (monoFace.test(match[1])) add(file, lineAt(text, match.index), `monospace font ${match[1].trim().slice(0, 60)}`)
+  }
+  for (const match of text.matchAll(/setFont\(\s*['"]([^'"]+)['"]/g)) {
+    if (monoFace.test(match[1])) add(file, lineAt(text, match.index), `monospace PDF font ${match[1]}`)
+  }
+  for (const match of text.matchAll(/(?<![\w-])(?:[\w-]+:)?font-mono\b/g)) {
+    add(file, lineAt(text, match.index), `monospace utility ${match[0]}`)
+  }
+}
+
+// Browsers and the Tailwind base layer draw code, kbd, samp and pre in a
+// monospace face unless a rule outside any layer says otherwise.
+const globalCss = readFileSync(join(root, 'src/styles/global.css'), 'utf8')
+if (!/(?:^|\})\s*code,\s*kbd,\s*samp,\s*pre\s*\{[^}]*font-family:\s*var\(--font-body\)/m.test(globalCss)) {
+  add(join(root, 'src/styles/global.css'), 1, 'code, kbd, samp and pre must use the body font (no monospace)')
+}
+
 const v3Css = readFileSync(join(root, 'src/styles/v3.css'), 'utf8')
 const buttonContracts = [
   [/\.v3-btn\s*\{[\s\S]*?height:\s*40px;[\s\S]*?font-size:\s*14px;/, 'md button must be 40px and 14px'],

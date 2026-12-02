@@ -716,7 +716,10 @@ select:focus-visible,
 button, input, select, textarea {
   font-family: inherit;
 }
-kbd {
+/* No monospace type anywhere (the owner, 2026-12-02). Browsers and the
+   Tailwind base layer give these a monospace face; this rule sits outside
+   any layer so it wins. npm run audit:design checks it is here. */
+code, kbd, samp, pre {
   font-family: var(--font-body);
 }
 
