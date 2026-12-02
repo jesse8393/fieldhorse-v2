@@ -11,9 +11,10 @@ import { useMembership } from '../contexts/MembershipContext.tsx'
 import { layoutForPath } from '../lib/appLayout.ts'
 import { captureRoute, type OpenCaptureDetail } from '../lib/captureAttach.ts'
 import { useCaptureOutboxSync } from '../lib/captureOutbox.ts'
+import { useScreenArrival } from '../lib/screenArrival.ts'
 import { permissionRouteForPath } from '../lib/permissions.ts'
 import { lazyWithRetry } from '../lib/lazyWithRetry.ts'
-import { APP_NAME, pageTitle, screenName } from '../lib/pageTitle.ts'
+import { screenName } from '../lib/pageTitle.ts'
 import { endRouteSwitch, prefetchRoute, usePendingRoute } from '../lib/routePrefetch.ts'
 import { useDockItems } from './fh/Dock.tsx'
 import { isTypingTarget } from '../lib/shortcutKeys.ts'
@@ -184,24 +185,13 @@ export default function AppShell() {
     return () => cancelAnimationFrame(raf)
   }, [location.key, location.pathname, navigationType])
 
-  // Each screen names itself in the tab title, and a move to another
-  // screen inside the app is read out politely (the first screen is
-  // announced by the page load itself). Leaving the shell (sign out)
-  // gives the title back to the app.
-  const [announcement, setAnnouncement] = useState('')
-  const announcedPath = useRef<string | null>(null)
-  useEffect(() => {
-    document.title = pageTitle(location.pathname)
-    const first = announcedPath.current === null
-    const moved = announcedPath.current !== location.pathname
-    announcedPath.current = location.pathname
-    if (first || !moved) return
-    // Cleared first, so the same name twice (one job to another) is read again.
-    setAnnouncement('')
-    const timer = window.setTimeout(() => setAnnouncement(screenName(location.pathname) ?? APP_NAME), 100)
-    return () => window.clearTimeout(timer)
-  }, [location.pathname])
-  useEffect(() => () => { document.title = APP_NAME }, [])
+  // Each screen names itself in the tab title, a move to another screen
+  // inside the app is read out politely (the first screen is announced by
+  // the page load itself), and focus goes to the new screen's heading, or
+  // on Back to the row the person came from (a11y-5). One rule for every
+  // screen: lib/screenArrival.ts. Leaving the shell (sign out) gives the
+  // title back to the app.
+  const announcement = useScreenArrival(location.pathname, navigationType === 'POP')
 
   // A tab's first tap (states-6): while the tapped screen's code is on its
   // way the shell shows its loading shape instead of the old screen. The

@@ -1,0 +1,135 @@
+// Arriving on a screen inside the shell. One rule for every screen, so no
+// screen has to carry its own copy:
+//
+// - The tab title names the screen (pageTitle.ts).
+// - A move to another screen is read out politely: the screen's name.
+// - Focus goes to the new screen's main heading, so the next Tab starts on
+//   the screen and not back at the top of the page (a11y-5). A screen that
+//   puts focus somewhere itself (the first field of a form) keeps it. Back
+//   and Forward put it on the row the person came from when the list has a
+//   link to it, and on the heading otherwise. The first screen of a visit
+//   leaves focus where the browser puts it.
+//
+// The main heading is the first h1 on show in the shell's main region.
+import { useEffect, useRef, useState } from 'react'
+import { APP_NAME, NOT_FOUND, pageTitle, screenName } from './pageTitle.ts'
+
+/** The shell's main region (AppShell). */
+const MAIN_ID = 'fh-main'
+/** How long a screen has to show its heading, its code and data included. */
+const HEADING_WAIT_MS = 10_000
+/** On Back, how long the list has to show the row the person came from. */
+const ROW_WAIT_MS = 1_200
+
+function onShow(el: Element): boolean {
+  return el.getClientRects().length > 0
+}
+
+/** The screen's main heading: the first h1 on show in the main region. */
+function mainHeading(main: HTMLElement): HTMLElement | null {
+  for (const h of main.querySelectorAll<HTMLElement>('h1')) if (onShow(h)) return h
+  return null
+}
+
+/** The link on show in the main region that opens `path`, if there is one. */
+function rowFor(main: HTMLElement, path: string): HTMLElement | null {
+  for (const a of main.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+    if (a.pathname === path && onShow(a)) return a
+  }
+  return null
+}
+
+/**
+ * Sets the tab title and moves focus for the screen at `pathname`, and
+ * returns what the route announcer says. `pop` is a Back or Forward.
+ */
+export function useScreenArrival(pathname: string, pop: boolean): string {
+  const [announcement, setAnnouncement] = useState('')
+  // The path before this one. Kept apart from the effect's runs, so the
+  // development double run of an effect reads the same move twice.
+  const paths = useRef<{ now: string | null; before: string | null }>({ now: null, before: null })
+  const popRef = useRef(pop)
+  popRef.current = pop
+
+  useEffect(() => {
+    if (paths.current.now !== pathname) paths.current = { now: pathname, before: paths.current.now }
+    const from = paths.current.before
+    const back = popRef.current
+    document.title = pageTitle(pathname)
+    const main = document.getElementById(MAIN_ID)
+    if (!main) return
+
+    const first = from === null
+    const screen = screenName(pathname) ?? NOT_FOUND
+    const started = performance.now()
+    const timers: number[] = []
+    let raf = 0
+    let focused = first
+    let announced = first
+
+    const say = (text: string) => {
+      announced = true
+      // Cleared first, so the same words twice (one job to another) are read again.
+      setAnnouncement('')
+      timers.push(window.setTimeout(() => setAnnouncement(text), 100))
+    }
+    if (!announced) say(screen)
+
+    // A tap, a click or a key while the screen loads is the person moving
+    // on: from then focus is theirs.
+    const yours = () => { focused = true }
+    window.addEventListener('pointerdown', yours, true)
+    window.addEventListener('keydown', yours, true)
+
+    const settle = (el: HTMLElement) => {
+      focused = true
+      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1')
+      el.focus({ preventScroll: true })
+    }
+
+    const check = () => {
+      raf = 0
+      const heading = mainHeading(main)
+      if (!focused) {
+        const now = document.activeElement
+        const waited = performance.now() - started
+        if (now instanceof HTMLElement && now !== document.body && now.tagName !== 'H1' && main.contains(now) && onShow(now)) {
+          // The screen, or the person, put focus on something of its own.
+          focused = true
+        } else if (back && from) {
+          const row = rowFor(main, from)
+          if (row) settle(row)
+          else if (heading && waited >= ROW_WAIT_MS) settle(heading)
+        } else if (heading) {
+          if (now === heading) focused = true
+          else settle(heading)
+        }
+      }
+      if (focused) observer.disconnect()
+    }
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(check) }
+    const observer = new MutationObserver(schedule)
+    observer.observe(main, { childList: true, subtree: true, characterData: true })
+    // On Back the row may never come: look again once its wait is over.
+    if (back) timers.push(window.setTimeout(schedule, ROW_WAIT_MS + 50))
+    // A screen with no heading in time is left as it is.
+    timers.push(window.setTimeout(() => {
+      focused = true
+      schedule()
+    }, HEADING_WAIT_MS))
+    check()
+
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('pointerdown', yours, true)
+      window.removeEventListener('keydown', yours, true)
+      if (raf) cancelAnimationFrame(raf)
+      timers.forEach((t) => window.clearTimeout(t))
+    }
+  }, [pathname])
+
+  // Leaving the shell (signing out) gives the title back to the app.
+  useEffect(() => () => { document.title = APP_NAME }, [])
+
+  return announcement
+}

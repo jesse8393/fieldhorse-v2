@@ -587,3 +587,8 @@
   font: 600 30px/36px var(--fh-font-display);
   color: var(--fh-ink);
 }
+
+/* ---- The screen's main heading takes focus on arrival (lib/screenArrival.ts,
+   a11y-5). It is not a control, so it draws no ring; the next Tab starts
+   on the screen from there. ---- */
+#fh-main h1[tabindex='-1']:focus { outline: none; }

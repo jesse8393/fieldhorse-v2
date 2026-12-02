@@ -490,3 +490,77 @@ test.describe('one name per screen', () => {
     expect(off).toEqual([])
   })
 })
+
+/** Where focus is: "h1 <text>" for the screen's heading, "a <href>", or what else holds it. */
+function focusIs(page: Page) {
+  return page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null
+    if (!el || el === document.body) return 'body'
+    const where = el.closest('#fh-main') ? '' : ' outside the screen'
+    if (el.tagName === 'H1') return `h1 ${el.innerText.replace(/\s+/g, ' ').trim()}${where}`
+    if (el.tagName === 'A') return `a ${new URL((el as HTMLAnchorElement).href).pathname}${where}`
+    return `${el.tagName.toLowerCase()} ${(el.getAttribute('aria-label') || el.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 40)}${where}`
+  })
+}
+
+// a11y-5: focus lands in the same place on every screen. Opening a record
+// puts it on the record's heading; Back puts it on the row the person came
+// from when the list has a link for it, or on the list's heading. Never on
+// nothing.
+test.describe('focus on a new screen', () => {
+  for (const [list, record, text] of [
+    ['/jobs', '/jobs/c-job1', 'Slab + trench'],
+    ['/quotes', '/quotes/q-quote', 'Parking lot repour'],
+    ['/clients', '/clients/cl-1', 'Jeff Roy'],
+    ['/leads', '/leads/l-lead1', 'Vintage Burkitt'],
+    ['/invoices', '/invoices/inv1', 'Progress draw 1']
+  ]) {
+    test(`opening ${record} from ${list} and coming Back`, async ({ context, page }, testInfo) => {
+      test.setTimeout(90_000)
+      const phone = testInfo.project.name.startsWith('mobile')
+      await page.setViewportSize(phone ? PHONE : DESKTOP)
+      await signIn(context)
+      await open(page, list)
+      await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+      // The row's link, or on a desktop table the row's button.
+      const opener = page.locator(`#fh-main a[href="${record}"]:visible`)
+        .or(page.locator('#fh-main button:visible').filter({ hasText: text }))
+        .first()
+      await expect(opener).toBeVisible({ timeout: 30_000 })
+      await opener.focus()
+      await page.keyboard.press('Enter')
+      await expect(page).toHaveURL(new RegExp(`${record}$`))
+      await expect.poll(() => focusIs(page), { timeout: 15_000 }).toMatch(/^h1 /)
+      expect(await focusIs(page)).not.toContain('outside the screen')
+      await page.goBack()
+      await expect(page).toHaveURL(new RegExp(`${list}$`))
+      await expect.poll(() => focusIs(page), { timeout: 15_000 }).toMatch(new RegExp(`^(h1 .+|a ${record})$`))
+      expect(await focusIs(page)).not.toContain('outside the screen')
+    })
+  }
+
+  test('a tab in the bar or the dock moves focus to the new screen\'s heading', async ({ context, page }, testInfo) => {
+    const phone = testInfo.project.name.startsWith('mobile')
+    await page.setViewportSize(phone ? PHONE : DESKTOP)
+    await signIn(context)
+    await open(page, '/')
+    await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    const bar = page.getByRole('navigation', { name: 'Primary' })
+    const tab = bar.getByRole('link', { name: 'Money', exact: true })
+    await tab.focus()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/\/invoices$/)
+    await expect.poll(() => focusIs(page), { timeout: 15_000 }).toBe('h1 Money')
+  })
+
+  test('a screen that puts focus in its first field keeps it there', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    await open(page, '/leads')
+    await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: '/leads/new' } })))
+    await expect(page).toHaveURL(/\/leads\/new$/)
+    await page.waitForTimeout(1500)
+    expect(await focusIs(page)).toMatch(/^(input|textarea|select) /)
+  })
+})
