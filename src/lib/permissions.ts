@@ -91,6 +91,7 @@ export const canDoFieldWork     = (r: MaybeRole) =>
 export function permissionRouteForPath(pathname: string): string {
   if (pathname.startsWith('/schedule/')) return '/schedule'
   if (pathname.startsWith('/leads/')) return '/leads'
+  if (pathname.startsWith('/timesheets/')) return '/timesheets'
   if (pathname.startsWith('/quotes/')) return '/quotes'
   if (pathname === '/jobs/new') return '/jobs/new'
   if (pathname.startsWith('/jobs/')) {

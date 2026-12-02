@@ -411,6 +411,29 @@ test.describe('flows-ops-m2: a shift with the wrong hours can be corrected', () 
     await page.getByRole('button', { name: 'Back to Timesheets' }).click()
     await expect(page).toHaveURL(/\/timesheets$/)
   })
+
+  // Review: a manager tapping Edit times was sent to Today, because the
+  // route gate had no rule for /timesheets/:id/edit.
+  test('a manager corrects a teammate\'s shift on the same screen', async ({ context, page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-01T15:00:00Z'))
+    await signIn(context, { role: 'manager' })
+    const { edits } = await serveStatefulTimesheets(context, [PENDING])
+    await page.goto('/timesheets')
+    const row = page.locator(SHIFT_ROW, { hasText: '7:02 am' })
+    await row.getByRole('link', { name: 'Edit times' }).click({ timeout: 30_000 })
+    await expect(page).toHaveURL(/\/timesheets\/tp-1\/edit$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Edit times' })).toBeVisible()
+    await page.getByLabel('Clock out').fill('2026-11-30T15:00')
+    await page.getByRole('button', { name: 'Save times' }).click()
+    await expect(page).toHaveURL(/\/timesheets$/)
+    expect(edits).toHaveLength(1)
+
+    // Opened straight from its address as well.
+    await page.goto('/timesheets/tp-1/edit')
+    await expect(page.getByRole('heading', { level: 1, name: 'Edit times' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByLabel('Clock in')).toHaveValue('2026-11-30T07:02')
+  })
+
 })
 
 // ── Team ────────────────────────────────────────────────────────────────
