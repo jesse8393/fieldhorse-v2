@@ -1,8 +1,11 @@
 // Arriving on a screen inside the shell. One rule for every screen, so no
 // screen has to carry its own copy:
 //
-// - The tab title names the screen (pageTitle.ts).
-// - A move to another screen is read out politely: the screen's name.
+// - The tab title names the screen (pageTitle.ts). On a record (a job, a
+//   quote, a customer, a lead, an invoice) the record's own name leads
+//   once it has loaded: "Slab + trench · Job · Fieldhorse" (a11y-14).
+// - A move to another screen is read out politely: the screen's name, and
+//   on a record its name too ("Job, Slab + trench").
 // - Focus goes to the new screen's main heading, so the next Tab starts on
 //   the screen and not back at the top of the page (a11y-5). A screen that
 //   puts focus somewhere itself (the first field of a form) keeps it. Back
@@ -12,7 +15,7 @@
 //
 // The main heading is the first h1 on show in the shell's main region.
 import { useEffect, useRef, useState } from 'react'
-import { APP_NAME, NOT_FOUND, pageTitle, screenName } from './pageTitle.ts'
+import { APP_NAME, NOT_FOUND, isRecordScreen, pageTitle, recordName, screenName } from './pageTitle.ts'
 
 /** The shell's main region (AppShell). */
 const MAIN_ID = 'fh-main'
@@ -20,6 +23,8 @@ const MAIN_ID = 'fh-main'
 const HEADING_WAIT_MS = 10_000
 /** On Back, how long the list has to show the row the person came from. */
 const ROW_WAIT_MS = 1_200
+/** How long a record's name has to load before the move is read out without it. */
+const NAME_WAIT_MS = 2_500
 
 function onShow(el: Element): boolean {
   return el.getClientRects().length > 0
@@ -37,6 +42,11 @@ function rowFor(main: HTMLElement, path: string): HTMLElement | null {
     if (a.pathname === path && onShow(a)) return a
   }
   return null
+}
+
+/** The record's name the heading shows, once it has loaded. */
+function nameIn(heading: HTMLElement, screen: string): string | null {
+  return recordName(heading.textContent ?? '', screen, heading.closest('[aria-busy="true"]') !== null)
 }
 
 /**
@@ -61,9 +71,11 @@ export function useScreenArrival(pathname: string, pop: boolean): string {
 
     const first = from === null
     const screen = screenName(pathname) ?? NOT_FOUND
+    const record = isRecordScreen(pathname)
     const started = performance.now()
     const timers: number[] = []
     let raf = 0
+    let named = !record
     let focused = first
     let announced = first
 
@@ -73,7 +85,8 @@ export function useScreenArrival(pathname: string, pop: boolean): string {
       setAnnouncement('')
       timers.push(window.setTimeout(() => setAnnouncement(text), 100))
     }
-    if (!announced) say(screen)
+    if (!record && !announced) say(screen)
+    else if (!announced) timers.push(window.setTimeout(() => { if (!announced) say(screen) }, NAME_WAIT_MS))
 
     // A tap, a click or a key while the screen loads is the person moving
     // on: from then focus is theirs.
@@ -87,9 +100,18 @@ export function useScreenArrival(pathname: string, pop: boolean): string {
       el.focus({ preventScroll: true })
     }
 
+    let watched: HTMLElement | null = null
     const check = () => {
       raf = 0
-      const heading = mainHeading(main)
+      const heading = watched ?? mainHeading(main)
+      if (record && heading) {
+        const name = nameIn(heading, screen)
+        if (name) {
+          document.title = pageTitle(pathname, name)
+          if (!announced) say(`${screen}, ${name}`)
+          named = true
+        }
+      }
       if (!focused) {
         const now = document.activeElement
         const waited = performance.now() - started
@@ -105,7 +127,14 @@ export function useScreenArrival(pathname: string, pop: boolean): string {
           else settle(heading)
         }
       }
-      if (focused) observer.disconnect()
+      if (!focused || !named) return
+      // Done with the region. A record's heading is still watched while it
+      // is open, so a rename shows in the tab.
+      observer.disconnect()
+      if (record && heading && !watched) {
+        watched = heading
+        observer.observe(heading, { childList: true, subtree: true, characterData: true })
+      }
     }
     const schedule = () => { if (!raf) raf = requestAnimationFrame(check) }
     const observer = new MutationObserver(schedule)
@@ -115,6 +144,7 @@ export function useScreenArrival(pathname: string, pop: boolean): string {
     // A screen with no heading in time is left as it is.
     timers.push(window.setTimeout(() => {
       focused = true
+      named = true
       schedule()
     }, HEADING_WAIT_MS))
     check()

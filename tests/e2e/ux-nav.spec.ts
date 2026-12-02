@@ -4,6 +4,7 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
 import { contrastOf } from './helpers/contrast.ts'
+import { installMock } from '../../scripts/qa-mock.mjs'
 
 const PHONE = { width: 390, height: 844 }
 const DESKTOP = { width: 1440, height: 900 }
@@ -697,5 +698,66 @@ test.describe('Back after making something from a menu', () => {
     }).toPass({ timeout: 20_000 })
     await page.goBack()
     await expect(page).toHaveURL(/\/jobs\/c-job1$/)
+  })
+})
+
+/** The page's main heading, wherever it sits, without a closing full stop. */
+function pageHeading(page: Page) {
+  return page.locator('h1:visible').first().evaluate((h) => (h as HTMLElement).innerText.replace(/\s+/g, ' ').trim().replace(/\.$/, ''))
+}
+
+// a11y-14: every page outside the app's shell has a title of its own, and
+// a record's tab title leads with the record's name once it has loaded.
+test.describe('titles of their own', () => {
+  test('each signed out page is titled for what it shows', async ({ context, page }, testInfo) => {
+    test.skip(testInfo.project.name.startsWith('mobile'), 'Titles do not change with the width')
+    test.setTimeout(90_000)
+    await installMock(context, { supabaseHosts: ['qa-mock.supabase.co', 'pnmhblvslftdzfcdezbw.supabase.co'] })
+    const titles: Record<string, string> = {}
+    for (const path of ['/login', '/login?mode=signup', '/reset-password', '/privacy', '/terms', '/support', '/learn', '/']) {
+      await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      await expect(page.locator('h1:visible').first()).toBeVisible({ timeout: 30_000 })
+      const heading = await pageHeading(page)
+      // Quick guides opens on a line of welcome, so it is titled as its menu row reads.
+      const name = path === '/learn' ? 'Quick guides' : heading
+      await expect.poll(() => page.title(), path).toBe(`${name} · Fieldhorse`)
+      titles[path] = await page.title()
+    }
+    expect(new Set(Object.values(titles)).size, JSON.stringify(titles, null, 1)).toBe(Object.keys(titles).length)
+  })
+
+  test('onboarding is titled for what it shows', async ({ context, page }, testInfo) => {
+    test.skip(testInfo.project.name.startsWith('mobile'), 'Titles do not change with the width')
+    await signIn(context, { tables: { profiles: [{ user_id: 'qa-user-1', full_name: 'Rowan Hale', onboarded_at: null }] } })
+    await page.goto('/onboarding', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.locator('h1:visible').first()).toBeVisible({ timeout: 30_000 })
+    const heading = await pageHeading(page)
+    await expect.poll(() => page.title()).toBe(`${heading} · Fieldhorse`)
+  })
+
+  test('a record is titled with its name, and a move to another says which', async ({ context, page }, testInfo) => {
+    test.setTimeout(90_000)
+    const phone = testInfo.project.name.startsWith('mobile')
+    await page.setViewportSize(phone ? PHONE : DESKTOP)
+    await signIn(context)
+    for (const [path, title] of [
+      ['/jobs/c-job1', 'Slab + trench · Job · Fieldhorse'],
+      ['/quotes/q-quote', 'Parking lot repour · Quote · Fieldhorse'],
+      ['/clients/cl-1', 'Jeff Roy · Customer · Fieldhorse'],
+      ['/leads/l-lead1', 'Jeff Roy · Lead · Fieldhorse'],
+      ['/invoices/inv1', 'Progress draw 1 · Invoice · Fieldhorse']
+    ]) {
+      await open(page, path)
+      await expect.poll(() => page.title(), path).toBe(title)
+    }
+    // List screens keep their own names.
+    await open(page, '/jobs')
+    await expect.poll(() => page.title()).toBe('Jobs · Fieldhorse')
+    // One job to the next: the title and the spoken name follow.
+    await open(page, '/jobs/c-job1')
+    await expect.poll(() => page.title()).toBe('Slab + trench · Job · Fieldhorse')
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: '/jobs/c-job2' } })))
+    await expect.poll(() => page.title()).toBe('Driveway replacement · Job · Fieldhorse')
+    await expect(page.locator('#fh-route-announcer')).toHaveText('Job, Driveway replacement')
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pageTitle, screenName } from './pageTitle.ts'
+import { isPublicPage, isRecordScreen, pageTitle, publicPageName, recordName, screenName } from './pageTitle.ts'
 import { CREW_HOME, DOCK_LEFT, FORECAST, MENU_ITEMS, SIDEBAR_MORE, dockRight, sidebarPrimary } from './navItems.ts'
 
 describe('page titles', () => {
@@ -35,5 +35,28 @@ describe('page titles', () => {
       .filter((it) => screenName(it.to) !== it.label)
       .map((it) => `${it.to} is titled ${screenName(it.to)}, its entry reads ${it.label}`)
     expect(off).toEqual([])
+  })
+})
+
+// a11y-14: a record's name leads its title once it has loaded, and the
+// pages outside the shell name themselves from their heading.
+describe('titles of their own', () => {
+  it('leads with a record\'s name once its heading shows it', () => {
+    expect(pageTitle('/jobs/c-1', 'Slab + trench')).toBe('Slab + trench · Job · Fieldhorse')
+    expect(['/jobs/c-1', '/quotes/q-1', '/clients/cl-1', '/leads/l-1', '/invoices/i-1'].every(isRecordScreen)).toBe(true)
+    expect(['/jobs', '/jobs/new', '/jobs/c-1/more', '/clients/merge', '/invoices/new'].some(isRecordScreen)).toBe(false)
+    expect(recordName('  Progress  draw 1 ', 'Invoice')).toBe('Progress draw 1')
+    expect(recordName('Invoice', 'Invoice')).toBeNull()
+    expect(recordName('', 'Job')).toBeNull()
+    expect(recordName('Slab + trench', 'Job', true)).toBeNull()
+  })
+
+  it('names a public page from its heading, and leaves a customer\'s link alone', () => {
+    expect(['/', '/login', '/reset-password', '/privacy', '/terms', '/support', '/learn', '/onboarding', '/invite/t-1'].every(isPublicPage)).toBe(true)
+    expect(['/p/t-1', '/jobs', '/design'].some(isPublicPage)).toBe(false)
+    expect(publicPageName('/reset-password', 'Reset your password.')).toBe('Reset your password')
+    expect(publicPageName('/learn', 'Small steps. A confident start.')).toBe('Quick guides')
+    expect(publicPageName('/invite/t-1', 'Loading…')).toBe('Loading…')
+    expect(publicPageName('/login', '  ')).toBeNull()
   })
 })

@@ -75,6 +75,30 @@ const SCREENS: Array<[RegExp, string]> = [
   [/^\/learn$/, 'Quick guides'],
 ]
 
+/**
+ * The pages outside the signed in shell that name themselves in the tab
+ * from their own heading (a11y-14). A customer's document link (/p/) is
+ * not one: it names the contractor.
+ */
+const PUBLIC_PAGES = /^\/(login|reset-password|privacy|terms|support|learn|onboarding|invite\/[^/]+|partner-invite\/[^/]+)?$/
+
+/** Whether the page at this path is one of PUBLIC_PAGES (the welcome page is /). */
+export function isPublicPage(pathname: string): boolean {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+  return PUBLIC_PAGES.test(path)
+}
+
+/**
+ * A public page's name from its heading: "Reset your password." reads
+ * Reset your password. Quick guides opens on a line of welcome, so it is
+ * named as the menu row that opens it reads.
+ */
+export function publicPageName(pathname: string, heading: string): string | null {
+  if (/^\/learn\/?$/.test(pathname)) return screenName('/learn')
+  const name = heading.replace(/\s+/g, ' ').trim().replace(/(?<!\.)\.$/, '')
+  return name || null
+}
+
 /** The screen's own name, or null for a path no signed in screen owns. */
 export function screenName(pathname: string): string | null {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
@@ -85,7 +109,30 @@ export function screenName(pathname: string): string | null {
 /** The shell's not found screen, the one a path no screen owns opens. */
 export const NOT_FOUND = 'Page not found'
 
-/** "Quotes · Fieldhorse"; a path no screen owns is the not found screen. */
-export function pageTitle(pathname: string): string {
-  return `${screenName(pathname) ?? NOT_FOUND} · ${APP_NAME}`
+/** The screens that show one record, headed with that record's name. */
+const RECORDS = new Set(['Job', 'Lead', 'Quote', 'Invoice', 'Customer'])
+
+/** Whether the screen at this path shows one record (a job, a quote...). */
+export function isRecordScreen(pathname: string): boolean {
+  return RECORDS.has(screenName(pathname) ?? '')
+}
+
+/**
+ * The record's name as its heading shows it, or null while the heading
+ * still stands in for it (empty, inside a region that is loading, or the
+ * screen's own name, as an invoice reads Invoice until it has loaded).
+ */
+export function recordName(heading: string, screen: string, loading = false): string | null {
+  const name = heading.replace(/\s+/g, ' ').trim()
+  if (loading || !name || name.toLowerCase() === screen.toLowerCase()) return null
+  return name
+}
+
+/**
+ * "Quotes · Fieldhorse"; a path no screen owns is the not found screen. A
+ * record's name leads once it has loaded: "Slab + trench · Job · Fieldhorse".
+ */
+export function pageTitle(pathname: string, record?: string | null): string {
+  const screen = `${screenName(pathname) ?? NOT_FOUND} · ${APP_NAME}`
+  return record ? `${record} · ${screen}` : screen
 }
