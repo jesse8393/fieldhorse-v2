@@ -243,6 +243,10 @@ test('forms-13: a save the server refuses says so in the page, not in a toast', 
   await expect(page.getByRole('alert').filter({ hasText: "Couldn't save business." })).toBeVisible()
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
   await expect(page.getByRole('status').filter({ hasText: 'Unsaved business changes' })).toBeVisible()
+  // With the name put back there is nothing to save, so no stale message.
+  await page.getByRole('textbox', { name: 'Company name', exact: true }).fill('Parker Construction Company')
+  await expect(page.getByRole('status').filter({ hasText: 'No unsaved changes in this section' })).toBeVisible()
+  await expect(page.getByRole('alert').filter({ hasText: "Couldn't save business." })).toHaveCount(0)
 })
 
 // On a phone the status line scrolls away with the top of the page, and
@@ -269,6 +273,10 @@ test('forms-13: a refused save after scrolling down is said on screen, by Save',
   expect(said.y + said.height, 'the message sits above Save').toBeLessThanOrEqual(button.y)
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
   await expect(license).toHaveValue('GC-99999')
+  // Put back as it was, nothing is left to save, and the message goes.
+  await license.fill('')
+  await expect(alert).toHaveCount(0)
+  await expect(save).toHaveCount(0)
 })
 
 // forms-14: example text named another company, its town and its Zelle

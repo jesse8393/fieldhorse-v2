@@ -252,7 +252,9 @@ export default function Settings() {
   const hasUnsavedChanges = dirtySections.length > 0
   const sectionHasChanges = dirtySections.some((section) => section.id === activeSection)
   const sectionHasProfileFields = !['rates', 'account'].includes(activeSection)
-  const sectionSaveError = saveError?.section === activeSection ? saveError.message : ''
+  // A refusal holds while the changes it refused are still waiting; with
+  // the section put back as saved there is nothing left to say it about.
+  const sectionSaveError = saveError?.section === activeSection && sectionHasChanges ? saveError.message : ''
   const fieldErrors: SettingsFieldErrors = {}
   for (const key of flagged) {
     const message = settingsFieldError(key, (currentForm as Record<string, unknown>)[key])
@@ -998,7 +1000,7 @@ export default function Settings() {
         </Section>
       )}
 
-      {!isDesktop && sectionHasProfileFields && (sectionHasChanges || saving || Boolean(sectionSaveError) || (saved && savedSection === activeSection)) && saveAction}
+      {!isDesktop && sectionHasProfileFields && (sectionHasChanges || saving || (saved && savedSection === activeSection)) && saveAction}
     </SettingsSectionContext.Provider>
   )
 
