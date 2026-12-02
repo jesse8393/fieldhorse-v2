@@ -617,6 +617,33 @@ function addOutbound(tables, message) {
   return row
 }
 
+// The signed in person is an owner, admin or manager of the company.
+function isManagerOf(tables, orgId) {
+  const member = (tables.org_members ?? []).find((m) => m.org_id === orgId && m.user_id === USER.id && !m.revoked_at)
+  return Boolean(member && ['owner', 'admin', 'manager'].includes(member.role))
+}
+
+// The client exists and belongs to the company.
+function clientOf(tables, clientId, orgId) {
+  return (tables.fh_clients ?? []).some((c) => c.id === clientId && c.org_id === orgId)
+}
+
+const pgFail = (status, code, message) => ({ status, body: JSON.stringify({ code, details: null, hint: null, message }) })
+const notAllowed = () => pgFail(403, '42501', 'not allowed')
+
+// As fh_owner_takeover_internal: tag owner_handling, turn down the client's
+// pending and proposed agent runs. The tag list is replaced, never pushed
+// to, so no other context sees it.
+function takeOverClient(tables, orgId, clientId, source) {
+  for (const run of tables.fh_agent_runs ?? []) {
+    if (run.client_id === clientId && ['pending', 'proposed'].includes(run.status)) run.status = 'rejected'
+  }
+  const tags = tables.fh_client_tags ?? []
+  if (!tags.some((t) => t.client_id === clientId && t.tag === 'owner_handling')) {
+    tables.fh_client_tags = [...tags, { org_id: orgId, client_id: clientId, tag: 'owner_handling', source: `owner:${source}`, added_by: USER.id, added_at: new Date().toISOString() }]
+  }
+}
+
 // True when the body's keys fit one version of the function: every key is a
 // parameter and every parameter without a default is given.
 function argsFit(fn, body) {
@@ -753,22 +780,52 @@ export function rpcResponse(name, body, tables = TABLES, schema = SCHEMA) {
     }
     case 'fh_owner_takeover': {
       // As the function does (20261201091000_owner_alerts_and_takeover): an
-      // owner, admin or manager of the company only (42501 for anyone
-      // else); tags the client owner_handling and turns down its pending and
-      // proposed agent runs, so they leave Waits for you. The tag list is
-      // replaced, never pushed to, so no other context sees it.
-      const member = (tables.org_members ?? []).find((m) => m.org_id === body.p_org_id && m.user_id === USER.id && !m.revoked_at)
-      if (!member || !['owner', 'admin', 'manager'].includes(member.role)) {
-        return { status: 403, body: JSON.stringify({ code: '42501', message: 'not allowed' }) }
-      }
-      for (const run of tables.fh_agent_runs ?? []) {
-        if (run.client_id === body.p_client_id && ['pending', 'proposed'].includes(run.status)) run.status = 'rejected'
-      }
-      const tags = tables.fh_client_tags ?? []
-      if (!tags.some((t) => t.client_id === body.p_client_id && t.tag === 'owner_handling')) {
-        tables.fh_client_tags = [...tags, { org_id: body.p_org_id, client_id: body.p_client_id, tag: 'owner_handling', source: `owner:${body.p_source}`, added_by: USER.id, added_at: new Date().toISOString() }]
-      }
+      // owner, admin or manager of the company only, and a client of that
+      // company only (42501 'not allowed' for either); tags the client
+      // owner_handling and turns down its pending and proposed agent runs,
+      // so they leave Waits for you.
+      if (!isManagerOf(tables, body.p_org_id) || !clientOf(tables, body.p_client_id, body.p_org_id)) return notAllowed()
+      takeOverClient(tables, body.p_org_id, body.p_client_id, body.p_source)
       return empty
+    }
+    case 'fh_call_outcome': {
+      // As the function does (20261201093000_call_booking_and_bridge): an
+      // owner, admin or manager of the appointment's company; a booked phone
+      // call only; the outcome is recorded once, the same one again answers
+      // already, a different one is refused (55000). Not a fit closes the
+      // client's open leads as lost; Quote, no visit takes the client over
+      // and answers the new quote's path. With no active lead_qualifier the
+      // agents cannot follow up, so needs_owner is true.
+      const appt = (tables.fh_appointments ?? []).find((a) => a.id === body.p_appointment_id)
+      if (!appt || !isManagerOf(tables, appt.org_id)) return notAllowed()
+      if (!['book_visit', 'quote_no_visit', 'not_fit'].includes(body.p_outcome)) return pgFail(400, '22023', 'unknown call outcome')
+      if (appt.fh_booking_types?.location_mode !== 'phone') return pgFail(400, '22023', 'only a booked phone call has an outcome')
+      if (appt.status === 'cancelled') return pgFail(400, '22023', 'this call was cancelled')
+      const already = appt.call_outcome != null
+      if (already && appt.call_outcome !== body.p_outcome) return pgFail(400, '55000', `this call already has an outcome: ${appt.call_outcome}`)
+      if (!already) {
+        appt.call_outcome = body.p_outcome
+        appt.outcome_at = new Date().toISOString()
+        if (body.p_outcome === 'not_fit') {
+          for (const lead of tables.fh_leads ?? []) if (lead.client_id === appt.client_id && lead.status === 'open') lead.status = 'lost'
+        }
+        if (body.p_outcome === 'quote_no_visit') takeOverClient(tables, appt.org_id, appt.client_id, 'call_outcome')
+      }
+      const agentReady = (tables.fh_org_settings ?? []).some((s) => s.org_id === appt.org_id && s.engine_enabled === true)
+        && (tables.fh_agents ?? []).some((a) => a.org_id === appt.org_id && a.key === 'lead_qualifier' && a.status === 'active')
+      const lead = (tables.fh_leads ?? []).find((l) => l.client_id === appt.client_id && l.status === 'open')
+      return json({
+        ok: true, appointment_id: appt.id, outcome: body.p_outcome, already,
+        needs_owner: ['book_visit', 'not_fit'].includes(body.p_outcome) && !agentReady,
+        ...(body.p_outcome === 'quote_no_visit' ? { quote_path: lead ? `/quotes/new?lead=${lead.id}` : `/quotes/new?client=${appt.client_id}` } : {})
+      })
+    }
+    case 'fh_tag_remove': {
+      // A member of the company takes a tag off a client. The list is replaced, never spliced.
+      if (!(tables.org_members ?? []).some((m) => m.org_id === body.p_org_id && m.user_id === USER.id && !m.revoked_at)) return notAllowed()
+      const before = tables.fh_client_tags ?? []
+      tables.fh_client_tags = before.filter((t) => !(t.org_id === body.p_org_id && t.client_id === body.p_client_id && t.tag === body.p_tag))
+      return json(tables.fh_client_tags.length !== before.length)
     }
     case 'fh_agent_run_reject': {
       const run = tables.fh_agent_runs.find((r) => r.id === body.p_agent_run_id)

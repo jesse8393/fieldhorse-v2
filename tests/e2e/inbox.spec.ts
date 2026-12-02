@@ -117,8 +117,7 @@ test.describe('the engine switch on a desktop', () => {
     const nav = page.getByRole('navigation', { name: 'Primary' })
     await expect(nav.getByRole('link', { name: 'Inbox' })).toBeVisible()
     const labels = await nav.getByRole('link').allInnerTexts()
-    // Waits for you follows the Inbox once the engine is on (Parker leads phase 1, Task 9).
-    expect(labels.map((l) => l.trim())).toEqual(['Today', 'Schedule', 'Jobs', 'Money', 'Inbox', 'Waits for you', 'More'])
+    expect(labels.map((l) => l.trim())).toEqual(['Today', 'Schedule', 'Jobs', 'Money', 'Inbox', 'More'])
   })
 
   test('the sidebar has no Inbox while the engine is off', async ({ context, page }) => {
