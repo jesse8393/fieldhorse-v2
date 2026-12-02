@@ -24,6 +24,8 @@ Deno.serve(async (req: Request) => {
   const db = admin();
   const started = Date.now();
   const stats = { claimed: 0, done: 0, failed: 0, deferred: 0, retry: 0 };
+  // Google access tokens live for this invocation only.
+  const tokens: Tokens = new Map();
 
   while (Date.now() - started < TIME_BUDGET_MS) {
     const rows = await rpc<Outbox[]>(db, "fh_outbox_claim", { p_worker: WORKER, p_limit: BATCH });
@@ -31,7 +33,7 @@ Deno.serve(async (req: Request) => {
     stats.claimed += rows.length;
     for (const row of rows) {
       try {
-        const r = await process(db, row);
+        const r = await process(db, row, tokens);
         if (r.deferred) { stats.deferred++; continue; }
         await rpc(db, "fh_outbox_complete", { p_id: row.id, p_ok: true, p_result: r.result ?? {}, p_error: null, p_retryable: true });
         stats.done++;
@@ -70,8 +72,12 @@ async function defer(db: any, row: Outbox, reason: string, minutes = 30) {
   log("worker", "deferred", { id: row.id, kind: row.kind, reason });
 }
 
-async function process(db: any, row: Outbox): Promise<{ result?: Record<string, unknown>; deferred?: boolean }> {
+async function process(db: any, row: Outbox, tokens: Tokens = new Map()): Promise<{ result?: Record<string, unknown>; deferred?: boolean }> {
   switch (row.kind) {
+    case "gcal_event":
+      return gcalEvent(db, row, tokens);
+    case "gcal_busy":
+      return gcalBusy(db, row, tokens);
     case "sms":
     case "mms":
       return sendSms(db, row);
@@ -340,6 +346,275 @@ async function callWebhook(db: any, row: Outbox) {
     throw new Error(m);
   }
   return { result: { status_code: res.status, response: textBody.slice(0, 500) } };
+}
+
+// ---------------------------------------------------------------- Google Calendar (calls, visits, busy times)
+// gcal_event writes one appointment to the company's Google Calendar; gcal_busy
+// reads the next 21 days of busy times. Muse from Meta reads that calendar, so
+// an event carries only "Call: {client name}" or "Visit: {client name}", the
+// client address for a visit, and a link to the lead: no phone, email, notes
+// or summary, and the worker never even reads those columns.
+
+/** Google access tokens by connection, for one invocation only (never stored). */
+type Tokens = Map<string, string>;
+type Calendar = { id: string; orgId: string; calendarId: string };
+type GoogleReply = { status: number; body: any };
+
+const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const GOOGLE_CALENDAR_API = "https://www.googleapis.com/calendar/v3";
+const BUSY_DAYS = 21;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Appointment statuses that no longer hold a time on the calendar. */
+const OFF_CALENDAR = ["cancelled", "rescheduled"];
+/** Google's 403 reasons that mean "slow down", not "never". */
+const GOOGLE_RATE_LIMITS = ["rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"];
+const NOT_CONNECTED = { result: { skipped: "calendar not connected" } };
+const NEEDS_RECONNECT = { result: { skipped: "calendar needs reconnect" } };
+const FOREIGN_TOKEN = "calendar token belongs to another company";
+/** Seven or more digits in a row, allowing the usual separators: a phone number. */
+const PHONE_LIKE = /(?:\d[\s().+-]*){7,}/;
+
+function googleConfigured(): boolean {
+  return !!(Deno.env.get("GOOGLE_CLIENT_ID") && Deno.env.get("GOOGLE_CLIENT_SECRET"));
+}
+
+/** The company's Google Calendar while it is connected, else null. Throws when it cannot be read. */
+async function connectedCalendar(db: any, orgId: string): Promise<Calendar | null> {
+  const { data, error } = await db.from("fh_integrations").select("id, org_id, status, metadata").eq("org_id", orgId).eq("provider", "google_calendar").maybeSingle();
+  if (error) throw new Error(`calendar connection lookup failed: ${error.message}`);
+  if (!data || data.status !== "connected") return null;
+  const meta = data.metadata && typeof data.metadata === "object" ? data.metadata : {};
+  const named = [meta.calendar_id, meta.config?.calendar_id].find((v) => typeof v === "string" && v.trim());
+  return { id: String(data.id), orgId: String(data.org_id ?? ""), calendarId: named ? String(named).trim() : "primary" };
+}
+
+/**
+ * An access token for the connection: from this invocation's map, else
+ * exchanged for the stored refresh token. The stored token is used only when
+ * its row and the connection both belong to the job's company; otherwise
+ * { foreign } (the job is skipped and logged, nobody is asked to reconnect).
+ * { reconnect } when Google refuses the grant (invalid_grant) or there is no
+ * refresh token. A refusal of the app itself (invalid_client) or a Google
+ * failure throws, so the job is tried again; a reconnect would not fix it.
+ * Only Google's error code is ever put in a message, never a token.
+ */
+async function accessToken(db: any, row: Outbox, calendar: Calendar, tokens: Tokens): Promise<{ token: string } | { reconnect: string } | { foreign: true }> {
+  if (calendar.orgId !== row.org_id) return { foreign: true };
+  const cached = tokens.get(calendar.id);
+  if (cached) return { token: cached };
+  const { data, error } = await db.from("fh_integration_secrets").select("refresh_token, org_id").eq("integration_id", calendar.id).maybeSingle();
+  if (error) throw new Error(`calendar token lookup failed: ${error.message}`);
+  if (data && data.org_id !== row.org_id) return { foreign: true };
+  const refresh = typeof data?.refresh_token === "string" ? data.refresh_token : "";
+  if (!refresh) return { reconnect: "no refresh token" };
+  const res = await fetch(GOOGLE_TOKEN_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: Deno.env.get("GOOGLE_CLIENT_ID") ?? "", client_secret: Deno.env.get("GOOGLE_CLIENT_SECRET") ?? "",
+      refresh_token: refresh, grant_type: "refresh_token",
+    }).toString(),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (res.ok && typeof body?.access_token === "string" && body.access_token) {
+    tokens.set(calendar.id, body.access_token);
+    return { token: body.access_token };
+  }
+  if (body?.error === "invalid_grant") return { reconnect: "invalid_grant" };
+  throw new Error(`google token ${res.status}: ${String(body?.error ?? "error").slice(0, 60)}`);
+}
+
+async function googleCall(token: string, method: string, path: string, body?: unknown): Promise<GoogleReply> {
+  const res = await fetch(`${GOOGLE_CALENDAR_API}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await res.text().catch(() => "");
+  let parsed: any = {};
+  try { parsed = text ? JSON.parse(text) : {}; } catch { parsed = {}; }
+  return { status: res.status, body: parsed };
+}
+
+const googleOk = (reply: GoogleReply) => reply.status >= 200 && reply.status < 300;
+
+/** A Google refusal: rate limits and server errors are tried again, anything else fails for good. */
+function googleFailure(reply: GoogleReply): Error {
+  const reason = reply.body?.error?.errors?.[0]?.reason;
+  const message = `google ${reply.status}: ${String(reply.body?.error?.message ?? reason ?? "error").slice(0, 200)}`;
+  const retry = reply.status === 429 || reply.status >= 500 || (reply.status === 403 && GOOGLE_RATE_LIMITS.includes(reason));
+  return retry ? new Error(message) : fatal(message);
+}
+
+/** A stored token from another company is never used: the job is skipped and logged. */
+function foreignToken(row: Outbox, calendar: Calendar) {
+  log("worker", FOREIGN_TOKEN, { id: row.id, org_id: row.org_id, integration_id: calendar.id });
+  return { result: { skipped: FOREIGN_TOKEN } };
+}
+
+/** Google refused the grant: the connection is marked for a reconnect (the owners hear once, in SQL) and this job is done. */
+async function needsReconnect(db: any, row: Outbox, calendar: Calendar, reason: string) {
+  await rpc(db, "fh_calendar_needs_reconnect", { p_org_id: row.org_id, p_integration_id: calendar.id, p_reason: reason });
+  log("worker", "calendar needs reconnect", { id: row.id, org_id: row.org_id, reason });
+  return NEEDS_RECONNECT;
+}
+
+/** The Google event id for an appointment: fixed, so a retried first write finds its own event (409) instead of writing two. */
+const calendarEventId = (appointmentId: string) => `fh${appointmentId.toLowerCase().replace(/-/g, "")}`;
+
+/** "2026-12-03T10:00:00-06:00": the wall time in the zone with its offset. */
+function localDateTime(ms: number, tz: string): string {
+  const offset = zoneOffset(ms, tz);
+  const minutes = Math.abs(offset) / 60_000;
+  const sign = offset < 0 ? "-" : "+";
+  const hh = String(Math.floor(minutes / 60)).padStart(2, "0");
+  const mm = String(Math.round(minutes % 60)).padStart(2, "0");
+  return new Date(Math.floor(ms / 1000) * 1000 + offset).toISOString().slice(0, 19) + `${sign}${hh}:${mm}`;
+}
+
+/** A name or address fit for the calendar, or null when it is empty or reads as a phone number or an email. */
+function calendarText(raw: unknown): string | null {
+  const text = plainText(String(raw ?? "")).replace(/\s+/g, " ").trim();
+  if (!text || text.includes("@") || PHONE_LIKE.test(text)) return null;
+  return text.slice(0, 160);
+}
+
+async function saveEventRef(db: any, row: Outbox, calendar: Calendar, eventId: string, appointmentId: string, raw: Record<string, unknown>) {
+  const { error } = await db.from("fh_external_refs").upsert({
+    integration_id: calendar.id, org_id: row.org_id, entity: "gcal_event", external_id: eventId,
+    local_table: "fh_appointments", local_id: appointmentId, raw, synced_at: new Date().toISOString(),
+  }, { onConflict: "integration_id,entity,external_id" });
+  if (error) throw new Error(`calendar reference save failed: ${error.message}`);
+}
+
+/**
+ * The event for a live appointment, built from an allowlist: title, the link
+ * to the lead, the client address for a visit, and the times in the company's
+ * zone. Reads only the columns it writes.
+ */
+async function eventFor(db: any, row: Outbox, appt: any): Promise<{ body: Record<string, unknown>; startIso: string; endIso: string }> {
+  const startMs = Date.parse(String(appt.start_at ?? ""));
+  const endMs = Date.parse(String(appt.end_at ?? ""));
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) throw fatal("appointment has no usable time");
+  const lookup = async (query: any, what: string) => {
+    const { data, error } = await query;
+    if (error) throw new Error(`${what} lookup failed: ${error.message}`);
+    return data;
+  };
+  const type = appt.booking_type_id
+    ? await lookup(db.from("fh_booking_types").select("location_mode").eq("id", appt.booking_type_id).eq("org_id", row.org_id).maybeSingle(), "booking type")
+    : null;
+  const client = await lookup(db.from("fh_clients").select("name, address").eq("id", appt.client_id).eq("org_id", row.org_id).maybeSingle(), "client");
+  const leads = await lookup(db.from("fh_leads").select("id, status, created_at").eq("org_id", row.org_id).eq("client_id", appt.client_id)
+    .order("created_at", { ascending: false }).limit(20), "lead");
+  const settings = await lookup(db.from("fh_org_settings").select("timezone, app_base_url").eq("org_id", row.org_id).maybeSingle(), "company settings");
+  const tz = validTimezone(settings?.timezone) ?? DEFAULT_TIMEZONE;
+  const base = String(settings?.app_base_url ?? "").trim().replace(/\/+$/, "") || "https://fieldhorse.app";
+  const list = Array.isArray(leads) ? leads : [];
+  const lead = list.find((l: any) => l?.status === "open") ?? list[0];
+  const link = lead?.id ? `${base}/leads/${encodeURIComponent(String(lead.id))}` : `${base}/inbox?client=${encodeURIComponent(String(appt.client_id))}`;
+  const isCall = type?.location_mode === "phone";
+  const address = isCall ? null : calendarText(client?.address);
+  const body: Record<string, unknown> = {
+    summary: `${isCall ? "Call" : "Visit"}: ${calendarText(client?.name) ?? "Customer"}`,
+    description: link,
+    ...(address ? { location: address } : {}),
+    start: { dateTime: localDateTime(startMs, tz), timeZone: tz },
+    end: { dateTime: localDateTime(endMs, tz), timeZone: tz },
+    status: "confirmed",
+  };
+  return { body, startIso: new Date(startMs).toISOString(), endIso: new Date(endMs).toISOString() };
+}
+
+/**
+ * Puts one appointment on the calendar as it is when the job runs (the job's
+ * op is only what changed): a live appointment is written (insert, or patch
+ * once it is there), one cancelled, rescheduled or gone is taken off. An event
+ * already gone counts as done. Jobber's own visits are never written.
+ */
+async function gcalEvent(db: any, row: Outbox, tokens: Tokens = new Map()) {
+  const appointmentId = String(row.payload?.appointment_id ?? "");
+  if (!UUID.test(appointmentId)) throw fatal("calendar job has no appointment");
+  const calendar = await connectedCalendar(db, row.org_id);
+  if (!calendar) return NOT_CONNECTED;
+  if (!googleConfigured()) { await defer(db, row, "Google not configured: set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET"); return { deferred: true }; }
+  const { data: appt, error } = await db.from("fh_appointments").select("id, client_id, booking_type_id, start_at, end_at, status, source")
+    .eq("id", appointmentId).eq("org_id", row.org_id).maybeSingle();
+  if (error) throw new Error(`appointment lookup failed: ${error.message}`);
+  if (appt?.source === "jobber") return { result: { skipped: "jobber visit" } };
+  const eventId = calendarEventId(appointmentId);
+  const { data: ref, error: refError } = await db.from("fh_external_refs").select("external_id, raw")
+    .eq("integration_id", calendar.id).eq("entity", "gcal_event").eq("external_id", eventId).maybeSingle();
+  if (refError) throw new Error(`calendar reference lookup failed: ${refError.message}`);
+  const live = !!appt && !OFF_CALENDAR.includes(appt.status);
+  const event = live ? await eventFor(db, row, appt) : null;
+
+  const grant = await accessToken(db, row, calendar, tokens);
+  if ("foreign" in grant) return foreignToken(row, calendar);
+  if ("reconnect" in grant) return needsReconnect(db, row, calendar, grant.reconnect);
+  const events = `/calendars/${encodeURIComponent(calendar.calendarId)}/events`;
+  const one = `${events}/${eventId}?sendUpdates=none`;
+
+  if (!event) {
+    const reply = await googleCall(grant.token, "DELETE", one);
+    if (reply.status === 401) return needsReconnect(db, row, calendar, "google 401");
+    const gone = reply.status === 404 || reply.status === 410;
+    if (!gone && !googleOk(reply)) throw googleFailure(reply);
+    // An event that never reached Google needs no record.
+    if (ref || !gone) {
+      await saveEventRef(db, row, calendar, eventId, appointmentId, {
+        calendar_id: calendar.calendarId,
+        start: appt ? new Date(Date.parse(appt.start_at)).toISOString() : ref?.raw?.start ?? null,
+        end: appt ? new Date(Date.parse(appt.end_at)).toISOString() : ref?.raw?.end ?? null,
+        status: "cancelled",
+      });
+    }
+    return { result: { provider: "google", event_id: eventId, action: "cancel", ...(gone ? { already_gone: true } : {}) } };
+  }
+
+  let action: "insert" | "patch" = ref && ref.raw?.status !== "cancelled" ? "patch" : "insert";
+  const write = (how: "insert" | "patch") => (how === "patch"
+    ? googleCall(grant.token, "PATCH", one, event.body)
+    : googleCall(grant.token, "POST", `${events}?sendUpdates=none`, { id: eventId, ...event.body }));
+  let reply = await write(action);
+  // Already there (a retry after a lost answer, or booked again after a cancel): update it. Gone from Google: write it again.
+  if (action === "insert" && reply.status === 409) reply = await write(action = "patch");
+  else if (action === "patch" && (reply.status === 404 || reply.status === 410)) reply = await write(action = "insert");
+  if (reply.status === 401) return needsReconnect(db, row, calendar, "google 401");
+  if (!googleOk(reply)) throw googleFailure(reply);
+  await saveEventRef(db, row, calendar, eventId, appointmentId, { calendar_id: calendar.calendarId, start: event.startIso, end: event.endIso, status: "confirmed" });
+  return { result: { provider: "google", event_id: eventId, action } };
+}
+
+/**
+ * Reads the next 21 days of busy times and hands them to
+ * fh_calendar_busy_replace, which swaps the company's rows in one
+ * transaction. A calendar Google reports an error for, or one missing from
+ * the answer, throws: an empty set is never swapped in for a failed read.
+ */
+async function gcalBusy(db: any, row: Outbox, tokens: Tokens = new Map()) {
+  const calendar = await connectedCalendar(db, row.org_id);
+  if (!calendar) return NOT_CONNECTED;
+  if (!googleConfigured()) { await defer(db, row, "Google not configured: set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET"); return { deferred: true }; }
+  const grant = await accessToken(db, row, calendar, tokens);
+  if ("foreign" in grant) return foreignToken(row, calendar);
+  if ("reconnect" in grant) return needsReconnect(db, row, calendar, grant.reconnect);
+  const from = Date.now();
+  const timeMin = new Date(from).toISOString();
+  const timeMax = new Date(from + BUSY_DAYS * 86_400_000).toISOString();
+  const reply = await googleCall(grant.token, "POST", "/freeBusy", { timeMin, timeMax, items: [{ id: calendar.calendarId }] });
+  if (reply.status === 401) return needsReconnect(db, row, calendar, "google 401");
+  if (!googleOk(reply)) throw googleFailure(reply);
+  const calendars = reply.body?.calendars && typeof reply.body.calendars === "object" ? reply.body.calendars : {};
+  const keys = Object.keys(calendars);
+  const entry = calendars[calendar.calendarId] ?? (keys.length === 1 ? calendars[keys[0]] : undefined);
+  if (!entry || typeof entry !== "object") throw new Error("google freeBusy: the calendar is missing from the answer");
+  if (Array.isArray(entry.errors) && entry.errors.length) throw new Error(`google freeBusy: ${String(entry.errors[0]?.reason ?? "error").slice(0, 60)}`);
+  const busy = (Array.isArray(entry.busy) ? entry.busy : [])
+    .filter((b: any) => typeof b?.start === "string" && typeof b?.end === "string" && Number.isFinite(Date.parse(b.start)) && Number.isFinite(Date.parse(b.end)))
+    .map((b: any) => ({ start: b.start, end: b.end }));
+  const stored = await rpc<number | null>(db, "fh_calendar_busy_replace", { p_org_id: row.org_id, p_busy: busy, p_synced_at: timeMin });
+  return { result: stored == null ? { skipped: "a newer busy sync is stored" } : { busy: stored } };
 }
 
 // ---------------------------------------------------------------- AI agent (Claude)
