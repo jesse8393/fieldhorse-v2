@@ -101,7 +101,7 @@ export default function Login() {
         unavailable={isSupabaseConfigured ? undefined : MISSING_ENV}
         onSubmit={submit}
       >
-        <p className="fha-smoke">Bring your jobs over from Jobber in a few minutes.</p>
+        <p className="fha-smoke">Coming from Jobber? Bring your customer list over.</p>
       </AuthForm>
     </AuthShell>
   )

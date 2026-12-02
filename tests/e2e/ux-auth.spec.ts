@@ -586,3 +586,52 @@ test.describe('first-impression-1: Start with sample data lands on a Today that 
     await expect(toast).toContainText(/sample/i)
   })
 })
+
+// A client export as Jobber writes it, with invented people.
+const JOBBER_CSV = [
+  'J-ID,Display Name,Title,First Name,Last Name,Company Name,Main Phone #s,E-mails,Billing Street 1,Billing City,Billing State,Billing Zip code,Tags,Created Date',
+  '1,Dana Whitfield,Mrs.,Dana,Whitfield,,(615) 555-0101,dana@example.com,1150 Cherry Blossom Ln,La Vergne,TN,37086,deck,2024-03-11',
+  '2,Marcus Lee,Mr.,Marcus,Lee,Lee Rentals LLC,(615) 555-0102,marcus@example.com,88 Poplar Ave,Smyrna,TN,37167,rental,2024-05-02',
+  '3,Priya Raman,Ms.,Priya,Raman,,(615) 555-0103,priya@example.com,402 Stonecrest Dr,Murfreesboro,TN,37128,,2025-01-19',
+  '4,Tom Becker,Mr.,Tom,Becker,,(615) 555-0104,tom@example.com,19 Ridgeview Ct,Nolensville,TN,37135,fence,2025-06-30'
+].join('\n')
+
+test.describe('first-impression-9: the sign up promise and the import keep to what a client export holds', () => {
+  test('sign up promises the customer list, not jobs', async ({ context, page }) => {
+    await stubAuth(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/login?mode=signup')
+    await expect(page.getByRole('heading', { level: 1, name: 'Create account' })).toBeVisible()
+    const text = await page.locator('main').innerText()
+    expect(text).not.toMatch(/jobs over from Jobber/i)
+    expect(text).toMatch(/customer list/i)
+  })
+
+  test('a Jobber client export makes customers with their company and whole address, and no untitled leads', async ({ context, page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await signIn(context, { tables: { fh_clients: [], fh_leads: [] } })
+    const writes: { table: string; body: any }[] = []
+    page.on('request', (request) => {
+      const url = new URL(request.url())
+      if (request.method() !== 'POST' || !url.pathname.startsWith('/rest/v1/fh_')) return
+      writes.push({ table: url.pathname.split('/rest/v1/')[1], body: request.postDataJSON() })
+    })
+    await page.goto('/import')
+    await page.locator('input[type="file"]').setInputFiles({ name: 'jobber-clients.csv', mimeType: 'text/csv', buffer: Buffer.from(JOBBER_CSV) })
+    const button = page.getByRole('button', { name: 'Import 4 customers', exact: true })
+    await expect(button).toBeEnabled()
+
+    // Each preview line starts with a word, never a stray dot.
+    const preview = page.getByText(/^Customer · /)
+    await expect(preview).toHaveCount(4)
+    await expect(page.getByText('Customer · Lee Rentals LLC · (615) 555-0102', { exact: true })).toBeVisible()
+
+    await button.click()
+    await expect(page.getByText('Added 4 customers.', { exact: true })).toBeVisible()
+    const clients = writes.filter((w) => w.table === 'fh_clients').flatMap((w) => w.body)
+    expect(clients.find((c: any) => c.name === 'Marcus Lee')).toMatchObject({ company_name: 'Lee Rentals LLC', address: '88 Poplar Ave, Smyrna, TN 37167' })
+    expect(clients.find((c: any) => c.name === 'Dana Whitfield')).toMatchObject({ company_name: null, address: '1150 Cherry Blossom Ln, La Vergne, TN 37086' })
+    expect(writes.filter((w) => w.table === 'fh_leads'), 'no lead for a plain contact').toEqual([])
+    await expect(page.getByRole('link', { name: 'View customers', exact: true })).toHaveAttribute('href', '/clients')
+  })
+})

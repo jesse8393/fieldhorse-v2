@@ -253,7 +253,7 @@ test.describe('Welcome and Login', () => {
       await expect(page.getByRole('img', { name: 'Fieldhorse' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Create account', exact: true })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Forgot password?' })).toBeVisible()
-      await expect(page.getByText('Bring your jobs over from Jobber in a few minutes.')).toBeVisible()
+      await expect(page.getByText('Coming from Jobber? Bring your customer list over.')).toBeVisible()
 
       // The old forced dark block is gone: colors come from the onyx scope,
       // so the label is linen and the stage is onyx whatever the theme is.

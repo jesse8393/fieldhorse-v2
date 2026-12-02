@@ -1,12 +1,16 @@
 // src/lib/importRun.ts
 //
-// Writes CSV import records as clients and leads (SPEC D53: each lead
-// points at a client). The company's clients are read once and matched
-// in memory by phone, then email, then name, newest first, the same order
-// findOrCreateClient uses. Rows in one file that name the same person
-// share one new client. Records are written in chunks: for each chunk the
-// new clients go in with one request and its leads with a second, so a
-// closed tab or a failed chunk never leaves clients without their leads.
+// Writes CSV import records as clients, and leads for the rows that are
+// leads (SPEC D53: each lead points at a client). A row is a customer
+// first: a plain contact makes a client only, with its company and full
+// address, and a row with a job title, an amount or a lead status also
+// makes a lead (first-impression-9). The company's clients are read once
+// and matched in memory by phone, then email, then name, newest first,
+// the same order findOrCreateClient uses. Rows in one file that name the
+// same person share one new client. Records are written in chunks: for
+// each chunk the new clients go in with one request and its leads with a
+// second, so a closed tab or a failed chunk never leaves clients without
+// their leads.
 
 import { supabase } from './supabase.ts'
 import { fetchAllRows } from './fetchAllRows.ts'
@@ -44,7 +48,15 @@ export async function runImport(opts: {
   chunk?: number
   onProgress?: (pct: number) => void
   newId?: () => string
-}): Promise<{ landed: number; count: number; error: { message: string } | null }> {
+}): Promise<{
+  /** Rows written: each one's customer is on file now (new or matched). */
+  landed: number
+  /** New customers made. */
+  made: number
+  /** Leads made. */
+  leads: number
+  error: { message: string } | null
+}> {
   const { userId, orgId, records, onProgress } = opts
   const chunk = opts.chunk ?? IMPORT_CHUNK
   const newId = opts.newId ?? createUuid
@@ -63,7 +75,7 @@ export async function runImport(opts: {
     // stop rather than create duplicates. The failure goes back as it is:
     // the screen words it (no signal, no permission) and logs it for us.
     const error = e && typeof e === 'object' && 'message' in e ? (e as { message: string }) : new Error(String(e))
-    return { landed: 0, count: 0, error }
+    return { landed: 0, made: 0, leads: 0, error }
   }
 
   const byPhone = new Map<string, string>()
@@ -91,14 +103,15 @@ export async function runImport(opts: {
   }
 
   let landed = 0
-  let count = 0
-  let madeClients = false
+  let made = 0
+  let leadCount = 0
   let error: { message: string } | null = null
   onProgress?.(5)
   for (let i = 0; i < records.length; i += chunk) {
     const batch = records.slice(i, i + chunk)
     const newClients: ClientInsert[] = []
-    const leads: LeadInsert[] = batch.map((r) => {
+    const leads: LeadInsert[] = []
+    for (const r of batch) {
       let clientId = match(r)
       if (!clientId) {
         clientId = newId()
@@ -107,13 +120,15 @@ export async function runImport(opts: {
           user_id: userId,
           ...(orgId ? { org_id: orgId } : {}),
           name: r.name,
+          company_name: r.company || null,
           phone: r.phone || null,
           email: r.email ? r.email.toLowerCase() : null,
           address: r.address || null
         })
         remember(clientId, r)
       }
-      return {
+      if (!r.lead) continue
+      leads.push({
         user_id: userId,
         org_id: orgId ?? null,
         client_id: clientId,
@@ -122,20 +137,24 @@ export async function runImport(opts: {
         notes: amountNote(r.amount),
         source: 'import',
         status: 'open'
-      }
-    })
+      })
+    }
     if (newClients.length) {
       const res = await supabase.from('fh_clients').insert(newClients)
       if (res.error) { error = res.error; break }
-      madeClients = true
+      made += newClients.length
     }
-    const res = await supabase.from('fh_leads').insert(leads, { count: 'exact' })
-    if (res.error) { error = res.error; break }
+    if (leads.length) {
+      const res = await supabase.from('fh_leads').insert(leads, { count: 'exact' })
+      if (res.error) { error = res.error; break }
+      leadCount += res.count ?? leads.length
+    }
     landed += batch.length
-    count += res.count ?? batch.length
     onProgress?.(5 + Math.round((95 * landed) / records.length))
   }
-  // The Clients list should show the new customers without a reload.
-  if (madeClients) void queryClient.invalidateQueries({ queryKey: ['clients'] })
-  return { landed, count, error }
+  // The Customers list and the pipeline should show the new rows without
+  // a reload.
+  if (made) void queryClient.invalidateQueries({ queryKey: ['clients'] })
+  if (leadCount) void queryClient.invalidateQueries({ queryKey: ['leads'] })
+  return { landed, made, leads: leadCount, error }
 }
