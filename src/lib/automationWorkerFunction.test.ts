@@ -478,19 +478,43 @@ describe('agent booking tools', () => {
 
   // A text telling the client a time is set must come with the booking.
   describe('a text that confirms a time with nothing booked', () => {
-    const confirming = ['You are all set for Thursday at 9:30.', 'Your call is booked!', 'Confirmed, talk soon.', 'You are scheduled for Thursday.', 'We are locked in for Thursday.', 'See you Thursday!', 'All\u200b set, Mary.']
+    const held = { status: 'proposed', reason: 'message confirms a time that was not booked' }
+    const thursdayCall = appointment('phone_call', '2026-12-03T15:00:00+00:00')
+    const fridayCall = appointment('phone_call', '2026-12-04T15:00:00+00:00')
 
-    it('is held for the owner when the agent can book', async () => {
-      for (const body of confirming) {
+    it('is held when nothing is booked', async () => {
+      for (const body of ['You are all set for Thursday', 'You\u2019re all set for Thursday at 9:30.', 'Your call is booked!', 'You are scheduled for Thursday.', 'We are locked in for Thursday.', 'See you Thursday!', 'Great, see you then.', 'All\u200b set, Mary.', 'Thanks! Booked for 9:30.']) {
         const f = agentFixture({ ...caller, content: [propose(body)] })
-        expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'proposed', reason: 'message confirms a time that was not booked' })
+        expect((await f.worker.runAgent(f.db, row)).result).toEqual(held)
         expect(f.calls('fh_agent_run_approve')).toHaveLength(0)
       }
     })
 
-    it('is held even when the agent could not book this run, as a booked call already stands', async () => {
-      const f = agentFixture({ ...caller, appointments: [appointment('phone_call', '2026-12-03T15:00:00+00:00')], content: [propose('You are all set for Friday instead.')] })
-      expect((await f.worker.runAgent(f.db, row)).result.reason).toBe('message confirms a time that was not booked')
+    it('is held when it names a day no booking is on', async () => {
+      for (const body of ['All set for Friday instead.', 'You\'re all set for Fri instead.', 'See you Saturday!']) {
+        const f = agentFixture({ ...caller, appointments: [thursdayCall], content: [propose(body)] })
+        expect((await f.worker.runAgent(f.db, row)).result).toEqual(held)
+      }
+    })
+
+    it('goes out when it only talks about booking', async () => {
+      for (const body of [
+        'Would you like to get a quick call scheduled? I have Thursday at 9:00 or 9:30.',
+        "Pick a time and we'll get you booked.",
+        "Once your call is booked you'll get a confirmation text.",
+        'Glad to see you reached out.',
+        'I confirmed with our team that we build decks in Smyrna.'
+      ]) {
+        const f = agentFixture({ ...caller, content: [propose(body)] })
+        expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
+      }
+    })
+
+    it('goes out when it matches a booking the client already has', async () => {
+      for (const body of ["You're welcome! See you Friday.", 'You are all set, talk soon.']) {
+        const f = agentFixture({ ...caller, appointments: [fridayCall], content: [propose(body)] })
+        expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
+      }
     })
 
     it('goes out with the booking it confirms', async () => {
@@ -499,12 +523,7 @@ describe('agent booking tools', () => {
     })
 
     it('goes out for an agent that cannot book, as before', async () => {
-      const f = agentFixture({ content: [propose('See you Thursday!')] })
-      expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
-    })
-
-    it('a plain question about times goes out', async () => {
-      const f = agentFixture({ ...caller, content: [propose('Which of these times works for a quick call: Thursday at 9 or 9:30?')] })
+      const f = agentFixture({ content: [propose('You are all set. See you Thursday!')] })
       expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
     })
   })

@@ -379,8 +379,33 @@ const TEXT_CHANNELS = ["sms", "mms"];
 /** Channels where a client message means the client is in a live conversation. */
 const CONVERSATION_CHANNELS = ["sms", "mms", "email", "messenger", "instagram", "webchat"];
 const OWNER_HANDLING_TAG = "owner_handling";
-/** Words that tell a client a time is set, which only a booking may say. */
-const CONFIRMS_TIME = /\b(all\s+set|booked|confirmed|scheduled|locked\s+in|see\s+you)\b/i;
+/**
+ * A text that tells the client a time is set ("you're all set", "your call is
+ * booked", "see you Friday", or a sentence that opens with "All set" or
+ * "Booked"), which only a booking may say. Talk about booking ("let's get a
+ * call scheduled", "once your call is booked") does not count.
+ */
+const ASSERTS_SET = new RegExp([
+  "(?<!\\b(?:once|when|after|until|till|if|before)\\s+(?:(?:your|the|our)\\s+)?)"
+    + "\\b(?:you(?:'|\u2019)?re|you are|we(?:'|\u2019)?re|we are|(?:it|that|call|visit)(?:'|\u2019)?s|(?:it|that|call|visit) is)\\s+(?:all\\s+)?(?:set|booked|confirmed|scheduled|locked\\s+in)\\b",
+  "\\bsee\\s+you\\s+(?:then|on|at|tomorrow|today|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*)\\b",
+  "(?:^|[.!?\\n]\\s*)(?:all\\s+set|booked|confirmed|scheduled|locked\\s+in)\\b",
+].join("|"), "i");
+/** Weekday names and their short forms, read as the first three letters. */
+const WEEKDAY_NAMES = /\b(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:s|nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b/gi;
+
+/**
+ * True when a text asserts a set time that no booking backs: nothing is
+ * upcoming, or it names a weekday none of the upcoming appointments falls on
+ * (in the company's zone).
+ */
+function assertsUnbookedTime(raw: string, upcoming: Appointment[], tz: string): boolean {
+  const text = plainText(raw);
+  if (!ASSERTS_SET.test(text)) return false;
+  if (!upcoming.length) return true;
+  const days = new Set(upcoming.map((a) => slotLabel(a.ms, tz).slice(0, 3).toLowerCase()));
+  return [...text.matchAll(WEEKDAY_NAMES)].some((m) => !days.has(m[1].slice(0, 3).toLowerCase()));
+}
 
 /** Text as a reader sees it: compatibility forms folded (NFKC) and invisible format characters (\p{Cf}, such as zero width spaces) removed. */
 const plainText = (text: string) => text.normalize("NFKC").replace(/\p{Cf}/gu, "");
@@ -755,7 +780,7 @@ async function runAgent(db: any, row: Outbox) {
   const hold = (reason: string) => { autoOk = false; autoBlock = reason; };
   if (autoOk && guard.never_promise_price && /\$\s?\d/.test(proposal.body ?? "")) hold("draft mentions a dollar amount");
   // An agent that can book may tell a client a time is set only with that booking.
-  if (autoOk && canBook && !bookAction && CONFIRMS_TIME.test(plainText(`${proposal.subject ?? ""}\n${proposal.body ?? ""}`))) hold("message confirms a time that was not booked");
+  if (autoOk && canBook && !bookAction && assertsUnbookedTime(`${proposal.subject ?? ""}\n${proposal.body ?? ""}`, upcoming, tz)) hold("message confirms a time that was not booked");
   // Only where the agent's guardrails ask for it, so other companies behave as before.
   if (autoOk && guard.never_name_owner === true) {
     const names = await ownerNames(db, row.org_id, ctx?.company?.name);
