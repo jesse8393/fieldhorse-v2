@@ -779,6 +779,10 @@ async function signal(context: BrowserContext) {
       state.off = !on
       await context.setOffline(!on)
     },
+    /** A signal too weak to carry anything, while the phone still thinks it is online. */
+    weak(on: boolean) {
+      state.off = on
+    },
   }
 }
 
@@ -841,6 +845,29 @@ test.describe('states-4: the clock works with no signal', () => {
     expect(punches.rows[0].punch_out_at).toBe(crewDay(15, 30))
     await expect(card.getByText('Saved on this phone. It will send when the signal is back.')).toHaveCount(0)
   })
+})
+
+test('states-4: a clock in kept on the phone is still on the card when the app opens again with no signal', async ({ context, page }, testInfo) => {
+  test.skip(!isPhone(testInfo.project.name), 'the phone layout')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await crewSignIn(context, page, crewDay(6, 58))
+  await livePunches(context)
+  const net = await signal(context)
+  await gotoCrew(page)
+  const card = page.getByRole('group', { name: 'Your clock' })
+  const saved = 'Saved on this phone. It will send when the signal is back.'
+
+  // The phone shows bars but nothing gets through: the tap still lands.
+  net.weak(true)
+  await page.getByRole('button', { name: 'Clock in', exact: true }).click()
+  await expect(card.getByText(saved)).toBeVisible({ timeout: 15_000 })
+
+  // The app is closed and opened again, still with nothing getting through.
+  await page.reload()
+  await expect(card).toContainText("We couldn't check your clock.", { timeout: 20_000 })
+  await expect(card).toContainText('Since 6:58 am')
+  await expect(card.getByText(saved)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Clock out', exact: true })).toBeEnabled()
 })
 
 // flows-ops-16: one tap on a small Clock out ended the shift with no way

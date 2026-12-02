@@ -196,6 +196,16 @@ export default function Crew() {
       setPunchStale(false)
     } else {
       setPunchStale(true)
+      // The server could not be asked, but a clock in still waiting on this
+      // phone is known: it stays on the card with Clock out, as when the
+      // app is opened again in a dead zone.
+      const entries = waiting.status === 'fulfilled' ? waiting.value : []
+      const kept = withQueuedPunches(null, [], entries)
+      if (kept) {
+        setActivePunch(kept)
+        publishActivePunch(user.id, kept)
+        setQueued(queuedIds(entries))
+      }
     }
     if (
       active.status === 'fulfilled'
