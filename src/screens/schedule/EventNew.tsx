@@ -303,6 +303,8 @@ function EventForm({ event }: { event: EventRow | null }) {
       const n = removed.length
       toastUndo(what === 'series' ? `Series deleted, ${n} ${countNoun(n, 'visit')}` : 'Event deleted', {
         description: event.title || 'Tap Undo to restore',
+        // It goes back to the list next, and the Undo goes with it.
+        forNextScreen: true,
         onUndo: async () => {
           const { error: undoError } = await supabase.from('fh_schedule').insert(removed)
           if (undoError) { toastError("Couldn't undo", plainError(undoError, 'Try again.')); return }

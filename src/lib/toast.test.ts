@@ -102,6 +102,21 @@ describe('one Undo at a time (states-10)', () => {
     expect(dismissed).toEqual([id])
   })
 
+  // A delete on an edit screen goes back to the list, and the Undo is for
+  // that list (Delete event, states-18): it leaves with the screen after.
+  it('an Undo made for the next screen goes with the person and leaves with the one after', () => {
+    path = '/schedule/s-1/edit'
+    toastUndo('Event deleted', { description: 'Pour footings', onUndo: () => {}, forNextScreen: true })
+    const { id } = lastUndo().options
+    leaveRoute('/schedule/s-1/edit')
+    leaveRoute('/schedule')
+    expect(dismissed).toEqual([])
+    leaveRoute('/schedule')
+    expect(dismissed).toEqual([])
+    leaveRoute('/jobs')
+    expect(dismissed).toEqual([id])
+  })
+
   it('an offline Undo leaves once the outbox has synced, any other stays', () => {
     toastUndo('Task completed', { description: 'Pull the forms', onUndo: () => {} })
     settleOfflineUndo()

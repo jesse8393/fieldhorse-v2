@@ -113,6 +113,8 @@ type ShownUndo = {
   message: string
   description: string
   path: string
+  /** Made on a screen the person is leaving: it takes the next one's path. */
+  forNextScreen: boolean
   runs: UndoRun[]
   remaining: number
   startedAt: number
@@ -170,7 +172,15 @@ export function dismissUndo() {
 
 /** The person moved to another screen: an Undo from the last one goes. */
 export function leaveRoute(pathname: string) {
-  if (undo && undo.path !== pathname) dismissUndo()
+  if (!undo || undo.path === pathname) return
+  // Made for the screen the person was going to (a delete that goes back
+  // to the list): that screen is its own now.
+  if (undo.forNextScreen) {
+    undo.path = pathname
+    undo.forNextScreen = false
+    return
+  }
+  dismissUndo()
 }
 
 /** The outbox has synced: an Undo that still says "waiting to sync" is no longer true. */
@@ -203,7 +213,12 @@ function joinedLine(description: string, count: number) {
 
 let undoSeq = 0
 
-export function toastUndo(message: string, { description, onUndo, duration = UNDO_MS }: { description?: string; onUndo?: () => void | Promise<void>; duration?: number } = {}) {
+/**
+ * forNextScreen: the action leaves this screen right after (Delete event
+ * goes back to the list), so the Undo belongs to the screen it lands on
+ * and leaves when the person moves on from that one.
+ */
+export function toastUndo(message: string, { description, onUndo, duration = UNDO_MS, forNextScreen = false }: { description?: string; onUndo?: () => void | Promise<void>; duration?: number; forNextScreen?: boolean } = {}) {
   if (typeof window === 'undefined') return
   listenForHolds()
   const path = currentPath()
@@ -218,6 +233,7 @@ export function toastUndo(message: string, { description, onUndo, duration = UND
     message,
     description: description || '',
     path,
+    forNextScreen,
     runs,
     remaining: duration,
     startedAt: Date.now(),
