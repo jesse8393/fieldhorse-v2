@@ -119,6 +119,38 @@ describe('the invoice link asks for what the invoice still owes (PT-01, PT-02, M
     expect(body.invoices[0].amount_due).toBe(5000)
   })
 
+  // flows-ops-2: a deposit is paid, its bill voided, and the job billed
+  // again. Money, the invoice screen and the in app statement treat the
+  // payment on the voided bill as job money, so the rebill owes nothing.
+  // The link reads the void row to place that payment, and never sends it.
+  it('a job: money paid on a voided bill pays the rebill, as Money does, and the void bill never leaves the server', async () => {
+    const invoices = [bill('v-1', 1, 4000, 'void', { title: 'Deposit' }), bill('v-2', 2, 4000, 'sent', { title: 'Deposit, billed again' })]
+    const payments = [{ id: 'p1', org_id: ORG, contact_id: 'job-1', invoice_id: 'v-1', amount: 4000, paid_on: '2026-11-02' }]
+    seedDb(baseTables({
+      fh_public_links: [link({ token: 'inv-void', contact_id: 'job-1' })],
+      fh_contacts: [job()],
+      fh_invoices: invoices,
+      fh_payments: payments
+    }))
+    const { body } = await getLink('inv-void')
+    expect(body.invoices.map((i: Row) => i.id)).toEqual(['v-2'])
+    expect(body.invoices[0].amount_due).toBe(0)
+    expect(body.invoices[0].amount_due).toBe(invoiceAmountDue({ invoice: invoices[1] as any, contact: job() as any, payments, invoices: invoices as any }))
+    expect(JSON.stringify(body.invoices)).not.toContain('"v-1"')
+  })
+
+  it('a quote with a job: the bills it shows place money paid on a voided bill the same way', async () => {
+    seedDb(baseTables({
+      fh_public_links: [link({ token: 'q-void', kind: 'proposal', quote_id: 'quote-1' })],
+      fh_quotes: [{ id: 'quote-1', org_id: ORG, user_id: OWNER, client_id: 'cl-1', title: 'Garage slab', status: 'approved', amount: 10000, expires_at: null, job_id: 'job-1', created_at: '2026-10-20T00:00:00.000Z', updated_at: 'u1' }],
+      fh_contacts: [job()],
+      fh_invoices: [bill('v-1', 1, 4000, 'void', { title: 'Deposit' }), bill('v-2', 2, 4000, 'sent', { title: 'Deposit, billed again' })],
+      fh_payments: [{ id: 'p1', org_id: ORG, contact_id: 'job-1', invoice_id: 'v-1', amount: 4000, paid_on: '2026-11-02' }]
+    }))
+    const { body } = await getLink('q-void')
+    expect(body.invoices.map((i: Row) => [i.id, i.amount_due])).toEqual([['v-2', 0]])
+  })
+
   it('a job with no price: a sent invoice owes its amount', async () => {
     seedDb(baseTables({
       fh_public_links: [link({ token: 'inv-noprice', contact_id: 'job-1' })],
@@ -171,6 +203,32 @@ describe('the statement link (FN-20, M-13, PT-06)', () => {
     const { body } = await getLink('stmt')
     const rows = Object.fromEntries(body.invoices.map((i: Row) => [i.id, i.amount_due ?? null]))
     expect(rows).toEqual({ 'i-1': null, 'i-2': 6400, 'd-1': null, 'd-2': 400.25 })
+  })
+
+  it('a payment on a voided bill pays the rebill, as Money and the in app statement do, and the void bill is never sent (flows-ops-2)', async () => {
+    seedDb(baseTables({
+      fh_public_links: [link({ token: 'stmt-void', kind: 'statement', client_id: 'cl-1' })],
+      fh_contacts: [job({ id: 'j-north', job_title: 'North wall', amount: 10000 })],
+      fh_invoices: [
+        bill('nv-1', 1, 4000, 'void', { contact_id: 'j-north', title: 'Deposit' }),
+        bill('nv-2', 2, 4000, 'sent', { contact_id: 'j-north', title: 'Deposit, billed again' }),
+        bill('dv-1', 1, 300, 'void', { contact_id: null, title: 'Service call' }),
+        bill('dv-2', 2, 300, 'sent', { contact_id: null, title: 'Service call, billed again' })
+      ],
+      fh_payments: [
+        { id: 'pn', org_id: ORG, contact_id: 'j-north', invoice_id: 'nv-1', amount: 4000 },
+        { id: 'pd', org_id: ORG, contact_id: null, invoice_id: 'dv-1', amount: 300 }
+      ]
+    }))
+    const { body } = await getLink('stmt-void')
+    const rows = Object.fromEntries(body.invoices.map((i: Row) => [i.id, i.amount_due ?? null]))
+    expect(rows['nv-2']).toBe(0)
+    // A bill with no job settles alone, in the app too: money on its voided
+    // first copy pays nothing toward the second.
+    expect(rows['dv-2']).toBe(300)
+    expect(Object.keys(rows).sort()).toEqual(['dv-2', 'nv-2'])
+    expect(JSON.stringify(body.invoices)).not.toContain('"nv-1"')
+    expect(JSON.stringify(body.invoices)).not.toContain('"dv-1"')
   })
 })
 
