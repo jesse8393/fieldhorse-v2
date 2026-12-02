@@ -56,6 +56,22 @@ test.describe('Log miles from Capture (flows-ops-17)', () => {
     await expect(page).toHaveURL(/\/miles\/new\?job=c-job1$/)
     await expect(page.getByRole('combobox', { name: 'Job' })).toHaveValue('c-job1')
   })
+
+  // Review of flows-ops-17: Log miles listed only the jobs the signed in
+  // person created, so a manager opening Miles from the owner's job saw
+  // No job while the drive was saved on that job.
+  test('a manager opening Miles from a job someone else created sees that job', async ({ context, page }) => {
+    const now = iso(Date.now())
+    const job = (id: string, userId: string, name: string, title: string) => ({ id, user_id: userId, org_id: 'org-1', stage: 'job', name, job_title: title, client_id: 'cl-1', amount: 9000, created_at: now, updated_at: now })
+    await signIn(context, { role: 'manager', tables: { fh_contacts: [job('c-other', 'u-owner', 'Marisol Avery', 'Driveway tear out'), job('c-mine', USER.id, 'Jeff Roy', 'Patio')] } })
+    await open(page, '/capture?job=c-other')
+    await startRows(page).getByRole('link', { name: /^Miles/ }).click()
+    await expect(page).toHaveURL(/\/miles\/new\?job=c-other$/)
+    const select = page.getByRole('combobox', { name: 'Job' })
+    await expect(select).toHaveValue('c-other')
+    await expect(select.locator('option:checked')).toHaveText('Marisol Avery, Driveway tear out')
+    await expect(select.locator('option')).toHaveText(['No job', 'Jeff Roy, Patio', 'Marisol Avery, Driveway tear out'])
+  })
 })
 
 // The capture model's reply, as the /api/claude proxy returns it.
