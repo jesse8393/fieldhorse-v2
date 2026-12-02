@@ -52,10 +52,12 @@ function voice(options: { party?: string | null | ((args: any) => any); number?:
     fh_messages: [], fh_outbox: [], fh_subs: [], fh_sub_profiles: [],
     ...options.tables,
   })
+  // fh_messages.dedupe_key is unique in production: a repeated webhook cannot store the call twice.
+  state.unique = { fh_messages: ['dedupe_key'] }
   const party = options.party === undefined ? null : options.party
   state.rpc = {
     fh_known_party: typeof party === 'function' ? party : () => party,
-    fh_resolve_client: () => [{ client_id: 'client-1', is_new: true }],
+    fh_resolve_client_locked: () => [{ client_id: 'client-1', is_new: true }],
     fh_conversation_for_client: () => 'conv-1',
     fh_emit_event: () => 'event-1',
     fh_owner_alert: () => 'box-alert-1',
@@ -224,10 +226,27 @@ describe('office line loop guards', () => {
     expect(await (await post('inbound', { CallSid: 'CA-again', From: CALLER, To: OFFICE })).text()).toContain('<Dial ')
   })
 
-  it('a repeated webhook for the same call is not a repeat caller', async () => {
-    const { post } = voice()
-    await post('inbound', { CallSid: 'CA-same', From: CALLER, To: OFFICE })
-    expect(await (await post('inbound', { CallSid: 'CA-same', From: CALLER, To: OFFICE })).text()).toContain('<Dial ')
+  it('a caller is looked up under the capture lock and the dial reports back on their message', async () => {
+    const { state, post } = voice()
+    const twiml = await (await post('inbound', { CallSid: 'CA-new', From: '(615) 555-0101', To: OFFICE })).text()
+    expect(rpcCalls(state, 'fh_resolve_client_locked')).toEqual([{
+      p_org_id: ORG, p_phone: CALLER, p_email: null, p_name: null, p_address: null, p_source: 'inbound_call',
+    }])
+    expect(rpcCalls(state, 'fh_resolve_client')).toEqual([])
+    const stored = state.tables.fh_messages.find((m) => m.dedupe_key === 'twilio:CA-new')
+    expect(stored).toMatchObject({ client_id: 'client-1', conversation_id: 'conv-1', call_status: 'ringing', from_address: CALLER })
+    expect(twiml).toContain(`action="/functions/v1/twilio-voice?action=dial_result&amp;message_id=${stored!.id}"`)
+  })
+
+  it('a repeated webhook for the same call is not a repeat caller, and keeps its message id', async () => {
+    const { state, post } = voice()
+    const first = await (await post('inbound', { CallSid: 'CA-same', From: CALLER, To: OFFICE })).text()
+    const again = await (await post('inbound', { CallSid: 'CA-same', From: CALLER, To: OFFICE })).text()
+    expect(state.tables.fh_messages).toHaveLength(1)
+    const action = `action="/functions/v1/twilio-voice?action=dial_result&amp;message_id=${state.tables.fh_messages[0].id}"`
+    expect(first).toContain(action)
+    expect(again).toContain('<Dial ')
+    expect(again).toContain(action)
   })
 })
 
@@ -430,9 +449,10 @@ describe('missed booked calls', () => {
     expect(events(state, 'call.bridge_missed')).toHaveLength(1)
     await post('status', { CallStatus: 'completed', CallDuration: '9' }, 'bridge-1')
     const missed = events(state, 'call.bridge_missed')
-    expect(missed.length).toBeGreaterThan(0)
-    // Every report of this call carries one key, so the event is made once.
-    expect(new Set(missed.map((e) => e.p_dedupe_key))).toEqual(new Set(['twilio:bridge_missed:bridge-1']))
+    // One emit from the key press and one from the status report, both with
+    // the call's one key, so the database keeps a single event.
+    expect(missed).toHaveLength(2)
+    expect(missed.map((e) => e.p_dedupe_key)).toEqual(['twilio:bridge_missed:bridge-1', 'twilio:bridge_missed:bridge-1'])
     expect(missed.every((e) => e.p_payload.appointment_id === 'appt-1')).toBe(true)
   })
 

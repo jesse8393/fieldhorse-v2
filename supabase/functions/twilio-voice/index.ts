@@ -111,7 +111,7 @@ async function inbound(db: any, p: Record<string, unknown>) {
   if (!from || blockedCallerId(p.From)) return voicemailPrompt(number, "", { caller: "blocked" });
   if (await isOwnerPhone(db, number.org_id, orgNumbers, from)) return voicemailPrompt(number, "", { caller: "owner", from });
 
-  const resolved = await rpc<any>(db, "fh_resolve_client", { p_org_id: number.org_id, p_phone: from, p_email: null, p_name: null, p_address: null, p_source: number.source_tag ? `call:${number.source_tag}` : "inbound_call" });
+  const resolved = await rpc<any>(db, "fh_resolve_client_locked", { p_org_id: number.org_id, p_phone: from, p_email: null, p_name: null, p_address: null, p_source: number.source_tag ? `call:${number.source_tag}` : "inbound_call" });
   const r = Array.isArray(resolved) ? resolved[0] : resolved;
   const clientId: string | null = r.client_id;
   const conversationId = await rpc<string>(db, "fh_conversation_for_client", { p_org_id: number.org_id, p_client_id: clientId });
