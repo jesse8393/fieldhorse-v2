@@ -37,7 +37,7 @@ import { localDateTimeMs, eventDurationMs, scheduleOccurrences } from '../../lib
 import { isMovedStage } from '../../lib/stages.ts'
 import { jobLabel } from '../../lib/scheduleBoard.ts'
 import { leadName } from '../../lib/leadsView.ts'
-import { LENGTHS, QUICK_DATES, endsLine, lengthLabel, minutesBetween, newVisitStart, quickDate, timeAfter, visitLinkOptions } from './eventForm.ts'
+import { LENGTHS, QUICK_DATES, endsLine, endsOnAnotherDay, lengthLabel, minutesBetween, newVisitStart, quickDate, timeAfter, visitLinkOptions } from './eventForm.ts'
 import { hapticMedium } from '../../lib/haptics.ts'
 import { countNoun } from '../../lib/format.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
@@ -553,7 +553,11 @@ function EventForm({ event }: { event: EventRow | null }) {
               if (next) form.patch({ duration: String(next), lengthOther: true })
             }} />
         )}
-        {visitPreview[0] && <p className="fhev-pick__helper fhev-length__ends">{endsLine(visitPreview[0].start_at, visitPreview[0].end_at)}</p>}
+        {/* When the visit ends. Under Other the Ends field says it, and the
+            line only adds the day when that is another one (flows-ops-20). */}
+        {visitPreview[0] && (!otherLength || endsOnAnotherDay(visitPreview[0].start_at, visitPreview[0].end_at)) && (
+          <p className="fhev-pick__helper fhev-length__ends">{endsLine(visitPreview[0].start_at, visitPreview[0].end_at)}</p>
+        )}
       </fieldset>
       <RecordPicker id="fhev-link" label="Link to" value={linkValue(link)} onChange={(value) => set('link', parseLink(value))}
         disabled={saving} loading={listsLoading} clearLabel="None" placeholder="Search customer, project or address"

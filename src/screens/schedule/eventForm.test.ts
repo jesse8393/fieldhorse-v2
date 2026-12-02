@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { endsLine, lengthLabel, minutesBetween, newVisitStart, quickDate, timeAfter, visitLinkOptions } from './eventForm.ts'
+import { endsLine, endsOnAnotherDay, lengthLabel, minutesBetween, newVisitStart, quickDate, timeAfter, visitLinkOptions } from './eventForm.ts'
 
 // Local times: the tests run in whatever zone the machine has, so every
 // instant here is built from local parts.
@@ -69,6 +69,11 @@ describe('length (forms-12, flows-ops-20)', () => {
     expect(endsLine(local(2026, 12, 2, 8).toISOString(), local(2026, 12, 2, 12).toISOString())).toBe('Ends 12:00 pm')
     expect(endsLine(local(2026, 12, 2, 22).toISOString(), local(2026, 12, 3, 2).toISOString())).toMatch(/^Ends Dec 3, 2:00 am$/)
     expect(endsLine('', '')).toBe('')
+  })
+  it('knows when a visit ends on another day than it starts', () => {
+    expect(endsOnAnotherDay(local(2026, 12, 2, 8).toISOString(), local(2026, 12, 2, 12).toISOString())).toBe(false)
+    expect(endsOnAnotherDay(local(2026, 12, 2, 22).toISOString(), local(2026, 12, 3, 1).toISOString())).toBe(true)
+    expect(endsOnAnotherDay('', '')).toBe(false)
   })
 })
 

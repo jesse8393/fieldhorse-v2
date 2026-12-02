@@ -859,7 +859,10 @@ test.describe('forms-12 and flows-ops-20: length is picked and the date has quic
     const ends = form(page).getByLabel('Ends', { exact: true })
     await expect(ends).toHaveValue('09:00')
     await ends.fill('11:30')
-    await expect(lengthGroup(page).getByText(/^Ends /)).toHaveText('Ends 11:30 am')
+    await expect(ends).toHaveValue('11:30')
+    // The Ends field says when the visit ends; no line under it says it
+    // again (flows-ops-20, review repair).
+    await expect(lengthGroup(page).getByText(/^Ends \S/)).toHaveCount(0)
     await expect(form(page).getByText('This date is in the past.')).toHaveCount(0)
     await form(page).getByLabel('Date', { exact: true }).fill('2026-11-20')
     await expect(form(page).getByText('This date is in the past.')).toBeVisible()
@@ -870,6 +873,15 @@ test.describe('forms-12 and flows-ops-20: length is picked and the date has quic
     const saved = feed.inserts[0] as { start_at: string; end_at: string }
     expect(Date.parse(saved.end_at) - Date.parse(saved.start_at)).toBe(210 * 60_000)
   })
+
+  test('with Other, a visit that runs past midnight says the day it ends', async ({ context, page }) => {
+    await openForm(context, page, '/schedule/new?date=2026-12-03')
+    await form(page).getByLabel('Time', { exact: true }).fill('22:00')
+    await lengthGroup(page).getByRole('button', { name: 'Other', exact: true }).click()
+    await form(page).getByLabel('Ends', { exact: true }).fill('01:00')
+    await expect(lengthGroup(page).getByText(/^Ends \S/)).toHaveText('Ends Dec 4, 1:00 am')
+  })
+
 
   test('moving a visit to tomorrow is one tap and keeps its length', async ({ context, page }) => {
     await openForm(context, page, '/schedule/s-1/edit')

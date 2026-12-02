@@ -86,6 +86,18 @@ export function endsLine(startIso: string, endIso: string): string {
   return `Ends ${end.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${timeOfDay(end)}`
 }
 
+/**
+ * True when a visit ends on another day than it starts. Under Other the
+ * Ends field already shows the end time, so the line under it is only
+ * there to add the day (flows-ops-20).
+ */
+export function endsOnAnotherDay(startIso: string, endIso: string): boolean {
+  const start = new Date(startIso)
+  const end = new Date(endIso)
+  if (!startIso || !endIso || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return false
+  return todayYmd(start) !== todayYmd(end)
+}
+
 type Customer = { name?: string | null; address?: string | null } | null | undefined
 type LinkJob = { id: string; name?: string | null; job_title?: string | null; address?: string | null; created_at?: string | null; fh_clients?: { name?: string | null } | null }
 type LinkLead = { id: string; title?: string | null; job_type?: string | null; created_at?: string | null; fh_clients?: Customer }
