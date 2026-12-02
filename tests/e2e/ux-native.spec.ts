@@ -943,6 +943,40 @@ test.describe('the install banner', () => {
     }
     await later.context.close()
   })
+
+  // On Today the offer floated over the page: at 320x640 over Open job and
+  // Navigate on the next visit card. It is a part of the page now, after
+  // what Today holds, so it covers nothing at any scroll.
+  for (const [mode, viewport] of [['day', { width: 320, height: 640 }], ['night', { width: 390, height: 844 }]] as const) {
+    test(`in Safari the offer on Today is part of the page and covers nothing, ${mode} at ${viewport.width} px`, async ({ browser }) => {
+      const { context, page } = await iphone(browser, { mode, usedOn: [daysAgo(6), daysAgo(2)] })
+      await page.setViewportSize(viewport)
+      await open(page, '/')
+      await expect(banner(page)).toBeVisible({ timeout: 30_000 })
+      await expect(page.locator('#fh-main [aria-busy="true"]')).toHaveCount(0, { timeout: 20_000 })
+      await page.waitForTimeout(800)
+      const overlap = async () => page.evaluate(() => {
+        const region = document.querySelector('[role="region"][aria-label="Install Fieldhorse"]')!
+        const b = region.getBoundingClientRect()
+        const covered: string[] = []
+        for (const el of Array.from(document.querySelectorAll('#fh-main a, #fh-main button, #fh-main h1, #fh-main h2, #fh-main p, .fhs-dock'))) {
+          if (region.contains(el) || el.contains(region)) continue
+          // Not drawn, such as the body of a closed details: covers nothing.
+          if ((el as HTMLElement).checkVisibility?.() === false) continue
+          const r = el.getBoundingClientRect()
+          if (r.width === 0 || r.height === 0) continue
+          if (r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top) covered.push((el.textContent || el.className.toString()).trim().slice(0, 30))
+        }
+        return { position: getComputedStyle(region).position, covered }
+      })
+      expect(await overlap()).toEqual({ position: 'static', covered: [] })
+      // Scrolled to the end, where it sits, it still clears the dock.
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+      await page.waitForTimeout(300)
+      expect((await overlap()).covered).toEqual([])
+      await context.close()
+    })
+  }
 })
 
 test.describe('signed out', () => {

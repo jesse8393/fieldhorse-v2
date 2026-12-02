@@ -16,7 +16,8 @@
 // It is asked for after first value, not on day one: only once the app
 // has been opened on three different days, and only on Today, so it never
 // covers a form someone is filling in (create and edit screens, the quote
-// editor, Import).
+// editor, Import). On Today it is a row at the end of the page, not a
+// banner over it.
 //
 // Dismissal is sticky for 30 days via localStorage so we don't nag.
 // Auto-clears on `appinstalled` so the banner disappears the moment
@@ -26,6 +27,8 @@ import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Download, Share, X } from 'lucide-react'
 import { isNativeShell } from '../lib/nativeShell.ts'
+import { Button, Icon, IconButton } from './fh'
+import './install-prompt.css'
 
 const DISMISS_KEY = 'fh-pwa-install-dismissed-at'
 const DISMISS_TTL_MS = 30 * 24 * 60 * 60 * 1000
@@ -179,108 +182,26 @@ export default function InstallPrompt() {
   const isIosMode = iosHint && !deferredPrompt
 
   return (
-    // A passive, unsolicited banner, so a labelled region rather than a
+    // A passive, unsolicited offer, so a labelled region rather than a
     // dialog: it must not claim or trap focus while someone is working.
-    <div
-      role="region"
-      aria-label="Install Fieldhorse"
-      style={{
-        position: 'fixed',
-        left: 16,
-        right: 16,
-        // Sit above the mobile BottomNav (it ranges ~64–80px tall) and
-        // safe-area inset on notched devices.
-        bottom: 'calc(var(--fh-mobile-dock-height) + 16px)',
-        // Above the nav, below every sheet and dialog (tokens.css), so an
-        // open sheet's commit button is never covered.
-        zIndex: 'var(--z-banner)',
-        display: 'flex',
-        alignItems: 'center',
-        gap: 12,
-        padding: '12px 12px',
-        background: 'rgba(20, 20, 20, 0.96)',
-        backdropFilter: 'saturate(140%) blur(12px)',
-        WebkitBackdropFilter: 'saturate(140%) blur(12px)',
-        border: '1px solid rgba(201, 150, 58, 0.35)',
-        borderRadius: 10,
-        boxShadow: '0 20px 50px rgba(20, 20, 20, 0.45)',
-        // The banner stays dark in both themes, so its ink is pinned to
-        // linen; the theme's ink turns onyx in daylight.
-        color: 'var(--linen)',
-        maxWidth: 520,
-        margin: '0 auto',
-      }}
-    >
-      <div
-        aria-hidden="true"
-        style={{
-          width: 36,
-          height: 36,
-          borderRadius: 10,
-          background: 'linear-gradient(135deg, rgba(201, 150, 58,0.25), rgba(201, 150, 58,0.08))',
-          border: '1px solid rgba(201, 150, 58, 0.4)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          flexShrink: 0,
-        }}
-      >
-        {isIosMode ? <Share size={18} color="#C9963A" /> : <Download size={18} color="#C9963A" />}
-      </div>
-
-      <div style={{ flex: 1, minWidth: 0, lineHeight: 1.3 }}>
-        <div style={{ fontWeight: 600, fontSize: 14 }}>Install Fieldhorse</div>
-        <div style={{ fontSize: 12, opacity: 0.75, marginTop: 2 }}>
+    // It is a part of the page, after what Today holds (AppShell renders
+    // it at the end of the page column), so it never covers anything.
+    <section role="region" aria-label="Install Fieldhorse" className="fh-install">
+      <span className="fh-install__mark" aria-hidden="true">
+        <Icon icon={isIosMode ? Share : Download} size={18} />
+      </span>
+      <div className="fh-install__text">
+        <strong>Install Fieldhorse</strong>
+        <p>
           {isIosMode
             ? 'Tap Share, then "Add to Home Screen"'
             : 'Add to your home screen for one tap access.'}
-        </div>
+        </p>
       </div>
-
       {!isIosMode && (
-        <button
-          type="button"
-          onClick={handleInstall}
-          style={{
-            padding: '8px 12px',
-            background: 'var(--fh-gold, #AD4029)',
-            color: 'var(--fh-on-gold, #FFFFFF)',
-            minHeight: 44,
-            border: 'none',
-            borderRadius: 10,
-            fontSize: 14,
-            fontWeight: 600,
-            cursor: 'pointer',
-            flexShrink: 0,
-          }}
-        >
-          Install
-        </button>
+        <Button variant="primary" size="mini" onClick={() => { void handleInstall() }}>Install</Button>
       )}
-
-      <button
-        type="button"
-        onClick={handleDismiss}
-        aria-label="Dismiss install prompt"
-        style={{
-          // A phone target: 44 px square around the 16 px cross.
-          width: 44,
-          height: 44,
-          padding: 0,
-          justifyContent: 'center',
-          background: 'transparent',
-          color: 'var(--linen)',
-          opacity: 0.5,
-          border: 'none',
-          borderRadius: 10,
-          cursor: 'pointer',
-          display: 'flex',
-          alignItems: 'center',
-          flexShrink: 0,
-        }}
-      >
-        <X size={16} />
-      </button>
-    </div>
+      <IconButton aria-label="Dismiss install prompt" icon={X} variant="plain" size={44} onClick={handleDismiss} />
+    </section>
   )
 }
