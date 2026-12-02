@@ -922,3 +922,92 @@ test.describe('flows-ops-m5: a job payment pays the invoice that is waiting', ()
     await expect(page.getByText('$17,850.00 still owed on this job.', { exact: true })).toBeVisible()
   })
 })
+
+// flows-ops-m3: one extra zero, $95,400.00 typed for a $9,540.00 deposit,
+// was saved on a single tap. It marked the invoice paid and closed the
+// job, the only warning was a grey line, and the toast had no Undo. An
+// amount over what is owed now asks for a second tap and says by how
+// much, and the toast after a save offers Undo, which takes the payment
+// back and reopens what it settled.
+test.describe('flows-ops-m3: an extra zero is caught, and a payment can be taken back', () => {
+  test('an amount over what is owed says by how much and records only on a second tap', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: payingTables() })
+    const live = await keepTables(context, payingTables())
+    await phone(page)
+    await page.goto('/invoices/inv-kessler-1/payment', { waitUntil: 'domcontentloaded' })
+    const amount = page.getByLabel('Amount', { exact: true })
+    await expect(amount).toHaveValue('9540', { timeout: 30_000 })
+    await amount.fill('95400')
+    const warning = page.getByText('$85,860.00 more than the $9,540.00 still owed on this invoice.', { exact: true })
+    await expect(warning).toBeVisible()
+    expect(await contrastOf(warning), 'the warning reads clearly').toBeGreaterThanOrEqual(4.5)
+
+    // A fast double tap is not a decision.
+    await page.getByRole('button', { name: 'Record $95,400.00', exact: true }).dblclick()
+    await page.waitForTimeout(900)
+    expect(live.of('fh_payments', 'POST'), 'a double tap records nothing').toHaveLength(0)
+    const again = page.getByRole('button', { name: 'Tap again to record $95,400.00', exact: true })
+    await expect(again).toBeVisible()
+
+    // Changing the amount starts over.
+    await amount.fill('9540')
+    await expect(page.getByRole('button', { name: 'Record $9,540.00', exact: true })).toBeVisible()
+    await amount.fill('95400')
+    await page.getByRole('button', { name: 'Record $95,400.00', exact: true }).click()
+    await page.waitForTimeout(700)
+    expect(live.of('fh_payments', 'POST'), 'one tap records nothing').toHaveLength(0)
+    await again.click()
+    await expect.poll(() => live.of('fh_payments', 'POST').length, { timeout: 30_000 }).toBe(1)
+    expect(live.of('fh_payments', 'POST')[0].body).toMatchObject({ amount: 95400, invoice_id: 'inv-kessler-1' })
+  })
+
+  test('Undo after a save takes the payment back and reopens the invoice and the job', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: payingTables() })
+    const live = await keepTables(context, payingTables())
+    await phone(page)
+    await page.goto('/invoices/inv-kessler-1/payment', { waitUntil: 'domcontentloaded' })
+    const amount = page.getByLabel('Amount', { exact: true })
+    await expect(amount).toHaveValue('9540', { timeout: 30_000 })
+    await amount.fill('95400')
+    await page.getByRole('button', { name: 'Record $95,400.00', exact: true }).click()
+    await page.waitForTimeout(700)
+    await page.getByRole('button', { name: 'Tap again to record $95,400.00', exact: true }).click()
+    await expect(page).toHaveURL(/\/invoices\/inv-kessler-1$/, { timeout: 30_000 })
+    const paymentId = String((live.of('fh_payments', 'POST')[0].body as { id: string }).id)
+
+    // The mistake went all the way through: the invoice is paid, the job closed.
+    const row = (table: string, id: string) => live.state[table].find((r) => r.id === id)!
+    await expect.poll(() => row('fh_invoices', 'inv-kessler-1').status).toBe('paid')
+    await expect.poll(() => row('fh_contacts', 'c-kessler').stage).toBe('closed')
+
+    const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Payment recorded' })
+    await expect(toast).toContainText('$95,400.00')
+    await toast.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect.poll(() => live.of('fh_payments', 'DELETE').length, { timeout: 30_000 }).toBe(1)
+    expect(live.state.fh_payments.some((p) => p.id === paymentId), 'the payment is gone').toBe(false)
+    await expect.poll(() => row('fh_invoices', 'inv-kessler-1').status).toBe('sent')
+    await expect.poll(() => row('fh_contacts', 'c-kessler').stage).toBe('job')
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Payment taken back' })).toContainText('The invoice is owed again. The job is open again.')
+    // The invoice on screen reads as owed again.
+    await expect(page.locator('.fhinv-hero').getByText('$9,540.00', { exact: true })).toBeVisible({ timeout: 30_000 })
+  })
+
+  test('Undo on an invoice with no job takes the payment back and the invoice is owed again', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    const solo = invoice({ id: 'inv-solo', client_id: 'cl-brennan', contact_id: null, title: 'Gutter guards', amount: 1200, sequence_number: 1060 })
+    const seed = tables({ fh_invoices: [...INVOICES, solo], fh_notifications: [] })
+    await signIn(context, { tables: seed })
+    const live = await keepTables(context, seed)
+    await phone(page)
+    await page.goto('/invoices/inv-solo/payment', { waitUntil: 'domcontentloaded' })
+    await page.getByRole('button', { name: 'Record $1,200.00', exact: true }).click()
+    await expect(page).toHaveURL(/\/invoices\/inv-solo$/, { timeout: 30_000 })
+    await expect.poll(() => live.state.fh_invoices.find((r) => r.id === 'inv-solo')!.status).toBe('paid')
+    await page.locator('[data-sonner-toast]').filter({ hasText: 'Payment recorded' }).getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect.poll(() => live.state.fh_payments.filter((p) => p.invoice_id === 'inv-solo').length, { timeout: 30_000 }).toBe(0)
+    await expect.poll(() => live.state.fh_invoices.find((r) => r.id === 'inv-solo')!.status).toBe('sent')
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Payment taken back' })).toContainText('The invoice is owed again.')
+  })
+})

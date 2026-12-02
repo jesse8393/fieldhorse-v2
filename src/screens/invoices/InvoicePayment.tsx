@@ -4,26 +4,24 @@
 // at what the invoice still owes (the same figure its screen and Money
 // show) and the payment is saved against the invoice.
 //
-// A job's invoice is paid through logPayment (lib/pipeline.ts), so the job
+// A job's invoice is paid through logPayment (lib/stages.ts), so the job
 // settles and auto closes as it always has, with the payment linked to the
 // invoice. An invoice with no job is paid through logInvoicePayment
 // (lib/invoices.ts): the payment links to the invoice alone and the invoice
-// flips to paid once its payments cover it (D62).
+// flips to paid once its payments cover it (D62). The form shows the one
+// toast, with Undo, which takes the payment back (paymentUndo.ts).
 
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { SkeletonRows } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import CreateShell from '../new/CreateShell.tsx'
-import { PAYMENT_METHODS } from '../../components/PaymentClassification.tsx'
 import { logInvoicePayment } from '../../lib/invoices.ts'
-import { logPayment } from '../../lib/pipeline.ts'
-import { moneyExact } from '../../lib/format.ts'
-import { hapticTap } from '../../lib/haptics.ts'
-import { toastSuccess } from '../../lib/toast.ts'
+import { logPayment } from '../../lib/stages.ts'
 import { goBackFrom, useInvoiceScreen } from './useInvoiceScreen.ts'
 import { invalidateAfterPayment } from '../jobs/jobScreen.tsx'
 import PaymentForm, { PAYMENT_TITLE, type PaymentInput } from './PaymentForm.tsx'
+import { takeBackPayment } from './paymentUndo.ts'
 
 export default function InvoicePayment() {
   const { id } = useParams()
@@ -47,16 +45,21 @@ export default function InvoicePayment() {
   const invoice = record.invoice
   const isVoid = String(invoice.status || '').toLowerCase() === 'void'
 
+  const job = record.job
+  const priorPayments = record.payments
+  // The status before the payment, which Undo puts back.
+  const before = { id: invoice.id, status: invoice.status }
+
   async function save(input: PaymentInput) {
-    if (!record) return null
-    const res = record.job
-      ? await logPayment(record.job as never, { id: input.id, amount: input.amount, method: input.method, kind: input.kind, reference: input.reference, paid_on: input.paid_on, invoice_id: invoice.id })
-      : await logInvoicePayment(invoice, { id: input.id, amount: input.amount, method: input.method, kind: input.kind, reference: input.reference, paid_on: input.paid_on, priorPayments: record.payments })
-    if (res && 'error' in res && res.error) return res
-    hapticTap()
-    // A job's payment goes through logPayment (lib/pipeline.ts), which
-    // shows its own toast; only an invoice with no job needs one here.
-    if (!record.job) toastSuccess('Payment recorded', `${moneyExact(input.amount)}, ${PAYMENT_METHODS.find((m) => m.value === input.method)?.label || 'Payment'}`)
+    return job
+      ? await logPayment(job as never, { id: input.id, amount: input.amount, method: input.method, kind: input.kind, reference: input.reference, paid_on: input.paid_on, invoice_id: invoice.id })
+      : await logInvoicePayment(invoice, { id: input.id, amount: input.amount, method: input.method, kind: input.kind, reference: input.reference, paid_on: input.paid_on, priorPayments })
+  }
+
+  async function undo(input: PaymentInput) {
+    const res = await takeBackPayment({ job: job as never, invoice: before, paymentId: input.id })
+    refresh()
+    invalidateAfterPayment(queryClient, job?.id ?? null)
     return res
   }
 
@@ -70,9 +73,10 @@ export default function InvoicePayment() {
       // A void invoice takes no money (M-23).
       blocked={isVoid ? 'This invoice is void, so it cannot take a payment.' : undefined}
       record={save}
+      undo={undo}
       onDone={() => {
         refresh()
-        invalidateAfterPayment(queryClient, record.job?.id ?? null)
+        invalidateAfterPayment(queryClient, job?.id ?? null)
         // Back to the invoice this screen was opened from, so one Back there
         // leaves it (OPS-11); a replace left a second copy in the history.
         goBackFrom(navigate, home)

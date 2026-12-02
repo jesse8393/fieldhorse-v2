@@ -256,7 +256,7 @@ export function billTo(
  * Records a payment against an invoice that bills the client directly (no
  * job, D62): an fh_payments row linked to the invoice with no contact, and
  * the invoice flips to paid once its payments cover it. A job's invoice is
- * paid through logPayment (lib/pipeline.ts), which settles the job too.
+ * paid through logPayment (lib/stages.ts), which settles the job too.
  */
 export async function logInvoicePayment(invoice: Pick<InvoiceRow, 'id' | 'user_id' | 'amount' | 'status'>, input: {
   id?: string | null

@@ -16,6 +16,12 @@ import { createUuid } from '../../lib/uuid.ts'
 // The gold button stays live: tapping it with no amount, or on an invoice
 // that cannot take money, says why on the Amount field and moves there
 // (forms-8), where a grey button used to say nothing.
+//
+// An amount over what is owed (one extra zero) is not saved on one tap
+// (flows-ops-m3): the line under Amount says by how much, in the warning
+// colour, and the button asks for a second tap, as a destructive action
+// does. After a save, the toast offers Undo, which takes the payment back
+// and reopens what it settled (paymentUndo.ts).
 
 import { useState } from 'react'
 import { Field } from '../../components/fh'
@@ -23,10 +29,13 @@ import CreateShell, { moneyInput } from '../new/CreateShell.tsx'
 import { PAYMENT_KINDS, PAYMENT_METHODS, PaymentChoices } from '../../components/PaymentClassification.tsx'
 import { todayYmd } from '../../lib/dates.ts'
 import { moneyExact } from '../../lib/format.ts'
-import { toCents } from '../../lib/cents.ts'
-import { toastError } from '../../lib/toast.ts'
+import { fromCents, toCents } from '../../lib/cents.ts'
+import { toastError, toastSuccess, toastUndo } from '../../lib/toast.ts'
+import { hapticSuccess } from '../../lib/haptics.ts'
+import { useSecondTap } from '../../lib/secondTap.ts'
 import { plainError } from '../../lib/serviceErrors.ts'
 import { kindFromTitle, rememberMethod, rememberedMethod } from './paymentDefaults.ts'
+import type { TakenBack } from './paymentUndo.ts'
 import './invoices.css'
 
 /** The form's one title, whichever door opened it. */
@@ -57,7 +66,8 @@ export type PaymentInput = {
   invoiceId: string | null
 }
 
-export type PaymentResult = { error?: unknown; statusError?: unknown } | null | undefined
+/** The save's answer: the database's error, a status left unwritten, and whether the job closed. */
+export type PaymentResult = { error?: unknown; statusError?: unknown; closed?: boolean } | null | undefined
 
 /** A dollar amount for the input without stranding cents: 4999.50, and 5000 for a whole amount. */
 export function amountInput(n: unknown): string {
@@ -66,7 +76,7 @@ export function amountInput(n: unknown): string {
   return Number.isInteger(v) ? String(v) : v.toFixed(2)
 }
 
-export default function PaymentForm({ who, what, backTo, options, blocked, record, onDone }: {
+export default function PaymentForm({ who, what, backTo, options, blocked, record, undo, onDone }: {
   /** Who paid, such as the customer's name. */
   who: string
   /** What they paid on, such as the invoice's or the job's title. */
@@ -79,6 +89,8 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
   blocked?: string
   /** Saves the payment; answers with the database's error, if any. */
   record: (input: PaymentInput) => Promise<PaymentResult>
+  /** Takes a saved payment back, for the toast's Undo, and refreshes what showed it. */
+  undo: (input: PaymentInput) => Promise<TakenBack>
   /** After a save lands: refresh and leave. */
   onDone: () => void | Promise<void>
 }) {
@@ -98,6 +110,8 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
   // answer, even with a field changed, updates that payment instead of
   // recording a second one. Leaving the screen ends the form.
   const [paymentId] = useState(createUuid)
+  // More than is owed takes a second tap on the same button.
+  const overTap = useSecondTap()
 
   const numeric = Number(amount) || 0
   // A reference only counts while its field shows (OPS-15): a check number
@@ -107,18 +121,24 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
   const noun = target?.noun ?? 'job'
   const over = owed != null && numeric > 0 && toCents(numeric) > toCents(owed)
 
+  const nothingOwed = `Nothing is owed on this ${noun}.`
   const helper = blocked
     ? blocked
     : owed == null
       ? undefined
-      : owed <= 0
-        ? `Nothing is owed on this ${noun}.`
-        : over
-          ? `This is more than the ${moneyExact(owed)} still owed on this ${noun}.`
+      : over
+        ? (
+            <span className="fhpay-warn">
+              {owed <= 0 ? nothingOwed : `${moneyExact(fromCents(toCents(numeric) - toCents(owed)))} more than the ${moneyExact(owed)} still owed on this ${noun}.`}
+            </span>
+          )
+        : owed <= 0
+          ? nothingOwed
           : `${moneyExact(owed)} still owed on this ${noun}.`
 
   // Picking what the payment is for starts the amount and Kind over from it.
   function pick(option: PaymentFor) {
+    overTap.disarm()
     setForKey(option.key)
     setAmount(amountInput(option.owed))
     setKind(kindFromTitle(option.name))
@@ -136,21 +156,38 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
       setAmountError('Enter an amount above zero.')
       return
     }
+    // The first tap on an amount over what is owed arms the button; the
+    // second, within 4 seconds and not part of a double tap, records it.
+    if (over) {
+      overTap.tap(() => { void commit() })
+      return
+    }
+    await commit()
+  }
+
+  async function commit() {
+    const input: PaymentInput = {
+      id: paymentId,
+      amount: numeric,
+      method,
+      kind,
+      reference: referenceShown ? reference : '',
+      paid_on: paidOn,
+      invoiceId: target?.invoiceId ?? null
+    }
     setSaving(true)
     setError(undefined)
     try {
-      const res = await record({
-        id: paymentId,
-        amount: numeric,
-        method,
-        kind,
-        reference: referenceShown ? reference : '',
-        paid_on: paidOn,
-        invoiceId: target?.invoiceId ?? null
-      })
+      const res = await record(input)
       // The database's answer is thrown as it is, so its code still sorts it.
       if (res && res.error) throw res.error
       rememberMethod(method)
+      hapticSuccess()
+      const how = PAYMENT_METHODS.find((m) => m.value === method)?.label || 'Payment'
+      toastUndo('Payment recorded', {
+        description: `${moneyExact(numeric)}, ${how}.${res?.closed ? ' Paid in full, so the job moved to Closed.' : ''}`,
+        onUndo: () => takeBack(input)
+      })
       if (res && res.statusError) toastError('Invoice status not updated', 'The payment is saved, but the invoice status did not update. Open the invoice to check it.')
       await onDone()
     } catch (e) {
@@ -160,10 +197,27 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
     }
   }
 
+  // Undo, from the toast, after this screen has gone: everything it needs
+  // is in the saved input.
+  async function takeBack(input: PaymentInput) {
+    const res = await undo(input)
+    const amountWords = moneyExact(input.amount)
+    if (res.error) {
+      toastError("Couldn't take the payment back", plainError(res.error, `${amountWords} is still recorded. Try again from the job's Contract balance.`))
+      return
+    }
+    if (res.statusError) {
+      toastError('Payment taken back', `${amountWords} removed, but the invoice and job status did not update. Check this job.`)
+      return
+    }
+    const parts = [res.reopenedInvoice ? 'The invoice is owed again.' : '', res.reopenedJob ? 'The job is open again.' : ''].filter(Boolean)
+    toastSuccess('Payment taken back', [`${amountWords} removed.`, ...parts].join(' '))
+  }
+
   return (
     <CreateShell
       title={PAYMENT_TITLE}
-      saveLabel={numeric > 0 ? `Record ${moneyExact(numeric)}` : 'Record payment'}
+      saveLabel={overTap.armed ? `Tap again to record ${moneyExact(numeric)}` : numeric > 0 ? `Record ${moneyExact(numeric)}` : 'Record payment'}
       saving={saving}
       error={error}
       backTo={backTo}
@@ -200,7 +254,7 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
         disabled={saving}
         helper={helper}
         error={amountError}
-        onChange={(e) => { setAmount(moneyInput(e.target.value)); setError(undefined); setAmountError(undefined) }}
+        onChange={(e) => { overTap.disarm(); setAmount(moneyInput(e.target.value)); setError(undefined); setAmountError(undefined) }}
       />
       <PaymentChoices label="Method" options={PAYMENT_METHODS} value={method} onChange={setMethod} disabled={saving} />
       {referenceShown && (

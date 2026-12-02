@@ -259,6 +259,13 @@ a.fhinv-hero__job:focus-visible {
   margin: 8px 0 0;
 }
 
+/* More than is owed (flows-ops-m3): the line under Amount turns to the
+   warning colour, which keeps 4.5 to 1 on paper in Day and Night. */
+.fhpay-warn {
+  color: var(--fh-danger-ink);
+  font-weight: 600;
+}
+
 /* ---- Facts: To, Invoice, Amount on the remind screen ---- */
 .fhinv-facts {
   display: flex;

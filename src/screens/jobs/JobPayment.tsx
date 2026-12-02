@@ -3,7 +3,7 @@
 // processor. It is the one payment form an invoice's Collect payment opens
 // too (PaymentForm, forms-20). Record writes the fh_payments row through
 // logPayment, which also closes the job when it is paid in full, and goes
-// back to the job.
+// back to the job; the toast's Undo takes it back (paymentUndo.ts).
 //
 // What it starts on (flows-ops-m5): with an invoice out and still owed,
 // the oldest one, its amount, and the payment saved against it, so the
@@ -14,13 +14,14 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams } from 'react-router-dom'
-import { logPayment } from '../../lib/pipeline.ts'
-import { hapticMedium } from '../../lib/haptics.ts'
+import { logPayment } from '../../lib/stages.ts'
 import { knownContractTotal } from '../../lib/invoiceSettlement.ts'
+import { invoiceRecordKey } from '../../lib/queries.ts'
 import { invoiceAmountDue, jobInvoicesKey, readJobInvoices } from '../../lib/invoices.ts'
 import { JobScreenFallback, invalidateAfterPayment, useJobScreen } from './jobScreen.tsx'
 import PaymentForm, { PAYMENT_TITLE, type PaymentFor, type PaymentInput } from '../invoices/PaymentForm.tsx'
 import { invoiceTitle } from '../invoices/useInvoiceScreen.ts'
+import { takeBackPayment } from '../invoices/paymentUndo.ts'
 
 // An invoice that has gone out and is not settled. A draft has not been
 // sent, so nothing is waiting on it yet.
@@ -48,10 +49,14 @@ export default function JobPayment() {
     .map(({ inv, due }) => ({ key: inv.id, invoiceId: inv.id, owed: due, name: inv.title, noun: 'invoice', label: invoiceTitle(inv) }))
 
   async function save(input: PaymentInput) {
-    const res = await logPayment(contact, { id: input.id, amount: input.amount, method: input.method, kind: input.kind, reference: input.reference, paid_on: input.paid_on, invoice_id: input.invoiceId })
-    // logPayment (lib/pipeline.ts) already shows the one payment toast;
-    // a second one here disagreed with it (OPS-08).
-    if (!(res && 'error' in res && res.error)) hapticMedium()
+    return logPayment(contact, { id: input.id, amount: input.amount, method: input.method, kind: input.kind, reference: input.reference, paid_on: input.paid_on, invoice_id: input.invoiceId })
+  }
+
+  async function undo(input: PaymentInput) {
+    const paid = invoices.find((inv) => inv.id === input.invoiceId)
+    const res = await takeBackPayment({ job: contact, invoice: paid ? { id: paid.id, status: paid.status } : null, paymentId: input.id })
+    invalidateAfterPayment(queryClient, contact.id)
+    if (paid) void queryClient.invalidateQueries({ queryKey: invoiceRecordKey(paid.id) })
     return res
   }
 
@@ -63,6 +68,7 @@ export default function JobPayment() {
       backTo={home}
       options={[...open, whole]}
       record={save}
+      undo={undo}
       onDone={async () => {
         invalidateAfterPayment(queryClient, contact.id)
         await data.fetchAll()
