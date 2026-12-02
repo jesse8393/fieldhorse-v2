@@ -175,6 +175,10 @@ async function placeCall(db: any, row: Outbox) {
   if (!twilioConfigured()) { await defer(db, row, "Twilio not configured: set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN"); return { deferred: true }; }
   const msg = await loadMessage(db, row);
   if (["canceled", "sent", "delivered"].includes(msg.status)) return { result: { skipped: msg.status } };
+  if (row.payload?.appointment_id) {
+    const skip = await bookedCallSkip(db, row, msg);
+    if (skip) return { result: skip };
+  }
   const ownerTo = e164(row.payload.owner_to);
   const from = row.payload.from ?? msg.from_address;
   const clientTo = e164(row.payload.to ?? msg.to_address);
@@ -190,6 +194,26 @@ async function placeCall(db: any, row: Outbox) {
   });
   if (!res.ok) throw new Error(`twilio ${res.status}: ${res.body.message ?? "error"}`);
   return { result: { provider: "twilio", provider_message_id: res.body.sid, provider_status: res.body.status, status: "sent" } };
+}
+
+/**
+ * Why a booked call (payload.appointment_id) must not ring the owner, or null
+ * to ring. It is past payload.expires_at; or it was already placed (the
+ * message has a call or provider status, or is undelivered), as when a retry
+ * follows a lost Twilio response or a stale lock; or the appointment is no
+ * longer booked or confirmed. The status keeps the message from reading as
+ * sent (fh_outbox_complete marks it sent when none is given). An appointment
+ * that cannot be read throws, so the job is tried again.
+ */
+async function bookedCallSkip(db: any, row: Outbox, msg: any): Promise<{ skipped: string; status: string } | null> {
+  const expires = row.payload.expires_at;
+  if (expires != null && !(Date.now() <= Date.parse(String(expires)))) return { skipped: "booked call expired", status: "canceled" };
+  if (msg.call_status || msg.provider_status || msg.status === "undelivered") return { skipped: "booked call already placed", status: msg.status };
+  const { data, error } = await db.from("fh_appointments").select("status").eq("id", row.payload.appointment_id).eq("org_id", row.org_id).maybeSingle();
+  if (error) throw new Error(`appointment lookup failed: ${error.message}`);
+  if (!data) return { skipped: "appointment not found", status: "canceled" };
+  if (!UPCOMING_STATUSES.includes(data.status)) return { skipped: `appointment is ${data.status}`, status: "canceled" };
+  return null;
 }
 
 const DEFAULT_OWNER_RING_SECONDS = 25;

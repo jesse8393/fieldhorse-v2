@@ -847,7 +847,8 @@ describe('agent runs the owner took back', () => {
 describe('booked call to the owner', () => {
   const twilio = { TWILIO_ACCOUNT_SID: 'ACfixture', TWILIO_AUTH_TOKEN: 'fixture' }
   const message = { id: 'message', org_id: 'company', client_id: 'client', status: 'queued', from_address: '+16155550199', to_address: '+16155550100' }
-  async function ringFor(number: { data: any; error: any }, payload: Record<string, unknown> = {}) {
+  type Lookup = { data: any; error: any }
+  async function ringFor(number: Lookup, payload: Record<string, unknown> = {}, more: { message?: Record<string, unknown>; appointment?: Lookup } = {}) {
     const fetch = vi.fn(async (_url: string, _init: any) => new Response(JSON.stringify({ sid: 'CAfixture', status: 'queued' }), { status: 201 }))
     const runtime = edgeRuntime(twilio, { fetch })
     const worker = runtime.load('automation-worker/index.ts', { './lib.ts': runtime.shared }).sandbox
@@ -857,13 +858,13 @@ describe('booked call to the owner', () => {
       lookups.push(q)
       const query: any = {
         select: () => query, eq: (c: string, v: unknown) => { q.filters[c] = v; return query },
-        single: async () => ({ data: message, error: null }),
-        maybeSingle: async () => number
+        single: async () => ({ data: { ...message, ...more.message }, error: null }),
+        maybeSingle: async () => (table === 'fh_appointments' ? more.appointment ?? { data: { status: 'booked' }, error: null } : number)
       }
       return query
     }
-    await worker.placeCall({ from }, { ...row, kind: 'call', phone_number_id: 'number', payload: { owner_to: '+16294019356', ...payload } })
-    return { timeout: new URLSearchParams(fetch.mock.calls[0][1].body).get('Timeout'), lookups }
+    const result = await worker.placeCall({ from }, { ...row, kind: 'call', phone_number_id: 'number', payload: { owner_to: '+16294019356', ...payload } })
+    return { result, fetch, timeout: fetch.mock.calls.length ? new URLSearchParams(fetch.mock.calls[0][1].body).get('Timeout') : null, lookups }
   }
 
   it('rings for payload.timeout_sec when the job sets it', async () => {
@@ -880,6 +881,57 @@ describe('booked call to the owner', () => {
     expect((await ringFor({ data: null, error: null })).timeout).toBe('25')
     expect((await ringFor({ data: null, error: { message: 'unavailable' } })).timeout).toBe('25')
     expect((await ringFor({ data: { voice_timeout_sec: null }, error: null }, { timeout_sec: 'soon' })).timeout).toBe('25')
+  })
+
+  // A booked call (payload.appointment_id) must ring the owner once, on time,
+  // and only while the appointment still stands.
+  describe('booked call guards', () => {
+    const number = { data: { voice_timeout_sec: 15 }, error: null }
+    const later = () => new Date(Date.now() + 5 * 60_000).toISOString()
+    const booked = (more: Record<string, unknown> = {}) => ({ appointment_id: 'appointment', expires_at: later(), ...more })
+
+    it('a call still booked rings, reading the appointment by id within the company', async () => {
+      for (const status of ['booked', 'confirmed']) {
+        const f = await ringFor(number, booked(), { appointment: { data: { status }, error: null } })
+        expect(f.fetch).toHaveBeenCalledTimes(1)
+        expect(f.result.result).toMatchObject({ provider: 'twilio', status: 'sent' })
+        expect(f.lookups.find((q) => q.table === 'fh_appointments').filters).toEqual({ id: 'appointment', org_id: 'company' })
+      }
+    })
+
+    it('a call past its expires_at is not dialed and its message is canceled', async () => {
+      for (const expires_at of [new Date(Date.now() - 1000).toISOString(), 'not a time']) {
+        const f = await ringFor(number, booked({ expires_at }))
+        expect(f.result).toEqual({ result: { skipped: 'booked call expired', status: 'canceled' } })
+        expect(f.fetch).not.toHaveBeenCalled()
+      }
+    })
+
+    it('a call already placed is never dialed again', async () => {
+      for (const message of [{ call_status: 'no-answer' }, { provider_status: 'queued' }, { status: 'undelivered' }]) {
+        const f = await ringFor(number, booked(), { message })
+        expect(f.result.result).toEqual({ skipped: 'booked call already placed', status: (message as any).status ?? 'queued' })
+        expect(f.fetch).not.toHaveBeenCalled()
+      }
+    })
+
+    it('a call whose appointment no longer stands is not dialed', async () => {
+      for (const [appointment, skipped] of [[{ data: { status: 'cancelled' }, error: null }, 'appointment is cancelled'], [{ data: { status: 'rescheduled' }, error: null }, 'appointment is rescheduled'], [{ data: null, error: null }, 'appointment not found']] as const) {
+        const f = await ringFor(number, booked(), { appointment })
+        expect(f.result).toEqual({ result: { skipped, status: 'canceled' } })
+        expect(f.fetch).not.toHaveBeenCalled()
+      }
+    })
+
+    it('an appointment that cannot be read is tried again, not dialed', async () => {
+      await expect(ringFor(number, booked(), { appointment: { data: null, error: { message: 'unavailable' } } })).rejects.toThrow('appointment lookup failed')
+    })
+
+    it('a call with no appointment_id rings as before', async () => {
+      const f = await ringFor(number, { expires_at: new Date(Date.now() - 1000).toISOString() }, { message: { call_status: 'no-answer', provider_status: 'queued' } })
+      expect(f.fetch).toHaveBeenCalledTimes(1)
+      expect(f.lookups.some((q) => q.table === 'fh_appointments')).toBe(false)
+    })
   })
 })
 
