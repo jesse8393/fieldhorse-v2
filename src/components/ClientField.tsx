@@ -243,16 +243,22 @@ export default function ClientField({ userId, value, onChange, label = 'Client',
   const showList = matches.length > 0 && !dismissed
   const activeClient = showList ? matches[activeIndex] : undefined
 
+  // The list goes once a press elsewhere has landed, or another field takes
+  // focus. Not as the press starts: the form would shrink under it and the
+  // press could miss the button it was meant for, Save included.
   useEffect(() => {
     if (!browsing) return
     function elsewhere(e: Event) {
-      if (e.target instanceof Node && boxRef.current && !boxRef.current.contains(e.target)) setBrowsing(false)
+      const target = e.target
+      if (!(target instanceof Element) || boxRef.current?.contains(target)) return
+      if (e.type === 'focusin' && !target.matches('input, textarea, select')) return
+      setBrowsing(false)
     }
     document.addEventListener('focusin', elsewhere)
-    document.addEventListener('pointerdown', elsewhere)
+    document.addEventListener('click', elsewhere)
     return () => {
       document.removeEventListener('focusin', elsewhere)
-      document.removeEventListener('pointerdown', elsewhere)
+      document.removeEventListener('click', elsewhere)
     }
   }, [browsing])
 

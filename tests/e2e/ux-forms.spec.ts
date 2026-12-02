@@ -1038,6 +1038,18 @@ test.describe('the client field', () => {
     await expect(page.getByRole('listbox')).toHaveCount(0)
   })
 
+  test('Save pressed while the recent list is open lands on Save, on a short form', async ({ context, page, isMobile }) => {
+    await signIn(context, { tables: recentTables })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, '/quotes/new', 'New quote')
+    const client = page.getByRole('combobox', { name: 'Client', exact: true })
+    await press(client, isMobile)
+    await expect(page.getByRole('listbox', { name: 'Recent customers' })).toBeVisible()
+    await press(page.locator('form.fhnew button[type=submit]'), isMobile)
+    await expect(client).toHaveAttribute('aria-invalid', 'true')
+    await expect(page.getByText('Enter a client.', { exact: true })).toBeVisible()
+  })
+
   test('Return in an empty client field moves on without picking anyone', async ({ context, page, isMobile }) => {
     test.skip(!isMobile, 'Phone keyboard')
     await signIn(context)
