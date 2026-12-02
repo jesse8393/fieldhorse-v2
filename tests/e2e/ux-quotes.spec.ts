@@ -1136,6 +1136,39 @@ test.describe('states-15: nothing on the quote moves under the finger once it ha
     await page.waitForTimeout(2500)
     expect(await shiftSoFar(page)).toBeLessThan(0.1)
   })
+
+  test('going from one quote to another never shows the last one\'s lines', async ({ context, page }) => {
+    const other = Array.from({ length: 3 }, (_, i) => item(`qo${i + 1}`, `Other ${i + 1}`, { quote_id: 'q-2', rate: 50, amount: 50, sort_order: i }))
+    await world(context, {
+      fh_quotes: [quote({ amount: 3600 }), quote({ id: 'q-2', title: 'Patio pour', amount: 150 })],
+      fh_clients: [client()], fh_quote_items: [...eight(), ...other]
+    })
+    // The list's read ahead fails, and the second quote's lines answer late.
+    await context.route((url) => url.pathname.endsWith('/rest/v1/fh_quote_items'), async (route) => {
+      const url = route.request().url()
+      if (route.request().method() === 'GET' && /quote_id=in\./.test(url)) return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"busy"}' })
+      if (route.request().method() === 'GET' && /quote_id=eq\.q-2/.test(url)) await new Promise((resolve) => setTimeout(resolve, 1500))
+      return route.fallback()
+    })
+    // The first quote has been open before, so its lines are kept.
+    await page.goto('/quotes/q-1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(lines(page).getByText('Line 8')).toBeVisible({ timeout: 30_000 })
+    await page.getByRole('button', { name: 'Back' }).click()
+    await page.getByRole('list', { name: 'Quotes', exact: true }).getByRole('link', { name: /Driveway replacement/ }).click()
+    await expect(lines(page).getByText('Line 8')).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(500)
+    // Straight on to the second, which has never been open here.
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: '/quotes/q-2' } })))
+    await expect(page.getByRole('heading', { level: 1, name: 'Patio pour' })).toBeVisible({ timeout: 30_000 })
+    // Looked at again and again while the second quote's lines are out.
+    const seen: number[] = []
+    for (let i = 0; i < 6; i++) {
+      seen.push(await page.getByText('Line 8').count())
+      await page.waitForTimeout(150)
+    }
+    expect(seen).toEqual([0, 0, 0, 0, 0, 0])
+    await expect(lines(page).getByText('Other 3')).toBeVisible({ timeout: 30_000 })
+  })
 })
 
 test.describe('flows-sales-m4: the Estimates result card holds all of its controls on a phone', () => {

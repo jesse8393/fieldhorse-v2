@@ -100,7 +100,10 @@ export default function QuoteDetail({ fallback }: { fallback?: ReactNode }) {
       </div>
     )
   }
-  return <QuoteScreen quote={state.quote as QuoteWithClient} refresh={state.refresh} patch={state.patch} />
+  // One screen per quote: going from one quote to another (a copy just
+  // made, the next in a list) starts fresh, so nothing of the last one,
+  // its lines kept from last time included, stands in for this one.
+  return <QuoteScreen key={id} quote={state.quote as QuoteWithClient} refresh={state.refresh} patch={state.patch} />
 }
 
 // An id that is no quote may be an older record (D56), which the fallback
