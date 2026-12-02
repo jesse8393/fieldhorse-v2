@@ -297,11 +297,10 @@ html:has(.fha) {
   outline-color: var(--fh-focus-on-onyx) !important;
 }
 
-/* A fixed value (the invited email) is not a box to type in: no fill, a
-   quiet edge, the text still linen. */
+/* A fixed value (the invited email) is not a box to type in: no fill, the
+   text still linen. It keeps the field's edge, which holds 3 to 1. */
 .fha .fhc-field__control[readonly] {
   background: transparent;
-  border-color: var(--fh-onyx-line);
 }
 
 .fha .fhc-btn:focus-visible {

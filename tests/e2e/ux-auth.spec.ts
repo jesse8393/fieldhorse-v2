@@ -319,6 +319,8 @@ test.describe('first-impression-8: an invited teammate joins in one pass', () =>
     const email = page.getByLabel('Email')
     await expect(email).toHaveValue('riley@example.com')
     await expect(email).toHaveAttribute('readonly', '')
+    // Fixed, but still a field: its edge holds 3 to 1 on the onyx stage.
+    expect(await contrastOf(email, 'border')).toBeGreaterThanOrEqual(3)
     await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('autocomplete', 'new-password')
     await expect(page.getByRole('button', { name: 'Accept invite' })).toHaveCount(0)
 
