@@ -476,7 +476,7 @@ export function renderQuoteHtml({ greeting, customMessage, jobTitle, approveUrl,
   const tel = telTarget(phone)
   const phoneLine = phone
     ? `<p style="margin:0;font-size:16px;color:#141414;">${tel
-      ? `<a href="tel:${safe(tel)}" style="display:inline-block;padding:10px 0;color:#141414;">${safe(phone)}</a>`
+      ? `<a href="tel:${safe(tel)}" style="display:inline-block;padding:12px 0;color:#141414;">${safe(phone)}</a>`
       : safe(phone)}</p>`
     : ''
   return `<!doctype html>

@@ -54,3 +54,22 @@ for (const [name, html] of Object.entries(emails)) {
     }
   })
 }
+
+// The quote email on a phone (first-impression-22): the total, the valid
+// until date and the phone a customer can tap, each tap target at least
+// 44 px tall, and the company named once, below the button.
+test('the quote email states the quote and is easy to act on at 390 px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.setContent(emails.quote, { waitUntil: 'load' })
+  const text = await page.evaluate(() => document.body.innerText)
+  expect(text).toContain('$20,458.00')
+  expect(text).toContain('Valid until December 28')
+  expect(text.split(company).length - 1).toBe(1)
+  for (const name of ['View and approve', '(512) 555-0142']) {
+    const box = await page.getByRole('link', { name, exact: true }).boundingBox()
+    expect(box!.height, name).toBeGreaterThanOrEqual(44)
+  }
+  const button = await page.getByRole('link', { name: 'View and approve' }).boundingBox()
+  const signOff = await page.getByText(`From ${company}`).boundingBox()
+  expect(signOff!.y).toBeGreaterThan(button!.y)
+})
