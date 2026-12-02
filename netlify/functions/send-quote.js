@@ -12,7 +12,7 @@
 //   Reply-To: company_email || sender's auth email
 // The customer sees ONLY the contractor's company name in the From
 // display. The shared sender mailbox is the technical envelope and
-// stays opaque — no "via Fieldhorse" leaks anywhere in the inbox.
+// stays opaque, so no "via Fieldhorse" leaks anywhere in the inbox.
 //
 // True per-tenant sender domains (quotes@parkerconstructioncompany.com)
 // remain the Phase 2 plan once each tenant completes DNS verification.

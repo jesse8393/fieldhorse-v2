@@ -23,7 +23,7 @@
 // Env vars optional (enable direct email send):
 //   RESEND_API_KEY              — required if send_email=true is honored
 //   SEND_EMAIL_FROM             — required, e.g. notifications@fieldhorse.io
-//   SEND_EMAIL_FROM_NAME        — optional, default 'Fieldhorse'
+//   SEND_EMAIL_FROM_NAME: optional, default 'Fieldhorse'
 
 import { createClient } from '@supabase/supabase-js'
 import { supabaseServiceConfig } from './lib/serviceConfig.js'
