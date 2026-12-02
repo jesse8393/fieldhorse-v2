@@ -16,4 +16,14 @@
 .fh-sample-row p { margin: 0; font: 400 14px/1.5 var(--fh-font-body); color: var(--fh-ink-2); }
 .fh-sample-row .fh-sample-row__error { margin-top: 8px; color: var(--fh-danger-ink); font-weight: 500; }
 .fh-sample-row > .fhc-btn { flex: 0 0 auto; }
-@media (max-width: 599px) { .fh-sample-row > .fhc-btn { flex: 1 1 100%; } }
+/* On a phone the row is one line, about 72 px, with Remove beside the
+   words, so the day's visits, the quote waiting and the invoice past due
+   it explains stay near the top of Today, and the note that lands with
+   the samples sits below Remove instead of over it. The longer line is
+   still read out. */
+@media (max-width: 599px) {
+  .fh-sample-row { flex-wrap: nowrap; gap: 12px; padding: 12px 12px 12px 16px; }
+  .fh-sample-row__text { flex: 1 1 auto; }
+  .fh-sample-row h2 { margin: 0; }
+  .fh-sample-row .fh-sample-row__note { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

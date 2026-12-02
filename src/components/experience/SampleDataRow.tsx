@@ -53,10 +53,10 @@ export default function SampleDataRow() {
   return (
     <section className="fh-sample-row" aria-labelledby="fh-sample-row-title">
       <div className="fh-sample-row__text">
-        <h2 id="fh-sample-row-title">You are looking at sample data</h2>
+        <h2 id="fh-sample-row-title">Sample data is in</h2>
         {/* Samples added before the "(sample)" marker do not carry it, so
             this line never points at the marker. */}
-        <p>Some customers, jobs and visits here are made up. Take them out when you are ready to start.</p>
+        <p className="fh-sample-row__note">Some customers, jobs and visits here are made up. Take them out when you are ready to start.</p>
         {failed && <p className="fh-sample-row__error" role="alert">{failed}</p>}
       </div>
       <Button

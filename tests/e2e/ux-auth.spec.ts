@@ -1020,6 +1020,34 @@ test.describe('first-impression-m3: samples say they are samples, and come out f
     for (const table of ['fh_contacts', 'fh_leads', 'fh_quotes', 'fh_schedule', 'fh_invoices']) expect(tables[table], table).toEqual([])
   })
 
+  test('on a 390 px phone the row is one compact line, and the arrival note does not cover Remove', async ({ context, page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await newAccount(context)
+    await page.clock.setFixedTime(MORNING)
+    await page.goto('/onboarding')
+    await page.getByLabel('Company name', { exact: true }).fill('Oak and Stone Builders')
+    await page.getByRole('button', { name: 'Framing', exact: true }).click()
+    await page.getByRole('button', { name: 'Start with sample data', exact: true }).click()
+    await page.waitForURL((url) => url.pathname === '/')
+    const row = page.getByRole('region', { name: /sample data/i })
+    const remove = row.getByRole('button', { name: 'Remove sample data', exact: true })
+    await expect(remove).toBeVisible()
+    await expect(page.locator('[data-sonner-toast]').first()).toBeVisible()
+    const box = await boxOf(row)
+    expect(box.height, 'about one line with its button').toBeLessThanOrEqual(80)
+    const button = await boxOf(remove)
+    expect(button.y + button.height).toBeLessThanOrEqual(box.y + box.height)
+    expect(button.y - box.y, 'the button sits beside the words, not under them').toBeLessThanOrEqual(16)
+    const onTop = await remove.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      return Boolean(hit && (hit === el || el.contains(hit)))
+    })
+    expect(onTop, 'Remove is not under the arrival note').toBe(true)
+    // What the row explains is still read out.
+    await expect(row).toContainText(/made up/)
+  })
+
   test('the desktop week grid marks every sample visit, whole, at 1280 px', async ({ context, page }, testInfo) => {
     test.skip(!testInfo.project.name.startsWith('desktop'), 'The week grid is the desktop Schedule')
     await page.setViewportSize({ width: 1280, height: 900 })
