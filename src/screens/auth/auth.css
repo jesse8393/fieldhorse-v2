@@ -447,6 +447,14 @@ html:has(.fha) {
   color: var(--fh-ink-2);
 }
 
+.fha-sent-status {
+  margin: 12px 8px 0;
+}
+
+.fha-sent-status:empty {
+  margin: 0;
+}
+
 .fha-back {
   margin-top: 12px;
 }

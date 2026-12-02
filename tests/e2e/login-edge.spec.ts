@@ -246,11 +246,12 @@ test('Login with the photo still fits the window with an alert or a notice line 
   await expect(page.getByText('Enter your email above first, then hit Forgot password.')).toBeVisible()
   await everySize('the email asked for')
 
-  // The reset link sent.
+  // The reset link sent: the form gives way to its own Check your email
+  // state (first-impression-10).
   await page.getByLabel('Email').fill('jesse@parker.co')
   await page.getByRole('button', { name: 'Forgot password?' }).click()
-  await expect(page.getByRole('status')).toHaveText('Reset link sent. Check your email.')
-  await expect(page.locator('.fha-notice')).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Check your email' })).toBeVisible()
+  await expect(page.getByText('jesse@parker.co')).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
   await everySize('the reset link sent')
 })

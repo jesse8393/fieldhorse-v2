@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext.tsx'
+import { supabase } from '../../lib/supabase.ts'
 import { plainError } from '../../lib/serviceErrors.ts'
 import { Button, Field } from '../../components/fh'
 import PasswordField from './PasswordField.tsx'
@@ -12,7 +13,10 @@ export type AuthOutcome = 'in' | 'confirm'
 
 type ByMode<T> = Record<AuthMode, T>
 type Errors = { email?: string; password?: string; form?: string }
-type FocusTarget = 'email' | 'password' | 'password-select'
+type FocusTarget = 'email' | 'password' | 'password-select' | 'title'
+/** A link went out: to confirm a new account, or to reset a password. */
+type Sent = { kind: 'signup' | 'reset'; email: string }
+type Resend = { state: 'idle' | 'sending' | 'sent' | 'failed'; message?: string }
 
 export type AuthFormProps = {
   /** Id of the h1, which names the stage's main landmark. */
@@ -26,6 +30,10 @@ export type AuthFormProps = {
   switchLabel: ByMode<string>
   /** The invited address: shown read only, and the one every request uses. */
   fixedEmail?: string
+  /** Where the sign up confirmation link lands, a same origin path. */
+  confirmPath?: string
+  /** What opening the confirmation link does, after "We sent a link to ...". */
+  confirmNext?: string
   /** Shown instead of sending anything, when the app cannot reach its server. */
   unavailable?: string
   /** Signs in or up. Throws the provider's error. */
@@ -50,6 +58,11 @@ function codeOf(error: unknown): string {
 // focus moves there, so a person fixes it without hunting. The password
 // rule is stated under the field before anything is typed and checked here,
 // before a round trip on a weak signal.
+//
+// When a link goes out (an account that must confirm its email, or a
+// password reset), the form gives way to its own state on the same stage:
+// Check your email, the address, what to do next, Send it again, and a way
+// back. No password form until the person comes back through the link.
 export default function AuthForm({
   titleId,
   mode,
@@ -59,6 +72,8 @@ export default function AuthForm({
   submitLabel,
   switchLabel,
   fixedEmail,
+  confirmPath,
+  confirmNext = 'Open it to finish making your account.',
   unavailable,
   onSubmit,
   children
@@ -67,8 +82,10 @@ export default function AuthForm({
   const [email, setEmail] = useState(fixedEmail ?? '')
   const [password, setPassword] = useState('')
   const [errors, setErrors] = useState<Errors>({})
-  const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [sent, setSent] = useState<Sent | null>(null)
+  const [resend, setResend] = useState<Resend>({ state: 'idle' })
+  const titleRef = useRef<HTMLHeadingElement>(null)
   const emailRef = useRef<HTMLInputElement>(null)
   const passwordRef = useRef<HTMLInputElement>(null)
   const pendingFocus = useRef<FocusTarget | null>(null)
@@ -81,7 +98,8 @@ export default function AuthForm({
     const target = pendingFocus.current
     if (!target) return
     pendingFocus.current = null
-    if (target === 'email') emailRef.current?.focus()
+    if (target === 'title') titleRef.current?.focus()
+    else if (target === 'email') emailRef.current?.focus()
     else {
       passwordRef.current?.focus()
       if (target === 'password-select') passwordRef.current?.select()
@@ -99,8 +117,14 @@ export default function AuthForm({
     return undefined
   }
 
+  function linkSent(next: Sent) {
+    setSent(next)
+    setPassword('')
+    setResend({ state: 'idle' })
+    pendingFocus.current = 'title'
+  }
+
   async function handleForgotPassword() {
-    setNotice('')
     if (unavailable) return
     if (!address) return show({ email: 'Enter your email above first, then hit Forgot password.' }, 'email')
     const problem = emailProblem()
@@ -110,7 +134,7 @@ export default function AuthForm({
     try {
       const { error } = await sendPasswordReset(address)
       if (error) throw error
-      setNotice('Reset link sent. Check your email.')
+      linkSent({ kind: 'reset', email: address })
     } catch (err) {
       show({ form: plainError(err, 'Could not send the reset email. Try again.') })
     } finally {
@@ -120,7 +144,6 @@ export default function AuthForm({
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    setNotice('')
     if (busy || unavailable) return
     const next: Errors = {}
     const problem = emailProblem()
@@ -134,10 +157,7 @@ export default function AuthForm({
     setBusy(true)
     try {
       const outcome = await onSubmit(mode, address, password)
-      if (outcome === 'confirm') {
-        setNotice('Check your email to confirm, then sign in.')
-        onModeChange('signin')
-      }
+      if (outcome === 'confirm') linkSent({ kind: 'signup', email: address })
     } catch (err) {
       const message = plainError(err, isSignIn ? 'Could not sign in. Try again.' : 'Could not make your account. Try again.')
       const code = codeOf(err)
@@ -151,15 +171,74 @@ export default function AuthForm({
 
   function switchMode() {
     show({})
-    setNotice('')
     onModeChange(isSignIn ? 'signup' : 'signin')
+  }
+
+  async function sendAgain() {
+    if (!sent || resend.state === 'sending') return
+    setResend({ state: 'sending' })
+    try {
+      const { error } = sent.kind === 'reset'
+        ? await sendPasswordReset(sent.email)
+        : await supabase.auth.resend({
+          type: 'signup',
+          email: sent.email,
+          options: confirmPath ? { emailRedirectTo: `${window.location.origin}${confirmPath}` } : undefined
+        })
+      if (error) throw error
+      setResend({ state: 'sent' })
+    } catch (err) {
+      setResend({ state: 'failed', message: plainError(err, 'It did not go out. Try again in a minute.') })
+    }
+  }
+
+  function leaveSent() {
+    const wasSignup = sent?.kind === 'signup'
+    setSent(null)
+    if (wasSignup) {
+      setEmail('')
+      pendingFocus.current = 'email'
+    } else {
+      pendingFocus.current = 'title'
+    }
+  }
+
+  if (sent) {
+    // An invite's address is fixed, so there is no other email to use.
+    const back = sent.kind === 'reset' ? 'Back to sign in' : fixedEmail ? null : 'Use a different email'
+    return (
+      <>
+        <h1 id={titleId} ref={titleRef} tabIndex={-1} className="fha-line">Check your email</h1>
+        <p className="fha-lede">
+          {sent.kind === 'reset' ? 'We sent a reset link to ' : 'We sent a link to '}
+          <strong>{sent.email}</strong>.{' '}
+          {sent.kind === 'reset' ? 'Open it to choose a new password.' : confirmNext}
+        </p>
+        <p className="fha-lede">Not there after a minute? Look in spam, then send it again.</p>
+        <div className="fha-links">
+          <Button variant="secondary" size="lg" block loading={resend.state === 'sending'} onClick={sendAgain}>
+            Send it again
+          </Button>
+          {back && (
+            <Button variant="quiet" size="md" block onClick={leaveSent}>
+              {back}
+            </Button>
+          )}
+        </div>
+        {/* Mounted empty with the state, so the line that lands in it is read out. */}
+        <p role="status" className="fha-notice fha-sent-status">
+          {resend.state === 'sent' ? 'Sent again. It can take a minute to arrive.' : ''}
+        </p>
+        {resend.state === 'failed' && <p role="alert" className="fha-alert fha-sent-status">{resend.message}</p>}
+      </>
+    )
   }
 
   const lines = lede?.[mode]
 
   return (
     <>
-      <h1 id={titleId} className="fha-line">{title[mode]}</h1>
+      <h1 id={titleId} ref={titleRef} tabIndex={-1} className="fha-line">{title[mode]}</h1>
       {lines && <p className="fha-lede">{lines}</p>}
 
       <form className="fha-form" onSubmit={handleSubmit} noValidate>
@@ -202,11 +281,6 @@ export default function AuthForm({
         />
 
         {errors.form && <p role="alert" className="fha-alert">{errors.form}</p>}
-        {/* Screen readers announce the notice from this region. It stays
-            mounted, because a live region added together with its text is
-            often skipped. */}
-        <p role="status" className="fhc-vh">{notice}</p>
-        {notice && <p aria-hidden="true" className="fha-notice">{notice}</p>}
 
         <div className="fha-actions">
           <Button type="submit" variant="primary" size="lg" block data-fha-primary disabled={Boolean(unavailable)} loading={busy}>
