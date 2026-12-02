@@ -33,7 +33,7 @@ import { useSecondTap } from '../../lib/secondTap.ts'
 import { sendKey, startSend, useSendInFlight } from '../../lib/invoiceSends.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
 import { quoteStatusView, type QuoteWithClient } from './quoteShape.ts'
-import { canMarkSent, companyFromProfile, downloadQuotePdf, markQuoteSent, mintQuoteLink, sendQuoteByEmail } from './quoteDocument.ts'
+import { canMarkSent, companyFromProfile, downloadQuotePdf, markQuoteSent, mintQuoteLink, quoteLinksKey, sendQuoteByEmail } from './quoteDocument.ts'
 import { changedLine, changedSinceSent, expiredLine, quoteNextStep, requestLine, textLinkHref, waitingLine, type QuoteStepButton } from './quoteNextStep.ts'
 
 // What Approve, Send and the share rows say when the lines could not be
@@ -217,6 +217,7 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
       if (!linkSaved.current) {
         await mintQuoteLink(quote, userId as string, textToken)
         linkSaved.current = true
+        void queryClient.invalidateQueries({ queryKey: quoteLinksKey(quote.id) })
       }
       setTexted(true)
       window.location.href = textHref

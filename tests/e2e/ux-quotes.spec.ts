@@ -1078,6 +1078,33 @@ test.describe('flows-sales-17: a draft made for the wrong customer is moved, not
     await expect(lines(page).getByText('Pump truck')).toBeVisible()
     await expect(page.getByRole('button', { name: /Change customer/ })).toHaveCount(0)
   })
+
+  // The customer link reads the quote's customer as it is now, so a link
+  // already handed to Dana would show Rosa's name, address, phone and email.
+  test('a draft whose link has gone out keeps its customer', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, { fh_quotes: [quote()], fh_clients: [client(), rosa()], fh_quote_items: ITEMS })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    const change = page.getByRole('button', { name: /Change customer/ })
+    await expect(change).toBeEnabled()
+
+    await page.getByRole('list', { name: 'Share or download' }).getByRole('button', { name: /Copy a share link/ }).click()
+    await expect.poll(() => writesTo(w, 'fh_public_links', 'POST').length, { timeout: 30_000 }).toBe(1)
+    await expect(change).toBeDisabled()
+    await expect(change).toContainText('A link has gone out for this draft. Duplicate it for the right customer.')
+    expect(writesTo(w, 'fh_quotes', 'PATCH')).toHaveLength(0)
+  })
+
+  test('a draft opened with a live link never offers to move', async ({ context, page }) => {
+    const link = { id: 'pl-1', user_id: 'qa-user-1', quote_id: 'q-1', contact_id: null, client_id: null, kind: 'proposal', token: 'tok123', revoked_at: null, expires_at: null, created_at: iso(NOW - HOUR) }
+    await world(context, { fh_quotes: [quote()], fh_clients: [client(), rosa()], fh_quote_items: ITEMS, fh_public_links: [link] })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    const change = page.getByRole('button', { name: /Change customer/ })
+    await expect(change).toBeDisabled()
+    await expect(change).toContainText('A link has gone out for this draft.')
+  })
 })
 
 test.describe('states-15: nothing on the quote moves under the finger once it has painted', () => {

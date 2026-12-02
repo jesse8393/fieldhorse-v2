@@ -46,7 +46,7 @@ import QuoteCustomer from './QuoteCustomer.tsx'
 import { useQuote } from './useQuote.ts'
 import { quoteTitle, type QuoteWithClient } from './quoteShape.ts'
 import {
-  buildQuotePdf, canMarkSent, companyFromProfile, downloadQuotePdf, isIosStandalone, mintQuoteLink, sendQuoteForSignature
+  buildQuotePdf, canMarkSent, companyFromProfile, downloadQuotePdf, isIosStandalone, mintQuoteLink, quoteLinksKey, sendQuoteForSignature
 } from './quoteDocument.ts'
 import { LINES_FAILED, QuoteNextStepCard, useQuoteNextStep, useQuoteRun } from './QuoteNextStep.tsx'
 import './quotes.css'
@@ -222,6 +222,8 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
 
   const onShare = () => run('share', async () => {
     const url = await mintQuoteLink(quote, userId as string)
+    // A draft with a link out keeps its customer (QuoteCustomer.tsx).
+    void queryClient.invalidateQueries({ queryKey: quoteLinksKey(quote.id) })
     // On an iPhone added to the home screen the share sheet is how a link
     // goes out, so offer it while the tap is still fresh. Cancellation
     // leaves the clipboard and lifecycle alone; refusal permits copying.

@@ -230,6 +230,9 @@ export async function sendQuoteForSignature(input: BuildInput): Promise<'sent' |
  * passes the token its sms: link already carries, so the link the customer
  * is texted is the one saved here.
  */
+/** The query that says whether a customer link to the quote still opens (Change customer reads it). */
+export const quoteLinksKey = (quoteId: string) => ['quoteLinks', quoteId] as const
+
 export async function mintQuoteLink(quote: QuoteWithClient, userId: string, token?: string): Promise<string> {
   const link = await mintPublicLink({ quoteId: quote.id, contactId: legacyContactId(quote), userId, kind: 'proposal', token })
   return link.url
