@@ -150,13 +150,42 @@ describe('one copper horse on every icon', () => {
     expect(far).toBeLessThanOrEqual(safe)
   })
 
+  const splashPlugin = () => {
+    const app = JSON.parse(readFileSync(join(ROOT, 'mobile/app.json'), 'utf8'))
+    return app.expo.plugins.find((p: unknown) => Array.isArray(p) && p[0] === 'expo-splash-screen')[1]
+  }
+
   it('the splash shows the same icon, rounded, on the splash colour', async () => {
+    const config = splashPlugin()
+    expect(config.backgroundColor).toBe('#141414')
+    expect(config.image).toBe('./assets/splash-icon.png')
     const img = await pixels('mobile/assets/splash-icon.png')
     expect([img.width, img.height]).toEqual([1024, 1024])
     expect(img.at(0, 0).a).toBe(0)
     expect(img.at(512, 512).a).toBe(255)
     expect(img.all.filter(isGold)).toHaveLength(0)
-    expect(img.all.filter(isCopper).length).toBeGreaterThan(20_000)
+    // Pixel for pixel the home screen icon wherever the splash is opaque,
+    // so a frame or another mark cannot come back on the splash alone.
+    const icon = await pixels('mobile/assets/icon.png')
+    const opaque = img.all.filter((p) => p.a === 255)
+    expect(opaque.length).toBeGreaterThan(img.all.length * 0.9)
+    const diff = opaque.reduce((sum, p) => {
+      const q = icon.at(p.x, p.y)
+      return sum + Math.abs(p.r - q.r) + Math.abs(p.g - q.g) + Math.abs(p.b - q.b)
+    }, 0) / (opaque.length * 3)
+    expect(diff).toBeLessThan(3)
+  })
+
+  // Android 12 and later draw the splash icon on a 288 dp canvas and show
+  // only the middle circle, 192 dp across. The whole horse must sit inside.
+  it('on Android the splash circle keeps the whole horse', async () => {
+    const config = { ...splashPlugin(), ...splashPlugin().android }
+    const file = String(config.image).replace(/^\.\//, 'mobile/')
+    const img = await pixels(file)
+    const copper = img.all.filter(isCopper)
+    expect(copper.length).toBeGreaterThan(5_000)
+    const far = Math.max(...copper.map(({ x, y }) => Math.hypot(x - (img.width - 1) / 2, y - (img.height - 1) / 2)))
+    expect((far / img.width) * config.imageWidth).toBeLessThanOrEqual(96)
   })
 
   it('the web app home screen icons match', async () => {
