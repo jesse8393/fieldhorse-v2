@@ -9,7 +9,10 @@
 //   owner     never becomes a client, a message or a lead. A reply of 1 from
 //             the owner alert phone takes over the client on the newest new
 //             lead alert of the last day that went out and whose lead is still
-//             open; any other text is dropped with no reply.
+//             open. STOP records the phone in fh_opt_out_phones (owner alerts
+//             then queue nothing instead of failing) and tells the owner in the
+//             app to text START, which lifts it. Any other text is dropped with
+//             no reply.
 //   null      a stranger: the text is stored as before, then it opens an office
 //             line lead (fh_lead_capture) unless it is a keyword or the client
 //             already has an open lead.
@@ -18,7 +21,7 @@
 // If the lookup fails the text is stored as before, with no lead and no owner
 // command.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { admin, readBody, twiml, twilioSignatureOk, xmlEscape, e164, rpc, log, text, tick } from "./lib.ts";
+import { admin, readBody, twiml, twilioSignatureOk, xmlEscape, e164, spokenPhone, rpc, log, text, tick } from "./lib.ts";
 
 // Carrier opt out keywords. A text that is only one of these, in any case and
 // with any spacing or punctuation around it, opts out.
@@ -74,7 +77,7 @@ Deno.serve(async (req: Request) => {
   // Who sent it, before anyone is looked up as a client. undefined: the lookup failed.
   const sender = await whoSent(db, number.org_id, from);
   const party = sender.party;
-  if (party === "owner") return ownerText(db, number.org_id, word, sender.alertPhone);
+  if (party === "owner") return ownerText(db, number.org_id, from, word, sender.alertPhone);
 
   const resolved = await rpc<{ client_id: string; is_new: boolean }[] | { client_id: string; is_new: boolean }>(db, "fh_resolve_client", {
     p_org_id: number.org_id, p_phone: from, p_email: null, p_name: null, p_address: null, p_source: "inbound_sms",
@@ -141,7 +144,9 @@ async function whoSent(db: any, orgId: string, from: string): Promise<{ party: s
 // up. A reply of 1, from the owner alert phone only, takes over the client on
 // the newest new lead alert of this company from the last day that went out
 // (its outbox row is done) and whose lead is still open; anything else is dropped.
-async function ownerText(db: any, orgId: string, word: string, alertPhone: boolean): Promise<Response> {
+async function ownerText(db: any, orgId: string, from: string, word: string, alertPhone: boolean): Promise<Response> {
+  if (STOP_WORDS.has(word) || STOP_PHRASE.test(word)) return ownerOptOut(db, orgId, from);
+  if (START_WORDS.has(word)) return ownerOptIn(db, orgId, from);
   if (word !== TAKE_OVER_WORD || !alertPhone) return twiml("");
   const since = new Date(Date.now() - TAKE_OVER_WINDOW_HOURS * 3600_000).toISOString();
   const { data: alerts, error } = await db.from("fh_owner_alerts").select("client_id, outbox_id, created_at")
@@ -179,6 +184,30 @@ async function ownerText(db: any, orgId: string, word: string, alertPhone: boole
 }
 
 const OWNER_FAILED = "That did not go through. Open the lead in Fieldhorse to take it over.";
+
+// The owner texted STOP: the carrier now blocks office line texts to that
+// phone. Recording the opt out makes fh_owner_alert queue nothing for it
+// instead of texts that fail, and the owner is told in the app how to undo it.
+// No email path for owner notices exists in this repo, so the app notice is it.
+async function ownerOptOut(db: any, orgId: string, from: string): Promise<Response> {
+  const { error } = await db.from("fh_opt_out_phones")
+    .upsert({ org_id: orgId, phone_e164: from, restarted_at: null }, { onConflict: "org_id,phone_e164" });
+  if (error) log("twilio-sms", "owner opt out not saved", error.message);
+  await rpc(db, "fh_notify_org", {
+    p_org_id: orgId, p_kind: "escalation", p_title: "Owner alerts are off",
+    p_body: `${spokenPhone(from)} is opted out of office line texts, so alerts cannot reach it. Text START to the office line from that phone to turn them back on.`,
+    p_link: null, p_to: "owners",
+  }).catch((e) => log("twilio-sms", "owner opt out notice failed", (e as Error).message));
+  return twiml("");
+}
+
+// The owner texted START: alerts can go to that phone again.
+async function ownerOptIn(db: any, orgId: string, from: string): Promise<Response> {
+  const { error } = await db.from("fh_opt_out_phones").update({ restarted_at: new Date().toISOString() })
+    .eq("org_id", orgId).eq("phone_e164", from).is("restarted_at", null);
+  if (error) log("twilio-sms", "owner opt in not saved", error.message);
+  return twiml("");
+}
 
 // Open an office line lead for a stranger's text. fh_lead_capture resolves the
 // client again under the capture lock and reuses an open lead; the dedupe key

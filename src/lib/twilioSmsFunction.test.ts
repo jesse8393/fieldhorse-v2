@@ -45,6 +45,8 @@ function office(options: { party?: string | null | ((args: any) => any); tables?
     fh_org_ctx: () => ({ name: 'Parker Construction Co.', phone: '+16155550100' }),
     fh_lead_capture: () => ({ ok: true, client_id: 'client-1', is_new: false, lead_id: 'lead-1' }),
     fh_owner_takeover_internal: () => null,
+    fh_notify_org: () => 1,
+    fh_owner_alert: () => 'box-alert-1',
     ...options.rpc,
   }
   const app = edgeRuntime({ TWILIO_AUTH_TOKEN: TOKEN })
@@ -185,6 +187,46 @@ describe('office line texts from the owner', () => {
     expect(inserts(state, 'fh_messages')).toEqual([])
   })
 
+  it.each(['STOP', 'stop.', 'Unsubscribe'])('owner %j keeps alerts from failing and tells the owner in the app', async (body) => {
+    const { state, send } = office({ party: 'owner', tables: alerts })
+    expect(await (await send(body, OWNER)).text()).toBe(EMPTY)
+    // fh_owner_alert finds 629 opted out and queues nothing, instead of texting a phone the carrier now blocks.
+    expect(state.tables.fh_opt_out_phones).toEqual([expect.objectContaining({ org_id: ORG, phone_e164: OWNER, restarted_at: null })])
+    expect(rpcCalls(state, 'fh_notify_org')).toEqual([{
+      p_org_id: ORG, p_kind: 'escalation', p_title: 'Owner alerts are off',
+      p_body: '(629) 401 9356 is opted out of office line texts, so alerts cannot reach it. Text START to the office line from that phone to turn them back on.',
+      p_link: null, p_to: 'owners',
+    }])
+    // Never a client, a consent row or a customer message.
+    expect(rpcCalls(state, 'fh_consent_set')).toEqual([])
+    expect(rpcCalls(state, 'fh_resolve_client_locked')).toEqual([])
+    expect(inserts(state, 'fh_messages')).toEqual([])
+    expect(rpcCalls(state, 'fh_owner_takeover_internal')).toEqual([])
+  })
+
+  it('owner START turns alerts back on, and a later STOP turns them off again', async () => {
+    const optedOut = { org_id: ORG, phone_e164: OWNER, created_at: ago(600), restarted_at: null }
+    const other = { org_id: 'org-other', phone_e164: OWNER, created_at: ago(600), restarted_at: null }
+    const { state, send } = office({ party: 'owner', tables: { fh_opt_out_phones: [optedOut, other] } })
+    expect(await (await send('START', OWNER)).text()).toBe(EMPTY)
+    expect(state.tables.fh_opt_out_phones[0].restarted_at).toEqual(expect.any(String))
+    // Another company's opt out is that company's.
+    expect(state.tables.fh_opt_out_phones[1].restarted_at).toBe(null)
+    expect(rpcCalls(state, 'fh_notify_org')).toEqual([])
+    expect(rpcCalls(state, 'fh_consent_set')).toEqual([])
+    await send('STOP', OWNER, 'SM-test-2')
+    expect(state.tables.fh_opt_out_phones).toHaveLength(2)
+    expect(state.tables.fh_opt_out_phones[0]).toMatchObject({ phone_e164: OWNER, restarted_at: null, created_at: optedOut.created_at })
+    expect(inserts(state, 'fh_messages')).toEqual([])
+  })
+
+  it('owner STOP still tells the owner in the app when the opt out cannot be saved', async () => {
+    const { state, send } = office({ party: 'owner' })
+    state.failWrites = { fh_opt_out_phones: 'permission denied' }
+    expect(await (await send('STOP', OWNER)).text()).toBe(EMPTY)
+    expect(rpcCalls(state, 'fh_notify_org').map((c) => c.p_title)).toEqual(['Owner alerts are off'])
+  })
+
   it.each(['hello', '2', '11', 'Help', ''])('owner other text %j is ignored', async (body) => {
     const { state, send } = office({ party: 'owner', tables: alerts })
     const response = await send(body, OWNER)
@@ -195,6 +237,8 @@ describe('office line texts from the owner', () => {
     expect(rpcCalls(state, 'fh_consent_set')).toEqual([])
     expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
     expect(inserts(state, 'fh_messages')).toEqual([])
+    expect(state.tables.fh_opt_out_phones).toEqual([])
+    expect(rpcCalls(state, 'fh_notify_org')).toEqual([])
   })
 })
 

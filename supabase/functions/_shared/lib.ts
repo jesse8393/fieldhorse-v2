@@ -150,6 +150,12 @@ export function e164(raw: unknown): string | null {
   return null;
 }
 
+/** A US number as people say it, "(615) 555 0101", with no dash; any other number as given. */
+export function spokenPhone(phone: string): string {
+  const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(phone);
+  return m ? `(${m[1]}) ${m[2]} ${m[3]}` : phone;
+}
+
 /**
  * The caller's address as the platform saw it, for rate limits. The first
  * x-forwarded-for value is whatever the caller sent, so it is never used:

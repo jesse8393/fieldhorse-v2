@@ -27,7 +27,7 @@
 // the owner does not answer or press 1, or the customer does not pick up
 // after the owner pressed 1 (reason customer_no_answer).
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { admin, readBody, twiml, twilioSignatureOk, xmlEscape, e164, rpc, log, text, FUNCTIONS_URL, tick } from "./lib.ts";
+import { admin, readBody, twiml, twilioSignatureOk, xmlEscape, e164, spokenPhone, rpc, log, text, FUNCTIONS_URL, tick } from "./lib.ts";
 
 // A caller the owner is still being rung for, from a call this recent, is not rung for again.
 const REPEAT_CALLER_SECONDS = 90;
@@ -293,7 +293,7 @@ async function noReplyTranscript(db: any, p: Record<string, unknown>, noReply: N
   if (!t && !failed) return text("", 204);
   const { data: number, error } = await db.from("fh_phone_numbers").select("id, org_id").eq("id", noReply.numberId).maybeSingle();
   if (error || !number) { log("twilio-voice", "no reply voicemail number not found", { number_id: noReply.numberId, error: error?.message }); return text("", 204); }
-  const title = `Voicemail from ${noReply.caller === "owner" && noReply.from ? spokenNumber(noReply.from) : "a blocked number"}`;
+  const title = `Voicemail from ${noReply.caller === "owner" && noReply.from ? spokenPhone(noReply.from) : "a blocked number"}`;
   const said = t || "Left a voicemail that could not be transcribed.";
   let queued: string | null = null;
   try {
@@ -412,14 +412,9 @@ async function callerName(db: any, msg: any, party: string | null, from: string)
     // A client made from a bare call is named by its phone number.
     if (name && !e164(name)) return name;
   }
-  return spokenNumber(from);
+  return spokenPhone(from);
 }
 
-// (615) 555 0101, with no dash.
-function spokenNumber(phone: string): string {
-  const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(phone);
-  return m ? `(${m[1]}) ${m[2]} ${m[3]}` : phone;
-}
 
 // Owner first call: whisper who it is, press 1 to connect to the lead
 async function connect(db: any, mid: string | null) {
