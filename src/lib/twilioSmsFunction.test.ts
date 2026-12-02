@@ -32,13 +32,13 @@ function office(options: { party?: string | null | ((args: any) => any); tables?
     // Task 10 sets Parker's alert phone to 629; another company has its own.
     fh_org_settings: [{ org_id: ORG, owner_alert_phone: OWNER }, { org_id: 'org-other', owner_alert_phone: STRANGER }],
     fh_clients: [{ id: 'client-1', org_id: ORG, name: '+16155550101' }],
-    fh_messages: [], fh_leads: [], fh_owner_alerts: [], fh_outbox: [], fh_client_tags: [], fh_opt_out_phones: [],
+    fh_messages: [], fh_leads: [], fh_owner_alerts: [], fh_outbox: [], fh_client_tags: [], fh_opt_out_phones: [], fh_subs: [], fh_sub_profiles: [],
     ...options.tables,
   })
   const party = options.party === undefined ? null : options.party
   state.rpc = {
     fh_known_party: typeof party === 'function' ? party : () => party,
-    fh_resolve_client: () => [{ client_id: 'client-1', is_new: true }],
+    fh_resolve_client_locked: () => [{ client_id: 'client-1', is_new: true }],
     fh_conversation_for_client: () => 'conv-1',
     fh_consent_set: () => null,
     fh_automation_tick: () => null,
@@ -246,6 +246,13 @@ describe('office line texts from everyone else', () => {
   it('unknown sender becomes an office line lead', async () => {
     const { state, send } = office({ party: null })
     const response = await send('Need a quote on a privacy fence', STRANGER, 'SM-fence-1')
+    // Looked up under the capture lock, so a call or a capture at the same moment finds the same client.
+    expect(rpcCalls(state, 'fh_resolve_client_locked')).toEqual([{
+      p_org_id: ORG, p_phone: STRANGER, p_email: null, p_name: null, p_address: null, p_source: 'inbound_sms',
+    }])
+    expect(rpcCalls(state, 'fh_resolve_client')).toEqual([])
+    // A stranger is a lead, and the lead alert tells the owner; no text alert as well.
+    expect(rpcCalls(state, 'fh_owner_alert')).toEqual([])
     expect(response.status).toBe(200)
     expect(await response.text()).toBe(EMPTY)
     expect(state.tables.fh_messages).toHaveLength(1)
@@ -270,20 +277,106 @@ describe('office line texts from everyone else', () => {
     expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
   })
 
-  it('known client text is not a new lead', async () => {
-    const { state, send } = office({ party: 'client', tables: { fh_leads: [{ id: 'lead-1', org_id: ORG, client_id: 'client-1', status: 'open' }] } })
+  it('known client text on an open lead the agents are working is not a new lead and does not alert', async () => {
+    const { state, send } = office({ party: 'client', tables: {
+      fh_leads: [{ id: 'lead-1', org_id: ORG, client_id: 'client-1', status: 'open' }],
+      // A tag on another client, or another tag on this one, changes nothing.
+      fh_client_tags: [{ client_id: 'client-2', org_id: ORG, tag: 'owner_handling' }, { client_id: 'client-1', org_id: ORG, tag: 'website_lead' }],
+    } })
     await send('Tuesday works for the call')
     expect(state.tables.fh_messages).toHaveLength(1)
-    expect(rpcCalls(state, 'fh_resolve_client')).toHaveLength(1)
+    expect(rpcCalls(state, 'fh_resolve_client_locked')).toHaveLength(1)
+    expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
+    expect(rpcCalls(state, 'fh_owner_alert')).toEqual([])
+  })
+
+  it('a sub texting alerts the owner by the sub name, and is never a lead', async () => {
+    const { state, send } = office({ party: 'sub', tables: {
+      fh_subs: [{ id: 'sub-other', org_id: 'org-other', name: 'Not Ours', phone: '615.555.0101' }, { id: 'sub-1', org_id: ORG, name: ' Mike Jones ', phone: '(615) 555-0101' }],
+    } })
+    await send('Running 20 minutes late to the Smith job')
+    expect(state.tables.fh_messages).toHaveLength(1)
+    expect(rpcCalls(state, 'fh_owner_alert')).toEqual([{
+      p_org_id: ORG, p_client_id: 'client-1', p_kind: 'text', p_text: 'Text from Mike Jones: Running 20 minutes late to the Smith job', p_link: '/inbox/conv-1',
+    }])
+    expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
+    expect(rpcCalls(state, 'fh_owner_takeover_internal')).toEqual([])
+    // The alert goes after the text is stored, and the tick sends it.
+    const stored = position(state, (l) => l.op === 'insert' && l.table === 'fh_messages')
+    const alerted = position(state, (l) => l.op === 'rpc' && l.fn === 'fh_owner_alert')
+    expect(alerted).toBeGreaterThan(stored)
+    expect(position(state, (l) => l.op === 'rpc' && l.fn === 'fh_automation_tick')).toBeGreaterThan(alerted)
+  })
+
+  it('a sub only in the sub directory is named from it', async () => {
+    const { state, send } = office({ party: 'sub', tables: { fh_sub_profiles: [{ id: 'sp-1', org_id: ORG, name: 'Ace Concrete', phone: '6155550101' }] } })
+    await send('Pour moved to Friday')
+    expect(rpcCalls(state, 'fh_owner_alert').map((c) => c.p_text)).toEqual(['Text from Ace Concrete: Pour moved to Friday'])
+  })
+
+  it('a partner is named by the client name, or by the number with no dash', async () => {
+    const named = office({ party: 'partner', tables: { fh_clients: [{ id: 'client-1', org_id: ORG, name: 'Peyton Hale' }] } })
+    await named.send('Panel is in')
+    expect(rpcCalls(named.state, 'fh_owner_alert').map((c) => c.p_text)).toEqual(['Text from Peyton Hale: Panel is in'])
+    const bare = office({ party: 'partner' })
+    await bare.send('Panel is in')
+    expect(rpcCalls(bare.state, 'fh_owner_alert').map((c) => c.p_text)).toEqual(['Text from (615) 555 0101: Panel is in'])
+  })
+
+  it('a returning client with no open lead is not a new lead; the owner gets the text with their name', async () => {
+    // Spec section 5: a texter who matches an existing client skips the lead flow and the owner is alerted with their name.
+    const long = 'We loved the deck you built last spring. '.repeat(6)
+    const { state, send } = office({ party: 'client', tables: {
+      fh_clients: [{ id: 'client-1', org_id: ORG, name: 'Dana Fields' }],
+      fh_leads: [{ id: 'lead-old', org_id: ORG, client_id: 'client-1', status: 'quoted' }, { id: 'lead-x', org_id: ORG, client_id: 'client-2', status: 'open' }],
+    } })
+    await send(long)
+    expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
+    expect(rpcCalls(state, 'fh_owner_alert')).toEqual([{
+      p_org_id: ORG, p_client_id: 'client-1', p_kind: 'text', p_text: `Text from Dana Fields: ${long.slice(0, 160)}`, p_link: '/inbox/conv-1',
+    }])
+    // The whole text is still in the inbox.
+    expect(state.tables.fh_messages[0].body).toBe(long.trim())
+  })
+
+  it('a client whose open lead the owner took over gets their texts to the owner', async () => {
+    const { state, send } = office({ party: 'client', tables: {
+      fh_clients: [{ id: 'client-1', org_id: ORG, name: 'Dana Fields' }],
+      fh_leads: [{ id: 'lead-1', org_id: ORG, client_id: 'client-1', status: 'open' }],
+      fh_client_tags: [{ client_id: 'client-1', org_id: ORG, tag: 'owner_handling' }],
+    } })
+    await send('Can you come Thursday instead?')
+    expect(rpcCalls(state, 'fh_owner_alert').map((c) => [c.p_client_id, c.p_kind, c.p_text, c.p_link]))
+      .toEqual([['client-1', 'text', 'Text from Dana Fields: Can you come Thursday instead?', '/inbox/conv-1']])
     expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
   })
 
-  it.each(['sub', 'partner'])('a %s is stored as before and is never a lead', async (party) => {
-    const { state, send } = office({ party })
-    await send('Running 20 minutes late to the Smith job')
+  it('a picture with no words still reaches the owner', async () => {
+    const { state, send } = office({ party: 'sub' })
+    await send('')
+    expect(rpcCalls(state, 'fh_owner_alert').map((c) => c.p_text)).toEqual(['Text from (615) 555 0101: Sent a picture or an empty text.'])
+  })
+
+  it('alerts the owner when it cannot tell whether the open lead was taken over', async () => {
+    const { state, send } = office({ party: 'client', tables: { fh_leads: [{ id: 'lead-1', org_id: ORG, client_id: 'client-1', status: 'open' }] } })
+    state.failReads = { fh_client_tags: 'permission denied' }
+    await send('Did you get my photos?')
+    expect(rpcCalls(state, 'fh_owner_alert')).toHaveLength(1)
+  })
+
+  it.each(['STOP', 'HELP', 'START'])('a known party sending %s gets the keyword handling and no alert', async (body) => {
+    const { state, send } = office({ party: 'sub' })
+    await send(body)
+    expect(rpcCalls(state, 'fh_owner_alert')).toEqual([])
+  })
+
+  it('an owner alert that fails never loses the text', async () => {
+    const { state, send } = office({ party: 'sub', rpc: { fh_owner_alert: () => { throw new Error('boom') } } })
+    const response = await send('On site')
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe(EMPTY)
     expect(state.tables.fh_messages).toHaveLength(1)
-    expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
-    expect(rpcCalls(state, 'fh_owner_takeover_internal')).toEqual([])
+    expect(rpcCalls(state, 'fh_automation_tick')).toHaveLength(1)
   })
 
   it('STOP still opts out, and a keyword never opens a lead', async () => {
@@ -310,15 +403,20 @@ describe('office line texts from everyone else', () => {
     expect(rpcCalls(state, 'fh_automation_tick')).toHaveLength(1)
   })
 
-  it('stores the text as before, with no lead or owner command, when the known party lookup fails', async () => {
+  it('stores the text and alerts the owner with it, with no lead or owner command, when the known party lookup fails', async () => {
     const { state, send } = office({ party: () => { throw new Error('function fh_known_party does not exist') }, tables: {
-      fh_owner_alerts: [{ id: 'alert-2', org_id: ORG, client_id: 'client-new', kind: 'new_lead', outbox_id: 'box-2', created_at: '2026-12-01T16:00:00.000Z' }],
+      fh_owner_alerts: [{ id: 'alert-2', org_id: ORG, client_id: 'client-new', kind: 'new_lead', outbox_id: 'box-2', created_at: ago(30) }],
       fh_outbox: [{ id: 'box-2', org_id: ORG, status: 'done' }],
+      fh_leads: [{ id: 'lead-new', org_id: ORG, client_id: 'client-new', status: 'open' }],
     } })
     const response = await send('1')
     expect(response.status).toBe(200)
     expect(state.tables.fh_messages).toHaveLength(1)
     expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
     expect(rpcCalls(state, 'fh_owner_takeover_internal')).toEqual([])
+    // Nothing slips: the owner sees it.
+    expect(rpcCalls(state, 'fh_owner_alert')).toEqual([{
+      p_org_id: ORG, p_client_id: 'client-1', p_kind: 'text', p_text: 'Text from (615) 555 0101: 1', p_link: '/inbox/conv-1',
+    }])
   })
 })

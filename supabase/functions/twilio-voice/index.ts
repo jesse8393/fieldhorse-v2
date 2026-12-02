@@ -27,7 +27,7 @@
 // the owner does not answer or press 1, or the customer does not pick up
 // after the owner pressed 1 (reason customer_no_answer).
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { admin, readBody, twiml, twilioSignatureOk, xmlEscape, e164, spokenPhone, rpc, log, text, FUNCTIONS_URL, tick } from "./lib.ts";
+import { admin, readBody, twiml, twilioSignatureOk, xmlEscape, e164, spokenPhone, knownPartyName, rpc, log, text, FUNCTIONS_URL, tick } from "./lib.ts";
 
 // A caller the owner is still being rung for, from a call this recent, is not rung for again.
 const REPEAT_CALLER_SECONDS = 90;
@@ -391,30 +391,11 @@ async function voicemailLeadOrAlert(db: any, msg: any, from: string, said: strin
     }).catch((e) => log("twilio-voice", "voicemail lead failed", { message_id: msg.id, error: (e as Error).message }));
     return;
   }
-  const name = await callerName(db, msg, party ?? null, from);
+  const name = await knownPartyName(db, msg.org_id, party, from, msg.client_id ?? null);
   const link = msg.conversation_id ? `/inbox/${msg.conversation_id}` : `/inbox?client=${msg.client_id}`;
   await rpc(db, "fh_notify_org", { p_org_id: msg.org_id, p_kind: "voicemail", p_title: `Voicemail from ${name}`, p_body: said, p_link: link, p_to: "owners" })
     .catch((e) => log("twilio-voice", "voicemail alert failed", { message_id: msg.id, error: (e as Error).message }));
 }
-
-// A sub by their sub record, anyone else by the client name, else the number.
-async function callerName(db: any, msg: any, party: string | null, from: string): Promise<string> {
-  if (party === "sub") {
-    for (const table of ["fh_subs", "fh_sub_profiles"]) {
-      const { data } = await db.from(table).select("name, phone").eq("org_id", msg.org_id);
-      const hit = (data ?? []).find((r: any) => e164(r.phone) === from && String(r.name ?? "").trim());
-      if (hit) return String(hit.name).trim();
-    }
-  }
-  if (msg.client_id) {
-    const { data: client } = await db.from("fh_clients").select("name").eq("id", msg.client_id).eq("org_id", msg.org_id).maybeSingle();
-    const name = String(client?.name ?? "").trim();
-    // A client made from a bare call is named by its phone number.
-    if (name && !e164(name)) return name;
-  }
-  return spokenPhone(from);
-}
-
 
 // Owner first call: whisper who it is, press 1 to connect to the lead
 async function connect(db: any, mid: string | null) {

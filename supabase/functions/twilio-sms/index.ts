@@ -17,11 +17,13 @@
 //             line lead (fh_lead_capture) unless it is a keyword or the client
 //             already has an open lead.
 //   sub, partner, client
-//             stored as before, never a lead.
+//             stored as before, never a lead. The owner gets "Text from
+//             {name}: {text}" (fh_owner_alert, kind text) unless it is a client
+//             whose open lead the agents are working.
 // If the lookup fails the text is stored as before, with no lead and no owner
-// command.
+// command, and the owner gets it the same way.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { admin, readBody, twiml, twilioSignatureOk, xmlEscape, e164, spokenPhone, rpc, log, text, tick } from "./lib.ts";
+import { admin, readBody, twiml, twilioSignatureOk, xmlEscape, e164, spokenPhone, knownPartyName, rpc, log, text, tick } from "./lib.ts";
 
 // Carrier opt out keywords. A text that is only one of these, in any case and
 // with any spacing or punctuation around it, opts out.
@@ -38,6 +40,8 @@ const TAKE_OVER_WORD = "1";
 const ALERTS_TO_CHECK = 25;
 // A reply of 1 acts on a new lead alert at most this old.
 const TAKE_OVER_WINDOW_HOURS = 24;
+// How much of a known party's text goes into the owner alert.
+const ALERT_TEXT_CHARS = 160;
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return text("ok");
@@ -79,7 +83,7 @@ Deno.serve(async (req: Request) => {
   const party = sender.party;
   if (party === "owner") return ownerText(db, number.org_id, from, word, sender.alertPhone);
 
-  const resolved = await rpc<{ client_id: string; is_new: boolean }[] | { client_id: string; is_new: boolean }>(db, "fh_resolve_client", {
+  const resolved = await rpc<{ client_id: string; is_new: boolean }[] | { client_id: string; is_new: boolean }>(db, "fh_resolve_client_locked", {
     p_org_id: number.org_id, p_phone: from, p_email: null, p_name: null, p_address: null, p_source: "inbound_sms",
   });
   const r = Array.isArray(resolved) ? resolved[0] : resolved;
@@ -111,8 +115,10 @@ Deno.serve(async (req: Request) => {
   });
   if (error && !String(error.message).includes("duplicate")) log("twilio-sms", "insert failed", error.message);
 
-  // A stranger's text opens an office line lead, after the text itself is stored.
+  // After the text itself is stored: a stranger's text opens an office line
+  // lead; anyone else's may need the owner.
   if (party === null && !keyword) await officeLineLead(db, number.org_id, clientId, from, sid, body);
+  else if (!keyword) await knownPartyText(db, number.org_id, clientId, conversationId, party, from, body);
 
   // react now instead of waiting for the next cron minute
   await tick(db);
@@ -207,6 +213,39 @@ async function ownerOptIn(db: any, orgId: string, from: string): Promise<Respons
     .eq("org_id", orgId).eq("phone_e164", from).is("restarted_at", null);
   if (error) log("twilio-sms", "owner opt in not saved", error.message);
   return twiml("");
+}
+
+// A text from someone already known goes to the owner, by name, unless the
+// agents are working their open lead: a sub or a job partner; a client with no
+// open lead (spec section 5: known people skip the lead flow, and the owner
+// gets the alert with their name); a client whose lead the owner took over
+// (tag owner_handling); or anyone, when the known party lookup failed, so
+// nothing slips. When it cannot tell whether the agents have it, the owner
+// gets it. A failure here never loses the text, which is already stored.
+async function knownPartyText(db: any, orgId: string, clientId: string, conversationId: string, party: string | null | undefined, from: string, body: string) {
+  try {
+    if (party === "client" && await agentsHaveIt(db, orgId, clientId)) return;
+    const name = await knownPartyName(db, orgId, party, from, clientId);
+    const said = Array.from(body).slice(0, ALERT_TEXT_CHARS).join("") || "Sent a picture or an empty text.";
+    await rpc(db, "fh_owner_alert", {
+      p_org_id: orgId, p_client_id: clientId, p_kind: "text", p_text: `Text from ${name}: ${said}`, p_link: `/inbox/${conversationId}`,
+    });
+  } catch (e) {
+    log("twilio-sms", "known party alert failed", { client_id: clientId, error: (e as Error).message });
+  }
+}
+
+// The client has an open lead the owner has not taken over. Unsure is no.
+async function agentsHaveIt(db: any, orgId: string, clientId: string): Promise<boolean> {
+  const [leads, tags] = await Promise.all([
+    db.from("fh_leads").select("id").eq("org_id", orgId).eq("client_id", clientId).eq("status", "open").limit(1),
+    db.from("fh_client_tags").select("tag").eq("org_id", orgId).eq("client_id", clientId).eq("tag", "owner_handling").limit(1),
+  ]);
+  if (leads.error || tags.error) {
+    log("twilio-sms", "open lead lookup failed", leads.error?.message ?? tags.error?.message);
+    return false;
+  }
+  return Boolean(leads.data?.length) && !tags.data?.length;
 }
 
 // Open an office line lead for a stranger's text. fh_lead_capture resolves the
