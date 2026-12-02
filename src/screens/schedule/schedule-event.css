@@ -124,8 +124,8 @@
    still 44 px: narrower padding, and a slightly smaller Today. */
 @media (max-width: 359px) {
   .fhev-view-controls { gap: 4px; }
-  .fhev-view-controls .dispatch-state__opt { padding: 8px 3px; }
-  .fhev-nav__today { padding: 0 6px; font-size: 13px; }
+  .fhev-view-controls .dispatch-state__opt { padding: 8px 0; }
+  .fhev-nav__today { padding: 0 4px; font-size: 13px; }
 }
 
 /* The list, and its loading shape: rows the size of a visit row. */
