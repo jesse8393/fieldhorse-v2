@@ -53,13 +53,20 @@ export default function LegalLayout({ title, updated, children }: { title: strin
       }}
     >
       <div style={{ maxWidth: 760, margin: '0 auto' }}>
-        <BackToApp />
-        <h1 style={{ fontSize: 24, fontWeight: 800, letterSpacing: 0, marginTop: 12, marginBottom: 4 }}>{title}</h1>
-        <p style={{ color: MUTED, fontSize: 14, marginTop: 0, marginBottom: 28 }}>Last updated: {updated}</p>
-        <div style={{ fontSize: 14, lineHeight: 1.7 }}>{children}</div>
-        <p style={{ color: MUTED, fontSize: 12, marginTop: 40, borderTop: `1px solid ${RULE}`, paddingTop: 16 }}>
-          © {new Date().getFullYear()} Fieldhorse. All rights reserved.
-        </p>
+        {/* Landmarks: the way back, the page itself, and the small print. */}
+        <header>
+          <BackToApp />
+        </header>
+        <main>
+          <h1 style={{ fontSize: 24, fontWeight: 800, letterSpacing: 0, marginTop: 12, marginBottom: 4 }}>{title}</h1>
+          <p style={{ color: MUTED, fontSize: 14, marginTop: 0, marginBottom: 28 }}>Last updated: {updated}</p>
+          <div style={{ fontSize: 14, lineHeight: 1.7 }}>{children}</div>
+        </main>
+        <footer>
+          <p style={{ color: MUTED, fontSize: 12, marginTop: 40, marginBottom: 0, borderTop: `1px solid ${RULE}`, paddingTop: 16 }}>
+            © {new Date().getFullYear()} Fieldhorse. All rights reserved.
+          </p>
+        </footer>
       </div>
     </div>
   )

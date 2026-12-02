@@ -370,14 +370,19 @@ test.describe('first-impression-8: an invited teammate joins in one pass', () =>
 
 test.describe('a11y-18: the legal pages', () => {
   for (const path of ['/privacy', '/terms', '/support']) {
-    test(`${path} has one main landmark and a 44 px Back to Fieldhorse`, async ({ page }) => {
-      await page.goto(path)
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-      await expect(page.getByRole('main')).toHaveCount(1)
-      const back = page.getByRole('link', { name: 'Back to Fieldhorse', exact: true })
-      const box = await boxOf(back)
-      expect(box.height).toBeGreaterThanOrEqual(44)
-      expect(box.width).toBeGreaterThanOrEqual(44)
+    test(`${path} has one main landmark and a 44 px Back to Fieldhorse, in Day and Night`, async ({ context, page }) => {
+      for (const mode of ['day', 'night']) {
+        await context.addInitScript((value) => localStorage.setItem('fh:theme-mode', value), mode)
+        await page.goto(path)
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+        await expect(page.getByRole('main')).toHaveCount(1)
+        await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveCount(1)
+        const back = page.getByRole('link', { name: 'Back to Fieldhorse', exact: true })
+        const box = await boxOf(back)
+        expect(box.height).toBeGreaterThanOrEqual(44)
+        expect(box.width).toBeGreaterThanOrEqual(44)
+        expect(await contrastOf(back), `${path} in ${mode}`).toBeGreaterThanOrEqual(4.5)
+      }
     })
   }
 })
