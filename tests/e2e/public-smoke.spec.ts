@@ -9,7 +9,7 @@ test.describe('public app shell', () => {
     await expect(page.getByLabel('Email')).toBeEnabled()
     await expect(page.getByLabel('Password')).toBeEnabled()
     await expect(page.getByRole('button', { name: /sign in|add supabase env/i })).toBeVisible()
-    await expect(page.getByRole('button', { name: /create a workspace/i })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Create account', exact: true })).toBeEnabled()
   })
 
   test('keeps the auth form responsive on mobile', async ({ page }) => {
@@ -27,7 +27,7 @@ test.describe('public app shell', () => {
 
     await expect(page.getByRole('main')).toBeVisible()
     await expect(page.getByRole('heading', { name: /good work.*less busywork/i })).toBeVisible()
-    await expect(page.getByRole('link', { name: /create a free account/i })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Create account' })).toBeVisible()
     await expect(page.getByRole('link', { name: /sign in/i }).first()).toBeVisible()
   })
 

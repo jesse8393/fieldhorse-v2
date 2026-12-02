@@ -1,7 +1,7 @@
 // Welcome and Login (docs/design/2026-10-redesign/SPEC.md, section 9.1,
 // decision D11): always onyx with grain, FIELDHORSE wordmark, the heading,
 // email and password on linen labels, one brushed gold Sign in, an
-// outlined Create a workspace and the smoke line. The photo from
+// outlined Create account and the smoke line. The photo from
 // public/welcome.jpg only shows when the file exists.
 //
 // These pages are signed out. No test here uses the signIn helper, and no
@@ -205,21 +205,23 @@ async function expectOnyxShell(page: Page) {
 
 test.describe('Welcome and Login', () => {
   // The owner asked for the old slogan to go: no captain anywhere. The
-  // heading says what the screen is for, in both of its modes.
-  test('says what the screen is for, with no slogan, signing in and creating a workspace', async ({ context, page }) => {
+  // heading says what the screen is for, in both of its modes, by the same
+  // name as the button (first-impression-20).
+  test('says what the screen is for, with no slogan, signing in and creating an account', async ({ context, page }) => {
     await stubSignedOut(context, 'missing')
     await openLogin(page)
     await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible()
     expect(await page.locator('body').innerText()).not.toMatch(/captain/i)
-    await page.getByRole('button', { name: 'Create a workspace' }).click()
-    await expect(page.getByRole('heading', { level: 1, name: 'Create a workspace' })).toBeVisible()
+    await page.getByRole('button', { name: 'Create account', exact: true }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Create account' })).toBeVisible()
     expect(await page.locator('body').innerText()).not.toMatch(/captain/i)
     expect(await page.title()).not.toMatch(/captain/i)
   })
 
   // Found on the live site: Sign in with empty fields went to the server and
   // came back with its raw "missing email or phone". The form now says what
-  // is missing itself and sends nothing until both fields are filled.
+  // is missing itself, under the field it is about (forms-17, a11y-15), and
+  // sends nothing until both fields are filled.
   test('Sign in with an empty field says what is missing and sends nothing', async ({ context, page }) => {
     await stubSignedOut(context, 'missing')
     const authCalls: string[] = []
@@ -227,10 +229,13 @@ test.describe('Welcome and Login', () => {
     await openLogin(page)
     const signIn = page.getByRole('button', { name: 'Sign in', exact: true })
     await signIn.click()
-    await expect(page.getByRole('alert')).toHaveText('Enter your email.')
+    await expect(page.getByLabel('Email')).toHaveAttribute('aria-invalid', 'true')
+    await expect(page.getByText('Enter your email.')).toBeVisible()
     await page.getByLabel('Email').fill('crew@example.com')
     await signIn.click()
-    await expect(page.getByRole('alert')).toHaveText('Enter your password.')
+    await expect(page.getByLabel('Password')).toHaveAttribute('aria-invalid', 'true')
+    await expect(page.getByText('Enter your password.')).toBeVisible()
+    await expect(page.getByText('Enter your email.')).toHaveCount(0)
     await page.waitForTimeout(300)
     expect(authCalls).toEqual([])
     await expect(page.getByText(/missing email or phone/i)).toHaveCount(0)
@@ -246,7 +251,7 @@ test.describe('Welcome and Login', () => {
 
       await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible()
       await expect(page.getByRole('img', { name: 'Fieldhorse' })).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Create a workspace' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Create account', exact: true })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Forgot password?' })).toBeVisible()
       await expect(page.getByText('Bring your jobs over from Jobber in a few minutes.')).toBeVisible()
 
@@ -262,7 +267,7 @@ test.describe('Welcome and Login', () => {
         await expect(field).toHaveCSS('font-size', '16px')
         expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44)
       }
-      for (const name of ['Sign in', 'Create a workspace', 'Forgot password?']) {
+      for (const name of ['Sign in', 'Create account', 'Forgot password?', 'Show password']) {
         const box = await page.getByRole('button', { name, exact: true }).boundingBox()
         expect(box!.height, name).toBeGreaterThanOrEqual(44)
       }
@@ -359,6 +364,10 @@ test.describe('Welcome and Login', () => {
     await page.keyboard.press('Tab')
     await expect(page.getByLabel('Password')).toBeFocused()
     await expect(page.getByLabel('Password')).toHaveCSS('outline-color', LINEN)
+    // The Show password button inside the field (forms-17, a11y-15).
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('button', { name: 'Show password' })).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Show password' })).toHaveCSS('outline-color', LINEN)
     await page.keyboard.press('Tab')
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeFocused()
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCSS('outline-color', LINEN)
@@ -427,12 +436,13 @@ test.describe('Welcome and Login', () => {
     const stub = await stubSignedOut(context, 'missing')
     await openLogin(page)
 
-    await page.getByRole('button', { name: 'Create a workspace' }).click()
+    await page.getByRole('button', { name: 'Create account', exact: true }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Create account' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Create account', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Forgot password?' })).toHaveCount(0)
     await expect(page.getByLabel('Password')).toHaveAttribute('autocomplete', 'new-password')
 
-    await page.getByRole('button', { name: 'Already have an account? Sign in' }).click()
+    await page.getByRole('button', { name: 'Sign in instead' }).click()
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Forgot password?' })).toBeVisible()
     expect(stub.authCalls).toEqual([])
@@ -448,14 +458,17 @@ test.describe('Welcome and Login', () => {
     const stub = await stubSignedOut(context, 'missing')
     await openLogin(page)
 
+    // Each message sits under its field now (forms-17, a11y-15).
     await page.getByRole('button', { name: 'Forgot password?' }).click()
-    await expect(page.getByRole('alert')).toHaveText('Enter your email above first, then hit Forgot password.')
+    await expect(page.getByLabel('Email')).toHaveAttribute('aria-invalid', 'true')
+    await expect(page.getByText('Enter your email above first, then hit Forgot password.')).toBeVisible()
     expect(stub.authCalls).toEqual([])
 
     await page.getByLabel('Email').fill('nobody@example.com')
     await page.getByLabel('Password').fill('wrong-password')
     await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-    await expect(page.getByRole('alert')).toHaveText('Wrong email or password.')
+    await expect(page.getByLabel('Password')).toHaveAttribute('aria-invalid', 'true')
+    await expect(page.getByText('Wrong email or password.')).toBeVisible()
     expect(stub.authCalls.some((call) => call.includes('/auth/v1/token'))).toBe(true)
     // The form is usable again and still on onyx.
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled()

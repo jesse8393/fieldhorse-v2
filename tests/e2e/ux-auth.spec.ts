@@ -1,0 +1,389 @@
+// UI and UX audit, lane auth: sign up, sign in, joining a team, and the
+// public pages around them (Privacy, Terms, Support, Quick guides).
+//
+// Signed out pages here never reach a real server: every Supabase auth call
+// and every invite function is answered by a stub below, which records it.
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import { installMock, session, USER } from '../../scripts/qa-mock.mjs'
+import { signIn } from './helpers/signIn'
+import { contrastOf } from './helpers/contrast'
+
+type AuthCall = { method: string; path: string; url: string; body: string }
+type SignupAnswer = 'session' | 'confirm'
+
+// Supabase auth answered here: sign up gives a session or asks for the
+// email to be confirmed, sign in with any password fails, and resend and
+// recover go out. Everything else on the mock project comes from qa-mock.
+async function stubAuth(context: BrowserContext, signup: SignupAnswer = 'session') {
+  const calls: AuthCall[] = []
+  await installMock(context, { supabaseHosts: ['qa-mock.supabase.co'] })
+  await context.route('**/auth/v1/**', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    calls.push({ method: request.method(), path: url.pathname, url: request.url(), body: request.postData() || '' })
+    const json = (status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
+    if (url.pathname.endsWith('/signup')) {
+      return signup === 'session'
+        ? json(200, session)
+        : json(200, { id: USER.id, email: 'new@example.com', aud: 'authenticated', role: 'authenticated', confirmation_sent_at: new Date().toISOString(), identities: [{ id: 'i1' }] })
+    }
+    if (url.pathname.endsWith('/token') && url.searchParams.get('grant_type') === 'password') {
+      return json(400, { code: 400, error_code: 'invalid_credentials', msg: 'Invalid login credentials' })
+    }
+    if (url.pathname.endsWith('/resend') || url.pathname.endsWith('/recover')) return json(200, {})
+    if (url.pathname.endsWith('/user')) return json(200, USER)
+    if (url.pathname.endsWith('/token')) return json(200, session)
+    return json(200, {})
+  })
+  await context.route('**/welcome.jpg', (route) => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found' }))
+  return calls
+}
+
+const posts = (calls: AuthCall[], ending: string) => calls.filter((call) => call.method === 'POST' && call.path.endsWith(ending))
+
+async function boxOf(locator: Locator) {
+  const box = await locator.boundingBox()
+  expect(box, 'the element is on screen').not.toBeNull()
+  return box!
+}
+
+// Whether the element's own message names what is wrong, tied to it the
+// way a screen reader finds it.
+async function describedText(page: Page, field: Locator) {
+  const ids = (await field.getAttribute('aria-describedby')) || ''
+  const parts: string[] = []
+  for (const id of ids.split(/\s+/).filter(Boolean)) parts.push((await page.locator(`[id="${id}"]`).innerText()).trim())
+  return parts.join(' ')
+}
+
+test.describe('first-impression-20: the sign up screen', () => {
+  for (const width of [360, 390]) {
+    test(`at ${width} px every button holds one line, the act has one name, and the rule is stated first`, async ({ context, page }) => {
+      const calls = await stubAuth(context)
+      await page.setViewportSize({ width, height: 844 })
+      await page.goto('/login?mode=signup')
+
+      // One name for the act: the heading and the button say Create account.
+      await expect(page.getByRole('heading', { level: 1, name: 'Create account' })).toBeVisible()
+      const create = page.getByRole('button', { name: 'Create account', exact: true })
+      const other = page.getByRole('button', { name: 'Sign in instead', exact: true })
+      await expect(create).toBeVisible()
+      await expect(other).toBeVisible()
+      expect((await boxOf(other)).height, 'the second button is as tall as the first, one line').toBe((await boxOf(create)).height)
+      expect((await boxOf(other)).height).toBe(56)
+
+      // The rule is on screen, and tied to the field, before anything is typed.
+      const password = page.getByLabel('Password', { exact: true })
+      await expect(page.getByText('At least 6 characters')).toBeVisible()
+      expect(await describedText(page, password)).toContain('At least 6 characters')
+      expect(await contrastOf(page.getByText('At least 6 characters'))).toBeGreaterThanOrEqual(4.5)
+      expect(await contrastOf(page.getByRole('button', { name: 'Show password' }))).toBeGreaterThanOrEqual(4.5)
+
+      // Terms and Privacy are one tap away from the place you agree to them.
+      await expect(page.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', '/terms')
+      await expect(page.getByRole('link', { name: 'Privacy policy' })).toHaveAttribute('href', '/privacy')
+      expect(await contrastOf(page.locator('.fha-agree'))).toBeGreaterThanOrEqual(4.5)
+      for (const name of ['Terms', 'Privacy policy']) expect((await boxOf(page.getByRole('link', { name }))).height).toBeGreaterThanOrEqual(44)
+
+      // A 3 character password is caught here, at the field, and nothing goes out.
+      await page.getByLabel('Email').fill('riley@oakandstone.example')
+      await password.fill('abc')
+      await create.click()
+      await expect(password).toBeFocused()
+      await expect(password).toHaveAttribute('aria-invalid', 'true')
+      expect(await describedText(page, password)).toContain('Use at least 6 characters.')
+      expect(await contrastOf(page.getByText('Use at least 6 characters.'))).toBeGreaterThanOrEqual(4.5)
+      await page.waitForTimeout(300)
+      expect(posts(calls, '/signup')).toEqual([])
+    })
+  }
+
+  test('the landing page names the act the same way', async ({ context, page }) => {
+    await stubAuth(context)
+    await page.goto('/')
+    const create = page.getByRole('link', { name: 'Create account' })
+    await expect(create).toHaveAttribute('href', '/login?mode=signup')
+    await expect(page.getByRole('link', { name: /create a free account/i })).toHaveCount(0)
+  })
+
+  test('sign in offers Create account by that name, and a way to get help', async ({ context, page }) => {
+    await stubAuth(context)
+    await page.goto('/login')
+    await expect(page.getByRole('button', { name: 'Create account', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Create a workspace' })).toHaveCount(0)
+    const help = page.getByRole('link', { name: 'Get help' })
+    await expect(help).toHaveAttribute('href', '/support')
+    expect((await boxOf(help)).height).toBeGreaterThanOrEqual(44)
+  })
+})
+
+test.describe('forms-17 and a11y-15: show the password, and errors at their field', () => {
+  test('the password field has a Show password button that shows and hides it', async ({ context, page }) => {
+    await stubAuth(context)
+    await page.goto('/login')
+    const password = page.getByLabel('Password', { exact: true })
+    await expect(password).toHaveAttribute('type', 'password')
+    await expect(password).toHaveAttribute('autocomplete', 'current-password')
+    // No row of dots that looks like a saved password.
+    expect(await password.getAttribute('placeholder')).toBeNull()
+
+    const show = page.getByRole('button', { name: 'Show password' })
+    const box = await boxOf(show)
+    expect(box.height).toBeGreaterThanOrEqual(44)
+    expect(box.width).toBeGreaterThanOrEqual(44)
+    // Inside the field's box, not a control that floats somewhere else.
+    const field = await boxOf(password)
+    expect(box.y).toBeGreaterThanOrEqual(field.y - 1)
+    expect(box.y + box.height).toBeLessThanOrEqual(field.y + field.height + 1)
+    expect(box.x + box.width).toBeLessThanOrEqual(field.x + field.width + 1)
+
+    await password.fill('abcdef12')
+    await show.click()
+    await expect(password).toHaveAttribute('type', 'text')
+    await expect(password).toHaveAttribute('autocomplete', 'current-password')
+    await page.getByRole('button', { name: 'Hide password' }).click()
+    await expect(password).toHaveAttribute('type', 'password')
+    await expect(password).toHaveValue('abcdef12')
+  })
+
+  test('an empty sign in marks Email, ties the message to it and moves focus there', async ({ context, page }) => {
+    const calls = await stubAuth(context)
+    await page.goto('/login')
+    const email = page.getByLabel('Email')
+    const password = page.getByLabel('Password', { exact: true })
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(email).toBeFocused()
+    await expect(email).toHaveAttribute('aria-invalid', 'true')
+    expect(await describedText(page, email)).toBe('Enter your email.')
+
+    await email.fill('riley@oakandstone.example')
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(password).toBeFocused()
+    await expect(password).toHaveAttribute('aria-invalid', 'true')
+    expect(await describedText(page, password)).toBe('Enter your password.')
+    await expect(email).not.toHaveAttribute('aria-invalid', 'true')
+
+    await email.fill('riley at oakandstone')
+    await password.fill('abcdef12')
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(email).toBeFocused()
+    await expect(email).toHaveAttribute('aria-invalid', 'true')
+    expect(posts(calls, '/token')).toEqual([])
+  })
+
+  test('a wrong password puts the message at Password and selects it to retype', async ({ context, page }) => {
+    const calls = await stubAuth(context)
+    await page.goto('/login')
+    const password = page.getByLabel('Password', { exact: true })
+    await page.getByLabel('Email').fill('riley@oakandstone.example')
+    await password.fill('wrong-password')
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(password).toBeFocused()
+    await expect(password).toHaveAttribute('aria-invalid', 'true')
+    expect(await describedText(page, password)).toBe('Wrong email or password.')
+    expect(await password.evaluate((input: HTMLInputElement) => [input.selectionStart, input.selectionEnd])).toEqual([0, 'wrong-password'.length])
+    expect(posts(calls, '/token')).toHaveLength(1)
+  })
+
+  test('reset password shows each password, states the rule, and marks the field that is wrong', async ({ context, page }) => {
+    await signIn(context)
+    await page.goto('/reset-password')
+    const next = page.getByLabel('New password', { exact: true })
+    const confirm = page.getByLabel('Confirm password', { exact: true })
+    await expect(next).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Show password' })).toHaveCount(2)
+    expect(await next.getAttribute('placeholder')).toBeNull()
+    expect(await describedText(page, next)).toContain('At least 6 characters')
+
+    await next.fill('abc')
+    await confirm.fill('abd')
+    await page.getByRole('button', { name: 'Update password' }).click()
+    await expect(next).toBeFocused()
+    await expect(next).toHaveAttribute('aria-invalid', 'true')
+    expect(await describedText(page, next)).toBe('Use at least 6 characters.')
+
+    await next.fill('abcdef12')
+    await confirm.fill('abcdef13')
+    await page.getByRole('button', { name: 'Update password' }).click()
+    await expect(confirm).toBeFocused()
+    await expect(confirm).toHaveAttribute('aria-invalid', 'true')
+    expect(await describedText(page, confirm)).toBe('The two passwords do not match.')
+    await expect(next).not.toHaveAttribute('aria-invalid', 'true')
+  })
+})
+
+test.describe('first-impression-10: check your email is a state of its own', () => {
+  test('sign up that needs a confirmed email says so, names the address and can send it again', async ({ context, page }) => {
+    const calls = await stubAuth(context, 'confirm')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/login?mode=signup')
+    await page.getByLabel('Email').fill('riley@oakandstone.example')
+    await page.getByLabel('Password', { exact: true }).fill('abcdef12')
+    await page.getByRole('button', { name: 'Create account', exact: true }).click()
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Check your email' })).toBeVisible()
+    await expect(page.getByText('riley@oakandstone.example')).toBeVisible()
+    await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Send it again' }).click()
+    await expect(page.getByRole('status')).toContainText('Sent again')
+    expect(posts(calls, '/resend')).toHaveLength(1)
+    expect(posts(calls, '/resend')[0].body).toContain('riley@oakandstone.example')
+
+    await page.getByRole('button', { name: 'Use a different email' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Create account' })).toBeVisible()
+    await expect(page.getByLabel('Email')).toBeFocused()
+  })
+
+  test('a reset link sent reads the same way', async ({ context, page }) => {
+    const calls = await stubAuth(context)
+    await page.goto('/login')
+    await page.getByLabel('Email').fill('riley@oakandstone.example')
+    await page.getByRole('button', { name: 'Forgot password?' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Check your email' })).toBeVisible()
+    await expect(page.getByText('riley@oakandstone.example')).toBeVisible()
+    expect(posts(calls, '/recover')).toHaveLength(1)
+    await page.getByRole('button', { name: 'Send it again' }).click()
+    await expect(page.getByRole('status')).toContainText('Sent again')
+    expect(posts(calls, '/recover')).toHaveLength(2)
+    await page.getByRole('button', { name: 'Back to sign in' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeVisible()
+  })
+})
+
+const INVITE = {
+  email: 'riley@example.com', role: 'crew', expires_at: '2026-12-14T00:00:00Z', accepted: false, expired: false,
+  org_id: 'org-1', org_name: 'Oak and Stone Builders', inviter_name: 'Jesse Parker'
+}
+
+async function stubInvite(context: BrowserContext, invite: Record<string, unknown> = INVITE) {
+  const accepts: string[] = []
+  await context.route('**/api/org-invite-info', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, invite }) }))
+  await context.route('**/api/org-invite-accept', (route) => {
+    accepts.push(route.request().postData() || '')
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, org_id: 'org-1', role: invite.role }) })
+  })
+  return accepts
+}
+
+test.describe('first-impression-8: an invited teammate joins in one pass', () => {
+  test('signed out, the invite is the sign up: the email is fixed, and Accept happens once by itself', async ({ context, page }) => {
+    const calls = await stubAuth(context, 'session')
+    const accepts = await stubInvite(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/invite/tok123')
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Join Oak and Stone Builders as crew' })).toBeVisible()
+    const email = page.getByLabel('Email')
+    await expect(email).toHaveValue('riley@example.com')
+    await expect(email).toHaveAttribute('readonly', '')
+    await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('autocomplete', 'new-password')
+    await expect(page.getByRole('button', { name: 'Accept invite' })).toHaveCount(0)
+
+    await page.getByLabel('Password', { exact: true }).fill('abcdef12')
+    await page.getByRole('button', { name: 'Create account and join' }).click()
+    await expect(page).not.toHaveURL(/\/invite\//, { timeout: 15_000 })
+    expect(posts(calls, '/signup')).toHaveLength(1)
+    expect(posts(calls, '/signup')[0].body).toContain('riley@example.com')
+    expect(accepts).toEqual([JSON.stringify({ token: 'tok123' })])
+    await expect(page.getByRole('button', { name: 'Accept invite' })).toHaveCount(0)
+  })
+
+  test('someone with an account signs in on the same screen and joins', async ({ context, page }) => {
+    const calls = await stubAuth(context, 'session')
+    // This time the password is right.
+    await context.route('**/auth/v1/token**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(session) }))
+    const accepts = await stubInvite(context, { ...INVITE, role: 'foreman' })
+    await page.goto('/invite/tok123')
+    await expect(page.getByRole('heading', { level: 1, name: 'Join Oak and Stone Builders as a foreman' })).toBeVisible()
+    await page.getByRole('button', { name: 'I already have an account' }).click()
+    await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('autocomplete', 'current-password')
+    await page.getByLabel('Password', { exact: true }).fill('abcdef12')
+    await page.getByRole('button', { name: 'Sign in and join' }).click()
+    await expect(page).not.toHaveURL(/\/invite\//, { timeout: 15_000 })
+    expect(posts(calls, '/signup')).toEqual([])
+    expect(accepts).toHaveLength(1)
+  })
+
+  test('when the email must be confirmed, the link comes back to the invite to join', async ({ context, page }) => {
+    const calls = await stubAuth(context, 'confirm')
+    const accepts = await stubInvite(context)
+    await page.goto('/invite/tok123')
+    await page.getByLabel('Password', { exact: true }).fill('abcdef12')
+    await page.getByRole('button', { name: 'Create account and join' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Check your email' })).toBeVisible()
+    await expect(page.getByText('riley@example.com')).toBeVisible()
+    const signup = posts(calls, '/signup')[0]
+    expect(decodeURIComponent(signup.url)).toContain('/invite/tok123?join=1')
+    expect(accepts).toEqual([])
+  })
+
+  test('back from that link, signed in, the invite is accepted without another tap', async ({ context, page }) => {
+    await signIn(context)
+    const accepts = await stubInvite(context, { ...INVITE, email: USER.email })
+    await page.goto('/invite/tok123?join=1')
+    await expect(page).not.toHaveURL(/\/invite\//, { timeout: 15_000 })
+    expect(accepts).toHaveLength(1)
+  })
+
+  test('signed in without that link, the invite still asks once before joining', async ({ context, page }) => {
+    await signIn(context)
+    const accepts = await stubInvite(context, { ...INVITE, email: USER.email })
+    await page.goto('/invite/tok123')
+    await expect(page.getByRole('heading', { level: 1, name: 'Join Oak and Stone Builders as crew' })).toBeVisible()
+    await page.waitForTimeout(500)
+    expect(accepts).toEqual([])
+    await page.getByRole('button', { name: 'Accept invite' }).click()
+    await expect(page).not.toHaveURL(/\/invite\//, { timeout: 15_000 })
+    expect(accepts).toHaveLength(1)
+  })
+
+  test('the owner is told what the link does', async ({ context, page }) => {
+    await signIn(context)
+    await page.goto('/team/invite')
+    await expect(page.getByText('They get a link to make their account and join with the role you pick.')).toBeVisible()
+    await expect(page.getByText(/signs them in/)).toHaveCount(0)
+  })
+})
+
+test.describe('a11y-18: the legal pages', () => {
+  for (const path of ['/privacy', '/terms', '/support']) {
+    test(`${path} has one main landmark and a 44 px Back to Fieldhorse`, async ({ page }) => {
+      await page.goto(path)
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      await expect(page.getByRole('main')).toHaveCount(1)
+      const back = page.getByRole('link', { name: 'Back to Fieldhorse', exact: true })
+      const box = await boxOf(back)
+      expect(box.height).toBeGreaterThanOrEqual(44)
+      expect(box.width).toBeGreaterThanOrEqual(44)
+    })
+  }
+})
+
+test.describe('native-feel-17: pages with no app header keep clear of the status bar', () => {
+  test('Quick guides, Privacy, Terms, Support and the welcome page start below a 47 px status bar', async ({ context, page }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('mobile'), 'The status bar is a phone matter')
+    await stubAuth(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    const cdp = await context.newCDPSession(page)
+    await cdp.send('Emulation.setSafeAreaInsetsOverride' as any, { insets: { top: 47, bottom: 34, left: 0, right: 0 } })
+    for (const path of ['/', '/learn', '/privacy', '/terms', '/support']) {
+      await page.goto(path)
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      const under = await page.evaluate(() => [...document.querySelectorAll('a, button, h1, h2, .fh-landing-wordmark')]
+        .map((el) => ({ el, r: el.getBoundingClientRect() }))
+        .filter(({ r }) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < 47)
+        .map(({ el, r }) => `${el.tagName.toLowerCase()} "${(el.textContent || '').trim().slice(0, 30)}" at ${Math.round(r.top)}`))
+      expect(under, `${path}: nothing starts under the status bar`).toEqual([])
+    }
+    for (const path of ['/privacy', '/terms', '/support']) {
+      await page.goto(path)
+      const box = await boxOf(page.getByRole('link', { name: 'Back to Fieldhorse', exact: true }))
+      expect(box.height).toBeGreaterThanOrEqual(44)
+      expect(box.width).toBeGreaterThanOrEqual(44)
+    }
+    await page.goto('/learn')
+    await expect(page.getByRole('link', { name: 'Back to Fieldhorse', exact: true })).toBeVisible()
+  })
+})

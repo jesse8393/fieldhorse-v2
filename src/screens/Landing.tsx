@@ -28,7 +28,7 @@ export default function Landing() {
           <h1 id="landing-title" tabIndex={-1}>Good work.<br /><span>Less busywork.</span></h1>
           <p className="fh-landing-intro">Jobs, schedules, customers, and invoices together. Keep work moving from wherever you work.</p>
           <div className="fh-landing-actions">
-            <Link className="fh-landing-primary" to="/login?mode=signup">Create a free account<ArrowRight size={18} aria-hidden="true" /></Link>
+            <Link className="fh-landing-primary" to="/login?mode=signup">Create account<ArrowRight size={18} aria-hidden="true" /></Link>
             <Link className="fh-landing-text-link" to="/learn">See how it works<Play size={15} aria-hidden="true" /></Link>
           </div>
           <p className="fh-landing-note">Free during early access.</p>
