@@ -194,8 +194,10 @@ export default async (request) => {
   }
 
   const now = new Date().toISOString()
+  // A reconnect starts fresh: the stalled sync mark (Task 8's fh_calendar_sync_watch) goes, so the next stall is told again.
+  const { sync_stale_notified_at: _stale, ...kept } = metadataWithoutEmail(row.metadata)
   const metadata = {
-    ...metadataWithoutEmail(row.metadata),
+    ...kept,
     calendar_id: 'primary',
     email,
     connected_by: userId,

@@ -473,6 +473,20 @@ describe('google-calendar-callback', () => {
     expect(resyncCalls()).toEqual([{ p_org_id: ORG }])
   })
 
+  it('a reconnect clears the stalled sync mark, so the next stall is told again, and keeps the rest of the metadata', async () => {
+    state.tables.fh_integrations.push({ id: 'int-1', org_id: ORG, user_id: ADMIN, provider: 'google_calendar', status: 'expired', last_error: 'needs_reconnect: invalid_grant',
+      last_synced_at: '2026-12-01T06:00:00Z',
+      metadata: { calendar_id: 'primary', email: 'calendar.owner@example.test', kept: 'yes', sync_stale_notified_at: '2026-12-01T07:05:00Z' } })
+    state.tables.fh_integration_secrets.push({ integration_id: 'int-1', org_id: ORG, refresh_token: 'old-refresh', access_token: null, expires_at: null })
+    const { state: st, cookie } = await startConnect()
+    expect(settingsFlag(await callback({ state: st, code: 'c' }, cookie))).toBe('connected')
+    const row = integration()[0]
+    expect(row.metadata).not.toHaveProperty('sync_stale_notified_at')
+    expect(row.metadata).toMatchObject({ calendar_id: 'primary', kept: 'yes' })
+    expect(new Date(row.connected_at).getTime()).toBeGreaterThan(Date.now() - 60_000)
+    expect(row.last_synced_at).toBe('2026-12-01T06:00:00Z')
+  })
+
   it('a resync that fails never fails the connect, and logs no secret', async () => {
     state.rpc.fh_gcal_resync = () => { throw new Error('canceling statement due to lock timeout') }
     const { state: st, cookie } = await startConnect()
