@@ -11,7 +11,15 @@
 // whole balance are one tap away. With no invoice out, the job's balance,
 // as before. It used to start on the whole contract even when only a
 // deposit had been billed, and tied the payment to no invoice.
+//
+// What it starts on is read fresh each time it opens (review of
+// flows-ops-m5): the job and its invoices are read again before the form
+// shows, so a deposit paid from another phone since this one last looked
+// is not offered again, and the whole balance counts that payment. Opening
+// on what this phone had kept could seed the form with a paid deposit and
+// then save a second one against the job.
 
+import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams } from 'react-router-dom'
 import { logPayment } from '../../lib/stages.ts'
@@ -34,7 +42,22 @@ export default function JobPayment() {
   // The job's invoices, under the key the job page reads them by. A failed
   // read leaves the form on the job's balance, as it was before.
   const invoicesQuery = useQuery({ queryKey: jobInvoicesKey(id), queryFn: () => readJobInvoices(id as string), enabled: !!id })
-  if (!data.contact || data.loading || invoicesQuery.isPending) return <JobScreenFallback title={PAYMENT_TITLE} saveLabel="Record payment" data={data} home={home} />
+  // Both reads again on every open, whatever this phone kept; a read that
+  // fails leaves what was kept, as before. A read already on its way is
+  // waited for, not started twice.
+  const [fresh, setFresh] = useState(false)
+  useEffect(() => {
+    if (!id) return
+    let live = true
+    void Promise.allSettled([
+      queryClient.refetchQueries({ queryKey: ['jobDetail', id], exact: true, type: 'all' }, { cancelRefetch: false }),
+      queryClient.refetchQueries({ queryKey: jobInvoicesKey(id), exact: true, type: 'all' }, { cancelRefetch: false })
+    ]).then(() => { if (live) setFresh(true) })
+    return () => { live = false }
+  }, [queryClient, id])
+  if (!data.contact || data.loading || invoicesQuery.isPending || !fresh) {
+    return <JobScreenFallback title={PAYMENT_TITLE} saveLabel="Record payment" data={data.contact && !fresh ? { ...data, loading: true } : data} home={home} />
+  }
   const contact = data.contact
   const invoices = invoicesQuery.data ?? []
   // A job with no price has no balance to owe against.

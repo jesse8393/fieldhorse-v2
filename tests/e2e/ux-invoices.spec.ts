@@ -3,6 +3,7 @@ import { restResponse } from '../../scripts/qa-mock.mjs'
 import { signIn } from './helpers/signIn.ts'
 import { contrastOf } from './helpers/contrast.ts'
 import { nothingRunsOffTheSide } from './helpers/overflow.ts'
+import { goInApp } from './helpers/doubleTap.ts'
 import { dueOnSend } from '../../src/lib/invoiceTerms.ts'
 
 // Making and sending an invoice, from the UI and UX audit of December 2026.
@@ -1083,6 +1084,39 @@ test.describe('flows-ops-m5: a job payment pays the invoice that is waiting', ()
       await expect(chosen.locator('svg')).toHaveCount(0)
     })
   }
+
+  // After review: the form took its amount and Kind from the job's invoices
+  // as this phone last read them. With the deposit paid from another phone
+  // since, it opened on "Deposit, shop slab" at $9,540.00 and, once the
+  // fresh list arrived, saved a second deposit against the job. It now
+  // reads the job and its invoices again each time it opens.
+  test('opened again after the deposit was paid elsewhere, it starts on what is owed now', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: payingTables() })
+    const live = await keepTables(context, payingTables())
+    await phone(page)
+    await page.goto('/jobs/c-kessler/payment', { waitUntil: 'domcontentloaded' })
+    await expect(choice(page, /^Deposit, shop slab/)).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 })
+
+    // Another phone records the deposit.
+    live.state.fh_payments.push({ id: 'p-other-phone', user_id: USER, org_id: 'org-1', contact_id: 'c-kessler', invoice_id: 'inv-kessler-1', amount: 9540, method: 'check', reference: '4410', kind: 'deposit', paid_on: '2026-12-01', created_at: NOW.toISOString() })
+    live.state.fh_invoices.find((r) => r.id === 'inv-kessler-1')!.status = 'paid'
+
+    // Back to the job and into Log payment again, inside the app, well
+    // within the time this phone keeps what it read.
+    await goInApp(page, '/jobs/c-kessler')
+    await expect(page).toHaveURL(/\/jobs\/c-kessler$/)
+    await page.waitForTimeout(500)
+    await goInApp(page, '/jobs/c-kessler/payment')
+    const amount = page.getByLabel('Amount', { exact: true })
+    await expect(amount).toHaveValue('22260', { timeout: 15_000 })
+    await expect(page.getByRole('group', { name: 'Payment for' })).toHaveCount(0)
+    await expect(page.getByText('$22,260.00 still owed on this job.', { exact: true })).toBeVisible()
+    await expect(page.locator('.fhpay-kind__value')).toHaveText('Other')
+    await page.getByRole('button', { name: 'Record $22,260.00', exact: true }).click()
+    await expect.poll(() => live.of('fh_payments', 'POST').length, { timeout: 30_000 }).toBe(1)
+    expect(live.of('fh_payments', 'POST')[0].body).toMatchObject({ amount: 22260, invoice_id: null, kind: 'other' })
+  })
 
   test('a job with no invoice waiting starts on its balance, as before', async ({ context, page }, testInfo) => {
     test.skip(!onPhone(testInfo.project.name), 'phone layout')
