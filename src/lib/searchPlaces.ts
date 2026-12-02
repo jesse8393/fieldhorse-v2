@@ -10,7 +10,7 @@
 
 import type { LucideIcon } from 'lucide-react'
 import { Bell, Briefcase, FileText, Keyboard, MessageSquare, Mic, Plus, Receipt, Target, UserPlus } from 'lucide-react'
-import { INBOX, MENU_GROUPS, SIDEBAR_MORE, sidebarPrimary, type NavItem } from './navItems.ts'
+import { INBOX, MENU_ITEMS, SIDEBAR_MORE, sidebarPrimary, type NavItem } from './navItems.ts'
 import { canViewRoute, permissionRouteForPath, type OrgRole } from './permissions.ts'
 
 export type SearchPlace = {
@@ -114,7 +114,8 @@ export const SCREENS: SearchPlace[] = (() => {
   const items = [
     ...sidebarPrimary(true),
     ...SIDEBAR_MORE.flatMap((g) => g.items),
-    ...MENU_GROUPS.flatMap((g) => g.items),
+    // Settings, then the groups: Settings sits above them (nav-copy-3).
+    ...MENU_ITEMS,
     ...MORE_SCREENS,
   ]
   for (const item of items) {
@@ -149,8 +150,9 @@ export function placeAllowed(to: string, access: PlaceAccess): boolean {
 
 /**
  * The commands and the screens this person may open. Today sends crew and
- * foremen on to Crew home (screens/Home.tsx), so for them the two are one
- * place: it is offered once, as Crew home, and typing today finds it.
+ * foremen on to their crew screen (screens/Home.tsx), so for them the two
+ * are one place: it is offered once, as Crew (its menu name, nav-copy-15),
+ * and typing today finds it.
  */
 export function placesFor(access: PlaceAccess, extra: SearchPlace[] = []): { commands: SearchPlace[]; screens: SearchPlace[] } {
   const homeIsCrew = access.role === 'crew' || access.role === 'foreman'

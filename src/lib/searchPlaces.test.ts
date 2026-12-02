@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { COMMANDS, SCREENS, matchPlaces, placeAllowed, placesFor, type PlaceAccess } from './searchPlaces.ts'
-import { MENU_GROUPS, SIDEBAR_MORE, SIDEBAR_PRIMARY } from './navItems.ts'
+import { MENU_GROUPS, MENU_ITEMS, SIDEBAR_MORE, SIDEBAR_PRIMARY } from './navItems.ts'
 
 const owner: PlaceAccess = { role: 'owner', pending: false, isPartner: false, engineEnabled: false }
 const crew: PlaceAccess = { ...owner, role: 'crew' }
@@ -8,7 +8,8 @@ const labels = (list: { label: string }[]) => list.map((p) => p.label)
 
 describe('search places (nav-copy-7)', () => {
   it('names every screen of the menus as the menus do', () => {
-    const menu = [...SIDEBAR_PRIMARY, ...SIDEBAR_MORE.flatMap((g) => g.items), ...MENU_GROUPS.flatMap((g) => g.items)]
+    // Settings sits above the menu's groups, in none of them (nav-copy-3).
+    const menu = [...SIDEBAR_PRIMARY, ...SIDEBAR_MORE.flatMap((g) => g.items), ...MENU_GROUPS.flatMap((g) => g.items), ...MENU_ITEMS]
     for (const item of menu) {
       expect(SCREENS.find((s) => s.to === item.to)?.label).toBe(item.label)
     }
@@ -46,16 +47,17 @@ describe('search places (nav-copy-7)', () => {
     expect(commands.map((c) => c.id)).not.toContain('newLead')
   })
 
-  // Today sends crew and foremen to Crew home, so for them the two were
-  // two rows for one place.
+  // Today sends crew and foremen to their crew screen, so for them the two
+  // were two rows for one place. The row says Crew, as its menu does
+  // (nav-copy-15).
   it('offers a field role its home once, found by today as well', () => {
     for (const role of ['crew', 'foreman'] as const) {
       const { commands, screens } = placesFor({ ...owner, role })
-      expect(screens.filter((s) => s.to === '/' || s.to === '/crew').map((s) => s.label), role).toEqual(['Crew home'])
-      expect(labels(matchPlaces('today', [...commands, ...screens])), role).toEqual(['Crew home'])
+      expect(screens.filter((s) => s.to === '/' || s.to === '/crew').map((s) => s.label), role).toEqual(['Crew'])
+      expect(labels(matchPlaces('today', [...commands, ...screens])), role).toEqual(['Crew'])
     }
     const { screens } = placesFor(owner)
-    expect(screens.filter((s) => s.to === '/' || s.to === '/crew').map((s) => s.label)).toEqual(['Today', 'Crew home'])
+    expect(screens.filter((s) => s.to === '/' || s.to === '/crew').map((s) => s.label)).toEqual(['Today', 'Crew'])
     expect(labels(matchPlaces('today', screens))).toEqual(['Today'])
   })
 
