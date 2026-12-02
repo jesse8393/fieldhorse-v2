@@ -802,4 +802,26 @@ test.describe('Turning the iPad keeps the field (craft-wide-13)', () => {
     await expect(company).toBeFocused()
     await expect(company).toHaveValue(typed)
   })
+
+  // Review of craft-wide-13: an edit form that is drawn again across 900 px
+  // read its saved draft before the old one had written the last words,
+  // then cleared it, so a turn right after typing lost them.
+  test('the customer edit form keeps words typed right before the turn, both ways', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize(LANDSCAPE)
+    await open(page, '/clients/cl-1?edit=contact')
+    const name = page.getByRole('textbox', { name: 'Name', exact: true })
+    await name.click()
+    await page.keyboard.press('End')
+    const before = await name.inputValue()
+    await page.keyboard.type(' typed', { delay: 30 })
+    await page.setViewportSize(PORTRAIT)
+    await expect(name).toHaveValue(`${before} typed`)
+    await expect(name).toBeFocused()
+    await page.keyboard.type(' twice', { delay: 30 })
+    await page.setViewportSize(LANDSCAPE)
+    await expect(name).toHaveValue(`${before} typed twice`)
+    // Handed from one layout to the other, not brought back from an earlier visit.
+    await expect(page.getByText('Unsaved changes restored')).toHaveCount(0)
+  })
 })

@@ -10,11 +10,29 @@
 // a record that is not there yet. `from` is what decides staleness when it
 // is not the form itself: a new record passes a constant, so a draft
 // typed for it always comes back.
+//
+// Each change is stored as it is made, not on a timer. A screen drawn again
+// in its other layout (an iPad turned across 900 px) builds its new form
+// while the old one is still on the page, and reads the draft then: with a
+// timer the last words typed were not stored yet, so they were lost and the
+// new form cleared the draft (craft-wide-13). That new form takes the words
+// over from the one still mounted; it does not call them restored.
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { clearDraft, sameDraft, startEdit, writeDraft } from './drafts.ts'
 
-const WRITE_MS = 400
+// How many forms are mounted for each kind.
+const mounted = new Map<string, number>()
+
+/** A form for this kind is on the page: a new one takes its words over. */
+export function holdEdit(kind: string): () => void {
+  mounted.set(kind, (mounted.get(kind) ?? 0) + 1)
+  return () => {
+    const left = (mounted.get(kind) ?? 1) - 1
+    if (left > 0) mounted.set(kind, left)
+    else mounted.delete(kind)
+  }
+}
 
 type State<T> = {
   kind: string | null
@@ -28,11 +46,18 @@ type State<T> = {
   auto: Partial<T>
 }
 
-function init<T extends Record<string, unknown>>(kind: string | null, base: T, from: unknown): State<T> {
+/** Where a form starts: the stored changes, if any, and whether they came back from an earlier visit. */
+export function startEditState<T extends Record<string, unknown>>(kind: string | null, base: T, from: unknown): State<T> {
   const start = kind ? startEdit(kind, base, from) : null
   return start
-    ? { kind, form: start.form, from, restored: true, auto: {} }
+    ? { kind, form: start.form, from, restored: !mounted.has(kind as string), auto: {} }
     : { kind, form: null, from: null, restored: false, auto: {} }
+}
+
+/** Stores a form's changes the moment they are made, or forgets them once there are none. */
+export function keepEdit<T extends Record<string, unknown>>(kind: string, form: T | null, base: T, from: unknown) {
+  if (form) writeDraft(kind, changes(form, base), from)
+  else clearDraft(kind)
 }
 
 /** Only what differs from the saved form, so a fresh default (a new visit's time) is not pinned. */
@@ -46,14 +71,14 @@ function changes<T extends Record<string, unknown>>(form: T, base: T): Partial<T
 
 export function useEditDraft<T extends Record<string, unknown>>(kind: string | null, base: T, options: { from?: unknown } = {}) {
   const from = 'from' in options ? options.from : base
-  const [state, setState] = useState<State<T>>(() => init(kind, base, from))
+  const [state, setState] = useState<State<T>>(() => startEditState(kind, base, from))
   let current = state
   if (state.kind !== kind) {
     // Typed before the record finished loading: keep it. Another record:
     // start again from that one.
     current = state.kind === null && state.form
       ? { ...state, kind, from: state.from ?? from }
-      : init(kind, base, from)
+      : startEditState(kind, base, from)
     setState(current)
   }
   const clean = { ...base, ...current.auto }
@@ -62,40 +87,12 @@ export function useEditDraft<T extends Record<string, unknown>>(kind: string | n
   const latest = useRef({ base, from, kind: current.kind })
   latest.current = { base, from, kind: current.kind }
 
-  // The change the timer has not written yet. Leaving the screen, or the
-  // page going away, writes it at once, so the last words typed before
-  // Back or a reload are kept.
-  const pending = useRef<{ kind: string; form: Partial<T>; from: unknown } | null>(null)
+  // Every change is stored as it is made, so Back, a reload or the other
+  // layout drawn in this one's place always finds the last words typed.
   useEffect(() => {
-    const before = pending.current
-    if (before && before.kind !== state.kind) writeDraft(before.kind, before.form, before.from)
-    pending.current = null
-    if (!state.kind) return
-    if (!state.form) {
-      clearDraft(state.kind)
-      return
-    }
-    const next = { kind: state.kind, form: changes(state.form, latest.current.base), from: state.from }
-    pending.current = next
-    const t = setTimeout(() => {
-      pending.current = null
-      writeDraft(next.kind, next.form, next.from)
-    }, WRITE_MS)
-    return () => clearTimeout(t)
+    if (state.kind) keepEdit(state.kind, state.form, latest.current.base, state.from)
   }, [state.kind, state.form, state.from])
-  useEffect(() => {
-    function flush() {
-      const last = pending.current
-      pending.current = null
-      if (last) writeDraft(last.kind, last.form, last.from)
-    }
-    // A reload or a closed tab never unmounts the screen.
-    window.addEventListener('pagehide', flush)
-    return () => {
-      window.removeEventListener('pagehide', flush)
-      flush()
-    }
-  }, [])
+  useEffect(() => (state.kind ? holdEdit(state.kind) : undefined), [state.kind])
 
   /** A change the person made. */
   const update = useCallback((change: (f: T) => T) => {
@@ -120,7 +117,6 @@ export function useEditDraft<T extends Record<string, unknown>>(kind: string | n
 
   /** Forget the changes: when the person discards them. */
   const reset = useCallback(() => {
-    pending.current = null
     if (latest.current.kind) clearDraft(latest.current.kind)
     setState((s) => ({ ...s, form: null, from: null, restored: false }))
   }, [])
@@ -130,7 +126,6 @@ export function useEditDraft<T extends Record<string, unknown>>(kind: string | n
    * new changes are stored.
    */
   const done = useCallback((options: { keep?: boolean } = {}) => {
-    pending.current = null
     if (latest.current.kind) clearDraft(latest.current.kind)
     setState((s) => ({ ...s, form: null, from: null, restored: false, auto: options.keep && s.form ? { ...s.auto, ...s.form } : s.auto }))
   }, [])
