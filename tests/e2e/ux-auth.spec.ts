@@ -1004,6 +1004,11 @@ test.describe('first-impression-m3: samples say they are samples, and come out f
     const remove = page.getByRole('button', { name: 'Remove sample data', exact: true })
     await expect(remove).toBeVisible()
     expect((await boxOf(remove)).height).toBeGreaterThanOrEqual(44)
+    // Samples seeded before the marker have no "(sample)" in their names,
+    // so the row says what they are without pointing at it.
+    const row = page.getByRole('region', { name: /sample data/i })
+    await expect(row).toContainText(/made up/)
+    await expect(row).not.toContainText('marked (sample)')
     await remove.click()
     const confirm = page.getByRole('button', { name: 'Tap again to remove', exact: true })
     await expect(confirm).toBeVisible()
