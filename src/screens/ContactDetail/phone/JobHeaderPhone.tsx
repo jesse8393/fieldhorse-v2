@@ -37,9 +37,11 @@ export type JobHeaderPhoneProps = {
   editHref?: string
   /** The time clock, under the contact actions so it is on the first screen. */
   clock?: ReactNode
+  /** False for a role that may not message the customer: Message is left out. */
+  canMessage?: boolean
 }
 
-export default function JobHeaderPhone({ contact, photos, money, moneyLine, backLabel, onBack, onMore, onOpenPhotos, editHref, clock }: JobHeaderPhoneProps) {
+export default function JobHeaderPhone({ contact, photos, money, moneyLine, backLabel, onBack, onMore, onOpenPhotos, editHref, clock, canMessage = true }: JobHeaderPhoneProps) {
 
   const name = String(contact?.name || '').trim()
   const title = String(contact?.job_title || '').trim() || name || 'Untitled job'
@@ -73,7 +75,7 @@ export default function JobHeaderPhone({ contact, photos, money, moneyLine, back
       </header>
 
       <div className="fh-job-contact-actions">
-        <ul className="fhj-quick" aria-label="Quick actions">
+        <ul className={cx('fhj-quick', !canMessage && 'fhj-quick--three')} aria-label="Quick actions">
           {/* With nothing on file the tile says so in words, and opens the
               job's details to add it for someone who may edit the job. */}
           <li>
@@ -83,9 +85,11 @@ export default function JobHeaderPhone({ contact, photos, money, moneyLine, back
               <QuickAction icon={Phone} label={editHref ? 'Add phone' : 'No phone'} href={editHref} replace aria-label={editHref ? `Add a phone number for ${who}` : 'Call, no phone on file'} />
             )}
           </li>
-          <li>
-            <QuickAction icon={MessageSquare} label="Message" href={`/compose?contact=${encodeURIComponent(contact.id)}&channel=${contact?.email || !phone ? 'email' : 'sms'}`} aria-label={`Message ${who}`} />
-          </li>
+          {canMessage && (
+            <li>
+              <QuickAction icon={MessageSquare} label="Message" href={`/compose?contact=${encodeURIComponent(contact.id)}&channel=${contact?.email || !phone ? 'email' : 'sms'}`} aria-label={`Message ${who}`} />
+            </li>
+          )}
           <li>
             {address ? (
               <QuickAction icon={Navigation} label="Navigate" href={navigateHrefHere(address)} external aria-label={`Navigate to ${address}`} />

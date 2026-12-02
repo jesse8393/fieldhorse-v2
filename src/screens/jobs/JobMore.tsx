@@ -20,6 +20,7 @@ import { useSecondTap } from '../../lib/secondTap.ts'
 import { useJobScreen } from './jobScreen.tsx'
 import '../new/new.css'
 import { plainError } from '../../lib/serviceErrors.ts'
+import { canAllocateCrew } from '../../lib/scheduleAllocation.ts'
 
 export default function JobMore() {
   const { id = '' } = useParams()
@@ -38,6 +39,10 @@ export default function JobMore() {
   const canDelete = !!contact && !membership.loading && membership.canBillOrDelete
     && (!contact.org_id || contact.org_id === membership.orgId)
   const isOwnerView = !!user?.id && contact?.user_id === user.id
+  // Only rows this role may use (nav-copy-8): the client page and a new
+  // visit follow the same rules as the screens they open.
+  const canOpenClient = !membership.loading && membership.canViewRoute('/clients/:id')
+  const canPlanVisits = !membership.loading && canAllocateCrew(membership.role)
   // A contact row still at a sales stage can be marked lost; a won job cannot.
   const canMarkLost = canMoveMoney && (stage === 'lead' || stage === 'quote')
   const followUp = followUpMeta(contact?.follow_up_on ?? null)
@@ -93,10 +98,10 @@ export default function JobMore() {
             {stage !== 'lost' && stage !== 'closed' && (
               <Row as="li" title="Set follow up" subline={followUp?.label} to={`${home}/follow-up`} />
             )}
-            {isOwnerView && contact.client_id && (
+            {canOpenClient && isOwnerView && contact.client_id && (
               <Row as="li" title="Open the client" subline={data.clientSummary?.name || undefined} to={recordRoute('client', contact.client_id)} />
             )}
-            <Row as="li" title="Schedule an event" to={`/schedule/new?job=${encodeURIComponent(contact.id)}`} />
+            {canPlanVisits && <Row as="li" title="Schedule an event" to={`/schedule/new?job=${encodeURIComponent(contact.id)}`} />}
             {!membership.loading && membership.canManageSubs && <Row as="li" title="Invite a partner" to={`${home}/partner`} />}
             {canMoveMoney && stage !== 'lost' && stage !== 'closed' && (
               <Row as="li" title="Invoice this" subline="A new invoice with the balance" to={newRecordRoute('invoice', { job: contact.id })} />

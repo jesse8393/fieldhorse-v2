@@ -349,3 +349,77 @@ test.describe('a job that is not here any more', () => {
     })
   }
 })
+
+/** Every link inside the page's main area that stays in the app, as paths. */
+async function internalLinks(page: Page) {
+  return page.locator('#fh-main a[href^="/"]').evaluateAll((els) => Array.from(new Set(els.map((a) => (a as HTMLAnchorElement).getAttribute('href') || ''))))
+}
+
+// nav-copy-8: crew and foremen were shown Message, Open the client, Schedule
+// an event and Invite a partner on a job, and each tap bounced them home
+// with no word why. A role never sees a control it may not use.
+test.describe('the job shows each role only what it may use', () => {
+  test.beforeEach(async ({ page: _page }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('mobile'), 'phone layout')
+  })
+
+  for (const role of ['crew', 'foreman', 'manager']) {
+    test(`${role}: every link on the job and its More screen opens where it says`, async ({ context, page }) => {
+      test.setTimeout(120_000)
+      await page.setViewportSize(PHONE)
+      await signIn(context, { role })
+      const links: string[] = []
+      for (const path of ['/jobs/c-job1', '/jobs/c-job1/more']) {
+        await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+        await openJobPage(page)
+        await page.waitForTimeout(1500)
+        links.push(...await internalLinks(page))
+      }
+      for (const href of Array.from(new Set(links))) {
+        const target = new URL(href, 'http://x').pathname
+        await page.goto(href, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+        await page.waitForTimeout(1500)
+        expect(new URL(page.url()).pathname, `${role} following ${href}`).toBe(target)
+      }
+    })
+  }
+
+  for (const role of ['crew', 'foreman']) {
+    test(`${role}: no Message, Open the client, Schedule an event or partner invite`, async ({ context, page }) => {
+      await page.setViewportSize(PHONE)
+      await signIn(context, { role })
+      await page.goto('/jobs/c-job1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      await openJobPage(page)
+      await page.waitForTimeout(1500)
+      await expect(page.locator('.fh-job-contact-actions').getByRole('link', { name: /^Message/ })).toHaveCount(0)
+      await expect(page.locator('.fh-job-contact-actions').getByRole('link', { name: /^Call/ })).toBeVisible()
+      const sections = page.getByRole('combobox', { name: 'Job section', exact: true })
+      await expect(sections.getByRole('option', { name: 'Partner access', exact: true })).toHaveCount(0)
+      await page.getByRole('button', { name: 'More about this job' }).click()
+      await expect(page.locator('#fhj-more-body')).toBeVisible()
+      await expect(page.locator('#fhj-more-body').getByRole('button', { name: /Invite partner|Schedule event/ })).toHaveCount(0)
+      await page.goto('/jobs/c-job1/more', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      const rows = page.getByRole('list', { name: 'More actions' })
+      await expect(rows).toBeVisible({ timeout: 30_000 })
+      await page.waitForTimeout(1000)
+      for (const name of ['Open the client', 'Schedule an event', 'Invite a partner']) {
+        await expect(rows.getByText(name, { exact: true }), name).toHaveCount(0)
+      }
+    })
+  }
+
+  test('the owner still has all of them', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    await page.goto('/jobs/c-job1/more', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const rows = page.getByRole('list', { name: 'More actions' })
+    await expect(rows).toBeVisible({ timeout: 30_000 })
+    for (const name of ['Open the client', 'Schedule an event', 'Invite a partner']) {
+      await expect(rows.getByText(name, { exact: true }), name).toBeVisible()
+    }
+    await page.goto('/jobs/c-job1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await openJobPage(page)
+    await expect(page.locator('.fh-job-contact-actions').getByRole('link', { name: /^Message/ })).toBeVisible()
+    await expect(page.getByRole('combobox', { name: 'Job section', exact: true }).getByRole('option', { name: 'Partner access', exact: true })).toHaveCount(1)
+  })
+})

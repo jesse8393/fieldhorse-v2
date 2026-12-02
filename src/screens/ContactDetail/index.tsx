@@ -49,6 +49,7 @@ import JobHeaderPhone, { JobSectionTabs } from './phone/JobHeaderPhone.tsx'
 import JobActionCapsule from './phone/JobActionCapsule.tsx'
 import { useJobPhotos } from './phone/SpineList.tsx'
 import { plainError } from '../../lib/serviceErrors.ts'
+import { canAllocateCrew } from '../../lib/scheduleAllocation.ts'
 import { ChevronLeft } from 'lucide-react'
 import { Button, IconButton } from '../../components/fh'
 
@@ -279,6 +280,14 @@ export default function ContactDetail() {
   // invited to (RLS would refuse the delete anyway).
   const canDeleteJob = !membership.loading && membership.canBillOrDelete
     && (!contact?.org_id || contact.org_id === membership.orgId)
+  // A role never sees a control that would bounce it home (nav-copy-8):
+  // Message needs the compose screen, the customer link needs the client
+  // page, a partner invite needs the roles that manage subs, and a new
+  // visit the roles that plan crew, as on the Schedule screen.
+  const canMessage = !membership.loading && membership.canViewRoute('/compose')
+  const canOpenClient = !membership.loading && membership.canViewRoute('/clients/:id')
+  const canInvitePartner = !membership.loading && membership.canManageSubs
+  const canPlanVisits = !membership.loading && canAllocateCrew(membership.role)
   // The job's invoices, for what is left to invoice (OPS-19). Under the
   // job's own key, so whatever refreshes the job (a payment, a draw) reads
   // them again, and read on every open, since a new invoice is made on
@@ -358,9 +367,9 @@ export default function ContactDetail() {
   // The job's screens (D57). Each action is a route; Back returns here.
   const home = recordRoute('job', id || '')
   const openPayment = () => navigate(`${home}/payment`)
-  const openInvite = () => navigate(`${home}/partner`)
+  const openInvite = canInvitePartner ? () => navigate(`${home}/partner`) : undefined
   const openComplete = () => navigate(`${home}/complete`)
-  const openEvent = () => navigate(`/schedule/new?job=${encodeURIComponent(id || '')}`)
+  const openEvent = canPlanVisits ? () => navigate(`/schedule/new?job=${encodeURIComponent(id || '')}`) : undefined
   // Invoice this: a new invoice with the client and the balance filled (D61).
   const openInvoice = () => navigate(newRecordRoute('invoice', { job: id || '' }))
   // Delete asks with a second tap on the same button (D57).
@@ -393,9 +402,9 @@ export default function ContactDetail() {
   // Photos the capsule's camera took, waiting for the Files tab to upload.
   const [pendingPhotos, setPendingPhotos] = useState<File[] | null>(null)
   const requestedIntent = readJobActionIntent(searchParams.get('action'))
-  // Dashboard cues are billing or sales work, except a reschedule, so
-  // field roles only get that one.
-  const actionIntent = requestedIntent && (canMoveMoney || requestedIntent === 'reschedule')
+  // Dashboard cues are billing or sales work, except a reschedule, which
+  // goes to whoever plans visits.
+  const actionIntent = requestedIntent && (canMoveMoney || (requestedIntent === 'reschedule' && canPlanVisits))
     ? requestedIntent
     : null
   const actionIntentMeta = actionIntent ? JOB_ACTION_INTENTS[actionIntent] : null
@@ -417,7 +426,7 @@ export default function ContactDetail() {
     clearActionIntent(resolvedTab)
 
     if (actionIntent === 'reschedule') {
-      openEvent()
+      openEvent?.()
       return
     }
     if (actionIntent === 'send_invoice') {
@@ -827,7 +836,7 @@ export default function ContactDetail() {
               railNotes={deskRailNotes}
               crewIds={deskCrewIds}
               onInvitePartner={openInvite}
-              onOpenClient={isOwnerView && contact.client_id ? () => navigate(`/clients/${contact.client_id}`) : undefined}
+              onOpenClient={canOpenClient && isOwnerView && contact.client_id ? () => navigate(`/clients/${contact.client_id}`) : undefined}
               scheduleStatus={scheduleStatus}
               reportsMissing={reportsMissing}
               billingStatus={canSeeMoney ? billingStatus : null}
@@ -836,6 +845,7 @@ export default function ContactDetail() {
               paid={canSeeMoney ? paid : null}
               outstanding={canSeeMoney ? balance : null}
               showMoney={canSeeMoney}
+              canMessage={canMessage}
               clock={clock}
             >
               {actionIntentMeta && (
@@ -861,6 +871,7 @@ export default function ContactDetail() {
           onMore={() => navigate(`${home}/more`)}
           onOpenPhotos={() => openSection('files')}
           editHref={canMoveMoney ? `${home}?edit=1` : undefined}
+          canMessage={canMessage}
           clock={clock}
         />
 

@@ -11,7 +11,10 @@
 export type DetailTab = { id: string; label: string }
 
 // Tabs whose whole content reads money tables field roles cannot see.
-const MONEY_ONLY_TABS = new Set(['quote', 'change_orders', 'subs', 'insurance', 'draws'])
+// Partner access too: inviting a partner promises job pricing, and only
+// the roles that manage subs (the same owner, admin and manager) may send
+// one (permissions.ts, /jobs/:id/partner).
+const MONEY_ONLY_TABS = new Set(['quote', 'change_orders', 'subs', 'insurance', 'draws', 'partner'])
 
 /** Filter and relabel the stage's tabs for the viewer's role. */
 export function tabsForRole<T extends DetailTab>(tabs: T[], canSeeMoney: boolean): T[] {

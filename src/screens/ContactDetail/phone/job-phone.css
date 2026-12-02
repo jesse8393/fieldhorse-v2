@@ -612,3 +612,6 @@ button.fhj-moneyline__cell:focus-visible { outline: 2px solid var(--fh-focus); o
 .fhj-gone__head { margin-left: -12px; }
 .fhj-gone__title { margin: 16px 0 8px; font: 650 24px/1.25 var(--fh-font-body); color: var(--fh-ink); overflow-wrap: anywhere; }
 .fhj-gone__body { margin: 0 0 20px; font-size: 16px; line-height: 1.5; color: var(--fh-ink-2); }
+
+/* Three contact actions for a role that may not message the customer. */
+.fhj-quick.fhj-quick--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }

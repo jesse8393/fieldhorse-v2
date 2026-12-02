@@ -253,6 +253,8 @@ export default function OverviewTab({
     }
   }
 
+  const nextActionUsable = nextAction.kind !== 'idle' || !!onOpenAddEvent
+
   // The schedule CTA opens the event's day rather than completing it.
   const nextActionCta = nextAction.kind === 'schedule'
     ? 'View on schedule'
@@ -337,9 +339,12 @@ export default function OverviewTab({
           is structurally meaningless before the job is active :
           audit §D3 ("a deal with no scheduled work cannot be behind").
           Health + Progress only render from stage='job' onward. */}
+      {/* With nothing next, the card's only button adds a visit, so a role
+          that does not plan visits gets no card rather than a dead button
+          (nav-copy-8). */}
       {isExecutionStage ? (
         <div className="v3-overview-grid">
-          <NextActionCard
+          {nextActionUsable && <NextActionCard
             title={nextAction.kind === 'idle' ? null : nextAction.title}
             date={nextAction.date}
             dueIso={nextAction.kind === 'todo' ? nextAction.dueAt : null}
@@ -347,10 +352,10 @@ export default function OverviewTab({
             onComplete={handleNextActionComplete}
             onSchedule={handleNextActionSchedule}
             loading={actionLoading}
-          />
+          />}
           <HealthDonut value={health.score} label={health.label} />
         </div>
-      ) : (
+      ) : nextActionUsable && (
         <NextActionCard
           title={nextAction.kind === 'idle' ? null : nextAction.title}
           date={nextAction.date}
@@ -400,12 +405,18 @@ export default function OverviewTab({
             Reopen work
           </Button>
         )}
-        <Button variant="secondary" leftIcon={Plus} onClick={() => { hapticTap(); onOpenAddEvent?.() }}>
-          Schedule event
-        </Button>
-        <Button variant="secondary" leftIcon={Plus} onClick={() => { hapticTap(); onOpenInvitePartner?.() }}>
-          Invite partner
-        </Button>
+        {/* Each only for a role that may use it (nav-copy-8): the parent
+            leaves the handler out otherwise. */}
+        {onOpenAddEvent && (
+          <Button variant="secondary" leftIcon={Plus} onClick={() => { hapticTap(); onOpenAddEvent() }}>
+            Schedule event
+          </Button>
+        )}
+        {onOpenInvitePartner && (
+          <Button variant="secondary" leftIcon={Plus} onClick={() => { hapticTap(); onOpenInvitePartner() }}>
+            Invite partner
+          </Button>
+        )}
       </div>
     </>
   )

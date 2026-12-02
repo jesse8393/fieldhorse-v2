@@ -54,6 +54,8 @@ type Props = {
   showMoney?: boolean
   /** The time clock, under the heading so it is on the first screen. */
   clock?: ReactNode
+  /** False for a role that may not message the customer: Message is left out. */
+  canMessage?: boolean
   children: ReactNode
 }
 
@@ -63,7 +65,7 @@ export default function SnowJobDetailBuild(props: Props) {
     onBack, backLabel = 'Jobs', onEdit, onDelete, onAddEvent,
     primaryAction, money, railNotes, crewIds = [],
     onInvitePartner, onOpenClient, scheduleStatus, changeOrderTotals,
-    showMoney = true, clock, children,
+    showMoney = true, clock, canMessage = true, children,
   } = props
   const title = String(contact?.job_title || contact?.name || 'Untitled job').trim()
   const subtitle = [contact?.job_title ? contact?.name : '', contact?.address || contact?.job_address].filter(Boolean).join(' · ')
@@ -93,7 +95,7 @@ export default function SnowJobDetailBuild(props: Props) {
           </div>
           <div className="fh-job-sidebar">
             <div className="fh-job-secondary-actions">
-              <Button variant="secondary" icon={MessageSquare} to={`/compose?contact=${encodeURIComponent(contact.id)}&channel=${contact?.email || !contact?.phone ? 'email' : 'sms'}`}>Message</Button>
+              {canMessage && <Button variant="secondary" icon={MessageSquare} to={`/compose?contact=${encodeURIComponent(contact.id)}&channel=${contact?.email || !contact?.phone ? 'email' : 'sms'}`}>Message</Button>}
               {/* Not "Schedule": that is the section tab, which does something else. */}
               {onAddEvent && <Button variant="secondary" onClick={onAddEvent}>Add a visit</Button>}
               {primaryAction && <Button variant="secondary" onClick={primaryAction.onClick}>{primaryAction.label}</Button>}
