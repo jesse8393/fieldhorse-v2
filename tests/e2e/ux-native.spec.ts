@@ -749,3 +749,74 @@ test.describe('a field the page focuses', () => {
     await context.close()
   })
 })
+
+test.describe('the install banner', () => {
+  // native-feel-1 and first-impression-m1: inside the App Store app a
+  // banner said Install Fieldhorse, Tap Share, then Add to Home Screen.
+  // first-impression-18: in Safari it slid over the first forms a new
+  // contractor filled in, from the first session on.
+  const banner = (page: Page) => page.getByRole('region', { name: 'Install Fieldhorse' })
+
+  /** Days the app was opened on before this one, newest last (local dates). */
+  function daysAgo(n: number) {
+    const d = new Date()
+    d.setDate(d.getDate() - n)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+
+  async function iphone(browser: Browser, options: { app?: boolean; usedOn?: string[]; mode?: 'day' | 'night' } = {}) {
+    const context = await browser.newContext({ viewport: PHONE, userAgent: IPHONE_UA.replace(' FieldhorseApp/1.0.0', ''), hasTouch: true, isMobile: true })
+    await signIn(context, { mode: options.mode ?? 'day' })
+    if (options.app) await asTheApp(context)
+    if (options.usedOn) {
+      await context.addInitScript((days) => {
+        if (!sessionStorage.getItem('seeded')) {
+          localStorage.setItem('fh-pwa-days-used', JSON.stringify(days))
+          sessionStorage.setItem('seeded', '1')
+        }
+      }, options.usedOn)
+    }
+    return { context, page: await context.newPage() }
+  }
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`inside the app it never shows, on Today or on New quote, ${mode}`, async ({ browser }) => {
+      const { context, page } = await iphone(browser, { app: true, mode, usedOn: [daysAgo(9), daysAgo(4), daysAgo(1)] })
+      for (const path of ['/', '/quotes/new']) {
+        await open(page, path)
+        await expect(page.locator('.fh-app-header')).toBeVisible({ timeout: 30_000 })
+        await page.waitForTimeout(4000)
+        await expect(banner(page)).toHaveCount(0)
+      }
+      await context.close()
+    })
+  }
+
+  test('in Safari it waits until the app has been used on three days, and then shows on Today only', async ({ browser }) => {
+    // The first day: nothing yet, anywhere.
+    const first = await iphone(browser)
+    for (const path of ['/', '/quotes/new']) {
+      await open(first.page, path)
+      await expect(first.page.locator('.fh-app-header')).toBeVisible({ timeout: 30_000 })
+      await first.page.waitForTimeout(4000)
+      await expect(banner(first.page)).toHaveCount(0)
+    }
+    await first.context.close()
+
+    // The third day: on Today, and not over a form.
+    const later = await iphone(browser, { usedOn: [daysAgo(6), daysAgo(2)] })
+    await open(later.page, '/')
+    await expect(banner(later.page)).toBeVisible({ timeout: 30_000 })
+    const close = banner(later.page).getByRole('button', { name: 'Dismiss install prompt' })
+    const box = await close.boundingBox()
+    expect(box!.width).toBeGreaterThanOrEqual(44)
+    expect(box!.height).toBeGreaterThanOrEqual(44)
+    for (const path of ['/quotes/new', '/leads/new', '/jobs/c-job1', '/quotes/q-quote', '/import']) {
+      await open(later.page, path)
+      await expect(later.page.locator('.fh-app-header')).toBeVisible({ timeout: 30_000 })
+      await later.page.waitForTimeout(3500)
+      await expect(banner(later.page), path).toHaveCount(0)
+    }
+    await later.context.close()
+  })
+})

@@ -9,18 +9,31 @@
 //        the deferred prompt on click
 //   2. iOS Safari (fires no beforeinstallprompt at all):
 //      - Shows a hint banner pointing at Share → Add to Home Screen
-//   3. Already installed (display-mode: standalone OR navigator.standalone):
-//      - Renders nothing
+//   3. Already installed (display-mode: standalone OR navigator.standalone)
+//      or inside the App Store app (the WebView shell, isNativeShell):
+//      - Renders nothing. The app has no Share button and is installed.
+//
+// It is asked for after first value, not on day one: only once the app
+// has been opened on three different days, and only on Today, so it never
+// covers a form someone is filling in (create and edit screens, the quote
+// editor, Import).
 //
 // Dismissal is sticky for 30 days via localStorage so we don't nag.
 // Auto-clears on `appinstalled` so the banner disappears the moment
 // the install completes.
 
 import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { Download, Share, X } from 'lucide-react'
+import { isNativeShell } from '../lib/nativeShell.ts'
 
 const DISMISS_KEY = 'fh-pwa-install-dismissed-at'
 const DISMISS_TTL_MS = 30 * 24 * 60 * 60 * 1000
+const DAYS_KEY = 'fh-pwa-days-used'
+/** Days of use before the offer is made. */
+export const DAYS_BEFORE_OFFER = 3
+/** The screens it may show on: Today, which holds no form. */
+const OFFER_PATHS = new Set(['/'])
 
 type DeferredInstallPrompt = Event & {
   prompt: () => Promise<void>
@@ -41,6 +54,46 @@ function isIos(): boolean {
   // isn't available, showing the hint there would be wrong.
   if (/FBAN|FBAV|Instagram|Line\//i.test(ua)) return false
   return true
+}
+
+/** A local calendar day, such as 2026-12-02. */
+function dayKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+/**
+ * Adds today to the days the app was used on and returns how many there
+ * are, up to DAYS_BEFORE_OFFER. The list never grows past that.
+ */
+export function noteDayOfUse(saved: string | null, today: Date = new Date()): { days: string[]; count: number } {
+  let days: string[] = []
+  try {
+    const parsed: unknown = saved ? JSON.parse(saved) : []
+    if (Array.isArray(parsed)) days = parsed.filter((d): d is string => typeof d === 'string')
+  } catch {
+    days = []
+  }
+  const key = dayKey(today)
+  if (!days.includes(key)) days = [...days, key]
+  days = days.slice(-DAYS_BEFORE_OFFER)
+  return { days, count: days.length }
+}
+
+function rememberDayOfUse(): number {
+  if (typeof window === 'undefined') return 0
+  try {
+    const { days, count } = noteDayOfUse(window.localStorage.getItem(DAYS_KEY))
+    window.localStorage.setItem(DAYS_KEY, JSON.stringify(days))
+    return count
+  } catch {
+    // Private mode: no memory of earlier days, so no offer.
+    return 0
+  }
+}
+
+/** Whether the offer may show here: on the web, on Today, after a few days of use. */
+export function installOfferAllowed({ native, pathname, daysUsed }: { native: boolean; pathname: string; daysUsed: number }): boolean {
+  return !native && OFFER_PATHS.has(pathname) && daysUsed >= DAYS_BEFORE_OFFER
 }
 
 function wasRecentlyDismissed(): boolean {
@@ -65,12 +118,15 @@ function rememberDismiss() {
 }
 
 export default function InstallPrompt() {
+  const { pathname } = useLocation()
+  const [native] = useState(isNativeShell)
+  const [daysUsed] = useState(() => (native ? 0 : rememberDayOfUse()))
   const [deferredPrompt, setDeferredPrompt] = useState<DeferredInstallPrompt | null>(null)
   const [iosHint, setIosHint] = useState(false)
   const [hidden, setHidden] = useState(false)
 
   useEffect(() => {
-    if (isStandalone()) return
+    if (native || isStandalone()) return
     if (wasRecentlyDismissed()) return
 
     if (isIos()) {
@@ -96,9 +152,10 @@ export default function InstallPrompt() {
       window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt)
       window.removeEventListener('appinstalled', onInstalled)
     }
-  }, [])
+  }, [native])
 
   if (hidden) return null
+  if (!installOfferAllowed({ native, pathname, daysUsed })) return null
   if (!deferredPrompt && !iosHint) return null
 
   const handleInstall = async () => {
@@ -206,7 +263,11 @@ export default function InstallPrompt() {
         onClick={handleDismiss}
         aria-label="Dismiss install prompt"
         style={{
-          padding: 8,
+          // A phone target: 44 px square around the 16 px cross.
+          width: 44,
+          height: 44,
+          padding: 0,
+          justifyContent: 'center',
           background: 'transparent',
           color: 'var(--linen)',
           opacity: 0.5,
