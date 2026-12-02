@@ -128,6 +128,18 @@ test('forms-13: every wrong value is marked at its own field at once, and focus 
   await expect(page.getByText(/Couldn.t save/)).toHaveCount(0)
   await expect(page.getByRole('status').filter({ hasText: 'Your changes are saved' })).toHaveCount(0)
   expect(writes).toEqual([])
+  // All three messages show at once: none sits under the floating Save.
+  const save = (await page.getByRole('button', { name: 'Save changes', exact: true }).boundingBox())!
+  const messages = await page.locator(`${VISIBLE} .fhc-field__error`).evaluateAll((nodes) => nodes.map((node) => {
+    const box = node.getBoundingClientRect()
+    return { text: node.textContent || '', top: box.top, bottom: box.bottom, left: box.left, right: box.right }
+  }))
+  expect(messages).toHaveLength(3)
+  for (const message of messages) {
+    const covered = message.bottom > save.y && message.top < save.y + save.height && message.right > save.x && message.left < save.x + save.width
+    expect(covered, `${message.text} at ${Math.round(message.top)} to ${Math.round(message.bottom)}, Save at ${Math.round(save.y)}`).toBe(false)
+    expect(message.bottom, message.text).toBeLessThanOrEqual(844)
+  }
 
   // Each mark goes as soon as its value is right, and then the save goes through.
   await phone.fill('(615) 555-0100')

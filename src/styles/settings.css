@@ -144,6 +144,8 @@
 @media (max-width: 899px) {
   .fh-settings-tools { margin-inline: var(--v3-gutter); }
   .fh-settings-save-bar { right: var(--v3-gutter); }
+  /* A field brought into view stops clear of the 64 px sticky header. */
+  .fh-settings .fhc-field { scroll-margin-top: 88px; }
 }
 
 /* Section navigation announces the destination without drawing a border

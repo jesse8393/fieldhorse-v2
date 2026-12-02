@@ -259,13 +259,16 @@ export default function Settings() {
     if (message) fieldErrors[key] = message
   }
 
-  // After a refused save, the first marked field takes focus, in view.
+  // After a refused save, the first marked field takes focus, in view. On a
+  // phone its label goes to the top, under the header, so the marks after it
+  // show too instead of sliding under the floating Save.
   useLayoutEffect(() => {
     if (!refusedSave) return
     const target = document.querySelector<HTMLElement>('.fh-settings-section:not([hidden]) [aria-invalid="true"]')
     if (!target) return
     target.focus({ preventScroll: true })
-    target.scrollIntoView({ block: 'center', behavior: 'instant' })
+    if (window.matchMedia('(min-width: 900px)').matches) target.scrollIntoView({ block: 'center', behavior: 'instant' })
+    else (target.closest<HTMLElement>('.fhc-field') ?? target).scrollIntoView({ block: 'start', behavior: 'instant' })
   }, [refusedSave])
 
   const draftJson = JSON.stringify(Object.fromEntries(
