@@ -168,6 +168,27 @@ test.describe('share link', () => {
     })
   }
 
+  // A change order's approval link: Safari refuses the copy after the
+  // link is made, which used to end in Couldn't create approval link
+  // although the link was made and the change order sent.
+  test('in a browser a refused copy of a change order link offers Copy link, not an error', async ({ browser }) => {
+    const changeOrder = { id: 'co-1', org_id: 'org-1', contact_id: 'c-job1', user_id: 'qa-user-1', sequence_number: 1, title: 'Extra footing', description: null, amount: 1200, status: 'sent', approval_method: null, approved_by_name: null, approved_at: null, created_at: '2026-11-10T15:00:00.000Z' }
+    const { context, page } = await phone(browser, { app: false, refuseCopy: true, tables: { fh_change_orders: [changeOrder] } })
+    await context.addInitScript(() => Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }))
+    await open(page, '/jobs/c-job1?tab=change_orders')
+    const sign = page.getByRole('button', { name: 'Send for signature', exact: true })
+    await expect(sign).toBeVisible({ timeout: 30_000 })
+    await sign.tap()
+    const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Approval link ready' })
+    await expect(toast).toBeVisible({ timeout: 15_000 })
+    expect(await toastText(page)).not.toMatch(/Couldn't|http/)
+    await page.evaluate(() => { (window as any).__refuseCopy = false })
+    await toast.getByRole('button', { name: 'Copy link' }).tap()
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Approval link copied' })).toBeVisible()
+    expect((await page.evaluate(() => (window as any).__copied as string[]))[0]).toContain('/p/')
+    await context.close()
+  })
+
   // Inside the app both ways to send the quote's link open the share
   // sheet, so neither may promise a copy. A browser still copies.
   test('inside the app the quote offers to share its link, not copy it', async ({ browser }) => {
