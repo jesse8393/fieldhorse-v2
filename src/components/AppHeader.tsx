@@ -64,7 +64,7 @@ export default function AppHeader() {
         {canMenu && (
           <Link to="/workspace" aria-current={inMenu ? 'page' : undefined}>
             More
-            {here && <span className="fh-glass-nav__here"><Icon icon={ChevronRight} size={14} />{here.label}</span>}
+            {here && <span className="fh-glass-nav__here"><Icon icon={ChevronRight} size={18} />{here.label}</span>}
           </Link>
         )}
       </nav>
