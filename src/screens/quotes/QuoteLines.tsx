@@ -85,6 +85,11 @@ function lineDraftKind(quoteId: string) {
 }
 const NEW_LINE = 'new line'
 
+// Each line's row carries its id in a class, so focus can find it again.
+function lineClass(id: string) {
+  return `fhqt-at-${String(id).replace(/[^\w-]/g, '_')}`
+}
+
 export default function QuoteLines({ items, quoteId, userId, who, money, focusRef, startAdding = false, locked = false, onEditorClosed, onChange }: QuoteLinesProps) {
   const { rows, loading, loaded, failed, fetchRows, addItem, updateItem, removeItem, reorderItem } = items
   // No read of the lines has worked yet and the last one failed: the lines
@@ -186,14 +191,18 @@ export default function QuoteLines({ items, quoteId, userId, who, money, focusRe
     setEditing({ key: editKey.current, id })
   }
   const close = () => {
+    const lineId = editing?.id ?? null
     setEditing(null)
     onEditorClosed?.()
     const back = opener.current
     opener.current = null
-    // The plus row leaves while the add editor is open, so when it comes
-    // back the new one takes the focus instead.
+    // The row or the plus row that opened the editor leaves while it is
+    // open, so when it comes back the new one takes the focus: the line that
+    // was edited, else Add a line (a11y-4).
     requestAnimationFrame(() => {
-      const target = back && back.isConnected ? back : root.current?.querySelector<HTMLElement>('.fhqt-add')
+      const scope = root.current
+      const line = lineId ? scope?.querySelector<HTMLElement>(`.${lineClass(lineId)} :is(.fhc-row__main, .fhqt-opt__main)`) : null
+      const target = back && back.isConnected ? back : line ?? scope?.querySelector<HTMLElement>('.fhqt-add, .fhqt-add-first')
       target?.focus({ preventScroll: true })
       target?.scrollIntoView?.({ block: 'nearest' })
     })
@@ -273,7 +282,7 @@ export default function QuoteLines({ items, quoteId, userId, who, money, focusRe
         <EmptyState
           icon={Receipt}
           title="No lines yet."
-          action={locked ? undefined : <Button variant="secondary" icon={Plus} onClick={() => open(null)}>Add a line</Button>}
+          action={locked ? undefined : <Button variant="secondary" icon={Plus} className="fhqt-add-first" onClick={() => open(null)}>Add a line</Button>}
         />
       ) : (
         <>
@@ -286,6 +295,7 @@ export default function QuoteLines({ items, quoteId, userId, who, money, focusRe
                   <Row
                     key={line.id}
                     as="li"
+                    className={lineClass(line.id)}
                     title={line.title}
                     subline={wholeFigures(line.detail)}
                     money={line.amount}
@@ -316,7 +326,7 @@ export default function QuoteLines({ items, quoteId, userId, who, money, focusRe
               const included = !r.is_optional
               const showDetail = line.detail && line.detail !== formatMoney(line.amount)
               return (
-                <li className="fhqt-opt" key={r.id}>
+                <li className={cx('fhqt-opt', lineClass(r.id))} key={r.id}>
                   <button type="button" className="fhqt-opt__main" onClick={() => open(r.id)} disabled={locked || pending(r.id)}>
                     <span className="fhqt-opt__title">{line.title}</span>
                     {showDetail && <span className="fhqt-opt__sub">{wholeFigures(line.detail)}</span>}
@@ -349,6 +359,7 @@ export default function QuoteLines({ items, quoteId, userId, who, money, focusRe
                   <Row
                     key={line.id}
                     as="li"
+                    className={lineClass(line.id)}
                     title={line.title}
                     subline={wholeFigures(line.detail)}
                     money={line.amount}
