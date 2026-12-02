@@ -38,7 +38,10 @@ export type RecordLoadingProps = {
   nameAs?: 'h1' | 'p'
 }
 
-const ARTICLE: Record<RecordNoun, string> = { job: 'the job', client: 'the client', lead: 'the lead', invoice: 'the invoice' }
+// The words on screen. A client is a customer to the person using the
+// app (the owner's naming, 2026-12-02); the key stays as the code has it.
+const WORD: Record<RecordNoun, string> = { job: 'job', client: 'customer', lead: 'lead', invoice: 'invoice' }
+const ARTICLE: Record<RecordNoun, string> = { job: 'the job', client: 'the customer', lead: 'the lead', invoice: 'the invoice' }
 
 export default function RecordLoading({ noun, id, onBack, backLabel, onRetry, shape = 'detail', nameAs = 'h1' }: RecordLoadingProps) {
   const client = useQueryClient()
@@ -60,7 +63,7 @@ export default function RecordLoading({ noun, id, onBack, backLabel, onRetry, sh
         {name}
         <NoSignal
           testId="record-not-saved"
-          title={`This ${noun} has not been saved on this ${deviceWord()} yet.`}
+          title={`This ${WORD[noun]} has not been saved on this ${deviceWord()} yet.`}
           sub="It will open when the signal is back."
           note={note}
           onRetry={() => {

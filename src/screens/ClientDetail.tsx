@@ -230,7 +230,7 @@ export default function ClientDetail() {
   if (loading) {
     return (
       <div className="v3-screen" style={{ background: 'var(--v3-bg)' }}>
-        <RecordLoading noun="client" id={id} backLabel="Clients" onBack={() => navigate('/clients')} onRetry={() => { void refetch() }} />
+        <RecordLoading noun="client" id={id} backLabel="Customers" onBack={() => navigate('/clients')} onRetry={() => { void refetch() }} />
       </div>
     )
   }

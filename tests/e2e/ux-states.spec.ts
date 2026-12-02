@@ -283,7 +283,8 @@ test.describe('no signal is said on every screen (states-3)', () => {
 
     await cutSignal(context)
     const main = page.locator('#fh-main')
-    for (const [path, noun] of [['/jobs/c-job2', 'job'], ['/clients/cl-2', 'client'], ['/leads/l-lead2', 'lead'], ['/invoices/inv1', 'invoice']] as const) {
+    // The owner's word is customer (2026-12-02), for new words on screen.
+    for (const [path, noun] of [['/jobs/c-job2', 'job'], ['/clients/cl-2', 'customer'], ['/leads/l-lead2', 'lead'], ['/invoices/inv1', 'invoice']] as const) {
       await spaGo(page, path)
       const state = page.getByTestId('record-not-saved')
       await expect(state, `${noun} not saved`).toBeVisible({ timeout: 3_000 })
