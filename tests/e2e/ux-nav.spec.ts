@@ -429,7 +429,9 @@ test('focus in the top bar runs left to right', async ({ context, page }, testIn
 })
 
 // native-feel-22: switching dock tabs does not pile entries into Back, and
-// a tap on the tab you are on returns its screen to the top.
+// a tap on the tab you are on returns its screen to the top. Today stays
+// under the other tabs, as a phone app's first tab does: Back from any tab
+// returns to Today, and only then leaves the app.
 test('the dock switches tabs in place and its current tab scrolls to the top', async ({ context, page }) => {
   await page.setViewportSize(PHONE)
   await signIn(context)
@@ -441,17 +443,33 @@ test('the dock switches tabs in place and its current tab scrolls to the top', a
     await dock.getByRole('link', { name, exact: true }).click()
     await expect(page).toHaveURL(url)
   }
-  expect(await length()).toBe(before)
+  // Leaving Today adds one step; the tabs after it take each other's place.
+  expect(await length()).toBe(before + 1)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/$/)
+  // Today's own tab goes back to it the same way, adding nothing.
+  for (const [name, url] of [['Money', /\/invoices$/], ['Schedule', /\/schedule$/], ['Today', /\/$/], ['Jobs', /\/jobs$/]] as const) {
+    await dock.getByRole('link', { name, exact: true }).click()
+    await expect(page).toHaveURL(url)
+  }
+  expect(await length()).toBe(before + 1)
 
   await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
-  await page.evaluate(() => {
-    document.body.style.minHeight = '3000px'
-    window.scrollTo({ top: 400, behavior: 'instant' })
-  })
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(400)
+  // Once the screen has settled (its own arrival puts it at the top).
+  await expect(page.locator('#fh-main [aria-busy="true"]')).toHaveCount(0, { timeout: 30_000 })
+  await expect(async () => {
+    await page.evaluate(() => {
+      document.body.style.minHeight = '3000px'
+      window.scrollTo({ top: 400, behavior: 'instant' })
+    })
+    await page.waitForTimeout(200)
+    expect(await page.evaluate(() => window.scrollY)).toBe(400)
+  }).toPass({ timeout: 10_000 })
   await dock.getByRole('link', { name: 'Jobs', exact: true }).click()
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
-  expect(await length()).toBe(before)
+  expect(await length()).toBe(before + 1)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/$/)
 
   // From a record, a tab still adds a step, so Back returns to the record.
   await open(page, '/jobs/c-job1')

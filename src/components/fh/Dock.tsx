@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Camera, Moon } from 'lucide-react'
 import Icon from './Icon.tsx'
 import { DOCK_WIDE_QUERY, TODAY, dockItems, isActive, type NavItem } from '../../lib/navItems.ts'
@@ -34,7 +34,13 @@ function scrollToTop() {
   window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' })
 }
 
-function DockItem({ item, pathname, night, tapped, onTap, fromTab }: {
+/**
+ * Marks a tab's history entry as opened from the home tab (Today, or Crew
+ * home for a field role), which still sits under it in Back.
+ */
+type DockState = { fhFromHome?: boolean } | null
+
+function DockItem({ item, pathname, night, tapped, onTap, fromTab, onHome, fromHome, isHome }: {
   item: NavItem
   pathname: string
   night: boolean
@@ -43,17 +49,29 @@ function DockItem({ item, pathname, night, tapped, onTap, fromTab }: {
   onTap: (to: string) => void
   /** The open screen is one of the dock's tabs. */
   fromTab: boolean
+  /** The open screen is the home tab, the dock's first. */
+  onHome: boolean
+  /** The open tab was opened from the home tab, which is one step back. */
+  fromHome: boolean
+  /** This is the home tab. */
+  isHome: boolean
 }) {
+  const navigate = useNavigate()
   const active = tapped ? tapped === item.to : isActive(item, pathname)
   // Today shows the moon after sunset, as in the night render.
   const glyph = item === TODAY && night ? Moon : item.icon
+  // The tabs keep the home tab under them, as a phone app's tab bar does
+  // (native-feel-22): leaving it adds one step, moving between the other
+  // tabs takes the place of the tab you leave, and the home tab goes back
+  // to that step. So Back from any tab returns home, then leaves the app,
+  // and the tabs never pile up in Back. From a record, a tab still adds a
+  // step, so Back returns to the record.
+  const backHome = isHome && fromTab && fromHome
   return (
     <Link
       to={item.to}
-      // Moving between tabs takes the place of the tab you leave, so the
-      // tabs never pile up in Back (native-feel-22). From a record, a tab
-      // still adds a step, so Back returns to the record.
-      replace={fromTab}
+      replace={fromTab && !onHome}
+      state={fromTab && (onHome || fromHome) ? ({ fhFromHome: true } satisfies DockState) : undefined}
       className={`fhs-dock__item${active ? ' is-active' : ''}`}
       aria-current={active ? 'page' : undefined}
       onPointerEnter={() => prefetchRoute(item.to)}
@@ -68,6 +86,10 @@ function DockItem({ item, pathname, night, tapped, onTap, fromTab }: {
         if (isActive(item, pathname)) return
         onTap(item.to)
         beginRouteSwitch(item.to)
+        if (backHome) {
+          e.preventDefault()
+          navigate(-1)
+        }
       }}
     >
       <Icon icon={glyph} size={22} />
@@ -123,7 +145,7 @@ export function useDockItems() {
 }
 
 export default function Dock() {
-  const { pathname } = useLocation()
+  const { pathname, state } = useLocation()
   const { canSee } = useNavAccess()
   const { theme } = useTheme()
   const hiddenByScreen = useDockHidden()
@@ -136,6 +158,9 @@ export default function Dock() {
   useLayoutEffect(() => { setTapped(null) }, [pathname])
   const tap = (to: string) => setTapped({ to, from: pathname })
   const fromTab = [...left, ...right].some((it) => it.to === pathname)
+  const home = left[0] ?? null
+  const onHome = home !== null && home.to === pathname
+  const fromHome = Boolean((state as DockState)?.fhFromHome)
   const { ref, iconsOnly } = useIconsOnly([...left, ...right].map((it) => it.to).join(' '))
 
   if (typeof document === 'undefined') return null
@@ -147,6 +172,11 @@ export default function Dock() {
   const canCapture = canSee('/capture')
   if (!left.length && !right.length && !canCapture) return null
 
+  const item = (it: NavItem) => (
+    <DockItem key={it.to} item={it} pathname={pathname} night={night} tapped={lit} onTap={tap}
+      fromTab={fromTab} onHome={onHome} fromHome={fromHome} isHome={it === home} />
+  )
+
   const dock = (
     <nav
       ref={ref}
@@ -154,7 +184,7 @@ export default function Dock() {
       aria-label="Primary"
     >
       <div className="fhs-dock__side">
-        {left.map((item) => <DockItem key={item.to} item={item} pathname={pathname} night={night} tapped={lit} onTap={tap} fromTab={fromTab} />)}
+        {left.map(item)}
       </div>
       {canCapture && <div className="fhs-dock__center">
         <button
@@ -175,7 +205,7 @@ export default function Dock() {
         <span className="fhs-dock__label fhs-dock__label--coin" aria-hidden="true">Capture</span>
       </div>}
       <div className="fhs-dock__side">
-        {right.map((item) => <DockItem key={item.to} item={item} pathname={pathname} night={night} tapped={lit} onTap={tap} fromTab={fromTab} />)}
+        {right.map(item)}
       </div>
     </nav>
   )
