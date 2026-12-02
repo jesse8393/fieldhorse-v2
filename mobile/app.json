@@ -63,7 +63,7 @@
       [
         "expo-notifications",
         {
-          "color": "#C9963A"
+          "color": "#AD4029"
         }
       ],
       "expo-web-browser"
