@@ -542,6 +542,24 @@ test.describe('job section forms have labels', () => {
     expect(await visibleLabel(box)).toBe('New milestone')
   })
 
+  // forms-m2 (review): moving Add milestone onto the labelled field lost its
+  // error state: Enter on an empty box said so, but the box was not marked.
+  test('Add milestone with nothing typed marks the box and says why', async ({ context, page }) => {
+    await signIn(context)
+    await page.goto('/jobs/c-job1?tab=details', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const box = page.getByRole('region', { name: 'Milestones workspace' }).getByRole('textbox')
+    await expect(box).toBeVisible({ timeout: 30_000 })
+    const edge = () => box.evaluate((el) => getComputedStyle(el).borderTopColor)
+    const restEdge = await edge()
+    await box.focus()
+    await page.keyboard.press('Enter')
+    await expect(box).toHaveAttribute('aria-invalid', 'true')
+    await expect(box).toHaveAccessibleDescription('Type the milestone first.')
+    expect(await edge(), 'the edge turns to the error color').not.toBe(restEdge)
+    await box.fill('Forms inspected')
+    await expect(box).not.toHaveAttribute('aria-invalid', 'true')
+  })
+
   test('the Messages log has a label', async ({ context, page }) => {
     await signIn(context)
     await page.goto('/jobs/c-job1?tab=messages', { waitUntil: 'domcontentloaded', timeout: 60_000 })

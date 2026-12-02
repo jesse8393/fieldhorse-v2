@@ -74,14 +74,14 @@ export default function MilestonesSection({ contact, patch }: any) {
         )}
       </div>
 
-      {/* Inline add row: a labelled field (forms-m2) with Add beside it. */}
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
+      {/* Inline add row: a labelled field (forms-m2) with Add beside it. The
+          field marks itself and says what is missing on an empty Enter. */}
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <Field
             label="New milestone"
             value={draft}
-            aria-invalid={draftError || undefined}
-            aria-describedby={draftError ? 'fh-milestone-error' : undefined}
+            error={draftError ? 'Type the milestone first.' : undefined}
             onChange={(e) => { setDraft(e.target.value); if (draftError && e.target.value.trim()) setDraftError(false) }}
             onKeyDown={(e) => { if (e.key === 'Enter') add() }}
             placeholder="Forms inspected"
@@ -95,10 +95,10 @@ export default function MilestonesSection({ contact, patch }: any) {
           disabled={!draft.trim()}
           aria-label="Add milestone"
           style={{
-            // Level with the box: a Field keeps an 8 px row under its box
-            // for a message.
+            // Level with the box, under the field's 18 px label and 8 px gap,
+            // whether or not a message shows under the box.
             minHeight: 48,
-            marginBottom: 8,
+            marginTop: 26,
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -122,11 +122,6 @@ export default function MilestonesSection({ contact, patch }: any) {
           Add
         </motion.button>
       </div>
-      {draftError && (
-        <span id="fh-milestone-error" role="alert" style={{ marginTop: -4, fontSize: 12, color: 'var(--v3-danger-text)', fontFamily: 'var(--font-body)' }}>
-          Type the milestone first.
-        </span>
-      )}
 
       {/* List */}
       {list.length === 0 ? (
