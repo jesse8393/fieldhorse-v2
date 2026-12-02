@@ -169,10 +169,11 @@ const ANSWER_MS = 1500
 const DIRECT_INVOICE = { id: 'inv-tuttle-gate', user_id: USER.id, client_id: 'cl-tuttle', contact_id: null, title: 'Gate post repair', amount: 1250, status: 'sent', sequence_number: 1060, issued_at: iso(NOW - 3 * DAY), due_at: day(NOW + 11 * DAY), created_at: iso(NOW - 3 * DAY), updated_at: iso(NOW - 3 * DAY) }
 const DIRECT_PAYMENT = { id: 'p-gate', user_id: USER.id, contact_id: null, invoice_id: 'inv-tuttle-gate', amount: 500, method: 'check', paid_on: day(NOW - DAY), created_at: iso(NOW - DAY) }
 
-for (const [label, extra, lifetime] of [
+const OPEN_CASES: [label: string, extra: Record<string, object[]>, lifetime: string][] = [
   ['work on jobs', {}, '$12,900.00'],
   ['a bill with no job as well', { fh_invoices: [...INVOICES, DIRECT_INVOICE], fh_payments: [...PAYMENTS, DIRECT_PAYMENT] }, '$14,150.00']
-] as const) test(`states-13: a customer opened from the list shows at once and reads everything in one round, ${label}`, async ({ context, page }, testInfo) => {
+]
+for (const [label, extra, lifetime] of OPEN_CASES) test(`states-13: a customer opened from the list shows at once and reads everything in one round, ${label}`, async ({ context, page }, testInfo) => {
   test.skip(!isPhone(testInfo), 'The phone customer page')
   await signIn(context, {
     tables: {
