@@ -1201,6 +1201,8 @@ describe('google calendar', () => {
     ref?: Record<string, unknown> | null; refs?: Record<string, unknown>[]; refSaveError?: boolean
     // A fetch that never answers in time, by host.
     hang?: 'token' | 'calendar'
+    // fh_gcal_lease: granted unless refused, or it cannot be read.
+    lease?: boolean | 'error'
     token?: Reply
     google?: (method: string, url: string, body: any) => Reply | undefined
   }
@@ -1210,6 +1212,9 @@ describe('google calendar', () => {
     const upserts: any[] = []
     const updates: any[] = []
     let appointmentRead = 0
+    // What happened, in order: lease, token and calendar calls.
+    const sequence: string[] = []
+    const leases: any[] = []
     const fail = { data: null, error: { message: 'unavailable' } }
     const answer = (q: any) => {
       switch (q.table) {
@@ -1255,12 +1260,21 @@ describe('google calendar', () => {
       if (fn === 'fh_calendar_busy_replace') return { data: (args.p_busy as unknown[]).length, error: null }
       return { data: null, error: null }
     })
+    // The lease is kept apart from rpc, so the reconnect and swap checks below see only those calls.
+    const dbRpc = async (fn: string, args: any) => {
+      if (fn !== 'fh_gcal_lease') return rpc(fn, args)
+      sequence.push('lease')
+      leases.push(args)
+      if (o.lease === 'error') return { data: null, error: { message: 'unavailable' } }
+      return { data: o.lease ?? true, error: null }
+    }
     const calls: { method: string; url: string; body: any; headers: any; signal: any }[] = []
     const fetch = vi.fn(async (url: string, init: any) => {
       const method = init?.method ?? 'GET'
       const raw = typeof init?.body === 'string' ? init.body : null
       const body = raw == null ? undefined : url === TOKEN_URL ? Object.fromEntries(new URLSearchParams(raw)) : JSON.parse(raw)
       calls.push({ method, url, body, headers: init?.headers, signal: init?.signal })
+      sequence.push(url === TOKEN_URL ? 'token' : 'calendar')
       if ((o.hang === 'token' && url === TOKEN_URL) || (o.hang === 'calendar' && url.startsWith(CAL))) {
         throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' })
       }
@@ -1275,7 +1289,7 @@ describe('google calendar', () => {
     const api = () => calls.filter((c) => c.url.startsWith(CAL))
     const tokenCalls = () => calls.filter((c) => c.url === TOKEN_URL)
     const logs = () => JSON.stringify(worker.console.log.mock.calls)
-    return { worker, db: { from, rpc }, rpc, fetch, calls, api, tokenCalls, queries, upserts, updates, state, logs, timeouts }
+    return { worker, db: { from, rpc: dbRpc }, rpc, fetch, calls, api, tokenCalls, queries, upserts, updates, state, logs, timeouts, sequence, leases }
   }
   const visit = { type: { location_mode: 'at_client_address', name: 'Free Estimate Visit' } }
   const failure = (promise: Promise<unknown>) => promise.then(() => { throw new Error('expected a failure') }, (e: any) => e)
@@ -1534,10 +1548,11 @@ describe('google calendar', () => {
         const lost = calendarFixture({ ref: liveRef, google: (method) => (method === 'PATCH' && posts === 0 ? { status: 404 } : method === 'POST' ? (++posts, conflict) : undefined) })
         expect((await lost.worker.gcalEvent(lost.db, job('gcal_event'))).result).toEqual({ provider: 'google', event_id: NEW_ID, action: 'patch' })
         expect(lost.api().map((c) => c.method)).toEqual(['PATCH', 'POST', 'POST', 'PATCH'])
-        // Google refusing every step: four calls at most, then the job is tried again later.
+        // Google refusing every step: four calls at most, then a final 404 fails the job for good (the next change queues it again).
         const stuck = calendarFixture({ ref: liveRef, google: (method) => (method === 'PATCH' ? { status: 404 } : conflict) })
         const error = await failure(stuck.worker.gcalEvent(stuck.db, job('gcal_event')))
         expect(error.message).toContain('google 404')
+        expect(error.retryable).toBe(false)
         expect(stuck.api()).toHaveLength(4)
         expect(stuck.upserts).toEqual([])
       })
@@ -1548,6 +1563,47 @@ describe('google calendar', () => {
         expect(f.api()[0].url).toBe(`${CAL}/calendars/primary/events?sendUpdates=none`)
         expect(f.api()[0].body.id).toBe(EVENT)
       })
+    })
+  })
+
+  describe('one write per appointment at a time', () => {
+    it('asks for the appointment\'s lease with the job\'s id before the token and before any write', async () => {
+      const f = calendarFixture()
+      expect((await f.worker.gcalEvent(f.db, job('gcal_event'))).result.action).toBe('insert')
+      expect(f.leases).toEqual([{ p_outbox_id: 'outbox' }])
+      expect(f.sequence).toEqual(['lease', 'token', 'calendar'])
+      const cancel = calendarFixture({ appointment: { ...appointmentRow, status: 'cancelled' } })
+      await cancel.worker.gcalEvent(cancel.db, job('gcal_event'))
+      expect(cancel.sequence).toEqual(['lease', 'token', 'calendar'])
+    })
+
+    it('another write for the appointment running: the job waits a minute, with no token and no write', async () => {
+      const f = calendarFixture({ lease: false })
+      const before = Date.now()
+      expect(await f.worker.gcalEvent(f.db, job('gcal_event'))).toEqual({ deferred: true })
+      expect(f.fetch).not.toHaveBeenCalled()
+      expect(f.upserts).toEqual([])
+      expect(f.updates).toHaveLength(1)
+      expect(f.updates[0]).toMatchObject({ status: 'queued', locked_at: null, locked_by: null, attempts: 0, last_error: 'another calendar write for this appointment is running' })
+      const wait = Date.parse(f.updates[0].next_attempt_at) - before
+      expect(wait).toBeGreaterThanOrEqual(60_000 - 1000)
+      expect(wait).toBeLessThanOrEqual(60_000 + 5000)
+    })
+
+    it('a lease that cannot be read is tried again, never written past', async () => {
+      const f = calendarFixture({ lease: 'error' })
+      expect((await failure(f.worker.gcalEvent(f.db, job('gcal_event')))).retryable).not.toBe(false)
+      expect(f.fetch).not.toHaveBeenCalled()
+    })
+
+    it('nothing to write needs no lease: a Jobber visit, a company not connected, a busy sync', async () => {
+      const jobber = calendarFixture({ appointment: { ...appointmentRow, source: 'jobber' } })
+      await jobber.worker.gcalEvent(jobber.db, job('gcal_event'))
+      const off = calendarFixture({ integration: null })
+      await off.worker.gcalEvent(off.db, job('gcal_event'))
+      const busy = calendarFixture({ google: () => ({ status: 200, body: { calendars: { primary: { busy: [] } } } }) })
+      await busy.worker.gcalBusy(busy.db, job('gcal_busy'))
+      for (const f of [jobber, off, busy]) expect(f.leases).toEqual([])
     })
   })
 

@@ -560,7 +560,8 @@ function sameAppointment(a: any, b: any): boolean {
  * a removed event, so after a cancel and a rebook the fixed id can be taken:
  * then the event goes up under the fixed id and "r" and a number, the
  * reference stores that id, and it is used from then on. At most four calls,
- * never a loop.
+ * never a loop. Only one job writes an appointment at a time: the job holds
+ * the appointment's lease (fh_gcal_lease) before it asks for a token.
  */
 async function gcalEvent(db: any, row: Outbox, tokens: Tokens = new Map()) {
   const appointmentId = String(row.payload?.appointment_id ?? "");
@@ -588,6 +589,11 @@ async function gcalEvent(db: any, row: Outbox, tokens: Tokens = new Map()) {
   const live = !!appt && !OFF_CALENDAR.includes(appt.status);
   const event = live ? await eventFor(db, row, appt) : null;
 
+  // One write per appointment at a time (fh_gcal_lease): while another job writes it, this one waits a minute.
+  if (!await rpc<boolean>(db, "fh_gcal_lease", { p_outbox_id: row.id })) {
+    await requeue(db, row, new Date(Date.now() + 60_000).toISOString(), "another calendar write for this appointment is running");
+    return { deferred: true };
+  }
   const grant = await accessToken(db, row, calendar, tokens);
   if ("foreign" in grant) return foreignToken(row, calendar);
   if ("reconnect" in grant) return needsReconnect(db, row, calendar, grant.reconnect);
