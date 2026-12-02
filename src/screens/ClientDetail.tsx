@@ -13,7 +13,7 @@ import {
 import { hapticTap, hapticMedium, hapticError } from '../lib/haptics.ts'
 import { SkeletonList } from '../components/Skeleton.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
-import CustomerBlockers from '../components/CustomerBlockers.tsx'
+import CustomerBlockers, { customerVisitsQuery } from '../components/CustomerBlockers.tsx'
 import { SegmentedTabs, Eyebrow, StampNumber } from '../components/v3'
 import { tabPanelProps } from '../lib/tabs.ts'
 import { supabase } from '../lib/supabase.ts'
@@ -84,9 +84,8 @@ export default function ClientDetail() {
   const changeOrders = useMemo(() => bundle?.changeOrders ?? [], [bundle?.changeOrders])
   // Opened from Customers, the list already on the phone holds this
   // customer's row and job ids. While the page's own reads are out, the
-  // name, Call, Text, Email, Map and contact details show from it, and the
-  // statement read starts with its job ids, so a slow signal costs one wait
-  // (states-13). The figures wait for the page's own read.
+  // name, Call, Text, Email, Map and contact details show from it. The
+  // figures wait for the page's own read (states-13).
   const listed = useMemo(() => {
     if (!loading || !id) return null
     const list = queryClient.getQueryData<ClientsBundle>(clientsKey(user?.id, orgId))
@@ -152,16 +151,15 @@ export default function ClientDetail() {
   // invoices and payments through the same query, so the total is what is
   // owed on sent invoices, never the contract less what was paid
   // (formats-5). Until that read is in, the button waits.
-  // Sorted, so the ids the list knew and the ids this page read name the
-  // same query and the read is not made twice.
-  const statementJobIds = useMemo(
-    () => (client ? jobs : listed?.jobs ?? []).map((j: any) => j.id as string).sort(),
-    [client, jobs, listed]
-  )
+  // It needs only the customer, so it starts with the page's own reads,
+  // however the page was opened, and a slow signal costs one wait
+  // (states-13). So does the delivery and billing review's read of the
+  // visits, which the review below then finds already on its way.
   const statementMoney = useQuery({
-    ...statementMoneyQuery(id, statementJobIds),
-    enabled: !!id && (!!client || !!listed)
+    ...statementMoneyQuery(id),
+    enabled: !!id
   })
+  useQuery(customerVisitsQuery(id, user?.id, orgId))
   // The statement's total needs this page's jobs and change orders too, so
   // it is worked out only once the page's own read is in.
   const statementData = pending ? undefined : statementMoney.data

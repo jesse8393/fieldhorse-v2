@@ -10,6 +10,31 @@ import { supabase } from '../lib/supabase.ts'
 import { clientBillingBundle, customerBlockers } from '../lib/customerBlockers.ts'
 import DataErrorState from './DataErrorState.tsx'
 
+/**
+ * The visits on a customer's jobs, read through the job (an inner join on
+ * fh_contacts.client_id), so the read needs only the customer and the
+ * customer page can start it the moment it opens (states-13). The review
+ * keeps each visit to the jobs it is given.
+ */
+export function customerVisitsQuery(clientId: string | undefined, userId: string | undefined, orgId: string | null | undefined) {
+  return {
+    queryKey: ['customerBlockers', clientId, userId, orgId] as const,
+    enabled: !!clientId && !!userId && orgId !== undefined,
+    queryFn: async () => {
+      const rows: { id: string; contact_id: string | null; end_at: string | null }[] = []
+      for (let offset = 0; ; offset += 500) {
+        let q = supabase.from('fh_schedule').select('id, contact_id, end_at, fh_contacts!fh_schedule_contact_id_fkey!inner(client_id)').eq('fh_contacts.client_id', clientId as string)
+        q = orgId ? q.eq('org_id', orgId) : q.eq('user_id', userId as string)
+        const { data, error } = await q.order('id').range(offset, offset + 499)
+        if (error) throw error
+        rows.push(...(data ?? []).map(({ id, contact_id, end_at }) => ({ id, contact_id, end_at })))
+        if ((data?.length ?? 0) < 500) break
+      }
+      return rows
+    }
+  }
+}
+
 export default function CustomerBlockers({ clientId, jobs }: { clientId: string; jobs: { id: string; stage?: string | null; job_title?: string | null; name?: string | null }[] }) {
   const { user } = useAuth()
   const { canSeeFinancials } = useMembership()
@@ -19,26 +44,7 @@ export default function CustomerBlockers({ clientId, jobs }: { clientId: string;
   // customer's invoices and payments, never the whole company's billing.
   const billing = useClientDetail(canSeeFinancials ? clientId : undefined, user?.id)
   const now = useNow()
-  const jobIds = jobs.map(j => j.id).sort()
-  const schedule = useQuery({
-    queryKey: ['customerBlockers', clientId, user?.id, orgId, jobIds],
-    enabled: !!user && orgId !== undefined,
-    queryFn: async () => {
-      if (!jobIds.length) return []
-      const rows: { id: string; contact_id: string | null; end_at: string | null }[] = []
-      for (let batch = 0; batch < jobIds.length; batch += 100) {
-        for (let offset = 0; ; offset += 500) {
-          let q = supabase.from('fh_schedule').select('id, contact_id, end_at').in('contact_id', jobIds.slice(batch, batch + 100))
-          q = orgId ? q.eq('org_id', orgId) : q.eq('user_id', user!.id)
-          const { data, error } = await q.order('id').range(offset, offset + 499)
-          if (error) throw error
-          rows.push(...(data ?? []))
-          if ((data?.length ?? 0) < 500) break
-        }
-      }
-      return rows
-    }
-  })
+  const schedule = useQuery(customerVisitsQuery(clientId, user?.id, orgId))
   const loading = schedule.isPending || canSeeFinancials && billing.isPending
   const failed = schedule.isError || canSeeFinancials && billing.isError
   const blockers = customerBlockers({ clientId, jobs, schedules: schedule.data ?? [], billing: canSeeFinancials && billing.data ? clientBillingBundle(clientId, billing.data) : null, now, companyName })

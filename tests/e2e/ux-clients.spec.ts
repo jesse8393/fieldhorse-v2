@@ -264,6 +264,53 @@ for (const [label, extra, lifetime] of OPEN_CASES) test(`states-13: a customer o
   expect(content, 'the figures after one round of answers').toBeLessThan(2 * ANSWER_MS - 100)
 })
 
+// Opened any other way than from Customers, the page has no list to start
+// from, so everything it shows waits for its own reads: they still go out
+// together, one wait, not two.
+for (const how of ['from Today', 'by its address'] as const) test(`states-13: a customer opened ${how} reads everything in one round`, async ({ context, page }) => {
+  await signIn(context, {
+    tables: {
+      ...BOOK,
+      fh_invoices: [...INVOICES, DIRECT_INVOICE],
+      fh_payments: [...PAYMENTS, DIRECT_PAYMENT],
+      fh_schedule: [{ id: 's-1', user_id: USER.id, contact_id: 'c-tuttle', title: 'Final walkthrough', start_at: iso(NOW - 3 * DAY), end_at: iso(NOW - 3 * DAY + 3_600_000), created_at: iso(NOW - 5 * DAY) }]
+    }
+  })
+  const starts: { table: string; at: number }[] = []
+  const slow = async () => context.route((u) => u.hostname === 'qa-mock.supabase.co' && u.pathname.startsWith('/rest/v1/') && !u.pathname.includes('/rpc/'), async (route) => {
+    if (route.request().method() === 'GET') {
+      starts.push({ table: new URL(route.request().url()).pathname.split('/rest/v1/')[1], at: Date.now() })
+      await new Promise((resolve) => setTimeout(resolve, ANSWER_MS))
+    }
+    await route.fallback()
+  })
+  if (how === 'from Today') {
+    // Today first, then the customer by a link, with no Customers list read.
+    await page.goto('/today', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.waitForLoadState('networkidle')
+    await slow()
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: '/clients/cl-tuttle' } })))
+  } else {
+    await slow()
+    await page.goto('/clients/cl-tuttle', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  }
+  await expect(page.getByRole('heading', { level: 1, name: 'Graham and Lena Tuttle' })).toBeVisible({ timeout: 6 * ANSWER_MS })
+  // The delivery and billing review and the statement come with it.
+  const review = page.getByRole('region', { name: 'Delivery and billing review' })
+  await expect(review).toBeVisible({ timeout: 4 * ANSWER_MS })
+  await expect(review).not.toContainText('Checking linked records', { timeout: 4 * ANSWER_MS })
+  await expect(page.getByRole('button', { name: /Statement/ }).first()).toBeVisible()
+  await page.waitForTimeout(2 * ANSWER_MS + 500)
+  const reads = starts.filter((r) => CUSTOMER_TABLES.has(r.table))
+  expect(reads.length, 'the customer page read its records').toBeGreaterThanOrEqual(8)
+  // Measured from the read of the customer's own row. On a fresh load the
+  // app first learns which company it is in, and a read that needs only the
+  // customer may go out before that; none may go out a wait after it.
+  const first = reads.find((r) => r.table === 'fh_clients')!.at
+  const late = reads.map((r) => ({ table: r.table, after: r.at - first })).filter((r) => r.after > 1000)
+  expect(late, 'reads that waited for an earlier answer').toEqual([])
+})
+
 test('flows-sales-21: a person who called today with an open lead is a Lead, not Inactive', async ({ context, page }, testInfo) => {
   const PAT = { id: 'cl-pat', user_id: USER.id, name: 'Pat Lindqvist', phone: '918-555-0142', email: null, address: null, company_name: null, created_at: iso(NOW - 60_000), last_activity_at: null }
   await signIn(context, {
