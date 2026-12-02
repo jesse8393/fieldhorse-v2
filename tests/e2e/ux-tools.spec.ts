@@ -352,3 +352,39 @@ test.describe('Long lists stay quick (states-5)', () => {
     await expect(page.locator('.fh-task-row')).toHaveCount(80)
   })
 })
+
+// states-9: when the messaging setting could not be read, the Inbox told
+// a company that has messaging that it was off, with no error and no
+// retry, and the off state sent people to an email address that does not
+// exist, under the brand spelled "FieldHorse".
+test.describe('Inbox when the messaging setting cannot be read (states-9)', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('mobile'), 'Phone inbox')
+    await page.setViewportSize(PHONE)
+  })
+
+  test('a failed read says the inbox could not load, with Try again, never that messaging is off', async ({ context, page }) => {
+    await signIn(context, { tables: ONE_CONVERSATION })
+    let fail = true
+    await page.route((url) => url.pathname.endsWith('/rest/v1/fh_org_settings'), (route) => fail
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'upstream timeout' }) })
+      : route.fallback())
+    await open(page, '/inbox')
+    await expect(page.getByText('Could not load the inbox')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText('Inbox turns on with messaging')).toHaveCount(0)
+    fail = false
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByText('Ana Whitlock')).toBeVisible()
+    await expect(page.getByText('Could not load the inbox')).toHaveCount(0)
+  })
+
+  test('the off state points to the Support page, with the brand spelled Fieldhorse', async ({ context, page }) => {
+    await signIn(context)
+    await open(page, '/inbox')
+    await expect(page.getByText('Inbox turns on with messaging', { exact: true })).toBeVisible()
+    await expect(page.getByText('The Fieldhorse team turns messaging on for your company.')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Support page' })).toHaveAttribute('href', '/support')
+    await expect(page.locator('#fh-main a[href^="mailto:"]')).toHaveCount(0)
+    await expect(page.locator('#fh-main')).not.toContainText('FieldHorse')
+  })
+})

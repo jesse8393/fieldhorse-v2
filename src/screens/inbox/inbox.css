@@ -113,6 +113,15 @@
   color: var(--fh-ink-2);
 }
 
+/* The Support page link reads as a link, inside the sentence. */
+.fhi-off__note a {
+  color: var(--fh-ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--fh-ink-4);
+  text-underline-offset: 3px;
+}
+
 /* ---- Desktop: the list on the left, the open conversation on the right ---- */
 @media (min-width: 900px) {
   .fhi--split {
