@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import ts from 'typescript'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeSupabase, newFakeDb, recordingFetch, type FakeDb, type Outbound } from './functionTestDb.ts'
 
@@ -150,4 +153,53 @@ describe('every email signs off once (first-impression-22, first-impression-24)'
       expect(seen).not.toContain('Sent on behalf of')
     })
   }
+})
+
+describe('the brand is spelled Fieldhorse (first-impression-19)', () => {
+  it('in the team invite subject, body, button and From name', async () => {
+    const mail = await mailFrom('org-invite-create', { email: 'new@example.test', role: 'foreman', org_id: ORG })
+    expect(mail.subject).toBe(`You're invited to join ${COMPANY} on Fieldhorse`)
+    expect(mail.text).toContain(`join ${COMPANY} on Fieldhorse as a foreman.`)
+    expect(readText(mail.html)).toMatch(/^Fieldhorse Join /)
+    expect(mail.html).toContain('>Accept invite</a>')
+    expect(JSON.stringify(mail)).not.toContain('FieldHorse')
+    expect(JSON.stringify(mail)).not.toContain('→')
+  })
+
+  it('in the From name a company without a name falls back to', async () => {
+    db.tables.organizations[0].name = null
+    const team = await mailFrom('org-invite-create', { email: 'new@example.test', role: 'foreman', org_id: ORG })
+    expect(team.from).toBe('"Fieldhorse" <notifications@mail.example.test>')
+
+    outbound.length = 0
+    db.tables.profiles[0].company_name = null
+    db.tables.profiles[0].full_name = null
+    const partner = await mailFrom('partner-invite', { job_id: 'job-1', partner_email: 'sam@example.test', invited_by_user_id: OWNER, send_email: true })
+    expect(partner.from).toBe('"Fieldhorse" <notifications@mail.example.test>')
+  })
+
+  // Every string a server function can send or show, comments left out.
+  it('in every string literal under netlify/functions and supabase/functions', () => {
+    const root = process.cwd()
+    const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const path = join(dir, entry.name)
+      if (entry.isDirectory()) return entry.name === 'node_modules' ? [] : files(path)
+      return /\.(m?js|ts)$/.test(entry.name) && !/\.test\./.test(entry.name) ? [path] : []
+    })
+    const scanned = [...files(join(root, 'netlify/functions')), ...files(join(root, 'supabase/functions'))]
+    expect(scanned.some((f) => f.endsWith('org-invite-create.js'))).toBe(true)
+    const hits: string[] = []
+    for (const file of scanned) {
+      const sf = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
+      const visit = (node: ts.Node) => {
+        if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node)
+          || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) && node.text.includes('FieldHorse')) {
+          hits.push(`${file.slice(root.length + 1)}:${sf.getLineAndCharacterOfPosition(node.getStart()).line + 1}`)
+        }
+        ts.forEachChild(node, visit)
+      }
+      visit(sf)
+    }
+    expect(hits).toEqual([])
+  })
 })

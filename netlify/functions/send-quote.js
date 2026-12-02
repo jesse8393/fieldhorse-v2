@@ -12,7 +12,7 @@
 //   Reply-To: company_email || sender's auth email
 // The customer sees ONLY the contractor's company name in the From
 // display. The shared sender mailbox is the technical envelope and
-// stays opaque — no "via FieldHorse" leaks anywhere in the inbox.
+// stays opaque — no "via Fieldhorse" leaks anywhere in the inbox.
 //
 // True per-tenant sender domains (quotes@parkerconstructioncompany.com)
 // remain the Phase 2 plan once each tenant completes DNS verification.
@@ -210,7 +210,7 @@ export default async (request) => {
   // White-label From header — the customer sees ONLY the contractor's
   // company name. The shared sender mailbox (whatever domain Resend
   // authenticates) is the technical envelope but its display name
-  // belongs to the contractor. No "via FieldHorse" leaks to the
+  // belongs to the contractor. No "via Fieldhorse" leaks to the
   // recipient inbox. Falls back to the env name only when company_name
   // is empty (incomplete contractor profile).
   const fromName = companyName || SEND_EMAIL_FROM_NAME

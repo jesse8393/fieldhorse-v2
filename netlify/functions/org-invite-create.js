@@ -137,14 +137,14 @@ export default async (request) => {
       }[c]))
       const safeOrgName = safe(orgName)
 
-      const subject = `You're invited to join ${orgName} on FieldHorse`
+      const subject = `You're invited to join ${orgName} on Fieldhorse`
       // "an admin", "a manager": the article follows the role.
       const article = /^[aeiou]/i.test(role) ? 'an' : 'a'
       // From carries the company name, and a reply reaches the person who
       // sent the invite rather than the shared mailbox.
       const inviterEmail = String(userData.user.email || '').trim()
       const text = [
-        `You've been invited to join ${orgName} on FieldHorse as ${article} ${role}.`,
+        `You've been invited to join ${orgName} on Fieldhorse as ${article} ${role}.`,
         '',
         `Accept the invite: ${acceptUrl}`,
         '',
@@ -152,13 +152,13 @@ export default async (request) => {
       ].join('\n')
       const html = `
         <div style="font-family:system-ui,-apple-system,sans-serif;max-width:520px;padding:24px;color:#141414">
-          <p style="font-size:14px;color:#5C5C5C;letter-spacing:0;margin:0 0 8px">FieldHorse</p>
+          <p style="font-size:14px;color:#5C5C5C;letter-spacing:0;margin:0 0 8px">Fieldhorse</p>
           <h1 style="font-size:24px;margin:0 0 16px">Join ${safeOrgName}</h1>
           <p style="font-size:16px;line-height:1.5;margin:0 0 24px">
             You've been invited to join <strong>${safeOrgName}</strong> as ${article} <strong>${role}</strong>.
           </p>
           <p style="margin:0 0 24px">
-            <a href="${acceptUrl}" style="display:inline-block;padding:12px 24px;background:#C9963A;color:#141414;text-decoration:none;font-weight:700;border-radius:10px">Accept invite →</a>
+            <a href="${acceptUrl}" style="display:inline-block;padding:12px 24px;background:#C9963A;color:#141414;text-decoration:none;font-weight:700;border-radius:10px">Accept invite</a>
           </p>
           <p style="font-size:12px;color:#5C5C5C;margin:0">This link expires in 14 days.</p>
           <p style="font-size:12px;color:#5C5C5C;margin:24px 0 0;word-break:break-all">${acceptUrl}</p>
@@ -168,7 +168,7 @@ export default async (request) => {
       const res = await sendViaResend({
         apiKey: RESEND_API_KEY,
         payload: {
-          from: formatFromHeader(orgRow?.name, SEND_EMAIL_FROM, 'FieldHorse'),
+          from: formatFromHeader(orgRow?.name, SEND_EMAIL_FROM, 'Fieldhorse'),
           to: [email],
           subject,
           text,

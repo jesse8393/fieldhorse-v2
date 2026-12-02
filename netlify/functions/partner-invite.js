@@ -11,7 +11,7 @@
 //   3. If send_email=true AND email env is configured, send the invite
 //      via Resend with the contractor's company display name + Reply-To
 //      set to the contractor's company/profile email. Phase 1 sender
-//      domain is FieldHorse's verified domain (notifications@fieldhorse.io);
+//      domain is Fieldhorse's verified domain (notifications@fieldhorse.io);
 //      tenant-custom domains are deferred to Phase 2.
 //   4. Return the invite URL so the client can fall back to copy/share
 //      whether or not the email send was attempted.
@@ -23,7 +23,7 @@
 // Env vars optional (enable direct email send):
 //   RESEND_API_KEY              — required if send_email=true is honored
 //   SEND_EMAIL_FROM             — required, e.g. notifications@fieldhorse.io
-//   SEND_EMAIL_FROM_NAME        — optional, default 'FieldHorse'
+//   SEND_EMAIL_FROM_NAME        — optional, default 'Fieldhorse'
 
 import { createClient } from '@supabase/supabase-js'
 import { supabaseServiceConfig } from './lib/serviceConfig.js'
@@ -270,7 +270,7 @@ const INVITE_NOT_SENT = 'The invite email did not go out. Copy the invite link a
 async function sendInviteEmail({ request, supabase, ownerUserId, senderUserId, jobId, recipientEmail, inviteUrl, jobName, partnerName, partnerRole }) {
   const RESEND_API_KEY = process.env.RESEND_API_KEY
   const SEND_EMAIL_FROM = process.env.SEND_EMAIL_FROM
-  const SEND_EMAIL_FROM_NAME = process.env.SEND_EMAIL_FROM_NAME || 'FieldHorse'
+  const SEND_EMAIL_FROM_NAME = process.env.SEND_EMAIL_FROM_NAME || 'Fieldhorse'
 
   if (!RESEND_API_KEY || !SEND_EMAIL_FROM) {
     return { sent: false, sender_not_configured: true }
@@ -278,7 +278,7 @@ async function sendInviteEmail({ request, supabase, ownerUserId, senderUserId, j
 
   // Pull contractor branding so the From line and Reply-To carry the
   // owner's identity even though the verified sending domain is
-  // FieldHorse's (Phase-1 sender policy).
+  // Fieldhorse's (Phase-1 sender policy).
   let profile = null
   try {
     const { data } = await supabase
@@ -292,7 +292,7 @@ async function sendInviteEmail({ request, supabase, ownerUserId, senderUserId, j
   const companyName = (profile?.company_name || profile?.full_name || '').trim()
   const replyTo = (profile?.company_email || '').trim()
   // White-label sender policy: the From name is the contractor's brand,
-  // never "Contractor via FieldHorse". Falls back to the platform default
+  // never "Contractor via Fieldhorse". Falls back to the platform default
   // only when the contractor hasn't filled in their company name yet.
   const fromName = companyName || SEND_EMAIL_FROM_NAME
   const fromHeader = formatFromHeader(fromName, SEND_EMAIL_FROM)
