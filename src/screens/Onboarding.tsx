@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useCallback, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, CircleAlert } from 'lucide-react'
@@ -27,6 +27,28 @@ const NAME_MISSING = 'Add your company name'
 const NAME_SHORT = 'Add your company name, at least 2 letters'
 const TRADES_MISSING = 'Pick what you do'
 
+// Whether the bar of Start buttons is pinned to the bottom of the screen
+// with the form running under it. The bar sits 1 px past the bottom when
+// it sticks (bottom: -1px), so it is then not wholly on screen. Only a
+// pinned bar paints its onyx fill and the fade above it: in its place
+// below the form it draws nothing, so no box shows on the grain and no
+// fade lies over the trade message (first-impression-12, a11y-6).
+function usePinned() {
+  const [pinned, setPinned] = useState(false)
+  const observer = useRef<IntersectionObserver | null>(null)
+  const ref = useCallback((bar: HTMLDivElement | null) => {
+    observer.current?.disconnect()
+    observer.current = null
+    if (!bar || typeof IntersectionObserver === 'undefined') return
+    observer.current = new IntersectionObserver(([entry]) => {
+      const screen = entry.rootBounds
+      setPinned(entry.intersectionRatio < 1 && Boolean(screen) && entry.boundingClientRect.bottom > screen!.bottom)
+    }, { threshold: [1] })
+    observer.current.observe(bar)
+  }, [])
+  return [pinned, ref] as const
+}
+
 export default function Onboarding() {
   const { user, signOut } = useAuth()
   const { loading, isOnboarded, upsertProfile } = useProfile()
@@ -38,6 +60,7 @@ export default function Onboarding() {
   const seededOrgRef = useRef<string | null>(null)
   const nameRef = useRef<HTMLInputElement>(null)
   const firstTradeRef = useRef<HTMLButtonElement>(null)
+  const [pinned, ctaRef] = usePinned()
 
   // Onboarding is for fresh signups. Never read from an existing profile :
   // those values belong to a different session/user and leak if prefilled.
@@ -269,7 +292,7 @@ export default function Onboarding() {
 
         {error && <p className="fha-alert" role="alert">{error}</p>}
 
-        <div className="fho-cta">
+        <div ref={ctaRef} className={pinned ? 'fho-cta is-pinned' : 'fho-cta'}>
           <Button type="submit" variant="primary" size="lg" block data-fha-primary disabled={busy}>
             {busy ? 'Setting up your workspace' : 'Start with sample data'}
           </Button>

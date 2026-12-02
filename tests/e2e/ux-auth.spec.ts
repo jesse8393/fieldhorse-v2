@@ -730,6 +730,18 @@ test.describe('first-impression-12 and nav-copy-m2: onboarding is short and in p
     await expect(page.getByText('Pick what you do', { exact: true })).toBeInViewport()
   })
 
+  for (const size of [{ width: 1440, height: 900 }, { width: 820, height: 1180 }]) {
+    test(`at ${size.width} by ${size.height}, where the form fits, no box shows behind the two buttons`, async ({ context, page }) => {
+      await signIn(context, { tables: NEW_OWNER, mode: 'night' })
+      await page.setViewportSize(size)
+      await page.goto('/onboarding')
+      const bar = page.locator('.fho-cta')
+      await expect(bar).toBeVisible()
+      await expect.poll(() => bar.evaluate((el) => ({ fill: getComputedStyle(el).backgroundColor, fade: getComputedStyle(el, '::before').content })))
+        .toEqual({ fill: 'rgba(0, 0, 0, 0)', fade: 'none' })
+    })
+  }
+
   test('the trades include a general choice, and the words are plain', async ({ context, page }) => {
     await signIn(context, { tables: NEW_OWNER })
     await page.setViewportSize({ width: 390, height: 844 })
@@ -796,6 +808,27 @@ test.describe('a11y-6: the onboarding Start buttons are never dead', () => {
       expect(seen, JSON.stringify(seen)).toMatchObject({ inView: true, onTop: true, underBar: false })
     })
   }
+
+  test('the pinned buttons draw their fade only over what scrolls under them, never over the trade message', async ({ context, page }) => {
+    await signIn(context, { tables: NEW_OWNER })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/onboarding')
+    await page.getByLabel('Company name', { exact: true }).fill('Oak and Stone Builders')
+    await page.getByRole('button', { name: 'Start with my own data', exact: true }).click()
+    await expect(page.getByText('Pick what you do', { exact: true })).toBeVisible()
+    const bar = page.locator('.fho-cta')
+    const paint = () => bar.evaluate((el) => ({ fill: getComputedStyle(el).backgroundColor, fade: getComputedStyle(el, '::before').content }))
+    // Pinned over the chips at the top of the page: an onyx fill and the fade.
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect.poll(paint).toEqual({ fill: 'rgb(20, 20, 20)', fade: '""' })
+    // Scrolled to the end, the bar is in its place below the form: neither.
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await expect.poll(paint).toEqual({ fill: 'rgba(0, 0, 0, 0)', fade: 'none' })
+    for (const text of ['Pick what you do', 'Shows on your quotes, invoices and visit reminders.']) {
+      const gap = await page.getByText(text, { exact: true }).evaluate((el) => document.querySelector('.fho-cta')!.getBoundingClientRect().top - el.getBoundingClientRect().bottom)
+      expect(gap, text).toBeGreaterThanOrEqual(16)
+    }
+  })
 })
 
 test.describe('a11y-3: the onboarding field edges hold 3 to 1', () => {

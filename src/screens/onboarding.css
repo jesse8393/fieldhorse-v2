@@ -64,21 +64,27 @@
 }
 
 /* The two ways to start stay on the screen: pinned to the bottom while
-   the form runs past it, in place once it fits. The bar is onyx, so the
-   form scrolls under it, not through it, and fades in above it instead
-   of ending on a hard line. */
+   the form runs past it, in place once it fits. Pinned (is-pinned, set by
+   Onboarding), the bar is onyx, so the form scrolls under it, not
+   through it, and fades in above it instead of ending on a hard line. In
+   its place it is clear, with no fade, so nothing lies over the form and
+   no box shows on the grain. It sticks 1 px past the bottom so Onboarding
+   can tell when it is pinned. */
 .fho-cta {
   position: sticky;
-  bottom: 0;
+  bottom: -1px;
   z-index: 1;
   display: grid;
   gap: 12px;
   margin: 0 -8px;
-  padding: 4px 8px calc(12px + env(safe-area-inset-bottom));
+  padding: 4px 8px calc(13px + env(safe-area-inset-bottom));
+}
+
+.fho-cta.is-pinned {
   background: var(--fh-onyx);
 }
 
-.fho-cta::before {
+.fho-cta.is-pinned::before {
   content: '';
   position: absolute;
   right: 0;
