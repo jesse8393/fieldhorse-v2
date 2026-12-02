@@ -280,6 +280,48 @@ test.describe('a deal that became a job is one job (flows-sales-8)', () => {
     await expect(page.locator('main').getByText('Shed slab', { exact: true })).toHaveCount(1)
   })
 
+  // Review 1: the Leads count rests on the quotes as well as the leads,
+  // but it showed as soon as the leads were in, so on a slow signal the
+  // won deal was counted as an open lead first, and a failed quotes read
+  // left it counted for good.
+  test('while the quotes are still coming, the Leads count waits instead of counting the deal', async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    await signInKeepingWrites(context, WON)
+    await page.route(/\/rest\/v1\/fh_quotes\?/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 2500))
+      await route.fallback()
+    })
+    // Every value the Leads count and its rows show, from the first paint.
+    await page.addInitScript(() => {
+      const seen: string[] = []
+      ;(window as unknown as { __leads: string[] }).__leads = seen
+      new MutationObserver(() => {
+        for (const tab of document.querySelectorAll('[role="tab"]')) {
+          if (!/^\s*Leads/.test(tab.textContent ?? '')) continue
+          const shown = tab.querySelector('.fhjl-tab__count')?.textContent ?? ''
+          if (seen[seen.length - 1] !== shown) seen.push(shown)
+        }
+      }).observe(document, { subtree: true, childList: true, characterData: true })
+    })
+    await open(page, '/jobs')
+    const count = (name: RegExp) => page.getByRole('tab', { name }).locator('.fhjl-tab__count')
+    await expect(count(/^Quotes/)).toHaveText('0', { timeout: 30_000 })
+    await expect(count(/^Leads/)).toHaveText('0')
+    expect(await page.evaluate(() => (window as unknown as { __leads: string[] }).__leads)).not.toContain('1')
+  })
+
+  test('when the quotes cannot be read, the Leads count says it is unknown', async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    await signInKeepingWrites(context, WON)
+    await page.route(/\/rest\/v1\/fh_quotes\?/, (route) => route.request().method() === 'GET'
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 'XX000', message: 'internal server error', details: null, hint: null }) })
+      : route.fallback())
+    await open(page, '/jobs')
+    await expect(page.getByRole('tab', { name: 'Quotes, count unavailable' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('tab', { name: 'Leads, count unavailable' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: /^Leads/ }).locator('.fhjl-tab__count')).toHaveCount(0)
+  })
+
   test('the Leads list no longer lists it as open', async ({ context, page }) => {
     await page.setViewportSize(PHONE)
     await signInKeepingWrites(context, WON)

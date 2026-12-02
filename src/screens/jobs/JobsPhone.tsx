@@ -157,20 +157,20 @@ export default function JobsPhone({
   // not present a stale or partial badge as the current inventory total.
   const countFailed: Record<JobsTab, boolean> = {
     all: Boolean(loadError) || leadsFailed || quotesFailed,
-    leads: leadsFailed,
+    leads: leadsFailed || quotesFailed,
     quotes: quotesFailed,
     jobs: Boolean(loadError),
     done: Boolean(loadError),
   }
   const countPending: Record<JobsTab, boolean> = {
     all: loading || salesPending,
-    leads: !fieldView && leadsQuery.isPending,
+    leads: !fieldView && (leadsQuery.isPending || quotesQuery.isPending),
     quotes: !fieldView && quotesQuery.isPending,
     jobs: loading,
     done: loading,
   }
   const salesError = (tab === 'all' && (leadsFailed || quotesFailed)) ||
-    (tab === 'leads' && leadsFailed) || (tab === 'quotes' && quotesFailed)
+    (tab === 'leads' && (leadsFailed || quotesFailed)) || (tab === 'quotes' && quotesFailed)
   const retrySales = () => {
     if (fieldView) return
     if (leadsFailed) void leadsQuery.refetch()
@@ -238,7 +238,7 @@ export default function JobsPhone({
   const filterTitle = showMoney ? 'Filter and sort' : 'Filter'
   const query = search.trim()
   const hasRows = view.groups.length > 0
-  const tabLoading = !fieldView && ((tab === 'all' && salesPending) || (tab === 'leads' && leadsQuery.isPending) || (tab === 'quotes' && quotesQuery.isPending))
+  const tabLoading = !fieldView && ((tab === 'all' && salesPending) || (tab === 'leads' && (leadsQuery.isPending || quotesQuery.isPending)) || (tab === 'quotes' && quotesQuery.isPending))
 
   let body: ReactNode
   // All mixes jobs with leads and quotes, which land later (they wait on
