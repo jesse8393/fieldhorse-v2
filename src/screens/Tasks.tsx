@@ -356,9 +356,13 @@ export default function Tasks() {
                 onClick={() => { deleteTap.disarm(); setOpenId(isOpen ? null : task.id); setOpenBucket(isOpen ? null : bucketFor(task.due_at)) }}>
                 <span>
                   <strong className="fh-task-row__title">{task.text}</strong>
+                  {/* Who, when, then the job: the job's name gives way first,
+                      then the person's, and when it is due always shows. */}
                   <small className="fh-task-row__meta">
-                    {who} · <span className={bucketFor(task.due_at) === 'overdue' ? 'is-overdue' : undefined}>{dueWords(task.due_at)}</span>
-                    {' · '}{jobNames[task.job_id] || 'Job'}
+                    <span className="fh-task-row__who">{who}</span>
+                    <span className="fh-task-row__sep"> · </span>
+                    <span className={`fh-task-row__due${bucketFor(task.due_at) === 'overdue' ? ' is-overdue' : ''}`}>{dueWords(task.due_at)}</span>
+                    <span className="fh-task-row__where"> · {jobNames[task.job_id] || 'Job'}</span>
                   </small>
                 </span>
                 <ChevronDown size={18} aria-hidden="true" />

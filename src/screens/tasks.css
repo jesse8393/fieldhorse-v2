@@ -20,7 +20,11 @@
 .fh-task-row .fh-task-row__open { min-width: 0; }
 .fh-task-row__open > span { min-width: 0; }
 .fh-task-row__title { overflow-wrap: anywhere; }
-.fh-task-row__meta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* One line. When it is due never shortens. The person's name takes the
+   room it needs first and the job's name gets what is left, so the job
+   gives way first and a long name shortens only once the job is gone. */
+.fh-task-row .fh-task-row__meta { display: grid; grid-template-columns: minmax(0, max-content) max-content max-content minmax(0, 1fr); min-width: 0; white-space: pre; }
+.fh-task-row__meta > :is(.fh-task-row__who, .fh-task-row__where) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .fh-task-row__meta .is-overdue { color: var(--fh-danger-ink); }
 .fh-task-row__open > svg { transition: transform .15s ease; }
 .fh-task-row.is-open .fh-task-row__open > svg { transform: rotate(180deg); }

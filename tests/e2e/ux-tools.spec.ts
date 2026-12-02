@@ -558,10 +558,10 @@ const TEAM = [
 ]
 
 type Write = { method: string; url: string; body: Record<string, unknown> | null }
-async function tasksScreen(context: BrowserContext, page: Page, viewport: { width: number; height: number }) {
+async function tasksScreen(context: BrowserContext, page: Page, viewport: { width: number; height: number }, team = TEAM) {
   await signIn(context, { tables: { fh_job_todos: threeTasks() } })
   // After signIn: the mock's own /api route answers {} unless a later one wins.
-  await context.route('**/api/org-members-list', (route) => route.fulfill({ json: { ok: true, org_id: 'org-1', members: TEAM, invites: [] } }))
+  await context.route('**/api/org-members-list', (route) => route.fulfill({ json: { ok: true, org_id: 'org-1', members: team, invites: [] } }))
   const writes: Write[] = []
   page.on('request', (request) => {
     if (!request.url().includes('/rest/v1/fh_job_todos') || request.method() === 'GET') return
@@ -640,6 +640,37 @@ test.describe('A task is a checkbox row (craft-phone-11)', () => {
     await expect.poll(() => writes.filter((w) => w.method === 'DELETE').length).toBe(1)
     await expect(page.getByText('Task deleted', { exact: true })).toBeVisible()
     await expect(page.locator('.fh-task-row')).toHaveCount(2)
+  })
+
+  // Review of craft-phone-11: the one quiet line cut from its end, so a
+  // long name hid when the task is due. The job's name gives way first.
+  test('at 320 px a long name never hides when the task is due', async ({ context, page }) => {
+    await tasksScreen(context, page, { width: 320, height: 700 }, [TEAM[0], { ...TEAM[1], name: 'Alexandra Montgomery-Vasquez' }])
+    const lines = await page.locator('.fh-task-row__meta').evaluateAll((metas) => metas.map((meta) => {
+      const box = meta.getBoundingClientRect()
+      // Where some words of the line are drawn, from its text.
+      const drawn = (pattern: RegExp) => {
+        const walk = document.createTreeWalker(meta, NodeFilter.SHOW_TEXT)
+        for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+          const hit = pattern.exec(node.textContent || '')
+          if (!hit) continue
+          const range = document.createRange()
+          range.setStart(node, hit.index)
+          range.setEnd(node, hit.index + hit[0].length)
+          return range.getBoundingClientRect()
+        }
+        return null
+      }
+      const due = drawn(/\d+ days? overdue|Due [A-Za-z0-9 ]+|No due date/)
+      const who = drawn(/^(You|Unassigned|Ale)/)
+      return {
+        text: meta.textContent,
+        dueWhole: !!due && due.left >= box.left - 0.5 && due.right <= box.right + 0.5,
+        whoShown: !!who && who.right <= box.right + 0.5
+      }
+    }))
+    expect(lines.some((l) => l.text?.startsWith('Alexandra Montgomery-Vasquez'))).toBe(true)
+    for (const line of lines) expect(line, line.text ?? '').toMatchObject({ dueWhole: true, whoShown: true })
   })
 
   test('a date picked on a phone saves when the task closes', async ({ context, page }) => {
