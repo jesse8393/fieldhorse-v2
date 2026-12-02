@@ -23,7 +23,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
-  Bell, Calendar, Clock, MapPin, PlayCircle, Search, Square,
+  Bell, Clock, PlayCircle, Search, Square,
   ListChecks, AlertTriangle, ChevronRight,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext.tsx'
@@ -43,18 +43,10 @@ import { SkeletonRows } from '../components/fh'
 import { eventAssignees } from '../lib/scheduleAllocation.ts'
 import { keepFocusOnRetry } from '../lib/retryFocus.ts'
 import { timeOfDay } from '../lib/dates.ts'
+import { CREW_SCHEDULE_COLUMNS, crewVisit, visitIsOver, type CrewScheduleRow } from '../lib/crewHome.ts'
+import { SectionHead, Visit, WeekLink, deviceMaps } from './today/todayParts.tsx'
 
-type ScheduleRow = {
-  id: string
-  user_id?: string
-  assigned_to?: string | null
-  assigned_user_ids?: string[] | null
-  title: string | null
-  start_at: string | null
-  end_at: string | null
-  description: string | null
-  contact_id: string | null
-}
+type ScheduleRow = CrewScheduleRow
 
 type TodoRow = {
   id: string
@@ -90,7 +82,7 @@ function fmtMinutes(min: number): string {
 export default function Crew() {
   const navigate = useNavigate()
   const { user, session } = useAuth()
-  const { orgId, orgName, role, canApproveTimesheets, loading: memLoading } = useMembership()
+  const { orgId, orgName, canApproveTimesheets, loading: memLoading } = useMembership()
 
   // The active punch is undefined until a read of it works, and it takes
   // every read of it that works, so a running shift shows even when another
@@ -148,7 +140,8 @@ export default function Crew() {
       listMyRecentPunches(user.id, 10, { throwOnError: true }),
       supabase
         .from('fh_schedule')
-        .select('*')
+        // The job comes with each visit, for its customer and address.
+        .select(CREW_SCHEDULE_COLUMNS)
         .eq(orgId ? 'org_id' : 'user_id', orgId || user.id)
         .gte('start_at', start.toISOString())
         .lt('start_at', end.toISOString())
@@ -209,6 +202,8 @@ export default function Crew() {
     keepFocusOnRetry(clockCardRef.current)
     void load()
   }
+  // Navigate opens Apple Maps on an iPhone or iPad, Google Maps elsewhere.
+  const maps = deviceMaps()
   // A metric shows its number only once its reads are in: a skeleton while
   // they are out, and nothing at all after a read that failed.
   const metric = (ready: boolean, value: () => ReactNode, label: string) =>
@@ -318,7 +313,7 @@ export default function Crew() {
   const clockOutButton = (
     <button
       type="button"
-      className="fh-build-primary-btn"
+      className="fh-build-primary-btn fh-crew-clock-btn"
       onClick={doClockOut}
       disabled={punching}
       style={{ background: 'var(--v3-danger-bright)', color: '#F2EDE4' }}
@@ -415,7 +410,7 @@ export default function Crew() {
                   </>
                 ) : (
                   <div style={{ marginTop: 12 }}>
-                    <button type="button" className="fh-build-primary-btn" disabled>
+                    <button type="button" className="fh-build-primary-btn fh-crew-clock-btn" disabled>
                       <PlayCircle size={13} /> Clock in
                     </button>
                   </div>
@@ -427,11 +422,11 @@ export default function Crew() {
                 <p style={{ fontSize: 16, fontWeight: 700, margin: '8px 0 4px' }}>
                   <LoadingValue label="Loading your clock" width={160} height={16} />
                 </p>
-                <div style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  <button type="button" className="fh-build-primary-btn" disabled>
+                <div className="fh-crew-clock-row">
+                  <button type="button" className="fh-build-primary-btn fh-crew-clock-btn" disabled>
                     <PlayCircle size={13} /> Clock in
                   </button>
-                  <button type="button" className="fh-build-secondary-btn" disabled>
+                  <button type="button" className="fh-build-secondary-btn fh-crew-clock-btn" disabled>
                     <Square size={13} /> Clock out
                   </button>
                 </div>
@@ -472,7 +467,7 @@ export default function Crew() {
                   {activePunch ? clockOutButton : (
                     <button
                       type="button"
-                      className="fh-build-primary-btn"
+                      className="fh-build-primary-btn fh-crew-clock-btn"
                       onClick={doClockIn}
                       disabled={punching}
                     >
@@ -483,74 +478,37 @@ export default function Crew() {
               </>
             )}
           </div>
-
-          <div className="fh-build-mini-grid">
-            <MiniMetric label="Today on the clock" value={metric(listsLoaded && punchKnown, () => fmtMinutes(todayMs), 'Loading your time today')} accent />
-            <MiniMetric label="Today's events" value={metric(listsLoaded, () => String(schedule?.length ?? 0), "Loading today's events")} />
-            <MiniMetric label="Open tasks" value={metric(listsLoaded, () => String(tasks?.length ?? 0), 'Loading your open tasks')} tone={tasks && tasks.length > 0 ? 'warn' : undefined} />
-            <MiniMetric label="Your role" value={checking ? <LoadingValue label="Loading your role" width={56} height={20} /> : role || '\u2003'} />
-          </div>
         </section>
 
         <section className="fh-build-content-grid fh-build-content-grid--schedule">
           <div className="fh-build-detail-main">
-            {/* Today's schedule */}
-            <section className="fh-build-card" aria-label="Today's schedule">
-              <header className="fh-build-card-head">
-                <div className="fh-build-eyebrow">
-                  <Calendar size={11} style={{ display: 'inline', marginRight: 6, verticalAlign: '-1px' }} />
-                  Today's schedule
-                </div>
-                <button
-                  type="button"
-                  onClick={() => navigate('/schedule')}
-                  style={{ background: 'transparent', border: 'none', color: 'var(--v3-primary-text)', cursor: 'pointer', fontSize: 12, fontWeight: 700, letterSpacing: 0 }}
-                >
-                  View all →
-                </button>
-              </header>
+            {/* Today's visits lead the page, each with its customer, what
+                happens there, its address and Navigate, drawn as the owner's
+                Today draws them (flows-ops-6). */}
+            <section className="fh-crew-day" aria-labelledby="fh-crew-day-title">
+              <SectionHead id="fh-crew-day-title" title="Today's schedule" end={<WeekLink />} link />
               {schedule === null ? (
-                <div className="fh-build-table__empty">{failed ? "Couldn't load today's schedule." : 'Loading…'}</div>
+                failed
+                  ? <div className="fh-build-table__empty">Couldn't load today's schedule.</div>
+                  : <SkeletonRows rows={2} label="Loading today's schedule" />
               ) : schedule.length === 0 ? (
                 <div className="fh-build-table__empty">Nothing on the books today.</div>
               ) : (
-                <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>
-                  {schedule.map((ev) => (
-                    <li
-                      key={ev.id}
-                      className="fh-crew-visit"
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: '120px minmax(0,1fr) auto',
-                        gap: 16,
-                        padding: '12px 24px',
-                        borderTop: '1px solid var(--v3-glass-tint-2)',
-                        alignItems: 'center',
-                      }}
-                    >
-                      <span style={{ color: 'var(--v3-primary-text)', fontSize: 12, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                        <Clock size={11} style={{ display: 'inline', marginRight: 6, verticalAlign: '-1px' }} />
-                        {fmtTime(ev.start_at)}{ev.end_at ? ` to ${fmtTime(ev.end_at)}` : ''}
-                      </span>
-                      <strong style={{ color: 'var(--v3-text)', fontSize: 14, fontWeight: 700 }}>
-                        {ev.title || 'Untitled event'}
-                      </strong>
-                      {ev.contact_id ? (
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/jobs/${ev.contact_id}`)}
-                          style={{ background: 'transparent', border: 'none', color: 'var(--v3-text-muted)', cursor: 'pointer', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                        >
-                          <MapPin size={11} /> Job <ChevronRight size={11} />
-                        </button>
-                      ) : (
-                        <span style={{ color: 'var(--v3-text-faint)', fontSize: 12 }}>{' '}</span>
-                      )}
-                    </li>
-                  ))}
+                <ul className="fht-list">
+                  {schedule.map((ev) => {
+                    const visit = crewVisit(ev)
+                    return <Visit key={ev.id} item={visit} variant="day" over={visitIsOver(visit, Date.now())} maps={maps} />
+                  })}
                 </ul>
               )}
             </section>
+
+            {/* The counters come after the day. */}
+            <div className="fh-build-mini-grid fh-crew-counters">
+              <MiniMetric label="Today on the clock" value={metric(listsLoaded && punchKnown, () => fmtMinutes(todayMs), 'Loading your time today')} accent />
+              <MiniMetric label="Today's events" value={metric(listsLoaded, () => String(schedule?.length ?? 0), "Loading today's events")} />
+              <MiniMetric label="Open tasks" value={metric(listsLoaded, () => String(tasks?.length ?? 0), 'Loading your open tasks')} tone={tasks && tasks.length > 0 ? 'warn' : undefined} />
+            </div>
 
             {/* Recent punches */}
             <section className="fh-build-card" aria-label="Recent shifts">
@@ -685,7 +643,6 @@ function MiniMetric({ label, value, accent, tone }: { label: string; value: Reac
     <div className="fh-build-mini">
       <strong style={{
         color: tone === 'bad' ? 'var(--v3-danger-text)' : tone === 'warn' ? 'var(--v3-primary-text)' : accent ? 'var(--v3-primary-text)' : undefined,
-        textTransform: label === 'Your role' ? 'capitalize' : undefined,
       }}>
         {value}
       </strong>

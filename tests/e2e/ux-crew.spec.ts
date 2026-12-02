@@ -631,3 +631,70 @@ test.describe('first-impression-m4: Create invite says whether the email went ou
     })
   }
 })
+
+// ---- Crew home and the clock (part 2 of the crew lane) ---------------------
+
+// Tuesday 1 December 2026 in Central time: an hour and minute of that day.
+const crewDay = (hour: number, minute = 0) => new Date(Date.UTC(2026, 11, 1, hour + 6, minute)).toISOString()
+const CREW_JOBS = [
+  { id: 'c-avery', stage: 'job', name: 'Marisol Avery', job_title: 'Driveway tear out and repour', address: '1408 Willow Bend Dr, Broken Arrow, OK', amount: 18450, user_id: 'owner-1', client_id: null },
+  { id: 'c-oak', stage: 'job', name: 'Oak Hollow Community Church', job_title: 'Parking lot patch and curb repair', address: '3300 S Memorial Dr, Tulsa, OK', amount: 46200, user_id: 'owner-1', client_id: null },
+]
+const embedJob = (id: string) => {
+  const job = CREW_JOBS.find((j) => j.id === id)!
+  return { name: job.name, stage: job.stage, address: job.address, job_title: job.job_title }
+}
+const MORNING_VISIT = { id: 's-am', user_id: 'owner-1', contact_id: 'c-avery', title: 'Pour driveway, crew A', description: null, start_at: crewDay(7), end_at: crewDay(11, 30), assigned_user_ids: ['qa-user-1'], fh_contacts: embedJob('c-avery') }
+const AFTERNOON_VISIT = { id: 's-pm', user_id: 'owner-1', contact_id: 'c-oak', title: 'Walk the lot with the facilities team', description: null, start_at: crewDay(16, 30), end_at: crewDay(17, 15), assigned_user_ids: ['qa-user-1'], fh_contacts: embedJob('c-oak') }
+const CREW_TABLES = {
+  fh_contacts: CREW_JOBS,
+  fh_schedule: [MORNING_VISIT, AFTERNOON_VISIT],
+  fh_time_punches: [],
+  fh_job_todos: [{ id: 't-forms', user_id: 'qa-user-1', job_id: 'c-avery', text: 'Photograph the forms before the pour', done: false, due_at: crewDay(17) }],
+}
+const AVERY_ADDRESS = '1408 Willow Bend Dr, Broken Arrow, OK'
+
+async function openCrewHome(context: BrowserContext, page: Page, at: string, tables: Record<string, object[]> = CREW_TABLES) {
+  await page.clock.setFixedTime(new Date(at))
+  await signIn(context, { role: 'crew', tables })
+  await page.goto('/crew')
+  await expect(page.getByRole('button', { name: /^Clock (in|out)$/ }).first()).toBeEnabled({ timeout: 30_000 })
+}
+
+// flows-ops-6: the crew home opened on a job select, a small Clock in and
+// four counters; today's visits started under the dock and named no
+// customer, no address and no way to get directions.
+test.describe("flows-ops-6: the crew home leads with today's visits", () => {
+  test('the first visit, its customer, address and Navigate are on the first screen', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'the phone layout')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await openCrewHome(context, page, crewDay(6, 30))
+
+    const visits = page.getByRole('region', { name: "Today's schedule" })
+    await expect(visits.getByText('Marisol Avery', { exact: true })).toBeVisible()
+    await expect(visits.getByText('Oak Hollow Community Church', { exact: true })).toBeVisible()
+    const address = visits.getByText(AVERY_ADDRESS, { exact: true })
+    const navigate = visits.getByRole('link', { name: `Navigate to ${AVERY_ADDRESS}` })
+    await expect(navigate).toHaveAttribute('href', /maps.*1408/)
+
+    const dockTop = (await page.locator('.fhs-dock').boundingBox())!.y
+    for (const [what, box] of [['address', await address.boundingBox()], ['Navigate', await navigate.boundingBox()]] as const) {
+      expect(box, what).not.toBeNull()
+      expect(box!.y, `${what} starts on screen`).toBeGreaterThanOrEqual(0)
+      expect(box!.y + box!.height, `${what} is above the dock without scrolling`).toBeLessThanOrEqual(dockTop)
+    }
+    expect((await navigate.boundingBox())!.height, 'Navigate is tall enough to tap').toBeGreaterThanOrEqual(44)
+
+    // One big clock control a gloved thumb can hit, as wide as the column.
+    const clockIn = page.getByRole('button', { name: 'Clock in', exact: true })
+    const clock = (await clockIn.boundingBox())!
+    expect(clock.height).toBeGreaterThanOrEqual(56)
+    expect(clock.width).toBeGreaterThanOrEqual(390 - 2 * 24)
+
+    // The counters come after the day, and "Your role" is gone.
+    const counter = page.locator('.fh-build-mini').filter({ hasText: 'Today on the clock' })
+    expect((await counter.boundingBox())!.y).toBeGreaterThan((await address.boundingBox())!.y)
+    await expect(page.locator('.fh-build-mini').filter({ hasText: 'Your role' })).toHaveCount(0)
+    await nothingRunsOffTheSide(page, 'crew home')
+  })
+})
