@@ -159,6 +159,60 @@ test('Enter on a desktop keyboard still saves the form', async ({ context, page,
   await expect.poll(() => sent).toEqual(['POST fh_subs'])
 })
 
+// Review of forms-1: on a desk keyboard Enter in the client field still
+// saved a half typed name as a new client, and a draft quote or a lead,
+// while a match was showing under it. Enter there picks the one match, or
+// marks the first of several, as it does on a phone; only a form with no
+// match showing saves from Enter.
+test('Enter on a desktop keyboard in the client field picks the match showing instead of saving the typed name', async ({ context, page, isMobile }) => {
+  test.skip(isMobile, 'Desktop keyboard')
+  await signIn(context)
+  const sent = writes(page)
+  await open(page, '/quotes/new', 'New quote')
+  const client = page.getByRole('combobox', { name: 'Client', exact: true })
+  await client.fill('Je')
+  await expect(page.getByRole('option', { name: /Jeff Roy/ })).toBeVisible()
+  await client.press('Enter')
+  await expect(page.getByText('Saves to Jeff Roy.')).toBeVisible()
+  await expect(page.getByLabel('Title', { exact: true })).toBeFocused()
+  await page.waitForTimeout(400)
+  await expect(page).toHaveURL(/\/quotes\/new$/)
+  expect(sent).toEqual([])
+
+  await open(page, '/leads/new', 'New lead')
+  const name = page.getByRole('combobox', { name: 'Name', exact: true })
+  await name.fill('Je')
+  await expect(page.getByRole('option', { name: /Jeff Roy/ })).toBeVisible()
+  await name.press('Enter')
+  await expect(name).toHaveValue('Jeff Roy')
+  await page.waitForTimeout(400)
+  await expect(page).toHaveURL(/\/leads\/new$/)
+  expect(sent).toEqual([])
+})
+
+test('Enter on a desktop keyboard with several matches marks the first, and the next Enter picks it', async ({ context, page, isMobile }) => {
+  test.skip(isMobile, 'Desktop keyboard')
+  await signIn(context, { tables: { fh_clients: [
+    { id: 'cl-1', name: 'Jordan Taylor', phone: '555-0101', address: '10 North Street', user_id: 'qa-user-1', org_id: 'org-1' },
+    { id: 'cl-2', name: 'Jordan Reed', phone: '555-0102', address: '20 South Street', user_id: 'qa-user-1', org_id: 'org-1' }
+  ] } })
+  const sent = writes(page)
+  await open(page, '/jobs/new', 'New job')
+  const client = page.getByRole('combobox', { name: 'Client', exact: true })
+  await client.fill('Jordan')
+  const matches = page.getByRole('listbox', { name: 'Matching clients' }).getByRole('option')
+  await expect(matches).toHaveCount(2)
+  await client.press('Enter')
+  await expect(matches.first()).toHaveAttribute('aria-selected', 'true')
+  await expect(client).toBeFocused()
+  await client.press('Enter')
+  await expect(page.getByText('Saves to Jordan Taylor.')).toBeVisible()
+  await expect(page.getByLabel('Address', { exact: true })).toHaveValue('10 North Street')
+  await page.waitForTimeout(400)
+  await expect(page).toHaveURL(/\/jobs\/new$/)
+  expect(sent).toEqual([])
+})
+
 // forms-2 and craft-wide-1: on a desktop and an iPad the create forms shrank
 // to the width of their longest word (230 px fields on New lead) and every
 // form had its own width. They are one 640 px column now, on every screen.
