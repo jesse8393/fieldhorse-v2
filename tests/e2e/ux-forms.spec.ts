@@ -1326,6 +1326,36 @@ test.describe('the client field', () => {
     else await field.click()
   }
 
+  // Review of forms-18: at 320 px a row's phone number broke across two
+  // lines, (615) on one and 555-0110 on the next.
+  test('a phone number in the list stays on one line at 320 px', async ({ context, page, isMobile }) => {
+    const long = { fh_clients: recentTables.fh_clients.map((row) => ({ ...row, company_name: 'Cumberland Valley Paving', address: `${row.address}, Franklin` })) }
+    await signIn(context, { tables: long })
+    await page.setViewportSize({ width: 320, height: 700 })
+    await open(page, '/jobs/new', 'New job')
+    await press(page.getByRole('combobox', { name: 'Client', exact: true }), isMobile)
+    const recent = page.getByRole('listbox', { name: 'Recent customers' }).getByRole('option')
+    await expect(recent).toHaveCount(5)
+    for (let i = 0; i < 5; i += 1) {
+      const number = `(615) 555-01${10 + i}`
+      await expect(recent.nth(i)).toContainText(number)
+      const lines = await recent.nth(i).evaluate((row, text) => {
+        const sub = row.querySelector('.fhnew-client__sub')!
+        const walker = document.createTreeWalker(sub, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const at = node.textContent!.indexOf(text)
+          if (at < 0) continue
+          const range = document.createRange()
+          range.setStart(node, at)
+          range.setEnd(node, at + text.length)
+          return new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top))).size
+        }
+        return -1
+      }, number)
+      expect(lines, number).toBe(1)
+    }
+  })
+
   test('lists the five most recent clients before anything is typed, and a pick moves on to Title', async ({ context, page, isMobile }) => {
     await signIn(context, { tables: recentTables })
     await page.setViewportSize({ width: 390, height: 844 })

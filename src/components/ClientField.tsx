@@ -14,7 +14,7 @@
 // Older clients are found by a server search as the person types (as
 // ClientPicker does), so a client outside those 200 is still suggested.
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Button, Field } from './fh'
 import { supabase } from '../lib/supabase.ts'
 import { useOrgScope } from '../lib/orgScope.ts'
@@ -60,6 +60,20 @@ function clientRows(userId: string, orgScope: string | null) {
 
 function norm(s: string | null | undefined) {
   return (s || '').trim().toLowerCase()
+}
+
+/**
+ * The line under a client's name in the list: company, phone or email, and
+ * address. A phone number is kept whole on its line, never (615) on one
+ * line and 555-0142 on the next (forms-18).
+ */
+function subParts(c: ClientPick): { text: string; whole: boolean }[] {
+  const phone = formatPhone(c.phone)
+  return [
+    { text: c.company_name || '', whole: false },
+    phone ? { text: phone, whole: true } : { text: c.email || '', whole: false },
+    { text: c.address || '', whole: false }
+  ].filter((part) => part.text)
 }
 
 /** The clients whose name, company, phone or email contain the typed text. */
@@ -353,7 +367,9 @@ export default function ClientField({ userId, value, onChange, label = 'Client',
               }}>
                 <span className="fhnew-client__name">{c.name}</span>
                 {(c.company_name || c.phone || c.email || c.address) && (
-                  <span className="fhnew-client__sub">{[c.company_name, formatPhone(c.phone) || c.email, c.address].filter(Boolean).join(' · ')}</span>
+                  <span className="fhnew-client__sub">{subParts(c).map((part, i) => (
+                    <Fragment key={i}>{i > 0 && ' · '}<span className={part.whole ? 'fhnew-client__whole' : undefined}>{part.text}</span></Fragment>
+                  ))}</span>
                 )}
               </button>
             </li>

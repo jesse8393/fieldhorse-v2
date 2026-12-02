@@ -151,6 +151,11 @@ form.fhnew {
   color: var(--fh-ink-2);
 }
 
+/* A phone number on that line stays on one line. */
+.fhnew-client__whole {
+  white-space: nowrap;
+}
+
 /* ---- Choice chips: source, job type, due ---- */
 .fhnew-choices {
   margin: 4px 0 12px;
