@@ -2,7 +2,7 @@
 // Tasks, Log miles and the Inbox. Each block names the finding it pins.
 // Every test runs against the mock (scripts/qa-mock.mjs), so nothing is
 // ever really sent or saved.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
 import { USER } from '../../scripts/qa-mock.mjs'
 
@@ -400,5 +400,122 @@ test.describe('Inbox when the messaging setting cannot be read (states-9)', () =
     await expect(page.getByRole('link', { name: 'Support page' })).toHaveAttribute('href', '/support')
     await expect(page.locator('#fh-main a[href^="mailto:"]')).toHaveCount(0)
     await expect(page.locator('#fh-main')).not.toContainText('FieldHorse')
+  })
+})
+
+// Three open tasks across the urgency groups, two jobs and two people.
+const TASK_TEXT = ['Saw cut joints within 12 hours', 'Photos of the finished drive for the customer', 'Apply cure and seal, then barricade the drive']
+function threeTasks() {
+  const now = Date.now()
+  const endOfToday = new Date(); endOfToday.setHours(23, 0, 0, 0)
+  const row = (id: string, text: string, job: string, who: string | null, due: string | null, hoursAgo: number) => ({
+    id, org_id: 'org-1', user_id: USER.id, job_id: job, text, assigned_to: who, due_at: due,
+    done: false, completed_at: null, created_at: iso(now - hoursAgo * HOUR)
+  })
+  return [
+    row('t-saw', TASK_TEXT[0], 'c-job1', USER.id, iso(now - 30 * HOUR), 1),
+    row('t-photos', TASK_TEXT[1], 'c-job2', null, endOfToday.toISOString(), 2),
+    row('t-cure', TASK_TEXT[2], 'c-job1', 'u-marco', iso(now + 3 * 24 * HOUR), 3)
+  ]
+}
+
+const TEAM = [
+  { user_id: USER.id, is_self: true, name: 'Dana Pruitt', email: 'dana@example.com', role: 'owner' },
+  { user_id: 'u-marco', is_self: false, name: 'Marco Ruiz', email: 'marco@example.com', role: 'crew' }
+]
+
+type Write = { method: string; url: string; body: Record<string, unknown> | null }
+async function tasksScreen(context: BrowserContext, page: Page, viewport: { width: number; height: number }) {
+  await signIn(context, { tables: { fh_job_todos: threeTasks() } })
+  // After signIn: the mock's own /api route answers {} unless a later one wins.
+  await context.route('**/api/org-members-list', (route) => route.fulfill({ json: { ok: true, org_id: 'org-1', members: TEAM, invites: [] } }))
+  const writes: Write[] = []
+  page.on('request', (request) => {
+    if (!request.url().includes('/rest/v1/fh_job_todos') || request.method() === 'GET') return
+    writes.push({ method: request.method(), url: request.url(), body: request.postDataJSON() })
+  })
+  await page.setViewportSize(viewport)
+  await open(page, '/tasks')
+  await expect(page.locator('.fh-task-row')).toHaveCount(3, { timeout: 20_000 })
+  return writes
+}
+
+/** Where the rows sit against the app header and the dock. */
+function rowsOnScreen(page: Page) {
+  return page.evaluate(() => {
+    const headerBottom = document.querySelector('.fhs-header')?.getBoundingClientRect().bottom ?? 0
+    const dockTop = document.querySelector('.fhs-dock')?.getBoundingClientRect().top ?? window.innerHeight
+    const rows = [...document.querySelectorAll('.fh-task-row')].map((row) => row.getBoundingClientRect())
+    return {
+      headerBottom, dockTop,
+      tops: rows.map((r) => Math.round(r.top)), heights: rows.map((r) => Math.round(r.height)),
+      above: rows.filter((r) => r.bottom <= dockTop).length
+    }
+  })
+}
+
+// craft-phone-11: on Tasks each task was a form 266 to 335 px tall, with an
+// open assignee picker, a Complete button and a red bin, while the same
+// task on its job is a checkbox row.
+test.describe('A task is a checkbox row (craft-phone-11)', () => {
+  test.beforeEach(async ({}, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('mobile'), 'Phone list')
+  })
+
+  test('each task is a checkbox row with who and when on one quiet line, as on a job', async ({ context, page }) => {
+    await tasksScreen(context, page, PHONE)
+    const rows = page.locator('.fh-task-row')
+    for (const [i, text] of TASK_TEXT.entries()) {
+      const row = rows.nth(i)
+      await expect(row).toHaveClass(/fh-work-task/)
+      await expect(row.getByRole('checkbox', { name: `Complete ${text}`, exact: true })).toHaveClass(/fh-work-check/)
+      await expect(row.getByRole('combobox')).toHaveCount(0)
+      await expect(row.getByRole('button', { name: /delete/i })).toHaveCount(0)
+    }
+    await expect(rows.nth(0)).toContainText('You')
+    await expect(rows.nth(0)).toContainText('overdue')
+    await expect(rows.nth(1)).toContainText('Unassigned')
+    await expect(rows.nth(1)).toContainText('Due today')
+    await expect(rows.nth(2)).toContainText('Marco Ruiz')
+    const place = await rowsOnScreen(page)
+    for (const h of place.heights) expect(h).toBeLessThanOrEqual(110)
+    // The job page draws the same task with the same row and box.
+    await open(page, '/jobs/c-job1')
+    await expect(page.locator('li.fh-work-task').filter({ hasText: TASK_TEXT[0] }).locator('button.fh-work-check')).toBeVisible({ timeout: 20_000 })
+  })
+
+  test('a tap opens the task in the page: assign, due date, open job, and delete on a second tap', async ({ context, page }) => {
+    const writes = await tasksScreen(context, page, PHONE)
+    const open = page.getByRole('button', { name: new RegExp(`^${TASK_TEXT[0]}`) })
+    await expect(open).toHaveAttribute('aria-expanded', 'false')
+    await open.click()
+    await expect(open).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    const editor = page.locator('.fh-task-row').nth(0)
+    const assignee = editor.getByRole('combobox', { name: 'Assigned to' })
+    await expect(assignee).toHaveValue(USER.id)
+    await expect(editor.getByLabel('Due date')).toBeVisible()
+    await expect(editor.getByRole('link', { name: 'Open job' })).toHaveAttribute('href', '/jobs/c-job1')
+    await assignee.selectOption('u-marco')
+    await expect.poll(() => writes.find((w) => w.method === 'PATCH')?.body).toEqual({ assigned_to: 'u-marco' })
+    await expect(editor).toContainText('Marco Ruiz')
+
+    const remove = editor.getByRole('button', { name: 'Delete task' })
+    await remove.click()
+    await expect(editor.getByRole('button', { name: 'Tap again to delete' })).toBeVisible()
+    expect(writes.filter((w) => w.method === 'DELETE')).toHaveLength(0)
+    await page.waitForTimeout(600)
+    await editor.getByRole('button', { name: 'Tap again to delete' }).click()
+    await expect.poll(() => writes.filter((w) => w.method === 'DELETE').length).toBe(1)
+    await expect(page.getByText('Task deleted', { exact: true })).toBeVisible()
+    await expect(page.locator('.fh-task-row')).toHaveCount(2)
+  })
+
+  test('ticking the box completes the task', async ({ context, page }) => {
+    const writes = await tasksScreen(context, page, PHONE)
+    await page.getByRole('checkbox', { name: `Complete ${TASK_TEXT[1]}`, exact: true }).click()
+    await expect.poll(() => writes.find((w) => w.method === 'PATCH')?.body).toMatchObject({ done: true })
+    await expect(page.getByText('Task completed', { exact: true })).toBeVisible()
+    await expect(page.locator('.fh-task-row')).toHaveCount(2)
   })
 })

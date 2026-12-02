@@ -1,6 +1,15 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
 import { nothingRunsOffTheSide } from './helpers/overflow.ts'
+
+// Delete sits behind a task's row on /tasks and takes a second tap on the
+// same button (craft-phone-11).
+async function deleteFromRow(page: Page, text: string) {
+  await page.getByRole('button', { name: new RegExp(`^${text}`) }).click()
+  await page.getByRole('button', { name: 'Delete task', exact: true }).click()
+  await page.waitForTimeout(600)
+  await page.getByRole('button', { name: 'Tap again to delete', exact: true }).click()
+}
 
 test('task deletion does not report success when the server changed no rows', async ({ context, page }) => {
   await signIn(context)
@@ -10,7 +19,7 @@ test('task deletion does not report success when the server changed no rows', as
     status: 200, contentType: 'application/json', body: JSON.stringify(route.request().method() === 'DELETE' ? [] : [task])
   }))
   await page.goto('/tasks')
-  await page.getByRole('button', { name: `Delete ${task.text}`, exact: true }).click()
+  await deleteFromRow(page, task.text)
   await expect(page.getByText("Couldn't delete", { exact: true })).toBeVisible()
   await expect(page.getByText(task.text, { exact: true })).toBeVisible()
   await expect(page.getByText('Task deleted', { exact: true })).toHaveCount(0)
@@ -144,7 +153,7 @@ test('an error toast stays until its close button is tapped', async ({ context, 
   }))
   await page.clock.install()
   await page.goto('/tasks')
-  await page.getByRole('button', { name: `Delete ${task.text}`, exact: true }).click()
+  await deleteFromRow(page, task.text)
   const toast = page.locator('[data-sonner-toast]').filter({ hasText: "Couldn't delete" })
   await expect(toast).toBeVisible()
   await page.mouse.move(0, 0)

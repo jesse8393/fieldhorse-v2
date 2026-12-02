@@ -17,9 +17,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import {
-  AlertTriangle, Calendar, Check, ChevronRight, ClipboardCheck, Trash2, Plus,
-} from 'lucide-react'
+import { AlertTriangle, ChevronDown, ChevronRight, ClipboardCheck, Trash2, Plus } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import { supabase } from '../lib/supabase.ts'
@@ -31,6 +29,8 @@ import './tasks.css'
 import { plainError } from '../lib/serviceErrors.ts'
 import { useListWindow } from '../lib/useListWindow.ts'
 import ListMore from '../components/ListMore.tsx'
+import { useArmedId } from '../lib/secondTap.ts'
+import { dateInputToTimestamp, timestampToDateInput } from '../lib/dueDate.ts'
 
 type TaskRow = {
   id: string
@@ -67,21 +67,22 @@ function bucketFor(dueAt: string | null): Bucket {
   return 'upcoming'
 }
 
-function fmtDue(iso: string | null): string {
-  if (!iso) return '\u2003'
-  const t = new Date(iso).getTime()
-  if (!Number.isFinite(t)) return '\u2003'
-  const sod = startOfToday().getTime()
-  const eod = endOfToday().getTime()
-  if (t < sod) {
-    const days = Math.floor((sod - t) / 86_400_000)
-    return days === 0 ? 'today' : `${days}d overdue`
-  }
-  if (t <= eod) return 'today'
-  const ahead = Math.ceil((t - eod) / 86_400_000)
-  if (ahead <= 1) return 'tomorrow'
-  if (ahead <= 14) return `in ${ahead}d`
-  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+/** When a task is due, in the words of its row: "2 days overdue", "Due today". */
+function dueWords(iso: string | null, now = new Date()): string {
+  if (!iso) return 'No due date'
+  const due = new Date(iso)
+  if (!Number.isFinite(due.getTime())) return 'No due date'
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const days = Math.round((day(due) - day(now)) / 86_400_000)
+  if (days < 0) return `${-days} ${days === -1 ? 'day' : 'days'} overdue`
+  if (days === 0) return 'Due today'
+  if (days === 1) return 'Due tomorrow'
+  if (days < 7) return `Due ${due.toLocaleDateString(undefined, { weekday: 'long' })}`
+  return `Due ${due.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
+}
+
+function memberName(member: OrgMember): string {
+  return member.is_self ? 'You' : (member.name || member.email || 'Teammate')
 }
 
 const BUCKETS: { key: Bucket; label: string; tone: 'bad' | 'warn' | 'good' | 'neutral' }[] = [
@@ -104,6 +105,9 @@ export default function Tasks() {
   const [filterAssignee, setFilterAssignee] = useState<string>('') // '' = all
   const [allJobs, setAllJobs] = useState<{ id: string; name: string }[]>([])
   const [composerOpen, setComposerOpen] = useState(false)
+  // The one task open in the page, and its Delete waiting for a second tap.
+  const [openId, setOpenId] = useState<string | null>(null)
+  const deleteTap = useArmedId()
   const headingRef = useRef<HTMLHeadingElement>(null)
   const newTaskRef = useRef<HTMLButtonElement>(null)
   const restoreComposerFocus = useRef(false)
@@ -233,6 +237,18 @@ export default function Tasks() {
     if (error || !data?.length) { toastError("Couldn't reassign", plainError(error, 'This task could not be updated. Refresh and try again.')); void load() }
   }
 
+  // A new due date from the open task. Optimistic, as the assignee is.
+  async function changeDue(rowId: string, dueAt: string | null) {
+    setTasks((cur) => cur.map((t) => t.id === rowId ? { ...t, due_at: dueAt } : t))
+    const { data, error } = await supabase.from('fh_job_todos').update({ due_at: dueAt }).eq('id', rowId).select('id')
+    if (error || !data?.length) { toastError("Couldn't change the due date", plainError(error, 'This task could not be updated. Refresh and try again.')); void load() }
+  }
+
+  /** Back to a task's row, when its editor closes with Escape. */
+  function focusRow(rowId: string) {
+    document.querySelector<HTMLElement>(`[aria-controls="task-edit-${rowId}"]`)?.focus()
+  }
+
   // Delete a task with Undo.
   async function deleteTask(rowId: string) {
     if (!tasks.some((t) => t.id === rowId)) return
@@ -337,25 +353,43 @@ export default function Tasks() {
           <ul className="fh-tasks-list">
             {rows.map(task => {
               const member = task.assigned_to ? memberById[task.assigned_to] : null
-              return <li key={task.id} className="fh-task-row">
-                <strong className="fh-task-row__title">{task.text}</strong>
-                <Link className="fh-task-row__job" to={`/jobs/${task.job_id}`}>
-                  {jobNames[task.job_id] || 'Open job'}<ChevronRight size={16} aria-hidden="true" />
-                </Link>
-                <label className="fh-task-row__assignee"><span>Assigned to</span>
-                  <select value={task.assigned_to || ''} onChange={e => reassignTask(task.id, e.target.value || null)} aria-label={`Assign ${task.text}`}>
-                    <option value="">Unassigned</option>
-                    {task.assigned_to && !member && <option value={task.assigned_to}>{task.assigned_to === user?.id ? 'You' : 'Teammate'}</option>}
-                    {members.map(m => <option key={m.user_id} value={m.user_id}>{m.is_self ? 'You' : (m.name || m.email || 'Teammate')}</option>)}
-                  </select>
-                </label>
-                <span className={`fh-task-row__due${bucket.key === 'overdue' ? ' is-overdue' : ''}`}>
-                  <Calendar size={16} aria-hidden="true" />{task.due_at ? fmtDue(task.due_at) : 'No due date'}
-                </span>
-                <div className="fh-task-row__actions">
-                  <Button type="button" variant="outline" leftIcon={Check} onClick={() => completeTask(task.id)} aria-label={`Complete ${task.text}`}>Complete</Button>
-                  <button type="button" className="fh-task-row__delete" onClick={() => deleteTask(task.id)} aria-label={`Delete ${task.text}`} title="Delete task"><Trash2 size={18} aria-hidden="true" /></button>
-                </div>
+              const who = !task.assigned_to ? 'Unassigned' : member ? memberName(member) : task.assigned_to === user?.id ? 'You' : 'Teammate'
+              const isOpen = openId === task.id
+              // The same row as a task on its job: the box completes it, the
+              // rest opens it in the page (craft-phone-11).
+              return <li key={task.id} className={`fh-task-row fh-work-task${isOpen ? ' is-open' : ''}`}>
+                <button type="button" className="fh-work-check" role="checkbox" aria-checked={false} aria-label={`Complete ${task.text}`} onClick={() => completeTask(task.id)}><span aria-hidden="true" /></button>
+                <button type="button" className="fh-work-task-open fh-task-row__open" aria-expanded={isOpen} aria-controls={`task-edit-${task.id}`}
+                  onClick={() => { deleteTap.disarm(); setOpenId(isOpen ? null : task.id) }}>
+                  <span>
+                    <strong className="fh-task-row__title">{task.text}</strong>
+                    <small className="fh-task-row__meta">
+                      {who} · <span className={bucket.key === 'overdue' ? 'is-overdue' : undefined}>{dueWords(task.due_at)}</span>
+                      {' · '}{jobNames[task.job_id] || 'Job'}
+                    </small>
+                  </span>
+                  <ChevronDown size={18} aria-hidden="true" />
+                </button>
+                {isOpen && <div className="fh-task-row__editor" id={`task-edit-${task.id}`}
+                  onKeyDown={(event) => { if (event.key === 'Escape') { setOpenId(null); focusRow(task.id) } }}>
+                  <label>Assigned to
+                    <select value={task.assigned_to || ''} onChange={e => reassignTask(task.id, e.target.value || null)}>
+                      <option value="">Unassigned</option>
+                      {task.assigned_to && !member && <option value={task.assigned_to}>{who}</option>}
+                      {members.map(m => <option key={m.user_id} value={m.user_id}>{memberName(m)}</option>)}
+                    </select>
+                  </label>
+                  <label>Due date
+                    <input type="date" value={timestampToDateInput(task.due_at)} onChange={e => changeDue(task.id, dateInputToTimestamp(e.target.value))} />
+                  </label>
+                  <div className="fh-task-row__actions">
+                    <Link className="fh-task-row__job" to={`/jobs/${task.job_id}`}>Open job<ChevronRight size={16} aria-hidden="true" /></Link>
+                    <button type="button" className={`fh-task-row__delete${deleteTap.armedId === task.id ? ' is-armed' : ''}`}
+                      onClick={() => deleteTap.tap(task.id, () => { setOpenId(null); void deleteTask(task.id) })}>
+                      <Trash2 size={16} aria-hidden="true" />{deleteTap.armedId === task.id ? 'Tap again to delete' : 'Delete task'}
+                    </button>
+                  </div>
+                </div>}
               </li>
             })}
           </ul>

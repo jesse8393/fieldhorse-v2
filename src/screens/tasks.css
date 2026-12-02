@@ -14,18 +14,25 @@
 .fh-tasks-group h2 { display: flex; align-items: baseline; gap: 12px; margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--fh-hairline); font-size: 18px; }
 .fh-tasks-group h2 span { color: var(--fh-ink-2); font-weight: 400; font-size: 14px; }
 .fh-tasks-list { list-style: none; margin: 0; padding: 0; }
-.fh-task-row { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,1.3fr) minmax(140px,1fr) minmax(80px,.7fr) auto; align-items: center; gap: 20px; padding: 20px 0; border-bottom: 1px solid var(--fh-hairline); }
-.fh-task-row__title { font-size: 16px; line-height: 1.5; font-weight: 600; overflow-wrap: anywhere; }
-.fh-task-row__job { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--fh-ink-2); font-size: 14px; line-height: 1.5; text-decoration: none; overflow-wrap: anywhere; }
+/* A task is the job page's checkbox row (.fh-work-task, .fh-work-check and
+   .fh-work-task-open in light-glass.css): the box, then the title over one
+   quiet line of who, when and the job. A tap opens it in the page. */
+.fh-task-row .fh-task-row__open { min-width: 0; }
+.fh-task-row__open > span { min-width: 0; }
+.fh-task-row__title { overflow-wrap: anywhere; }
+.fh-task-row__meta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fh-task-row__meta .is-overdue { color: var(--fh-danger-ink); }
+.fh-task-row__open > svg { transition: transform .15s ease; }
+.fh-task-row.is-open .fh-task-row__open > svg { transform: rotate(180deg); }
+.fh-task-row__editor { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 240px)); gap: 16px 20px; padding: 8px 0 4px; }
+.fh-task-row__editor label { display: grid; gap: 8px; min-width: 0; color: var(--fh-ink-2); font-size: 14px; }
+.fh-task-row__editor :is(select, input) { width: 100%; }
+.fh-task-row__actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.fh-task-row__job { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--fh-ink); font-size: 14px; font-weight: 600; text-decoration: none; }
 .fh-task-row__job svg { flex: none; }
 .fh-task-row__job:hover { text-decoration: underline; }
-.fh-task-row__assignee { display: grid; gap: 8px; min-width: 0; color: var(--fh-ink-2); font-size: 13px; }
-.fh-task-row__assignee select { width: 100%; }
-.fh-task-row__due { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--fh-ink-2); }
-.fh-task-row__due svg { flex: none; }
-.fh-task-row__due.is-overdue { color: var(--fh-danger-ink); }
-.fh-task-row__actions { display: flex; gap: 12px; align-items: center; }
-.fh-task-row__delete { display: grid; place-items: center; width: 44px; height: 44px; flex: none; padding: 0; border: 1px solid var(--fh-edge-strong); border-radius: var(--fh-r-control); background: var(--fh-paper); color: var(--fh-danger-ink); cursor: pointer; }
+.fh-task-row__delete { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid var(--fh-edge-strong); border-radius: var(--fh-r-control); background: var(--fh-paper); color: var(--fh-danger-ink); font: 600 14px/1.5 var(--fh-font-body); cursor: pointer; }
+.fh-task-row__delete.is-armed { border-color: var(--fh-danger-ink); background: var(--fh-danger-fill); }
 .fh-tasks-error { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px 0; color: var(--fh-danger-ink); }
 .fh-tasks-empty { display: grid; justify-items: start; gap: 12px; padding: 32px 0; color: var(--fh-ink-2); }
 .fh-tasks-empty p { margin: 0; }
@@ -34,12 +41,6 @@
 .fh-tasks .fh-task-composer label { display: grid; gap: 8px; min-width: 0; color: var(--fh-ink-2); font-size: 14px; }
 .fh-tasks .fh-task-composer label:first-of-type, .fh-tasks .fh-task-composer p { grid-column: 1/-1; }
 .fh-tasks .fh-task-composer__actions { grid-column: 1/-1; display: flex; justify-content: flex-end; gap: 12px; }
-@media (max-width: 1100px) {
-  .fh-task-row { grid-template-columns: minmax(0,1fr) auto; gap: 8px 16px; }
-  .fh-task-row__title, .fh-task-row__job { grid-column: 1/-1; }
-  .fh-task-row__assignee { grid-column: 1/-1; margin: 4px 0 8px; }
-  .fh-task-row__assignee select { max-width: 320px; }
-}
 @media (max-width: 899px) {
   .fh-tasks { padding: 24px 20px 48px; }
   .fh-tasks-heading h1 { font-size: 30px; }
@@ -47,7 +48,7 @@
   .fh-tasks-summary > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 12px; }
   .fh-tasks-summary dt { font-size: 13px; }
   .fh-tasks-summary dd { margin: 0; font-size: 24px; }
-  .fh-task-row__assignee select { max-width: none; }
+  .fh-task-row__editor { grid-template-columns: minmax(0, 1fr); }
   .fh-tasks-filter > label { width: 100%; }
   .fh-tasks-filter select { flex: 1; }
   .fh-tasks .fh-task-composer { grid-template-columns: minmax(0,1fr); }
