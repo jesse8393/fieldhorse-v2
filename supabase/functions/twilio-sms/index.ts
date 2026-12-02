@@ -34,7 +34,7 @@ const STOP_PHRASE = /\b(unsubscribe|revoke|opt ?out|opt me out|stop (texting|mes
 // Only an explicit opt in keyword is consent to marketing texts. "Yes" is an
 // answer to a question, so it is kept as an ordinary text.
 const START_WORDS = new Set(["start", "unstop", "subscribe"]);
-// The owner alert text says "Reply 1 and I'll stop."
+// The new lead alert text says "Reply 1 to take this one."
 const TAKE_OVER_WORD = "1";
 // How many of the newest owner alerts a reply of 1 looks through for one that went out.
 const ALERTS_TO_CHECK = 25;

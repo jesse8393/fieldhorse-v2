@@ -131,7 +131,7 @@
 - Test: `src/lib/twilioSmsFunction.test.ts` (new, using `edgeRuntimeTestUtils`)
 
 **Interfaces:**
-- Consumes: `fh_known_party`, `fh_owner_takeover_internal` (the public `fh_owner_takeover` refuses the service role), `fh_lead_capture`. Reply "1" takes over the client on the newest `fh_owner_alerts` row that has a client and whose outbox row is `done`.
+- Consumes: `fh_known_party`, `fh_owner_takeover_internal` (the public `fh_owner_takeover` refuses the service role), `fh_lead_capture`, `fh_resolve_client_locked`, `fh_owner_alert`. Reply "1", only from `owner_alert_phone`, takes over the client on the newest `fh_owner_alerts` row of kind `new_lead` from the last 24 hours whose outbox row is `done` and whose client has an open lead.
 - Produces: owner reply handling; lead capture for unknown senders with `p_via 'office_line'`.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -152,7 +152,7 @@
 - Test: `src/lib/twilioVoiceFunction.test.ts` (new)
 
 **Interfaces:**
-- Consumes: `fh_known_party`, `fh_lead_capture`, `fh_emit_event`.
+- Consumes: `fh_known_party`, `fh_lead_capture`, `fh_emit_event`, `fh_resolve_client_locked`, `fh_owner_alert`, `fh_phone_numbers.voice_closing`.
 - Produces: event `call.bridge_missed` with payload `{appointment_id, client_id}`.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -305,6 +305,7 @@
   * The new lead alert must use notify kind `new_lead`; twilio-sms only takes "1" for `new_lead` alerts under 24 hours old whose client has an open lead.
   * `message.inbound` fires before an office line lead exists, so `lead_qualifier_ai` misses the very first text. For `lead_channel office_line`, `speed_to_lead` runs agent step `lead_qualifier` mode `auto` right after the notify; `lead_qualifier_ai` handles later texts.
   * Before writing the `missed_call_text_back` v2 filter, confirm in Twilio's docs which status a caller hanging up while 629 rings produces, and include it if it means missed.
+    Checked December 1 2026: Twilio's `<Dial>` page (twilio.com/docs/voice/twiml/dial) does not say which `DialCallStatus` that produces, or whether the action URL is requested at all after the caller hangs up; it defines `canceled` only as "The call was canceled via the REST API before it was answered." The Call resource page and the call status support article say the same of `canceled`. The TwiML changelog (2020.12.09) says a hang up during screening (the `<Number url>` whisper) reports `completed`. twilio-voice now records `completed` with no time on the line, or with `DialBridged` false, as `missed`, and keeps `no-answer`, `busy`, `failed` and `canceled` as Twilio sends them. The live v1 filter has `no-answer, busy, missed, voicemail, failed`; add `canceled` in v2 to be safe, and confirm the real status with a test call in Task 12 (call the office line, hang up while 629 rings, read `call_status` on the message).
   * Owner alert, booked call: `Call booked: {{name}} {{appointment.start_local}}. {{summary}} {{link}}`
 
 - [ ] **Step 1: Write the failing check** `scripts/validate-parker-copy.mjs`: parse every quoted customer facing string in the data file (message bodies, prompts, booking texts) and assert none contains `-`, `–`, `—`, `general contractor` (any case), `Jesse`, `owner_name`, `owner_first_name`, or `$`; assert the price line appears verbatim in the `lead_qualifier` prompt; assert every customer text that greets someone starts with `{{greeting}}` and none uses `{{first_name}}`.
