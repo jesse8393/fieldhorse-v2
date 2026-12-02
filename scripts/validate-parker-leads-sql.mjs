@@ -1579,9 +1579,20 @@ try {
       ?? (await one("insert into public.fh_agents(org_id, key, name) values ($1, 'lead_qualifier', 'Lead qualifier') returning id", [org])).id
   }
   const DASH = /[-‐-―−]/
+  /** Owner alert phone set and quiet hours away from now, so a booked call due now can ring at any hour the checks run. */
+  const ready = async (org = PARKER, phone = JESSE) => { await setAlertPhone(org, phone); await quietAwayFromNow(org) }
+  const callFor = apptId => one("select * from public.fh_outbox where kind = 'call' and payload->>'appointment_id' = $1", [apptId])
+  /** Moves a booked call and its queued call row back in time together, as if the clock ran on. */
+  async function slide(apptId, interval) {
+    await db.query('update public.fh_appointments set start_at = start_at - $2::interval, end_at = end_at - $2::interval where id = $1', [apptId, interval])
+    await db.query(`update public.fh_outbox set payload = jsonb_set(payload, '{expires_at}', to_jsonb((payload->>'expires_at')::timestamptz - $2::interval))
+       where kind = 'call' and payload->>'appointment_id' = $1`, [apptId, interval])
+  }
+  /** The escalation notices about one customer, by name in the title. */
+  const escalationsFor = async name => (await escalations()).filter(n => n.title.includes(name))
 
   await test('due call dispatches once', async () => {
-    await setAlertPhone()
+    await ready()
     const { client, appointment: a } = await bookedCall()
     const first = await automationTick()
     assert.equal(first.calls, 1, 'the tick reports the call it queued')
@@ -1592,6 +1603,9 @@ try {
     assert.equal(call.payload.to, '+16155550600')
     assert.equal(call.payload.from, '+16155550199', 'from the default number')
     assert.equal(call.payload.appointment_id, a)
+    assert.ok(await one(`select 1 from public.fh_outbox o join public.fh_appointments ap on ap.id = $2
+      where o.id = $1 and (o.payload->>'expires_at')::timestamptz = ap.start_at + interval '10 minutes'`, [call.id, a]),
+    'the call row expires 10 minutes after the booked time, so a late worker never rings')
     assert.equal(call.status, 'queued')
     assert.equal(call.client_id, client)
     const number = (await one('select id from public.fh_phone_numbers where org_id = $1 and is_default', [PARKER])).id
@@ -1630,6 +1644,87 @@ try {
     const box = await one("select payload from public.fh_outbox where org_id = $1 and message_id = $2 and kind = 'call'", [PARKER, msg.id])
     assert.equal(box.payload.appointment_id, a)
     assert.equal(client, msg.client_id)
+  })
+
+  await test('an expired call row is canceled with a reason and escalated once; nothing rings late', async () => {
+    await ready()
+    const queued = await bookedCall({ name: 'Queued Late', phone: '+16155550701' })
+    const retrying = await bookedCall({ name: 'Retry Late', phone: '+16155550702' })
+    const deferred = await bookedCall({ name: 'Deferred Late', phone: '+16155550703' })
+    const held = await bookedCall({ name: 'Held Late', phone: '+16155550704' })
+    const working = await bookedCall({ name: 'Working Late', phone: '+16155550705' })
+    const fresh = await bookedCall({ name: 'Still Fresh', phone: '+16155550706' })
+    assert.equal((await automationTick()).calls, 6)
+    // fh_outbox_complete puts a failed try back to queued with a backoff; the worker's defer keeps it queued and holds the message.
+    await db.query("update public.fh_outbox set attempts = 1, last_error = 'twilio 500', next_attempt_at = now() + interval '4 minutes' where id = $1",
+      [(await callFor(retrying.appointment)).id])
+    const def = await callFor(deferred.appointment)
+    await db.query("update public.fh_outbox set next_attempt_at = now() + interval '30 minutes', last_error = 'Twilio not configured' where id = $1", [def.id])
+    await db.query("update public.fh_messages set status = 'held', hold_reason = 'provider_not_configured' where id = $1", [def.message_id])
+    await db.query("update public.fh_outbox set status = 'held', hold_reason = 'synthetic' where id = $1", [(await callFor(held.appointment)).id])
+    // A worker is dialing this one right now: it is the worker's to finish.
+    await db.query("update public.fh_outbox set status = 'processing', locked_at = now(), locked_by = 'synthetic' where id = $1", [(await callFor(working.appointment)).id])
+    for (const c of [queued, retrying, deferred, held, working]) await slide(c.appointment, '11 minutes')
+    await automationTick()
+    for (const c of [queued, retrying, deferred, held]) {
+      const row = await callFor(c.appointment)
+      assert.deepEqual([row.status, row.last_error], ['canceled', 'booked call expired'], 'canceled, not removed')
+      assert.equal((await message(row.message_id)).status, 'canceled')
+      assert.ok((await appt(c.appointment)).bridged_at, 'still handled, so it is never dialed again')
+    }
+    assert.equal((await callFor(working.appointment)).status, 'processing')
+    assert.equal((await callFor(fresh.appointment)).status, 'queued')
+    for (const name of ['Queued Late', 'Retry Late', 'Deferred Late', 'Held Late']) {
+      const notes = await escalationsFor(name)
+      assert.deepEqual(notes.map(n => n.user_id).sort(), [OWNER, id(2)].sort(), `${name}: one notice, to the owner and the manager`)
+      assert.match(notes[0].body, /10 minutes/)
+      assert.ok(notes[0].link.startsWith('/leads/'))
+      for (const n of notes) assert.ok(!DASH.test(`${n.title} ${n.body}`) && !/stop|jesse/i.test(`${n.title} ${n.body}`))
+    }
+    assert.equal((await escalationsFor('Working Late')).length + (await escalationsFor('Still Fresh')).length, 0)
+    await automationTick()
+    assert.equal((await escalations()).length, 8, 'the next tick escalates nothing again')
+    // The worker claims only the call still inside its time.
+    assert.deepEqual((await rows("select payload->>'appointment_id' as a from public.fh_outbox_claim('synthetic', 25) where kind = 'call'")).map(r => r.a), [fresh.appointment])
+  })
+
+  await test('an expired call row is canceled even after the engine was turned off', async () => {
+    await ready()
+    const { appointment: a } = await bookedCall()
+    await automationTick()
+    await db.query('update public.fh_org_settings set engine_enabled = false where org_id = $1', [PARKER])
+    await slide(a, '11 minutes')
+    await automationTick()
+    assert.equal((await callFor(a)).status, 'canceled', 'turning the engine back on later can never ring it')
+    assert.equal((await escalationsFor('Mary Smith')).length, 2)
+  })
+
+  await test('a call whose appointment was cancelled after dispatch never rings', async () => {
+    await ready()
+    const { appointment: a } = await bookedCall()
+    await automationTick()
+    const call = await callFor(a)
+    await db.query("update public.fh_appointments set status = 'cancelled' where id = $1", [a])
+    await automationTick()
+    assert.deepEqual([(await box(call.id)).status, (await box(call.id)).last_error], ['canceled', 'appointment no longer booked'])
+    assert.equal((await message(call.message_id)).status, 'canceled')
+    assert.equal(await count("select 1 from public.fh_outbox_claim('synthetic', 25) where kind = 'call'"), 0, 'the worker has nothing to dial')
+    assert.equal((await escalations()).length, 0, 'a cancelled call needs no notice')
+  })
+
+  await test('a call whose appointment moved is canceled and rings at the new time instead', async () => {
+    await ready()
+    const { appointment: a } = await bookedCall()
+    await automationTick()
+    const first = await callFor(a)
+    await db.query("update public.fh_appointments set start_at = start_at + interval '30 minutes', end_at = end_at + interval '30 minutes' where id = $1", [a])
+    assert.equal((await automationTick()).calls, 0)
+    assert.deepEqual([(await box(first.id)).status, (await box(first.id)).last_error], ['canceled', 'appointment moved'])
+    assert.deepEqual([(await appt(a)).bridged_at, (await appt(a)).bridge_skipped], [null, null], 'waits for the new time')
+    await db.query("update public.fh_appointments set start_at = now() - interval '1 minute', end_at = now() + interval '14 minutes' where id = $1", [a])
+    assert.equal((await automationTick()).calls, 1)
+    assert.deepEqual((await callRows()).map(c => c.status), ['canceled', 'queued'])
+    assert.equal((await escalations()).length, 0)
   })
 
   await test('visit appointments never dispatch', async () => {
@@ -1953,9 +2048,9 @@ try {
         has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as auth,
         has_function_privilege('service_role', p.oid, 'execute') as service, has_function_privilege('public', p.oid, 'execute') as everyone
       from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public'
-       and p.proname in ('fh_dispatch_due_calls', 'fh_call_outcome', 'fh_automation_tick', 'fh_agent_run_approve') order by 1`)
+       and p.proname in ('fh_dispatch_due_calls', 'fh_booked_call_escalate', 'fh_call_outcome', 'fh_automation_tick', 'fh_agent_run_approve') order by 1`)
     assert.deepEqual(procs.map(p => `${p.proname}:${p.prosecdef}:${p.anon}:${p.auth}:${p.service}:${p.everyone}`), [
-      'fh_agent_run_approve:true:false:true:true:false', 'fh_automation_tick:true:false:false:true:false',
+      'fh_agent_run_approve:true:false:true:true:false', 'fh_automation_tick:true:false:false:true:false', 'fh_booked_call_escalate:false:false:false:true:false',
       'fh_call_outcome:true:false:true:false:false', 'fh_dispatch_due_calls:false:false:false:true:false'])
     for (const p of procs) assert.match(p.config, /search_path=pg_catalog, public/, `${p.proname} sets its search path`)
     const cols = await rows(`select column_name, data_type, is_nullable from information_schema.columns

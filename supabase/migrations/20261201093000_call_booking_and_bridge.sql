@@ -41,7 +41,14 @@
 --   fh_appointments.call_outcome     book_visit, quote_no_visit or not_fit
 --   fh_appointments.outcome_at       when the outcome was recorded
 --   fh_dispatch_due_calls()          returns how many calls it queued; the
---                                    service role only (the tick calls it)
+--                                    service role only (the tick calls it).
+--                                    Each call row carries expires_at, 10
+--                                    minutes after the booked time; a row
+--                                    still waiting then, or whose appointment
+--                                    was cancelled or moved, is canceled
+--   fh_booked_call_escalate(org, client, start, reason)
+--                                    the escalation notice when a booked call
+--                                    does not ring; the service role only
 --   fh_call_outcome(appointment, outcome)
 --                                    signed in owner, admin or manager only
 --
@@ -63,13 +70,64 @@ comment on column public.fh_appointments.bridge_skipped is
 create index if not exists fh_appointments_due_calls_idx on public.fh_appointments (start_at)
   where bridged_at is null and status in ('booked', 'confirmed');
 
--- Booked phone calls that started in the last 2 minutes and were not handled
--- yet. Each one queues an owner first call: an outbound call message (the
--- whisper the owner hears is its body) and an fh_outbox call row with
+-- One escalation notice to the owners (and a text when an owner alert can go)
+-- that a booked call did not ring them, and why. The link opens the client's
+-- open lead, or their inbox thread when there is none. A failure here is
+-- logged and never stops the caller.
+create or replace function public.fh_booked_call_escalate(p_org_id uuid, p_client_id uuid, p_start_at timestamptz, p_reason text)
+returns void
+language plpgsql
+set search_path = pg_catalog, public
+as $function$
+declare
+  v_name text; v_lead uuid; v_link text; v_when text; v_why text;
+begin
+  select nullif(btrim(left(coalesce(c.name, ''), 80)), '') into v_name
+    from public.fh_clients c where c.id = p_client_id and c.org_id = p_org_id;
+  select l.id into v_lead from public.fh_leads l
+   where l.org_id = p_org_id and l.client_id = p_client_id and l.status = 'open'
+   order by l.created_at desc
+   limit 1;
+  v_link := case when v_lead is not null then '/leads/' || v_lead::text else '/inbox?client=' || p_client_id::text end;
+  v_when := to_char(p_start_at at time zone public.fh_org_tz(p_org_id), 'FMHH12:MI AM');
+  v_why := case p_reason
+             when 'no_owner_phone' then 'no owner alert phone is set in Settings'
+             when 'no_default_number' then 'the company has no active default phone number'
+             when 'no_client_phone' then 'the customer has no valid phone number'
+             when 'client_phone_is_company' then 'the customer phone is one of the company numbers'
+             when 'client_opted_out' then 'the customer opted out of calls'
+             when 'client_dnd' then 'the customer is marked do not disturb'
+             when 'call_expired' then 'the call could not go out within 10 minutes of the booked time'
+             else 'something went wrong placing the call' end;
+  perform public.fh_notify_org(p_org_id, 'escalation',
+    'Booked call not placed: ' || coalesce(v_name, 'a customer'),
+    'Fieldhorse did not ring you for the ' || v_when || ' call because ' || v_why || '. Follow up with them yourself.',
+    v_link, 'owners');
+exception when others then
+  raise warning 'fh_booked_call_escalate: client %: %', p_client_id, sqlerrm;
+end $function$;
+
+revoke all on function public.fh_booked_call_escalate(uuid, uuid, timestamptz, text) from public, anon, authenticated;
+grant execute on function public.fh_booked_call_escalate(uuid, uuid, timestamptz, text) to service_role;
+
+-- First, call rows still waiting to go out (queued, which includes a retry
+-- on backoff and a job the worker put back, or held) for a booked call are
+-- canceled, never removed, with the reason in last_error, together with
+-- their message, when:
+--   the appointment is no longer booked or confirmed: no notice;
+--   the appointment moved to another time: no notice, and bridged_at is
+--   cleared so the call rings at the new time;
+--   expires_at (10 minutes after the booked time) has passed: one escalation.
+-- This runs for every company, the engine on or off, so a call can never ring
+-- late. A row the worker is dialing (processing) is the worker's to finish.
+--
+-- Then booked phone calls that started in the last 2 minutes and were not
+-- handled yet. Each one queues an owner first call: an outbound call message
+-- (the whisper the owner hears is its body) and an fh_outbox call row with
 -- owner_to (the owner alert phone), to (the client), from (the default
--- number) and appointment_id, then sets bridged_at. Two ticks at once never
--- dial twice: each appointment is locked, and one another tick holds is
--- skipped, not waited for.
+-- number), appointment_id and expires_at, then sets bridged_at. Two ticks at
+-- once never dial twice: each appointment is locked, and one another tick
+-- holds is skipped, not waited for.
 -- When the call cannot be placed (no owner alert phone, no active default
 -- number, no valid client phone, the client phone is one of the company's
 -- own, or the client opted out of calls or asked not to be disturbed) nothing
@@ -86,8 +144,45 @@ as $function$
 declare
   r record; v_set record; v_num record; v_client record; v_hold record;
   v_owner text; v_to text; v_reason text; v_msg uuid; v_status text; v_name text;
-  v_lead uuid; v_link text; v_when text; v_why text; v_queued int := 0;
+  v_queued int := 0; v_expires timestamptz; v_cancel text;
 begin
+  begin
+    for r in
+      select o.id, o.org_id, o.client_id, o.message_id, o.payload->>'expires_at' as expires_at,
+             ap.id as appointment_id, ap.status as appointment_status, ap.start_at
+        from public.fh_outbox o
+        left join public.fh_appointments ap
+          on ap.id = case when o.payload->>'appointment_id' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                          then (o.payload->>'appointment_id')::uuid end
+       where o.kind = 'call' and o.status in ('queued', 'held') and o.payload ? 'appointment_id'
+       order by o.created_at, o.id
+       limit 500
+       for update of o skip locked
+    loop
+      begin
+        v_expires := coalesce(r.expires_at::timestamptz, r.start_at + interval '10 minutes');
+        v_cancel := case
+                      when r.appointment_id is null or r.appointment_status not in ('booked', 'confirmed') then 'appointment no longer booked'
+                      when v_expires - interval '10 minutes' <> r.start_at then 'appointment moved'
+                      when v_expires <= now() then 'booked call expired'
+                    end;
+        continue when v_cancel is null;
+        update public.fh_outbox set status = 'canceled', last_error = v_cancel, updated_at = now() where id = r.id;
+        update public.fh_messages set status = 'canceled', updated_at = now()
+         where id = r.message_id and status in ('queued', 'held');
+        if v_cancel = 'appointment moved' then
+          update public.fh_appointments set bridged_at = null, bridge_skipped = null where id = r.appointment_id;
+        elsif v_cancel = 'booked call expired' then
+          perform public.fh_booked_call_escalate(r.org_id, r.client_id, r.start_at, 'call_expired');
+        end if;
+      exception when others then
+        raise warning 'fh_dispatch_due_calls: call row %: %', r.id, sqlerrm;
+      end;
+    end loop;
+  exception when others then
+    raise warning 'fh_dispatch_due_calls: expired call sweep: %', sqlerrm;
+  end;
+
   for r in
     select a.id, a.org_id, a.client_id, a.start_at
       from public.fh_appointments a
@@ -137,7 +232,7 @@ begin
         v_msg := public.fh_enqueue_message(r.org_id, r.client_id, null, 'call',
           'Booked call with ' || v_name || '. Press 1 to connect.', null, 'transactional', null, 'system', null,
           v_num.id, null, null, true, null, '[]'::jsonb,
-          jsonb_build_object('owner_to', v_owner, 'appointment_id', r.id));
+          jsonb_build_object('owner_to', v_owner, 'appointment_id', r.id, 'expires_at', r.start_at + interval '10 minutes'));
         select m.status into v_status from public.fh_messages m where m.id = v_msg;
         if v_status is distinct from 'queued' then
           raise exception 'booked call message is %', coalesce(v_status, 'missing');
@@ -153,28 +248,7 @@ begin
     if v_reason is null then
       v_queued := v_queued + 1;
     else
-      begin
-        select l.id into v_lead from public.fh_leads l
-         where l.org_id = r.org_id and l.client_id = r.client_id and l.status = 'open'
-         order by l.created_at desc
-         limit 1;
-        v_link := case when v_lead is not null then '/leads/' || v_lead::text else '/inbox?client=' || r.client_id::text end;
-        v_when := to_char(r.start_at at time zone public.fh_org_tz(r.org_id), 'FMHH12:MI AM');
-        v_why := case v_reason
-                   when 'no_owner_phone' then 'no owner alert phone is set in Settings'
-                   when 'no_default_number' then 'the company has no active default phone number'
-                   when 'no_client_phone' then 'the customer has no valid phone number'
-                   when 'client_phone_is_company' then 'the customer phone is one of the company numbers'
-                   when 'client_opted_out' then 'the customer opted out of calls'
-                   when 'client_dnd' then 'the customer is marked do not disturb'
-                   else 'something went wrong placing the call' end;
-        perform public.fh_notify_org(r.org_id, 'escalation',
-          'Booked call not placed: ' || coalesce(nullif(btrim(left(coalesce(v_client.name, ''), 80)), ''), 'a customer'),
-          'Fieldhorse did not ring you for the ' || v_when || ' call because ' || v_why || '. Follow up with them yourself.',
-          v_link, 'owners');
-      exception when others then
-        raise warning 'fh_dispatch_due_calls could not notify for appointment %: %', r.id, sqlerrm;
-      end;
+      perform public.fh_booked_call_escalate(r.org_id, r.client_id, r.start_at, v_reason);
     end if;
   end loop;
   return v_queued;
