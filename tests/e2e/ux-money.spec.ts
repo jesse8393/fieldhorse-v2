@@ -385,6 +385,22 @@ test.describe('Mark complete records only the sign off that happened', () => {
     expect(String(note?.body?.text)).toBe('Graham and Lena Tuttle signed off (verbal)')
   })
 
+  // On a job already closed, the money still owed is said in the past tense.
+  test('a closed job with money owed says closing it did not mark it paid', async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize({ width: 390, height: 844 })
+    const t = auditTables()
+    t.fh_contacts = (t.fh_contacts as Array<Record<string, unknown>>).map((j) => j.id === 'c-tuttle' ? { ...j, stage: 'closed', completed_at: at(-1) } : j)
+    t.fh_closeouts = [{
+      id: 'co-tuttle', user_id: 'qa-user-1', contact_id: 'c-tuttle', closed_at: at(-1), warranty_months: 12, warranty_start_date: dateOnly(-1),
+      signoff_method: 'verbal', signoff_name: null, signoff_at: at(-1), notes: null, final_amount: 12900, paid_at_close: 3870, final_photo_count: 0, created_at: at(-1)
+    }]
+    await open(context, page, '/jobs/c-tuttle/complete', t)
+    await expect(page.getByText('Closeout on file', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
+    const owed = page.locator('.fhja-owed')
+    await expect(owed).toHaveText('$9,030.00 is still owed. Closing the job did not mark it paid.')
+    await expect(page.getByText(/Marking the job complete does not mark it paid/)).toHaveCount(0)
+  })
+
   // Before a name was asked for, In person, Text or Email could be saved
   // with the name left blank. Only Verbal with no name means nobody signed.
   test('a closeout saved with a method and no name keeps its method', async ({ context, page }) => {

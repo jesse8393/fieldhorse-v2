@@ -318,7 +318,11 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
           : <Fact label="Photos" value={String(totals.photoCount)} />}
       </dl>
       {balance > 0 && (
-        <p className="fhja-owed">{`${money(balance)} is still owed. Marking the job complete does not mark it paid.`}</p>
+        <p className="fhja-owed">
+          {onFile
+            ? `${money(balance)} is still owed. Closing the job did not mark it paid.`
+            : `${money(balance)} is still owed. Marking the job complete does not mark it paid.`}
+        </p>
       )}
       <Choices label="Warranty" options={WARRANTIES} value={warrantyMonths} onChange={(v) => setWarrantyMonths(v || warrantyMonths)} />
       {Number(warrantyMonths) > 0 && (
