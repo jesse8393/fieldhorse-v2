@@ -31,6 +31,7 @@ import { invalidateAfterQuoteWrite, makeJobFromQuote, plainQuoteError, quoteNumb
 import { recordRoute } from '../../lib/records.ts'
 import { buildQuoteView, previewAsLabel, previewAsName, quoteCapsule } from '../../lib/quoteView.ts'
 import { hapticTap } from '../../lib/haptics.ts'
+import { useSecondTap } from '../../lib/secondTap.ts'
 import { sendKey, startSend, useSendInFlight } from '../../lib/invoiceSends.ts'
 import { useFitWidth } from '../../lib/useFitWidth.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
@@ -53,27 +54,17 @@ const NEEDS_A_LINE = 'Add at least one line.'
 
 type Busy = 'send' | 'mark' | 'share' | 'pdf' | 'download' | 'esign' | 'job' | 'delete' | 'revise' | 'lost' | 'reopen' | null
 
-// A confirming tap that lands this soon after the arming one is the same
-// double tap, not a decision, so it is ignored.
-const CONFIRM_AFTER_MS = 500
-// How long an armed button waits for its second tap.
-const ARMED_MS = 4000
-
-/** A button that runs on a second, deliberate tap within four seconds (D57). */
+/**
+ * A button that runs on a second, deliberate tap (D57). The shared second
+ * tap waits while focus stays on it, says when it arms and goes back, and
+ * ignores a double tap (lib/secondTap.ts, a11y-1).
+ */
 function useConfirmTap() {
-  const [armed, setArmed] = useState(false)
-  const armedAt = useRef(0)
-  useEffect(() => {
-    if (!armed) return
-    const t = window.setTimeout(() => setArmed(false), ARMED_MS)
-    return () => window.clearTimeout(t)
-  }, [armed])
+  const { armed, tap } = useSecondTap()
   /** True when this tap confirms; the first tap arms and returns false. */
   function confirm(): boolean {
-    if (!armed) { hapticTap(); armedAt.current = Date.now(); setArmed(true); return false }
-    if (Date.now() - armedAt.current < CONFIRM_AFTER_MS) return false
-    setArmed(false)
-    return true
+    if (!armed) hapticTap()
+    return tap(() => {})
   }
   return { armed, confirm }
 }
@@ -437,7 +428,7 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
     }, "Couldn't reopen the quote")
   }
 
-  // Delete asks with a second tap on the same button (D57), for four seconds.
+  // Delete asks with a second tap on the same button (D57).
   const del = useConfirmTap()
   const armed = del.armed
   // Approved quotes are the record of what the customer agreed to, so they stay.

@@ -38,12 +38,11 @@ import { goBackFrom, shortDate, useInvoiceScreen } from './useInvoiceScreen.ts'
 import { useFitWidth } from '../../lib/useFitWidth.ts'
 import './invoices.css'
 import { plainError } from '../../lib/serviceErrors.ts'
+import { useSecondTap } from '../../lib/secondTap.ts'
 
 // pdf.js pulls in jspdf. Load it on the first PDF tap only.
 const loadPdf = () => import('../../lib/pdf.js')
 
-const VOID_ARMED_MS = 4000
-const VOID_SETTLE_MS = 500
 
 function methodLabel(m: string | null | undefined): string {
   const lower = String(m || '').toLowerCase()
@@ -81,13 +80,11 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
   const [preparingSend, setPreparingSend] = useState(false)
   const preparingSendRef = useRef(false)
   const sendingBusy = sending || preparingSend
-  const [voidArmed, setVoidArmed] = useState(false)
+  // Void's second tap: the shared one waits while focus stays on it, says
+  // when it arms and goes back, and ignores a double tap (OPS-02, a11y-1).
+  const voidTap = useSecondTap()
+  const voidArmed = voidTap.armed
   const [voiding, setVoiding] = useState(false)
-  const voidTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // When Void was armed. A second tap sooner than VOID_SETTLE_MS after it
-  // is the same double tap, not a decision, so it is ignored (OPS-02).
-  const voidArmedAt = useRef(0)
-  useEffect(() => () => { if (voidTimer.current) clearTimeout(voidTimer.current) }, [])
 
   // The description as typed; saved when the field loses focus.
   const [description, setDescription] = useState<string | null>(null)
@@ -206,19 +203,11 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
   }
 
   // Void asks with a second tap on the same button (D57): the first arms
-  // it for 4 seconds, the second voids.
+  // it, the second voids.
   async function handleVoid() {
     if (!invoice || voiding || sendingBusy) return
     hapticTap()
-    if (!voidArmed) {
-      voidArmedAt.current = Date.now()
-      setVoidArmed(true)
-      voidTimer.current = setTimeout(() => setVoidArmed(false), VOID_ARMED_MS)
-      return
-    }
-    if (Date.now() - voidArmedAt.current < VOID_SETTLE_MS) return
-    if (voidTimer.current) clearTimeout(voidTimer.current)
-    setVoidArmed(false)
+    if (!voidTap.tap(() => {})) return
     setVoiding(true)
     const { error } = await setInvoiceStatus(invoice, 'void')
     setVoiding(false)

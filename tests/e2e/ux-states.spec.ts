@@ -927,6 +927,31 @@ test.describe('a second tap that confirms (a11y-1)', () => {
     await expect.poll(() => liveWords(page)).toContain('Delete cancelled')
   })
 
+  for (const { path, resting, armed: armedName, said } of [
+    { path: '/leads/l-lead1', resting: 'Mark lost', armed: 'Tap again to mark lost', said: 'Tap again to mark lost' },
+    { path: '/quotes/q-quote', resting: 'Delete quote', armed: 'Tap again to delete', said: 'Tap again to delete' },
+    { path: '/invoices/inv1', resting: 'Void', armed: 'Tap again to void', said: 'Tap again to void' }
+  ]) {
+    test(`${path}: ${resting} waits for the person and is said, like every other confirm`, async ({ context, page }, testInfo) => {
+      test.skip(!isPhone(testInfo.project.name), 'one project is enough for the shared timing')
+      test.setTimeout(90_000)
+      await signIn(context)
+      await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      const button = page.locator('#fh-main').getByRole('button', { name: resting, exact: true }).first()
+      await expect(button).toBeVisible({ timeout: 30_000 })
+      await button.scrollIntoViewIfNeeded()
+      await button.focus()
+      await page.keyboard.press('Enter')
+      const armed = page.locator('#fh-main').getByRole('button', { name: armedName }).first()
+      await expect(armed).toBeVisible()
+      await expect.poll(() => liveWords(page)).toContain(said)
+      await expect(armed).toHaveAttribute('data-armed', /.*/)
+      // Still armed after ten seconds with focus on it.
+      await page.waitForTimeout(10_500)
+      await expect(armed).toBeVisible()
+    })
+  }
+
   test('a tap anywhere else puts it back', async ({ context, page }) => {
     await signIn(context)
     await page.goto('/jobs/c-job1/more', { waitUntil: 'domcontentloaded', timeout: 60_000 })

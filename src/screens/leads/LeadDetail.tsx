@@ -36,6 +36,7 @@ import { clearDraft, startEdit, writeDraft } from '../../lib/drafts.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
 import { formatPhone } from '../../lib/utils.ts'
 import { hapticTap } from '../../lib/haptics.ts'
+import { useSecondTap } from '../../lib/secondTap.ts'
 import { toastError } from '../../lib/toast.ts'
 import './leads.css'
 import { plainError } from '../../lib/serviceErrors.ts'
@@ -43,10 +44,6 @@ import { plainError } from '../../lib/serviceErrors.ts'
 type Visit = { id: string; title: string | null; start_at: string | null; end_at: string | null }
 type Note = { id: string; text: string | null; created_at: string | null; category: string | null }
 
-/** The 4 seconds the second tap has before Mark lost goes back to resting (D57). */
-const CONFIRM_MS = 4000
-/** A second tap sooner than this after arming is a double tap, not a confirm (S04). */
-const CONFIRM_MIN_MS = 500
 /** Notes save this long after typing stops, as well as on blur. */
 const NOTES_SAVE_MS = 800
 
@@ -195,23 +192,17 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     }
   }, [])
 
-  // Mark lost: the first tap arms the button, the second within 4 seconds
-  // writes (D57). No dialog.
-  const [armed, setArmed] = useState(false)
-  const armedAt = useRef(0)
+  // Mark lost: the first tap arms the button, the second writes (D57). No
+  // dialog. The shared second tap waits while focus stays on it and says
+  // when it arms and goes back (lib/secondTap.ts, a11y-1).
+  const lostTap = useSecondTap()
+  const armed = lostTap.armed
   const [losing, setLosing] = useState(false)
-  useEffect(() => {
-    if (!armed) return
-    const t = window.setTimeout(() => setArmed(false), CONFIRM_MS)
-    return () => window.clearTimeout(t)
-  }, [armed])
 
   async function handleMarkLost() {
     hapticTap()
     if (!lead || losing) return
-    if (!armed) { armedAt.current = Date.now(); setArmed(true); return }
-    if (Date.now() - armedAt.current < CONFIRM_MIN_MS) return
-    setArmed(false)
+    if (!lostTap.tap(() => {})) return
     setLosing(true)
     try {
       await markLeadLost(lead.id)
@@ -519,7 +510,6 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
               size="md"
               onClick={() => { void handleMarkLost() }}
               disabled={losing}
-              aria-live="polite"
             >
               {armed ? 'Tap again to mark lost' : 'Mark lost'}
             </Button>
