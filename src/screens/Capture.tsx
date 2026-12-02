@@ -1127,7 +1127,7 @@ async function todayVisitJobIds(): Promise<string[]> {
     .from('fh_schedule')
     .select('contact_id, start_at, end_at')
     .not('contact_id', 'is', null)
-    .or(`end_at.gte.${nowIso},and(end_at.is.null,start_at.gte.${startIso})`)
+    .or(`end_at.gte."${nowIso}",and(end_at.is.null,start_at.gte."${startIso}")`)
     .lte('start_at', midnight.toISOString())
     .order('start_at', { ascending: true })
     .limit(10)

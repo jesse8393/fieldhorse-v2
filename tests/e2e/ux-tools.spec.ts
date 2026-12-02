@@ -153,9 +153,13 @@ test.describe('Capture keeps its promises (flows-ops-18)', () => {
     const openEnded = (id: string, contactId: string, start: number) => ({ id, user_id: USER.id, contact_id: contactId, title: 'Visit', start_at: iso(start), end_at: null, created_at: iso(now - 48 * HOUR) })
     await signIn(context, { tables: { fh_schedule: [openEnded('s-old', 'c-job2', now - 30 * HOUR), openEnded('s-today', 'c-job1', now - 60_000)] } })
     await keepPhotos(page)
+    const asked: string[] = []
+    page.on('request', (request) => { if (request.url().includes('/rest/v1/fh_schedule')) asked.push(new URL(request.url()).searchParams.get('or') ?? '') })
     await open(page, '/capture')
     await takePhoto(page)
     await expect(page.getByText('Files on Slab + trench, from today’s schedule.')).toBeVisible()
+    // The mock skips or= filters, so pin the one the database is sent.
+    expect(asked).toContainEqual(expect.stringMatching(/^\(end_at\.gte\."[^"]+",and\(end_at\.is\.null,start_at\.gte\."[^"]+"\)\)$/))
   })
 
   test('with no job and no visit, the photo is kept until a job is chosen', async ({ context, page }) => {
