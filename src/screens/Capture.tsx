@@ -432,6 +432,14 @@ export default function Capture() {
       setPhase('input')
       return
     }
+    // Words typed before the photo are still waiting to be filed: stay.
+    if (text.trim()) {
+      setPhotos([])
+      setPhotoJob(null)
+      setChoosingJob(false)
+      setPhase('input')
+      return
+    }
     finish()
   }
 
@@ -562,7 +570,9 @@ export default function Capture() {
         </Button>
       </header>
       {leaveTap.armed && (
-        <p className="fh-capture__leave" role="status">What you said or typed is not saved yet.</p>
+        <p className="fh-capture__leave" role="status">
+          {inPhoto ? `${photos.length === 1 ? 'The photo is' : 'The photos are'} not saved yet.` : 'What you said or typed is not saved yet.'}
+        </p>
       )}
       <form className="fh-capture__form" onSubmit={onSubmit}>
         {inPhoto && (

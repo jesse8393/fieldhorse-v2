@@ -137,6 +137,9 @@ test.describe('Capture keeps its promises (flows-ops-18)', () => {
     await expect(page.getByText('Choose the job this photo is for.')).toBeVisible()
     const save = page.getByRole('button', { name: 'Save', exact: true })
     await expect(save).toBeDisabled()
+    // Back asks first, and says what would be lost.
+    await page.getByRole('button', { name: 'Done' }).click()
+    await expect(page.getByText('The photo is not saved yet.')).toBeVisible()
     await page.getByRole('combobox', { name: 'Job' }).selectOption('c-job1')
     await expect(page.getByText('Files on Slab + trench.')).toBeVisible()
     await save.click()
@@ -155,6 +158,17 @@ test.describe('Capture keeps its promises (flows-ops-18)', () => {
     expect(kept.rows[0]).toMatchObject({ job_id: 'c-job1', kind: 'photo' })
     await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Photo saved' })).toContainText('On Slab + trench')
     await expect(page).not.toHaveURL(/\/capture/)
+  })
+
+  test('words typed before a photo stay after it is saved', async ({ context, page }) => {
+    await signIn(context)
+    const kept = await keepPhotos(page)
+    await open(page, '/capture?job=c-job1')
+    await page.getByRole('textbox', { name: 'Or type it' }).fill('Forms are set on the east side')
+    await takePhoto(page)
+    await expect.poll(() => kept.rows.length).toBe(1)
+    await expect(page).toHaveURL(/\/capture\?job=c-job1$/)
+    await expect(page.getByRole('textbox', { name: 'Or type it' })).toHaveValue('Forms are set on the east side')
   })
 
   test('the Note row keeps the job Capture was opened on', async ({ context, page }) => {
