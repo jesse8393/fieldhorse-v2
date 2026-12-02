@@ -12,10 +12,11 @@
 //   owner     never becomes a client, a message or a lead. A reply of 1 from
 //             the owner alert phone takes over the client on the newest new
 //             lead alert of the last day that went out and whose lead is still
-//             open. STOP records the phone in fh_opt_out_phones (owner alerts
-//             then queue nothing instead of failing) and tells the owner in the
-//             app to text START, which lifts it. Any other text is dropped with
-//             no reply.
+//             open. A text that is only STOP (or another opt out keyword,
+//             never a sentence) records the phone in fh_opt_out_phones (owner
+//             alerts then queue nothing instead of failing) and tells the owner
+//             in the app to text START, which lifts it. Any other text is
+//             dropped with no reply.
 //   null      a stranger: the text is stored as before, then it opens an office
 //             line lead (fh_lead_capture) unless it is a keyword or the client
 //             already has an open lead.
@@ -161,7 +162,9 @@ async function whoSent(db: any, orgId: string, from: string): Promise<{ party: s
 // the newest new lead alert of this company from the last day that went out
 // (its outbox row is done) and whose lead is still open; anything else is dropped.
 async function ownerText(db: any, orgId: string, from: string, word: string, alertPhone: boolean): Promise<Response> {
-  if (STOP_WORDS.has(word) || STOP_PHRASE.test(word)) return ownerOptOut(db, orgId, from);
+  // Only a text that is nothing but an opt out keyword opts 629 out. A
+  // sentence such as "stop sending me test alerts" is the owner talking.
+  if (STOP_WORDS.has(word)) return ownerOptOut(db, orgId, from);
   if (START_WORDS.has(word)) return ownerOptIn(db, orgId, from);
   if (word !== TAKE_OVER_WORD || !alertPhone) return twiml("");
   const since = new Date(Date.now() - TAKE_OVER_WINDOW_HOURS * 3600_000).toISOString();

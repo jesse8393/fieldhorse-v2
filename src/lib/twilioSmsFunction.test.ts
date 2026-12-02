@@ -204,6 +204,16 @@ describe('office line texts from the owner', () => {
     expect(rpcCalls(state, 'fh_owner_takeover_internal')).toEqual([])
   })
 
+  it.each(['stop sending me test alerts', 'Please stop', 'Stop texting me these', 'opt me out of the test'])('owner %j is a sentence, not an opt out: alerts stay on', async (body) => {
+    const { state, send } = office({ party: 'owner', tables: alerts })
+    expect(await (await send(body, OWNER)).text()).toBe(EMPTY)
+    expect(state.tables.fh_opt_out_phones).toEqual([])
+    expect(rpcCalls(state, 'fh_notify_org')).toEqual([])
+    expect(rpcCalls(state, 'fh_consent_set')).toEqual([])
+    expect(rpcCalls(state, 'fh_owner_takeover_internal')).toEqual([])
+    expect(inserts(state, 'fh_messages')).toEqual([])
+  })
+
   it('owner START turns alerts back on, and a later STOP turns them off again', async () => {
     const optedOut = { org_id: ORG, phone_e164: OWNER, created_at: ago(600), restarted_at: null }
     const other = { org_id: 'org-other', phone_e164: OWNER, created_at: ago(600), restarted_at: null }
