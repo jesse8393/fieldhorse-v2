@@ -891,3 +891,47 @@ test.describe('a failed read is said one way (states-16)', () => {
     await expect(state.getByRole('button', { name: 'Try again', exact: true })).toBeVisible()
   })
 })
+
+test.describe('empty and loading look the same everywhere (states-17)', () => {
+  for (const path of ['/activity', '/subs', '/partners', '/notes', '/tasks', '/clients']) {
+    test(`${path} with nothing in it uses the shared empty state`, async ({ context, page }, testInfo) => {
+      test.skip(!isPhone(testInfo.project.name), 'the phone screens')
+      await signIn(context, { tables: EMPTY_COMPANY })
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+      await page.waitForLoadState('networkidle').catch(() => {})
+      await page.waitForTimeout(800)
+      const facts = await emptyListFacts(page)
+      const others = await page.evaluate(() => Array.from(document.querySelectorAll('#fh-main .v3-empty, #fh-main .fh-tasks-empty, #fh-main [style*="dashed"]'))
+        .filter((el) => (el as HTMLElement).offsetParent !== null).map((el) => (el as HTMLElement).innerText.trim()))
+      expect(facts.empties, facts.text).toBeGreaterThan(0)
+      expect(others).toEqual([])
+      expect(facts.filled.length).toBeLessThanOrEqual(1)
+      if (path === '/clients') expect(facts.text).not.toMatch(/\bclients?\b|\baccounts?\b/i)
+    })
+  }
+
+  test('a slow list shows row placeholders, not loading words', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'the phone screens')
+    test.setTimeout(90_000)
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await openToday(page)
+    await context.route((u) => u.pathname.startsWith('/rest/v1/') || u.pathname.startsWith('/api/'), async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 2500))
+      return route.fallback().catch(() => {})
+    })
+    for (const path of ['/tasks', '/crew', '/timesheets']) {
+      await goInApp(page, path)
+      await page.waitForTimeout(700)
+      const seen = await page.evaluate(() => ({
+        words: (document.querySelector('#fh-main') as HTMLElement).innerText.match(/Loading[^\n]*(…|\.\.\.)/g) || [],
+        rows: document.querySelectorAll('#fh-main .fhc-skel-row').length
+      }))
+      expect(seen.words, path).toEqual([])
+      expect(seen.rows, path).toBeGreaterThan(0)
+      await page.waitForTimeout(2500)
+    }
+  })
+})

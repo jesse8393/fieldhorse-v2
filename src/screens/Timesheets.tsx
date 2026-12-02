@@ -21,6 +21,7 @@ import { Button } from '../ui/index.ts'
 import PaletteKeyCap, { paletteShortcut } from '../components/desktop/PaletteKeyCap.tsx'
 import { plainError } from '../lib/serviceErrors.ts'
 import DataErrorState from '../components/DataErrorState.tsx'
+import { SkeletonRows } from '../components/fh'
 import { timeOfDay } from '../lib/dates.ts'
 
 // HH:MM format, see comment in screens/Crew.tsx. Bebas Neue
@@ -301,7 +302,7 @@ export default function Timesheets() {
         )}
 
         {loading && (
-          <div className="fh-build-table__empty">Loading timesheets…</div>
+          <SkeletonRows rows={4} label="Loading timesheets" />
         )}
 
         {!loading && !error && groups.length === 0 && (

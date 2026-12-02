@@ -2,6 +2,7 @@ import { lazy, Suspense, useMemo, useState, useEffect } from "react"
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Phone, Plus, Search, Hammer, ChevronRight, MessageSquare, IdCard } from 'lucide-react'
+import { Button, EmptyState } from '../components/fh'
 import { supabase } from '../lib/supabase.ts'
 import { useSubsBundle, useInvalidateSubs } from '../lib/queries.ts'
 import { formatPhone } from '../lib/utils.ts'
@@ -233,7 +234,8 @@ export default function Subs() {
                   totalSubs={grouped.length}
                 />
               )}
-              <motion.button
+              {/* With no sub yet the empty state holds Add sub, once (states-17). */}
+              {(loading || grouped.length > 0) && <motion.button
                 type="button"
                 whileTap={{ scale: 0.96 }}
                 onClick={() => { hapticTap(); navigate('/subs/new') }}
@@ -259,7 +261,7 @@ export default function Subs() {
               >
                 <Plus size={13} strokeWidth={2.6} />
                 Add sub
-              </motion.button>
+              </motion.button>}
             </div>
           </div>
 
@@ -360,15 +362,12 @@ export default function Subs() {
         {loading && <SkeletonList rows={3} />}
 
         {!loading && grouped.length === 0 && (
-          <div className="v3-empty">
-            <Hammer size={20} color="var(--v3-text-muted)" style={{ margin: '0 auto 8px' }} />
-            <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--v3-text)', marginBottom: 4 }}>
-              No subs yet.
-            </div>
-            <div style={{ fontSize: 12, lineHeight: 1.5 }}>
-              Open any job, go to the Subs tab, and add one. They show up here automatically.
-            </div>
-          </div>
+          <EmptyState
+            icon={Hammer}
+            title="No subs yet."
+            sub="Add a sub once, then put them on any job."
+            action={<Button variant="primary" icon={Plus} onClick={() => { hapticTap(); navigate('/subs/new') }}>Add sub</Button>}
+          />
         )}
 
         {!loading && grouped.length > 0 && filtered.length === 0 && (

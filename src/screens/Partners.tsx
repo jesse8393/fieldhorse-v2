@@ -23,6 +23,8 @@ import { useArmedId } from '../lib/secondTap.ts'
 import { hapticTap, hapticSuccess, hapticError } from '../lib/haptics.ts'
 import { toastSuccess, toastError, toastInfo } from '../lib/toast.ts'
 import { SkeletonList } from '../components/Skeleton.tsx'
+import { Button, EmptyState } from '../components/fh'
+import DataErrorState from '../components/DataErrorState.tsx'
 import { FilterPill, Eyebrow, StampNumber } from '../components/v3'
 import { authHeaders } from '../lib/supabase.ts'
 import { usePartnerDirectory, useInvalidatePartners } from '../lib/queries.ts'
@@ -212,29 +214,17 @@ export default function Partners() {
         </div>
       </div>
 
-      {isError && <div role="alert" style={{ margin: '0 24px 16px' }}>Could not check partner access. <button type="button" onClick={() => { void refetch() }}>Retry</button></div>}
+      {isError && <div style={{ margin: '0 24px 16px' }}><DataErrorState compact title="Couldn't check partner access" onRetry={() => { void refetch() }} /></div>}
       {/* List */}
       <div style={{ padding: '0 24px 32px' }}>
         {loading && <SkeletonList rows={4} card={false} />}
         {!loading && !isError && rows.length === 0 && (
-          <div style={{
-            padding: '32px 24px', borderRadius: 10,
-            background: 'var(--v3-surface)',
-            border: '1px dashed var(--v3-border-strong)',
-            textAlign: 'center', color: 'var(--v3-text-muted)',
-            display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12
-          }}>
-            <Users size={20} aria-hidden="true" style={{ color: 'var(--v3-primary-text)' }} />
-            <div style={{
-              fontFamily: 'var(--font-body)', fontSize: 14,
-              fontWeight: 700, color: 'var(--v3-text)'
-            }}>
-              No partners yet
-            </div>
-            <p style={{ margin: 0, fontSize: 12, lineHeight: 1.5, maxWidth: 320 }}>
-              Use the Invite partner button on any job to bring a foreman, sub, or estimator into a single project.
-            </p>
-          </div>
+          <EmptyState
+            icon={Users}
+            title="No partners yet."
+            sub="Invite a foreman, sub or estimator from a job's More screen. They see that one job."
+            action={<Button variant="primary" to="/jobs">Open Jobs</Button>}
+          />
         )}
         {!loading && rows.length > 0 && filtered.length === 0 && (
           <div className="v3-empty">No partners in this filter.</div>

@@ -27,7 +27,7 @@ import { fetchAllRows, chunkIds, scoped } from '../lib/queries.ts'
 import { orgMembersList, type OrgMember } from '../lib/orgApi.ts'
 import { toastError, toastSuccess, toastUndo } from '../lib/toast.ts'
 import { Button } from '../ui/index.ts'
-import { Button as FhButton, EmptyState } from '../components/fh'
+import { Button as FhButton, EmptyState, Skeleton, SkeletonRows } from '../components/fh'
 import DataErrorState from '../components/DataErrorState.tsx'
 import './tasks.css'
 import { plainError } from '../lib/serviceErrors.ts'
@@ -308,7 +308,7 @@ export default function Tasks() {
         {[
           ['Total open', kpi.total], ['Overdue', kpi.overdue],
           ['Due today', kpi.today], ['Unassigned', kpi.unassigned]
-        ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{loading ? '…' : error ? 'Not available' : value}</dd></div>)}
+        ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{loading ? <Skeleton width={28} height={24} /> : error ? 'Not available' : value}</dd></div>)}
       </dl>}
 
       {!noTasks && !error && <div className="fh-tasks-filter">
@@ -323,7 +323,7 @@ export default function Tasks() {
       {error && <DataErrorState title="Couldn't load tasks" message={error} onRetry={load} />}
       {composerOpen && <TaskComposer jobs={allJobs} members={members} onCancel={closeComposer}
         onCreate={async input => { const ok = await createTask(input); if (ok) closeComposer() }} />}
-      {loading && <p role="status">Loading tasks…</p>}
+      {loading && <SkeletonRows rows={4} label="Loading tasks" />}
       {noTasks && !composerOpen && <EmptyState icon={ClipboardCheck} title="No open tasks." action={<FhButton variant="primary" icon={Plus} onClick={() => setComposerOpen(true)}>New task</FhButton>} />}
       {!loading && !error && tasks.length > 0 && filteredTasks.length === 0 && <div className="fh-tasks-empty">
         <ClipboardCheck size={24} aria-hidden="true" />
