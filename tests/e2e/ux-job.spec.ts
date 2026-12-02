@@ -540,6 +540,31 @@ test('Add sub puts focus in the form and a save gives it back to Add sub', async
   await expect(open).toBeFocused()
 })
 
+// a11y-4: Add on Change orders opened its editor with focus left on the Add
+// button it removed (so on nothing), and Cancel closed it the same way.
+test('Add change order puts focus in Title and Cancel gives it back to Add', async ({ context, page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith('mobile'), 'phone layout')
+  await page.setViewportSize(PHONE)
+  await signIn(context, { tables: { fh_change_orders: [{ id: 'co-draft', user_id: 'qa-user-1', contact_id: 'c-job1', sequence_number: 1, title: 'Extra footing', amount: 1200, status: 'draft', created_at: '2026-10-01T15:00:00.000Z' }] } })
+  await page.goto('/jobs/c-job1?tab=change_orders', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const region = page.getByRole('region', { name: 'Change orders workspace' })
+  const add = region.getByRole('button', { name: 'Add', exact: true })
+  await expect(add).toBeVisible({ timeout: 30_000 })
+  await add.focus()
+  await page.keyboard.press('Enter')
+  await expect(region.getByLabel('Title')).toBeFocused()
+  await region.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(region.getByLabel('Title')).toHaveCount(0)
+  await expect(add).toBeFocused()
+  // The same for an edit: in at Title, back to the row's Edit.
+  const edit = region.getByRole('button', { name: 'Edit change order', exact: true })
+  await edit.focus()
+  await page.keyboard.press('Enter')
+  await expect(region.getByLabel('Title')).toBeFocused()
+  await region.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(edit).toBeFocused()
+})
+
 // forms-m3: an expense saved with no amount went in as $0.00 with no
 // question asked.
 test('an expense needs an amount, and the field says so', async ({ context, page }, testInfo) => {

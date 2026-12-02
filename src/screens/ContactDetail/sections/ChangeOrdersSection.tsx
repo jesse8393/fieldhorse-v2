@@ -12,7 +12,7 @@
 // summary, the math lives in InvoiceTemplate; this surface only
 // captures + manages the data.
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Plus, FileEdit, Check, X, Trash2, FileText, Share2 } from 'lucide-react'
 import { supabase } from '../../../lib/supabase.ts'
 import { mintPublicLink } from '../../../lib/publicLink.ts'
@@ -57,6 +57,21 @@ export default function ChangeOrdersSection({ contact, userId, changeOrders = []
   const sends = useSendsInFlight()
   const [approvingId, setApprovingId] = useState<string | null>(null)
   const approvingRef = useRef<string | null>(null)
+  // An editor takes focus in its first field as it opens, and closing it
+  // (Cancel or a save) gives focus back to the control that opened it: Add
+  // for a new change order, the row's Edit for an edit (a11y-4).
+  const addRef = useRef<HTMLButtonElement>(null)
+  const lastOpened = useRef<string | null>(null)
+  useEffect(() => {
+    const opened = creating ? 'new' : editingId != null ? String(editingId) : null
+    if (opened == null && lastOpened.current != null) {
+      const target = lastOpened.current === 'new'
+        ? addRef.current
+        : document.querySelector<HTMLButtonElement>(`[data-co-edit="${CSS.escape(lastOpened.current)}"]`)
+      target?.focus()
+    }
+    lastOpened.current = opened
+  }, [creating, editingId])
 
   if (!isOwner) {
     // Read only for everyone but the job's creator. RLS decides what is
@@ -246,6 +261,7 @@ export default function ChangeOrdersSection({ contact, userId, changeOrders = []
         count={changeOrders.length}
         canAdd={!creating && editingId == null}
         onAdd={() => setCreating(true)}
+        addRef={addRef}
       />
       {creating && (
         <Editor
@@ -287,7 +303,7 @@ function SectionShell({ children }: any) {
   )
 }
 
-function SectionHeader({ count, canAdd, onAdd }: any) {
+function SectionHeader({ count, canAdd, onAdd, addRef }: any) {
   return (
     <div style={{
       display: 'flex', alignItems: 'center', gap: 8,
@@ -306,6 +322,7 @@ function SectionHeader({ count, canAdd, onAdd }: any) {
       </Eyebrow>
       {canAdd && (
         <button
+          ref={addRef}
           type="button"
           onClick={onAdd}
           style={{
@@ -428,6 +445,7 @@ function Row({ co, readOnly, busy = false, onEdit, onApprove, onGetSignature, on
             )}
             <IconBtn
               onClick={onEdit}
+              data-co-edit={co.id}
               aria-label={isApproved ? 'Edit change order description' : 'Edit change order'}
               title={isApproved ? 'Edit description' : 'Edit'}
             >
@@ -503,6 +521,7 @@ function Editor({ initial, isNew, onSave, onCancel }: any) {
             value={form.title}
             onChange={(e) => set('title', e.target.value)}
             disabled={locked}
+            autoFocus={!locked}
             placeholder="Rot at SW corner. Replace ~8' bottom plate"
             style={{ ...inputStyle, ...(locked ? lockedInputStyle : null) }}
           />
@@ -537,6 +556,8 @@ function Editor({ initial, isNew, onSave, onCancel }: any) {
         <span style={labelStyle}>Description (optional)</span>
         <textarea
           rows={2}
+          // An approved change order only takes a new description.
+          autoFocus={locked}
           value={form.description}
           onChange={(e) => set('description', e.target.value)}
           placeholder="Brief scope + reason"
