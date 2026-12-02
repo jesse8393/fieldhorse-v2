@@ -138,7 +138,8 @@ export default function Settings() {
   const reminderSwitchId = useId()
   // Fields a refused save marked. Each shows its message under it, worked
   // out from the value as it is now, so the mark goes as soon as the value
-  // is right (forms-13). A failed write says so beside the status line.
+  // is right (forms-13). A failed write says so in the page: beside the
+  // status line on a desktop, above the floating Save on a phone.
   const [flagged, setFlagged] = useState<string[]>([])
   const [refusedSave, setRefusedSave] = useState(0)
   const [saveError, setSaveError] = useState<{ section: SettingsSection; message: string } | null>(null)
@@ -251,6 +252,7 @@ export default function Settings() {
   const hasUnsavedChanges = dirtySections.length > 0
   const sectionHasChanges = dirtySections.some((section) => section.id === activeSection)
   const sectionHasProfileFields = !['rates', 'account'].includes(activeSection)
+  const sectionSaveError = saveError?.section === activeSection ? saveError.message : ''
   const fieldErrors: SettingsFieldErrors = {}
   for (const key of flagged) {
     const message = settingsFieldError(key, (currentForm as Record<string, unknown>)[key])
@@ -488,8 +490,15 @@ export default function Settings() {
     return () => window.removeEventListener('resize', measureNav)
   }, [activeSection, isDesktop, measureNav])
 
+  // A refused write is said once per layout. On a phone the status line
+  // scrolls away with the top of the page, so it is said by Save, where the
+  // thumb is.
+  const saveErrorNote = sectionSaveError ? (
+    <p className="fh-settings-save-error" role="alert"><Icon icon={CircleAlert} size={18} /><span>{sectionSaveError}</span></p>
+  ) : null
   const saveAction = (
       <div className="fh-settings-save-bar" style={keyboardInset ? { bottom: keyboardInset + 16 } : undefined}>
+        {!isDesktop && saveErrorNote}
         <motion.button
           type="button"
           whileTap={{ scale: 0.97 }}
@@ -537,7 +546,7 @@ export default function Settings() {
           <div>
             <p className="fh-settings-section-description">{sectionDetails.description}</p>
             <p role="status">{saving ? 'Saving your changes' : sectionHasChanges ? `Unsaved ${sectionDetails.label.toLowerCase()} changes` : saved && savedSection === activeSection ? 'Your changes are saved' : sectionHasProfileFields ? 'No unsaved changes in this section' : 'Changes save with each action'}</p>
-            {saveError?.section === activeSection && <p className="fh-settings-save-error" role="alert">{saveError.message}</p>}
+            {isDesktop && saveErrorNote}
             {dirtySections.some((section) => section.id !== activeSection) && <p className="fh-settings-retained-drafts">Drafts kept in {dirtySections.filter((section) => section.id !== activeSection).map((section) => section.label).join(', ')}.</p>}
           </div>
           {isDesktop && sectionHasProfileFields && saveAction}
@@ -986,7 +995,7 @@ export default function Settings() {
         </Section>
       )}
 
-      {!isDesktop && sectionHasProfileFields && (sectionHasChanges || saving || (saved && savedSection === activeSection)) && saveAction}
+      {!isDesktop && sectionHasProfileFields && (sectionHasChanges || saving || Boolean(sectionSaveError) || (saved && savedSection === activeSection)) && saveAction}
     </SettingsSectionContext.Provider>
   )
 
@@ -1010,7 +1019,7 @@ export default function Settings() {
 
   return (
     <motion.div
-      className="fh-screen fh-settings" variants={stagger} initial="hidden" animate="show" style={{ paddingBottom: hasUnsavedChanges || saving || saved ? 56 : 0, position: 'relative' }}
+      className="fh-screen fh-settings" variants={stagger} initial="hidden" animate="show" style={{ paddingBottom: sectionSaveError ? 136 : hasUnsavedChanges || saving || saved ? 56 : 0, position: 'relative' }}
       onKeyDown={(event) => {
         // Enter in a field saves the section, so the keyboard can stay up.
         if (!isEnterToSave(event) || !sectionHasProfileFields || !sectionHasChanges || saving) return

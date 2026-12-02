@@ -179,9 +179,9 @@ test('a11y-m4: an empty company name is marked at the field, described, and focu
   expect(writes).toEqual([])
 })
 
-// The same save path: a write the server refuses is said in the page, by
-// the status line, and the toast is kept for a save that worked.
-test('forms-13: a save the server refuses says so beside the status, not in a toast', async ({ page, context }) => {
+// The same save path: a write the server refuses is said in the page, and
+// the toast is kept for a save that worked.
+test('forms-13: a save the server refuses says so in the page, not in a toast', async ({ page, context }) => {
   await signIn(context)
   await context.route('**/rest/v1/profiles?*', (route) => route.request().method() === 'GET'
     ? route.fallback()
@@ -192,6 +192,32 @@ test('forms-13: a save the server refuses says so beside the status, not in a to
   await expect(page.getByRole('alert').filter({ hasText: "Couldn't save business." })).toBeVisible()
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
   await expect(page.getByRole('status').filter({ hasText: 'Unsaved business changes' })).toBeVisible()
+})
+
+// On a phone the status line scrolls away with the top of the page, and
+// most fields sit below it: the refusal is said where the thumb is, by Save,
+// and only there, so it is read out once.
+test('forms-13: a refused save after scrolling down is said on screen, by Save', async ({ page, context }, testInfo) => {
+  test.skip(!isPhone(testInfo.project.name), 'Phone layout')
+  await signIn(context)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await context.route('**/rest/v1/profiles?*', (route) => route.request().method() === 'GET'
+    ? route.fallback()
+    : route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'boom' }) }))
+  await openSection(page, 'documents')
+  const license = page.getByRole('textbox', { name: /^License number/ })
+  await license.evaluate((field) => field.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await license.fill('GC-99999')
+  const save = page.getByRole('button', { name: 'Save changes', exact: true })
+  await save.click()
+  const alert = page.getByRole('alert').filter({ hasText: "Couldn't save documents." })
+  await expect(alert).toHaveCount(1)
+  await expect(alert).toBeInViewport({ ratio: 1 })
+  const said = (await alert.boundingBox())!
+  const button = (await save.boundingBox())!
+  expect(said.y + said.height, 'the message sits above Save').toBeLessThanOrEqual(button.y)
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
+  await expect(license).toHaveValue('GC-99999')
 })
 
 // forms-14: example text named another company, its town and its Zelle

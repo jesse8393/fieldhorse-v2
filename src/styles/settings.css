@@ -204,9 +204,37 @@
   margin-left: -12px;
 }
 
-/* A save that could not be written says so beside the status line. */
+/* A save that could not be written says so beside the status line on a
+   desktop, and above the floating Save on a phone, as a field's message
+   reads. */
+.fh-settings-save-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+.fh-settings-save-error svg { flex: none; margin-top: 1px; }
 .fh-settings-tools__save .fh-settings-save-error {
   margin-top: 4px;
   color: var(--fh-danger-ink);
+  font-weight: 500;
+}
+.fh-settings-save-bar {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.fh-settings-save-bar .fh-settings-save-error {
+  box-sizing: border-box;
+  max-width: calc(100vw - 2 * var(--v3-gutter));
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--fh-danger);
+  border-radius: 12px;
+  background: var(--fh-paper);
+  box-shadow: var(--fh-shadow-soft);
+  color: var(--fh-danger-ink);
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 20px;
   font-weight: 500;
 }
