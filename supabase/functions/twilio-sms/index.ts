@@ -3,11 +3,13 @@
 //   Messaging  "A message comes in"  POST  {FUNCTIONS_URL}/twilio-sms
 // Status callbacks are set per message by the worker ({FUNCTIONS_URL}/twilio-sms?event=status).
 //
-// Who sent it is checked first (fh_known_party), before anyone is looked up as
-// a client:
-//   owner     never becomes a client, a message or a lead. A reply of 1 takes
-//             over the client on the newest owner alert that went out; any other
-//             text is dropped with no reply.
+// Who sent it is checked first, before anyone is looked up as a client: the
+// owner alert phone and the numbers the office line rings are compared
+// directly, then fh_known_party:
+//   owner     never becomes a client, a message or a lead. A reply of 1 from
+//             the owner alert phone takes over the client on the newest new
+//             lead alert of the last day that went out and whose lead is still
+//             open; any other text is dropped with no reply.
 //   null      a stranger: the text is stored as before, then it opens an office
 //             line lead (fh_lead_capture) unless it is a keyword or the client
 //             already has an open lead.
@@ -31,6 +33,8 @@ const START_WORDS = new Set(["start", "unstop", "subscribe"]);
 const TAKE_OVER_WORD = "1";
 // How many of the newest owner alerts a reply of 1 looks through for one that went out.
 const ALERTS_TO_CHECK = 25;
+// A reply of 1 acts on a new lead alert at most this old.
+const TAKE_OVER_WINDOW_HOURS = 24;
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return text("ok");
@@ -68,13 +72,9 @@ Deno.serve(async (req: Request) => {
   const word = body.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 
   // Who sent it, before anyone is looked up as a client. undefined: the lookup failed.
-  let party: string | null | undefined;
-  try {
-    party = await rpc<string | null>(db, "fh_known_party", { p_org_id: number.org_id, p_phone: from });
-  } catch (e) {
-    log("twilio-sms", "known party lookup failed", (e as Error).message);
-  }
-  if (party === "owner") return ownerText(db, number.org_id, word);
+  const sender = await whoSent(db, number.org_id, from);
+  const party = sender.party;
+  if (party === "owner") return ownerText(db, number.org_id, word, sender.alertPhone);
 
   const resolved = await rpc<{ client_id: string; is_new: boolean }[] | { client_id: string; is_new: boolean }>(db, "fh_resolve_client", {
     p_org_id: number.org_id, p_phone: from, p_email: null, p_name: null, p_address: null, p_source: "inbound_sms",
@@ -117,22 +117,53 @@ Deno.serve(async (req: Request) => {
   return twiml(reply ? `<Message>${xmlEscape(reply)}</Message>` : "");
 });
 
+// Who texted. The owner's phones are compared directly first (the owner alert
+// phone, and the numbers the office line rings), so a failed fh_known_party
+// still knows 629; then fh_known_party. alertPhone: it is the owner alert phone.
+async function whoSent(db: any, orgId: string, from: string): Promise<{ party: string | null | undefined; alertPhone: boolean }> {
+  const [settings, numbers] = await Promise.all([
+    db.from("fh_org_settings").select("owner_alert_phone").eq("org_id", orgId).maybeSingle(),
+    db.from("fh_phone_numbers").select("voice_forward_to").eq("org_id", orgId),
+  ]);
+  if (settings.error) log("twilio-sms", "owner alert phone lookup failed", settings.error.message);
+  if (numbers.error) log("twilio-sms", "office line numbers lookup failed", numbers.error.message);
+  const alertPhone = e164(settings.data?.owner_alert_phone) === from;
+  if (alertPhone || (numbers.data ?? []).some((n: any) => e164(n.voice_forward_to) === from)) return { party: "owner", alertPhone };
+  try {
+    return { party: await rpc<string | null>(db, "fh_known_party", { p_org_id: orgId, p_phone: from }), alertPhone: false };
+  } catch (e) {
+    log("twilio-sms", "known party lookup failed", (e as Error).message);
+    return { party: undefined, alertPhone: false };
+  }
+}
+
 // The owner texted the office line. Nothing is stored and no client is looked
-// up. A reply of 1 takes over the client on the newest owner alert of this
-// company that went out (its outbox row is done); anything else is dropped.
-async function ownerText(db: any, orgId: string, word: string): Promise<Response> {
-  if (word !== TAKE_OVER_WORD) return twiml("");
+// up. A reply of 1, from the owner alert phone only, takes over the client on
+// the newest new lead alert of this company from the last day that went out
+// (its outbox row is done) and whose lead is still open; anything else is dropped.
+async function ownerText(db: any, orgId: string, word: string, alertPhone: boolean): Promise<Response> {
+  if (word !== TAKE_OVER_WORD || !alertPhone) return twiml("");
+  const since = new Date(Date.now() - TAKE_OVER_WINDOW_HOURS * 3600_000).toISOString();
   const { data: alerts, error } = await db.from("fh_owner_alerts").select("client_id, outbox_id, created_at")
-    .eq("org_id", orgId).not("client_id", "is", null).order("created_at", { ascending: false }).limit(ALERTS_TO_CHECK);
+    .eq("org_id", orgId).eq("kind", "new_lead").not("client_id", "is", null).gte("created_at", since)
+    .order("created_at", { ascending: false }).limit(ALERTS_TO_CHECK);
   if (error) { log("twilio-sms", "owner alert lookup failed", error.message); return twiml(`<Message>${xmlEscape(OWNER_FAILED)}</Message>`); }
   const boxIds = (alerts ?? []).map((a: any) => a.outbox_id).filter(Boolean);
-  let sent = new Set<string>();
+  const clientIds = [...new Set((alerts ?? []).map((a: any) => a.client_id))];
+  let sent = new Set<string>(); let open = new Set<string>();
   if (boxIds.length) {
-    const { data: boxes, error: boxError } = await db.from("fh_outbox").select("id").eq("org_id", orgId).in("id", boxIds).eq("status", "done");
-    if (boxError) { log("twilio-sms", "owner alert outbox lookup failed", boxError.message); return twiml(`<Message>${xmlEscape(OWNER_FAILED)}</Message>`); }
-    sent = new Set((boxes ?? []).map((b: any) => b.id));
+    const [boxes, leads] = await Promise.all([
+      db.from("fh_outbox").select("id").eq("org_id", orgId).in("id", boxIds).eq("status", "done"),
+      db.from("fh_leads").select("client_id").eq("org_id", orgId).eq("status", "open").in("client_id", clientIds),
+    ]);
+    if (boxes.error || leads.error) {
+      log("twilio-sms", "owner alert lookup failed", boxes.error?.message ?? leads.error?.message);
+      return twiml(`<Message>${xmlEscape(OWNER_FAILED)}</Message>`);
+    }
+    sent = new Set((boxes.data ?? []).map((b: any) => b.id));
+    open = new Set((leads.data ?? []).map((l: any) => l.client_id));
   }
-  const target = (alerts ?? []).find((a: any) => a.outbox_id && sent.has(a.outbox_id));
+  const target = (alerts ?? []).find((a: any) => a.outbox_id && sent.has(a.outbox_id) && open.has(a.client_id));
   if (!target) return twiml(`<Message>${xmlEscape("Nothing to stop. No lead alert has gone out yet.")}</Message>`);
   try {
     await rpc(db, "fh_owner_takeover_internal", { p_org_id: orgId, p_client_id: target.client_id, p_source: "owner_reply" });
