@@ -246,7 +246,7 @@ test.describe('desktop Schedule', () => {
     await nextDay(page).click()
     await expect(page.getByText('Fri, Oct 9, 2026', { exact: true })).toBeVisible()
     const error = board(page).getByRole('alert')
-    await expect(error).toContainText("Couldn't load this day.", { timeout: 15_000 })
+    await expect(error).toContainText("Couldn't load this day", { timeout: 15_000 })
     await expect(emptyHint(page)).toHaveCount(0)
     failing.on = false
     await retryFromKeyboard(page, error.getByRole('button', { name: 'Try again', exact: true }))
@@ -295,7 +295,7 @@ test.describe('desktop Schedule', () => {
     await nextMonth(page).click()
     await expect(month(page)).toHaveAttribute('aria-label', 'November 2026')
     const error = month(page).getByRole('alert')
-    await expect(error).toContainText("Couldn't load this month.", { timeout: 15_000 })
+    await expect(error).toContainText("Couldn't load this month", { timeout: 15_000 })
     failing.on = false
     await retryFromKeyboard(page, error.getByRole('button', { name: 'Try again', exact: true }))
     await expect(month(page).getByText(/November walkthrough/)).toBeVisible()
