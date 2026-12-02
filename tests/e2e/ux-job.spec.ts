@@ -423,3 +423,23 @@ test.describe('the job shows each role only what it may use', () => {
     await expect(page.getByRole('combobox', { name: 'Job section', exact: true }).getByRole('option', { name: 'Partner access', exact: true })).toHaveCount(1)
   })
 })
+
+// a11y-4: Add task on the job moved to the Tasks section and left keyboard
+// and screen reader focus on nothing.
+test.describe('Add task puts focus in the new task field', () => {
+  for (const [name, viewport] of [['phone', PHONE], ['desktop', DESKTOP]] as const) {
+    test(`${name}`, async ({ context, page }, testInfo) => {
+      test.skip(testInfo.project.name.startsWith('mobile') !== (name === 'phone'), `${name} layout`)
+      await page.setViewportSize(viewport)
+      await signIn(context, { tables: { fh_job_todos: [] } })
+      await page.goto('/jobs/c-job1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      const add = page.getByRole('region', { name: /workspace$/ }).getByRole('button', { name: 'Add task', exact: true })
+      await expect(add).toBeVisible({ timeout: 30_000 })
+      await add.focus()
+      await page.keyboard.press('Enter')
+      await expect(page.getByRole('combobox', { name: 'Job section', exact: true })).toHaveValue('tasks')
+      await expect(page.getByLabel('Task description')).toBeFocused()
+    })
+  }
+})
+

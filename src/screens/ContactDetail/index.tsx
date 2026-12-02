@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useMemo, useEffect, useRef } from 'react'
+import { lazy, Suspense, useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { XCircle, ArrowRight } from 'lucide-react'
@@ -399,6 +399,10 @@ export default function ContactDetail() {
   useHideDock(!isDesktop)
   const jobPhotos = useJobPhotos(id)
   const tabsRef = useRef<HTMLDivElement | null>(null)
+  // Add task on the overview asks the Tasks section to take focus in its
+  // new task field once it opens (a11y-4).
+  const [focusTaskComposer, setFocusTaskComposer] = useState(false)
+  const taskComposerFocused = useCallback(() => setFocusTaskComposer(false), [])
   // Photos the capsule's camera took, waiting for the Files tab to upload.
   const [pendingPhotos, setPendingPhotos] = useState<File[] | null>(null)
   const requestedIntent = readJobActionIntent(searchParams.get('action'))
@@ -660,6 +664,7 @@ export default function ContactDetail() {
           photos={jobPhotos}
           onOpenPhotos={() => openSection('files')}
           onOpenTasks={() => openSection('tasks')}
+          onAddTask={() => { setFocusTaskComposer(true); openSection('tasks') }}
           onOpenSchedule={() => openSection('schedule')}
         />
       )}
@@ -678,6 +683,8 @@ export default function ContactDetail() {
             onOpenInvitePartner={openInvite}
             insurance={insurance}
             canSeeMoney={canSeeMoney}
+            focusTaskComposer={focusTaskComposer}
+            onTaskComposerFocused={taskComposerFocused}
           />
         </Suspense>
       )}
