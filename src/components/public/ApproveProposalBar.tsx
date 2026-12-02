@@ -184,6 +184,28 @@ export default function ApproveProposalBar({
     setRequestMode(false)
   }, [askable, requestMode])
 
+  // The classic panel swaps its approve form for the question form and back
+  // again, and the button pressed goes with it. Opening the question form
+  // puts focus in it (the name first when it is empty), and Back puts focus
+  // on the button that opened it, so a keyboard or screen reader user is
+  // never dropped onto the page itself (first-impression-23).
+  const classicOpenerRef = useRef<HTMLButtonElement | null>(null)
+  const classicSwapped = useRef(false)
+  const swapClassic = (open: boolean) => {
+    classicSwapped.current = true
+    setError('')
+    setMissing({})
+    setRequestMode(open)
+  }
+  useEffect(() => {
+    if (!classicSwapped.current) return
+    classicSwapped.current = false
+    if (!requestMode) classicOpenerRef.current?.focus()
+    else (name.trim().length > 1 ? requestRef : nameRef).current?.focus()
+    // Only a swap moves focus, not typing in the form.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestMode, requestDone])
+
   useEffect(() => {
     const target = focusOnClose.current
     if (requestMode || !target) return
@@ -355,7 +377,7 @@ export default function ApproveProposalBar({
         </p>
         <button
           type="button"
-          onClick={() => { setRequestDone(null); setRequestText(''); setRequestMode(false) }}
+          onClick={() => { setRequestDone(null); setRequestText(''); swapClassic(false) }}
           style={{ ...secondaryButtonStyle, width: '100%' }}
         >
           Back to the change order
@@ -467,7 +489,7 @@ export default function ApproveProposalBar({
           <button
             type="button"
             disabled={busy}
-            onClick={() => { setError(''); setMissing({}); setRequestMode(false) }}
+            onClick={() => swapClassic(false)}
             style={secondaryButtonStyle}
           >
             Back
@@ -585,9 +607,10 @@ export default function ApproveProposalBar({
         {busy ? 'Recording approval…' : 'Approve & notify contractor'}
       </button>
       <button
+        ref={classicOpenerRef}
         type="button"
         disabled={busy}
-        onClick={() => { setError(''); setMissing({}); setRequestMode(true) }}
+        onClick={() => swapClassic(true)}
         style={{ ...secondaryButtonStyle, width: '100%', marginTop: 8 }}
       >
         {isCO ? 'Ask a question or say no' : 'Request changes'}

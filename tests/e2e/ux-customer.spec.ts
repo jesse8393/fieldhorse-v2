@@ -1318,6 +1318,24 @@ test('on a 320 px phone the phone first header keeps the company name and its tr
 
 /* ---- first-impression-23: a change order can be asked about, or turned down ---- */
 
+test('opening the question form puts focus in it, and Back puts it on the button that opened it (first-impression-23)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  const spies = await mockPortal(context, changeOrderPayload())
+  await openDoc(page, 'Pergola over dining area')
+  await page.getByRole('button', { name: 'Ask a question or say no' }).click()
+  await expect(page.getByLabel('Your message')).toBeFocused()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Ask a question or say no' })).toBeFocused()
+
+  // The classic quote's Request changes does the same.
+  spies.setPayload(proposalPayload())
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await page.getByRole('button', { name: 'Request changes' }).click()
+  await expect(page.getByLabel('Changes needed')).toBeFocused()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Request changes' })).toBeFocused()
+})
+
 test('a change order lets the customer ask a question or say no, and call the contractor (first-impression-23)', async ({ page, context }) => {
   await page.setViewportSize(PHONE)
   const spies = await mockPortal(context, changeOrderPayload())
