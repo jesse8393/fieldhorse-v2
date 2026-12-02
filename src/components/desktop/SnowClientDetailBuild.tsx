@@ -4,7 +4,7 @@
 // presentational vitals computed by the parent. Forms, edit/save
 // behavior, delete flows, and tab routing all stay in the parent.
 
-import type { ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Bell, Search, ChevronLeft, ChevronRight, Edit2, Trash2,
@@ -14,6 +14,7 @@ import { moneyCents, moneyFull } from '../../lib/format.ts'
 import { formatPhone } from '../../lib/utils.ts'
 import type { ClientStatus } from '../../lib/clientStatus.ts'
 import MiniMetric from '../MiniMetric.tsx'
+import { fitScale } from '../../lib/useFitWidth.ts'
 import PaletteKeyCap, { paletteShortcut } from './PaletteKeyCap.tsx'
 
 type Tab = { id: string; label: string }
@@ -53,6 +54,56 @@ function relTime(iso: any) {
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
+
+/**
+ * Draws the figures in a row of tiles at one size, the largest at which
+ * every one is whole on one line: when one is wider than its tile, all of
+ * them are drawn smaller together (craft-wide-6). The figures' CSS gives
+ * them white-space: nowrap and a font size of calc(<size> * var(--fh-fit, 1)),
+ * and --fh-fit is set once, on the row.
+ */
+function fitTogether(row: HTMLElement) {
+  const figures = [...row.querySelectorAll<HTMLElement>('.fh-build-mini strong')]
+  const need = () => Math.min(1, ...figures.map((el) => fitScale(el.clientWidth, el.scrollWidth)))
+  row.style.removeProperty('--fh-fit')
+  let scale = need()
+  // Text does not shrink exactly in step with its font, so measure again.
+  for (let step = 0; step < 4 && scale < 1; step++) {
+    row.style.setProperty('--fh-fit', String(scale))
+    const next = need()
+    if (next >= 1) break
+    scale = Math.floor(scale * next * 1000) / 1000
+  }
+}
+
+function useFitTogether<T extends HTMLElement>(text: string) {
+  const ref = useRef<T | null>(null)
+  useIsomorphicLayoutEffect(() => {
+    const row = ref.current
+    if (!row) return
+    let width = -1
+    const fit = () => { fitTogether(row); width = row.clientWidth }
+    fit()
+    // Fitting changes only the height, so only a new width fits again.
+    const observer = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => { if (row.clientWidth !== width) fit() })
+      : null
+    observer?.observe(row)
+    // The display font can arrive after the first measure.
+    let live = true
+    void document.fonts?.ready.then(() => { if (live) fit() })
+    const onFont = () => { if (live) fit() }
+    document.fonts?.addEventListener?.('loadingdone', onFont)
+    return () => {
+      live = false
+      observer?.disconnect()
+      document.fonts?.removeEventListener?.('loadingdone', onFont)
+    }
+  }, [text])
+  return ref
+}
+
 export default function SnowClientDetailBuild(props: Props) {
   const {
     client, lifetime, outstanding, activeCount, status, jobs = [],
@@ -71,6 +122,12 @@ export default function SnowClientDetailBuild(props: Props) {
       new Date(b.updated_at || b.created_at || 0).getTime() -
       new Date(a.updated_at || a.created_at || 0).getTime())
     .slice(0, 4)
+
+  const lifetimeText = moneyCents(lifetime)
+  const openText = moneyCents(openValue)
+  const activeText = String(activeCount)
+  const remainingText = moneyFull(outstanding)
+  const figuresRef = useFitTogether<HTMLDivElement>([lifetimeText, openText, activeText, remainingText].join(' '))
 
   // Each suggestion opens the workspace needed to act on it.
   const nextAction = outstanding > 0
@@ -139,13 +196,14 @@ export default function SnowClientDetailBuild(props: Props) {
             </div>
           </div>
 
-          <div className="fh-build-mini-grid fh-build-mini-grid--detail">
-            {/* Each figure whole on one line at any width (craft-wide-6). An
-                empty Open value reads $0.00, never a blank tile. */}
-            <MiniMetric fit label="Lifetime value" value={moneyCents(lifetime)} accent />
-            <MiniMetric fit label="Open value" value={moneyCents(openValue)} />
-            <MiniMetric fit label="Active jobs" value={String(activeCount)} />
-            <MiniMetric fit label="Remaining contract value" value={moneyFull(outstanding)} />
+          <div ref={figuresRef} className="fh-build-mini-grid fh-build-mini-grid--detail">
+            {/* Each figure whole on one line at any width, the four drawn at
+                one size (craft-wide-6). An empty Open value reads $0.00,
+                never a blank tile. */}
+            <MiniMetric label="Lifetime value" value={lifetimeText} accent />
+            <MiniMetric label="Open value" value={openText} />
+            <MiniMetric label="Active jobs" value={activeText} />
+            <MiniMetric label="Remaining contract value" value={remainingText} />
           </div>
         </section>
 

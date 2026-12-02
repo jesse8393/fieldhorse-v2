@@ -197,6 +197,10 @@ test.describe('craft-wide-6: the customer page figures are whole at every deskto
           expect(f.lines, `${f.text} at ${width} px is on one line`).toBe(1)
           expect(f.overflow, `${f.text} at ${width} px fits its tile`).toBeLessThanOrEqual(1)
         }
+        // One row of tiles is one size: a figure that has to be drawn
+        // smaller takes the other three with it.
+        const sizes = await page.locator('.fh-client-workspace .fh-build-mini strong').evaluateAll((nodes) => nodes.map((n) => getComputedStyle(n).fontSize))
+        expect(new Set(sizes).size, `the four figures at ${width} px are ${sizes.join(', ')}`).toBe(1)
       }
     })
   }
