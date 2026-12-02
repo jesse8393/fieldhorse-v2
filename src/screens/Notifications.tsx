@@ -25,6 +25,7 @@ import {
   Inbox, MessageSquare, PenLine, ShieldCheck, Users
 } from 'lucide-react'
 import { Button, EmptyState, Icon, IconButton, SkeletonRows } from '../components/fh'
+import { plainError } from '../lib/serviceErrors.ts'
 import DataErrorState from '../components/DataErrorState.tsx'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { supabase } from '../lib/supabase.ts'
@@ -192,8 +193,9 @@ export default function Notifications() {
       // Unread ones now on screen are counted there instead.
       setUnreadBeyond((n) => Math.max(0, n - added.filter((o) => !o.read_at).length))
       setHasOlder(older.length === PAGE)
-    } catch {
-      toastError("Couldn't load older notifications", 'Check your connection and try again.')
+    } catch (e) {
+      // Names the real cause (no signal, our side, a sign in that ran out).
+      toastError("Couldn't load older notifications", plainError(e, 'Try again in a moment.'))
     } finally {
       setLoadingOlder(false)
     }

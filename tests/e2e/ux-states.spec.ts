@@ -1104,6 +1104,36 @@ test.describe('a failed read is said one way (states-16)', () => {
     })
   }
 
+  test('Today names what failed the same way: "Couldn\'t load Today"', async ({ context, page }, testInfo) => {
+    test.setTimeout(90_000)
+    await signIn(context)
+    await page.setViewportSize(isPhone(testInfo.project.name) ? { width: 390, height: 844 } : { width: 1440, height: 900 })
+    await page.goto('/jobs', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible({ timeout: 30_000 })
+    await page.waitForLoadState('networkidle').catch(() => {})
+    await failReads(context, 500, 'internal server error')
+    await goInApp(page, '/')
+    const state = page.locator('#fh-main .fh-data-error').first()
+    await expect(state).toBeVisible({ timeout: 45_000 })
+    await expect(state).toContainText("Couldn't load Today")
+    expect(await page.locator('#fh-main').innerText()).not.toMatch(/could not (load|refresh)/i)
+  })
+
+  test('Show older that fails names the cause, not the connection', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'one check, on the phone')
+    const rows = Array.from({ length: 120 }, (_, i) => notice(`nt-${i + 1}`, `Payment ${i + 1} from Harold Wickham`, i + 1))
+    await signIn(context, { tables: { fh_notifications: rows } })
+    await page.goto('/notifications', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const main = page.locator('#fh-main')
+    await expect(main.locator('.fhn-row').first()).toBeVisible({ timeout: 30_000 })
+    await page.waitForLoadState('networkidle').catch(() => {})
+    await failReads(context, 500, 'internal server error')
+    await main.getByRole('button', { name: 'Show older notifications' }).click()
+    const toast = page.locator('[data-sonner-toast]').filter({ hasText: "Couldn't load older notifications" })
+    await expect(toast).toBeVisible({ timeout: 20_000 })
+    await expect(toast).not.toContainText(/check your connection/i)
+  })
+
   test('with no answer at all it names the signal', async ({ context, page }, testInfo) => {
     test.skip(!isPhone(testInfo.project.name), 'one check, on the phone')
     test.setTimeout(90_000)

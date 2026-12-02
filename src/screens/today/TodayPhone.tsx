@@ -154,7 +154,7 @@ export default function TodayPhone({
         ) : (
           <div className="fht-body fht-body--flush">
             <DataErrorState
-              title="Today could not load"
+              title="Couldn't load Today"
               message={error || 'Check your connection and try again.'}
               onRetry={onRetry}
             />
@@ -233,7 +233,7 @@ export default function TodayPhone({
       {nextCard}
       <div className="fht-body">
         {error && (
-          <DataErrorState compact title="Today could not refresh" message={error} onRetry={onRetry} />
+          <DataErrorState compact title="Couldn't refresh Today" message={error} onRetry={onRetry} />
         )}
         <TodayQuickActions />
         {answersSection}

@@ -80,7 +80,7 @@ function WeekSection({ now }: { now: Date }) {
         </ol>
       ) : week.isError ? (
         <p className="fht-quiet">
-          The week could not load. <Link className="fhtd-inline-link" to="/schedule">Open the schedule</Link>
+          {"Couldn't load the week."} <Link className="fhtd-inline-link" to="/schedule">Open the schedule</Link>
         </p>
       ) : (
         <ol className="fhtd-week__strip" aria-busy="true" aria-label="Loading the week">
@@ -203,7 +203,7 @@ export default function SnowHomeBuild({
               </>
             ) : (
               <DataErrorState
-                title="Today could not load"
+                title="Couldn't load Today"
                 message={error || 'Check your connection and try again.'}
                 onRetry={onRetry}
               />
@@ -269,7 +269,7 @@ export default function SnowHomeBuild({
   return (
     <div className={`fhtd fh-build-page${next ? ' has-card' : ''}`} data-build-screen="SnowHomeBuild" data-build-route="/">
       {error && (
-        <DataErrorState compact className="fhtd-error" title="Today could not refresh" message={error} onRetry={onRetry} />
+        <DataErrorState compact className="fhtd-error" title="Couldn't refresh Today" message={error} onRetry={onRetry} />
       )}
       <div className="fhtd-grid">
         <div className="fhtd-main">
