@@ -592,3 +592,44 @@
    a11y-5). It is not a control, so it draws no ring; the next Tab starts
    on the screen from there. ---- */
 #fh-main h1[tabindex='-1']:focus { outline: none; }
+
+/* ---- A short window (a11y-10). Zoomed to 400 percent a 1280x1024 window
+   is 320x256, and a phone on its side is 390 tall: a pinned header and
+   dock would keep half of it. There they scroll with the page instead, the
+   header at the top and the dock (or a job's action capsule) at the end,
+   labels and all. Taller, the
+   page keeps a focused control clear of the pinned dock: the dock's own
+   height is held back at the bottom when the browser brings it into view
+   (a padding on the focused control alone did not move the page). ---- */
+@media (max-width: 899px) and (min-height: 481px) {
+  html:has(:is(.fhs-dock:not(.is-hidden), .fhj-capsule)) {
+    scroll-padding-bottom: calc(var(--fh-mobile-dock-height) + 12px);
+  }
+}
+@media (max-height: 480px) {
+  body:has(.fh-app--glass) .fh-app-header.fh-glass-header.fhs-header { position: relative; }
+  .fh-app .fh-app__main { padding-bottom: 0; }
+  .fhs-dock {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    width: calc(100% - 16px);
+    margin: 32px auto max(12px, env(safe-area-inset-bottom, 0px));
+    transform: none;
+    transition: none;
+  }
+  .fhs-dock.is-hidden { display: none; }
+  body:has(.fhs-dock:not(.is-hidden))::after { content: none; }
+  /* The job's action capsule takes the dock's place on a job, and its
+     place at the end of the page here. Its own sheet loads later, so
+     this rule names the shell to come first. */
+  body:has(.fh-app--glass) .fhj-capsule {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    margin: 24px auto max(12px, env(safe-area-inset-bottom, 0px));
+    transform: none;
+    transition: none;
+  }
+  body:has(.fh-app--glass) .fhj-capsule.is-hidden { display: none; }
+}

@@ -564,3 +564,93 @@ test.describe('focus on a new screen', () => {
     expect(await focusIs(page)).toMatch(/^(input|textarea|select) /)
   })
 })
+
+/** Tabs through the screen and lists each stop less than half on show when focused. */
+async function hiddenStops(page: Page) {
+  const hidden: string[] = []
+  await page.locator('body').focus()
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press('Tab')
+    await page.waitForTimeout(250)
+    const stop = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null
+      if (!el || el === document.body) return null
+      const r = el.getBoundingClientRect()
+      let seen = 0
+      let all = 0
+      for (let fx = 0.1; fx < 1; fx += 0.2) {
+        for (let fy = 0.1; fy < 1; fy += 0.2) {
+          all++
+          const x = r.left + r.width * fx
+          const y = r.top + r.height * fy
+          if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue
+          const hit = document.elementFromPoint(x, y)
+          if (hit && (hit === el || el.contains(hit) || hit.contains(el) || (hit.closest('label') as HTMLLabelElement | null)?.control === el)) seen++
+        }
+      }
+      const name = (el.getAttribute('aria-label') || (el as HTMLInputElement).labels?.[0]?.innerText || el.innerText || el.tagName).replace(/\s+/g, ' ').trim().slice(0, 30)
+      return { name, share: seen / all }
+    })
+    if (!stop) break
+    if (stop.share < 0.5) hidden.push(`${stop.name} (${Math.round(stop.share * 100)} percent on show)`)
+  }
+  return hidden
+}
+
+/** The bars pinned to the window: wide, on show, and fixed or sticky. */
+function pinnedBars(page: Page) {
+  return page.evaluate(() => [...document.querySelectorAll('body *')].filter((el) => {
+    const style = getComputedStyle(el)
+    const r = el.getBoundingClientRect()
+    return (style.position === 'fixed' || style.position === 'sticky') && style.visibility !== 'hidden' && r.width > innerWidth * 0.6 && r.height > 20 && r.bottom > 0 && r.top < innerHeight
+  }).map((el) => (el.getAttribute('class') || el.tagName).split(' ')[0]))
+}
+
+// a11y-10: zoomed to 400 percent (a 1280x1024 window is 320x256) the
+// header and the dock stop being pinned and give the page its room, the
+// dock keeps its labels, and a focused field is never under the dock, at
+// 200 percent (640x512) as well. A phone turned sideways gets the same.
+test.describe('a short window', () => {
+  for (const viewport of [{ width: 320, height: 256 }, { width: 640, height: 512 }]) {
+    test(`every stop on New lead is on show when focused at ${viewport.width}x${viewport.height}`, async ({ context, page }, testInfo) => {
+      test.skip(testInfo.project.name.startsWith('mobile'), 'A desktop window zoomed in')
+      test.setTimeout(90_000)
+      await page.setViewportSize(viewport)
+      await signIn(context)
+      await open(page, '/leads/new')
+      await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+      expect(await hiddenStops(page)).toEqual([])
+    })
+  }
+
+  test('at 400 percent the header and the dock scroll with the page', async ({ context, page }, testInfo) => {
+    test.skip(testInfo.project.name.startsWith('mobile'), 'A desktop window zoomed in')
+    await page.setViewportSize({ width: 320, height: 256 })
+    await signIn(context)
+    for (const path of ['/jobs', '/leads/new', '/settings', '/jobs/c-job1']) {
+      await open(page, path)
+      await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+      expect(await pinnedBars(page), path).toEqual([])
+    }
+    // The dock waits at the end of the page, with its labels.
+    await open(page, '/jobs')
+    await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }))
+    const dock = page.getByRole('navigation', { name: 'Primary' })
+    await expect(dock.getByRole('link', { name: 'Jobs', exact: true })).toBeInViewport()
+    const labels = await page.locator('.fhs-dock__label').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
+    expect(Math.min(...labels)).toBeGreaterThanOrEqual(12)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  })
+
+  test('a phone turned sideways keeps the page clear', async ({ context, page }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('mobile'), 'A phone')
+    test.setTimeout(90_000)
+    await page.setViewportSize({ width: 844, height: 390 })
+    await signIn(context)
+    await open(page, '/leads/new')
+    await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    expect(await pinnedBars(page)).toEqual([])
+    expect(await hiddenStops(page)).toEqual([])
+  })
+})
