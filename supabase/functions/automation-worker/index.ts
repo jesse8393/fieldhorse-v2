@@ -770,6 +770,12 @@ const withoutDashes = (text: string) => text.replace(HYPHEN_IN_WORD, " ").replac
 /** Text as a reader sees it: compatibility forms folded (NFKC) and invisible format characters (\p{Cf}, such as zero width spaces) removed. */
 const plainText = (text: string) => text.normalize("NFKC").replace(/\p{Cf}/gu, "");
 const RUN_MOVED_ON = { result: { skipped: "run changed while the agent worked" } };
+/** Why a run held for a client message with an escalation word: it always goes to the owner as an escalation. */
+const KEYWORD_HOLD = "escalation keyword in a client message";
+/** What the owner reads when the model gave no summary of its own for such a run. */
+const KEYWORD_SUMMARY = "They mentioned something that needs you, like a lawyer, insurance, a refund or a complaint.";
+/** Why a run with no instructions closes without asking the model: nothing came from the client since our last text. */
+const NOTHING_NEW = "nothing new to answer";
 
 type Slot = { start: string; ms: number; label: string };
 type Appointment = { key: string | null; name: string | null; ms: number; status: string; callOutcome: string | null };
@@ -1091,8 +1097,16 @@ async function runAgent(db: any, row: Outbox) {
   // Fails closed: when the page ends before our last text, an older message may hold a keyword.
   const clientSaid = clientSaidSinceOurLastText(history ?? []);
   const forcedDraftReason = !escalateWords.length ? null
-    : clientSaid.said.some((text) => escalateWords.some((p: RegExp) => p.test(text))) ? "escalation keyword in a client message"
+    : clientSaid.said.some((text) => escalateWords.some((p: RegExp) => p.test(text))) ? KEYWORD_HOLD
     : !clientSaid.complete ? "conversation too long to check" : null;
+
+  // A run nobody gave instructions to answers the client. When nothing came
+  // from them since our last text that reached them (two quick texts, the
+  // first run already answered both), there is nothing to answer.
+  if (!ar.input?.instructions && clientSaid.complete && !clientSaid.said.length) {
+    if (!await saveAgentRun(db, ar, "running", { status: "no_action", error: NOTHING_NEW, updated_at: new Date().toISOString() })) return RUN_MOVED_ON;
+    return { result: { status: "no_action", reason: NOTHING_NEW } };
+  }
 
   // Send window. A run that would auto send, held only because the window is
   // closed, waits for it instead of becoming a draft no one sends. The first
@@ -1198,12 +1212,34 @@ async function runAgent(db: any, row: Outbox) {
   // none keeps the client link, which the Inbox opens the same way.
   const inboxLink = ar.conversation_id ? `/inbox/${encodeURIComponent(ar.conversation_id)}` : `/inbox?client=${ar.client_id}`;
   // A draft or escalation notice, texted to the owner, opens this run on Waits
-  // for you (/waiting/:runId). client= rides along so the owner alert trigger
-  // still knows the client (one text per client and kind in five minutes).
-  const waitingLink = `/waiting/${encodeURIComponent(ar.id)}?client=${encodeURIComponent(ar.client_id)}`;
+  // for you (/waiting/:runId), which shows only for a company with an owner
+  // alert phone (agentsOn); everywhere else it keeps the conversation link.
+  // client= rides along so the owner alert trigger still knows the client
+  // (one text per client and kind in five minutes).
+  const waitingLink = await ownerGetsAlertTexts(db, row.org_id)
+    ? `/waiting/${encodeURIComponent(ar.id)}?client=${encodeURIComponent(ar.client_id)}`
+    : inboxLink;
   const output = { text: textOut, tool_uses: toolUses.map((t) => ({ name: t.name, input: t.input })), model: body.model };
   const base = { output, proposal, tokens_in: usage.input_tokens ?? null, tokens_out: usage.output_tokens ?? null, updated_at: new Date().toISOString() };
   const draftNotice = () => rpc(db, "fh_notify_org", { p_org_id: row.org_id, p_kind: "ai_draft", p_title: `${agent.name} drafted a reply for ${ctx?.client?.name ?? "a client"}`, p_body: (proposal.body ?? "").slice(0, 140), p_link: waitingLink, p_to: "owners", p_user_ids: null }).catch(() => {});
+
+  const escalateToOwner = async () => {
+    await createOwnerTasks(db, row, agent, proposal, inboxLink);
+    await rpc(db, "fh_notify_org", { p_org_id: row.org_id, p_kind: "escalation", p_title: `${agent.name}: needs you`, p_body: proposal.escalate, p_link: waitingLink, p_to: "owners", p_user_ids: null }).catch(() => {});
+    await rpc(db, "fh_tag_add", { p_org_id: row.org_id, p_client_id: ar.client_id, p_tag: "needs_owner", p_source: "agent", p_user: null }).catch(() => {});
+  };
+
+  // An escalation word in what the client said fails closed: whatever the
+  // model returned (no_action, words with no tool, a draft, or a draft with
+  // escalate), the run waits for the owner as an escalation, any draft kept
+  // for the owner to send or change.
+  if (forcedDraftReason === KEYWORD_HOLD) {
+    if (!proposal.escalate) proposal.escalate = KEYWORD_SUMMARY;
+    if (!proposal.actions.some((a: any) => a.type === "add_tag" && a.tag === "needs_owner")) proposal.actions.push({ type: "add_tag", tag: "needs_owner" });
+    if (!await saveAgentRun(db, ar, "running", { ...base, status: "proposed", error: KEYWORD_HOLD })) return RUN_MOVED_ON;
+    await escalateToOwner();
+    return { result: { status: "escalated", reason: KEYWORD_HOLD } };
+  }
 
   if (proposal.no_action || (!proposal.body && !proposal.escalate && !booking)) {
     if (!await saveAgentRun(db, ar, "running", { ...base, status: "no_action", error: proposal.no_action ?? null })) return RUN_MOVED_ON;
@@ -1212,9 +1248,7 @@ async function runAgent(db: any, row: Outbox) {
   }
   if (proposal.escalate && !proposal.body) {
     if (!await saveAgentRun(db, ar, "running", { ...base, status: "proposed" })) return RUN_MOVED_ON;
-    await createOwnerTasks(db, row, agent, proposal, inboxLink);
-    await rpc(db, "fh_notify_org", { p_org_id: row.org_id, p_kind: "escalation", p_title: `${agent.name}: needs you`, p_body: proposal.escalate, p_link: waitingLink, p_to: "owners", p_user_ids: null }).catch(() => {});
-    await rpc(db, "fh_tag_add", { p_org_id: row.org_id, p_client_id: ar.client_id, p_tag: "needs_owner", p_source: "agent", p_user: null }).catch(() => {});
+    await escalateToOwner();
     return { result: { status: "escalated" } };
   }
 
@@ -1293,6 +1327,16 @@ async function runAgent(db: any, row: Outbox) {
   }
   await saveAgentRun(db, ar, "executed", { status: "auto_executed", updated_at: new Date().toISOString() });
   return { result: { status: "auto_executed", message_id: msgId } };
+}
+
+/** True when the company texts its owner alerts (fh_org_settings.owner_alert_phone set). Unreadable is no. */
+async function ownerGetsAlertTexts(db: any, orgId: string): Promise<boolean> {
+  try {
+    const { data, error } = await db.from("fh_org_settings").select("owner_alert_phone").eq("org_id", orgId).maybeSingle();
+    return !error && typeof data?.owner_alert_phone === "string" && data.owner_alert_phone.trim() !== "";
+  } catch {
+    return false;
+  }
 }
 
 /** Side actions that never need approval: tasks for the owner. */

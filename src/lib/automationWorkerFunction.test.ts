@@ -38,6 +38,8 @@ type AgentOptions = {
   inWindow?: boolean | (() => boolean); nextWindow?: string | null
   // Other runs of the company's agents for this client, as fh_agent_runs rows.
   otherRuns?: any[]; knownParty?: string | null
+  // fh_org_settings.owner_alert_phone of the company (alerts link to Waits for you only where it is set).
+  ownerAlertPhone?: string | null; settingsError?: boolean
   // fh_agent_run_approve: return an error message to refuse, after any change it makes to the run.
   approve?: (state: { status: string }) => string | void
   // Runs while the model works, as another worker or the owner would.
@@ -119,6 +121,7 @@ function agentFixture(options: AgentOptions = {}) {
     if (q.table === 'fh_client_tags') return options.tagsError ? fail : { data: (options.tags ?? []).filter((t) => !('tag' in q.filters) || t === q.filters.tag).map((tag) => ({ tag })), error: null }
     if (q.table === 'org_members') return options.ownersError ? fail : { data: owners.map(({ user_id }) => ({ user_id })), error: null }
     if (q.table === 'profiles') return { data: owners, error: null }
+    if (q.table === 'fh_org_settings') return options.settingsError ? fail : { data: options.ownerAlertPhone === undefined ? null : { owner_alert_phone: options.ownerAlertPhone }, error: null }
     return { data: null, error: null }
   }
   const from = (table: string) => {
@@ -160,7 +163,7 @@ describe('automation worker guardrails', () => {
     const history = [inbound('Please speak to my lawyer', 31), inbound('Hello', 30)]
     const fixture = agentFixture({ history })
     const result = await fixture.worker.runAgent(fixture.db, row)
-    expect(result.result).toEqual({ status: 'proposed', reason: 'escalation keyword in a client message' })
+    expect(result.result).toEqual({ status: 'escalated', reason: 'escalation keyword in a client message' })
     expect(history[0].body).toContain('lawyer')
     expect(fixture.rpc.mock.calls.some(([name]) => name === 'fh_agent_run_approve')).toBe(false)
   })
@@ -168,7 +171,31 @@ describe('automation worker guardrails', () => {
   describe('escalation keywords', () => {
     const keywords = { guardrails: { escalate_keywords: ['lawyer', 'attorney', 'refund', 'sue', 'complaint', 'bbb', 'insurance', 'claim', 'adjuster'] } }
     const ours = (day: number, status = 'sent') => ({ channel: 'sms', direction: 'outbound', body: 'Thanks for the details.', status, created_at: `2026-10-${day}T12:00:00Z` })
-    const escalated = { status: 'proposed', reason: 'escalation keyword in a client message' }
+    const escalated = { status: 'escalated', reason: 'escalation keyword in a client message' }
+
+    // Fails closed: whatever the model returned, a keyword in what the client said goes to the owner as an
+    // escalation (run proposed, the escalation notice, the needs_owner tag), never no_action or a held draft alone.
+    it('a keyword escalates whatever the model returned: no_action, words with no tool, a draft, or a draft with escalate', async () => {
+      const cases: [string, any[], string][] = [
+        ['no_action', [{ type: 'tool_use', name: 'no_action', input: { reason: 'Nothing to add.' } }], ''],
+        ['text only', [{ type: 'text', text: 'I can help with that.' }], ''],
+        ['draft', [propose('Happy to help with that.')], 'Happy to help with that.'],
+        ['draft and escalate', [propose('Sorry to hear that.'), { type: 'tool_use', name: 'escalate', input: { summary: 'They mention a lawyer.' } }], 'Sorry to hear that.'],
+      ]
+      for (const [why, content, draft] of cases) {
+        const f = agentFixture({ ...keywords, history: [inbound('My lawyer will call you', 31)], content })
+        expect((await f.worker.runAgent(f.db, row)).result, why).toEqual(escalated)
+        expect(f.proposed(), why).toMatchObject({ status: 'proposed', error: 'escalation keyword in a client message' })
+        expect(f.proposed().proposal.body ?? '', why).toBe(draft)
+        expect(f.proposed().proposal.actions, why).toContainEqual({ type: 'add_tag', tag: 'needs_owner' })
+        const notices = f.calls('fh_notify_org')
+        expect(notices.map((n: any) => n.p_kind), why).toEqual(['escalation'])
+        expect(notices[0].p_body, why).toBe(why === 'draft and escalate' ? 'They mention a lawyer.'
+          : 'They mentioned something that needs you, like a lawyer, insurance, a refund or a complaint.')
+        expect(f.calls('fh_tag_add'), why).toEqual([{ p_org_id: 'company', p_client_id: 'client', p_tag: 'needs_owner', p_source: 'agent', p_user: null }])
+        expect(f.calls('fh_agent_run_approve'), why).toHaveLength(0)
+      }
+    })
 
     it('match whole words, so "roof issue" is not "sue"', async () => {
       for (const body of ['I have a roof issue by the chimney.', 'Pursue whatever fits the budget.', 'The claimant next door recommended you.', 'Is the tissue box fence a thing?']) {
@@ -239,19 +266,22 @@ describe('automation worker guardrails', () => {
   })
 
   // A draft or escalation notice (texted to the owner) opens that run on
-  // Waits for you (/waiting/:runId, Task 9), so the owner lands on the item.
-  // client= rides along so the owner alert trigger still knows the client:
-  // one text per client and kind in five minutes, as before. A task notice
-  // is about the client, so it keeps the client's conversation (dead-ends-7),
-  // or the client link when the run has none.
-  it('links a draft or an escalation to its waiting item, and a task to the conversation', async () => {
+  // Waits for you (/waiting/:runId, Task 9) where the company has an owner
+  // alert phone, which is where that screen shows (agentsOn); client= rides
+  // along so the owner alert trigger still knows the client. Everywhere
+  // else, and for a task notice, the client's conversation (dead-ends-7), or
+  // the client link when the run has none.
+  it('links a draft or an escalation to its waiting item where the owner gets alert texts, and a task to the conversation', async () => {
     const links = (f: ReturnType<typeof agentFixture>) => f.rpc.mock.calls
       .filter((c: any[]) => c[0] === 'fh_notify_org').map((c: any[]) => [c[1]?.p_kind, c[1]?.p_link])
-    const draft = agentFixture({ run: { conversation_id: 'conv-1', mode: 'draft' } })
+    const parker = { ownerAlertPhone: '+16294019356' }
+    const draft = agentFixture({ ...parker, run: { conversation_id: 'conv-1', mode: 'draft' } })
     await draft.worker.runAgent(draft.db, row)
     expect(links(draft)).toEqual([['ai_draft', '/waiting/run?client=client']])
+    expect(draft.queries.find((q) => q.table === 'fh_org_settings')?.filters).toMatchObject({ org_id: 'company' })
 
     const escalated = agentFixture({
+      ...parker,
       run: { conversation_id: 'conv-1' },
       content: [
         { type: 'tool_use', name: 'create_task', input: { text: 'Call back about the price' } },
@@ -262,6 +292,7 @@ describe('automation worker guardrails', () => {
     expect(links(escalated)).toEqual([['task', '/inbox/conv-1'], ['escalation', '/waiting/run?client=client']])
 
     const loose = agentFixture({
+      ...parker,
       run: { id: 'run 2/x', mode: 'draft' },
       content: [
         { type: 'tool_use', name: 'create_task', input: { text: 'Send photos' } },
@@ -270,6 +301,19 @@ describe('automation worker guardrails', () => {
     })
     await loose.worker.runAgent(loose.db, row)
     expect(links(loose)).toEqual([['task', '/inbox?client=client'], ['ai_draft', '/waiting/run%202%2Fx?client=client']])
+  })
+
+  it('a company with no owner alert phone keeps the conversation link, and so does an unreadable setting', async () => {
+    const links = (f: ReturnType<typeof agentFixture>) => f.rpc.mock.calls
+      .filter((c: any[]) => c[0] === 'fh_notify_org').map((c: any[]) => [c[1]?.p_kind, c[1]?.p_link])
+    for (const options of [{}, { ownerAlertPhone: null }, { ownerAlertPhone: '  ' }, { ownerAlertPhone: '+16294019356', settingsError: true }]) {
+      const draft = agentFixture({ ...options, run: { conversation_id: 'conv-1', mode: 'draft' } })
+      await draft.worker.runAgent(draft.db, row)
+      expect(links(draft)).toEqual([['ai_draft', '/inbox/conv-1']])
+      const loose = agentFixture({ ...options, escalation: true, content: [{ type: 'tool_use', name: 'escalate', input: { summary: 'Needs you' } }] })
+      await loose.worker.runAgent(loose.db, row)
+      expect(links(loose)).toEqual([['escalation', '/inbox?client=client']])
+    }
   })
 
   it('rejects a message from another company or customer before provider access', async () => {
@@ -870,7 +914,7 @@ describe('agent send window', () => {
     const draft = agentFixture({ ...night, run: { mode: 'draft' }, messages: [ourText(600), clientText(5)] })
     expect((await draft.worker.runAgent(draft.db, row)).result.status).toBe('proposed')
     const flagged = agentFixture({ ...night, history: [inbound('Talk to my lawyer', 31)], messages: [ourText(600), clientText(5)] })
-    expect((await flagged.worker.runAgent(flagged.db, row)).result).toEqual({ status: 'proposed', reason: 'escalation keyword in a client message' })
+    expect((await flagged.worker.runAgent(flagged.db, row)).result).toEqual({ status: 'escalated', reason: 'escalation keyword in a client message' })
     const manual = agentFixture({ ...night, agent: { autonomy: 'draft' }, messages: [ourText(600), clientText(5)] })
     expect((await manual.worker.runAgent(manual.db, row)).result.status).toBe('proposed')
     for (const f of [draft, flagged, manual]) expect(outboxUpdate(f)).toBeUndefined()
@@ -1024,6 +1068,40 @@ describe('agent owner name guard', () => {
       expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
       expect(f.queries.some((q) => q.table === 'org_members' || q.table === 'profiles')).toBe(false)
     }
+  })
+})
+
+describe('agent runs with nothing new to answer', () => {
+  const at = (iso: string) => iso
+  const text = (direction: string, body: string, created_at: string, status = direction === 'inbound' ? 'received' : 'sent') =>
+    ({ channel: 'sms', direction, body, status, created_at, sent_by_kind: direction === 'inbound' ? 'contact' : 'agent' })
+  // A stranger texted twice, 20 seconds apart. The first run answered both; the second run finds only our answer since.
+  const answered = [
+    text('outbound', 'Happy to help. What town is the fence in?', at('2026-12-02T17:59:00Z')),
+    text('inbound', 'About 200 feet, wood', at('2026-12-02T17:58:20Z')),
+    text('inbound', 'Need a fence quote', at('2026-12-02T17:58:00Z')),
+  ]
+
+  it('a run with no instructions closes as no_action without asking the model', async () => {
+    const f = agentFixture({ history: answered })
+    expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'no_action', reason: 'nothing new to answer' })
+    expect(f.fetch).not.toHaveBeenCalled()
+    expect(f.writes.at(-1)).toMatchObject({ status: 'no_action', error: 'nothing new to answer' })
+    expect(f.calls('fh_notify_org')).toHaveLength(0)
+  })
+
+  it('the first of the two runs answers; a held text of ours is not an answer', async () => {
+    const first = agentFixture({ history: answered.slice(1) })
+    expect((await first.worker.runAgent(first.db, row)).result.status).toBe('auto_executed')
+    expect(first.fetch).toHaveBeenCalledTimes(1)
+    const held = agentFixture({ history: [{ ...answered[0], status: 'held' }, ...answered.slice(1)] })
+    expect((await held.worker.runAgent(held.db, row)).result.status).toBe('auto_executed')
+  })
+
+  it('a run a workflow or the owner gave instructions still runs', async () => {
+    const f = agentFixture({ run: { input: { instructions: 'Offer two or three new call times.' } }, history: answered })
+    expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
+    expect(f.fetch).toHaveBeenCalledTimes(1)
   })
 })
 
