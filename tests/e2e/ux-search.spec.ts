@@ -292,6 +292,38 @@ test.describe('search before and while typing (nav-copy-13)', () => {
     // A customer row leads with the phone, the thing a contractor reaches for.
     await expect(page.getByRole('region', { name: 'Clients' }).getByRole('button', { name: /615 555 0144/ })).toBeVisible()
   })
+
+  // The same search feeds the desktop palette, which joined the status and
+  // the amount back onto the line under the name and cut it with an
+  // ellipsis, so a long job title hid both.
+  test('a palette row shows its status and amount whole', async ({ context, page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'Desktop palette')
+    await searchSetUp(context, page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await open(page, '/jobs/c-kessler')
+    await expect(page.getByText('Brandon and Ashley Kessler').first()).toBeVisible({ timeout: 30_000 })
+    const palette = await openPalette(page)
+    const whole = async (row: ReturnType<Page['locator']>, text: string) => {
+      const el = row.getByText(text, { exact: true })
+      await expect(el, text).toBeVisible()
+      const fits = await el.evaluate((node) => {
+        const box = node.getBoundingClientRect()
+        const rowBox = node.closest('[cmdk-item]')!.getBoundingClientRect()
+        return node.scrollWidth <= node.clientWidth + 1 && box.left >= rowBox.left && box.right <= rowBox.right
+      })
+      expect(fits, `${text} is whole`).toBe(true)
+    }
+    const recent = palette.getByRole('group', { name: 'Recent' }).getByRole('option', { name: /Brandon and Ashley Kessler/ })
+    await expect(recent).toBeVisible()
+    await whole(recent, 'Job')
+    await whole(recent, '$18,450.75')
+
+    await palette.getByRole('combobox').fill('TTLE-02')
+    const invoice = palette.getByRole('group', { name: 'Invoices' }).getByRole('option', { name: /Final balance/ })
+    await expect(invoice).toBeVisible()
+    await whole(invoice, 'Sent')
+    await whole(invoice, '$9,030.00')
+  })
 })
 
 // states-m3: a result used to replace the search in history, so Back from

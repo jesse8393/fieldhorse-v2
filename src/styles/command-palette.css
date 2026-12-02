@@ -184,6 +184,27 @@
   white-space: nowrap;
 }
 
+/* A record's amount and status chip stay whole at the end of its row;
+   only the line under the name gives way to a long title. */
+.fhp-item__end {
+  display: grid;
+  flex: none;
+  justify-items: end;
+  gap: 4px;
+}
+
+.fhp-item__money {
+  color: var(--fh-ink);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.fhp-item__end .fhc-chip {
+  white-space: nowrap;
+}
+
 .fhp-item__chevron {
   flex: none;
   margin-left: auto;

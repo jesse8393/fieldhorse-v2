@@ -6,7 +6,9 @@
 // Search groups: Go to (the app's screens and commands whose name, hint
 // or other words match, nav-copy-7), Jobs, Actions (for the highlighted
 // job), Customers, Documents (only when files match), then Notes and
-// Schedule when they match. With nothing typed it lists the quick actions
+// Schedule when they match. A record's amount and status sit whole at the
+// end of its row, as on the phone search; only the line under its name
+// gives way to a long title (nav-copy-13). With nothing typed it lists the quick actions
 // and every screen. The screens carry the names the menus print
 // (lib/searchPlaces.ts reads them from lib/navItems.ts). universalSearch
 // has already filtered on the server and matchPlaces filters the places,
@@ -52,10 +54,10 @@ import {
   UsersRound,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { Button, Icon, KeyCap } from './fh/index.ts'
+import { Button, Chip, Icon, KeyCap } from './fh/index.ts'
 import { recentRecords, universalSearch } from '../lib/universalSearch.ts'
 import { readRecent } from '../lib/recentRecords.ts'
-import type { SearchResult, SearchResults } from '../lib/universalSearch.ts'
+import type { SearchResult, SearchResults, SearchStatus } from '../lib/universalSearch.ts'
 import {
   actionForShortcut,
   paletteActions,
@@ -64,7 +66,6 @@ import {
 } from '../lib/paletteActions.ts'
 import type { PaletteAction, PaletteActionId, PaletteJob } from '../lib/paletteActions.ts'
 import { openCapture } from '../lib/captureAttach.ts'
-import { stageLabel } from '../lib/stages.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import { useOrgScope, type OrgScope } from '../lib/orgScope.ts'
@@ -99,10 +100,6 @@ const ICON_FOR_ACTION: Record<PaletteActionId, LucideIcon> = {
 
 const EMPTY_RESULTS: SearchResults = { leads: [], quotes: [], jobs: [], invoices: [], clients: [], tasks: [], teammates: [], notes: [], events: [], files: [], total: 0 }
 
-// A record's line in the palette: what sits under its name, then its
-// status and amount, which the phone search shows apart at the row's end.
-const entityLine = (item: SearchResult) => [item.sub, item.status?.label, item.amount].filter(Boolean).join(' · ')
-
 // Row values. cmdk tracks the highlighted row by value, so these say what
 // a highlight means: a job row, or an action row of a job.
 const jobValue = (result: SearchResult) => result.id
@@ -114,9 +111,10 @@ function jobIdOfValue(value: string, jobs: SearchResult[]): string | null {
   return null
 }
 
+// A job's line under its title. Its stage is the chip at the row's end.
 function jobLine(job: PaletteJob) {
   const title = job.job_title?.trim()
-  return [stageLabel(job.stage), title ? job.name : null, job.address?.trim() || null].filter(Boolean).join(', ')
+  return [title ? job.name : null, job.address?.trim() || null].filter(Boolean).join(', ')
 }
 
 type PaletteRowProps = {
@@ -124,13 +122,16 @@ type PaletteRowProps = {
   icon: LucideIcon
   title: string
   sub?: string
+  /** A record's status and amount, kept whole at the row's end. */
+  status?: SearchStatus
+  amount?: string
   chevron?: boolean
   keys?: { modifier: string; key: string }
   shortcut?: string
   onSelect: () => void
 }
 
-function PaletteRow({ value, icon, title, sub, chevron, keys, shortcut, onSelect }: PaletteRowProps) {
+function PaletteRow({ value, icon, title, sub, status, amount, chevron, keys, shortcut, onSelect }: PaletteRowProps) {
   return (
     <Command.Item
       value={value}
@@ -143,6 +144,12 @@ function PaletteRow({ value, icon, title, sub, chevron, keys, shortcut, onSelect
         <span className="fhp-item__title">{title}</span>
         {sub ? <span className="fhp-item__sub">{sub}</span> : null}
       </span>
+      {amount || status ? (
+        <span className="fhp-item__end">
+          {amount ? <span className="fhp-item__money">{amount}</span> : null}
+          {status ? <Chip label={status.label} tone={status.tone} /> : null}
+        </span>
+      ) : null}
       {keys ? (
         <span className="fhp-keys" aria-hidden="true">
           <KeyCap>{keys.modifier}</KeyCap>
@@ -330,7 +337,9 @@ export default function CommandPalette() {
             value={item.id}
             icon={ICON_FOR_KIND[item.kind] || FileText}
             title={item.title}
-            sub={entityLine(item) || undefined}
+            sub={item.sub || undefined}
+            status={item.status}
+            amount={item.amount}
             chevron
             onSelect={() => go(item.to)}
           />
@@ -448,7 +457,9 @@ export default function CommandPalette() {
                           value={jobValue(item)}
                           icon={ICON_FOR_KIND.job}
                           title={item.job ? item.job.job_title?.trim() || item.job.name : item.title}
-                          sub={item.job ? jobLine(item.job) : item.sub}
+                          sub={(item.job ? jobLine(item.job) : item.sub) || undefined}
+                          status={item.status}
+                          amount={item.amount}
                           chevron
                           onSelect={() => go(item.to)}
                         />
