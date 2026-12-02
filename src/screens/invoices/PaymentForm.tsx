@@ -9,9 +9,13 @@ import { createUuid } from '../../lib/uuid.ts'
 // A receipt log, not a card processor. The amount starts at what is owed;
 // Method and Kind are chips, Method on the one this phone used last and
 // Kind on what the invoice's name says it is (flows-ops-13); a reference
-// shows only for a method that has one; the date is today. The gold button stays live: tapping it with no
-// amount, or on an invoice that cannot take money, says why on the Amount
-// field and moves there (forms-8), where a grey button used to say nothing.
+// shows only for a method that has one; the date is today. A job with an
+// invoice out starts on that invoice and saves the payment against it,
+// with the whole job balance one tap away (flows-ops-m5).
+//
+// The gold button stays live: tapping it with no amount, or on an invoice
+// that cannot take money, says why on the Amount field and moves there
+// (forms-8), where a grey button used to say nothing.
 
 import { useState } from 'react'
 import { Field } from '../../components/fh'
@@ -39,6 +43,8 @@ export type PaymentFor = {
   name: string | null
   /** "invoice" or "job", for the line under Amount. */
   noun: 'invoice' | 'job'
+  /** How the choice reads when there is more than one, such as the invoice's title. */
+  label: string
 }
 
 export type PaymentInput = {
@@ -76,7 +82,8 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
   /** After a save lands: refresh and leave. */
   onDone: () => void | Promise<void>
 }) {
-  const target = options[0] ?? null
+  const [forKey, setForKey] = useState(() => options[0]?.key ?? '')
+  const target = options.find((o) => o.key === forKey) ?? options[0] ?? null
   const [amount, setAmount] = useState(() => amountInput(target?.owed))
   const [method, setMethod] = useState(rememberedMethod)
   const startKind = kindFromTitle(target?.name)
@@ -109,6 +116,15 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
         : over
           ? `This is more than the ${moneyExact(owed)} still owed on this ${noun}.`
           : `${moneyExact(owed)} still owed on this ${noun}.`
+
+  // Picking what the payment is for starts the amount and Kind over from it.
+  function pick(option: PaymentFor) {
+    setForKey(option.key)
+    setAmount(amountInput(option.owed))
+    setKind(kindFromTitle(option.name))
+    setError(undefined)
+    setAmountError(undefined)
+  }
 
   async function save() {
     if (saving) return
@@ -156,6 +172,24 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
       <p className="fhpay-lede">
         {`Log what ${who || 'the customer'} paid on ${what}. This records the receipt; it does not charge a card.`}
       </p>
+      {options.length > 1 && (
+        <fieldset className="fhnew-choices" disabled={saving}>
+          <legend className="fhnew-choices__label">Payment for</legend>
+          <ul className="fhnew-jobs">
+            {options.map((option) => {
+              const on = option.key === target?.key
+              return (
+                <li key={option.key}>
+                  <button type="button" className={`fhnew-job${on ? ' is-on' : ''}`} aria-pressed={on} onClick={() => { if (!on) pick(option) }}>
+                    <span>{option.label}</span>
+                    {option.owed != null && <>{' '}<span className="fhnew-job__money">{moneyExact(option.owed)}</span></>}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </fieldset>
+      )}
       <Field
         id="fhinv-pay-amount"
         label="Amount"

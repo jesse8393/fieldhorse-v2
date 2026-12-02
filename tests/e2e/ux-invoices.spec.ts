@@ -862,3 +862,63 @@ test.describe('flows-ops-13: the payment form remembers the method and follows t
     await expect(page.getByRole('group', { name: 'Kind' })).not.toContainText('Set from')
   })
 })
+
+// flows-ops-m5: Log payment on a job offered the whole $31,800.00
+// contract although only the $9,540.00 deposit had been billed, and the
+// payment it saved was tied to no invoice, so the deposit's screen said no
+// payment was linked to it. The job's payment form now starts on the
+// invoice that is waiting and saves the payment against it; the whole
+// balance is one tap away.
+test.describe('flows-ops-m5: a job payment pays the invoice that is waiting', () => {
+  const choice = (page: Page, name: RegExp) => page.getByRole('group', { name: 'Payment for' }).getByRole('button', { name })
+
+  test('it starts on the open invoice, saves against it, and the invoice lists it', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: payingTables() })
+    const live = await keepTables(context, payingTables())
+    await phone(page)
+    await page.goto('/jobs/c-kessler/payment', { waitUntil: 'domcontentloaded' })
+    await expect(choice(page, /^Deposit, shop slab \$9,540\.00$/)).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 })
+    await expect(choice(page, /^Whole job balance \$31,800\.00$/)).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('9540')
+    await expect(page.getByText('$9,540.00 still owed on this invoice.', { exact: true })).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Kind' }).locator('button[aria-pressed="true"]')).toHaveText('Deposit')
+
+    await page.getByRole('button', { name: 'Record $9,540.00', exact: true }).click()
+    await expect.poll(() => live.of('fh_payments', 'POST').length, { timeout: 30_000 }).toBe(1)
+    expect(live.of('fh_payments', 'POST')[0].body).toMatchObject({ contact_id: 'c-kessler', invoice_id: 'inv-kessler-1', amount: 9540 })
+    await expect(page).toHaveURL(/\/jobs\/c-kessler$/, { timeout: 30_000 })
+
+    // The deposit's own screen lists the payment.
+    await page.goto('/invoices/inv-kessler-1', { waitUntil: 'domcontentloaded' })
+    const payments = page.getByRole('region', { name: 'Payments' })
+    await expect(payments.getByText('$9,540.00', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(payments).not.toContainText('No payment is linked')
+  })
+
+  test('the whole job balance is one tap and pays the job', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: payingTables() })
+    const live = await keepTables(context, payingTables())
+    await phone(page)
+    await page.goto('/jobs/c-kessler/payment', { waitUntil: 'domcontentloaded' })
+    await choice(page, /^Whole job balance/).click()
+    await expect(choice(page, /^Whole job balance/)).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('31800')
+    await expect(page.getByText('$31,800.00 still owed on this job.', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Record $31,800.00', exact: true }).click()
+    await expect.poll(() => live.of('fh_payments', 'POST').length, { timeout: 30_000 }).toBe(1)
+    expect(live.of('fh_payments', 'POST')[0].body).toMatchObject({ contact_id: 'c-kessler', invoice_id: null, amount: 31800 })
+  })
+
+  test('a job with no invoice waiting starts on its balance, as before', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: payingTables() })
+    await phone(page)
+    // Its only invoice is a draft that has not gone out.
+    await page.goto('/jobs/c-brennan/payment', { waitUntil: 'domcontentloaded' })
+    await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('17850', { timeout: 30_000 })
+    await expect(page.getByRole('group', { name: 'Payment for' })).toHaveCount(0)
+    await expect(page.getByText('$17,850.00 still owed on this job.', { exact: true })).toBeVisible()
+  })
+})

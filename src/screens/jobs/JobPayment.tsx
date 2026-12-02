@@ -1,26 +1,51 @@
 // Log a payment on a job, /jobs/:id/payment (Phase 9, Task 13, D57). It
 // took the place of the payment sheet: a receipt log, not a card
 // processor. It is the one payment form an invoice's Collect payment opens
-// too (PaymentForm, forms-20). The amount starts at the balance; Record
-// writes the fh_payments row through logPayment, which also closes the job
-// when it is paid in full, and goes back to the job.
+// too (PaymentForm, forms-20). Record writes the fh_payments row through
+// logPayment, which also closes the job when it is paid in full, and goes
+// back to the job.
+//
+// What it starts on (flows-ops-m5): with an invoice out and still owed,
+// the oldest one, its amount, and the payment saved against it, so the
+// invoice's own screen lists it. The job's other open invoices and its
+// whole balance are one tap away. With no invoice out, the job's balance,
+// as before. It used to start on the whole contract even when only a
+// deposit had been billed, and tied the payment to no invoice.
 
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams } from 'react-router-dom'
 import { logPayment } from '../../lib/pipeline.ts'
 import { hapticMedium } from '../../lib/haptics.ts'
 import { knownContractTotal } from '../../lib/invoiceSettlement.ts'
+import { invoiceAmountDue, jobInvoicesKey, readJobInvoices } from '../../lib/invoices.ts'
 import { JobScreenFallback, invalidateAfterPayment, useJobScreen } from './jobScreen.tsx'
-import PaymentForm, { PAYMENT_TITLE, type PaymentInput } from '../invoices/PaymentForm.tsx'
+import PaymentForm, { PAYMENT_TITLE, type PaymentFor, type PaymentInput } from '../invoices/PaymentForm.tsx'
+import { invoiceTitle } from '../invoices/useInvoiceScreen.ts'
+
+// An invoice that has gone out and is not settled. A draft has not been
+// sent, so nothing is waiting on it yet.
+const OUT = new Set(['sent', 'viewed', 'overdue'])
 
 export default function JobPayment() {
   const { id } = useParams()
   const { data, home, goBack } = useJobScreen(id)
   const queryClient = useQueryClient()
-  if (!data.contact || data.loading) return <JobScreenFallback title={PAYMENT_TITLE} saveLabel="Record payment" data={data} home={home} />
+  // The job's invoices, under the key the job page reads them by. A failed
+  // read leaves the form on the job's balance, as it was before.
+  const invoicesQuery = useQuery({ queryKey: jobInvoicesKey(id), queryFn: () => readJobInvoices(id as string), enabled: !!id })
+  if (!data.contact || data.loading || invoicesQuery.isPending) return <JobScreenFallback title={PAYMENT_TITLE} saveLabel="Record payment" data={data} home={home} />
   const contact = data.contact
+  const invoices = invoicesQuery.data ?? []
   // A job with no price has no balance to owe against.
   const contract = knownContractTotal({ amount: contact.amount, changeOrders: data.changeOrders })
+  const whole: PaymentFor = { key: 'job', invoiceId: null, owed: contract == null ? null : Number(data.balance || 0), name: null, noun: 'job', label: 'Whole job balance' }
+  // Oldest first (readJobInvoices orders by number), each with what it
+  // still owes by the allocator the invoice's own screen and Money use.
+  const open: PaymentFor[] = invoices
+    .filter((inv) => OUT.has(String(inv.status || '').toLowerCase()))
+    .map((inv) => ({ inv, due: invoiceAmountDue({ invoice: inv, contact, payments: data.payments, changeOrders: data.changeOrders, invoices }) }))
+    .filter(({ due }) => due > 0)
+    .map(({ inv, due }) => ({ key: inv.id, invoiceId: inv.id, owed: due, name: inv.title, noun: 'invoice', label: invoiceTitle(inv) }))
 
   async function save(input: PaymentInput) {
     const res = await logPayment(contact, { id: input.id, amount: input.amount, method: input.method, kind: input.kind, reference: input.reference, paid_on: input.paid_on, invoice_id: input.invoiceId })
@@ -36,7 +61,7 @@ export default function JobPayment() {
       who={contact.name || ''}
       what={contact.job_title?.trim() || 'this job'}
       backTo={home}
-      options={[{ key: 'job', invoiceId: null, owed: contract == null ? null : Number(data.balance || 0), name: null, noun: 'job' }]}
+      options={[...open, whole]}
       record={save}
       onDone={async () => {
         invalidateAfterPayment(queryClient, contact.id)
