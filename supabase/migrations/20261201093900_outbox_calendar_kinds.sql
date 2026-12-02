@@ -16,6 +16,9 @@
 -- removing statement). Apply it with the owner at the screen, or from the SQL
 -- editor. Production had no fh_outbox rows on 2026-12-01, so the new check
 -- validates instantly; every existing kind stays allowed. It applies twice.
+-- It waits at most 5 seconds for the table lock, then gives up untouched.
+set lock_timeout = '5s';
+
 alter table public.fh_outbox
   drop constraint if exists fh_outbox_kind_check,
   add constraint fh_outbox_kind_check check (kind in ('sms', 'mms', 'email', 'call', 'voice_drop', 'webhook', 'agent', 'push',
