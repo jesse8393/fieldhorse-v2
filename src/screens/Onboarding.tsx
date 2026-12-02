@@ -233,6 +233,19 @@ export default function Onboarding() {
           aria-describedby="fho-trades-message"
         >
           <p id="fho-trades-label" className="fhc-field__label">What you do</p>
+          {/* Under the label, beside the first chip that takes focus, so on a
+              short phone it is on screen, not below the chips behind the
+              pinned buttons (a11y-6). */}
+          <div className={tradesError ? 'fhc-field__message fho-trades__message is-invalid' : 'fhc-field__message fho-trades__message'} aria-live="polite">
+            {tradesError ? (
+              <p id="fho-trades-message" className="fhc-field__error">
+                <Icon icon={CircleAlert} size={18} />
+                <span>{tradesError}</span>
+              </p>
+            ) : (
+              <p id="fho-trades-message" className="fhc-field__helper">Pick one or more. You can change this later.</p>
+            )}
+          </div>
           <div className="fho-chips">
             {TRADES.map((trade, index) => {
               const on = trades.includes(trade)
@@ -251,16 +264,6 @@ export default function Onboarding() {
                 </button>
               )
             })}
-          </div>
-          <div className={tradesError ? 'fhc-field__message fho-trades__message is-invalid' : 'fhc-field__message fho-trades__message'} aria-live="polite">
-            {tradesError ? (
-              <p id="fho-trades-message" className="fhc-field__error">
-                <Icon icon={CircleAlert} size={18} />
-                <span>{tradesError}</span>
-              </p>
-            ) : (
-              <p id="fho-trades-message" className="fhc-field__helper">Pick one or more. You can change this later.</p>
-            )}
           </div>
         </div>
 

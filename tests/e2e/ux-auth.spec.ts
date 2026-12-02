@@ -735,6 +735,29 @@ test.describe('a11y-6: the onboarding Start buttons are never dead', () => {
     // The keyboard reaches both buttons.
     await expect(main).not.toHaveAttribute('aria-disabled', 'true')
   })
+
+  // On a short phone the message must show where the tap left the person,
+  // not under the chips behind the pinned buttons.
+  for (const size of [{ width: 375, height: 667 }, { width: 320, height: 568 }]) {
+    test(`at ${size.width} by ${size.height} a tap with no trade shows its message on screen, clear of the buttons`, async ({ context, page }) => {
+      await signIn(context, { tables: NEW_OWNER })
+      await page.setViewportSize(size)
+      await page.goto('/onboarding')
+      await page.getByLabel('Company name', { exact: true }).fill('Oak and Stone Builders')
+      await page.getByRole('button', { name: 'Start with sample data', exact: true }).click()
+      const message = page.getByText('Pick what you do', { exact: true })
+      await expect(message).toBeVisible()
+      await expect(page.getByRole('group', { name: 'What you do' }).getByRole('button').first()).toBeFocused()
+      const seen = await message.evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        const x = r.left + r.width / 2
+        const y = r.top + r.height / 2
+        const hit = y >= 0 && y <= window.innerHeight ? document.elementFromPoint(x, y) : null
+        return { y: Math.round(y), inView: y >= 0 && y <= window.innerHeight, onTop: Boolean(hit && (hit === el || el.contains(hit) || hit.contains(el))), underBar: Boolean(hit?.closest('.fho-cta')) }
+      })
+      expect(seen, JSON.stringify(seen)).toMatchObject({ inView: true, onTop: true, underBar: false })
+    })
+  }
 })
 
 test.describe('a11y-3: the onboarding field edges hold 3 to 1', () => {
