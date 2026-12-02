@@ -29,6 +29,8 @@ import { toastError, toastSuccess, toastUndo } from '../lib/toast.ts'
 import { Button } from '../ui/index.ts'
 import './tasks.css'
 import { plainError } from '../lib/serviceErrors.ts'
+import { useListWindow } from '../lib/useListWindow.ts'
+import ListMore from '../components/ListMore.tsx'
 
 type TaskRow = {
   id: string
@@ -181,6 +183,20 @@ export default function Tasks() {
     return buckets
   }, [filteredTasks])
 
+  // Forty rows at a time across the groups, in their order, with Load
+  // more (lib/useListWindow.ts): 240 open tasks drew 240 rows at once.
+  const taskWindow = useListWindow(`tasks:${user?.id || ''}`)
+  const shown = useMemo(() => {
+    let room = taskWindow.count
+    const out: Record<Bucket, TaskRow[]> = { overdue: [], today: [], upcoming: [], none: [] }
+    for (const { key } of BUCKETS) {
+      out[key] = grouped[key].slice(0, Math.max(0, room))
+      room -= out[key].length
+    }
+    return out
+  }, [grouped, taskWindow.count])
+  const shownCount = BUCKETS.reduce((n, { key }) => n + shown[key].length, 0)
+
   async function completeTask(rowId: string) {
     const snapshot = tasks.find(task => task.id === rowId)
     if (!snapshot) return
@@ -314,10 +330,10 @@ export default function Tasks() {
       </div>}
 
       {!loading && !error && BUCKETS.map(bucket => {
-        const rows = grouped[bucket.key]
+        const rows = shown[bucket.key]
         if (!rows.length) return null
         return <section key={bucket.key} className="fh-tasks-group" aria-labelledby={`tasks-${bucket.key}`}>
-          <h2 id={`tasks-${bucket.key}`}>{bucket.label} <span>{rows.length}</span></h2>
+          <h2 id={`tasks-${bucket.key}`}>{bucket.label} <span>{grouped[bucket.key].length}</span></h2>
           <ul className="fh-tasks-list">
             {rows.map(task => {
               const member = task.assigned_to ? memberById[task.assigned_to] : null
@@ -345,6 +361,7 @@ export default function Tasks() {
           </ul>
         </section>
       })}
+      {!loading && !error && <ListMore shown={shownCount} total={filteredTasks.length} noun="tasks" onMore={taskWindow.showMore} />}
     </div>
   )
 }

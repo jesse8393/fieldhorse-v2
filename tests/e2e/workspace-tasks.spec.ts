@@ -31,7 +31,9 @@ test('task dashboard reads every page for the selected company', async ({ contex
   await page.goto('/tasks')
   await expect(page.getByRole('status').filter({ hasText: '1001 tasks' })).toBeVisible()
   expect(pages).toContain(1000)
-  await expect(page.getByText('Paged task 1000', { exact: true })).toHaveCount(1)
+  // Every page was read; the screen draws 40 rows at a time (states-5).
+  await expect(page.getByText('Showing 40 of 1001 tasks.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Paged task 0', { exact: true })).toHaveCount(1)
 })
 
 test('job tasks can be completed, undone, and created on a narrow phone', async ({ context, page }) => {

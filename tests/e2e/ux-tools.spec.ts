@@ -295,3 +295,60 @@ test.describe('No speech recognition (native-feel-m3)', () => {
     await expect(page.getByRole('button', { name: 'Dictate a reply' })).toBeVisible()
   })
 })
+
+// Invented long lists: n jobs each with one linked note, and open tasks.
+function longLists(n: number, tasks = 0) {
+  const now = Date.now()
+  const fh_contacts = Array.from({ length: n }, (_, i) => ({ id: `c-n${i}`, org_id: 'org-1', user_id: USER.id, stage: 'job', name: `Customer ${i + 1}`, job_title: `Driveway pour ${i + 1}`, address: `${100 + i} Main St`, amount: 1000 + i, updated_at: iso(now - i * HOUR), created_at: iso(now - (i + 1) * 24 * HOUR) }))
+  const fh_notes = Array.from({ length: n }, (_, i) => ({ id: `n-${i}`, org_id: 'org-1', user_id: USER.id, contact_id: `c-n${i}`, text: `Site note ${i + 1}: base compacted and checked.`, category: 'note', done: false, created_at: iso(now - i * HOUR) }))
+  const fh_job_todos = Array.from({ length: tasks }, (_, i) => ({ id: `t-${i}`, org_id: 'org-1', user_id: USER.id, job_id: `c-n${i % Math.max(n, 1)}`, text: `Task ${i + 1}: call the inspector`, done: false, completed_at: null, assigned_to: null, due_at: i % 3 ? iso(now + (i % 20 - 5) * 24 * HOUR) : null, created_at: iso(now - i * HOUR) }))
+  return { fh_contacts, fh_notes, fh_job_todos }
+}
+
+// One more key in the report box, to the second paint after it, in ms.
+function keyToPaint(page: Page) {
+  return page.evaluate(() => new Promise<number>((resolve) => {
+    const field = document.querySelector('main textarea') as HTMLTextAreaElement
+    const start = performance.now()
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+    setter.call(field, `${field.value}x`)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(performance.now() - start)))
+  }))
+}
+
+const mainNodes = (page: Page) => page.evaluate(() => document.querySelector('main')!.querySelectorAll('*').length)
+
+// states-5: with 300 notes Notes drew every one of them (15,607 nodes, a
+// page 89,761 px tall) and redrew them on every key typed in the report.
+test.describe('Long lists stay quick (states-5)', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('mobile'), 'Phone lists')
+    await page.setViewportSize(PHONE)
+  })
+
+  test('Notes draws 40 jobs at a time and typing does not redraw them', async ({ context, page }) => {
+    await signIn(context, { tables: longLists(300) })
+    await open(page, '/notes')
+    await expect(page.getByText('Showing 40 of 300 jobs.')).toBeVisible({ timeout: 20_000 })
+    expect(await mainNodes(page)).toBeLessThan(3_000)
+    await page.getByRole('textbox', { name: 'Field report' }).click()
+    await page.getByRole('textbox', { name: 'Field report' }).pressSequentially('Poured the east pad')
+    const lags: number[] = []
+    for (let i = 0; i < 5; i++) lags.push(await keyToPaint(page))
+    lags.sort((a, b) => a - b)
+    expect(lags[2]).toBeLessThan(150)
+    await page.getByRole('button', { name: 'Load more jobs' }).click()
+    await expect(page.getByText('Showing 80 of 300 jobs.')).toBeVisible()
+  })
+
+  test('Tasks draws 40 open tasks at a time', async ({ context, page }) => {
+    await signIn(context, { tables: longLists(240, 240) })
+    await open(page, '/tasks')
+    await expect(page.getByText('Showing 40 of 240 tasks.')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('.fh-task-row')).toHaveCount(40)
+    expect(await mainNodes(page)).toBeLessThan(2_000)
+    await page.getByRole('button', { name: 'Load more tasks' }).click()
+    await expect(page.locator('.fh-task-row')).toHaveCount(80)
+  })
+})
