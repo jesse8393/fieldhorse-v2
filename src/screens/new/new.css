@@ -325,6 +325,14 @@ form.fhnew {
   width: 100%;
 }
 
+/* What a screen puts after its form (Delete event under Save) paints above
+   that cover, so it shows under Save once the form ends instead of
+   sitting hidden behind it. The dock still draws over it. */
+form.fhnew ~ * {
+  position: relative;
+  z-index: 3;
+}
+
 /* The mobile site's install banner floats at the height of the Save bar.
    It waits while a form is open and comes back on the next screen. */
 body:has(form.fhnew) [role="region"][aria-label="Install Fieldhorse"] {
