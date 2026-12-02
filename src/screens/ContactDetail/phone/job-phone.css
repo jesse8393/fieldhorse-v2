@@ -597,3 +597,12 @@ button.fhj-moneyline__cell:focus-visible { outline: 2px solid var(--fh-focus); o
 .fhj-clock { padding: 0 20px 8px; }
 /* On the desktop it sits under the job's heading, at a readable width. */
 .fh-job-clock { max-width: 520px; margin-top: 16px; }
+
+/* The material form's boxes are labelled fields (forms-m2): Material and
+   Supplier take the whole row on a phone, and Add lines up with the boxes. */
+.fh-material-composer > .fh-material-composer__wide { grid-column: 1 / -1; }
+/* Level with the boxes: a Field keeps an 8 px row under its box for a message. */
+.fh-material-composer > button { align-self: end; margin-bottom: 8px; }
+@container job-materials (min-width: 780px) {
+  .fh-material-composer > .fh-material-composer__wide { grid-column: auto; }
+}

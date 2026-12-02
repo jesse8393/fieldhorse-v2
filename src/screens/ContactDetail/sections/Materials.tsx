@@ -27,6 +27,8 @@ import { hapticTap } from '../../../lib/haptics.ts'
 import { SkeletonList } from '../../../components/Skeleton.tsx'
 import { useArmedId } from '../../../lib/secondTap.ts'
 import { Eyebrow } from '../../../components/v3'
+import { Field } from '../../../components/fh'
+import { moneyInput } from '../../new/CreateShell.tsx'
 import { moneyExact } from '../../../lib/format.ts'
 import { plainError } from '../../../lib/serviceErrors.ts'
 
@@ -153,7 +155,9 @@ export default function MaterialsSection({ jobId, userId }: any) {
     const name = draft.name.trim()
     if (!name) return
     const qty = Number(draft.qty || '1') || 1
-    const unit_cost = draft.unit_cost === '' ? null : Number(draft.unit_cost)
+    // A lone "." typed in the cost box is no cost.
+    const cost = Number(draft.unit_cost)
+    const unit_cost = draft.unit_cost === '' || !Number.isFinite(cost) ? null : cost
     const supplier = draft.supplier.trim() || null
     await addOnce(async () => {
       hapticTap()
@@ -266,7 +270,9 @@ export default function MaterialsSection({ jobId, userId }: any) {
         </div>
       </div>
 
-      {/* Inline composer, always visible. Press Enter on Name to add. */}
+      {/* Inline composer, always visible. Press Enter on Material to add.
+          Every box keeps a label above it once filled (forms-m2); the grey
+          text inside is an example. Quantity and cost open a number pad. */}
       <div className="fh-material-composer" style={{
         display: 'grid',
         gap: 8,
@@ -275,47 +281,43 @@ export default function MaterialsSection({ jobId, userId }: any) {
         background: 'var(--v3-surface)',
         border: '1px solid var(--v3-border)',
       }}>
-        <input
+        <Field
+          label="Material"
+          className="fh-material-composer__wide"
           value={draft.name}
           onChange={(e) => setDraft({ ...draft, name: e.target.value })}
           onKeyDown={(e) => { if (e.key === 'Enter') addOne() }}
-          placeholder="Material (e.g. 2x4 studs)"
-          aria-label="Material name"
-          style={inputStyle}
+          placeholder="2x4 studs"
+          autoComplete="off"
         />
-        <input
-          type="number"
-          min="0"
-          step="1"
+        <Field
+          label="Quantity"
+          inputMode="decimal"
           value={draft.qty}
-          onChange={(e) => setDraft({ ...draft, qty: e.target.value })}
-          placeholder="Qty"
-          aria-label="Quantity"
-          style={inputStyle}
+          onChange={(e) => setDraft({ ...draft, qty: moneyInput(e.target.value) })}
+          placeholder="1"
         />
-        <input
+        <Field
+          label="Unit"
           value={draft.unit}
           onChange={(e) => setDraft({ ...draft, unit: e.target.value })}
           placeholder="EA"
-          aria-label="Unit"
-          style={inputStyle}
+          autoComplete="off"
         />
-        <input
+        <Field
+          label="Supplier"
+          className="fh-material-composer__wide"
           value={draft.supplier}
           onChange={(e) => setDraft({ ...draft, supplier: e.target.value })}
-          placeholder="Supplier (optional)"
-          aria-label="Supplier (optional)"
-          style={inputStyle}
+          placeholder="Optional"
+          autoComplete="off"
         />
-        <input
-          type="number"
-          step="0.01"
-          min="0"
+        <Field
+          label="Unit cost ($)"
+          inputMode="decimal"
           value={draft.unit_cost}
-          onChange={(e) => setDraft({ ...draft, unit_cost: e.target.value })}
-          placeholder="$/unit"
-          aria-label="Unit cost"
-          style={inputStyle}
+          onChange={(e) => setDraft({ ...draft, unit_cost: moneyInput(e.target.value) })}
+          placeholder="12.50"
         />
         <button
           type="button"
@@ -323,7 +325,7 @@ export default function MaterialsSection({ jobId, userId }: any) {
           aria-label="Add material"
           aria-busy={adding || undefined}
           disabled={!draft.name.trim() || adding}
-          style={primaryBtn(!draft.name.trim() || adding)}
+          style={{ ...primaryBtn(!draft.name.trim() || adding), minHeight: 48 }}
         >
           <Plus size={12} aria-hidden="true" /> {adding ? 'Adding…' : 'Add'}
         </button>

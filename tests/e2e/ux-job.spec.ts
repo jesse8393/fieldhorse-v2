@@ -276,3 +276,55 @@ test.describe('the time clock near the top of the job', () => {
     })
   }
 })
+
+/** The text of a visible label tied to the field, or null when it has none (a placeholder or aria-label is not one). */
+function visibleLabel(field: import('@playwright/test').Locator) {
+  return field.evaluate((el) => {
+    const labels = Array.from((el as HTMLInputElement).labels || [])
+    const shown = labels.find((label) => {
+      const r = label.getBoundingClientRect()
+      return r.width > 1 && r.height > 1 && getComputedStyle(label).visibility !== 'hidden'
+    })
+    return shown ? (shown.textContent || '').trim() : null
+  })
+}
+
+// forms-m2: the Materials form, Add milestone and the Messages log had grey
+// hints and no labels, so once filled nothing said which box was which.
+test.describe('job section forms have labels', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize(PHONE)
+  })
+
+  test('the material form keeps a label on every box, and the numbers open a number pad', async ({ context, page }) => {
+    await signIn(context, { tables: { fh_materials: [] } })
+    await page.goto('/jobs/c-job1?tab=materials', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const fields = page.locator('.fh-material-composer input')
+    await expect(fields.first()).toBeVisible({ timeout: 30_000 })
+    await expect(fields).toHaveCount(5)
+    const names = ['Material', 'Quantity', 'Unit', 'Supplier', 'Unit cost ($)']
+    const values = ['Rebar #4', '40', 'EA', 'Ace Supply', '12.50']
+    for (let i = 0; i < names.length; i++) await fields.nth(i).fill(values[i])
+    for (let i = 0; i < names.length; i++) {
+      expect(await visibleLabel(fields.nth(i)), `box ${i + 1} is labelled`).toBe(names[i])
+    }
+    await expect(fields.nth(1)).toHaveAttribute('inputmode', 'decimal')
+    await expect(fields.nth(4)).toHaveAttribute('inputmode', 'decimal')
+  })
+
+  test('Add milestone has a label', async ({ context, page }) => {
+    await signIn(context)
+    await page.goto('/jobs/c-job1?tab=details', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const box = page.getByRole('region', { name: 'Milestones workspace' }).getByRole('textbox')
+    await expect(box).toBeVisible({ timeout: 30_000 })
+    expect(await visibleLabel(box)).toBe('New milestone')
+  })
+
+  test('the Messages log has a label', async ({ context, page }) => {
+    await signIn(context)
+    await page.goto('/jobs/c-job1?tab=messages', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const box = page.getByRole('region', { name: 'Messages workspace' }).getByRole('textbox')
+    await expect(box).toBeVisible({ timeout: 30_000 })
+    expect(await visibleLabel(box)).toBe('Log a note or call')
+  })
+})
