@@ -263,8 +263,10 @@ async function officeLineLead(db: any, orgId: string, clientId: string, from: st
       p_message: body || null, p_attribution: {}, p_dedupe_key: `twilio:${sid}:lead`, p_sms_consent: false,
       p_data: { message_sid: sid },
     });
-    // The text was filed under the client fh_resolve_client found without the
-    // capture lock; a capture running at the same moment can make a second client.
+    // The text was filed under the client fh_resolve_client_locked found while
+    // holding the capture lock, and fh_lead_capture resolves again under that
+    // same lock, so the two should agree. If they ever do not (a merge or an
+    // edit to the client in between), say so.
     if (captured?.client_id && captured.client_id !== clientId) {
       log("twilio-sms", "lead captured on another client", { message_client_id: clientId, lead_client_id: captured.client_id, sid });
     }

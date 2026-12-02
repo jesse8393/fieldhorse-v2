@@ -6,9 +6,9 @@ import { fakeClient, newState, type FakeState, type Row } from './teamAccountFak
 // twilio-voice on the office line (Parker leads phase 1, Task 4).
 // Loop guards: the office line rings the owner's 629, and 629 forwards
 // unanswered calls to the office line. A call from one of the company's own
-// numbers is a bounced bridge or dial and is hung up; a call forwarded from
-// the owner, or from a caller the owner was rung for in the last 90 seconds,
-// goes straight to the greeting. A voicemail from a stranger opens a lead; from
+// numbers is a bounced bridge or dial and is rejected as busy before Twilio
+// answers it; a call forwarded from the owner, or from a caller the owner is
+// still being rung for, goes straight to the greeting. A voicemail from a stranger opens a lead; from
 // someone known it alerts the owner with their name. A booked call that does
 // not connect emits call.bridge_missed.
 
@@ -98,7 +98,7 @@ describe('office line loop guards', () => {
     const { state, post } = voice({ tables: { fh_messages: [bridgeCall({ from_address: from })], fh_outbox: [bridgeBox()] } })
     const response = await post('inbound', { CallSid: 'CA-bounce', From: from, To: OFFICE, ForwardedFrom: OWNER })
     expect(await response.text()).toBe(REJECT)
-    expect(rpcCalls(state, 'fh_resolve_client')).toEqual([])
+    expect(rpcCalls(state, 'fh_resolve_client_locked')).toEqual([])
     expect(rpcCalls(state, 'fh_known_party')).toEqual([])
     expect(state.log.filter((l) => l.op === 'insert' && l.table === 'fh_messages')).toEqual([])
     expect(message(state, 'bridge-1')?.call_status).toBe('missed')
