@@ -898,6 +898,20 @@ test.describe('forms-12 and flows-ops-20: length is picked and the date has quic
     expect(body.end_at).toBe(at(2, 11, 30))
   })
 
+  test('a past date keeps Date and Time level', async ({ context, page }) => {
+    await openForm(context, page, '/schedule/new?date=2026-12-03')
+    const box = (label: string) => form(page).getByLabel(label, { exact: true }).evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      return { top: Math.round(r.top), height: Math.round(r.height) }
+    })
+    await form(page).getByLabel('Date', { exact: true }).fill('2026-11-20')
+    await expect(form(page).getByText('This date is in the past.')).toBeVisible()
+    const date = await box('Date')
+    const time = await box('Time')
+    expect(Math.abs(time.top - date.top), JSON.stringify({ date, time })).toBeLessThanOrEqual(1)
+    expect(Math.abs(time.height - date.height), JSON.stringify({ date, time })).toBeLessThanOrEqual(1)
+  })
+
   test('what, when and who are on the first screen, and the crew note is one line', async ({ context, page }) => {
     await openForm(context, page, '/schedule/new?date=2026-12-03')
     const floor = await dockTop(page)
