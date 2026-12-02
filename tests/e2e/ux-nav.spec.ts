@@ -761,3 +761,31 @@ test.describe('titles of their own', () => {
     await expect(page.locator('#fh-route-announcer')).toHaveText('Job, Driveway replacement')
   })
 })
+
+// a11y-m3: Skip to content, the first stop for a keyboard, reads at 4.5
+// to 1 or more, is 16 px or larger, and does not cover the logo.
+test.describe('Skip to content', () => {
+  for (const mode of ['day', 'night'] as const) {
+    test(`reads clearly and leaves the logo alone in ${mode}`, async ({ context, page }, testInfo) => {
+      test.skip(testInfo.project.name.startsWith('mobile'), 'A keyboard at a desktop')
+      await page.setViewportSize(DESKTOP)
+      await signIn(context, { mode })
+      await open(page, '/jobs')
+      await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+      await page.locator('body').focus()
+      await page.keyboard.press('Tab')
+      const skip = page.getByRole('link', { name: 'Skip to content' })
+      await expect(skip).toBeFocused()
+      await expect(skip).toBeInViewport()
+      expect(await contrastOf(skip)).toBeGreaterThanOrEqual(4.5)
+      expect(parseFloat(await skip.evaluate((el) => getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16)
+      const [link, logo] = await Promise.all([skip.boundingBox(), page.getByRole('link', { name: 'Fieldhorse home' }).boundingBox()])
+      const overlap = link!.x < logo!.x + logo!.width && logo!.x < link!.x + link!.width && link!.y < logo!.y + logo!.height && logo!.y < link!.y + link!.height
+      expect(overlap).toBe(false)
+      // It still does its job: the next stop is on the screen.
+      await page.keyboard.press('Enter')
+      await page.keyboard.press('Tab')
+      expect(await page.evaluate(() => Boolean(document.activeElement?.closest('#fh-main')))).toBe(true)
+    })
+  }
+})

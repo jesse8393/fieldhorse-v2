@@ -24,25 +24,31 @@ select:focus-visible,
   border-radius: 10px;
 }
 
+/* Skip to content (a11y-m3): white on the copper, 5.9 to 1, at 16 px. It
+   waits above the page and, with focus, takes a row of its own at the
+   top, so it covers neither the logo nor anything else. */
 .fh-skip-link {
   position: absolute;
   top: 8px;
   left: 8px;
   z-index: var(--z-overlay);
-  padding: 8px 12px;
+  padding: 8px 16px;
   border-radius: 10px;
-  background: var(--field-gold-bright, #C9963A);
-  color: var(--onyx, #141414);
-  font-family: var(--font-display, inherit);
-  font-size: 12px;
+  background: var(--fh-gold);
+  color: var(--fh-on-gold);
+  font: 600 16px/28px var(--fh-font-body);
   letter-spacing: 0;
   text-decoration: none;
   transform: translateY(-200%);
-  transition: transform 160ms ease;
 }
 .fh-skip-link:focus {
-  transform: translateY(0);
-  outline: 2px solid var(--ink-strong, #F2EDE4);
+  position: relative;
+  top: auto;
+  left: auto;
+  align-self: flex-start;
+  margin: 8px;
+  transform: none;
+  outline: 2px solid var(--fh-focus);
   outline-offset: 2px;
 }
 
