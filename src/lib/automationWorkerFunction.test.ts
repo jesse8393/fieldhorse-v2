@@ -968,6 +968,47 @@ describe('agent owner name guard', () => {
   })
 })
 
+describe('agent dash guard (no_dashes)', () => {
+  const guarded = { guardrails: { no_dashes: true } }
+
+  it('turns a hyphen between letters into a space and a dash between words into a comma, then sends', async () => {
+    const f = agentFixture({ ...guarded, content: [propose('Happy to set up a follow-up call \u2014 what day works? A walk\u2010through is quick - no rush. Thanks\u2014talk soon.')] })
+    expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
+    expect(f.proposed().proposal.body).toBe('Happy to set up a follow up call, what day works? A walk through is quick, no rush. Thanks, talk soon.')
+    expect(f.calls('fh_agent_run_approve')).toEqual([{ p_agent_run_id: 'run', p_body: null, p_channel: null }])
+  })
+
+  it('a dash that is not between words is held', async () => {
+    for (const body of ['We can come 9-11 am Tuesday.', 'Call us at 615\u2010555\u20100100.', '- Deck repair', 'Ten \u2013 twelve weeks? Maybe 10 \u2013 12.', 'Pick one\u2212 Tuesday', 'A deck \uff0d 12 by 16']) {
+      const f = agentFixture({ ...guarded, content: [propose(body)] })
+      expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'proposed', reason: 'draft has a dash' })
+      expect(f.calls('fh_agent_run_approve')).toHaveLength(0)
+    }
+  })
+
+  it('a draft that says general contractor is held', async () => {
+    for (const body of ['We are a general contractor in Murfreesboro.', 'Parker is your GENERAL\ncontractor.']) {
+      const f = agentFixture({ ...guarded, content: [propose(body)] })
+      expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'proposed', reason: 'draft says general contractor' })
+      expect(f.calls('fh_agent_run_approve')).toHaveLength(0)
+    }
+  })
+
+  it('a draft held for the owner shows the cleaned text, subject too', async () => {
+    const f = agentFixture({ ...guarded, run: { mode: 'draft' }, content: [{ type: 'tool_use', name: 'propose_message', input: { channel: 'email', subject: 'Your walk-through', body: 'A walk-through works.' } }] })
+    expect((await f.worker.runAgent(f.db, row)).result.status).toBe('proposed')
+    expect(f.proposed().proposal).toMatchObject({ subject: 'Your walk through', body: 'A walk through works.' })
+  })
+
+  it('an agent without no_dashes sends dashes as before', async () => {
+    for (const guardrails of [{}, { no_dashes: false }, { no_dashes: 'true' }]) {
+      const f = agentFixture({ guardrails, content: [propose('A follow-up call \u2014 Tuesday? We are a general contractor.')] })
+      expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
+      expect(f.proposed().proposal.body).toBe('A follow-up call \u2014 Tuesday? We are a general contractor.')
+    }
+  })
+})
+
 describe('agent runs the owner took back', () => {
   // A worker whose outbox lock went stale is still in the model call when
   // another worker claims the job again, runs it and saves the run first.

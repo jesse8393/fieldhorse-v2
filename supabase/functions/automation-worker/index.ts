@@ -752,6 +752,21 @@ function assertsUnbookedTime(raw: string, upcoming: Appointment[], tz: string): 
   return [...text.matchAll(WEEKDAY_NAMES)].some((m) => !days.has(m[1].slice(0, 3).toLowerCase()));
 }
 
+/**
+ * Dashes, for an agent whose guardrails set no_dashes (Parker's brand rule:
+ * no dash of any kind in customer text). A hyphen between letters becomes a
+ * space ("follow-up" reads "follow up"); a dash between words, spaced or an
+ * em or en dash, becomes a comma ("Tuesday \u2014 does that work" reads
+ * "Tuesday, does that work"). Any dash left after that (between numbers, at
+ * the start of a line) holds the draft.
+ */
+const HYPHEN_IN_WORD = /(?<=\p{L})[-\u2010\u2011\uFE63\uFF0D](?=\p{L})/gu;
+const SPACED_DASH = /(?<=[\p{L}\p{N}'"\u2019\u201D)])\s+[-\u2010-\u2015\u2212\uFE58\uFE63\uFF0D]\s+(?=[\p{L}'"\u2018\u201C(])/gu;
+const WORD_DASH = /(?<=\p{L})[\u2012-\u2015\uFE58](?=\p{L})/gu;
+const ANY_DASH = /[-\u2010-\u2015\u2212]/;
+const GENERAL_CONTRACTOR = /general\s+contractor/i;
+const withoutDashes = (text: string) => text.replace(HYPHEN_IN_WORD, " ").replace(SPACED_DASH, ", ").replace(WORD_DASH, ", ");
+
 /** Text as a reader sees it: compatibility forms folded (NFKC) and invisible format characters (\p{Cf}, such as zero width spaces) removed. */
 const plainText = (text: string) => text.normalize("NFKC").replace(/\p{Cf}/gu, "");
 const RUN_MOVED_ON = { result: { skipped: "run changed while the agent worked" } };
@@ -1122,6 +1137,12 @@ async function runAgent(db: any, row: Outbox) {
     else if (t.name in BOOKING_TOOLS && t.name in offered && !booking) booking = { tool: t.name, start: String(t.input?.start ?? "") };
   }
 
+  // Parker's no dash rule rewrites the words before anything checks or saves them.
+  if (guard.no_dashes === true) {
+    if (typeof proposal.body === "string") proposal.body = withoutDashes(proposal.body);
+    if (typeof proposal.subject === "string") proposal.subject = withoutDashes(proposal.subject);
+  }
+
   // A booking stands only at a time this run offered. Any other time is
   // refused: it is recorded for the owner but never becomes an action.
   let bookAction: BookAction | null = null;
@@ -1164,6 +1185,11 @@ async function runAgent(db: any, row: Outbox) {
   let autoBlock: string | null = forcedDraftReason ?? (proposal.escalate ? "agent requested owner review" : null) ?? (proposal.refused_booking ? "time not offered" : null);
   const hold = (reason: string) => { autoOk = false; autoBlock = reason; };
   if (autoOk && guard.never_promise_price && /\$\s?\d/.test(proposal.body ?? "")) hold("draft mentions a dollar amount");
+  if (autoOk && guard.no_dashes === true) {
+    const words = plainText(`${proposal.subject ?? ""}\n${proposal.body ?? ""}`);
+    if (ANY_DASH.test(words)) hold("draft has a dash");
+    else if (GENERAL_CONTRACTOR.test(words)) hold("draft says general contractor");
+  }
   // An agent that can book may tell a client a time is set only with that booking.
   if (autoOk && canBook && !bookAction && assertsUnbookedTime(`${proposal.subject ?? ""}\n${proposal.body ?? ""}`, upcoming, tz)) hold("message confirms a time that was not booked");
   // Only where the agent's guardrails ask for it, so other companies behave as before.
