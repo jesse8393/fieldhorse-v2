@@ -46,6 +46,19 @@ describe('search places (nav-copy-7)', () => {
     expect(commands.map((c) => c.id)).not.toContain('newLead')
   })
 
+  // Today sends crew and foremen to Crew home, so for them the two were
+  // two rows for one place.
+  it('offers a field role its home once, found by today as well', () => {
+    for (const role of ['crew', 'foreman'] as const) {
+      const { commands, screens } = placesFor({ ...owner, role })
+      expect(screens.filter((s) => s.to === '/' || s.to === '/crew').map((s) => s.label), role).toEqual(['Crew home'])
+      expect(labels(matchPlaces('today', [...commands, ...screens])), role).toEqual(['Crew home'])
+    }
+    const { screens } = placesFor(owner)
+    expect(screens.filter((s) => s.to === '/' || s.to === '/crew').map((s) => s.label)).toEqual(['Today', 'Crew home'])
+    expect(labels(matchPlaces('today', screens))).toEqual(['Today'])
+  })
+
   it('offers nothing while the membership is unknown', () => {
     expect(placesFor({ ...owner, pending: true })).toEqual({ commands: [], screens: [] })
     expect(placeAllowed('/', { ...owner, role: null })).toBe(false)

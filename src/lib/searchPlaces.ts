@@ -147,11 +147,18 @@ export function placeAllowed(to: string, access: PlaceAccess): boolean {
   return canViewRoute(access.role, permissionRouteForPath(path))
 }
 
-/** The commands and the screens this person may open. */
+/**
+ * The commands and the screens this person may open. Today sends crew and
+ * foremen on to Crew home (screens/Home.tsx), so for them the two are one
+ * place: it is offered once, as Crew home, and typing today finds it.
+ */
 export function placesFor(access: PlaceAccess, extra: SearchPlace[] = []): { commands: SearchPlace[]; screens: SearchPlace[] } {
+  const homeIsCrew = access.role === 'crew' || access.role === 'foreman'
   return {
     commands: [...COMMANDS, ...extra].filter((p) => placeAllowed(p.to, access)),
-    screens: SCREENS.filter((p) => placeAllowed(p.to, access)),
+    screens: SCREENS
+      .filter((p) => placeAllowed(p.to, access) && !(homeIsCrew && p.to === '/'))
+      .map((p) => (homeIsCrew && p.to === '/crew' ? { ...p, words: [p.words, 'today home'].filter(Boolean).join(' ') } : p)),
   }
 }
 
