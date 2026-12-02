@@ -106,6 +106,35 @@ export function sidebarPrimary(engineEnabled: boolean | undefined): NavItem[] {
   return [TODAY, SCHEDULE, JOBS, MONEY, INBOX, CUSTOMERS, REPORTS]
 }
 
+/**
+ * From this width the dock holds six tabs, three each side of the coin: a
+ * tablet has the room, so the Inbox never costs Schedule a slot there
+ * (craft-wide-5). Below it the phone's four tabs stay as decided (D2, D9).
+ */
+export const DOCK_WIDE_QUERY = '(min-width: 600px)'
+
+/**
+ * The dock's tabs either side of the Capture coin, after the role filter.
+ * A phone keeps Today and Jobs, then Money and the fifth slot. A wider dock
+ * shows the desktop's main list in its order, as much as six tabs hold
+ * (four when a role sees five), split evenly around the coin.
+ */
+export function dockItems({ canSee, engineEnabled, wide = false }: {
+  canSee: (to: string) => boolean
+  engineEnabled: boolean | undefined
+  wide?: boolean
+}): { left: NavItem[]; right: NavItem[] } {
+  const inbox = engineEnabled === true && canSee(INBOX.to)
+  if (!wide) {
+    return { left: DOCK_LEFT.filter((it) => canSee(it.to)), right: dockRight(inbox).filter((it) => canSee(it.to)) }
+  }
+  let tabs = sidebarPrimary(inbox).filter((it) => canSee(it.to)).slice(0, 6)
+  // An even count, so both sides of the coin carry as many tabs.
+  if (tabs.length === 5) tabs = tabs.slice(0, 4)
+  const half = Math.ceil(tabs.length / 2)
+  return { left: tabs.slice(0, half), right: tabs.slice(half) }
+}
+
 /** The sidebar's collapsible Team and office group. */
 export const SIDEBAR_MORE: NavGroup[] = [
   { label: 'Work', items: [ESTIMATES, FORECAST, FIELD_REPORTS] },

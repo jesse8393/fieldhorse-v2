@@ -158,6 +158,8 @@
     opacity var(--dur-sheet-out) var(--ease),
     visibility 0s;
 }
+/* Six tabs on a tablet (navItems DOCK_WIDE_QUERY) take a wider capsule. */
+.fhs-dock.is-wide { width: min(calc(100% - 32px), 600px); }
 .fhs-dock.is-hidden {
   transform: translate(-50%, calc(100% + 32px));
   opacity: 0;

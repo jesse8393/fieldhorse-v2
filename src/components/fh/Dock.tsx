@@ -3,11 +3,12 @@ import { createPortal } from 'react-dom'
 import { Link, useLocation } from 'react-router-dom'
 import { Camera, Moon } from 'lucide-react'
 import Icon from './Icon.tsx'
-import { DOCK_LEFT, INBOX, TODAY, dockRight, isActive, type NavItem } from '../../lib/navItems.ts'
+import { DOCK_WIDE_QUERY, TODAY, dockItems, isActive, type NavItem } from '../../lib/navItems.ts'
 import { useEngineEnabled } from '../../lib/inbox.ts'
 import { useNavAccess } from '../../lib/useNavAccess.ts'
 import { useDockHidden } from '../../lib/dockVisibility.ts'
 import { useKeyboardOpen } from '../../lib/useKeyboardOpen.ts'
+import { useMediaQuery } from '../../lib/useMediaQuery.ts'
 import { useTheme } from '../../contexts/ThemeContext.tsx'
 import { hapticMedium } from '../../lib/haptics.ts'
 import { prefetchRoute } from '../../lib/routePrefetch.ts'
@@ -17,8 +18,9 @@ import { browserEnv, desktopShortcut } from '../../lib/shortcutKeys.ts'
 // The phone dock (spec 8.1): a floating onyx capsule with Today, Jobs,
 // the brushed gold Capture coin, Money and Schedule. The fifth slot is
 // Inbox instead of Schedule once the company's messaging engine is on and
-// the role may open it (decision D9). Items follow the role filter and the
-// coin stays centered on whatever remains. Hidden
+// the role may open it (decision D9). From 600 px wide the dock holds six
+// tabs, the desktop's main list (craft-wide-5). Items follow the role
+// filter and the coin stays centered on whatever remains. Hidden
 // at desktop widths (the sidebar takes over), while the keyboard is
 // open, and on screens that carry their own action capsule.
 //
@@ -87,9 +89,9 @@ export default function Dock() {
   const hiddenByScreen = useDockHidden()
   const keyboardOpen = useKeyboardOpen()
   const engineEnabled = useEngineEnabled()
-  const left = DOCK_LEFT.filter((it) => canSee(it.to))
+  const wide = useMediaQuery(DOCK_WIDE_QUERY)
   // A role that cannot open the Inbox keeps Schedule in the fifth slot.
-  const right = dockRight(engineEnabled && canSee(INBOX.to)).filter((it) => canSee(it.to))
+  const { left, right } = dockItems({ canSee, engineEnabled, wide })
   const { ref, iconsOnly } = useIconsOnly([...left, ...right].map((it) => it.to).join(' '))
 
   if (typeof document === 'undefined') return null
@@ -104,7 +106,7 @@ export default function Dock() {
   const dock = (
     <nav
       ref={ref}
-      className={`fhs-dock${hidden ? ' is-hidden' : ''}${iconsOnly ? ' is-icons-only' : ''}`}
+      className={`fhs-dock${hidden ? ' is-hidden' : ''}${iconsOnly ? ' is-icons-only' : ''}${left.length + right.length > 4 ? ' is-wide' : ''}`}
       aria-label="Primary"
     >
       <div className="fhs-dock__side">

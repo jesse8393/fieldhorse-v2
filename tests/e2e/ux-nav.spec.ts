@@ -62,3 +62,43 @@ test('Capture has one glyph and the plus belongs to New alone', async ({ context
     svgs.map((svg) => svg.closest('a, button')?.getAttribute('aria-label')))
   expect(pluses).toEqual(['New'])
 })
+
+const ENGINE_ON = { fh_org_settings: [{ engine_enabled: true }] }
+
+async function dockLabels(page: Page) {
+  const dock = page.getByRole('navigation', { name: 'Primary' })
+  await expect(dock.getByRole('link').first()).toBeVisible({ timeout: 30_000 })
+  return dock.evaluate((nav) => [...nav.querySelectorAll('.fhs-dock__side')].map((side) =>
+    [...side.querySelectorAll('a')].map((a) => a.querySelector('.fhs-dock__label')?.textContent ?? '')))
+}
+
+// craft-wide-5: with the Inbox on, an iPad's dock keeps Schedule; it has
+// the room for the desktop's main list, three tabs each side of the coin.
+test.describe('the dock on a tablet', () => {
+  for (const width of [744, 820, 899]) {
+    test(`keeps Schedule beside the Inbox at ${width} px`, async ({ context, page }) => {
+      await page.setViewportSize({ width, height: 1180 })
+      await signIn(context, { tables: ENGINE_ON })
+      await open(page, '/jobs')
+      await expect.poll(() => dockLabels(page)).toEqual([['Today', 'Schedule', 'Jobs'], ['Money', 'Inbox', 'Customers']])
+      const dock = page.getByRole('navigation', { name: 'Primary' })
+      await dock.getByRole('link', { name: 'Schedule', exact: true }).click()
+      await expect(page).toHaveURL(/\/schedule$/)
+      await expect(dock.getByRole('link', { name: 'Schedule', exact: true })).toHaveAttribute('aria-current', 'page')
+    })
+  }
+
+  test('a phone keeps its four tabs', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context, { tables: ENGINE_ON })
+    await open(page, '/jobs')
+    await expect.poll(() => dockLabels(page)).toEqual([['Today', 'Jobs'], ['Money', 'Inbox']])
+  })
+})
+
+test('a manager\'s tablet dock stays balanced with the Inbox off', async ({ context, page }) => {
+  await page.setViewportSize({ width: 820, height: 1180 })
+  await signIn(context, { role: 'manager' })
+  await open(page, '/jobs')
+  await expect.poll(() => dockLabels(page)).toEqual([['Today', 'Schedule'], ['Jobs', 'Money']])
+})
