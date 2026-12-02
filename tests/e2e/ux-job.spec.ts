@@ -478,3 +478,35 @@ test('an expense needs an amount, and the field says so', async ({ context, page
   await expect(open).toBeFocused()
 })
 
+// states-18: the confirming tap on Delete job showed no sign of working
+// during a slow save, and a third tap could send the delete again.
+test('Delete job shows it is working at once and deletes once', async ({ context, page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith('mobile'), 'phone layout')
+  await page.setViewportSize(PHONE)
+  await signIn(context)
+  let deletes = 0
+  await context.route((url) => url.pathname === '/rest/v1/fh_contacts', async (route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback()
+    deletes += 1
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ id: 'c-job1' }]) })
+  })
+  await page.goto('/jobs/c-job1/more', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const remove = page.getByRole('button', { name: 'Delete job', exact: true })
+  await expect(remove).toBeVisible({ timeout: 30_000 })
+  // Said before the decision, not after.
+  await expect(page.getByText(/This cannot be undone\./)).toBeVisible()
+  await remove.click()
+  const again = page.getByRole('button', { name: 'Tap again to delete', exact: true })
+  await expect(again).toBeVisible()
+  await page.waitForTimeout(600)
+  await again.click()
+  await page.waitForTimeout(300)
+  const busy = page.locator('.fhja-danger button[aria-busy="true"]')
+  await expect(busy).toHaveCount(1)
+  await busy.click({ force: true })
+  await page.waitForTimeout(600)
+  await busy.click({ force: true }).catch(() => null)
+  await expect.poll(() => new URL(page.url()).pathname, { timeout: 10_000 }).toBe('/jobs')
+  expect(deletes, 'one delete for one decision').toBe(1)
+})

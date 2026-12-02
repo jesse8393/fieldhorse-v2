@@ -4,7 +4,7 @@
 // Delete job apart at the bottom, which asks with a second tap. Each row
 // is a route of its own; Back returns to the job.
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
 import { Button, IconButton, Row, SkeletonRows } from '../../components/fh'
@@ -21,6 +21,7 @@ import { useJobScreen } from './jobScreen.tsx'
 import '../new/new.css'
 import { plainError } from '../../lib/serviceErrors.ts'
 import { canAllocateCrew } from '../../lib/scheduleAllocation.ts'
+import { countNoun } from '../../lib/format.ts'
 
 export default function JobMore() {
   const { id = '' } = useParams()
@@ -29,6 +30,11 @@ export default function JobMore() {
   const membership = useMembership()
   const deleteTap = useSecondTap()
   const lostTap = useSecondTap()
+  // From the confirming tap until the delete answers, Delete job shows it
+  // is working and takes no more taps (states-18). The ref is read at once,
+  // since a tap can land before the redraw.
+  const [removing, setRemoving] = useState(false)
+  const removingRef = useRef(false)
   const titleRef = useRef<HTMLHeadingElement>(null)
   useEffect(() => { titleRef.current?.focus({ preventScroll: true }) }, [data.loading])
 
@@ -48,13 +54,17 @@ export default function JobMore() {
   const followUp = followUpMeta(contact?.follow_up_on ?? null)
 
   async function remove() {
-    if (!contact || !canDelete) return
+    if (!contact || !canDelete || removingRef.current) return
+    removingRef.current = true
+    setRemoving(true)
+    const done = () => { removingRef.current = false; setRemoving(false) }
     const name = contact.name || 'this job'
     // By id only: the owner deletes any job in the company and RLS scopes
     // the tenant. The select turns a zero row delete into a visible failure.
     const { data: removed, error } = await supabase.from('fh_contacts').delete().eq('id', contact.id).select('id')
-    if (error) { toastError("Couldn't delete this job", plainError(error, 'Check your connection and try again.')); return }
+    if (error) { done(); toastError("Couldn't delete this job", plainError(error, 'Check your connection and try again.')); return }
     if (!removed || removed.length === 0) {
+      done()
       toastError("This job wasn't deleted", 'It may already be gone, or your account cannot delete it.')
       return
     }
@@ -116,12 +126,12 @@ export default function JobMore() {
               )}
               {canDelete && (
                 <>
-                  <Button variant="destructive" block onClick={() => deleteTap.tap(() => { void remove() })}>
-                    {deleteTap.armed ? 'Tap again to delete' : 'Delete job'}
+                  <Button variant="destructive" block loading={removing} onClick={() => { if (!removingRef.current) deleteTap.tap(() => { void remove() }) }}>
+                    {removing ? 'Deleting…' : deleteTap.armed ? 'Tap again to delete' : 'Delete job'}
                   </Button>
                   {/* Shown before the first tap, so the warning is read before the decision. */}
                   <p className="fhja-danger__why">
-                    Removing {contact.name || 'this job'} takes its {data.subs.length} subs, {data.expenses.length} expenses, {data.payments.length} payments, {data.inspections.length} inspections and {data.scheduleCount} schedule items with it, and archives its {data.notes.length} notes. This cannot be undone.
+                    Removing {contact.name || 'this job'} takes its {data.subs.length} {countNoun(data.subs.length, 'sub')}, {data.expenses.length} {countNoun(data.expenses.length, 'expense')}, {data.payments.length} {countNoun(data.payments.length, 'payment')}, {data.inspections.length} {countNoun(data.inspections.length, 'inspection')} and {data.scheduleCount} {countNoun(data.scheduleCount, 'schedule item')} with it, and archives its {data.notes.length} {countNoun(data.notes.length, 'note')}. This cannot be undone.
                   </p>
                 </>
               )}
