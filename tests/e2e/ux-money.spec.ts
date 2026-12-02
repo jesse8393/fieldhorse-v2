@@ -237,7 +237,7 @@ test.describe('money figures stay whole on a phone', () => {
   test.skip(({ isMobile }) => !isMobile, 'Phone widths')
 
   for (const size of NARROW) {
-    test(`job money and Mark complete at ${size.width} wide`, async ({ context, page }) => {
+    test(`job money at ${size.width} wide`, async ({ context, page }) => {
       await page.setViewportSize(size)
       await open(context, page, '/jobs/c-oak?tab=financials', bigTables())
       const hero = page.locator('.fh-job-money .fh-invoice-detail__hero')
@@ -246,8 +246,12 @@ test.describe('money figures stay whole on a phone', () => {
       const job = await moneyBreaks(page, '.fh-job-money')
       expect(job.checked).toBeGreaterThan(0)
       expect(job.broken).toEqual([])
+    })
 
-      await go(page, '/jobs/c-oak/complete')
+    // craft-phone-m1: the Contract, Paid and Balance figures on Mark complete.
+    test(`Mark complete at ${size.width} wide`, async ({ context, page }) => {
+      await page.setViewportSize(size)
+      await open(context, page, '/jobs/c-oak/complete', bigTables())
       const facts = page.locator('.fhja-facts')
       await expect(facts).toContainText('$9,999,999.00', { timeout: 30_000 })
       await expect(facts).toContainText('$8,888,887.89')
@@ -449,13 +453,19 @@ function edgeContrast(locator: ReturnType<Page['locator']>): Promise<number> {
 
 test.describe('the top of Money', () => {
   for (const mode of ['day', 'night'] as const) {
-    test(`one company mark, and Quotes and Reports look tappable, in ${mode}`, async ({ context, page, isMobile }) => {
+    test(`one company mark in ${mode}`, async ({ context, page, isMobile }) => {
       if (isMobile) await page.setViewportSize({ width: 390, height: 844 })
       await open(context, page, '/invoices', auditTables(), mode)
       const vault = page.locator('.fhc-vault')
       await expect(vault).toBeVisible({ timeout: 30_000 })
       // The company's initials sit in the header; the card does not repeat them.
       await expect(vault.locator('.fhc-monogram')).toHaveCount(0)
+    })
+
+    test(`Quotes and Reports look tappable in ${mode}`, async ({ context, page, isMobile }) => {
+      if (isMobile) await page.setViewportSize({ width: 390, height: 844 })
+      await open(context, page, '/invoices', auditTables(), mode)
+      await expect(page.locator('.fhc-vault')).toBeVisible({ timeout: 30_000 })
 
       const links = isMobile ? ['Quotes', 'Reports'] : ['Reports']
       for (const name of links) {
