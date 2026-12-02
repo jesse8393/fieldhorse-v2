@@ -61,6 +61,20 @@ test.describe('Back on a job goes back', () => {
     })
   }
 
+  test('from an invoice, Back returns to the invoice', async ({ context, page }) => {
+    await signIn(context)
+    await page.goto('/invoices/inv1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const toJob = page.locator('#fh-main a[href^="/jobs/c-job2"]').first()
+    await expect(toJob).toBeVisible({ timeout: 30_000 })
+    const before = await idx(page)
+    await toJob.click()
+    await expect(page).toHaveURL(/\/jobs\/c-job2/)
+    await openJobPage(page)
+    await jobBack(page).click()
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/invoices/inv1')
+    expect(await idx(page)).toBe(before)
+  })
+
   test('from a filtered, sorted and scrolled Jobs list, Back returns to the same row', async ({ context, page }, testInfo) => {
     test.skip(!testInfo.project.name.startsWith('mobile'), 'phone layout')
     await page.setViewportSize(PHONE)
