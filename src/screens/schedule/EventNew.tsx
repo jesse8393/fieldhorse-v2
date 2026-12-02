@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, Plus } from 'lucide-react'
 import { Button, Field, Icon, Row, SkeletonRows } from '../../components/fh'
 import CreateShell, { Choices } from '../new/CreateShell.tsx'
 import DataErrorState from '../../components/DataErrorState.tsx'
@@ -37,7 +37,7 @@ import { localDateTimeMs, eventDurationMs, scheduleOccurrences } from '../../lib
 import { isMovedStage } from '../../lib/stages.ts'
 import { jobLabel } from '../../lib/scheduleBoard.ts'
 import { leadName } from '../../lib/leadsView.ts'
-import { LENGTHS, QUICK_DATES, endsLine, lengthLabel, minutesBetween, quickDate, timeAfter, visitLinkOptions } from './eventForm.ts'
+import { LENGTHS, QUICK_DATES, endsLine, lengthLabel, minutesBetween, newVisitStart, quickDate, timeAfter, visitLinkOptions } from './eventForm.ts'
 import { hapticMedium } from '../../lib/haptics.ts'
 import { countNoun } from '../../lib/format.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
@@ -163,21 +163,6 @@ function newId(): string {
   })
 }
 
-/** Where a new visit starts: the picked day at 8:00, or today at the next whole hour. */
-function newVisitStart(picked: string | null): { date: string; time: string } {
-  const today = todayYmd()
-  const day = picked && /^\d{4}-\d{2}-\d{2}$/.test(picked) && picked >= today ? picked : today
-  if (day !== today) return { date: day, time: '08:00' }
-  const now = new Date()
-  const next = now.getHours() + 1
-  if (next < 8) return { date: today, time: '08:00' }
-  if (next > 23) {
-    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
-    return { date: toYmd(tomorrow), time: '08:00' }
-  }
-  return { date: today, time: `${String(next).padStart(2, '0')}:00` }
-}
-
 function EventForm({ event }: { event: EventRow | null }) {
   const editing = !!event
   const navigate = useNavigate()
@@ -212,9 +197,17 @@ function EventForm({ event }: { event: EventRow | null }) {
   }, [event, params])
 
   const start = event?.start_at ? new Date(event.start_at) : null
-  // A new visit starts on the day picked on the Schedule (?date=), and on
-  // today at the next whole hour rather than a time already gone (OPS-10).
-  const [initialWhen] = useState(() => start ? { date: toYmd(start), time: start.toTimeString().slice(0, 5) } : newVisitStart(params.get('date')))
+  // A new visit starts on the day picked on the Schedule (?date=), at the
+  // hour clicked on the desktop board (&time=), or at the next whole hour
+  // rather than a time already gone (OPS-10); after noon, with no day
+  // picked, tomorrow morning (flows-sales-11).
+  const [initialWhen] = useState(() => start ? { date: toYmd(start), time: start.toTimeString().slice(0, 5) } : newVisitStart(params.get('date'), params.get('time')))
+  // Schedule estimate on a lead opens filled in (D60), under that name.
+  const estimate = !event && presetLink?.kind === 'lead'
+  // A visit for a lead or a quote is a sales call: crew and repeat stay
+  // folded away until asked for, so what, when and who fit the first
+  // screen (flows-sales-11).
+  const salesVisit = !event && (presetLink?.kind === 'lead' || presetLink?.kind === 'quote')
   // The form is kept on the device until it is saved (D23), like every
   // other create screen: a new visit per record it was opened for, an edit
   // per event, dropped when the event was saved differently since.
@@ -244,6 +237,9 @@ function EventForm({ event }: { event: EventRow | null }) {
   const pastDate = !!date && date < todayYmd()
   const { set, follow } = form
   const [saving, setSaving] = useState(false)
+  // Open when a kept draft already has crew or a series in it.
+  const [extrasOpen, setExtrasOpen] = useState(() => !salesVisit || assignedIds.length > 0 || repeat === 'series')
+  const crewRef = useRef<HTMLDivElement>(null)
   const [errors, setErrors] = useState<{ title?: string; when?: string; duration?: string; recurrence?: string; save?: string }>({})
 
   // The record the saved visit is for, one tap away (OPS-17). It follows
@@ -443,7 +439,7 @@ function EventForm({ event }: { event: EventRow | null }) {
   return (
     <>
     <CreateShell
-      title={editing ? 'Edit event' : 'Add event'}
+      title={editing ? 'Edit event' : estimate ? 'Schedule estimate' : 'Add event'}
       saveLabel={editing ? 'Save changes' : 'Save event'}
       saving={saving}
       saveDisabled={!!deleting}
@@ -526,6 +522,15 @@ function EventForm({ event }: { event: EventRow | null }) {
         autoComplete="off"
         onChange={(e) => form.patch({ where: e.target.value, whereTyped: true })}
       />
+      {!extrasOpen && (
+        <Button variant="secondary" size="md" block icon={Plus} onClick={() => {
+          setExtrasOpen(true)
+          requestAnimationFrame(() => crewRef.current?.focus({ preventScroll: false }))
+        }}>
+          Add crew or repeat
+        </Button>
+      )}
+      {extrasOpen && <div ref={crewRef} tabIndex={-1} className="fhev-extras">
       {orgScope && <CrewAllocation orgId={orgScope} visits={visitPreview} assignedIds={assignedIds} onChange={(ids) => set('assignedIds', ids)} editingId={event?.id} disabled={saving} readOnly={!mayAllocate} />}
       {!editing && (
         <>
@@ -544,6 +549,7 @@ function EventForm({ event }: { event: EventRow | null }) {
           )}
         </>
       )}
+      </div>}
     </CreateShell>
     {event && mayAllocate && (
       <section className="fhev-danger" aria-label="Delete this event">

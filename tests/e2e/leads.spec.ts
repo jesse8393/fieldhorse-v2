@@ -65,7 +65,7 @@ test.describe('the lead screen', () => {
     // The screen is prefilled from the lead (D60): the title reads Estimate,
     // the lead is the linked record and the client's name and address are
     // the where line. No sheet anywhere.
-    await expect(page.getByRole('heading', { name: 'Add event' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('heading', { name: 'Schedule estimate' })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByLabel('Title')).toHaveValue('Estimate')
     const linkedRecord = page.getByRole('combobox', { name: 'Link to', exact: true })
     await expect(linkedRecord).toHaveValue('Jeff Roy')
@@ -84,7 +84,7 @@ test.describe('the lead screen', () => {
     await expect.poll(() => visitReads).toBe(1)
     await page.getByRole('link', { name: 'Schedule estimate' }).click()
     await expect(page).toHaveURL(/\/schedule\/new\?lead=l-lead1$/, { timeout: 30_000 })
-    await expect(page.getByRole('heading', { name: 'Add event' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('heading', { name: 'Schedule estimate' })).toBeVisible({ timeout: 30_000 })
     await page.goBack()
     await expect(page).toHaveURL(/\/leads\/l-lead1$/)
     await expect.poll(() => visitReads, { timeout: 5000 }).toBe(2)

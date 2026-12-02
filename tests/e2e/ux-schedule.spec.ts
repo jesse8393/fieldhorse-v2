@@ -901,3 +901,40 @@ test.describe('forms-12 and flows-ops-20: length is picked and the date has quic
     expect(lines).toBe(1)
   })
 })
+
+test.describe('flows-sales-11: Schedule estimate is short', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone visit form')
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`after noon it opens on tomorrow, filled from the lead, crew and repeat folded, in ${mode} mode`, async ({ context, page }) => {
+      await openForm(context, page, `/leads/${DANA_LEAD}`, { mode, now: AFTERNOON, heading: /Dana Whitfield/, tables: { fh_clients: [{ ...DANA, user_id: USER.id }], fh_leads: [danaLead(null)] } })
+      await page.getByRole('link', { name: 'Schedule estimate' }).click()
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Schedule estimate')
+      await expect(form(page).getByLabel('Title', { exact: true })).toHaveValue('Estimate')
+      await expect(form(page).getByRole('combobox', { name: 'Link to', exact: true })).toHaveValue('Dana Whitfield')
+      // 2:10 pm: not today, the next morning.
+      await expect(form(page).getByLabel('Date', { exact: true })).toHaveValue('2026-12-02')
+      await expect(form(page).getByLabel('Time', { exact: true })).toHaveValue('08:00')
+      expect(await form(page).innerText()).not.toMatch(ID_PIECE)
+      // Crew and repeat wait until asked for.
+      await expect(form(page).getByRole('region', { name: 'Crew allocation' })).toHaveCount(0)
+      await expect(form(page).getByRole('button', { name: 'Recurring series' })).toHaveCount(0)
+      const floor = await dockTop(page)
+      for (const field of [form(page).getByLabel('Title', { exact: true }), form(page).getByLabel('Time', { exact: true }), lengthGroup(page), form(page).getByRole('combobox', { name: 'Link to', exact: true })]) {
+        expect(await bottomOf(page, field)).toBeLessThanOrEqual(floor)
+      }
+      // Save is a short scroll away at most.
+      const save = form(page).getByRole('button', { name: 'Save event', exact: true })
+      expect(await bottomOf(page, save) - floor).toBeLessThanOrEqual(240)
+      await form(page).getByRole('button', { name: 'Add crew or repeat', exact: true }).click()
+      await expect(form(page).getByRole('region', { name: 'Crew allocation' })).toBeVisible()
+      await expect(form(page).getByRole('button', { name: 'Recurring series' })).toBeVisible()
+    })
+  }
+
+  test('a new visit with no day picked opens on tomorrow morning after noon', async ({ context, page }) => {
+    await openForm(context, page, '/schedule/new', { now: AFTERNOON })
+    await expect(form(page).getByLabel('Date', { exact: true })).toHaveValue('2026-12-02')
+    await expect(form(page).getByLabel('Time', { exact: true })).toHaveValue('08:00')
+  })
+})
