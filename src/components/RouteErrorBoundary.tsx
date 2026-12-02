@@ -100,7 +100,7 @@ export default class RouteErrorBoundary extends React.Component<{ children?: Rea
             style={{
               marginTop: 14,
               textAlign: 'left',
-              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+              fontFamily: 'var(--font-body)',
               fontSize: 12,
               color: 'var(--v3-text-muted)'
             }}
