@@ -136,6 +136,25 @@ Behavior that changes for every company, not only Parker, once
   longer turns an SMS opt out back into an opt in. Email consent is set as
   before.
 
+Behavior that changes for every company once
+`20261201091000_owner_alerts_and_takeover` is applied (prepared, not applied):
+
+* Applying it asks the owner to approve: it lifts the not null rule on
+  `fh_messages.conversation_id` and `fh_messages.client_id`, because owner
+  alert texts belong to no customer thread. That one statement is the only
+  removing word in the file. `fh_messages` had no rows on 2026-12-01.
+* A text opt out is also kept by company and phone in `fh_opt_out_phones`,
+  and `fh_message_hold` holds any text to that phone as `opted_out`, even for
+  a new client with the same number after a merge or removal. Only the person
+  texting START (twilio-sms, service role) lifts it; nothing in the app can.
+* An outbound text, email or DM a team member sends to a client with an open
+  lead tags the client `owner_handling`, ends the client's running workflows,
+  turns down waiting agent drafts and runs, and cancels agent and workflow
+  texts still waiting to go out.
+* Notifications of kind new_lead, escalation, ai_draft, missed_call,
+  voicemail and appointment also text `fh_org_settings.owner_alert_phone`.
+  No company has one set, so nothing is texted until one is.
+
 ## State on 2026-11-16
 
 Six prepared migrations had never reached production, although the live

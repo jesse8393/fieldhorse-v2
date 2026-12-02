@@ -9,6 +9,7 @@
 // the repo file whose body has the md5 production reported for its prosrc.
 // So every check also proves the migration applies on top of what is deployed.
 //   20261201090000_leads_capture_into_fh_leads.sql  capture writes fh_leads; lead.captured carries lead_id
+//   20261201091000_owner_alerts_and_takeover.sql    known parties, owner alert texts, takeover, opt outs by phone
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -19,7 +20,11 @@ const md5 = text => crypto.createHash('md5').update(text).digest('hex')
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const LIVE = 'supabase/reference/live_2026-12-01'
 const CAPTURE = 'supabase/migrations/20261201090000_leads_capture_into_fh_leads.sql'
+const ALERTS = 'supabase/migrations/20261201091000_owner_alerts_and_takeover.sql'
 const DEPLOYED = 'supabase/reference/deployed_migrations'
+// fh_client_ctx as production runs it since 20261201090000 was applied (md5(prosrc) production reported).
+const CLIENT_CTX_LIVE = '4a079a62393d38cf1b80ef6e7193181c'
+const JESSE = '+16294019356'
 
 // Helper bodies as production runs them: [file, function, md5(prosrc) reported by production on 2026-12-01].
 const LIVE_HELPERS = [
@@ -35,16 +40,17 @@ const LIVE_HELPERS = [
   [`${DEPLOYED}/20260920202322_073_growth_capture_booking_campaigns.sql`, 'fh_attribution_touch', '53b8a39c71fb9201a637be913a2b65fb'],
   [`${DEPLOYED}/20260920202552_074_growth_snapshots_seeds.sql`, 'fh_org_ctx', 'c75c524e743e146379c83dab2a438855'],
   [`${DEPLOYED}/20260920204815_076_growth_hardening.sql`, 'fh_resolve_client', '683c393d1a9d507db647022433c32a9b'],
-  [`${DEPLOYED}/20260920204815_076_growth_hardening.sql`, 'fh_consent_set', 'd76c1b4658ebe691a3761798ba48e5fb'],
   [`${DEPLOYED}/20260920204815_076_growth_hardening.sql`, 'fh_tag_add', '44e4532a606726f0f20f09cce8c1cf30'],
   [`${DEPLOYED}/20260920204815_076_growth_hardening.sql`, 'fh_conversation_for_client', 'c501d37b00b62548ddd78a094116e0c1'],
   ['supabase/migrations/062_tenant_boundary_hardening.sql', 'fh_emit_event', '81b63f62801413faa217b2c1549b183e'],
   ['supabase/migrations/20261101014840_growth_context_boundaries.sql', 'fh_assert_growth_context', 'eb899664ecf62f23da45257f2db1962b'],
   ['supabase/migrations/20261101014840_growth_context_boundaries.sql', 'fh_enqueue_message', 'd9296650ee32f608070f69ae58810a3f'],
   ['supabase/migrations/20261101014840_growth_context_boundaries.sql', 'fh_client_ctx_app', 'ce5bbff1ad516e834ca80d64d69e3477'],
+  ['supabase/migrations/20261101014840_growth_context_boundaries.sql', 'fh_send_message', '5ee9c71a3d041a2d791bff1778f5ceba'],
 ]
 // Captured whole from production; md5.json holds md5(pg_get_functiondef).
-const LIVE_FILES = ['fh_message_hold.sql', 'fh_client_ctx.sql', 'fh_form_submit.sql', 'fh_lead_capture.sql']
+const LIVE_FILES = ['fh_message_hold.sql', 'fh_client_ctx.sql', 'fh_form_submit.sql', 'fh_lead_capture.sql',
+  'fh_consent_set.sql', 'fh_notify_org.sql', 'fh_run_cancel.sql', 'fh_is_org_manager.sql', 'fh_messages_after_insert.sql', 'fh_outbox_release_holds.sql']
 
 /** One `create or replace function` statement whose body has the given md5. */
 function liveFunction(text, name, want) {
@@ -170,21 +176,62 @@ create table public.fh_events(id uuid primary key default gen_random_uuid(), org
   occurred_at timestamptz not null default now(), processed_at timestamptz, processing_error text);
 
 create table public.fh_conversations(id uuid primary key default gen_random_uuid(), org_id uuid not null, client_id uuid not null,
-  status text not null default 'open', assigned_to uuid, unread_count integer not null default 0, last_inbound_at timestamptz,
-  last_outbound_at timestamptz, created_at timestamptz not null default now(), updated_at timestamptz not null default now(), unique (org_id, client_id));
+  status text not null default 'open', assigned_to uuid, unread_count integer not null default 0, last_message_at timestamptz, last_inbound_at timestamptz,
+  last_outbound_at timestamptz, last_channel text, last_preview text,
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now(), unique (org_id, client_id));
 create table public.fh_phone_numbers(id uuid primary key default gen_random_uuid(), org_id uuid not null, e164 text not null,
   sms_status text not null default 'unregistered', daily_sms_cap integer not null default 1000, source_tag text,
   is_default boolean not null default false, status text not null default 'active', created_at timestamptz not null default now());
 create table public.fh_channels(id uuid primary key default gen_random_uuid(), org_id uuid, kind text, status text, config jsonb, external_id text,
   created_at timestamptz not null default now());
+-- conversation_id and client_id are not null in production until 20261201091000.
 create table public.fh_messages(id uuid primary key default gen_random_uuid(), org_id uuid not null, conversation_id uuid not null, client_id uuid not null,
-  contact_id uuid, channel text not null, direction text not null, status text not null default 'queued', hold_reason text,
-  purpose text not null default 'transactional', subject text, body text, body_html text, from_address text, to_address text,
-  media jsonb not null default '[]', sent_by_user uuid, sent_by_kind text not null default 'user', workflow_run_id uuid, agent_run_id uuid,
+  contact_id uuid,
+  channel text not null check (channel in ('sms','mms','email','call','voicemail','messenger','instagram','webchat','note','system')),
+  direction text not null check (direction in ('inbound','outbound','internal')),
+  status text not null default 'queued' check (status in ('queued','held','sending','sent','delivered','undelivered','failed','received','read','canceled')),
+  hold_reason text, purpose text not null default 'transactional' check (purpose in ('transactional','marketing')),
+  subject text, body text, body_html text, from_address text, to_address text, call_status text,
+  media jsonb not null default '[]', sent_by_user uuid,
+  sent_by_kind text not null default 'user' check (sent_by_kind in ('user','workflow','agent','campaign','system','contact')),
+  workflow_run_id uuid, agent_run_id uuid,
   campaign_id uuid, phone_number_id uuid, error text, created_at timestamptz not null default now(), updated_at timestamptz not null default now());
-create table public.fh_outbox(id uuid primary key default gen_random_uuid(), org_id uuid not null, kind text not null, payload jsonb not null default '{}',
-  status text not null default 'queued', hold_reason text, next_attempt_at timestamptz not null default now(), run_id uuid, message_id uuid,
-  client_id uuid, campaign_id uuid, agent_run_id uuid, phone_number_id uuid, created_at timestamptz not null default now());
+create table public.fh_outbox(id uuid primary key default gen_random_uuid(), org_id uuid not null,
+  kind text not null check (kind in ('sms','mms','email','call','voice_drop','webhook','agent','push','messenger','instagram')),
+  payload jsonb not null default '{}',
+  status text not null default 'queued' check (status in ('queued','held','processing','done','failed','canceled')),
+  hold_reason text, attempts integer not null default 0, max_attempts integer not null default 5,
+  next_attempt_at timestamptz not null default now(), locked_at timestamptz, locked_by text, run_id uuid, message_id uuid,
+  client_id uuid, campaign_id uuid, agent_run_id uuid, phone_number_id uuid, result jsonb, last_error text,
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now(), done_at timestamptz);
+
+create table public.fh_notifications(id uuid primary key default gen_random_uuid(), user_id uuid not null, actor_user_id uuid, kind text not null,
+  title text not null, body text, link text, read_at timestamptz, created_at timestamptz not null default now(), org_id uuid);
+create table public.fh_subs(id uuid primary key default gen_random_uuid(), user_id uuid not null, contact_id uuid, name text, trade text, phone text,
+  rate numeric default 0, status text default 'scheduled', created_at timestamptz default now(), org_id uuid);
+create table public.fh_sub_profiles(id uuid primary key default gen_random_uuid(), user_id uuid, name text, company text, phone text, email text, org_id uuid);
+create table public.fh_job_partners(id uuid primary key default gen_random_uuid(), job_id uuid not null, invited_by_user_id uuid not null,
+  partner_user_id uuid, partner_email text not null, status text not null default 'pending', partner_name text, org_id uuid);
+create table public.fh_agents(id uuid primary key default gen_random_uuid(), org_id uuid not null, key text not null, name text not null default 'Agent',
+  status text not null default 'active');
+create table public.fh_agent_runs(id uuid primary key default gen_random_uuid(), org_id uuid not null, agent_id uuid not null, client_id uuid, contact_id uuid,
+  conversation_id uuid, trigger_kind text not null default 'manual', run_id uuid, mode text not null default 'draft', input jsonb not null default '{}',
+  output jsonb, proposal jsonb,
+  status text not null default 'pending' check (status in ('pending','running','proposed','approved','rejected','executed','auto_executed','failed','no_action')),
+  approved_by uuid, approved_at timestamptz, executed_message_id uuid, error text,
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now());
+create table public.fh_workflows(id uuid primary key default gen_random_uuid(), org_id uuid not null, key text not null);
+create table public.fh_workflow_runs(id uuid primary key default gen_random_uuid(), org_id uuid not null, workflow_id uuid not null, version_id uuid not null,
+  client_id uuid not null, contact_id uuid,
+  status text not null default 'active' check (status in ('active','waiting','completed','cancelled','failed','goal_met')),
+  current_step_id text, wait_until timestamptz, waiting_for_event text, context jsonb not null default '{}',
+  started_at timestamptz not null default now(), ended_at timestamptz, ended_reason text, updated_at timestamptz not null default now());
+create table public.fh_workflow_run_events(id uuid primary key default gen_random_uuid(), org_id uuid not null, run_id uuid, step_type text, status text,
+  detail jsonb not null default '{}', created_at timestamptz not null default now());
+`
+// Production triggers on the tables above that these checks rely on.
+const LIVE_TRIGGERS = `
+create trigger fh_messages_after_insert_trg after insert on public.fh_messages for each row execute function public.fh_messages_after_insert();
 `
 
 // Execute rights on the functions these checks use, as production reports them.
@@ -193,7 +240,24 @@ revoke all on all functions in schema public from public, anon, authenticated, s
 grant execute on all functions in schema public to service_role;
 grant execute on function public.fh_resolve_client(uuid,text,text,text,text,text), public.fh_consent_set(uuid,uuid,text,text,text),
   public.fh_emit_event(uuid,text,uuid,uuid,jsonb,text,text), public.fh_client_ctx_app(uuid,uuid,jsonb) to authenticated;
+grant execute on function public.fh_run_cancel(uuid,text), public.fh_tag_add(uuid,uuid,text,text,uuid), public.fh_is_org_manager(uuid),
+  public.fh_is_org_member(uuid), public.fh_send_message(uuid,text,text,text,uuid,uuid,jsonb) to authenticated;
+grant execute on function public.fh_message_hold(uuid,uuid,text,text,boolean,uuid) to anon, authenticated;
 `
+
+/** The body between the dollar quotes of one function in a migration file. */
+function bodyOf(text, name) {
+  const m = new RegExp(`create\\s+or\\s+replace\\s+function\\s+public\\.${name}\\s*\\(`, 'i').exec(text)
+  if (!m) return null
+  const rest = text.slice(m.index)
+  const q = rest.match(/\bas\s+(\$[a-z_]*\$)/i)
+  const start = rest.indexOf(q[1], q.index) + q[1].length
+  return rest.slice(start, rest.indexOf(q[1], start))
+}
+
+async function readOptional(path) {
+  try { return await read(path) } catch (error) { if (error.code !== 'ENOENT') throw error; return null }
+}
 
 async function makeDb() {
   const db = await auditDatabase('parkerleads')
@@ -209,15 +273,21 @@ async function makeDb() {
     assert.equal(md5(text), sums[file].pg_get_functiondef_md5, `${file} is the body production runs`)
     await db.exec(text)
   }
+  await db.exec(LIVE_TRIGGERS)
   await db.exec(LIVE_GRANTS)
-  let migration = null
-  try { migration = await read(CAPTURE) } catch (error) { if (error.code !== 'ENOENT') throw error }
-  if (migration) await db.exec(migration)
-  else console.log(`NOTE ${CAPTURE} not found; checking the live functions as they are`)
-  return { db, migration }
+  const migration = await readOptional(CAPTURE)
+  if (migration) {
+    await db.exec(migration)
+    // Applied to production on 2026-12-01: its client context is the one production runs now.
+    assert.equal(md5(bodyOf(migration, 'fh_client_ctx')), CLIENT_CTX_LIVE, 'fh_client_ctx in 20261201090000 is the body production runs')
+  } else console.log(`NOTE ${CAPTURE} not found; checking the live functions as they are`)
+  const alerts = await readOptional(ALERTS)
+  if (alerts) await db.exec(alerts)
+  else console.log(`NOTE ${ALERTS} not found; checking what production runs today`)
+  return { db, migration, alerts }
 }
 
-const { db, migration } = await makeDb()
+const { db, migration, alerts } = await makeDb()
 const rows = async (sql, args = []) => (await db.query(sql, args)).rows
 const one = async (sql, args = []) => (await db.query(sql, args)).rows[0]
 const count = async (sql, args = []) => Number((await one(`select count(*)::int as n from (${sql}) x`, args)).n)
@@ -247,9 +317,13 @@ async function seed() {
 
 async function reset() {
   await db.exec('reset role')
-  await db.exec(`truncate public.fh_outbox, public.fh_messages, public.fh_conversations, public.fh_events, public.fh_client_fields, public.fh_tag_defs,
+  await db.query("select set_config('request.jwt.claim.sub', '', false)")
+  const added = (await rows("select t from unnest(array['fh_owner_alerts','fh_opt_out_phones']) t where to_regclass('public.' || t) is not null")).map(r => `public.${r.t}, `).join('')
+  await db.exec(`truncate ${added}public.fh_outbox, public.fh_messages, public.fh_conversations, public.fh_events, public.fh_client_fields, public.fh_tag_defs,
     public.fh_client_tags, public.fh_consent, public.fh_client_attribution, public.fh_form_submissions, public.fh_forms, public.fh_public_links,
     public.fh_leads, public.fh_quotes, public.fh_contacts, public.fh_clients, public.fh_channels, public.fh_phone_numbers, public.fh_org_settings,
+    public.fh_notifications, public.fh_subs, public.fh_sub_profiles, public.fh_job_partners, public.fh_agent_runs, public.fh_agents,
+    public.fh_workflow_run_events, public.fh_workflow_runs, public.fh_workflows,
     public.profiles, public.org_members, public.organizations cascade; truncate auth.users;`)
   await seed()
 }
@@ -268,6 +342,54 @@ async function addClient({ org = PARKER, name = 'Synthetic Customer', phone = '+
   return (await one('insert into public.fh_clients(org_id, user_id, name, phone, email) values ($1,$2,$3,$4,$5) returning id',
     [org, org === PARKER ? OWNER : id(5), name, phone, email])).id
 }
+
+// Task 2 helpers.
+const setAlertPhone = (org = PARKER, phone = JESSE) => db.query('update public.fh_org_settings set owner_alert_phone = $2 where org_id = $1', [org, phone])
+const knownParty = async (phone, org = PARKER) => (await one('select public.fh_known_party($1, $2) as k', [org, phone])).k
+const ownerAlert = async (kind, text, link, { org = PARKER, client = null } = {}) =>
+  (await one('select public.fh_owner_alert($1, $2, $3, $4, $5) as id', [org, client, kind, text, link])).id
+const toOwner = (org = PARKER) => rows('select * from public.fh_messages where org_id = $1 and to_address = $2 order by created_at, id', [org, JESSE])
+const tagsOf = async client => (await rows('select tag from public.fh_client_tags where client_id = $1 order by tag', [client])).map(r => r.tag)
+const takeover = (org, client, source = 'app_button') => db.query('select public.fh_owner_takeover($1, $2, $3)', [org, client, source])
+const notify = (kind, title, body, link, { org = PARKER, users = null } = {}) =>
+  one("select public.fh_notify_org($1, $2, $3, $4, $5, 'owners', $6::uuid[]) as n", [org, kind, title, body, link, users])
+const setProfilePhone = (user, phone) => db.query(`insert into public.profiles(user_id, company_phone) values ($1, $2)
+  on conflict (user_id) do update set company_phone = excluded.company_phone`, [user, phone])
+async function addMember(org, user, role) {
+  await db.query('insert into auth.users(id) values ($1) on conflict do nothing', [user])
+  await db.query('insert into public.org_members(org_id, user_id, role) values ($1, $2, $3)', [org, user, role])
+}
+async function asUser(user, fn) {
+  await db.query("select set_config('request.jwt.claim.sub', $1, false)", [user])
+  await db.exec('set role authenticated')
+  try {
+    return await fn()
+  } finally {
+    await db.exec('reset role')
+    await db.query("select set_config('request.jwt.claim.sub', '', false)")
+  }
+}
+async function workflowRun(client, { status = 'waiting', org = PARKER } = {}) {
+  const wf = (await one("insert into public.fh_workflows(org_id, key) values ($1, 'speed_to_lead') returning id", [org])).id
+  return (await one('insert into public.fh_workflow_runs(org_id, workflow_id, version_id, client_id, status) values ($1, $2, $2, $3, $4) returning id',
+    [org, wf, client, status])).id
+}
+async function agentRun(client, status, org = PARKER) {
+  let agent = (await one("select id from public.fh_agents where org_id = $1 and key = 'lead_qualifier'", [org]))?.id
+  agent ??= (await one("insert into public.fh_agents(org_id, key, name) values ($1, 'lead_qualifier', 'Lead qualifier') returning id", [org])).id
+  return (await one('insert into public.fh_agent_runs(org_id, agent_id, client_id, status) values ($1, $2, $3, $4) returning id', [org, agent, client, status])).id
+}
+const enqueue = async (client, { kind = 'system', immediate = true, run = null, agentRunId = null, channel = 'sms', body = 'Hi there', org = PARKER } = {}) =>
+  (await one(`select public.fh_enqueue_message(p_org_id => $1, p_client_id => $2, p_contact_id => null, p_channel => $3, p_body => $4,
+    p_run_id => $5, p_sent_by_kind => $6, p_agent_run_id => $7, p_immediate => $8) as id`, [org, client, channel, body, run, kind, agentRunId, immediate])).id
+async function inbound(client, body = 'Hello', org = PARKER) {
+  const conv = (await one('select public.fh_conversation_for_client($1, $2) as c', [org, client])).c
+  await db.query(`insert into public.fh_messages(org_id, conversation_id, client_id, channel, direction, status, body, sent_by_kind)
+    values ($1, $2, $3, 'sms', 'inbound', 'received', $4, 'contact')`, [org, conv, client, body])
+}
+const message = id => one('select * from public.fh_messages where id = $1', [id])
+const outboxFor = messageId => one('select * from public.fh_outbox where message_id = $1', [messageId])
+const holdOf = async messageId => (await one('select hold_reason from public.fh_messages where id = $1', [messageId])).hold_reason
 
 let passed = 0
 const failed = []
@@ -610,6 +732,405 @@ try {
     assert.deepEqual((await captured()).map(e => e.payload.is_new_lead), [true, false])
   })
 
+  // ------------------------------------------------------------------ Task 2
+  await test('known party', async () => {
+    await setAlertPhone()
+    await setProfilePhone(OWNER, '(615) 555-0900')
+    await setProfilePhone(id(2), '615.555.0901')
+    await addMember(PARKER, id(3), 'crew')
+    await setProfilePhone(id(3), '6155550902')
+    await addMember(PARKER, id(4), 'manager')
+    await setProfilePhone(id(4), '615-555-0903')
+    await db.query('update public.org_members set revoked_at = now() where user_id = $1', [id(4)])
+    await db.query("insert into public.fh_subs(user_id, org_id, name, phone) values ($1, $2, 'Synthetic Framing', '615-555-0910')", [OWNER, PARKER])
+    await db.query("insert into public.fh_sub_profiles(org_id, name, phone) values ($1, 'Synthetic Concrete', '615 555 0911')", [PARKER])
+    await setProfilePhone(id(7), '+1 615 555 0912')
+    await db.query(`insert into public.fh_job_partners(job_id, invited_by_user_id, partner_user_id, partner_email, status, org_id)
+      values ($1, $2, $3, 'partner@example.invalid', 'accepted', $4)`, [id(70), OWNER, id(7), PARKER])
+    await db.query("insert into public.fh_subs(user_id, org_id, name, phone) values ($1, $2, 'Other Sub', '615-555-0913')", [id(5), OTHER])
+    await submit({ name: 'Lead Person', phone: '615-555-0914' })
+    // A caller who only got the automatic text back and wrote in is still unknown, so their reply can become a lead.
+    const missed = await addClient({ name: '+16155550915', phone: '+16155550915' })
+    await inbound(missed, 'Who is this')
+    await enqueue(missed, { kind: 'workflow', body: 'Sorry we missed your call.' })
+    await enqueue(missed, { kind: 'system', body: 'Automatic note' })
+    const texted = await addClient({ name: 'Texted By Owner', phone: '+16155550916' })
+    await enqueue(texted, { kind: 'user', body: 'Thanks for the call' })
+    const quoted = await addClient({ name: 'Quoted', phone: '+16155550917' })
+    await db.query('insert into public.fh_quotes(org_id, client_id) values ($1, $2)', [PARKER, quoted])
+    const jobbed = await addClient({ name: 'Old Job', phone: '+16155550918' })
+    await db.query("insert into public.fh_contacts(org_id, client_id, stage) values ($1, $2, 'job')", [PARKER, jobbed])
+    for (const [phone, want, why] of [
+      ['629-401-9356', 'owner', 'the owner alert phone'], ['+1 (615) 555-0900', 'owner', "the owner's profile"], ['6155550901', 'owner', 'a manager'],
+      ['615-555-0902', 'sub', 'a crew member is known but gets no owner commands'], ['615-555-0903', null, 'a removed manager'],
+      ['615-555-0910', 'sub', 'a sub on a job'], ['615-555-0911', 'sub', 'a sub in the directory'], ['615-555-0912', 'partner', 'a job partner'],
+      ['615-555-0913', null, "another company's sub"], ['615-555-0914', 'client', 'a client with a lead'],
+      ['615-555-0915', null, 'only automatic texts and their own messages'], ['615-555-0916', 'client', 'the owner texted them'],
+      ['615-555-0917', 'client', 'a quote'], ['615-555-0918', 'client', 'a job'],
+      ['615-555-0999', null, 'unknown'], [null, null, 'no number'], ['not a phone', null, 'not a number']]) {
+      assert.equal(await knownParty(phone), want, why)
+    }
+    assert.equal(await knownParty('615-555-0913', OTHER), 'sub')
+    assert.equal(await knownParty('629-401-9356', OTHER), null, 'another company has no alert phone')
+  })
+
+  await test('owner alert throttles', async () => {
+    await setAlertPhone()
+    const client = await addClient({ phone: '+16155550920' })
+    const link = `/inbox?client=${client}`
+    const first = await ownerAlert('new_lead', 'New lead: Synthetic Customer.', link, { client })
+    assert.ok(first)
+    await db.query("update public.fh_owner_alerts set created_at = created_at - interval '1 minute'")
+    assert.equal(await ownerAlert('new_lead', 'New lead: Synthetic Customer.', link, { client }), null, 'a minute later the same alert is held back')
+    assert.equal((await toOwner()).length, 1)
+    assert.ok(await ownerAlert('escalation', 'Lead qualifier: needs you', link, { client }), 'another kind is its own alert')
+    assert.ok(await ownerAlert('new_lead', 'New lead: Someone Else.', '/inbox?client=other', {}), 'another link is its own alert')
+    await db.query("update public.fh_owner_alerts set created_at = created_at - interval '5 minutes'")
+    const third = await ownerAlert('new_lead', 'New lead: Synthetic Customer.', link, { client })
+    assert.ok(third)
+    assert.notEqual(third, first)
+    assert.equal((await toOwner()).filter(m => m.body.startsWith('New lead: Synthetic Customer.')).length, 2, 'six minutes later it goes again')
+    // Without a link the text is the key.
+    assert.ok(await ownerAlert('escalation', 'Insurance question', null))
+    assert.equal(await ownerAlert('escalation', 'Insurance question', null), null)
+    assert.ok(await ownerAlert('escalation', 'Lawyer question', null))
+    assert.equal((await rows('select 1 from public.fh_owner_alerts')).length, 6)
+  })
+
+  await test('quiet hours wait', async () => {
+    await setAlertPhone()
+    const until = async at => {
+      const t = (await one('select public.fh_owner_alert_quiet_until($1, $2::timestamptz) as t', [PARKER, at])).t
+      return t && t.toISOString()
+    }
+    assert.equal(await until('2026-12-01 23:30 America/Chicago'), '2026-12-02T13:00:00.000Z', '23:30 Central waits for 07:00 the next day')
+    assert.equal(await until('2026-12-02 00:10 America/Chicago'), '2026-12-02T13:00:00.000Z')
+    assert.equal(await until('2026-12-02 06:59 America/Chicago'), '2026-12-02T13:00:00.000Z')
+    assert.equal(await until('2026-12-02 07:00 America/Chicago'), null)
+    assert.equal(await until('2026-12-02 20:59 America/Chicago'), null)
+    assert.equal(await until('2026-12-02 21:00 America/Chicago'), '2026-12-03T13:00:00.000Z')
+    assert.equal(await until('2027-03-13 23:30 America/Chicago'), '2027-03-14T12:00:00.000Z', 'daylight time starts overnight')
+    await db.query("update public.fh_org_settings set owner_alert_quiet_start = '13:00', owner_alert_quiet_end = '14:00' where org_id = $1", [PARKER])
+    assert.equal(await until('2026-12-02 13:30 America/Chicago'), '2026-12-02T20:00:00.000Z')
+    assert.equal(await until('2026-12-02 14:00 America/Chicago'), null)
+    await db.query("update public.fh_org_settings set owner_alert_quiet_start = '00:00', owner_alert_quiet_end = '00:00' where org_id = $1", [PARKER])
+    assert.equal(await until('2026-12-02 03:00 America/Chicago'), null, 'the same start and end means no quiet hours')
+    // End to end on the real clock: quiet hours that started an hour ago and end in two hours.
+    await db.query(`update public.fh_org_settings
+       set owner_alert_quiet_start = ((now() at time zone timezone) - interval '1 hour')::time,
+           owner_alert_quiet_end = date_trunc('minute', (now() at time zone timezone) + interval '2 hours')::time
+     where org_id = $1`, [PARKER])
+    const held = await ownerAlert('new_lead', 'New lead: Late Night.', '/leads/late')
+    assert.deepEqual([(await message(held)).status, await holdOf(held)], ['held', 'owner_quiet_hours'])
+    const box = await outboxFor(held)
+    assert.equal(box.status, 'held')
+    const wait = (await one('select extract(epoch from $1::timestamptz - now()) as s', [box.next_attempt_at])).s
+    assert.ok(wait > 7080 && wait <= 7200, `waits until quiet hours end (${wait} seconds)`)
+    // Once quiet hours are over, the tick releases it.
+    await db.query(`update public.fh_org_settings
+       set owner_alert_quiet_start = ((now() at time zone timezone) + interval '3 hours')::time,
+           owner_alert_quiet_end = ((now() at time zone timezone) + interval '4 hours')::time
+     where org_id = $1`, [PARKER])
+    await db.query("update public.fh_outbox set next_attempt_at = now() - interval '1 minute' where message_id = $1", [held])
+    await db.query('select public.fh_outbox_release_holds()')
+    assert.equal((await outboxFor(held)).status, 'queued')
+    assert.deepEqual([(await message(held)).status, await holdOf(held)], ['queued', null])
+  })
+
+  await test('two owner notifications, one text', async () => {
+    await setAlertPhone()
+    const r = await submit({ name: 'Mary Smith', phone: '615-555-0930', message: 'Back deck' })
+    const link = `/inbox?client=${r.client_id}`
+    const { n } = await notify('new_lead', 'New lead: Mary Smith, Murfreesboro.', 'Back deck. From website. Reply 1 and I will stop.', link)
+    assert.equal(n, 2, 'the owner and the manager are each told in the app')
+    assert.equal((await rows('select 1 from public.fh_notifications')).length, 2)
+    const alerts = await rows('select * from public.fh_owner_alerts')
+    assert.equal(alerts.length, 1)
+    assert.equal(alerts[0].client_id, r.client_id)
+    assert.equal(alerts[0].kind, 'new_lead')
+    assert.equal(alerts[0].link, link)
+    const texts = await toOwner()
+    assert.equal(texts.length, 1)
+    assert.equal(texts[0].body, `New lead: Mary Smith, Murfreesboro.\nBack deck. From website. Reply 1 and I will stop.\nhttps://fieldhorse.app${link}`)
+    assert.equal(alerts[0].message_id, texts[0].id)
+  })
+
+  await test('notification kinds and links', async () => {
+    await setAlertPhone()
+    const r = await submit({ name: 'Ann Lee', phone: '615-555-0931' })
+    const users = [OWNER]
+    for (const kind of ['new_lead', 'escalation', 'ai_draft', 'missed_call', 'voicemail', 'appointment']) {
+      await notify(kind, `${kind} for Ann Lee`, null, `/leads/${r.lead_id}`, { users })
+    }
+    await notify('follow_up_due', 'Follow up', null, `/leads/${r.lead_id}`, { users })
+    await notify('task', 'A task', null, `/inbox?client=${r.client_id}`, { users })
+    let alerts = await rows('select * from public.fh_owner_alerts order by created_at, kind')
+    assert.deepEqual(alerts.map(a => a.kind).sort(), ['ai_draft', 'appointment', 'escalation', 'missed_call', 'new_lead', 'voicemail'])
+    assert.ok(alerts.every(a => a.client_id === r.client_id), 'a lead link names its client')
+    const conv = (await one('select public.fh_conversation_for_client($1, $2) as c', [PARKER, r.client_id])).c
+    await db.exec('truncate public.fh_owner_alerts')
+    await notify('escalation', 'From the inbox', 'Mentioned a lawyer', `/inbox/${conv}`, { users })
+    const otherClient = await addClient({ org: OTHER, phone: '+16155550932' })
+    await notify('escalation', 'Wrong company', null, `/inbox?client=${otherClient}`, { users })
+    await notify('voicemail', 'Voicemail from Old Sub', 'Running late tomorrow', null, { users })
+    alerts = await rows('select * from public.fh_owner_alerts order by created_at, id')
+    assert.deepEqual(alerts.map(a => a.client_id), [r.client_id, null, null], "an inbox link names its client; another company's client is never named")
+    const bodies = (await toOwner()).map(m => m.body)
+    assert.ok(bodies.includes(`From the inbox\nMentioned a lawyer\nhttps://fieldhorse.app/inbox/${conv}`))
+    assert.ok(bodies.includes('Voicemail from Old Sub\nRunning late tomorrow'))
+    // A company with no alert phone gets in app notices only.
+    await notify('new_lead', 'New lead', null, `/inbox?client=${otherClient}`, { org: OTHER, users: [id(5)] })
+    assert.equal((await rows('select 1 from public.fh_owner_alerts where org_id = $1', [OTHER])).length, 0)
+    assert.equal((await rows('select 1 from public.fh_messages where org_id = $1', [OTHER])).length, 0)
+    assert.equal((await rows('select 1 from public.fh_notifications where org_id = $1', [OTHER])).length, 1)
+  })
+
+  await test('owner alerts never show in a customer thread', async () => {
+    await setAlertPhone()
+    const r = await submit({ name: 'Thread Check', phone: '615-555-0940' })
+    await enqueue(r.client_id, { body: 'Hi there, this is Parker Construction Co.' })
+    const conv = await one('select * from public.fh_conversations where client_id = $1', [r.client_id])
+    const client = await one('select last_activity_at from public.fh_clients where id = $1', [r.client_id])
+    const alertId = await ownerAlert('new_lead', 'New lead: Thread Check.', `/inbox?client=${r.client_id}`, { client: r.client_id })
+    const alert = await message(alertId)
+    assert.equal(alert.conversation_id, null)
+    assert.equal(alert.client_id, null)
+    assert.equal(alert.contact_id, null)
+    assert.equal((await outboxFor(alertId)).client_id, null)
+    assert.equal((await rows('select 1 from public.fh_messages where conversation_id = $1', [conv.id])).length, 1)
+    const after = await one('select * from public.fh_conversations where id = $1', [conv.id])
+    assert.equal(after.last_preview, conv.last_preview)
+    assert.deepEqual(after.last_message_at, conv.last_message_at)
+    assert.deepEqual((await one('select last_activity_at from public.fh_clients where id = $1', [r.client_id])).last_activity_at, client.last_activity_at)
+    assert.equal((await one('select client_id from public.fh_owner_alerts where message_id = $1', [alertId])).client_id, r.client_id,
+      'the alert still knows its client, so a reply of 1 can take it over')
+  })
+
+  await test('takeover stops agents', async () => {
+    const lead = await submit({ name: 'Taken Over', phone: '615-555-0950' })
+    const client = lead.client_id
+    const other = await submit({ name: 'Still Running', phone: '615-555-0951' })
+    const run = await workflowRun(client)
+    const otherRun = await workflowRun(other.client_id)
+    const nudge = await enqueue(client, { kind: 'workflow', run, immediate: false, body: 'Just checking in' })
+    const proposed = await agentRun(client, 'proposed')
+    const pending = await agentRun(client, 'pending')
+    const sent = await agentRun(client, 'auto_executed')
+    const otherProposed = await agentRun(other.client_id, 'proposed')
+    await db.query("insert into public.fh_outbox(org_id, kind, payload, client_id, agent_run_id) values ($1, 'agent', $2, $3, $4)",
+      [PARKER, JSON.stringify({ agent_run_id: pending }), client, pending])
+    const agentText = await enqueue(client, { kind: 'agent', agentRunId: sent, immediate: false, body: 'What kind of project?' })
+    const otherText = await enqueue(other.client_id, { kind: 'agent', agentRunId: otherProposed, immediate: false, body: 'Still going' })
+    await takeover(PARKER, client)
+    const runRow = await one('select status, ended_reason from public.fh_workflow_runs where id = $1', [run])
+    assert.deepEqual(runRow, { status: 'cancelled', ended_reason: 'owner_handling' })
+    assert.equal((await one('select status from public.fh_workflow_runs where id = $1', [otherRun])).status, 'waiting')
+    const statuses = async ids => (await rows('select id, status from public.fh_agent_runs where id = any($1::uuid[])', [ids])).map(r => [r.id, r.status]).sort()
+    assert.deepEqual(await statuses([proposed, pending, sent, otherProposed]),
+      [[proposed, 'rejected'], [pending, 'rejected'], [sent, 'auto_executed'], [otherProposed, 'proposed']].sort())
+    assert.equal((await one('select status from public.fh_outbox where agent_run_id = $1', [pending])).status, 'canceled')
+    for (const m of [nudge, agentText]) {
+      assert.equal((await message(m)).status, 'canceled')
+      assert.equal((await outboxFor(m)).status, 'canceled')
+    }
+    assert.notEqual((await message(otherText)).status, 'canceled')
+    assert.ok((await tagsOf(client)).includes('owner_handling'))
+    assert.equal((await one("select source from public.fh_client_tags where client_id = $1 and tag = 'owner_handling'", [client])).source, 'owner:app_button')
+    assert.ok(!(await tagsOf(other.client_id)).includes('owner_handling'))
+    await takeover(PARKER, client)
+    assert.equal((await rows("select 1 from public.fh_client_tags where tag = 'owner_handling'")).length, 1, 'a second takeover changes nothing')
+  })
+
+  await test('takeover from the app is for owners and managers only', async () => {
+    const { client_id: client } = await submit({ name: 'App Takeover', phone: '615-555-0952' })
+    await addMember(PARKER, id(3), 'crew')
+    await assert.rejects(asUser(id(3), () => takeover(PARKER, client)), e => e.code === '42501', 'a crew member')
+    await assert.rejects(asUser(id(5), () => takeover(PARKER, client)), e => e.code === '42501', "another company's owner")
+    await assert.rejects(asUser(OWNER, () => takeover(OTHER, client)), e => e.code === '42501', 'a client named under another company')
+    await db.exec('set role anon')
+    try {
+      await assert.rejects(takeover(PARKER, client), e => e.code === '42501', 'a visitor')
+    } finally {
+      await db.exec('reset role')
+    }
+    assert.deepEqual(await tagsOf(client), ['website_lead'])
+    await asUser(id(2), () => takeover(PARKER, client))
+    assert.ok((await tagsOf(client)).includes('owner_handling'), 'a manager')
+    const second = await submit({ name: 'Owner Takeover', phone: '615-555-0953' })
+    await asUser(OWNER, () => takeover(PARKER, second.client_id, 'app_button'))
+    assert.ok((await tagsOf(second.client_id)).includes('owner_handling'), 'the owner')
+  })
+
+  await test('manual message pauses', async () => {
+    const lead = await submit({ name: 'Manual Text', phone: '615-555-0960' })
+    const run = await workflowRun(lead.client_id)
+    const proposed = await agentRun(lead.client_id, 'proposed')
+    const sent = (await asUser(OWNER, () => one("select public.fh_send_message($1, 'sms', 'This is the owner. I will call you today.') as id", [lead.client_id]))).id
+    assert.ok((await tagsOf(lead.client_id)).includes('owner_handling'))
+    assert.equal((await one("select source from public.fh_client_tags where client_id = $1 and tag = 'owner_handling'", [lead.client_id])).source, 'owner:manual_message')
+    assert.equal((await one('select status from public.fh_workflow_runs where id = $1', [run])).status, 'cancelled')
+    assert.equal((await one('select status from public.fh_agent_runs where id = $1', [proposed])).status, 'rejected')
+    assert.equal((await message(sent)).status, 'queued', "the owner's own text still goes")
+    assert.equal((await outboxFor(sent)).status, 'queued')
+    // A crew member cannot take over from the app, but a text they send still goes and still pauses the agents.
+    await addMember(PARKER, id(3), 'crew')
+    const crewLead = await submit({ name: 'Crew Text', phone: '615-555-0961' })
+    const crewSent = (await asUser(id(3), () => one("select public.fh_send_message($1, 'sms', 'On our way.') as id", [crewLead.client_id]))).id
+    assert.equal((await message(crewSent)).status, 'queued')
+    assert.ok((await tagsOf(crewLead.client_id)).includes('owner_handling'))
+    // No pause for: a client with no open lead, agent and workflow texts, calls, notes and inbound texts.
+    const closed = await submit({ name: 'Closed Lead', phone: '615-555-0962' })
+    await db.query("update public.fh_leads set status = 'lost' where client_id = $1", [closed.client_id])
+    await enqueue(closed.client_id, { kind: 'user' })
+    const open = await submit({ name: 'Open Lead', phone: '615-555-0963' })
+    await enqueue(open.client_id, { kind: 'agent' })
+    await enqueue(open.client_id, { kind: 'workflow' })
+    await enqueue(open.client_id, { kind: 'user', channel: 'call' })
+    await asUser(OWNER, () => db.query("select public.fh_send_message($1, 'note', 'Called, no answer')", [open.client_id]))
+    await inbound(open.client_id)
+    assert.ok(!(await tagsOf(closed.client_id)).includes('owner_handling'))
+    assert.ok(!(await tagsOf(open.client_id)).includes('owner_handling'))
+  })
+
+  await test('opt out outlives the client', async () => {
+    const first = await addClient({ name: 'Stop Texting', phone: '+16155550970' })
+    await db.query("select public.fh_consent_set($1, $2, 'sms', 'opted_out', 'keyword:STOP')", [PARKER, first])
+    assert.deepEqual((await rows('select org_id, phone_e164, restarted_at from public.fh_opt_out_phones')),
+      [{ org_id: PARKER, phone_e164: '+16155550970', restarted_at: null }])
+    await db.query('delete from public.fh_clients where id = $1', [first])
+    const again = await addClient({ name: 'Stop Texting', phone: '615-555-0970' })
+    assert.equal(await holdOf(await enqueue(again)), 'opted_out', 'a new client with the same phone is still opted out')
+    // A ticked consent box on a form does not lift it.
+    await submit({ name: 'Stop Texting', phone: '615-555-0970', sms_consent: 'yes' })
+    assert.equal(await holdOf(await enqueue(again)), 'opted_out')
+    // Nor can anyone in the app.
+    await asUser(OWNER, () => db.query("select public.fh_consent_set($1, $2, 'sms', 'opted_in', 'keyword:START')", [PARKER, again]))
+    assert.equal(await holdOf(await enqueue(again)), 'opted_out')
+    // Another company may still text the same phone.
+    const elsewhere = await addClient({ org: OTHER, phone: '+16155550970' })
+    assert.equal(await holdOf(await enqueue(elsewhere, { org: OTHER })), null)
+    // The person texting START lifts it; texting STOP again puts it back.
+    await db.query("select public.fh_consent_set($1, $2, 'sms', 'opted_in', 'keyword:START')", [PARKER, again])
+    assert.equal(await holdOf(await enqueue(again)), null)
+    await db.query("select public.fh_consent_set($1, $2, 'sms', 'opted_out', 'keyword:STOP')", [PARKER, again])
+    assert.equal(await holdOf(await enqueue(again)), 'opted_out')
+    assert.equal((await rows('select 1 from public.fh_opt_out_phones')).length, 1)
+  })
+
+  await test('no number yet: the alert is saved and held', async () => {
+    await setAlertPhone()
+    await db.query("update public.fh_phone_numbers set status = 'disabled' where org_id = $1", [PARKER])
+    const held = await ownerAlert('new_lead', 'New lead: No Number Yet.', '/leads/none')
+    assert.ok(held)
+    const m = await message(held)
+    assert.deepEqual([m.status, m.hold_reason, m.to_address, m.from_address, m.phone_number_id], ['held', 'no_number', JESSE, null, null])
+    const box = await outboxFor(held)
+    assert.deepEqual([box.kind, box.status, box.hold_reason], ['sms', 'held', 'no_number'])
+    // The tick's hold release keeps it held, for the same reason.
+    await db.query("update public.fh_outbox set next_attempt_at = now() - interval '1 minute'")
+    await db.query('select public.fh_outbox_release_holds()')
+    assert.deepEqual([(await outboxFor(held)).status, await holdOf(held)], ['held', 'no_number'])
+    // A number still waiting on carrier approval holds it too.
+    await db.query("insert into public.fh_phone_numbers(org_id, e164, sms_status, is_default) values ($1, '+16155550198', 'pending', true)", [PARKER])
+    const pending = await ownerAlert('new_lead', 'New lead: Pending Number.', '/leads/pending')
+    assert.deepEqual([(await message(pending)).status, await holdOf(pending)], ['held', 'a2p_pending'])
+  })
+
+  await test('alert goes from the default number at any hour outside quiet hours', async () => {
+    await setAlertPhone(PARKER, '(629) 401-9356')
+    await db.query("insert into public.fh_phone_numbers(org_id, e164, sms_status, is_default, created_at) values ($1, '+16155550197', 'approved', false, now() - interval '1 day')", [PARKER])
+    // The customer send window is closed and there are no quiet hours.
+    await db.query(`update public.fh_org_settings set send_window_start = '00:00', send_window_end = '00:00',
+      owner_alert_quiet_start = '00:00', owner_alert_quiet_end = '00:00' where org_id = $1`, [PARKER])
+    const lead = await submit({ name: 'Default Number', phone: '615-555-0980' })
+    assert.equal(await holdOf(await enqueue(lead.client_id, { immediate: false })), 'quiet_hours', 'control: a customer text waits')
+    const link = `/leads/${lead.lead_id}`
+    const sent = await ownerAlert('new_lead', 'New lead: Default Number.', link, { client: lead.client_id })
+    const number = (await one("select id from public.fh_phone_numbers where e164 = '+16155550199' and org_id = $1", [PARKER])).id
+    const m = await message(sent)
+    assert.deepEqual(
+      [m.status, m.hold_reason, m.channel, m.direction, m.sent_by_kind, m.purpose, m.to_address, m.from_address, m.phone_number_id, m.body],
+      ['queued', null, 'sms', 'outbound', 'system', 'transactional', JESSE, '+16155550199', number, `New lead: Default Number.\nhttps://fieldhorse.app${link}`])
+    const box = await outboxFor(sent)
+    assert.deepEqual([box.kind, box.status, box.client_id, box.phone_number_id, box.org_id], ['sms', 'queued', null, number, PARKER])
+    assert.deepEqual(box.payload, { message_id: sent, to: JESSE, from: '+16155550199', channel: 'sms', purpose: 'owner_alert', immediate: true,
+      owner_alert: true, alert_kind: 'new_lead' })
+    assert.ok(new Date(box.next_attempt_at) <= new Date())
+    const alert = await one('select * from public.fh_owner_alerts where message_id = $1', [sent])
+    assert.deepEqual([alert.org_id, alert.client_id, alert.kind, alert.link], [PARKER, lead.client_id, 'new_lead', link])
+    // Nothing for a company with no alert phone or with the engine off.
+    assert.equal(await ownerAlert('new_lead', 'New lead', '/leads/x', { org: OTHER }), null)
+    await db.query('update public.fh_org_settings set engine_enabled = false where org_id = $1', [PARKER])
+    assert.equal(await ownerAlert('new_lead', 'New lead: Engine Off.', '/leads/off'), null)
+    await db.query('update public.fh_org_settings set engine_enabled = true where org_id = $1', [PARKER])
+    // Another company's client is refused.
+    const otherClient = await addClient({ org: OTHER, phone: '+16155550981' })
+    await assert.rejects(ownerAlert('new_lead', 'x', '/leads/y', { client: otherClient }), e => e.code === '42501')
+    // An alert phone that once texted STOP is never texted.
+    await db.query('insert into public.fh_opt_out_phones(org_id, phone_e164) values ($1, $2)', [PARKER, JESSE])
+    const stopped = await ownerAlert('new_lead', 'New lead: After Stop.', '/leads/stop')
+    assert.deepEqual([(await message(stopped)).status, await holdOf(stopped), (await outboxFor(stopped)).status], ['canceled', 'opted_out', 'canceled'])
+    assert.equal((await rows('select 1 from public.fh_messages where org_id = $1', [OTHER])).length, 0)
+  })
+
+  await test('client context shows the known party', async () => {
+    const r = await submit({ name: 'Carol Jones', phone: '615-555-0990' })
+    const c = await ctx(r.client_id)
+    assert.equal(c.client.known_party, 'client')
+    await db.query("insert into public.fh_subs(user_id, org_id, name, phone) values ($1, $2, 'Sub And Client', '615-555-0991')", [OWNER, PARKER])
+    const sub = await addClient({ name: 'Sub And Client', phone: '+16155550991' })
+    assert.equal((await ctx(sub)).client.known_party, 'sub')
+    const stranger = await addClient({ name: 'Stranger', phone: '+16155550992' })
+    const s = await ctx(stranger)
+    assert.ok(Object.hasOwn(s.client, 'known_party'))
+    assert.equal(s.client.known_party, null)
+    for (const key of ['id', 'name', 'first_name', 'phone', 'tags', 'consent', 'conversation']) assert.ok(Object.hasOwn(s.client, key), key)
+    assert.equal(c.lead.id, r.lead_id, 'the rest of the context is unchanged')
+    assert.equal(c.greeting, 'Hi Carol')
+  })
+
+  await twoSessionTest('two alerts for one lead at the same moment send one text', async (a, b) => {
+    await setAlertPhone()
+    await a.query('begin')
+    const sql = "select public.fh_owner_alert($1, null, 'new_lead', 'New lead: Race.', '/leads/race') as id"
+    assert.ok((await a.query(sql, [PARKER])).rows[0].id)
+    const pid = (await b.query('select pg_backend_pid() as pid')).rows[0].pid
+    const second = settle(b.query(sql, [PARKER]))
+    assert.ok(await waitsForLock(pid), 'the second alert waits')
+    await a.query('commit')
+    const { result, error } = await second
+    if (error) throw error
+    assert.equal(result.rows[0].id, null)
+    assert.equal((await toOwner()).length, 1)
+  })
+
+  await test('owner alert functions run for the service role; takeover also for signed in people', async () => {
+    const grants = await rows(`select p.proname, has_function_privilege('anon', p.oid, 'execute') as anon,
+        has_function_privilege('authenticated', p.oid, 'execute') as auth, has_function_privilege('service_role', p.oid, 'execute') as service,
+        p.prosecdef, array_to_string(p.proconfig, ',') as config
+      from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public'
+       and p.proname in ('fh_known_party','fh_owner_alert','fh_owner_alert_quiet_until','fh_notifications_owner_alert','fh_owner_takeover',
+                         'fh_messages_owner_takeover','fh_client_ctx','fh_consent_set','fh_message_hold') order by 1`)
+    assert.deepEqual(grants.map(g => `${g.proname}:${g.anon}:${g.auth}:${g.service}`), [
+      'fh_client_ctx:false:false:true', 'fh_consent_set:false:true:true', 'fh_known_party:false:false:true', 'fh_message_hold:true:true:true',
+      'fh_messages_owner_takeover:false:false:true', 'fh_notifications_owner_alert:false:false:true', 'fh_owner_alert:false:false:true',
+      'fh_owner_alert_quiet_until:false:false:true', 'fh_owner_takeover:false:true:true'])
+    for (const g of grants) assert.match(g.config, /search_path=pg_catalog, public/, `${g.proname} sets its search path`)
+    const tables = await rows(`select c.relname, c.relrowsecurity as rls,
+        has_table_privilege('anon', c.oid, 'select') as anon, has_table_privilege('authenticated', c.oid, 'select') as auth,
+        has_table_privilege('service_role', c.oid, 'select') as svc_read, has_table_privilege('service_role', c.oid, 'insert') as svc_add,
+        has_table_privilege('service_role', c.oid, 'DELETE') as svc_remove
+      from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname = 'public' and c.relname in ('fh_owner_alerts','fh_opt_out_phones') order by 1`)
+    assert.deepEqual(tables.map(t => `${t.relname}:${t.rls}:${t.anon}:${t.auth}:${t.svc_read}:${t.svc_add}:${t.svc_remove}`), [
+      'fh_opt_out_phones:true:false:false:true:true:false', 'fh_owner_alerts:true:false:false:true:true:false'])
+    const cols = await rows(`select column_name, data_type, column_default, is_nullable from information_schema.columns
+      where table_schema = 'public' and table_name = 'fh_org_settings' and column_name like 'owner_alert%' order by 1`)
+    assert.deepEqual(cols.map(c => `${c.column_name}:${c.data_type}:${c.column_default}:${c.is_nullable}`), [
+      'owner_alert_phone:text:null:YES',
+      "owner_alert_quiet_end:time without time zone:'07:00:00'::time without time zone:NO",
+      "owner_alert_quiet_start:time without time zone:'21:00:00'::time without time zone:NO"])
+  })
+
   await test('capture functions run for the service role only', async () => {
     const grants = await rows(`select p.proname, has_function_privilege('anon', p.oid, 'execute') as anon,
         has_function_privilege('authenticated', p.oid, 'execute') as auth, has_function_privilege('service_role', p.oid, 'execute') as service
@@ -634,6 +1155,23 @@ try {
     const r = await submit({ name: 'Second Apply', phone: '615-555-0251' })
     assert.equal((await leads()).length, 1)
     assert.equal(r.lead_id, (await leads())[0].id)
+  })
+
+  await test('the owner alerts migration names one removing statement and applies twice', async () => {
+    assert.ok(alerts, `${ALERTS} exists`)
+    // The one statement that needs the owner's approval on apply: owner alert texts belong to no customer thread.
+    const relax = 'alter table public.fh_messages\n  alter column conversation_id drop not null,\n  alter column client_id drop not null;'
+    assert.equal(alerts.split(relax).length, 2, 'the nullable message columns statement appears once')
+    // voice_drop is a channel name in the live fh_message_hold body (also in 20261101014840, applied without a prompt).
+    assert.ok(!/drop|delet|truncat/i.test(alerts.replace(relax, '').replaceAll('voice_drop', '')), 'nothing else names a removing statement, not even in a comment')
+    await db.exec(alerts)
+    await setAlertPhone()
+    assert.ok(await ownerAlert('new_lead', 'New lead: Second Apply.', '/leads/again'))
+    const r = await submit({ name: 'Second Apply', phone: '615-555-0252' })
+    assert.equal((await ctx(r.client_id)).client.known_party, 'client')
+    const cols = await rows(`select column_name, is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'fh_messages'
+      and column_name in ('conversation_id', 'client_id') order by 1`)
+    assert.deepEqual(cols.map(c => `${c.column_name}:${c.is_nullable}`), ['client_id:YES', 'conversation_id:YES'])
   })
 
   if (failed.length) {
