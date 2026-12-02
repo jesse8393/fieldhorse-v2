@@ -117,6 +117,7 @@ test('craft-phone-3: a small phone shows three customers on the first screen', a
   await page.setViewportSize({ width: 375, height: 667 })
   await openList(page)
   await page.evaluate(() => document.fonts.ready)
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.querySelector('.fh-clients__list')!).transform)).toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/)
   const shape = await page.evaluate(() => {
     const dockTop = document.querySelector('.fhs-dock')!.getBoundingClientRect().top
     const rows = [...document.querySelectorAll('.fh-customer-list [role="listitem"]')].map((r) => r.getBoundingClientRect())
@@ -142,6 +143,33 @@ test('craft-phone-3: a small phone shows three customers on the first screen', a
       .map((n) => n.textContent))
     expect(cut, `names cut short at ${width} px`).toEqual([])
   }
+})
+
+test('craft-phone-3: a 320 px phone shows two customers on the first screen, New customer on the title row', async ({ context, page }, testInfo) => {
+  test.skip(!isPhone(testInfo), 'The phone Customers list')
+  // The audit's sample order, as in the test above.
+  await signIn(context, { tables: { ...BOOK, fh_clients: CLIENTS.map((c) => ({ ...c, last_activity_at: null })) } })
+  await page.setViewportSize({ width: 320, height: 568 })
+  await openList(page)
+  await page.evaluate(() => document.fonts.ready)
+  // Measure once the list has finished sliding in.
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.querySelector('.fh-clients__list')!).transform)).toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/)
+  const create = page.getByRole('button', { name: 'New customer', exact: true })
+  const [title, button] = [await page.getByRole('heading', { level: 1, name: 'Customers' }).boundingBox(), await create.boundingBox()]
+  // New customer stays beside the title, a 44 px target.
+  expect(button!.y, 'New customer on the title row').toBeLessThan(title!.y + title!.height)
+  // Rounded: a phone's pixel ratio draws 44 px as 43.99.
+  expect(Math.round(button!.width)).toBeGreaterThanOrEqual(44)
+  expect(Math.round(button!.height)).toBeGreaterThanOrEqual(44)
+  const shape = await page.evaluate(() => {
+    const dockTop = document.querySelector('.fhs-dock')!.getBoundingClientRect().top
+    const rows = [...document.querySelectorAll('.fh-customer-list [role="listitem"]')].map((r) => r.getBoundingClientRect())
+    return { rowsOnFirstScreen: rows.filter((r) => r.bottom <= dockTop).length, wide: document.documentElement.scrollWidth }
+  })
+  expect(shape.rowsOnFirstScreen, 'customers that end above the dock').toBeGreaterThanOrEqual(2)
+  expect(shape.wide).toBeLessThanOrEqual(320)
+  await create.click()
+  await expect(page).toHaveURL(/\/clients\/new$/)
 })
 
 test.describe('craft-wide-6: the customer page figures are whole at every desktop width', () => {

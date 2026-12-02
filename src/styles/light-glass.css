@@ -545,6 +545,13 @@ body:has(.fh-app--glass) .fhj-capsule .fhc-btn { background-image: none; box-sha
 .fh-customers-heading h1 { margin: 0; color: var(--fh-ink); font-size: 30px; font-weight: 700; line-height: 1.2; letter-spacing: -.04em; }
 .fh-customers-heading p { margin: 0; color: var(--fh-ink-2); font-size: 14px; }
 .fh-customers-heading .fhc-btn { min-height: 48px; }
+/* Under 360 px New customer is its plus alone, a 44 px square that keeps
+   its name for a screen reader, so it stays on the title row and the list
+   starts higher (craft-phone-3). */
+@media (max-width: 359px) {
+  .fh-customers-heading .fhc-btn { width: 44px; min-height: 44px; padding: 0; }
+  .fh-customers-heading .fhc-btn__text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 .fh-customers-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 12px 0; }
 .fh-customers-metrics > div { display: flex; flex-direction: column; gap: 0; min-width: 0; }
 .fh-customers-metrics span { color: var(--fh-ink-2); font-size: 13px; line-height: 1.4; }
