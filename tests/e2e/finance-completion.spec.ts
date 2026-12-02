@@ -51,7 +51,7 @@ test('billing categories open exact contributing records', async ({ page }, test
 
 test('new job invoice prefills unreserved scope instead of unpaid contract', async ({ page }) => {
   await page.goto(`/invoices/new?job=${job.id}`)
-  await expect(page.getByRole('textbox', { name: 'Amount', exact: true })).toHaveValue('5000')
+  await expect(page.getByRole('textbox', { name: 'Amount', exact: true })).toHaveValue('5,000.00')
 })
 
 test('customer overview reconciles schedule and invoice blockers', async ({ page }) => {
