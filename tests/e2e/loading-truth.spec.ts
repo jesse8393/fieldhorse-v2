@@ -405,7 +405,8 @@ test.describe('Crew home', () => {
     await expect(tile(page, 'Today on the clock').locator('strong')).toHaveText('0:00')
     await expect(tile(page, "Today's events").locator('strong')).toHaveText('0')
     await expect(tile(page, 'Open tasks').locator('strong')).toHaveText('0')
-    await expect(tile(page, 'Your role').locator('strong')).toHaveText('crew')
+    // The role tile is gone: the crew home leads with the day (flows-ops-6).
+    await expect(tile(page, 'Your role')).toHaveCount(0)
     await expect(page.getByText('None open', { exact: true })).toBeVisible()
     await expect(page.getByText('Nothing assigned to you right now.', { exact: true })).toBeVisible()
     await expect(page.getByText('Nothing on the books today.', { exact: true })).toBeVisible()
@@ -423,7 +424,7 @@ test.describe('Crew home', () => {
       await expect(clockCard(page).getByRole('status')).toHaveText('Loading your clock')
       await expect(clockIn(page)).toBeDisabled()
       await expect(clockOut(page)).toBeDisabled()
-      for (const label of ['Today on the clock', "Today's events", 'Open tasks', 'Your role']) {
+      for (const label of ['Today on the clock', "Today's events", 'Open tasks']) {
         await expect(tile(page, label).getByRole('status', inPage)).toHaveCount(1)
         if (isPhone(testInfo.project.name)) await expect(tile(page, label).getByRole('status')).toBeVisible()
       }

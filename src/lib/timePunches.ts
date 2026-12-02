@@ -37,12 +37,67 @@ export type TimePunch = {
 
 const ACTIVE_CACHE_KEY = 'fh:timepunch:activeId'
 
-function rememberActive(id: string | null) {
+export function rememberActive(id: string | null) {
   if (typeof window === 'undefined') return
   try {
     if (id) window.localStorage.setItem(ACTIVE_CACHE_KEY, id)
     else    window.localStorage.removeItem(ACTIVE_CACHE_KEY)
   } catch {}
+}
+
+/** The running shift this phone last knew of, or null when it knew of none. */
+export function rememberedActive(): string | null {
+  if (typeof window === 'undefined') return null
+  try { return window.localStorage.getItem(ACTIVE_CACHE_KEY) } catch { return null }
+}
+
+// The member's hourly rate as last read on this phone, so a clock out kept
+// on the phone with no signal still stamps the rate (migration 054's one
+// time stamp) instead of leaving the shift to be priced at a later rate.
+const RATE_KEY = (userId: string, orgId: string | null | undefined) => `fh:timepunch:rate:${userId}:${orgId || ''}`
+
+export function rememberRate(userId: string, orgId: string | null | undefined, rate: number | null) {
+  if (typeof window === 'undefined') return
+  try {
+    if (rate != null && Number.isFinite(rate) && rate > 0) window.localStorage.setItem(RATE_KEY(userId, orgId), String(rate))
+  } catch {}
+}
+
+export function rememberedRate(userId: string, orgId: string | null | undefined): number | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const rate = Number(window.localStorage.getItem(RATE_KEY(userId, orgId)))
+    return Number.isFinite(rate) && rate > 0 ? rate : null
+  } catch { return null }
+}
+
+// ── The running shift, for the screens that show it (flows-ops-m6) ──
+//
+// Every read of the signed in person's active punch, and every clock in
+// and out, says here what the running shift now is, so the header can show
+// it on every screen without a read of its own after each change.
+
+/** What is known of one person's running shift, and when it was learned. */
+export type KnownActivePunch = { punch: TimePunch | null; at: number }
+
+const knownActive = new Map<string, KnownActivePunch>()
+const activeListeners = new Set<() => void>()
+
+/** Says what the person's running shift now is: a punch, or none. */
+export function publishActivePunch(userId: string, punch: TimePunch | null) {
+  knownActive.set(userId, { punch, at: Date.now() })
+  activeListeners.forEach((listener) => { try { listener() } catch { /* the listener's own */ } })
+}
+
+/** The person's running shift as last learned, or undefined when nothing is known yet. */
+export function knownActivePunch(userId: string): KnownActivePunch | undefined {
+  return knownActive.get(userId)
+}
+
+/** Called after each change to what is known; returns the unsubscribe. */
+export function subscribeActivePunch(listener: () => void): () => void {
+  activeListeners.add(listener)
+  return () => { activeListeners.delete(listener) }
 }
 
 /** Best-effort geolocation. Resolves with nulls if the browser
@@ -94,7 +149,9 @@ export async function getActivePunch(userId: string, options: PunchReadOptions =
     console.warn('[timePunches] active fetch error', error)
     return null
   }
-  if (data) rememberActive(data.id)
+  // What the server says is what the phone remembers, a shift or none.
+  rememberActive(data ? data.id : null)
+  publishActivePunch(userId, (data as TimePunch | null) ?? null)
   return (data as TimePunch | null) ?? null
 }
 
@@ -136,7 +193,12 @@ export async function getActivePunchForContact(
 export async function punchIn(opts: {
   userId: string
   contactId?: string | null
+  /** When Clock in was tapped. Defaults to now. */
+  at?: Date
+  /** The id made on the phone, so a copy kept for later is the same row. */
+  id?: string
 }): Promise<TimePunch> {
+  const at = opts.at ?? new Date()
   const existing = await getActivePunch(opts.userId)
   if (existing && (existing.contact_id ?? null) === (opts.contactId ?? null)) {
     return existing
@@ -145,9 +207,10 @@ export async function punchIn(opts: {
   const { data, error } = await supabase
     .from('fh_time_punches')
     .insert({
+      ...(opts.id ? { id: opts.id } : {}),
       user_id: opts.userId,
       contact_id: opts.contactId ?? null,
-      punch_in_at: new Date().toISOString(),
+      punch_in_at: at.toISOString(),
       punch_in_lat: lat,
       punch_in_lon: lon,
       punch_in_accuracy_m: acc,
@@ -156,6 +219,7 @@ export async function punchIn(opts: {
     .single()
   if (error) throw error
   rememberActive((data as TimePunch).id)
+  publishActivePunch(opts.userId, data as TimePunch)
   return data as TimePunch
 }
 
@@ -169,7 +233,10 @@ export async function punchOut(opts: {
   hourlyRate?: number | null
   notes?: string | null
   breakMinutes?: number | null
+  /** When Clock out was tapped. Defaults to now. */
+  at?: Date
 }): Promise<TimePunch> {
+  const at = opts.at ?? new Date()
   const { lat, lon, acc } = await tryGeolocate()
   const patch: {
     punch_out_at: string
@@ -180,7 +247,7 @@ export async function punchOut(opts: {
     notes?: string
     break_minutes?: number
   } = {
-    punch_out_at: new Date().toISOString(),
+    punch_out_at: at.toISOString(),
     punch_out_lat: lat,
     punch_out_lon: lon,
     punch_out_accuracy_m: acc,
@@ -200,6 +267,7 @@ export async function punchOut(opts: {
   if (error) throw error
   rememberActive(null)
   if (!data) throw new Error(ALREADY_CLOCKED_OUT)
+  publishActivePunch((data as TimePunch).user_id, null)
   return data as TimePunch
 }
 
@@ -253,4 +321,47 @@ export function workedMinutes(p: TimePunch, nowMs = Date.now()): number {
   const outMs = p.punch_out_at ? new Date(p.punch_out_at).getTime() : nowMs
   const raw   = Math.max(0, Math.round((outMs - inMs) / 60_000))
   return Math.max(0, raw - (p.break_minutes || 0))
+}
+
+// ────────────────────────────────────────────────────────────
+// Correcting a shift (Edit times, /timesheets/:id/edit)
+// ────────────────────────────────────────────────────────────
+
+/** An instant as the value of an <input type="datetime-local">, in local time. */
+export function toLocalInput(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`
+}
+
+/** The instant a datetime-local value names in local time, or null when it is empty or broken. */
+export function fromLocalInput(value: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)) return null
+  const d = new Date(value)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+/** Worked minutes between two instants, less the break, never below zero. */
+export function workedSpan(inAt: Date, outAt: Date, breakMinutes: number): number {
+  return Math.max(0, Math.round((outAt.getTime() - inAt.getTime()) / 60_000) - (breakMinutes || 0))
+}
+
+/** `text` is our own sentence for the person, never a caught error's words. */
+export type ShiftProblem = { field: 'in' | 'out' | 'break'; text: string }
+
+/**
+ * What is wrong with a corrected shift, on the field to fix, or null when
+ * it can be saved. The same rules org-punch-edit applies on the server.
+ */
+export function shiftProblem(inAt: Date | null, outAt: Date | null, breakMinutes: number, now: Date = new Date()): ShiftProblem | null {
+  if (!inAt) return { field: 'in', text: 'Enter the clock in date and time.' }
+  if (!outAt) return { field: 'out', text: 'Enter the clock out date and time.' }
+  const span = outAt.getTime() - inAt.getTime()
+  if (span <= 0) return { field: 'out', text: 'Clock out has to be after clock in.' }
+  if (span > 24 * 3600_000) return { field: 'out', text: 'A shift can be at most 24 hours. Check the dates.' }
+  if (outAt.getTime() > now.getTime() + 5 * 60_000) return { field: 'out', text: 'Clock out cannot be in the future.' }
+  if (!Number.isInteger(breakMinutes) || breakMinutes < 0) return { field: 'break', text: 'Enter the break in whole minutes, or leave it at 0.' }
+  if (breakMinutes >= Math.round(span / 60_000)) return { field: 'break', text: 'The break has to be shorter than the shift.' }
+  return null
 }

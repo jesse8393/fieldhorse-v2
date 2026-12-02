@@ -8,6 +8,7 @@ import Icon from './fh/Icon.tsx'
 import Monogram from './fh/Monogram.tsx'
 import NotificationsBell from './NotificationsBell.tsx'
 import { useDockItems } from './fh/Dock.tsx'
+import OnTheClock from './OnTheClock.tsx'
 import { TODAY, SCHEDULE, JOBS, MONEY, INBOX, isActive, menuItemFor, underMenu } from '../lib/navItems.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
 import { useEngineEnabled } from '../lib/inbox.ts'
@@ -73,6 +74,7 @@ export default function AppHeader() {
         )}
       </nav>
       <div className="fhs-header__actions">
+        <OnTheClock />
         {canSee('/capture') && (
           <button type="button" className="fh-glass-capture" aria-label={`Capture (${captureKeys.spoken})`} aria-keyshortcuts={captureKeys.combo} onClick={() => openCapture()} title={`Capture a note, photo, or update (${captureKeys.keys})`}>
             <Icon icon={Camera} size={18} /><span>Capture</span>

@@ -23,17 +23,21 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
-  Bell, Calendar, Clock, MapPin, PlayCircle, Search, Square,
+  Bell, Clock, PlayCircle, RotateCcw, Search, Square,
   ListChecks, AlertTriangle, ChevronRight,
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import { supabase } from '../lib/supabase.ts'
 import {
-  getActivePunch, punchIn, punchOut, listMyRecentPunches, workedMinutes, fetchMyDefaultRate, ALREADY_CLOCKED_OUT,
+  getActivePunch, listMyRecentPunches, workedMinutes, fetchMyDefaultRate, publishActivePunch, ALREADY_CLOCKED_OUT,
+  rememberedActive, rememberRate, rememberedRate,
   type TimePunch,
 } from '../lib/timePunches.ts'
+import { clockIn, clockOut, noSignal, queuedClockIns, queuedIds, queuedPunchWrites, reopenPunch, withQueuedPunches } from '../lib/punchQueue.ts'
+import { isNetworkError, subscribeOutbox } from '../lib/outbox.ts'
 import { toastSuccess, toastError } from '../lib/toast.ts'
+import { plainError } from '../lib/serviceErrors.ts'
 import { recalcCost } from '../lib/stages.ts'
 import OrgSwitcher from '../components/OrgSwitcher.tsx'
 import PaletteKeyCap, { paletteShortcut } from '../components/desktop/PaletteKeyCap.tsx'
@@ -43,18 +47,10 @@ import { SkeletonRows } from '../components/fh'
 import { eventAssignees } from '../lib/scheduleAllocation.ts'
 import { keepFocusOnRetry } from '../lib/retryFocus.ts'
 import { timeOfDay } from '../lib/dates.ts'
+import { CREW_SCHEDULE_COLUMNS, clockJobOptions, crewVisit, defaultClockJob, visitIsOver, type CrewScheduleRow } from '../lib/crewHome.ts'
+import { SectionHead, Visit, WeekLink, deviceMaps } from './today/todayParts.tsx'
 
-type ScheduleRow = {
-  id: string
-  user_id?: string
-  assigned_to?: string | null
-  assigned_user_ids?: string[] | null
-  title: string | null
-  start_at: string | null
-  end_at: string | null
-  description: string | null
-  contact_id: string | null
-}
+type ScheduleRow = CrewScheduleRow
 
 type TodoRow = {
   id: string
@@ -71,6 +67,13 @@ function fmtTime(iso: string | null): string {
     return timeOfDay(iso)
   } catch { return '\u2003' }
 }
+
+// How long Undo clock out stays on the card.
+const UNDO_MS = 60_000
+// How long after the clock control changes under the thumb (Clock in to
+// Clock out, Clock out to Undo, Undo to Clock out) a tap on the new one is
+// taken as the second tap of a double tap and ignored.
+const SETTLE_MS = 1000
 
 function fmtDayHeading(d: Date): string {
   return d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
@@ -90,7 +93,7 @@ function fmtMinutes(min: number): string {
 export default function Crew() {
   const navigate = useNavigate()
   const { user, session } = useAuth()
-  const { orgId, orgName, role, canApproveTimesheets, loading: memLoading } = useMembership()
+  const { orgId, orgName, canApproveTimesheets, loading: memLoading } = useMembership()
 
   // The active punch is undefined until a read of it works, and it takes
   // every read of it that works, so a running shift shows even when another
@@ -108,11 +111,51 @@ export default function Crew() {
   // a new load does not clear it, so Try again checks the clock again
   // instead of showing an older "Not clocked in" with Clock in on.
   const [punchStale, setPunchStale] = useState(false)
+  // The latest read of the active punch failed for lack of signal, not
+  // because the server said no (states-4).
+  const [deadZone, setDeadZone] = useState(false)
+  // Said on the card when a clock in kept on this phone was not added once
+  // it was sent, with what the server has instead.
+  const [notice, setNotice] = useState<string | null>(null)
+  // Clock ins kept on this phone, to tell once they have gone from the
+  // queue whether they landed.
+  const keptIns = useRef<Set<string>>(new Set())
   const [punching, setPunching] = useState(false)
-  // Which job the next clock in attaches to. Defaults to today's first
-  // scheduled job so a punch is never orphaned when there's an obvious
-  // one; '' means "no job" (general shift), which is still valid.
+  // Punches with a clock in or out still waiting on this phone (states-4).
+  const [queued, setQueued] = useState<ReadonlySet<string>>(() => new Set())
+  // The shift this screen just clocked out, for the line that says when.
+  const [lastOut, setLastOut] = useState<TimePunch | null>(null)
+  // For a minute after Clock out the same shift can be taken back up, so a
+  // slip of the thumb is one more tap to repair (flows-ops-16).
+  const [undoable, setUndoable] = useState(false)
+  // Right after a clock in, clock out or Undo the control under the thumb
+  // is a different one in the same place: for a second it takes no tap, so
+  // a double tap never undoes what its first tap did (review of
+  // flows-ops-16). The ref answers at once; the state marks the control.
+  const settlingRef = useRef(false)
+  const [settling, setSettling] = useState(false)
+  const settleTimer = useRef<number | undefined>(undefined)
+  const settle = () => {
+    settlingRef.current = true
+    setSettling(true)
+    window.clearTimeout(settleTimer.current)
+    settleTimer.current = window.setTimeout(() => { settlingRef.current = false; setSettling(false) }, SETTLE_MS)
+  }
+  useEffect(() => () => window.clearTimeout(settleTimer.current), [])
+  // Where focus goes once the control it was on has been swapped for
+  // another, so a keyboard or screen reader user lands on Undo after Clock
+  // out, and on Clock out after Undo.
+  const focusNext = useRef<'undo' | 'out' | null>(null)
+  const undoRef = useRef<HTMLButtonElement>(null)
+  const clockOutRef = useRef<HTMLButtonElement>(null)
+  // Queued clock outs whose job cost is worked out again once they send.
+  const recalcAfterSync = useRef(new Map<string, string>())
+  // Which job the next clock in attaches to. Defaults to the visit on now
+  // or next so a punch is never orphaned or booked to the morning's job in
+  // the afternoon (flows-ops-m4); '' means "no job" (general shift), which
+  // is still valid. Once the person picks, their choice stays.
   const [clockJobId, setClockJobId] = useState<string>('')
+  const jobChosen = useRef(false)
   // Re-render the meter every minute so the active-shift timer ticks.
   const [, setNowTick] = useState(0)
   // Each load takes the next number and sets state only while it is the
@@ -129,10 +172,31 @@ export default function Crew() {
     return () => window.clearInterval(t)
   }, [activePunch])
 
-  const load = useCallback(async () => {
+  useEffect(() => {
+    if (!undoable) return
+    const t = window.setTimeout(() => setUndoable(false), UNDO_MS)
+    return () => window.clearTimeout(t)
+  }, [undoable, lastOut])
+
+  // Focus follows the control that took the place of the one it was on,
+  // once the write is done and that control can take it.
+  useEffect(() => {
+    if (punching) return
+    if (focusNext.current === 'undo' && undoRef.current) undoRef.current.focus()
+    else if (focusNext.current === 'out' && clockOutRef.current) clockOutRef.current.focus()
+    else return
+    focusNext.current = null
+  }, [undoable, activePunch, punching])
+
+  const load = useCallback(async (): Promise<{ active: TimePunch | null; recent: TimePunch[] } | undefined> => {
     if (!user) return
     const seq = ++loadSeq.current
-    setFailed(false)
+    // With no signal at all the reads could only fail, after a wait: they
+    // are not sent, and the card says at once that the clock could not be
+    // checked (Try again included), with no checking state in between.
+    const offline = noSignal()
+    const unreachable = () => Promise.reject(new TypeError('Failed to fetch'))
+    if (!offline) setFailed(false)
     // Today window (local midnight to local midnight + 1 day, ISO)
     const start = new Date()
     start.setHours(0, 0, 0, 0)
@@ -143,17 +207,18 @@ export default function Crew() {
     // callers keep getting null and an empty list. A failed read must
     // never read as "Not clocked in" with Clock in on. Each read settles
     // on its own, so one that fails does not take the others with it.
-    const [active, recent, sched, todos] = await Promise.allSettled([
-      getActivePunch(user.id, { throwOnError: true }),
-      listMyRecentPunches(user.id, 10, { throwOnError: true }),
-      supabase
+    const [active, recent, sched, todos, waiting, rate] = await Promise.allSettled([
+      offline ? unreachable() : getActivePunch(user.id, { throwOnError: true }),
+      offline ? unreachable() : listMyRecentPunches(user.id, 10, { throwOnError: true }),
+      offline ? unreachable() : supabase
         .from('fh_schedule')
-        .select('*')
+        // The job comes with each visit, for its customer and address.
+        .select(CREW_SCHEDULE_COLUMNS)
         .eq(orgId ? 'org_id' : 'user_id', orgId || user.id)
         .gte('start_at', start.toISOString())
         .lt('start_at', end.toISOString())
         .order('start_at', { ascending: true }),
-      supabase
+      offline ? unreachable() : supabase
         .from('fh_job_todos')
         .select('id, text, job_id, due_at, done, completed_at')
         // Show tasks assigned to me, OR, if no assigned_to is set :
@@ -164,14 +229,37 @@ export default function Crew() {
         .eq('done', false)
         .order('due_at', { ascending: true, nullsFirst: false })
         .limit(8),
+      // Clock ins and outs still on this phone are newer than any read.
+      queuedPunchWrites(user.id),
+      // The member's rate, kept on the phone for a clock out with no signal.
+      offline ? unreachable() : fetchMyDefaultRate(user.id, orgId),
     ])
     // A newer load (or a clock in or out) has taken over.
     if (seq !== loadSeq.current) return
+    if (rate.status === 'fulfilled') rememberRate(user.id, orgId, rate.value)
+    if (waiting.status === 'fulfilled') for (const id of queuedClockIns(waiting.value)) keptIns.current.add(id)
+    setDeadZone(active.status === 'rejected' && isNetworkError(active.reason))
     if (active.status === 'fulfilled') {
-      setActivePunch(active.value)
+      const entries = waiting.status === 'fulfilled' ? waiting.value : []
+      const known = recent.status === 'fulfilled' ? recent.value : []
+      const running = withQueuedPunches(active.value, known, entries)
+      setActivePunch(running)
+      // The header shows the same running shift, a queued one included.
+      publishActivePunch(user.id, running)
+      setQueued(queuedIds(entries))
       setPunchStale(false)
     } else {
       setPunchStale(true)
+      // The server could not be asked, but a clock in still waiting on this
+      // phone is known: it stays on the card with Clock out, as when the
+      // app is opened again in a dead zone.
+      const entries = waiting.status === 'fulfilled' ? waiting.value : []
+      const kept = withQueuedPunches(null, [], entries)
+      if (kept) {
+        setActivePunch(kept)
+        publishActivePunch(user.id, kept)
+        setQueued(queuedIds(entries))
+      }
     }
     if (
       active.status === 'fulfilled'
@@ -188,6 +276,9 @@ export default function Crew() {
     } else {
       setFailed(true)
     }
+    return active.status === 'fulfilled'
+      ? { active: active.value, recent: recent.status === 'fulfilled' ? recent.value : [] }
+      : undefined
   }, [user, orgId])
 
   // The clock reads again whenever the session is published again (a token
@@ -195,6 +286,40 @@ export default function Crew() {
   // elsewhere shows here. The user object itself stays the same across a
   // refresh, so the session is what marks it.
   useEffect(() => { if (!memLoading) load() }, [memLoading, load, session])
+
+  // When the offline queue sends something, the clock is read again, so a
+  // shift kept on this phone shows as the server now has it.
+  useEffect(() => {
+    if (!user) return
+    let last = -1
+    return subscribeOutbox((count) => {
+      const sent = last >= 0 && count < last
+      last = count
+      void queuedPunchWrites(user.id).then(async (entries) => {
+        const ids = queuedIds(entries)
+        setQueued(ids)
+        const stillKept = queuedClockIns(entries)
+        const gone = [...keptIns.current].filter((id) => !stillKept.has(id))
+        keptIns.current = stillKept
+        if (!sent) return
+        for (const [punchId, contactId] of recalcAfterSync.current) {
+          if (ids.has(punchId)) continue
+          recalcAfterSync.current.delete(punchId)
+          recalcCost(contactId, user.id).catch(() => {})
+        }
+        const read = await load()
+        // A clock in that left the queue but is not on the server was
+        // refused, most often because a shift was already running (one
+        // open shift per person). Say so with what the server has.
+        if (!read || gone.length === 0) return
+        const landed = new Set([read.active?.id, ...read.recent.map((p) => p.id)])
+        if (gone.every((id) => landed.has(id))) return
+        setNotice(read.active
+          ? `A shift was already running since ${fmtTime(read.active.punch_in_at)}, so the clock in kept on this phone was not added.`
+          : 'The clock in kept on this phone was not added. Clock in again if you are working.')
+      })
+    })
+  }, [user, load])
 
   // A load where every read worked has brought the lists in.
   const listsLoaded = schedule !== null
@@ -204,44 +329,55 @@ export default function Crew() {
   // and either the first reads are out or the last read of the clock failed
   // and Try again is reading it again.
   const checking = !failed && !activePunch && (!listsLoaded || punchStale)
+  // The clock could not be checked for lack of signal, and the phone knows
+  // of no running shift (none kept here, none remembered from the last read
+  // that worked): Clock in still works, kept on this phone with the time of
+  // the tap. The card never says "Not clocked in" here (states-4).
+  const canKeepClockIn = failed && deadZone && !activePunch && !rememberedActive()
   // Try again reads everything again; focus waits on the clock card.
   const retry = () => {
     keepFocusOnRetry(clockCardRef.current)
     void load()
   }
+  // Navigate opens Apple Maps on an iPhone or iPad, Google Maps elsewhere.
+  const maps = deviceMaps()
   // A metric shows its number only once its reads are in: a skeleton while
   // they are out, and nothing at all after a read that failed.
   const metric = (ready: boolean, value: () => ReactNode, label: string) =>
     ready ? value() : failed ? '\u2003' : <LoadingValue label={label} width={56} height={20} />
 
-  // Today's jobs, deduped by contact_id, the pick-list for clock in.
-  // Schedule rows carry the event title which doubles as a good label.
-  const todayJobs = (() => {
-    const seen = new Map<string, string>()
-    for (const ev of schedule ?? []) {
-      if (ev.contact_id && !seen.has(ev.contact_id)) {
-        seen.set(ev.contact_id, ev.title || 'Job')
-      }
-    }
-    return Array.from(seen, ([id, label]) => ({ id, label }))
-  })()
+  // Today's jobs, one choice each, the pick-list for clock in: the customer
+  // with what happens there.
+  const visits = (schedule ?? []).map(crewVisit)
+  const todayJobs = clockJobOptions(visits)
 
-  // Default the clock in job to today's first scheduled job once loaded,
-  // but never override a choice the user already made.
+  // Each read of the schedule sets the default by the clock, until the
+  // person makes a choice of their own.
   useEffect(() => {
-    if (!clockJobId && todayJobs.length > 0) setClockJobId(todayJobs[0].id)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (jobChosen.current || !schedule) return
+    setClockJobId(defaultClockJob(schedule.map(crewVisit), Date.now()))
   }, [schedule])
 
   async function doClockIn() {
     // Only once the clock has been checked, and only when that worked.
-    if (!user || punching || !listsLoaded || !punchKnown || failed || punchStale) return
+    const checked = listsLoaded && punchKnown && !failed && !punchStale
+    if (!user || punching || settlingRef.current || !(checked || canKeepClockIn)) return
+    setNotice(null)
     setPunching(true)
     try {
-      const p = await punchIn({ userId: user.id, contactId: clockJobId || null })
+      // With no signal the punch is kept on this phone with the time of the
+      // tap and sent when the signal returns (states-4).
+      const { punch: p, queued: kept } = await clockIn({ userId: user.id, contactId: clockJobId || null, orgId })
       // A load still out read the clock before this punch: it no longer counts.
       loadSeq.current += 1
       setActivePunch(p)
+      setLastOut(null)
+      setUndoable(false)
+      settle()
+      if (kept) {
+        setQueued((ids) => new Set(ids).add(p.id))
+        keptIns.current.add(p.id)
+      }
       toastSuccess('Clocked in')
     } catch (e: any) {
       const msg = String(e?.message || '')
@@ -258,34 +394,88 @@ export default function Crew() {
   }
 
   async function doClockOut() {
-    if (!user || punching || !activePunch) return
+    if (!user || punching || settlingRef.current || !activePunch) return
+    // Read before the button is turned off for the write, which drops focus.
+    const hadFocus = document.activeElement === clockOutRef.current
+    setNotice(null)
     setPunching(true)
     try {
       // Snapshot the member's current rate onto the punch (allowed
       // once, NULL→value, by the 054 guard). Without it the shift
       // priced at whatever the rate happens to be when job cost is
       // next computed, a raise retroactively repriced old shifts.
-      const rate = await fetchMyDefaultRate(user.id, activePunch.org_id).catch(() => null)
-      await punchOut({ punchId: activePunch.id, hourlyRate: rate ?? undefined })
+      // With no signal it is the rate last read on this phone.
+      const orgOfShift = activePunch.org_id ?? orgId
+      const lastRead = rememberedRate(user.id, orgOfShift) ?? rememberedRate(user.id, orgId)
+      const fresh = noSignal() ? null : await fetchMyDefaultRate(user.id, activePunch.org_id).catch(() => null)
+      if (fresh != null) rememberRate(user.id, orgOfShift, fresh)
+      const rate = fresh ?? lastRead
+      const { punch: ended, queued: kept } = await clockOut({ punch: activePunch, hourlyRate: rate })
       // Push the new labor hours into the job's cached cost right away :
       // without this, Home KPIs and margins didn't move until the owner
-      // happened to touch an unrelated expense on the job.
+      // happened to touch an unrelated expense on the job. A clock out kept
+      // on the phone does it once it has been sent.
       if (activePunch.contact_id) {
-        recalcCost(activePunch.contact_id, user.id).catch(() => {})
+        if (kept) recalcAfterSync.current.set(ended.id, activePunch.contact_id)
+        else recalcCost(activePunch.contact_id, user.id).catch(() => {})
       }
+      loadSeq.current += 1
       setActivePunch(null)
+      setLastOut(ended)
+      setUndoable(true)
+      settle()
+      if (hadFocus) focusNext.current = 'undo'
+      if (kept) setQueued((ids) => new Set(ids).add(ended.id))
       toastSuccess('Clocked out')
-      await load()
+      // With no signal a read would only fail: the queue reads again once it sends.
+      if (!kept) await load()
     } catch (e: any) {
       if (e?.message === ALREADY_CLOCKED_OUT) {
         // It ended elsewhere, or on an older screen: its time stays as it
         // was, the card lets go of it, and the page reads the clock again.
         setActivePunch(null)
+        publishActivePunch(user.id, null)
         toastError('Already clocked out', 'This shift had already ended. Its time stays as it was.')
         await load()
       } else {
         toastError('Clock out failed', 'Check your connection and try again.')
       }
+    } finally {
+      setPunching(false)
+    }
+  }
+
+  // Undo clock out: the shift that just ended runs on, the same row with
+  // its end time cleared, so no second shift and no 0:00 shift is left.
+  async function doUndo() {
+    if (!user || punching || settlingRef.current || !lastOut) return
+    const hadFocus = document.activeElement === undoRef.current
+    setNotice(null)
+    setPunching(true)
+    try {
+      const { punch: back, queued: kept } = await reopenPunch(lastOut)
+      loadSeq.current += 1
+      setActivePunch(back)
+      setLastOut(null)
+      setUndoable(false)
+      settle()
+      if (hadFocus) focusNext.current = 'out'
+      if (kept) setQueued((ids) => new Set(ids).add(back.id))
+      else if (back.contact_id) recalcCost(back.contact_id, user.id).catch(() => {})
+      toastSuccess('Back on the clock', `Since ${fmtTime(back.punch_in_at)}`)
+      if (!kept) await load()
+    } catch (e: any) {
+      const code = String(e?.code || '')
+      const msg = String(e?.message || '')
+      setUndoable(false)
+      if (code === '23505' || msg.includes('one_active_per_user')) {
+        toastError("Couldn't undo", 'Another shift is running. Clock out of it first.')
+      } else if (code === 'nothing_updated') {
+        toastError("Couldn't undo", 'This shift can no longer be changed. Ask your manager to correct it.')
+      } else {
+        toastError("Couldn't undo", plainError(e, 'Your shift stays clocked out. Try again.'))
+      }
+      await load()
     } finally {
       setPunching(false)
     }
@@ -317,15 +507,22 @@ export default function Crew() {
   // error card, which keeps a shift a read found.
   const clockOutButton = (
     <button
+      ref={clockOutRef}
       type="button"
-      className="fh-build-primary-btn"
+      className="fh-build-primary-btn fh-crew-clock-btn fh-crew-clock-out"
       onClick={doClockOut}
       disabled={punching}
-      style={{ background: 'var(--v3-danger-bright)', color: '#F2EDE4' }}
+      aria-disabled={settling || undefined}
     >
       <Square size={13} /> {punching ? 'Clocking out…' : 'Clock out'}
     </button>
   )
+  // Said under a clock in or out that is still on this phone (states-4).
+  const savedHere = (punch: TimePunch) => queued.has(punch.id) ? (
+    <p role="status" className="fh-crew-saved">Saved on this phone. It will send when the signal is back.</p>
+  ) : null
+  // A clock in kept on this phone that was not added once it was sent.
+  const noticeLine = notice ? <p role="alert" className="fh-crew-saved">{notice}</p> : null
   const shiftLines = (punch: TimePunch) => (
     <>
       <p style={{ fontSize: 16, fontWeight: 700, color: 'var(--v3-text)', margin: '8px 0 4px' }}>
@@ -334,6 +531,7 @@ export default function Crew() {
       <p style={{ margin: 0, color: 'var(--v3-text-muted)', fontSize: 12 }}>
         {fmtMinutes(workedMinutes(punch))} this shift
       </p>
+      {savedHere(punch)}
     </>
   )
 
@@ -407,6 +605,7 @@ export default function Crew() {
                   actionLabel="Try again"
                   onRetry={retry}
                 />
+                {noticeLine}
                 {activePunch ? (
                   <>
                     <div className="fh-build-eyebrow" style={{ marginTop: 12 }}>On the clock</div>
@@ -414,9 +613,18 @@ export default function Crew() {
                     <div style={{ marginTop: 12 }}>{clockOutButton}</div>
                   </>
                 ) : (
-                  <div style={{ marginTop: 12 }}>
-                    <button type="button" className="fh-build-primary-btn" disabled>
-                      <PlayCircle size={13} /> Clock in
+                  <div className="fh-crew-clock-row">
+                    {canKeepClockIn && (
+                      <p className="fh-crew-saved">You can still clock in. It is kept on this phone until the signal is back.</p>
+                    )}
+                    <button
+                      type="button"
+                      className="fh-build-primary-btn fh-crew-clock-btn"
+                      onClick={doClockIn}
+                      disabled={!canKeepClockIn || punching}
+                      aria-disabled={settling || undefined}
+                    >
+                      <PlayCircle size={13} /> {punching ? 'Clocking in…' : 'Clock in'}
                     </button>
                   </div>
                 )}
@@ -427,11 +635,11 @@ export default function Crew() {
                 <p style={{ fontSize: 16, fontWeight: 700, margin: '8px 0 4px' }}>
                   <LoadingValue label="Loading your clock" width={160} height={16} />
                 </p>
-                <div style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  <button type="button" className="fh-build-primary-btn" disabled>
+                <div className="fh-crew-clock-row">
+                  <button type="button" className="fh-build-primary-btn fh-crew-clock-btn" disabled>
                     <PlayCircle size={13} /> Clock in
                   </button>
-                  <button type="button" className="fh-build-secondary-btn" disabled>
+                  <button type="button" className="fh-build-secondary-btn fh-crew-clock-btn" disabled>
                     <Square size={13} /> Clock out
                   </button>
                 </div>
@@ -441,40 +649,56 @@ export default function Crew() {
                 <div className="fh-build-eyebrow">
                   {activePunch ? 'On the clock' : 'Not clocked in'}
                 </div>
-                {activePunch ? shiftLines(activePunch) : (
+                {noticeLine}
+                {activePunch ? shiftLines(activePunch) : lastOut?.punch_out_at ? (
+                  <>
+                    <p style={{ fontSize: 16, fontWeight: 700, color: 'var(--v3-text)', margin: '8px 0 4px' }}>
+                      {`Clocked out at ${fmtTime(lastOut.punch_out_at)}`}
+                    </p>
+                    <p style={{ margin: 0, color: 'var(--v3-text-muted)', fontSize: 12 }}>
+                      {fmtMinutes(workedMinutes(lastOut))} this shift
+                    </p>
+                    {savedHere(lastOut)}
+                    {undoable && (
+                      <div className="fh-crew-clock-row">
+                        <button ref={undoRef} type="button" className="fh-build-secondary-btn fh-crew-clock-btn" onClick={doUndo} disabled={punching} aria-disabled={settling || undefined}>
+                          <RotateCcw size={16} /> Undo clock out
+                        </button>
+                      </div>
+                    )}
+                  </>
+                ) : (
                   <p style={{ fontSize: 16, fontWeight: 700, color: 'var(--v3-text)', margin: '8px 0 4px' }}>
                     Ready when you are.
                   </p>
                 )}
                 {!activePunch && todayJobs.length > 0 && (
-                  <label style={{ display: 'block', marginTop: 12 }}>
-                    <span style={{ display: 'block', fontSize: 12, letterSpacing: 0, color: 'var(--v3-text-muted)', marginBottom: 4 }}>
-                      Clock in to
-                    </span>
+                  // The design system's field: its edge reads 3 to 1 or more
+                  // in Day and Night (a11y-3), where #DEDEDE read 1.35.
+                  <div className="fhc-field fh-crew-job">
+                    <label className="fhc-field__label" htmlFor="fh-crew-clock-job">Clock in to</label>
                     <select
+                      id="fh-crew-clock-job"
+                      className="fhc-field__control"
                       value={clockJobId}
-                      onChange={(e) => setClockJobId(e.target.value)}
+                      onChange={(e) => { jobChosen.current = true; setClockJobId(e.target.value) }}
                       disabled={punching}
-                      style={{
-                        width: '100%', minHeight: 48, background: 'var(--fh-paper)', color: 'var(--v3-text)',
-                        border: '1px solid var(--v3-border-mid)', borderRadius: 10,
-                        padding: '8px 12px', fontSize: 16, fontWeight: 500,
-                      }}
                     >
                       {todayJobs.map((j) => (
                         <option key={j.id} value={j.id}>{j.label}</option>
                       ))}
                       <option value="">No specific job</option>
                     </select>
-                  </label>
+                  </div>
                 )}
                 <div style={{ marginTop: 12 }}>
                   {activePunch ? clockOutButton : (
                     <button
                       type="button"
-                      className="fh-build-primary-btn"
+                      className="fh-build-primary-btn fh-crew-clock-btn"
                       onClick={doClockIn}
                       disabled={punching}
+                      aria-disabled={settling || undefined}
                     >
                       <PlayCircle size={13} /> {punching ? 'Clocking in…' : 'Clock in'}
                     </button>
@@ -483,74 +707,36 @@ export default function Crew() {
               </>
             )}
           </div>
-
-          <div className="fh-build-mini-grid">
-            <MiniMetric label="Today on the clock" value={metric(listsLoaded && punchKnown, () => fmtMinutes(todayMs), 'Loading your time today')} accent />
-            <MiniMetric label="Today's events" value={metric(listsLoaded, () => String(schedule?.length ?? 0), "Loading today's events")} />
-            <MiniMetric label="Open tasks" value={metric(listsLoaded, () => String(tasks?.length ?? 0), 'Loading your open tasks')} tone={tasks && tasks.length > 0 ? 'warn' : undefined} />
-            <MiniMetric label="Your role" value={checking ? <LoadingValue label="Loading your role" width={56} height={20} /> : role || '\u2003'} />
-          </div>
         </section>
 
         <section className="fh-build-content-grid fh-build-content-grid--schedule">
           <div className="fh-build-detail-main">
-            {/* Today's schedule */}
-            <section className="fh-build-card" aria-label="Today's schedule">
-              <header className="fh-build-card-head">
-                <div className="fh-build-eyebrow">
-                  <Calendar size={11} style={{ display: 'inline', marginRight: 6, verticalAlign: '-1px' }} />
-                  Today's schedule
-                </div>
-                <button
-                  type="button"
-                  onClick={() => navigate('/schedule')}
-                  style={{ background: 'transparent', border: 'none', color: 'var(--v3-primary-text)', cursor: 'pointer', fontSize: 12, fontWeight: 700, letterSpacing: 0 }}
-                >
-                  View all →
-                </button>
-              </header>
+            {/* Today's visits lead the page, each with its customer, what
+                happens there, its address and Navigate, drawn as the owner's
+                Today draws them (flows-ops-6). */}
+            <section className="fh-crew-day" aria-labelledby="fh-crew-day-title">
+              <SectionHead id="fh-crew-day-title" title="Today's schedule" end={<WeekLink />} link />
               {schedule === null ? (
-                failed ? <div className="fh-build-table__empty">Couldn't load today's schedule.</div> : <SkeletonRows rows={2} label="Loading today's schedule" />
+                failed
+                  ? <div className="fh-build-table__empty">Couldn't load today's schedule.</div>
+                  : <SkeletonRows rows={2} label="Loading today's schedule" />
               ) : schedule.length === 0 ? (
                 <div className="fh-build-table__empty">Nothing on the books today.</div>
               ) : (
-                <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>
-                  {schedule.map((ev) => (
-                    <li
-                      key={ev.id}
-                      className="fh-crew-visit"
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: '120px minmax(0,1fr) auto',
-                        gap: 16,
-                        padding: '12px 24px',
-                        borderTop: '1px solid var(--v3-glass-tint-2)',
-                        alignItems: 'center',
-                      }}
-                    >
-                      <span style={{ color: 'var(--v3-primary-text)', fontSize: 12, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                        <Clock size={11} style={{ display: 'inline', marginRight: 6, verticalAlign: '-1px' }} />
-                        {fmtTime(ev.start_at)}{ev.end_at ? ` to ${fmtTime(ev.end_at)}` : ''}
-                      </span>
-                      <strong style={{ color: 'var(--v3-text)', fontSize: 14, fontWeight: 700 }}>
-                        {ev.title || 'Untitled event'}
-                      </strong>
-                      {ev.contact_id ? (
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/jobs/${ev.contact_id}`)}
-                          style={{ background: 'transparent', border: 'none', color: 'var(--v3-text-muted)', cursor: 'pointer', fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                        >
-                          <MapPin size={11} /> Job <ChevronRight size={11} />
-                        </button>
-                      ) : (
-                        <span style={{ color: 'var(--v3-text-faint)', fontSize: 12 }}>{' '}</span>
-                      )}
-                    </li>
+                <ul className="fht-list">
+                  {visits.map((visit) => (
+                    <Visit key={visit.id} item={visit} variant="day" over={visitIsOver(visit, Date.now())} maps={maps} />
                   ))}
                 </ul>
               )}
             </section>
+
+            {/* The counters come after the day. */}
+            <div className="fh-build-mini-grid fh-crew-counters">
+              <MiniMetric label="Today on the clock" value={metric(listsLoaded && punchKnown, () => fmtMinutes(todayMs), 'Loading your time today')} accent />
+              <MiniMetric label="Today's events" value={metric(listsLoaded, () => String(schedule?.length ?? 0), "Loading today's events")} />
+              <MiniMetric label="Open tasks" value={metric(listsLoaded, () => String(tasks?.length ?? 0), 'Loading your open tasks')} tone={tasks && tasks.length > 0 ? 'warn' : undefined} />
+            </div>
 
             {/* Recent punches */}
             <section className="fh-build-card" aria-label="Recent shifts">
@@ -685,7 +871,6 @@ function MiniMetric({ label, value, accent, tone }: { label: string; value: Reac
     <div className="fh-build-mini">
       <strong style={{
         color: tone === 'bad' ? 'var(--v3-danger-text)' : tone === 'warn' ? 'var(--v3-primary-text)' : accent ? 'var(--v3-primary-text)' : undefined,
-        textTransform: label === 'Your role' ? 'capitalize' : undefined,
       }}>
         {value}
       </strong>

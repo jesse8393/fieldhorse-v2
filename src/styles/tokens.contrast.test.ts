@@ -195,6 +195,33 @@ describe('redesign token contrast (spec section 12)', () => {
     check(night, grounds)
   })
 
+  // a11y-12 and a11y-m2: seven rules in global.css painted copper and set
+  // the text to --v3-surface, which is white by Day and #222 by Night, so
+  // the selected Timesheets window and the selected filter on Activity and
+  // Partners read at 2.68 to 1 in Night. Whatever a rule writes on a
+  // --v3-primary ground has to pass on it in both themes.
+  it('every legacy rule on a copper ground uses a text colour that passes on copper', () => {
+    const globalCss = readFileSync(join(stylesDir, 'global.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const onCopper: Array<{ selector: string; token: string }> = []
+    for (const rule of globalCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const body = rule[2]
+      if (!/(?:^|;)\s*background(?:-color)?\s*:\s*var\(--v3-primary[,)]/.test(body)) continue
+      const color = body.match(/(?:^|;)\s*color\s*:\s*var\((--[a-z0-9-]+)/i)
+      if (color) onCopper.push({ selector: rule[1].trim().replace(/\s+/g, ' '), token: color[1] })
+    }
+    // The selected window toggle and the selected filter pill are among them.
+    expect(onCopper.map((rule) => rule.selector)).toEqual(expect.arrayContaining([
+      '.fh-build-view-toggle button.is-active',
+      '.fh-build-pill.is-active'
+    ]))
+    for (const { selector, token } of onCopper) {
+      for (const [theme, vars] of [['Day', day], ['Night', night]] as const) {
+        const value = ratio(resolve(vars, token), resolve(vars, '--v3-primary'))
+        expect(value, `${selector}: ${token} on --v3-primary is ${value.toFixed(2)}:1 in ${theme}, needs ${TEXT}:1`).toBeGreaterThanOrEqual(TEXT)
+      }
+    }
+  })
+
   it('keeps the spec figures it quotes', () => {
     // Spot checks against the measurements documented in WORKSPACE_06_IMPLEMENTATION.md, so the
     // document and the tokens cannot drift apart unnoticed.
