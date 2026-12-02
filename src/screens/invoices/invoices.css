@@ -246,7 +246,7 @@ a.fhinv-hero__job:focus-visible {
 
 /* ---- The one payment form (PaymentForm.tsx, forms-20) ----
    The frame, fields and chips come from the create shell; this is the line
-   under the title, the Payment for list, one row of Method chips, the
+   under the title, the Payment for mark, one row of Method chips, the
    reference beside the date, Kind on one line, and the note under a row of
    chips. Together they keep Record on the first screen at 390 by 844 and
    1440 by 900 from both doors. */
@@ -262,13 +262,32 @@ a.fhinv-hero__job:focus-visible {
   margin: 8px 0 0;
 }
 
-/* Payment for: no gap of its own under the list. */
+/* Payment for: no gap of its own under the list, and the chosen row
+   carries a check in ink (3 to 1 and more in Day and Night), where a 5 per
+   cent tint alone was too faint to read. */
 .fhpay-for {
   margin-bottom: 8px;
 }
 
 .fhpay-for .fhnew-jobs {
   margin-bottom: 0;
+}
+
+.fhpay-for__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fhpay-for__check {
+  flex: none;
+  color: var(--fh-ink);
+}
+
+.fhpay-for__space {
+  flex: none;
+  width: 18px;
 }
 
 /* Method: the five chips share one row wherever they fit. */

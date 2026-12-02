@@ -30,7 +30,8 @@ import { createUuid } from '../../lib/uuid.ts'
 // and reopens what it settled (paymentUndo.ts).
 
 import { useEffect, useId, useRef, useState } from 'react'
-import { Button, Field } from '../../components/fh'
+import { Check } from 'lucide-react'
+import { Button, Field, Icon } from '../../components/fh'
 import CreateShell, { moneyInput } from '../new/CreateShell.tsx'
 import { PAYMENT_KINDS, PAYMENT_METHODS, PaymentChoices } from '../../components/PaymentClassification.tsx'
 import { todayYmd } from '../../lib/dates.ts'
@@ -251,7 +252,11 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
               return (
                 <li key={option.key}>
                   <button type="button" className={`fhnew-job${on ? ' is-on' : ''}`} aria-pressed={on} onClick={() => { if (!on) pick(option) }}>
-                    <span>{option.label}</span>
+                    {/* The chosen row carries a check in ink, which reads in Day and Night. */}
+                    <span className="fhpay-for__name">
+                      {on ? <Icon icon={Check} size={18} className="fhpay-for__check" /> : <span className="fhpay-for__space" aria-hidden="true" />}
+                      <span>{option.label}</span>
+                    </span>
                     {option.owed != null && <>{' '}<span className="fhnew-job__money">{moneyExact(option.owed)}</span></>}
                   </button>
                 </li>

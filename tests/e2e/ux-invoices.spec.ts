@@ -1063,6 +1063,27 @@ test.describe('flows-ops-m5: a job payment pays the invoice that is waiting', ()
     expect(live.of('fh_payments', 'POST')[0].body).toMatchObject({ contact_id: 'c-kessler', invoice_id: null, amount: 31800 })
   })
 
+  // After review: the chosen row was told apart only by a 5 per cent tint
+  // and bold type, hard to see in Night. It now carries a check in ink.
+  for (const mode of ['day', 'night'] as const) {
+    test(`the chosen row is marked clearly in ${mode}`, async ({ context, page }, testInfo) => {
+      test.skip(!onPhone(testInfo.project.name), 'phone layout')
+      await signIn(context, { mode, tables: payingTables() })
+      await phone(page)
+      await page.goto('/jobs/c-kessler/payment', { waitUntil: 'domcontentloaded' })
+      const chosen = choice(page, /^Deposit, shop slab/)
+      await expect(chosen).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 })
+      const mark = chosen.locator('svg')
+      await expect(mark).toBeVisible()
+      expect(await contrastOf(mark), 'the check against its row').toBeGreaterThanOrEqual(3)
+      await expect(choice(page, /^Whole job balance/).locator('svg')).toHaveCount(0)
+      // The mark follows the choice.
+      await choice(page, /^Whole job balance/).click()
+      await expect(choice(page, /^Whole job balance/).locator('svg')).toBeVisible()
+      await expect(chosen.locator('svg')).toHaveCount(0)
+    })
+  }
+
   test('a job with no invoice waiting starts on its balance, as before', async ({ context, page }, testInfo) => {
     test.skip(!onPhone(testInfo.project.name), 'phone layout')
     await signIn(context, { tables: payingTables() })
