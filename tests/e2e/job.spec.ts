@@ -1014,9 +1014,10 @@ test('the desktop job page has one control named Schedule', async ({ context, pa
   await expect(named).toHaveCount(1)
 })
 
-// M-20: the Overview's contract card keeps cents on what was collected
-// and what remains, as Log payment does.
-test('the contract card shows cents', async ({ context, page }) => {
+// M-20: the job's money keeps cents on what was paid and what remains, as
+// Log payment does. The Overview's contract card that carried them was
+// removed (flows-ops-10): the money line at the top of the job says it once.
+test('the job money line shows cents', async ({ context, page }) => {
   const job = {
     id: 'c-card', stage: 'job', name: 'Whitcomb', job_title: 'Garage slab', amount: 10000,
     user_id: 'qa-user-1', client_id: null, phone: '615 555 0148', email: 'd@w.com', address: '2210 Ridgecrest Dr',
@@ -1029,15 +1030,13 @@ test('the contract card shows cents', async ({ context, page }) => {
       fh_payments: [{ id: 'p1', user_id: 'qa-user-1', contact_id: 'c-card', amount: 5000.5, method: 'check', reference: '1', paid_on: '2026-09-30', created_at: '2026-09-30T15:00:00.000Z' }]
     }
   })
-  // The phone page and the desktop build both carry the Overview.
+  // The phone page and the desktop build both carry the money line.
   await page.goto('/jobs/c-card', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-  await expect(page.getByRole('button', { name: 'More about this job' })).toBeVisible({ timeout: 30_000 })
-  await openMoreAboutJob(page)
-  const card = page.locator('.cockpit-headline')
-  await expect(card).toBeVisible({ timeout: 30_000 })
-  await expect(card.locator('.cockpit-headline__amt')).toHaveText('$10,000.00')
-  await expect(card.locator('.cockpit-headline__bar-meta')).toContainText('$5,000.50 collected')
-  await expect(card.locator('.cockpit-headline__bar-meta')).toContainText('$4,999.50 remaining')
+  const line = page.getByRole('list', { name: 'Money on this job' })
+  await expect(line).toBeVisible({ timeout: 30_000 })
+  await expect(line.getByRole('button', { name: 'Contract $10,000.00' })).toBeVisible()
+  await expect(line.getByRole('button', { name: 'Paid $5,000.50' })).toBeVisible()
+  await expect(line.getByRole('button', { name: 'Balance $4,999.50' })).toBeVisible()
 })
 
 // A double tap while the write is still out wrote twice: two lines for one

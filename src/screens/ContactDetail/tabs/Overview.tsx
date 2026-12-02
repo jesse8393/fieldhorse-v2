@@ -22,7 +22,6 @@ import { computeJobHealth } from '../lib/jobHealth.ts'
 import ActivityLog from '../sections/ActivityLog.tsx'
 import { resolvePrimaryAction, resolveNextAction, type JobNextAction } from '../lib/jobNextAction.ts'
 import ClientPicker from '../../../components/ClientPicker.tsx'
-import { money } from '../lib/format.ts'
 import { countNoun } from '../../../lib/format.ts'
 import SpineList from '../phone/SpineList.tsx'
 import TodosSection from '../sections/Todos.tsx'
@@ -53,7 +52,7 @@ import { plainError } from '../../../lib/serviceErrors.ts'
  * every event the activity feed would, so the feed is not repeated.
  *
  * Money is role gated by the parent: canSeeMoney (owner, admin, manager)
- * shows the contract cockpit, canMoveMoney adds billing actions, pipeline
+ * shows money in the activity, canMoveMoney adds billing actions, pipeline
  * moves and the amount field. Both default to false so a missing prop
  * fails closed. Field roles get the field next action (schedule,
  * milestone, task) and never a stage move.
@@ -263,21 +262,7 @@ export default function OverviewTab({
       ? 'Tap again to reopen'
       : nextAction.ctaLabel
 
-  // True contract = base amount + approved change orders, the same
-  // number the header balance, Financials tab, and customer PDF use.
-  // Without the CO term this cockpit read "Paid in full / $0 remaining"
-  // on a job whose approved CO was still owed.
-  const approvedCo = (changeOrders || []).reduce(
-    (s: number, co: any) => s + (co?.status === 'approved' ? Number(co.amount || 0) : 0),
-    0
-  )
-  const contractValue = Number(contact?.amount || 0) + approvedCo
-  const paidNum = Number(paid || 0)
-  const remaining = Math.max(0, contractValue - paidNum)
-  const credit = Math.max(0, paidNum - contractValue)
-  const billedPct = contractValue > 0 ? Math.min(1, paidNum / contractValue) : 0
   const isExecutionStage = contact?.stage === 'job' || contact?.stage === 'invoice' || contact?.stage === 'closed'
-  const showCockpit = canSeeMoney && contractValue > 0 && isExecutionStage
   const isJobStage = contact?.stage === 'job' || contact?.stage === 'invoice'
 
   // The edit form, keyed by job so another job always starts from its
@@ -293,47 +278,12 @@ export default function OverviewTab({
     />
   ) : null
 
-  // Cockpit, next action, progress, time clock and the daily actions.
+  // Next action, progress and the daily actions.
   const cards = (
     <>
-      {/* COCKPIT HEADLINE, contract-value hero. Ported from the v3 design
-          handoff (.cockpit-headline). Only renders once the job has a real
-          contract value AND has moved past quote, before that, the
-          NextActionCard is still the right primary focus. */}
-      {showCockpit && (
-        <div className="cockpit-headline">
-          <div className="cockpit-headline__top">
-            <div>
-              <div className="cockpit-headline__lbl">Contract value</div>
-              <div className="cockpit-headline__amt">{money(contractValue)}</div>
-              <div className="cockpit-headline__sub">
-                {contact?.invoice_no ? `Invoice #${contact.invoice_no} · ` : ''}
-                {credit > 0.5
-                  ? `${money(credit)} credit due`
-                  : billedPct >= 1
-                    ? 'Paid in full'
-                    : `${Math.round(billedPct * 100)}% collected`}
-              </div>
-            </div>
-            <div className="cockpit-headline__r">
-              <div className="cockpit-headline__lbl">Health</div>
-              <div className="cockpit-headline__margin" style={{
-                color: health.score >= 75 ? 'var(--v3-success-text)'
-                  : health.score >= 50 ? 'var(--v3-primary-text)'
-                  : 'var(--v3-danger-text)'
-              }}>{health.score}%</div>
-              <div className="cockpit-headline__sub">{health.label}</div>
-            </div>
-          </div>
-          <div className="cockpit-headline__bar">
-            <div className="cockpit-headline__bar-fill" style={{ width: `${billedPct * 100}%` }} />
-          </div>
-          <div className="cockpit-headline__bar-meta">
-            <span><b>{money(paidNum)}</b> collected</span>
-            <span>{credit > 0.5 ? `${money(credit)} credit due` : `${money(remaining)} remaining`}</span>
-          </div>
-        </div>
-      )}
+      {/* The job's money is said once, on the money line at the top of the
+          job (flows-ops-10). The contract value card that sat here said it
+          again in other words. */}
 
       {/* PRIMARY ROW, NextAction (+ HealthDonut on execution stages).
           A lead/quote has no scheduled work, so "Health 20% · Behind"

@@ -331,6 +331,22 @@ test.describe('the money line at the top of the job', () => {
   }
 })
 
+// flows-ops-10 (review): the same money also sat lower down in a second
+// card with other words (Contract value, collected, remaining). It is
+// said once, on the money line at the top.
+test('More about this job does not repeat the money in other words', async ({ context, page }) => {
+  await signIn(context)
+  await page.goto('/jobs/c-job2', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await expect(page.getByRole('list', { name: 'Money on this job' })).toBeVisible({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'More about this job' }).click()
+  const more = page.locator('#fhj-more-body')
+  await expect(more).toBeVisible()
+  await expect(more.getByText('Job progress')).toBeVisible()
+  for (const words of ['Contract value', 'collected', 'remaining']) {
+    await expect(more.getByText(words, { exact: false }), words).toHaveCount(0)
+  }
+})
+
 // flows-ops-10 on the desktop: the job's money sat in the facts panel, which
 // on the overview falls below the activity, so the first screen of a
 // 1440 by 900 desktop showed no money at all.
