@@ -372,6 +372,24 @@ test.describe('pull to refresh', () => {
     await context.close()
   })
 
+  // The capsule is the one pill: the sync pill inside it drew its own
+  // ring and paper, a pill inside a pill.
+  test('the capsule draws one ring, while it refreshes and when it is done', async ({ browser }) => {
+    const { context, page } = await jobsList(browser)
+    const pill = page.locator('.fhn-pull')
+    const ring = () => pill.locator('.fhc-sync').evaluate((el) => {
+      const style = getComputedStyle(el)
+      return { shadow: style.boxShadow, background: style.backgroundColor, border: style.borderTopWidth }
+    })
+    const none = { shadow: 'none', background: 'rgba(0, 0, 0, 0)', border: '0px' }
+    await drag(page, { x: 195, y: 260 }, 320)
+    await expect(pill.getByText('Refreshing')).toBeVisible({ timeout: 5_000 })
+    expect(await ring()).toEqual(none)
+    await expect(pill.getByText('Synced', { exact: true })).toBeVisible({ timeout: 10_000 })
+    expect(await ring()).toEqual(none)
+    await context.close()
+  })
+
   test('a short pull, or one let go early, does nothing', async ({ browser }) => {
     const { context, page, reads } = await jobsList(browser)
     const before = reads.length

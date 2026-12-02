@@ -32,6 +32,16 @@
 
 .fhn-pull[hidden] { display: none; }
 
+/* The capsule is the one pill: the sync pill inside it draws no ring or
+   paper of its own (the capsule is an onyx scope, which would give it a
+   wash). */
+.fhn-pull.fh-onyx-scope .fhc-sync {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding-block: 0;
+}
+
 /* Let go: it settles at its resting place, or leaves, on its own. */
 .fhn-pull:not(.is-pulling) {
   transition: transform var(--dur-slow) var(--ease-out), opacity var(--dur-slow) var(--ease-out);
