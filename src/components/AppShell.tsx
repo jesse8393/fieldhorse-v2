@@ -15,6 +15,7 @@ import { permissionRouteForPath } from '../lib/permissions.ts'
 import { lazyWithRetry } from '../lib/lazyWithRetry.ts'
 import { APP_NAME, pageTitle, screenName } from '../lib/pageTitle.ts'
 import { isTypingTarget } from '../lib/shortcutKeys.ts'
+import { useRememberRecentRecord } from '../lib/recentRecords.ts'
 
 // The command palette is the desktop keyboard overlay, so it (and cmdk
 // and Radix with it) loads only at desktop widths: a phone never
@@ -195,6 +196,8 @@ export default function AppShell() {
     return () => window.clearTimeout(timer)
   }, [location.pathname])
   useEffect(() => () => { document.title = APP_NAME }, [])
+  // The record on screen joins Search's recent records (nav-copy-13).
+  useRememberRecentRecord(location.pathname)
 
   // Offline outbox: drain queued writes on app start, on regaining
   // network, and whenever the tab becomes visible. See lib/outbox.ts.

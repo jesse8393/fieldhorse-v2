@@ -28,6 +28,7 @@ import { Dialog as DialogPrimitive } from 'radix-ui'
 import {
   Calendar,
   ChevronRight,
+  ClipboardCheck,
   FileText,
   HardHat,
   Image as ImageIcon,
@@ -38,10 +39,12 @@ import {
   Search,
   Target,
   Users,
+  UsersRound,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Icon, KeyCap } from './fh/index.ts'
-import { universalSearch } from '../lib/universalSearch.ts'
+import { recentRecords, universalSearch } from '../lib/universalSearch.ts'
+import { readRecent } from '../lib/recentRecords.ts'
 import type { SearchResult, SearchResults } from '../lib/universalSearch.ts'
 import {
   actionForShortcut,
@@ -69,6 +72,8 @@ const ICON_FOR_KIND: Record<string, LucideIcon> = {
   job: HardHat,
   invoice: Receipt,
   client: Users,
+  task: ClipboardCheck,
+  teammate: UsersRound,
   note: NotepadText,
   event: Calendar,
   file: FileText,
@@ -82,7 +87,11 @@ const ICON_FOR_ACTION: Record<PaletteActionId, LucideIcon> = {
   navigate: MapPin,
 }
 
-const EMPTY_RESULTS: SearchResults = { leads: [], quotes: [], jobs: [], invoices: [], clients: [], notes: [], events: [], files: [], total: 0 }
+const EMPTY_RESULTS: SearchResults = { leads: [], quotes: [], jobs: [], invoices: [], clients: [], tasks: [], teammates: [], notes: [], events: [], files: [], total: 0 }
+
+// A record's line in the palette: what sits under its name, then its
+// status and amount, which the phone search shows apart at the row's end.
+const entityLine = (item: SearchResult) => [item.sub, item.status?.label, item.amount].filter(Boolean).join(' · ')
 
 // Row values. cmdk tracks the highlighted row by value, so these say what
 // a highlight means: a job row, or an action row of a job.
@@ -144,6 +153,8 @@ export default function CommandPalette() {
   const [retryTick, setRetryTick] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const returnFocusRef = useRef<HTMLElement | null>(null)
+  // The records opened last, offered before anything is typed (nav-copy-13).
+  const [recent, setRecent] = useState<SearchResult[]>([])
   // The highlighted row's cmdk value, and the job the Actions group is for.
   const [highlight, setHighlight] = useState('')
   const [activeJobId, setActiveJobId] = useState<string | null>(null)
@@ -205,8 +216,18 @@ export default function CommandPalette() {
       setSearchError('')
       setHighlight('')
       setActiveJobId(null)
+      setRecent([])
     }
   }, [open])
+
+  useEffect(() => {
+    if (!open || !user?.id || membershipLoading || membershipError || !role || orgScope === undefined) return
+    let cancelled = false
+    void recentRecords(readRecent(user.id), user.id, orgScope, role, companyName).then((rows) => {
+      if (!cancelled) setRecent(rows)
+    })
+    return () => { cancelled = true }
+  }, [open, user?.id, orgScope, role, companyName, membershipLoading, membershipError])
 
   useEffect(() => {
     if (!open) return
@@ -299,7 +320,7 @@ export default function CommandPalette() {
             value={item.id}
             icon={ICON_FOR_KIND[item.kind] || FileText}
             title={item.title}
-            sub={item.sub || undefined}
+            sub={entityLine(item) || undefined}
             chevron
             onSelect={() => go(item.to)}
           />
@@ -432,6 +453,8 @@ export default function CommandPalette() {
                   {renderEntityGroup('Quotes', results.quotes)}
                   {renderEntityGroup('Invoices', results.invoices)}
                   {renderEntityGroup('Customers', results.clients)}
+                  {renderEntityGroup('Tasks', results.tasks)}
+                  {renderEntityGroup('Team', results.teammates)}
                   {renderEntityGroup('Documents', results.files)}
                   {renderEntityGroup('Notes', results.notes)}
                   {renderEntityGroup('Schedule', results.events)}
@@ -439,6 +462,7 @@ export default function CommandPalette() {
               ) : (
                 <>
                   <Command.Empty className="fhp-note">Type to search across everything.</Command.Empty>
+                  {renderEntityGroup('Recent', recent)}
                   {renderNavGroup('Quick actions', places.commands)}
                   {renderNavGroup('Go to', places.screens)}
                 </>

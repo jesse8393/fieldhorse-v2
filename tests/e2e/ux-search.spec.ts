@@ -4,8 +4,9 @@
 // the app's own screens and its commands; Back from a result returns to
 // the results; the counts are read out; a desktop keyboard has the common
 // shortcuts; and a touch screen gets a palette it can close by touch.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
+import { restResponse } from '../../scripts/qa-mock.mjs'
 
 const isPhone = (name: string) => name.startsWith('mobile')
 
@@ -95,5 +96,200 @@ test.describe('search finds the screens and commands of the app (nav-copy-7)', (
     await page.getByLabel('Search', { exact: true }).fill('money')
     await expect(page.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: /^Money\b/ })).toHaveCount(0)
+  })
+})
+
+// ---- The text filters the shared mock skips --------------------------------
+// The mock ignores or= and ilike, so every search would return every row.
+// This layer answers those reads the way PostgREST would, for the tables a
+// test seeds, so a search that finds nothing really finds nothing.
+function likeToRegex(pattern: string) {
+  let out = ''
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i]
+    if (ch === '\\' && i + 1 < pattern.length) { out += pattern[++i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); continue }
+    if (ch === '%' || ch === '*') out += '[\\s\\S]*'
+    else if (ch === '_') out += '[\\s\\S]'
+    else out += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  }
+  return new RegExp(`^${out}$`, 'i')
+}
+const cellOf = (row: Record<string, unknown>, column: string) => {
+  let v: unknown = row
+  for (const part of column.split('.')) v = v == null ? null : (v as Record<string, unknown>)[part.split('!')[0]]
+  return v ?? null
+}
+function splitTop(text: string) {
+  const parts: string[] = []
+  let cur = ''
+  let depth = 0
+  let quoted = false
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]
+    if (quoted) { if (ch === '\\' && i + 1 < text.length) { cur += ch + text[++i]; continue } if (ch === '"') quoted = false; cur += ch; continue }
+    if (ch === '"') { quoted = true; cur += ch; continue }
+    if (ch === '(') depth += 1
+    if (ch === ')') depth -= 1
+    if (ch === ',' && depth === 0) { parts.push(cur); cur = ''; continue }
+    cur += ch
+  }
+  if (cur) parts.push(cur)
+  return parts
+}
+const unquote = (v: string) => (v.length >= 2 && v.startsWith('"') && v.endsWith('"') ? v.slice(1, -1).replace(/\\(.)/g, '$1') : v)
+type RowTest = (row: Record<string, unknown>) => boolean
+function likeTest(column: string, pattern: string): RowTest {
+  const re = likeToRegex(pattern)
+  return (row) => { const c = cellOf(row, column); return c !== null && re.test(String(c)) }
+}
+function orTest(expr: string): RowTest | null {
+  const tests = splitTop(expr.trim().replace(/^\(/, '').replace(/\)$/, '')).map((term) => {
+    const m = /^([A-Za-z_][A-Za-z0-9_.]*)\.(ilike|like)\.([\s\S]*)$/.exec(term.trim())
+    return m ? likeTest(m[1], unquote(m[3])) : null
+  })
+  if (tests.some((t) => !t)) return null
+  return (row) => tests.some((t) => t!(row))
+}
+
+async function installTextFilters(context: BrowserContext, tables: Record<string, Record<string, unknown>[]>) {
+  const withOrg: Record<string, Record<string, unknown>[]> = {}
+  for (const [name, rows] of Object.entries(tables)) withOrg[name] = rows.map((row) => ({ org_id: 'org-1', ...row }))
+  await context.route((u) => u.hostname === 'qa-mock.supabase.co' && u.pathname.startsWith('/rest/v1/') && !u.pathname.includes('/rpc/'), async (route) => {
+    const req = route.request()
+    if (req.method() !== 'GET') return route.fallback()
+    const url = new URL(req.url())
+    const table = url.pathname.split('/rest/v1/')[1]
+    if (!withOrg[table]) return route.fallback()
+    const tests: RowTest[] = []
+    const stripped = new URL(url)
+    for (const [k, v] of url.searchParams) {
+      if (k === 'or') { const t = orTest(v); if (t) { tests.push(t); stripped.searchParams.delete(k) } } else if (/^(ilike|like)\./.test(v)) {
+        tests.push(likeTest(k, v.slice(v.indexOf('.') + 1)))
+        stripped.searchParams.delete(k)
+      }
+    }
+    if (!tests.length) return route.fallback()
+    const limit = stripped.searchParams.get('limit')
+    stripped.searchParams.delete('limit')
+    const headers = { ...req.headers() }
+    delete headers.accept
+    const r = restResponse(stripped.toString(), { method: 'GET', headers, tables: withOrg })
+    let rows: Record<string, unknown>[]
+    try { rows = JSON.parse(r.body) } catch { return route.fallback() }
+    if (!Array.isArray(rows)) return route.fallback()
+    const byId = new Map(withOrg[table].map((row) => [row.id, row]))
+    rows = rows.filter((row) => { const full = byId.get(row.id) || row; return tests.every((t) => t(full)) })
+    if (limit) rows = rows.slice(0, Number(limit))
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) })
+  })
+}
+
+// nav-copy-13: Search showed nothing before typing, missed tasks,
+// teammates and part of an invoice number, and cut the status off its rows.
+const KESSLER_CLIENT = { id: 'cl-k', user_id: 'qa-user-1', name: 'Brandon and Ashley Kessler', company_name: null, phone: '615 555 0144', email: 'ashley.kessler@example.com', address: '88 Quarry Ridge Rd', created_at: '2026-09-01T12:00:00Z' }
+const KESSLER_JOB = {
+  id: 'c-kessler', user_id: 'qa-user-1', client_id: 'cl-k', stage: 'job', name: 'Brandon and Ashley Kessler',
+  job_title: 'Driveway tear out and replacement with a broom finish', job_type: 'Concrete', amount: 18450.75,
+  phone: '615 555 0144', email: 'ashley.kessler@example.com', address: '88 Quarry Ridge Rd, Murfreesboro, TN',
+  notes: null, scope_text: null, milestones: [], proposal_status: null, follow_up_on: null, completed_at: null, invoice_no: null,
+  created_at: '2026-10-01T12:00:00Z', updated_at: '2026-11-20T12:00:00Z', fh_clients: KESSLER_CLIENT,
+}
+const TUTTLE_CLIENT = { id: 'cl-t', user_id: 'qa-user-1', name: 'Graham and Lena Tuttle', company_name: null, phone: '615 555 0177', email: 'lena@example.com', address: '9 Mill St', created_at: '2026-09-01T12:00:00Z' }
+const TUTTLE_JOB = { ...KESSLER_JOB, id: 'c-tuttle', client_id: 'cl-t', name: 'Graham and Lena Tuttle', job_title: 'Patio', amount: 9030, fh_clients: TUTTLE_CLIENT }
+const TUTTLE_INVOICE = {
+  id: 'inv-tuttle-2', user_id: 'qa-user-1', client_id: 'cl-t', contact_id: 'c-tuttle', title: 'Final balance', amount: 9030, status: 'sent',
+  sequence_number: 2, issued_at: '2026-11-10T12:00:00Z', due_at: '2026-11-24', created_at: '2026-11-10T12:00:00Z', updated_at: '2026-11-10T12:00:00Z',
+  description: null, notes: null, fh_clients: TUTTLE_CLIENT,
+}
+const TASK = { id: 't-saw', user_id: 'qa-user-1', job_id: 'c-kessler', text: 'Saw cut joints within 12 hours', done: false, due_at: '2026-12-03T18:00:00Z', assigned_to: null, completed_at: null, created_at: '2026-12-01T12:00:00Z' }
+const VISIT = { id: 's-saw', user_id: 'qa-user-1', contact_id: 'c-kessler', title: 'Saw cut joints', description: null, start_at: '2026-12-03T14:00:00Z', end_at: '2026-12-03T16:00:00Z', created_at: '2026-11-30T12:00:00Z' }
+const SEARCH_TABLES = {
+  fh_contacts: [KESSLER_JOB, TUTTLE_JOB],
+  fh_clients: [KESSLER_CLIENT, TUTTLE_CLIENT],
+  fh_invoices: [TUTTLE_INVOICE],
+  fh_leads: [], fh_quotes: [], fh_notes: [], fh_job_files: [],
+  fh_schedule: [VISIT],
+  fh_job_todos: [TASK],
+}
+const ROSTER = {
+  ok: true, caller_role: 'owner', org_id: 'org-1', invites: [],
+  members: [
+    { id: 'm1', user_id: 'qa-user-1', role: 'owner', joined_at: '2026-01-01T00:00:00Z', invited_by: null, is_self: true, default_hourly_rate: null, name: 'Jesse Parker', company_name: null, email: 'qa@fieldhorse.local' },
+    { id: 'm2', user_id: 'u-luis', role: 'crew', joined_at: '2026-02-01T00:00:00Z', invited_by: 'qa-user-1', is_self: false, default_hourly_rate: null, name: 'Luis Moreno', company_name: null, email: 'luis@example.com' },
+  ],
+}
+
+async function searchSetUp(context: BrowserContext, page: Page) {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await signIn(context, { tables: SEARCH_TABLES })
+  await installTextFilters(context, SEARCH_TABLES)
+  await context.route('**/api/org-members-list', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ROSTER) }))
+}
+
+async function searchFor(page: Page, text: string) {
+  const field = page.getByLabel('Search', { exact: true })
+  await field.fill(text)
+  return field
+}
+
+test.describe('search before and while typing (nav-copy-13)', () => {
+  test('a job opened earlier is under Recent before anything is typed', async ({ context, page }) => {
+    await searchSetUp(context, page)
+    await open(page, '/jobs/c-kessler')
+    await expect(page.getByText('Brandon and Ashley Kessler').first()).toBeVisible({ timeout: 30_000 })
+    await open(page, '/search')
+    const recent = page.getByRole('region', { name: 'Recent' })
+    await expect(recent.getByRole('button', { name: /Brandon and Ashley Kessler/ })).toBeVisible()
+    // The screens of the app are there too, before typing.
+    await expect(page.getByRole('region', { name: 'Go to' }).getByRole('button', { name: /^Today/ })).toBeVisible()
+  })
+
+  test('saw cut finds the open task as well as the visit', async ({ context, page }) => {
+    await searchSetUp(context, page)
+    await open(page, '/search')
+    await searchFor(page, 'saw cut')
+    await expect(page.getByRole('region', { name: 'Schedule' }).getByRole('button', { name: /Saw cut joints/ })).toBeVisible()
+    const tasks = page.getByRole('region', { name: 'Tasks' })
+    const task = tasks.getByRole('button', { name: /Saw cut joints within 12 hours/ })
+    await expect(task).toBeVisible()
+    await task.click()
+    await expect(page).toHaveURL(/\/jobs\/c-kessler$/)
+  })
+
+  test('a teammate is found by name', async ({ context, page }) => {
+    await searchSetUp(context, page)
+    await open(page, '/search')
+    await searchFor(page, 'Luis')
+    const team = page.getByRole('region', { name: 'Team' })
+    await expect(team.getByRole('button', { name: /Luis Moreno/ })).toBeVisible()
+  })
+
+  test('an invoice is found by part of its number, with or without dashes', async ({ context, page }) => {
+    await searchSetUp(context, page)
+    await open(page, '/search')
+    for (const typed of ['PCC-TTLE-02', 'TTLE-02', 'pcc ttle 02', 'PCCTTLE02']) {
+      await searchFor(page, typed)
+      const invoices = page.getByRole('region', { name: 'Invoices' })
+      await expect(invoices.getByRole('button', { name: /Final balance.*PCC-TTLE-02/ }), typed).toBeVisible()
+    }
+    await searchFor(page, 'TTLE-03')
+    await expect(page.getByText('Nothing matched "TTLE-03".')).toBeVisible()
+  })
+
+  test('a result row shows its status whole on a phone', async ({ context, page }) => {
+    await searchSetUp(context, page)
+    await open(page, '/search')
+    await searchFor(page, 'Kessler')
+    const row = page.getByRole('region', { name: 'Jobs' }).getByRole('button', { name: /Brandon and Ashley Kessler/ })
+    await expect(row).toBeVisible()
+    await expect(row.getByText('Job', { exact: true })).toBeVisible()
+    await expect(row.getByText('$18,450.75')).toBeVisible()
+    // Nothing inside a result row is cut off with an ellipsis.
+    const cut = await page.locator('.fhsr-row').evaluateAll((rows) => rows.flatMap((r) => [r, ...Array.from(r.querySelectorAll('*'))])
+      .filter((el): el is HTMLElement => el instanceof HTMLElement && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)
+      .map((el) => `${el.className}: ${el.textContent}`))
+    expect(cut).toEqual([])
+    // A customer row leads with the phone, the thing a contractor reaches for.
+    await expect(page.getByRole('region', { name: 'Clients' }).getByRole('button', { name: /615 555 0144/ })).toBeVisible()
   })
 })

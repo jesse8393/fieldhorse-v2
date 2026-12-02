@@ -3,9 +3,16 @@
 // `fh:open-palette` event to this route; at 900 px and up the command
 // palette answers it instead, the one keyboard overlay D57 keeps). It took
 // the place of the mobile search overlay: one search field that takes
-// focus on open, results grouped by kind (jobs, clients, notes, events,
-// files), a failed request shown as an error with Retry, never as
-// "Nothing matched", and a result that goes to its record.
+// focus on open, results grouped by kind, a failed request shown as an
+// error with Retry, never as "Nothing matched", and a result that goes to
+// its record.
+//
+// Before anything is typed it offers the records opened last and the
+// app's screens (nav-copy-13). Results cover leads, quotes, jobs,
+// invoices (also by part of their printed number), customers, tasks,
+// teammates, notes, visits and files, and each row keeps its status and
+// amount whole at its end, so a long name never pushes them off a phone.
+// Nothing matched offers the next step: a new customer with that name.
 //
 // Uses the same universalSearch lib as the palette so result shapes and
 // company scoping stay shared, and the same list of the app's screens and
@@ -15,18 +22,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { LucideIcon } from 'lucide-react'
-import { Briefcase, Calendar, ChevronLeft, ChevronRight, FileText, Paperclip, Receipt, Target, Users } from 'lucide-react'
-import { universalSearch, type SearchResults } from '../lib/universalSearch.ts'
+import { Briefcase, Calendar, ChevronLeft, ChevronRight, ClipboardCheck, FileText, Paperclip, Receipt, Target, UserPlus, Users, UsersRound } from 'lucide-react'
+import { recentRecords, universalSearch, type SearchResult, type SearchResults } from '../lib/universalSearch.ts'
+import { readRecent } from '../lib/recentRecords.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import { useOrgScope, type OrgScope } from '../lib/orgScope.ts'
 import { useDocumentCompanyName } from '../lib/companyBranding.ts'
 import type { OrgRole } from '../lib/permissions.ts'
+import Button from '../components/fh/Button.tsx'
+import Chip from '../components/fh/Chip.tsx'
 import Field from '../components/fh/Field.tsx'
 import Icon from '../components/fh/Icon.tsx'
 import IconButton from '../components/fh/IconButton.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
-import { matchPlaces, placesFor, type SearchPlace } from '../lib/searchPlaces.ts'
+import { matchPlaces, placeAllowed, placesFor, type SearchPlace } from '../lib/searchPlaces.ts'
 import { useEngineEnabled } from '../lib/inbox.ts'
 import { hapticTap } from '../lib/haptics.ts'
 import './search.css'
@@ -39,15 +49,17 @@ const KIND_META: Record<string, { icon: LucideIcon; heading: string }> = {
   job: { icon: Briefcase, heading: 'Jobs' },
   invoice: { icon: Receipt, heading: 'Invoices' },
   client: { icon: Users, heading: 'Clients' },
+  task: { icon: ClipboardCheck, heading: 'Tasks' },
+  teammate: { icon: UsersRound, heading: 'Team' },
   note: { icon: FileText, heading: 'Notes' },
   event: { icon: Calendar, heading: 'Schedule' },
   file: { icon: Paperclip, heading: 'Files' }
 }
 
 // The four records first (D53), then the rest.
-const GROUP_ORDER = ['leads', 'quotes', 'jobs', 'invoices', 'clients', 'notes', 'events', 'files']
+const GROUP_ORDER = ['leads', 'quotes', 'jobs', 'invoices', 'clients', 'tasks', 'teammates', 'notes', 'events', 'files']
 const GROUP_TO_KIND: Record<string, string> = {
-  leads: 'lead', quotes: 'quote', jobs: 'job', invoices: 'invoice', clients: 'client', notes: 'note', events: 'event', files: 'file'
+  leads: 'lead', quotes: 'quote', jobs: 'job', invoices: 'invoice', clients: 'client', tasks: 'task', teammates: 'teammate', notes: 'note', events: 'event', files: 'file'
 }
 
 export default function Search() {
@@ -71,8 +83,20 @@ export default function Search() {
   const [searchFailed, setSearchFailed] = useState(false)
   const [retryTick, setRetryTick] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
+  // The records opened last, read again for their current names.
+  const [recent, setRecent] = useState<{ userId: string; scope: OrgScope; role: OrgRole; rows: SearchResult[] } | null>(null)
+  const recentRows = recent && recent.userId === user?.id && recent.scope === orgScope && recent.role === role ? recent.rows : []
 
   useEffect(() => { inputRef.current?.focus({ preventScroll: true }) }, [])
+
+  useEffect(() => {
+    if (!user?.id || membershipLoading || membershipError || !role || orgScope === undefined) return
+    let cancelled = false
+    void recentRecords(readRecent(user.id), user.id, orgScope, role, companyName).then((rows) => {
+      if (!cancelled) setRecent({ userId: user.id, scope: orgScope, role, rows })
+    })
+    return () => { cancelled = true }
+  }, [user?.id, orgScope, role, companyName, membershipLoading, membershipError])
 
   useEffect(() => {
     const q = query.trim()
@@ -113,10 +137,11 @@ export default function Search() {
   }
 
   const q = query.trim()
-  // The screens and commands this person may open whose name matches.
-  const places = placesFor({ role, pending: membershipLoading || Boolean(membershipError), isPartner, engineEnabled })
+  // The screens and commands this person may open, and those whose name matches.
+  const access = { role, pending: membershipLoading || Boolean(membershipError), isPartner, engineEnabled }
+  const places = placesFor(access)
   const placeHits = q ? matchPlaces(q, [...places.commands, ...places.screens]) : []
-  const searchSubjects = canSeeAllJobs ? 'jobs, clients, notes, events, and files' : 'jobs, notes, events, and files'
+  const canAddCustomer = placeAllowed('/clients/new', access)
 
   return (
     <div className="fhsr">
@@ -137,12 +162,17 @@ export default function Search() {
           spellCheck={false}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={canSeeAllJobs ? 'Jobs, clients, notes, events, files' : 'Jobs, notes, events, files'}
+          placeholder={canSeeAllJobs ? 'Jobs, clients, invoices, tasks, screens' : 'Jobs, notes, events, files, screens'}
         />
       </div>
 
       <div className="fhsr-body">
-        {!q && <p className="fhsr-note">Type to search {searchSubjects}.</p>}
+        {!q && (
+          <div className="fhsr-groups">
+            {recentRows.length > 0 && <ResultGroup id="fhsr-recent" heading="Recent" items={recentRows} onGo={go} />}
+            {places.screens.length > 0 && <PlaceGroup id="fhsr-screens" heading="Go to" places={places.screens} onGo={go} />}
+          </div>
+        )}
         {q && searching && <p className="fhsr-note" aria-live="polite">Searching</p>}
         {q && !searching && searchFailed && (
           <DataErrorState
@@ -157,7 +187,14 @@ export default function Search() {
           />
         )}
         {q && !searching && !searchFailed && results && results.total === 0 && placeHits.length === 0 && (
-          <p className="fhsr-note">Nothing matched "{q}".</p>
+          <div className="fhsr-empty">
+            <p className="fhsr-note">Nothing matched "{q}".</p>
+            {canAddCustomer && (
+              <Button variant="secondary" size="md" icon={UserPlus} onClick={() => go(`/clients/new?text=${encodeURIComponent(q)}`)}>
+                New customer named {q}
+              </Button>
+            )}
+          </div>
         )}
         {q && ((results && results.total > 0) || placeHits.length > 0) && (
           <div className="fhsr-groups">
@@ -165,34 +202,48 @@ export default function Search() {
             {results && GROUP_ORDER.map((groupKey) => {
               const items = results[groupKey as Exclude<keyof SearchResults, 'total'>]
               if (items.length === 0) return null
-              const meta = KIND_META[GROUP_TO_KIND[groupKey]]
-              return (
-                <section key={groupKey} className="fhsr-group" aria-labelledby={`fhsr-${groupKey}`}>
-                  <h2 className="fhsr-group__title" id={`fhsr-${groupKey}`}>{meta.heading}</h2>
-                  <ul className="fhsr-list">
-                    {items.map((it) => {
-                      const kind = KIND_META[it.kind] || KIND_META.note
-                      return (
-                        <li key={it.id}>
-                          <button type="button" className="fhsr-row" onClick={() => go(it.to)}>
-                            <span className="fhsr-row__tile" aria-hidden="true"><Icon icon={kind.icon} size={18} /></span>
-                            <span className="fhsr-row__text">
-                              <span className="fhsr-row__title">{it.title}</span>
-                              {it.sub && <span className="fhsr-row__sub">{it.sub}</span>}
-                            </span>
-                            <Icon icon={ChevronRight} size={18} className="fhsr-row__chevron" />
-                          </button>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </section>
-              )
+              return <ResultGroup key={groupKey} id={`fhsr-${groupKey}`} heading={KIND_META[GROUP_TO_KIND[groupKey]].heading} items={items} onGo={go} />
             })}
           </div>
         )}
       </div>
     </div>
+  )
+}
+
+/**
+ * A group of records. Each row: what it is, then its name and the line
+ * under it, which wrap rather than cut off, and at the end its amount and
+ * its status as a chip, so neither is ever pushed off a phone.
+ */
+function ResultGroup({ id, heading, items, onGo }: { id: string; heading: string; items: SearchResult[]; onGo: (to: string) => void }) {
+  return (
+    <section className="fhsr-group" aria-labelledby={id}>
+      <h2 className="fhsr-group__title" id={id}>{heading}</h2>
+      <ul className="fhsr-list">
+        {items.map((it) => {
+          const kind = KIND_META[it.kind] || KIND_META.note
+          return (
+            <li key={it.id}>
+              <button type="button" className="fhsr-row" onClick={() => onGo(it.to)}>
+                <span className="fhsr-row__tile" aria-hidden="true"><Icon icon={kind.icon} size={18} /></span>
+                <span className="fhsr-row__text">
+                  <span className="fhsr-row__title">{it.title}</span>
+                  {it.sub && <span className="fhsr-row__sub">{it.sub}</span>}
+                </span>
+                {(it.amount || it.status) && (
+                  <span className="fhsr-row__end">
+                    {it.amount && <span className="fhsr-row__money">{it.amount}</span>}
+                    {it.status && <Chip label={it.status.label} tone={it.status.tone} />}
+                  </span>
+                )}
+                <Icon icon={ChevronRight} size={18} className="fhsr-row__chevron" />
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
 
