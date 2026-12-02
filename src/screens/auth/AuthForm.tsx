@@ -46,11 +46,13 @@ export type AuthFormProps = {
 const PASSWORD_CODES = new Set(['invalid_credentials', 'weak_password', 'same_password'])
 const EMAIL_CODES = new Set(['user_already_exists', 'email_exists', 'email_address_invalid', 'invalid_email'])
 
-// An address may break after its @ on a narrow phone, before it has to
-// break anywhere (the lede wraps anywhere as a last resort).
+// An address that fits on one line moves to the next line whole. A longer
+// one (more than a 320 px phone's line holds, about 30 characters) breaks
+// after its @ before it has to break anywhere (the lede wraps anywhere as
+// a last resort).
 function breakable(address: string): ReactNode {
   const at = address.indexOf('@')
-  if (at < 0) return address
+  if (at < 0 || address.length <= 30) return address
   return <>{address.slice(0, at + 1)}<wbr />{address.slice(at + 1)}</>
 }
 
