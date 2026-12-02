@@ -98,7 +98,8 @@ Deno.serve(async (req: Request) => {
     await rpc(db, "fh_consent_set", { p_org_id: number.org_id, p_client_id: clientId, p_channel: "sms", p_status: "opted_in", p_source: "keyword:START" });
   } else if (word === "help") {
     const { data: org } = await db.rpc("fh_org_ctx", { p_org_id: number.org_id });
-    reply = `${org?.name ?? "We"}: reply STOP to opt out, START to opt back in. Call ${org?.phone ?? "us"} for help.`;
+    // The office line they texted, as people say it, with no dash.
+    reply = `${org?.name ?? "We"}: reply STOP to opt out, START to opt back in. Call ${spokenPhone(to)} for help.`;
   }
 
   const media: { url: string; type: string }[] = [];

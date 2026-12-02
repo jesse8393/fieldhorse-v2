@@ -388,10 +388,19 @@ describe('office line texts from everyone else', () => {
     expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
     for (const body of ['START', 'HELP']) {
       const other = office({ party: null })
-      const reply = await (await other.send(body)).text()
+      await other.send(body)
       expect(rpcCalls(other.state, 'fh_lead_capture')).toEqual([])
-      if (body === 'HELP') expect(reply).toContain('<Message>Parker Construction Co.: reply STOP to opt out, START to opt back in. Call +16155550100 for help.</Message>')
     }
+  })
+
+  it('HELP names the office line that was texted, written with no dash', async () => {
+    const { state, send } = office({ party: null })
+    const reply = spoken(await (await send('help')).text())
+    // The number the person texted, not the company phone on file (+16155550100).
+    expect(reply).toBe('Parker Construction Co.: reply STOP to opt out, START to opt back in. Call (615) 555 0199 for help.')
+    expect(reply).not.toMatch(/[-\u2013\u2014]/)
+    expect(state.tables.fh_messages).toHaveLength(1)
+    expect(rpcCalls(state, 'fh_owner_alert')).toEqual([])
   })
 
   it('keeps the text when the lead capture fails', async () => {
