@@ -16,6 +16,7 @@
 // open tasks on /crew, which is the right surface for those roles.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AlertTriangle, ChevronDown, ChevronRight, ClipboardCheck, Trash2, Plus } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext.tsx'
@@ -85,11 +86,12 @@ function memberName(member: OrgMember): string {
   return member.is_self ? 'You' : (member.name || member.email || 'Teammate')
 }
 
-const BUCKETS: { key: Bucket; label: string; tone: 'bad' | 'warn' | 'good' | 'neutral' }[] = [
-  { key: 'overdue',  label: 'Overdue',     tone: 'bad' },
-  { key: 'today',    label: 'Due today',   tone: 'warn' },
-  { key: 'upcoming', label: 'Upcoming',    tone: 'good' },
-  { key: 'none',     label: 'No due date', tone: 'neutral' },
+// noun names the group's rows at its foot: "Showing 40 of 50 overdue tasks."
+const BUCKETS: { key: Bucket; label: string; noun: string; tone: 'bad' | 'warn' | 'good' | 'neutral' }[] = [
+  { key: 'overdue',  label: 'Overdue',     noun: 'overdue tasks',          tone: 'bad' },
+  { key: 'today',    label: 'Due today',   noun: 'tasks due today',        tone: 'warn' },
+  { key: 'upcoming', label: 'Upcoming',    noun: 'upcoming tasks',         tone: 'good' },
+  { key: 'none',     label: 'No due date', noun: 'tasks with no due date', tone: 'neutral' },
 ]
 
 export default function Tasks() {
@@ -186,20 +188,6 @@ export default function Tasks() {
     for (const t of filteredTasks) buckets[bucketFor(t.due_at)].push(t)
     return buckets
   }, [filteredTasks])
-
-  // Forty rows at a time across the groups, in their order, with Load
-  // more (lib/useListWindow.ts): 240 open tasks drew 240 rows at once.
-  const taskWindow = useListWindow(`tasks:${user?.id || ''}`)
-  const shown = useMemo(() => {
-    let room = taskWindow.count
-    const out: Record<Bucket, TaskRow[]> = { overdue: [], today: [], upcoming: [], none: [] }
-    for (const { key } of BUCKETS) {
-      out[key] = grouped[key].slice(0, Math.max(0, room))
-      room -= out[key].length
-    }
-    return out
-  }, [grouped, taskWindow.count])
-  const shownCount = BUCKETS.reduce((n, { key }) => n + shown[key].length, 0)
 
   async function completeTask(rowId: string) {
     const snapshot = tasks.find(task => task.id === rowId)
@@ -350,59 +338,70 @@ export default function Tasks() {
         {tasks.length > 0 && <Button type="button" variant="outline" onClick={() => setFilterAssignee('')}>Clear filter</Button>}
       </div>}
 
-      {!loading && !error && BUCKETS.map(bucket => {
-        const rows = shown[bucket.key]
-        if (!rows.length) return null
-        return <section key={bucket.key} className="fh-tasks-group" aria-labelledby={`tasks-${bucket.key}`}>
-          <h2 id={`tasks-${bucket.key}`}>{bucket.label} <span>{grouped[bucket.key].length}</span></h2>
-          <ul className="fh-tasks-list">
-            {rows.map(task => {
-              const member = task.assigned_to ? memberById[task.assigned_to] : null
-              const who = !task.assigned_to ? 'Unassigned' : member ? memberName(member) : task.assigned_to === user?.id ? 'You' : 'Teammate'
-              const isOpen = openId === task.id
-              // The same row as a task on its job: the box completes it, the
-              // rest opens it in the page (craft-phone-11).
-              return <li key={task.id} className={`fh-task-row fh-work-task${isOpen ? ' is-open' : ''}`}>
-                <button type="button" className="fh-work-check" role="checkbox" aria-checked={false} aria-label={`Complete ${task.text}`} onClick={() => completeTask(task.id)}><span aria-hidden="true" /></button>
-                <button type="button" className="fh-work-task-open fh-task-row__open" aria-expanded={isOpen} aria-controls={`task-edit-${task.id}`}
-                  onClick={() => { deleteTap.disarm(); setOpenId(isOpen ? null : task.id) }}>
-                  <span>
-                    <strong className="fh-task-row__title">{task.text}</strong>
-                    <small className="fh-task-row__meta">
-                      {who} · <span className={bucket.key === 'overdue' ? 'is-overdue' : undefined}>{dueWords(task.due_at)}</span>
-                      {' · '}{jobNames[task.job_id] || 'Job'}
-                    </small>
-                  </span>
-                  <ChevronDown size={18} aria-hidden="true" />
-                </button>
-                {isOpen && <div className="fh-task-row__editor" id={`task-edit-${task.id}`}
-                  onKeyDown={(event) => { if (event.key === 'Escape') { setOpenId(null); focusRow(task.id) } }}>
-                  <label>Assigned to
-                    <select value={task.assigned_to || ''} onChange={e => reassignTask(task.id, e.target.value || null)}>
-                      <option value="">Unassigned</option>
-                      {task.assigned_to && !member && <option value={task.assigned_to}>{who}</option>}
-                      {members.map(m => <option key={m.user_id} value={m.user_id}>{memberName(m)}</option>)}
-                    </select>
-                  </label>
-                  <label>Due date
-                    <input type="date" value={timestampToDateInput(task.due_at)} onChange={e => changeDue(task.id, dateInputToTimestamp(e.target.value))} />
-                  </label>
-                  <div className="fh-task-row__actions">
-                    <Link className="fh-task-row__job" to={`/jobs/${task.job_id}`}>Open job<ChevronRight size={16} aria-hidden="true" /></Link>
-                    <button type="button" className={`fh-task-row__delete${deleteTap.armedId === task.id ? ' is-armed' : ''}`}
-                      onClick={() => deleteTap.tap(task.id, () => { setOpenId(null); void deleteTask(task.id) })}>
-                      <Trash2 size={16} aria-hidden="true" />{deleteTap.armedId === task.id ? 'Tap again to delete' : 'Delete task'}
-                    </button>
-                  </div>
-                </div>}
-              </li>
-            })}
-          </ul>
-        </section>
-      })}
-      {!loading && !error && <ListMore shown={shownCount} total={filteredTasks.length} noun="tasks" onMore={taskWindow.showMore} />}
+      {!loading && !error && BUCKETS.map(bucket => grouped[bucket.key].length > 0 &&
+        <TaskGroup key={bucket.key} bucket={bucket} rows={grouped[bucket.key]} windowName={`tasks:${user?.id || ''}:${bucket.key}`}>
+          {rows => rows.map(task => {
+            const member = task.assigned_to ? memberById[task.assigned_to] : null
+            const who = !task.assigned_to ? 'Unassigned' : member ? memberName(member) : task.assigned_to === user?.id ? 'You' : 'Teammate'
+            const isOpen = openId === task.id
+            // The same row as a task on its job: the box completes it, the
+            // rest opens it in the page (craft-phone-11).
+            return <li key={task.id} className={`fh-task-row fh-work-task${isOpen ? ' is-open' : ''}`}>
+              <button type="button" className="fh-work-check" role="checkbox" aria-checked={false} aria-label={`Complete ${task.text}`} onClick={() => completeTask(task.id)}><span aria-hidden="true" /></button>
+              <button type="button" className="fh-work-task-open fh-task-row__open" aria-expanded={isOpen} aria-controls={`task-edit-${task.id}`}
+                onClick={() => { deleteTap.disarm(); setOpenId(isOpen ? null : task.id) }}>
+                <span>
+                  <strong className="fh-task-row__title">{task.text}</strong>
+                  <small className="fh-task-row__meta">
+                    {who} · <span className={bucket.key === 'overdue' ? 'is-overdue' : undefined}>{dueWords(task.due_at)}</span>
+                    {' · '}{jobNames[task.job_id] || 'Job'}
+                  </small>
+                </span>
+                <ChevronDown size={18} aria-hidden="true" />
+              </button>
+              {isOpen && <div className="fh-task-row__editor" id={`task-edit-${task.id}`}
+                onKeyDown={(event) => { if (event.key === 'Escape') { setOpenId(null); focusRow(task.id) } }}>
+                <label>Assigned to
+                  <select value={task.assigned_to || ''} onChange={e => reassignTask(task.id, e.target.value || null)}>
+                    <option value="">Unassigned</option>
+                    {task.assigned_to && !member && <option value={task.assigned_to}>{who}</option>}
+                    {members.map(m => <option key={m.user_id} value={m.user_id}>{memberName(m)}</option>)}
+                  </select>
+                </label>
+                <label>Due date
+                  <input type="date" value={timestampToDateInput(task.due_at)} onChange={e => changeDue(task.id, dateInputToTimestamp(e.target.value))} />
+                </label>
+                <div className="fh-task-row__actions">
+                  <Link className="fh-task-row__job" to={`/jobs/${task.job_id}`}>Open job<ChevronRight size={16} aria-hidden="true" /></Link>
+                  <button type="button" className={`fh-task-row__delete${deleteTap.armedId === task.id ? ' is-armed' : ''}`}
+                    onClick={() => deleteTap.tap(task.id, () => { setOpenId(null); void deleteTask(task.id) })}>
+                    <Trash2 size={16} aria-hidden="true" />{deleteTap.armedId === task.id ? 'Tap again to delete' : 'Delete task'}
+                  </button>
+                </div>
+              </div>}
+            </li>
+          })}
+        </TaskGroup>)}
     </div>
   )
+}
+
+/* One urgency group: its label with the full count, then 40 rows at a time
+   with its own Load more (lib/useListWindow.ts), so a long Overdue never
+   hides Due today behind a button (states-5). */
+function TaskGroup({ bucket, rows, windowName, children }: {
+  bucket: (typeof BUCKETS)[number]
+  rows: TaskRow[]
+  windowName: string
+  children: (shown: TaskRow[]) => ReactNode
+}) {
+  const win = useListWindow(windowName)
+  const shown = rows.slice(0, win.count)
+  return <section className="fh-tasks-group" aria-labelledby={`tasks-${bucket.key}`}>
+    <h2 id={`tasks-${bucket.key}`}>{bucket.label} <span>{rows.length}</span></h2>
+    <ul className="fh-tasks-list">{children(shown)}</ul>
+    <ListMore shown={shown.length} total={rows.length} noun={bucket.noun} onMore={win.showMore} />
+  </section>
 }
 
 /* Inline new-task composer, text + job (required) + optional assignee

@@ -434,14 +434,37 @@ test.describe('Long lists stay quick (states-5)', () => {
     await expect(page.getByText('Showing 80 of 300 jobs.')).toBeVisible()
   })
 
-  test('Tasks draws 40 open tasks at a time', async ({ context, page }) => {
+  // Each urgency group draws 40 rows at a time with its own Load more, so a
+  // backlog in one group never hides another (review of states-5: with 50
+  // overdue, Due today vanished behind Load more).
+  test('Tasks draws 40 tasks a group at a time', async ({ context, page }) => {
     await signIn(context, { tables: longLists(240, 240) })
     await open(page, '/tasks')
-    await expect(page.getByText('Showing 40 of 240 tasks.')).toBeVisible({ timeout: 20_000 })
-    await expect(page.locator('.fh-task-row')).toHaveCount(40)
+    const none = page.getByRole('region', { name: /^No due date/ })
+    await expect(none.getByText('Showing 40 of 80 tasks with no due date.')).toBeVisible({ timeout: 20_000 })
+    const drawn = await page.locator('.fh-tasks-group').evaluateAll((groups) => groups.map((g) => g.querySelectorAll('.fh-task-row').length))
+    expect(drawn).toHaveLength(4)
+    for (const n of drawn) expect(n).toBeLessThanOrEqual(40)
     expect(await mainNodes(page)).toBeLessThan(2_000)
-    await page.getByRole('button', { name: 'Load more tasks' }).click()
-    await expect(page.locator('.fh-task-row')).toHaveCount(80)
+    await none.getByRole('button', { name: 'Load more tasks with no due date' }).click()
+    await expect(none.locator('.fh-task-row')).toHaveCount(80)
+    await expect(none.getByText('Showing 80 of 80 tasks with no due date.')).toBeVisible()
+  })
+
+  test('with 50 overdue, the tasks due today still show on the first draw', async ({ context, page }) => {
+    const now = Date.now()
+    const endToday = new Date(); endToday.setHours(23, 0, 0, 0)
+    const task = (id: string, text: string, due: string) => ({ id, org_id: 'org-1', user_id: USER.id, job_id: 'c-job1', text, done: false, completed_at: null, assigned_to: null, due_at: due, created_at: iso(now) })
+    await signIn(context, { tables: { fh_job_todos: [
+      ...Array.from({ length: 50 }, (_, i) => task(`t-o${i}`, `Old task ${i + 1}`, iso(now - (i + 2) * 24 * HOUR))),
+      ...Array.from({ length: 3 }, (_, i) => task(`t-d${i}`, `Due today ${i + 1}`, endToday.toISOString()))
+    ] } })
+    await open(page, '/tasks')
+    await expect(page.locator('.fh-tasks-group h2')).toHaveText(['Overdue 50', 'Due today 3'], { timeout: 20_000 })
+    await expect(page.getByText('Due today 1', { exact: true })).toBeVisible()
+    const overdue = page.getByRole('region', { name: /^Overdue/ })
+    await expect(overdue.locator('.fh-task-row')).toHaveCount(40)
+    await expect(overdue.getByText('Showing 40 of 50 overdue tasks.')).toBeVisible()
   })
 })
 
