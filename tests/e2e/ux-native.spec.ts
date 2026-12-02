@@ -820,3 +820,32 @@ test.describe('the install banner', () => {
     await later.context.close()
   })
 })
+
+test.describe('signed out', () => {
+  // native-feel-5 and first-impression-m2: the app opened onto the
+  // marketing page for anyone signed out, its header under the status bar.
+  for (const mode of ['day', 'night'] as const) {
+    test(`the app opens on Sign in, not the marketing page, ${mode}`, async ({ browser }) => {
+      const context = await browser.newContext({ viewport: PHONE, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+      await signedOut(context, mode)
+      await asTheApp(context)
+      const page = await context.newPage()
+      await open(page, '/')
+      await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible({ timeout: 30_000 })
+      await expect(page).toHaveURL(/\/login$/)
+      await expect(page.locator('#landing-title')).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Create a workspace' })).toBeVisible()
+      await context.close()
+    })
+  }
+
+  test('a browser still gets the marketing page at the root', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: PHONE, userAgent: IPHONE_UA.replace(' FieldhorseApp/1.0.0', ''), hasTouch: true, isMobile: true })
+    await signedOut(context, 'day')
+    const page = await context.newPage()
+    await open(page, '/')
+    await expect(page.locator('#landing-title')).toBeVisible({ timeout: 30_000 })
+    await expect(page).not.toHaveURL(/\/login/)
+    await context.close()
+  })
+})

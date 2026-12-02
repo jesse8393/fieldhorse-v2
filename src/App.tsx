@@ -107,8 +107,10 @@ function RequireAuth({ children }: { children: ReactNode }) {
   if (loading) return <AppLoading label="Checking session" />
   if (!session) {
     // A logged out visitor at the root gets the marketing page, not a
-    // login wall. Deep links into the app still bounce to /login.
-    if (pathname === '/') return <Landing />
+    // login wall. Deep links into the app still bounce to /login. The
+    // phone app opens on Sign in: it is already installed, and an app
+    // does not open on its own advertisement.
+    if (pathname === '/' && !isNativeShell()) return <Landing />
     return <Navigate to="/login" replace />
   }
   return children
