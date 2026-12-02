@@ -13,9 +13,12 @@ import { useMembership } from '../contexts/MembershipContext.tsx'
 import { layoutForPath } from '../lib/appLayout.ts'
 import { captureRoute, type OpenCaptureDetail } from '../lib/captureAttach.ts'
 import { useCaptureOutboxSync } from '../lib/captureOutbox.ts'
+import { useScreenArrival } from '../lib/screenArrival.ts'
 import { permissionRouteForPath } from '../lib/permissions.ts'
 import { lazyWithRetry } from '../lib/lazyWithRetry.ts'
-import { APP_NAME, pageTitle, screenName } from '../lib/pageTitle.ts'
+import { screenName } from '../lib/pageTitle.ts'
+import { endRouteSwitch, prefetchRoute, usePendingRoute } from '../lib/routePrefetch.ts'
+import { useDockItems } from './fh/Dock.tsx'
 import { isTypingTarget, shellKeyAction, singleKeyShortcutsOn } from '../lib/shortcutKeys.ts'
 import { useRememberRecentRecord } from '../lib/recentRecords.ts'
 
@@ -76,17 +79,22 @@ function PaletteMounted({ onMounted }: { onMounted: () => void }) {
 // screen. The fallback now renders a mini skeleton header + 3 row
 // placeholders so the user sees structure instead of a spinner that
 // reads as "broken".
-function RouteFallback() {
+//
+// It carries the screen's name when known, so a tab's first tap reads as
+// answered at once (states-6).
+function RouteFallback({ title }: { title?: string | null }) {
   return (
-    <div style={{ padding: '24px 24px 48px' }}>
+    <div className="fh-route-fallback" aria-busy="true" style={{ padding: '24px 24px 48px' }}>
       <div aria-hidden="true" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <span style={{ width: 100, height: 11, borderRadius: 10, background: 'var(--v3-glass-tint-2)' }} />
-        <span style={{ width: '60%', maxWidth: 280, height: 28, borderRadius: 10, background: 'var(--v3-glass-tint-2)', marginBottom: 6 }} />
+        {title
+          ? <p className="fh-route-fallback__title">{title}</p>
+          : <span style={{ width: '60%', maxWidth: 280, height: 28, borderRadius: 10, background: 'var(--v3-glass-tint-2)', marginBottom: 6 }} />}
         <span style={{ width: '100%', height: 64, borderRadius: 10, background: 'var(--surface-2)', border: '1px solid var(--rule)', opacity: 0.55 }} />
         <span style={{ width: '100%', height: 64, borderRadius: 10, background: 'var(--surface-2)', border: '1px solid var(--rule)', opacity: 0.4 }} />
         <span style={{ width: '100%', height: 64, borderRadius: 10, background: 'var(--surface-2)', border: '1px solid var(--rule)', opacity: 0.28 }} />
       </div>
-      <span aria-label="Loading" style={{ position: 'absolute', clip: 'rect(0 0 0 0)' }} />
+      <span className="fhc-vh">Loading</span>
     </div>
   )
 }
@@ -182,26 +190,37 @@ export default function AppShell() {
     return () => cancelAnimationFrame(raf)
   }, [location.key, location.pathname, navigationType])
 
-  // Each screen names itself in the tab title, and a move to another
-  // screen inside the app is read out politely (the first screen is
-  // announced by the page load itself). Leaving the shell (sign out)
-  // gives the title back to the app.
-  const [announcement, setAnnouncement] = useState('')
-  const announcedPath = useRef<string | null>(null)
-  useEffect(() => {
-    document.title = pageTitle(location.pathname)
-    const first = announcedPath.current === null
-    const moved = announcedPath.current !== location.pathname
-    announcedPath.current = location.pathname
-    if (first || !moved) return
-    // Cleared first, so the same name twice (one job to another) is read again.
-    setAnnouncement('')
-    const timer = window.setTimeout(() => setAnnouncement(screenName(location.pathname) ?? APP_NAME), 100)
-    return () => window.clearTimeout(timer)
+  // Each screen names itself in the tab title, a move to another screen
+  // inside the app is read out politely (the first screen is announced by
+  // the page load itself), and focus goes to the new screen's heading, or
+  // on Back to the row the person came from (a11y-5). One rule for every
+  // screen: lib/screenArrival.ts. Leaving the shell (sign out) gives the
+  // title back to the app.
+  const announcement = useScreenArrival(location.pathname, navigationType === 'POP')
+
+  // A tab's first tap (states-6): while the tapped screen's code is on its
+  // way the shell shows its loading shape instead of the old screen. The
+  // route changing ends that, and the screen now open counts as loaded.
+  const pendingRoute = usePendingRoute()
+  useLayoutEffect(() => {
+    endRouteSwitch()
+    prefetchRoute(location.pathname)
   }, [location.pathname])
-  useEffect(() => () => { document.title = APP_NAME }, [])
   // The record on screen joins Search's recent records (nav-copy-13).
   useRememberRecentRecord(location.pathname)
+  // The dock's screens load in the background once the app is idle, so
+  // that wait is rare in the first place.
+  const dock = useDockItems()
+  const dockPaths = [...dock.left, ...dock.right].map((it) => it.to).join(' ')
+  useEffect(() => {
+    const warm = () => dockPaths.split(' ').forEach((to) => prefetchRoute(to))
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(warm, { timeout: 4000 })
+      return () => window.cancelIdleCallback(id)
+    }
+    const timer = window.setTimeout(warm, 1500)
+    return () => window.clearTimeout(timer)
+  }, [dockPaths])
 
   // Offline outbox: drain queued writes on app start, on regaining
   // network, and whenever the tab becomes visible. See lib/outbox.ts.
@@ -363,9 +382,13 @@ export default function AppShell() {
       >
         <div className="fh-app__main-inner">
           <AppUpdateNotice />
-          <Suspense fallback={<RouteFallback />}>
+          <Suspense fallback={<RouteFallback title={screenName(location.pathname)} />}>
             <RouteErrorBoundary resetKey={location.key}>
-              {redirectTo ? <Navigate to={redirectTo} replace /> : <Outlet />}
+              {redirectTo
+                ? <Navigate to={redirectTo} replace />
+                : pendingRoute
+                  ? <RouteFallback title={screenName(pendingRoute)} />
+                  : <Outlet />}
             </RouteErrorBoundary>
           </Suspense>
         </div>

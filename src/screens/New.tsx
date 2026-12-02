@@ -11,6 +11,7 @@ import { ChevronLeft } from 'lucide-react'
 import { IconButton, Row } from '../components/fh'
 import { newRecordRoute, type RecordKind } from '../lib/records.ts'
 import { hapticTap } from '../lib/haptics.ts'
+import { useNavAccess } from '../lib/useNavAccess.ts'
 import './new/new.css'
 
 const ROWS: { kind: RecordKind; title: string; subline: string }[] = [
@@ -25,6 +26,10 @@ export default function New() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const clientId = params.get('client')
+  // Only what this role may create: a manager has no Client row, since the
+  // client screens are not theirs (nav-copy-8).
+  const { canSee } = useNavAccess()
+  const rows = ROWS.filter((r) => canSee(newRecordRoute(r.kind)))
   const titleRef = useRef<HTMLHeadingElement>(null)
   useEffect(() => { titleRef.current?.focus({ preventScroll: true }) }, [])
 
@@ -43,13 +48,17 @@ export default function New() {
       </header>
       <p className="fhnew-lede">Any of these can start on its own.</p>
       <ul className="fhnew-rows" aria-label="What to create">
-        {ROWS.map((r) => (
+        {rows.map((r) => (
           <Row
             key={r.kind}
             as="li"
             title={r.title}
             subline={r.subline}
             to={newRecordRoute(r.kind, clientId ? { client: clientId } : undefined)}
+            // The form takes this menu's place in history, so Back from it,
+            // or from what it makes, returns to where New was opened
+            // (nav-copy-20), as Workspace's rows do.
+            replace
           />
         ))}
       </ul>

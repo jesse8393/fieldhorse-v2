@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MENU_GROUPS, SIDEBAR_MORE } from './navItems.ts'
+import { MENU_GROUPS, SIDEBAR_MORE, dockItems } from './navItems.ts'
 import { canViewRoute } from './permissions.ts'
 
 // D06: an owner with no teammates yet had no menu entry for Team, Tasks or
@@ -23,5 +23,42 @@ describe('the Team menu', () => {
     const labels = visible(MENU_GROUPS, 'crew', true)
     expect(labels).not.toContain('Tasks')
     expect(labels).not.toContain('Timesheets')
+  })
+})
+
+const labels = (side: { label: string }[]) => side.map((it) => it.label)
+const as = (role: string) => (to: string) => canViewRoute(role, to)
+
+describe('the dock', () => {
+  it('keeps the phone\'s four tabs', () => {
+    const { left, right } = dockItems({ canSee: as('owner'), engineEnabled: true })
+    expect([labels(left), labels(right)]).toEqual([['Today', 'Jobs'], ['Money', 'Inbox']])
+  })
+  // craft-wide-5: a tablet never trades Schedule for the Inbox.
+  it('holds six tabs on a tablet, Schedule beside the Inbox', () => {
+    const { left, right } = dockItems({ canSee: as('owner'), engineEnabled: true, wide: true })
+    expect([labels(left), labels(right)]).toEqual([['Today', 'Schedule', 'Jobs'], ['Money', 'Inbox', 'Customers']])
+  })
+  it('keeps both sides even when a role sees five of them', () => {
+    const { left, right } = dockItems({ canSee: as('manager'), engineEnabled: false, wide: true })
+    expect([labels(left), labels(right)]).toEqual([['Today', 'Schedule'], ['Jobs', 'Money']])
+  })
+  // nav-copy-8: crew and foremen land on Crew home, so the dock opens it.
+  it('opens Crew home for crew and foremen', () => {
+    for (const role of ['crew', 'foreman']) {
+      const { left } = dockItems({ canSee: as(role), engineEnabled: true, fieldRole: true })
+      expect(left[0].to).toBe('/crew')
+      expect(labels(left)).not.toContain('Today')
+    }
+  })
+  // craft-phone-m5: two tabs each side of the coin for crew and foremen.
+  it('keeps a field role\'s dock even', () => {
+    for (const role of ['crew', 'foreman']) {
+      for (const wide of [false, true]) {
+        const { left, right } = dockItems({ canSee: as(role), engineEnabled: true, wide, fieldRole: true })
+        expect([left.length, right.length]).toEqual([2, 2])
+        expect([...labels(left), ...labels(right)]).toEqual(expect.arrayContaining(['Crew', 'Jobs', 'Schedule', 'Forecast']))
+      }
+    }
   })
 })

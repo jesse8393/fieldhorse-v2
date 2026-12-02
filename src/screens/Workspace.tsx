@@ -9,8 +9,8 @@
 // Open it from anywhere with: window.dispatchEvent(new CustomEvent('fh:open-menu'))
 
 import { useEffect, useRef } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, LogOut } from 'lucide-react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { BookOpen, ChevronLeft, ChevronRight, FileText, LifeBuoy, LogOut, ShieldCheck, type LucideIcon } from 'lucide-react'
 import Icon from '../components/fh/Icon.tsx'
 import IconButton from '../components/fh/IconButton.tsx'
 import Monogram from '../components/fh/Monogram.tsx'
@@ -20,11 +20,30 @@ import DeleteAccountRow from '../components/DeleteAccount.tsx'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useProfile } from '../contexts/ProfileContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
-import { MENU_GROUPS, isActive } from '../lib/navItems.ts'
+import { MENU_GROUPS, SETTINGS, isActive } from '../lib/navItems.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
 import { hapticTap } from '../lib/haptics.ts'
 import { headerFullName, profileCompanyIsWorkspace } from '../lib/headerName.ts'
+import { nativeShell } from '../lib/nativeShell.ts'
 import './workspace.css'
+
+declare const __FH_BUILD_SHA__: string
+
+// Help, the policies and the version, for every role, where a phone app
+// keeps them (App Review 1.5 and 5.1.1): each opens a full page.
+const HELP: { to: string; label: string; icon: LucideIcon }[] = [
+  { to: '/support', label: 'Support', icon: LifeBuoy },
+  { to: '/learn', label: 'Quick guides', icon: BookOpen },
+  { to: '/privacy', label: 'Privacy policy', icon: ShieldCheck },
+  { to: '/terms', label: 'Terms of service', icon: FileText }
+]
+
+/** "Version 1.0.0, build 9b27f7c" in the app, "Build 9b27f7c" in a browser. */
+function versionLine() {
+  const build = typeof __FH_BUILD_SHA__ === 'string' ? __FH_BUILD_SHA__.slice(0, 7) : 'dev'
+  const app = nativeShell()
+  return app ? `Version ${app.version}, build ${build}` : `Build ${build}`
+}
 
 export default function Workspace() {
   const navigate = useNavigate()
@@ -32,14 +51,14 @@ export default function Workspace() {
   const { signOut, user } = useAuth()
   const { profile } = useProfile()
   const { memberships, orgName, isOwner } = useMembership()
-  const { canSee, hasCrew } = useNavAccess()
+  const { canSee, offers, hasCrew } = useNavAccess()
   const titleRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => { titleRef.current?.focus({ preventScroll: true }) }, [])
 
   const groups = MENU_GROUPS
     .filter((g) => !g.crewOnly || hasCrew)
-    .map((g) => ({ ...g, items: g.items.filter((it) => canSee(it.to)) }))
+    .map((g) => ({ ...g, items: g.items.filter(offers) }))
     .filter((g) => g.items.length > 0)
 
   const company = headerFullName(orgName, profile?.company_name, profile?.full_name)
@@ -81,49 +100,81 @@ export default function Workspace() {
         </div>
       </div>
 
-      <nav className="fhws-body" aria-label="Workspace">
-        {groups.map((g) => (
-          <section key={g.label} className="fhws-group" aria-labelledby={`fhws-${g.label}`}>
-            <h2 className="fhws-group__title" id={`fhws-${g.label}`}>{g.label}</h2>
-            <ul className="fhws-list">
-              {g.items.map((it) => {
-                const active = isActive(it, pathname)
-                return (
-                  <li key={it.to}>
-                    <button
-                      type="button"
-                      className={`fhws-row${active ? ' is-active' : ''}`}
-                      aria-current={active ? 'page' : undefined}
-                      onClick={() => { hapticTap(); go(it.to) }}
-                    >
-                      <Icon icon={it.icon} size={22} className="fhws-row__icon" />
-                      <span className="fhws-row__label">{it.label}</span>
-                      <Icon icon={ChevronRight} size={18} className="fhws-row__chevron" />
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        ))}
-
-        <section className="fhws-group fhws-group--settings">
-          <ThemeModeControl />
-          {memberships.length > 1 && (
-            <div className="fhws-switcher">
-              <OrgSwitcher />
+      {/* One column on a phone; on a desktop the groups sit side by side
+          with the account column beside them (craft-wide-8). */}
+      <div className="fhws-cols">
+        <nav className="fhws-body" aria-label="Workspace">
+          {canSee(SETTINGS.to) && (
+            <div className="fhws-account">
+              <button type="button" className="fhws-row" onClick={() => { hapticTap(); go(SETTINGS.to) }}>
+                <Icon icon={SETTINGS.icon} size={22} className="fhws-row__icon" />
+                <span className="fhws-row__label">{SETTINGS.label}</span>
+                <Icon icon={ChevronRight} size={18} className="fhws-row__chevron" />
+              </button>
             </div>
           )}
-        </section>
-      </nav>
+          {groups.map((g) => (
+            <section key={g.label} className="fhws-group" aria-labelledby={`fhws-${g.label}`}>
+              <h2 className="fhws-group__title" id={`fhws-${g.label}`}>{g.label}</h2>
+              <ul className="fhws-list">
+                {g.items.map((it) => {
+                  const active = isActive(it, pathname)
+                  return (
+                    <li key={it.to}>
+                      <button
+                        type="button"
+                        className={`fhws-row${active ? ' is-active' : ''}`}
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => { hapticTap(); go(it.to) }}
+                      >
+                        <Icon icon={it.icon} size={22} className="fhws-row__icon" />
+                        <span className="fhws-row__label">{it.label}</span>
+                        <Icon icon={ChevronRight} size={18} className="fhws-row__chevron" />
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          ))}
+        </nav>
 
-      <footer className="fhws-foot">
-        <button type="button" className="fhws-signout" onClick={handleSignOut}>
-          <Icon icon={LogOut} size={22} />
-          Sign out
-        </button>
-        <DeleteAccountRow onDone={handleSignOut} />
-      </footer>
+        <div className="fhws-side">
+          <section className="fhws-group fhws-group--settings">
+            <ThemeModeControl />
+            {memberships.length > 1 && (
+              <div className="fhws-switcher">
+                <OrgSwitcher />
+              </div>
+            )}
+          </section>
+
+          <section className="fhws-group fhws-help" aria-labelledby="fhws-help">
+            <h2 className="fhws-group__title" id="fhws-help">Help</h2>
+            <ul className="fhws-list">
+              {HELP.map((it) => (
+                <li key={it.to}>
+                  {/* Takes this screen's place in history, as the rows above do. */}
+                  <Link to={it.to} replace className="fhws-row" onClick={() => hapticTap()}>
+                    <Icon icon={it.icon} size={22} className="fhws-row__icon" />
+                    <span className="fhws-row__label">{it.label}</span>
+                    <Icon icon={ChevronRight} size={18} className="fhws-row__chevron" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <p className="fhws-version">{versionLine()}</p>
+          </section>
+
+          <footer className="fhws-foot">
+            <button type="button" className="fhws-signout" onClick={handleSignOut}>
+              <Icon icon={LogOut} size={22} />
+              Sign out
+            </button>
+            <DeleteAccountRow onDone={handleSignOut} />
+          </footer>
+        </div>
+      </div>
     </div>
   )
 }

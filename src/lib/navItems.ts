@@ -22,6 +22,7 @@ import {
   UsersRound,
   type LucideIcon
 } from 'lucide-react'
+import { canSeeFinancials } from './permissions.ts'
 
 // Every navigation entry in the redesigned shell (spec section 8), in
 // one place so the dock, the workspace menu and the desktop sidebar
@@ -33,6 +34,12 @@ export type NavItem = {
   icon: LucideIcon
   /** Lights the entry on routes other than its own. */
   match?: (pathname: string) => boolean
+  /**
+   * What a role also needs to be offered this entry in a menu. The screen
+   * itself stays open to the route rule; the menu just does not send a role
+   * to what is not theirs (nav-copy-8).
+   */
+  offeredTo?: (role: string | null | undefined) => boolean
 }
 
 const under = (base: string) => (p: string) => p === base || p.startsWith(`${base}/`)
@@ -71,16 +78,19 @@ export function dockRight(engineEnabled: boolean | undefined): NavItem[] {
 }
 
 const ESTIMATES: NavItem = { to: '/bid', label: 'Estimates', icon: Calculator, match: under('/bid') }
-const FORECAST: NavItem = { to: '/pour-window', label: 'Forecast', icon: CloudSun, match: under('/pour-window') }
+export const FORECAST: NavItem = { to: '/pour-window', label: 'Forecast', icon: CloudSun, match: under('/pour-window') }
 const FIELD_REPORTS: NavItem = { to: '/notes', label: 'Field reports', icon: FileText, match: under('/notes') }
-const CREW_HOME: NavItem = { to: '/crew', label: 'Crew home', icon: PlayCircle, match: under('/crew') }
+// Labelled as the screen is headed and titled, Crew (nav-copy-15).
+export const CREW_HOME: NavItem = { to: '/crew', label: 'Crew', icon: PlayCircle, match: under('/crew') }
 const TASKS: NavItem = { to: '/tasks', label: 'Tasks', icon: ClipboardCheck, match: under('/tasks') }
 const TIMESHEETS: NavItem = { to: '/timesheets', label: 'Timesheets', icon: Clock, match: under('/timesheets') }
 const TEAM: NavItem = { to: '/team', label: 'Team', icon: UsersRound, match: under('/team') }
 const SUBS: NavItem = { to: '/subs', label: 'Subs', icon: Hammer, match: under('/subs') }
 const PARTNERS: NavItem = { to: '/partners', label: 'Partners', icon: Handshake, match: under('/partners') }
 const SUB_PORTAL: NavItem = { to: '/sub-portal', label: 'Sub portal', icon: Briefcase, match: under('/sub-portal') }
-const ACTIVITY: NavItem = { to: '/activity', label: 'Activity', icon: Activity, match: under('/activity') }
+// Every payment, draw, stage change and change order: money, so the menu
+// offers it to the roles that see the money.
+const ACTIVITY: NavItem = { to: '/activity', label: 'Activity', icon: Activity, match: under('/activity'), offeredTo: canSeeFinancials }
 const COMPOSE: NavItem = { to: '/compose', label: 'Compose', icon: MessageSquare, match: under('/compose') }
 const IMPORT: NavItem = { to: '/import', label: 'Import', icon: Upload, match: under('/import') }
 
@@ -89,13 +99,34 @@ export type NavGroup = { label: string; items: NavItem[]; crewOnly?: boolean }
 /**
  * The phone workspace menu (spec 8.2). The Team group shows whatever the
  * member count: an owner with no teammates yet needs Team to invite the
- * first one (D06). Each item still follows its own role rule.
+ * first one (D06). Each item still follows its own role rule. Settings is
+ * not in a group: it sits right under the company, in view without a
+ * scroll on a phone (nav-copy-3).
  */
 export const MENU_GROUPS: NavGroup[] = [
   { label: 'Work', items: [SCHEDULE, ESTIMATES, FORECAST, CUSTOMERS, FIELD_REPORTS, REPORTS] },
   { label: 'Team', items: [CREW_HOME, TASKS, TIMESHEETS, TEAM] },
-  { label: 'Office', items: [SUBS, PARTNERS, SUB_PORTAL, ACTIVITY, COMPOSE, IMPORT, SETTINGS] }
+  { label: 'Office', items: [SUBS, PARTNERS, SUB_PORTAL, ACTIVITY, COMPOSE, IMPORT] }
 ]
+
+/** Every screen a More (Workspace) row opens: Settings, then the groups. */
+export const MENU_ITEMS: NavItem[] = [SETTINGS, ...MENU_GROUPS.flatMap((g) => g.items)]
+
+/**
+ * Whether the screen at this path lives under More (Workspace): Workspace
+ * itself, or a screen one of its rows opens that the bar or dock on show
+ * does not carry. The bar's own tab lights instead when it carries one
+ * (nav-copy-3, nav-copy-14).
+ */
+export function underMenu(pathname: string, shown: NavItem[]): boolean {
+  return pathname === '/workspace' || menuItemFor(pathname, shown) !== null
+}
+
+/** The More row whose screen is open, or null (see underMenu). */
+export function menuItemFor(pathname: string, shown: NavItem[]): NavItem | null {
+  if (shown.some((it) => isActive(it, pathname))) return null
+  return MENU_ITEMS.find((it) => isActive(it, pathname)) ?? null
+}
 
 /** The desktop sidebar's main list (spec 8.3). */
 export const SIDEBAR_PRIMARY: NavItem[] = [TODAY, SCHEDULE, JOBS, MONEY, CUSTOMERS, REPORTS]
@@ -104,6 +135,43 @@ export const SIDEBAR_PRIMARY: NavItem[] = [TODAY, SCHEDULE, JOBS, MONEY, CUSTOME
 export function sidebarPrimary(engineEnabled: boolean | undefined): NavItem[] {
   if (engineEnabled !== true) return SIDEBAR_PRIMARY
   return [TODAY, SCHEDULE, JOBS, MONEY, INBOX, CUSTOMERS, REPORTS]
+}
+
+/**
+ * From this width the dock holds six tabs, three each side of the coin: a
+ * tablet has the room, so the Inbox never costs Schedule a slot there
+ * (craft-wide-5). Below it the phone's four tabs stay as decided (D2, D9).
+ */
+export const DOCK_WIDE_QUERY = '(min-width: 600px)'
+
+/**
+ * The dock's tabs either side of the Capture coin, after the role filter.
+ * A phone keeps Today and Jobs, then Money and the fifth slot. A wider dock
+ * shows the desktop's main list in its order, as much as six tabs hold
+ * (four when a role sees five), split evenly around the coin.
+ */
+export function dockItems({ canSee, engineEnabled, wide = false, fieldRole = false }: {
+  canSee: (to: string) => boolean
+  engineEnabled: boolean | undefined
+  wide?: boolean
+  /** Crew and foremen land on Crew home, so their first tab is it (nav-copy-8). */
+  fieldRole?: boolean
+}): { left: NavItem[]; right: NavItem[] } {
+  const inbox = engineEnabled === true && canSee(INBOX.to)
+  // A role that cannot open Money gets Forecast in its slot, so the coin
+  // keeps two tabs on each side (craft-phone-m5).
+  const slot = (it: NavItem) => (fieldRole && it === TODAY ? CREW_HOME : it === MONEY && !canSee(MONEY.to) ? FORECAST : it)
+  if (!wide) {
+    return {
+      left: DOCK_LEFT.map(slot).filter((it) => canSee(it.to)),
+      right: dockRight(inbox).map(slot).filter((it) => canSee(it.to))
+    }
+  }
+  let tabs = sidebarPrimary(inbox).map(slot).filter((it) => canSee(it.to)).slice(0, 6)
+  // An even count, so both sides of the coin carry as many tabs.
+  if (tabs.length === 5) tabs = tabs.slice(0, 4)
+  const half = Math.ceil(tabs.length / 2)
+  return { left: tabs.slice(0, half), right: tabs.slice(half) }
 }
 
 /** The sidebar's collapsible Team and office group. */
