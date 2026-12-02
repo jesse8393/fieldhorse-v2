@@ -31,10 +31,11 @@ import { useMembership } from '../contexts/MembershipContext.tsx'
 import { supabase } from '../lib/supabase.ts'
 import {
   getActivePunch, listMyRecentPunches, workedMinutes, fetchMyDefaultRate, publishActivePunch, ALREADY_CLOCKED_OUT,
+  rememberedActive,
   type TimePunch,
 } from '../lib/timePunches.ts'
-import { clockIn, clockOut, noSignal, queuedIds, queuedPunchWrites, reopenPunch, withQueuedPunches } from '../lib/punchQueue.ts'
-import { subscribeOutbox } from '../lib/outbox.ts'
+import { clockIn, clockOut, noSignal, queuedClockIns, queuedIds, queuedPunchWrites, reopenPunch, withQueuedPunches } from '../lib/punchQueue.ts'
+import { isNetworkError, subscribeOutbox } from '../lib/outbox.ts'
 import { toastSuccess, toastError } from '../lib/toast.ts'
 import { plainError } from '../lib/serviceErrors.ts'
 import { recalcCost } from '../lib/stages.ts'
@@ -110,6 +111,15 @@ export default function Crew() {
   // a new load does not clear it, so Try again checks the clock again
   // instead of showing an older "Not clocked in" with Clock in on.
   const [punchStale, setPunchStale] = useState(false)
+  // The latest read of the active punch failed for lack of signal, not
+  // because the server said no (states-4).
+  const [deadZone, setDeadZone] = useState(false)
+  // Said on the card when a clock in kept on this phone was not added once
+  // it was sent, with what the server has instead.
+  const [notice, setNotice] = useState<string | null>(null)
+  // Clock ins kept on this phone, to tell once they have gone from the
+  // queue whether they landed.
+  const keptIns = useRef<Set<string>>(new Set())
   const [punching, setPunching] = useState(false)
   // Punches with a clock in or out still waiting on this phone (states-4).
   const [queued, setQueued] = useState<ReadonlySet<string>>(() => new Set())
@@ -178,10 +188,15 @@ export default function Crew() {
     focusNext.current = null
   }, [undoable, activePunch, punching])
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<{ active: TimePunch | null; recent: TimePunch[] } | undefined> => {
     if (!user) return
     const seq = ++loadSeq.current
-    setFailed(false)
+    // With no signal at all the reads could only fail, after a wait: they
+    // are not sent, and the card says at once that the clock could not be
+    // checked (Try again included), with no checking state in between.
+    const offline = noSignal()
+    const unreachable = () => Promise.reject(new TypeError('Failed to fetch'))
+    if (!offline) setFailed(false)
     // Today window (local midnight to local midnight + 1 day, ISO)
     const start = new Date()
     start.setHours(0, 0, 0, 0)
@@ -193,9 +208,9 @@ export default function Crew() {
     // never read as "Not clocked in" with Clock in on. Each read settles
     // on its own, so one that fails does not take the others with it.
     const [active, recent, sched, todos, waiting] = await Promise.allSettled([
-      getActivePunch(user.id, { throwOnError: true }),
-      listMyRecentPunches(user.id, 10, { throwOnError: true }),
-      supabase
+      offline ? unreachable() : getActivePunch(user.id, { throwOnError: true }),
+      offline ? unreachable() : listMyRecentPunches(user.id, 10, { throwOnError: true }),
+      offline ? unreachable() : supabase
         .from('fh_schedule')
         // The job comes with each visit, for its customer and address.
         .select(CREW_SCHEDULE_COLUMNS)
@@ -203,7 +218,7 @@ export default function Crew() {
         .gte('start_at', start.toISOString())
         .lt('start_at', end.toISOString())
         .order('start_at', { ascending: true }),
-      supabase
+      offline ? unreachable() : supabase
         .from('fh_job_todos')
         .select('id, text, job_id, due_at, done, completed_at')
         // Show tasks assigned to me, OR, if no assigned_to is set :
@@ -219,6 +234,8 @@ export default function Crew() {
     ])
     // A newer load (or a clock in or out) has taken over.
     if (seq !== loadSeq.current) return
+    if (waiting.status === 'fulfilled') for (const id of queuedClockIns(waiting.value)) keptIns.current.add(id)
+    setDeadZone(active.status === 'rejected' && isNetworkError(active.reason))
     if (active.status === 'fulfilled') {
       const entries = waiting.status === 'fulfilled' ? waiting.value : []
       const known = recent.status === 'fulfilled' ? recent.value : []
@@ -256,6 +273,9 @@ export default function Crew() {
     } else {
       setFailed(true)
     }
+    return active.status === 'fulfilled'
+      ? { active: active.value, recent: recent.status === 'fulfilled' ? recent.value : [] }
+      : undefined
   }, [user, orgId])
 
   // The clock reads again whenever the session is published again (a token
@@ -272,16 +292,28 @@ export default function Crew() {
     return subscribeOutbox((count) => {
       const sent = last >= 0 && count < last
       last = count
-      void queuedPunchWrites(user.id).then((entries) => {
+      void queuedPunchWrites(user.id).then(async (entries) => {
         const ids = queuedIds(entries)
         setQueued(ids)
+        const stillKept = queuedClockIns(entries)
+        const gone = [...keptIns.current].filter((id) => !stillKept.has(id))
+        keptIns.current = stillKept
         if (!sent) return
         for (const [punchId, contactId] of recalcAfterSync.current) {
           if (ids.has(punchId)) continue
           recalcAfterSync.current.delete(punchId)
           recalcCost(contactId, user.id).catch(() => {})
         }
-        void load()
+        const read = await load()
+        // A clock in that left the queue but is not on the server was
+        // refused, most often because a shift was already running (one
+        // open shift per person). Say so with what the server has.
+        if (!read || gone.length === 0) return
+        const landed = new Set([read.active?.id, ...read.recent.map((p) => p.id)])
+        if (gone.every((id) => landed.has(id))) return
+        setNotice(read.active
+          ? `A shift was already running since ${fmtTime(read.active.punch_in_at)}, so the clock in kept on this phone was not added.`
+          : 'The clock in kept on this phone was not added. Clock in again if you are working.')
       })
     })
   }, [user, load])
@@ -294,6 +326,11 @@ export default function Crew() {
   // and either the first reads are out or the last read of the clock failed
   // and Try again is reading it again.
   const checking = !failed && !activePunch && (!listsLoaded || punchStale)
+  // The clock could not be checked for lack of signal, and the phone knows
+  // of no running shift (none kept here, none remembered from the last read
+  // that worked): Clock in still works, kept on this phone with the time of
+  // the tap. The card never says "Not clocked in" here (states-4).
+  const canKeepClockIn = failed && deadZone && !activePunch && !rememberedActive()
   // Try again reads everything again; focus waits on the clock card.
   const retry = () => {
     keepFocusOnRetry(clockCardRef.current)
@@ -320,7 +357,9 @@ export default function Crew() {
 
   async function doClockIn() {
     // Only once the clock has been checked, and only when that worked.
-    if (!user || punching || settlingRef.current || !listsLoaded || !punchKnown || failed || punchStale) return
+    const checked = listsLoaded && punchKnown && !failed && !punchStale
+    if (!user || punching || settlingRef.current || !(checked || canKeepClockIn)) return
+    setNotice(null)
     setPunching(true)
     try {
       // With no signal the punch is kept on this phone with the time of the
@@ -332,7 +371,10 @@ export default function Crew() {
       setLastOut(null)
       setUndoable(false)
       settle()
-      if (kept) setQueued((ids) => new Set(ids).add(p.id))
+      if (kept) {
+        setQueued((ids) => new Set(ids).add(p.id))
+        keptIns.current.add(p.id)
+      }
       toastSuccess('Clocked in')
     } catch (e: any) {
       const msg = String(e?.message || '')
@@ -352,6 +394,7 @@ export default function Crew() {
     if (!user || punching || settlingRef.current || !activePunch) return
     // Read before the button is turned off for the write, which drops focus.
     const hadFocus = document.activeElement === clockOutRef.current
+    setNotice(null)
     setPunching(true)
     try {
       // Snapshot the member's current rate onto the punch (allowed
@@ -399,6 +442,7 @@ export default function Crew() {
   async function doUndo() {
     if (!user || punching || settlingRef.current || !lastOut) return
     const hadFocus = document.activeElement === undoRef.current
+    setNotice(null)
     setPunching(true)
     try {
       const { punch: back, queued: kept } = await reopenPunch(lastOut)
@@ -469,6 +513,8 @@ export default function Crew() {
   const savedHere = (punch: TimePunch) => queued.has(punch.id) ? (
     <p role="status" className="fh-crew-saved">Saved on this phone. It will send when the signal is back.</p>
   ) : null
+  // A clock in kept on this phone that was not added once it was sent.
+  const noticeLine = notice ? <p role="alert" className="fh-crew-saved">{notice}</p> : null
   const shiftLines = (punch: TimePunch) => (
     <>
       <p style={{ fontSize: 16, fontWeight: 700, color: 'var(--v3-text)', margin: '8px 0 4px' }}>
@@ -551,6 +597,7 @@ export default function Crew() {
                   actionLabel="Try again"
                   onRetry={retry}
                 />
+                {noticeLine}
                 {activePunch ? (
                   <>
                     <div className="fh-build-eyebrow" style={{ marginTop: 12 }}>On the clock</div>
@@ -558,9 +605,18 @@ export default function Crew() {
                     <div style={{ marginTop: 12 }}>{clockOutButton}</div>
                   </>
                 ) : (
-                  <div style={{ marginTop: 12 }}>
-                    <button type="button" className="fh-build-primary-btn fh-crew-clock-btn" disabled>
-                      <PlayCircle size={13} /> Clock in
+                  <div className="fh-crew-clock-row">
+                    {canKeepClockIn && (
+                      <p className="fh-crew-saved">You can still clock in. It is kept on this phone until the signal is back.</p>
+                    )}
+                    <button
+                      type="button"
+                      className="fh-build-primary-btn fh-crew-clock-btn"
+                      onClick={doClockIn}
+                      disabled={!canKeepClockIn || punching}
+                      aria-disabled={settling || undefined}
+                    >
+                      <PlayCircle size={13} /> {punching ? 'Clocking in…' : 'Clock in'}
                     </button>
                   </div>
                 )}
@@ -585,6 +641,7 @@ export default function Crew() {
                 <div className="fh-build-eyebrow">
                   {activePunch ? 'On the clock' : 'Not clocked in'}
                 </div>
+                {noticeLine}
                 {activePunch ? shiftLines(activePunch) : lastOut?.punch_out_at ? (
                   <>
                     <p style={{ fontSize: 16, fontWeight: 700, color: 'var(--v3-text)', margin: '8px 0 4px' }}>

@@ -5189,6 +5189,9 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   line-height: 20px;
   font-weight: 500;
 }
+.fh-crew-workspace .fh-crew-clock-row > .fh-crew-saved {
+  margin: 0;
+}
 .fh-crew-workspace .fh-crew-day {
   display: grid;
   min-width: 0;

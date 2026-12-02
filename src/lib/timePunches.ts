@@ -45,6 +45,12 @@ export function rememberActive(id: string | null) {
   } catch {}
 }
 
+/** The running shift this phone last knew of, or null when it knew of none. */
+export function rememberedActive(): string | null {
+  if (typeof window === 'undefined') return null
+  try { return window.localStorage.getItem(ACTIVE_CACHE_KEY) } catch { return null }
+}
+
 // ── The running shift, for the screens that show it (flows-ops-m6) ──
 //
 // Every read of the signed in person's active punch, and every clock in
@@ -123,7 +129,8 @@ export async function getActivePunch(userId: string, options: PunchReadOptions =
     console.warn('[timePunches] active fetch error', error)
     return null
   }
-  if (data) rememberActive(data.id)
+  // What the server says is what the phone remembers, a shift or none.
+  rememberActive(data ? data.id : null)
   publishActivePunch(userId, (data as TimePunch | null) ?? null)
   return (data as TimePunch | null) ?? null
 }

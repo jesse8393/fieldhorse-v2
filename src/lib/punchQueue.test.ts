@@ -7,7 +7,7 @@ import type { TimePunch } from './timePunches.ts'
 
 vi.mock('./supabase.ts', () => ({ getActiveOrgId: () => 'org-1', supabase: {} }))
 
-const { localPunch, queuedIds, withQueuedPunches } = await import('./punchQueue.ts')
+const { localPunch, queuedClockIns, queuedIds, withQueuedPunches } = await import('./punchQueue.ts')
 
 const SERVER_OPEN = localPunch({ id: 'p-server', user_id: 'u1', punch_in_at: '2026-12-01T12:55:00Z' }) as TimePunch
 const SERVER_CLOSED = { ...SERVER_OPEN, id: 'p-closed', punch_out_at: '2026-12-01T21:00:00Z', hourly_rate: 28 } as TimePunch
@@ -54,5 +54,25 @@ describe('withQueuedPunches', () => {
     const queuedOut = entry({ kind: 'update', match: { id: 'p-server' }, patch: { punch_out_at: '2026-12-01T21:30:00Z' } })
     const otherTable = entry({ kind: 'insert', table: 'fh_notes', row: { id: 'n-1' } })
     expect([...queuedIds([queuedIn, queuedOut, otherTable])].sort()).toEqual(['p-phone', 'p-server'])
+  })
+})
+
+describe('queuedClockIns', () => {
+  it('names only the clock ins still waiting, not the clock outs', () => {
+    const queuedIn = entry({ kind: 'insert', row: { id: 'p-phone', user_id: 'u1', punch_in_at: '2026-12-01T12:58:00Z' } })
+    const queuedOut = entry({ kind: 'update', match: { id: 'p-server' }, patch: { punch_out_at: '2026-12-01T21:30:00Z' } })
+    const note = entry({ kind: 'insert', table: 'fh_notes', row: { id: 'n-1' } })
+    expect([...queuedClockIns([queuedIn, queuedOut, note])]).toEqual(['p-phone'])
+  })
+})
+
+describe('a clock in or out the server would not take', () => {
+  it('is not worded as something to enter again', async () => {
+    const { describeDropped } = await import('./outbox.ts')
+    const refused = entry({ kind: 'insert', row: { id: 'p-phone', user_id: 'u1', punch_in_at: '2026-12-01T12:58:00Z' } })
+    const { title, description } = describeDropped([refused])
+    expect(title).toBe("A clock in or out didn't sync")
+    expect(description).toBe('Your clock shows the shift the server has. Open Crew to check it.')
+    expect(`${title} ${description}`).not.toMatch(/enter/i)
   })
 })

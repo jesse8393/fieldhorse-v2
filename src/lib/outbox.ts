@@ -574,6 +574,15 @@ function itemLabel(e: OutboxEntry): [string, string] {
 
 /** Error toast copy for entries the server rejected for good. */
 export function describeDropped(dropped: OutboxEntry[]): { title: string; description: string } {
+  // A clock in or out the server would not take, most often because a
+  // shift was already running: retyping it would not help, and the crew
+  // home reads the clock again and says what the server has.
+  if (dropped.length > 0 && dropped.every((e) => e.table === 'fh_time_punches')) {
+    return {
+      title: dropped.length === 1 ? "A clock in or out didn't sync" : `${dropped.length} clock ins or outs didn't sync`,
+      description: 'Your clock shows the shift the server has. Open Crew to check it.',
+    }
+  }
   const counts = new Map<string, { n: number; many: string }>()
   for (const e of dropped) {
     const [one, many] = itemLabel(e)

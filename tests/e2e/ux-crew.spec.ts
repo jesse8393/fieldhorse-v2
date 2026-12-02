@@ -899,6 +899,10 @@ async function livePunches(context: BrowserContext, start: PunchRow[] = []) {
         state.writes.push({ method, query: url.search, body: raw })
         const row = punchRow({ id: `tp-new-${state.rows.length + 1}`, ...raw })
         if (state.rows.some((r) => r.id === row.id)) continue
+        // One open shift per person (the one_active_per_user index).
+        if (row.punch_out_at == null && state.rows.some((r) => r.user_id === row.user_id && r.punch_out_at == null)) {
+          return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: '23505', message: 'duplicate key value violates unique constraint "one_active_per_user"' }) })
+        }
         state.rows.push(row)
         added.push(row)
       }
@@ -1019,6 +1023,91 @@ test('states-4: a clock in kept on the phone is still on the card when the app o
   await expect(card).toContainText('Since 6:58 am')
   await expect(card.getByText(saved)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Clock out', exact: true })).toBeEnabled()
+})
+
+// Review of states-4: opened fresh in a dead zone with nothing kept on the
+// phone, the card said it could not check the clock and Clock in stayed
+// off, so a crew member at a site with no coverage could not start work.
+test.describe('states-4: Clock in when the app opens with no signal', () => {
+  const saved = 'Saved on this phone. It will send when the signal is back.'
+
+  test('Clock in works at once, and Try again answers at once', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'the phone layout')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await crewSignIn(context, page, crewDay(6, 58))
+    const punches = await livePunches(context)
+    const net = await signal(context)
+    await gotoCrew(page)
+    const card = page.getByRole('group', { name: 'Your clock' })
+
+    // The app is opened again where nothing gets through.
+    net.weak(true)
+    await page.reload()
+    await expect(card).toContainText("We couldn't check your clock.", { timeout: 20_000 })
+    await expect(card).not.toContainText('Not clocked in')
+    const clockIn = page.getByRole('button', { name: 'Clock in', exact: true })
+    await expect(clockIn).toBeEnabled()
+
+    // The phone knows it has no signal: Try again says so at once.
+    await net.set(false)
+    let asked = Date.now()
+    await card.getByRole('button', { name: 'Try again' }).click()
+    await expect(card).toContainText("We couldn't check your clock.", { timeout: 1000 })
+    expect(Date.now() - asked, 'Try again answered').toBeLessThan(1500)
+    await expect(clockIn).toBeEnabled({ timeout: 1000 })
+
+    asked = Date.now()
+    await clockIn.click()
+    await expect(card.getByRole('status')).toHaveText(saved, { timeout: 1000 })
+    expect(Date.now() - asked, 'answered within a second').toBeLessThan(1500)
+    await expect(card).toContainText('Since 6:58 am')
+    await expect(page.getByRole('button', { name: 'Clock out', exact: true })).toBeEnabled()
+
+    await net.set(true)
+    await expect.poll(() => punches.writes.length, { timeout: 15_000 }).toBe(1)
+    expect(punches.writes[0].body.punch_in_at).toBe(crewDay(6, 58))
+    await expect(card.getByText(saved)).toHaveCount(0)
+    await expect(card).toContainText('On the clock')
+  })
+
+  test('a shift the phone remembers keeps Clock in off', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'the phone layout')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await crewSignIn(context, page, crewDay(9))
+    await livePunches(context, [punchRow({ id: 'tp-open', contact_id: 'c-avery', punch_in_at: crewDay(6, 55) })])
+    const net = await signal(context)
+    await gotoCrew(page)
+    const card = page.getByRole('group', { name: 'Your clock' })
+    await expect(card).toContainText('On the clock')
+    net.weak(true)
+    await page.reload()
+    await expect(card).toContainText("We couldn't check your clock.", { timeout: 20_000 })
+    await expect(page.getByRole('button', { name: 'Clock in', exact: true })).toBeDisabled()
+  })
+
+  test('a shift already running on the server is said plainly when the clock in sends', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'the phone layout')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await crewSignIn(context, page, crewDay(6, 58))
+    const punches = await livePunches(context)
+    const net = await signal(context)
+    await gotoCrew(page)
+    const card = page.getByRole('group', { name: 'Your clock' })
+    net.weak(true)
+    await page.reload()
+    await expect(card).toContainText("We couldn't check your clock.", { timeout: 20_000 })
+    await net.set(false)
+    await page.getByRole('button', { name: 'Clock in', exact: true }).click()
+    await expect(card.getByRole('status')).toHaveText(saved)
+    // Meanwhile the same person clocked in on another phone.
+    punches.rows.push(punchRow({ id: 'tp-other', contact_id: 'c-avery', punch_in_at: crewDay(6, 40) }))
+
+    await net.set(true)
+    await expect(card).toContainText('A shift was already running since 6:40 am, so the clock in kept on this phone was not added.', { timeout: 15_000 })
+    await expect(card).toContainText('Since 6:40 am')
+    await expect(page.getByText(/enter it again/i)).toHaveCount(0)
+    expect(punches.rows.filter((r) => r.punch_out_at === null).map((r) => r.id)).toEqual(['tp-other'])
+  })
 })
 
 // flows-ops-16: one tap on a small Clock out ended the shift with no way

@@ -96,6 +96,13 @@ export function withQueuedPunches(active: TimePunch | null, known: TimePunch[], 
 
 export type ClockResult = { punch: TimePunch; queued: boolean }
 
+/** The ids of this person's clock ins still waiting on the phone. */
+export function queuedClockIns(entries: OutboxEntry[]): Set<string> {
+  const ids = new Set<string>()
+  for (const e of entries) if (e.table === TABLE && e.kind === 'insert' && e.row?.id) ids.add(String(e.row.id))
+  return ids
+}
+
 /**
  * Clock in, or keep the clock in on the phone when there is no signal.
  * The punch carries the time of the tap either way.
