@@ -28,6 +28,7 @@ const GENERIC_GREETING = 'Thanks for calling. We are with another customer right
 const GENERIC_CLOSING = 'Thank you. We will call you back shortly.'
 
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString()
+const REC = 'https://api.twilio.test/2010/Accounts/AC1/Recordings/RE7'
 // fh_known_party as production answers it when only 629 is an owner phone.
 const ownerOnly = (args: { p_phone: string }) => (args.p_phone === OWNER ? 'owner' : null)
 
@@ -431,10 +432,12 @@ describe('calls nobody can text back', () => {
     ['the owner alert failing', () => { throw new Error('boom') }],
   ])('a no reply voicemail falls back to an in app notice on %s', async (_label, alert) => {
     const { state, post } = voice({ tables: settings(), rpc: { fh_owner_alert: alert } })
-    await post('transcription', { TranscriptionStatus: 'failed', TranscriptionText: '' }, undefined, '&number_id=num-1&caller=blocked')
-    expect(rpcCalls(state, 'fh_owner_alert').map((c) => c.p_text)).toEqual(['Voicemail from a blocked number\nLeft a voicemail that could not be transcribed.'])
+    // The transcription callback carries RecordingUrl (twilio.com/docs/voice/twiml/record), so a failed transcript still leaves the recording.
+    await post('transcription', { TranscriptionStatus: 'failed', TranscriptionText: '', RecordingUrl: REC }, undefined, '&number_id=num-1&caller=blocked')
+    const body = `Left a voicemail that could not be transcribed.\nListen: ${REC}.mp3`
+    expect(rpcCalls(state, 'fh_owner_alert').map((c) => c.p_text)).toEqual([`Voicemail from a blocked number\n${body}`])
     expect(rpcCalls(state, 'fh_notify_org')).toEqual([{
-      p_org_id: ORG, p_kind: 'voicemail', p_title: 'Voicemail from a blocked number', p_body: 'Left a voicemail that could not be transcribed.', p_link: null, p_to: 'owners',
+      p_org_id: ORG, p_kind: 'voicemail', p_title: 'Voicemail from a blocked number', p_body: body, p_link: null, p_to: 'owners',
     }])
   })
 
@@ -447,20 +450,49 @@ describe('calls nobody can text back', () => {
     ['restricted spelled on the keypad', '+17378742833'],
     ['unavailable spelled on the keypad', '+86282452253'],
     ['unknown', 'unknown'],
-  ])('a blocked caller (%s) gets the greeting and voicemail, and the owner gets the transcript', async (_label, from) => {
+  ])('a blocked caller (%s) rings 629 first, then hears the generic lines, and the owner gets the transcript and recording', async (_label, from) => {
     const { state, post } = voice({ tables: settings() })
     const params: Record<string, string> = { CallSid: 'CA-blocked', To: OFFICE }
     if (from !== undefined) params.From = from
     const twiml = await (await post('inbound', params)).text()
-    expect(said(twiml)).toEqual([GREETING])
-    expect(twiml).not.toContain('<Dial')
-    expect(twiml).toContain(noReply('blocked'))
-    expect(twiml).toContain(transcribed('blocked'))
+    // Rung like any caller; the dial result carries who it is instead of a message.
+    expect(twiml).toContain(`<Dial timeout="20" callerId="${OFFICE}" action="/functions/v1/twilio-voice?action=dial_result&amp;number_id=num-1&amp;caller=blocked">`)
+    expect(twiml).toContain(`>${OWNER}</Number></Dial>`)
+    expect(twiml).not.toContain('<Record ')
+    expect(said(twiml)).toEqual([])
     nothingStored(state)
     expect(rpcCalls(state, 'fh_known_party')).toEqual([])
-    await post('transcription', { TranscriptionStatus: 'completed', TranscriptionText: 'Call me about the roof.' }, undefined, '&number_id=num-1&caller=blocked')
+    // 629 does not pick up: the generic greeting, which asks for a name and number and promises no text.
+    const vm = await (await post('dial_result', { DialCallStatus: 'no-answer', DialCallDuration: '0' }, undefined, '&number_id=num-1&caller=blocked')).text()
+    expect(said(vm)).toEqual([GENERIC_GREETING])
+    expect(vm).toContain(noReply('blocked'))
+    expect(vm).toContain(transcribed('blocked'))
+    const done = await (await post('recording_done', { RecordingUrl: REC, RecordingDuration: '7' }, undefined, '&number_id=num-1&caller=blocked')).text()
+    expect(said(done)).toEqual([GENERIC_CLOSING])
+    expect(done).toContain('<Hangup/>')
+    await post('transcription', { TranscriptionStatus: 'completed', TranscriptionText: 'Call me about the roof.', RecordingUrl: REC }, undefined, '&number_id=num-1&caller=blocked')
     expect(rpcCalls(state, 'fh_owner_alert').map((c) => [c.p_client_id, c.p_kind, c.p_text, c.p_link]))
-      .toEqual([[null, 'voicemail', 'Voicemail from a blocked number\nCall me about the roof.', null]])
+      .toEqual([[null, 'voicemail', `Voicemail from a blocked number\nCall me about the roof.\nListen: ${REC}.mp3`, null]])
+    nothingStored(state)
+    expect(state.log.filter((l) => l.op === 'update')).toEqual([])
+  })
+
+  it('a blocked caller the owner picks up for is just connected, with nothing stored', async () => {
+    const { state, post } = voice({ tables: settings() })
+    await post('inbound', { CallSid: 'CA-blocked', From: 'anonymous', To: OFFICE })
+    expect(await (await post('dial_result', { DialCallStatus: 'completed', DialCallDuration: '80', DialBridged: 'true' }, undefined, '&number_id=num-1&caller=blocked')).text()).toBe(HANGUP)
+    nothingStored(state)
+  })
+
+  it.each([
+    ['forwarded from 629 (it rang there already)', {}, { ForwardedFrom: OWNER }],
+    ['on a number that rings nobody', { voice_forward_to: null }, {}],
+  ])('a blocked caller %s goes straight to the generic greeting', async (_label, number, extra) => {
+    const { state, post } = voice({ number, tables: settings() })
+    const twiml = await (await post('inbound', { CallSid: 'CA-blocked', From: 'anonymous', To: OFFICE, ...extra })).text()
+    expect(twiml).not.toContain('<Dial')
+    expect(said(twiml)).toEqual([GENERIC_GREETING])
+    expect(twiml).toContain(noReply('blocked'))
     nothingStored(state)
   })
 

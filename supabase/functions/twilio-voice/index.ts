@@ -20,8 +20,11 @@
 //     rejected too.
 // Nobody to text back: a blocked caller id, or the owner's own phone (the
 // owner alert phone, a number the office line rings, or fh_known_party says
-// owner). The greeting and voicemail only: no client, no message, no dial, no
-// call event. The transcript goes to the owner (fh_owner_alert, no client).
+// owner). Nothing is stored: no client, no message, no call event. The
+// transcript, with a link to the recording, goes to the owner (fh_owner_alert,
+// no client). A blocked caller rings the owner first like anyone, then hears
+// the generic greeting and closing (name and number, no promise of a text);
+// the owner's own phone goes straight to the greeting and voicemail.
 // The owner's own phone counts only at a company that set an owner alert phone
 // (Parker does, plan Task 10); without one an owner, admin or manager call
 // rings through and is stored like any call, as before this branch.
@@ -82,7 +85,7 @@ Deno.serve(async (req: Request) => {
     switch (action) {
       case "inbound": return await inbound(db, p);
       case "whisper": return twiml(`<Say voice="Polly.Matthew">${xmlEscape(url.searchParams.get("text") ?? "Incoming call")}</Say>`);
-      case "dial_result": return await dialResult(db, p, messageId);
+      case "dial_result": return noReply && !messageId ? noReplyDialResult(p, noReply) : await dialResult(db, p, messageId);
       case "dial_status": return await dialStatus(db, p, messageId);
       case "recording_done": return noReply && !messageId ? await noReplyClosing(db, noReply) : await recordingDone(db, p, messageId);
       case "transcription": return noReply && !messageId ? await noReplyTranscript(db, p, noReply) : await transcription(db, p, messageId);
@@ -126,10 +129,11 @@ async function inbound(db: any, p: Record<string, unknown>) {
     return twiml(`<Reject reason="busy"/>`);
   }
 
-  // Nobody to text back: a blocked caller id, or the owner's own phone. The
-  // greeting and voicemail, the transcript to the owner, and nothing stored:
-  // no client, no message, no dial, no call event.
-  if (!from || blockedCallerId(p.From)) return voicemailPrompt(number, "", { caller: "blocked" });
+  // Nobody to text back, so nothing is stored: no client, no message, no call
+  // event, and the transcript goes to the owner. A blocked caller id rings the
+  // owner like any caller first; the owner's own phone gets the greeting and
+  // voicemail with no dial.
+  if (!from || blockedCallerId(p.From)) return await blockedCaller(db, number, orgNumbers, forwardedFrom, to);
   if (await isOwnerPhone(db, number.org_id, orgNumbers, from)) return voicemailPrompt(number, "", { caller: "owner", from });
 
   const resolved = await rpc<any>(db, "fh_resolve_client_locked", { p_org_id: number.org_id, p_phone: from, p_email: null, p_name: null, p_address: null, p_source: number.source_tag ? `call:${number.source_tag}` : "inbound_call" });
@@ -159,13 +163,38 @@ async function inbound(db: any, p: Record<string, unknown>) {
     return voicemailPrompt(number, mid);
   }
 
-  const whisper = number.voice_whisper ?? `Call from ${number.label ?? "your business line"}${number.source_tag ? ", " + number.source_tag : ""}.`;
   const record = number.voice_record ? ` record="record-from-answer-dual" recordingStatusCallback="${FUNCTIONS_URL}/twilio-voice?action=recording_done&amp;message_id=${mid}"` : "";
+  const settle = ` statusCallback="${FUNCTIONS_URL}/twilio-voice?action=dial_status&amp;message_id=${mid}" statusCallbackEvent="completed"`;
+  return dialOwner(number, to, forward, `message_id=${mid}`, record, settle);
+}
+
+// Ring the owner. target: what the dial result is about (a message, or a
+// caller nobody can text back). record and settle: extra Dial and Number attributes.
+function dialOwner(number: any, to: string, forward: string, target: string, record: string, settle: string) {
+  const whisper = number.voice_whisper ?? `Call from ${number.label ?? "your business line"}${number.source_tag ? ", " + number.source_tag : ""}.`;
   return twiml(
-    `<Dial timeout="${number.voice_timeout_sec ?? DEFAULT_RING_SECONDS}" callerId="${xmlEscape(to)}" action="${FUNCTIONS_URL}/twilio-voice?action=dial_result&amp;message_id=${mid}"${record}>` +
-    `<Number url="${FUNCTIONS_URL}/twilio-voice?action=whisper&amp;text=${encodeURIComponent(whisper)}"` +
-    ` statusCallback="${FUNCTIONS_URL}/twilio-voice?action=dial_status&amp;message_id=${mid}" statusCallbackEvent="completed">${xmlEscape(forward)}</Number></Dial>`,
+    `<Dial timeout="${number.voice_timeout_sec ?? DEFAULT_RING_SECONDS}" callerId="${xmlEscape(to)}" action="${FUNCTIONS_URL}/twilio-voice?action=dial_result&amp;${target}"${record}>` +
+    `<Number url="${FUNCTIONS_URL}/twilio-voice?action=whisper&amp;text=${encodeURIComponent(whisper)}"${settle}>${xmlEscape(forward)}</Number></Dial>`,
   );
+}
+
+// A blocked caller id: nobody to text back, so nothing is stored. They ring
+// the owner like any caller (unless the owner's phone already rang and
+// forwarded them here), and an unanswered dial falls through to voicemail.
+// They hear the generic lines, which ask for a name and number and never
+// promise a text.
+async function blockedCaller(db: any, number: any, orgNumbers: any[], forwardedFrom: string | null, to: string) {
+  const noReply: NoReply = { caller: "blocked", numberId: number.id };
+  const forward = e164(number.voice_forward_to);
+  if (!forward || await skipDial(db, number, orgNumbers, forward, null, forwardedFrom, "")) return voicemailPrompt(number, "", noReply);
+  return dialOwner(number, to, forward, noReplyQuery(noReply), "", "");
+}
+
+// The dial for a caller nobody can text back ended: answered, or on to voicemail.
+function noReplyDialResult(p: Record<string, unknown>, noReply: NoReply) {
+  const st = String(p.DialCallStatus ?? ""); const dur = Number(p.DialCallDuration ?? 0);
+  if (st === "completed" && dur > 0 && String(p.DialBridged ?? "") !== "false") return twiml("<Hangup/>");
+  return voicemailPrompt({ id: noReply.numberId }, "", noReply);
 }
 
 // Why the owner is not rung for this call, or null to ring them.
@@ -291,16 +320,20 @@ type NoReply = { caller: "owner" | "blocked"; from?: string; numberId?: string }
 
 // The number's own greeting, or the generic one every number had before. A
 // voicemail with nobody to text back carries the number, who called and
-// (for the owner) their phone instead of a message id.
+// (for the owner) their phone instead of a message id. A blocked caller
+// always hears the generic greeting: the number's own may promise a text.
 function voicemailPrompt(number: any, mid: string, noReply?: NoReply) {
-  const greeting = String(number.voicemail_greeting ?? "").trim() || GENERIC_GREETING;
-  const target = noReply
-    ? `number_id=${encodeURIComponent(String(number.id ?? ""))}&amp;caller=${noReply.caller}${noReply.from ? `&amp;from=${encodeURIComponent(noReply.from)}` : ""}`
-    : `message_id=${mid}`;
+  const greeting = noReply?.caller === "blocked" ? GENERIC_GREETING : String(number.voicemail_greeting ?? "").trim() || GENERIC_GREETING;
+  const target = noReply ? noReplyQuery({ ...noReply, numberId: String(number.id ?? "") }) : `message_id=${mid}`;
   return twiml(
     `<Say voice="Polly.Matthew">${xmlEscape(greeting)}</Say>` +
     `<Record maxLength="120" playBeep="true" action="${FUNCTIONS_URL}/twilio-voice?action=recording_done&amp;${target}" transcribe="true" transcribeCallback="${FUNCTIONS_URL}/twilio-voice?action=transcription&amp;${target}" />`,
   );
+}
+
+// The query that carries a no reply caller through the dial and voicemail callbacks.
+function noReplyQuery(noReply: NoReply): string {
+  return `number_id=${encodeURIComponent(noReply.numberId ?? "")}&amp;caller=${noReply.caller}${noReply.from ? `&amp;from=${encodeURIComponent(noReply.from)}` : ""}`;
 }
 
 function noReplyTarget(url: URL): NoReply | null {
@@ -310,9 +343,10 @@ function noReplyTarget(url: URL): NoReply | null {
   return { caller, numberId, from: e164(url.searchParams.get("from")) ?? undefined };
 }
 
-// The owner or a blocked caller left a voicemail: the closing line, nothing stored.
+// The owner or a blocked caller left a voicemail: the closing line, nothing
+// stored. A blocked caller hears the generic one, which promises no text.
 async function noReplyClosing(db: any, noReply: NoReply) {
-  const closing = await closingLine(db, noReply.numberId ?? null);
+  const closing = noReply.caller === "blocked" ? GENERIC_CLOSING : await closingLine(db, noReply.numberId ?? null);
   return twiml(`<Say voice="Polly.Matthew">${xmlEscape(closing)}</Say><Hangup/>`);
 }
 
@@ -320,7 +354,9 @@ async function noReplyClosing(db: any, noReply: NoReply) {
 // (fh_owner_alert takes no client), or, when nothing was queued (no alert
 // phone, 629 opted out, the same words a moment ago) or it failed, an in app
 // notice. The notice's title and body join into the same words, so the
-// notice's own owner alert text is not sent twice.
+// notice's own owner alert text is not sent twice. The body ends with a link
+// to the recording (the transcription callback carries RecordingUrl), so a
+// failed transcript still leaves the owner a way to hear the callback number.
 async function noReplyTranscript(db: any, p: Record<string, unknown>, noReply: NoReply) {
   const t = String(p.TranscriptionText ?? "").trim();
   const failed = String(p.TranscriptionStatus ?? "") === "failed";
@@ -328,7 +364,8 @@ async function noReplyTranscript(db: any, p: Record<string, unknown>, noReply: N
   const { data: number, error } = await db.from("fh_phone_numbers").select("id, org_id").eq("id", noReply.numberId).maybeSingle();
   if (error || !number) { log("twilio-voice", "no reply voicemail number not found", { number_id: noReply.numberId, error: error?.message }); return text("", 204); }
   const title = `Voicemail from ${noReply.caller === "owner" && noReply.from ? spokenPhone(noReply.from) : "a blocked number"}`;
-  const said = t || "Left a voicemail that could not be transcribed.";
+  const recording = p.RecordingUrl ? `${String(p.RecordingUrl)}.mp3` : null;
+  const said = (t || "Left a voicemail that could not be transcribed.") + (recording ? `\nListen: ${recording}` : "");
   let queued: string | null = null;
   try {
     queued = await rpc<string | null>(db, "fh_owner_alert", { p_org_id: number.org_id, p_client_id: null, p_kind: "voicemail", p_text: `${title}\n${said}`, p_link: null });
