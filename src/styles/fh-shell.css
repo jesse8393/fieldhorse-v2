@@ -104,7 +104,7 @@
    current on every screen it leads to (nav-copy-3). */
 .fhs-header__menu-label { display: none; }
 @media (max-width: 899px) {
-  .fhs-header .fhs-header__menu { align-content: center; row-gap: 4px; min-width: 44px; height: 48px; }
+  .fhs-header.fh-glass-header .fhs-header__menu { align-content: center; row-gap: 4px; min-width: 44px; height: 48px; }
   .fh-glass-header .fhs-header__menu .fhc-monogram { width: 28px; height: 28px; }
   .fhs-header__menu-label {
     display: block;
