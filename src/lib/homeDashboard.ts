@@ -67,7 +67,22 @@ export function leadsWithoutPlan(
 type ScheduleRow = Pick<
   Database['public']['Tables']['fh_schedule']['Row'],
   'id' | 'contact_id' | 'start_at' | 'end_at' | 'title'
-> & Partial<Pick<Database['public']['Tables']['fh_schedule']['Row'], 'lead_id' | 'quote_id'>>
+> & Partial<Pick<Database['public']['Tables']['fh_schedule']['Row'], 'lead_id' | 'quote_id' | 'description'>>
+
+/**
+ * The place in a visit's typed Where line, which the visit form fills as
+ * "<customer name>, <address>": the line without the name in front. Null
+ * when nothing but the name is there.
+ */
+function whereLine(description: string | null | undefined, name: string | null | undefined): string | null {
+  let line = description?.trim() ?? ''
+  const who = name?.trim()
+  if (who && line.toLowerCase().startsWith(who.toLowerCase())) {
+    const rest = line.slice(who.length)
+    if (rest === '' || /^\s*,/.test(rest)) line = rest.replace(/^\s*,\s*/, '')
+  }
+  return line.trim() || null
+}
 
 type ScheduleContact = Pick<ContactRow, 'name' | 'stage' | 'address' | 'job_title'>
 
@@ -754,7 +769,8 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
         stage: schedule.lead_id ? 'lead' : 'quote',
         startAt: schedule.start_at,
         endAt: schedule.end_at,
-        address: client?.address?.trim() || null,
+        // The customer's address on file, else the visit's own Where line.
+        address: client?.address?.trim() || whereLine(schedule.description, client?.name),
         jobTitle: sale?.title?.trim() || null,
       }
     }
@@ -888,8 +904,9 @@ const QUOTE_COLUMNS =
 
 // Visits with the job they belong to, for Today's next stop and day list.
 // A visit booked on a lead or a quote names it by id; the leads and quotes
-// read below carry its client's name and address.
-const SCHEDULE_COLUMNS = 'id, contact_id, lead_id, quote_id, start_at, end_at, title, fh_contacts(name, stage, address, job_title)'
+// read below carry its client's name and address, and the visit's Where
+// line (description) stands in when the client has none.
+const SCHEDULE_COLUMNS = 'id, contact_id, lead_id, quote_id, start_at, end_at, title, description, fh_contacts(name, stage, address, job_title)'
 
 // The most visits Today reads for one day. Its headline, next stop and
 // "Today, done" count every visit it gets, so this sits well above a full

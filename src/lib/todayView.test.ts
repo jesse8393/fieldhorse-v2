@@ -526,6 +526,25 @@ describe('Today past six, read through the dashboard queries', () => {
     expect(view.tomorrow).toEqual([])
   })
 
+  // flows-sales-2: an estimate on a lead whose customer has no address on
+  // file still says where it is, from the Where line typed on the visit.
+  it('reads the Where line of an estimate whose customer has no address, for its Navigate', async () => {
+    fakeDb.tables.fh_leads = [{ ...quietLeads(1)[0], id: 'lead-pat', follow_up_on: null, fh_clients: { name: 'Pat Lindqvist', phone: null, address: null } }]
+    fakeDb.tables.fh_schedule = [{
+      id: 'est', contact_id: null, lead_id: 'lead-pat', quote_id: null, title: 'Estimate', description: 'Pat Lindqvist, 12 Oak St',
+      start_at: at(10).toISOString(), end_at: at(11).toISOString(), fh_contacts: null
+    }]
+    const view = await todayAt(at(8))
+    expect(view.day[0]).toMatchObject({ leadId: 'lead-pat', clientName: 'Pat Lindqvist', address: '12 Oak St' })
+    expect(view.nextStop).toMatchObject({ kind: 'lead', path: '/leads/lead-pat', address: '12 Oak St' })
+    const reads = fakeDb.requests.filter((request) => request.table === 'fh_schedule')
+    const selects = reads.flatMap((read) => read.calls.filter(([method]) => method === 'select').map(([, args]) => String(args[0])))
+    // The reads of today's and tomorrow's visits, the ones that carry a title.
+    const dayReads = selects.filter((columns) => /\btitle\b/.test(columns))
+    expect(dayReads).toHaveLength(2)
+    for (const columns of dayReads) expect(columns).toMatch(/\bdescription\b/)
+  })
+
   it('with 14 actions the Needs an answer count reads 14', async () => {
     fakeDb.tables.fh_leads = quietLeads(14)
     const view = await todayAt(at(8))

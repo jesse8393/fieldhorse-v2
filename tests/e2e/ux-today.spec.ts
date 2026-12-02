@@ -81,6 +81,21 @@ test.describe('an estimate visit reads like any other stop', () => {
   })
 })
 
+// With no address on the customer, the visit's typed Where line still gives
+// the row and the next stop card a place to navigate to.
+test('an estimate for a customer with no address on file navigates to the visit\'s Where line', async ({ context, page, isMobile }) => {
+  const noAddress = { ...DANA, address: null }
+  await openToday(context, page, {
+    viewport: isMobile ? PHONE : DESKTOP,
+    tables: { fh_clients: [noAddress], fh_leads: [{ ...DANA_LEAD, fh_clients: noAddress }], fh_schedule: [ESTIMATE] }
+  })
+  const row = page.getByRole('region', { name: 'Your day' }).getByRole('listitem').filter({ hasText: 'Dana Whitfield' })
+  await expect(row.getByRole('link', { name: 'Navigate to 88 Mill Creek Rd, Smyrna' })).toHaveAttribute('href', /88%20Mill%20Creek%20Rd/)
+  await expect(row).not.toContainText('Dana Whitfield, 88 Mill Creek Rd')
+  const next = page.getByRole('region', { name: 'Next stop' })
+  await expect(next.getByRole('link', { name: 'Navigate', exact: true })).toHaveAttribute('href', /88%20Mill%20Creek%20Rd/)
+})
+
 // flows-sales-4: when a customer said yes, Today said nothing, and a new
 // lead with no next step was nowhere on it.
 const DANA_YES = {

@@ -583,6 +583,46 @@ describe('today and tomorrow on site', () => {
     }])
   })
 
+  // With no address on the customer, the visit's own Where line says where
+  // it is, so the row and the next stop card still have Navigate.
+  it('takes the address from the visit\'s Where line when the customer has none', () => {
+    const estimate = (id: string, description: string | null) => ({
+      id,
+      contact_id: null,
+      lead_id: 'lead-pat',
+      quote_id: null,
+      start_at: '2026-06-18T15:00:00.000Z',
+      end_at: '2026-06-18T16:00:00.000Z',
+      title: 'Estimate',
+      description,
+      fh_contacts: null,
+    })
+    const bundle = buildHomeDashboardBundle(baseSource({
+      leads: [lead({ id: 'lead-pat', title: 'Patio', fh_clients: { name: 'Pat Lindqvist', phone: null, address: null } })],
+      todaySchedules: [
+        estimate('named', 'Pat Lindqvist, 12 Oak St'),
+        estimate('plain', ' 40 Lake Dr, Smyrna '),
+        estimate('name-only', 'Pat Lindqvist'),
+        estimate('blank', '  '),
+        estimate('none', null),
+      ],
+    }))
+    expect(bundle.todayOnSite.map((visit) => [visit.id, visit.address])).toEqual([
+      ['named', '12 Oak St'],
+      ['plain', '40 Lake Dr, Smyrna'],
+      ['name-only', null],
+      ['blank', null],
+      ['none', null],
+    ])
+
+    // The customer's address on file comes first.
+    const filed = buildHomeDashboardBundle(baseSource({
+      leads: [lead({ id: 'lead-pat', title: 'Patio', fh_clients: { name: 'Pat Lindqvist', phone: null, address: '9 Elm St' } })],
+      todaySchedules: [estimate('named', 'Pat Lindqvist, 12 Oak St')],
+    }))
+    expect(filed.todayOnSite[0].address).toBe('9 Elm St')
+  })
+
   it('names the client and the quote of a visit booked on a quote', () => {
     const bundle = buildHomeDashboardBundle(baseSource({
       quotes: [quote({
