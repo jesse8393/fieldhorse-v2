@@ -8,7 +8,9 @@ import { fakeClient, newState, type FakeState } from './teamAccountFakeSupabase'
 // function reaches any other host.
 
 let state: FakeState
-vi.mock('@supabase/supabase-js', () => ({ createClient: () => fakeClient(state) }))
+// A test can wrap the fake client, to make something happen between two calls.
+let wrapClient: ((client: ReturnType<typeof fakeClient>) => any) | null = null
+vi.mock('@supabase/supabase-js', () => ({ createClient: () => (wrapClient ? wrapClient(fakeClient(state)) : fakeClient(state)) }))
 
 import connectFn from '../../netlify/functions/google-calendar-connect.js'
 import callbackFn from '../../netlify/functions/google-calendar-callback.js'
@@ -34,7 +36,7 @@ const SECRETS = [ACCESS, REFRESH, CLIENT_SECRET]
 type GoogleCall = { url: URL; method: string; body: string; headers: Record<string, string> }
 let google: GoogleCall[]
 let tokenAnswer: () => Response
-let eventsAnswer: () => Response
+let eventsAnswer: (signal?: AbortSignal) => Response
 let revokeAnswer: () => Response
 let logged: unknown[][]
 
@@ -72,6 +74,7 @@ beforeEach(() => {
   vi.stubEnv('GOOGLE_REDIRECT_URI', REDIRECT_URI)
 
   google = []
+  wrapClient = null
   tokenAnswer = () => goodTokens()
   eventsAnswer = () => jsonResponse({ summary: 'calendar.owner@example.test' })
   revokeAnswer = () => new Response('', { status: 200 })
@@ -80,7 +83,7 @@ beforeEach(() => {
     google.push({ url, method: String(init?.method || 'GET'), body: String(init?.body ?? ''), headers: Object.fromEntries(new Headers(init?.headers || {}).entries()) })
     if (url.host === 'oauth2.googleapis.com' && url.pathname === '/token') return tokenAnswer()
     if (url.host === 'oauth2.googleapis.com' && url.pathname === '/revoke') return revokeAnswer()
-    if (url.host === 'www.googleapis.com' && url.pathname === '/calendar/v3/calendars/primary/events') return eventsAnswer()
+    if (url.host === 'www.googleapis.com' && url.pathname === '/calendar/v3/calendars/primary/events') return eventsAnswer(init?.signal)
     throw new Error(`test refused a live call to ${url.host}${url.pathname}`)
   }))
 
@@ -89,7 +92,7 @@ beforeEach(() => {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => { logged.push(args) })
   }
 })
-afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 const post = (path: string, token: string | null, body: unknown) => new Request(`https://fieldhorse.app${path}`, {
   method: 'POST',
@@ -147,7 +150,8 @@ describe('google-calendar-connect', () => {
     expect(url.searchParams.get('scope')!.split(' ').sort()).toEqual([EVENTS_SCOPE, FREEBUSY_SCOPE])
     expect(url.searchParams.get('access_type')).toBe('offline')
     expect(url.searchParams.get('prompt')).toBe('consent')
-    expect(url.searchParams.get('include_granted_scopes')).toBe('true')
+    // Only the two calendar scopes: nothing granted earlier rides along.
+    expect(url.searchParams.get('include_granted_scopes')).toBeNull()
     expect(st.length).toBeGreaterThanOrEqual(32)
 
     // One single use state, bound to this company and this person, short lived.
@@ -252,12 +256,20 @@ describe('google-calendar-callback', () => {
     expectNoSecretIn(await res.text())
   })
 
-  it('reads the email from an id token when Google sends one', async () => {
-    const payload = Buffer.from(JSON.stringify({ email: 'from.idtoken@example.test', email_verified: true })).toString('base64url')
-    tokenAnswer = () => goodTokens({ id_token: `e30.${payload}.sig` })
+  it('gives the email lookup about 3 seconds, then connects without it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const seen: Array<boolean | undefined> = []
+    eventsAnswer = (signal) => {
+      vi.advanceTimersByTime(2999)
+      seen.push(signal?.aborted)
+      vi.advanceTimersByTime(1)
+      seen.push(signal?.aborted)
+      throw new DOMException('The operation was aborted.', 'AbortError')
+    }
     const { state: st, cookie } = await startConnect()
     expect(settingsFlag(await callback({ state: st, code: 'c' }, cookie))).toBe('connected')
-    expect(integration()[0].metadata.email).toBe('from.idtoken@example.test')
+    expect(seen).toEqual([false, true])
+    expect(integration()[0].metadata).toMatchObject({ calendar_id: 'primary', email: null })
   })
 
   it('still connects when no email can be read', async () => {
@@ -288,13 +300,32 @@ describe('google-calendar-callback', () => {
     storedNothing()
   })
 
-  it('answers 400 for a state that was already used, so a code is exchanged once', async () => {
+  it('uses a state once: a refresh after connecting lands on Settings, connected, with no second exchange', async () => {
     const { state: st, cookie } = await startConnect()
     expect(settingsFlag(await callback({ state: st, code: 'c1' }, cookie))).toBe('connected')
-    const again = await callback({ state: st, code: 'c2' }, cookie)
-    expect(again.status).toBe(400)
+    // The success answer cleared the cookie, so a refresh comes without it.
+    for (const again of [await callback({ state: st, code: 'c1' }), await callback({ state: st, code: 'c2' }, cookie)]) {
+      expect(settingsFlag(again)).toBeNull()
+    }
     expect(tokenCalls()).toHaveLength(1)
     expect(secretFor(integration()[0].id)!.refresh_token).toBe(REFRESH)
+  })
+
+  it('answers 400 for a used state when the calendar is not connected', async () => {
+    const { state: st, cookie } = await startConnect()
+    expect(settingsFlag(await callback({ state: st, error: 'access_denied' }, cookie))).toBe('denied')
+    const again = await callback({ state: st, code: 'c' })
+    expect(again.status).toBe(400)
+    expect(tokenCalls()).toHaveLength(0)
+    storedNothing()
+  })
+
+  it('refuses HEAD and POST with 405', async () => {
+    for (const method of ['HEAD', 'POST']) {
+      const res = await callbackFn(new Request(`${REDIRECT_URI}?state=x&code=y`, { method }))
+      expect(res.status).toBe(405)
+    }
+    expect(state.tables.fh_oauth_states).toEqual([])
   })
 
   it('answers 400 when the sign in finishes in a browser that did not start it', async () => {
@@ -362,6 +393,63 @@ describe('google-calendar-callback', () => {
     expect(integration()[0].metadata).toMatchObject({ calendar_id: 'primary', email: 'calendar.owner@example.test', kept: 'yes' })
     expect(state.tables.fh_integration_secrets).toHaveLength(1)
     expect(secretFor('int-1')).toMatchObject({ refresh_token: REFRESH, access_token: ACCESS })
+    // A different Google account took over: the old account's token is revoked.
+    expect(revokeCalls().map((c) => new URLSearchParams(c.body).get('token'))).toEqual(['old-refresh'])
+  })
+
+  it('reconnecting the same Google account keeps the new token alive: the old one is not revoked', async () => {
+    // Google revokes the whole grant for a user and client, so revoking the
+    // old token here would revoke the new one too.
+    state.tables.fh_integrations.push({
+      id: 'int-1', org_id: ORG, user_id: OWNER, provider: 'google_calendar', status: 'expired',
+      metadata: { calendar_id: 'primary', email: 'calendar.owner@example.test' },
+    })
+    state.tables.fh_integration_secrets.push({ integration_id: 'int-1', org_id: ORG, refresh_token: 'old-refresh', access_token: 'old-access' })
+    const { state: st, cookie } = await startConnect('tok-owner')
+    expect(settingsFlag(await callback({ state: st, code: 'c' }, cookie))).toBe('connected')
+    expect(secretFor('int-1')).toMatchObject({ refresh_token: REFRESH })
+    expect(revokeCalls()).toHaveLength(0)
+  })
+
+  it('a failed reconnect leaves a working connection alone: nothing revoked, the stored token kept', async () => {
+    state.tables.fh_integrations.push({
+      id: 'int-1', org_id: ORG, user_id: OWNER, provider: 'google_calendar', status: 'connected',
+      metadata: { calendar_id: 'primary', email: 'calendar.owner@example.test' },
+    })
+    state.tables.fh_integration_secrets.push({ integration_id: 'int-1', org_id: ORG, refresh_token: 'old-refresh', access_token: 'old-access' })
+    tokenAnswer = () => goodTokens({ scope: EVENTS_SCOPE })
+    const { state: st, cookie } = await startConnect('tok-owner')
+    expect(settingsFlag(await callback({ state: st, code: 'c' }, cookie))).toBe('missing_access')
+    expect(revokeCalls()).toHaveLength(0)
+    expect(integration()[0].status).toBe('connected')
+    expect(secretFor('int-1')).toMatchObject({ refresh_token: 'old-refresh' })
+  })
+
+  it('when another callback makes the row first, this one uses that row', async () => {
+    state.unique = { fh_integrations: ['org_id'] }
+    let raced = false
+    wrapClient = (client) => ({
+      ...client,
+      from: (table: string) => {
+        const query = client.from(table) as any
+        if (table !== 'fh_integrations') return query
+        const insert = query.insert.bind(query)
+        query.insert = (payload: any) => {
+          if (!raced) {
+            raced = true
+            state.tables.fh_integrations.push({ id: 'int-raced', org_id: ORG, user_id: ADMIN, provider: 'google_calendar', status: 'disconnected', metadata: {} })
+          }
+          return insert(payload)
+        }
+        return query
+      },
+    })
+    const { state: st, cookie } = await startConnect('tok-owner')
+    expect(settingsFlag(await callback({ state: st, code: 'c' }, cookie))).toBe('connected')
+    expect(raced).toBe(true)
+    expect(integration()).toHaveLength(1)
+    expect(integration()[0]).toMatchObject({ id: 'int-raced', status: 'connected', user_id: OWNER })
+    expect(secretFor('int-raced')).toMatchObject({ refresh_token: REFRESH })
   })
 
   it('never writes a token into any response or log line, on success or failure', async () => {
@@ -419,6 +507,17 @@ describe('google-calendar-disconnect', () => {
     expect((await res.json()).revoked).toBe(false)
     expect(integration()[0].status).toBe('disconnected')
     expect(secretFor(id)!.refresh_token).toBeNull()
+  })
+
+  it('still revokes at Google when marking the row disconnected fails after the token was cleared', async () => {
+    const id = await connected()
+    state.failWrites = { fh_integrations: 'write failed' }
+    const res = await disconnect('tok-owner')
+    expect(res.status).toBe(500)
+    expectNoSecretIn(await res.text())
+    expect(secretFor(id)).toMatchObject({ refresh_token: null, access_token: null })
+    expect(revokeCalls()).toHaveLength(1)
+    expect(new URLSearchParams(revokeCalls()[0].body).get('token')).toBe(REFRESH)
   })
 
   it('is fine when nothing was ever connected', async () => {

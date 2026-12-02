@@ -152,7 +152,7 @@
 
 /* Google Calendar card (components/settings/GoogleCalendarConnect.tsx).
    One surface with a soft lift, the calendar mark in a tray tile, the
-   status chip on the right, then one line and the one action. */
+   name with its status chip under it, then one line and the one action. */
 .fh-gcal {
   display: grid;
   gap: 16px;

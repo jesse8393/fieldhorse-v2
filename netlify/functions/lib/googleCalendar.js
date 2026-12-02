@@ -10,7 +10,9 @@
 //                           status 'connected' or 'disconnected' (the live
 //                           check allows disconnected, connected, error,
 //                           expired), metadata { calendar_id: 'primary',
-//                           email }. Org members can read it (RLS).
+//                           email }. Today the RLS policy lets any member of
+//                           the company read and write the row; Task 8 adds
+//                           restrictive write policies for managers only.
 //   fh_integration_secrets  refresh_token, access_token, expires_at keyed by
 //                           integration_id. Service role only: no client can
 //                           read a token.
@@ -42,7 +44,8 @@ export const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 export const REVOKE_URL = 'https://oauth2.googleapis.com/revoke'
 // Events list on the primary calendar answers with the calendar's title,
 // which for a primary calendar is the account's email. calendar.events is
-// enough for it; calendars.get and userinfo would need another scope.
+// enough for it; calendars.get, userinfo and an id token would each need
+// another scope, which this connection does not ask for.
 export const PRIMARY_EVENTS_URL = 'https://www.googleapis.com/calendar/v3/calendars/primary/events'
 
 export const STATE_TTL_MS = 10 * 60 * 1000
@@ -54,6 +57,9 @@ export const SETTINGS_PATH = '/settings?section=preferences'
 export const SETTINGS_HASH = '#calendar'
 
 const GOOGLE_TIMEOUT_MS = 8000
+// The email is optional, so its lookup gets less time: the code exchange
+// and this lookup together stay well inside the function time limit.
+export const EMAIL_LOOKUP_TIMEOUT_MS = 3000
 
 /** Google settings by name; values are never logged or returned. */
 export function googleConfig(env = process.env) {
@@ -96,7 +102,6 @@ export function authUrl({ clientId, redirectUri, state }) {
   url.searchParams.set('scope', SCOPES.join(' '))
   url.searchParams.set('access_type', 'offline')
   url.searchParams.set('prompt', 'consent')
-  url.searchParams.set('include_granted_scopes', 'true')
   url.searchParams.set('state', state)
   return url.toString()
 }
@@ -123,26 +128,13 @@ export function hasAllScopes(granted) {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-/** The email claim of an id token Google handed us directly over TLS, if any. */
-export function emailFromIdToken(idToken) {
-  try {
-    const part = String(idToken || '').split('.')[1]
-    if (!part) return null
-    const claims = JSON.parse(Buffer.from(part, 'base64url').toString('utf8'))
-    if (claims?.email_verified === false) return null
-    return typeof claims?.email === 'string' && EMAIL_RE.test(claims.email) ? claims.email.toLowerCase() : null
-  } catch {
-    return null
-  }
-}
-
 /** The primary calendar's title, which is the account email. Null if unreadable. */
 export async function emailFromPrimaryCalendar(accessToken) {
   const url = new URL(PRIMARY_EVENTS_URL)
   url.searchParams.set('maxResults', '1')
   url.searchParams.set('fields', 'summary')
   try {
-    const res = await googleFetch(url.toString(), { headers: { authorization: `Bearer ${accessToken}` } })
+    const res = await googleFetch(url.toString(), { headers: { authorization: `Bearer ${accessToken}` } }, EMAIL_LOOKUP_TIMEOUT_MS)
     if (!res.ok) return null
     const body = await res.json().catch(() => null)
     const summary = typeof body?.summary === 'string' ? body.summary.trim() : ''
@@ -199,9 +191,9 @@ export async function revokeToken(token) {
   }
 }
 
-async function googleFetch(url, init = {}) {
+async function googleFetch(url, init = {}, timeoutMs = GOOGLE_TIMEOUT_MS) {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), GOOGLE_TIMEOUT_MS)
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
     return await fetch(url, { ...init, signal: controller.signal })
   } finally {

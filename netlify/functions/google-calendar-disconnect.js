@@ -6,7 +6,9 @@
 // fh_integrations row disconnected (dropping the account email), then asks
 // Google to revoke the token. The revoke is best effort: if Google cannot be
 // reached the calendar is still disconnected here, and the grant can be
-// removed from the Google account's security page. Never returns a token.
+// removed from the Google account's security page. Once the tokens are
+// cleared the revoke runs even if marking the row fails, since this
+// function no longer holds the token to try again. Never returns a token.
 
 import { logError, requestId } from './lib/logError.js'
 import { PROVIDER, authorizeManager, json, metadataWithoutEmail, revokeToken } from './lib/googleCalendar.js'
@@ -69,12 +71,11 @@ export default async (request) => {
       updated_at: now,
     })
     .eq('id', row.id)
+  const revoked = await revokeToken(secret?.refresh_token || secret?.access_token || '')
   if (updateError) {
     logError(SCOPE, 'integration update failed', updateError, { org_id: orgId, request_id: rid })
     return failed()
   }
-
-  const revoked = await revokeToken(secret?.refresh_token || secret?.access_token || '')
   if (!revoked && (secret?.refresh_token || secret?.access_token)) {
     logError(SCOPE, 'google revoke did not succeed', null, { org_id: orgId, request_id: rid })
   }

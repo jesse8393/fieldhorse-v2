@@ -7,7 +7,9 @@
 // 1. The state must be one connect made, unused, unexpired, and presented
 //    by the browser that started the sign in (its key cookie). Anything
 //    else answers 400 with a short page and stores nothing. Taking the
-//    state is one conditional update, so a state works once.
+//    state is one conditional update, so a state works once. A used state
+//    whose company is connected (the page refreshed after connecting)
+//    goes back to Settings with no flag instead.
 // 2. error=access_denied (or any Google error) goes back to Settings with
 //    gcal=denied or gcal=failed. Nothing is stored.
 // 3. The person must still be an owner or admin of the company.
@@ -19,6 +21,12 @@
 //    metadata { calendar_id: 'primary', email }. Reconnecting replaces the
 //    old token and reactivates the same row.
 //
+// Revoking: Google revokes the whole grant for a Google account and this
+// client, whichever of its tokens is revoked. So the old token is revoked
+// on reconnect only when a different account (known email on both sides)
+// takes over, and a failed attempt revokes its new token only when the
+// company has no working connection that could be the same grant.
+//
 // Tokens never go into the redirect, a page, or a log line.
 
 import { logError, requestId } from './lib/logError.js'
@@ -28,7 +36,6 @@ import {
   PROVIDER,
   SETTINGS_HASH,
   SETTINGS_PATH,
-  emailFromIdToken,
   emailFromPrimaryCalendar,
   exchangeCode,
   googleConfig,
@@ -43,7 +50,7 @@ import {
 const SCOPE = 'google-calendar-callback'
 
 export default async (request) => {
-  if (request.method !== 'GET' && request.method !== 'HEAD') {
+  if (request.method !== 'GET') {
     return new Response(null, { status: 405, headers: { allow: 'GET' } })
   }
   const google = googleConfig()
@@ -55,7 +62,7 @@ export default async (request) => {
   const back = (flag) => new Response(null, {
     status: 302,
     headers: {
-      location: `${origin}${SETTINGS_PATH}&gcal=${flag}${SETTINGS_HASH}`,
+      location: `${origin}${SETTINGS_PATH}${flag ? `&gcal=${flag}` : ''}${SETTINGS_HASH}`,
       'set-cookie': clearCookie,
       'cache-control': 'no-store',
       'referrer-policy': 'no-referrer',
@@ -73,7 +80,8 @@ export default async (request) => {
   //    state for this provider whose browser key hash matches the cookie.
   const state = url.searchParams.get('state') || ''
   const browserKey = readCookie(request, BIND_COOKIE)
-  if (!state || state.length > 200 || !browserKey || browserKey.length > 200) return expiredPage(clearCookie)
+  if (!state || state.length > 200) return expiredPage(clearCookie)
+  if (!browserKey || browserKey.length > 200) return await alreadyConnected(admin, state) ? back(null) : expiredPage(clearCookie)
   const { data: taken, error: takeError } = await admin
     .from('fh_oauth_states')
     .update({ used_at: new Date().toISOString() })
@@ -88,7 +96,7 @@ export default async (request) => {
     logError(SCOPE, 'state take failed', takeError, { request_id: rid })
     return back('failed')
   }
-  if (!taken?.org_id || !taken?.user_id) return expiredPage(clearCookie)
+  if (!taken?.org_id || !taken?.user_id) return await alreadyConnected(admin, state) ? back(null) : expiredPage(clearCookie)
   const orgId = taken.org_id
   const userId = taken.user_id
 
@@ -115,6 +123,16 @@ export default async (request) => {
   }
   if (!member || !MANAGE_ROLES.includes(String(member.role))) return back('failed')
 
+  // The company's row as it was before this attempt.
+  const { data: before, error: beforeError } = await findRow(admin, orgId)
+  if (beforeError) {
+    logError(SCOPE, 'integration lookup failed', beforeError, { org_id: orgId, request_id: rid })
+    return back('failed')
+  }
+  // A failed attempt revokes what it got only when that cannot be the grant
+  // a working connection runs on (see the note at the top).
+  const dropNew = async (token) => { if (before?.status !== 'connected') await revokeToken(token) }
+
   // 4. Trade the code for tokens.
   const exchanged = await exchangeCode({ code, clientId: google.clientId, clientSecret: google.clientSecret, redirectUri: google.redirectUri })
   if (!exchanged.ok) {
@@ -123,27 +141,39 @@ export default async (request) => {
   }
   const tokens = exchanged.tokens
   if (!hasAllScopes(tokens.scope)) {
-    await revokeToken(tokens.refresh_token || tokens.access_token)
+    await dropNew(tokens.refresh_token || tokens.access_token)
     return back('missing_access')
   }
   if (typeof tokens.refresh_token !== 'string' || !tokens.refresh_token) {
     logError(SCOPE, 'token exchange returned no refresh token', null, { org_id: orgId, request_id: rid })
-    await revokeToken(tokens.access_token)
+    await dropNew(tokens.access_token)
     return back('failed')
   }
 
-  const email = emailFromIdToken(tokens.id_token) || await emailFromPrimaryCalendar(tokens.access_token)
+  const email = await emailFromPrimaryCalendar(tokens.access_token)
   const expiresIn = Number(tokens.expires_in)
   const expiresAt = Number.isFinite(expiresIn) && expiresIn > 0 ? new Date(Date.now() + expiresIn * 1000).toISOString() : null
 
   // 5. Store. The row is found or made first (a new row starts
   //    disconnected), then the token, then the row turns connected, so the
   //    row never reads connected without a stored token.
-  const row = await findOrCreateRow(admin, orgId, userId)
+  const row = before || await createRow(admin, orgId, userId)
   if (row.error) {
     logError(SCOPE, 'integration row failed', row.error, { org_id: orgId, request_id: rid })
-    await revokeToken(tokens.refresh_token)
+    await dropNew(tokens.refresh_token)
     return back('failed')
+  }
+
+  // The token being replaced, to revoke once the new one is in place.
+  const oldEmail = typeof row.metadata?.email === 'string' ? row.metadata.email.toLowerCase() : null
+  let oldRefresh = null
+  if (before) {
+    const { data: oldSecret } = await admin
+      .from('fh_integration_secrets')
+      .select('refresh_token')
+      .eq('integration_id', row.id)
+      .maybeSingle()
+    oldRefresh = typeof oldSecret?.refresh_token === 'string' ? oldSecret.refresh_token : null
   }
 
   const { error: secretError } = await admin.from('fh_integration_secrets').upsert({
@@ -155,7 +185,7 @@ export default async (request) => {
   }, { onConflict: 'integration_id' })
   if (secretError) {
     logError(SCOPE, 'secret write failed', secretError, { org_id: orgId, request_id: rid })
-    await revokeToken(tokens.refresh_token)
+    await dropNew(tokens.refresh_token)
     return back('failed')
   }
 
@@ -184,34 +214,52 @@ export default async (request) => {
     await admin.from('fh_integration_secrets')
       .update({ refresh_token: null, access_token: null, expires_at: null })
       .eq('integration_id', row.id)
-    await revokeToken(tokens.refresh_token)
+    await dropNew(tokens.refresh_token)
     return back('failed')
+  }
+
+  // A different Google account took over: its predecessor's token goes.
+  if (oldRefresh && oldRefresh !== tokens.refresh_token && oldEmail && email && oldEmail !== email) {
+    await revokeToken(oldRefresh)
   }
 
   return back('connected')
 }
 
-async function findOrCreateRow(admin, orgId, userId) {
-  const find = () => admin
+function findRow(admin, orgId) {
+  return admin
     .from('fh_integrations')
-    .select('id, metadata')
+    .select('id, metadata, status')
     .eq('org_id', orgId)
     .eq('provider', PROVIDER)
     .maybeSingle()
-  const { data: existing, error: findError } = await find()
-  if (findError) return { error: findError }
-  if (existing) return existing
+}
+
+/** A used state whose company now has a working connection: a refreshed success page. */
+async function alreadyConnected(admin, state) {
+  const { data: used } = await admin
+    .from('fh_oauth_states')
+    .select('org_id, used_at')
+    .eq('state', state)
+    .eq('provider', PROVIDER)
+    .maybeSingle()
+  if (!used?.org_id || !used.used_at) return false
+  const { data: row } = await findRow(admin, used.org_id)
+  return row?.status === 'connected'
+}
+
+async function createRow(admin, orgId, userId) {
   // The unique index on (org_id, provider) is partial (where org_id is not
   // null), which PostgREST upserts cannot target, so this inserts and, if
   // another callback won the race, reads that row instead.
   const { data: made, error: insertError } = await admin
     .from('fh_integrations')
     .insert({ org_id: orgId, user_id: userId, provider: PROVIDER, status: 'disconnected', metadata: {} })
-    .select('id, metadata')
+    .select('id, metadata, status')
     .single()
   if (!insertError && made) return made
   if (insertError?.code === '23505') {
-    const { data: raced, error: racedError } = await find()
+    const { data: raced, error: racedError } = await findRow(admin, orgId)
     if (raced) return raced
     return { error: racedError || insertError }
   }
