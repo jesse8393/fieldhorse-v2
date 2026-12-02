@@ -415,6 +415,9 @@ test.describe('Mark complete records only the sign off that happened', () => {
     const approval = page.getByRole('group', { name: 'Customer approval' })
     await expect(approval.getByRole('button', { name: 'In person', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await expect(approval.locator('[aria-pressed="true"]')).toHaveCount(1)
+    // The empty name does not suggest the customer: the record names nobody.
+    await expect(page.getByLabel('Approved by')).toHaveValue('')
+    await expect(page.getByLabel('Approved by')).toHaveAttribute('placeholder', 'Not recorded')
 
     // Saved again as it is, it keeps In person and names nobody.
     await page.getByRole('button', { name: 'Save closeout', exact: true }).click()

@@ -16,7 +16,7 @@ import {
   SIGNOFF_METHODS, WARRANTY_PRESETS,
   loadCloseout, saveCloseout, clearCloseout, snapshotJobTotals, closeoutBalance
 } from '../../lib/closeout.ts'
-import { signoffOnRecord } from '../../lib/closeoutSignoff.ts'
+import { keptWithoutName, signoffOnRecord } from '../../lib/closeoutSignoff.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
 import DraftRestored from '../../components/DraftRestored.tsx'
@@ -124,9 +124,7 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
     if (saving || loading) return
     // A method on file with no name, from before a name was asked for, can
     // be saved again as it is.
-    const onRecord = signoffOnRecord(existing)
-    const keptAsOnFile = !!signoffMethod && !onRecord.name && signoffMethod === onRecord.method
-    if (signoffMethod && !signoffName.trim() && !keptAsOnFile) {
+    if (signoffMethod && !signoffName.trim() && !keptWithoutName(existing, signoffMethod, signoffName)) {
       hapticError()
       setError(signoffMethod === 'signature_typed'
         ? 'A typed signature needs the customer name.'
@@ -345,7 +343,9 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
           label={signoffMethod === 'signature_typed' ? 'Customer name, as signed' : 'Approved by'}
           value={signoffName}
           autoComplete="off"
-          placeholder={contact.name || 'Customer name'}
+          // A method kept from a record that names nobody does not suggest
+          // the customer, so the screen says what the certificate says.
+          placeholder={keptWithoutName(existing, signoffMethod, signoffName) ? 'Not recorded' : contact.name || 'Customer name'}
           error={error && !signoffName.trim() ? error : undefined}
           onChange={(e) => { setSignoffName(e.target.value); setError(undefined) }}
         />

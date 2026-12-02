@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { generateCertificate } from './pdf.js'
-import { signoffOnRecord } from './closeoutSignoff.ts'
+import { keptWithoutName, signoffOnRecord } from './closeoutSignoff.ts'
 
 // flows-ops-24: a job closed without a customer sign off gets a
 // certificate that says so, instead of naming the customer as signer.
@@ -27,6 +27,22 @@ describe('the sign off a closeout on file records', () => {
       expect(signoffOnRecord({ signoff_method: method, signoff_name: ' Lena Tuttle ' }), method).toEqual({ method, name: 'Lena Tuttle' })
     }
     expect(signoffOnRecord({ signoff_method: 'verbal', signoff_name: 'Lena Tuttle' })).toEqual({ method: 'verbal', name: 'Lena Tuttle' })
+  })
+
+  // Mark complete neither asks for a name nor suggests the customer's while
+  // the form still holds a method on file that was saved with no name.
+  it('knows when the form still holds a method on file saved with no name', () => {
+    const inPerson = { signoff_method: 'in_person', signoff_name: null }
+    expect(keptWithoutName(inPerson, 'in_person', '')).toBe(true)
+    expect(keptWithoutName(inPerson, 'in_person', '  ')).toBe(true)
+    // A name typed in, another method chosen, or none: not the record as kept.
+    expect(keptWithoutName(inPerson, 'in_person', 'Lena Tuttle')).toBe(false)
+    expect(keptWithoutName(inPerson, 'text', '')).toBe(false)
+    expect(keptWithoutName(inPerson, '', '')).toBe(false)
+    // A record that named someone, a record with no sign off, or no record.
+    expect(keptWithoutName({ signoff_method: 'in_person', signoff_name: 'Lena Tuttle' }, 'in_person', '')).toBe(false)
+    expect(keptWithoutName({ signoff_method: 'verbal', signoff_name: null }, 'verbal', '')).toBe(false)
+    expect(keptWithoutName(null, 'in_person', '')).toBe(false)
   })
 })
 

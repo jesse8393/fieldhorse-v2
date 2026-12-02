@@ -27,3 +27,17 @@ export function signoffOnRecord(
   if (!name && (!method || method === NO_SIGNOFF_METHOD)) return { method: '', name: '' }
   return { method: method || NO_SIGNOFF_METHOD, name }
 }
+
+/**
+ * True while the form still holds the method on file that was saved with no
+ * name, and no name has been typed. That record can be saved again as it
+ * is, and the empty name must not suggest anyone: the record names nobody.
+ */
+export function keptWithoutName(
+  row: { signoff_method?: string | null; signoff_name?: string | null } | null | undefined,
+  method: string,
+  name: string
+): boolean {
+  const onRecord = signoffOnRecord(row)
+  return !!method && !name.trim() && !onRecord.name && method === onRecord.method
+}
