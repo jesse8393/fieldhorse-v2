@@ -654,3 +654,48 @@ test.describe('a short window', () => {
     expect(await hiddenStops(page)).toEqual([])
   })
 })
+
+// nav-copy-20: after making something from a menu (New, or a job's More),
+// Back returns to the screen the person started from, not to the menu.
+test.describe('Back after making something from a menu', () => {
+  test('a lead made from New goes Back to Jobs', async ({ context, page }, testInfo) => {
+    const phone = testInfo.project.name.startsWith('mobile')
+    await page.setViewportSize(phone ? PHONE : DESKTOP)
+    await signIn(context)
+    await open(page, '/jobs')
+    await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    await page.locator('header.fh-app-header').getByRole('link', { name: 'New', exact: true }).click()
+    await expect(page).toHaveURL(/\/new$/)
+    await page.getByRole('list', { name: 'What to create' }).getByRole('link', { name: /^Lead/ }).click()
+    await expect(page).toHaveURL(/\/leads\/new$/)
+    await page.locator('#fh-main input[type="text"], #fh-main input:not([type])').first().fill('Rowan Hale')
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Save lead' }).click()
+    await expect(page).toHaveURL(/\/leads\/(?!new)[^/]+$/, { timeout: 15_000 })
+    await page.goBack()
+    await expect(page).toHaveURL(/\/jobs$/)
+  })
+
+  test('an invoice made from a job\'s More goes Back to the job', async ({ context, page }, testInfo) => {
+    const phone = testInfo.project.name.startsWith('mobile')
+    await page.setViewportSize(phone ? PHONE : DESKTOP)
+    await signIn(context)
+    await open(page, '/jobs')
+    await open(page, '/jobs/c-job1')
+    const more = page.locator('#fh-main').getByRole('link', { name: 'More actions for this job' })
+      .or(page.locator('#fh-main').getByRole('button', { name: 'More actions for this job' }))
+    await more.filter({ visible: true }).first().click()
+    await expect(page).toHaveURL(/\/jobs\/c-job1\/more$/)
+    await page.locator('#fh-main').getByRole('link', { name: /Invoice this/ }).first().click()
+    await expect(page).toHaveURL(/\/invoices\/new/)
+    // The amount is filled in once the job's balance has been read.
+    await expect(async () => {
+      const amount = page.getByRole('textbox', { name: 'Amount' })
+      if (!(await amount.inputValue())) await amount.fill('1240.00')
+      await page.getByRole('button', { name: 'Save invoice' }).click()
+      await expect(page).toHaveURL(/\/invoices\/(?!new)[^/]+$/, { timeout: 3_000 })
+    }).toPass({ timeout: 20_000 })
+    await page.goBack()
+    await expect(page).toHaveURL(/\/jobs\/c-job1$/)
+  })
+})

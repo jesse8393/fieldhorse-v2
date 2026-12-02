@@ -55,6 +55,10 @@ export default function New() {
             title={r.title}
             subline={r.subline}
             to={newRecordRoute(r.kind, clientId ? { client: clientId } : undefined)}
+            // The form takes this menu's place in history, so Back from it,
+            // or from what it makes, returns to where New was opened
+            // (nav-copy-20), as Workspace's rows do.
+            replace
           />
         ))}
       </ul>
