@@ -372,7 +372,7 @@ describe('agent booking tools', () => {
     expect(visitor.calls('fh_booking_slots').map((a: any) => [a.p_org_public_key, a.p_type_key])).toEqual([['pk_parker', 'free_estimate']])
   })
 
-  it('lists the first six call times in the next seven days in Central time', async () => {
+  it('with one morning of times, lists the six earliest in Central time', async () => {
     const f = agentFixture(caller)
     await f.worker.runAgent(f.db, row)
     const prompt = f.prompt()
@@ -398,6 +398,65 @@ describe('agent booking tools', () => {
     expect(prompt).toContain('Fri, Dec 4, 8:00 AM')
     expect(prompt).not.toContain('Dec 10')
     expect(prompt).not.toContain('2026-12-10')
+  })
+
+  // Times spread over the week: each day gives its earliest morning time and its earliest time at
+  // or after 1 pm, day by day, until six; short of six, the next earliest fill in. In Central time
+  // (December is UTC minus 6): Thu 9:00, 9:30, 1:00 PM, 1:30 PM, 4:00 PM; Fri 8:30, 2:00 PM;
+  // Mon 10:00, 3:00 PM; Tue 9:00.
+  const weekSlots = slotList('2026-12-03T15:00:00.000Z', '2026-12-03T15:30:00.000Z', '2026-12-03T19:00:00.000Z', '2026-12-03T19:30:00.000Z',
+    '2026-12-03T22:00:00.000Z', '2026-12-04T14:30:00.000Z', '2026-12-04T20:00:00.000Z', '2026-12-07T16:00:00.000Z', '2026-12-07T21:00:00.000Z',
+    '2026-12-08T15:00:00.000Z')
+  const listed = (f: ReturnType<typeof agentFixture>, heading: string) => {
+    const prompt = f.prompt()
+    const section = prompt.slice(prompt.indexOf(heading)).split('\n\n')[0]
+    return section.split('\n').filter((line) => /^\d+\. /.test(line)).map((line) => line.replace(/^\d+\. /, ''))
+  }
+
+  it('spreads the offered call times: a morning and an afternoon each day, until six', async () => {
+    const f = agentFixture({ agent: { tools: ['propose_message', 'book_call'] }, slots: { phone_call: weekSlots } })
+    await f.worker.runAgent(f.db, row)
+    expect(listed(f, 'AVAILABLE CALL TIMES')).toEqual([
+      'Thu, Dec 3, 9:00 AM, start 2026-12-03T15:00:00.000Z',
+      'Thu, Dec 3, 1:00 PM, start 2026-12-03T19:00:00.000Z',
+      'Fri, Dec 4, 8:30 AM, start 2026-12-04T14:30:00.000Z',
+      'Fri, Dec 4, 2:00 PM, start 2026-12-04T20:00:00.000Z',
+      'Mon, Dec 7, 10:00 AM, start 2026-12-07T16:00:00.000Z',
+      'Mon, Dec 7, 3:00 PM, start 2026-12-07T21:00:00.000Z',
+    ])
+  })
+
+  it('short of six spread times, fills with the next earliest, in time order', async () => {
+    const f = agentFixture({ agent: { tools: ['propose_message', 'book_call'] },
+      slots: { phone_call: slotList('2026-12-03T15:00:00.000Z', '2026-12-03T15:30:00.000Z', '2026-12-03T16:00:00.000Z', '2026-12-03T19:00:00.000Z',
+        '2026-12-03T19:30:00.000Z', '2026-12-04T15:00:00.000Z', '2026-12-04T18:30:00.000Z', '2026-12-08T18:00:00.000Z') } })
+    await f.worker.runAgent(f.db, row)
+    // Thu 9:00 and 1:00 PM; Fri 9:00 (12:30 PM is neither); Tue 12:00 PM alone is that day's time; then Thu 9:30 and 10:00 fill in.
+    expect(listed(f, 'AVAILABLE CALL TIMES').map((l) => l.split(', start ')[0])).toEqual([
+      'Thu, Dec 3, 9:00 AM', 'Thu, Dec 3, 9:30 AM', 'Thu, Dec 3, 10:00 AM', 'Thu, Dec 3, 1:00 PM', 'Fri, Dec 4, 9:00 AM', 'Tue, Dec 8, 12:00 PM',
+    ])
+  })
+
+  it('books only one of exactly the offered times; a time the database listed but the worker did not offer is refused', async () => {
+    const spread = { agent: { tools: ['propose_message', 'book_call'] }, slots: { phone_call: weekSlots } }
+    const afternoon = agentFixture({ ...spread, content: [bookCall('2026-12-04T20:00:00+00:00')] })
+    expect((await afternoon.worker.runAgent(afternoon.db, row)).result.status).toBe('auto_executed')
+    expect(afternoon.proposed().proposal.actions).toContainEqual({ type: 'book', booking_type_key: 'phone_call', start: '2026-12-04T20:00:00.000Z' })
+    for (const start of ['2026-12-03T15:30:00+00:00', '2026-12-03T22:00:00+00:00', '2026-12-08T15:00:00+00:00']) {
+      const f = agentFixture({ ...spread, content: [bookCall(start)] })
+      expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'proposed', reason: 'time not offered' })
+      expect(f.proposed().proposal.actions).toEqual([])
+    }
+  })
+
+  it('spreads visit times the same way', async () => {
+    const f = agentFixture({ agent: { tools: ['propose_message', 'book_visit'] }, appointments: [callSaysVisit],
+      slots: { free_estimate: slotList('2026-12-03T14:00:00.000Z', '2026-12-03T15:00:00.000Z', '2026-12-03T20:00:00.000Z', '2026-12-03T21:00:00.000Z',
+        '2026-12-04T14:00:00.000Z', '2026-12-04T15:00:00.000Z', '2026-12-04T20:00:00.000Z', '2026-12-07T14:00:00.000Z', '2026-12-07T20:00:00.000Z') } })
+    await f.worker.runAgent(f.db, row)
+    expect(listed(f, 'AVAILABLE VISIT TIMES').map((l) => l.split(', start ')[0])).toEqual([
+      'Thu, Dec 3, 8:00 AM', 'Thu, Dec 3, 2:00 PM', 'Fri, Dec 4, 8:00 AM', 'Fri, Dec 4, 2:00 PM', 'Mon, Dec 7, 8:00 AM', 'Mon, Dec 7, 2:00 PM',
+    ])
   })
 
   const bookCall = (start: string) => ({ type: 'tool_use', name: 'book_call', input: { start } })

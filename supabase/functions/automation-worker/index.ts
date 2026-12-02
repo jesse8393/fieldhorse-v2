@@ -813,7 +813,46 @@ function startOfDay(ms: number, tz: string): number {
   return midnight - zoneOffset(guess, tz);
 }
 
-/** The first six open times in the next seven days for one booking type, labeled in the company's zone. */
+/** The day ("2026-12-03") and minutes after midnight of a moment, on the zone's clock. */
+function wallClock(ms: number, tz: string): { day: string; minutes: number } {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+    .formatToParts(new Date(ms)).map((part) => [part.type, part.value]));
+  return { day: `${p.year}-${p.month}-${p.day}`, minutes: Number(p.hour) * 60 + Number(p.minute) };
+}
+
+const NOON = 12 * 60;
+const AFTERNOON = 13 * 60;
+
+/**
+ * The times to offer, spread over the week instead of one morning: day by
+ * day, the earliest morning time (before noon) and the earliest time at or
+ * after 1 pm, one of them when the day has only one, or the day's earliest
+ * when it has neither, until SLOTS_OFFERED. Short of that, the next earliest
+ * of the rest fill in. In time order.
+ */
+function spreadTimes(times: number[], tz: string): number[] {
+  const sorted = [...new Set(times)].sort((a, b) => a - b);
+  const days = new Map<string, number[]>();
+  for (const ms of sorted) {
+    const { day } = wallClock(ms, tz);
+    days.set(day, [...(days.get(day) ?? []), ms]);
+  }
+  const chosen = new Set<number>();
+  for (const dayTimes of days.values()) {
+    const morning = dayTimes.find((ms) => wallClock(ms, tz).minutes < NOON);
+    const afternoon = dayTimes.find((ms) => wallClock(ms, tz).minutes >= AFTERNOON);
+    const picks = morning === undefined && afternoon === undefined ? [dayTimes[0]] : [morning, afternoon].filter((ms): ms is number => ms !== undefined);
+    for (const ms of picks) if (chosen.size < SLOTS_OFFERED) chosen.add(ms);
+    if (chosen.size >= SLOTS_OFFERED) break;
+  }
+  for (const ms of sorted) {
+    if (chosen.size >= SLOTS_OFFERED) break;
+    chosen.add(ms);
+  }
+  return [...chosen].sort((a, b) => a - b);
+}
+
+/** Up to six open times in the next seven days for one booking type, spread over the week, labeled in the company's zone. */
 async function loadSlots(db: any, publicKey: unknown, typeKey: string, fallbackTz: string): Promise<{ slots: Slot[]; tz: string }> {
   if (typeof publicKey !== "string" || !publicKey) return { slots: [], tz: fallbackTz };
   let found: any;
@@ -826,11 +865,10 @@ async function loadSlots(db: any, publicKey: unknown, typeKey: string, fallbackT
   const tz = validTimezone(found?.timezone) ?? fallbackTz;
   const now = Date.now();
   const until = now + SLOT_DAYS * 86_400_000;
-  const slots = (Array.isArray(found?.slots) ? found.slots : [])
+  const open = (Array.isArray(found?.slots) ? found.slots : [])
     .map((s: any) => Date.parse(String(s?.start ?? "")))
-    .filter((ms: number) => Number.isFinite(ms) && ms > now && ms <= until)
-    .slice(0, SLOTS_OFFERED)
-    .map((ms: number) => ({ start: new Date(ms).toISOString(), ms, label: slotLabel(ms, tz) }));
+    .filter((ms: number) => Number.isFinite(ms) && ms > now && ms <= until);
+  const slots = spreadTimes(open, tz).map((ms) => ({ start: new Date(ms).toISOString(), ms, label: slotLabel(ms, tz) }));
   return { slots, tz };
 }
 
