@@ -562,7 +562,7 @@ export default function Settings() {
               rows={2}
               value={companyAddress}
               onChange={(e) => setCompanyAddress(e.target.value)}
-              placeholder="1234 Main St · Murfreesboro, TN 37130"
+              placeholder="123 Main St, Your town, ST 00000"
               style={{ ...brandInputStyle, resize: 'vertical', lineHeight: 1.45 }}
             />
           </BrandField>
@@ -582,7 +582,7 @@ export default function Settings() {
               type="text"
               value={insuredText}
               onChange={(e) => setInsuredText(e.target.value)}
-              placeholder="Insured · $2M general liability"
+              placeholder="Insured, $2M general liability"
               style={brandInputStyle}
             />
           </BrandField>
@@ -690,7 +690,7 @@ export default function Settings() {
               autoComplete="off"
               value={paymentLink}
               onChange={(e) => setPaymentLink(e.target.value)}
-              placeholder="venmo.com/u/yourname  ·  buy.stripe.com/…"
+              placeholder="venmo.com/u/yourname"
               style={brandInputStyle}
             />
           </BrandField>
@@ -700,7 +700,7 @@ export default function Settings() {
               rows={3}
               value={paymentInstructions}
               onChange={(e) => setPaymentInstructions(e.target.value)}
-              placeholder="Checks payable to Parker Construction Co. · Zelle: pay@parkerconstructioncompany.com"
+              placeholder="Checks payable to your company name, or Zelle to name@example.com"
               style={{ ...brandInputStyle, resize: 'vertical', lineHeight: 1.45 }}
             />
           </BrandField>
