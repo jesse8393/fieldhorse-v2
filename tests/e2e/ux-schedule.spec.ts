@@ -932,8 +932,14 @@ test.describe('flows-sales-11: Schedule estimate is short', () => {
     })
   }
 
-  test('a new visit with no day picked opens on tomorrow morning after noon', async ({ context, page }) => {
+  test('after noon only a sales call opens on tomorrow morning; another new visit opens today at the next hour', async ({ context, page }) => {
+    // Add visit from the Today screen at 2:10 pm: today, 3:00 pm.
     await openForm(context, page, '/schedule/new', { now: AFTERNOON })
+    await expect(form(page).getByLabel('Date', { exact: true })).toHaveValue('2026-12-01')
+    await expect(form(page).getByLabel('Time', { exact: true })).toHaveValue('15:00')
+    // A lead's estimate with no day picked: tomorrow at 8:00.
+    await page.goto('/schedule/new?lead=l-lead1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Schedule estimate', { timeout: 30_000 })
     await expect(form(page).getByLabel('Date', { exact: true })).toHaveValue('2026-12-02')
     await expect(form(page).getByLabel('Time', { exact: true })).toHaveValue('08:00')
   })

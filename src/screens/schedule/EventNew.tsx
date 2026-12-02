@@ -198,17 +198,17 @@ function EventForm({ event }: { event: EventRow | null }) {
   }, [event, params])
 
   const start = event?.start_at ? new Date(event.start_at) : null
-  // A new visit starts on the day picked on the Schedule (?date=), at the
-  // hour clicked on the desktop board (&time=), or at the next whole hour
-  // rather than a time already gone (OPS-10); after noon, with no day
-  // picked, tomorrow morning (flows-sales-11).
-  const [initialWhen] = useState(() => start ? { date: toYmd(start), time: start.toTimeString().slice(0, 5) } : newVisitStart(params.get('date'), params.get('time')))
   // Schedule estimate on a lead opens filled in (D60), under that name.
   const estimate = !event && presetLink?.kind === 'lead'
   // A visit for a lead or a quote is a sales call: crew and repeat stay
   // folded away until asked for, so what, when and who fit the first
   // screen (flows-sales-11).
   const salesVisit = !event && (presetLink?.kind === 'lead' || presetLink?.kind === 'quote')
+  // A new visit starts on the day picked on the Schedule (?date=), at the
+  // hour clicked on the desktop board (&time=), or at the next whole hour
+  // rather than a time already gone (OPS-10); a sales call after noon,
+  // with no day picked, tomorrow morning (flows-sales-11).
+  const [initialWhen] = useState(() => start ? { date: toYmd(start), time: start.toTimeString().slice(0, 5) } : newVisitStart(params.get('date'), params.get('time'), new Date(), { salesCall: salesVisit }))
   // The form is kept on the device until it is saved (D23), like every
   // other create screen: a new visit per record it was opened for, an edit
   // per event, dropped when the event was saved differently since. An hour

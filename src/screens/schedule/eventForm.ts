@@ -13,17 +13,19 @@ const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/
  * Where a new visit starts. A day and an hour clicked on the desktop board
  * are taken as they are (craft-wide-11). A later day picked on the
  * Schedule starts at 8:00, and today at the next whole hour, never a time
- * already gone (OPS-10). With no day picked, after noon the visit starts
- * tomorrow morning: a visit booked in the afternoon is rarely for the
- * same afternoon, and Today is one tap (flows-sales-11).
+ * already gone (OPS-10). A sales call (an estimate for a lead, a visit for
+ * a quote) with no day picked starts tomorrow morning after noon: one
+ * booked in the afternoon is rarely for the same afternoon, and Today is
+ * one tap (flows-sales-11). Any other new visit, such as Add visit on the
+ * Today screen, keeps today.
  */
-export function newVisitStart(picked: string | null, time: string | null, now: Date = new Date()): { date: string; time: string } {
+export function newVisitStart(picked: string | null, time: string | null, now: Date = new Date(), { salesCall = false }: { salesCall?: boolean } = {}): { date: string; time: string } {
   const today = todayYmd(now)
   const tomorrow = addDaysYmd(today, 1) as string
   const day = picked && YMD.test(picked) ? picked : null
   if (day && time) return { date: day, time: HHMM.test(time) ? time : '08:00' }
   if (day && day > today) return { date: day, time: '08:00' }
-  if (!day && now.getHours() >= 12) return { date: tomorrow, time: '08:00' }
+  if (!day && salesCall && now.getHours() >= 12) return { date: tomorrow, time: '08:00' }
   const next = now.getHours() + 1
   if (next < 8) return { date: today, time: '08:00' }
   if (next > 23) return { date: tomorrow, time: '08:00' }

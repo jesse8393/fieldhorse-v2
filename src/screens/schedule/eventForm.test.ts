@@ -13,9 +13,16 @@ describe('newVisitStart (flows-sales-11)', () => {
     expect(newVisitStart(null, null, local(2026, 12, 1, 9, 10))).toEqual({ date: '2026-12-01', time: '10:00' })
     expect(newVisitStart(null, null, local(2026, 12, 1, 6, 30))).toEqual({ date: '2026-12-01', time: '08:00' })
   })
-  it('after noon, with no day picked, starts tomorrow morning', () => {
-    expect(newVisitStart(null, null, local(2026, 12, 1, 14, 10))).toEqual({ date: '2026-12-02', time: '08:00' })
-    expect(newVisitStart(null, null, local(2026, 12, 31, 12, 0))).toEqual({ date: '2027-01-01', time: '08:00' })
+  it('after noon, with no day picked, starts a sales call tomorrow morning', () => {
+    expect(newVisitStart(null, null, local(2026, 12, 1, 14, 10), { salesCall: true })).toEqual({ date: '2026-12-02', time: '08:00' })
+    expect(newVisitStart(null, null, local(2026, 12, 31, 12, 0), { salesCall: true })).toEqual({ date: '2027-01-01', time: '08:00' })
+  })
+  it('after noon, with no day picked, starts any other visit today at the next hour', () => {
+    expect(newVisitStart(null, null, local(2026, 12, 1, 14, 10))).toEqual({ date: '2026-12-01', time: '15:00' })
+    expect(newVisitStart(null, null, local(2026, 12, 1, 23, 10))).toEqual({ date: '2026-12-02', time: '08:00' })
+  })
+  it('a day picked on the Schedule wins over the sales call rule', () => {
+    expect(newVisitStart('2026-12-01', null, local(2026, 12, 1, 14, 10), { salesCall: true })).toEqual({ date: '2026-12-01', time: '15:00' })
   })
   it('keeps today when today was picked on the Schedule, at the next hour', () => {
     expect(newVisitStart('2026-12-01', null, local(2026, 12, 1, 14, 10))).toEqual({ date: '2026-12-01', time: '15:00' })
