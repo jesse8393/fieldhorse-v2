@@ -1,9 +1,10 @@
-import { forwardRef, useId, useRef, useState } from 'react'
+import { createContext, forwardRef, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 import type { FocusEvent, InputHTMLAttributes, MouseEvent, ReactNode, Ref, TextareaHTMLAttributes } from 'react'
 import { CircleAlert } from 'lucide-react'
 import Icon from './Icon.tsx'
 import { cx } from './cx.ts'
 import { groupMoney, holdsNumber, selectAll } from './fieldInput.ts'
+import { formatPhone, isPhoneNumber } from '../../lib/utils.ts'
 
 // Text field (spec section 7): label above, a 16 px input outlined in
 // --fh-edge-strong (3.6 to 1 on paper) with radius 12, helper below.
@@ -22,6 +23,12 @@ import { groupMoney, holdsNumber, selectAll } from './fieldInput.ts'
 // 125,000.00 when it is not being typed in. While it has focus it shows
 // the plain figure, all selected, so the cursor never fights the commas
 // and the value the screen holds is always the plain figure (forms-6).
+//
+// A phone field (type tel) reads (615) 555-0142 when it is not being typed
+// in, through the app's one phone formatter, and shows the digits as typed
+// while it has focus; the value saved is what was typed. Words or too few
+// digits are refused at the field once it is left, or when the form is
+// saved (forms-15). CreateShell will not save past one.
 
 export type FieldOwnProps = {
   label: ReactNode
@@ -42,45 +49,88 @@ export type FieldTextareaProps = FieldOwnProps & { multiline: true } &
 
 export type FieldProps = FieldInputProps | FieldTextareaProps
 
+/**
+ * How many times the form around a Field has tried to save. A Field checks
+ * what it can check itself (a phone number) once this is above zero, even
+ * if it was never left. CreateShell provides it.
+ */
+export const FieldCheckContext = createContext(0)
+
+export const PHONE_ERROR = 'Enter a phone number, such as 615 555 0142.'
+
+/** True when the form holds a field labelled Notes, where words about calling belong. */
+function formHasNotes(el: HTMLInputElement | null): boolean {
+  return !!el?.form && Array.from(el.form.querySelectorAll('label')).some((label) => label.textContent?.trim() === 'Notes')
+}
+
 const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(function Field(props, ref) {
   const { label, helper, error, id, className, multiline, money: moneyProp, ...control } = props
   const autoId = useId()
   const controlId = id ?? `fhc-field-${autoId}`
   const messageId = `${controlId}-message`
-  const hasError = error != null && error !== false && error !== ''
-  const message = hasError ? error : helper
+
+  const typed = control as InputHTMLAttributes<HTMLInputElement>
+  const money = !multiline && !!moneyProp
+  const tel = !multiline && typed.type === 'tel'
+  const input = money ? { inputMode: 'decimal' as const, ...typed } : typed
+  const controlled = typeof input.value === 'string' || typeof input.value === 'number'
+  const plain = input.value == null ? '' : String(input.value)
+  // A money or phone field shows its figure the usual way at rest and the
+  // plain figure while it is being typed in.
+  const [focused, setFocused] = useState(false)
+  const shown = !controlled || focused ? input.value
+    : money ? groupMoney(plain)
+    : tel && isPhoneNumber(plain) ? formatPhone(plain)
+    : input.value
+
+  // A phone field's own check, once it has been left or the form saved.
+  const attempts = useContext(FieldCheckContext)
+  const [left, setLeft] = useState(false)
+  const own = useRef<HTMLInputElement | null>(null)
+  const [notesNearby, setNotesNearby] = useState(false)
+  useEffect(() => { if (tel) setNotesNearby(formHasNotes(own.current)) }, [tel])
+  const phoneWrong = tel && controlled && (left || attempts > 0) && !isPhoneNumber(plain)
+  const ownError = phoneWrong ? `${PHONE_ERROR}${notesNearby ? ' Put notes in Notes.' : ''}` : null
+  const screenError = error != null && error !== false && error !== ''
+  const shownError = screenError ? error : ownError
+  const hasError = screenError || !!ownError
+  const message = hasError ? shownError : helper
   const describedBy = cx(control['aria-describedby'], message != null && message !== false ? messageId : undefined) || undefined
+
+  const setRefs = useCallback((el: HTMLInputElement | null) => {
+    own.current = el
+    if (typeof ref === 'function') ref(el)
+    else if (ref) ref.current = el
+  }, [ref])
 
   // Selecting on focus is undone by the click that gave the focus, as the
   // button comes up and drops the caret where it was pressed. That one
   // button release is skipped; a later click places the caret as usual.
   const pressed = useRef(false)
-  const money = !multiline && !!moneyProp
-  const [typing, setTyping] = useState(false)
-  const typed = control as InputHTMLAttributes<HTMLInputElement>
-  const input = money ? { inputMode: 'decimal' as const, ...typed } : typed
-  const plain = input.value == null ? '' : String(input.value)
-  const shown = money && !typing && (typeof input.value === 'string' || typeof input.value === 'number') ? groupMoney(plain) : input.value
   const selects = !multiline && (money || holdsNumber(input.type, input.inputMode))
-  const numberEvents = selects ? {
-    onMouseDown(e: MouseEvent<HTMLInputElement>) {
+  const formats = money || tel
+  const events: Partial<InputHTMLAttributes<HTMLInputElement>> = {}
+  if (selects) {
+    events.onMouseDown = (e: MouseEvent<HTMLInputElement>) => {
       pressed.current = document.activeElement !== e.currentTarget
       input.onMouseDown?.(e)
-    },
-    onMouseUp(e: MouseEvent<HTMLInputElement>) {
+    }
+    events.onMouseUp = (e: MouseEvent<HTMLInputElement>) => {
       if (pressed.current) e.preventDefault()
       pressed.current = false
       input.onMouseUp?.(e)
-    },
-    onFocus(e: FocusEvent<HTMLInputElement>) {
+    }
+  }
+  if (selects || formats) {
+    events.onFocus = (e: FocusEvent<HTMLInputElement>) => {
       const el = e.currentTarget
-      if (money) {
-        setTyping(true)
+      if (formats) {
+        setFocused(true)
         // The plain figure goes in before it is selected, so the render
         // that follows finds it there and leaves the selection alone.
-        if (input.value != null && el.value !== plain) el.value = plain
+        if (controlled && el.value !== plain) el.value = plain
       }
-      if (el.value !== '' && !el.readOnly) {
+      if (selects && el.value !== '' && !el.readOnly) {
         selectAll(el)
         // A phone places the caret after the focus lands; select again
         // once it has, unless typing has already begun.
@@ -88,12 +138,13 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
         requestAnimationFrame(() => { if (document.activeElement === el && el.value === held) selectAll(el) })
       }
       input.onFocus?.(e)
-    },
-    onBlur(e: FocusEvent<HTMLInputElement>) {
-      if (money) setTyping(false)
+    }
+    events.onBlur = (e: FocusEvent<HTMLInputElement>) => {
+      if (formats) setFocused(false)
+      if (tel) setLeft(true)
       input.onBlur?.(e)
     }
-  } : null
+  }
 
   const shared = {
     id: controlId,
@@ -120,21 +171,22 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
           <div className="fhc-field__box">
             <span className="fhc-field__prefix" aria-hidden="true">$</span>
             <input
-              ref={ref as Ref<HTMLInputElement>}
+              ref={setRefs}
               type="text"
               {...input}
               value={shown}
-              {...numberEvents}
+              {...events}
               {...shared}
               className={cx(shared.className, 'fhc-field__control--money')}
             />
           </div>
         ) : (
           <input
-            ref={ref as Ref<HTMLInputElement>}
+            ref={setRefs}
             type="text"
             {...input}
-            {...numberEvents}
+            {...(controlled ? { value: shown } : null)}
+            {...events}
             {...shared}
           />
         )
@@ -145,7 +197,7 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
         {hasError ? (
           <p id={messageId} className="fhc-field__error">
             <Icon icon={CircleAlert} size={18} />
-            <span>{error}</span>
+            <span>{shownError}</span>
           </p>
         ) : message != null && message !== false ? (
           <p id={messageId} className="fhc-field__helper">{helper}</p>

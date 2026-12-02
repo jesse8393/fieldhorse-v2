@@ -13,6 +13,8 @@ import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
 import { Button, IconButton } from '../../components/fh'
+import { FieldCheckContext } from '../../components/fh/Field.tsx'
+import { isPhoneNumber } from '../../lib/utils.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { clearDraft, readDraft, writeDraft } from '../../lib/drafts.ts'
 import { useKeyboardInset, useKeyboardOpen } from '../../lib/useKeyboardOpen.ts'
@@ -202,6 +204,14 @@ export default function CreateShell({ title, saveLabel, saving = false, saveDisa
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (saving || saveDisabled) return
+    // A phone field holding words ("call after 5") is not a number a Call
+    // or Message link can use. The field says so (Field.tsx), and nothing
+    // saves until it holds a number or nothing (forms-15).
+    const phones = formRef.current?.querySelectorAll<HTMLInputElement>('input[type="tel"]') ?? []
+    if (Array.from(phones).some((phone) => !isPhoneNumber(phone.value))) {
+      setSubmitAttempt(attempt => attempt + 1)
+      return
+    }
     await onSave()
     setSubmitAttempt(attempt => attempt + 1)
   }
@@ -243,7 +253,7 @@ export default function CreateShell({ title, saveLabel, saving = false, saveDisa
         onChangeCapture={markTouched}
         onClickCapture={(e) => { if ((e.target as Element).closest('button')) markTouched() }}
       >
-        {children}
+        <FieldCheckContext.Provider value={submitAttempt}>{children}</FieldCheckContext.Provider>
       </div>
       {error && <p className="fhnew-error" role="alert" tabIndex={-1}>{error}</p>}
       <div ref={saveRef} className="fhnew-save" style={keyboardOpen ? { bottom: keyboardInset + 8 } : undefined}>

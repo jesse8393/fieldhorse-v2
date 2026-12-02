@@ -788,6 +788,81 @@ test.describe('money fields', () => {
   })
 })
 
+// forms-15: phone fields took anything and never formatted. "call after 5"
+// saved as the phone number, and the Call and Message links are built from
+// it; 6155550142 stayed a run of ten digits. A phone number now reads the
+// usual way once typed, and words are refused at the field.
+test.describe('phone fields', () => {
+  const PHONE_ERROR = 'Enter a phone number, such as 615 555 0142.'
+
+  test('a ten digit number reads (615) 555-0142 once typed, and the plain digits come back to edit', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, '/clients/new', 'New client')
+    const phone = page.getByLabel('Phone', { exact: true })
+    await phone.fill('6155550142')
+    await phone.blur()
+    await expect(phone).toHaveValue('(615) 555-0142')
+    await phone.focus()
+    await expect(phone).toHaveValue('6155550142')
+    // A number from abroad, or one with an extension, stays as typed.
+    await phone.fill('+44 20 7946 0958')
+    await phone.blur()
+    await expect(phone).toHaveValue('+44 20 7946 0958')
+    await phone.fill('615 555 0142 x12')
+    await phone.blur()
+    await expect(phone).toHaveValue('615 555 0142 x12')
+    await expect(phone).not.toHaveAttribute('aria-invalid', 'true')
+  })
+
+  test('words in Phone are refused with a plain sentence, and nothing saves', async ({ context, page }) => {
+    await signIn(context)
+    const sent = writes(page)
+    const posted: Record<string, unknown>[] = []
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/rest/v1/fh_clients') posted.push(request.postDataJSON())
+    })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, '/clients/new', 'New client')
+    await page.getByLabel('Name', { exact: true }).fill('Avery Lane')
+    const phone = page.getByLabel('Phone', { exact: true })
+    await phone.fill('call after 5')
+    await page.getByRole('button', { name: 'Save client' }).click()
+    await expect(phone).toHaveAttribute('aria-invalid', 'true')
+    await expect(phone).toBeFocused()
+    await expect(page.locator('.fhc-field', { has: phone }).locator('.fhc-field__error')).toHaveText(`${PHONE_ERROR} Put notes in Notes.`)
+    await page.waitForTimeout(500)
+    expect(sent).toEqual([])
+    // Fixed, it saves the digits as typed.
+    await phone.fill('6155550142')
+    await expect(phone).not.toHaveAttribute('aria-invalid', 'true')
+    await page.getByRole('button', { name: 'Save client' }).click()
+    await expect.poll(() => posted.length).toBeGreaterThan(0)
+    const row = (Array.isArray(posted[0]) ? posted[0][0] : posted[0]) as { phone?: string }
+    expect(row.phone).toBe('6155550142')
+  })
+
+  test('too few digits are refused on leaving the field, on New lead and New sub', async ({ context, page }) => {
+    await signIn(context)
+    const sent = writes(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, '/leads/new', 'New lead')
+    const leadPhone = page.getByLabel('Phone', { exact: true })
+    await leadPhone.fill('555')
+    await leadPhone.blur()
+    await expect(page.locator('.fhc-field', { has: leadPhone }).locator('.fhc-field__error')).toHaveText(`${PHONE_ERROR} Put notes in Notes.`)
+    await open(page, '/subs/new', 'New sub')
+    await page.getByLabel('Name', { exact: true }).fill('Ace Pumping')
+    const subPhone = page.getByLabel('Phone', { exact: true })
+    await subPhone.fill('ask Dave')
+    await page.getByRole('button', { name: 'Add sub' }).click()
+    // New sub has no Notes, so the sentence does not point to one.
+    await expect(page.locator('.fhc-field', { has: subPhone }).locator('.fhc-field__error')).toHaveText(PHONE_ERROR)
+    await page.waitForTimeout(500)
+    expect(sent).toEqual([])
+  })
+})
+
 // forms-19: on Invite teammate a mistyped email got "Enter the teammate's
 // email." on a line under Role, away from the field, with the field not
 // marked; with the keyboard that line took focus inside a 2 px box; and
