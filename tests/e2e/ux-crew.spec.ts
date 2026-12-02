@@ -1110,6 +1110,61 @@ test.describe('states-4: Clock in when the app opens with no signal', () => {
   })
 })
 
+// Review of states-4: with bars but nothing getting through, Clock in read
+// "Clocking in…" for about 7 seconds before it was kept on the phone, and a
+// clock in that landed with its answer lost was sent again as a second one.
+test.describe('states-4: Clock in on a weak signal', () => {
+  const saved = 'Saved on this phone. It will send when the signal is back.'
+
+  test('is kept on the phone within two seconds', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'the phone layout')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await crewSignIn(context, page, crewDay(6, 58))
+    await livePunches(context)
+    const net = await signal(context)
+    await gotoCrew(page)
+    const card = page.getByRole('group', { name: 'Your clock' })
+    // Nothing gets through, and no answer comes back either.
+    await context.route((url) => url.pathname === '/rest/v1/fh_time_punches', () => new Promise<void>(() => {}))
+    net.weak(false)
+    const asked = Date.now()
+    await page.getByRole('button', { name: 'Clock in', exact: true }).click()
+    await expect(card.getByRole('status')).toHaveText(saved, { timeout: 2500 })
+    expect(Date.now() - asked, 'answered').toBeLessThan(2500)
+    await expect(page.getByRole('button', { name: 'Clock out', exact: true })).toBeEnabled()
+  })
+
+  test('a clock in that landed with its answer lost is one shift, with no error', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'the phone layout')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await crewSignIn(context, page, crewDay(6, 58))
+    const punches = await livePunches(context)
+    await gotoCrew(page)
+    const card = page.getByRole('group', { name: 'Your clock' })
+    // The first insert reaches the database, and its answer is lost.
+    let lost = false
+    await context.route((url) => url.pathname === '/rest/v1/fh_time_punches', async (route) => {
+      if (route.request().method() !== 'POST' || lost) return route.fallback()
+      lost = true
+      const raw = route.request().postDataJSON() as Record<string, unknown>
+      punches.writes.push({ method: 'POST', query: '', body: raw })
+      punches.rows.push(punchRow({ ...raw }))
+      return route.abort('connectionreset')
+    })
+    await page.getByRole('button', { name: 'Clock in', exact: true }).click()
+    await expect(card).toContainText('On the clock', { timeout: 10_000 })
+    // The phone sends what it kept once it can.
+    await context.setOffline(true)
+    await context.setOffline(false)
+    await expect.poll(() => punches.writes.length, { timeout: 15_000 }).toBeGreaterThanOrEqual(2)
+    await page.waitForTimeout(1000)
+    await expect(page.getByText(/Already clocked in|didn't sync|enter it again/)).toHaveCount(0)
+    expect(punches.rows).toHaveLength(1)
+    expect(new Set(punches.writes.map((w) => w.body.id)).size, 'every send is the same shift').toBe(1)
+    await expect(card).toContainText('On the clock')
+  })
+})
+
 // flows-ops-16: one tap on a small Clock out ended the shift with no way
 // back; the slip left a "6:30 am to 6:30 am, 0:00" shift behind.
 test.describe('flows-ops-16: a slip on Clock out can be undone', () => {

@@ -71,7 +71,12 @@ export type OutboxEntry = {
 
 // Optional on every enqueue call. Without it the owner is read from the
 // current session, then from the row's user_id.
-export type OutboxWriteOptions = { userId?: string | null }
+export type OutboxWriteOptions = {
+  userId?: string | null
+  /** Keep the insert for later without trying it first: the caller already
+   *  tried it and got no answer in time (the crew clock on a weak signal). */
+  queueOnly?: boolean
+}
 
 // ------------------------------------------------------------ storage
 
@@ -301,7 +306,7 @@ export async function resilientInsert(
 ): Promise<WriteResult> {
   const id = row.id || newId()
   const withId = { ...withWorkspace(row), id }
-  if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+  if (!opts.queueOnly && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
     const { error } = await db.from(table).insert(withId)
     if (!error) return { queued: false, error: null, id }
     if (!isNetworkError(error)) return { queued: false, error, id }

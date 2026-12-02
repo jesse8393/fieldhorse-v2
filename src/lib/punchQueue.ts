@@ -9,6 +9,11 @@
 //
 // Undo after a clock out (flows-ops-16) clears the end time again, the
 // one change a member may make to their own unapproved shift.
+//
+// On a weak signal (bars, but nothing getting through) a clock in waits
+// for the server at most ONLINE_WAIT_MS, then is kept on the phone. Both
+// tries carry the same id made here, so an insert that lands late, or one
+// that landed with its answer lost, and the kept copy are one row.
 
 import { isNetworkError, pendingWritesFor, resilientInsert, resilientUpdate, type OutboxEntry } from './outbox.ts'
 import { createUuid } from './uuid.ts'
@@ -96,6 +101,9 @@ export function withQueuedPunches(active: TimePunch | null, known: TimePunch[], 
 
 export type ClockResult = { punch: TimePunch; queued: boolean }
 
+/** How long Clock in waits for the server before it keeps the clock in on the phone. */
+export const ONLINE_WAIT_MS = 1500
+
 /** The ids of this person's clock ins still waiting on the phone. */
 export function queuedClockIns(entries: OutboxEntry[]): Set<string> {
   const ids = new Set<string>()
@@ -107,17 +115,24 @@ export function queuedClockIns(entries: OutboxEntry[]): Set<string> {
  * Clock in, or keep the clock in on the phone when there is no signal.
  * The punch carries the time of the tap either way.
  */
-export async function clockIn(opts: { userId: string; contactId?: string | null; orgId?: string | null; at?: Date }): Promise<ClockResult> {
+export async function clockIn(opts: { userId: string; contactId?: string | null; orgId?: string | null; at?: Date; waitMs?: number }): Promise<ClockResult> {
   const at = opts.at ?? new Date()
-  if (!noSignal()) {
-    try {
-      return { punch: await punchIn({ userId: opts.userId, contactId: opts.contactId ?? null, at }), queued: false }
-    } catch (error) {
-      if (!isNetworkError(error)) throw error
-    }
-  }
   const row = { id: createUuid(), user_id: opts.userId, contact_id: opts.contactId ?? null, punch_in_at: at.toISOString() }
-  const result = await resilientInsert(TABLE, row, { userId: opts.userId })
+  if (!noSignal()) {
+    const online = punchIn({ userId: opts.userId, contactId: opts.contactId ?? null, at, id: row.id })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const answer = await Promise.race([
+      online.then((punch) => ({ punch }), (error: unknown) => ({ error })),
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), opts.waitMs ?? ONLINE_WAIT_MS) }),
+    ])
+    clearTimeout(timer)
+    if (answer && 'punch' in answer) return { punch: answer.punch, queued: false }
+    if (answer && !isNetworkError(answer.error)) throw answer.error
+    // No answer in time, or no connection. A late answer changes nothing:
+    // the copy kept below is the same row and lands once at most.
+    online.catch(() => {})
+  }
+  const result = await resilientInsert(TABLE, row, { userId: opts.userId, queueOnly: true })
   if (result.error) throw result.error
   rememberActive(result.id)
   const punch = localPunch({ ...row, id: result.id, org_id: opts.orgId ?? null })

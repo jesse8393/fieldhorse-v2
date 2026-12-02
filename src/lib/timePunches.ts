@@ -175,6 +175,8 @@ export async function punchIn(opts: {
   contactId?: string | null
   /** When Clock in was tapped. Defaults to now. */
   at?: Date
+  /** The id made on the phone, so a copy kept for later is the same row. */
+  id?: string
 }): Promise<TimePunch> {
   const at = opts.at ?? new Date()
   const existing = await getActivePunch(opts.userId)
@@ -185,6 +187,7 @@ export async function punchIn(opts: {
   const { data, error } = await supabase
     .from('fh_time_punches')
     .insert({
+      ...(opts.id ? { id: opts.id } : {}),
       user_id: opts.userId,
       contact_id: opts.contactId ?? null,
       punch_in_at: at.toISOString(),
