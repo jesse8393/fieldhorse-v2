@@ -32,6 +32,7 @@ import './documents-responsive.css'
 import DocumentLogo from './DocumentLogo.tsx'
 import { DOC_COLORS, DOC_FONTS, DOC_SPACE, resolveBrandGold } from './tokens.ts'
 import { formatPhone } from '../../lib/utils.ts'
+import { safePayUrl } from '../../lib/payLink.ts'
 
 /**
  * @param {object}    props
@@ -47,6 +48,8 @@ import { formatPhone } from '../../lib/utils.ts'
  * @param {object}    [props.project]    , { title, address } second column of the parties row
  * @param {ReactNode} props.children     , body (items table, totals, etc.)
  * @param {ReactNode} [props.footer]     , fine-print paragraph at bottom
+ * @param {string}    [props.label]      , the document's name for a screen reader ("Invoice OSB-JOB1-01")
+ * @param {string}    [props.pageTitle]  , the page's main heading, when the document is the page (the customer's link)
  */
 export default function DocumentShell({
   company = {},
@@ -60,14 +63,17 @@ export default function DocumentShell({
   recipientLabel = 'Prepared for',
   project = null,
   children,
-  footer
+  footer,
+  label = '',
+  pageTitle = ''
 }: any) {
   const brand = resolveBrandGold(company)
-  const contactLine = [formatPhone(company?.phone), company?.email, company?.website].filter(Boolean).join('  ·  ')
+  const hasContact = Boolean(company?.phone || company?.email || company?.website)
 
   return (
     <article
       className="fh-doc-shell fh-doc-layout"
+      aria-label={label || undefined}
       style={{
         width: '100%',
         maxWidth: `${DOC_SPACE.pageWidthPx}px`,
@@ -85,6 +91,9 @@ export default function DocumentShell({
       {/* Hairline brand keyline across the very top, the one place the
           accent color frames the page. */}
       <div style={{ height: 3, background: brand }} aria-hidden="true" />
+      {/* The page's one main heading when the document is the page: the
+          letterhead below says the same to the eye. */}
+      {pageTitle && <h1 className="fhc-vh">{pageTitle}</h1>}
 
       <div className="fh-doc-content"
         style={{
@@ -105,7 +114,7 @@ export default function DocumentShell({
           }}
         >
           <div style={{ flex: '1 1 300px', minWidth: 0, maxWidth: 460 }}>
-            <CompanyIdentity company={company} contactLine={contactLine} trustLine={trustLine} />
+            <CompanyIdentity company={company} trustLine={trustLine} />
           </div>
           <div style={{ flexShrink: 0, marginLeft: 'auto' }}>
             <DocMeta docType={docType} number={number} metaRows={metaRows} status={status} />
@@ -131,10 +140,10 @@ export default function DocumentShell({
               {footer}
             </p>
           )}
-          <p style={{ margin: footer ? '10px 0 0' : 0, fontSize: 12, lineHeight: 1.55, color: DOC_COLORS.inkMuted }}>
+          <div style={{ margin: footer ? '10px 0 0' : 0, fontSize: 12, lineHeight: 1.55, color: DOC_COLORS.inkMuted }}>
             {company?.name || ''}
-            {contactLine ? `${company?.name ? '. ' : ''}Questions? ${contactLine}` : ''}
-          </p>
+            {hasContact && <>{company?.name ? '. ' : ''}Questions? <ContactLinks company={company} /></>}
+          </div>
         </footer>
       </div>
     </article>
@@ -145,7 +154,29 @@ export default function DocumentShell({
    Internal blocks
    ───────────────────────────────────────────────────────── */
 
-function CompanyIdentity({ company, contactLine, trustLine }: any) {
+// The contractor's phone, email and website, each a link a customer can tap
+// (a11y-9): a 44 px tall target, on one line where they fit.
+export function ContactLinks({ company }: any) {
+  const tel = String(company?.phone || '').replace(/[^0-9+]/g, '')
+  const email = String(company?.email || '').trim()
+  const site = String(company?.website || '').trim()
+  const siteUrl = /^https?:/i.test(safePayUrl(site)) ? safePayUrl(site) : ''
+  const parts = [
+    tel && <a key="tel" className="fh-doc-contact__link" href={`tel:${tel}`}>{formatPhone(company.phone)}</a>,
+    email && <a key="email" className="fh-doc-contact__link" href={`mailto:${email}`}>{email}</a>,
+    site && (siteUrl
+      ? <a key="site" className="fh-doc-contact__link" href={siteUrl} target="_blank" rel="noopener noreferrer">{site}</a>
+      : <span key="site">{site}</span>)
+  ].filter(Boolean)
+  return (
+    <span className="fh-doc-contact">
+      {parts.map((part, i) => <span key={i} className="fh-doc-contact__part">{i > 0 && <span aria-hidden="true">{'\u00b7'}</span>}{part}</span>)}
+    </span>
+  )
+}
+
+function CompanyIdentity({ company, trustLine }: any) {
+  const hasContact = Boolean(company?.phone || company?.email || company?.website)
   return (
     <div className="fh-doc-identity" style={{ minWidth: 0, display: 'flex', gap: 12, alignItems: 'flex-start' }}>
       {company?.logo_url && (
@@ -175,9 +206,9 @@ function CompanyIdentity({ company, contactLine, trustLine }: any) {
             {company.address}
           </div>
         )}
-        {contactLine && (
-          <div style={{ marginTop: 2, fontSize: 12, color: DOC_COLORS.inkMuted, lineHeight: 1.45 }}>
-            {contactLine}
+        {hasContact && (
+          <div style={{ fontSize: 12, color: DOC_COLORS.inkMuted, lineHeight: 1.45 }}>
+            <ContactLinks company={company} />
           </div>
         )}
         {trustLine && (
@@ -303,8 +334,9 @@ function PartiesRow({ recipient, recipientLabel, project }: any) {
 function Party({ label, name, lines }: any) {
   return (
     <div style={{ minWidth: 0 }}>
-      <div
+      <h2
         style={{
+          margin: 0,
           fontSize: 12,
           fontWeight: 700,
           letterSpacing: 0,
@@ -314,7 +346,7 @@ function Party({ label, name, lines }: any) {
         }}
       >
         {label}
-      </div>
+      </h2>
       <div
         style={{
           fontSize: 14,

@@ -13,6 +13,32 @@
   overflow-wrap: anywhere;
 }
 .fh-doc-letterhead > *, .fh-doc-columns > * { min-width: 0; }
+/* The contractor's phone, email and website in the letterhead and the
+   footer: each a 44 px tall link, on one line where they fit. */
+.fh-doc-contact {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.fh-doc-contact__part {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.fh-doc-contact__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
 /* A phone number, an email or a pay link inside the letter's words. The
    padding makes a 44 px tall target without moving the line it sits on. */
 .fh-doc-link {

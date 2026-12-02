@@ -50,7 +50,8 @@ export default function InvoiceTemplate({
   showContractPosition = true, // false when no contract stands behind the invoice
   invoices = [],          // fh_invoices draw rows, billing schedule
   currentInvoice = null,  // the fh_invoices row this document bills
-  photos = []
+  photos = [],
+  asPage = false          // the customer's link: the invoice is the page, so it carries the page's h1
 }: any) {
   const issuedAt = meta.issuedAt || currentInvoice?.issued_at || new Date()
   const number = meta.number
@@ -110,6 +111,8 @@ export default function InvoiceTemplate({
       company={company}
       docType="Invoice"
       number={number}
+      label={`Invoice ${number}`}
+      pageTitle={asPage ? `Invoice ${number}${company?.name ? ` from ${company.name}` : ''}` : ''}
       metaRows={[
         { label: 'Issued', value: longDate(issuedAt, company?.timezone) || '\u2003' },
         dueDate && { label: 'Due', value: longDate(dueDate, company?.timezone), strong: true }
@@ -288,7 +291,7 @@ function HeroBand({ brand, amountDue, dueDate, timeZone, isPaid, isOverdue, paid
           )}
           {contractTotal > 0 && (
             <div>
-              {money(paid)} of {money(contractTotal)} collected
+              {money(paid)} of {money(contractTotal)} paid
             </div>
           )}
         </div>
@@ -296,9 +299,11 @@ function HeroBand({ brand, amountDue, dueDate, timeZone, isPaid, isOverdue, paid
       {contractTotal > 0 && (
         <div
           role="progressbar"
+          aria-label="Paid toward the contract"
           aria-valuenow={Math.round(pct * 100)}
           aria-valuemin={0}
           aria-valuemax={100}
+          aria-valuetext={`${money(paid, { cents: true })} of ${money(contractTotal, { cents: true })} paid`}
           style={{ marginTop: 14, height: 4, borderRadius: 10, background: DOC_COLORS.rule, overflow: 'hidden' }}
         >
           <div
@@ -461,10 +466,12 @@ function ContractPosition({ contractTotal, coAdjustment, paid, balance, brand }:
   )
 }
 
+// A section's title: a real heading, drawn as the letter's small capitals.
 function SectionLabel({ children }: any) {
   return (
-    <div
+    <h2
       style={{
+        margin: 0,
         fontFamily: DOC_FONTS.body,
         fontSize: 12,
         fontWeight: 700,
@@ -475,7 +482,7 @@ function SectionLabel({ children }: any) {
       }}
     >
       {children}
-    </div>
+    </h2>
   )
 }
 
@@ -483,9 +490,9 @@ function Detail({ label, children, region = false }: any) {
   const id = useId()
   return (
     <div role={region ? 'region' : undefined} aria-labelledby={region ? id : undefined}>
-      <div id={id} style={{ fontFamily: DOC_FONTS.body, fontSize: 12, fontWeight: 700, letterSpacing: 0, textTransform: 'uppercase', color: DOC_COLORS.inkFaint, marginBottom: 5 }}>
+      <h2 id={id} style={{ margin: 0, fontFamily: DOC_FONTS.body, fontSize: 12, fontWeight: 700, letterSpacing: 0, textTransform: 'uppercase', color: DOC_COLORS.inkFaint, marginBottom: 5 }}>
         {label}
-      </div>
+      </h2>
       <div style={{ fontFamily: DOC_FONTS.body, fontSize: 12, color: DOC_COLORS.inkMid, lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
         {children}
       </div>

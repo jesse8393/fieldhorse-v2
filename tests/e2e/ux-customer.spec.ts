@@ -958,3 +958,50 @@ test('a statement from a company with no payment link says to call or text them 
   await expect(pay.getByText('To pay, call or text Oak and Stone Builders at (615) 555-0100.')).toBeVisible()
   await expect(pay.getByRole('link', { name: 'Call (615) 555-0100' })).toHaveAttribute('href', 'tel:6155550100')
 })
+
+/* ---- a11y-9: the invoice page's headings, progress bar and contact links ---- */
+
+for (const size of [PHONE, { width: 1440, height: 900 }]) {
+  test(`at ${size.width} px the invoice has one main heading, real section headings, a named progress bar and tappable phone and email (a11y-9)`, async ({ page, context }) => {
+    await page.setViewportSize(size)
+    await mockPortal(context, invoicePayload({
+      company: { payment_link: PAY_LINK },
+      payments: [{ id: 'pay-1', contact_id: 'job-1', invoice_id: 'inv-1', amount: 3000, paid_on: '2026-11-22', method: 'check', kind: 'deposit' }]
+    }))
+    await openDoc(page, 'Billed to')
+
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Invoice OSB-JOB1-01 from Oak and Stone Builders')
+    for (const name of ['Billed to', 'Billed this invoice', 'Billing schedule', 'Contract position', 'Payment history', 'How to pay']) {
+      await expect(page.getByRole('heading', { level: 2, name, exact: true }), name).toHaveCount(1)
+    }
+    await expect(page.getByRole('article', { name: 'Invoice OSB-JOB1-01' })).toBeVisible()
+
+    const bar = page.getByRole('progressbar', { name: 'Paid toward the contract' })
+    await expect(bar).toHaveAttribute('aria-valuetext', '$3,000.00 of $20,458.00 paid')
+
+    // The contractor's phone and email can be tapped, in the letterhead and at the foot.
+    const letter = page.getByRole('article')
+    const phones = letter.getByRole('link', { name: '(615) 555-0100' })
+    await expect(phones).toHaveCount(2)
+    for (const link of await phones.all()) {
+      await expect(link).toHaveAttribute('href', 'tel:6155550100')
+      expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    }
+    const emails = letter.getByRole('link', { name: 'office@oakandstone.example' })
+    await expect(emails).toHaveCount(2)
+    for (const link of await emails.all()) {
+      await expect(link).toHaveAttribute('href', 'mailto:office@oakandstone.example')
+      expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    }
+    // And the customer's own number on the bill is a plain line, not a link to themselves.
+    await expect(letter.getByRole('link', { name: '(615) 555-0142' })).toHaveCount(0)
+
+    // No text under 12 px.
+    const small = await page.evaluate(() => [...document.querySelectorAll('main *')]
+      .filter((el) => [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()))
+      .filter((el) => parseFloat(getComputedStyle(el).fontSize) < 12)
+      .map((el) => `${el.textContent!.trim().slice(0, 30)} ${getComputedStyle(el).fontSize}`))
+    expect(small).toEqual([])
+  })
+}

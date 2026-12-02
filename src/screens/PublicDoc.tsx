@@ -809,6 +809,7 @@ function InvoiceView({ data }: any) {
       insurance={insurance}
       changeOrders={changeOrders}
       photos={photos || []}
+      asPage
     />
     </div>
   )

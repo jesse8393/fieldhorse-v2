@@ -1919,7 +1919,7 @@ test('whole amounts keep .00 on the invoice link, the way the PDF prints them (f
   }))
   await openInvoice(page)
   await expect(page.getByTestId('invoice-amount-due')).toHaveText('$6,400.00')
-  await expect(page.getByText('$6,400.00 of $12,800.00 collected')).toBeVisible()
+  await expect(page.getByText('$6,400.00 of $12,800.00 paid')).toBeVisible()
   const text = await page.locator('body').innerText()
   expect(text).not.toMatch(/\$[\d,]+(?![\d,]*\.\d\d)\b/)
 })
