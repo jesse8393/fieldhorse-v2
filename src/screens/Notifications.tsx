@@ -29,7 +29,7 @@ import DataErrorState from '../components/DataErrorState.tsx'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { supabase } from '../lib/supabase.ts'
 import {
-  completeFollowUp, dismissFollowUp, fetchInbox, fmtAge, markIdsRead
+  completeFollowUp, dismissFollowUp, fetchInbox, fmtAge, markIdsRead, unreadCount
 } from '../lib/notifications.ts'
 import { countNoun } from '../lib/format.ts'
 import { hapticTap } from '../lib/haptics.ts'
@@ -78,22 +78,34 @@ export function isReminder(kind: string | null | undefined) {
 // of reach (DATA-16).
 const PAGE = 100
 
+// The list this person last saw, kept while the app is open, so Back from
+// a notification draws it at once with as many rows as were shown, and
+// the shell can put the scroll back on the row that was tapped
+// (states-m4). It is read again quietly the moment the screen opens.
+type Kept = { userId: string; rows: Notification[]; reminders: OpenReminder[] | null; hasOlder: boolean; unreadBeyond: number }
+let kept: Kept | null = null
+
 export default function Notifications() {
   const { user } = useAuth()
   const navigate = useNavigate()
-  const [rows, setRows] = useState<Notification[]>([])
+  const [seed] = useState(() => (user && kept?.userId === user.id ? kept : null))
+  const [rows, setRows] = useState<Notification[]>(() => seed?.rows ?? [])
   // Open reminders, or null while the database has no fh_my_open_reminders.
-  const [reminders, setReminders] = useState<OpenReminder[] | null>(null)
-  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const [reminders, setReminders] = useState<OpenReminder[] | null>(() => seed?.reminders ?? null)
+  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>(() => (seed ? 'ready' : 'loading'))
   // Rows whose Done or Dismiss is on its way to the server.
   const [busy, setBusy] = useState<Set<string>>(() => new Set())
   // Only the latest read decides what the screen says (D49).
   const readSeq = useRef(0)
   // How many rows are on screen, so a refresh reads them all again, and
   // whether an older page may exist.
-  const shown = useRef(PAGE)
-  const [hasOlder, setHasOlder] = useState(false)
+  const shown = useRef(seed ? Math.max(PAGE, seed.rows.length) : PAGE)
+  const [hasOlder, setHasOlder] = useState(() => seed?.hasOlder ?? false)
   const [loadingOlder, setLoadingOlder] = useState(false)
+  // Unread notifications older than the rows on screen, from the count the
+  // bell reads, so the line under the title says the bell's number, not
+  // only what the first page holds (states-m4).
+  const [unreadBeyond, setUnreadBeyond] = useState(() => seed?.unreadBeyond ?? 0)
 
   const titleRef = useRef<HTMLHeadingElement>(null)
   useEffect(() => { titleRef.current?.focus({ preventScroll: true }) }, [])
@@ -116,11 +128,16 @@ export default function Notifications() {
     if (first) setStatus('loading')
     try {
       const limit = Math.max(PAGE, shown.current)
-      const [list, open] = await Promise.all([fetchInbox(limit, user.id) as Promise<Notification[]>, fetchOpenReminders()])
+      const [list, open, total] = await Promise.all([
+        fetchInbox(limit, user.id) as Promise<Notification[]>,
+        fetchOpenReminders(),
+        unreadCount(user.id).catch(() => null)
+      ])
       if (seq !== readSeq.current) return
       setRows(list)
       setReminders(open)
       setHasOlder(list.length === limit)
+      setUnreadBeyond(total == null ? 0 : Math.max(0, total - list.filter((r) => !r.read_at).length))
       setStatus('ready')
     } catch {
       if (seq !== readSeq.current) return
@@ -130,7 +147,11 @@ export default function Notifications() {
     }
   }, [user])
 
-  useEffect(() => { void load(true) }, [load])
+  // A kept list stays on screen while it is read again.
+  useEffect(() => { void load(!seed) }, [load, seed])
+  useEffect(() => {
+    if (user && status === 'ready') kept = { userId: user.id, rows, reminders, hasOlder, unreadBeyond }
+  }, [user, status, rows, reminders, hasOlder, unreadBeyond])
 
   // Back from the pocket: read the list again, as the bell does, so the two
   // agree (the realtime socket below has usually gone by then). Quietly:
@@ -166,7 +187,10 @@ export default function Notifications() {
     setLoadingOlder(true)
     try {
       const older = (await fetchInbox(PAGE, user.id, rows[rows.length - 1].created_at)) as Notification[]
+      const added = older.filter((o) => !rows.some((p) => p.id === o.id))
       setRows((prev) => [...prev, ...older.filter((o) => !prev.some((p) => p.id === o.id))])
+      // Unread ones now on screen are counted there instead.
+      setUnreadBeyond((n) => Math.max(0, n - added.filter((o) => !o.read_at).length))
       setHasOlder(older.length === PAGE)
     } catch {
       toastError("Couldn't load older notifications", 'Check your connection and try again.')
@@ -231,12 +255,14 @@ export default function Notifications() {
     setBusy((prev) => { const next = new Set(prev); next.delete(group.key); return next })
   }
 
-  // The line under the title counts what the screen lists, as the bell does.
+  // The line under the title counts what the bell counts: the unread rows
+  // on screen and the unread ones on pages not read yet.
+  const unreadAll = unread + unreadBeyond
   const countLine = reminders === null || groups.length === 0
-    ? (unread > 0 ? `${unread} new ${countNoun(unread, 'notification')}.` : 'All caught up.')
+    ? (unreadAll > 0 ? `${unreadAll} new ${countNoun(unreadAll, 'notification')}.` : 'All caught up.')
     : [
         `${groups.length} ${countNoun(groups.length, 'customer')} to follow up`,
-        unread > 0 ? `${unread} new ${countNoun(unread, 'notification')}` : null
+        unreadAll > 0 ? `${unreadAll} new ${countNoun(unreadAll, 'notification')}` : null
       ].filter(Boolean).join(' and ') + '.'
 
   async function handleFollowUp(row: Notification, action: 'done' | 'dismissed') {

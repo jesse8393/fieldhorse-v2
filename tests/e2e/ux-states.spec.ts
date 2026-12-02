@@ -935,3 +935,47 @@ test.describe('empty and loading look the same everywhere (states-17)', () => {
     }
   })
 })
+
+test.describe('Notifications with more than one page (states-m4)', () => {
+  /** 300 notifications, newest first a minute apart, every third unread. */
+  const many = () => Array.from({ length: 300 }, (_, i) => ({
+    ...notice(`nt-${i + 1}`, `Payment ${i + 1} from Harold Wickham`, i + 1),
+    read_at: i % 3 === 0 ? null : new Date(Date.now() - 3600e3).toISOString()
+  }))
+
+  test('the heading counts what the bell counts, and Back after Show older returns to the row', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'phone flow')
+    test.setTimeout(120_000)
+    await signIn(context, { tables: { fh_notifications: many() } })
+    await context.route((u) => u.pathname === '/rest/v1/rpc/fh_my_open_reminders', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }))
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/notifications', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const main = page.locator('#fh-main')
+    await expect(main.locator('.fhn-row').first()).toBeVisible({ timeout: 30_000 })
+    const bell = page.getByRole('link', { name: /^Notifications,/ }).or(page.getByRole('button', { name: /^Notifications,/ })).first()
+    await expect(bell).toHaveAccessibleName(/^Notifications, \d+ unread$/, { timeout: 10_000 })
+    const bellCount = Number((await bell.getAttribute('aria-label') || '').match(/(\d+) unread/)?.[1])
+    expect(bellCount).toBe(100)
+    await expect(main.locator('.fhn-count')).toHaveText('100 new notifications.')
+
+    for (let i = 0; i < 2; i++) {
+      const before = await main.locator('.fhn-row').count()
+      await main.getByRole('button', { name: 'Show older notifications' }).click()
+      await expect.poll(() => main.locator('.fhn-row').count()).toBeGreaterThan(before)
+    }
+    await expect(main.locator('.fhn-row')).toHaveCount(300)
+    // Still the bell's number with every page on screen.
+    await expect(main.locator('.fhn-count')).toHaveText('100 new notifications.')
+
+    const target = main.locator('.fhn-row').filter({ hasText: 'Payment 296 from Harold Wickham' })
+    await target.scrollIntoViewIfNeeded()
+    await target.locator('.fhn-row__main').click()
+    await expect(page).toHaveURL(/\/jobs\/c-job1/)
+    // The job is on screen and the list has gone, as when a person reads it.
+    await expect(main.locator('.fhn')).toHaveCount(0, { timeout: 30_000 })
+    await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    await page.goBack()
+    await expect(page).toHaveURL(/\/notifications/)
+    await expect(main.locator('.fhn-row').filter({ hasText: 'Payment 296 from Harold Wickham' })).toBeInViewport({ timeout: 10_000 })
+  })
+})
