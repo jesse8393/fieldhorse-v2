@@ -936,3 +936,64 @@ test.describe('craft-phone-17: a quote row leads with the customer, as Jobs does
     expect((await job.innerText()).trim().split('\n')[0]).toBe('Dana Whitfield')
   })
 })
+
+test.describe('flows-sales-13: the Quotes list says who has waited longest', () => {
+  const waiting = () => [
+    quote({ id: 'q-a', title: 'Sent yesterday', amount: 4200, status: 'sent', sent_at: iso(NOW - DAY), updated_at: iso(NOW - DAY) }),
+    quote({ id: 'q-b', title: 'Sent nine days ago', amount: 18400, status: 'sent', sent_at: iso(NOW - 9 * DAY), updated_at: iso(NOW - 9 * DAY) }),
+    quote({ id: 'q-c', title: 'Sent twenty days ago', amount: 46200, status: 'viewed', sent_at: iso(NOW - 20 * DAY), updated_at: iso(NOW - 18 * DAY) }),
+    quote({ id: 'q-d', title: 'Runs out tomorrow', amount: 7300, status: 'sent', sent_at: iso(NOW - 6 * DAY), expires_at: iso(NOW + DAY), updated_at: iso(NOW - 6 * DAY) }),
+    quote({ id: 'q-e', title: 'Draft with lines', amount: 3150, status: 'draft', updated_at: iso(NOW - 2 * DAY) }),
+    quote({ id: 'q-f', title: 'Approved with no job', amount: 9900, status: 'approved', sent_at: iso(NOW - 4 * DAY), updated_at: iso(NOW - HOUR) }),
+    quote({ id: 'q-g', title: 'Fresh draft', amount: 3150, status: 'draft', updated_at: iso(NOW - HOUR) })
+  ]
+  const rows = (page: Page) => page.getByRole('list', { name: 'Quotes', exact: true }).getByRole('listitem')
+  const filter = (page: Page, name: RegExp) => page.getByRole('group', { name: 'Filter quotes' }).getByRole('button', { name })
+
+  test('Awaiting reply puts the soonest expiry first, then the longest wait, and says how long', async ({ context, page }, info) => {
+    await phone(page, info)
+    await world(context, { fh_quotes: waiting(), fh_clients: [client()], fh_quote_items: [] })
+    await page.goto('/quotes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(rows(page)).toHaveCount(7, { timeout: 30_000 })
+    await filter(page, /^Awaiting reply/).click()
+    await expect(rows(page)).toHaveCount(4)
+    const subs = await rows(page).locator('.fhc-row__sub').allInnerTexts()
+    expect(subs.map((t) => t.split('\n')[0])).toEqual(['Runs out tomorrow', 'Sent twenty days ago', 'Sent nine days ago', 'Sent yesterday'])
+    await expect(rows(page).nth(0)).toContainText('Sent 6 days ago · Expires tomorrow')
+    await expect(rows(page).nth(1)).toContainText('Sent 20 days ago')
+    await expect(rows(page).nth(2)).toContainText('Sent 9 days ago')
+    await expect(rows(page).nth(3)).toContainText('Sent yesterday')
+    // Expiring within three days reads in the danger tone.
+    await expect(rows(page).nth(0).locator('.fhqt-wait')).toHaveClass(/is-soon/)
+    await expect(rows(page).nth(1).locator('.fhqt-wait')).not.toHaveClass(/is-soon/)
+  })
+
+  test('All leads with what needs the owner, and Needs attention counts it', async ({ context, page }, info) => {
+    await phone(page, info)
+    await world(context, { fh_quotes: waiting(), fh_clients: [client()], fh_quote_items: [] })
+    await page.goto('/quotes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(rows(page)).toHaveCount(7, { timeout: 30_000 })
+    const subs = (await rows(page).locator('.fhc-row__sub').allInnerTexts()).map((t) => t.split('\n')[0])
+    expect(subs).toEqual(['Runs out tomorrow', 'Approved with no job', 'Sent twenty days ago', 'Sent nine days ago', 'Sent yesterday', 'Fresh draft', 'Draft with lines'])
+    await expect(rows(page).nth(1)).toContainText('Approved, no job yet')
+    await expect(filter(page, /^Needs attention/)).toContainText('2')
+    await filter(page, /^Needs attention/).click()
+    await expect(rows(page)).toHaveCount(2)
+  })
+
+  test('the expiry warning reads in Day and in Night', async ({ context, page }, info) => {
+    await phone(page, info)
+    for (const mode of ['day', 'night'] as const) {
+      await context.clearCookies()
+      await page.goto('about:blank')
+      await world(context, { fh_quotes: waiting(), fh_clients: [client()], fh_quote_items: [] }, mode)
+      await page.goto('/quotes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      await page.evaluate((m) => { localStorage.setItem('fh:theme-mode', m) }, mode)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      const soon = rows(page).locator('.fhqt-wait.is-soon').first()
+      await expect(soon).toBeVisible({ timeout: 30_000 })
+      expect(await contrastOf(soon), `${mode} contrast`).toBeGreaterThanOrEqual(4.5)
+      expect(await contrastOf(rows(page).locator('.fhqt-wait:not(.is-soon)').first()), `${mode} contrast`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+})

@@ -9,7 +9,8 @@ import { useAuth } from '../../contexts/AuthContext.tsx'
 import { useQuotes } from '../../lib/queries.ts'
 import { useNow } from '../../lib/useNow.ts'
 import { useListWindow } from '../../lib/useListWindow.ts'
-import { QUOTE_FILTERS, quoteListView } from '../../lib/quoteListView.ts'
+import { QUOTE_FILTERS, quoteListView, quoteWaitLine } from '../../lib/quoteListView.ts'
+import { cx } from '../../components/fh/cx.ts'
 import { newRecordRoute, recordRoute } from '../../lib/records.ts'
 import { statusChip } from '../ContactDetail/lib/quoteStatus.ts'
 import { quoteStatusView, quoteTitle } from './quoteShape.ts'
@@ -54,9 +55,12 @@ export default function QuotesList() {
     {quotes.isPending ? <div className="fhqt-loading"><SkeletonRows rows={5} label="Loading quotes" /></div> : quotes.isError && !quotes.data?.length ? null : !quotes.data?.length ? <EmptyState icon={FileText} title="No quotes yet." sub="Start with scope, pricing, and your customer." action={<Button variant="primary" icon={Plus} to={newRecordRoute('quote')}>New quote</Button>} /> : <>
       <p className="fh-quote-result-count" role="status">{view.visible.length} {view.visible.length === 1 ? 'quote' : 'quotes'}{query ? ' matching your search' : ''}</p>
       {view.visible.length ? <><ul className="fhqt-rows" aria-label="Quotes">{shown.map(q => {
-        const chip = statusChip(quoteStatusView(q))
+        const chip = statusChip(quoteStatusView(q, now.getTime()))
+        // How long it has waited and when it runs out, under the work (flows-sales-13).
+        const wait = quoteWaitLine(q, now.getTime())
+        const subline = wait ? <><span className="fhqt-wait__what">{quoteTitle(q)}</span><span className={cx('fhqt-wait', wait.soon && 'is-soon')}>{wait.text}</span></> : quoteTitle(q)
         // Who first, then the work, as the Jobs list reads (craft-phone-17).
-        return <Row key={q.id} as="li" title={q.fh_clients?.name || 'No client'} subline={quoteTitle(q)} money={Number(q.amount) || 0} next={<Chip tone={chip.tone} label={chip.label} />} to={recordRoute('quote', q.id)} />
+        return <Row key={q.id} as="li" title={q.fh_clients?.name || 'No client'} subline={subline} money={Number(q.amount) || 0} next={<Chip tone={chip.tone} label={chip.label} />} to={recordRoute('quote', q.id)} />
       })}</ul><ListMore shown={shown.length} total={view.visible.length} noun="quotes" onMore={showMore} /></> : <EmptyState icon={SearchX} title="No matching quotes" sub="Try another status or customer name." action={<Button variant="secondary" onClick={clear}>Clear filters</Button>} />}
     </>}
     <WorkspaceHelp topic="quotes" />

@@ -830,3 +830,23 @@ body:has(.fhs-dock:not(.is-hidden)) .fhqt-edit .fhqt-form {
     padding: 24px var(--fh-gutter-desktop) 48px;
   }
 }
+
+/* The Quotes list: how long a quote has waited, under its title. One that
+   runs out within three days, or has, reads in the danger tone. */
+.fhqt-wait__what,
+.fhqt-wait {
+  display: block;
+}
+
+.fhqt-wait {
+  margin-top: 2px;
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--fh-ink-2);
+}
+
+.fhqt-wait.is-soon {
+  color: var(--fh-danger-ink);
+  font-weight: 600;
+}
+

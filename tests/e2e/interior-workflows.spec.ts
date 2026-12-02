@@ -20,9 +20,11 @@ test('quote filters, search, URL restoration and clear action use real inventory
   const rows = page.getByRole('list', { name: 'Quotes', exact: true })
   await expect(rows.locator('li')).toHaveCount(5)
   await page.getByRole('group', { name: 'Filter quotes' }).getByRole('button', { name: /^Needs attention/ }).click()
-  await expect(rows.locator('li')).toHaveCount(2)
+  // The approved quote with no job yet needs the owner too (flows-sales-13).
+  await expect(rows.locator('li')).toHaveCount(3)
   await expect(rows).toContainText('Framing revision')
   await expect(rows).toContainText('Expired deck')
+  await expect(rows).toContainText('Kitchen remodel')
   await page.getByRole('searchbox', { name: 'Search quotes' }).fill('expired')
   await expect(rows.locator('li')).toHaveCount(1)
   await page.reload()
