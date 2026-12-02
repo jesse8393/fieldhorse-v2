@@ -54,6 +54,8 @@ test.describe('Help in Workspace', () => {
     for (const [name, path] of [['Privacy policy', '/privacy'], ['Terms of service', '/terms'], ['Quick guides', '/learn'], ['Support', '/support']]) {
       await page.evaluate(() => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: '/workspace' } })))
       await expect(page).toHaveURL(/\/workspace$/)
+      // Settled: the shell has put focus on its heading.
+      await expect.poll(() => focusIs(page), { timeout: 15_000 }).toBe('h1 Workspace')
       const row = page.getByRole('region', { name: 'Help' }).getByRole('link', { name, exact: true })
       await row.scrollIntoViewIfNeeded()
       await row.click()
@@ -62,6 +64,8 @@ test.describe('Help in Workspace', () => {
       expect(await page.evaluate(() => window.scrollY), name).toBe(0)
       await page.goBack()
       await expect(page, name).toHaveURL(/\/workspace$/)
+      // Back where the person was: Help, with the row they opened on show.
+      await expect(row, name).toBeInViewport({ timeout: 10_000 })
       await page.goBack()
       await expect(page, name).toHaveURL(/\/jobs$/)
     }

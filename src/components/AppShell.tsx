@@ -122,6 +122,12 @@ function fallbackRouteForRole(role: string | null) {
 
 const MAX_RESTORE_FRAMES = 20
 
+// Scroll position per history entry, so Back and Forward return to where
+// the user left a long list instead of its top. Kept for the whole visit,
+// not in the shell, so it outlasts a trip to a page outside the shell:
+// Back from Privacy returns to Help at the end of Workspace.
+const scrollByEntry = new Map<string, number>()
+
 export default function AppShell() {
   const location = useLocation()
   const navigationType = useNavigationType()
@@ -129,11 +135,9 @@ export default function AppShell() {
   const isDesktop = useIsDesktop()
   const { canViewRoute, role, loading: membershipLoading, error: membershipError } = useMembership()
 
-  // Scroll position per history entry, so Back and Forward return to
-  // where the user left a long list instead of its top. The browser's
-  // own restore runs before React renders the page it belongs to, so
-  // the shell takes it over while it is mounted.
-  const scrollByEntry = useRef(new Map<string, number>())
+  // The browser's own scroll restore runs before React renders the page
+  // it belongs to, so the shell takes it over while it is mounted
+  // (scrollByEntry).
   const lastPathname = useRef<string | null>(null)
 
   useLayoutEffect(() => {
@@ -153,7 +157,7 @@ export default function AppShell() {
     const key = location.key
     const remember = () => {
       if (document.body.style.position === 'fixed') return
-      scrollByEntry.current.set(key, window.scrollY)
+      scrollByEntry.set(key, window.scrollY)
     }
     window.addEventListener('scroll', remember, { passive: true })
     return () => window.removeEventListener('scroll', remember)
@@ -164,7 +168,7 @@ export default function AppShell() {
   useEffect(() => {
     const pathChanged = lastPathname.current !== location.pathname
     lastPathname.current = location.pathname
-    const target = navigationType === 'POP' ? scrollByEntry.current.get(location.key) : undefined
+    const target = navigationType === 'POP' ? scrollByEntry.get(location.key) : undefined
     if (target == null) {
       // A new page starts at the top (tab or filter changes in the
       // query string keep their place).
