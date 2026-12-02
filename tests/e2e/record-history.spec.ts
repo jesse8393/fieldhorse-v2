@@ -186,9 +186,10 @@ test('customer directory restores loaded rows, sorting and position after openin
   }))
   await signIn(context, { tables: { fh_clients: clients, fh_contacts: [], fh_leads: [], fh_quotes: [] } })
   await page.goto('/clients?q=Return')
-  if (desktop) await page.getByRole('button', { name: 'Sort by Client', exact: true }).click()
+  if (desktop) await page.getByRole('button', { name: 'Client', exact: true }).click()
   await page.getByRole('button', { name: desktop ? 'Load more clients' : 'Load more customers', exact: true }).click()
-  const target = page.getByRole('button', { name: /Return customer 070/ })
+  // On a desktop the customer's name is the row's link (a11y-11).
+  const target = desktop ? page.getByRole('link', { name: 'Return customer 070', exact: true }) : page.getByRole('button', { name: /Return customer 070/ })
   await target.scrollIntoViewIfNeeded()
   const scrollBefore = await page.evaluate(() => window.scrollY)
   await target.click()
@@ -196,7 +197,7 @@ test('customer directory restores loaded rows, sorting and position after openin
   await page.goBack()
   await expect(target).toBeVisible()
   await expect.poll(async () => Math.abs(await page.evaluate(() => window.scrollY) - scrollBefore)).toBeLessThan(100)
-  if (desktop) await expect(page.getByRole('button', { name: 'Sort by Client', exact: true })).toHaveAccessibleDescription('Sorted ascending')
+  if (desktop) await expect(page.getByRole('columnheader', { name: 'Client', exact: true })).toHaveAttribute('aria-sort', 'ascending')
 })
 
 test('report history filters by local dates, linkage and a specific job', async ({ context, page }, testInfo) => {

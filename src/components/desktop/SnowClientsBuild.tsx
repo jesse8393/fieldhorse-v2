@@ -7,7 +7,8 @@
 // a real CSV export of the current view. Search/filter stay upstream
 // in the parent screen (the topbar input drives `filtered`).
 
-import { useId, useMemo } from 'react'
+import { useMemo } from 'react'
+import { Link } from 'react-router-dom'
 import { useHistoryEntryState } from '../../lib/useHistoryEntryState.ts'
 import {
   ArrowDown,
@@ -181,7 +182,6 @@ export default function SnowClientsBuild(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [filtered, rollupFor])
 
-  const sortDescriptionId = useId()
   // Kept by page, not by search: typing in the search must not drop the sort.
   const [sorting, setSorting] = useHistoryEntryState('clients:sorting', DEFAULT_SORT, validSort, 'path')
   const table = useReactTable({
@@ -305,27 +305,63 @@ export default function SnowClientsBuild(props: Props) {
               </button>
             </header>
 
-            <div className="fh-build-table__head is-clients">
+            {/* A table to a screen reader as well as to the eye (a11y-11): a
+                header row whose column headers are named for their column and
+                say how they are sorted (aria-sort), and a row per customer
+                whose cells read in order, with one link, the name. The whole
+                row still opens the customer for the mouse. */}
+            <div role="table" aria-label="Customers">
+            <div role="row" className="fh-build-table__head is-clients">
               {table.getFlatHeaders().map((header) => {
                 const dir = header.column.getIsSorted()
                 return (
-                  <button
-                    key={header.id}
-                    type="button"
-                    className={`fh-build-sort${dir ? ' is-sorted' : ''}`}
-                    onClick={header.column.getToggleSortingHandler()}
-                    aria-label={`Sort by ${String(header.column.columnDef.header)}`}
-                    aria-describedby={`${sortDescriptionId}-${header.id}`}
-                  >
-                    {String(header.column.columnDef.header)}
-                    <span id={`${sortDescriptionId}-${header.id}`} className="fhc-vh">{dir === 'asc' ? 'Sorted ascending' : dir === 'desc' ? 'Sorted descending' : 'Not sorted'}</span>
-                    {dir === 'asc' ? <ArrowUp size={10} aria-hidden="true" /> : dir === 'desc' ? <ArrowDown size={10} aria-hidden="true" /> : <ArrowUpDown size={10} aria-hidden="true" className="fh-build-sort__hint" />}
-                  </button>
+                  <span key={header.id} role="columnheader" aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : undefined}>
+                    <button
+                      type="button"
+                      className={`fh-build-sort${dir ? ' is-sorted' : ''}`}
+                      onClick={header.column.getToggleSortingHandler()}
+                    >
+                      {String(header.column.columnDef.header)}
+                      {dir === 'asc' ? <ArrowUp size={10} aria-hidden="true" /> : dir === 'desc' ? <ArrowDown size={10} aria-hidden="true" /> : <ArrowUpDown size={10} aria-hidden="true" className="fh-build-sort__hint" />}
+                    </button>
+                  </span>
                 )
               })}
-              <span />
+              <span aria-hidden="true" />
+            </div>
+            {!loading && visibleRows.map((tr) => {
+              const { client: r, status, lastTouch, outstanding, activeCount, nextAction } = tr.original
+              return (
+                <div
+                  key={r.id}
+                  role="row"
+                  className="fh-build-table__row is-clients"
+                  onClick={(event) => {
+                    // The name is a link and opens the customer itself, and
+                    // a drag to copy a figure is not a tap on the row.
+                    if ((event.target as HTMLElement).closest('a')) return
+                    if (window.getSelection()?.toString()) return
+                    onOpenClient(r.id)
+                  }}
+                >
+                  <span role="cell" className="fh-build-truncate">
+                    <Link to={`/clients/${encodeURIComponent(r.id)}`} className="fh-build-row-link" title={r.name}><strong>{r.name || 'Unnamed'}</strong></Link>
+                  </span>
+                  <span role="cell" className={`fh-build-dot is-${status.tone}`}>{status.label}</span>
+                  <span role="cell" className="fh-build-rel">{relTime(lastTouch)}</span>
+                  <span role="cell" className="fh-build-num" style={{ color: outstanding > 0 ? 'var(--v3-primary-text)' : undefined, fontWeight: outstanding > 0 ? 700 : 500 }}>
+                    {outstanding > 0 ? moneyFull(outstanding) : '\u2003'}
+                  </span>
+                  <span role="cell" className="fh-build-num">{activeCount}</span>
+                  <span role="cell" className="fh-build-truncate fh-build-rel">{nextAction}</span>
+                  <ChevronRight size={13} aria-hidden="true" />
+                </div>
+              )
+            })}
             </div>
 
+            {/* What stands in for the rows sits after the table, so the table
+                holds only its header and its rows. */}
             {loading && (
               <div className="fh-build-table__empty">Loading clients…</div>
             )}
@@ -341,27 +377,6 @@ export default function SnowClientsBuild(props: Props) {
             {!loading && rows.length > 0 && viewRows.length === 0 && (
               <div className="fh-build-table__empty">No clients match. <button type="button" className="fh-build-inline-link" onClick={onNewClient}>+ New client</button>.</div>
             )}
-            {!loading && visibleRows.map((tr) => {
-              const { client: r, status, lastTouch, outstanding, activeCount, nextAction } = tr.original
-              return (
-                <button
-                  key={r.id}
-                  type="button"
-                  className="fh-build-table__row is-clients"
-                  onClick={() => onOpenClient(r.id)}
-                >
-                  <strong className="fh-build-truncate" title={r.name}>{r.name || 'Unnamed'}</strong>
-                  <span className={`fh-build-dot is-${status.tone}`}>{status.label}</span>
-                  <span className="fh-build-rel">{relTime(lastTouch)}</span>
-                  <span className="fh-build-num" style={{ color: outstanding > 0 ? 'var(--v3-primary-text)' : undefined, fontWeight: outstanding > 0 ? 700 : 500 }}>
-                    {outstanding > 0 ? moneyFull(outstanding) : '\u2003'}
-                  </span>
-                  <span className="fh-build-num">{activeCount}</span>
-                  <span className="fh-build-truncate fh-build-rel">{nextAction}</span>
-                  <ChevronRight size={13} />
-                </button>
-              )
-            })}
 
             {!loading && viewRows.length > 0 && (
               <div className="fh-build-table__more">

@@ -227,3 +227,52 @@ test('flows-sales-21: a person who called today with an open lead is a Lead, not
   await expect(header.getByText('Lead', { exact: true })).toBeVisible()
   await expect(header).not.toContainText(/Inactive|Dormant/)
 })
+
+test('a11y-11: the desktop Customers table is a table to a screen reader', async ({ context, page }, testInfo) => {
+  test.skip(isPhone(testInfo), 'The desktop Customers table')
+  await signIn(context, { tables: BOOK })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/clients', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const table = page.getByRole('table', { name: 'Customers' })
+  await expect(table).toBeVisible({ timeout: 30_000 })
+  // Six column headers, each named for its column, not "Sort by ...".
+  const headers = table.getByRole('columnheader')
+  const COLUMNS = ['Client', 'Status', 'Last touch', 'Contract balance', 'Active work', 'Next action']
+  await expect(headers).toHaveCount(6)
+  for (const [i, name] of COLUMNS.entries()) await expect(headers.nth(i)).toHaveAccessibleName(name)
+  // A row per customer under the header row, and nothing else in the table.
+  await expect(table.getByRole('row')).toHaveCount(CLIENTS.length + 1)
+  expect(await table.evaluate((el) => [...el.children].map((c) => c.getAttribute('role')))).toEqual(Array(CLIENTS.length + 1).fill('row'))
+  // Its cells read in order, with one link: the name.
+  const row = table.getByRole('row', { name: /^Graham and Lena Tuttle/ })
+  const cells = row.getByRole('cell')
+  await expect(cells).toHaveCount(6)
+  await expect(cells.nth(0)).toHaveText('Graham and Lena Tuttle')
+  await expect(cells.nth(1)).toHaveText('Active')
+  await expect(cells.nth(3)).toHaveText('$9,030.00')
+  await expect(cells.nth(4)).toHaveText('1')
+  await expect(row.getByRole('link')).toHaveCount(1)
+  await expect(row.getByRole('link', { name: 'Graham and Lena Tuttle' })).toHaveAttribute('href', '/clients/cl-tuttle')
+  await expect(table.getByRole('button', { name: /Graham and Lena Tuttle/ })).toHaveCount(0)
+
+  // How a column is sorted is said on its header, not in hidden text.
+  for (const header of await headers.all()) await expect(header).not.toHaveAttribute('aria-sort')
+  await expect(table.getByText('Not sorted')).toHaveCount(0)
+  await table.getByRole('button', { name: 'Client', exact: true }).click()
+  await expect(headers.first()).toHaveAttribute('aria-sort', 'ascending')
+  await table.getByRole('button', { name: 'Client', exact: true }).click()
+  await expect(headers.first()).toHaveAttribute('aria-sort', 'descending')
+  for (const header of (await headers.all()).slice(1)) await expect(header).not.toHaveAttribute('aria-sort')
+
+  // From the last header, Tab reaches the first customer's name, and the
+  // whole row shows the focus ring.
+  await table.getByRole('button', { name: 'Next action', exact: true }).focus()
+  await page.keyboard.press('Tab')
+  const first = table.getByRole('row').nth(1)
+  await expect(first.getByRole('link')).toBeFocused()
+  expect(await first.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid')
+
+  // The whole row still opens the customer for the mouse.
+  await cells.nth(4).click()
+  await expect(page).toHaveURL(/\/clients\/cl-tuttle$/)
+})
