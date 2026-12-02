@@ -184,7 +184,7 @@ export default function Shell() {
           startInLoadingState
           renderLoading={() => (
             <View style={[styles.center, StyleSheet.absoluteFill]}>
-              <ActivityIndicator color="#C9963A" />
+              <ActivityIndicator color="#AD4029" />
             </View>
           )}
         />
@@ -211,7 +211,8 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, backgroundColor: INK },
   title: { color: '#F2EDE4', fontSize: 24, fontWeight: '700', marginBottom: 12 },
   body: { color: '#C9C9C9', fontSize: 17, lineHeight: 24, textAlign: 'center', maxWidth: 420, marginBottom: 28 },
-  button: { minHeight: 52, minWidth: 180, paddingHorizontal: 28, borderRadius: 14, backgroundColor: '#C9963A', alignItems: 'center', justifyContent: 'center' },
+  button: { minHeight: 52, minWidth: 180, paddingHorizontal: 28, borderRadius: 14, backgroundColor: '#AD4029', alignItems: 'center', justifyContent: 'center' },
   buttonPressed: { opacity: 0.85 },
-  buttonText: { color: '#141414', fontSize: 17, fontWeight: '700' },
+  // White on the copper accent reads 5.9 to 1, as on the web app's buttons.
+  buttonText: { color: '#FFFFFF', fontSize: 17, fontWeight: '700' },
 })

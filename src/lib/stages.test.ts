@@ -159,6 +159,18 @@ describe('logPayment', () => {
   const invoice = (id: string, sequence_number: number, amount: number, status = 'sent') =>
     ({ id, contact_id: 'job', user_id: 'admin', sequence_number, amount, status })
 
+  // Owner call 11 (2026-12-02, finding flows-ops-25): the person who
+  // records a payment gets no alert, and the company's other owners and
+  // managers do. Row security lets the browser write only into its own
+  // bell, so the database writes the alerts (20261202120000_payment_alerts,
+  // checked in scripts/validate-payment-alerts-sql.mjs) and the browser
+  // writes none.
+  it('writes no notification itself', async () => {
+    await logPayment(job, { amount: 2000 })
+    expect(fake.state.tables.fh_payments).toHaveLength(1)
+    expect(fake.state.tables.fh_notifications).toEqual([])
+  })
+
   it('settles a teammate\'s invoice when a payment logged against the job pays it', async () => {
     fake.state.tables.fh_invoices = [invoice('final', 1, 10000)]
     const res: any = await logPayment(job, { amount: 10000 })

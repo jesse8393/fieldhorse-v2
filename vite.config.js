@@ -93,7 +93,7 @@ export default defineConfig({
           // Served by netlify.toml for missing /assets/ files only.
           '404.html',
         ],
-        // index.html versions its icon links (?v=2) to bust browser
+        // index.html versions its icon links (?v=3) to bust browser
         // favicon caches; ignore that parameter so those requests still
         // hit the precached icons offline.
         ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^v$/],
@@ -142,7 +142,7 @@ export default defineConfig({
           },
         ],
       },
-      includeAssets: ['apple-touch-icon.png', 'icon-192.png', 'icon-512.png'],
+      includeAssets: ['apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'],
       manifest: {
         // Stable identity across installs. Without `id`, Chrome treats
         // the install as a brand-new app every time the start_url path
@@ -166,7 +166,8 @@ export default defineConfig({
         icons: [
           { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
           { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-          { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
+          // The horse smaller, inside the circle every launcher shape keeps.
+          { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }
         ]
       }
     })

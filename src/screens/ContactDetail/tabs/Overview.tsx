@@ -18,7 +18,7 @@ import {
 } from '../../../components/v3'
 import DraftRestored from '../../../components/DraftRestored.tsx'
 import { useEditDraft } from '../../../lib/useEditDraft.ts'
-import { computeJobHealth } from '../lib/jobHealth.ts'
+import { computeJobHealth, showsJobHealth } from '../lib/jobHealth.ts'
 import ActivityLog from '../sections/ActivityLog.tsx'
 import { resolvePrimaryAction, resolveNextAction, type JobNextAction } from '../lib/jobNextAction.ts'
 import ClientPicker from '../../../components/ClientPicker.tsx'
@@ -107,6 +107,8 @@ export default function OverviewTab({
     () => computeJobHealth({ contact, payments, scheduleItems, changeOrders }),
     [contact, payments, scheduleItems, changeOrders]
   )
+  // No score until the job has milestones (owner call 10).
+  const showHealth = showsJobHealth(health)
 
   const nextAction = useMemo(() => {
     if (canMoveMoney) return resolvePrimaryAction({ contact, scheduleItems, todos })
@@ -304,7 +306,7 @@ export default function OverviewTab({
             onSchedule={handleNextActionSchedule}
             loading={actionLoading}
           />}
-          <HealthDonut value={health.score} label={health.label} />
+          {showHealth && <HealthDonut value={health.score} label={health.label} />}
         </div>
       ) : nextActionUsable && (
         <NextActionCard
@@ -384,6 +386,11 @@ export default function OverviewTab({
         .v3-overview-grid {
           grid-template-columns: 1.5fr 1fr;
           align-items: start;
+        }
+        /* A card alone (no score until a job has milestones, owner call
+           10) takes the whole row instead of sitting beside a hole. */
+        .v3-overview-grid > :only-child {
+          grid-column: 1 / -1;
         }
       }
     `}</style>

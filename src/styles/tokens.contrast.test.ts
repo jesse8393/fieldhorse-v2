@@ -162,6 +162,39 @@ describe('redesign token contrast (spec section 12)', () => {
     ])
   })
 
+  it('gives done and booked their own colors (owner call 7, 2026-12-02)', () => {
+    // The owner chose green for on site, paid, approved and done, and blue
+    // for booked, so a glance finds what is finished. Danger keeps its red
+    // and neutral stays plain grey.
+    const tones = (vars: Record<string, string>) => ({
+      success: ['--fh-success-fill', '--fh-success-ink', '--fh-success'].map((t) => resolve(vars, t)),
+      info: ['--fh-info-fill', '--fh-info-ink', '--fh-info'].map((t) => resolve(vars, t))
+    })
+    expect(tones(day)).toEqual({
+      success: ['#E2F0E4', '#1D6633', '#2E7D43'],
+      info: ['#E3ECF8', '#1F4D8A', '#2F5E9E']
+    })
+    expect(tones(night)).toEqual({
+      success: ['#17301F', '#9FD8AE', '#6DBB83'],
+      info: ['#182840', '#A8C5EE', '#7FA6DE']
+    })
+    // The figures shown to the owner when he chose them.
+    const at = (vars: Record<string, string>, a: string, b: string) =>
+      Number(ratio(resolve(vars, a), resolve(vars, b)).toFixed(1))
+    expect(at(day, '--fh-success-ink', '--fh-success-fill')).toBe(5.9)
+    expect(at(day, '--fh-info-ink', '--fh-info-fill')).toBe(7.1)
+    expect(at(night, '--fh-success-ink', '--fh-success-fill')).toBe(8.7)
+    expect(at(night, '--fh-info-ink', '--fh-info-fill')).toBe(8.4)
+    // The inks also stand alone on the page (a paid invoice total, the
+    // next visit card), so they hold on every ground too.
+    const grounds: Pair[] = ['--fh-plaster', '--fh-paper', '--fh-tray'].flatMap((bg) => [
+      ['--fh-success-ink', bg, TEXT] as Pair,
+      ['--fh-info-ink', bg, TEXT] as Pair
+    ])
+    check(day, grounds)
+    check(night, grounds)
+  })
+
   it('keeps the spec figures it quotes', () => {
     // Spot checks against the measurements documented in WORKSPACE_06_IMPLEMENTATION.md, so the
     // document and the tokens cannot drift apart unnoticed.

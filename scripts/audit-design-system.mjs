@@ -33,7 +33,10 @@ const allowedColors = new Set([
   '#171611', '#2A2720', '#2C2821', '#4A443A', '#7A7366', '#C9C1B3',
   // Status, Night
   '#5FB37F', '#1F3A2B', '#9ED1B1', '#6E93BA', '#1E2F40', '#A9C4DE',
-  '#D6735F', '#3A1F1A', '#E8B3A8'
+  '#D6735F', '#3A1F1A', '#E8B3A8',
+  // Status green and blue the owner chose on 2026-12-02, Day then Night
+  '#E2F0E4', '#1D6633', '#2E7D43', '#E3ECF8', '#1F4D8A', '#2F5E9E',
+  '#17301F', '#9FD8AE', '#6DBB83', '#182840', '#A8C5EE', '#7FA6DE'
 ])
 // Spacing: the 4 to 48 scale plus the 20 px phone and 28 px desktop
 // gutters (spec 5.7).

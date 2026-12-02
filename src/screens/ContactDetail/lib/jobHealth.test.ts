@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { computeJobHealth } from './jobHealth.ts'
+import { computeJobHealth, showsJobHealth } from './jobHealth.ts'
 
 const past = (mins: number) => new Date(Date.now() - mins * 60_000).toISOString()
 const future = (mins: number) => new Date(Date.now() + mins * 60_000).toISOString()
@@ -111,3 +111,39 @@ describe('computeJobHealth', () => {
   })
 })
 
+// Owner call 10 (2026-12-02, finding flows-ops-21): half the score is
+// milestones, so a job in progress with none added read Behind in red even
+// when it was on schedule and its deposit was paid. Until a job has
+// milestones the page shows no score at all.
+describe('showsJobHealth', () => {
+  it('hides the score for a job in progress with no milestones', () => {
+    const h = computeJobHealth({
+      contact: { stage: 'job', amount: 18450, milestones: [] },
+      payments: [{ amount: 5535 }],
+      scheduleItems: [{ start_at: future(60), end_at: future(240) }]
+    })
+    expect(showsJobHealth(h)).toBe(false)
+  })
+
+  it('shows it once the job has a milestone', () => {
+    const h = computeJobHealth({
+      contact: { stage: 'job', amount: 18450, milestones: [{ done: false }] },
+      payments: [{ amount: 5535 }],
+      scheduleItems: []
+    })
+    expect(showsJobHealth(h)).toBe(true)
+  })
+
+  it('keeps the word for a closed, lost or overpaid job', () => {
+    expect(showsJobHealth(computeJobHealth({ contact: { stage: 'closed', amount: 1000, milestones: [] } }))).toBe(true)
+    expect(showsJobHealth(computeJobHealth({ contact: { stage: 'lost', amount: 1000, milestones: [] } }))).toBe(true)
+    expect(showsJobHealth(computeJobHealth({
+      contact: { stage: 'job', amount: 1000, milestones: [] },
+      payments: [{ amount: 1500 }]
+    }))).toBe(true)
+  })
+
+  it('shows nothing without a job', () => {
+    expect(showsJobHealth(computeJobHealth({}))).toBe(false)
+  })
+})
