@@ -1092,9 +1092,12 @@ test.describe('first-impression-m3: samples say they are samples, and come out f
 })
 
 test.describe('first-impression-11: the landing page says who it is for, shows the product, and every path leads to sign up', () => {
-  test('the first line names contractors, and the pictures are the app at a readable size', async ({ context, page }) => {
+  for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
+  test(`at ${size.width} by ${size.height} the first line names contractors, and the pictures are the app at a readable size`, async ({ context, page }, testInfo) => {
+    // 320 px is a small phone, which draws no classic scrollbar.
+    test.skip(size.width < 360 && !testInfo.project.name.startsWith('mobile'), 'A 320 px window is a phone')
     await stubAuth(context)
-    await page.setViewportSize({ width: 390, height: 844 })
+    await page.setViewportSize(size)
     await page.goto('/')
     const hero = page.locator('.fh-landing-hero')
     const firstLine = (await hero.innerText()).trim().split('\n')[0]
@@ -1112,8 +1115,13 @@ test.describe('first-impression-11: the landing page says who it is for, shows t
       await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
       const scale = await img.evaluate((el) => (el as HTMLImageElement).naturalWidth / el.getBoundingClientRect().width)
       expect(scale, `${await img.getAttribute('src')} is shown at a readable size`).toBeLessThanOrEqual(2)
+      const box = await boxOf(img)
+      expect(box.x, 'inside the screen').toBeGreaterThanOrEqual(0)
+      expect(box.x + box.width, 'inside the screen').toBeLessThanOrEqual(size.width)
     }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), 'no sideways scroll').toBeLessThanOrEqual(size.width)
   })
+  }
 
   test('each guide card has its own picture, and the footer has Support', async ({ context, page }) => {
     await stubAuth(context)
