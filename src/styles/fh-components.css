@@ -499,6 +499,14 @@
   margin-top: -8px;
 }
 
+/* A field with no line under it ends 8 px below its input (the empty
+   line's row still takes the grid gap). A helper or an error keeps the
+   same 8 px below it, so it reads as its own field's and not as the next
+   label's. */
+.fhc-field__message:not(:empty) {
+  padding-bottom: 8px;
+}
+
 .fhc-field__helper,
 .fhc-field__error {
   margin: 0;

@@ -1276,6 +1276,40 @@ test.describe('required fields', () => {
   }
 })
 
+// Review of the forms lane: a line under a field (Saves to Jeff Roy., or an
+// error) sat 4 px above the next label, against 12 px under a field with no
+// line, so it read as the next field's.
+test('a line under a field leaves the same room before the next label as a field without one', async ({ context, page }) => {
+  await signIn(context)
+  await page.setViewportSize({ width: 390, height: 844 })
+  /** Room between the bottom of one element and the top of another. */
+  const room = (above: ReturnType<Page['locator']>, below: ReturnType<Page['locator']>) => Promise.all([above.boundingBox(), below.boundingBox()])
+    .then(([a, b]) => Math.round(b!.y - (a!.y + a!.height)))
+  const label = (name: string) => page.locator('label.fhc-field__label', { hasText: new RegExp(`^${name}$`) })
+
+  await open(page, '/clients/new', 'New client')
+  await page.getByLabel('Phone', { exact: true }).fill('call after 5')
+  await page.locator('form.fhnew button[type=submit]').click()
+  const nameError = page.locator('.fhc-field__error', { hasText: 'Enter a name.' })
+  await expect(nameError).toBeVisible()
+  const plain = await room(page.getByLabel('Company', { exact: true }), label('Phone'))
+  expect(plain).toBeGreaterThanOrEqual(12)
+  expect(await room(nameError, label('Company'))).toBe(plain)
+
+  await open(page, '/quotes/new', 'New quote')
+  await page.getByRole('combobox', { name: /^Client/ }).fill('Je')
+  await page.getByRole('option', { name: /Jeff Roy/ }).click()
+  const saves = page.locator('.fhc-field__helper', { hasText: 'Saves to Jeff Roy.' })
+  await expect(saves).toBeVisible()
+  // The next label down the form, whatever it is.
+  const below = await saves.evaluate((el) => {
+    const bottom = el.getBoundingClientRect().bottom
+    const next = Array.from(document.querySelectorAll('form.fhnew label')).find((l) => l.getBoundingClientRect().top > bottom)
+    return next ? Math.round(next.getBoundingClientRect().top - bottom) : null
+  })
+  expect(below).toBe(plain)
+})
+
 // forms-18: the Client field showed nobody until a name was typed, and a
 // tap on a match dropped the focus, so on a phone the keyboard closed and
 // Title needed another tap. It lists the most recent clients the moment it
