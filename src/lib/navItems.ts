@@ -97,6 +97,23 @@ export const MENU_GROUPS: NavGroup[] = [
   { label: 'Office', items: [SUBS, PARTNERS, SUB_PORTAL, ACTIVITY, COMPOSE, IMPORT, SETTINGS] }
 ]
 
+/**
+ * Whether the screen at this path lives under More (Workspace): Workspace
+ * itself, or a screen one of its rows opens that the bar or dock on show
+ * does not carry. The bar's own tab lights instead when it carries one
+ * (nav-copy-3, nav-copy-14).
+ */
+export function underMenu(pathname: string, shown: NavItem[]): boolean {
+  return pathname === '/workspace' || menuItemFor(pathname, shown) !== null
+}
+
+/** The More row whose screen is open, or null (see underMenu). */
+export function menuItemFor(pathname: string, shown: NavItem[]): NavItem | null {
+  if (shown.some((it) => isActive(it, pathname))) return null
+  for (const g of MENU_GROUPS) for (const it of g.items) if (isActive(it, pathname)) return it
+  return null
+}
+
 /** The desktop sidebar's main list (spec 8.3). */
 export const SIDEBAR_PRIMARY: NavItem[] = [TODAY, SCHEDULE, JOBS, MONEY, CUSTOMERS, REPORTS]
 

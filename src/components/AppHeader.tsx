@@ -1,4 +1,4 @@
-import { Camera, Plus, Search } from 'lucide-react'
+import { Camera, ChevronRight, Plus, Search } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useProfile } from '../contexts/ProfileContext.tsx'
@@ -7,7 +7,7 @@ import { headerFullName, headerName, profileCompanyIsWorkspace } from '../lib/he
 import Icon from './fh/Icon.tsx'
 import Monogram from './fh/Monogram.tsx'
 import NotificationsBell from './NotificationsBell.tsx'
-import { TODAY, SCHEDULE, JOBS, MONEY, INBOX, isActive } from '../lib/navItems.ts'
+import { TODAY, SCHEDULE, JOBS, MONEY, INBOX, isActive, menuItemFor, underMenu } from '../lib/navItems.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
 import { useEngineEnabled } from '../lib/inbox.ts'
 import { prefetchRoute } from '../lib/routePrefetch.ts'
@@ -43,6 +43,10 @@ export default function AppHeader() {
   // Each control shows only when its screen will open for this person. With
   // no company role that is just the sub portal (dead-ends-2).
   const canMenu = canSee('/workspace')
+  // More lights on every screen it leads to, not just on itself, and on a
+  // wide screen names the one that is open (nav-copy-14).
+  const inMenu = underMenu(pathname, primary)
+  const here = menuItemFor(pathname, primary)
   const home = primary[0]?.to ?? (canMenu ? '/workspace' : '/sub-portal')
 
   return (
@@ -51,7 +55,12 @@ export default function AppHeader() {
       <nav className="fh-glass-nav" aria-label="Primary">
         {primary.map(item => <Link key={item.to} to={item.to} aria-current={isActive(item, pathname) ? 'page' : undefined}
           onPointerEnter={() => prefetchRoute(item.to)} onFocus={() => prefetchRoute(item.to)}>{item.label}</Link>)}
-        {canMenu && <Link to="/workspace" aria-current={pathname === '/workspace' ? 'page' : undefined}>More</Link>}
+        {canMenu && (
+          <Link to="/workspace" aria-current={inMenu ? 'page' : undefined}>
+            More
+            {here && <span className="fh-glass-nav__here"><Icon icon={ChevronRight} size={14} />{here.label}</span>}
+          </Link>
+        )}
       </nav>
       {canMenu && (
         <button

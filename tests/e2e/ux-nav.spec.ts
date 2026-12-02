@@ -130,3 +130,42 @@ test.describe('Workspace on a desktop', () => {
     })
   }
 })
+
+// nav-copy-14: on a desktop the header shows where you are when the
+// screen lives under More.
+test.describe('More lights on its screens on a desktop', () => {
+  test.skip(({ isMobile }) => isMobile, 'The desktop header')
+
+  test('More is current on every screen it leads to, and only there', async ({ context, page }) => {
+    await page.setViewportSize(DESKTOP)
+    await signIn(context)
+    const nav = page.getByRole('navigation', { name: 'Primary' })
+    const more = nav.getByRole('link', { name: /^More/ })
+    for (const [path, here] of [['/workspace', ''], ['/clients', 'Customers'], ['/clients/cl-1', 'Customers'], ['/analytics', 'Reports'], ['/settings', 'Settings'], ['/team', 'Team'], ['/timesheets', 'Timesheets'], ['/notes', 'Field reports'], ['/bid', 'Estimates'], ['/tasks', 'Tasks'], ['/subs', 'Subs']]) {
+      await open(page, path)
+      await expect(more, path).toHaveAttribute('aria-current', 'page')
+      // It names the screen it has open.
+      await expect(more, path).toHaveAccessibleName(here ? `More ${here}` : 'More')
+      expect(await nav.locator('[aria-current="page"]').count(), path).toBe(1)
+    }
+    // The name never runs into the header's buttons at 1280.
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await open(page, '/notes')
+    const gap = await page.evaluate(() => {
+      const name = document.querySelector('.fh-glass-nav__here')!.getBoundingClientRect()
+      const actions = document.querySelector('.fhs-header__actions')!.getBoundingClientRect()
+      return actions.left - name.right
+    })
+    expect(gap).toBeGreaterThan(16)
+    await page.setViewportSize(DESKTOP)
+    for (const [path, lit] of [['/', 'Today'], ['/jobs', 'Jobs'], ['/schedule', 'Schedule'], ['/invoices', 'Money']]) {
+      await open(page, path)
+      await expect(more, path).not.toHaveAttribute('aria-current', 'page')
+      await expect(nav.getByRole('link', { name: lit, exact: true }), path).toHaveAttribute('aria-current', 'page')
+    }
+    for (const path of ['/notifications', '/new']) {
+      await open(page, path)
+      await expect(more, path).not.toHaveAttribute('aria-current', 'page')
+    }
+  })
+})

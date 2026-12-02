@@ -124,6 +124,22 @@
   .fhs-header__menu,
   .fhs-header__company { display: none; }
 }
+/* More names the screen it has open where the bar has the room
+   (nav-copy-14): "More > Customers". The name sits beside the link, out
+   of the flow, so the tabs never shift when it shows. */
+.fh-glass-nav__here { display: none; }
+@media (min-width: 1280px) {
+  .fh-glass-nav__here {
+    position: absolute;
+    top: 50%;
+    left: calc(100% - 8px);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    transform: translateY(-50%);
+  }
+}
 
 /* ---- Screen title row (Phase 2): the title on the left and, on a
    phone, the screen's add action as a secondary mini button on the
