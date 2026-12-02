@@ -338,7 +338,7 @@ export default function ClientField({ userId, value, onChange, label = 'Client',
         }}>Retry client suggestions</Button>
       </div>}
       {showList && (
-        <ul id={listId} className="fhnew-client__list" role="listbox" aria-label={recent ? 'Recent clients' : 'Matching clients'}>
+        <ul id={listId} className="fhnew-client__list" role="listbox" aria-label={recent ? 'Recent customers' : 'Matching clients'}>
           {matches.map((c, index) => (
             <li key={c.id} className="fhnew-client__item" role="presentation">
               <button id={`${listId}-${c.id}`} type="button" role="option" tabIndex={-1} aria-selected={activeIndex === index} className="fhnew-client__pick" onClick={() => {
