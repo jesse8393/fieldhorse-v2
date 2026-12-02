@@ -514,6 +514,19 @@ test.describe('a lead made in error can be removed (flows-sales-17)', () => {
     await expect(page.getByRole('button', { name: 'Delete lead' })).toHaveCount(0)
   })
 
+  test("while the lead's quotes cannot be read, Delete lead is not offered", async ({ context, page }) => {
+    // Review 1: a quote that names the lead would quietly lose that link
+    // (fh_quotes.lead_id is on delete set null), so the lead is deleted
+    // only once it is known to have no quote.
+    await signInKeepingWrites(context, MISTAKE)
+    await page.route(/\/rest\/v1\/fh_quotes\?/, (route) => route.request().method() === 'GET'
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 'XX000', message: 'internal server error', details: null, hint: null }) })
+      : route.fallback())
+    await open(page, '/leads/l-oops')
+    await expect(page.getByRole('button', { name: 'Mark lost' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('button', { name: 'Delete lead' })).toHaveCount(0)
+  })
+
   test('a lead already marked lost to get rid of it can be deleted too', async ({ context, page }) => {
     await signInKeepingWrites(context, { ...MISTAKE, fh_leads: [lead({ id: 'l-oops', status: 'lost' })] })
     await open(page, '/leads/l-oops')

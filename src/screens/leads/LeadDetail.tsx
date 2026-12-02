@@ -562,8 +562,10 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   // with no label to press, so a tap never books a second visit or lands
   // on an action the lead has moved past.
   const settling = stageRead !== lead.id
-  // A lead with a quote is part of a deal's record and is kept.
-  const canDelete = !settling && stage !== 'job' && !lead.quote_id && !(quotesQuery.data ?? []).some((q) => q.lead_id === lead.id)
+  // A lead with a quote is part of a deal's record and is kept. Deleting
+  // would quietly drop a quote's link to it, so the lead must be known to
+  // have none: while its quotes cannot be read, Delete lead waits.
+  const canDelete = !settling && stage !== 'job' && !lead.quote_id && quotesQuery.isSuccess && !quotesQuery.data.some((q) => q.lead_id === lead.id)
   const deleteButton = canDelete && (
     <Button
       variant={deleteTap.armed ? 'destructive' : 'quiet'}
