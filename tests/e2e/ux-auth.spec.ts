@@ -797,6 +797,14 @@ test.describe('first-impression-12 and nav-copy-m2: onboarding is short and in p
     })
   }
 
+  // nav-copy-m2: the tab named only the app, so two open tabs read alike.
+  test('the tab names the step, as its heading does', async ({ context, page }) => {
+    await signIn(context, { tables: NEW_OWNER })
+    await page.goto('/onboarding')
+    await expect(page.getByRole('heading', { level: 1, name: 'Set up your company' })).toBeVisible()
+    await expect(page).toHaveTitle('Set up your company · Fieldhorse')
+  })
+
   test('at 375 by 667 each trade the keyboard reaches is clear of the pinned buttons and their fade', async ({ context, page }) => {
     await signIn(context, { tables: NEW_OWNER })
     await page.setViewportSize({ width: 375, height: 667 })
