@@ -530,13 +530,18 @@ async function agentTextsToday(db: any, orgId: string, clientId: string, tz: str
   }
 }
 
+/** Known parties (fh_known_party) who are never a new lead, so never get a first text at night. */
+const NOT_A_LEAD = ["owner", "sub", "partner"];
+
 /**
  * True when a text now would be the first the client ever gets from us (no
  * outbound message of any kind but notes, whoever sent it) and answers a
  * text they sent within the hour. That text may go out at any hour. False
- * when the messages cannot be read, so the window applies.
+ * for an owner, sub or partner, and when the messages cannot be read, so
+ * the window applies.
  */
-async function firstTextAnyHour(db: any, orgId: string, clientId: string): Promise<boolean> {
+async function firstTextAnyHour(db: any, orgId: string, clientId: string, knownParty: unknown): Promise<boolean> {
+  if (typeof knownParty === "string" && NOT_A_LEAD.includes(knownParty)) return false;
   try {
     const { data: ours, error } = await db.from("fh_messages").select("id")
       .eq("org_id", orgId).eq("client_id", clientId).eq("direction", "outbound").neq("channel", "note").limit(1);
@@ -560,6 +565,32 @@ async function nextWindowStart(db: any, orgId: string): Promise<string> {
   } catch {
     return retry;
   }
+}
+
+const WAITING_DUPLICATE = "an earlier run answers at the window start";
+
+/**
+ * A run held only because the send window is closed waits for it: back to
+ * pending (so a takeover meanwhile rejects it) with its outbox job requeued to
+ * the window start, without burning an attempt. When the run carries no
+ * instructions and another pending run of the same agent for the same client
+ * will answer then, this one closes as no_action instead, so a client who
+ * texted three times at night gets one reply. Whichever is processed first,
+ * one stays pending.
+ */
+async function waitForWindow(db: any, row: Outbox, ar: any): Promise<{ deferred: true } | { result: Record<string, unknown> }> {
+  if (!ar.input?.instructions) {
+    const { data: others, error } = await db.from("fh_agent_runs").select("id")
+      .eq("org_id", ar.org_id).eq("client_id", ar.client_id).eq("agent_id", ar.agent_id).eq("status", "pending").neq("id", ar.id).limit(1);
+    if (!error && Array.isArray(others) && others.length) {
+      if (!await saveAgentRun(db, ar, "running", { status: "no_action", error: WAITING_DUPLICATE, updated_at: new Date().toISOString() })) return RUN_MOVED_ON;
+      return { result: { status: "no_action", reason: WAITING_DUPLICATE } };
+    }
+  }
+  if (!await saveAgentRun(db, ar, "running", { status: "pending", updated_at: new Date().toISOString() })) return RUN_MOVED_ON;
+  await requeue(db, row, await nextWindowStart(db, row.org_id), "outside send window");
+  log("worker", "agent run waits for the send window", { id: row.id, agent_run_id: ar.id });
+  return { deferred: true };
 }
 
 const NAME_SUFFIXES = new Set(["jr", "sr", "ii", "iii", "iv"]);
@@ -656,20 +687,15 @@ async function runAgent(db: any, row: Outbox) {
     ? "escalation keyword in a client message" : null;
 
   // Send window. A run that would auto send, held only because the window is
-  // closed, waits for it (back to pending, so a takeover meanwhile rejects
-  // it) instead of becoming a draft no one sends. The first text a client
-  // ever gets, answering their text from the last hour, goes out any hour.
+  // closed, waits for it instead of becoming a draft no one sends. The first
+  // text a client ever gets, answering their text from the last hour, goes
+  // out any hour.
   const mayAutoSend = ar.mode === "auto" && ["auto", "auto_within_rules"].includes(agent.autonomy);
-  let firstText = false;
+  const knownParty = ctx?.client?.known_party;
   if (mayAutoSend && guard.business_hours_only && !forcedDraftReason
-      && !await rpc<boolean>(db, "fh_in_send_window", { p_org_id: row.org_id, p_at: new Date().toISOString() })) {
-    firstText = await firstTextAnyHour(db, row.org_id, ar.client_id);
-    if (!firstText) {
-      if (!await saveAgentRun(db, ar, "running", { status: "pending", updated_at: new Date().toISOString() })) return RUN_MOVED_ON;
-      await requeue(db, row, await nextWindowStart(db, row.org_id), "outside send window");
-      log("worker", "agent run waits for the send window", { id: row.id, agent_run_id: ar.id });
-      return { deferred: true };
-    }
+      && !await rpc<boolean>(db, "fh_in_send_window", { p_org_id: row.org_id, p_at: new Date().toISOString() })
+      && !await firstTextAnyHour(db, row.org_id, ar.client_id, knownParty)) {
+    return waitForWindow(db, row, ar);
   }
 
   // What the client already has booked, read only for an agent that can book.
@@ -787,10 +813,15 @@ async function runAgent(db: any, row: Outbox) {
     if (names === null) hold("could not verify owner name");
     else if (namesAnyone(`${proposal.subject ?? ""}\n${proposal.body ?? ""}`, names)) hold("draft names the owner");
   }
+  // The window is checked again (it may have closed during the model call),
+  // and so is the first text (a text of ours may have gone out meanwhile).
+  // A closed window holds nothing here: when it is the only check that
+  // fails, the run waits for the window below.
+  let windowClosed = false;
   if (autoOk && guard.business_hours_only) {
     const inWindow = await rpc<boolean>(db, "fh_in_send_window", { p_org_id: row.org_id, p_at: new Date().toISOString() });
     const text = TEXT_CHANNELS.includes(proposal.channel ?? "sms");
-    if (!inWindow && !(text && (firstText || await firstTextAnyHour(db, row.org_id, ar.client_id)))) hold("outside send window");
+    windowClosed = !inWindow && !(text && await firstTextAnyHour(db, row.org_id, ar.client_id, knownParty));
   }
   // With max_agent_texts_per_client_per_day set, it is a ceiling on every agent
   // text and max_messages_per_client_per_day counts only texts the agent
@@ -814,6 +845,7 @@ async function runAgent(db: any, row: Outbox) {
     else if (handling.length) hold("owner is handling this client");
   }
 
+  if (autoOk && windowClosed) return waitForWindow(db, row, ar);
   if (!autoOk) {
     if (!await saveAgentRun(db, ar, "running", { ...base, status: "proposed", error: autoBlock })) return RUN_MOVED_ON;
     await createOwnerTasks(db, row, agent, proposal, inboxLink);

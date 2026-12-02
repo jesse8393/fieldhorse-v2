@@ -35,7 +35,9 @@ type AgentOptions = {
   messages?: any[]; tags?: string[]; tagsError?: boolean
   owners?: { user_id: string; full_name: string | null }[]; ownersError?: boolean
   slots?: Record<string, unknown>; appointments?: any[]; appointmentsError?: boolean
-  inWindow?: boolean; nextWindow?: string | null
+  inWindow?: boolean | (() => boolean); nextWindow?: string | null
+  // Other runs of the company's agents for this client, as fh_agent_runs rows.
+  otherRuns?: any[]; knownParty?: string | null
   // fh_agent_run_approve: return an error message to refuse, after any change it makes to the run.
   approve?: (state: { status: string }) => string | void
   // Runs while the model works, as another worker or the owner would.
@@ -76,12 +78,13 @@ function agentFixture(options: AgentOptions = {}) {
     lead: { id: 'lead-1', title: 'Back deck repair', notes: 'Soft boards near the steps', source: 'website', status: 'open', created_at: '2026-12-02T15:00:00Z' },
     company: { name: 'Parker Construction Co.', public_key: 'pk_parker', timezone: 'America/Chicago' }
   }
+  if (options.knownParty !== undefined) ctx.client = { ...ctx.client, known_party: options.knownParty }
   const owners = options.owners ?? [{ user_id: 'owner-user', full_name: 'Jesse Parker' }]
   const rpc = vi.fn(async (fn: string, args: any) => {
     if (fn === 'fh_client_ctx') return { data: ctx, error: null }
     if (fn === 'fh_booking_slots') return { data: options.slots?.[args.p_type_key] ?? { timezone: 'America/Chicago', slots: [] }, error: null }
     if (fn === 'fh_book_appointment') return { data: { ok: true, appointment_id: 'appointment' }, error: null }
-    if (fn === 'fh_in_send_window') return { data: options.inWindow ?? true, error: null }
+    if (fn === 'fh_in_send_window') return { data: typeof options.inWindow === 'function' ? options.inWindow() : options.inWindow ?? true, error: null }
     if (fn === 'fh_next_send_window_start') return { data: options.nextWindow === undefined ? '2026-12-03T14:00:00+00:00' : options.nextWindow, error: null }
     if (fn === 'fh_agent_run_approve') {
       if (state.status !== 'proposed') return { data: null, error: { message: `agent run is ${state.status}` } }
@@ -97,6 +100,7 @@ function agentFixture(options: AgentOptions = {}) {
   const fail = { data: null, error: { message: 'unavailable' } }
   const respond = (q: any) => {
     if (q.table === 'fh_agent_runs') {
+      if (!q.patch && q.conds.some(([op, column]: [string, string]) => op === 'neq' && column === 'id')) return { data: select(options.otherRuns ?? [], q), error: null }
       if (!q.patch) return { data: { ...run, status: state.status }, error: null }
       // An update names the status it expects; a run that moved on matches no row.
       if ('status' in q.filters && q.filters.status !== state.status) return { data: null, error: null }
@@ -679,9 +683,103 @@ describe('agent send window', () => {
     expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
   })
 
-  it('an email draft is never a first text', async () => {
+  it('an email draft is never a first text: it waits for the window', async () => {
     const f = agentFixture({ ...night, messages: [clientText(5)], content: [{ type: 'tool_use', name: 'propose_message', input: { channel: 'email', subject: 'Your project', body: 'Thanks for reaching out.' } }] })
-    expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'proposed', reason: 'outside send window' })
+    expect(await f.worker.runAgent(f.db, row)).toEqual({ deferred: true })
+    expect(f.calls('fh_agent_run_approve')).toHaveLength(0)
+  })
+
+  it('both first text queries are scoped to the company and the client', async () => {
+    const f = agentFixture({ ...night, messages: [clientText(5)] })
+    await f.worker.runAgent(f.db, row)
+    const firstTextQueries = f.queries.filter((q) => q.table === 'fh_messages' && q.columns === 'id')
+    expect(firstTextQueries.map((q) => q.filters.direction)).toEqual(['outbound', 'inbound', 'outbound', 'inbound'])
+    for (const q of firstTextQueries) expect(q.filters).toMatchObject({ org_id: 'company', client_id: 'client' })
+  })
+
+  it('the first text check runs again after the model: a text of ours meanwhile makes it wait', async () => {
+    const messages: any[] = [clientText(5)]
+    const f = agentFixture({ ...night, messages, duringModel: () => { messages.push(ourText(0)) } })
+    expect(await f.worker.runAgent(f.db, row)).toEqual({ deferred: true })
+    expect(f.fetch).toHaveBeenCalledTimes(1)
+    expect(f.calls('fh_agent_run_approve')).toHaveLength(0)
+    expect(f.writes.map((w) => w.status)).toEqual(['running', 'pending'])
+  })
+
+  it('an owner, sub or partner never gets a first text at night', async () => {
+    for (const knownParty of ['owner', 'sub', 'partner']) {
+      const f = agentFixture({ ...night, knownParty, messages: [clientText(5)] })
+      expect(await f.worker.runAgent(f.db, row)).toEqual({ deferred: true })
+      expect(f.fetch).not.toHaveBeenCalled()
+    }
+    for (const knownParty of ['client', null]) {
+      const f = agentFixture({ ...night, knownParty, messages: [clientText(5)] })
+      expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
+    }
+  })
+
+  it('a window that closes during the model call makes the run wait, not a draft', async () => {
+    let open = true
+    const f = agentFixture({ inWindow: () => open, duringModel: () => { open = false }, messages: [ourText(600), clientText(5)] })
+    expect(await f.worker.runAgent(f.db, row)).toEqual({ deferred: true })
+    expect(f.calls('fh_agent_run_approve')).toHaveLength(0)
+    expect(f.calls('fh_notify_org')).toHaveLength(0)
+    expect(f.writes.map((w) => w.status)).toEqual(['running', 'pending'])
+    expect(outboxUpdate(f).patch).toMatchObject({ status: 'queued', next_attempt_at: '2026-12-03T14:00:00.000Z' })
+  })
+
+  it('a window that closes during the model call keeps a draft another check holds', async () => {
+    let open = true
+    const f = agentFixture({ inWindow: () => open, duringModel: () => { open = false }, guardrails: { max_messages_per_client_per_day: 1 }, messages: [ourText(600, 'agent'), clientText(5)] })
+    expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'proposed', reason: 'daily agent message cap reached' })
+    expect(outboxUpdate(f)).toBeUndefined()
+  })
+
+  // Several texts at night each queue a run; only one may answer at 8 am.
+  describe('runs waiting for the same window', () => {
+    const pendingRun = (id: string, more: Record<string, unknown> = {}) => ({ id, agent_id: 'agent', status: 'pending', ...more })
+    const waiting = { ...night, messages: [ourText(600), clientText(5)] }
+
+    it('a run with no instructions closes when another pending run of its agent will answer', async () => {
+      const f = agentFixture({ ...waiting, otherRuns: [pendingRun('run-b')] })
+      expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'no_action', reason: 'an earlier run answers at the window start' })
+      expect(f.writes.at(-1)).toMatchObject({ status: 'no_action', error: 'an earlier run answers at the window start' })
+      expect(outboxUpdate(f)).toBeUndefined()
+      expect(f.fetch).not.toHaveBeenCalled()
+      const siblings = f.queries.find((q) => q.table === 'fh_agent_runs' && q.conds.some(([op]: [string]) => op === 'neq'))
+      expect(siblings.filters).toMatchObject({ org_id: 'company', client_id: 'client', agent_id: 'agent', status: 'pending' })
+      expect(siblings.conds).toContainEqual(['neq', 'id', 'run'])
+    })
+
+    it('exactly one of two runs survives, whichever goes first', async () => {
+      for (const order of [['a', 'b'], ['b', 'a']]) {
+        const status: Record<string, string> = { a: 'pending', b: 'pending' }
+        for (const id of order) {
+          const other = id === 'a' ? 'b' : 'a'
+          const f = agentFixture({ ...waiting, run: { id, status: status[id] }, otherRuns: [pendingRun(other, { status: status[other] })] })
+          await f.worker.runAgent(f.db, { ...row, agent_run_id: id })
+          status[id] = f.state.status
+        }
+        expect(Object.values(status).sort()).toEqual(['no_action', 'pending'])
+      }
+    })
+
+    it('a run with instructions, another agent\'s run, or a run no longer pending does not close it', async () => {
+      for (const [run, otherRuns] of [
+        [{ input: { instructions: 'Offer visit times.' } }, [pendingRun('run-b')]],
+        [{}, [pendingRun('run-b', { agent_id: 'other-agent' })]],
+        [{}, [pendingRun('run-b', { status: 'no_action' }), pendingRun('run-c', { status: 'running' })]]
+      ] as const) {
+        const f = agentFixture({ ...waiting, run: { ...run }, otherRuns: [...otherRuns] })
+        expect(await f.worker.runAgent(f.db, row)).toEqual({ deferred: true })
+      }
+    })
+
+    it('a window that closes during the model call closes a duplicate the same way', async () => {
+      let open = true
+      const f = agentFixture({ inWindow: () => open, duringModel: () => { open = false }, messages: [ourText(600), clientText(5)], otherRuns: [pendingRun('run-b')] })
+      expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'no_action', reason: 'an earlier run answers at the window start' })
+    })
   })
 
   it('a run that would be a draft anyway runs now for the owner', async () => {
