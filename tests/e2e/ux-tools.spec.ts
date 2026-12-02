@@ -711,6 +711,24 @@ test.describe('Tasks start near the top (craft-phone-3)', () => {
     const usable = place.dockTop - place.headerBottom
     expect((place.tops[0] - place.headerBottom) / usable).toBeLessThanOrEqual(0.35)
   })
+
+  // Review of craft-phone-3: at 320 px the label and the count beside the
+  // filter left it 115 px, so "Everyone (3)" lost its count.
+  test('at 320 px the filter shows its whole choice with its count', async ({ context, page }) => {
+    await tasksScreen(context, page, { width: 320, height: 640 })
+    const filter = page.getByRole('combobox', { name: 'Show tasks for' })
+    await expect(filter.locator('option:checked')).toHaveText('Everyone (3)')
+    const fit = await filter.evaluate((el: HTMLSelectElement) => {
+      const s = getComputedStyle(el)
+      const ctx = document.createElement('canvas').getContext('2d')!
+      ctx.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`
+      const text = ctx.measureText(el.selectedOptions[0].textContent || '').width
+      // The room inside the padding, less about 24 px for the arrow.
+      return { text, room: el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - 24 }
+    })
+    expect(fit.text).toBeLessThanOrEqual(fit.room)
+    await expect(page.getByRole('status').filter({ hasText: '3 tasks' })).toBeVisible()
+  })
 })
 
 // forms-8 (Tasks): with a task typed and no job chosen, Add task was grey

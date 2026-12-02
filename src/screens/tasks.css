@@ -62,3 +62,8 @@
   .fh-task-row__editor { grid-template-columns: minmax(0, 1fr); }
   .fh-tasks .fh-task-composer { grid-template-columns: minmax(0,1fr); }
 }
+/* On a narrow phone the filter's label is read, not shown, so the choice
+   and its count fit ("Everyone (3)" lost its count at 320 px). */
+@media (max-width: 599px) {
+  .fh-tasks-filter > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
