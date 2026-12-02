@@ -357,7 +357,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
         { copied: 'Share link copied', hint: 'Send it however you want, text, email, anything.', ready: 'Share link ready' }
       )
     } catch (e: any) {
-      toastError("Couldn't mint share link", plainError(e, 'Try again.'))
+      toastError("Couldn't make the share link", plainError(e, 'Try again.'))
     } finally {
       setSharing(false)
     }
@@ -980,7 +980,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
           onClick={() => { hapticTap(); handleShare() }}
           disabled={sharing}
           aria-label={quietIconsOnly ? shareLabel : undefined}
-          title="Mint a public share link the customer can open in any browser"
+          title="Makes a link the customer can open on any phone or computer"
           style={{
             ...(quietIconsOnly ? { flex: '0 0 48px', padding: 0 } : { flex: 1, padding: '12px 12px' }),
             minHeight: 48,

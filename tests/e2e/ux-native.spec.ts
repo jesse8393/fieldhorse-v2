@@ -925,3 +925,93 @@ test.describe('a long press', () => {
     await context.close()
   })
 })
+
+test.describe('words that talk about a browser', () => {
+  // native-feel-13: inside the app, help and labels still talked about a
+  // browser, this site, a new tab and downloads.
+  const QUOTE_LINE = [{
+    id: 'qi1', user_id: 'qa-user-1', quote_id: 'q-quote', contact_id: null, section: null, description: 'Excavate and grade',
+    qty: 1100, unit: 'sq ft', rate: 2, amount: 2200, notes: null, is_optional: false, is_excluded: false, sort_order: 0,
+    created_at: '2026-10-01T12:00:00Z', updated_at: '2026-10-01T12:00:00Z',
+  }]
+  const toastText = (page: Page) => page.locator('[data-sonner-toast]').allInnerTexts().then((all) => all.join(' | '))
+
+  async function phone(browser: Browser, app: boolean, mode: 'day' | 'night' = 'day') {
+    const context = await browser.newContext({ viewport: PHONE, userAgent: app ? IPHONE_UA : IPHONE_UA.replace(' FieldhorseApp/1.0.0', ''), hasTouch: true, isMobile: true })
+    await signIn(context, { mode, tables: { fh_quote_items: QUOTE_LINE } })
+    if (app) await asTheApp(context)
+    // Location refused, as after Don't Allow.
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, 'geolocation', {
+        configurable: true,
+        value: { getCurrentPosition: (_ok: unknown, fail: (e: { code: number; message: string }) => void) => setTimeout(() => fail({ code: 1, message: 'denied' }), 20) },
+      })
+    })
+    return { context, page: await context.newPage() }
+  }
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`a refused location points at the phone's Settings, ${mode}`, async ({ browser }) => {
+      const { context, page } = await phone(browser, true, mode)
+      await open(page, '/settings?section=business#location')
+      const pin = page.locator('#location').getByRole('button', { name: /Pin location|Repin/ })
+      await expect(pin).toBeVisible({ timeout: 30_000 })
+      await pin.tap()
+      await expect(page.locator('[data-sonner-toast]').first()).toBeVisible()
+      const said = await toastText(page)
+      expect(said).toContain("phone's Settings")
+      expect(said).not.toMatch(/browser|this site/i)
+      await context.close()
+    })
+  }
+
+  test('in a browser the location help still names the browser', async ({ browser }) => {
+    const { context, page } = await phone(browser, false)
+    await open(page, '/settings?section=business#location')
+    const pin = page.locator('#location').getByRole('button', { name: /Pin location|Repin/ })
+    await expect(pin).toBeVisible({ timeout: 30_000 })
+    await pin.tap()
+    await expect(page.locator('[data-sonner-toast]').first()).toBeVisible()
+    expect(await toastText(page)).toContain('browser settings')
+    await context.close()
+  })
+
+  test('the quote has one PDF row in the app, Share the PDF, and no new tab', async ({ browser }) => {
+    const { context, page } = await phone(browser, true)
+    await open(page, '/quotes/q-quote')
+    const rows = page.getByRole('list', { name: 'Share or download' })
+    await expect(rows.getByRole('button', { name: /Share the PDF/ })).toBeVisible({ timeout: 30_000 })
+    await expect(rows.getByRole('button', { name: /PDF/ })).toHaveCount(1)
+    expect(await rows.innerText()).not.toMatch(/new tab|this device/i)
+    await rows.getByRole('button', { name: /Share the PDF/ }).tap()
+    await expect.poll(async () => (await posted(page)).filter((m) => m.type === 'file:save').length, { timeout: 30_000 }).toBe(1)
+    await page.waitForTimeout(500)
+    expect(await toastText(page)).not.toMatch(/downloaded/i)
+    await context.close()
+
+    // A browser keeps both rows.
+    const web = await phone(browser, false)
+    await open(web.page, '/quotes/q-quote')
+    const webRows = web.page.getByRole('list', { name: 'Share or download' })
+    await expect(webRows.getByRole('button', { name: /Open the PDF/ })).toBeVisible({ timeout: 30_000 })
+    await expect(webRows.getByRole('button', { name: /Download the PDF/ })).toBeVisible()
+    await web.context.close()
+  })
+
+  test('Share link on an invoice says make a link, not mint, and names no browser', async ({ browser }) => {
+    const { context, page } = await phone(browser, true)
+    await context.route('**/rest/v1/fh_public_links**', (route) => route.request().method() === 'POST'
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'boom' }) })
+      : route.fallback())
+    await open(page, '/invoices/inv1')
+    const share = page.getByRole('button', { name: /Share link/ }).first()
+    await expect(share).toBeVisible({ timeout: 30_000 })
+    expect(await share.getAttribute('title')).not.toMatch(/mint|browser/i)
+    await share.tap()
+    await expect(page.locator('[data-sonner-toast]').first()).toBeVisible()
+    const said = await toastText(page)
+    expect(said).toContain("Couldn't make the share link")
+    expect(said).not.toMatch(/mint/i)
+    await context.close()
+  })
+})

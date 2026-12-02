@@ -197,7 +197,7 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
         { copied: 'Share link copied', hint: 'Send it however you want, text, email, anything.', ready: 'Share link ready' }
       )
     } catch (e) {
-      toastError("Couldn't mint share link", plainError(e, 'Try again.'))
+      toastError("Couldn't make the share link", plainError(e, 'Try again.'))
     } finally {
       setSharing(false)
     }
@@ -349,7 +349,7 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
         <Button variant="secondary" size="md" block icon={FileDown} loading={downloading} title="Download the invoice as a PDF" onClick={() => void handleDownload()}>
           PDF
         </Button>
-        <Button variant="secondary" size="md" block icon={LinkIcon} loading={sharing} title="Mint a public share link the customer can open in any browser" onClick={() => void handleShare()}>
+        <Button variant="secondary" size="md" block icon={LinkIcon} loading={sharing} title="Makes a link the customer can open on any phone or computer" onClick={() => void handleShare()}>
           Share link
         </Button>
         {figures.recordHref && (

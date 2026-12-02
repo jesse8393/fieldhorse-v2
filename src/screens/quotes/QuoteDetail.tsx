@@ -344,7 +344,8 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
   const onDownload = () => run('download', async () => {
     const result = await build()
     await downloadQuotePdf(result)
-    toastSuccess('Quote downloaded', result.filename)
+    // In the phone app the share sheet that opened says it all.
+    if (!isNativeShell()) toastSuccess('Quote downloaded', result.filename)
   }, "Couldn't download")
 
   const onEsign = () => run('esign', async () => {
@@ -592,8 +593,9 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
         <ul className="fhqt-rows" aria-label="Share or download">
           <Row as="li" title="Copy a share link" subline={needsLines ? linesLine : 'Makes a customer link. Copying does not change the quote status.'} next={chevron} disabled={waiting || needsLines} onClick={onShare} />
           {canMarkSent(quote.status) && !quote.job_id && <Row as="li" title="Mark as sent" subline="Use after you have shared the proposal with the customer." next={chevron} disabled={waiting || needsLines} onClick={onMarkSent} />}
-          <Row as="li" title="Open the PDF" subline={needsLines ? linesLine : 'Builds the proposal and opens it in a new tab.'} next={chevron} disabled={waiting || needsLines} onClick={onOpenPdf} />
-          <Row as="li" title="Download the PDF" subline={needsLines ? linesLine : 'Saves a copy to this device.'} next={chevron} disabled={waiting || needsLines} onClick={onDownload} />
+          {/* The phone app has no tabs: one row opens its share sheet. */}
+          {!isNativeShell() && <Row as="li" title="Open the PDF" subline={needsLines ? linesLine : 'Builds the proposal and opens it in a new tab.'} next={chevron} disabled={waiting || needsLines} onClick={onOpenPdf} />}
+          <Row as="li" title={isNativeShell() ? 'Share the PDF' : 'Download the PDF'} subline={needsLines ? linesLine : isNativeShell() ? 'Save it to Files, print it or send it.' : 'Saves a copy to this device.'} next={chevron} disabled={waiting || needsLines} onClick={onDownload} />
           <Row as="li" title="Send for electronic signature" subline={esignLine} next={chevron} disabled={waiting || needsLines || !hasEmail} onClick={onEsign} />
         </ul>
       </section>

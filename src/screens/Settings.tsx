@@ -15,6 +15,7 @@ import { useProfile } from '../contexts/ProfileContext.tsx'
 import { reverseGeocode } from '../lib/weather.ts'
 import ThemeModeControl from '../components/fh/ThemeModeControl.tsx'
 import { toastSuccess, toastError } from '../lib/toast.ts'
+import { isNativeShell } from '../lib/nativeShell.ts'
 import { pushSupport, pushEnabled, enablePush, disablePush } from '../lib/push.ts'
 import DeleteAccountRow from '../components/DeleteAccount.tsx'
 import { hapticMedium, hapticSuccess } from '../lib/haptics.ts'
@@ -308,7 +309,7 @@ export default function Settings() {
     }, (err) => {
       // A refusal or a timeout used to do nothing at all.
       toastError("Couldn't get your location", err.code === 1
-        ? 'Allow location for this site in your browser settings, then tap Pin location again.'
+        ? (isNativeShell() ? "Allow location for Fieldhorse in your phone's Settings, then try again." : 'Allow location for this site in your browser settings, then tap Pin location again.')
         : 'Try again outside, or in a moment.')
     }, { timeout: 15_000 })
   }

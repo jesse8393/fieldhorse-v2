@@ -40,7 +40,7 @@ function offerCopy(url: string, words: LinkWords) {
       label: 'Copy link',
       onClick: async () => {
         if (await writeClipboard(url)) toastSuccess(words.copied, words.hint)
-        else toastError("Couldn't copy the link", 'This browser does not allow copying here. Send it by email instead.')
+        else toastError("Couldn't copy the link", 'Copying is not allowed here. Send it by email instead.')
       },
     },
   })

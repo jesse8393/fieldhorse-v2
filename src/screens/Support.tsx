@@ -22,7 +22,7 @@ export default function Support() {
         'Signing in: use the email and password you made your workspace with. Forgot password on the sign in screen sends a reset link.',
         'Notifications: owners and admins open Settings, Preferences, then Notifications, and allow them when the phone asks. You can turn them off there or in your phone\'s settings.',
         'Photos and the camera: allow camera and photo access when your phone asks. You can change it later in your phone\'s settings under Fieldhorse.',
-        'Sharing a PDF: Download the PDF on a quote or invoice opens your phone\'s share sheet, so you can save it to Files, email it or print it.',
+        'Sharing a PDF: Share the PDF on a quote, or PDF on an invoice, opens your phone\'s share sheet, so you can save it to Files, email it or print it.',
         'Joining a team: open the invite link your company sent you and sign in or create your account.'
       ]} />
 

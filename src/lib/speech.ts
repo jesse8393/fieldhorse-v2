@@ -4,6 +4,8 @@
 // microphone or a silent timeout just snapped the mic button back to idle
 // with no hint of what went wrong.
 
+import { isNativeShell } from './nativeShell.ts'
+
 export type SpeechErrorFeedback = {
   title: string
   description: string
@@ -22,7 +24,9 @@ export function speechErrorFeedback(code: unknown): SpeechErrorFeedback | null {
     case 'service-not-allowed':
       return {
         title: 'Microphone blocked',
-        description: 'Allow microphone access in your browser settings, then try again.',
+        description: isNativeShell()
+          ? "Allow the microphone for Fieldhorse in your phone's Settings, then try again."
+          : 'Allow microphone access in your browser settings, then try again.',
         tone: 'error'
       }
     case 'no-speech':
