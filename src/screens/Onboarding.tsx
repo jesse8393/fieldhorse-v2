@@ -55,8 +55,9 @@ export default function Onboarding() {
   const { memberships, loading: membershipLoading, refresh: refreshMembership } = useMembership()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  // The org the samples went into, so a retry after a failed profile save
-  // never adds a second set.
+  // The org the samples went into, so a retry on this page after a failed
+  // profile save skips the seed. After a reload this is empty again;
+  // seedDemoData then finds the samples already in and adds nothing.
   const seededOrgRef = useRef<string | null>(null)
   const nameRef = useRef<HTMLInputElement>(null)
   const firstTradeRef = useRef<HTMLButtonElement>(null)

@@ -15,7 +15,7 @@ type Row = Record<string, any>
 
 // A small in memory database with the query shapes the seed and the
 // removal use: insert then select, select with eq, is and in filters,
-// maybeSingle, and delete with a count. failDelete makes a table's
+// maybeSingle, a select's count, and delete with a count. failDelete makes a table's
 // delete fail with that message.
 function fakeDb(initial: Record<string, Row[]> = {}, failDelete: Record<string, string> = {}) {
   const tables: Record<string, Row[]> = {}
@@ -50,7 +50,7 @@ function fakeDb(initial: Record<string, Row[]> = {}, failDelete: Record<string, 
           tables[table] = rows.filter((r) => !hit.includes(r))
           return { data: null, error: null, count: hit.length }
         }
-        return { data: single ? (hit[0] ?? null) : hit, error: null }
+        return { data: single ? (hit[0] ?? null) : hit, error: null, count: hit.length }
       }).then(resolve, reject)
     }
     return b
@@ -115,6 +115,18 @@ describe('seedDemoData', () => {
       expect(row.name).toMatch(/ \(sample\)$/)
       expect(row.source).toBe('demo')
     }
+  })
+
+  // A second try after the samples went in (the profile save failed, and
+  // the person reopened the app and tapped Start with sample data again)
+  // must not add a second set: the page's own memory of the first is gone.
+  it('adds nothing when this person already has the samples', async () => {
+    const db = owner()
+    await seedDemoData(db.client, USER, ORG)
+    const sizes = () => Object.fromEntries(Object.entries(db.tables).map(([t, rows]) => [t, rows.length]))
+    const before = sizes()
+    await seedDemoData(db.client, USER, ORG)
+    expect(sizes()).toEqual(before)
   })
 
   it('writes only columns the database has', async () => {

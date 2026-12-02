@@ -92,6 +92,10 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
 
   const counts = { clients: 0, leads: 0, quotes: 0, jobs: 0, events: 0, invoices: 0, notes: 0, todos: 0, expenses: 0 }
 
+  // Once in, never twice: a second Start with sample data (after a failed
+  // profile save and a reload, say) finds the first set and adds nothing.
+  if (await hasDemoData(supabase, userId)) return counts
+
   // ============================================================
   // 1. CLIENTS, 3 distinct
   // ============================================================
