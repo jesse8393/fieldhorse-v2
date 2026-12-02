@@ -15,6 +15,11 @@
 //   20261201093900_outbox_calendar_kinds.sql        fh_outbox takes the kinds gcal_event and gcal_busy
 //   20261201094000_calendar_busy.sql                busy times from Google Calendar, calendar writes queued
 //   20261202090000_workflow_ctx_alert_fields.sql    the render context gains appointment, town, summary and lead_channel
+// and Parker's data file, supabase/manual/20261201_parker_phase1_data.sql (Task 10), applied
+// twice to a synthetic copy of Parker as production had it on 2026-12-02
+// (supabase/reference/live_2026-12-02), then run end to end through the workflow engine
+// production runs (fh_dispatch_events, fh_enroll and fh_advance_run, from the repo files
+// whose bodies have the md5 production reported).
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -31,6 +36,8 @@ const CALLS = 'supabase/migrations/20261201093000_call_booking_and_bridge.sql'
 const KINDS = 'supabase/migrations/20261201093900_outbox_calendar_kinds.sql'
 const BUSY = 'supabase/migrations/20261201094000_calendar_busy.sql'
 const CTX = 'supabase/migrations/20261202090000_workflow_ctx_alert_fields.sql'
+const DATA = 'supabase/manual/20261201_parker_phase1_data.sql'
+const LIVE2 = 'supabase/reference/live_2026-12-02'
 // fh_automation_tick as production runs it since 20261201093000 was applied (md5(prosrc) production reported).
 const TICK_LIVE = 'aff146f6633d8a5f872dd9e3ccb453f5'
 const DEPLOYED = 'supabase/reference/deployed_migrations'
@@ -70,6 +77,26 @@ const LIVE_HELPERS = [
   [`${DEPLOYED}/20260920202322_073_growth_capture_booking_campaigns.sql`, 'fh_appointments_mirror_after', '43d13b013725c29b0497f747a6bc3bee'],
   [`${DEPLOYED}/20260920202322_073_growth_capture_booking_campaigns.sql`, 'fh_appointments_events', '3289ad11205bd4ae6b251287f8cd4544'],
   ['supabase/migrations/20261101014840_growth_context_boundaries.sql', 'fh_agent_request', '9263e0ec214ffcc8a345eb69fd22c8a8'],
+]
+// The workflow engine as production runs it on 2026-12-02 ([file, function, md5(prosrc) production reported]).
+const ENGINE = [
+  [`${DEPLOYED}/20260920201417_071_growth_automation.sql`, 'fh_get_path', 'b026f52e65c0e435ba43af6a581da98c'],
+  [`${DEPLOYED}/20260920201417_071_growth_automation.sql`, 'fh_render_template', 'f7e3f78d51cf5e5ce99a23df09f5d6e3'],
+  [`${DEPLOYED}/20260920201417_071_growth_automation.sql`, 'fh_jsonb_to_num', '7426821ef2c0c775975e0baedc5f1dfe'],
+  [`${DEPLOYED}/20260920201417_071_growth_automation.sql`, 'fh_jsonb_to_ts', '002db3528701f393b56decbb305aaf16'],
+  [`${DEPLOYED}/20260920201417_071_growth_automation.sql`, 'fh_eval_filter', 'ac188ce628b7e381332f19a6e1571b97'],
+  [`${DEPLOYED}/20260920201417_071_growth_automation.sql`, 'fh_next_local_time', 'ffec154d36809a25d741f9425c424166'],
+  [`${DEPLOYED}/20260920201417_071_growth_automation.sql`, 'fh_run_log', 'f6579ff9a69904f9abd09ed4e57ca531'],
+  [`${DEPLOYED}/20260920201417_071_growth_automation.sql`, 'fh_enroll', '656ad3dd4ee55668a9bdd3d4757d343b'],
+  [`${DEPLOYED}/20260920201417_071_growth_automation.sql`, 'fh_workflow_validate', 'f00fa8d74fefe63d1006977e8d107f8b'],
+  [`${DEPLOYED}/20260920201417_071_growth_automation.sql`, 'fh_workflow_publish', '1f800cd2adde5dba4fafa6b147dfd9ed'],
+  [`${DEPLOYED}/20260920201417_071_growth_automation.sql`, 'fh_advance_run', '01d2a457a73c3c87335c138ac8f42362'],
+  [`${DEPLOYED}/20260920204815_076_growth_hardening.sql`, 'fh_tag_remove', '7b438b0316fc63841822562049befa80'],
+]
+// The engine's two loops stand in as 0 inside the tick checks; their live bodies go in under these names instead.
+const ENGINE_LOOPS = [
+  [`${DEPLOYED}/20260920201417_071_growth_automation.sql`, 'fh_dispatch_events', 'b0684d9ece5b66ca4b753f3d911728b4', 'fh_dispatch_events_live'],
+  [`${DEPLOYED}/20260921011143_079_growth_corrections.sql`, 'fh_advance_runs', 'a58218a78814441ce15ef5db5dad3e30', 'fh_advance_runs_live'],
 ]
 // Captured whole from production; md5.json holds md5(pg_get_functiondef).
 const LIVE_FILES = ['fh_message_hold.sql', 'fh_client_ctx.sql', 'fh_form_submit.sql', 'fh_lead_capture.sql',
@@ -311,6 +338,30 @@ create function public.fh_campaigns_launch_due(p_limit integer) returns integer 
 create function public.fh_dispatch_events(p_limit integer) returns integer language sql as $$ select 0 $$;
 create function public.fh_advance_runs(p_limit integer) returns integer language sql as $$ select 0 $$;
 `
+// The workflow and agent tables with the columns the engine and Parker's data file touch, as production has
+// them (071; fh_agents.system_prompt and fh_workflows.name get a default here so the older checks can keep
+// inserting only a key).
+const ENGINE_SCHEMA = `
+alter table public.fh_agents add column description text, add column model text not null default 'claude-sonnet-5',
+  add column system_prompt text not null default '', add column autonomy text not null default 'draft' check (autonomy in ('draft','auto_within_rules','auto')),
+  add column tools text[] not null default '{propose_message,add_tag,set_stage,create_task,escalate}',
+  add column guardrails jsonb not null default '{"escalate_keywords": ["lawyer", "attorney", "refund", "sue", "complaint", "bbb"], "business_hours_only": true, "never_promise_price": true, "max_messages_per_client_per_day": 3}',
+  add column stats jsonb not null default '{}', add column created_at timestamptz not null default now(), add column updated_at timestamptz not null default now();
+alter table public.fh_workflows add column name text not null default '', add column description text, add column category text,
+  add column status text not null default 'draft' check (status in ('draft','active','paused','archived')),
+  add column trigger_types text[] not null default '{}', add column active_version_id uuid, add column draft_definition jsonb not null default '{}',
+  add column stats jsonb not null default '{}', add column created_by uuid, add column created_at timestamptz not null default now(),
+  add column updated_at timestamptz not null default now();
+create table public.fh_workflow_versions(id uuid primary key default gen_random_uuid(), org_id uuid not null,
+  workflow_id uuid not null references public.fh_workflows(id) on delete cascade, version integer not null, definition jsonb not null,
+  published_by uuid, published_at timestamptz not null default now(), unique (workflow_id, version));
+alter table public.fh_workflows add constraint fh_workflows_active_version_fk foreign key (active_version_id) references public.fh_workflow_versions(id) on delete set null;
+alter table public.fh_workflow_runs add column exclusive boolean not null default true, add column on_timeout_step_id text,
+  add column trigger_event_id uuid, add column steps_executed integer not null default 0, add column source text not null default 'trigger',
+  add column last_error text;
+alter table public.fh_workflow_run_events add column step_id text;
+alter table public.fh_org_settings add column updated_at timestamptz not null default now();
+`
 // Production triggers and policies on the tables above that these checks rely on.
 const LIVE_TRIGGERS = `
 create trigger fh_messages_after_insert_trg after insert on public.fh_messages for each row execute function public.fh_messages_after_insert();
@@ -379,6 +430,15 @@ async function makeDb() {
     await db.exec(text)
   }
   await db.exec(BOOKING)
+  await db.exec(ENGINE_SCHEMA)
+  for (const [file, name, want] of ENGINE) {
+    if (!files.has(file)) files.set(file, await read(file))
+    await db.exec(liveFunction(files.get(file), name, want))
+  }
+  for (const [file, name, want, as] of ENGINE_LOOPS) {
+    if (!files.has(file)) files.set(file, await read(file))
+    await db.exec(liveFunction(files.get(file), name, want).replace(new RegExp(`function\\s+public\\.${name}\\s*\\(`, 'i'), `function public.${as}(`))
+  }
   await db.exec(LIVE_TRIGGERS)
   await db.exec(LIVE_GRANTS)
   const migration = await readOptional(CAPTURE)
@@ -3551,6 +3611,375 @@ ${anchor}`)
     for (const [channel, said] of Object.entries(words)) assert.equal((await ctxWith(client, { lead_channel: channel })).lead_channel, said, channel)
     assert.equal((await ctxWith(client)).lead_channel, null)
     assert.equal((await ctx(client)).name, 'Synthetic Customer', 'everything else is as before')
+  })
+
+  // ------------------------------------------------------------------ Task 10: Parker's data, applied and run end to end
+  const REAL_PARKER = '6aabcb55-c23a-4c11-b7a0-9a7e4493b9a9'
+  const REAL_OWNER = 'd001cddf-0696-4058-b068-f5da226034f9'
+  const REAL_KEY = 'kH2DKKenfGR2tBouRQ6r'
+  const dataSql = await readOptional(DATA)
+  const liveLines = async file => (await read(`${LIVE2}/${file}`)).split('\n').filter(Boolean)
+  /** A synthetic copy of Parker as production had it on 2026-12-02, from the rows captured in live_2026-12-02. */
+  async function realParker() {
+    await db.query('insert into auth.users(id) values ($1) on conflict do nothing', [REAL_OWNER])
+    await db.query("insert into public.organizations(id, name, created_by) values ($1, 'Parker Construction Co.', $2)", [REAL_PARKER, REAL_OWNER])
+    await db.query("insert into public.org_members(org_id, user_id, role) values ($1, $2, 'owner')", [REAL_PARKER, REAL_OWNER])
+    await db.query("insert into public.profiles(user_id, full_name, company_name) values ($1, 'Synthetic Owner', 'Parker Construction Co.')", [REAL_OWNER])
+    const [settings] = await liveLines('fh_org_settings_parker.jsonl')
+    assert.equal(md5(settings), 'd9cf5ac5c32bc9554a813703fa485dbd')
+    await db.query(`insert into public.fh_org_settings(org_id, engine_enabled, public_key, timezone, send_window_start, send_window_end,
+        hold_all_outside_window, business_hours, sms_policy, app_base_url, owner_notify_user_ids, review_links, owner_alert_phone,
+        owner_alert_quiet_start, owner_alert_quiet_end)
+      select org_id, engine_enabled, public_key, timezone, send_window_start, send_window_end, hold_all_outside_window, business_hours,
+        sms_policy, app_base_url, owner_notify_user_ids, review_links, owner_alert_phone, owner_alert_quiet_start, owner_alert_quiet_end
+        from jsonb_populate_record(null::public.fh_org_settings, $1::jsonb)`, [settings])
+    for (const line of await liveLines('fh_agents_parker_replaced.jsonl')) {
+      await db.query('insert into public.fh_agents select * from jsonb_populate_record(null::public.fh_agents, $1::jsonb)', [line])
+    }
+    const versions = new Map((await liveLines('fh_workflow_versions_parker_replaced.jsonl')).map(l => [JSON.parse(l).workflow_key, JSON.parse(l)]))
+    for (const line of await liveLines('fh_workflows_parker_replaced.jsonl')) {
+      const w = JSON.parse(line)
+      const v = versions.get(w.key)
+      await db.query(`insert into public.fh_workflows(id, org_id, key, name, description, category, status, trigger_types, draft_definition, created_at, updated_at)
+        values ($1, $2, $3, $4, $5, $6, $7, array(select jsonb_array_elements_text($8::jsonb)), $9::jsonb, $10, $10)`,
+      [w.id, w.org_id, w.key, w.name, w.description, w.category, w.status, JSON.stringify(w.trigger_types), JSON.stringify(v.definition), w.created_at])
+      await db.query('insert into public.fh_workflow_versions(id, org_id, workflow_id, version, definition) values ($1, $2, $3, $4, $5::jsonb)',
+        [v.version_id, w.org_id, w.id, v.version, JSON.stringify(v.definition)])
+      await db.query('update public.fh_workflows set active_version_id = $2 where id = $1', [w.id, v.version_id])
+    }
+    const [freeEstimate] = await liveLines('fh_booking_types_parker.jsonl')
+    await db.query('insert into public.fh_booking_types select * from jsonb_populate_record(null::public.fh_booking_types, $1::jsonb)', [freeEstimate])
+    await db.query("insert into public.fh_phone_numbers(org_id, e164, sms_status, is_default) values ($1, '+16155550198', 'approved', true)", [REAL_PARKER])
+    await db.query("insert into public.fh_forms(org_id, key, name, settings) values ($1, 'website_lead', 'Website lead form', $2)",
+      [REAL_PARKER, JSON.stringify({ source: 'website', create_job: true, default_job_title: 'New lead' })])
+  }
+  const applyData = () => db.exec(dataSql)
+  const activate = () => db.query("update public.fh_workflows set status = 'active' where org_id = $1", [REAL_PARKER])
+  /** The engine as the tick runs it: events to runs, then runs forward. */
+  async function runEngine() {
+    for (let i = 0; i < 3; i++) {
+      await db.query('select public.fh_dispatch_events_live(500)')
+      await db.query('select public.fh_advance_runs_live(200)')
+    }
+  }
+  const linkFor = client => `https://fieldhorse.app/inbox?client=${client}`
+  const alertBodies = async () => (await toOwner(REAL_PARKER)).map(o => o.payload.body)
+  const workflowTexts = client => rows(`select body, status, hold_reason from public.fh_messages
+     where client_id = $1 and direction = 'outbound' and sent_by_kind = 'workflow' order by created_at, id`, [client])
+  const agentRunsFor = client => rows('select * from public.fh_agent_runs where client_id = $1 order by created_at, id', [client])
+  const runsOf = async (key, client) => rows(`select r.* from public.fh_workflow_runs r join public.fh_workflows w on w.id = r.workflow_id
+     where w.key = $1 and r.client_id = $2 order by r.started_at`, [key, client])
+  const startLocal = async apptId => (await one(`select to_char(start_at at time zone 'America/Chicago', 'Dy Mon DD at HH12:MI AM') as s
+     from public.fh_appointments where id = $1`, [apptId])).s
+  async function parkerState() {
+    return {
+      settings: await one('select owner_alert_phone, owner_notify_user_ids, business_hours, send_window_start, updated_at from public.fh_org_settings where org_id = $1', [REAL_PARKER]),
+      agents: await rows('select key, name, description, model, system_prompt, autonomy, tools, guardrails, status, updated_at from public.fh_agents where org_id = $1 order by key', [REAL_PARKER]),
+      workflows: await rows('select key, name, description, category, status, trigger_types, active_version_id, draft_definition, updated_at from public.fh_workflows where org_id = $1 order by key', [REAL_PARKER]),
+      versions: await rows(`select w.key, v.version, v.definition from public.fh_workflow_versions v join public.fh_workflows w on w.id = v.workflow_id
+         where v.org_id = $1 order by w.key, v.version`, [REAL_PARKER]),
+      bookingTypes: await rows('select * from public.fh_booking_types where org_id = $1 order by key', [REAL_PARKER]),
+    }
+  }
+
+  await test("Parker's data applies twice with the same result, pauses its workflows and leaves everyone else alone", async () => {
+    assert.ok(dataSql, `${DATA} exists`)
+    await realParker()
+    // One workflow active before the file runs, an escalation word and a guardrail of Jesse's own on the lead qualifier.
+    await db.query("update public.fh_workflows set status = 'active' where org_id = $1 and key = 'speed_to_lead'", [REAL_PARKER])
+    await db.query(`update public.fh_agents set guardrails = guardrails || '{"custom_rule": true}'::jsonb
+        || jsonb_build_object('escalate_keywords', guardrails->'escalate_keywords' || '["roofer"]'::jsonb) where org_id = $1 and key = 'lead_qualifier'`, [REAL_PARKER])
+    const otherAgent = await leadQualifier(PARKER)
+    const before = (await one('select to_jsonb(a) as a from public.fh_agents a where id = $1', [otherAgent])).a
+    await applyData()
+    const first = await parkerState()
+    await applyData()
+    assert.deepEqual(await parkerState(), first, 'a second run changes nothing, not even updated_at')
+
+    assert.equal(first.settings.owner_alert_phone, JESSE)
+    assert.deepEqual(first.settings.owner_notify_user_ids, [REAL_OWNER])
+    assert.equal(first.settings.send_window_start, '08:00:00', 'other settings stay')
+
+    const keys = ['appointment_confirmation', 'call_reschedule', 'existing_client_request', 'lead_qualifier_ai', 'missed_call_text_back', 'speed_to_lead']
+    assert.deepEqual(first.workflows.map(w => [w.key, w.status]), keys.map(k => [k, 'paused']), 'all six paused, speed_to_lead too')
+    const versionsOf = k => first.versions.filter(v => v.key === k).map(v => v.version)
+    for (const k of keys) assert.deepEqual(versionsOf(k), ['call_reschedule', 'existing_client_request'].includes(k) ? [1] : [1, 2], k)
+    for (const w of first.workflows) {
+      const live = await one('select version, definition from public.fh_workflow_versions where id = $1', [w.active_version_id])
+      assert.equal(live.version, Math.max(...versionsOf(w.key)), `${w.key} runs its newest version`)
+      assert.deepEqual(live.definition, w.draft_definition)
+      assert.deepEqual((await one('select public.fh_workflow_validate($1::jsonb) as e', [JSON.stringify(live.definition)])).e, [], `${w.key} validates`)
+    }
+    assert.deepEqual(Object.fromEntries(first.workflows.map(w => [w.key, w.trigger_types])), {
+      appointment_confirmation: ['appointment.booked'], call_reschedule: ['call.bridge_missed'], existing_client_request: ['lead.captured'],
+      lead_qualifier_ai: ['message.inbound'], missed_call_text_back: ['call.inbound'], speed_to_lead: ['lead.captured'] })
+    const v1 = JSON.parse((await liveLines('fh_workflow_versions_parker_replaced.jsonl')).find(l => l.includes('"speed_to_lead"')))
+    assert.deepEqual(first.versions.find(v => v.key === 'speed_to_lead' && v.version === 1).definition, v1.definition, 'version 1 is kept as it was')
+
+    const agent = Object.fromEntries(first.agents.map(a => [a.key, a]))
+    assert.equal(agent.lead_qualifier.autonomy, 'auto_within_rules')
+    assert.deepEqual(agent.lead_qualifier.tools, ['propose_message', 'add_tag', 'escalate', 'book_call', 'book_visit'])
+    assert.deepEqual(agent.lead_qualifier.guardrails, {
+      custom_rule: true, business_hours_only: true, never_promise_price: true, never_name_owner: true,
+      max_messages_per_client_per_day: 3, max_agent_texts_per_client_per_day: 10,
+      escalate_keywords: ['lawyer', 'attorney', 'refund', 'sue', 'complaint', 'bbb', 'roofer', 'suing', 'lawsuit', 'insurance', 'claim', 'adjuster'],
+    }, 'added into the existing object: its own key and word stay')
+    assert.deepEqual([agent.follow_up.autonomy, agent.follow_up.tools], ['draft', ['propose_message', 'add_tag', 'escalate']])
+    assert.deepEqual([agent.client_comms.autonomy, agent.client_comms.tools], ['draft', ['propose_message', 'create_task', 'escalate']])
+    for (const a of first.agents) {
+      assert.equal(a.status, 'active')
+      assert.equal(a.guardrails.never_name_owner, true, a.key)
+      assert.ok(a.system_prompt.startsWith('You are texting for Parker Construction Co.'), a.key)
+      assert.doesNotMatch(a.system_prompt, /\{\{\s*company\.owner|^\s|\s$/, a.key)
+      console.log(`     ${a.key} prompt md5 ${md5(a.system_prompt)}`)
+    }
+
+    const types = Object.fromEntries(first.bookingTypes.map(b => [b.key, b]))
+    const [freeEstimate] = await liveLines('fh_booking_types_parker.jsonl')
+    assert.deepEqual({ ...types.free_estimate, created_at: null, updated_at: null }, { ...JSON.parse(freeEstimate), created_at: null, updated_at: null }, 'the free estimate visit is untouched')
+    const call = types.phone_call
+    assert.deepEqual([call.name, call.duration_min, call.slot_interval_min, call.location_mode, call.min_notice_hours, call.max_days_ahead,
+      call.max_per_day, call.buffer_after_min, call.reminder_offsets_min, call.status],
+    ['Phone call with a Parker representative', 15, 30, 'phone', 2, 7, 8, 15, [60], 'active'])
+    assert.deepEqual(call.availability.mon, [['08:00', '18:00']])
+    assert.deepEqual(call.availability.sat, [])
+
+    assert.deepEqual((await one('select to_jsonb(a) as a from public.fh_agents a where id = $1', [otherAgent])).a, before, 'another company is untouched')
+    // A signed in member who is not an owner or manager of Parker is refused before anything is read.
+    await addMember(REAL_PARKER, id(7), 'crew')
+    await assert.rejects(asUser(id(7), () => applyData()), e => e.code === '42501')
+    assert.deepEqual(await parkerState(), first)
+  })
+
+  // The dry run supabase/README.md describes (there also as Parker's owner, with RLS): the file twice in one do
+  // block, a report, then a raise that undoes all of it.
+  await test("the README dry run for Parker's data reports what it would do and leaves nothing behind", async () => {
+    await realParker()
+    const before = await parkerState()
+    const report = `select jsonb_build_object(
+        'prompts', (select jsonb_object_agg(key, md5(system_prompt)) from public.fh_agents
+                     where org_id = '${REAL_PARKER}' and key in ('lead_qualifier', 'follow_up', 'client_comms')),
+        'workflows', (select jsonb_object_agg(w.key, jsonb_build_object('status', w.status, 'version', v.version,
+                         'errors', to_jsonb(public.fh_workflow_validate(v.definition)), 'trigger_types', to_jsonb(w.trigger_types)))
+                        from public.fh_workflows w join public.fh_workflow_versions v on v.id = w.active_version_id
+                       where w.org_id = '${REAL_PARKER}'),
+        'booking_type', (select to_jsonb(b) - 'id' - 'org_id' - 'created_at' - 'updated_at' from public.fh_booking_types b
+                          where b.org_id = '${REAL_PARKER}' and b.key = 'phone_call'),
+        'settings', (select jsonb_build_object('owner_alert_phone', owner_alert_phone, 'owner_notify_user_ids', owner_notify_user_ids)
+                      from public.fh_org_settings where org_id = '${REAL_PARKER}'))`
+    let raised
+    try {
+      await db.exec(`do $dry$ declare r jsonb; begin
+        execute $file$${dataSql}$file$;
+        execute $file$${dataSql}$file$;
+        ${report} into r;
+        raise exception 'dry run: %', r;
+      end $dry$;`)
+    } catch (error) { raised = error }
+    assert.match(raised?.message ?? '', /^dry run: /)
+    const r = JSON.parse(raised.message.slice('dry run: '.length))
+    assert.deepEqual(Object.keys(r.prompts).sort(), ['client_comms', 'follow_up', 'lead_qualifier'])
+    assert.deepEqual(Object.fromEntries(Object.entries(r.workflows).map(([k, w]) => [k, [w.status, w.version, w.errors]])), {
+      appointment_confirmation: ['paused', 2, []], call_reschedule: ['paused', 1, []], existing_client_request: ['paused', 1, []],
+      lead_qualifier_ai: ['paused', 2, []], missed_call_text_back: ['paused', 2, []], speed_to_lead: ['paused', 2, []] })
+    assert.equal(r.booking_type.name, 'Phone call with a Parker representative')
+    assert.deepEqual(r.settings, { owner_alert_phone: JESSE, owner_notify_user_ids: [REAL_OWNER] })
+    assert.deepEqual(await parkerState(), before, 'the raise undid everything')
+  })
+
+  await test('the phone call type offers weekday half hours from 8 am to 5:30 pm Central, never in quiet hours', async () => {
+    await realParker()
+    await applyData()
+    const slots = (await one("select public.fh_booking_slots($1, 'phone_call', (now() at time zone 'America/Chicago')::date + 1, 7) as s", [REAL_KEY])).s.slots
+    assert.ok(slots.length > 0)
+    const local = await rows(`select extract(isodow from (s->>'start')::timestamptz at time zone 'America/Chicago')::int as dow,
+        to_char((s->>'start')::timestamptz at time zone 'America/Chicago', 'HH24:MI') as at
+       from jsonb_array_elements($1::jsonb) s`, [JSON.stringify(slots)])
+    assert.ok(local.every(s => s.dow <= 5), 'weekdays only')
+    assert.ok(local.every(s => s.at >= '08:00' && s.at <= '17:30' && ['00', '30'].includes(s.at.slice(3))), 'on the half hour, 8:00 to 5:30')
+    const perDay = Object.values(local.reduce((m, s) => ({ ...m, [s.dow]: (m[s.dow] ?? 0) + 1 }), {}))
+    assert.ok(perDay.every(n => n <= 8), 'at most 8 a day')
+  })
+
+  await test('a website lead gets one owner alert and one first text, and a double submit adds neither', async () => {
+    await realParker()
+    await applyData()
+    await activate()
+    const form = { name: 'Mary Smith', phone: '615-555-0700', address: '418 Kingwood Dr, Murfreesboro, TN 37130', message: 'Back deck is rotting' }
+    const first = await submit(form, { key: REAL_KEY })
+    await runEngine()
+    const second = await submit(form, { key: REAL_KEY })
+    await runEngine()
+    const client = first.client_id
+    assert.equal(second.client_id, client)
+    assert.deepEqual(await alertBodies(), [
+      `New lead: Mary Smith, Murfreesboro.\nBack deck is rotting. From the website. Reply 1 to take this one.\n${linkFor(client)}`])
+    const [alert] = await toOwner(REAL_PARKER)
+    assert.equal(alert.payload.to, JESSE)
+    assert.deepEqual(await rows('select kind, client_id from public.fh_owner_alerts where org_id = $1', [REAL_PARKER]), [{ kind: 'new_lead', client_id: client }],
+      'a reply of 1 finds this client')
+    assert.deepEqual((await workflowTexts(client)).map(t => [t.body, t.status]), [[
+      'Hi Mary, this is Parker Construction Co. We got your request and are glad you reached out. What kind of project are you planning?', 'queued']])
+    assert.ok((await tagsOf(client)).includes('agent_lead'))
+    const [run] = await runsOf('speed_to_lead', client)
+    assert.deepEqual([run.status, run.waiting_for_event, run.on_timeout_step_id], ['waiting', 'message.inbound', 'nudge_2'])
+    assert.equal((await runsOf('speed_to_lead', client)).length, 1)
+  })
+
+  await test('first texts read naturally for a missing, business or all caps name', async () => {
+    await realParker()
+    await applyData()
+    await activate()
+    const cases = [[null, '615-555-0711', 'Hi there'], ['ABC Properties', '615-555-0712', 'Hi there'], ['MARY SMITH', '615-555-0713', 'Hi Mary']]
+    for (const [name, phone, greeting] of cases) {
+      const { client_id: client } = await submit({ name, phone, message: 'Fence' }, { key: REAL_KEY })
+      await runEngine()
+      const [text] = await workflowTexts(client)
+      assert.ok(text.body.startsWith(`${greeting}, this is Parker Construction Co.`), text.body)
+    }
+  })
+
+  await test('an office line text: the alert, then the lead qualifier right away, and that first text starts no second run', async () => {
+    await realParker()
+    await applyData()
+    await activate()
+    const phone = '+16155550720'
+    const { client_id: client } = await one("select * from public.fh_resolve_client($1, $2, null, null, null, 'office_line')", [REAL_PARKER, phone])
+    // twilio-sms stores the text (message.inbound) and then opens the lead.
+    await inbound(client, 'Do you build fences', REAL_PARKER)
+    await capture('office_line', { org: REAL_PARKER, phone, message: 'Do you build fences' })
+    await runEngine()
+    assert.deepEqual(await alertBodies(), [
+      `New lead: ${phone}, town not given.\nDo you build fences. From a text to the office line. Reply 1 to take this one.\n${linkFor(client)}`])
+    const runs = await agentRunsFor(client)
+    assert.equal(runs.length, 1, 'one lead qualifier run, from speed_to_lead')
+    assert.deepEqual([runs[0].mode, runs[0].trigger_kind, runs[0].status], ['auto', 'workflow', 'pending'])
+    assert.equal(await count("select 1 from public.fh_outbox where kind = 'agent' and agent_run_id = $1", [runs[0].id]), 1)
+    assert.deepEqual(await workflowTexts(client), [], 'no canned text: the lead qualifier answers what they asked')
+    // Their next text goes to lead_qualifier_ai and ends speed_to_lead's wait.
+    await inbound(client, 'A wood privacy fence, about 200 feet', REAL_PARKER)
+    await runEngine()
+    assert.equal((await agentRunsFor(client)).length, 2)
+    const [stl] = await runsOf('speed_to_lead', client)
+    assert.deepEqual([stl.status, stl.ended_reason], ['cancelled', 'replied'])
+    assert.equal((await runsOf('lead_qualifier_ai', client)).length, 1)
+  })
+
+  await test('a lead from before go live (Thumbtack) that texts the office line gets no agent and no workflow text', async () => {
+    await realParker()
+    await applyData()
+    await activate()
+    const client = await addClient({ org: REAL_PARKER, name: 'Old Tack Lead', phone: '+16155550730' })
+    await db.query("insert into public.fh_leads(org_id, user_id, client_id, title, source) values ($1, $2, $3, 'Fence', 'thumbtack')", [REAL_PARKER, REAL_OWNER, client])
+    await inbound(client, 'Still interested in that fence', REAL_PARKER)
+    await runEngine()
+    assert.deepEqual(await agentRunsFor(client), [])
+    assert.deepEqual(await workflowTexts(client), [])
+    assert.deepEqual(await alertBodies(), [])
+  })
+
+  await test("a current client's request alerts the owner and texts nobody", async () => {
+    await realParker()
+    await applyData()
+    await activate()
+    const client = await addClient({ org: REAL_PARKER, name: 'Current Client', phone: '+16155550740' })
+    await db.query("insert into public.fh_contacts(org_id, client_id, stage) values ($1, $2, 'job')", [REAL_PARKER, client])
+    await submit({ name: 'Current Client', phone: '615-555-0740', message: 'Can you add a gate' }, { key: REAL_KEY })
+    await runEngine()
+    assert.deepEqual(await alertBodies(), [`Request from current client Current Client\nCan you add a gate. From the website.\n${linkFor(client)}`])
+    assert.deepEqual(await workflowTexts(client), [])
+    assert.deepEqual(await runsOf('speed_to_lead', client), [])
+  })
+
+  await test('a booking is confirmed with its time from the database and the owner hears; Jobber visits are left alone', async () => {
+    await realParker()
+    await applyData()
+    await activate()
+    const typeOf = async key => (await one('select id from public.fh_booking_types where org_id = $1 and key = $2', [REAL_PARKER, key])).id
+    const book = async (client, key, source = 'agent') => (await one(`insert into public.fh_appointments(org_id, booking_type_id, client_id, start_at, end_at, status, source)
+      values ($1, $2, $3, $4::timestamptz, $4::timestamptz + interval '15 minutes', 'booked', $5) returning id`,
+    [REAL_PARKER, await typeOf(key), client, await tomorrowAt('10:00'), source])).id
+    const caller = await addClient({ org: REAL_PARKER, name: 'Mary Smith', phone: '+16155550750' })
+    await db.query("insert into public.fh_leads(org_id, user_id, client_id, title, notes, source) values ($1, $2, $3, 'Deck repair', 'Back deck is rotting', 'website')",
+      [REAL_PARKER, REAL_OWNER, caller])
+    const call = await book(caller, 'phone_call')
+    const visitor = (await one('insert into public.fh_clients(org_id, user_id, name, phone, address) values ($1, $2, $3, $4, $5) returning id',
+      [REAL_PARKER, REAL_OWNER, 'Joe Visit', '+16155550751', '12 Oak St, Smyrna, TN 37167'])).id
+    const visit = await book(visitor, 'free_estimate')
+    const mirrored = await addClient({ org: REAL_PARKER, name: 'Jobber Visit', phone: '+16155550752' })
+    await book(mirrored, 'free_estimate', 'jobber')
+    await runEngine()
+    const at = await startLocal(call)
+    assert.deepEqual((await workflowTexts(caller)).map(t => [t.body, t.status]), [[
+      `You are all set. A Parker representative will call you ${at} from this number. Reply here if you need a different time.`, 'queued']])
+    assert.deepEqual((await workflowTexts(visitor)).map(t => t.body), [
+      `You are all set. A Parker representative will come out ${await startLocal(visit)} for your free estimate visit. Reply here if you need a different time.`])
+    assert.deepEqual(await workflowTexts(mirrored), [], "Jobber's own visit")
+    assert.deepEqual((await alertBodies()).sort(), [
+      `Call booked: Mary Smith ${at}.\nBack deck is rotting.\n${linkFor(caller)}`,
+      `Visit booked: Joe Visit ${await startLocal(visit)}, Smyrna.\nNo message yet.\n${linkFor(visitor)}`,
+    ].sort())
+  })
+
+  await test('a missed call: a stranger gets the text back and alerts nobody, someone known alerts the owner, 629 gets nothing', async () => {
+    await realParker()
+    await applyData()
+    await activate()
+    const called = async (phone, status) => {
+      const { client_id: client } = await one("select * from public.fh_resolve_client($1, $2, null, null, null, 'call')", [REAL_PARKER, phone])
+      await db.query("select public.fh_emit_event($1, 'call.inbound', $2, null, $3::jsonb, 'voice', null)",
+        [REAL_PARKER, client, JSON.stringify({ channel: 'call', call_status: status })])
+      return client
+    }
+    const missed = 'Hi, this is Parker Construction Co. Sorry we missed your call. What can we help you with? Just reply here.'
+    const stranger = await called('+16155550760', 'canceled')
+    await db.query("insert into public.fh_subs(user_id, org_id, name, phone) values ($1, $2, 'Synthetic Framing', '615-555-0761')", [REAL_OWNER, REAL_PARKER])
+    const sub = await called('+16155550761', 'no-answer')
+    const answered = await called('+16155550762', 'completed')
+    const owner = await called(JESSE, 'no-answer')
+    await runEngine()
+    assert.deepEqual((await workflowTexts(stranger)).map(t => t.body), [missed], 'canceled counts as missed')
+    assert.deepEqual((await workflowTexts(sub)).map(t => t.body), [missed], 'known parties still get it')
+    assert.deepEqual(await workflowTexts(answered), [])
+    assert.deepEqual(await workflowTexts(owner), [], 'never a text back to the owner')
+    assert.deepEqual(await alertBodies(), [`Missed call from +16155550761\nThey got the text back. Call +16155550761 when you are free.\n${linkFor(sub)}`])
+  })
+
+  await test('a missed booked call starts the lead qualifier with the time in its instructions, unless the owner has it', async () => {
+    await realParker()
+    await applyData()
+    await activate()
+    const typeId = (await one("select id from public.fh_booking_types where org_id = $1 and key = 'phone_call'", [REAL_PARKER])).id
+    const missedCall = async (name, phone) => {
+      const client = await addClient({ org: REAL_PARKER, name, phone })
+      const appt = (await one(`insert into public.fh_appointments(org_id, booking_type_id, client_id, start_at, end_at, status, source)
+        values ($1, $2, $3, now() - interval '5 minutes', now() + interval '10 minutes', 'booked', 'agent') returning id`, [REAL_PARKER, typeId, client])).id
+      await db.query("select public.fh_emit_event($1, 'call.bridge_missed', $2, null, $3::jsonb, 'voice', null)",
+        [REAL_PARKER, client, JSON.stringify({ appointment_id: appt, client_id: client, call_status: 'no-answer' })])
+      return { client, appt }
+    }
+    const lead = await missedCall('Mary Smith', '+16155550770')
+    const handled = await missedCall('Owner Has It', '+16155550771')
+    await db.query("select public.fh_tag_add($1, $2, 'owner_handling', 'manual')", [REAL_PARKER, handled.client])
+    await runEngine()
+    const runs = (await agentRunsFor(lead.client)).filter(r => r.input.instructions)
+    assert.equal(runs.length, 1)
+    assert.equal(runs[0].mode, 'auto')
+    assert.equal(runs[0].input.instructions, `Our phone call with this lead ${await startLocal(lead.appt)} did not connect. `
+      + 'Apologize briefly in one short sentence without saying why, then offer two or three of the AVAILABLE CALL TIMES for a new call.')
+    assert.deepEqual((await agentRunsFor(handled.client)).filter(r => r.input.instructions), [])
+  })
+
+  await test('an opted out person who fills out the form: the owner hears, they get nothing', async () => {
+    await realParker()
+    await applyData()
+    await activate()
+    const client = await addClient({ org: REAL_PARKER, name: 'Stop Texting', phone: '+16155550780' })
+    await db.query("select public.fh_consent_set($1, $2, 'sms', 'opted_out', 'sms_stop')", [REAL_PARKER, client])
+    await submit({ name: 'Stop Texting', phone: '615-555-0780', message: 'Need a fence', sms_consent: 'yes' }, { key: REAL_KEY })
+    await runEngine()
+    assert.equal((await alertBodies()).length, 1)
+    assert.deepEqual((await workflowTexts(client)).map(t => [t.status, t.hold_reason]), [['held', 'opted_out']])
   })
 
   if (failed.length) {
