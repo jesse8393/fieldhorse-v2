@@ -21,6 +21,7 @@ import { safePayUrl } from './payLink.ts'
 import { installWinAnsiText } from './pdfText.ts'
 import { isNativeShell, saveFileNatively } from './nativeShell.ts'
 import { toCents, fromCents, sumCents } from './cents.ts'
+import { signoffOnRecord } from './closeoutSignoff.ts'
 import {
   invoiceNumber as docInvoiceNumber,
   invoiceNumberFromSequence as docInvoiceNumberFromSequence,
@@ -2201,19 +2202,20 @@ export async function generateCertificate({
     in_person: 'In person walkthrough',
     signature_typed: 'Typed signature'
   })[closeout.signoff_method] || 'Verbal confirmation'
-  // A closeout with no name on it was closed without a customer sign off:
-  // the certificate says so instead of naming the customer (flows-ops-24).
-  const signedBy = String(closeout.signoff_name || '').trim()
+  // A closeout with no sign off says so instead of naming the customer; a
+  // method recorded without a name is printed without one (flows-ops-24).
+  const signoff = signoffOnRecord(closeout)
+  const signedOn = { k: 'Signed on', v: closeout.signoff_at ? formatDocDate(closeout.signoff_at) : formatDocDate(closedAt) }
   cursor = drawCertSection(doc, {
     margin, pageWidth, pageHeight, paintPage, y: cursor,
     label: 'Customer approval',
-    rows: signedBy
-      ? [
-          { k: 'Signed by', v: signedBy },
+    rows: !signoff.method
+      ? [{ k: 'Sign off', v: 'Not recorded' }]
+      : [
+          ...(signoff.name ? [{ k: 'Signed by', v: signoff.name }] : []),
           { k: 'Method', v: methodLabel },
-          { k: 'Signed on', v: closeout.signoff_at ? formatDocDate(closeout.signoff_at) : formatDocDate(closedAt) }
+          signedOn
         ]
-      : [{ k: 'Sign off', v: 'Not recorded' }]
   })
 
   if (closeout.notes && String(closeout.notes).trim()) {

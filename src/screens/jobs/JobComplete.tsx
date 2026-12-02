@@ -16,6 +16,7 @@ import {
   SIGNOFF_METHODS, WARRANTY_PRESETS,
   loadCloseout, saveCloseout, clearCloseout, snapshotJobTotals, closeoutBalance
 } from '../../lib/closeout.ts'
+import { signoffOnRecord } from '../../lib/closeoutSignoff.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
 import DraftRestored from '../../components/DraftRestored.tsx'
@@ -103,10 +104,11 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
       if (row) {
         setWarrantyStart(row.warranty_start_date || todayYmd())
         setWarrantyMonths(String(row.warranty_months ?? 12))
-        // A record with no name on it was closed without a sign off.
-        const signed = !!String(row.signoff_name || '').trim()
-        setSignoffMethod(signed ? row.signoff_method || '' : '')
-        setSignoffName(signed ? String(row.signoff_name) : '')
+        // Verbal with no name was closed without a sign off; any other
+        // method stays, with or without a name.
+        const signoff = signoffOnRecord(row)
+        setSignoffMethod(signoff.method)
+        setSignoffName(signoff.name)
       }
       setLoading(false)
     }).catch(() => { if (alive) setLoading(false) })
@@ -120,7 +122,11 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
 
   async function save() {
     if (saving || loading) return
-    if (signoffMethod && !signoffName.trim()) {
+    // A method on file with no name, from before a name was asked for, can
+    // be saved again as it is.
+    const onRecord = signoffOnRecord(existing)
+    const keptAsOnFile = !!signoffMethod && !onRecord.name && signoffMethod === onRecord.method
+    if (signoffMethod && !signoffName.trim() && !keptAsOnFile) {
       hapticError()
       setError(signoffMethod === 'signature_typed'
         ? 'A typed signature needs the customer name.'
@@ -143,7 +149,12 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
       })
       hapticSuccess()
       closing.done()
-      toastSuccess(onFile ? 'Closeout updated' : 'Job marked complete', signoffMethod && signoffName.trim() ? `Signed off by ${signoffName.trim()}` : 'No customer sign off recorded')
+      toastSuccess(
+        onFile ? 'Closeout updated' : 'Job marked complete',
+        !signoffMethod ? 'No customer sign off recorded'
+          : signoffName.trim() ? `Signed off by ${signoffName.trim()}`
+          : `Customer signed off (${signoffMethod.replace('_', ' ')})`
+      )
       await data.fetchAll()
       goBack()
     } catch (e) {

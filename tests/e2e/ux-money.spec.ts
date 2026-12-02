@@ -380,6 +380,31 @@ test.describe('Mark complete records only the sign off that happened', () => {
     const note = writes.find((w) => w.method === 'POST' && w.url.includes('/fh_notes'))
     expect(String(note?.body?.text)).toBe('Graham and Lena Tuttle signed off (verbal)')
   })
+
+  // Before a name was asked for, In person, Text or Email could be saved
+  // with the name left blank. Only Verbal with no name means nobody signed.
+  test('a closeout saved with a method and no name keeps its method', async ({ context, page }) => {
+    const t = auditTables()
+    t.fh_closeouts = [{
+      id: 'co-north', user_id: 'qa-user-1', contact_id: 'c-north', closed_at: at(-16), warranty_months: 12, warranty_start_date: dateOnly(-16),
+      signoff_method: 'in_person', signoff_name: null, signoff_at: at(-16), notes: null, final_amount: 22400, paid_at_close: 22400, final_photo_count: 0, created_at: at(-16)
+    }]
+    const writes = restWrites(page)
+    await open(context, page, '/jobs/c-north/complete', t)
+    await expect(page.getByText('Closeout on file', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
+    const approval = page.getByRole('group', { name: 'Customer approval' })
+    await expect(approval.getByRole('button', { name: 'In person', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(approval.locator('[aria-pressed="true"]')).toHaveCount(1)
+
+    // Saved again as it is, it keeps In person and names nobody.
+    await page.getByRole('button', { name: 'Save closeout', exact: true }).click()
+    await expect.poll(() => writes.some((w) => w.method === 'POST' && w.url.includes('/fh_notes'))).toBe(true)
+    const closeout = writes.find((w) => w.method === 'POST' && w.url.includes('/fh_closeouts'))
+    expect(closeout?.body?.signoff_method).toBe('in_person')
+    expect(closeout?.body?.signoff_name ?? null).toBeNull()
+    const note = writes.find((w) => w.method === 'POST' && w.url.includes('/fh_notes'))
+    expect(String(note?.body?.text)).toBe('Customer signed off (in person)')
+  })
 })
 
 /* ---------------- craft-phone-25 ---------------- */
