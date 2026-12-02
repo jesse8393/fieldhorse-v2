@@ -66,14 +66,16 @@ describe('the invoice and statement emails say how to pay', () => {
   for (const kind of ['invoice', 'statement'] as const) {
     it(`the ${kind} email from a company with no payment link or details says to call or text the company`, async () => {
       const m = await mail(kind)
-      expect(m.text).toContain('To pay, call or text Oak and Stone Builders at (615) 555-0100.')
-      expect(m.html).toContain('To pay, call or text Oak and Stone Builders at (615) 555-0100.')
+      // Said as us: the email signs off with the company's name once
+      // (first-impression-22).
+      expect(m.text).toContain('To pay, call or text us at (615) 555-0100.')
+      expect(m.html).toContain('To pay, call or text us at (615) 555-0100.')
     })
 
     it(`the ${kind} email from a company with no phone says to email it`, async () => {
       seed({ company_phone: '' })
       const m = await mail(kind)
-      expect(m.text).toContain('To pay, email Oak and Stone Builders at office@oakandstone.example.test.')
+      expect(m.text).toContain('To pay, email us at office@oakandstone.example.test.')
     })
 
     it(`the ${kind} email keeps the company's own payment details and link, and adds no call line`, async () => {

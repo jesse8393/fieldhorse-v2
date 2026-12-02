@@ -155,10 +155,11 @@ export default async (request) => {
   const payLink = (profile?.payment_link || '').trim()
   const payInstructions = (profile?.payment_instructions || '').trim()
   // With no payment link and no payment details, still say how to pay:
-  // call or text the company, else email it, in the words the customer's
-  // page uses (howToPay, first-impression-5).
+  // call or text the company, else email it (howToPay, first-impression-5).
+  // Said as us: the email already signs off with the company's name
+  // (first-impression-22).
   const how = howToPay({ name: companyName, phone: profile?.company_phone, email: profile?.company_email, payment_link: payLink, payment_instructions: payInstructions })
-  const payNote = payInstructions || (how.tel || how.email ? how.ask : '')
+  const payNote = payInstructions || (how.tel || how.email ? how.askFromUs : '')
 
   const text = [
     greeting,

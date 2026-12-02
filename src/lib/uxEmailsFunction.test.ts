@@ -202,6 +202,14 @@ describe('every email signs off once (first-impression-22, first-impression-24)'
   }
 })
 
+describe('the invoice email says how to pay without naming the company twice (first-impression-5, first-impression-22)', () => {
+  it('asks the customer to call or text us at the company phone', async () => {
+    const mail = await mailFrom('send-invoice', { contact_id: 'job-1', invoice_id: 'inv-2', invoice_updated_at: '2026-11-10T00:00:00Z', sender_user_id: OWNER, recipient_email: 'dana@example.test', storage_path: pdf, amount_due: 5000 })
+    expect(readText(mail.html)).toContain('To pay, call or text us at')
+    expect(mail.text).toContain('To pay, call or text us at')
+  })
+})
+
 describe('the partner invite fits a phone (first-impression-24)', () => {
   it('carries the viewport head and no fixed width', async () => {
     const mail = await mailFrom('partner-invite', { job_id: 'job-1', partner_email: 'sam@example.test', invited_by_user_id: OWNER, send_email: true, partner_name: 'Sam', partner_role: 'Estimator' })

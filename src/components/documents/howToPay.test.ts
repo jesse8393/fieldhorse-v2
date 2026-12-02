@@ -25,6 +25,17 @@ describe('howToPay', () => {
     expect(howToPay({ ...company, payment_instructions: ' Zelle to pay@oak.example ' })).toMatchObject({ ask: '', instructions: 'Zelle to pay@oak.example' })
   })
 
+  // An email comes from the company and signs off with its name, so it
+  // says us instead of naming the company a second time
+  // (first-impression-22 with first-impression-5).
+  it('says the same in the company\'s own voice for an email it sends', () => {
+    expect(howToPay(company).askFromUs).toBe('To pay, call or text us at (615) 555-0100.')
+    expect(howToPay({ ...company, phone: '' }).askFromUs).toBe('To pay, email us at office@oakandstone.example.')
+    expect(howToPay({ ...company, phone: '', email: '' }).askFromUs).toBe('We will send payment details.')
+    expect(howToPay({ ...company, payment_link: 'pay.example.com/oak' }).askFromUs).toBe('')
+    expect(howToPay({ ...company, payment_instructions: 'Zelle to pay@oak.example' }).askFromUs).toBe('')
+  })
+
   it('never puts a dangerous link in an href', () => {
     expect(howToPay({ ...company, payment_link: 'javascript:alert(1)' }).payUrl).toBe('')
   })

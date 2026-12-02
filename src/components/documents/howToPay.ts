@@ -44,6 +44,12 @@ export type HowToPay = {
    * 555-0100." '' when the link or the details say it.
    */
   ask: string
+  /**
+   * The same sentence in the company's own voice, for an email it sends
+   * and signs: "To pay, call or text us at (615) 555-0100." An email
+   * names the company once, in its sign off (first-impression-22).
+   */
+  askFromUs: string
 }
 
 export function howToPay(company: Company): HowToPay {
@@ -58,7 +64,11 @@ export function howToPay(company: Company): HowToPay {
     : tel ? `To pay, call or text ${who} at ${phone}.`
     : email ? `To pay, email ${who} at ${email}.`
     : `${name || 'The contractor'} will send payment details.`
-  return { payUrl, instructions, phone, tel, email, who, ask }
+  const askFromUs = payUrl || instructions ? ''
+    : tel ? `To pay, call or text us at ${phone}.`
+    : email ? `To pay, email us at ${email}.`
+    : 'We will send payment details.'
+  return { payUrl, instructions, phone, tel, email, who, ask, askFromUs }
 }
 
 /**
