@@ -1265,15 +1265,24 @@ test.describe('states-15: nothing on the quote moves under the finger once it ha
   })
 })
 
+const TEMPLATE = {
+  id: 'tpl-1', user_id: 'qa-user-1', name: 'Driveway replacement', description: 'Tear out and repour a residential driveway',
+  job_type: 'concrete', total_low: 8100, total_high: 8100, created_at: iso(NOW - 30 * DAY), updated_at: '2026-11-30T15:00:00.000Z',
+  line_items: [
+    { name: 'Remove and haul off old driveway', qty: 600, unit: 'sq ft', rate_low: 2.5, rate_high: 2.5 },
+    { name: '4 in concrete, broom finish', qty: 600, unit: 'sq ft', rate_low: 8.5, rate_high: 8.5 }
+  ]
+}
+
+async function loadTemplate(page: Page) {
+  await page.goto('/bid?view=templates', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await page.locator('main').getByRole('button', { name: 'Load' }).click()
+  const card = page.locator('.fh-bid-workspace__result')
+  await expect(card.getByRole('button', { name: /Push to quote/ })).toBeVisible({ timeout: 30_000 })
+  return card
+}
+
 test.describe('flows-sales-m4: the Estimates result card holds all of its controls on a phone', () => {
-  const TEMPLATE = {
-    id: 'tpl-1', user_id: 'qa-user-1', name: 'Driveway replacement', description: 'Tear out and repour a residential driveway',
-    job_type: 'concrete', total_low: 8100, total_high: 8100, created_at: iso(NOW - 30 * DAY), updated_at: iso(NOW - 30 * DAY),
-    line_items: [
-      { name: 'Remove and haul off old driveway', qty: 600, unit: 'sq ft', rate_low: 2.5, rate_high: 2.5 },
-      { name: '4 in concrete, broom finish', qty: 600, unit: 'sq ft', rate_low: 8.5, rate_high: 8.5 }
-    ]
-  }
 
   test('nothing in the card is wider than the card, and typing a customer does not slide it', async ({ context, page }, info) => {
     await phone(page, info)
@@ -1313,5 +1322,27 @@ test.describe('nav-copy-m6: the quote library writes dates the way the rest of t
     const rows = page.getByRole('list', { name: 'Estimate quotes' })
     await expect(rows.getByText(/Updated Nov 30$/)).toBeVisible({ timeout: 30_000 })
     expect(await page.locator('main').innerText()).not.toMatch(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/)
+  })
+})
+
+test.describe('flows-sales-1: Push to quote on Estimates starts with the company defaults', () => {
+  test('the new quote carries the default payment terms and expiry', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, {
+      fh_quotes: [], fh_clients: [client()], fh_quote_items: [], fh_estimate_templates: [TEMPLATE],
+      profiles: [{
+        user_id: 'qa-user-1', full_name: 'Jesse Parker', company_name: 'Parker Construction Company', onboarded_at: iso(NOW - 90 * DAY),
+        logo_url: null, services: ['Concrete'], company_email: 'office@parker.example', brand_accent_hex: null,
+        preferences: { quote_follow_up: { enabled: true, days: 3 }, quote_defaults: { payment_terms: '30% deposit, balance due on completion.', expires_days: 30 } }
+      }]
+    })
+    const card = await loadTemplate(page)
+    await card.getByRole('combobox', { name: 'Client for the quote' }).fill('Dana Whitfield')
+    await card.getByRole('button', { name: /Push to quote/ }).click()
+    await expect(page).toHaveURL(/\/quotes\/[^/]+$/, { timeout: 30_000 })
+    const made = writesTo(w, 'fh_quotes', 'POST')
+    expect(made.length).toBe(1)
+    expect(made[0].body.terms_text).toBe('30% deposit, balance due on completion.')
+    expect(Math.abs(Date.parse(made[0].body.expires_at) - (Date.now() + 30 * DAY))).toBeLessThan(2 * DAY)
   })
 })

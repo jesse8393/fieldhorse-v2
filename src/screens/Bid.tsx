@@ -14,6 +14,7 @@ import { supabase } from '../lib/supabase.ts'
 import { useClientsBundle, useEstimateTemplates, useInvalidateEstimateTemplates } from '../lib/queries.ts'
 import { useOrgScope } from '../lib/orgScope.ts'
 import { createQuote } from '../lib/quotes.ts'
+import { newQuoteDefaults } from '../lib/quoteDefaults.ts'
 import { recordRoute } from '../lib/records.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import CountUp from '../components/fx/CountUp.tsx'
@@ -270,7 +271,10 @@ export default function Bid() {
         clientId,
         title: jobTitle,
         scopeText: notes || null,
-        jobType: jobType || null
+        jobType: jobType || null,
+        // The default payment terms and expiry from Settings, as every other
+        // way of making a quote copies them (flows-sales-1).
+        ...newQuoteDefaults(profile?.preferences)
       })
 
       // 3. One fh_quote_items row per AI line item, on the quote.
