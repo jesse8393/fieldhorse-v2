@@ -69,6 +69,10 @@ function fmtTime(iso: string | null): string {
 
 // How long Undo clock out stays on the card.
 const UNDO_MS = 60_000
+// How long after the clock control changes under the thumb (Clock in to
+// Clock out, Clock out to Undo, Undo to Clock out) a tap on the new one is
+// taken as the second tap of a double tap and ignored.
+const SETTLE_MS = 1000
 
 function fmtDayHeading(d: Date): string {
   return d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
@@ -114,6 +118,20 @@ export default function Crew() {
   // For a minute after Clock out the same shift can be taken back up, so a
   // slip of the thumb is one more tap to repair (flows-ops-16).
   const [undoable, setUndoable] = useState(false)
+  // Right after a clock in, clock out or Undo the control under the thumb
+  // is a different one in the same place: for a second it takes no tap, so
+  // a double tap never undoes what its first tap did (review of
+  // flows-ops-16). The ref answers at once; the state marks the control.
+  const settlingRef = useRef(false)
+  const [settling, setSettling] = useState(false)
+  const settleTimer = useRef<number | undefined>(undefined)
+  const settle = () => {
+    settlingRef.current = true
+    setSettling(true)
+    window.clearTimeout(settleTimer.current)
+    settleTimer.current = window.setTimeout(() => { settlingRef.current = false; setSettling(false) }, SETTLE_MS)
+  }
+  useEffect(() => () => window.clearTimeout(settleTimer.current), [])
   // Queued clock outs whose job cost is worked out again once they send.
   const recalcAfterSync = useRef(new Map<string, string>())
   // Which job the next clock in attaches to. Defaults to the visit on now
@@ -286,7 +304,7 @@ export default function Crew() {
 
   async function doClockIn() {
     // Only once the clock has been checked, and only when that worked.
-    if (!user || punching || !listsLoaded || !punchKnown || failed || punchStale) return
+    if (!user || punching || settlingRef.current || !listsLoaded || !punchKnown || failed || punchStale) return
     setPunching(true)
     try {
       // With no signal the punch is kept on this phone with the time of the
@@ -297,6 +315,7 @@ export default function Crew() {
       setActivePunch(p)
       setLastOut(null)
       setUndoable(false)
+      settle()
       if (kept) setQueued((ids) => new Set(ids).add(p.id))
       toastSuccess('Clocked in')
     } catch (e: any) {
@@ -314,7 +333,7 @@ export default function Crew() {
   }
 
   async function doClockOut() {
-    if (!user || punching || !activePunch) return
+    if (!user || punching || settlingRef.current || !activePunch) return
     setPunching(true)
     try {
       // Snapshot the member's current rate onto the punch (allowed
@@ -335,6 +354,7 @@ export default function Crew() {
       setActivePunch(null)
       setLastOut(ended)
       setUndoable(true)
+      settle()
       if (kept) setQueued((ids) => new Set(ids).add(ended.id))
       toastSuccess('Clocked out')
       // With no signal a read would only fail: the queue reads again once it sends.
@@ -358,7 +378,7 @@ export default function Crew() {
   // Undo clock out: the shift that just ended runs on, the same row with
   // its end time cleared, so no second shift and no 0:00 shift is left.
   async function doUndo() {
-    if (!user || punching || !lastOut) return
+    if (!user || punching || settlingRef.current || !lastOut) return
     setPunching(true)
     try {
       const { punch: back, queued: kept } = await reopenPunch(lastOut)
@@ -366,6 +386,7 @@ export default function Crew() {
       setActivePunch(back)
       setLastOut(null)
       setUndoable(false)
+      settle()
       if (kept) setQueued((ids) => new Set(ids).add(back.id))
       else if (back.contact_id) recalcCost(back.contact_id, user.id).catch(() => {})
       toastSuccess('Back on the clock', `Since ${fmtTime(back.punch_in_at)}`)
@@ -417,6 +438,7 @@ export default function Crew() {
       className="fh-build-primary-btn fh-crew-clock-btn fh-crew-clock-out"
       onClick={doClockOut}
       disabled={punching}
+      aria-disabled={settling || undefined}
     >
       <Square size={13} /> {punching ? 'Clocking out…' : 'Clock out'}
     </button>
@@ -552,7 +574,7 @@ export default function Crew() {
                     {savedHere(lastOut)}
                     {undoable && (
                       <div className="fh-crew-clock-row">
-                        <button type="button" className="fh-build-secondary-btn fh-crew-clock-btn" onClick={doUndo} disabled={punching}>
+                        <button type="button" className="fh-build-secondary-btn fh-crew-clock-btn" onClick={doUndo} disabled={punching} aria-disabled={settling || undefined}>
                           <RotateCcw size={16} /> Undo clock out
                         </button>
                       </div>
@@ -589,6 +611,7 @@ export default function Crew() {
                       className="fh-build-primary-btn fh-crew-clock-btn"
                       onClick={doClockIn}
                       disabled={punching}
+                      aria-disabled={settling || undefined}
                     >
                       <PlayCircle size={13} /> {punching ? 'Clocking in…' : 'Clock in'}
                     </button>

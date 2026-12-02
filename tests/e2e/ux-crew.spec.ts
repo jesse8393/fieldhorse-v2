@@ -6,6 +6,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
 import { nothingRunsOffTheSide } from './helpers/overflow.ts'
 import { contrastOf } from './helpers/contrast.ts'
+import { twoTaps } from './helpers/doubleTap.ts'
 import { queryRows } from '../../scripts/qa-mock.mjs'
 
 const isPhone = (project: string) => project.startsWith('mobile')
@@ -1057,6 +1058,62 @@ test.describe('flows-ops-16: a slip on Clock out can be undone', () => {
     const shifts = page.getByRole('region', { name: 'Recent shifts' })
     await expect(shifts.getByText('Active', { exact: true })).toBeVisible()
     await expect(shifts.getByText('Pending', { exact: true })).toHaveCount(0)
+  })
+
+  // Review: Undo clock out was drawn where Clock out had been, so the second
+  // tap of a double tap, or a tap again because nothing seemed to happen,
+  // undid the clock out and the shift ran on overnight.
+  for (const gap of [150, 450]) {
+    test(`a double tap on Clock out ${gap} ms apart ends the shift once`, async ({ context, page }, testInfo) => {
+      test.skip(!isPhone(testInfo.project.name), 'touch taps on a phone')
+      await page.setViewportSize({ width: 390, height: 844 })
+      await crewSignIn(context, page, crewDay(15, 30))
+      const punches = await livePunches(context, [punchRow({ id: 'tp-open', contact_id: 'c-avery', punch_in_at: crewDay(6, 55) })])
+      await gotoCrew(page)
+      const card = page.getByRole('group', { name: 'Your clock' })
+      await expect(card).toContainText('On the clock')
+      await twoTaps(page, page.getByRole('button', { name: 'Clock out', exact: true }), gap)
+      await expect(card).toContainText('Clocked out at 3:30 pm')
+      await page.waitForTimeout(1500)
+      expect(punches.writes.map((w) => w.method)).toEqual(['PATCH'])
+      expect(punches.rows[0].punch_out_at).toBe(crewDay(15, 30))
+      await expect(card).toContainText('Clocked out at 3:30 pm')
+      await expect(card.getByRole('button', { name: 'Undo clock out' })).toBeVisible()
+    })
+  }
+
+  test('a double tap on Undo clock out takes the shift back once and does not end it again', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'touch taps on a phone')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await crewSignIn(context, page, crewDay(15, 30))
+    const punches = await livePunches(context, [punchRow({ id: 'tp-open', contact_id: 'c-avery', punch_in_at: crewDay(6, 55) })])
+    await gotoCrew(page)
+    const card = page.getByRole('group', { name: 'Your clock' })
+    await page.getByRole('button', { name: 'Clock out', exact: true }).click()
+    const undo = card.getByRole('button', { name: 'Undo clock out' })
+    await expect(undo).toBeEnabled()
+    await page.waitForTimeout(1200)
+    await twoTaps(page, undo, 150)
+    await expect(card).toContainText('On the clock')
+    await page.waitForTimeout(1500)
+    expect(punches.writes.map((w) => [w.method, w.body.punch_out_at])).toEqual([['PATCH', crewDay(15, 30)], ['PATCH', null]])
+    expect(punches.rows[0].punch_out_at).toBeNull()
+    await expect(card).toContainText('Since 6:55 am')
+  })
+
+  test('a double tap on Clock in starts one shift and leaves it running', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'touch taps on a phone')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await crewSignIn(context, page, crewDay(6, 58))
+    const punches = await livePunches(context)
+    await gotoCrew(page)
+    const card = page.getByRole('group', { name: 'Your clock' })
+    await twoTaps(page, page.getByRole('button', { name: 'Clock in', exact: true }), 150)
+    await expect(card).toContainText('On the clock')
+    await page.waitForTimeout(1500)
+    expect(punches.writes.map((w) => w.method)).toEqual(['POST'])
+    expect(punches.rows.filter((r) => r.punch_out_at === null)).toHaveLength(1)
+    await expect(card).toContainText('On the clock')
   })
 
   test('Clock out reads on its ground at night', async ({ context, page }, testInfo) => {
