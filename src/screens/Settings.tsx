@@ -550,6 +550,7 @@ export default function Settings() {
           <BrandField label="Display name" hint="Shown on the greeting and avatar initials.">
             <input
               type="text"
+              autoComplete="name"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="First name or full name"
@@ -559,6 +560,7 @@ export default function Settings() {
           <BrandField label="Company name" error={fieldErrors.companyName}>
             <input
               type="text"
+              autoComplete="organization"
               value={companyName}
               onChange={(e) => setCompanyName(e.target.value)}
               placeholder="Your company"
@@ -634,6 +636,7 @@ export default function Settings() {
           <BrandField label="Company address" optional hint="One line or several. Shown on cover pages.">
             <textarea
               rows={2}
+              autoComplete="street-address"
               value={companyAddress}
               onChange={(e) => setCompanyAddress(e.target.value)}
               placeholder="123 Main St, Your town, ST 00000"
