@@ -458,9 +458,7 @@ function rowsOnScreen(page: Page) {
 // open assignee picker, a Complete button and a red bin, while the same
 // task on its job is a checkbox row.
 test.describe('A task is a checkbox row (craft-phone-11)', () => {
-  test.beforeEach(async ({}, testInfo) => {
-    test.skip(!testInfo.project.name.startsWith('mobile'), 'Phone list')
-  })
+  test.skip(({ isMobile }) => !isMobile, 'Phone list')
 
   test('each task is a checkbox row with who and when on one quiet line, as on a job', async ({ context, page }) => {
     await tasksScreen(context, page, PHONE)
@@ -523,9 +521,7 @@ test.describe('A task is a checkbox row (craft-phone-11)', () => {
 // craft-phone-3 (Tasks): the four counters, the filter and a 266 to 335 px
 // row left one task on the first screen at 390 by 844.
 test.describe('Tasks start near the top (craft-phone-3)', () => {
-  test.beforeEach(async ({}, testInfo) => {
-    test.skip(!testInfo.project.name.startsWith('mobile'), 'Phone list')
-  })
+  test.skip(({ isMobile }) => !isMobile, 'Phone list')
 
   test('at 390 by 844 and 375 by 667 the first screen shows three tasks', async ({ context, page }) => {
     await tasksScreen(context, page, PHONE)
@@ -541,9 +537,7 @@ test.describe('Tasks start near the top (craft-phone-3)', () => {
 // forms-8 (Tasks): with a task typed and no job chosen, Add task was grey
 // and Return did nothing, with no word that a job must be chosen.
 test.describe('Add task says what it needs (forms-8)', () => {
-  test.beforeEach(async ({}, testInfo) => {
-    test.skip(!testInfo.project.name.startsWith('mobile'), 'Phone form')
-  })
+  test.skip(({ isMobile }) => !isMobile, 'Phone form')
 
   test('a tap with no job says Choose a job and moves to the Job field', async ({ context, page }) => {
     const writes = await tasksScreen(context, page, PHONE)
@@ -578,9 +572,7 @@ test.describe('Add task says what it needs (forms-8)', () => {
 // Settings fields lost their focus.
 test.describe('Turning the iPad keeps the field (craft-wide-13)', () => {
   test.use({ hasTouch: true })
-  test.beforeEach(async ({}, testInfo) => {
-    test.skip(testInfo.project.name.startsWith('mobile'), 'iPad sizes, set here')
-  })
+  test.skip(({ isMobile }) => isMobile, 'iPad sizes, set here')
   const PORTRAIT = { width: 820, height: 1180 }
   const LANDSCAPE = { width: 1180, height: 820 }
 
