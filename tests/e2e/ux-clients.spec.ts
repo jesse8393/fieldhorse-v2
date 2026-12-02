@@ -127,3 +127,35 @@ test('craft-phone-3: a small phone shows three customers on the first screen', a
   const lastRow = page.locator('.fh-customer-list [role="listitem"]').last()
   expect((await help.boundingBox())!.y).toBeGreaterThan((await lastRow.boundingBox())!.y)
 })
+
+const nextFrame = (page: Page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+
+test.describe('craft-wide-6: the customer page figures are whole at every desktop width', () => {
+  for (const [label, tables, id, lifetime] of [
+    ['a customer with $12,900.00 of work', BOOK, 'cl-tuttle', '$12,900.00'],
+    ['a customer with $9,876,543.21 of work', BIG_BOOK, 'cl-avery', '$9,876,543.21']
+  ] as const) {
+    test(`each of the four figures is one line from 900 to 1400 px, ${label}`, async ({ context, page }, testInfo) => {
+      test.skip(isPhone(testInfo), 'The desktop customer page')
+      await signIn(context, { tables })
+      await page.setViewportSize({ width: 1180, height: 820 })
+      await page.goto(`/clients/${id}`, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      const tiles = page.locator('.fh-client-workspace .fh-build-mini')
+      await expect(tiles).toHaveCount(4, { timeout: 30_000 })
+      await expect(tiles.filter({ hasText: 'Lifetime value' }).locator('strong')).toHaveText(lifetime)
+      // Open value always names a figure, $0.00 when nothing is open.
+      await expect(tiles.filter({ hasText: 'Open value' }).locator('strong')).toHaveText(/^\$[\d,]+\.\d{2}$/)
+      await page.evaluate(() => document.fonts.ready)
+      for (const width of [...Array.from({ length: 26 }, (_, i) => 900 + i * 20), 1133]) {
+        await page.setViewportSize({ width, height: 820 })
+        await nextFrame(page)
+        const figures = await lineCount(page, '.fh-client-workspace .fh-build-mini strong')
+        expect(figures).toHaveLength(4)
+        for (const f of figures) {
+          expect(f.lines, `${f.text} at ${width} px is on one line`).toBe(1)
+          expect(f.overflow, `${f.text} at ${width} px fits its tile`).toBeLessThanOrEqual(1)
+        }
+      }
+    })
+  }
+})

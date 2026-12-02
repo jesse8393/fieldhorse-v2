@@ -489,7 +489,9 @@ body:has(.fh-app--glass) .fhj-capsule .fhc-btn { background-image: none; box-sha
 .fh-app--glass .fh-client-workspace .fh-build-detail-sub { margin-top: 12px; }
 .fh-app--glass .fh-client-workspace .fh-build-mini-grid--detail { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; padding-top: 0; }
 .fh-app--glass .fh-client-workspace .fh-build-mini { min-height: 0; padding: 0 0 16px; border: 0; border-bottom: 1px solid var(--fh-hairline); border-radius: 0; background: transparent; box-shadow: none; gap: 8px; }
-.fh-app--glass .fh-client-workspace .fh-build-mini strong { font-size: 30px; font-weight: 650; letter-spacing: -.04em; color: var(--fh-ink) !important; overflow-wrap: anywhere; }
+/* A customer's figures are whole and on one line: drawn smaller when wider
+   than the tile (MiniMetric fit), never broken inside the number. */
+.fh-app--glass .fh-client-workspace .fh-build-mini strong { font-size: calc(30px * var(--fh-fit, 1)); line-height: 36px; font-weight: 650; letter-spacing: -.04em; color: var(--fh-ink) !important; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .fh-app--glass .fh-client-workspace .fh-build-mini span { color: var(--fh-ink-2); font-size: 13px; line-height: 1.5; }
 .fh-app--glass .fh-client-workspace .fh-build-tabs { padding: 0; margin-bottom: 20px; gap: 8px; }
 .fh-app--glass .fh-client-workspace .fh-build-tab { min-height: 52px; padding-inline: 12px; font-weight: 500; }

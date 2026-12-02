@@ -144,10 +144,12 @@ export default function SnowClientDetailBuild(props: Props) {
           </div>
 
           <div className="fh-build-mini-grid fh-build-mini-grid--detail">
-            <MiniMetric label="Lifetime value" value={moneyCents(lifetime)} accent />
-            <MiniMetric label="Open value" value={openValue > 0 ? moneyCents(openValue) : '\u2003'} />
-            <MiniMetric label="Active jobs" value={String(activeCount)} />
-            <MiniMetric label="Remaining contract value" value={moneyFull(outstanding)} />
+            {/* Each figure whole on one line at any width (craft-wide-6). An
+                empty Open value reads $0.00, never a blank tile. */}
+            <MiniMetric fit label="Lifetime value" value={moneyCents(lifetime)} accent />
+            <MiniMetric fit label="Open value" value={moneyCents(openValue)} />
+            <MiniMetric fit label="Active jobs" value={String(activeCount)} />
+            <MiniMetric fit label="Remaining contract value" value={moneyFull(outstanding)} />
           </div>
         </section>
 
