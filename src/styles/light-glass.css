@@ -557,7 +557,7 @@ body:has(.fh-app--glass) .fhj-capsule .fhc-btn { background-image: none; box-sha
 .fh-app--glass .fh-customer-filters button[aria-pressed="true"] { border-bottom-color: var(--fh-ink) !important; color: var(--fh-ink) !important; font-weight: 650 !important; }
 .fh-app--glass .fh-customer-filters button > span { background: transparent !important; color: inherit !important; padding: 0 !important; }
 .fh-customer-list { border: 0; background: transparent; }
-.fh-customer-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 16px; gap: 2px 12px; width: 100%; min-height: 72px; padding: 10px 0; border: 0; border-bottom: 1px solid var(--fh-hairline); background: transparent; color: var(--fh-ink); text-align: left; font-family: var(--fh-font-body); cursor: pointer; }
+.fh-customer-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 16px; gap: 4px 12px; width: 100%; min-height: 72px; padding: 8px 0; border: 0; border-bottom: 1px solid var(--fh-hairline); background: transparent; color: var(--fh-ink); text-align: left; font-family: var(--fh-font-body); cursor: pointer; }
 /* One line per name, as a phone's contact list draws it, so every row is the
    same height and three fit on a small phone's first screen. */
 .fh-customer-row__name { min-width: 0; font-size: 16px; line-height: 1.4; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
