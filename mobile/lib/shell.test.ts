@@ -304,10 +304,13 @@ describe('text size', () => {
     expect(textZoomFor(1.3)).toBe(130)
   })
 
-  it('stays inside the sizes the layouts were checked at: 100 to 150 percent', () => {
+  it('stays inside the sizes the layouts were checked at: 100 to 135 percent', () => {
     expect(textZoomFor(0.85)).toBe(100)
-    expect(textZoomFor(2)).toBe(150)
-    expect(textZoomFor(3.1)).toBe(150)
+    // An iPhone's largest standard size, xxxLarge, is 135 percent.
+    expect(textZoomFor(1.35)).toBe(135)
+    expect(textZoomFor(1.5)).toBe(135)
+    expect(textZoomFor(2)).toBe(135)
+    expect(textZoomFor(3.1)).toBe(135)
   })
 
   it('reads a setting it cannot use as the usual size', () => {
@@ -318,7 +321,7 @@ describe('text size', () => {
 
   it('tells the page the scale on an iPhone, where the page grows its own text', () => {
     expect(pageTextScale('ios', 1.235)).toBe(1.24)
-    expect(pageTextScale('ios', 3.1)).toBe(1.5)
+    expect(pageTextScale('ios', 3.1)).toBe(1.35)
     expect(pageTextScale('ios', 0.82)).toBe(1)
   })
 

@@ -263,11 +263,15 @@ export function pageInsets(platform: 'ios' | 'android', insets: Partial<Insets>)
 
 /**
  * The phone's text size setting, kept inside the range the web app's
- * layouts were checked at (100 to 150 percent). A phone set to smaller
- * text keeps the designed size: the smallest labels are 12 px already.
+ * layouts were checked at (100 to 135 percent). 135 percent is an
+ * iPhone's largest standard size (xxxLarge); the accessibility sizes
+ * above it get that size, because at 150 percent labels such as a job's
+ * Message and Navigate run out of their tiles on a 375 or 360 px phone.
+ * A phone set to smaller text keeps the designed size: the smallest
+ * labels are 12 px already.
  */
 export const TEXT_SCALE_MIN = 1
-export const TEXT_SCALE_MAX = 1.5
+export const TEXT_SCALE_MAX = 1.35
 
 function clampTextScale(fontScale: unknown): number {
   if (typeof fontScale !== 'number' || !Number.isFinite(fontScale)) return TEXT_SCALE_MIN

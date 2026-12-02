@@ -189,11 +189,14 @@ describe('text size from the phone', () => {
     }
   }
 
-  it('reads the scale the app passed, inside 100 to 150 percent', async () => {
+  it('reads the scale the app passed, inside 100 to 135 percent', async () => {
     fakeWindow({ platform: 'ios', version: '1.1.0', textScale: 1.3 })
     expect((await load()).nativeTextScale()).toBe(1.3)
+    // An app built before the cap came down still passes up to 1.5.
+    fakeWindow({ platform: 'ios', version: '1.1.0', textScale: 1.5 })
+    expect((await load()).nativeTextScale()).toBe(1.35)
     fakeWindow({ platform: 'ios', version: '1.1.0', textScale: 3.1 })
-    expect((await load()).nativeTextScale()).toBe(1.5)
+    expect((await load()).nativeTextScale()).toBe(1.35)
     fakeWindow({ platform: 'ios', version: '1.1.0', textScale: 0.8 })
     expect((await load()).nativeTextScale()).toBe(1)
   })
@@ -227,7 +230,7 @@ describe('text size from the phone', () => {
     const shell = await load()
     const root = fakeRoot()
     shell.applyTextScale(4, root)
-    expect(root.props.get('text-size-adjust')).toBe('150%')
+    expect(root.props.get('text-size-adjust')).toBe('135%')
     shell.applyTextScale('huge', root)
     expect([...root.props.keys()]).toEqual([])
   })

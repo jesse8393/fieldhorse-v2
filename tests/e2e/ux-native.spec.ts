@@ -624,7 +624,42 @@ test.describe('text size', () => {
     })
   }
 
-  test('a change of the setting while the app is open is followed, within 100 to 150 percent', async ({ browser }) => {
+  // At the largest size the app follows, every control keeps its words
+  // inside it on the smallest current phones. With a 150 percent cap,
+  // Message and Navigate ran out of their tiles on a job and Schedule out
+  // of its button at 375 and 360 px.
+  for (const viewport of [{ width: 375, height: 667 }, { width: 360, height: 780 }]) {
+    for (const path of ['/jobs/c-job1', '/schedule']) {
+      test(`at the largest text the app follows, every control on ${path} at ${viewport.width} px keeps its words inside it`, async ({ browser }) => {
+        const context = await browser.newContext({ viewport, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+        await signIn(context)
+        await context.route('https://api.open-meteo.com/**', (route) => route.abort())
+        // The phone at its largest accessibility size.
+        await asTheApp(context, { textScale: pageTextScale('ios', 3.1) })
+        const page = await context.newPage()
+        await open(page, path)
+        await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+        await expect(page.locator('#fh-main [aria-busy="true"]')).toHaveCount(0, { timeout: 20_000 })
+        await page.waitForTimeout(1500)
+        const spills = await page.evaluate(() => {
+          const out: string[] = []
+          for (const el of Array.from(document.querySelectorAll('#fh-main a, #fh-main button'))) {
+            const box = el.getBoundingClientRect()
+            if (box.width === 0 || box.height === 0) continue
+            const range = document.createRange()
+            range.selectNodeContents(el)
+            const out_ = Array.from(range.getClientRects()).find((r) => r.width > 0 && (r.left < box.left - 1 || r.right > box.right + 1))
+            if (out_) out.push(`${(el.textContent || '').trim().slice(0, 24)}: text ${Math.round(out_.left)} to ${Math.round(out_.right)}, control ${Math.round(box.left)} to ${Math.round(box.right)}`)
+          }
+          return out
+        })
+        expect(spills).toEqual([])
+        await context.close()
+      })
+    }
+  }
+
+  test('a change of the setting while the app is open is followed, within 100 to 135 percent', async ({ browser }) => {
     const { context, page } = await screen(browser, '/jobs', {})
     const h1 = page.locator('#fh-main h1').first()
     const height = () => h1.evaluate((el) => {
@@ -636,11 +671,11 @@ test.describe('text size', () => {
     const say = (scale: number) => page.evaluate((value) => {
       window.dispatchEvent(new CustomEvent('fieldhorse-native', { detail: { type: 'text:scale', scale: value } }))
     }, scale)
-    await say(1.5)
-    await expect.poll(height).toBeGreaterThanOrEqual(usual * 1.45)
+    await say(1.35)
+    await expect.poll(height).toBeGreaterThanOrEqual(usual * 1.3)
     await say(3)
     await page.waitForTimeout(300)
-    expect(await height()).toBeLessThanOrEqual(usual * 1.55)
+    expect(await height()).toBeLessThanOrEqual(usual * 1.4)
     await say(1)
     await expect.poll(height).toBeLessThanOrEqual(usual * 1.02)
     await context.close()

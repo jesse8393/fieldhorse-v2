@@ -130,16 +130,17 @@ export async function saveFileNatively(filename: string, mimeType: string, blob:
 // (FieldhorseNative.textScale at start, a 'text:scale' message when it
 // changes) and the page grows its own text. On Android the WebView zooms
 // the text itself and the app passes nothing. The range is the one the
-// layouts were checked at.
+// layouts were checked at, the same as the app's (mobile/lib/shell.ts):
+// up to 135 percent, an iPhone's largest standard size.
 const TEXT_SCALE_MIN = 1
-const TEXT_SCALE_MAX = 1.5
+const TEXT_SCALE_MAX = 1.35
 
 function clampTextScale(scale: unknown): number {
   if (typeof scale !== 'number' || !Number.isFinite(scale)) return TEXT_SCALE_MIN
   return Math.max(TEXT_SCALE_MIN, Math.min(TEXT_SCALE_MAX, scale))
 }
 
-/** The text scale the app asked for, 1 to 1.5. 1 when it asked for nothing, and in a plain browser. */
+/** The text scale the app asked for, 1 to 1.35. 1 when it asked for nothing, and in a plain browser. */
 export function nativeTextScale(): number {
   if (!nativeShell()) return TEXT_SCALE_MIN
   return clampTextScale((win()?.FieldhorseNative as { textScale?: unknown } | undefined)?.textScale)
