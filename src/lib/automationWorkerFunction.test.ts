@@ -25,9 +25,41 @@ const propose = (body: string) => ({ type: 'tool_use', name: 'propose_message', 
 type AgentOptions = {
   history?: any[]; historyError?: boolean; countError?: boolean; escalation?: boolean; run?: Record<string, unknown>; content?: any[]
   agent?: Record<string, unknown>; guardrails?: Record<string, unknown>; ctx?: Record<string, any>
-  today?: any[]; tags?: string[]; tagsError?: boolean
+  // Every message of the client outside the conversation history query, any day.
+  messages?: any[]; tags?: string[]; tagsError?: boolean
   owners?: { user_id: string; full_name: string | null }[]; ownersError?: boolean
-  slots?: Record<string, unknown>; bookError?: string; rejectDuringModel?: boolean
+  slots?: Record<string, unknown>; appointments?: any[]; appointmentsError?: boolean
+  inWindow?: boolean; nextWindow?: string | null
+  // fh_agent_run_approve: return an error message to refuse, after any change it makes to the run.
+  approve?: (state: { status: string }) => string | void
+  // Runs while the model works, as another worker or the owner would.
+  duringModel?: (state: { status: string }) => void
+}
+// Columns every fixture row shares; the fixture holds one company's one client.
+const SCOPE = new Set(['org_id', 'client_id', 'conversation_id'])
+function matches(row: any, [op, column, value]: [string, string, any]) {
+  if (SCOPE.has(column)) return true
+  const have = row[column]
+  const time = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) ? Date.parse(v) : v) as any
+  switch (op) {
+    case 'eq': case 'is': return have === value
+    case 'neq': return have !== value
+    case 'in': return (value as unknown[]).includes(have)
+    case 'gte': return time(have) >= time(value)
+    case 'lte': return time(have) <= time(value)
+    case 'gt': return time(have) > time(value)
+    case 'lt': return time(have) < time(value)
+    default: throw new Error(`fixture has no ${op} filter`)
+  }
+}
+/** The rows a query selects: its filters, then its order and limit. */
+function select(rows: any[], q: any) {
+  let out = rows.filter((r) => q.conds.every((c: [string, string, any]) => matches(r, c)))
+  if (q.order) {
+    const [column, ascending] = q.order
+    out = [...out].sort((a, b) => (Date.parse(a[column]) - Date.parse(b[column])) * (ascending ? 1 : -1))
+  }
+  return q.limit == null ? out : out.slice(0, q.limit)
 }
 function agentFixture(options: AgentOptions = {}) {
   const run = { id: 'run', org_id: 'company', client_id: 'client', agent_id: 'agent', status: 'pending', mode: 'auto', ...options.run }
@@ -42,8 +74,16 @@ function agentFixture(options: AgentOptions = {}) {
   const rpc = vi.fn(async (fn: string, args: any) => {
     if (fn === 'fh_client_ctx') return { data: ctx, error: null }
     if (fn === 'fh_booking_slots') return { data: options.slots?.[args.p_type_key] ?? { timezone: 'America/Chicago', slots: [] }, error: null }
-    if (fn === 'fh_book_appointment') return options.bookError ? { data: null, error: { message: options.bookError } } : { data: { ok: true, appointment_id: 'appointment' }, error: null }
-    if (fn === 'fh_agent_run_approve') { state.status = 'executed'; return { data: 'message', error: null } }
+    if (fn === 'fh_book_appointment') return { data: { ok: true, appointment_id: 'appointment' }, error: null }
+    if (fn === 'fh_in_send_window') return { data: options.inWindow ?? true, error: null }
+    if (fn === 'fh_next_send_window_start') return { data: options.nextWindow === undefined ? '2026-12-03T14:00:00+00:00' : options.nextWindow, error: null }
+    if (fn === 'fh_agent_run_approve') {
+      if (state.status !== 'proposed') return { data: null, error: { message: `agent run is ${state.status}` } }
+      const refused = options.approve?.(state)
+      if (refused) return { data: null, error: { message: refused } }
+      state.status = 'executed'
+      return { data: 'message', error: null }
+    }
     return { data: 'fixture', error: null }
   })
   const writes: any[] = []
@@ -58,28 +98,34 @@ function agentFixture(options: AgentOptions = {}) {
       if (q.patch.status) state.status = q.patch.status
       return { data: { id: 'run' }, error: null }
     }
-    if (q.table === 'fh_agents') return { data: { id: 'agent', status: 'active', name: 'Fixture', autonomy: 'auto', tools: [], guardrails: { escalate_keywords: ['lawyer'], max_messages_per_client_per_day: 3, ...options.guardrails }, ...options.agent }, error: null }
+    if (q.table === 'fh_agents') return { data: { id: 'agent', status: 'active', name: 'Fixture', autonomy: 'auto', tools: [], guardrails: { escalate_keywords: ['lawyer'], max_messages_per_client_per_day: 3, business_hours_only: true, ...options.guardrails }, ...options.agent }, error: null }
     if (q.table === 'fh_messages') {
       if (q.columns.includes('body')) return options.historyError ? fail : { data: options.history ?? [inbound('hello', 31)], error: null }
-      const today = options.today ?? []
-      if (q.head) return options.countError ? { count: null, ...fail } : { count: today.filter((m) => m.direction === 'outbound' && m.sent_by_kind === 'agent').length, error: null }
-      return options.countError ? fail : { data: today, error: null }
+      if (options.countError) return q.head ? { count: null, ...fail } : fail
+      const rows = select(options.messages ?? [], q)
+      return q.head ? { count: rows.length, error: null } : { data: rows, error: null }
     }
+    if (q.table === 'fh_appointments') return options.appointmentsError ? fail : { data: select(options.appointments ?? [], q), error: null }
     if (q.table === 'fh_client_tags') return options.tagsError ? fail : { data: (options.tags ?? []).filter((t) => !('tag' in q.filters) || t === q.filters.tag).map((tag) => ({ tag })), error: null }
     if (q.table === 'org_members') return options.ownersError ? fail : { data: owners.map(({ user_id }) => ({ user_id })), error: null }
     if (q.table === 'profiles') return { data: owners, error: null }
     return { data: null, error: null }
   }
   const from = (table: string) => {
-    const q: any = { table, columns: '', head: false, filters: {} as Record<string, unknown>, patch: undefined }
+    const q: any = { table, columns: '', head: false, filters: {} as Record<string, unknown>, conds: [] as any[], order: null, limit: null, patch: undefined }
     queries.push(q)
+    const cond = (op: string) => (column: string, value: unknown) => {
+      q.conds.push([op, column, value])
+      if (op === 'eq' || op === 'in' || op === 'is') q.filters[column] = value
+      return query
+    }
     const query: any = {
       select: (columns: string, opts: any) => { q.columns = columns; q.head = !!opts?.head; return query },
       update: (value: any) => { q.patch = value; return query },
-      eq: (column: string, value: unknown) => { q.filters[column] = value; return query },
-      in: (column: string, value: unknown) => { q.filters[column] = value; return query },
-      is: (column: string, value: unknown) => { q.filters[column] = value; return query },
-      neq: () => query, order: () => query, gte: () => query, lt: () => query, limit: () => query, single: () => query, maybeSingle: () => query,
+      eq: cond('eq'), in: cond('in'), is: cond('is'), neq: cond('neq'), gte: cond('gte'), lte: cond('lte'), gt: cond('gt'), lt: cond('lt'),
+      order: (column: string, opts: any) => { q.order = [column, opts?.ascending !== false]; return query },
+      limit: (n: number) => { q.limit = n; return query },
+      single: () => query, maybeSingle: () => query,
       then: (resolve: any, reject: any) => Promise.resolve().then(() => respond(q)).then(resolve, reject)
     }
     return query
@@ -87,7 +133,7 @@ function agentFixture(options: AgentOptions = {}) {
   const content: any[] = options.content ?? [{ type: 'tool_use', name: 'propose_message', input: { channel: 'sms', body: 'A draft reply' } }]
   if (options.escalation) content.push({ type: 'tool_use', name: 'escalate', input: { summary: 'Owner review required' } } as any)
   const fetch = vi.fn(async (_url: string, _init: any) => {
-    if (options.rejectDuringModel) state.status = 'rejected'
+    options.duringModel?.(state)
     return new Response(JSON.stringify({ content }), { status: 200 })
   })
   const runtime = edgeRuntime({ ANTHROPIC_API_KEY: 'fixture' }, { fetch, Date: FixedDate })
@@ -282,17 +328,54 @@ describe('agent booking tools', () => {
     expect(prompt).not.toContain('2026-12-10')
   })
 
-  it('book_call books in auto mode, before the message goes out', async () => {
-    const f = agentFixture({ ...caller, content: [propose('You are all set for Thursday at 9:30.'), { type: 'tool_use', name: 'book_call', input: { start: offered } }] })
+  const bookCall = (start: string) => ({ type: 'tool_use', name: 'book_call', input: { start } })
+  const bookAction = { type: 'book', booking_type_key: 'phone_call', start: '2026-12-03T15:30:00.000Z' }
+
+  // fh_agent_run_approve books and queues the text in one transaction, so a
+  // text about a time never goes out unless that time was booked.
+  it('book_call in auto mode is booked by fh_agent_run_approve, never by the worker', async () => {
+    const f = agentFixture({ ...caller, content: [propose('Thanks, Mary.'), bookCall(offered)] })
     expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
-    const [booking] = f.calls('fh_book_appointment')
-    expect(booking).toMatchObject({ p_org_public_key: 'pk_parker', p_type_key: 'phone_call', p_name: 'Mary Smith', p_phone: '+16155550100' })
-    expect(Date.parse(booking.p_start)).toBe(Date.parse(offered))
-    const order = f.rpc.mock.calls.map(([fn]) => fn)
-    expect(order.indexOf('fh_book_appointment')).toBeLessThan(order.indexOf('fh_agent_run_approve'))
-    // fh_agent_run_approve applies book actions, so the run it approves carries none.
-    expect(f.proposed().proposal.actions.some((a: any) => a.type === 'book')).toBe(false)
+    expect(f.calls('fh_book_appointment')).toHaveLength(0)
+    expect(f.calls('fh_agent_run_approve')).toEqual([{ p_agent_run_id: 'run', p_body: null, p_channel: null }])
+    expect(f.proposed().proposal.actions).toContainEqual(bookAction)
+    expect(f.state.status).toBe('auto_executed')
+  })
+
+  it('a booking with no message goes through approval alone', async () => {
+    const f = agentFixture({ ...caller, content: [bookCall(offered)] })
+    expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
+    expect(f.calls('fh_book_appointment')).toHaveLength(0)
     expect(f.calls('fh_agent_run_approve')).toHaveLength(1)
+    const { proposal } = f.proposed()
+    expect(proposal.body).toBeUndefined()
+    expect(proposal.actions).toEqual([bookAction])
+  })
+
+  it('an approval that fails keeps the run proposed with the error and tells the owner', async () => {
+    const f = agentFixture({ ...caller, approve: () => 'slot no longer available', content: [propose('Thanks, Mary.'), bookCall(offered)] })
+    expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'proposed', reason: 'not sent: slot no longer available' })
+    expect(f.calls('fh_book_appointment')).toHaveLength(0)
+    expect(f.state.status).toBe('proposed')
+    expect(f.writes.at(-1)).toMatchObject({ error: 'not sent: slot no longer available' })
+    expect(f.writes.at(-1).status).toBeUndefined()
+    expect(f.calls('fh_notify_org').map((n: any) => n.p_kind)).toEqual(['ai_draft'])
+  })
+
+  it('an approval refused because the owner is handling the client stays a draft for him', async () => {
+    const f = agentFixture({ ...caller, approve: () => 'the owner is handling this client', content: [propose('Thanks, Mary.'), bookCall(offered)] })
+    expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'proposed', reason: 'not sent: the owner is handling this client' })
+    expect(f.calls('fh_book_appointment')).toHaveLength(0)
+    expect(f.state.status).toBe('proposed')
+    expect(f.calls('fh_notify_org').map((n: any) => n.p_kind)).toEqual(['ai_draft'])
+  })
+
+  it('a takeover that rejects the run before approval leaves it rejected and quiet', async () => {
+    const f = agentFixture({ ...caller, approve: (state) => { state.status = 'rejected'; return 'agent run is rejected' }, content: [propose('Thanks, Mary.'), bookCall(offered)] })
+    expect((await f.worker.runAgent(f.db, row)).result).toEqual({ skipped: 'run changed while the agent worked' })
+    expect(f.calls('fh_book_appointment')).toHaveLength(0)
+    expect(f.state.status).toBe('rejected')
+    expect(f.calls('fh_notify_org')).toHaveLength(0)
   })
 
   it('book_call with an unlisted time is refused and stays a draft', async () => {
@@ -319,17 +402,6 @@ describe('agent booking tools', () => {
     expect(f.proposed().proposal.actions).toContainEqual({ type: 'book', booking_type_key: 'free_estimate', start: '2026-12-04T14:00:00.000Z' })
   })
 
-  it('a time the calendar no longer allows keeps the draft and its booking for approval', async () => {
-    const f = agentFixture({ ...caller, bookError: 'slot no longer available', content: [propose('You are set for Thursday.'), { type: 'tool_use', name: 'book_call', input: { start: offered } }] })
-    const result = (await f.worker.runAgent(f.db, row)).result
-    expect(result.status).toBe('proposed')
-    expect(result.reason).toContain('slot no longer available')
-    expect(f.calls('fh_agent_run_approve')).toHaveLength(0)
-    const saved = f.writes.filter((w) => w.proposal).at(-1)
-    expect(saved.proposal.actions).toContainEqual({ type: 'book', booking_type_key: 'phone_call', start: '2026-12-03T15:30:00.000Z' })
-    expect(f.state.status).toBe('proposed')
-  })
-
   it('passes the client\'s open lead into the prompt', async () => {
     const f = agentFixture()
     await f.worker.runAgent(f.db, row)
@@ -342,32 +414,32 @@ describe('agent daily text limits', () => {
   const approved = (f: ReturnType<typeof agentFixture>) => f.calls('fh_agent_run_approve').length
 
   it('three agent started texts today hold the next one the agent starts', async () => {
-    const f = agentFixture({ ...limits, today: [agentText(200), agentText(150), agentText(100)] })
+    const f = agentFixture({ ...limits, messages: [agentText(200), agentText(150), agentText(100)] })
     expect((await f.worker.runAgent(f.db, row)).result.reason).toBe('daily agent message cap reached')
     expect(approved(f)).toBe(0)
   })
 
   it('a reply inside an hour does not count toward 3', async () => {
-    const f = agentFixture({ ...limits, today: [agentText(200), agentText(150), agentText(100), clientText(10)] })
+    const f = agentFixture({ ...limits, messages: [agentText(200), agentText(150), agentText(100), clientText(10)] })
     expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
     expect(approved(f)).toBe(1)
   })
 
   it('replies sent earlier today do not count toward 3', async () => {
     const today = [clientText(300), agentText(298), clientText(250), agentText(249), clientText(200), agentText(199)]
-    const f = agentFixture({ ...limits, today })
+    const f = agentFixture({ ...limits, messages: today })
     expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
   })
 
   it('texts from before midnight Central do not count', async () => {
     // 13 hours ago is 11 pm Tuesday Central.
-    const f = agentFixture({ ...limits, today: [agentText(13 * 60), agentText(13 * 60 - 5), agentText(13 * 60 - 10)] })
+    const f = agentFixture({ ...limits, messages: [agentText(13 * 60), agentText(13 * 60 - 5), agentText(13 * 60 - 10)] })
     expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
   })
 
   it('a ceiling of 10 holds even a reply', async () => {
     const today = [...Array.from({ length: 10 }, (_, i) => agentText(50 - i * 4)), clientText(2)]
-    const f = agentFixture({ ...limits, today })
+    const f = agentFixture({ ...limits, messages: today })
     expect((await f.worker.runAgent(f.db, row)).result.reason).toBe('daily agent text ceiling reached')
     expect(approved(f)).toBe(0)
   })
@@ -417,15 +489,18 @@ describe('agent owner name guard', () => {
 })
 
 describe('agent runs the owner took back', () => {
-  it('a run rejected during the model call sends and books nothing', async () => {
-    const f = agentFixture({ rejectDuringModel: true, agent: { tools: ['propose_message', 'book_call'] }, slots: { phone_call: callSlots },
-      content: [propose('You are set for Thursday.'), { type: 'tool_use', name: 'book_call', input: { start: '2026-12-03T15:00:00Z' } }] })
+  // A worker whose outbox lock went stale is still in the model call when
+  // another worker claims the job again, runs it and saves the run first.
+  it('a run another worker saved during the model call sends and books nothing', async () => {
+    const f = agentFixture({ duringModel: (state) => { state.status = 'proposed' }, agent: { tools: ['propose_message', 'book_call'] }, slots: { phone_call: callSlots },
+      content: [{ type: 'tool_use', name: 'book_call', input: { start: '2026-12-03T15:00:00Z' } }] })
     const result = await f.worker.runAgent(f.db, row)
-    expect(result.result.skipped).toBeTruthy()
+    expect(result.result).toEqual({ skipped: 'run changed while the agent worked' })
     expect(f.calls('fh_agent_run_approve')).toHaveLength(0)
     expect(f.calls('fh_book_appointment')).toHaveLength(0)
     expect(f.calls('fh_notify_org')).toHaveLength(0)
-    expect(f.state.status).toBe('rejected')
+    expect(f.writes.map((w) => w.status)).toEqual(['running'])
+    expect(f.state.status).toBe('proposed')
   })
 
   it('saves a run only while it has the status the worker expects', async () => {

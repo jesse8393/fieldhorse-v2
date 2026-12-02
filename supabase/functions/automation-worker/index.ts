@@ -615,35 +615,23 @@ async function runAgent(db: any, row: Outbox) {
     return { result: { status: "proposed", reason: autoBlock } };
   }
 
-  // fh_agent_run_approve applies book actions itself, so the run it approves
-  // here leaves this one out: the worker books first, and a message about a
-  // time never goes out unless that time was booked.
-  const approvable = bookAction ? { ...proposal, actions: proposal.actions.filter((a: any) => a !== bookAction) } : proposal;
-  if (!await saveAgentRun(db, ar, "running", { ...base, proposal: approvable, status: "proposed", error: null })) return RUN_MOVED_ON;
+  // The run keeps its book action: fh_agent_run_approve books it and queues the
+  // text in one transaction, so a text about a time never goes out unless
+  // that time was booked, and nothing is booked twice.
+  if (!await saveAgentRun(db, ar, "running", { ...base, status: "proposed", error: null })) return RUN_MOVED_ON;
   await createOwnerTasks(db, row, agent, proposal, inboxLink);
-  let booked: Record<string, unknown> | null = null;
-  if (bookAction) {
-    try {
-      const made = await rpc<any>(db, "fh_book_appointment", {
-        p_org_public_key: ctx?.company?.public_key, p_type_key: bookAction.booking_type_key, p_start: bookAction.start,
-        p_name: ctx?.client?.name ?? null, p_phone: ctx?.client?.phone ?? null,
-        // Never the email: fh_book_appointment opts a given email into email.
-        p_email: null,
-        p_address: bookAction.booking_type_key === "free_estimate" ? (ctx?.address ?? ctx?.client?.address ?? null) : null,
-        p_notes: `Booked by ${agent.name}`, p_attribution: { source: "agent" }, p_sms_consent: false,
-      });
-      booked = { appointment_id: made?.appointment_id ?? null, booking_type_key: bookAction.booking_type_key, start: bookAction.start };
-    } catch (err) {
-      // Keep the draft, with its booking, for the owner to approve or edit.
-      const reason = `booking failed: ${(err as Error).message.replace(/^fh_book_appointment: /, "")}`.slice(0, 300);
-      if (!await saveAgentRun(db, ar, "proposed", { proposal, error: reason, updated_at: new Date().toISOString() })) return RUN_MOVED_ON;
-      await draftNotice();
-      return { result: { status: "proposed", reason } };
-    }
+  let msgId: string | null;
+  try {
+    msgId = await rpc<string | null>(db, "fh_agent_run_approve", { p_agent_run_id: ar.id, p_body: null, p_channel: null });
+  } catch (err) {
+    // Nothing was booked or sent. The draft waits for the owner, unless the run moved on (a takeover rejects it).
+    const reason = `not sent: ${(err as Error).message.replace(/^fh_agent_run_approve: /, "")}`.slice(0, 300);
+    if (!await saveAgentRun(db, ar, "proposed", { error: reason, updated_at: new Date().toISOString() })) return RUN_MOVED_ON;
+    await draftNotice();
+    return { result: { status: "proposed", reason } };
   }
-  const msgId = await rpc<string>(db, "fh_agent_run_approve", { p_agent_run_id: ar.id, p_body: null, p_channel: null });
-  await saveAgentRun(db, ar, "executed", { status: "auto_executed", ...(booked ? { output: { ...output, booking: booked } } : {}), updated_at: new Date().toISOString() });
-  return { result: { status: "auto_executed", message_id: msgId, ...(booked ? { appointment_id: booked.appointment_id } : {}) } };
+  await saveAgentRun(db, ar, "executed", { status: "auto_executed", updated_at: new Date().toISOString() });
+  return { result: { status: "auto_executed", message_id: msgId } };
 }
 
 /** Side actions that never need approval: tasks for the owner. */
