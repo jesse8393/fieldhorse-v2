@@ -118,7 +118,7 @@ test('a company of one sees no crew picker and still saves a visit', async ({ co
   await page.goto('/schedule/new')
   await rosterRead
   await page.getByLabel('Title', { exact: true }).fill('Solo inspection')
-  await expect(page.getByLabel('Duration in minutes')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Length' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Crew allocation' })).toHaveCount(0)
   await expect(page.getByText(/Crew scheduling unavailable|Availability could not be verified/)).toHaveCount(0)
   await page.getByRole('button', { name: 'Save event', exact: true }).click()

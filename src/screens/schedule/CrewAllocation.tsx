@@ -4,6 +4,9 @@ import { orgMembersList, type OrgMember } from '../../lib/orgApi.ts'
 import { allocationConflicts, fetchAllocationEvents, CrewAssignmentUnavailableError, type AllocationEvent, type VisitWindow } from '../../lib/scheduleAllocation.ts'
 import { dateAndTime } from '../../lib/dates.ts'
 
+// How many people the crew list shows before it offers a search.
+const SEARCH_FROM = 6
+
 type Props = { orgId: string; visits: VisitWindow[]; assignedIds: string[]; onChange: (ids: string[]) => void; editingId?: string; disabled?: boolean; readOnly?: boolean }
 
 export default function CrewAllocation({ orgId, visits, assignedIds, onChange, editingId, disabled, readOnly }: Props) {
@@ -55,12 +58,14 @@ export default function CrewAllocation({ orgId, visits, assignedIds, onChange, e
   return (
     <section className="fhev-crew" aria-label="Crew allocation">
       <div className="fhev-crew__heading"><h2>Crew availability</h2><span>{assignedIds.length} assigned</span></div>
-      <p>Availability reflects this company's recorded visits for every date in this event. Other companies and unrecorded time off are not included. Add time off as a crew visit to reserve it.</p>
+      {/* One line (flows-ops-20). Time off counts once it is on the schedule as a visit. */}
+      <p className="fhev-crew__note">Checked against this company's visits.</p>
       {readOnly && <p>Only an owner, admin or manager can assign crew or move an assigned visit.</p>}
       {unavailable && <div role="status" className="fhev-crew__error"><p>{rosterState === 'failed' ? 'Team roster unavailable.' : 'Crew scheduling unavailable. Availability could not be verified.'} Unassigned visits can still be saved.</p><button type="button" onClick={() => setAttempt((n) => n + 1)}>Try again</button></div>}
       {rosterState === 'loading' && <p role="status">Loading team roster</p>}
       {rosterState === 'ready' && <>
-        <label className="fhev-crew__search">Find crew<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name or role" /></label>
+        {/* A search earns its room only on a crew too long to scan. */}
+        {members.length > SEARCH_FROM && <label className="fhev-crew__search">Find crew<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name or role" /></label>}
         {shown.length === 0 && <p>{members.length ? 'No matching team members.' : 'No active team members.'}</p>}
         <div className="fhev-crew__members">
           {shown.map((member) => {

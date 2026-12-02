@@ -113,7 +113,9 @@ test('duration and displayed recurrence match submitted visits', async ({ contex
   await page.getByLabel('Title', { exact: true }).fill('Site work')
   await page.getByLabel('Date', { exact: true }).fill('2026-10-28')
   await page.getByLabel('Time', { exact: true }).fill('08:00')
-  await page.getByLabel('Duration in minutes').fill('90')
+  // A length no chip has is an exact end time under Other (forms-12).
+  await page.getByRole('group', { name: 'Length' }).getByRole('button', { name: 'Other', exact: true }).click()
+  await page.getByLabel('Ends', { exact: true }).fill('09:30')
   await page.getByRole('button', { name: 'Recurring series' }).click()
   await page.getByLabel('Total visits').fill('3')
   await expect(page.getByRole('region', { name: 'Recurring visit preview' }).getByRole('listitem')).toHaveCount(3)

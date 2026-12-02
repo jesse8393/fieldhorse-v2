@@ -13,9 +13,16 @@
   gap: 12px;
 }
 
-@media (max-width: 479px) {
+/* Date and time share a row from 360 px up, so when fits the first screen. */
+@media (max-width: 359px) {
   .fhev-when { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Today, Tomorrow and Next week, right under the date. */
+.fhev-quick { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+/* The length chips, and the line that says when the visit ends. */
+.fhev-length .fhev-length__end { margin-top: 12px; }
+.fhev-length__ends { margin-top: 8px; font-variant-numeric: tabular-nums; }
 
 .fhev-pick {
   display: grid;
@@ -131,6 +138,7 @@
 .fhev-unscheduled p { color: var(--fh-ink-2); margin: 4px 0; }
 
 .fhev-crew { margin: 20px 0; padding: var(--space-4); border: 1px solid var(--fh-hairline); border-radius: 12px; background: var(--fh-paper); color: var(--fh-ink); }
+.fhev-crew__note { margin: 4px 0 8px; }
 .fhev-crew__heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .fhev-crew h2 { margin: 0; font-size: 18px; }
 .fhev-crew p, .fhev-crew__heading > span { font-size: 14px; line-height: 1.5; color: var(--fh-ink-2); }

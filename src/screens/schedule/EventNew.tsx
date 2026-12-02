@@ -37,7 +37,7 @@ import { localDateTimeMs, eventDurationMs, scheduleOccurrences } from '../../lib
 import { isMovedStage } from '../../lib/stages.ts'
 import { jobLabel } from '../../lib/scheduleBoard.ts'
 import { leadName } from '../../lib/leadsView.ts'
-import { visitLinkOptions } from './eventForm.ts'
+import { LENGTHS, QUICK_DATES, endsLine, lengthLabel, minutesBetween, quickDate, timeAfter, visitLinkOptions } from './eventForm.ts'
 import { hapticMedium } from '../../lib/haptics.ts'
 import { countNoun } from '../../lib/format.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
@@ -59,6 +59,8 @@ type EventDraft = {
   every: string
   occurrences: string
   duration: string
+  /** Other was picked: the length is an exact end time, not a chip. */
+  lengthOther?: boolean
   assignedIds: string[]
 }
 
@@ -231,9 +233,15 @@ function EventForm({ event }: { event: EventRow | null }) {
     every: '7',
     occurrences: '5',
     duration: String(eventDurationMs(event) / 60_000),
+    lengthOther: false,
     assignedIds: eventAssignees(event)
   }, event ? {} : { from: 'new' })
-  const { title, titleTyped, where, whereTyped, date, time, link, repeat, every, occurrences, duration, assignedIds } = form.form
+  const { title, titleTyped, where, whereTyped, date, time, link, repeat, every, occurrences, duration, lengthOther, assignedIds } = form.form
+  // A length is picked from chips (forms-12); one that is no chip's length
+  // shows its exact end time under Other.
+  const minutes = Number(duration)
+  const otherLength = !!lengthOther || !lengthLabel(minutes)
+  const pastDate = !!date && date < todayYmd()
   const { set, follow } = form
   const [saving, setSaving] = useState(false)
   const [errors, setErrors] = useState<{ title?: string; when?: string; duration?: string; recurrence?: string; save?: string }>({})
@@ -347,7 +355,7 @@ function EventForm({ event }: { event: EventRow | null }) {
     if (!title.trim()) next.title = 'Give the event a title.'
     const startMs = localDateTimeMs(date, time)
     if (startMs == null) next.when = 'Pick a date and a time.'
-    if (!Number.isFinite(Number(duration)) || Number(duration) <= 0) next.duration = 'Enter a duration above zero.'
+    if (!Number.isFinite(Number(duration)) || Number(duration) <= 0) next.duration = 'Pick an end time after the start.'
     if (!next.when && !next.duration && visitPreview.length === 0) next.recurrence = 'Use whole days and 2 to 52 visits.'
     if (repeat === 'series' && Number(occurrences) < 2) next.recurrence = 'Choose at least two visits.'
     setErrors(next)
@@ -463,11 +471,46 @@ function EventForm({ event }: { event: EventRow | null }) {
         onChange={(e) => { form.patch({ title: e.target.value, titleTyped: true }); if (errors.title) setErrors({ ...errors, title: undefined }) }}
       />
       <div className="fhev-when">
-        <Field label="Date" type="date" value={date} error={errors.when ? ' ' : undefined} onChange={(e) => set('date', e.target.value)} />
+        <Field label="Date" type="date" value={date} error={errors.when ? ' ' : undefined} helper={pastDate ? 'This date is in the past.' : undefined} onChange={(e) => set('date', e.target.value)} />
         <Field label="Time" type="time" value={time} error={errors.when} onChange={(e) => set('time', e.target.value)} />
       </div>
-      <Field label="Duration in minutes" type="number" inputMode="numeric" min={1} value={duration} error={errors.duration} onChange={(e) => set('duration', e.target.value)} />
-      {visitPreview[0] && <p className="fhev-pick__helper">Ends {dateAndTime(visitPreview[0].end_at)}</p>}
+      {/* One tap dates, to book or to move a visit (forms-12, flows-ops-20). */}
+      <div className="fhev-quick" role="group" aria-label="Quick dates">
+        {QUICK_DATES.map((pick) => {
+          const day = quickDate(pick.days)
+          const on = date === day
+          return (
+            <button key={pick.label} type="button" className={`fhnew-choice${on ? ' is-on' : ''}`} aria-pressed={on} onClick={() => set('date', day)}>
+              {pick.label}
+            </button>
+          )
+        })}
+      </div>
+      <fieldset className="fhnew-choices fhev-length">
+        <legend className="fhnew-choices__label">Length</legend>
+        <div className="fhnew-choices__row">
+          {LENGTHS.map((length) => {
+            const on = !otherLength && minutes === length.minutes
+            return (
+              <button key={length.minutes} type="button" className={`fhnew-choice${on ? ' is-on' : ''}`} aria-pressed={on}
+                onClick={() => form.patch({ duration: String(length.minutes), lengthOther: false })}>
+                {length.label}
+              </button>
+            )
+          })}
+          <button type="button" className={`fhnew-choice${otherLength ? ' is-on' : ''}`} aria-pressed={otherLength} onClick={() => form.patch({ lengthOther: true })}>
+            Other
+          </button>
+        </div>
+        {otherLength && (
+          <Field label="Ends" type="time" className="fhev-length__end" value={timeAfter(time, minutes)} error={errors.duration}
+            onChange={(e) => {
+              const next = minutesBetween(time, e.target.value)
+              if (next) form.patch({ duration: String(next), lengthOther: true })
+            }} />
+        )}
+        {visitPreview[0] && <p className="fhev-pick__helper fhev-length__ends">{endsLine(visitPreview[0].start_at, visitPreview[0].end_at)}</p>}
+      </fieldset>
       <RecordPicker id="fhev-link" label="Link to" value={linkValue(link)} onChange={(value) => set('link', parseLink(value))}
         disabled={saving} loading={listsLoading} clearLabel="None" placeholder="Search customer, project or address"
         error={jobsQuery.isError || (membership.canSeeFinancials && (leadsQuery.isError || quotesQuery.isError)) ? 'Some records could not load. Existing links remain selected.' : undefined}

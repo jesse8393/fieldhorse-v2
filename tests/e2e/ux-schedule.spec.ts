@@ -822,3 +822,82 @@ test.describe('nav-copy-23 and flows-ops-20: Link to never shows a piece of an i
     await expect(options.filter({ hasText: '22 Kessler Ct' })).toHaveCount(1)
   })
 })
+
+test.describe('forms-12 and flows-ops-20: length is picked and the date has quick picks', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone visit form')
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`Half day ends four hours on, Tomorrow is one tap, and no minutes box, in ${mode} mode`, async ({ context, page }) => {
+      const feed = await openForm(context, page, '/schedule/new?date=2026-12-03', { mode })
+      await expect(form(page).getByLabel('Duration in minutes')).toHaveCount(0)
+      await form(page).getByLabel('Title', { exact: true }).fill('Pour footings')
+      for (const name of ['Today', 'Tomorrow', 'Next week']) await expect(form(page).getByRole('button', { name, exact: true })).toBeVisible()
+      await form(page).getByRole('button', { name: 'Tomorrow', exact: true }).click()
+      await expect(form(page).getByLabel('Date', { exact: true })).toHaveValue('2026-12-02')
+      await expect(form(page).getByRole('button', { name: 'Tomorrow', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await expect(form(page).getByLabel('Time', { exact: true })).toHaveValue('08:00')
+      for (const name of ['30 min', '1 hr', '2 hr', 'Half day', 'All day', 'Other']) {
+        const chip = lengthGroup(page).getByRole('button', { name, exact: true })
+        await expect(chip).toBeVisible()
+        expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+      }
+      await expect(lengthGroup(page).getByRole('button', { name: '1 hr', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await lengthGroup(page).getByRole('button', { name: 'Half day', exact: true }).click()
+      await expect(lengthGroup(page).getByText(/^Ends /)).toHaveText('Ends 12:00 pm')
+      await form(page).getByRole('button', { name: 'Save event', exact: true }).click()
+      await expect.poll(() => feed.inserts.length).toBe(1)
+      const saved = feed.inserts[0] as { start_at: string; end_at: string }
+      expect(saved.start_at).toBe(at(2, 8))
+      expect(Date.parse(saved.end_at) - Date.parse(saved.start_at)).toBe(240 * 60_000)
+    })
+  }
+
+  test('Other takes an exact end time, and a past date says so', async ({ context, page }) => {
+    const feed = await openForm(context, page, '/schedule/new?date=2026-12-03')
+    await form(page).getByLabel('Title', { exact: true }).fill('Saw cut joints')
+    await lengthGroup(page).getByRole('button', { name: 'Other', exact: true }).click()
+    const ends = form(page).getByLabel('Ends', { exact: true })
+    await expect(ends).toHaveValue('09:00')
+    await ends.fill('11:30')
+    await expect(lengthGroup(page).getByText(/^Ends /)).toHaveText('Ends 11:30 am')
+    await expect(form(page).getByText('This date is in the past.')).toHaveCount(0)
+    await form(page).getByLabel('Date', { exact: true }).fill('2026-11-20')
+    await expect(form(page).getByText('This date is in the past.')).toBeVisible()
+    await form(page).getByRole('button', { name: 'Today', exact: true }).click()
+    await expect(form(page).getByText('This date is in the past.')).toHaveCount(0)
+    await form(page).getByRole('button', { name: 'Save event', exact: true }).click()
+    await expect.poll(() => feed.inserts.length).toBe(1)
+    const saved = feed.inserts[0] as { start_at: string; end_at: string }
+    expect(Date.parse(saved.end_at) - Date.parse(saved.start_at)).toBe(210 * 60_000)
+  })
+
+  test('moving a visit to tomorrow is one tap and keeps its length', async ({ context, page }) => {
+    await openForm(context, page, '/schedule/s-1/edit')
+    await expect(form(page).getByLabel('Title', { exact: true })).toHaveValue('Pour driveway, crew A')
+    // 7:00 to 11:30 is no chip's length, so its end time shows.
+    await expect(lengthGroup(page).getByRole('button', { name: 'Other', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(form(page).getByLabel('Ends', { exact: true })).toHaveValue('11:30')
+    const patch = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes('/rest/v1/fh_schedule'))
+    await form(page).getByRole('button', { name: 'Tomorrow', exact: true }).click()
+    await expect(form(page).getByLabel('Date', { exact: true })).toHaveValue('2026-12-02')
+    await form(page).getByRole('button', { name: 'Save changes', exact: true }).click()
+    const body = (await patch).postDataJSON() as { start_at: string; end_at: string }
+    expect(body.start_at).toBe(at(2, 7))
+    expect(body.end_at).toBe(at(2, 11, 30))
+  })
+
+  test('what, when and who are on the first screen, and the crew note is one line', async ({ context, page }) => {
+    await openForm(context, page, '/schedule/new?date=2026-12-03')
+    const floor = await dockTop(page)
+    expect(await bottomOf(page, form(page).getByLabel('Title', { exact: true }))).toBeLessThanOrEqual(floor)
+    expect(await bottomOf(page, form(page).getByLabel('Time', { exact: true }))).toBeLessThanOrEqual(floor)
+    expect(await bottomOf(page, lengthGroup(page))).toBeLessThanOrEqual(floor)
+    expect(await bottomOf(page, form(page).getByRole('combobox', { name: 'Link to', exact: true }))).toBeLessThanOrEqual(floor)
+    const crew = form(page).getByRole('region', { name: 'Crew allocation' })
+    await expect(crew.getByRole('checkbox', { name: /Kim Alvarez/ })).toBeVisible()
+    const note = crew.locator('.fhev-crew__note')
+    await expect(note).toBeVisible()
+    const lines = await note.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))
+    expect(lines).toBe(1)
+  })
+})
