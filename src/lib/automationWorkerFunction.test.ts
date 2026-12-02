@@ -190,6 +190,22 @@ describe('automation worker guardrails', () => {
       expect(f.calls('fh_agent_run_approve')).toHaveLength(0)
     })
 
+    // History is the 20 newest messages; a full page with no text of ours may hide an older keyword.
+    it('fail closed when 20 client messages pass without a text of ours', async () => {
+      const page = (n: number) => Array.from({ length: n }, (_, i) => inbound(`message ${i}`, 31))
+      const full = agentFixture({ ...keywords, history: page(20) })
+      expect((await full.worker.runAgent(full.db, row)).result).toEqual({ status: 'proposed', reason: 'conversation too long to check' })
+      expect(full.calls('fh_agent_run_approve')).toHaveLength(0)
+      const short = agentFixture({ ...keywords, history: page(19) })
+      expect((await short.worker.runAgent(short.db, row)).result.status).toBe('auto_executed')
+      const answered = agentFixture({ ...keywords, history: [...page(5), ours(30), ...page(14)] })
+      expect((await answered.worker.runAgent(answered.db, row)).result.status).toBe('auto_executed')
+      const flagged = agentFixture({ ...keywords, history: [inbound('I want a refund', 31), ...page(19)] })
+      expect((await flagged.worker.runAgent(flagged.db, row)).result).toEqual(escalated)
+      const unchecked = agentFixture({ guardrails: { escalate_keywords: [] }, history: page(20) })
+      expect((await unchecked.worker.runAgent(unchecked.db, row)).result.status).toBe('auto_executed')
+    })
+
     it('reads every client message back to our last text, and a held text of ours is not one', async () => {
       const held = agentFixture({ ...keywords, history: [inbound('hello?', 31), ours(30, 'held'), inbound('I want a refund', 29)] })
       expect((await held.worker.runAgent(held.db, row)).result).toEqual(escalated)

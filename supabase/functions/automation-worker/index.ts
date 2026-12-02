@@ -647,14 +647,21 @@ function keywordPattern(keyword: unknown): RegExp | null {
 /** Our texts that never reached the client, which do not end what the client said since our last text. */
 const NEVER_REACHED = ["held", "canceled", "failed", "undelivered"];
 
-/** Everything the client wrote since our last text that reached them, as plain text; history is newest first. */
-function clientSaidSinceOurLastText(history: any[]): string[] {
+/** How many of the newest conversation messages the agent reads. */
+const HISTORY_LIMIT = 20;
+
+/**
+ * Everything the client wrote since our last text that reached them, as plain
+ * text (history is newest first), and whether that is all of it: false when
+ * a full page passed without one of our texts, so older messages went unread.
+ */
+function clientSaidSinceOurLastText(history: any[]): { said: string[]; complete: boolean } {
   const said: string[] = [];
   for (const m of history) {
-    if (m.direction === "outbound" && !NEVER_REACHED.includes(m.status)) break;
+    if (m.direction === "outbound" && !NEVER_REACHED.includes(m.status)) return { said, complete: true };
     if (m.direction === "inbound") said.push(plainText(`${m.subject ?? ""}\n${m.body ?? ""}`));
   }
-  return said;
+  return { said, complete: history.length < HISTORY_LIMIT };
 }
 
 async function runAgent(db: any, row: Outbox) {
@@ -676,15 +683,18 @@ async function runAgent(db: any, row: Outbox) {
   const { data: history, error: historyError } = await db.from("fh_messages")
     .select("channel, direction, body, subject, created_at, sent_by_kind, status")
     .eq("conversation_id", ar.conversation_id).eq("org_id", row.org_id).neq("channel", "note")
-    .order("created_at", { ascending: false }).limit(20);
+    .order("created_at", { ascending: false }).limit(HISTORY_LIMIT);
   if (historyError) throw new Error(`conversation lookup failed: ${historyError.message}`);
   const thread = [...(history ?? [])].reverse().map((m: any) =>
     `[${m.created_at.slice(0, 16)} ${m.direction === "inbound" ? "CLIENT" : "US"} via ${m.channel}${m.status === "held" ? " (not sent, held)" : ""}] ${m.subject ? m.subject + " :: " : ""}${m.body ?? ""}`).join("\n");
 
   const guard = agent.guardrails ?? {};
   const escalateWords = (Array.isArray(guard.escalate_keywords) ? guard.escalate_keywords : []).map(keywordPattern).filter((p: RegExp | null): p is RegExp => !!p);
-  const forcedDraftReason = clientSaidSinceOurLastText(history ?? []).some((text) => escalateWords.some((p: RegExp) => p.test(text)))
-    ? "escalation keyword in a client message" : null;
+  // Fails closed: when the page ends before our last text, an older message may hold a keyword.
+  const clientSaid = clientSaidSinceOurLastText(history ?? []);
+  const forcedDraftReason = !escalateWords.length ? null
+    : clientSaid.said.some((text) => escalateWords.some((p: RegExp) => p.test(text))) ? "escalation keyword in a client message"
+    : !clientSaid.complete ? "conversation too long to check" : null;
 
   // Send window. A run that would auto send, held only because the window is
   // closed, waits for it instead of becoming a draft no one sends. The first
