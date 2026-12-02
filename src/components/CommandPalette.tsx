@@ -8,7 +8,8 @@
 // job), Customers, Documents (only when files match), then Notes and
 // Schedule when they match. A record's amount and status sit whole at the
 // end of its row, as on the phone search; only the line under its name
-// gives way to a long title (nav-copy-13). With nothing typed it lists the quick actions
+// gives way to a long title, and Nothing matched offers a new customer by
+// the typed name (nav-copy-13). With nothing typed it lists the quick actions
 // and every screen. The screens carry the names the menus print
 // (lib/searchPlaces.ts reads them from lib/navItems.ts). universalSearch
 // has already filtered on the server and matchPlaces filters the places,
@@ -50,6 +51,7 @@ import {
   Receipt,
   Search,
   Target,
+  UserPlus,
   Users,
   UsersRound,
 } from 'lucide-react'
@@ -71,7 +73,7 @@ import { useMembership } from '../contexts/MembershipContext.tsx'
 import { useOrgScope, type OrgScope } from '../lib/orgScope.ts'
 import { useDocumentCompanyName } from '../lib/companyBranding.ts'
 import type { OrgRole } from '../lib/permissions.ts'
-import { matchPlaces, placesFor, type SearchPlace } from '../lib/searchPlaces.ts'
+import { matchPlaces, placeAllowed, placesFor, type SearchPlace } from '../lib/searchPlaces.ts'
 import { useEngineEnabled } from '../lib/inbox.ts'
 import DataErrorState from './DataErrorState.tsx'
 import '../styles/command-palette.css'
@@ -369,7 +371,8 @@ export default function CommandPalette() {
   const hasQuery = query.trim().length > 0
   // The commands and screens this person may open (the same rule the shell
   // applies before it draws a screen), and those the typed text matches.
-  const places = placesFor({ role, pending: membershipLoading || Boolean(membershipError), isPartner, engineEnabled })
+  const access = { role, pending: membershipLoading || Boolean(membershipError), isPartner, engineEnabled }
+  const places = placesFor(access)
   const placeHits = hasQuery ? matchPlaces(query, [...places.commands, ...places.screens]) : []
   const found = results.total + placeHits.length
   const hasResults = found > 0
@@ -446,7 +449,18 @@ export default function CommandPalette() {
                     </div>
                   )}
                   {!searching && !searchError && !hasResults && (
-                    <Command.Empty className="fhp-note">Nothing matched "{trimmed}".</Command.Empty>
+                    <>
+                      <div className="fhp-note">Nothing matched "{trimmed}".</div>
+                      {/* The next step, as on the phone search: a new customer by that name. */}
+                      {placeAllowed('/clients/new', access) && (
+                        <PaletteRow
+                          value="next:new-customer"
+                          icon={UserPlus}
+                          title={`New customer named ${trimmed}`}
+                          onSelect={() => go(`/clients/new?text=${encodeURIComponent(trimmed)}`)}
+                        />
+                      )}
+                    </>
                   )}
                   {renderNavGroup('Go to', placeHits)}
                   {jobs.length > 0 && (

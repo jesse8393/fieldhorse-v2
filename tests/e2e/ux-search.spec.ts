@@ -382,6 +382,23 @@ test.describe('search before and while typing (nav-copy-13)', () => {
     await whole(invoice, 'Sent')
     await whole(invoice, '$9,030.00')
   })
+
+  // The phone search offers a new customer when nothing matched; the
+  // palette stopped at Nothing matched, a dead end.
+  test('when nothing matches, the palette offers a new customer with that name', async ({ context, page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'Desktop palette')
+    await searchSetUp(context, page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await open(page, '/schedule')
+    const palette = await openPalette(page)
+    await palette.getByRole('combobox').fill('Zelda Quarry')
+    await expect(palette.locator('.fhp-note')).toHaveText('Nothing matched "Zelda Quarry".')
+    const next = palette.getByRole('option', { name: 'New customer named Zelda Quarry' })
+    await expect(next).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/\/clients\/new\?text=Zelda(%20|\+)Quarry$/)
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Zelda Quarry')
+  })
 })
 
 // states-m3: a result used to replace the search in history, so Back from
