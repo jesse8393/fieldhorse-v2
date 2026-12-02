@@ -1040,3 +1040,40 @@ test.describe('flows-sales-14: Duplicate makes a new draft from a quote', () => 
     expect(w.sends).toHaveLength(0)
   })
 })
+
+test.describe('flows-sales-17: a draft made for the wrong customer is moved, not rebuilt', () => {
+  const rosa = () => client({ id: 'cl-rosa', name: 'Rosa Delgado', email: 'rosa@delgado.example', phone: '(615) 555-0177', address: '4 Mill Rd' })
+
+  test('Change customer on a draft keeps the lines and moves the quote', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, { fh_quotes: [quote()], fh_clients: [client(), rosa()], fh_quote_items: ITEMS })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    const change = page.getByRole('button', { name: /Change customer/ })
+    await expect(change).toContainText('This draft is for Dana Whitfield. The lines stay.')
+    await change.click()
+    const form = page.getByRole('form', { name: 'Change customer' })
+    const field = form.getByRole('combobox', { name: 'Customer' })
+    await expect(field).toBeFocused()
+    await field.fill('Rosa')
+    await form.getByRole('option', { name: /Rosa Delgado/ }).click()
+    await form.getByRole('button', { name: 'Save customer' }).click()
+
+    await expect(form).toHaveCount(0)
+    await expect(page.locator('.fhqt-client__link')).toHaveText('Rosa Delgado', { timeout: 30_000 })
+    expect(writesTo(w, 'fh_quotes', 'PATCH').at(-1)?.body).toEqual({ client_id: 'cl-rosa' })
+    expect(w.T.fh_quote_items.filter((i) => i.quote_id === 'q-1')).toHaveLength(2)
+    expect(writesTo(w, 'fh_quote_items', 'DELETE')).toHaveLength(0)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    // The next send goes to the new customer.
+    await expect(page.getByRole('button', { name: /Change customer/ })).toContainText('Rosa Delgado')
+    await expect(page.getByRole('button', { name: /Change customer/ })).toBeFocused()
+  })
+
+  test('a quote that has gone out keeps its customer', async ({ context, page }) => {
+    await world(context, { fh_quotes: [quote({ status: 'sent', sent_at: iso(NOW - DAY) })], fh_clients: [client(), rosa()], fh_quote_items: ITEMS })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    await expect(page.getByRole('button', { name: /Change customer/ })).toHaveCount(0)
+  })
+})

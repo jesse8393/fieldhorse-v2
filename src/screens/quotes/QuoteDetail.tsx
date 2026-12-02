@@ -25,6 +25,7 @@ import { Button, Chip, Icon, Row, SkeletonRows } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { useProfile } from '../../contexts/ProfileContext.tsx'
+import { useMembership } from '../../contexts/MembershipContext.tsx'
 import { supabase } from '../../lib/supabase.ts'
 import { useDocumentProfile } from '../../lib/companyBranding.ts'
 import { duplicateQuote, invalidateAfterQuoteWrite, quoteNumber } from '../../lib/quotes.ts'
@@ -41,6 +42,7 @@ import { useQuoteItems } from '../ContactDetail/sections/QuoteItems.tsx'
 import { shortDate, statusChip } from '../ContactDetail/lib/quoteStatus.ts'
 import QuoteHeader from './QuoteHeader.tsx'
 import QuoteLines, { type QuoteLinesChange } from './QuoteLines.tsx'
+import QuoteCustomer from './QuoteCustomer.tsx'
 import { useQuote } from './useQuote.ts'
 import { quoteTitle, type QuoteWithClient } from './quoteShape.ts'
 import {
@@ -98,7 +100,7 @@ export default function QuoteDetail({ fallback }: { fallback?: ReactNode }) {
       </div>
     )
   }
-  return <QuoteScreen quote={state.quote as QuoteWithClient} refresh={state.refresh} />
+  return <QuoteScreen quote={state.quote as QuoteWithClient} refresh={state.refresh} patch={state.patch} />
 }
 
 // An id that is no quote may be an older record (D56), which the fallback
@@ -138,11 +140,13 @@ function QuoteGone() {
 type ScreenProps = {
   quote: QuoteWithClient
   refresh: () => Promise<void>
+  patch: ReturnType<typeof useQuote>['patch']
 }
 
-function QuoteScreen({ quote, refresh }: ScreenProps) {
+function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
   const { user } = useAuth()
   const { profile } = useProfile()
+  const { orgId } = useMembership()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const userId = user?.id
@@ -523,6 +527,10 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
             next={chevron}
             {...approveTarget(quote.id, waiting || !live.canSend)}
           />
+        )}
+        {/* A draft made for the wrong customer moves with its lines (flows-sales-17). */}
+        {quote.status === 'draft' && !quote.job_id && (
+          <QuoteCustomer quote={quote} userId={userId} orgId={orgId} runner={runner} patch={patch} refresh={refresh} />
         )}
         <Row
           as="li"

@@ -188,7 +188,9 @@
 }
 
 .fhqt-list > .fhqt-edit + .fhc-row,
-.fhqt-list > .fhc-row + .fhqt-edit {
+.fhqt-list > .fhc-row + .fhqt-edit,
+.fhqt-rows > .fhqt-edit + .fhc-row,
+.fhqt-rows > .fhc-row + .fhqt-edit {
   border-top: 1px solid var(--fh-hairline-soft);
 }
 
