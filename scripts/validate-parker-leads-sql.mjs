@@ -368,6 +368,11 @@ const ownerAlert = async (kind, text, link, { org = PARKER, client = null } = {}
 // Owner alerts live only in the outbox.
 const toOwner = (org = PARKER) => rows("select * from public.fh_outbox where org_id = $1 and payload->>'owner_alert' = 'true' order by created_at, id", [org])
 const box = id => one('select * from public.fh_outbox where id = $1', [id])
+/** Quiet hours from 6 to 7 hours from now on the org's clock: never now, so a check that needs alerts due now passes at any hour. */
+const quietAwayFromNow = (org = PARKER) => db.query(`update public.fh_org_settings
+     set owner_alert_quiet_start = date_trunc('minute', (now() at time zone timezone) + interval '6 hours')::time,
+         owner_alert_quiet_end = date_trunc('minute', (now() at time zone timezone) + interval '7 hours')::time
+   where org_id = $1`, [org])
 /** Moves an outbox row back in time: when it was made and, for an owner alert, when it was due. */
 const age = (id, interval) => db.query(`update public.fh_outbox
      set created_at = created_at - $2::interval,
@@ -982,6 +987,7 @@ try {
 
   await test('the outbox claims and completes owner alerts with no message', async () => {
     await setAlertPhone()
+    await quietAwayFromNow()
     const sent = await ownerAlert('new_lead', 'New lead: Claim Me.', '/leads/claim')
     const failed = await ownerAlert('new_lead', 'New lead: Fail Me.', '/leads/fail')
     const claimed = await rows("select * from public.fh_outbox_claim('fixture', 10)")
@@ -1002,6 +1008,7 @@ try {
 
   await test('stale owner alerts expire', async () => {
     await setAlertPhone()
+    await quietAwayFromNow()
     const old = await ownerAlert('new_lead', 'New lead: Old.', '/leads/old')
     const fresh = await ownerAlert('new_lead', 'New lead: Fresh.', '/leads/fresh')
     const lead = await submit({ name: 'Customer Text', phone: '615-555-0941' })
