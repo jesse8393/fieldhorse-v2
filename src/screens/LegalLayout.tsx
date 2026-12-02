@@ -3,8 +3,9 @@
 // colors come from the theme tokens so the page flips with the daylight
 // theme like every other screen: a hardcoded dark background here once
 // left the light theme's dark ink invisible on it.
-import type { ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import type { MouseEvent, ReactNode } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { ArrowLeft } from 'lucide-react'
 
 const BG = 'var(--v3-bg)'
 const INK = 'var(--v3-text)'
@@ -12,14 +13,48 @@ const MUTED = 'var(--v3-text-muted)'
 const GOLD = 'var(--v3-primary-text)'
 const RULE = 'color-mix(in srgb, var(--v3-text) 10%, transparent)'
 
+// Back goes where the person came from (Settings, the sign up form) when
+// the page was opened inside the app, and to the start when it was opened
+// on its own. A 44 px row, named Back to Fieldhorse.
+function BackToApp() {
+  const navigate = useNavigate()
+  function back(e: MouseEvent<HTMLAnchorElement>) {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
+    if (idx > 0) {
+      e.preventDefault()
+      navigate(-1)
+    }
+  }
+  return (
+    <Link
+      to="/"
+      onClick={back}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, minWidth: 44, paddingRight: 12, color: GOLD, textDecoration: 'none', fontWeight: 700, fontSize: 15 }}
+    >
+      <ArrowLeft size={18} aria-hidden="true" />
+      Back to Fieldhorse
+    </Link>
+  )
+}
+
 export default function LegalLayout({ title, updated, children }: { title: string; updated: string; children: ReactNode }) {
   return (
     // .fh-legal lets global.css retint the inline gold mailto links in
-    // Privacy and Terms for the light theme.
-    <div className="fh-legal" style={{ minHeight: '100vh', background: BG, color: INK, padding: '32px 24px' }}>
+    // Privacy and Terms for the light theme. The top padding adds the
+    // status bar's height in the app, so Back sits below the clock.
+    <div
+      className="fh-legal"
+      style={{
+        minHeight: '100vh',
+        background: BG,
+        color: INK,
+        padding: 'calc(12px + env(safe-area-inset-top)) 24px calc(32px + env(safe-area-inset-bottom))'
+      }}
+    >
       <div style={{ maxWidth: 760, margin: '0 auto' }}>
-        <Link to="/" style={{ color: GOLD, textDecoration: 'none', fontWeight: 700, fontSize: 14 }}>← Fieldhorse</Link>
-        <h1 style={{ fontSize: 24, fontWeight: 800, letterSpacing: 0, marginTop: 18, marginBottom: 4 }}>{title}</h1>
+        <BackToApp />
+        <h1 style={{ fontSize: 24, fontWeight: 800, letterSpacing: 0, marginTop: 12, marginBottom: 4 }}>{title}</h1>
         <p style={{ color: MUTED, fontSize: 14, marginTop: 0, marginBottom: 28 }}>Last updated: {updated}</p>
         <div style={{ fontSize: 14, lineHeight: 1.7 }}>{children}</div>
         <p style={{ color: MUTED, fontSize: 12, marginTop: 40, borderTop: `1px solid ${RULE}`, paddingTop: 16 }}>
