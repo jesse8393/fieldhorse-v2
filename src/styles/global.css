@@ -47,6 +47,8 @@ select:focus-visible,
   left: auto;
   align-self: flex-start;
   margin: 8px;
+  /* Below the status bar in the app, as the header's own padding is. */
+  margin-top: max(8px, env(safe-area-inset-top, 0px));
   transform: none;
   outline: 2px solid var(--fh-focus);
   outline-offset: 2px;

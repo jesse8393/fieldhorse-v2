@@ -881,6 +881,19 @@ test.describe('Skip to content', () => {
       const [link, logo] = await Promise.all([skip.boundingBox(), page.getByRole('link', { name: 'Fieldhorse home' }).boundingBox()])
       const overlap = link!.x < logo!.x + logo!.width && logo!.x < link!.x + link!.width && link!.y < logo!.y + logo!.height && logo!.y < link!.y + link!.height
       expect(overlap).toBe(false)
+      // Its row clears the status bar in the app, as the header below it
+      // does (a browser here has no inset to show it).
+      const marginTop = await page.evaluate(() => {
+        for (const sheet of document.styleSheets) {
+          let rules: CSSRuleList
+          try { rules = sheet.cssRules } catch { continue }
+          for (const rule of rules) {
+            if (rule instanceof CSSStyleRule && rule.selectorText === '.fh-skip-link:focus') return rule.style.marginTop
+          }
+        }
+        return ''
+      })
+      expect(marginTop).toContain('safe-area-inset-top')
       // It still does its job: the next stop is on the screen.
       await page.keyboard.press('Enter')
       await page.keyboard.press('Tab')
