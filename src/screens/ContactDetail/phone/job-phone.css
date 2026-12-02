@@ -594,6 +594,14 @@ button.fhj-moneyline__cell:focus-visible { outline: 2px solid var(--fh-focus); o
 /* The time clock sits under the contact actions, on the first screen for
    whoever clocks time on this job (flows-ops-22). */
 .fhj-clock { padding: 0 20px 8px; }
+/* On a small, short phone (320 by 568) the two by two money line would push
+   it under the floating action capsule, so it comes before the contact
+   actions there. */
+@media (max-width: 359px) and (max-height: 700px) {
+  .fhj-head { display: flex; flex-direction: column; }
+  .fhj-head > .fh-job-phone-heading { order: -2; }
+  .fhj-head > .fhj-clock { order: -1; }
+}
 /* On the desktop it sits under the job's heading, at a readable width. */
 .fh-job-clock { max-width: 520px; margin-top: 16px; }
 /* The desktop's money line sits under the heading too, at the clock's width,

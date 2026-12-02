@@ -465,6 +465,23 @@ test.describe('the time clock near the top of the job', () => {
   }
 })
 
+// flows-ops-22 (review): on a 320 by 568 phone the owner's money line goes
+// two by two and pushed Clock in under the floating action capsule.
+test('on a 320 by 568 phone the owner still finds Clock in above the capsule', async ({ context, page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith('mobile'), 'phone layout')
+  await page.setViewportSize({ width: 320, height: 568 })
+  await signIn(context, { tables: { fh_time_punches: [] } })
+  for (const id of ['c-job1', 'c-job2']) {
+    await page.goto(`/jobs/${id}`, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.getByRole('list', { name: 'Money on this job' })).toBeVisible({ timeout: 30_000 })
+    const clockIn = page.getByRole('button', { name: 'Clock in', exact: true })
+    await expect(clockIn).toBeVisible({ timeout: 15_000 })
+    await page.waitForTimeout(300)
+    const box = (await clockIn.boundingBox())!
+    expect(box.y + box.height, `${id}: Clock in is above the capsule`).toBeLessThanOrEqual(await openArea(page))
+  }
+})
+
 /** The text of a visible label tied to the field, or null when it has none (a placeholder or aria-label is not one). */
 function visibleLabel(field: import('@playwright/test').Locator) {
   return field.evaluate((el) => {
