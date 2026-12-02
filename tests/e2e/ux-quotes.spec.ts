@@ -558,10 +558,17 @@ test.describe('flows-sales-5 and first-impression-7: a client with no email is n
     await phone(page, info)
     const w = await world(context, { fh_quotes: [], fh_clients: [client()], fh_quote_items: [] })
     await page.goto('/quotes/new', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const name = page.getByLabel('Client')
+    const name = page.getByRole('combobox', { name: 'Client' })
     await expect(name).toBeVisible({ timeout: 30_000 })
     // Nothing extra until a name is typed that is not a client yet.
     await expect(page.getByLabel('Email')).toHaveCount(0)
+    // While an existing customer is listed under the name, nothing extra
+    // either: the next tap is most likely that customer.
+    await name.fill('Da')
+    await expect(page.getByRole('option', { name: /Dana Whitfield/ })).toBeVisible()
+    await page.waitForTimeout(600)
+    await expect(page.getByLabel('Email')).toHaveCount(0)
+    await expect(page.getByLabel('Phone')).toHaveCount(0)
     await name.fill('Marcus Oyelaran')
     await expect(page.getByLabel('Email')).toBeVisible()
     await expect(page.getByLabel('Phone')).toBeVisible()

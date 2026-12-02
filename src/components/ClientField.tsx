@@ -152,9 +152,11 @@ type Props = {
   required?: boolean
   /** Called with the picked client, so a screen can fill its own fields from it. */
   onPick?: (client: ClientPick) => void
+  /** Told whether matching clients are listed under the field. */
+  onListed?: (listed: boolean) => void
 }
 
-export default function ClientField({ userId, value, onChange, label = 'Client', placeholder = 'Type a name', error, autoFocus, required, onPick }: Props) {
+export default function ClientField({ userId, value, onChange, label = 'Client', placeholder = 'Type a name', error, autoFocus, required, onPick, onListed }: Props) {
   const orgScope = useOrgScope(userId)
   const scope = JSON.stringify([userId, orgScope === undefined ? 'unresolved' : orgScope])
   const [read, setRead] = useState<{ scope: string; retry: number; rows: ClientPick[]; failed: boolean } | null>(null)
@@ -203,6 +205,9 @@ export default function ClientField({ userId, value, onChange, label = 'Client',
   const isNew = !value.picked && typed.trim() !== '' && !exact
   const showList = matches.length > 0 && !dismissed
   const activeClient = showList ? matches[activeIndex] : undefined
+  const listedRef = useRef(onListed)
+  listedRef.current = onListed
+  useEffect(() => { listedRef.current?.(showList) }, [showList])
 
   function pick(c: ClientPick) {
     setActiveIndex(-1)

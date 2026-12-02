@@ -17,6 +17,9 @@
 // A name that is not a client yet also gets an optional email and phone,
 // as New lead has, so the quote can be emailed or texted without a trip to
 // the client page first. A picked client shows neither: theirs are on file.
+// Nor does a name while matching customers are listed under it: the next
+// tap is most likely one of them, and an address typed for a name that
+// turns out to be theirs would replace the one on file.
 
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -85,8 +88,10 @@ export default function QuoteNew() {
   // A missing client is the client field's error, so the field says it (A11Y-08).
   const [clientError, setClientError] = useState('')
   const [emailError, setEmailError] = useState('')
-  // A typed name that no client was picked for: it becomes a new client on save.
-  const newName = !client.picked && client.text.trim().length > 1
+  // A typed name that no client was picked for and none is listed under:
+  // it becomes a new client on save.
+  const [listed, setListed] = useState(false)
+  const newName = !client.picked && client.text.trim().length > 1 && !listed
   // Quote this could not read the lead or its client: say so, with Retry,
   // instead of opening a blank quote as if there were nothing to fill (S23).
   const [prefillFailed, setPrefillFailed] = useState(false)
@@ -231,7 +236,7 @@ export default function QuoteNew() {
           onRetry={() => setPrefillAttempt((n) => n + 1)}
         />
       )}
-      <ClientField userId={user?.id} value={client} onChange={onClient} error={clientError} autoFocus={!clientParam && !leadParam} />
+      <ClientField userId={user?.id} value={client} onChange={onClient} onListed={setListed} error={clientError} autoFocus={!clientParam && !leadParam} />
       {newName && (
         <>
           <Field label="Email" type="email" inputMode="email" autoComplete="off" autoCapitalize="none" spellCheck={false} value={form.email} error={emailError} onChange={(e) => { setEmailError(''); set('email', e.target.value) }} />
