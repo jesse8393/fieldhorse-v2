@@ -181,10 +181,34 @@ async function placeCall(db: any, row: Outbox) {
     Url: `${FUNCTIONS_URL}/twilio-voice?action=connect&message_id=${msg.id}`,
     StatusCallback: `${FUNCTIONS_URL}/twilio-voice?action=status&message_id=${msg.id}`,
     StatusCallbackEvent: "completed",
-    Timeout: "25",
+    Timeout: String(await ownerRingSeconds(db, row, from)),
   });
   if (!res.ok) throw new Error(`twilio ${res.status}: ${res.body.message ?? "error"}`);
   return { result: { provider: "twilio", provider_message_id: res.body.sid, provider_status: res.body.status, status: "sent" } };
+}
+
+const DEFAULT_OWNER_RING_SECONDS = 25;
+
+/**
+ * How long the owner's phone rings: the job's payload.timeout_sec, else the
+ * sending number's voice_timeout_sec, else 25 seconds. The number's setting sits
+ * below the carrier's no answer forward on the owner's phone, so it stops
+ * ringing before the carrier forwards the call back to the office line.
+ */
+async function ownerRingSeconds(db: any, row: Outbox, from: string): Promise<number> {
+  const seconds = (value: unknown) => {
+    const n = Number(value);
+    return Number.isInteger(n) && n >= 5 && n <= 600 ? n : null;
+  };
+  const asked = seconds(row.payload?.timeout_sec);
+  if (asked) return asked;
+  try {
+    const numbers = db.from("fh_phone_numbers").select("voice_timeout_sec").eq("org_id", row.org_id);
+    const { data, error } = await (row.phone_number_id ? numbers.eq("id", row.phone_number_id) : numbers.eq("e164", from)).maybeSingle();
+    const own = error ? null : seconds(data?.voice_timeout_sec);
+    if (own) return own;
+  } catch { /* the default below still rings the owner */ }
+  return DEFAULT_OWNER_RING_SECONDS;
 }
 
 // ---------------------------------------------------------------- Voice drop (a normal call that plays a recording)

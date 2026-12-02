@@ -168,6 +168,45 @@ describe('automation worker guardrails', () => {
   })
 })
 
+describe('booked call to the owner', () => {
+  const twilio = { TWILIO_ACCOUNT_SID: 'ACfixture', TWILIO_AUTH_TOKEN: 'fixture' }
+  const message = { id: 'message', org_id: 'company', client_id: 'client', status: 'queued', from_address: '+16155550199', to_address: '+16155550100' }
+  async function ringFor(number: { data: any; error: any }, payload: Record<string, unknown> = {}) {
+    const fetch = vi.fn(async (_url: string, _init: any) => new Response(JSON.stringify({ sid: 'CAfixture', status: 'queued' }), { status: 201 }))
+    const runtime = edgeRuntime(twilio, { fetch })
+    const worker = runtime.load('automation-worker/index.ts', { './lib.ts': runtime.shared }).sandbox
+    const lookups: any[] = []
+    const from = (table: string) => {
+      const q: any = { table, filters: {} }
+      lookups.push(q)
+      const query: any = {
+        select: () => query, eq: (c: string, v: unknown) => { q.filters[c] = v; return query },
+        single: async () => ({ data: message, error: null }),
+        maybeSingle: async () => number
+      }
+      return query
+    }
+    await worker.placeCall({ from }, { ...row, kind: 'call', phone_number_id: 'number', payload: { owner_to: '+16294019356', ...payload } })
+    return { timeout: new URLSearchParams(fetch.mock.calls[0][1].body).get('Timeout'), lookups }
+  }
+
+  it('rings for payload.timeout_sec when the job sets it', async () => {
+    expect((await ringFor({ data: { voice_timeout_sec: 15 }, error: null }, { timeout_sec: 12 })).timeout).toBe('12')
+  })
+
+  it('else rings for the sending number\'s voice_timeout_sec', async () => {
+    const { timeout, lookups } = await ringFor({ data: { voice_timeout_sec: 15 }, error: null })
+    expect(timeout).toBe('15')
+    expect(lookups.find((q) => q.table === 'fh_phone_numbers').filters).toMatchObject({ id: 'number', org_id: 'company' })
+  })
+
+  it('else rings for 25 seconds', async () => {
+    expect((await ringFor({ data: null, error: null })).timeout).toBe('25')
+    expect((await ringFor({ data: null, error: { message: 'unavailable' } })).timeout).toBe('25')
+    expect((await ringFor({ data: { voice_timeout_sec: null }, error: null }, { timeout_sec: 'soon' })).timeout).toBe('25')
+  })
+})
+
 describe('outbound webhook boundary', () => {
   function fixture() {
     const fetch = vi.fn(async () => new Response('x'.repeat(20_000)))
