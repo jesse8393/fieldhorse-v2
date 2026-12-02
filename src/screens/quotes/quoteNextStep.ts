@@ -12,7 +12,8 @@
 //   became a job        Open the job
 //   expired             Set a new date. It cannot go out until it has one:
 //                       the customer's page would say expired and offer no
-//                       way to approve.
+//                       way to approve. A change request past its date too:
+//                       the revision waits for the new date.
 //   lost or rejected    nothing goes out until the quote is reopened
 //
 // Pure: no reads, no clock of its own. Every sentence avoids dashes.
@@ -43,7 +44,7 @@ export type QuoteNextStep = {
 export type QuoteStepInput = {
   /** fh_quotes.status as stored. */
   status: string | null | undefined
-  /** The expiry date has passed (the chip reads Expired). */
+  /** The expiry date has passed on a quote still open to a yes (isQuoteExpired). */
   expired: boolean
   jobId: string | null | undefined
   sentAt: string | null | undefined
@@ -73,11 +74,11 @@ export function quoteNextStep(input: QuoteStepInput): QuoteNextStep {
   if (status === 'approved') {
     return { state: 'approved', primary: { action: 'make_job', label: 'Make this a job' }, quiet: SEND_AGAIN_QUIET, canGoOut: true }
   }
-  if (status === 'changes_requested') {
-    return { state: 'changes_requested', primary: { action: 'send', label: 'Send the revision' }, quiet: null, canGoOut: true }
-  }
   if (input.expired) {
     return { state: 'expired', primary: { action: 'set_date', label: 'Set a new date' }, quiet: null, canGoOut: false }
+  }
+  if (status === 'changes_requested') {
+    return { state: 'changes_requested', primary: { action: 'send', label: 'Send the revision' }, quiet: null, canGoOut: true }
   }
   if (out) {
     return input.changedSinceSent
@@ -85,6 +86,20 @@ export function quoteNextStep(input: QuoteStepInput): QuoteNextStep {
       : { state: 'sent', primary: null, quiet: SEND_AGAIN_QUIET, canGoOut: true }
   }
   return { state: 'draft', primary: SEND_FIRST, quiet: null, canGoOut: true }
+}
+
+/**
+ * True when the quote's date has passed while it is still open to a yes:
+ * a draft, a sent or viewed quote, or a change request. The customer's page
+ * then says expired and cannot be approved. A decided quote never expires.
+ * The chip leaves a change request reading Changes requested, so this reads
+ * the date itself rather than the chip.
+ */
+export function isQuoteExpired(quote: { status?: string | null; expires_at?: string | null }, now: number): boolean {
+  const status = String(quote.status || 'draft').toLowerCase()
+  if (status === 'approved' || status === 'lost' || status === 'rejected') return false
+  const ms = stamp(quote.expires_at)
+  return ms > 0 && ms < now
 }
 
 /* ---- Changed since it was sent ---- */
@@ -174,10 +189,16 @@ export function requestLine({ who, note }: { who: string; note: string | null | 
   return words ? `${asked}: ${words}` : `${asked}. Update the quote, then send the revision.`
 }
 
-/** "Expired Nov 29. Set a new date before it goes out again." */
-export function expiredLine(expiresAt: string | null | undefined): string {
+/**
+ * "Expired Nov 29. Set a new date before it goes out again.", without the
+ * again for a quote that never went out. After a change request, which
+ * the line above it quotes: "The date passed Nov 29. Set a new date, then
+ * send the revision."
+ */
+export function expiredLine({ expiresAt, sentAt, revision = false }: { expiresAt: string | null | undefined; sentAt: string | null | undefined; revision?: boolean }): string {
   const date = shortDate(expiresAt)
-  return `Expired${date ? ` ${date}` : ''}. Set a new date before it goes out again.`
+  if (revision) return `The date passed${date ? ` ${date}` : ''}. Set a new date, then send the revision.`
+  return `Expired${date ? ` ${date}` : ''}. Set a new date before it goes out${sentAt ? ' again' : ''}.`
 }
 
 /* ---- Text the link ---- */

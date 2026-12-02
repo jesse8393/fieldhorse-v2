@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { changedSinceSent, quoteNextStep, requestLine, textLinkHref, waitingLine } from './quoteNextStep.ts'
+import { changedSinceSent, expiredLine, isQuoteExpired, quoteNextStep, requestLine, textLinkHref, waitingLine } from './quoteNextStep.ts'
 
 const HOUR = 3600e3
 const SENT = Date.parse('2026-12-01T15:00:00Z')
@@ -61,9 +61,16 @@ describe('quoteNextStep: the one next step for each status', () => {
     }
   })
 
-  it('an approved or changes requested quote is never treated as expired', () => {
+  it('an approved quote is never treated as expired', () => {
     expect(step({ status: 'approved', expired: true }).state).toBe('approved')
-    expect(step({ status: 'changes_requested', expired: true }).state).toBe('changes_requested')
+  })
+
+  // flows-sales-m2: a revision sent past the date reaches a customer page
+  // that says expired and cannot be approved, so the date comes first.
+  it('a change request past its date leads with a new date, not the revision', () => {
+    expect(step({ status: 'changes_requested', expired: true, sentAt: at(SENT) })).toEqual({
+      state: 'expired', primary: { action: 'set_date', label: 'Set a new date' }, quiet: null, canGoOut: false
+    })
   })
 
   it('a lost or rejected quote sends nothing until it is reopened', () => {
@@ -126,6 +133,29 @@ describe('requestLine', () => {
   it('says what to do when no words came with the request', () => {
     expect(requestLine({ who: 'Dana', note: null })).toBe('Dana asked for changes. Update the quote, then send the revision.')
     expect(requestLine({ who: 'customer', note: '  ' })).toBe('The customer asked for changes. Update the quote, then send the revision.')
+  })
+})
+
+describe('expiredLine', () => {
+  const expires = '2026-11-30T23:59:59'
+  it('says again only for a quote that went out before', () => {
+    expect(expiredLine({ expiresAt: expires, sentAt: at(SENT) })).toBe('Expired Nov 30. Set a new date before it goes out again.')
+    expect(expiredLine({ expiresAt: expires, sentAt: null })).toBe('Expired Nov 30. Set a new date before it goes out.')
+  })
+  it('after a change request, says to set the date and then send the revision', () => {
+    expect(expiredLine({ expiresAt: expires, sentAt: at(SENT), revision: true })).toBe('The date passed Nov 30. Set a new date, then send the revision.')
+  })
+})
+
+describe('isQuoteExpired', () => {
+  const past = at(SENT - 2 * 24 * HOUR)
+  it('counts a passed date for every status still open to a yes', () => {
+    for (const status of ['draft', 'sent', 'viewed', 'changes_requested']) expect(isQuoteExpired({ status, expires_at: past }, SENT)).toBe(true)
+  })
+  it('never for a quote already decided, or with a date ahead or none', () => {
+    for (const status of ['approved', 'lost', 'rejected']) expect(isQuoteExpired({ status, expires_at: past }, SENT)).toBe(false)
+    expect(isQuoteExpired({ status: 'sent', expires_at: at(SENT + HOUR) }, SENT)).toBe(false)
+    expect(isQuoteExpired({ status: 'sent', expires_at: null }, SENT)).toBe(false)
   })
 })
 

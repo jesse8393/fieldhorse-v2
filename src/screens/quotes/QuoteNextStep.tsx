@@ -35,7 +35,7 @@ import { sendKey, startSend, useSendInFlight } from '../../lib/invoiceSends.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
 import { quoteStatusView, type QuoteWithClient } from './quoteShape.ts'
 import { canMarkSent, companyFromProfile, downloadQuotePdf, markQuoteSent, mintQuoteLink, quoteLinksKey, sendQuoteByEmail } from './quoteDocument.ts'
-import { changedLine, changedSinceSent, expiredLine, quoteNextStep, requestLine, textLinkHref, waitingLine, type QuoteStepButton } from './quoteNextStep.ts'
+import { changedLine, changedSinceSent, expiredLine, isQuoteExpired, quoteNextStep, requestLine, textLinkHref, waitingLine, type QuoteStepButton } from './quoteNextStep.ts'
 
 // What Approve, Send and the share rows say when the lines could not be
 // read: never that there are none.
@@ -105,9 +105,12 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
 
   const status = useMemo(() => quoteStatusView(quote), [quote])
   const changed = useMemo(() => changedSinceSent(quote, lines.rows), [quote, lines.rows])
+  // The date, not the chip: a change request past its date still reads
+  // Changes requested, and its revision must not go out as it is.
+  const expired = useMemo(() => isQuoteExpired(quote, Date.now()), [quote])
   const step = useMemo(
-    () => quoteNextStep({ status: quote.status, expired: status.label === 'Expired', jobId: quote.job_id, sentAt: quote.sent_at, changedSinceSent: changed }),
-    [quote.status, quote.job_id, quote.sent_at, status.label, changed]
+    () => quoteNextStep({ status: quote.status, expired, jobId: quote.job_id, sentAt: quote.sent_at, changedSinceSent: changed }),
+    [quote.status, quote.job_id, quote.sent_at, expired, changed]
   )
 
   // The customer's email, read fresh from the client each time the screen
@@ -262,12 +265,16 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
     navigate(recordRoute('job', jobId))
   }, "Couldn't make the job")
 
+  // A change request keeps the customer's words in front, past its date too.
+  const revision = String(quote.status || '').toLowerCase() === 'changes_requested'
   const line = step.state === 'sent' ? waitingLine({ sentAt: quote.sent_at, who, sentTo })
     : step.state === 'changed' ? changedLine({ sentAt: quote.sent_at, who })
-    : step.state === 'changes_requested' ? requestLine({ who, note: quote.change_request_note })
-    : step.state === 'expired' ? expiredLine(quote.expires_at)
+    : step.state === 'changes_requested' || (step.state === 'expired' && revision) ? requestLine({ who, note: quote.change_request_note })
+    : step.state === 'expired' ? expiredLine({ expiresAt: quote.expires_at, sentAt: quote.sent_at })
     : step.state === 'job' ? 'This quote became a job. The job carries the schedule, the crew and the money.'
     : null
+  /** Under the request, why the revision waits. */
+  const lineAfter = step.state === 'expired' && revision ? expiredLine({ expiresAt: quote.expires_at, sentAt: quote.sent_at, revision: true }) : null
 
   const sendHint = !sends ? undefined
     : !step.canGoOut ? 'Reopen the quote to send it'
@@ -278,7 +285,7 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
   const sendLabel = (step.primary?.action === 'send' ? step.primary : step.quiet)?.label ?? 'Send for approval'
 
   return {
-    quote, who, status, step, line,
+    quote, who, status, step, line, lineAfter,
     busy, waiting, needsLines,
     recipientEmail, hasEmail, emailKnown, emailFailed, noEmail,
     emailRetrying: linked.isError && linked.isFetching,
@@ -330,7 +337,8 @@ export function QuoteNextStepCard({ api }: { api: QuoteNextStepApi }) {
   return (
     <div className="fhqt-next" role="group" aria-label="Next step">
       {/* A long request is cut to three lines here; the panel at the top of the quote has all of it. */}
-      {api.line && <p className={step.state === 'changes_requested' ? 'fhqt-next__line fhqt-next__line--clamp' : 'fhqt-next__line'}>{api.line}</p>}
+      {api.line && <p className={step.state === 'changes_requested' || api.lineAfter ? 'fhqt-next__line fhqt-next__line--clamp' : 'fhqt-next__line'}>{api.line}</p>}
+      {api.lineAfter && <p className="fhqt-next__line">{api.lineAfter}</p>}
       {api.emailField && (
         <Field
           ref={api.emailRef}

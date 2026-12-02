@@ -372,6 +372,45 @@ test.describe('flows-sales-m2: an expired quote does not go out as it is', () =>
     await capsule(page).locator('.fhc-btn--primary').click()
     await expect.poll(() => w.sends.length, { timeout: 30_000 }).toBe(1)
   })
+
+  test('a quote with changes requested past its date asks for a new date before the revision goes out', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, {
+      fh_quotes: [quote({
+        status: 'changes_requested', sent_at: iso(NOW - 10 * DAY), updated_at: iso(NOW - 3 * DAY), expires_at: iso(NOW - 2 * DAY),
+        change_request_note: 'Please separate the cabinet allowance.', change_requested_at: iso(NOW - 3 * DAY)
+      })],
+      fh_clients: [client()], fh_quote_items: ITEMS
+    })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+
+    // What Dana asked stays in front, then why it cannot go out yet.
+    await expect(next(page)).toContainText('Dana asked for changes: Please separate the cabinet allowance.')
+    await expect(next(page)).toContainText(/The date passed .+\. Set a new date, then send the revision\./)
+    await expect(next(page).getByRole('button', { name: /send/i })).toHaveCount(0)
+    await expect(next(page).getByRole('link', { name: 'Text the link' })).toHaveCount(0)
+    const share = page.getByRole('list', { name: 'Share or download' })
+    await expect(share.getByRole('button', { name: /Copy a share link/ })).toBeDisabled()
+    await expect(share.getByRole('button', { name: /Mark as sent/ })).toBeDisabled()
+
+    const gold = capsule(page).locator('.fhc-btn--primary')
+    await expect(gold).toHaveText('Set a new date')
+    await gold.click()
+    await expect(page).toHaveURL(/\/quotes\/q-1\/terms/)
+    const expires = page.getByLabel('Quote expires')
+    await expect(expires).toBeFocused()
+    await expires.fill(new Date(NOW + 30 * DAY).toISOString().slice(0, 10))
+    await page.getByRole('button', { name: 'Save terms' }).click()
+    await expect(page).toHaveURL(/\/quotes\/q-1$/)
+    expect(w.sends.length).toBe(0)
+
+    // With a date ahead, the revision goes out.
+    await expect(capsule(page).locator('.fhc-btn--primary')).toHaveText('Send the revision')
+    await page.waitForTimeout(600)
+    await capsule(page).locator('.fhc-btn--primary').click()
+    await expect.poll(() => w.sends.length, { timeout: 30_000 }).toBe(1)
+  })
 })
 
 /* ------------------------------------------------------------------ */
