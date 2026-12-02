@@ -320,7 +320,7 @@ export default function Schedule() {
             view={view}
             setView={setView}
             weather={hasCoords && !weatherFailed ? weather : undefined}
-            onAddEvent={() => openNewEvent()}
+            onAddEvent={mayPlan ? () => openNewEvent() : undefined}
             onNewJob={() => navigate('/jobs/new')}
             onScheduleJob={(job) => openNewEvent({ contactId: job.id, title: jobLabel(job) })}
             onOpenEvent={openEditEvent}

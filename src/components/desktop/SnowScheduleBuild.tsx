@@ -103,7 +103,8 @@ type Props = {
   setView: (v: any) => void
   /** The forecast the screen already fetched; null while it loads, left out when the screen did not fetch one. */
   weather?: any
-  onAddEvent: () => void
+  /** New event in the toolbar, for those who plan the schedule only (OPS-04). */
+  onAddEvent?: () => void
   /** New job in the toolbar: the one primary action on this screen. */
   onNewJob?: () => void
   /** A tray card's Schedule button: the Add event sheet with the job preset. */
@@ -450,7 +451,7 @@ export default function SnowScheduleBuild(props: Props) {
         </div>
         <div className="fhsch-toolbar__actions">
           {onNewJob && <Button variant="secondary" size="md" onClick={onNewJob}>New job</Button>}
-          <Button variant="primary" size="md" icon={Plus} onClick={onAddEvent}>New event</Button>
+          {onAddEvent && <Button variant="primary" size="md" icon={Plus} onClick={onAddEvent}>New event</Button>}
         </div>
       </header>
 

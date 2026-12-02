@@ -235,7 +235,7 @@ export default function BoardGrid({ days, view, events, loading, failed = false,
         </div>
       ) : (
         <p className="fhsch-hint">
-          {view === 'day' ? 'Nothing scheduled this day.' : 'Nothing scheduled this week.'} Drag a job in from the tray, or choose New event.
+          {view === 'day' ? 'Nothing scheduled this day.' : 'Nothing scheduled this week.'}{onAddAt ? ' Drag a job in from the tray, or choose New event.' : ''}
         </p>
       ))}
     </div>

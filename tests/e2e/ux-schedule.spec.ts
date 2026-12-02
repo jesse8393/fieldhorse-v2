@@ -1104,3 +1104,19 @@ test.describe('craft-wide-11: a click on an empty hour adds a visit there', () =
     })
   })
 })
+
+// Pre-existing, found in review: the wide board offered New event to a
+// foreman or a crew member, who cannot add a visit (OPS-04).
+test('only those who plan the schedule see New event on the wide board', async ({ context, page, isMobile }) => {
+  test.skip(isMobile, 'Desktop Schedule board')
+  await signIn(context, { role: 'foreman', tables: { fh_schedule: VISITS } })
+  await feedSchedule(context)
+  await page.clock.setFixedTime(NOW)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/schedule', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await expect(page.locator('.fh-build-weekplan')).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('.fhsch-event').filter({ hasText: TUESDAY[0] }).first()).toBeVisible()
+  // A foreman cannot add a visit by an hour, so no button offers one.
+  await expect(main(page).getByRole('button', { name: 'New event', exact: true })).toHaveCount(0)
+  expect(await page.locator('[data-slot="2026-12-05T14"]').evaluate((el) => getComputedStyle(el).cursor)).not.toBe('pointer')
+})
