@@ -598,3 +598,106 @@ test.describe('coming back to the app shows what changed (states-11)', () => {
     await expect(field).toHaveValue('Saw cut joints')
   })
 })
+
+// ── Part 2: toasts, confirming, errors and empty lists ─────────────────
+
+/** Five open tasks on the job, newest first, so they list in this order. */
+const fiveTasks = () => ['Photos of the finished drive', 'Saw cut joints within 12 hours', 'Apply cure and seal', 'Pull the forms', 'Walk the site with the owner']
+  .map((text, i) => ({ ...todo(`td-${i}`, text), created_at: new Date(Date.now() - (i + 1) * 3600e3).toISOString() }))
+
+/** Every open task's tick box on screen, and whether a toast is what a tap at its centre would hit. */
+async function tickBoxes(page: Page) {
+  return page.evaluate(() => Array.from(document.querySelectorAll('#fh-main [aria-label^="Complete "]')).flatMap((box) => {
+    const r = box.getBoundingClientRect()
+    const x = r.left + r.width / 2
+    const y = r.top + r.height / 2
+    if (y < 0 || y > innerHeight) return []
+    const hit = document.elementFromPoint(x, y)
+    return [{ label: box.getAttribute('aria-label'), y: Math.round(y), reaches: !!hit && box.contains(hit), toast: !!hit?.closest('[data-sonner-toast]') }]
+  }))
+}
+
+const undoToasts = (page: Page) => page.locator('[data-sonner-toast]').filter({ has: page.getByRole('button', { name: /^Undo/ }) })
+
+test.describe('an Undo message (states-10, flows-ops-15, a11y-13)', () => {
+  test('sits where the dock is, covers no task, and its Close and Undo are 44 px', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'the phone places toasts over the dock')
+    await signIn(context, { tables: { fh_job_todos: fiveTasks() } })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/jobs/c-job1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const first = page.getByRole('checkbox', { name: 'Complete Photos of the finished drive' })
+    await expect(first).toBeVisible({ timeout: 30_000 })
+    await page.waitForLoadState('networkidle').catch(() => {})
+    await first.click()
+    const toast = undoToasts(page)
+    await expect(toast).toHaveCount(1)
+    await page.waitForTimeout(700)
+
+    const boxes = await tickBoxes(page)
+    expect(boxes.length).toBeGreaterThan(1)
+    expect(boxes.filter((b) => !b.reaches)).toEqual([])
+
+    const close = toast.getByRole('button', { name: 'Close toast' })
+    const undo = toast.getByRole('button', { name: 'Undo' })
+    const card = (await toast.boundingBox())!
+    const closeBox = (await close.boundingBox())!
+    const undoBox = (await undo.boundingBox())!
+    expect(closeBox.width).toBeGreaterThanOrEqual(44)
+    expect(closeBox.height).toBeGreaterThanOrEqual(44)
+    expect(undoBox.width).toBeGreaterThanOrEqual(44)
+    expect(undoBox.height).toBeGreaterThanOrEqual(44)
+    expect(parseFloat(await undo.evaluate((el) => getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16)
+    // Inside the card, not hanging over what is behind it.
+    for (const b of [closeBox, undoBox]) {
+      expect(b.x).toBeGreaterThanOrEqual(card.x - 0.5)
+      expect(b.y).toBeGreaterThanOrEqual(card.y - 0.5)
+      expect(b.x + b.width).toBeLessThanOrEqual(card.x + card.width + 0.5)
+      expect(b.y + b.height).toBeLessThanOrEqual(card.y + card.height + 0.5)
+    }
+  })
+
+  test('leaves by itself, but not while it is focused or pressed', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'the same toast on every size; timed once')
+    test.setTimeout(90_000)
+    await signIn(context, { tables: { fh_job_todos: fiveTasks() } })
+    await page.goto('/jobs/c-job1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('checkbox', { name: 'Complete Photos of the finished drive' }).click({ timeout: 30_000 })
+    const toast = undoToasts(page)
+    await expect(toast).toHaveCount(1)
+    // Held while the Undo button has focus, for as long as that lasts.
+    await toast.getByRole('button', { name: 'Undo' }).focus()
+    await page.waitForTimeout(11_000)
+    await expect(toast).toHaveCount(1)
+    // Let go: it leaves within a few seconds.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await expect(toast).toHaveCount(0, { timeout: 10_000 })
+  })
+
+  test('three ticks in a row make one message whose Undo puts all three back', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'phone flow')
+    await signIn(context, { tables: { fh_job_todos: fiveTasks() } })
+    await page.goto('/tasks', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const main = page.locator('#fh-main')
+    await expect(main.getByText('Photos of the finished drive')).toBeVisible({ timeout: 30_000 })
+    for (const text of ['Photos of the finished drive', 'Saw cut joints within 12 hours', 'Apply cure and seal']) {
+      await main.getByRole('button', { name: `Complete ${text}` }).click()
+      await page.waitForTimeout(400)
+    }
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(1)
+    const toast = undoToasts(page)
+    await expect(toast).toContainText('and 2 more')
+    await expect(toast.getByRole('button', { name: 'Undo all 3' })).toBeVisible()
+  })
+
+  test('does not follow the person to another screen', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'phone flow')
+    await signIn(context, { tables: { fh_job_todos: fiveTasks() } })
+    await page.goto('/tasks', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const main = page.locator('#fh-main')
+    await main.getByRole('button', { name: 'Complete Photos of the finished drive' }).click({ timeout: 30_000 })
+    await expect(undoToasts(page)).toHaveCount(1)
+    await page.getByRole('link', { name: /^Notifications/ }).or(page.getByRole('button', { name: /^Notifications/ })).first().click()
+    await expect(page).toHaveURL(/\/notifications/)
+    await expect(undoToasts(page)).toHaveCount(0, { timeout: 2_000 })
+  })
+})

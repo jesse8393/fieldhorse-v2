@@ -1,4 +1,8 @@
+import { useEffect } from 'react'
+import { useLocation } from 'react-router-dom'
 import { Toaster as SonnerToaster } from 'sonner'
+import { leaveRoute } from '../lib/toast.ts'
+import './AppToaster.css'
 
 /**
  * Single toast system: Sonner only, mounted once at the root (main.tsx)
@@ -9,12 +13,20 @@ import { Toaster as SonnerToaster } from 'sonner'
  * Redesign (spec section 7): every toast is an onyx card with linen
  * text, in both themes, so Sonner runs in its dark theme for its own
  * description, action and close colors. Sonner announces toasts in a
- * polite live region. Every toast has a close button, and errors and Undo
- * stay until it is used (lib/toast.ts). Phone: full width above the dock. Desktop: bottom
- * right, left of the corner plus button column (Jobs keeps its New deal
- * button there).
+ * polite live region. Every toast has a 44 px close button inside the
+ * card, and its action is a 44 px button (AppToaster.css). Errors stay
+ * until closed; an Undo leaves by itself unless it is held, and leaves
+ * when the person moves to another screen (lib/toast.ts).
+ *
+ * Phone: in the dock's own band at the bottom, the width of the dock and
+ * of a job's action capsule, so a toast covers no row of the list being
+ * worked (states-10, flows-ops-15). Desktop: bottom right, left of the
+ * corner plus button column (Jobs keeps its New deal button there).
  */
 export default function AppToaster() {
+  const { pathname } = useLocation()
+  useEffect(() => { leaveRoute(pathname) }, [pathname])
+
   return (
     <SonnerToaster
       position="bottom-right"
@@ -22,7 +34,7 @@ export default function AppToaster() {
       visibleToasts={3}
       closeButton
       offset={{ bottom: '20px', right: '92px' }}
-      mobileOffset={{ bottom: 'calc(var(--fh-mobile-dock-height) + 16px)', left: '16px', right: '16px' }}
+      mobileOffset={{ bottom: 'var(--fh-dock-gap)', left: '16px', right: '16px' }}
       toastOptions={{
         className: 'fhs-toast fh-onyx-scope',
         style: {
