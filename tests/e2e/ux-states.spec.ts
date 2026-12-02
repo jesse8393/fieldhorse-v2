@@ -131,6 +131,43 @@ test.describe('a screen whose code is not on the phone yet (states-2)', () => {
   })
 })
 
+test.describe('a screen outside the app shell opened with no signal (states-2)', () => {
+  test('a public page says it is not on the phone yet, with no crash card and no reload', async ({ context, page }) => {
+    await context.route((url) => url.hostname.endsWith('supabase.co'), (route) => route.abort())
+    let loads = 0
+    page.on('load', () => { loads += 1 })
+    await page.goto('/login', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.waitForLoadState('networkidle').catch(() => {})
+    loads = 0
+    await context.setOffline(true)
+    await page.evaluate(() => { history.pushState({}, '', '/privacy'); window.dispatchEvent(new PopStateEvent('popstate')) })
+
+    const state = page.getByTestId('page-not-loaded')
+    await expect(state).toBeVisible({ timeout: 10_000 })
+    await expect(state).toContainText('It will open when the signal is back.')
+    await expect(state.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await expect(state.getByRole('button', { name: 'Back' })).toBeVisible()
+    await expect(page.getByText('Something went wrong')).toHaveCount(0)
+    expect(loads).toBe(0)
+
+    // The signal comes back: the page opens by itself.
+    await context.setOffline(false)
+    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByTestId('page-not-loaded')).toHaveCount(0)
+  })
+
+  test('the desktop search palette not on the computer never takes the app down', async ({ context, page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'the palette is mounted on a desktop only')
+    await context.route((url) => url.pathname.includes('/src/components/CommandPalette.tsx'), (route) => route.abort('internetdisconnected'))
+    await signIn(context)
+    await openToday(page)
+    await page.waitForTimeout(5_000)
+    await expect(page.locator('.fh-app-header')).toBeVisible()
+    await expect(page.locator('#fh-main h1').first()).toBeVisible()
+    await expect(page.getByText('Something went wrong')).toHaveCount(0)
+  })
+})
+
 // A 1 px PNG: enough for the browser to decode and re-encode as a photo.
 const PHOTO = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
 

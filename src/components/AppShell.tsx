@@ -2,6 +2,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } f
 import { Navigate, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import AppHeader from './AppHeader.tsx'
 import ConnectionLine from './ConnectionLine.tsx'
+import OptionalPart from './OptionalPart.tsx'
 import Dock from './fh/Dock.tsx'
 import InstallPrompt from './InstallPrompt.tsx'
 import AppUpdateNotice from './AppUpdateNotice.tsx'
@@ -52,10 +53,12 @@ function DesktopCommandPalette() {
     queued.current = false
   }, [])
   return (
-    <Suspense fallback={null}>
-      <CommandPalette />
-      <PaletteMounted onMounted={onMounted} />
-    </Suspense>
+    <OptionalPart>
+      <Suspense fallback={null}>
+        <CommandPalette />
+        <PaletteMounted onMounted={onMounted} />
+      </Suspense>
+    </OptionalPart>
   )
 }
 

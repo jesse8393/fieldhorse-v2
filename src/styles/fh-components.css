@@ -1520,6 +1520,16 @@
   gap: 12px;
 }
 
+/* A page outside the app shell (AppErrorBoundary): the whole screen. */
+.fhc-page-away {
+  display: grid;
+  align-content: center;
+  min-height: 100dvh;
+  padding: 24px 16px;
+  background: var(--fh-canvas);
+  color: var(--fh-ink);
+}
+
 .fhc-nosignal__note {
   margin: 0;
   padding: 0 20px 16px;
