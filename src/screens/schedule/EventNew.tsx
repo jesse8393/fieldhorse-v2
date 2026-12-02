@@ -383,7 +383,9 @@ function EventForm({ event }: { event: EventRow | null }) {
         if (!mayAllocate) throw new Error('Only an owner, admin or manager can change an assigned visit.')
         if (!orgScope) throw new Error('Choose a company before assigning crew.')
         const latest = await fetchAllocationEvents(orgScope, visitPreview)
-        if (allocationConflicts(visitPreview, assignedIds, latest, event?.id).length) throw new Error('A selected crew member has a scheduling conflict. Choose another time or crew.')
+        // Never a bare refusal: name the visit in the way (flows-ops-19).
+        const clash = allocationConflicts(visitPreview, assignedIds, latest, event?.id)[0]
+        if (clash) throw new Error(`Someone on this visit is already booked on ${clash.title} at this time. Change the time or take them off this visit.`)
       }
       if (event) {
         // Update one row with the selected duration. Matched
@@ -556,7 +558,8 @@ function EventForm({ event }: { event: EventRow | null }) {
         </div>
       )}
       {extrasOpen && <div ref={crewRef} tabIndex={-1} className="fhev-extras">
-      {orgScope && <CrewAllocation orgId={orgScope} visits={visitPreview} assignedIds={assignedIds} onChange={(ids) => set('assignedIds', ids)} editingId={event?.id} disabled={saving} readOnly={!mayAllocate} />}
+      {orgScope && <CrewAllocation orgId={orgScope} visits={visitPreview} assignedIds={assignedIds} onChange={(ids) => set('assignedIds', ids)} editingId={event?.id} disabled={saving} readOnly={!mayAllocate}
+        onStartAt={(next) => set('time', next)} />}
       {!editing && (
         <>
           <Choices label="Repeat" options={REPEAT} value={repeat} onChange={(v) => set('repeat', v === 'series' ? 'series' : 'once')} />

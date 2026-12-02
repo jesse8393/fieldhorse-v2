@@ -988,3 +988,26 @@ test.describe('flows-sales-10: an address typed for a customer who has none is s
     expect(patches).toEqual([])
   })
 })
+
+test.describe('flows-ops-19: a booked crew member says which visit is in the way', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone visit form')
+
+  test('the row names the visit, links to it, and offers a start after it', async ({ context, page }) => {
+    const rows = VISITS.map((v) => v.id === 's-1' ? { ...v, assigned_to: 'u-luis', assigned_user_ids: ['u-luis'] } : v)
+    await openForm(context, page, '/schedule/new?date=2026-12-01', { rows })
+    // 9:00 am now, so the visit starts at 10:00, inside Luis's 7:00 to 11:30.
+    await expect(form(page).getByLabel('Time', { exact: true })).toHaveValue('10:00')
+    const crew = form(page).getByRole('region', { name: 'Crew allocation' })
+    const luis = crew.locator('.fhev-crew__member').filter({ hasText: 'Luis Ortega' })
+    await expect(luis).toContainText('Booked 7 to 11:30 am on Pour driveway, crew A')
+    await expect(luis.getByRole('link', { name: 'Pour driveway, crew A' })).toHaveAttribute('href', '/schedule/s-1/edit')
+    await expect(luis.getByRole('checkbox')).toBeDisabled()
+    const after = luis.getByRole('button', { name: 'Start at 11:30 am', exact: true })
+    expect((await after.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await after.click()
+    await expect(form(page).getByLabel('Time', { exact: true })).toHaveValue('11:30')
+    await expect(luis.getByRole('checkbox')).toBeEnabled()
+    await luis.getByRole('checkbox').check()
+    await expect(crew).toContainText('1 assigned')
+  })
+})

@@ -145,8 +145,16 @@
 .fhev-crew__search { display: grid; gap: 8px; font-size: 14px; font-weight: 600; }
 .fhev-crew__search input { padding: 12px; min-height: 48px; width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; background: var(--fh-paper); color: var(--fh-ink); border: 1px solid var(--fh-edge-strong); border-radius: 10px; }
 .fhev-crew__members { max-height: 320px; overflow: auto; margin-top: 8px; }
-.fhev-crew__member { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: var(--space-3) 0; cursor: pointer; border-bottom: 1px solid var(--fh-hairline); }
+.fhev-crew__member { display: grid; gap: 4px; min-height: 56px; padding: var(--space-3) 0; border-bottom: 1px solid var(--fh-hairline); }
+.fhev-crew__pick { display: flex; align-items: center; gap: 12px; min-height: 32px; cursor: pointer; }
 .fhev-crew__member input { width: 20px; height: 20px; flex-shrink: 0; }
+/* Who is booked, on which visit, and a start after it (flows-ops-19),
+   under the name, clear of the checkbox. */
+.fhev-crew .fhev-crew__booked { margin: 0 0 0 32px; color: var(--fh-ink); }
+.fhev-crew__booked a { color: var(--fh-gold-ink); font-weight: 600; text-underline-offset: 2px; }
+.fhev-crew__after { justify-self: start; min-height: 44px; margin-left: 32px; padding: 8px 12px; border: 1px solid var(--fh-edge-strong); border-radius: var(--fh-r-control); background: var(--fh-paper); color: var(--fh-ink); font: 600 14px/18px var(--fh-font-body); cursor: pointer; }
+.fhev-crew__after:active { background: var(--fh-tray); }
+.fhev-crew__after:focus-visible { outline: 2px solid var(--fh-focus); outline-offset: 2px; }
 .fhev-crew__member span { min-width: 0; overflow-wrap: anywhere; }
 .fhev-crew__member strong, .fhev-crew__member small { display: block; font-size: 15px; }
 .fhev-crew__member small { margin-top: 4px; font-size: 14px; color: var(--fh-ink-2); }
