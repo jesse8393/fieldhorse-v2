@@ -5889,6 +5889,7 @@ export type Database = {
         }
         Returns: Json
       }
+      fh_gcal_resync: { Args: { p_org_id: string }; Returns: number }
       fh_get_path: { Args: { p_ctx: Json; p_path: string }; Returns: Json }
       fh_in_send_window: {
         Args: { p_at?: string; p_org_id: string }
