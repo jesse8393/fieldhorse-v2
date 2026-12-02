@@ -452,6 +452,54 @@ describe('google-calendar-callback', () => {
     expect(secretFor('int-raced')).toMatchObject({ refresh_token: REFRESH })
   })
 
+  // Task 8: anything booked or moved while the calendar was not connected reaches it after a connect.
+  const resyncCalls = () => state.log.filter((l) => l.op === 'rpc' && l.fn === 'fh_gcal_resync').map((l) => l.payload)
+
+  it('queues every live future appointment once the calendar is connected, on a first connect', async () => {
+    const statusAtResync: string[] = []
+    state.rpc.fh_gcal_resync = (args) => { statusAtResync.push(integration()[0]?.status); return 3 }
+    const { state: st, cookie } = await startConnect()
+    expect(settingsFlag(await callback({ state: st, code: 'c' }, cookie))).toBe('connected')
+    expect(resyncCalls()).toEqual([{ p_org_id: ORG }])
+    expect(statusAtResync).toEqual(['connected'])
+  })
+
+  it('queues them again on a reconnect', async () => {
+    state.tables.fh_integrations.push({ id: 'int-1', org_id: ORG, user_id: ADMIN, provider: 'google_calendar', status: 'expired', last_error: 'needs_reconnect: invalid_grant', metadata: { calendar_id: 'primary', email: 'calendar.owner@example.test' } })
+    state.tables.fh_integration_secrets.push({ integration_id: 'int-1', org_id: ORG, refresh_token: 'old-refresh', access_token: null, expires_at: null })
+    state.rpc.fh_gcal_resync = () => 1
+    const { state: st, cookie } = await startConnect()
+    expect(settingsFlag(await callback({ state: st, code: 'c' }, cookie))).toBe('connected')
+    expect(resyncCalls()).toEqual([{ p_org_id: ORG }])
+  })
+
+  it('a resync that fails never fails the connect, and logs no secret', async () => {
+    state.rpc.fh_gcal_resync = () => { throw new Error('canceling statement due to lock timeout') }
+    const { state: st, cookie } = await startConnect()
+    expect(settingsFlag(await callback({ state: st, code: 'c' }, cookie))).toBe('connected')
+    expect(integration()[0]).toMatchObject({ status: 'connected' })
+    expect(resyncCalls()).toHaveLength(1)
+    expect(JSON.stringify(logged)).toContain('resync')
+    expectNoSecretIn(JSON.stringify(logged))
+  })
+
+  it('a resync that throws outright never fails the connect either', async () => {
+    wrapClient = (client) => ({ ...client, rpc: async () => { throw new Error('network down') } })
+    const { state: st, cookie } = await startConnect()
+    expect(settingsFlag(await callback({ state: st, code: 'c' }, cookie))).toBe('connected')
+    expect(integration()[0]).toMatchObject({ status: 'connected' })
+  })
+
+  it('no resync when the connect does not finish', async () => {
+    state.rpc.fh_gcal_resync = () => 1
+    const denied = await startConnect()
+    expect(settingsFlag(await callback({ state: denied.state, error: 'access_denied' }, denied.cookie))).toBe('denied')
+    tokenAnswer = () => jsonResponse({ error: 'invalid_grant' }, 400)
+    const refused = await startConnect()
+    expect(settingsFlag(await callback({ state: refused.state, code: 'c' }, refused.cookie))).toBe('failed')
+    expect(resyncCalls()).toEqual([])
+  })
+
   it('never writes a token into any response or log line, on success or failure', async () => {
     const ok = await startConnect()
     const good = await callback({ state: ok.state, code: 'c' }, ok.cookie)

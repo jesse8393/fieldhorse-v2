@@ -20,6 +20,10 @@
 //    fh_integrations row becomes provider google_calendar, status connected,
 //    metadata { calendar_id: 'primary', email }. Reconnecting replaces the
 //    old token and reactivates the same row.
+// 6. Once connected, fh_gcal_resync queues a calendar write for every
+//    booked or confirmed appointment not over yet (plan Task 8), so nothing
+//    booked or moved while the calendar was not connected is missed. A
+//    failure there is logged and never fails the connect.
 //
 // Revoking: Google revokes the whole grant for a Google account and this
 // client, whichever of its tokens is revoked. So the old token is revoked
@@ -216,6 +220,14 @@ export default async (request) => {
       .eq('integration_id', row.id)
     await dropNew(tokens.refresh_token)
     return back('failed')
+  }
+
+  // 6. Anything booked or moved while the calendar was not connected goes on it now.
+  try {
+    const { error: resyncError } = await admin.rpc('fh_gcal_resync', { p_org_id: orgId })
+    if (resyncError) logError(SCOPE, 'calendar resync failed', resyncError, { org_id: orgId, request_id: rid })
+  } catch (error) {
+    logError(SCOPE, 'calendar resync failed', error, { org_id: orgId, request_id: rid })
   }
 
   // A different Google account took over: its predecessor's token goes.
