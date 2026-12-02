@@ -634,7 +634,7 @@
   html:has(.fh-app--glass) { --fh-mobile-dock-height: 0px; }
   /* A focused text box brings only its caret into view, which left most
      of Notes below the edge: the page holds back a little at the bottom. */
-  html:has(.fh-app--glass) { scroll-padding-bottom: 64px; }
+  html:has(.fh-app--glass) { scroll-padding-bottom: 48px; }
   .fh-app .fh-app__main { padding-bottom: 0; }
   .fhs-dock {
     position: relative;
@@ -664,11 +664,13 @@
    does in landscape: the dock stays pinned, 48 px tall instead of 68,
    with its labels, and the page keeps a focused control clear of it. The
    Capture button keeps its 44 px and takes its word beside it. The glass
-   dock's own rules (light-glass.css) come later, hence html body. */
+   dock's own rules (light-glass.css) come later, hence html body. A job's
+   action capsule stays as it is on a phone, so its page keeps the full
+   height. */
 @media (max-height: 480px) and (pointer: coarse) {
-  html:has(.fh-app--glass) { --fh-mobile-dock-height: calc(56px + var(--fh-dock-gap)); }
+  html:has(.fh-app--glass):not(:has(.fhj-capsule)) { --fh-mobile-dock-height: calc(56px + var(--fh-dock-gap)); }
   html body:has(.fh-app--glass) .fhs-dock { height: 48px; }
-  .fhs-dock__item { gap: 2px; }
+  .fhs-dock__item { gap: 0; }
   .fhs-dock__item svg { width: 20px; height: 20px; }
   html body:has(.fh-app--glass) .fhs-dock__center {
     flex: 0 0 auto;
@@ -680,12 +682,11 @@
   html body:has(.fh-app--glass) .fhs-dock__coin { position: static; transform: none; }
   html body:has(.fh-app--glass) .fhs-dock__coin:active { transform: scale(0.96); }
   body:has(.fhs-dock:not(.is-hidden))::after { height: calc(var(--fh-dock-gap) + 48px + 24px); }
-  html:has(.fhs-dock:not(.is-hidden)) { scroll-padding-bottom: calc(var(--fh-mobile-dock-height) + 12px); }
-  /* A job's action capsule stays as it is on a phone. */
-  html:has(.fhj-capsule) { scroll-padding-bottom: calc(72px + var(--fh-dock-gap) + 12px); }
+  html:has(:is(.fhs-dock:not(.is-hidden), .fhj-capsule)) { scroll-padding-bottom: calc(var(--fh-mobile-dock-height) + 12px); }
 }
 /* Settings' Save bar floats at a phone width: a field the browser brings
-   into view stops above it (a11y-10). */
+   into view stops above it (a11y-10): the bar's 16 px lift, its 44 px
+   button (the 48 step) and 12 px clear. */
 @media (max-width: 899px) and (max-height: 480px) {
-  html:has(.fh-settings-save-bar) { scroll-padding-bottom: calc(var(--fh-mobile-dock-height) + 76px); }
+  html:has(.fh-settings-save-bar) { scroll-padding-bottom: calc(var(--fh-mobile-dock-height) + 16px + 48px + 12px); }
 }
