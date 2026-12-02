@@ -36,10 +36,13 @@
 .fh-tasks-error { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px 0; color: var(--fh-danger-ink); }
 .fh-tasks-empty { display: grid; justify-items: start; gap: 12px; padding: 32px 0; color: var(--fh-ink-2); }
 .fh-tasks-empty p { margin: 0; }
-.fh-tasks .fh-task-composer { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; max-width: 720px; padding: 24px 0; border-block: 1px solid var(--fh-hairline); }
+.fh-tasks .fh-task-composer { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; gap: 20px; max-width: 720px; padding: 24px 0; border-block: 1px solid var(--fh-hairline); }
 .fh-tasks .fh-task-composer h2 { grid-column: 1/-1; margin: 0; font-size: 20px; }
-.fh-tasks .fh-task-composer label { display: grid; gap: 8px; min-width: 0; color: var(--fh-ink-2); font-size: 14px; }
-.fh-tasks .fh-task-composer label:first-of-type, .fh-tasks .fh-task-composer p { grid-column: 1/-1; }
+.fh-tasks .fh-task-composer > label, .fh-tasks .fh-task-composer__field { display: grid; gap: 8px; min-width: 0; color: var(--fh-ink-2); font-size: 14px; }
+.fh-tasks .fh-task-composer__field--task, .fh-tasks .fh-task-composer > p { grid-column: 1/-1; }
+.fh-tasks .fh-task-composer__required { margin-left: 4px; color: var(--fh-ink-3); font-size: 13px; }
+.fh-tasks .fh-task-composer__missing { margin: 0; color: var(--fh-danger-ink); font-size: 14px; font-weight: 600; }
+.fh-tasks .fh-task-composer [aria-invalid="true"] { border-color: var(--fh-danger-ink); }
 .fh-tasks .fh-task-composer__actions { grid-column: 1/-1; display: flex; justify-content: flex-end; gap: 12px; }
 /* A phone starts the list near the top (craft-phone-3): the title and New
    task on one line, the filter on the next with its counts in it, quieter

@@ -537,3 +537,37 @@ test.describe('Tasks start near the top (craft-phone-3)', () => {
     expect((place.tops[0] - place.headerBottom) / usable).toBeLessThanOrEqual(0.35)
   })
 })
+
+// forms-8 (Tasks): with a task typed and no job chosen, Add task was grey
+// and Return did nothing, with no word that a job must be chosen.
+test.describe('Add task says what it needs (forms-8)', () => {
+  test.beforeEach(async ({}, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('mobile'), 'Phone form')
+  })
+
+  test('a tap with no job says Choose a job and moves to the Job field', async ({ context, page }) => {
+    const writes = await tasksScreen(context, page, PHONE)
+    await page.getByRole('button', { name: 'New task', exact: true }).click()
+    const form = page.getByRole('form', { name: 'New task' })
+    const text = form.getByRole('textbox', { name: 'Task', exact: true })
+    const job = form.getByRole('combobox', { name: 'Job', exact: true })
+    const add = form.getByRole('button', { name: 'Add task', exact: true })
+    await add.click()
+    await expect(form.getByText('Type the task.', { exact: true })).toBeVisible()
+    await expect(text).toBeFocused()
+    await text.fill('Order rebar chairs')
+    await expect(add).toBeEnabled()
+    await add.click()
+    await expect(form.getByText('Choose a job.', { exact: true })).toBeVisible()
+    await expect(job).toBeFocused()
+    await expect(job).toHaveAttribute('aria-invalid', 'true')
+    await expect(job).toHaveAccessibleDescription('Choose a job.')
+    await text.press('Enter')
+    await expect(job).toBeFocused()
+    expect(writes.filter((w) => w.method === 'POST')).toHaveLength(0)
+    await job.selectOption('c-job1')
+    await expect(form.getByText('Choose a job.', { exact: true })).toHaveCount(0)
+    await add.click()
+    await expect.poll(() => writes.filter((w) => w.method === 'POST').length).toBe(1)
+  })
+})

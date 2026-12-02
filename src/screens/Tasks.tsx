@@ -420,11 +420,19 @@ function TaskComposer({ jobs, members, onCancel, onCreate }: {
   const [assignedTo, setAssignedTo] = useState('')
   const [due, setDue] = useState('')
   const [busy, setBusy] = useState(false)
-  const canSave = Boolean(text.trim() && jobId && !busy)
+  // Add task stays live and a tap with something missing says what, on
+  // the field, and moves there (forms-8). It was grey with no reason.
+  const [missing, setMissing] = useState<'text' | 'job' | null>(null)
+  const textRef = useRef<HTMLInputElement>(null)
+  const jobRef = useRef<HTMLSelectElement>(null)
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
-    if (!canSave) return
+    if (busy) return
+    const gap = !text.trim() ? 'text' : !jobId ? 'job' : null
+    setMissing(gap)
+    if (gap === 'text') { textRef.current?.focus(); return }
+    if (gap === 'job') { jobRef.current?.focus(); return }
     setBusy(true)
     try {
       await onCreate({ text, jobId, assignedTo: assignedTo || null, dueAt: due ? new Date(`${due}T12:00:00`).toISOString() : null })
@@ -432,22 +440,32 @@ function TaskComposer({ jobs, members, onCancel, onCreate }: {
   }
 
   return (
-    <form className="fh-task-composer" onSubmit={submit} aria-label="New task">
+    <form className="fh-task-composer" onSubmit={submit} aria-label="New task" noValidate>
       <h2>New task</h2>
-      <label>Task<input type="text" value={text} onChange={e => setText(e.target.value)} placeholder="What needs doing?" required autoFocus /></label>
-      <label>Job<select value={jobId} onChange={e => setJobId(e.target.value)} required>
-        <option value="">Choose a job</option>
-        {jobs.map(job => <option key={job.id} value={job.id}>{job.name}</option>)}
-      </select></label>
+      <div className="fh-task-composer__field fh-task-composer__field--task">
+        <label htmlFor="task-new-text">Task</label>
+        <input ref={textRef} id="task-new-text" type="text" value={text} onChange={e => { setText(e.target.value); if (missing === 'text') setMissing(null) }} placeholder="What needs doing?" required autoFocus
+          aria-invalid={missing === 'text' || undefined} aria-describedby={missing === 'text' ? 'task-new-text-missing' : undefined} />
+        {missing === 'text' && <p className="fh-task-composer__missing" id="task-new-text-missing">Type the task.</p>}
+      </div>
+      <div className="fh-task-composer__field">
+        <label htmlFor="task-new-job">Job <small className="fh-task-composer__required" aria-hidden="true">Required</small></label>
+        <select ref={jobRef} id="task-new-job" value={jobId} onChange={e => { setJobId(e.target.value); if (missing === 'job') setMissing(null) }} required
+          aria-invalid={missing === 'job' || undefined} aria-describedby={missing === 'job' ? 'task-new-job-missing' : undefined}>
+          <option value="">Choose a job</option>
+          {jobs.map(job => <option key={job.id} value={job.id}>{job.name}</option>)}
+        </select>
+        {missing === 'job' && <p className="fh-task-composer__missing" id="task-new-job-missing">Choose a job.</p>}
+      </div>
       <label>Assigned to<select value={assignedTo} onChange={e => setAssignedTo(e.target.value)}>
         <option value="">Unassigned</option>
-        {members.map(member => <option key={member.user_id} value={member.user_id}>{member.is_self ? 'You' : (member.name || member.email || 'Teammate')}</option>)}
+        {members.map(member => <option key={member.user_id} value={member.user_id}>{memberName(member)}</option>)}
       </select></label>
       <label>Due date<input type="date" value={due} onChange={e => setDue(e.target.value)} /></label>
       {!jobs.length && <p>Add a job before creating tasks. <Link to="/jobs/new">New job</Link></p>}
       <div className="fh-task-composer__actions">
         <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
-        <Button type="submit" disabled={!canSave}>{busy ? 'Adding…' : 'Add task'}</Button>
+        <Button type="submit" disabled={busy}>{busy ? 'Adding…' : 'Add task'}</Button>
       </div>
     </form>
   )
