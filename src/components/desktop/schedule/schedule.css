@@ -356,6 +356,17 @@
   border-bottom: 1px solid var(--fh-hairline-soft);
 }
 
+/* An empty hour takes a click or a tap: it adds a visit there. */
+.fhsch-slot.is-addable {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.fhsch-slot.is-addable:not(.is-over):hover,
+.fhsch-slot.is-addable:not(.is-over):active {
+  background: color-mix(in srgb, var(--fh-gold) 10%, transparent);
+}
+
 /* While a card is held, hours that have passed show as unavailable. */
 .fhsch-body.is-dragging .fhsch-slot.is-past {
   background: var(--fh-wash);

@@ -6,7 +6,9 @@ import { USER } from '../../scripts/qa-mock.mjs'
 
 test.use({ timezoneId: 'America/Chicago' })
 
-test('a standalone day visit has readable touch actions and opens with a keyboard', async ({ context, page }) => {
+// craft-phone-4: a row is one touch target. Edit and Delete used to sit on
+// every row; they now live on the visit's own screen.
+test('a standalone day visit is one readable touch target and opens with a keyboard', async ({ context, page }) => {
   const title = 'Review every site access point with the delivery team before the concrete pour'
   await signIn(context, { tables: { fh_schedule: [{
     id: 'day-manual', user_id: USER.id, org_id: 'org-1', contact_id: null,
@@ -18,20 +20,25 @@ test('a standalone day visit has readable touch actions and opens with a keyboar
   await page.goto('/schedule?d=2026-10-31')
   await page.getByRole('tab', { name: 'Day', exact: true }).click()
   const agenda = page.getByRole('list', { name: 'Daily agenda' })
-  for (const name of ['Edit event', 'Delete event']) {
-    const action = agenda.getByRole('button', { name, exact: true })
-    await expect(action).toBeVisible()
-    await expect(action).toHaveCSS('opacity', '1')
-    const box = await action.boundingBox()
-    expect(box!.height).toBeGreaterThanOrEqual(44)
-    expect(box!.width).toBeGreaterThanOrEqual(44)
-  }
-  await nothingRunsOffTheSide(page, 'daily agenda at 320 px')
   const visit = agenda.getByRole('button', { name: new RegExp(title) })
+  await expect(visit).toBeVisible()
+  await expect(agenda.getByRole('button')).toHaveCount(1)
+  await expect(agenda.getByRole('button', { name: /Edit event|Delete/ })).toHaveCount(0)
+  await expect(visit).toHaveCSS('opacity', '1')
+  const row = await visit.boundingBox()
+  expect(row!.height).toBeGreaterThanOrEqual(44)
+  expect(row!.width).toBeGreaterThanOrEqual(220)
+  await nothingRunsOffTheSide(page, 'daily agenda at 320 px')
   await expect(visit).toBeEnabled()
   await visit.press('Enter')
   await expect(page).toHaveURL(/\/schedule\/day-manual\/edit/)
   await expect(page.getByLabel('Title', { exact: true })).toHaveValue(title)
+  const remove = page.getByRole('button', { name: 'Delete event', exact: true })
+  await expect(remove).toBeVisible()
+  const box = await remove.boundingBox()
+  expect(box!.height).toBeGreaterThanOrEqual(44)
+  expect(box!.width).toBeGreaterThanOrEqual(44)
+  await nothingRunsOffTheSide(page, 'the visit screen at 320 px')
 })
 
 test('a narrow phone week keeps full event titles and standalone events editable', async ({ context, page }) => {
@@ -106,7 +113,9 @@ test('duration and displayed recurrence match submitted visits', async ({ contex
   await page.getByLabel('Title', { exact: true }).fill('Site work')
   await page.getByLabel('Date', { exact: true }).fill('2026-10-28')
   await page.getByLabel('Time', { exact: true }).fill('08:00')
-  await page.getByLabel('Duration in minutes').fill('90')
+  // A length no chip has is an exact end time under Other (forms-12).
+  await page.getByRole('group', { name: 'Length' }).getByRole('button', { name: 'Other', exact: true }).click()
+  await page.getByLabel('Ends', { exact: true }).fill('09:30')
   await page.getByRole('button', { name: 'Recurring series' }).click()
   await page.getByLabel('Total visits').fill('3')
   await expect(page.getByRole('region', { name: 'Recurring visit preview' }).getByRole('listitem')).toHaveCount(3)
@@ -137,11 +146,13 @@ test('deleting one visit of a recurring series deletes only that visit, and the 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/schedule?d=2026-10-31')
   await page.getByRole('tab', { name: 'Day', exact: true }).click()
-  const agenda = page.getByRole('list', { name: 'Daily agenda' })
-  await expect(agenda.getByRole('button', { name: 'Delete all 3 visits', exact: true })).toBeVisible()
-  await agenda.getByRole('button', { name: 'Delete event', exact: true }).click()
+  // The controls are on the visit's own screen (craft-phone-4).
+  await page.getByRole('list', { name: 'Daily agenda' }).getByRole('button', { name: /Weekly cure check/ }).click()
+  await expect(page).toHaveURL(/\/schedule\/series-a\/edit$/)
+  await expect(page.getByRole('button', { name: 'Delete all 3 visits', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Delete event', exact: true }).click()
   await page.waitForTimeout(600)
-  await agenda.getByRole('button', { name: 'Tap again to delete', exact: true }).click()
+  await page.getByRole('button', { name: 'Tap again to delete', exact: true }).click()
   await expect.poll(() => deletes.length).toBe(1)
   expect(deletes[0]).toContain('id=eq.series-a')
   expect(deletes[0]).not.toContain('recurring')
@@ -184,8 +195,10 @@ test('New event starts on the day picked, at a time still ahead, titled after th
   await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Plumbing Bellevue')
 })
 
-// OPS-17: a lead's estimate opens the lead, not Edit event.
-test("tapping a lead's estimate on the Schedule opens the lead", async ({ context, page }) => {
+// OPS-17: a lead's estimate opened Edit event with no way to the lead.
+// craft-phone-4: a row now opens the visit for those who plan, and the
+// visit links straight to the lead.
+test("a lead's estimate on the Schedule opens the visit, which links to the lead", async ({ context, page }) => {
   await signIn(context, { tables: { fh_schedule: [{
     id: 'le-visit', user_id: USER.id, org_id: 'org-1', contact_id: null, lead_id: 'l-lead1', quote_id: null,
     title: 'Estimate', description: 'Jeff Roy, 412 Burkitt Station Rd',
@@ -196,6 +209,8 @@ test("tapping a lead's estimate on the Schedule opens the lead", async ({ contex
   await page.goto('/schedule?d=2026-10-31')
   await page.getByRole('tab', { name: 'Day', exact: true }).click()
   await page.getByRole('list', { name: 'Daily agenda' }).getByRole('button', { name: /Estimate/ }).first().click()
+  await expect(page).toHaveURL(/\/schedule\/le-visit\/edit$/)
+  await page.getByRole('link', { name: /Open lead/ }).click()
   await expect(page).toHaveURL(/\/leads\/l-lead1$/)
 })
 
@@ -289,15 +304,16 @@ test('a failed timesheets read shows plain words and no empty line', async ({ co
 
 // A11Y-04: the status counts beside All, Live, Upcoming and Done read as
 // text (4.5 to 1), never dimmed with opacity, by day and at night.
+// craft-phone-3: the filter shows on a day with five visits or more, so
+// the day is seeded with five.
 for (const mode of ['day', 'night'] as const) {
   test(`the day's status counts are readable in ${mode} mode`, async ({ context, page, isMobile }) => {
     test.skip(!isMobile, 'Phone Day view')
-    // A day with a visit: a clear day shows its empty state alone, with no
-    // counts to read (craft-phone-m3).
-    await signIn(context, { mode, tables: { fh_schedule: [{
-      id: 'a04-visit', user_id: 'qa-user-1', org_id: 'org-1', contact_id: 'c-job1', lead_id: null, title: 'Pour slab',
-      start_at: '2026-10-31T14:00:00Z', end_at: '2026-10-31T15:00:00Z', status: 'scheduled', assigned_to: null, assigned_user_ids: []
-    }] } })
+    await signIn(context, { mode, tables: { fh_schedule: Array.from({ length: 5 }, (_, i) => ({
+      id: `count-${i}`, user_id: USER.id, org_id: 'org-1', contact_id: null, title: `Stop ${i + 1}`,
+      start_at: `2026-10-31T${14 + i}:00:00Z`, end_at: `2026-10-31T${14 + i}:30:00Z`,
+      status: 'scheduled', assigned_to: null, assigned_user_ids: []
+    })) } })
     await page.clock.setFixedTime(new Date('2026-10-31T13:00:00Z'))
     await page.goto('/schedule?d=2026-10-31')
     await page.getByRole('tab', { name: 'Day', exact: true }).click()

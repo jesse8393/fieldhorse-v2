@@ -134,150 +134,6 @@ select:focus-visible,
 
 .fh-font-serif { font-family: var(--font-serif); }
 
-/* ============================================================
-   DISPATCH CARD — ported from v3 design handoff (5/17).
-   Source: styles-refine.css lines 145-249, paired with
-   screens-schedule-estimate.jsx::ScheduleScreen. Replaces the old
-   fh-timeline row pattern on Schedule's Day view. Design's
-   --surface/--ink/--good tokens map to FieldHorse's v3-* equivalents.
-   ============================================================ */
-.dispatch-card {
-  margin: 0 0 10px;
-  background: var(--v3-surface);
-  border: 1px solid var(--v3-border);
-  border-radius: 10px;
-  overflow: hidden;
-  list-style: none;
-  transition: border-color 200ms ease, background 200ms ease;
-}
-.dispatch-card.is-live {
-  border-color: color-mix(in srgb, var(--v3-success) 35%, transparent);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--v3-success) 6%, transparent), var(--v3-surface));
-}
-.dispatch-card__top {
-  padding: 12px 16px 12px;
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-.dispatch-card__time {
-  flex-shrink: 0;
-  text-align: center;
-  min-width: 56px;
-  padding: 4px 0;
-}
-.dispatch-card__hr {
-  font-family: var(--font-display);
-  font-size: 24px;
-  line-height: 1;
-  letter-spacing: 0;
-  color: var(--v3-text);
-  font-variant-numeric: tabular-nums;
-}
-.dispatch-card__ap {
-  font-family: var(--font-body);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0;
-  color: var(--v3-text-muted);
-  margin-top: 3px;
-}
-.dispatch-card.is-live .dispatch-card__hr { color: var(--v3-success-text); }
-.dispatch-card__body { flex: 1; min-width: 0; }
-.dispatch-card__head-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 4px;
-}
-.dispatch-card__title {
-  font-family: var(--font-body);
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--v3-text);
-  letter-spacing: 0;
-  line-height: 1.3;
-}
-.dispatch-card__sub {
-  font-family: var(--font-body);
-  font-size: 12px;
-  color: var(--v3-text-muted);
-  margin-top: 2px;
-  line-height: 1.4;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.dispatch-card__addr {
-  font-family: var(--font-body);
-  font-size: 12px;
-  color: var(--v3-text-muted);
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 6px;
-}
-.dispatch-state-pill {
-  font-family: var(--font-display);
-  font-size: 12px;
-  letter-spacing: 0;
-  padding: 4px 8px;
-  border-radius: 10px;
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-}
-.dispatch-state-pill--live {
-  background: color-mix(in srgb, var(--v3-success) 20%, transparent);
-  color: var(--v3-success-text);
-  border: 1px solid color-mix(in srgb, var(--v3-success) 35%, transparent);
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.dispatch-state-pill--live::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 10px;
-  background: var(--v3-success-bright);
-  box-shadow: 0 0 6px var(--v3-success-bright);
-  animation: fhLivePulse 1.4s ease-in-out infinite;
-}
-@keyframes fhLivePulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
-.dispatch-state-pill--up {
-  background: var(--v3-surface-2);
-  color: var(--v3-text-muted);
-  border: 1px solid var(--v3-border);
-}
-.dispatch-state-pill--done {
-  background: var(--v3-primary-soft);
-  color: var(--v3-primary-text);
-  border: 1px solid color-mix(in srgb, var(--v3-primary) 28%, transparent);
-}
-.dispatch-state-pill--default {
-  background: var(--v3-surface-2);
-  color: var(--v3-text-muted);
-  border: 1px solid var(--v3-border);
-}
-.dispatch-card__tap {
-  appearance: none;
-  background: transparent;
-  border: 0;
-  width: 100%;
-  padding: 0;
-  text-align: left;
-  cursor: pointer;
-  color: inherit;
-  font: inherit;
-  -webkit-tap-highlight-color: transparent;
-}
-.dispatch-card__tap:focus-visible {
-  outline: 2px solid var(--v3-primary);
-  outline-offset: 2px;
-}
-
 /* SCHEDULE — slim day strip + state toggle (5/17 design alignment).
    Ports dispatch-strip + dispatch-day + dispatch-state from
    styles-refine.css. Replaces heavy day-card squares with slim
@@ -2546,13 +2402,13 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
 .fh-weatherbar--poor { border-left-color: var(--alert-red); }
 .fh-weatherbar--poor .fh-weatherbar__dot { background: var(--alert-red); color: var(--alert-red); }
 
+/* The day list. Its timeline line runs down the gap between the time
+   column (72 px, schedule-event.css) and the text, 12 px clear of both,
+   so it never crosses a letter (craft-phone-12). */
 .fh-timeline {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
   position: relative;
 }
 .fh-timeline::before {
@@ -2560,9 +2416,9 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   position: absolute;
   top: 12px;
   bottom: 12px;
-  left: 78px;
+  left: 84px;
   width: 1px;
-  background: var(--rule);
+  background: var(--fh-hairline);
 }
 
 /* Schedule Week view — v3-aligned grid + event card. Was using the
@@ -2668,50 +2524,49 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   color: var(--v3-text);
 }
 
+/* Month view on a phone (craft-phone-m2): the month sits straight under
+   the controls with no frame around it, so seven columns of 44 px or
+   more fit a 360 px screen and all six weeks end above the dock at
+   375 by 667. */
 .fh-month {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-md);
-  padding: var(--space-2);
-  background: var(--surface-1);
 }
 .fh-month__dow {
-  padding: 8px 0;
+  padding: 4px 0;
   text-align: center;
   font-family: var(--font-display);
   font-size: 12px;
+  line-height: 16px;
   letter-spacing: 0;
-  color: var(--ink-muted);
+  color: var(--fh-ink-3);
 }
 .fh-month__cell {
-  aspect-ratio: 1 / 1;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: space-between;
-  padding: 8px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 4px;
   background: var(--surface-2);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   color: var(--ink-strong);
   cursor: pointer;
   transition: border-color 140ms var(--ease), background 140ms var(--ease);
-  min-height: 52px;
 }
 .fh-month__cell:hover { border-color: var(--field-gold); background: color-mix(in srgb, var(--field-gold) 8%, var(--surface-2)); }
 .fh-month__cell.has-events {
   background: color-mix(in srgb, var(--field-gold) 10%, var(--surface-2));
   border-color: color-mix(in srgb, var(--field-gold) 25%, transparent);
 }
-/* Days from the previous/next month — rendered dimmed instead of as
-   blank slots, so the calendar grid always reads as a continuous flow
-   even when the month doesn't start on Sunday. */
-.fh-month__cell.is-out {
-  opacity: 0.32;
-}
-.fh-month__cell.is-out .fh-month__num { color: var(--ink-muted); }
+/* Days of the months either side stay in the grid, so it reads as one
+   run of days. They are quieter, never faded: the number keeps a
+   readable contrast. */
+.fh-month__cell.is-out:not(.has-events) { background: transparent; }
+.fh-month__cell.is-out .fh-month__num { color: var(--fh-ink-3); }
 /* Today gets a clear gold ring so the user can find "now" at a glance. */
 .fh-month__cell.is-today {
   border-color: var(--field-gold-bright);
@@ -2719,12 +2574,12 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
 }
 .fh-month__num {
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: 14px;
   line-height: 1;
 }
 .fh-month__count {
   font-size: 12px;
-  padding: 4px 8px;
+  padding: 4px 4px;
   background: var(--field-gold);
   color: var(--v3-on-primary);
   border-radius: 10px;
@@ -2755,14 +2610,6 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   .fh-week__evt span { font-size: 12px; }
   .fh-week__evt strong { font-size: 12px; }
 
-  /* Month view: same clip-to-viewport guarantee; cells stay readable
-     because the content already scales. */
-  .fh-month { grid-template-columns: repeat(7, minmax(0, 1fr)); padding: 4px; }
-  .fh-month__cell { padding: 4px; min-height: 44px; }
-  .fh-month__num { font-size: 14px; }
-  .fh-month__count { font-size: 12px; padding: 4px 4px; }
-  .fh-month__dow { font-size: 12px; padding: 4px 0; }
-  .fh-timeline::before { left: 72px; }
 }
 
 /* Fixed-viewport corner brackets for AppShell. Respect notch + home indicator. */
@@ -7000,12 +6847,3 @@ select[style*="outline"]:focus-visible,
   color: var(--v3-primary-text) !important;
 }
 
-/* Reduce Motion: stop the decorative loops. They sit at the end of the
-   file so they follow every rule that starts them. The logo upload
-   spinner keeps turning because it is the only sign the upload is
-   still running. */
-@media (prefers-reduced-motion: reduce) {
-  .dispatch-state-pill--live::before {
-    animation: none;
-  }
-}

@@ -30,6 +30,7 @@ import { OPEN_INVOICE_STATUSES } from './invoiceSettlement.ts'
 import { RECENT_DAYS, type RecentTouches } from './clientStatus.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import type { Database } from './database.types.ts'
+import { knownRangeRows, type RangeRead } from './scheduleRange.ts'
 
 export type Contact = Database['public']['Tables']['fh_contacts']['Row']
 export type Client = Database['public']['Tables']['fh_clients']['Row']
@@ -402,7 +403,8 @@ export function useInvalidateClients() {
 
 export type ScheduleEvent =
   Database['public']['Tables']['fh_schedule']['Row'] & {
-    fh_contacts: Pick<Contact, 'name' | 'stage'> | null
+    // The job's address is the where line of a visit row on a phone.
+    fh_contacts: Pick<Contact, 'name' | 'stage' | 'address'> | null
   }
 
 export const scheduleKey = (
@@ -437,7 +439,7 @@ async function fetchScheduleRange(
   orgId?: string | null
 ): Promise<ScheduleEvent[]> {
   const { data, error } = await inScheduleRange(
-    scoped(supabase.from('fh_schedule').select('*, fh_contacts(name, stage)'), userId, orgId),
+    scoped(supabase.from('fh_schedule').select('*, fh_contacts(name, stage, address)'), userId, orgId),
     startIso,
     endIso
   )
@@ -446,15 +448,44 @@ async function fetchScheduleRange(
   return (data ?? []) as ScheduleEvent[]
 }
 
+/**
+ * What earlier reads already hold for a range: the visits of the latest
+ * read of a wider range that covers it (the week or month around a day),
+ * cut down to the range. Undefined when no read covers it.
+ */
+export function knownScheduleRows(
+  client: QueryClient,
+  userId: string | undefined,
+  orgId: string | null | undefined,
+  startIso: string,
+  endIso: string
+): ScheduleEvent[] | undefined {
+  const reads: RangeRead<ScheduleEvent>[] = []
+  for (const query of client.getQueryCache().findAll({ queryKey: ['schedule', userId, orgId ?? null] })) {
+    const [, , , start, end] = query.queryKey
+    const rows = query.state.data
+    if (typeof start !== 'string' || typeof end !== 'string' || !Array.isArray(rows)) continue
+    reads.push({ start, end, rows: rows as ScheduleEvent[], readAt: query.state.dataUpdatedAt })
+  }
+  return knownRangeRows(reads, startIso, endIso)
+}
+
 export function useScheduleEvents(userId: string | undefined, startIso: string, endIso: string) {
   const orgId = useOrgScope(userId)
+  const client = useQueryClient()
+  // While a range's own read is out, show only what an earlier read
+  // already holds for that range, never the last range's rows: those
+  // belong to other days (a day once listed the day before's visits under
+  // its own date). With nothing known the caller shows its loading shape.
+  const known = useCallback(
+    () => knownScheduleRows(client, userId, orgId, startIso, endIso),
+    [client, userId, orgId, startIso, endIso]
+  )
   return useQuery({
     queryKey: scheduleKey(userId, orgId, startIso, endIso),
     queryFn: () => fetchScheduleRange(userId as string, startIso, endIso, orgId),
     enabled: !!userId && orgId !== undefined,
-    // Keep the prior range's events on screen while a view switch
-    // (day→week→month) refetches, matching the old setLoading guard.
-    placeholderData: keepPreviousData
+    placeholderData: known
   })
 }
 
@@ -463,7 +494,7 @@ async function fetchUpcoming(userId: string, orgId?: string | null): Promise<Sch
   const in7 = new Date(now)
   in7.setDate(in7.getDate() + 7)
   in7.setHours(0, 0, 0, 0)
-  const { data, error } = await scoped(supabase.from('fh_schedule').select('*, fh_contacts(name, stage)'), userId, orgId)
+  const { data, error } = await scoped(supabase.from('fh_schedule').select('*, fh_contacts(name, stage, address)'), userId, orgId)
     .gte('start_at', now.toISOString())
     .lt('start_at', in7.toISOString())
     .order('start_at', { ascending: true })
@@ -640,10 +671,11 @@ export function useInvalidateSchedule() {
 // scheduled" until its fetch lands). The booked list and the Jobs list
 // visits hold no visit ids, so they are refetched instead: the deleted
 // visit may have been its job's only one from today on, or the one its
-// chip read.
+// chip read. Entries under the schedule key that are not lists of visits
+// (a series count) are left as they are.
 export function dropScheduleEvent(client: QueryClient, evtId: string) {
-  const drop = (rows: ScheduleEvent[] | undefined) =>
-    rows?.filter((e) => e.id !== evtId)
+  const drop = <T,>(rows: T) =>
+    (Array.isArray(rows) ? rows.filter((e: { id?: string }) => e.id !== evtId) : rows) as T
   client.setQueriesData({ queryKey: ['schedule'] }, drop)
   client.setQueriesData({ queryKey: ['scheduleUpcoming'] }, drop)
   client.invalidateQueries({ queryKey: ['scheduleBooked'] })

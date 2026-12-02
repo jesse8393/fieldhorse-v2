@@ -27,12 +27,14 @@ type MonthGridProps = {
   loading: boolean
   /** No read of the month has worked and the last one failed: an error line with Try again, never an empty month. A failed refresh is not this: what the month read stays. */
   failed?: boolean
+  /** No signal and no read of the range saved on this device: a line that says so, with Try again, where a loading shape would never end (states-1). */
+  offline?: boolean
   onRetry?: () => void
   now: Date
   onOpenDay: (day: Date) => void
 }
 
-export default function MonthGrid({ cursor, events, loading, failed = false, onRetry, now, onOpenDay }: MonthGridProps) {
+export default function MonthGrid({ cursor, events, loading, failed = false, offline = false, onRetry, now, onOpenDay }: MonthGridProps) {
   const byDay = useMemo(() => {
     const map = new Map<string, BoardEvent[]>()
     // While the month loads the events are the range before's.
@@ -73,7 +75,22 @@ export default function MonthGrid({ cursor, events, loading, failed = false, onR
           <Skeleton shape="block" width="12%" height={64} />
         </div>
       )}
-      {!loading && failed && events.length === 0 && (
+      {!loading && offline && events.length === 0 && (
+        <div className="fhsch-month__alert" role="alert">
+          <span>No signal. This month is not saved on this device yet.</span>
+          <Button
+            variant="quiet"
+            size="mini"
+            onClick={() => {
+              keepFocusOnRetry(monthRef.current)
+              onRetry?.()
+            }}
+          >
+            Try again
+          </Button>
+        </div>
+      )}
+      {!loading && !offline && failed && events.length === 0 && (
         <div className="fhsch-month__alert">
           <DataErrorState
             compact

@@ -89,6 +89,8 @@ type Props = {
   loading: boolean
   /** No read of the board's range has worked and the last one failed: an error line with Try again stands where the empty hint would. */
   failed?: boolean
+  /** No signal and nothing saved for the board's range: it says so instead of loading forever (states-1). */
+  waitingForSignal?: boolean
   onRetry?: () => void
   /** Up next: null until its first read is in. */
   upcoming: EventRow[] | null
@@ -103,12 +105,15 @@ type Props = {
   setView: (v: any) => void
   /** The forecast the screen already fetched; null while it loads, left out when the screen did not fetch one. */
   weather?: any
-  onAddEvent: () => void
+  /** New event in the toolbar, for those who plan the schedule only (OPS-04). */
+  onAddEvent?: () => void
   /** New job in the toolbar: the one primary action on this screen. */
   onNewJob?: () => void
   /** A tray card's Schedule button: the Add event sheet with the job preset. */
   onScheduleJob?: (job: JobRow) => void
   onOpenEvent?: (event: EventRow) => void
+  /** A click on an empty hour of the week or day board: add a visit then (craft-wide-11). */
+  onAddAt?: (day: Date, hour: number) => void
 }
 
 const VIEWS: { key: BoardView; label: string }[] = [
@@ -160,9 +165,9 @@ function slotWords(id: unknown): string {
 
 export default function SnowScheduleBuild(props: Props) {
   const {
-    events: eventsIn, loading, failed = false, onRetry, cursor, setCursor,
+    events: eventsIn, loading, failed = false, waitingForSignal = false, onRetry, cursor, setCursor,
     upcoming, upcomingLoading = false, upcomingFailed = false, onRetryUpcoming,
-    view: viewIn, setView, weather, onAddEvent, onNewJob, onScheduleJob, onOpenEvent,
+    view: viewIn, setView, weather, onAddEvent, onNewJob, onScheduleJob, onOpenEvent, onAddAt,
   } = props
 
   const events = useMemo<EventRow[]>(() => eventsIn || [], [eventsIn])
@@ -448,7 +453,7 @@ export default function SnowScheduleBuild(props: Props) {
         </div>
         <div className="fhsch-toolbar__actions">
           {onNewJob && <Button variant="secondary" size="md" onClick={onNewJob}>New job</Button>}
-          <Button variant="primary" size="md" icon={Plus} onClick={onAddEvent}>New event</Button>
+          {onAddEvent && <Button variant="primary" size="md" icon={Plus} onClick={onAddEvent}>New event</Button>}
         </div>
       </header>
 
@@ -469,7 +474,7 @@ export default function SnowScheduleBuild(props: Props) {
         <div className={`fhsch-body${activeJob ? ' is-dragging' : ''}`}>
           <div className="fhsch-main">
             {view === 'month' ? (
-              <MonthGrid cursor={cursor} events={events} loading={loading} failed={failed} onRetry={onRetry} now={now} onOpenDay={openDay} />
+              <MonthGrid cursor={cursor} events={events} loading={loading} failed={failed} offline={waitingForSignal} onRetry={onRetry} now={now} onOpenDay={openDay} />
             ) : (
               <BoardGrid
                 days={days}
@@ -477,10 +482,12 @@ export default function SnowScheduleBuild(props: Props) {
                 events={inView}
                 loading={loading}
                 failed={failed}
+                offline={waitingForSignal}
                 onRetry={onRetry}
                 now={now}
                 onOpenEvent={onOpenEvent}
                 onOpenDay={openDay}
+                onAddAt={onAddAt}
               />
             )}
           </div>
