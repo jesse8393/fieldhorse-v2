@@ -727,3 +727,39 @@ test.describe('flows-sales-15: Quote this does not stop at a form that is alread
     expect(writesTo(w, 'fh_quotes', 'POST').length).toBe(0)
   })
 })
+
+/* ------------------------------------------------------------------ */
+/* Part 2: lines, the list and reuse.                                  */
+/* ------------------------------------------------------------------ */
+
+const addForm = (page: Page) => page.getByRole('form', { name: 'Add a line' })
+
+test.describe('forms-3: typing in a number that starts filled replaces it', () => {
+  test('Quantity 12 at Rate 850 reads 12, 850 and 10200', async ({ context, page }) => {
+    await world(context, { fh_quotes: [quote()], fh_clients: [client()], fh_quote_items: ITEMS })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    await page.getByRole('button', { name: 'Add a line', exact: true }).click()
+    const form = addForm(page)
+    await form.getByLabel('Description').fill('Cabinet allowance')
+    const qty = form.getByLabel('Quantity')
+    const rate = form.getByLabel('Rate')
+    await expect(qty).toHaveValue('1')
+    await expect(rate).toHaveValue('0')
+    // A tap lands the caret in the middle of the field, as a finger does.
+    await qty.click()
+    await page.keyboard.type('12')
+    await expect(qty).toHaveValue('12')
+    await rate.click()
+    await page.keyboard.type('850')
+    await expect(rate).toHaveValue('850')
+    await expect(form.getByLabel('Amount')).toHaveValue('10200')
+    // Tab in selects as well.
+    await form.getByLabel('Amount').focus()
+    await page.keyboard.press('Shift+Tab')
+    await expect(rate).toBeFocused()
+    await page.keyboard.type('900')
+    await expect(rate).toHaveValue('900')
+  })
+})
+

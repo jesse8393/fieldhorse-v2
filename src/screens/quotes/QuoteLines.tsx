@@ -29,6 +29,7 @@ import { hapticTap } from '../../lib/haptics.ts'
 import { createUuid } from '../../lib/uuid.ts'
 import { buildQuoteView, type QuoteTerms } from '../../lib/quoteView.ts'
 import { amountFollowsRate } from '../../lib/quoteMoney.ts'
+import { selectOnFocus } from './selectOnFocus.ts'
 import {
   applySuggestion,
   draftFromRow,
@@ -532,6 +533,7 @@ function LineEditor({ draftKind, row, defaultSection, suggestions, onSave, onClo
             step="any"
             value={draft.qty}
             error={errors.qty}
+            {...selectOnFocus}
             onChange={(e) => change('qty', e.target.value)}
           />
           <Field
@@ -552,6 +554,7 @@ function LineEditor({ draftKind, row, defaultSection, suggestions, onSave, onClo
             step="any"
             value={draft.rate}
             error={errors.rate}
+            {...selectOnFocus}
             onChange={(e) => change('rate', e.target.value)}
           />
           <Field
@@ -562,6 +565,7 @@ function LineEditor({ draftKind, row, defaultSection, suggestions, onSave, onClo
             step="any"
             value={draft.amount}
             error={errors.amount}
+            {...selectOnFocus}
             onChange={(e) => change('amount', e.target.value)}
           />
         </div>
