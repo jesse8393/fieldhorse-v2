@@ -14,6 +14,7 @@
 //   20261201093000_call_booking_and_bridge.sql      booked calls ring the owner, call outcomes, booking on approval
 //   20261201093900_outbox_calendar_kinds.sql        fh_outbox takes the kinds gcal_event and gcal_busy
 //   20261201094000_calendar_busy.sql                busy times from Google Calendar, calendar writes queued
+//   20261202090000_workflow_ctx_alert_fields.sql    the render context gains appointment, town, summary and lead_channel
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -29,11 +30,14 @@ const FIXES = 'supabase/migrations/20261201092000_office_line_fixes.sql'
 const CALLS = 'supabase/migrations/20261201093000_call_booking_and_bridge.sql'
 const KINDS = 'supabase/migrations/20261201093900_outbox_calendar_kinds.sql'
 const BUSY = 'supabase/migrations/20261201094000_calendar_busy.sql'
+const CTX = 'supabase/migrations/20261202090000_workflow_ctx_alert_fields.sql'
 // fh_automation_tick as production runs it since 20261201093000 was applied (md5(prosrc) production reported).
 const TICK_LIVE = 'aff146f6633d8a5f872dd9e3ccb453f5'
 const DEPLOYED = 'supabase/reference/deployed_migrations'
 // fh_client_ctx as production runs it since 20261201090000 was applied (md5(prosrc) production reported).
 const CLIENT_CTX_LIVE = '4a079a62393d38cf1b80ef6e7193181c'
+// fh_client_ctx as production runs it since 20261201091000 was applied (md5(prosrc) production reported on 2026-12-02).
+const CLIENT_CTX_LIVE_2 = '437181f296a061c3434cd7494c80b946'
 const JESSE = '+16294019356'
 
 // Helper bodies as production runs them: [file, function, md5(prosrc) reported by production on 2026-12-01].
@@ -401,10 +405,16 @@ async function makeDb() {
   const busy = await readOptional(BUSY)
   if (busy) await db.exec(busy)
   else console.log(`NOTE ${BUSY} not found; checking without it`)
-  return { db, migration, alerts, fixes, calls, kinds, busy }
+  const ctxFields = await readOptional(CTX)
+  if (ctxFields) {
+    // Starts from the client context production runs since 20261201091000 was applied.
+    assert.equal(md5(bodyOf(alerts, 'fh_client_ctx')), CLIENT_CTX_LIVE_2, 'fh_client_ctx in 20261201091000 is the body production runs')
+    await db.exec(ctxFields)
+  } else console.log(`NOTE ${CTX} not found; checking without it`)
+  return { db, migration, alerts, fixes, calls, kinds, busy, ctxFields }
 }
 
-const { db, migration, alerts, fixes, calls, kinds, busy } = await makeDb()
+const { db, migration, alerts, fixes, calls, kinds, busy, ctxFields } = await makeDb()
 const rows = async (sql, args = []) => (await db.query(sql, args)).rows
 const one = async (sql, args = []) => (await db.query(sql, args)).rows[0]
 const count = async (sql, args = []) => Number((await one(`select count(*)::int as n from (${sql}) x`, args)).n)
@@ -3474,6 +3484,73 @@ ${anchor}`)
     if (error) throw error
     assert.equal(result, null, 'an older sync that arrives late changes nothing')
     assert.deepEqual((await busyRows(PARKER, 'active')).map(r => isoOf(r.starts_at)), [t14])
+  })
+
+  // ------------------------------------------------------------------ Task 10: render context
+  // Runs first in this part: checks above apply 20261201090000 and 20261201091000 again, which put their own client context back.
+  await test('the render context migration names no removing statement, applies twice, and runs for the service role only', async () => {
+    assert.ok(ctxFields, `${CTX} exists`)
+    assert.ok(!/drop|delet|truncat/i.test(ctxFields), 'no removing word anywhere, not even in a comment')
+    await db.exec(ctxFields)
+    await db.exec(ctxFields)
+    const r = await submit({ name: 'Second Apply', phone: '615-555-0253' })
+    assert.equal((await ctx(r.client_id)).town, 'town not given')
+    for (const fn of ['fh_client_ctx(uuid, uuid, jsonb)', 'fh_town_from_address(text)', 'fh_address_part_is_state_or_zip(text)']) {
+      const p = await one(`select has_function_privilege('anon', 'public.${fn}', 'execute') as anon, has_function_privilege('authenticated', 'public.${fn}', 'execute') as authed,
+        has_function_privilege('service_role', 'public.${fn}', 'execute') as service`)
+      assert.deepEqual(p, { anon: false, authed: false, service: true }, fn)
+    }
+  })
+
+  await test('client context names the appointment the event points to, with its local time', async () => {
+    const type = await bookingType('phone_call', 'phone')
+    const client = await addClient({ phone: '+16155550801' })
+    const other = await addClient({ phone: '+16155550802' })
+    const appt = (await one(`insert into public.fh_appointments(org_id, booking_type_id, client_id, start_at, end_at, status, location, source)
+      values ($1, $2, $3, $4::timestamptz, $4::timestamptz + interval '15 minutes', 'booked', 'Phone call', 'agent') returning id`,
+    [PARKER, type, client, '2026-12-03T15:00:00Z'])).id
+    const ctxWith = async (c, event) => (await one('select public.fh_client_ctx($1, null, $2::jsonb) as c', [c, JSON.stringify(event)])).c
+    const c = await ctxWith(client, { appointment_id: appt })
+    assert.deepEqual([c.appointment.id, c.appointment.key, c.appointment.type, c.appointment.location_mode, c.appointment.status, c.appointment.location],
+      [appt, 'phone_call', 'Synthetic phone_call', 'phone', 'booked', 'Phone call'])
+    assert.equal(c.appointment.start_local, 'Thu Dec 03 at 09:00 AM', 'the start in Central time, written as the reminder sweep writes it')
+    assert.equal((await ctxWith(other, { appointment_id: appt })).appointment, null, "another client's appointment is not this one's")
+    assert.equal((await ctxWith(client, { appointment_id: 'not a uuid' })).appointment, null)
+    assert.equal((await ctx(client)).appointment, null, 'no event, no appointment')
+  })
+
+  await test('client context gives the owner alert fields: town, summary, lead_channel', async () => {
+    const ctxWith = async (c, event = {}) => (await one('select public.fh_client_ctx($1, null, $2::jsonb) as c', [c, JSON.stringify(event)])).c
+    const towns = [
+      ['418 Kingwood Dr, Murfreesboro, TN 37130', 'Murfreesboro'],
+      ['Smyrna', 'Smyrna'],
+      ['77 Main St\nLa Vergne, Tennessee', 'La Vergne'],
+      ['123 Main St', 'town not given'],
+      [null, 'town not given'],
+    ]
+    let n = 0
+    for (const [address, town] of towns) {
+      const client = (await one('insert into public.fh_clients(org_id, user_id, name, phone, address) values ($1, $2, $3, $4, $5) returning id',
+        [PARKER, OWNER, 'Town Check', `+1615555082${n++}`, address])).id
+      assert.equal((await ctx(client)).town, town, String(address))
+    }
+    const client = await addClient({ phone: '+16155550830' })
+    assert.equal((await ctxWith(client, { message: 'Need a fence   quote\n soon' })).summary, 'Need a fence quote soon.')
+    assert.equal((await ctxWith(client, { message: 'Can you build a deck?' })).summary, 'Can you build a deck?')
+    const long = (await ctxWith(client, { message: 'word '.repeat(60) })).summary
+    assert.ok(long.length <= 160 && long.endsWith('...') && !long.includes('wor...'), long)
+    assert.equal((await ctxWith(client)).summary, 'No message yet.')
+    await db.query("insert into public.fh_leads(org_id, user_id, client_id, title, source) values ($1, $2, $3, 'New lead', 'website')", [PARKER, OWNER, client])
+    assert.equal((await ctxWith(client)).summary, 'No message yet.', 'a placeholder title says nothing')
+    await db.query("update public.fh_leads set title = 'Deck repair' where client_id = $1", [client])
+    assert.equal((await ctxWith(client)).summary, 'Deck repair.')
+    await db.query("update public.fh_leads set notes = 'Back deck is rotting' where client_id = $1", [client])
+    assert.equal((await ctxWith(client)).summary, 'Back deck is rotting.', 'the notes come before the title')
+    const words = { website: 'the website', meta: 'a Meta ad', office_line: 'a text to the office line', voicemail: 'a voicemail',
+      jobber: 'Jobber', thumbtack: 'Thumbtack', other: 'another source' }
+    for (const [channel, said] of Object.entries(words)) assert.equal((await ctxWith(client, { lead_channel: channel })).lead_channel, said, channel)
+    assert.equal((await ctxWith(client)).lead_channel, null)
+    assert.equal((await ctx(client)).name, 'Synthetic Customer', 'everything else is as before')
   })
 
   if (failed.length) {
