@@ -17,14 +17,20 @@ import { createUuid } from '../../lib/uuid.ts'
 // that cannot take money, says why on the Amount field and moves there
 // (forms-8), where a grey button used to say nothing.
 //
+// Record stays on the first screen from both doors, on a phone and on a
+// desktop (review of forms-20 and flows-ops-13): one short line says who
+// paid, Method is one row of chips, the reference and the date share a
+// row, and Kind, which starts on what the invoice name says, is one line
+// with Change, which opens its chips in place.
+//
 // An amount over what is owed (one extra zero) is not saved on one tap
 // (flows-ops-m3): the line under Amount says by how much, in the warning
 // colour, and the button asks for a second tap, as a destructive action
 // does. After a save, the toast offers Undo, which takes the payment back
 // and reopens what it settled (paymentUndo.ts).
 
-import { useState } from 'react'
-import { Field } from '../../components/fh'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Button, Field } from '../../components/fh'
 import CreateShell, { moneyInput } from '../new/CreateShell.tsx'
 import { PAYMENT_KINDS, PAYMENT_METHODS, PaymentChoices } from '../../components/PaymentClassification.tsx'
 import { todayYmd } from '../../lib/dates.ts'
@@ -100,6 +106,11 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
   const [method, setMethod] = useState(rememberedMethod)
   const startKind = kindFromTitle(target?.name)
   const [kind, setKind] = useState(startKind)
+  // Kind is one line until Change opens its chips; then the chosen one takes focus.
+  const [kindOpen, setKindOpen] = useState(false)
+  const kindChip = useRef<HTMLButtonElement>(null)
+  const kindLabelId = useId()
+  useEffect(() => { if (kindOpen) kindChip.current?.focus() }, [kindOpen])
   const [reference, setReference] = useState('')
   const [paidOn, setPaidOn] = useState(() => todayYmd())
   const [saving, setSaving] = useState(false)
@@ -120,6 +131,10 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
   const owed = target?.owed ?? null
   const noun = target?.noun ?? 'job'
   const over = owed != null && numeric > 0 && toCents(numeric) > toCents(owed)
+
+  const kindLabel = PAYMENT_KINDS.find((k) => k.value === kind)?.label || 'Other'
+  // Kind still on what the invoice's name says (flows-ops-13).
+  const kindFromName = startKind !== 'other' && kind === startKind
 
   const nothingOwed = `Nothing is owed on this ${noun}.`
   const helper = blocked
@@ -223,11 +238,12 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
       backTo={backTo}
       onSave={save}
     >
+      {/* Who paid, and for what when there is no list below to say it. */}
       <p className="fhpay-lede">
-        {`Log what ${who || 'the customer'} paid on ${what}. This records the receipt; it does not charge a card.`}
+        {options.length > 1 ? `From ${who || 'the customer'}.` : `From ${who || 'the customer'}, for ${what}.`}
       </p>
       {options.length > 1 && (
-        <fieldset className="fhnew-choices" disabled={saving}>
+        <fieldset className="fhnew-choices fhpay-for" disabled={saving}>
           <legend className="fhnew-choices__label">Payment for</legend>
           <ul className="fhnew-jobs">
             {options.map((option) => {
@@ -256,33 +272,49 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
         error={amountError}
         onChange={(e) => { overTap.disarm(); setAmount(moneyInput(e.target.value)); setError(undefined); setAmountError(undefined) }}
       />
-      <PaymentChoices label="Method" options={PAYMENT_METHODS} value={method} onChange={setMethod} disabled={saving} />
-      {referenceShown && (
+      <PaymentChoices className="fhpay-fill" label="Method" options={PAYMENT_METHODS} value={method} onChange={setMethod} disabled={saving} />
+      <div className="fhpay-pair">
+        {referenceShown && (
+          <Field
+            label={method === 'check' ? 'Check number' : method === 'card' ? 'Last 4 or receipt' : 'Reference'}
+            value={reference}
+            disabled={saving}
+            placeholder="Optional"
+            autoComplete="off"
+            onChange={(e) => setReference(e.target.value)}
+          />
+        )}
         <Field
-          label={method === 'check' ? 'Check number' : method === 'card' ? 'Last 4 or receipt' : 'Reference'}
-          value={reference}
+          label="Paid on"
+          type="date"
+          value={paidOn}
           disabled={saving}
-          placeholder="Optional"
-          autoComplete="off"
-          onChange={(e) => setReference(e.target.value)}
+          helper={paidOn > todayYmd() ? 'This date is in the future.' : undefined}
+          onChange={(e) => setPaidOn(e.target.value)}
         />
+      </div>
+      {kindOpen ? (
+        <PaymentChoices
+          label="Kind"
+          options={PAYMENT_KINDS}
+          value={kind}
+          onChange={setKind}
+          disabled={saving}
+          firstRef={kindChip}
+          note={kindFromName ? 'Set from the invoice name.' : undefined}
+        />
+      ) : (
+        <div className="fhpay-kind" role="group" aria-labelledby={kindLabelId}>
+          <p className="fhpay-kind__text">
+            <span className="fhpay-kind__label" id={kindLabelId}>Kind</span>{' '}
+            <span className="fhpay-kind__value">{kindLabel}</span>
+            {kindFromName && <span className="fhpay-kind__why">, from the invoice name</span>}
+          </p>
+          <Button variant="secondary" size="md" disabled={saving} aria-label={`Change kind, now ${kindLabel}`} onClick={() => setKindOpen(true)}>
+            Change
+          </Button>
+        </div>
       )}
-      <PaymentChoices
-        label="Kind"
-        options={PAYMENT_KINDS}
-        value={kind}
-        onChange={setKind}
-        disabled={saving}
-        note={startKind !== 'other' && kind === startKind ? 'Set from the invoice name.' : undefined}
-      />
-      <Field
-        label="Paid on"
-        type="date"
-        value={paidOn}
-        disabled={saving}
-        helper={paidOn > todayYmd() ? 'This date is in the future.' : undefined}
-        onChange={(e) => setPaidOn(e.target.value)}
-      />
     </CreateShell>
   )
 }

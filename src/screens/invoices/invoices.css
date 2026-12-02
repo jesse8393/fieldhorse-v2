@@ -246,9 +246,12 @@ a.fhinv-hero__job:focus-visible {
 
 /* ---- The one payment form (PaymentForm.tsx, forms-20) ----
    The frame, fields and chips come from the create shell; this is the line
-   under the title and the note under a row of chips. */
+   under the title, the Payment for list, one row of Method chips, the
+   reference beside the date, Kind on one line, and the note under a row of
+   chips. Together they keep Record on the first screen at 390 by 844 and
+   1440 by 900 from both doors. */
 .fhpay-lede {
-  margin: 0 0 12px;
+  margin: 0 0 8px;
   font-family: var(--fh-font-body);
   font-size: 15px;
   line-height: 20px;
@@ -257,6 +260,67 @@ a.fhinv-hero__job:focus-visible {
 
 .fhpay-note {
   margin: 8px 0 0;
+}
+
+/* Payment for: no gap of its own under the list. */
+.fhpay-for {
+  margin-bottom: 8px;
+}
+
+.fhpay-for .fhnew-jobs {
+  margin-bottom: 0;
+}
+
+/* Method: the five chips share one row wherever they fit. */
+@media (min-width: 360px) {
+  .fhpay-fill .fhnew-choices__row {
+    flex-wrap: nowrap;
+  }
+
+  .fhpay-fill .fhnew-choice {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 44px;
+    padding-inline: 4px;
+  }
+}
+
+/* The check number (or reference) and the date, side by side. */
+.fhpay-pair {
+  display: flex;
+  gap: 12px;
+}
+
+.fhpay-pair > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* Kind on one line, with Change to open its chips. */
+.fhpay-kind {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0 0;
+}
+
+.fhpay-kind__text {
+  margin: 0;
+  min-width: 0;
+  font-family: var(--fh-font-body);
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--fh-ink-2);
+}
+
+.fhpay-kind__label {
+  font-weight: 500;
+}
+
+.fhpay-kind__value {
+  font-weight: 600;
+  color: var(--fh-ink);
 }
 
 /* More than is owed (flows-ops-m3): the line under Amount turns to the

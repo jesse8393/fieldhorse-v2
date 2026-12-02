@@ -21,8 +21,9 @@ test('payment entry creates a secure intent ID when native randomUUID is unavail
   await page.goto('/invoices/issued-finance/payment')
   await expect(page.getByRole('heading', { level: 1, name: 'Collect payment' })).toBeVisible()
   await page.getByLabel('Amount', { exact: true }).fill('50')
-  // Method and Kind are rows of chips (forms-20).
+  // Method and Kind are rows of chips (forms-20); Kind opens with Change.
   await page.getByRole('group', { name: 'Method' }).getByRole('button', { name: 'Cash', exact: true }).click()
+  await page.getByRole('button', { name: /^Change kind/ }).click()
   await page.getByRole('group', { name: 'Kind' }).getByRole('button', { name: 'Deposit', exact: true }).click()
   await expect(page.getByLabel('Check number', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Record $50.00', exact: true }).click()

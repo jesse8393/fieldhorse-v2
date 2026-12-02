@@ -866,7 +866,7 @@ test.describe('forms-20 and forms-8: one payment form with one set of rules', ()
       const amount = page.getByLabel('Amount', { exact: true })
       await expect(amount).not.toHaveValue('')
       const fields = await page.locator('form').first().evaluate((form) =>
-        Array.from(form.querySelectorAll('label.fhc-field__label, legend')).map((el) => (el.textContent || '').trim()))
+        Array.from(form.querySelectorAll('label.fhc-field__label, legend, .fhpay-kind__label')).map((el) => (el.textContent || '').trim()))
       seen.push({ fields: fields.filter((f) => ['Amount', 'Method', 'Check number', 'Kind', 'Paid on'].includes(f)), placeholder: await page.getByLabel('Check number').getAttribute('placeholder') })
 
       // Method is five chips, so Cash or Check is one tap.
@@ -883,7 +883,7 @@ test.describe('forms-20 and forms-8: one payment form with one set of rules', ()
       await expect(amount).toBeFocused()
       await expect(page.getByText('Enter an amount above zero.', { exact: true })).toBeVisible()
     }
-    expect(seen[0].fields, 'the same fields from both doors').toEqual(['Amount', 'Method', 'Check number', 'Kind', 'Paid on'])
+    expect(seen[0].fields, 'the same fields from both doors').toEqual(['Amount', 'Method', 'Check number', 'Paid on', 'Kind'])
     expect(seen[1]).toEqual(seen[0])
     expect(live.of('fh_payments', 'POST'), 'nothing was saved').toHaveLength(0)
   })
@@ -904,6 +904,48 @@ test.describe('forms-20 and forms-8: one payment form with one set of rules', ()
   })
 })
 
+// After review: the one payment form had grown (Kind chips on two rows, a
+// note under them, the Payment for list and a three line lede), and Record
+// had slid behind the phone's tab bar on the invoice door and below the
+// fold on the job door, at 390 by 844 and on a 1440 by 900 desktop. The
+// form is tightened so Record is on the first screen from both doors.
+test.describe('the payment form keeps Record on the first screen', () => {
+  const record = (page: Page) => page.locator('.fhnew-save .fhc-btn--primary')
+  // True when a tap at the middle of the button lands on the button.
+  const tappable = (page: Page) => record(page).evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+    return !!hit && el.contains(hit)
+  })
+
+  for (const path of ['/invoices/inv-kessler-1/payment', '/jobs/c-kessler/payment']) {
+    test(`at 390 by 844 Record is clear of the tab bar on ${path}`, async ({ context, page }, testInfo) => {
+      test.skip(!onPhone(testInfo.project.name), 'phone layout')
+      await signIn(context, { tables: payingTables() })
+      await phone(page)
+      await page.goto(path, { waitUntil: 'domcontentloaded' })
+      await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('9540', { timeout: 30_000 })
+      await expect(record(page)).toHaveText('Record $9,540.00')
+      const button = (await record(page).boundingBox())!
+      const dock = (await page.locator('.fhs-dock').boundingBox())!
+      expect(button.y + button.height, 'Record ends above the tab bar').toBeLessThanOrEqual(dock.y)
+      expect(await tappable(page), 'a tap on Record lands on Record').toBe(true)
+    })
+  }
+
+  test('at 1440 by 900 Record is in view on the job door', async ({ context, page }, testInfo) => {
+    test.skip(onPhone(testInfo.project.name), 'desktop layout')
+    await signIn(context, { tables: payingTables() })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.clock.setFixedTime(NOW)
+    await page.goto('/jobs/c-kessler/payment', { waitUntil: 'domcontentloaded' })
+    await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('9540', { timeout: 30_000 })
+    const button = (await record(page).boundingBox())!
+    expect(button.y + button.height, 'Record ends inside the window').toBeLessThanOrEqual(900)
+    expect(await tappable(page)).toBe(true)
+  })
+})
+
 // flows-ops-13: every payment started on Check and Other. A cash or card
 // payment cost two extra taps each time, and left alone every payment was
 // filed as Other, even on an invoice named Deposit or Final balance. The
@@ -911,6 +953,8 @@ test.describe('forms-20 and forms-8: one payment form with one set of rules', ()
 // the invoice's name.
 test.describe('flows-ops-13: the payment form remembers the method and follows the invoice', () => {
   const pressed = (page: Page, group: string) => page.getByRole('group', { name: group }).locator('button[aria-pressed="true"]')
+  // Kind is one line until Change opens its chips.
+  const kind = (page: Page) => page.locator('.fhpay-kind__value')
 
   test('Kind follows the invoice, and the method used last starts the next payment', async ({ context, page }, testInfo) => {
     test.skip(!onPhone(testInfo.project.name), 'phone layout')
@@ -920,11 +964,11 @@ test.describe('flows-ops-13: the payment form remembers the method and follows t
 
     // A deposit invoice starts on Deposit, a final balance on Final.
     await page.goto('/invoices/inv-tuttle-2/payment', { waitUntil: 'domcontentloaded' })
-    await expect(pressed(page, 'Kind')).toHaveText('Final', { timeout: 30_000 })
+    await expect(kind(page)).toHaveText('Final', { timeout: 30_000 })
     await expect(pressed(page, 'Method')).toHaveText('Check')
     await page.goto('/invoices/inv-kessler-1/payment', { waitUntil: 'domcontentloaded' })
-    await expect(pressed(page, 'Kind')).toHaveText('Deposit', { timeout: 30_000 })
-    await expect(page.getByRole('group', { name: 'Kind' })).toContainText('Set from the invoice name.')
+    await expect(kind(page)).toHaveText('Deposit', { timeout: 30_000 })
+    await expect(page.getByRole('group', { name: 'Kind' })).toContainText('Kind Deposit, from the invoice name')
 
     // Cash is one tap, and it is what the next payment starts on.
     await page.getByRole('group', { name: 'Method' }).getByRole('button', { name: 'Cash', exact: true }).click()
@@ -935,7 +979,7 @@ test.describe('flows-ops-13: the payment form remembers the method and follows t
 
     await page.goto('/invoices/inv-tuttle-2/payment', { waitUntil: 'domcontentloaded' })
     await expect(pressed(page, 'Method')).toHaveText('Cash', { timeout: 30_000 })
-    await expect(pressed(page, 'Kind')).toHaveText('Final')
+    await expect(kind(page)).toHaveText('Final')
     // From a job too: the method is the phone's, not the screen's.
     await page.goto('/jobs/c-oak/payment', { waitUntil: 'domcontentloaded' })
     await expect(pressed(page, 'Method')).toHaveText('Cash', { timeout: 30_000 })
@@ -946,8 +990,28 @@ test.describe('flows-ops-13: the payment form remembers the method and follows t
     await signIn(context, { tables: payingTables() })
     await phone(page)
     await page.goto('/invoices/inv-oak-1/payment', { waitUntil: 'domcontentloaded' })
-    await expect(pressed(page, 'Kind')).toHaveText('Other', { timeout: 30_000 })
-    await expect(page.getByRole('group', { name: 'Kind' })).not.toContainText('Set from')
+    await expect(kind(page)).toHaveText('Other', { timeout: 30_000 })
+    await expect(page.getByRole('group', { name: 'Kind' })).not.toContainText('from the invoice name')
+  })
+
+  test('Change opens the Kind chips in place, on the one chosen', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: payingTables() })
+    const live = await keepTables(context, payingTables())
+    await phone(page)
+    await page.goto('/invoices/inv-kessler-1/payment', { waitUntil: 'domcontentloaded' })
+    const change = page.getByRole('button', { name: 'Change kind, now Deposit' })
+    await expect(change).toBeVisible({ timeout: 30_000 })
+    expect((await change.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await change.click()
+    await expect(pressed(page, 'Kind')).toHaveText('Deposit')
+    await expect(pressed(page, 'Kind')).toBeFocused()
+    await expect(page.getByRole('group', { name: 'Kind' })).toContainText('Set from the invoice name.')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.getByRole('group', { name: 'Kind' }).getByRole('button', { name: 'Progress', exact: true }).click()
+    await page.getByRole('button', { name: 'Record $9,540.00', exact: true }).click()
+    await expect.poll(() => live.of('fh_payments', 'POST').length, { timeout: 30_000 }).toBe(1)
+    expect(live.of('fh_payments', 'POST')[0].body).toMatchObject({ kind: 'progress' })
   })
 })
 
@@ -970,7 +1034,7 @@ test.describe('flows-ops-m5: a job payment pays the invoice that is waiting', ()
     await expect(choice(page, /^Whole job balance \$31,800\.00$/)).toHaveAttribute('aria-pressed', 'false')
     await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('9540')
     await expect(page.getByText('$9,540.00 still owed on this invoice.', { exact: true })).toBeVisible()
-    await expect(page.getByRole('group', { name: 'Kind' }).locator('button[aria-pressed="true"]')).toHaveText('Deposit')
+    await expect(page.locator('.fhpay-kind__value')).toHaveText('Deposit')
 
     await page.getByRole('button', { name: 'Record $9,540.00', exact: true }).click()
     await expect.poll(() => live.of('fh_payments', 'POST').length, { timeout: 30_000 }).toBe(1)
