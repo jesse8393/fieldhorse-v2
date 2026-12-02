@@ -328,3 +328,24 @@ test.describe('job section forms have labels', () => {
     expect(await visibleLabel(box)).toBe('Log a note or call')
   })
 })
+
+// nav-copy-m1: a link to a job that is gone opened a screen that said only
+// "Contact not found." under an arrow, with no heading.
+test.describe('a job that is not here any more', () => {
+  for (const [name, viewport] of [['phone', PHONE], ['desktop', DESKTOP]] as const) {
+    test(`says so in plain words with a way to Jobs (${name})`, async ({ context, page }) => {
+      await page.setViewportSize(viewport)
+      await signIn(context)
+      await page.goto('/jobs/c-gone', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      await expect(page.getByRole('heading', { level: 1, name: 'This job is not here any more' })).toBeVisible({ timeout: 30_000 })
+      await expect(page.getByText('It may have been deleted.', { exact: false })).toBeVisible()
+      const main = page.locator('#fh-main')
+      await expect(main).not.toContainText('Contact')
+      await expect(main).not.toContainText('←')
+      // No retry: a record that does not exist will not come back by trying again.
+      await expect(main.getByRole('button', { name: /Try again|Retry/ })).toHaveCount(0)
+      await main.getByRole('link', { name: 'Open Jobs' }).click()
+      await expect.poll(() => new URL(page.url()).pathname).toBe('/jobs')
+    })
+  }
+})

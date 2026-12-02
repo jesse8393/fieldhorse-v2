@@ -49,6 +49,8 @@ import JobHeaderPhone, { JobSectionTabs } from './phone/JobHeaderPhone.tsx'
 import JobActionCapsule from './phone/JobActionCapsule.tsx'
 import { useJobPhotos } from './phone/SpineList.tsx'
 import { plainError } from '../../lib/serviceErrors.ts'
+import { ChevronLeft } from 'lucide-react'
+import { Button, IconButton } from '../../components/fh'
 
 // Tab fallback for Suspense, replaces fallback={null}, which made tab
 // taps look broken (active state animates, then blank space for the
@@ -493,28 +495,27 @@ export default function ContactDetail() {
   // session) is not proof the job is gone, so it gets a retry instead of
   // "not found".
   if (!contact || lookForMoved) {
+    // The same plain words as the app's other missing records (nav-copy-m1),
+    // with Back and one way to the list the record belongs to.
+    const listName = routeHome === '/quotes' ? 'Quotes' : routeHome === '/leads' ? 'Leads' : 'Jobs'
+    const recordNoun = routeHome === '/quotes' ? 'quote' : routeHome === '/leads' ? 'lead' : 'job'
     const notFound = (
-      <div style={{ padding: '32px 24px', minHeight: '100%', background: 'var(--v3-bg)', textAlign: 'center' }}>
-        <button
-          type="button"
-          onClick={() => navigate(routeHome)}
-          style={{
-            background: 'none', border: 'none', color: 'var(--v3-primary-text)',
-            fontWeight: 700, fontSize: 14, cursor: 'pointer', padding: '8px 12px'
-          }}
-        >
-          ← Back to {routeHome === '/quotes' ? 'quotes' : routeHome === '/leads' ? 'leads' : 'jobs'}
-        </button>
+      <div className="fhj-gone">
+        <header className="fhj-gone__head">
+          <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
+        </header>
         {isError ? (
-          <div style={{ marginTop: 16, textAlign: 'left' }}>
-            <DataErrorState
-              title="Couldn't load this job"
-              message="Check your connection and try again. Nothing was changed."
-              onRetry={() => { void fetchAll() }}
-            />
-          </div>
+          <DataErrorState
+            title={`Couldn't load this ${recordNoun}`}
+            message="Check your connection and try again. Nothing was changed."
+            onRetry={() => { void fetchAll() }}
+          />
         ) : (
-          <p style={{ color: 'var(--v3-text-muted)', marginTop: 16 }}>Contact not found.</p>
+          <>
+            <h1 className="fhj-gone__title">This {recordNoun} is not here any more</h1>
+            <p className="fhj-gone__body">It may have been deleted. The {listName} list has the rest.</p>
+            <Button variant="secondary" to={routeHome}>Open {listName}</Button>
+          </>
         )}
       </div>
     )

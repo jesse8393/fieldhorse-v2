@@ -606,3 +606,9 @@ button.fhj-moneyline__cell:focus-visible { outline: 2px solid var(--fh-focus); o
 @container job-materials (min-width: 780px) {
   .fh-material-composer > .fh-material-composer__wide { grid-column: auto; }
 }
+
+/* A job (or old lead or quote) that is not here any more (nav-copy-m1). */
+.fhj-gone { min-height: 100%; padding: 12px 20px 32px; background: var(--v3-bg); }
+.fhj-gone__head { margin-left: -12px; }
+.fhj-gone__title { margin: 16px 0 8px; font: 650 24px/1.25 var(--fh-font-body); color: var(--fh-ink); overflow-wrap: anywhere; }
+.fhj-gone__body { margin: 0 0 20px; font-size: 16px; line-height: 1.5; color: var(--fh-ink-2); }
