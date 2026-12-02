@@ -1,8 +1,9 @@
-import { forwardRef, useId } from 'react'
-import type { InputHTMLAttributes, ReactNode, Ref, TextareaHTMLAttributes } from 'react'
+import { forwardRef, useId, useRef } from 'react'
+import type { FocusEvent, InputHTMLAttributes, MouseEvent, ReactNode, Ref, TextareaHTMLAttributes } from 'react'
 import { CircleAlert } from 'lucide-react'
 import Icon from './Icon.tsx'
 import { cx } from './cx.ts'
+import { holdsNumber, selectAll } from './fieldInput.ts'
 
 // Text field (spec section 7): label above, a 16 px input outlined in
 // --fh-edge-strong (3.6 to 1 on paper) with radius 12, helper below.
@@ -11,6 +12,11 @@ import { cx } from './cx.ts'
 // is wrong and how to fix it ("Enter an amount, such as 1240.00").
 //
 // Inputs stay 16 px so iOS never zooms on focus.
+//
+// A field that holds a number (type number, or inputMode decimal or
+// numeric) selects what it holds when it takes focus, so a deposit typed
+// over a prefilled balance replaces it instead of being added to the end
+// (forms-m1).
 
 export type FieldOwnProps = {
   label: ReactNode
@@ -38,6 +44,35 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
   const message = hasError ? error : helper
   const describedBy = cx(control['aria-describedby'], message != null && message !== false ? messageId : undefined) || undefined
 
+  // Selecting on focus is undone by the click that gave the focus, as the
+  // button comes up and drops the caret where it was pressed. That one
+  // button release is skipped; a later click places the caret as usual.
+  const pressed = useRef(false)
+  const input = control as InputHTMLAttributes<HTMLInputElement>
+  const selects = !multiline && holdsNumber(input.type, input.inputMode)
+  const numberEvents = selects ? {
+    onMouseDown(e: MouseEvent<HTMLInputElement>) {
+      pressed.current = document.activeElement !== e.currentTarget
+      input.onMouseDown?.(e)
+    },
+    onMouseUp(e: MouseEvent<HTMLInputElement>) {
+      if (pressed.current) e.preventDefault()
+      pressed.current = false
+      input.onMouseUp?.(e)
+    },
+    onFocus(e: FocusEvent<HTMLInputElement>) {
+      const el = e.currentTarget
+      if (el.value !== '' && !el.readOnly) {
+        selectAll(el)
+        // A phone places the caret after the focus lands; select again
+        // once it has, unless typing has already begun.
+        const held = el.value
+        requestAnimationFrame(() => { if (document.activeElement === el && el.value === held) selectAll(el) })
+      }
+      input.onFocus?.(e)
+    }
+  } : null
+
   const shared = {
     id: controlId,
     className: 'fhc-field__control',
@@ -62,7 +97,8 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
         <input
           ref={ref as Ref<HTMLInputElement>}
           type="text"
-          {...(control as InputHTMLAttributes<HTMLInputElement>)}
+          {...input}
+          {...numberEvents}
           {...shared}
         />
       )}

@@ -279,6 +279,7 @@ function EventForm({ event }: { event: EventRow | null }) {
     const startMs = localDateTimeMs(date, time)
     if (startMs == null) next.when = 'Pick a date and a time.'
     if (!Number.isFinite(Number(duration)) || Number(duration) <= 0) next.duration = 'Enter a duration above zero.'
+    else if (Number(duration) > 1440) next.duration = `A visit can be up to 1440 minutes, a full day.${editing ? '' : ' For more days, use Repeat.'}`
     if (!next.when && !next.duration && visitPreview.length === 0) next.recurrence = 'Use whole days and 2 to 52 visits.'
     if (repeat === 'series' && Number(occurrences) < 2) next.recurrence = 'Choose at least two visits.'
     setErrors(next)

@@ -641,3 +641,70 @@ test.describe('the mouse wheel over a number field', () => {
     expect(await length.inputValue()).toBe(before)
   })
 })
+
+// forms-m1: a number already in a field was not selected when the field
+// took focus, so typing added to it. A deposit of 5000 typed into a payment
+// prefilled with the 33100 balance read 331005000, and a four hour visit
+// typed over the 60 minute default read 60240 and saved six weeks long.
+test.describe('typing over a number that is already there', () => {
+  async function typeOver(page: Page, field: ReturnType<Page['locator']>, typed: string, isMobile: boolean) {
+    await expect(field).not.toHaveValue('')
+    if (isMobile) await field.tap()
+    else await field.click()
+    await page.keyboard.type(typed)
+  }
+
+  test('a deposit typed into Log payment replaces the balance', async ({ context, page, isMobile }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, '/jobs/c-job1/payment', 'Log payment')
+    const amount = page.getByLabel('Amount', { exact: true })
+    await typeOver(page, amount, '5000', isMobile)
+    await expect(amount).toHaveValue('5000')
+    await expect(page.getByRole('button', { name: 'Record $5,000.00' })).toBeVisible()
+    // A second press in the field that already has focus places the caret.
+    if (isMobile) await amount.tap()
+    else await amount.click()
+    await page.waitForTimeout(100)
+    expect(await amount.evaluate((el: HTMLInputElement) => el.selectionEnd! - el.selectionStart!)).toBe(0)
+  })
+
+  test('a part payment typed into an invoice payment replaces what is owed', async ({ context, page, isMobile }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/invoices/inv1/payment', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const amount = page.locator('#fhinv-pay-amount')
+    await expect(amount).toBeVisible({ timeout: 30_000 })
+    await typeOver(page, amount, '2000', isMobile)
+    await expect(amount).toHaveValue('2000')
+    await expect(page.getByRole('button', { name: 'Record $2,000.00' })).toBeVisible()
+  })
+
+  test('a visit length typed over the default replaces it', async ({ context, page, isMobile }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, '/schedule/new', 'Add event')
+    const length = page.getByLabel('Duration in minutes')
+    await typeOver(page, length, '240', isMobile)
+    await expect(length).toHaveValue('240')
+  })
+
+  test('a visit longer than a day is questioned before it saves', async ({ context, page }) => {
+    await signIn(context)
+    const sent = writes(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, '/schedule/new', 'Add event')
+    await page.getByLabel('Title', { exact: true }).fill('Pour footings')
+    const length = page.getByLabel('Duration in minutes')
+    await length.fill('60240')
+    await page.locator('form.fhnew button[type=submit]').click()
+    await expect(length).toHaveAttribute('aria-invalid', 'true')
+    await expect(page.locator('.fhc-field', { has: length }).locator('.fhc-field__error')).toHaveText('A visit can be up to 1440 minutes, a full day. For more days, use Repeat.')
+    await page.waitForTimeout(500)
+    expect(sent).toEqual([])
+    // A full day is still fine.
+    await length.fill('1440')
+    await page.locator('form.fhnew button[type=submit]').click()
+    await expect.poll(() => sent).toContain('POST fh_schedule')
+  })
+})
