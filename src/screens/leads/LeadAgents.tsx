@@ -4,21 +4,23 @@
 //                 one tap says how it went: Book a visit (the agent texts
 //                 visit times), Quote, no visit (opens a new quote and the
 //                 owner takes the lead), or Not a fit (the agent writes a
-//                 polite note for approval). It shows only for a phone call
-//                 whose start time has passed and that has no outcome yet,
-//                 and "Not now" hides it on this device.
+//                 polite note for approval). For a client the owner took
+//                 over, Book a visit drafts the times for his OK instead.
+//                 It shows only once the latest held phone call has started
+//                 and while it has no outcome. "Not now" hides it on this
+//                 device, and "Show call outcome" brings it back.
 //   TakeOver      "Take over": the agents stop texting this client for good
 //                 (fh_owner_takeover). A second tap confirms. Once taken, the
 //                 row says the owner has it.
 //
-// LeadDetail renders both only for owners, admins and managers, and only
-// while the company's messaging engine is on, so every other company sees
-// the lead screen exactly as before.
+// LeadDetail renders both only for owners, admins and managers of a company
+// whose engine is on and that has an owner alert phone (agentsOn), so every
+// other company sees the lead screen exactly as before.
 
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CircleCheck, Hand, PhoneCall, UserCheck, X } from 'lucide-react'
+import { CircleCheck, PhoneCall, UserCheck, X } from 'lucide-react'
 import { Button, Icon, IconButton } from '../../components/fh'
 import { useNow } from '../../lib/useNow.ts'
 import { useSecondTap } from '../../lib/secondTap.ts'
@@ -26,12 +28,14 @@ import { hapticSuccess, hapticTap } from '../../lib/haptics.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
 import {
   CALL_OUTCOMES,
+  callName,
   callNeedingOutcome,
   callOutcomeNote,
   companyTimeLabel,
   failureLine,
   loadClientCalls,
   loadOwnerHandling,
+  outcomeHint,
   setCallOutcome,
   takeOver,
   waitingKeys,
@@ -48,8 +52,18 @@ function hide(appointmentId: string) {
   try { localStorage.setItem(HIDDEN_PREFIX + appointmentId, '1') } catch { /* private mode: hidden for now only */ }
 }
 
-function firstName(name: string): string {
-  return name.trim().split(/\s+/)[0] || name
+function unhide(appointmentId: string) {
+  try { localStorage.removeItem(HIDDEN_PREFIX + appointmentId) } catch { /* private mode */ }
+}
+
+/** Whether the owner took this client over (owner_handling). Shared by both panels. */
+function useHandling(orgId: string, clientId: string) {
+  return useQuery({
+    queryKey: waitingKeys.handling(orgId, clientId),
+    queryFn: () => loadOwnerHandling(orgId, clientId),
+    refetchOnMount: 'always',
+    staleTime: 30_000
+  })
 }
 
 type Props = {
@@ -71,9 +85,11 @@ export function CallOutcome({ orgId, clientId, name, onLeadChanged }: Props) {
     refetchOnMount: 'always',
     staleTime: 30_000
   })
+  const handling = useHandling(orgId, clientId).data === true
   const [busy, setBusy] = useState<CallOutcome | null>(null)
   const [done, setDone] = useState<{ title: string; body: string } | null>(null)
-  const [hiddenNow, setHiddenNow] = useState<string[]>([])
+  // Calls hidden or shown again on this screen; storage keeps "Not now" between visits.
+  const [hiddenNow, setHiddenNow] = useState<Record<string, boolean>>({})
 
   const due = callNeedingOutcome(calls.data ?? [], now.getTime())
 
@@ -91,7 +107,7 @@ export function CallOutcome({ orgId, clientId, name, onLeadChanged }: Props) {
         navigate(result.quotePath)
         return
       }
-      setDone(callOutcomeNote(outcome, result))
+      setDone(callOutcomeNote(outcome, result, { handling }))
     } catch (e) {
       toastError(failureLine(e, 'Could not save how the call went. Try again.'))
     } finally {
@@ -112,7 +128,19 @@ export function CallOutcome({ orgId, clientId, name, onLeadChanged }: Props) {
     )
   }
 
-  if (!due || hiddenNow.includes(due.id) || isHidden(due.id)) return null
+  if (!due) return null
+  if (hiddenNow[due.id] ?? isHidden(due.id)) {
+    return (
+      <button
+        type="button"
+        className="fhla-show"
+        onClick={() => { hapticTap(); unhide(due.id); setHiddenNow((h) => ({ ...h, [due.id]: false })) }}
+      >
+        <Icon icon={PhoneCall} size={18} />
+        <span>Show call outcome</span>
+      </button>
+    )
+  }
   const when = companyTimeLabel(due.start_at)
   return (
     <section className="fhla-card fhla-outcome" aria-labelledby="fhla-outcome-title">
@@ -120,7 +148,7 @@ export function CallOutcome({ orgId, clientId, name, onLeadChanged }: Props) {
         <span className="fhla-card__icon" aria-hidden="true"><Icon icon={PhoneCall} size={22} /></span>
         <div className="fhla-card__text">
           <h2 className="fhla-card__title" id="fhla-outcome-title">How did the call go?</h2>
-          <p className="fhla-card__sub">Your call with {firstName(name)}{when ? `, ${when}` : ''}</p>
+          <p className="fhla-card__sub">Your call with {callName(name)}{when ? `, ${when}` : ''}</p>
         </div>
       </div>
       <div className="fhla-choices">
@@ -134,7 +162,7 @@ export function CallOutcome({ orgId, clientId, name, onLeadChanged }: Props) {
             onClick={() => { void choose(o.key) }}
           >
             <span className="fhla-choice__label">{busy === o.key ? 'Saving' : o.label}</span>
-            <span className="fhla-choice__hint">{o.hint}</span>
+            <span className="fhla-choice__hint">{outcomeHint(o.key, handling)}</span>
           </button>
         ))}
       </div>
@@ -142,7 +170,7 @@ export function CallOutcome({ orgId, clientId, name, onLeadChanged }: Props) {
         type="button"
         className="fhla-later"
         disabled={busy !== null}
-        onClick={() => { hapticTap(); hide(due.id); setHiddenNow((h) => [...h, due.id]) }}
+        onClick={() => { hapticTap(); hide(due.id); setHiddenNow((h) => ({ ...h, [due.id]: true })) }}
       >
         Not now
       </button>
@@ -152,15 +180,10 @@ export function CallOutcome({ orgId, clientId, name, onLeadChanged }: Props) {
 
 export function TakeOver({ orgId, clientId, name }: Props) {
   const queryClient = useQueryClient()
-  const handling = useQuery({
-    queryKey: waitingKeys.handling(orgId, clientId),
-    queryFn: () => loadOwnerHandling(orgId, clientId),
-    refetchOnMount: 'always',
-    staleTime: 30_000
-  })
+  const handling = useHandling(orgId, clientId)
   const take = useSecondTap()
   const [busy, setBusy] = useState(false)
-  const who = firstName(name)
+  const who = callName(name)
 
   async function run() {
     setBusy(true)
@@ -181,7 +204,7 @@ export function TakeOver({ orgId, clientId, name }: Props) {
   if (handling.data === true) {
     return (
       <div className="fhla-row is-yours">
-        <Icon icon={UserCheck} size={18} className="fhla-row__icon" />
+        <Icon icon={CircleCheck} size={18} className="fhla-row__icon" />
         <p className="fhla-row__text">
           <span className="fhla-row__title">You have this one</span>
           <span className="fhla-row__sub">Agents will not text {who}.</span>
@@ -191,7 +214,7 @@ export function TakeOver({ orgId, clientId, name }: Props) {
   }
   return (
     <div className="fhla-row">
-      <Icon icon={Hand} size={18} className="fhla-row__icon" />
+      <Icon icon={UserCheck} size={18} className="fhla-row__icon" />
       <p className="fhla-row__text">
         <span className="fhla-row__title">Take over this lead</span>
         <span className="fhla-row__sub">{take.armed ? `Tap again and agents stop texting ${who} for good.` : `Agents stop texting ${who}. You take it from here.`}</span>

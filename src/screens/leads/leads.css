@@ -466,3 +466,32 @@
   line-height: 18px;
   color: var(--fh-ink-2);
 }
+
+/* "Not now" can be undone: a small link brings How did the call go? back. */
+.fhla-show {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--fh-ink-2);
+  cursor: pointer;
+}
+
+.fhla-show:hover {
+  background: var(--fh-wash);
+  color: var(--fh-ink);
+}
+
+.fhla-show:focus-visible {
+  outline: 2px solid var(--fh-focus);
+  outline-offset: 2px;
+}

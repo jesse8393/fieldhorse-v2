@@ -13,10 +13,11 @@
 // id, the screen renders `fallback`, the old detail screen, which follows
 // origin_contact_id to the new lead itself (MovedRecordRedirect).
 //
-// Parker leads phase 1, Task 9: once the company's messaging engine is on,
+// Parker leads phase 1, Task 9: for a company whose messaging engine is on
+// and that has an owner alert phone (agentsOn: Parker, from Task 10),
 // owners, admins and managers also get How did the call go? after a booked
-// phone call, and Take over (LeadAgents.tsx). Every other company, and every
-// other role, sees the screen as before.
+// phone call, and Take over (LeadAgents.tsx). Every other company, and
+// every other role, sees the screen as before.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -44,7 +45,7 @@ import { hapticTap } from '../../lib/haptics.ts'
 import { toastError } from '../../lib/toast.ts'
 import './leads.css'
 import { plainError } from '../../lib/serviceErrors.ts'
-import { useEngineEnabled } from '../../lib/inbox.ts'
+import { useAgentsOn } from '../../lib/waiting.ts'
 import { useOrgScope } from '../../lib/orgScope.ts'
 import { canSeeFinancials } from '../../lib/permissions.ts'
 import { CallOutcome, TakeOver } from './LeadAgents.tsx'
@@ -117,7 +118,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   const leadQuery = useLead(id, user?.id)
   const lead = leadQuery.data ?? null
   const { role } = useMembership()
-  const engineEnabled = useEngineEnabled()
+  const agentsOn = useAgentsOn()
   const orgScope = useOrgScope(user?.id)
 
   const leadId = lead?.id
@@ -340,9 +341,9 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
 
   const lost = lead.status === 'lost'
   const quoted = lead.status === 'quoted'
-  // The agent buttons: the engine on, a role that may act, a company and a client to act on.
+  // The agent buttons: agents on for the company, a role that may act, a company and a client to act on.
   const agentOrg = lead.org_id ?? (typeof orgScope === 'string' ? orgScope : null)
-  const agents = engineEnabled === true && canSeeFinancials(role) && agentOrg && lead.client_id
+  const agents = agentsOn === true && canSeeFinancials(role) && agentOrg && lead.client_id
     ? { orgId: agentOrg, clientId: lead.client_id, name: client?.name?.trim() || leadName(lead) }
     : null
   const statusChip = lost
