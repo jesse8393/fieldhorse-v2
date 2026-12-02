@@ -1261,6 +1261,28 @@ test.describe('required fields', () => {
     })
   }
 
+  // Review of forms-16: the job's selection and daily log forms still said
+  // (optional) on most fields and marked none as needed.
+  test('the job\'s selection and daily log forms mark what they need and nothing else', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    /** Labels and placeholders that say optional, anywhere in the open form. */
+    const optional = () => page.evaluate(() => Array.from(document.querySelectorAll('label, input, textarea'))
+      .map((el) => el instanceof HTMLLabelElement ? el.textContent ?? '' : (el as HTMLInputElement).placeholder)
+      .filter((text) => /optional/i.test(text)))
+
+    await page.goto('/jobs/c-job1?tab=selections', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('button', { name: '+ New selection', exact: true }).click({ timeout: 30_000 })
+    await expect(page.getByLabel('Selection title', { exact: true })).toHaveAttribute('aria-required', 'true')
+    expect(await optional()).toEqual([])
+
+    await page.goto('/jobs/c-job1?tab=logs', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('button', { name: '+ New log', exact: true }).click({ timeout: 30_000 })
+    await expect(page.getByLabel('Site summary', { exact: true })).toHaveAttribute('aria-required', 'true')
+    await expect(page.getByLabel('Hours worked', { exact: true })).toBeVisible()
+    expect(await optional()).toEqual([])
+  })
+
   for (const mode of ['day', 'night'] as const) {
     test(`the Required mark is readable, ${mode}`, async ({ context, page }) => {
       await signIn(context, { mode })

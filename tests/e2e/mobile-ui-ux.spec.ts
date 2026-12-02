@@ -176,7 +176,7 @@ test('expanded job forms keep labels, controls and cancellation within phone rea
   await page.goto('/jobs/c-job1?tab=logs')
   await page.getByRole('button', { name: '+ New log', exact: true }).click()
   await page.getByLabel('Site summary', { exact: true }).fill('Site access prepared for tomorrow.')
-  await page.getByLabel('Hours worked (optional)', { exact: true }).fill('7.5')
+  await page.getByLabel('Hours worked', { exact: true }).fill('7.5')
   await expect(page.getByLabel('Site summary', { exact: true })).toHaveValue('Site access prepared for tomorrow.')
   await nothingRunsOffTheSide(page)
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
