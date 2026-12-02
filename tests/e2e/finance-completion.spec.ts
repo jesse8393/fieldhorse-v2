@@ -73,7 +73,14 @@ test('the customer review reads only this customer\'s billing', async ({ page })
     const table = url.pathname.split('/rest/v1/')[1]
     if (!['fh_invoices', 'fh_payments', 'fh_change_orders'].includes(table)) return
     const scopedToRecords = ['client_id', 'contact_id', 'invoice_id', 'id'].some(key => url.searchParams.has(key))
-    if (!scopedToRecords) companyWide.push(`${table}${url.search}`)
+    // A read through this customer's jobs or invoices counts as theirs when
+    // the job or invoice is an inner join filtered by the customer, so a row
+    // on anyone else's work never comes back. The mock ignores embedded
+    // filters, so this checks the shape of the query.
+    const select = url.searchParams.get('select') || ''
+    const throughTheirRecords = ['fh_contacts', 'fh_invoices'].some(joined =>
+      url.searchParams.has(`${joined}.client_id`) && new RegExp(`\\b${joined}(?:![a-z_]+)*!inner\\(`).test(select))
+    if (!scopedToRecords && !throughTheirRecords) companyWide.push(`${table}${url.search}`)
   })
   await page.goto(`/clients/${client.id}`)
   const review = page.getByRole('region', { name: 'Delivery and billing review' })
@@ -84,7 +91,9 @@ test('the customer review reads only this customer\'s billing', async ({ page })
 test('customer context stays factual and its actions open working destinations', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name.startsWith('mobile'), 'Desktop customer context')
   await page.goto(`/clients/${client.id}`)
-  await expect(page.getByText('Activity date unavailable', { exact: true })).toBeVisible()
+  // The latest activity is the job's own last change (flows-sales-21), not
+  // a blank: Rosa's job was last updated on October 1.
+  await expect(page.getByText('Last touch Oct 1', { exact: true })).toBeVisible()
   await expect(page.getByText('Cooling', { exact: true })).toHaveCount(0)
   await expect(page.getByText('Remaining contract value', { exact: true })).toHaveCount(1)
 
@@ -104,8 +113,9 @@ test('follow up counts exclude customers without a usable activity date', async 
   await page.goto('/clients')
   const followUps = page.locator('.fh-build-rail-card').filter({ hasText: 'Needs follow up' })
   await expect(followUps.locator('strong')).toHaveText('1')
-  await expect(page.getByRole('button', { name: /^Rosa Ledger Active/ })).toBeVisible()
-  await expect(page.getByRole('button', { name: /^Dated activity Cooling/ })).toBeVisible()
+  // Each customer is a table row whose name is its link (a11y-11).
+  await expect(page.getByRole('row', { name: /^Rosa Ledger Active/ })).toBeVisible()
+  await expect(page.getByRole('row', { name: /^Dated activity Cooling/ })).toBeVisible()
 })
 
 test('phone customer summaries remain separate and filters stay usable at 320 pixels', async ({ page }, testInfo) => {
