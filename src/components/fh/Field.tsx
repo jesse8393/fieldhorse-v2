@@ -3,7 +3,7 @@ import type { FocusEvent, InputHTMLAttributes, MouseEvent, ReactNode, Ref, Texta
 import { CircleAlert } from 'lucide-react'
 import Icon from './Icon.tsx'
 import { cx } from './cx.ts'
-import { groupMoney, holdsNumber, selectAll } from './fieldInput.ts'
+import { groupMoney, holdsNumber, keyboardHints, selectAll } from './fieldInput.ts'
 import { formatPhone, isPhoneNumber } from '../../lib/utils.ts'
 
 // Text field (spec section 7): label above, a 16 px input outlined in
@@ -35,6 +35,11 @@ import { formatPhone, isPhoneNumber } from '../../lib/utils.ts'
 // mark. One rule on every form (forms-16, a11y-7). The word is hidden from
 // screen readers, which hear "required" from aria-required instead, so the
 // field's name stays its label.
+//
+// A field asks the phone keyboard for what it holds (forms-21): capitals on
+// every word of a name, a company or an address, read from its label, and
+// the email, phone or web keyboard for those types. A screen's own
+// autoCapitalize or inputMode wins.
 
 export type FieldOwnProps = {
   label: ReactNode
@@ -80,7 +85,7 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
   const typed = control as InputHTMLAttributes<HTMLInputElement>
   const money = !multiline && !!moneyProp
   const tel = !multiline && typed.type === 'tel'
-  const input = money ? { inputMode: 'decimal' as const, ...typed } : typed
+  const input = { ...(multiline ? null : keyboardHints(typed.type, label)), ...(money ? { inputMode: 'decimal' as const } : null), ...typed }
   const controlled = typeof input.value === 'string' || typeof input.value === 'number'
   const plain = input.value == null ? '' : String(input.value)
   // A money or phone field shows its figure the usual way at rest and the

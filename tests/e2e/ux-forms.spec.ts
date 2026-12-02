@@ -977,3 +977,43 @@ test.describe('required fields', () => {
   }
 })
 
+// forms-21: company, address and several name fields did not ask the
+// keyboard for capitals, so "Parker construction" and "412 burkitt station
+// rd" each needed a Shift tap per word. Field asks for capitals on name,
+// company and address fields, and for the right keyboard on email and
+// phone fields, on every screen built from it.
+test('name, company and address fields ask for capitals, and email and phone fields ask for their own keyboards', async ({ context, page }) => {
+  await signIn(context)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const attrs = (field: ReturnType<Page['locator']>) => field.evaluate((el) => ({
+    cap: el.getAttribute('autocapitalize'), mode: el.getAttribute('inputmode'), spell: el.getAttribute('spellcheck'), correct: el.getAttribute('autocorrect')
+  }))
+  const WORDS = [
+    ['/clients/new', ['Name', 'Company', 'Address']],
+    ['/leads/new', ['Address']],
+    ['/jobs/new', ['Address']],
+    ['/subs/new', ['Name']],
+    ['/quotes/q-quote/approve', ['Approved by']],
+    ['/jobs/c-job1/complete', ['Approved by']]
+  ] as const
+  for (const [path, labels] of WORDS) {
+    await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    for (const label of labels) {
+      const field = page.getByLabel(label, { exact: true })
+      await expect(field, `${path} ${label}`).toBeVisible({ timeout: 30_000 })
+      expect((await attrs(field)).cap, `${path} ${label}`).toBe('words')
+    }
+  }
+  // A title stays a sentence.
+  await open(page, '/jobs/new', 'New job')
+  expect((await attrs(page.getByLabel('Title', { exact: true }))).cap).not.toBe('words')
+  for (const [path, heading] of [['/clients/new', 'New client'], ['/leads/new', 'New lead'], ['/team/invite', 'Invite teammate']] as const) {
+    await open(page, path, heading)
+    const email = await attrs(page.getByLabel('Email', { exact: true }))
+    expect(email, `${path} Email`).toEqual({ cap: 'none', mode: 'email', spell: 'false', correct: 'off' })
+  }
+  for (const [path, heading] of [['/clients/new', 'New client'], ['/subs/new', 'New sub']] as const) {
+    await open(page, path, heading)
+    expect((await attrs(page.getByLabel('Phone', { exact: true }))).mode, `${path} Phone`).toBe('tel')
+  }
+})

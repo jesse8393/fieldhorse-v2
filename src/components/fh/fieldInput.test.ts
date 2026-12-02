@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupMoney, holdsNumber } from './fieldInput.ts'
+import { groupMoney, holdsNumber, keyboardHints } from './fieldInput.ts'
 
 describe('holdsNumber', () => {
   it('is true for number fields and number keyboards only', () => {
@@ -30,5 +30,31 @@ describe('groupMoney', () => {
     expect(groupMoney('')).toBe('')
     expect(groupMoney('.')).toBe('.')
     expect(groupMoney('12a')).toBe('12a')
+  })
+})
+
+describe('keyboardHints', () => {
+  it('capitalises every word of a name, a company and an address', () => {
+    for (const label of ['Name', 'Company', 'Address', 'Company name', 'Your full name', 'Approved by', 'Customer name, as signed', 'Partner name', 'Job address', 'Site address']) {
+      expect(keyboardHints(undefined, label), label).toEqual({ autoCapitalize: 'words' })
+    }
+  })
+
+  it('leaves titles, notes and other text to the keyboard', () => {
+    for (const label of ['Title', 'Notes', 'Scope', 'What they need', 'Trade', 'Email address', 'Website', 'File name']) {
+      expect(keyboardHints(undefined, label), label).toEqual({})
+    }
+    expect(keyboardHints('text', undefined)).toEqual({})
+  })
+
+  it('asks for the email, phone and web keyboards, with no capitals or correction', () => {
+    expect(keyboardHints('email', 'Email')).toEqual({ autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false, inputMode: 'email' })
+    expect(keyboardHints('url', 'Website')).toEqual({ autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false, inputMode: 'url' })
+    expect(keyboardHints('tel', 'Phone')).toEqual({ autoCorrect: 'off', spellCheck: false, inputMode: 'tel' })
+  })
+
+  it('asks nothing of dates, numbers and the like', () => {
+    expect(keyboardHints('date', 'Date')).toEqual({})
+    expect(keyboardHints('number', 'Name')).toEqual({})
   })
 })
