@@ -2,6 +2,19 @@
 // Configure on each Twilio number:
 //   Messaging  "A message comes in"  POST  {FUNCTIONS_URL}/twilio-sms
 // Status callbacks are set per message by the worker ({FUNCTIONS_URL}/twilio-sms?event=status).
+//
+// Who sent it is checked first (fh_known_party), before anyone is looked up as
+// a client:
+//   owner     never becomes a client, a message or a lead. A reply of 1 takes
+//             over the client on the newest owner alert that went out; any other
+//             text is dropped with no reply.
+//   null      a stranger: the text is stored as before, then it opens an office
+//             line lead (fh_lead_capture) unless it is a keyword or the client
+//             already has an open lead.
+//   sub, partner, client
+//             stored as before, never a lead.
+// If the lookup fails the text is stored as before, with no lead and no owner
+// command.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { admin, readBody, twiml, twilioSignatureOk, xmlEscape, e164, rpc, log, text, tick } from "./lib.ts";
 
@@ -14,6 +27,10 @@ const STOP_PHRASE = /\b(unsubscribe|revoke|opt ?out|opt me out|stop (texting|mes
 // Only an explicit opt in keyword is consent to marketing texts. "Yes" is an
 // answer to a question, so it is kept as an ordinary text.
 const START_WORDS = new Set(["start", "unstop", "subscribe"]);
+// The owner alert text says "Reply 1 and I'll stop."
+const TAKE_OVER_WORD = "1";
+// How many of the newest owner alerts a reply of 1 looks through for one that went out.
+const ALERTS_TO_CHECK = 25;
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return text("ok");
@@ -47,6 +64,18 @@ Deno.serve(async (req: Request) => {
   const { data: number } = await db.from("fh_phone_numbers").select("id, org_id, status").eq("e164", to).maybeSingle();
   if (!number) { log("twilio-sms", "unknown number", { to }); return twiml(""); }
 
+  // keyword handling (Twilio Advanced Opt Out also enforces these at the carrier edge)
+  const word = body.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+
+  // Who sent it, before anyone is looked up as a client. undefined: the lookup failed.
+  let party: string | null | undefined;
+  try {
+    party = await rpc<string | null>(db, "fh_known_party", { p_org_id: number.org_id, p_phone: from });
+  } catch (e) {
+    log("twilio-sms", "known party lookup failed", (e as Error).message);
+  }
+  if (party === "owner") return ownerText(db, number.org_id, word);
+
   const resolved = await rpc<{ client_id: string; is_new: boolean }[] | { client_id: string; is_new: boolean }>(db, "fh_resolve_client", {
     p_org_id: number.org_id, p_phone: from, p_email: null, p_name: null, p_address: null, p_source: "inbound_sms",
   });
@@ -54,9 +83,8 @@ Deno.serve(async (req: Request) => {
   const clientId = r.client_id;
   const conversationId = await rpc<string>(db, "fh_conversation_for_client", { p_org_id: number.org_id, p_client_id: clientId });
 
-  // keyword handling (Twilio Advanced Opt Out also enforces these at the carrier edge)
-  const word = body.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
   let reply: string | null = null;
+  const keyword = STOP_WORDS.has(word) || STOP_PHRASE.test(word) || START_WORDS.has(word) || word === "help";
   if (STOP_WORDS.has(word) || STOP_PHRASE.test(word)) {
     await rpc(db, "fh_consent_set", { p_org_id: number.org_id, p_client_id: clientId, p_channel: "sms", p_status: "opted_out", p_source: "keyword:STOP" });
   } else if (START_WORDS.has(word)) {
@@ -80,8 +108,67 @@ Deno.serve(async (req: Request) => {
   });
   if (error && !String(error.message).includes("duplicate")) log("twilio-sms", "insert failed", error.message);
 
+  // A stranger's text opens an office line lead, after the text itself is stored.
+  if (party === null && !keyword) await officeLineLead(db, number.org_id, clientId, from, sid, body);
+
   // react now instead of waiting for the next cron minute
   await tick(db);
 
   return twiml(reply ? `<Message>${xmlEscape(reply)}</Message>` : "");
 });
+
+// The owner texted the office line. Nothing is stored and no client is looked
+// up. A reply of 1 takes over the client on the newest owner alert of this
+// company that went out (its outbox row is done); anything else is dropped.
+async function ownerText(db: any, orgId: string, word: string): Promise<Response> {
+  if (word !== TAKE_OVER_WORD) return twiml("");
+  const { data: alerts, error } = await db.from("fh_owner_alerts").select("client_id, outbox_id, created_at")
+    .eq("org_id", orgId).not("client_id", "is", null).order("created_at", { ascending: false }).limit(ALERTS_TO_CHECK);
+  if (error) { log("twilio-sms", "owner alert lookup failed", error.message); return twiml(`<Message>${xmlEscape(OWNER_FAILED)}</Message>`); }
+  const boxIds = (alerts ?? []).map((a: any) => a.outbox_id).filter(Boolean);
+  let sent = new Set<string>();
+  if (boxIds.length) {
+    const { data: boxes, error: boxError } = await db.from("fh_outbox").select("id").eq("org_id", orgId).in("id", boxIds).eq("status", "done");
+    if (boxError) { log("twilio-sms", "owner alert outbox lookup failed", boxError.message); return twiml(`<Message>${xmlEscape(OWNER_FAILED)}</Message>`); }
+    sent = new Set((boxes ?? []).map((b: any) => b.id));
+  }
+  const target = (alerts ?? []).find((a: any) => a.outbox_id && sent.has(a.outbox_id));
+  if (!target) return twiml(`<Message>${xmlEscape("Nothing to stop. No lead alert has gone out yet.")}</Message>`);
+  try {
+    await rpc(db, "fh_owner_takeover_internal", { p_org_id: orgId, p_client_id: target.client_id, p_source: "owner_reply" });
+  } catch (e) {
+    log("twilio-sms", "owner takeover failed", { client_id: target.client_id, error: (e as Error).message });
+    return twiml(`<Message>${xmlEscape(OWNER_FAILED)}</Message>`);
+  }
+  const { data: client } = await db.from("fh_clients").select("name").eq("id", target.client_id).eq("org_id", orgId).maybeSingle();
+  const name = String(client?.name ?? "").trim();
+  // A client made from a bare text is named by its phone number; say no name then.
+  const stopped = name && !e164(name) ? `The agents stopped for ${name}.` : "The agents stopped.";
+  return twiml(`<Message>${xmlEscape(`Got it. ${stopped} That lead is yours.`)}</Message>`);
+}
+
+const OWNER_FAILED = "That did not go through. Open the lead in Fieldhorse to take it over.";
+
+// Open an office line lead for a stranger's text. fh_lead_capture resolves the
+// client again under the capture lock and reuses an open lead; the dedupe key
+// keeps a repeated delivery of the same text from capturing twice. A failure
+// here never loses the text, which is already stored.
+async function officeLineLead(db: any, orgId: string, clientId: string, from: string, sid: string, body: string) {
+  try {
+    const { data: open, error } = await db.from("fh_leads").select("id").eq("org_id", orgId).eq("client_id", clientId).eq("status", "open").limit(1);
+    if (error) throw new Error(`open lead lookup failed: ${error.message}`);
+    if (open?.length) return;
+    const captured = await rpc<{ client_id?: string } | null>(db, "fh_lead_capture", {
+      p_org_id: orgId, p_via: "office_line", p_name: null, p_phone: from, p_email: null, p_address: null,
+      p_message: body || null, p_attribution: {}, p_dedupe_key: `twilio:${sid}:lead`, p_sms_consent: false,
+      p_data: { message_sid: sid },
+    });
+    // The text was filed under the client fh_resolve_client found without the
+    // capture lock; a capture running at the same moment can make a second client.
+    if (captured?.client_id && captured.client_id !== clientId) {
+      log("twilio-sms", "lead captured on another client", { message_client_id: clientId, lead_client_id: captured.client_id, sid });
+    }
+  } catch (e) {
+    log("twilio-sms", "office line lead failed", { sid, error: (e as Error).message });
+  }
+}

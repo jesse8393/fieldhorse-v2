@@ -1,0 +1,215 @@
+import { createHmac } from 'node:crypto'
+import { describe, expect, it } from 'vitest'
+import { edgeRuntime } from './edgeRuntimeTestUtils'
+import { fakeClient, newState, type FakeState, type Row } from './teamAccountFakeSupabase'
+
+// twilio-sms on the office line (Parker leads phase 1, Task 3). The owner's
+// own phone is checked before anyone is looked up as a client, so the owner
+// never becomes a client or a lead; a reply of 1 takes over the client on the
+// newest owner alert that actually went out; a stranger's text is stored and
+// then opens an office line lead; known people and keywords never do.
+
+const TOKEN = 'test-only-twilio-token'
+const HOOK = 'https://example.test/functions/v1/twilio-sms'
+const ORG = 'org-parker'
+const OFFICE = '+16155550199'
+const OWNER = '+16294019356'
+const STRANGER = '+16155550101'
+
+function inbound(body: string, from = STRANGER, sid = 'SM-test-1') {
+  const params: Record<string, string> = { MessageSid: sid, From: from, To: OFFICE, Body: body, NumMedia: '0' }
+  const signed = HOOK + Object.keys(params).sort().map((k) => k + params[k]).join('')
+  return new Request(HOOK, { method: 'POST', body: new URLSearchParams(params).toString(), headers: {
+    'content-type': 'application/x-www-form-urlencoded', 'x-twilio-signature': createHmac('sha1', TOKEN).update(signed).digest('base64')
+  } })
+}
+
+function office(options: { party?: string | null | ((args: any) => any); tables?: Record<string, Row[]>; rpc?: FakeState['rpc'] } = {}) {
+  const state = newState({
+    fh_phone_numbers: [{ id: 'num-1', org_id: ORG, status: 'active', e164: OFFICE }],
+    fh_clients: [{ id: 'client-1', org_id: ORG, name: '+16155550101' }],
+    fh_messages: [], fh_leads: [], fh_owner_alerts: [], fh_outbox: [],
+    ...options.tables,
+  })
+  const party = options.party === undefined ? null : options.party
+  state.rpc = {
+    fh_known_party: typeof party === 'function' ? party : () => party,
+    fh_resolve_client: () => [{ client_id: 'client-1', is_new: true }],
+    fh_conversation_for_client: () => 'conv-1',
+    fh_consent_set: () => null,
+    fh_automation_tick: () => null,
+    fh_org_ctx: () => ({ name: 'Parker Construction Co.', phone: '+16155550100' }),
+    fh_lead_capture: () => ({ ok: true, client_id: 'client-1', is_new: false, lead_id: 'lead-1' }),
+    fh_owner_takeover_internal: () => null,
+    ...options.rpc,
+  }
+  const app = edgeRuntime({ TWILIO_AUTH_TOKEN: TOKEN })
+  app.createClient.mockImplementation(() => fakeClient(state) as any)
+  const handler = app.endpoint('twilio-sms')
+  return { state, send: (body: string, from?: string, sid?: string) => handler(inbound(body, from, sid)) }
+}
+
+const rpcCalls = (state: FakeState, fn: string) => state.log.filter((l) => l.op === 'rpc' && l.fn === fn).map((l) => l.payload)
+const position = (state: FakeState, match: (l: FakeState['log'][number]) => boolean) => state.log.findIndex(match)
+const inserts = (state: FakeState, table: string) => state.log.filter((l) => l.op === 'insert' && l.table === table)
+const EMPTY = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>'
+const spoken = (twiml: string) => [...twiml.matchAll(/<Message>([^<]*)<\/Message>/g)].map((m) => m[1]).join(' ')
+
+describe('office line texts from the owner', () => {
+  const alerts = {
+    fh_owner_alerts: [
+      { id: 'alert-1', org_id: ORG, client_id: 'client-old', kind: 'new_lead', outbox_id: 'box-1', created_at: '2026-12-01T15:00:00.000Z' },
+      { id: 'alert-2', org_id: ORG, client_id: 'client-new', kind: 'new_lead', outbox_id: 'box-2', created_at: '2026-12-01T16:00:00.000Z' },
+      // Newer, but still waiting out quiet hours: the owner has not seen it.
+      { id: 'alert-3', org_id: ORG, client_id: 'client-queued', kind: 'new_lead', outbox_id: 'box-3', created_at: '2026-12-01T17:00:00.000Z' },
+      // Newer and sent, but about no client.
+      { id: 'alert-4', org_id: ORG, client_id: null, kind: 'escalation', outbox_id: 'box-4', created_at: '2026-12-01T18:00:00.000Z' },
+      // Newest of all, sent, but another company's.
+      { id: 'alert-5', org_id: 'org-other', client_id: 'client-foreign', kind: 'new_lead', outbox_id: 'box-5', created_at: '2026-12-01T19:00:00.000Z' },
+    ],
+    fh_outbox: [
+      { id: 'box-1', org_id: ORG, status: 'done' }, { id: 'box-2', org_id: ORG, status: 'done' }, { id: 'box-3', org_id: ORG, status: 'queued' },
+      { id: 'box-4', org_id: ORG, status: 'done' }, { id: 'box-5', org_id: 'org-other', status: 'done' },
+    ],
+    fh_clients: [{ id: 'client-new', org_id: ORG, name: 'Mary Smith' }, { id: 'client-old', org_id: ORG, name: 'Old Lead' }],
+  }
+
+  it('owner reply 1 takes over the latest alerted client', async () => {
+    const { state, send } = office({ party: 'owner', tables: alerts })
+    const response = await send(' 1. ', OWNER)
+    expect(response.status).toBe(200)
+    expect(rpcCalls(state, 'fh_known_party')).toEqual([{ p_org_id: ORG, p_phone: OWNER }])
+    expect(rpcCalls(state, 'fh_owner_takeover_internal')).toEqual([{ p_org_id: ORG, p_client_id: 'client-new', p_source: 'owner_reply' }])
+    expect(rpcCalls(state, 'fh_owner_takeover')).toEqual([])
+    expect(rpcCalls(state, 'fh_resolve_client')).toEqual([])
+    expect(rpcCalls(state, 'fh_conversation_for_client')).toEqual([])
+    expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
+    expect(inserts(state, 'fh_messages')).toEqual([])
+    const twiml = await response.text()
+    expect(twiml).toContain('<Message>Got it. The agents stopped for Mary Smith. That lead is yours.</Message>')
+    // Every reply the owner can get, with no dash of any kind.
+    expect(spoken(twiml)).not.toMatch(/[-\u2013\u2014]/)
+  })
+
+  it('says no name when the client is only a phone number', async () => {
+    const { state, send } = office({ party: 'owner', tables: { ...alerts, fh_clients: [{ id: 'client-new', org_id: ORG, name: '+16155550123' }] } })
+    const twiml = await (await send('1', OWNER)).text()
+    expect(rpcCalls(state, 'fh_owner_takeover_internal')).toHaveLength(1)
+    expect(twiml).toContain('<Message>Got it. The agents stopped. That lead is yours.</Message>')
+  })
+
+  it('owner reply 1 with no alert sent yet changes nothing', async () => {
+    const { state, send } = office({ party: 'owner', tables: {
+      fh_owner_alerts: [{ id: 'alert-3', org_id: ORG, client_id: 'client-queued', kind: 'new_lead', outbox_id: 'box-3', created_at: '2026-12-01T17:00:00.000Z' }],
+      fh_outbox: [{ id: 'box-3', org_id: ORG, status: 'queued' }],
+    } })
+    const twiml = await (await send('1', OWNER)).text()
+    expect(rpcCalls(state, 'fh_owner_takeover_internal')).toEqual([])
+    expect(rpcCalls(state, 'fh_resolve_client')).toEqual([])
+    expect(inserts(state, 'fh_messages')).toEqual([])
+    expect(twiml).toContain('<Message>Nothing to stop. No lead alert has gone out yet.</Message>')
+    expect(spoken(twiml)).not.toMatch(/[-\u2013\u2014]/)
+  })
+
+  it('tells the owner when the takeover fails', async () => {
+    const { state, send } = office({ party: 'owner', tables: alerts, rpc: { fh_owner_takeover_internal: () => { throw new Error('boom') } } })
+    const twiml = await (await send('1', OWNER)).text()
+    expect(rpcCalls(state, 'fh_owner_takeover_internal')).toHaveLength(1)
+    expect(twiml).toContain('<Message>That did not go through. Open the lead in Fieldhorse to take it over.</Message>')
+    expect(spoken(twiml)).not.toMatch(/[-\u2013\u2014]/)
+    expect(inserts(state, 'fh_messages')).toEqual([])
+  })
+
+  it.each(['hello', '2', '11', 'STOP', 'Help', ''])('owner other text %j is ignored', async (body) => {
+    const { state, send } = office({ party: 'owner', tables: alerts })
+    const response = await send(body, OWNER)
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe(EMPTY)
+    expect(rpcCalls(state, 'fh_owner_takeover_internal')).toEqual([])
+    expect(rpcCalls(state, 'fh_resolve_client')).toEqual([])
+    expect(rpcCalls(state, 'fh_consent_set')).toEqual([])
+    expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
+    expect(inserts(state, 'fh_messages')).toEqual([])
+  })
+})
+
+describe('office line texts from everyone else', () => {
+  it('unknown sender becomes an office line lead', async () => {
+    const { state, send } = office({ party: null })
+    const response = await send('Need a quote on a privacy fence', STRANGER, 'SM-fence-1')
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe(EMPTY)
+    expect(state.tables.fh_messages).toHaveLength(1)
+    expect(state.tables.fh_messages[0]).toMatchObject({ client_id: 'client-1', direction: 'inbound', body: 'Need a quote on a privacy fence', dedupe_key: 'twilio:SM-fence-1' })
+    expect(rpcCalls(state, 'fh_lead_capture')).toEqual([{
+      p_org_id: ORG, p_via: 'office_line', p_name: null, p_phone: STRANGER, p_email: null, p_address: null,
+      p_message: 'Need a quote on a privacy fence', p_attribution: {}, p_dedupe_key: 'twilio:SM-fence-1:lead',
+      p_sms_consent: false, p_data: { message_sid: 'SM-fence-1' },
+    }])
+    const stored = position(state, (l) => l.op === 'insert' && l.table === 'fh_messages')
+    const captured = position(state, (l) => l.op === 'rpc' && l.fn === 'fh_lead_capture')
+    const ticked = position(state, (l) => l.op === 'rpc' && l.fn === 'fh_automation_tick')
+    expect(stored).toBeGreaterThan(-1)
+    expect(captured).toBeGreaterThan(stored)
+    expect(ticked).toBeGreaterThan(captured)
+  })
+
+  it('a stranger whose client already has an open lead is not captured twice', async () => {
+    const { state, send } = office({ party: null, tables: { fh_leads: [{ id: 'lead-1', org_id: ORG, client_id: 'client-1', status: 'open' }] } })
+    await send('Me again')
+    expect(state.tables.fh_messages).toHaveLength(1)
+    expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
+  })
+
+  it('known client text is not a new lead', async () => {
+    const { state, send } = office({ party: 'client', tables: { fh_leads: [{ id: 'lead-1', org_id: ORG, client_id: 'client-1', status: 'open' }] } })
+    await send('Tuesday works for the call')
+    expect(state.tables.fh_messages).toHaveLength(1)
+    expect(rpcCalls(state, 'fh_resolve_client')).toHaveLength(1)
+    expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
+  })
+
+  it.each(['sub', 'partner'])('a %s is stored as before and is never a lead', async (party) => {
+    const { state, send } = office({ party })
+    await send('Running 20 minutes late to the Smith job')
+    expect(state.tables.fh_messages).toHaveLength(1)
+    expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
+    expect(rpcCalls(state, 'fh_owner_takeover_internal')).toEqual([])
+  })
+
+  it('STOP still opts out, and a keyword never opens a lead', async () => {
+    const { state, send } = office({ party: null })
+    const response = await send('STOP')
+    expect(response.status).toBe(200)
+    expect(rpcCalls(state, 'fh_consent_set')).toEqual([{ p_org_id: ORG, p_client_id: 'client-1', p_channel: 'sms', p_status: 'opted_out', p_source: 'keyword:STOP' }])
+    expect(state.tables.fh_messages).toHaveLength(1)
+    expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
+    for (const body of ['START', 'HELP']) {
+      const other = office({ party: null })
+      const reply = await (await other.send(body)).text()
+      expect(rpcCalls(other.state, 'fh_lead_capture')).toEqual([])
+      if (body === 'HELP') expect(reply).toContain('<Message>Parker Construction Co.: reply STOP to opt out, START to opt back in. Call +16155550100 for help.</Message>')
+    }
+  })
+
+  it('keeps the text when the lead capture fails', async () => {
+    const { state, send } = office({ party: null, rpc: { fh_lead_capture: () => { throw new Error('engine disabled for org') } } })
+    const response = await send('Do you build decks?')
+    expect(response.status).toBe(200)
+    expect(state.tables.fh_messages).toHaveLength(1)
+    expect(rpcCalls(state, 'fh_lead_capture')).toHaveLength(1)
+    expect(rpcCalls(state, 'fh_automation_tick')).toHaveLength(1)
+  })
+
+  it('stores the text as before, with no lead or owner command, when the known party lookup fails', async () => {
+    const { state, send } = office({ party: () => { throw new Error('function fh_known_party does not exist') }, tables: {
+      fh_owner_alerts: [{ id: 'alert-2', org_id: ORG, client_id: 'client-new', kind: 'new_lead', outbox_id: 'box-2', created_at: '2026-12-01T16:00:00.000Z' }],
+      fh_outbox: [{ id: 'box-2', org_id: ORG, status: 'done' }],
+    } })
+    const response = await send('1')
+    expect(response.status).toBe(200)
+    expect(state.tables.fh_messages).toHaveLength(1)
+    expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
+    expect(rpcCalls(state, 'fh_owner_takeover_internal')).toEqual([])
+  })
+})
