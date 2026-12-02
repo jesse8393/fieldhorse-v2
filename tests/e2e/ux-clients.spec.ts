@@ -106,9 +106,14 @@ test.describe('craft-phone-1, states-12: Customers totals never break inside the
   }
 })
 
+const nextFrame = (page: Page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+
 test('craft-phone-3: a small phone shows three customers on the first screen', async ({ context, page }, testInfo) => {
   test.skip(!isPhone(testInfo), 'The phone Customers list')
-  await signIn(context, { tables: BOOK })
+  // As in the audit's sample book, no customer has a recorded last activity,
+  // so the list is in the order they were added: Marisol Avery, Colin
+  // Brennan, Hillside Dental Group first. A longer name takes two lines.
+  await signIn(context, { tables: { ...BOOK, fh_clients: CLIENTS.map((c) => ({ ...c, last_activity_at: null })) } })
   await page.setViewportSize({ width: 375, height: 667 })
   await openList(page)
   await page.evaluate(() => document.fonts.ready)
@@ -126,9 +131,18 @@ test('craft-phone-3: a small phone shows three customers on the first screen', a
   const help = page.locator('summary', { hasText: 'Keep customer details together' })
   const lastRow = page.locator('.fh-customer-list [role="listitem"]').last()
   expect((await help.boundingBox())!.y).toBeGreaterThan((await lastRow.boundingBox())!.y)
-})
 
-const nextFrame = (page: Page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  // Every name is whole, the thing a person scans the list for: never cut
+  // short with an ellipsis to make room for the figure beside it.
+  for (const [width, height] of [[375, 667], [390, 844]]) {
+    await page.setViewportSize({ width, height })
+    await nextFrame(page)
+    const cut = await page.locator('.fh-customer-row__name').evaluateAll((names) => names
+      .filter((n) => n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1)
+      .map((n) => n.textContent))
+    expect(cut, `names cut short at ${width} px`).toEqual([])
+  }
+})
 
 test.describe('craft-wide-6: the customer page figures are whole at every desktop width', () => {
   for (const [label, tables, id, lifetime] of [

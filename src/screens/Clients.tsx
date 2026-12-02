@@ -3,7 +3,7 @@ import { phoneMatches } from '../lib/searchFilter.ts'
 import { lazy, Suspense, useCallback, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Plus, Search, Briefcase, ChevronRight, AlertTriangle, Phone } from 'lucide-react'
+import { Plus, Search, Briefcase, AlertTriangle, Phone } from 'lucide-react'
 import { hapticTap, hapticMedium } from '../lib/haptics.ts'
 import { SkeletonList } from '../components/Skeleton.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
@@ -482,13 +482,13 @@ function ClientRow({ client: c, rollup: r, lastActivityRel, isTop, onOpen }: any
       : c.company_name || 'No active work'
 
   // Call sits beside the row, so finding a customer and calling them is
-  // one tap from the list (S20).
+  // one tap from the list (S20). Like the Jobs and Quotes rows, the row has
+  // no chevron: the name has that width instead.
   return (
     <div role="listitem" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
       <button type="button" className="fh-customer-row" style={{ flex: 1, minWidth: 0 }} onClick={() => { hapticTap(); onOpen() }}>
         <span className="fh-customer-row__name">{c.name || 'Unnamed client'}</span>
         <span className="fh-customer-row__value">{money(r.lifetime)}</span>
-        <ChevronRight size={16} aria-hidden="true" />
         <span className="fh-customer-row__context">{subline}</span>
         {/* One line under the context, so every row is the same height. */}
         <span className="fh-customer-row__meta">{isTop ? 'Highest contract value · ' : ''}{r.activeCount > 0 && r.outstanding > 0
