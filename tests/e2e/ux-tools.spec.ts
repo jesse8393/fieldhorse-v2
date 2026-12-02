@@ -728,6 +728,24 @@ test.describe('Typing a due date on an open task (craft-phone-11)', () => {
   })
 })
 
+// Review of craft-phone-11: on an iPad in portrait the open task's two
+// fields ran the full 600 to 765 px, from the phone's one column rule.
+test.describe('The open task on an iPad (craft-phone-11)', () => {
+  test.skip(({ isMobile }) => isMobile, 'iPad sizes, set here')
+
+  test('in portrait the fields sit side by side at the desktop width', async ({ context, page }) => {
+    await tasksScreen(context, page, { width: 820, height: 1180 })
+    await page.getByRole('button', { name: new RegExp(`^${TASK_TEXT[2]}`) }).click()
+    const editor = page.locator('.fh-task-row__editor')
+    const who = await editor.getByRole('combobox', { name: 'Assigned to' }).boundingBox()
+    const due = await editor.getByLabel('Due date').boundingBox()
+    expect(who!.width).toBeLessThanOrEqual(240)
+    expect(due!.width).toBeLessThanOrEqual(240)
+    expect(Math.abs(who!.y - due!.y)).toBeLessThanOrEqual(1)
+    expect(due!.x).toBeGreaterThan(who!.x + who!.width)
+  })
+})
+
 // craft-phone-3 (Tasks): the four counters, the filter and a 266 to 335 px
 // row left one task on the first screen at 390 by 844.
 test.describe('Tasks start near the top (craft-phone-3)', () => {
