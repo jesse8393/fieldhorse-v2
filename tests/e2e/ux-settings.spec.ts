@@ -237,7 +237,7 @@ test('a11y-13: the reminder switch answers on 44 px and on its words', async ({ 
   const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
   const hits = await page.evaluate(({ centre }) => {
     const control = document.querySelector('[role="switch"][aria-label="Set a reminder when a quote is sent"]')!
-    return [[-21, 0], [21, 0], [0, -21], [0, 21]].map(([dx, dy]) => {
+    return [[-21.8, 0], [21.8, 0], [0, -21.8], [0, 21.8]].map(([dx, dy]) => {
       const hit = document.elementFromPoint(centre.x + dx, centre.y + dy)
       return Boolean(hit && control.contains(hit))
     })

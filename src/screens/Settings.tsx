@@ -134,6 +134,7 @@ export default function Settings() {
   })
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
+  const reminderSwitchId = useId()
   const [wiping, setWiping] = useState(false)
   const [confirmWipe, setConfirmWipe] = useState(false)
   const [wipeResult, setWipeResult] = useState('')
@@ -661,12 +662,14 @@ export default function Settings() {
 
       <Section id="quote-reminders" variants={item} title={<>Quote <em>follow ups.</em></>}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{
+          {/* The whole row is the switch's label, so a tap on its words
+              turns it on or off; the switch stays the one tab stop. */}
+          <label htmlFor={reminderSwitchId} style={{
             display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12,
             padding: '12px 12px', borderRadius: 10,
-            background: 'var(--surface-2)', border: '1px solid var(--rule)'
+            background: 'var(--surface-2)', border: '1px solid var(--rule)', cursor: 'pointer'
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
               <span aria-hidden="true" style={{
                 flexShrink: 0, width: 34, height: 34, borderRadius: 10,
                 display: 'grid', placeItems: 'center',
@@ -676,21 +679,22 @@ export default function Settings() {
               }}>
                 <CalendarClock size={16} />
               </span>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 600, color: 'var(--ink-strong)' }}>
+              <span style={{ display: 'block', minWidth: 0 }}>
+                <span style={{ display: 'block', fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 600, color: 'var(--ink-strong)' }}>
                   Set reminder when quote is sent
-                </div>
-                <div style={{ fontFamily: 'var(--font-body)', fontSize: 14, color: 'var(--fh-ink-2)', marginTop: 2 }}>
+                </span>
+                <span style={{ display: 'block', fontFamily: 'var(--font-body)', fontSize: 14, color: 'var(--fh-ink-2)', marginTop: 2 }}>
                   {quoteFollowUpEnabled ? `${quoteFollowUpDays} ${quoteFollowUpDays === 1 ? 'day' : 'days'} after sending` : 'Off'}
-                </div>
-              </div>
-            </div>
+                </span>
+              </span>
+            </span>
             <Switch
+              id={reminderSwitchId}
               checked={quoteFollowUpEnabled}
               onCheckedChange={(on: boolean) => { hapticMedium(); setQuoteFollowUpEnabled(on) }}
               aria-label="Set a reminder when a quote is sent"
             />
-          </div>
+          </label>
 
           {quoteFollowUpEnabled && (
             <label style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
