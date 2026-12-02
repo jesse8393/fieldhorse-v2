@@ -607,6 +607,10 @@
   }
 }
 @media (max-height: 480px) {
+  /* Nothing is pinned at the bottom now, so what floats above the dock
+     (Settings' Save bar, a sub's Save, the toasts) drops to the bottom
+     edge instead of hanging where the dock would be. */
+  body:has(.fh-app--glass) { --fh-mobile-dock-height: 0px; }
   body:has(.fh-app--glass) .fh-app-header.fh-glass-header.fhs-header { position: relative; }
   .fh-app .fh-app__main { padding-bottom: 0; }
   .fhs-dock {
@@ -632,4 +636,9 @@
     transition: none;
   }
   body:has(.fh-app--glass) .fhj-capsule.is-hidden { display: none; }
+}
+/* Settings' Save bar floats at the bottom edge on a phone width: a field
+   the browser brings into view stops above it (a11y-10). */
+@media (max-width: 899px) and (max-height: 480px) {
+  html:has(.fh-settings-save-bar) { scroll-padding-bottom: 76px; }
 }

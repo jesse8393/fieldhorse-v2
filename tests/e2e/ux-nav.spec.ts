@@ -657,12 +657,15 @@ async function hiddenStops(page: Page) {
   return hidden
 }
 
-/** The bars pinned to the window: wide, on show, and fixed or sticky. */
+/**
+ * What is pinned to the window: on show, fixed or sticky, and big enough
+ * to cover a control. Skip to content shows only while it has focus.
+ */
 function pinnedBars(page: Page) {
   return page.evaluate(() => [...document.querySelectorAll('body *')].filter((el) => {
     const style = getComputedStyle(el)
     const r = el.getBoundingClientRect()
-    return (style.position === 'fixed' || style.position === 'sticky') && style.visibility !== 'hidden' && r.width > innerWidth * 0.6 && r.height > 20 && r.bottom > 0 && r.top < innerHeight
+    return (style.position === 'fixed' || style.position === 'sticky') && !el.matches('.fh-skip-link') && style.visibility !== 'hidden' && r.width > 20 && r.height > 20 && r.bottom > 0 && r.top < innerHeight
   }).map((el) => (el.getAttribute('class') || el.tagName).split(' ')[0]))
 }
 
@@ -701,6 +704,22 @@ test.describe('a short window', () => {
     const labels = await page.locator('.fhs-dock__label').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
     expect(Math.min(...labels)).toBeGreaterThanOrEqual(12)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  })
+
+  // Settings' Save bar floats over the page once a field has changed. In
+  // a short window it sits at the bottom edge, not where the dock would
+  // be, and a focused field stops above it.
+  test('Settings keeps a focused field clear of its Save bar', async ({ context, page }, testInfo) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize(testInfo.project.name.startsWith('mobile') ? { width: 844, height: 390 } : { width: 320, height: 256 })
+    await signIn(context)
+    await open(page, '/settings')
+    const name = page.getByRole('textbox', { name: /^Display name/ })
+    await expect(name).toBeVisible({ timeout: 30_000 })
+    await name.press('End')
+    await name.pressSequentially('x')
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible()
+    expect(await hiddenStops(page)).toEqual([])
   })
 
   test('a phone turned sideways keeps the page clear', async ({ context, page }, testInfo) => {
