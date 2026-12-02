@@ -46,7 +46,7 @@ import { SkeletonRows } from '../components/fh'
 import { eventAssignees } from '../lib/scheduleAllocation.ts'
 import { keepFocusOnRetry } from '../lib/retryFocus.ts'
 import { timeOfDay } from '../lib/dates.ts'
-import { CREW_SCHEDULE_COLUMNS, crewVisit, visitIsOver, type CrewScheduleRow } from '../lib/crewHome.ts'
+import { CREW_SCHEDULE_COLUMNS, clockJobOptions, crewVisit, defaultClockJob, visitIsOver, type CrewScheduleRow } from '../lib/crewHome.ts'
 import { SectionHead, Visit, WeekLink, deviceMaps } from './today/todayParts.tsx'
 
 type ScheduleRow = CrewScheduleRow
@@ -116,10 +116,12 @@ export default function Crew() {
   const [undoable, setUndoable] = useState(false)
   // Queued clock outs whose job cost is worked out again once they send.
   const recalcAfterSync = useRef(new Map<string, string>())
-  // Which job the next clock in attaches to. Defaults to today's first
-  // scheduled job so a punch is never orphaned when there's an obvious
-  // one; '' means "no job" (general shift), which is still valid.
+  // Which job the next clock in attaches to. Defaults to the visit on now
+  // or next so a punch is never orphaned or booked to the morning's job in
+  // the afternoon (flows-ops-m4); '' means "no job" (general shift), which
+  // is still valid. Once the person picks, their choice stays.
   const [clockJobId, setClockJobId] = useState<string>('')
+  const jobChosen = useRef(false)
   // Re-render the meter every minute so the active-shift timer ticks.
   const [, setNowTick] = useState(0)
   // Each load takes the next number and sets state only while it is the
@@ -257,23 +259,16 @@ export default function Crew() {
   const metric = (ready: boolean, value: () => ReactNode, label: string) =>
     ready ? value() : failed ? '\u2003' : <LoadingValue label={label} width={56} height={20} />
 
-  // Today's jobs, deduped by contact_id, the pick-list for clock in.
-  // Schedule rows carry the event title which doubles as a good label.
-  const todayJobs = (() => {
-    const seen = new Map<string, string>()
-    for (const ev of schedule ?? []) {
-      if (ev.contact_id && !seen.has(ev.contact_id)) {
-        seen.set(ev.contact_id, ev.title || 'Job')
-      }
-    }
-    return Array.from(seen, ([id, label]) => ({ id, label }))
-  })()
+  // Today's jobs, one choice each, the pick-list for clock in: the customer
+  // with what happens there.
+  const visits = (schedule ?? []).map(crewVisit)
+  const todayJobs = clockJobOptions(visits)
 
-  // Default the clock in job to today's first scheduled job once loaded,
-  // but never override a choice the user already made.
+  // Each read of the schedule sets the default by the clock, until the
+  // person makes a choice of their own.
   useEffect(() => {
-    if (!clockJobId && todayJobs.length > 0) setClockJobId(todayJobs[0].id)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (jobChosen.current || !schedule) return
+    setClockJobId(defaultClockJob(schedule.map(crewVisit), Date.now()))
   }, [schedule])
 
   async function doClockIn() {
@@ -561,7 +556,7 @@ export default function Crew() {
                     </span>
                     <select
                       value={clockJobId}
-                      onChange={(e) => setClockJobId(e.target.value)}
+                      onChange={(e) => { jobChosen.current = true; setClockJobId(e.target.value) }}
                       disabled={punching}
                       style={{
                         width: '100%', minHeight: 48, background: 'var(--fh-paper)', color: 'var(--v3-text)',
@@ -608,10 +603,9 @@ export default function Crew() {
                 <div className="fh-build-table__empty">Nothing on the books today.</div>
               ) : (
                 <ul className="fht-list">
-                  {schedule.map((ev) => {
-                    const visit = crewVisit(ev)
-                    return <Visit key={ev.id} item={visit} variant="day" over={visitIsOver(visit, Date.now())} maps={maps} />
-                  })}
+                  {visits.map((visit) => (
+                    <Visit key={visit.id} item={visit} variant="day" over={visitIsOver(visit, Date.now())} maps={maps} />
+                  ))}
                 </ul>
               )}
             </section>

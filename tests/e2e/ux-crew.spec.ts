@@ -891,3 +891,45 @@ test.describe('flows-ops-16: a slip on Clock out can be undone', () => {
     expect(await contrastOf(clockOut)).toBeGreaterThanOrEqual(4.5)
   })
 })
+
+// flows-ops-m4: the Clock in to picker always started on the day's first
+// visit, so a crew member clocking in at 5 pm was booked to the 7 am job.
+test.describe('flows-ops-m4: Clock in starts on the visit that is on now or next', () => {
+  for (const [at, job, when] of [
+    [crewDay(17), 'c-oak', 'at 5:00 pm, the 4:30 pm visit under way'],
+    [crewDay(13), 'c-oak', 'at 1:00 pm, the next visit to start'],
+    [crewDay(9), 'c-avery', 'at 9:00 am, the 7:00 am visit under way'],
+    [crewDay(19), 'c-oak', 'at 7:00 pm, the visit that ended last'],
+  ] as const) {
+    test(when, async ({ context, page }) => {
+      await openCrewHome(context, page, at)
+      const picker = page.getByLabel('Clock in to')
+      await expect(picker).toHaveValue(job)
+      // Each choice names the customer with what happens there.
+      await expect(picker.locator('option')).toHaveText([
+        'Marisol Avery · Pour driveway, crew A',
+        'Oak Hollow Community Church · Walk the lot with the facilities team',
+        'No specific job',
+      ])
+    })
+  }
+
+  test('a choice the crew member made is kept', async ({ context, page }) => {
+    await openCrewHome(context, page, crewDay(17))
+    const picker = page.getByLabel('Clock in to')
+    await picker.selectOption('c-avery')
+    // The clock is read again (the session is refreshed in another tab),
+    // and the choice stays.
+    let reads = 0
+    await page.route((url) => url.pathname === '/rest/v1/fh_schedule', (route) => { reads += 1; return route.fallback() })
+    await page.evaluate(() => {
+      const saved = JSON.parse(localStorage.getItem('sb-qa-mock-auth-token') || 'null')
+      const channel = new BroadcastChannel('sb-qa-mock-auth-token')
+      channel.postMessage({ event: 'TOKEN_REFRESHED', session: saved })
+      channel.close()
+    })
+    await expect.poll(() => reads).toBeGreaterThan(0)
+    await page.waitForTimeout(500)
+    await expect(picker).toHaveValue('c-avery')
+  })
+})

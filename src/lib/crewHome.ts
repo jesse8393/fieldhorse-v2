@@ -60,3 +60,32 @@ export function visitIsOver(visit: Pick<HomeTodayOnSite, 'startAt' | 'endAt'>, n
   const end = instant(visit.endAt ?? visit.startAt)
   return !Number.isNaN(end) && end <= nowMs
 }
+
+/**
+ * The job Clock in starts on (flows-ops-m4): the visit under way now, else
+ * the next one to start, else the one that ended last. '' (no specific
+ * job) when no visit today has a job.
+ */
+export function defaultClockJob(visits: HomeTodayOnSite[], nowMs: number): string {
+  const timed = visits.filter((v) => v.contactId && !Number.isNaN(instant(v.startAt)))
+  const underWay = timed.find((v) => instant(v.startAt) <= nowMs && !visitIsOver(v, nowMs))
+  if (underWay) return underWay.contactId as string
+  const next = timed
+    .filter((v) => instant(v.startAt) > nowMs)
+    .sort((a, b) => instant(a.startAt) - instant(b.startAt))[0]
+  if (next) return next.contactId as string
+  const endOf = (v: HomeTodayOnSite) => instant(v.endAt ?? v.startAt)
+  const last = timed.slice().sort((a, b) => endOf(b) - endOf(a))[0]
+  return last?.contactId ?? ''
+}
+
+/** One choice per job in the Clock in picker: the customer, then what happens there. */
+export function clockJobOptions(visits: HomeTodayOnSite[]): { id: string; label: string }[] {
+  const seen = new Map<string, string>()
+  for (const v of visits) {
+    if (!v.contactId || seen.has(v.contactId)) continue
+    const parts = [v.clientName, v.title].filter((part, i, all): part is string => Boolean(part) && all.indexOf(part) === i)
+    seen.set(v.contactId, parts.join(' · ') || 'Job')
+  }
+  return Array.from(seen, ([id, label]) => ({ id, label }))
+}
