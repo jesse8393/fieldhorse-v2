@@ -934,12 +934,12 @@ function Tag({ tone, children }: any) {
 // Armed, waiting for its second tap (Email, Void, Delete), a button wears
 // a 2 px edge in the accent, or in red for Void and Delete, over a tint of
 // the same, so "the next tap sends" stands apart from the quiet buttons
-// beside it (flows-ops-4, review). The padding gives back the extra pixel
-// of edge, so nothing moves.
+// beside it (flows-ops-4, review). Its words change on the same tap, so
+// the button changes size then anyway.
 function rowActionStyle({ danger = false, disabled = false, armed = false }: { danger?: boolean; disabled?: boolean; armed?: boolean }): import('react').CSSProperties {
   const edge = danger ? 'var(--v3-danger-text)' : 'var(--v3-primary-text)'
   return {
-    minWidth: 44, maxWidth: '100%', minHeight: 44, padding: armed ? '7px 11px' : '8px 12px', borderRadius: 10, boxSizing: 'border-box',
+    minWidth: 44, maxWidth: '100%', minHeight: 44, padding: '8px 12px', borderRadius: 10, boxSizing: 'border-box',
     display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
     background: armed ? `color-mix(in srgb, ${edge} 12%, transparent)` : 'transparent',
     border: armed ? `2px solid ${edge}` : `1px solid ${danger ? 'rgba(192, 57, 43, 0.35)' : 'var(--v3-border-strong)'}`,
