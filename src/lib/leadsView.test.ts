@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
-  buildLeadRows, buildQuoteRows, followUpLine, leadChip, listedLeads, nextVisitByLead, sortLeads, visitDay, visitTime
+  buildLeadRows, buildQuoteRows, followUpLine, jobsByLead, leadChip, leadFromText, leadStage, listedLeads, listedQuotes, nextVisitByLead, pickLeadVisit, sortLeads,
+  visitDay, visitTime
 } from './leadsView.ts'
 import type { LeadRow, QuoteRow } from './queries.ts'
+import { formatPhone } from './utils.ts'
 
 const CLIENT = { id: 'cl-1', name: 'Jeff Roy', phone: '555-0101', email: null, address: '412 Burkitt Station Rd' }
 const NOW = new Date(2026, 9, 8, 10, 0, 0)
@@ -96,5 +98,196 @@ describe('visitTime', () => {
   it('writes the time with am or pm in lower case', () => {
     expect(visitTime(new Date(2026, 10, 18, 9, 0))).toBe('9:00 am')
     expect(visitTime(new Date(2026, 10, 18, 16, 30))).toBe('4:30 pm')
+  })
+})
+
+// flows-sales-8: a deal that became a job is one job. Its lead and its
+// quote stay as records, and stop being counted as open work.
+describe('a lead whose quote became a job', () => {
+  const won = lead({ id: 'l-won', status: 'quoted', quote_id: 'q-won' })
+  const wonQuote = quote({ id: 'q-won', lead_id: 'l-won', job_id: 'c-won', status: 'approved' })
+
+  it('finds the job through the quote, from either link', () => {
+    expect([...jobsByLead([won], [wonQuote])]).toEqual([['l-won', 'c-won']])
+    // The quote names its lead, though the lead never got its quote_id.
+    expect(jobsByLead([lead({ id: 'l-won' })], [wonQuote]).get('l-won')).toBe('c-won')
+    // The lead names its quote, though the quote has no lead_id (an older row).
+    expect(jobsByLead([won], [quote({ id: 'q-won', job_id: 'c-won' })]).get('l-won')).toBe('c-won')
+    // A quote with no job, or no quotes at all, makes no lead a job.
+    expect(jobsByLead([won], [quote({ id: 'q-won', lead_id: 'l-won' })]).size).toBe(0)
+    expect(jobsByLead([won], undefined).size).toBe(0)
+  })
+
+  it('is not an open lead, and its quote is not an open quote', () => {
+    const leads = [lead({ id: 'a' }), won, lead({ id: 'c', status: 'lost' })]
+    expect(listedLeads(leads, [wonQuote]).map((r) => r.id)).toEqual(['a'])
+    expect(listedQuotes([wonQuote, quote({ id: 'q-open', status: 'sent' }), quote({ id: 'q-lost', status: 'lost' })]).map((q) => q.id)).toEqual(['q-open'])
+    expect(buildLeadRows(leads, { now: NOW, quotes: [wonQuote] }).map((r) => r.id)).toEqual(['a'])
+    expect(buildQuoteRows([wonQuote], { showMoney: true })).toEqual([])
+  })
+
+  it('stays listed while its quote has no job yet', () => {
+    expect(listedLeads([won], [quote({ id: 'q-won', lead_id: 'l-won', status: 'approved' })]).map((r) => r.id)).toEqual(['l-won'])
+  })
+})
+
+// flows-sales-12: the stage decides the chip on a row and which button
+// is gold on the lead.
+describe('leadStage and the row chip', () => {
+  it('goes job, lost, quoted, visit booked, open', () => {
+    expect(leadStage({ status: 'quoted', quote_id: 'q' }, { jobId: 'c-won', hasVisit: true })).toBe('job')
+    expect(leadStage({ status: 'lost', quote_id: null }, { jobId: null, hasVisit: true })).toBe('lost')
+    expect(leadStage({ status: 'quoted', quote_id: 'q' }, { jobId: null, hasVisit: true })).toBe('quoted')
+    expect(leadStage({ status: 'open', quote_id: null }, { jobId: null, hasVisit: true })).toBe('visit')
+    expect(leadStage({ status: 'open', quote_id: null }, { jobId: null, hasVisit: false })).toBe('open')
+    // Marked quoted, but the quote is gone: the lead can be quoted again.
+    expect(leadStage({ status: 'quoted', quote_id: null }, { jobId: null, hasVisit: false })).toBe('open')
+  })
+
+  it('says Quoted on a row even with an estimate visit on the books', () => {
+    expect(leadChip({ status: 'quoted' }, new Date(2026, 9, 10, 9))).toEqual({ label: 'Quoted', tone: 'success' })
+  })
+})
+
+// flows-sales-12, review 1: the visit a lead shows, and so its gold
+// button, does not drop away the moment the visit starts. On site, or the
+// day after, the next step is Quote this, never a second visit.
+describe('pickLeadVisit', () => {
+  const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60000).toISOString()
+  const v = (id: string, start: number | null, end: number | null) => ({ id, start_at: start == null ? null : at(start), end_at: end == null ? null : at(end) })
+
+  it('is nothing without a visit', () => {
+    expect(pickLeadVisit([], NOW)).toBeNull()
+    expect(pickLeadVisit(undefined, NOW)).toBeNull()
+    expect(pickLeadVisit(null, NOW)).toBeNull()
+    expect(pickLeadVisit([v('bad', null, null), { id: 'x', start_at: 'not a date', end_at: null }], NOW)).toBeNull()
+  })
+
+  it('shows a visit ahead as ahead', () => {
+    const got = pickLeadVisit([v('a', 2 * 1440, 2 * 1440 + 60)], NOW)
+    expect(got?.visit.id).toBe('a')
+    expect(got?.when).toBe('ahead')
+    expect(got?.at.toISOString()).toBe(at(2 * 1440))
+  })
+
+  it('keeps a visit that started and has not ended, as under way', () => {
+    expect(pickLeadVisit([v('on-site', -10, 50)], NOW)).toMatchObject({ when: 'now', visit: { id: 'on-site' } })
+  })
+
+  it('keeps a visit that is over, as past', () => {
+    expect(pickLeadVisit([v('yesterday', -1440, -1380)], NOW)).toMatchObject({ when: 'past', visit: { id: 'yesterday' } })
+    // No end time: it ends when it starts.
+    expect(pickLeadVisit([v('no-end', -10, null)], NOW)).toMatchObject({ when: 'past' })
+    expect(pickLeadVisit([v('bad-end', -10, null)].map((x) => ({ ...x, end_at: 'soon' })), NOW)).toMatchObject({ when: 'past' })
+  })
+
+  it('prefers the soonest visit that has not ended, then the latest that has', () => {
+    const visits = [v('old', -3 * 1440, -3 * 1440 + 60), v('later', 3 * 1440, 3 * 1440 + 60), v('yesterday', -1440, -1380), v('soon', 1440, 1500)]
+    expect(pickLeadVisit(visits, NOW)?.visit.id).toBe('soon')
+    expect(pickLeadVisit([...visits, v('on-site', -10, 50)], NOW)?.visit.id).toBe('on-site')
+    expect(pickLeadVisit(visits.filter((x) => x.id === 'old' || x.id === 'yesterday'), NOW)?.visit.id).toBe('yesterday')
+  })
+
+  it('does not trust a cached value that is not a list', () => {
+    expect(pickLeadVisit({ id: 'one', start_at: at(60), end_at: at(120) } as never, NOW)).toBeNull()
+  })
+})
+
+// flows-sales-18: Capture hands a sentence to New lead. The name and the
+// phone number go to their fields, the rest to Notes. When it cannot tell,
+// the words stay in Notes: a wrong guess costs more than an empty field.
+describe('leadFromText', () => {
+  // The number lands in the field the way the app writes a phone number.
+  const PHONE = formatPhone('6155550142')
+
+  it('pulls the name and the phone out of the sentence and leaves the rest for Notes', () => {
+    expect(leadFromText('Dana Whitfield 615 555 0142 wants her driveway replaced')).toEqual({
+      name: 'Dana Whitfield', phone: PHONE, notes: 'wants her driveway replaced'
+    })
+  })
+
+  it('reads the usual ways a number is written or dictated', () => {
+    for (const number of ['615-555-0142', '(615) 555-0142', '6155550142', '615.555.0142', '+1 615 555 0142', '1-615-555-0142', '+16155550142']) {
+      const got = leadFromText(`Dana Whitfield ${number} wants a patio`)
+      expect(got).toEqual({ name: 'Dana Whitfield', phone: formatPhone(number), notes: 'wants a patio' })
+      expect(got.phone.replace(/\D/g, '')).toMatch(/^1?6155550142$/)
+    }
+  })
+
+  it('drops the joining words and marks between the name, the number and the rest', () => {
+    const want = { name: 'Dana Whitfield', phone: PHONE, notes: 'wants her driveway replaced.' }
+    expect(leadFromText('Dana Whitfield, 615-555-0142, wants her driveway replaced.')).toEqual(want)
+    expect(leadFromText('Dana Whitfield at 615 555 0142. wants her driveway replaced.')).toEqual(want)
+    expect(leadFromText('Dana Whitfield, her number is 615 555 0142, wants her driveway replaced.')).toEqual(want)
+    expect(leadFromText('New lead: Dana Whitfield (615) 555-0142 wants her driveway replaced.')).toEqual(want)
+    expect(leadFromText('  Dana Whitfield 615 555 0142  ')).toEqual({ name: 'Dana Whitfield', phone: PHONE, notes: '' })
+  })
+
+  it('takes a first name alone, a title, and a family name with a particle', () => {
+    expect(leadFromText('Mike 6155550142 needs a patio').name).toBe('Mike')
+    expect(leadFromText('Mrs. O\'Neal-Reyes 615 555 0142').name).toBe('Mrs. O\'Neal-Reyes')
+    expect(leadFromText('Ana de la Cruz 615 555 0142 fence').name).toBe('Ana de la Cruz')
+  })
+
+  it('keeps the whole sentence in Notes when the words before the number are not plainly a name', () => {
+    for (const text of [
+      'call Dana back at 615 555 0142 about the driveway',
+      'Need a quote for a driveway 615 555 0142',
+      'dana whitfield 6155550142 driveway',
+      'Driveway 615 555 0142 cracked near the garage',
+      'Dana Whitfield from the church on Mill Creek Road is at 615 555 0142',
+      '615 555 0142 Dana Whitfield wants a patio'
+    ]) {
+      expect(leadFromText(text)).toEqual({ name: '', phone: PHONE, notes: text })
+    }
+  })
+
+  // Review 1: a day, a month, a lead source or a shouted word before the
+  // number was taken as the name, and the words before it were lost.
+  it('does not take a day, a month, a lead source or an all caps word for a name', () => {
+    for (const text of [
+      'Called Monday 615-555-0142 about a slab',
+      'Tuesday 615 555 0142 wants a patio',
+      'Sat 615 555 0142 patio',
+      'Today 615 555 0142 wants a patio',
+      'Called Tomorrow 615 555 0142',
+      'Yesterday 615 555 0142 driveway',
+      'March 615 555 0142 slab',
+      'Oct 615 555 0142 slab',
+      'May 615 555 0142 patio',
+      'Facebook 615 555 0142 patio',
+      'Google 615 555 0142 driveway',
+      'Google Ads lead 615 555 0142 driveway',
+      'Yelp 615 555 0142',
+      'Nextdoor 615 555 0142 fence',
+      'Website 615 555 0142',
+      'Referral 615 555 0142',
+      'Instagram 615 555 0142 patio',
+      'Dana Whitfield Facebook 615 555 0142 patio',
+      'ASAP 6155550142 patio',
+      'DANA WHITFIELD 615 555 0142 patio',
+      'Dana URGENT 615 555 0142'
+    ]) {
+      expect(leadFromText(text)).toEqual({ name: '', phone: PHONE, notes: text })
+    }
+  })
+
+  it('still takes a first name that is also a month when a family name follows, and short initials', () => {
+    expect(leadFromText('April Jones 615 555 0142 patio').name).toBe('April Jones')
+    expect(leadFromText('June Carter 615 555 0142 patio').name).toBe('June Carter')
+    expect(leadFromText('Jan van der Berg 615 555 0142 slab').name).toBe('Jan van der Berg')
+    expect(leadFromText('J.R. Ewing 615 555 0142').name).toBe('J.R. Ewing')
+  })
+
+  it('leaves everything in Notes when there is no phone number', () => {
+    for (const text of [
+      'Dana Whitfield wants her driveway replaced',
+      'Dana Whitfield 555 0142',
+      '412 Burkitt Station Rd, 1200 square feet, by 10/15/2026, about $12,500',
+      'Invoice 61555501423 was short'
+    ]) {
+      expect(leadFromText(text)).toEqual({ name: '', phone: '', notes: text })
+    }
+    expect(leadFromText('   ')).toEqual({ name: '', phone: '', notes: '' })
   })
 })

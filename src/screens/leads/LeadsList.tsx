@@ -2,7 +2,8 @@
 // quoted leads from fh_leads, soonest follow up first, then the newest.
 // Each row is who, what they need, and a chip when an estimate is on the
 // books. A row opens the lead. New lead goes to the create screen
-// (/leads/new, Task 8). Lost leads stay out of the list.
+// (/leads/new, Task 8). Lost leads stay out of the list, and so does a
+// lead whose quote became a job: that deal is on the Jobs list now.
 //
 // The same component serves the phone and the desktop shell's 640 px
 // column.
@@ -14,7 +15,7 @@ import { Button, Chip, EmptyState, IconButton, Row, SkeletonRows } from '../../c
 import DataErrorState from '../../components/DataErrorState.tsx'
 import ListMore from '../../components/ListMore.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
-import { useLeads, useLeadVisits } from '../../lib/queries.ts'
+import { useLeads, useLeadVisits, useQuotes } from '../../lib/queries.ts'
 import {
   followUpLine, leadChip, leadName, leadNeed, listedLeads, nextVisitByLead, sortLeads
 } from '../../lib/leadsView.ts'
@@ -28,9 +29,14 @@ export default function LeadsList() {
   const navigate = useNavigate()
   const leadsQuery = useLeads(user?.id)
   const visitsQuery = useLeadVisits(user?.id)
+  // The quotes say which leads became jobs. The list waits for them, so a
+  // won lead never shows for a moment and the count is right the first
+  // time. If they cannot be read, the leads still list.
+  const quotesQuery = useQuotes(user?.id)
+  const pending = leadsQuery.isPending || quotesQuery.isLoading
 
   const now = new Date()
-  const rows = useMemo(() => sortLeads(listedLeads(leadsQuery.data ?? [])), [leadsQuery.data])
+  const rows = useMemo(() => sortLeads(listedLeads(leadsQuery.data ?? [], quotesQuery.data)), [leadsQuery.data, quotesQuery.data])
   const visits = nextVisitByLead(visitsQuery.data, now)
   // Long lists draw 40 rows at a time.
   const { count, showMore } = useListWindow(`leads:${user?.id || ''}`)
@@ -39,15 +45,17 @@ export default function LeadsList() {
   // repeat it (craft-phone-m3).
   const noLeads = leadsQuery.isSuccess && rows.length === 0
 
+  // With nothing to go back to, Back opens Jobs in this screen's place,
+  // so it always leads out and never returns to where it started.
   function goBack() {
     hapticTap()
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
     if (idx > 0) navigate(-1)
-    else navigate('/jobs')
+    else navigate('/jobs', { replace: true })
   }
 
   let body
-  if (leadsQuery.isPending) {
+  if (pending) {
     body = <SkeletonRows rows={6} label="Loading leads" away />
   } else if (leadsQuery.isError) {
     body = (
@@ -99,7 +107,7 @@ export default function LeadsList() {
         <h1 className="fhl-list-title">Leads</h1>
         {!noLeads && <Button variant="secondary" size="mini" icon={Plus} to={newRecordRoute('lead')}>New lead</Button>}
       </header>
-      {leadsQuery.isSuccess && rows.length > 0 && (
+      {leadsQuery.isSuccess && !pending && rows.length > 0 && (
         <p className="fhl-count">{rows.length === 1 ? '1 open lead.' : `${rows.length} open leads.`}</p>
       )}
       <div className="fhl-body">{body}</div>

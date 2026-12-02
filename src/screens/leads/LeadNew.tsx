@@ -11,6 +11,7 @@ import CreateShell, { Choices, LEAD_SOURCES, useDraft } from '../new/CreateShell
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
 import { createLead } from '../../lib/leads.ts'
+import { leadFromText } from '../../lib/leadsView.ts'
 import { createClientRow, isEmail, lookupClientMatches, saveErrorMessage, syncClientContact, type ClientMatch } from '../../lib/clients.ts'
 import { phoneMatches } from '../../lib/searchFilter.ts'
 import { useInvalidateClientDetail, useInvalidateLeads } from '../../lib/queries.ts'
@@ -42,7 +43,10 @@ export default function LeadNew() {
   const clientParam = params.get('client')
   const text = params.get('text')
   const [ids] = useState(() => ({ requestId: createUuid(), clientRequestId: createUuid() }))
-  const { form, set, patch, done } = useDraft<Form>('lead', { ...EMPTY, ...ids }, text ? { notes: text } : null)
+  // From Capture's Lead row: what was said, with the name and the phone
+  // number already in their fields and the rest in Notes, so neither is
+  // typed a second time (flows-sales-18).
+  const { form, set, patch, done } = useDraft<Form>('lead', { ...EMPTY, ...ids }, text ? leadFromText(text) : null)
   const invalidateLeads = useInvalidateLeads()
   const invalidateClientDetail = useInvalidateClientDetail()
   const [client, setClient] = useState<ClientFieldValue>(() => restoredClientValue(form.name, form.clientId))

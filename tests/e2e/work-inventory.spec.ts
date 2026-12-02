@@ -45,7 +45,11 @@ test.describe('one work inventory across layouts', () => {
       await expect(affected).toHaveAccessibleName(new RegExp('count unavailable$'))
       await expect(affected.locator('.fhjl-tab__count')).toHaveCount(0)
       await expect(all.locator('.fhjl-tab__count')).toHaveCount(0)
-      await expect(unaffected.locator('.fhjl-tab__count')).toHaveText(/^[1-9]\d*$/)
+      // Which leads are open rests on the quotes too (a lead whose quote
+      // became a job counts as the job), so a quotes failure leaves the
+      // Leads total unknown as well; a leads failure leaves Quotes known.
+      if (stage === 'leads') await expect(unaffected.locator('.fhjl-tab__count')).toHaveText(/^[1-9]\d*$/)
+      else await expect(unaffected).toHaveAccessibleName(/count unavailable$/)
       await expect(page.getByText(stage === 'leads' ? 'No open leads.' : 'No quotes waiting.', { exact: true })).toHaveCount(0)
       // Keyboard tab activation and the error panel remain usable together.
       await affected.focus()

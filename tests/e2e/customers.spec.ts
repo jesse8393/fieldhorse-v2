@@ -332,7 +332,9 @@ test.describe('the customer page', () => {
   })
 
   test('Back on the client page returns where the person came from (S19)', async ({ context, page }) => {
-    // A lead whose client has no phone shows "Add phone", which opens the client page.
+    // From a lead on to its client's page. Add phone on the lead used to go
+    // there; it now opens the phone field on the lead itself
+    // (flows-sales-7), and Open the customer makes the step.
     const noPhone = { ...JEFF, phone: null }
     await signIn(context, {
       tables: {
@@ -345,7 +347,7 @@ test.describe('the customer page', () => {
       }
     })
     await open(page, '/leads/l-lead1')
-    await page.getByRole('link', { name: 'Add phone' }).click()
+    await page.getByRole('link', { name: 'Open the customer' }).click({ timeout: 30_000 })
     await expect(page).toHaveURL(/\/clients\/cl-1/)
     await page.getByRole('button', { name: 'Back to clients' }).click()
     await expect(page).toHaveURL(/\/leads\/l-lead1$/)

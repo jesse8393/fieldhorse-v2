@@ -5,14 +5,21 @@
 //                           and only the promise that is true (see below)
 //   online, something left  Syncing (the outboxes drain on reconnect)
 //   online, nothing left    Synced
+//   a save was refused      Not saved, until a save goes through
 
-export type SyncStatus = 'synced' | 'syncing' | 'offline'
+export type SyncStatus = 'synced' | 'syncing' | 'offline' | 'unsaved'
 
 export type SyncPillInput = {
   /** navigator.onLine, kept current by the online and offline events. */
   online: boolean
   /** Writes waiting in lib/outbox.ts plus captures in lib/captureOutbox.ts. */
   queued: number
+  /**
+   * The screen's last save was refused rather than queued (a server error,
+   * a role, a row that is gone) and has not gone through since. It is in
+   * neither count above, so the screen says so itself.
+   */
+  lastSaveFailed?: boolean
 }
 
 export type SyncPillState = {
@@ -31,8 +38,14 @@ function changes(n: number): string {
   return n === 1 ? '1 change' : `${n} changes`
 }
 
-export function syncPillState({ online, queued }: SyncPillInput): SyncPillState {
+export function syncPillState({ online, queued, lastSaveFailed }: SyncPillInput): SyncPillState {
   const n = Number.isFinite(queued) && queued > 0 ? Math.floor(queued) : 0
+
+  // Said first: with a change that was not saved, the pill must not read
+  // Synced beside the message that says so.
+  if (lastSaveFailed) {
+    return { status: 'unsaved', queued: n, label: 'Not saved', detail: null, spoken: 'The last change was not saved. Try again.' }
+  }
 
   if (!online) {
     return {

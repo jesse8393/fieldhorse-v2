@@ -82,7 +82,9 @@ test('empty inbox gives a useful next step and does not ask for an absent conver
   await expect(page.getByText(/Messages sent from your phone or email app stay in those apps/)).toBeVisible()
 })
 
-test('a lead without a phone opens the existing customer editor to repair it', async ({ context, page }) => {
+// Add phone used to leave for the client's edit form. It now opens the
+// phone field on the lead itself, saved to the same client (flows-sales-7).
+test('a lead without a phone is repaired on the lead itself', async ({ context, page }) => {
   await signIn(context, { tables: {
     fh_leads: [{
       id: 'l-no-phone', user_id: 'qa-user-1', client_id: 'cl-1', status: 'open', title: 'Gate repair',
@@ -92,9 +94,10 @@ test('a lead without a phone opens the existing customer editor to repair it', a
   } })
   await page.goto('/leads/l-no-phone')
   await expect(page.getByRole('link', { name: 'Call', exact: true })).toHaveCount(0)
-  await page.getByRole('link', { name: 'Add phone', exact: true }).click()
-  await expect(page).toHaveURL(/\/clients\/cl-1\?edit=contact$/)
+  await page.getByRole('button', { name: 'Add phone', exact: true }).click()
+  await expect(page).toHaveURL(/\/leads\/l-no-phone$/)
   await expect(page.getByLabel('Phone', { exact: true })).toBeEditable()
+  await expect(page.getByLabel('Phone', { exact: true })).toBeFocused()
 })
 
 test('historical activity keeps the identity of a migrated quote', async ({ context, page }) => {
