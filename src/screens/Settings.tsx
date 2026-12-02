@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useContext, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { cloneElement, createContext, lazy, Suspense, useContext, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { MapPin, Trash2, LogOut, Upload as UploadIcon, Bell, CalendarClock } from 'lucide-react'
@@ -23,6 +23,7 @@ import { countNoun } from '../lib/format.ts'
 import { removeDemoData } from '../lib/demoSeed.ts'
 import { Switch } from '@/components/ui/switch'
 import { Eyebrow } from '../components/v3'
+import { cx } from '../components/fh/cx.ts'
 import {
   QUOTE_FOLLOW_UP_DAY_OPTIONS,
   readQuoteFollowUpPreferences,
@@ -468,28 +469,23 @@ export default function Settings() {
       {/* BRAND */}
       <Section id="business" variants={item} title={<>Your <em>brand.</em></>} sub="Make Fieldhorse feel like your app.">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <Eyebrow style={{ color: 'var(--fh-ink-2)', fontSize: 14 }}>Display name</Eyebrow>
+          <BrandField label="Display name" hint="Shown on the greeting and avatar initials.">
             <input
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-                            placeholder="First name or full name"
-              style={{ padding: '12px 12px', borderRadius: 10, background: 'var(--surface-2)', border: '1px solid var(--rule)', color: 'var(--ink-strong)', fontFamily: 'var(--font-body)', fontSize: 14, outline: 'none' }}
+              placeholder="First name or full name"
             />
-            <span className="fh-settings-help">Shown on the greeting and avatar initials.</span>
-          </label>
+          </BrandField>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <Eyebrow style={{ color: 'var(--fh-ink-2)', fontSize: 14 }}>Company name</Eyebrow>
+          <BrandField label="Company name">
             <input
               type="text"
               value={companyName}
               onChange={(e) => setCompanyName(e.target.value)}
               placeholder="Your company"
-              style={{ padding: '12px 12px', borderRadius: 10, background: 'var(--surface-2)', border: '1px solid var(--rule)', color: 'var(--ink-strong)', fontFamily: 'var(--font-body)', fontSize: 14, outline: 'none' }}
             />
-          </label>
+          </BrandField>
 
           <BrandLogoPicker
             logoUrl={profile?.logo_url}
@@ -660,7 +656,8 @@ export default function Settings() {
                 value={quoteFollowUpDays}
                 onChange={(event) => setQuoteFollowUpDays(Number(event.target.value))}
                 aria-label="Quote reminder delay"
-                style={{ ...brandInputStyle, width: 'auto', minWidth: 112, padding: '8px 12px' }}
+                className="fhc-field__control"
+                style={{ width: 'auto', minWidth: 112 }}
               >
                 {QUOTE_FOLLOW_UP_DAY_OPTIONS.map((days) => (
                   <option key={days} value={days}>{days} {days === 1 ? 'day' : 'days'}</option>
@@ -1119,44 +1116,48 @@ function Meta({ label, value }: any) {
   )
 }
 
+// One Settings field in the design system Field's look (components/fh/Field):
+// the label above, a paper field with the strong edge, the help below. A
+// single input, textarea or select child becomes the labelled control and
+// takes the field class, so a field added here needs no styles of its own.
 function BrandField({ label, hint, optional, children }: any) {
-  const labelId = useId()
+  const autoId = useId()
   const isDirectField = ['input', 'textarea', 'select'].includes(children?.type)
-  const Container = isDirectField ? 'label' : 'div'
+  const labelId = `${autoId}label`
+  const controlId = children?.props?.id ?? `${autoId}field`
+  const messageId = `${autoId}message`
+  const labelText = <>{label}{optional && <> <span className="fh-settings-optional">Optional</span></>}</>
+  const message = (
+    <div className="fhc-field__message" aria-live="polite">
+      {hint ? <p id={messageId} className="fhc-field__helper">{hint}</p> : null}
+    </div>
+  )
+  if (!isDirectField) {
+    return (
+      <div role="group" aria-labelledby={labelId} className="fhc-field">
+        <span id={labelId} className="fhc-field__label">{labelText}</span>
+        {children}
+        {message}
+      </div>
+    )
+  }
+  const control = cloneElement(children, {
+    id: controlId,
+    className: cx('fhc-field__control', children.type === 'textarea' && 'fhc-field__control--multiline', children.props.className),
+    'aria-describedby': cx(children.props['aria-describedby'], hint ? messageId : undefined) || undefined,
+  })
   return (
-    <Container role={isDirectField ? undefined : 'group'} aria-labelledby={isDirectField ? undefined : labelId} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <span id={labelId} style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-        <Eyebrow style={{ color: 'var(--fh-ink-2)', fontSize: 14 }}>
-          {label}
-        </Eyebrow>
-        {optional && (
-          <Eyebrow style={{ padding: '4px 8px', borderRadius: 10, background: 'var(--surface-2)', border: '1px solid var(--rule)', color: 'var(--ink-faint, var(--ink-muted))' }}>
-            Optional
-          </Eyebrow>
-        )}
-      </span>
-      {children}
-      {hint && (
-        <span style={{
-          fontSize: 14, color: 'var(--fh-ink-2)',
-          fontFamily: 'var(--font-body)', lineHeight: 1.4
-        }}>
-          {hint}
-        </span>
-      )}
-    </Container>
+    <div className="fhc-field">
+      <label className="fhc-field__label" htmlFor={controlId}>{labelText}</label>
+      {control}
+      {message}
+    </div>
   )
 }
 
+// The field look comes from the fhc-field__control class; this only keeps a
+// control from overflowing its row.
 const brandInputStyle: import('react').CSSProperties = {
-  padding: '12px 12px',
-  borderRadius: 10,
-  background: 'var(--surface-2)',
-  border: '1px solid var(--rule)',
-  color: 'var(--ink-strong)',
-  fontFamily: 'var(--font-body)',
-  fontSize: 14,
-  outline: 'none',
   width: '100%',
   minWidth: 0,
   boxSizing: 'border-box'
@@ -1272,6 +1273,7 @@ function BrandColorEditor({ value, onChange, companyName }: any) {
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"
+          className="fhc-field__control"
           style={{
             ...brandInputStyle,
             flex: 1,

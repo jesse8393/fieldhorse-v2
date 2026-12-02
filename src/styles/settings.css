@@ -149,3 +149,17 @@
 /* Section navigation announces the destination without drawing a border
    around the entire form. Keyboard focus on controls remains visible. */
 .fh-settings-section:focus-visible { outline: none !important; }
+
+/* Fields take the design system Field look (fhc-field__control). Its
+   selects keep the phone's own picker arrow, as on the create forms, and
+   "Optional" sits at the end of the label the same way. */
+.fh-settings select.fhc-field__control {
+  appearance: auto;
+  -webkit-appearance: auto;
+}
+.fh-settings-optional {
+  float: right;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--fh-ink-3);
+}
