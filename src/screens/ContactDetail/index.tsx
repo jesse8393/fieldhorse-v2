@@ -605,9 +605,10 @@ export default function ContactDetail() {
     ? <TimeClockCard contact={contact} userId={user?.id} onLogged={fetchAll} />
     : null
 
-  // The money line under the phone title (flows-ops-10): the figures the
-  // Contract balance section works from, plus what has been invoiced once
-  // the job's invoices are read. Each opens the section that explains it.
+  // The money line under the job's title, on the phone and the desktop
+  // alike (flows-ops-10): the figures the Contract balance section works
+  // from, plus what has been invoiced once the job's invoices are read.
+  // Each opens the section that explains it.
   const invoicedTotal = jobInvoices
     ? contractTotals({ contact, payments, changeOrders, invoices: jobInvoices }).invoiced
     : null
@@ -852,6 +853,7 @@ export default function ContactDetail() {
               paid={canSeeMoney ? paid : null}
               outstanding={canSeeMoney ? balance : null}
               showMoney={canSeeMoney}
+              moneyLine={moneyLine}
               canMessage={canMessage}
               clock={clock}
             >

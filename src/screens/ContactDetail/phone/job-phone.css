@@ -597,6 +597,10 @@ button.fhj-moneyline__cell:focus-visible { outline: 2px solid var(--fh-focus); o
 .fhj-clock { padding: 0 20px 8px; }
 /* On the desktop it sits under the job's heading, at a readable width. */
 .fh-job-clock { max-width: 520px; margin-top: 16px; }
+/* The desktop's money line sits under the heading too, at the clock's width,
+   so the overview's first screen says what is owed (flows-ops-10). */
+.fh-job-moneyline { max-width: 520px; margin-top: 12px; }
+.fh-job-moneyline > .fhj-moneyline { margin: 0; }
 
 /* The material form's boxes are labelled fields (forms-m2): Material and
    Supplier take the whole row on a phone, and Add lines up with the boxes. */

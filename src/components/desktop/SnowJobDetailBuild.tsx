@@ -7,6 +7,7 @@ import { cx } from '../fh/cx.ts'
 import { openCapture } from '../../lib/captureAttach.ts'
 import { JobSectionTabs } from '../../screens/ContactDetail/phone/JobHeaderPhone.tsx'
 import type { JobMoney } from '../../screens/ContactDetail/lib/spine.ts'
+import JobMoneyLine, { type MoneyLineItem } from '../../screens/ContactDetail/phone/JobMoneyLine.tsx'
 import JobFactsPanel from './JobFactsPanel.tsx'
 import JobStatus from '../fh/JobStatus.tsx'
 import TopbarWeather from './TopbarWeather.tsx'
@@ -52,6 +53,8 @@ type Props = {
   // False for crew and foreman: the Balance card, quote, invoices and
   // change orders are hidden rather than rendered blank.
   showMoney?: boolean
+  /** Contract, invoiced, paid and balance under the heading, so they are on the first screen; null for field roles. */
+  moneyLine?: MoneyLineItem[] | null
   /** The time clock, under the heading so it is on the first screen. */
   clock?: ReactNode
   /** False for a role that may not message the customer: Message is left out. */
@@ -65,7 +68,7 @@ export default function SnowJobDetailBuild(props: Props) {
     onBack, backLabel = 'Jobs', onEdit, onDelete, onAddEvent,
     primaryAction, money, railNotes, crewIds = [],
     onInvitePartner, onOpenClient, scheduleStatus, changeOrderTotals,
-    showMoney = true, clock, canMessage = true, children,
+    showMoney = true, moneyLine, clock, canMessage = true, children,
   } = props
   const title = String(contact?.job_title || contact?.name || 'Untitled job').trim()
   const subtitle = [contact?.job_title ? contact?.name : '', contact?.address || contact?.job_address].filter(Boolean).join(' · ')
@@ -84,6 +87,7 @@ export default function SnowJobDetailBuild(props: Props) {
               {(onEdit || onDelete) && <IconButton variant="paper" icon={MoreHorizontal} aria-label="More actions for this job" to={`/jobs/${encodeURIComponent(contact.id)}/more`} />}
             </div>
           </div>
+          {moneyLine && <div className="fh-job-moneyline"><JobMoneyLine items={moneyLine} /></div>}
           {clock && <div className="fh-job-clock">{clock}</div>}
         </header>
         <div className="fh-job-toolbar">

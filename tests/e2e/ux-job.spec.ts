@@ -246,6 +246,53 @@ test.describe('the money line at the top of the job', () => {
   }
 })
 
+// flows-ops-10 on the desktop: the job's money sat in the facts panel, which
+// on the overview falls below the activity, so the first screen of a
+// 1440 by 900 desktop showed no money at all.
+test.describe('the money line at the top of the desktop job', () => {
+  test.beforeEach(async ({ page: _page }, testInfo) => {
+    test.skip(testInfo.project.name.startsWith('mobile'), 'desktop layout')
+  })
+
+  test('the owner reads the four figures under the heading, each opening its section', async ({ context, page }) => {
+    await page.setViewportSize(DESKTOP)
+    await signIn(context)
+    await page.goto('/jobs/c-job2', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const line = page.getByRole('list', { name: 'Money on this job' })
+    await expect(line).toBeVisible({ timeout: 30_000 })
+    const sections = page.getByRole('combobox', { name: 'Job section', exact: true })
+    const tabsTop = (await sections.boundingBox())!.y
+    const expected: Array<[string, string, string]> = [
+      ['Contract', '$12,800.00', 'financials'],
+      ['Invoiced', '$12,800.00', 'draws'],
+      ['Paid', '$6,400.00', 'financials'],
+      ['Balance', '$6,400.00', 'financials']
+    ]
+    for (const [label, amount] of expected) {
+      const cell = line.getByRole('button', { name: `${label} ${amount}` })
+      await expect(cell).toBeVisible()
+      const box = (await cell.boundingBox())!
+      expect(box.y + box.height, `${label} is above the section tabs`).toBeLessThanOrEqual(tabsTop)
+      expect(box.y + box.height, `${label} is on the first screen`).toBeLessThanOrEqual(DESKTOP.height)
+    }
+    for (const [label, amount, tab] of expected) {
+      await line.getByRole('button', { name: `${label} ${amount}` }).click()
+      await expect(sections).toHaveValue(tab)
+      await page.evaluate(() => window.scrollTo(0, 0))
+    }
+  })
+
+  test('crew see no money line on the desktop job', async ({ context, page }) => {
+    await page.setViewportSize(DESKTOP)
+    await signIn(context, { role: 'crew' })
+    await page.goto('/jobs/c-job2', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await openJobPage(page)
+    await page.waitForTimeout(1500)
+    await expect(page.getByRole('list', { name: 'Money on this job' })).toHaveCount(0)
+    expect(await page.locator('#fh-main').innerText()).not.toContain('$')
+  })
+})
+
 // flows-ops-22: the time clock sat at the bottom of a closed section, two and
 // a half screens down. Whoever clocks time finds it near the top.
 test('the desktop job shows its time clock under the heading', async ({ context, page }, testInfo) => {
