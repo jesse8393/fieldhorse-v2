@@ -1,7 +1,7 @@
 import { cloneElement, createContext, lazy, Suspense, useContext, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { MapPin, Trash2, LogOut, Upload as UploadIcon, Bell, CalendarClock } from 'lucide-react'
+import { MapPin, Trash2, LogOut, Upload as UploadIcon, Bell, CalendarClock, ChevronLeft } from 'lucide-react'
 import BrandLogoPicker from '../components/BrandLogoPicker.tsx'
 import OrgSwitcher from '../components/OrgSwitcher.tsx'
 import RateCardEditor from '../components/settings/RateCardEditor.tsx'
@@ -17,13 +17,14 @@ import ThemeModeControl from '../components/fh/ThemeModeControl.tsx'
 import { toastSuccess, toastError } from '../lib/toast.ts'
 import { pushSupport, pushEnabled, enablePush, disablePush } from '../lib/push.ts'
 import DeleteAccountRow from '../components/DeleteAccount.tsx'
-import { hapticMedium, hapticSuccess } from '../lib/haptics.ts'
+import { hapticMedium, hapticSuccess, hapticTap } from '../lib/haptics.ts'
 import { useFhMotion } from '../lib/motion.ts'
 import { countNoun } from '../lib/format.ts'
 import { removeDemoData } from '../lib/demoSeed.ts'
 import { Switch } from '@/components/ui/switch'
 import { Eyebrow } from '../components/v3'
 import { cx } from '../components/fh/cx.ts'
+import IconButton from '../components/fh/IconButton.tsx'
 import {
   QUOTE_FOLLOW_UP_DAY_OPTIONS,
   readQuoteFollowUpPreferences,
@@ -372,10 +373,15 @@ export default function Settings() {
       if (!hash && !search) return
       const el = hash ? document.getElementById(hash.slice(1)) : document.querySelector<HTMLElement>('.fh-settings-section:not([hidden])')
       if (el) {
-        el.scrollIntoView({ behavior: 'auto', block: 'start' })
+        // A section opened from its tab that already starts on screen stays
+        // put, so the row of tabs stays in view for the next one.
+        const margin = parseFloat(getComputedStyle(el).scrollMarginTop) || 0
+        const start = el.getBoundingClientRect().top
+        const onScreen = !hash && start >= margin - 8 && start <= window.innerHeight - 120
+        if (!onScreen) el.scrollIntoView({ behavior: 'auto', block: 'start' })
         if (el.classList.contains('fh-settings-section') && (search || hash)) el.focus({ preventScroll: true })
         const top = el.getBoundingClientRect().top
-        if (top >= -8 && top < 240) return // landed, stop retrying
+        if (onScreen || (top >= -8 && top < 240)) return // landed, stop retrying
       }
       if (Date.now() < deadline) {
         timer = window.setTimeout(() => attemptScroll(deadline), 250)
@@ -413,6 +419,41 @@ export default function Settings() {
   const hasLogo = !!profile?.logo_url
   const hasLocation = !!(profile?.location_lat && profile?.location_lon)
 
+  // Back leaves Settings for the screen before it. Workspace opens Settings
+  // in its own place in history, so that is the screen the menu was opened
+  // on; with no history it is Workspace, where Settings is listed.
+  function goBack() {
+    hapticTap()
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
+    if (idx > 0) navigate(-1)
+    else navigate('/workspace', { replace: true })
+  }
+
+  // The section tabs stay on one line. When they do not fit, the row
+  // scrolls sideways, the open section's tab is kept in view, and the side
+  // with more tabs fades.
+  const navRef = useRef<HTMLElement>(null)
+  const [navMore, setNavMore] = useState<'' | 'start' | 'end' | 'both'>('')
+  const measureNav = useCallback(() => {
+    const nav = navRef.current
+    if (!nav) return
+    const start = nav.scrollLeft > 1
+    const end = nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 1
+    setNavMore(start && end ? 'both' : start ? 'start' : end ? 'end' : '')
+  }, [])
+  useEffect(() => {
+    const nav = navRef.current
+    const tab = nav?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (nav && tab) {
+      const row = nav.getBoundingClientRect()
+      const box = tab.getBoundingClientRect()
+      if (box.left < row.left || box.right > row.right) nav.scrollLeft += box.left - row.left - (row.width - box.width) / 2
+    }
+    measureNav()
+    window.addEventListener('resize', measureNav)
+    return () => window.removeEventListener('resize', measureNav)
+  }, [activeSection, isDesktop, measureNav])
+
   const saveAction = (
       <div className="fh-settings-save-bar" style={keyboardInset ? { bottom: keyboardInset + 16 } : undefined}>
         <motion.button
@@ -448,10 +489,12 @@ export default function Settings() {
   const sections = (
     <SettingsSectionContext.Provider value={activeSection}>
       <div className="fh-settings-tools">
-        <nav className="fh-settings-nav" aria-label="Settings sections">
+        <nav className="fh-settings-nav" aria-label="Settings sections" ref={navRef} data-more={navMore || undefined} onScroll={measureNav}>
           {SETTINGS_SECTIONS.map((section) => {
             const dirty = dirtySections.some((item) => item.id === section.id)
-            return <Link key={section.id} to={`/settings?section=${section.id}`} aria-current={activeSection === section.id ? 'page' : undefined}>
+            // A section is a view of this one screen, not a step: it replaces
+            // the entry, so Back leaves Settings in one tap.
+            return <Link key={section.id} to={`/settings?section=${section.id}`} replace aria-current={activeSection === section.id ? 'page' : undefined}>
               {section.label}{dirty && <span className="fh-settings-draft-dot" aria-label="Unsaved changes" />}
             </Link>
           })}
@@ -934,10 +977,13 @@ export default function Settings() {
       }}
     >
       {/* HEADER */}
-      <motion.div variants={item} style={{ padding: '12px 24px 12px' }}>
-        <Eyebrow>
-          Account
-        </Eyebrow>
+      <motion.div variants={item} style={{ padding: '4px 24px 12px' }}>
+        <div className="fh-settings-head">
+          <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
+          <Eyebrow>
+            Account
+          </Eyebrow>
+        </div>
         <h1 style={{ margin: '4px 0 0', fontSize: 'var(--fh-type-page)', lineHeight: 1.1, letterSpacing: 0, fontWeight: 600, color: 'var(--ink-strong)' }}>
           Settings
         </h1>
@@ -1126,7 +1172,7 @@ function BrandField({ label, hint, optional, children }: any) {
   const labelId = `${autoId}label`
   const controlId = children?.props?.id ?? `${autoId}field`
   const messageId = `${autoId}message`
-  const labelText = <>{label}{optional && <> <span className="fh-settings-optional">Optional</span></>}</>
+  const labelText = <><span>{label}</span>{optional && <> <span className="fh-settings-optional">Optional</span></>}</>
   const message = (
     <div className="fhc-field__message" aria-live="polite">
       {hint ? <p id={messageId} className="fhc-field__helper">{hint}</p> : null}

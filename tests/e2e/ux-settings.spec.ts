@@ -54,8 +54,14 @@ for (const mode of ['day', 'night'] as const) {
       })).toBe(true)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
       await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
+      // Opening a section keeps the row of tabs on screen, ready for the next.
+      await page.waitForTimeout(600)
+      await expect(nav).toBeInViewport({ ratio: 1 })
 
       await nav.getByRole('link', { name: 'Business', exact: true }).click()
+      await expect(page).toHaveURL(/section=business/)
+      await page.waitForTimeout(600)
+      await expect(nav).toBeInViewport({ ratio: 1 })
       const company = page.getByRole('textbox', { name: 'Company name', exact: true })
       const look = await company.evaluate((field) => {
         const probe = document.createElement('div')
