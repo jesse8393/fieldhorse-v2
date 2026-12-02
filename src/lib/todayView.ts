@@ -487,7 +487,7 @@ export function tomorrowLine(tomorrow: HomeTodayOnSite[], forecast?: unknown): s
 
 /* ---------------- Needs an answer ---------------- */
 
-export type AnswerAction = 'Remind' | 'Nudge' | 'Reply' | 'Schedule' | 'Close job' | 'Add phone' | 'Invoice' | 'Make job' | 'Review'
+export type AnswerAction = 'Remind' | 'Nudge' | 'Revise' | 'Schedule' | 'Close job' | 'Add phone' | 'Invoice' | 'Make job' | 'Review'
 export type AnswerDot = 'danger' | 'neutral' | 'info'
 export type AnswerCopy = { title: string; subline: string; actionLabel: AnswerAction; dot: AnswerDot }
 
@@ -589,14 +589,16 @@ export function answerCopy(action: HomeNextAction, now: Date): AnswerCopy {
     case 'lead-new':
       return { title: `${name} has no next step`, subline: sentence([action.detail, addedAgo(action.dueIso, now)]), actionLabel: 'Schedule', dot }
     case 'quote-changes':
-      // The customer's own note, shown as they wrote it.
-      return { title: `${name} asked for quote changes`, subline: action.detail, actionLabel: 'Reply', dot }
+      // The customer's own note, shown as they wrote it. The button opens
+      // the quote, where the request is read and the quote revised and sent
+      // again (flows-sales-m7), so it says Revise, not Reply.
+      return { title: `${name} asked for quote changes`, subline: action.detail, actionLabel: 'Revise', dot }
     case 'co-unsigned':
       return { title: `${name} has not signed the change order`, subline: sentence([money, `sent ${days} ago`]), actionLabel: 'Nudge', dot }
     case 'reschedule':
       return { title: `${name} is behind schedule`, subline: 'Set a new date and tell the client.', actionLabel: 'Schedule', dot }
     default:
-      return { title: action.title, subline: action.detail, actionLabel: 'Reply', dot }
+      return { title: action.title, subline: action.detail, actionLabel: 'Review', dot }
   }
 }
 

@@ -697,14 +697,15 @@ describe('answerCopy', () => {
     expect(copy).toEqual({ title: 'Okafor opened the quote, no reply', subline: '$3,180.00, viewed 4 days ago', actionLabel: 'Nudge', dot: 'neutral' })
   })
 
-  it('replies to quote changes with the customer note', () => {
+  // flows-sales-m7: the button opens the quote to revise, so it says Revise.
+  it('asks to revise the quote on a change request, with the customer note', () => {
     const copy = answerCopy(action(3, {
       kind: 'quote-changes',
       contactName: 'Taylor Reed',
       detail: 'Please separate the cabinet allowance.',
       urgencyTone: 'danger'
     }), now)
-    expect(copy).toMatchObject({ title: 'Taylor Reed asked for quote changes', subline: 'Please separate the cabinet allowance.', actionLabel: 'Reply' })
+    expect(copy).toMatchObject({ title: 'Taylor Reed asked for quote changes', subline: 'Please separate the cabinet allowance.', actionLabel: 'Revise' })
   })
 
   // flows-sales-4: a yes from the customer, and a lead with nothing planned.
@@ -739,7 +740,7 @@ describe('answerCopy', () => {
   it('maps every kind to one of the mini actions and every tone to a dot', () => {
     const labels = (['followup', 'followup-due', 'viewed-quiet', 'quote-changes', 'co-unsigned', 'reschedule', 'invoice', 'inv-overdue'] as const)
       .map((kind) => answerCopy(action(4, { kind }), now).actionLabel)
-    expect(labels).toEqual(['Nudge', 'Nudge', 'Nudge', 'Reply', 'Nudge', 'Schedule', 'Invoice', 'Remind'])
+    expect(labels).toEqual(['Nudge', 'Nudge', 'Nudge', 'Revise', 'Nudge', 'Schedule', 'Invoice', 'Remind'])
     expect(answerCopy(action(5, { urgencyTone: 'success' }), now).dot).toBe('info')
     expect(answerCopy(action(5, { urgencyTone: 'danger' }), now).dot).toBe('danger')
     expect(answerCopy(action(5, { urgencyTone: 'warn' }), now).dot).toBe('neutral')

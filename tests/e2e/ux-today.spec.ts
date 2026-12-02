@@ -270,3 +270,20 @@ test('crew, who cannot approve, never ask for the shifts waiting', async ({ cont
   expect(asked).toBe(0)
   await expect(page.getByText(/waiting for approval/)).toHaveCount(0)
 })
+
+// flows-sales-m7: the button on a change request said Reply, but it opens
+// the quote, where nothing can be replied. It says what it does.
+test('a change request row says Revise and opens the quote with the customer\'s note', async ({ context, page, isMobile }) => {
+  const asked = {
+    ...DANA_YES, id: 'q-asked', status: 'changes_requested', change_request_note: 'Please separate the railing allowance.',
+    change_requested_at: iso(NINE_AM.getTime() - 2 * HOUR)
+  }
+  await openToday(context, page, { viewport: isMobile ? PHONE : DESKTOP, tables: { fh_clients: [DANA], fh_quotes: [asked] } })
+  const answers = page.getByRole('region', { name: 'Needs an answer' })
+  await expect(answers.getByRole('link', { name: 'Reply, Dana Whitfield asked for quote changes' })).toHaveCount(0)
+  const revise = answers.getByRole('link', { name: 'Revise, Dana Whitfield asked for quote changes' })
+  await expect(revise).toHaveAttribute('href', '/quotes/q-asked')
+  await revise.click()
+  await expect(page).toHaveURL(/\/quotes\/q-asked$/)
+  await expect(page.getByText('Please separate the railing allowance.')).toBeVisible({ timeout: 30_000 })
+})
