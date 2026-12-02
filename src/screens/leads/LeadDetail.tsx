@@ -12,6 +12,11 @@
 // contact that still lives on fh_contacts. When no fh_leads row has the
 // id, the screen renders `fallback`, the old detail screen, which follows
 // origin_contact_id to the new lead itself (MovedRecordRedirect).
+//
+// Parker leads phase 1, Task 9: once the company's messaging engine is on,
+// owners, admins and managers also get How did the call go? after a booked
+// phone call, and Take over (LeadAgents.tsx). Every other company, and every
+// other role, sees the screen as before.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -21,6 +26,7 @@ import { Button, Chip, Field, IconButton, SkeletonRows, SyncPill } from '../../c
 import DataErrorState from '../../components/DataErrorState.tsx'
 import DraftRestored from '../../components/DraftRestored.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
+import { useMembership } from '../../contexts/MembershipContext.tsx'
 import { supabase } from '../../lib/supabase.ts'
 import { useLead, useInvalidateLeads, leadKey, type LeadRow } from '../../lib/queries.ts'
 import { markLeadLost, updateLead, type LeadUpdate } from '../../lib/leads.ts'
@@ -38,6 +44,10 @@ import { hapticTap } from '../../lib/haptics.ts'
 import { toastError } from '../../lib/toast.ts'
 import './leads.css'
 import { plainError } from '../../lib/serviceErrors.ts'
+import { useEngineEnabled } from '../../lib/inbox.ts'
+import { useOrgScope } from '../../lib/orgScope.ts'
+import { canSeeFinancials } from '../../lib/permissions.ts'
+import { CallOutcome, TakeOver } from './LeadAgents.tsx'
 
 type Visit = { id: string; title: string | null; start_at: string | null; end_at: string | null }
 type Note = { id: string; text: string | null; created_at: string | null; category: string | null }
@@ -106,6 +116,9 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   const invalidateLeads = useInvalidateLeads()
   const leadQuery = useLead(id, user?.id)
   const lead = leadQuery.data ?? null
+  const { role } = useMembership()
+  const engineEnabled = useEngineEnabled()
+  const orgScope = useOrgScope(user?.id)
 
   const leadId = lead?.id
   const titleRef = useRef<HTMLHeadingElement>(null)
@@ -327,6 +340,11 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
 
   const lost = lead.status === 'lost'
   const quoted = lead.status === 'quoted'
+  // The agent buttons: the engine on, a role that may act, a company and a client to act on.
+  const agentOrg = lead.org_id ?? (typeof orgScope === 'string' ? orgScope : null)
+  const agents = engineEnabled === true && canSeeFinancials(role) && agentOrg && lead.client_id
+    ? { orgId: agentOrg, clientId: lead.client_id, name: client?.name?.trim() || leadName(lead) }
+    : null
   const statusChip = lost
     ? <Chip label="Lost" tone="neutral" />
     : quoted
@@ -390,6 +408,8 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
           )}
         </section>
 
+        {agents && <CallOutcome {...agents} onLeadChanged={() => invalidateLeads(lead.id)} />}
+
         <section className="fhl-section" aria-labelledby="fhl-need-title">
           <h2 className="fhl-section__title" id="fhl-need-title">What they need</h2>
           {editing ? (
@@ -436,6 +456,8 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
             )}
           </div>
         )}
+
+        {agents && <TakeOver {...agents} />}
 
         {visitAt && (
           <section className="fhl-section fhl-visit" aria-label="Next estimate visit">
