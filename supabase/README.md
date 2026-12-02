@@ -143,11 +143,17 @@ Behavior that changes for every company once
   approval prompt. `fh_messages` keeps its shape.
 * Owner alerts live only in the outbox: one `fh_outbox` row of kind sms with
   no message, the text and both numbers in its payload (`owner_alert` true),
-  sent by the automation worker straight from the payload. The worker change
-  in `functions/automation-worker/index.ts` must be deployed before any
-  company has an `owner_alert_phone`; until then the old worker would retry
-  such a row and fail it. `fh_outbox_release_holds` cancels an owner alert
-  still queued 12 hours after it was made.
+  sent by the automation worker straight from the payload. Deploy the worker
+  in `functions/automation-worker/index.ts` before any company has both an
+  `owner_alert_phone` and an active, carrier approved default number; the
+  old worker would retry such a row and fail it. `payload.due_at` is when
+  the alert was due (the end of the owner's quiet hours, or when it was
+  made), and `fh_outbox_release_holds` cancels one still queued 12 hours
+  after that.
+* A restrictive policy on `fh_outbox` (`fh_outbox_office_roles`, using
+  `fh_money_visible`) keeps crew and foremen from reading any outbox row,
+  so they never see owner alert texts. Owners, admins and managers read as
+  before; client merge reads it as one of them.
 * Notifications of kind new_lead, escalation, ai_draft, missed_call,
   voicemail and appointment written by the server (workflows, the worker,
   scheduled jobs, never a signed in person) queue a text to

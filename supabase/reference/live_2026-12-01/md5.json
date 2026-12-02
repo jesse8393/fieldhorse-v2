@@ -59,6 +59,10 @@
       "pg_get_functiondef_md5": "9348e5cb2f3c99e6608dafbe919f9320",
       "prosrc_md5": "be16f851188ff40abe74c0b763e7eeca"
     },
+    "fh_money_visible.sql": {
+      "pg_get_functiondef_md5": "4053c1dba5e2b273809f5b0b9d329b6f",
+      "prosrc_md5": "7bb1761a04128e8fbc930b122a33e6eb"
+    },
     "fh_notify_org.sql": {
       "pg_get_functiondef_md5": "e50f8460a36e73ef75d71cfa8e6bbfe0",
       "prosrc_md5": "29107e2399a21b89c54aa9fdd4b62e6d"
@@ -111,7 +115,7 @@
   },
   "task2_capture": {
     "captured_at": "2026-12-01, after 20261201090000 was applied",
-    "note": "The nine files added for Task 2 (fh_consent_set, fh_enqueue_message, fh_in_send_window, fh_is_org_manager, fh_messages_after_insert, fh_outbox_release_holds, fh_pick_phone_number, fh_run_cancel, fh_tag_add, and after review fh_outbox_claim and fh_outbox_complete) were captured the same way. Production reported the header and trailer of pg_get_functiondef; the body between them is byte for byte the repo body with the prosrc md5 production reported, and each file was checked against the pg_get_functiondef md5. auth_user_org_ids (used by the fh_notifications policy) was copied whole from production and checked against both md5s.",
+    "note": "The nine files added for Task 2 (fh_consent_set, fh_enqueue_message, fh_in_send_window, fh_is_org_manager, fh_messages_after_insert, fh_outbox_release_holds, fh_pick_phone_number, fh_run_cancel, fh_tag_add, and after review fh_outbox_claim and fh_outbox_complete) were captured the same way. Production reported the header and trailer of pg_get_functiondef; the body between them is byte for byte the repo body with the prosrc md5 production reported, and each file was checked against the pg_get_functiondef md5. auth_user_org_ids (used by the fh_notifications policy) was copied whole from production and checked against both md5s. fh_money_visible was copied whole the same way after the second review, and fh_outbox_policies.json records the fh_outbox policies, grants and row level security read from production.",
     "fh_client_ctx_after_20261201090000": {
       "pg_get_functiondef_md5": "b6df67518c363eaddf332d816d183ae7",
       "prosrc_md5": "4a079a62393d38cf1b80ef6e7193181c",

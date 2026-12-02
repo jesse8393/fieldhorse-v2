@@ -1,0 +1,23 @@
+{
+  "captured_at": "2026-12-01, read only, before 20261201091000",
+  "how": "select from pg_policies, information_schema.role_table_grants and pg_class for public.fh_outbox",
+  "table": "public.fh_outbox",
+  "row_level_security": true,
+  "force_row_level_security": false,
+  "policies": [
+    {
+      "policyname": "fh_outbox_read",
+      "permissive": "PERMISSIVE",
+      "cmd": "SELECT",
+      "roles": "{authenticated}",
+      "qual": "(org_id IN ( SELECT auth_user_org_ids() AS auth_user_org_ids))",
+      "with_check": null
+    }
+  ],
+  "grants": {
+    "authenticated": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE",
+    "service_role": "DELETE,INSERT,REFERENCES,SELECT,TRIGGER,TRUNCATE,UPDATE",
+    "anon": "none"
+  },
+  "app_reader": "src/lib/clientMerge.ts reads client_id from fh_outbox as the signed in user to check nothing is left on a merged client"
+}

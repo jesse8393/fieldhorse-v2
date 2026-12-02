@@ -51,7 +51,7 @@ const LIVE_HELPERS = [
 // Captured whole from production; md5.json holds md5(pg_get_functiondef).
 const LIVE_FILES = ['fh_message_hold.sql', 'fh_client_ctx.sql', 'fh_form_submit.sql', 'fh_lead_capture.sql',
   'fh_consent_set.sql', 'fh_notify_org.sql', 'fh_run_cancel.sql', 'fh_is_org_manager.sql', 'fh_messages_after_insert.sql', 'fh_outbox_release_holds.sql',
-  'fh_outbox_claim.sql', 'fh_outbox_complete.sql', 'auth_user_org_ids.sql']
+  'fh_outbox_claim.sql', 'fh_outbox_complete.sql', 'auth_user_org_ids.sql', 'fh_money_visible.sql']
 
 /** One `create or replace function` statement whose body has the given md5. */
 function liveFunction(text, name, want) {
@@ -238,6 +238,11 @@ create policy fh_notifications_own on public.fh_notifications as permissive for 
   using ((org_id in (select public.auth_user_org_ids())) and (user_id = (select auth.uid())))
   with check ((org_id in (select public.auth_user_org_ids())) and (user_id = (select auth.uid())));
 grant select, insert, update on public.fh_notifications to authenticated;
+-- fh_outbox as production has it before 20261201091000 (live_2026-12-01/fh_outbox_policies.json).
+alter table public.fh_outbox enable row level security;
+create policy fh_outbox_read on public.fh_outbox as permissive for select to authenticated
+  using (org_id in (select public.auth_user_org_ids()));
+grant all on public.fh_outbox to authenticated, service_role;
 `
 
 // Execute rights on the functions these checks use, as production reports them.
@@ -249,7 +254,7 @@ grant execute on function public.fh_resolve_client(uuid,text,text,text,text,text
 grant execute on function public.fh_run_cancel(uuid,text), public.fh_tag_add(uuid,uuid,text,text,uuid), public.fh_is_org_manager(uuid),
   public.fh_is_org_member(uuid), public.fh_send_message(uuid,text,text,text,uuid,uuid,jsonb) to authenticated;
 grant execute on function public.fh_message_hold(uuid,uuid,text,text,boolean,uuid) to anon, authenticated;
-grant execute on function public.auth_user_org_ids() to authenticated;
+grant execute on function public.auth_user_org_ids(), public.fh_money_visible(uuid) to authenticated;
 `
 
 /** The body between the dollar quotes of one function in a migration file. */
@@ -358,6 +363,11 @@ const ownerAlert = async (kind, text, link, { org = PARKER, client = null } = {}
 // Owner alerts live only in the outbox.
 const toOwner = (org = PARKER) => rows("select * from public.fh_outbox where org_id = $1 and payload->>'owner_alert' = 'true' order by created_at, id", [org])
 const box = id => one('select * from public.fh_outbox where id = $1', [id])
+/** Moves an outbox row back in time: when it was made and, for an owner alert, when it was due. */
+const age = (id, interval) => db.query(`update public.fh_outbox
+     set created_at = created_at - $2::interval,
+         payload = case when payload ? 'due_at' then jsonb_set(payload, '{due_at}', to_jsonb((payload->>'due_at')::timestamptz - $2::interval)) else payload end
+   where id = $1`, [id, interval])
 const takeoverInternal = (org, client, source = 'owner_text') => db.query('select public.fh_owner_takeover_internal($1, $2, $3)', [org, client, source])
 const tagsOf = async client => (await rows('select tag from public.fh_client_tags where client_id = $1 order by tag', [client])).map(r => r.tag)
 const takeover = (org, client, source = 'app_button') => db.query('select public.fh_owner_takeover($1, $2, $3)', [org, client, source])
@@ -991,12 +1001,60 @@ try {
     const fresh = await ownerAlert('new_lead', 'New lead: Fresh.', '/leads/fresh')
     const lead = await submit({ name: 'Customer Text', phone: '615-555-0941' })
     const text = await enqueue(lead.client_id)
-    await db.query("update public.fh_outbox set created_at = now() - interval '13 hours' where id = $1 or message_id = $2", [old, text])
-    await db.query("update public.fh_outbox set created_at = now() - interval '11 hours' where id = $1", [fresh])
+    await age(old, '13 hours')
+    await age(fresh, '11 hours')
+    await age((await outboxFor(text)).id, '13 hours')
     await db.query('select public.fh_outbox_release_holds()')
     assert.deepEqual([(await box(old)).status, (await box(old)).last_error], ['canceled', 'owner alert expired'])
     assert.equal((await box(fresh)).status, 'queued')
     assert.equal((await outboxFor(text)).status, 'queued', 'a customer text is never expired this way')
+  })
+
+  await test('an alert waiting out long quiet hours is not expired before it is due', async () => {
+    await setAlertPhone()
+    // Quiet hours that started an hour ago and run 14 hours.
+    await db.query(`update public.fh_org_settings
+       set owner_alert_quiet_start = ((now() at time zone timezone) - interval '1 hour')::time,
+           owner_alert_quiet_end = date_trunc('minute', (now() at time zone timezone) + interval '13 hours')::time
+     where org_id = $1`, [PARKER])
+    const night = await ownerAlert('new_lead', 'New lead: Long Night.', '/leads/night')
+    const made = await box(night)
+    assert.equal(new Date(made.payload.due_at).getTime(), new Date(made.next_attempt_at).getTime(), 'the payload says when it is due')
+    const due = (await one('select extract(epoch from $1::timestamptz - now()) as s', [made.payload.due_at])).s
+    assert.ok(due > 13 * 3600 - 120 && due <= 13 * 3600, `due when quiet hours end (${due} seconds)`)
+    // 12 hours 5 minutes after it was made it is still 55 minutes from due: kept.
+    await age(night, '12 hours 5 minutes')
+    await db.query('select public.fh_outbox_release_holds()')
+    assert.equal((await box(night)).status, 'queued')
+    // The worker moving next_attempt_at (a deferral) changes nothing.
+    await db.query("update public.fh_outbox set next_attempt_at = now() + interval '30 minutes' where id = $1", [night])
+    // 12 hours after it was due: expired.
+    await age(night, '13 hours')
+    await db.query('select public.fh_outbox_release_holds()')
+    assert.deepEqual([(await box(night)).status, (await box(night)).last_error], ['canceled', 'owner alert expired'])
+  })
+
+  await test('field roles cannot read owner alerts in the outbox', async () => {
+    await setAlertPhone()
+    await addMember(PARKER, id(3), 'crew')
+    await addMember(PARKER, id(6), 'foreman')
+    const alert = await ownerAlert('new_lead', 'New lead: Private.', '/leads/private')
+    const lead = await submit({ name: 'Merge Check', phone: '615-555-0942' })
+    await enqueue(lead.client_id)
+    const visible = user => asUser(user, async () => (await rows('select id from public.fh_outbox')).map(r => r.id))
+    for (const user of [id(3), id(6)]) assert.deepEqual(await visible(user), [], 'crew and foremen see no outbox rows')
+    for (const user of [OWNER, id(2)]) {
+      const ids = await visible(user)
+      assert.equal(ids.length, 2)
+      assert.ok(ids.includes(alert))
+    }
+    // Client merge reads the outbox this way as the signed in office person.
+    const left = await asUser(OWNER, () => rows('select client_id from public.fh_outbox where client_id = any($1::uuid[]) limit 1', [[lead.client_id]]))
+    assert.deepEqual(left.map(r => r.client_id), [lead.client_id])
+    await assert.rejects(asUser(id(3), () => db.query("insert into public.fh_outbox(org_id, kind, payload) values ($1, 'sms', '{}')", [PARKER])),
+      e => e.code === '42501', 'nobody signed in writes the outbox')
+    assert.deepEqual((await rows("select policyname, permissive, cmd from pg_policies where schemaname = 'public' and tablename = 'fh_outbox' order by 1"))
+      .map(p => `${p.policyname}:${p.permissive}:${p.cmd}`), ['fh_outbox_office_roles:RESTRICTIVE:ALL', 'fh_outbox_read:PERMISSIVE:SELECT'])
   })
 
   await test('takeover stops agents', async () => {
@@ -1130,23 +1188,38 @@ try {
   })
 
 
-  await test('a failed takeover is visible', async () => {
+  await test('a failed takeover is visible and leaves nothing half done', async () => {
     await setAlertPhone()
+    // Agent work waiting on two leads: a workflow with a text, a pending agent run with its job, and a draft.
+    async function agentWork(clientId) {
+      const run = await workflowRun(clientId)
+      const nudge = await enqueue(clientId, { kind: 'workflow', run, immediate: false, body: 'Just checking in' })
+      const pending = await agentRun(clientId, 'pending')
+      const proposed = await agentRun(clientId, 'proposed')
+      const job = (await one("insert into public.fh_outbox(org_id, kind, payload, client_id, agent_run_id) values ($1, 'agent', $2, $3, $4) returning id",
+        [PARKER, JSON.stringify({ agent_run_id: pending }), clientId, pending])).id
+      return { run, nudge, pending, proposed, job }
+    }
     const lead = await submit({ name: 'Broken Takeover', phone: '615-555-0965' })
-    const run = await workflowRun(lead.client_id)
+    const work = await agentWork(lead.client_id)
     const served = await submit({ name: 'Server Text', phone: '615-555-0966' })
-    // Forces the takeover to fail: the owner_handling tag cannot be written.
-    await db.exec("alter table public.fh_client_tags add constraint fh_check_no_takeover check (tag <> 'owner_handling') not valid")
+    await agentWork(served.client_id)
+    // Forces the last step of the takeover to fail: an agent job cannot be canceled.
+    await db.exec("alter table public.fh_outbox add constraint fh_check_no_takeover check (not (status = 'canceled' and kind = 'agent')) not valid")
     try {
       const sent = (await asUser(OWNER, () => one("select public.fh_send_message($1, 'sms', 'On my way.') as id", [lead.client_id]))).id
       assert.equal((await message(sent)).status, 'queued', 'the text still goes')
-      assert.ok(!(await tagsOf(lead.client_id)).includes('owner_handling'))
-      assert.equal((await one('select status from public.fh_workflow_runs where id = $1', [run])).status, 'waiting', 'nothing is left half done')
+      // Every earlier step is rolled back.
+      assert.ok(!(await tagsOf(lead.client_id)).includes('owner_handling'), 'no tag')
+      assert.equal((await one('select status from public.fh_workflow_runs where id = $1', [work.run])).status, 'waiting', 'the workflow still runs')
+      assert.notEqual((await message(work.nudge)).status, 'canceled', 'its text still waits')
+      assert.deepEqual((await rows('select status from public.fh_agent_runs where id = any($1::uuid[]) order by status', [[work.pending, work.proposed]])).map(r => r.status),
+        ['pending', 'proposed'], 'the agent runs are untouched')
+      assert.equal((await box(work.job)).status, 'queued')
+      // And the owner is told three ways.
       const events = await rows("select * from public.fh_events where type = 'takeover.failed'")
       assert.equal(events.length, 1)
-      assert.equal(events[0].client_id, lead.client_id)
-      assert.equal(events[0].payload.message_id, sent)
-      assert.equal(events[0].payload.source, 'manual_message')
+      assert.deepEqual([events[0].client_id, events[0].payload.message_id, events[0].payload.source], [lead.client_id, sent, 'manual_message'])
       assert.match(events[0].payload.error, /fh_check_no_takeover/)
       const notices = await rows("select user_id, link, title from public.fh_notifications where kind = 'escalation' order by user_id")
       assert.deepEqual(notices.map(n => n.user_id), [OWNER, id(2)].sort(), 'owners and managers are told in the app')
@@ -1160,8 +1233,20 @@ try {
       await enqueue(served.client_id, { kind: 'user', body: 'Sent by a server path' })
       texts = (await toOwner()).filter(t => t.payload.body.includes(`client=${served.client_id}`))
       assert.equal(texts.length, 1)
+      // When the event cannot be written, the notice and the text still go.
+      const third = await submit({ name: 'No Event Either', phone: '615-555-0967' })
+      await agentWork(third.client_id)
+      await db.exec("alter table public.fh_events add constraint fh_check_no_failed_event check (type <> 'takeover.failed') not valid")
+      try {
+        await asUser(OWNER, () => db.query("select public.fh_send_message($1, 'sms', 'Calling you now.')", [third.client_id]))
+      } finally {
+        await db.exec('alter table public.fh_events drop constraint fh_check_no_failed_event')
+      }
+      assert.equal(await count("select 1 from public.fh_events where type = 'takeover.failed' and client_id = $1", [third.client_id]), 0)
+      assert.equal(await count("select 1 from public.fh_notifications where kind = 'escalation' and link = $1", [`/inbox?client=${third.client_id}`]), 2)
+      assert.equal((await toOwner()).filter(t => t.payload.body.includes(`client=${third.client_id}`)).length, 1)
     } finally {
-      await db.exec('alter table public.fh_client_tags drop constraint fh_check_no_takeover')
+      await db.exec('alter table public.fh_outbox drop constraint fh_check_no_takeover')
     }
   })
 
@@ -1194,8 +1279,10 @@ try {
     const row = await box(sent)
     assert.deepEqual([row.kind, row.status, row.hold_reason, row.message_id, row.client_id, row.phone_number_id, row.org_id],
       ['sms', 'queued', null, null, null, number, PARKER])
-    assert.deepEqual(row.payload, { to: JESSE, from: '+16155550199', body: `New lead: Default Number.\nhttps://fieldhorse.app${link}`,
+    const { due_at: dueAt, ...payload } = row.payload
+    assert.deepEqual(payload, { to: JESSE, from: '+16155550199', body: `New lead: Default Number.\nhttps://fieldhorse.app${link}`,
       owner_alert: true, alert_kind: 'new_lead' })
+    assert.equal(new Date(dueAt).getTime(), new Date(row.next_attempt_at).getTime())
     assert.ok(new Date(row.next_attempt_at) <= new Date())
     const alert = await one('select * from public.fh_owner_alerts where outbox_id = $1', [sent])
     assert.deepEqual([alert.org_id, alert.client_id, alert.kind, alert.link], [PARKER, lead.client_id, 'new_lead', link])
@@ -1311,6 +1398,8 @@ try {
     assert.ok(!/drop|delet|truncat/i.test(alerts.replaceAll('voice_drop', '')), 'no removing word anywhere, not even in a comment')
     assert.ok(!/alter\s+table\s+(public\.)?fh_messages\b/i.test(alerts), 'fh_messages keeps its shape')
     await db.exec(alerts)
+    assert.equal(await count("select 1 from pg_policies where schemaname = 'public' and tablename = 'fh_outbox' and policyname = 'fh_outbox_office_roles'"), 1,
+      'the outbox policy is not made twice')
     await setAlertPhone()
     assert.ok(await ownerAlert('new_lead', 'New lead: Second Apply.', '/leads/again'))
     const r = await submit({ name: 'Second Apply', phone: '615-555-0252' })

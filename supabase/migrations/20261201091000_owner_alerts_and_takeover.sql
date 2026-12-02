@@ -28,7 +28,10 @@
 --                      person texting START (through the service role) lifts it.
 --   fh_outbox_release_holds
 --                      also cancels an owner alert still queued 12 hours after
---                      it was made.
+--                      it was due (after quiet hours, not when it was made).
+--   fh_outbox          a restrictive policy: crew and foremen read no outbox
+--                      rows, so they never see owner alert texts. Owners, admins
+--                      and managers read as before (client merge reads it).
 --   fh_client_ctx      client gains known_party.
 --   fh_notifications   a row of kind new_lead, escalation, ai_draft, missed_call,
 --                      voicemail or appointment written by the server (never by a
@@ -101,6 +104,20 @@ on conflict (org_id, phone_e164) do nothing;
 
 -- Speeds up takeover and the list of runs waiting on the owner.
 create index if not exists fh_agent_runs_client_status_idx on public.fh_agent_runs (client_id, status);
+
+-- Owner alert texts sit in fh_outbox payloads. Crew and foremen read no outbox
+-- rows; owners, admins and managers read as before (fh_outbox_read still
+-- limits everyone to their own companies). Made once.
+do $$
+begin
+  if not exists (
+    select 1 from pg_policies
+     where schemaname = 'public' and tablename = 'fh_outbox' and policyname = 'fh_outbox_office_roles'
+  ) then
+    create policy fh_outbox_office_roles on public.fh_outbox as restrictive for all to authenticated
+      using (public.fh_money_visible(org_id)) with check (public.fh_money_visible(org_id));
+  end if;
+end $$;
 
 -- When the owner's quiet hours end, or null outside them. The window may cross
 -- midnight; the same start and end means no quiet hours.
@@ -250,11 +267,13 @@ AS $function$
 declare r record; v_hold record; v_released int := 0;
 begin
   -- An owner alert is only worth sending while it is fresh: one still queued
-  -- 12 hours after it was made (provider down, number gone) is canceled.
+  -- 12 hours after it was due (provider down, number gone) is canceled. Due is
+  -- payload.due_at, the end of quiet hours, which the worker never moves.
   update public.fh_outbox o
      set status = 'canceled', last_error = 'owner alert expired', updated_at = now()
    where o.status = 'queued' and o.kind = 'sms' and o.message_id is null
-     and o.payload->>'owner_alert' = 'true' and o.created_at < now() - interval '12 hours';
+     and o.payload->>'owner_alert' = 'true'
+     and coalesce((o.payload->>'due_at')::timestamptz, o.created_at) < now() - interval '12 hours';
 
   for r in select o.*, m.purpose as m_purpose, m.client_id as m_client, m.sent_by_kind as m_by
              from public.fh_outbox o left join public.fh_messages m on m.id = o.message_id
@@ -337,15 +356,16 @@ end $function$;
 --   is no link) in the last 5 minutes.
 --   The link must be a path inside the app; anything else is left out. The full
 --   address is built from app_base_url.
---   In the owner's quiet hours the row waits until they end. A row still queued
---   after 12 hours is canceled by fh_outbox_release_holds.
+--   In the owner's quiet hours the row waits until they end; payload.due_at says
+--   when it was due. A row still queued 12 hours after that is canceled by
+--   fh_outbox_release_holds.
 create or replace function public.fh_owner_alert(p_org_id uuid, p_client_id uuid, p_kind text, p_text text, p_link text)
 returns uuid
 language plpgsql security definer
 set search_path = pg_catalog, public
 as $function$
 declare
-  v_set record; v_to text; v_text text; v_url text; v_key text; v_num record; v_box uuid;
+  v_set record; v_to text; v_text text; v_url text; v_key text; v_num record; v_box uuid; v_due timestamptz;
   v_kind text := coalesce(nullif(btrim(coalesce(p_kind, '')), ''), 'alert');
   v_link text := nullif(btrim(coalesce(p_link, '')), '');
 begin
@@ -392,10 +412,12 @@ begin
     return null;
   end if;
 
+  -- due_at stays put while the worker moves next_attempt_at; expiry counts from it.
+  v_due := coalesce(public.fh_owner_alert_quiet_until(p_org_id, now()), now());
   insert into public.fh_outbox (org_id, kind, payload, status, next_attempt_at, message_id, client_id, phone_number_id)
   values (p_org_id, 'sms',
-    jsonb_build_object('to', v_to, 'from', v_num.e164, 'body', v_text, 'owner_alert', true, 'alert_kind', v_kind),
-    'queued', coalesce(public.fh_owner_alert_quiet_until(p_org_id, now()), now()), null, null, v_num.id)
+    jsonb_build_object('to', v_to, 'from', v_num.e164, 'body', v_text, 'owner_alert', true, 'alert_kind', v_kind, 'due_at', v_due),
+    'queued', v_due, null, null, v_num.id)
   returning id into v_box;
   insert into public.fh_owner_alerts (org_id, client_id, kind, link, outbox_id)
   values (p_org_id, p_client_id, v_kind, v_link, v_box);
@@ -531,18 +553,27 @@ begin
   return null;
 exception when others then
   v_error := sqlerrm;
+  -- Each report stands alone, so one failing never stops the others.
   begin
     perform public.fh_emit_event(new.org_id, 'takeover.failed', new.client_id, null,
       jsonb_build_object('source', 'manual_message', 'message_id', new.id, 'error', left(v_error, 500)), 'owner_takeover');
+  exception when others then
+    raise warning 'fh_messages_owner_takeover could not record the event: %', sqlerrm;
+  end;
+  begin
     perform public.fh_notify_org(new.org_id, 'escalation', 'Agents may still be running for this lead',
       'A text went out, but Fieldhorse could not stop the agents. Open the lead and check it.',
       '/inbox?client=' || new.client_id::text, 'owners');
+  exception when others then
+    raise warning 'fh_messages_owner_takeover could not notify: %', sqlerrm;
+  end;
+  begin
     -- In app notices written in a signed in session do not text the owner, so text him here.
     perform public.fh_owner_alert(new.org_id, new.client_id, 'escalation',
       'Agents may still be running for this lead. A text went out, but Fieldhorse could not stop the agents. Open the lead and check it.',
       '/inbox?client=' || new.client_id::text);
   exception when others then
-    raise warning 'fh_messages_owner_takeover could not report: %', sqlerrm;
+    raise warning 'fh_messages_owner_takeover could not text the owner: %', sqlerrm;
   end;
   raise warning 'fh_messages_owner_takeover: %', v_error;
   return null;
