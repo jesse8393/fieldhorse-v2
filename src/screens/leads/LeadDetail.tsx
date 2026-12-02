@@ -328,7 +328,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
       return
     }
     for (const kind of [notesDraftKind(lead.id), `edit:lead-details:${lead.id}`, `edit:lead-contact:${lead.id}`]) clearDraft(kind)
-    toastInfo('Lead deleted', hadVisit ? 'Its estimate visit is still on the schedule.' : undefined)
+    toastInfo('Lead deleted', hadVisit ? 'Its visit is still on the schedule.' : undefined)
     // Out of the list at once, and replaced, so Back from the list does not
     // return to a lead that is gone.
     queryClient.setQueriesData<LeadRow[]>({ queryKey: ['leads'] }, (rows) => rows?.filter((row) => row.id !== lead.id))
@@ -577,7 +577,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
               {contactDraft.restored && <DraftRestored onDiscard={() => closeContact(contactDraft.discard)} />}
               <Field ref={phoneField} label="Phone" type="tel" inputMode="tel" autoComplete="off" value={contact.phone} onChange={(e) => setContact((c) => ({ ...c, phone: e.target.value }))} />
               <Field ref={emailField} label="Email" type="email" inputMode="email" autoComplete="off" value={contact.email} error={emailError} onChange={(e) => { setEmailError(''); setContact((c) => ({ ...c, email: e.target.value })) }} />
-              <Field ref={addressField} label="Address" autoComplete="off" value={contact.address} helper="Saved to the client, so quotes and jobs see it too." onChange={(e) => setContact((c) => ({ ...c, address: e.target.value }))} />
+              <Field ref={addressField} label="Address" autoComplete="off" value={contact.address} helper="Saved to the customer, so quotes and jobs see it too." onChange={(e) => setContact((c) => ({ ...c, address: e.target.value }))} />
               <div className="fhl-line__actions">
                 <Button variant="primary" size="md" loading={savingContact} onClick={() => { void saveContact() }}>Save contact</Button>
                 <Button variant="quiet" size="md" onClick={() => closeContact(contactDraft.discard)}>Cancel</Button>
@@ -636,8 +636,8 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
               {lead.client_id && (
                 <span className="fhl-line__actions">
                   <Button ref={editContactButton} variant="secondary" size="mini" onClick={() => editContact('phone', () => editContactButton.current)}>Edit contact</Button>
-                  {/* The rest of the client (its name, other work, what it owes) is one tap away. */}
-                  <Button variant="secondary" size="mini" to={recordRoute('client', lead.client_id)}>Open the client</Button>
+                  {/* The rest of the customer (its name, other work, what it owes) is one tap away. */}
+                  <Button variant="secondary" size="mini" to={recordRoute('client', lead.client_id)}>Open the customer</Button>
                 </span>
               )}
             </>

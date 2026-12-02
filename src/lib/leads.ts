@@ -132,7 +132,7 @@ export function contactChanges(saved: Partial<Record<keyof LeadContact, string |
 export async function updateLeadClient(clientId: string, patch: LeadContactPatch): Promise<void> {
   const { data, error } = await supabase.from('fh_clients').update(patch).eq('id', clientId).select('id')
   if (error) throw error
-  if (!data?.length) throw new Error('This client may have been removed. Refresh and try again.')
+  if (!data?.length) throw new Error('This customer may have been removed. Refresh and try again.')
 }
 
 // Pure. The quote draft that Quote this opens: same client, title and

@@ -154,7 +154,7 @@ describe('correcting a lead\'s phone, email and address (forms-10)', () => {
 
   it('says so when no client row changed, and passes a refusal on for the screen to word', async () => {
     responses.push({ data: [], error: null })
-    await expect(updateLeadClient('client-1', { phone: '1' })).rejects.toThrow('This client may have been removed. Refresh and try again.')
+    await expect(updateLeadClient('client-1', { phone: '1' })).rejects.toThrow('This customer may have been removed. Refresh and try again.')
     const refused = { code: '42501', message: 'new row violates row-level security policy' }
     responses.push({ data: null, error: refused })
     await expect(updateLeadClient('client-1', { phone: '1' })).rejects.toBe(refused)

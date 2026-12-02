@@ -145,16 +145,16 @@ test.describe('a lead is quick to correct (flows-sales-7, forms-10)', () => {
     await expect(page.getByLabel('Phone', { exact: true })).toHaveAttribute('type', 'tel')
   })
 
-  test('the lead links to its client, so the rest of the client is one tap away', async ({ context, page }) => {
+  test('the lead links to its customer, so the rest of the customer is one tap away', async ({ context, page }) => {
     // The lead's only ways out were Call, Message, Navigate and the next
-    // step: nothing led to the client the lead belongs to.
+    // step: nothing led to the customer the lead belongs to.
     await page.setViewportSize(PHONE)
     await signInKeepingWrites(context, {
       fh_clients: [client({ id: 'cl-pat', phone: '6155550111', address: '12 Old Pike' })],
       fh_leads: [lead({ id: 'l-pat' })]
     })
     await open(page, '/leads/l-pat')
-    const link = page.getByRole('region', { name: 'Who' }).getByRole('link', { name: 'Open the client' })
+    const link = page.getByRole('region', { name: 'Who' }).getByRole('link', { name: 'Open the customer' })
     await expect(link).toHaveAttribute('href', '/clients/cl-pat', { timeout: 30_000 })
     const box = await link.boundingBox()
     expect(box!.height).toBeGreaterThanOrEqual(44)
@@ -173,7 +173,7 @@ test.describe('a lead is quick to correct (flows-sales-7, forms-10)', () => {
     await page.getByRole('link', { name: /Pat Lindqvist/ }).click({ timeout: 30_000 })
     await expect(page.getByText('12 Old Pike')).toBeVisible()
     // On to the client's page from the lead, and its editor there.
-    await page.getByRole('link', { name: 'Open the client' }).click()
+    await page.getByRole('link', { name: 'Open the customer' }).click()
     await expect(page).toHaveURL(/\/clients\/cl-pat$/)
     await page.locator('main').getByRole('button', { name: 'Edit client' }).first().click({ timeout: 30_000 })
     const address = page.locator('main').getByRole('textbox', { name: 'Address', exact: true })
@@ -204,7 +204,7 @@ test.describe('a lead is quick to correct (flows-sales-7, forms-10)', () => {
     await expect(phone).toHaveValue('6155550111')
     await expect(page.getByLabel('Email', { exact: true })).toHaveValue('pat@exmaple.com')
     await expect(page.getByLabel('Address', { exact: true })).toHaveValue('88 Mill Creek Rd')
-    await expect(page.getByText('Saved to the client, so quotes and jobs see it too.')).toBeVisible()
+    await expect(page.getByText('Saved to the customer, so quotes and jobs see it too.')).toBeVisible()
 
     // An email that cannot be one is the field's own error, and nothing is sent.
     await page.getByLabel('Email', { exact: true }).fill('pat@')
