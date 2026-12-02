@@ -741,14 +741,16 @@ test.describe('nav-copy-11 and states-m2: the Schedule remembers the day', () =>
     await feedSchedule(context)
     await page.clock.setFixedTime(NOW)
     await page.setViewportSize({ width: 390, height: 844 })
-    await page.goto('/jobs', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    // From a screen that is not a dock tab, so opening Schedule is one step
+    // in Back (a tab opened from another tab takes its place, native-feel-22).
+    await page.goto('/tasks', { waitUntil: 'domcontentloaded', timeout: 60_000 })
     await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Schedule' }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'Schedule' })).toBeVisible({ timeout: 30_000 })
     await strip(page).getByRole('button', { name: 'Wednesday, December 2' }).click()
     await strip(page).getByRole('button', { name: 'Thursday, December 3' }).click()
     await expect(page).toHaveURL(/\/schedule\?d=2026-12-03$/)
     await page.goBack()
-    await expect(page).toHaveURL(/\/jobs$/)
+    await expect(page).toHaveURL(/\/tasks$/)
   })
 
   test('a crew member who opens a job from a day comes back to that day', async ({ context, page, isMobile }) => {

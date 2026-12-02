@@ -789,7 +789,7 @@ test.describe('an Undo message (states-10, flows-ops-15, a11y-13)', () => {
     await page.goto('/tasks', { waitUntil: 'domcontentloaded', timeout: 60_000 })
     const main = page.locator('#fh-main')
     await expect(main.getByText('Pour the footing')).toBeVisible({ timeout: 30_000 })
-    await main.getByRole('button', { name: 'Complete Pour the footing' }).click()
+    await main.getByRole('checkbox', { name: 'Complete Pour the footing' }).click()
     await expect(page.locator('[data-sonner-toast]')).toHaveCount(1, { timeout: 10_000 })
     await page.waitForTimeout(1_000)
     const dock = await bottomBarReach(page)
@@ -855,7 +855,9 @@ test.describe('an Undo message (states-10, flows-ops-15, a11y-13)', () => {
     test.setTimeout(90_000)
     await signIn(context, { tables: { fh_job_todos: fiveTasks() } })
     await page.goto('/jobs/c-job1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    await page.getByRole('checkbox', { name: 'Complete Photos of the finished drive' }).click({ timeout: 30_000 })
+    // A finger lifts off the glass. A mouse left resting where the card
+    // lands would hold it there, as pointing at it does.
+    await page.getByRole('checkbox', { name: 'Complete Photos of the finished drive' }).tap({ timeout: 30_000 })
     const toast = undoToasts(page)
     await expect(toast).toHaveCount(1)
     // Held while the Undo button has focus, for as long as that lasts.
@@ -874,7 +876,7 @@ test.describe('an Undo message (states-10, flows-ops-15, a11y-13)', () => {
     const main = page.locator('#fh-main')
     await expect(main.getByText('Photos of the finished drive')).toBeVisible({ timeout: 30_000 })
     for (const text of ['Photos of the finished drive', 'Saw cut joints within 12 hours', 'Apply cure and seal']) {
-      await main.getByRole('button', { name: `Complete ${text}` }).click()
+      await main.getByRole('checkbox', { name: `Complete ${text}` }).click()
       await page.waitForTimeout(400)
     }
     await expect(page.locator('[data-sonner-toast]')).toHaveCount(1)
@@ -888,7 +890,7 @@ test.describe('an Undo message (states-10, flows-ops-15, a11y-13)', () => {
     await signIn(context, { tables: { fh_job_todos: fiveTasks() } })
     await page.goto('/tasks', { waitUntil: 'domcontentloaded', timeout: 60_000 })
     const main = page.locator('#fh-main')
-    await main.getByRole('button', { name: 'Complete Photos of the finished drive' }).click({ timeout: 30_000 })
+    await main.getByRole('checkbox', { name: 'Complete Photos of the finished drive' }).click({ timeout: 30_000 })
     await expect(undoToasts(page)).toHaveCount(1)
     await page.getByRole('link', { name: /^Notifications/ }).or(page.getByRole('button', { name: /^Notifications/ })).first().click()
     await expect(page).toHaveURL(/\/notifications/)
