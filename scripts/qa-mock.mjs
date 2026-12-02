@@ -751,6 +751,25 @@ export function rpcResponse(name, body, tables = TABLES, schema = SCHEMA) {
       touchConversation(tables, run.conversation_id, (row) => ({ pending_drafts: Math.max(0, (row.pending_drafts ?? 0) - 1) }))
       return json(sent.id)
     }
+    case 'fh_owner_takeover': {
+      // As the function does (20261201091000_owner_alerts_and_takeover): an
+      // owner, admin or manager of the company only (42501 for anyone
+      // else); tags the client owner_handling and turns down its pending and
+      // proposed agent runs, so they leave Waits for you. The tag list is
+      // replaced, never pushed to, so no other context sees it.
+      const member = (tables.org_members ?? []).find((m) => m.org_id === body.p_org_id && m.user_id === USER.id && !m.revoked_at)
+      if (!member || !['owner', 'admin', 'manager'].includes(member.role)) {
+        return { status: 403, body: JSON.stringify({ code: '42501', message: 'not allowed' }) }
+      }
+      for (const run of tables.fh_agent_runs ?? []) {
+        if (run.client_id === body.p_client_id && ['pending', 'proposed'].includes(run.status)) run.status = 'rejected'
+      }
+      const tags = tables.fh_client_tags ?? []
+      if (!tags.some((t) => t.client_id === body.p_client_id && t.tag === 'owner_handling')) {
+        tables.fh_client_tags = [...tags, { org_id: body.p_org_id, client_id: body.p_client_id, tag: 'owner_handling', source: `owner:${body.p_source}`, added_by: USER.id, added_at: new Date().toISOString() }]
+      }
+      return empty
+    }
     case 'fh_agent_run_reject': {
       const run = tables.fh_agent_runs.find((r) => r.id === body.p_agent_run_id)
       if (run) {

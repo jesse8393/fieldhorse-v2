@@ -235,6 +235,23 @@ describe('qa mock refuses what the database would refuse', () => {
     expect(JSON.parse(rpcResponse('fh_money_visible', { p_org_id: 'org-1' }).body)).toBe(true)
   })
 
+  it('takes a client over as fh_owner_takeover does: its waiting runs leave and the tag lands', () => {
+    const tables = {
+      org_members: [{ org_id: 'org-1', user_id: 'qa-user-1', role: 'owner', revoked_at: null }],
+      fh_agent_runs: [
+        { id: 'r1', client_id: 'cl-a', status: 'proposed' },
+        { id: 'r2', client_id: 'cl-a', status: 'executed' },
+        { id: 'r3', client_id: 'cl-b', status: 'proposed' }
+      ]
+    } as Record<string, Array<Record<string, unknown>>>
+    const res = rpcResponse('fh_owner_takeover', { p_org_id: 'org-1', p_client_id: 'cl-a', p_source: 'app_button' }, tables)
+    expect(res.status).toBe(204)
+    expect(tables.fh_agent_runs.map((r) => r.status)).toEqual(['rejected', 'executed', 'proposed'])
+    expect(tables.fh_client_tags).toMatchObject([{ client_id: 'cl-a', tag: 'owner_handling' }])
+    const crew = { ...tables, org_members: [{ org_id: 'org-1', user_id: 'qa-user-1', role: 'crew', revoked_at: null }] }
+    expect(JSON.parse(rpcResponse('fh_owner_takeover', { p_org_id: 'org-1', p_client_id: 'cl-b', p_source: 'app_button' }, crew).body).code).toBe('42501')
+  })
+
   it('answers whether money is visible from the signed in role, as the database does', () => {
     const crew = { org_members: [{ org_id: 'org-1', user_id: 'qa-user-1', role: 'crew', revoked_at: null }] }
     expect(JSON.parse(rpcResponse('fh_money_visible', { p_org_id: 'org-1' }, crew).body)).toBe(false)
