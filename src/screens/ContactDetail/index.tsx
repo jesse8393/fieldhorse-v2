@@ -16,7 +16,6 @@ import { useSecondTap } from '../../lib/secondTap.ts'
 import { SkeletonBlock as SkeletonBlock_, SkeletonList as SkeletonList_ } from '../../components/Skeleton.tsx'
 const SkeletonBlock = SkeletonBlock_ as any
 const SkeletonList = SkeletonList_ as any
-import DataErrorState from '../../components/DataErrorState.tsx'
 import TimeClockCard from '../../components/TimeClockCard.tsx'
 import { Eyebrow } from '../../components/v3'
 import { useJobData } from './hooks/useJobData.ts'
@@ -24,6 +23,7 @@ import { computeJobHealth } from './lib/jobHealth.ts'
 import { tabsForStage, resolveTabForStage, canonicalJobTab, stageCta as stageCtaFor } from './lib/stageWorkspace.ts'
 import { tabsForRole, pickVisibleTab } from './lib/jobAccess.ts'
 import { FROM_JOB, takeJobEditRequest } from './lib/jobReturn.ts'
+import RecordGone from './RecordGone.tsx'
 import OverviewTab from './tabs/Overview.tsx'
 // Lazy, non-default tabs + sections only render
 // when the operator picks them. Saves ~290KB of code from the initial
@@ -51,8 +51,6 @@ import JobActionCapsule from './phone/JobActionCapsule.tsx'
 import { useJobPhotos } from './phone/SpineList.tsx'
 import { plainError } from '../../lib/serviceErrors.ts'
 import { canAllocateCrew } from '../../lib/scheduleAllocation.ts'
-import { ChevronLeft } from 'lucide-react'
-import { Button, IconButton } from '../../components/fh'
 
 // Tab fallback for Suspense, replaces fallback={null}, which made tab
 // taps look broken (active state animates, then blank space for the
@@ -524,24 +522,14 @@ export default function ContactDetail() {
     const listName = routeHome === '/quotes' ? 'Quotes' : routeHome === '/leads' ? 'Leads' : 'Jobs'
     const recordNoun = routeHome === '/quotes' ? 'quote' : routeHome === '/leads' ? 'lead' : 'job'
     const notFound = (
-      <div className="fhj-gone">
-        <header className="fhj-gone__head">
-          <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
-        </header>
-        {isError ? (
-          <DataErrorState
-            title={`Couldn't load this ${recordNoun}`}
-            message="Check your connection and try again. Nothing was changed."
-            onRetry={() => { void fetchAll() }}
-          />
-        ) : (
-          <>
-            <h1 className="fhj-gone__title">This {recordNoun} is not here any more</h1>
-            <p className="fhj-gone__body">It may have been deleted. The {listName} list has the rest.</p>
-            <Button variant="secondary" to={routeHome}>Open {listName}</Button>
-          </>
-        )}
-      </div>
+      <RecordGone
+        noun={recordNoun}
+        listName={listName}
+        listPath={routeHome}
+        onBack={goBack}
+        failed={!!isError}
+        onRetry={() => { void fetchAll() }}
+      />
     )
     if (lookForMoved) return <MovedRecordRedirect id={id} fallback={notFound} />
     return notFound

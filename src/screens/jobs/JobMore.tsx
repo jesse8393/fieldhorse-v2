@@ -9,7 +9,7 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft } from 'lucide-react'
 import { Button, IconButton, Row, SkeletonRows } from '../../components/fh'
-import DataErrorState from '../../components/DataErrorState.tsx'
+import RecordGone from '../ContactDetail/RecordGone.tsx'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
 import { supabase } from '../../lib/supabase.ts'
 import { markLost } from '../../lib/pipeline.ts'
@@ -99,6 +99,12 @@ export default function JobMore() {
     goBack()
   }
 
+  // A job that is gone says so as the job page does (nav-copy-m1), with a
+  // way to the Jobs list; Try again only when the read failed.
+  if (!data.loading && !contact) {
+    return <RecordGone noun="job" listName="Jobs" listPath="/jobs" onBack={goBack} failed={!!data.isError} onRetry={() => { void data.fetchAll() }} />
+  }
+
   const title = contact ? (contact.job_title || contact.name || 'This job') : 'This job'
 
   return (
@@ -107,17 +113,8 @@ export default function JobMore() {
         <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
         <h1 className="fhnew-title" ref={titleRef} tabIndex={-1}>{title}</h1>
       </header>
-      {data.loading ? (
+      {data.loading || !contact ? (
         <div className="fhnew-body"><SkeletonRows rows={4} label="Loading the job" /></div>
-      ) : !contact ? (
-        <div className="fhnew-body">
-          <DataErrorState
-            title={data.isError ? "Couldn't load this job" : 'This job is gone'}
-            message={data.isError ? 'Check your connection and try again.' : 'It may have been deleted.'}
-            actionLabel={data.isError ? 'Try again' : ''}
-            onRetry={() => { void data.fetchAll() }}
-          />
-        </div>
       ) : (
         <>
           <ul className="fhja-rows" aria-label="More actions">
