@@ -692,6 +692,44 @@ test.describe('first-impression-12 and nav-copy-m2: onboarding is short and in p
     })
   }
 
+  test('at 375 by 667 each trade the keyboard reaches is clear of the pinned buttons and their fade', async ({ context, page }) => {
+    await signIn(context, { tables: NEW_OWNER })
+    await page.setViewportSize({ width: 375, height: 667 })
+    await page.goto('/onboarding')
+    const name = page.getByLabel('Company name', { exact: true })
+    await name.fill('Oak and Stone Builders')
+    await name.focus()
+    const chips = page.getByRole('group', { name: 'What you do' }).getByRole('button')
+    const count = await chips.count()
+    expect(count).toBe(16)
+    const hidden: string[] = []
+    for (let i = 0; i < count; i++) {
+      await page.keyboard.press('Tab')
+      await expect(chips.nth(i)).toBeFocused()
+      const where = await page.evaluate(() => {
+        const chip = document.activeElement!.getBoundingClientRect()
+        const bar = document.querySelector('.fho-cta')!.getBoundingClientRect()
+        // The fade is drawn in the 16 px above a pinned bar.
+        return { label: document.activeElement!.textContent, bottom: Math.round(chip.bottom), clear: Math.round(bar.top) - 16 }
+      })
+      if (where.bottom > where.clear) hidden.push(`${where.label} ends at ${where.bottom}, clear above ${where.clear}`)
+    }
+    expect(hidden).toEqual([])
+  })
+
+  test('at 320 by 568 the chip a tap sends focus to is clear of the pinned buttons', async ({ context, page }) => {
+    await signIn(context, { tables: NEW_OWNER })
+    await page.setViewportSize({ width: 320, height: 568 })
+    await page.goto('/onboarding')
+    await page.getByLabel('Company name', { exact: true }).fill('Oak and Stone Builders')
+    await page.getByRole('button', { name: 'Start with sample data', exact: true }).click()
+    const first = page.getByRole('group', { name: 'What you do' }).getByRole('button').first()
+    await expect(first).toBeFocused()
+    const where = await first.evaluate((el) => ({ bottom: Math.round(el.getBoundingClientRect().bottom), clear: Math.round(document.querySelector('.fho-cta')!.getBoundingClientRect().top) - 16 }))
+    expect(where.bottom, JSON.stringify(where)).toBeLessThanOrEqual(where.clear)
+    await expect(page.getByText('Pick what you do', { exact: true })).toBeInViewport()
+  })
+
   test('the trades include a general choice, and the words are plain', async ({ context, page }) => {
     await signIn(context, { tables: NEW_OWNER })
     await page.setViewportSize({ width: 390, height: 844 })

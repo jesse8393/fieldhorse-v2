@@ -89,6 +89,13 @@
   background: linear-gradient(180deg, color-mix(in srgb, var(--fh-onyx) 0%, transparent), var(--fh-onyx));
 }
 
+/* Keyboard focus never lands behind the pinned bar: focus scrolling keeps
+   a focused chip above the bar (4 + 56 + 12 + 48 + 12 px) and its 16 px
+   fade, with 8 px of air, instead of counting it as on screen. */
+html:has(.fho-cta) {
+  scroll-padding-bottom: calc(156px + env(safe-area-inset-bottom));
+}
+
 .fho-cta .fhc-btn:focus-visible {
   outline-color: var(--fh-focus-on-onyx) !important;
 }
