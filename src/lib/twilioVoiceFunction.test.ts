@@ -250,6 +250,100 @@ describe('office line loop guards', () => {
   })
 })
 
+// Twilio does not request the Dial action URL when the caller hangs up first
+// (support.twilio.com article 55048623661851); the status callback on the
+// <Number> noun is sent however the dial ends (twilio.com/docs/voice/twiml/number).
+describe('dial outcome from the status callback', () => {
+  const final = (state: FakeState) => events(state, 'call.inbound').map((e) => [e.p_payload.message_id, e.p_payload.call_status, e.p_dedupe_key])
+
+  it('the dial asks Twilio for a completed status callback on its message', async () => {
+    const { state, post } = voice()
+    const twiml = await (await post('inbound', { CallSid: 'CA-new', From: CALLER, To: OFFICE })).text()
+    const id = state.tables.fh_messages[0].id
+    expect(twiml).toContain(`<Number url="/functions/v1/twilio-voice?action=whisper&amp;text=`)
+    expect(twiml).toContain(` statusCallback="/functions/v1/twilio-voice?action=dial_status&amp;message_id=${id}" statusCallbackEvent="completed">${OWNER}</Number>`)
+  })
+
+  it.each([
+    ['canceled', '0'], ['no-answer', '0'], ['busy', '0'], ['failed', '0'],
+    // Completed with no time on the line: nobody talked.
+    ['completed', '0'],
+  ])('the caller hangs up while 629 rings and no dial result comes (%s): missed, and the text back fires once', async (status, seconds) => {
+    const { state, post } = voice({ tables: { fh_messages: [ringing()] } })
+    const params = { CallSid: 'CA-child', ParentCallSid: 'CA-original', CallStatus: status, CallDuration: seconds, CallbackSource: 'call-progress-events' }
+    expect((await post('dial_status', params, 'in-1')).status).toBe(204)
+    expect(message(state, 'in-1')).toMatchObject({ call_status: 'missed', call_duration_sec: 0 })
+    expect(events(state, 'call.inbound')).toEqual([{
+      p_org_id: ORG, p_type: 'call.inbound', p_client_id: 'client-1', p_contact_id: null,
+      p_payload: { message_id: 'in-1', channel: 'call', call_status: 'missed', phone_number_id: 'num-1' },
+      p_source: 'voice', p_dedupe_key: 'twilio:call:in-1:final',
+    }])
+    expect(rpcCalls(state, 'fh_automation_tick')).toHaveLength(1)
+    // Twilio sends it again: nothing more.
+    await post('dial_status', params, 'in-1')
+    expect(events(state, 'call.inbound')).toHaveLength(1)
+  })
+
+  it('the caller talked to the owner and hung up first, then redials: 629 rings again and no missed text goes', async () => {
+    const { state, post } = voice()
+    await post('inbound', { CallSid: 'CA-first', From: CALLER, To: OFFICE })
+    const first = state.tables.fh_messages[0].id
+    expect((await post('dial_status', { CallSid: 'CA-child', ParentCallSid: 'CA-first', CallStatus: 'completed', CallDuration: '95' }, first)).status).toBe(204)
+    expect(message(state, first)).toMatchObject({ call_status: 'completed', call_duration_sec: 95 })
+    const again = await (await post('inbound', { CallSid: 'CA-second', From: CALLER, To: OFFICE })).text()
+    expect(again).toContain(`>${OWNER}</Number></Dial>`)
+    expect(again).not.toContain('<Record ')
+    expect(events(state, 'call.inbound')).toEqual([])
+  })
+
+  it.each([
+    ['rang out', { CallStatus: 'no-answer', CallDuration: '0' }, { DialCallStatus: 'no-answer', DialCallDuration: '0' }, 'missed', 'missed'],
+    ['talked', { CallStatus: 'completed', CallDuration: '60' }, { DialCallStatus: 'completed', DialCallDuration: '60', DialBridged: 'true' }, 'completed', 'completed'],
+    // The owner picked up and hung up during the whisper: never joined the caller.
+    ['hung up in the whisper', { CallStatus: 'completed', CallDuration: '4' }, { DialCallStatus: 'completed', DialCallDuration: '4', DialBridged: 'false' }, 'missed', 'missed'],
+  ])('status callback first, then the dial result (%s): one final event', async (_label, statusParams, resultParams, want, row) => {
+    const { state, post } = voice({ tables: { fh_messages: [ringing()] } })
+    await post('dial_status', statusParams, 'in-1')
+    const twiml = await (await post('dial_result', resultParams, 'in-1')).text()
+    expect(twiml).toContain(want === 'completed' ? '<Hangup/>' : '<Record ')
+    expect(message(state, 'in-1')?.call_status).toBe(row)
+    expect(final(state)).toEqual([['in-1', want, 'twilio:call:in-1:final']])
+  })
+
+  it.each([
+    ['rang out', { DialCallStatus: 'no-answer', DialCallDuration: '0' }, { CallStatus: 'no-answer', CallDuration: '0' }, 'no-answer'],
+    ['talked', { DialCallStatus: 'completed', DialCallDuration: '60', DialBridged: 'true' }, { CallStatus: 'completed', CallDuration: '60' }, 'completed'],
+    ['hung up in the whisper', { DialCallStatus: 'completed', DialCallDuration: '4', DialBridged: 'false' }, { CallStatus: 'completed', CallDuration: '4' }, 'missed'],
+  ])('dial result first, then the status callback (%s): one final event, and the dial result stands', async (_label, resultParams, statusParams, want) => {
+    const { state, post } = voice({ tables: { fh_messages: [ringing()] } })
+    await post('dial_result', resultParams, 'in-1')
+    expect((await post('dial_status', statusParams, 'in-1')).status).toBe(204)
+    expect(message(state, 'in-1')?.call_status).toBe(want)
+    expect(final(state)).toEqual([['in-1', want, 'twilio:call:in-1:final']])
+  })
+
+  it('leaves a call that already went to voicemail, or a report that is not final, alone', async () => {
+    const { state, post } = voice({ tables: { fh_messages: [ringing({ id: 'vm-1', call_status: 'voicemail' }), ringing({ id: 'in-2', dedupe_key: 'twilio:CA-two' })] } })
+    await post('dial_status', { CallStatus: 'no-answer', CallDuration: '0' }, 'vm-1')
+    await post('dial_status', { CallStatus: 'in-progress' }, 'in-2')
+    await post('dial_status', { CallStatus: 'ringing' }, 'in-2')
+    expect(state.tables.fh_messages.map((m) => [m.id, m.call_status])).toEqual([['vm-1', 'voicemail'], ['in-2', 'ringing']])
+    expect(rpcCalls(state, 'fh_emit_event')).toEqual([])
+  })
+
+  it('a status callback without a valid Twilio signature changes nothing', async () => {
+    const { state } = voice({ tables: { fh_messages: [ringing()] } })
+    const app = edgeRuntime({ TWILIO_AUTH_TOKEN: TOKEN })
+    app.createClient.mockImplementation(() => fakeClient(state) as any)
+    const forged = new Request(`${HOOK}?action=dial_status&message_id=in-1`, { method: 'POST', body: 'CallStatus=no-answer&CallDuration=0', headers: {
+      'content-type': 'application/x-www-form-urlencoded', 'x-twilio-signature': createHmac('sha1', 'not-the-token').update(`${HOOK}?action=dial_status&message_id=in-1CallDuration0CallStatusno-answer`).digest('base64'),
+    } })
+    expect((await app.endpoint('twilio-voice')(forged)).status).toBe(403)
+    expect(message(state, 'in-1')?.call_status).toBe('ringing')
+    expect(rpcCalls(state, 'fh_emit_event')).toEqual([])
+  })
+})
+
 describe('calls nobody can text back', () => {
   const settings = (phone: string | null = OWNER) => ({ fh_org_settings: [{ org_id: ORG, owner_alert_phone: phone }, { org_id: 'org-other', owner_alert_phone: CALLER }] })
   const noReply = (caller: string, from?: string) =>

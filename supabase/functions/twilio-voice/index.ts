@@ -23,6 +23,11 @@
 // call event. The transcript goes to the owner (fh_owner_alert, no client).
 // Voicemail transcripts: a stranger's opens a voicemail lead; someone known
 // (fh_known_party) alerts the owner with their name and the transcript.
+// A dial to the owner reports back twice: the Dial action (dial_result), which
+// Twilio skips when the caller hangs up first, and the <Number> status
+// callback (dial_status), sent however the leg ends. Either may come first;
+// one final call.inbound event goes per call, so a caller who hangs up while
+// the owner's phone rings still gets the text back.
 // A booked call that does not happen emits call.bridge_missed once per call:
 // the owner does not answer or press 1, or the customer does not pick up
 // after the owner pressed 1 (reason customer_no_answer).
@@ -37,6 +42,12 @@ const BOUNCE_LOOKBACK_SECONDS = 300;
 const CALL_NOT_ANSWERED = ["busy", "no-answer", "failed", "canceled"];
 // Message statuses of an outbound call that has ended (or never started).
 const CALL_FINISHED = ["delivered", "undelivered", "failed", "canceled"];
+// The CallStatus values of a leg that has ended. Twilio's completed status
+// callback comes with one of these (twilio.com/docs/voice/twiml/number).
+const LEG_ENDED = ["completed", "busy", "no-answer", "failed", "canceled"];
+// The call_status values a dial result may still settle: ringing, or completed
+// by the status callback (an answered leg, no event yet).
+const DIAL_OPEN = ["ringing", "completed"];
 // What callers hear on a number with no greeting or closing line of its own,
 // as every number did before the office line.
 const GENERIC_GREETING = "Thanks for calling. We are with another customer right now. Leave your name, number, and what you need, and we will call you right back.";
@@ -63,6 +74,7 @@ Deno.serve(async (req: Request) => {
       case "inbound": return await inbound(db, p);
       case "whisper": return twiml(`<Say voice="Polly.Matthew">${xmlEscape(url.searchParams.get("text") ?? "Incoming call")}</Say>`);
       case "dial_result": return await dialResult(db, p, messageId);
+      case "dial_status": return await dialStatus(db, p, messageId);
       case "recording_done": return noReply && !messageId ? await noReplyClosing(db, noReply) : await recordingDone(db, p, messageId);
       case "transcription": return noReply && !messageId ? await noReplyTranscript(db, p, noReply) : await transcription(db, p, messageId);
       case "connect": return await connect(db, messageId);
@@ -142,7 +154,8 @@ async function inbound(db: any, p: Record<string, unknown>) {
   const record = number.voice_record ? ` record="record-from-answer-dual" recordingStatusCallback="${FUNCTIONS_URL}/twilio-voice?action=recording_done&amp;message_id=${mid}"` : "";
   return twiml(
     `<Dial timeout="${number.voice_timeout_sec ?? 20}" callerId="${xmlEscape(to)}" action="${FUNCTIONS_URL}/twilio-voice?action=dial_result&amp;message_id=${mid}"${record}>` +
-    `<Number url="${FUNCTIONS_URL}/twilio-voice?action=whisper&amp;text=${encodeURIComponent(whisper)}">${xmlEscape(forward)}</Number></Dial>`,
+    `<Number url="${FUNCTIONS_URL}/twilio-voice?action=whisper&amp;text=${encodeURIComponent(whisper)}"` +
+    ` statusCallback="${FUNCTIONS_URL}/twilio-voice?action=dial_status&amp;message_id=${mid}" statusCallbackEvent="completed">${xmlEscape(forward)}</Number></Dial>`,
   );
 }
 
@@ -318,30 +331,72 @@ async function closingLine(db: any, numberId: string | null): Promise<string> {
   return String(data?.voice_closing ?? "").trim() || GENERIC_CLOSING;
 }
 
-// The forward leg ended: answered, or missed
+// The forward leg ended with the caller still on the line: answered, or
+// missed. Twilio does not request this when the caller hangs up first; the
+// status callback (dial_status) covers that. Either may come first, or twice:
+// the call changes only while it is still ringing, or completed by the status
+// callback (which emitted nothing), so one final event goes per call. What the
+// caller hears follows this dial either way.
 async function dialResult(db: any, p: Record<string, unknown>, mid: string | null) {
   const st = String(p.DialCallStatus ?? "");
   const dur = Number(p.DialCallDuration ?? 0);
   if (!mid) return twiml("");
-  const { data: msg } = await db.from("fh_messages").select("id, org_id, client_id, contact_id, phone_number_id, to_address").eq("id", mid).maybeSingle();
+  const { data: msg } = await db.from("fh_messages").select("id, phone_number_id").eq("id", mid).maybeSingle();
   if (!msg) return twiml("");
   const { data: number } = await db.from("fh_phone_numbers").select("*").eq("id", msg.phone_number_id).maybeSingle();
   // Answered and connected to the caller. DialBridged false means the owner's
   // phone picked up but never joined the caller (hung up during the whisper).
   if (st === "completed" && dur > 0 && String(p.DialBridged ?? "") !== "false") {
-    await db.from("fh_messages").update({ call_status: "completed", call_duration_sec: dur, status: "received", updated_at: new Date().toISOString() }).eq("id", mid);
-    await rpc(db, "fh_emit_event", { p_org_id: msg.org_id, p_type: "call.inbound", p_client_id: msg.client_id, p_contact_id: msg.contact_id,
-      p_payload: { message_id: mid, channel: "call", call_status: "completed", duration_sec: dur, phone_number_id: msg.phone_number_id }, p_source: "voice", p_dedupe_key: `twilio:call:${mid}:final` }).catch(() => {});
+    const done = await settleDial(db, mid, DIAL_OPEN, { call_status: "completed", call_duration_sec: dur, status: "received" });
+    if (done) await finalEvent(db, done, { call_status: "completed", duration_sec: dur });
     return twiml("<Hangup/>");
   }
   // Not answered: Twilio's own status, or missed when it says completed with
   // nobody on the line.
   const missed = CALL_NOT_ANSWERED.includes(st) ? st : st === "completed" ? "missed" : (st || "no-answer");
-  await db.from("fh_messages").update({ call_status: missed, call_duration_sec: dur, updated_at: new Date().toISOString() }).eq("id", mid);
-  await rpc(db, "fh_emit_event", { p_org_id: msg.org_id, p_type: "call.inbound", p_client_id: msg.client_id, p_contact_id: msg.contact_id,
-    p_payload: { message_id: mid, channel: "call", call_status: missed, phone_number_id: msg.phone_number_id }, p_source: "voice", p_dedupe_key: `twilio:call:${mid}:final` }).catch(() => {});
-  await tick(db);
+  const done = await settleDial(db, mid, DIAL_OPEN, { call_status: missed, call_duration_sec: dur });
+  if (done) {
+    await finalEvent(db, done, { call_status: missed });
+    await tick(db);
+  }
   return voicemailPrompt(number ?? {}, mid);
+}
+
+// Twilio's status callback on the <Number> noun: sent when the leg to the
+// owner ends, however it ends, even when the caller hung up first and no dial
+// result will come (support.twilio.com article 55048623661851). It acts only
+// on a call still ringing. A leg never answered marks the call missed and
+// emits its final event, so the text back goes. An answered leg (completed,
+// with time on the line) marks it completed with no event: a dial result that
+// still comes decides, since DialBridged false means the owner never joined.
+async function dialStatus(db: any, p: Record<string, unknown>, mid: string | null) {
+  const st = String(p.CallStatus ?? "");
+  const dur = Number(p.CallDuration ?? 0);
+  if (!mid || !LEG_ENDED.includes(st)) return text("", 204);
+  const answered = st === "completed" && dur > 0;
+  const done = await settleDial(db, mid, ["ringing"], answered ? { call_status: "completed", call_duration_sec: dur } : { call_status: "missed", call_duration_sec: 0 });
+  if (done && !answered) {
+    await finalEvent(db, done, { call_status: "missed" });
+    await tick(db);
+  }
+  return text("", 204);
+}
+
+// Moves an inbound call from one of the given statuses to its outcome, in one
+// update, and returns the row when this request is the one that moved it.
+async function settleDial(db: any, mid: string, from: string[], patch: Record<string, unknown>) {
+  const { data, error } = await db.from("fh_messages").update({ ...patch, updated_at: new Date().toISOString() })
+    .eq("id", mid).eq("channel", "call").eq("direction", "inbound").in("call_status", from)
+    .select("id, org_id, client_id, contact_id, phone_number_id");
+  if (error) { log("twilio-voice", "dial outcome not saved", { message_id: mid, error: error.message }); return null; }
+  return (data ?? [])[0] ?? null;
+}
+
+// The call's one final call.inbound event.
+async function finalEvent(db: any, msg: any, outcome: Record<string, unknown>) {
+  await rpc(db, "fh_emit_event", { p_org_id: msg.org_id, p_type: "call.inbound", p_client_id: msg.client_id, p_contact_id: msg.contact_id,
+    p_payload: { message_id: msg.id, channel: "call", ...outcome, phone_number_id: msg.phone_number_id }, p_source: "voice", p_dedupe_key: `twilio:call:${msg.id}:final` })
+    .catch((e) => log("twilio-voice", "call event failed", { message_id: msg.id, error: (e as Error).message }));
 }
 
 async function recordingDone(db: any, p: Record<string, unknown>, mid: string | null) {
