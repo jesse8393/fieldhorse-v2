@@ -67,6 +67,9 @@ const events = (state: FakeState, type: string) => rpcCalls(state, 'fh_emit_even
 const message = (state: FakeState, id: string) => state.tables.fh_messages.find((m) => m.id === id)
 const said = (twiml: string) => [...twiml.matchAll(/<Say[^>]*>([^<]*)<\/Say>/g)].map((m) => m[1])
 const HANGUP = '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>'
+// Reject as the first verb: Twilio never answers the call, so nothing is billed
+// and the forwarding carrier hears busy (twilio.com/docs/voice/twiml/reject).
+const REJECT = '<?xml version="1.0" encoding="UTF-8"?><Response><Reject reason="busy"/></Response>'
 
 const bridgeCall = (extra: Row = {}) => ({
   id: 'bridge-1', org_id: ORG, client_id: 'client-9', conversation_id: 'conv-9', channel: 'call', direction: 'outbound', status: 'sent',
@@ -81,10 +84,10 @@ const ringing = (extra: Row = {}) => ({
 })
 
 describe('office line loop guards', () => {
-  it.each([OFFICE, SECOND])('bounced bridge hangs up (from %s)', async (from) => {
+  it.each([OFFICE, SECOND])('bounced bridge is rejected as busy, never answered (from %s)', async (from) => {
     const { state, post } = voice({ tables: { fh_messages: [bridgeCall({ from_address: from })], fh_outbox: [bridgeBox()] } })
     const response = await post('inbound', { CallSid: 'CA-bounce', From: from, To: OFFICE, ForwardedFrom: OWNER })
-    expect(await response.text()).toBe(HANGUP)
+    expect(await response.text()).toBe(REJECT)
     expect(rpcCalls(state, 'fh_resolve_client')).toEqual([])
     expect(rpcCalls(state, 'fh_known_party')).toEqual([])
     expect(state.log.filter((l) => l.op === 'insert' && l.table === 'fh_messages')).toEqual([])
@@ -108,31 +111,48 @@ describe('office line loop guards', () => {
       ],
       fh_outbox: [bridgeBox()],
     } })
-    expect(await (await post('inbound', { CallSid: 'CA-bounce', From: OFFICE, To: OFFICE })).text()).toBe(HANGUP)
+    expect(await (await post('inbound', { CallSid: 'CA-bounce', From: OFFICE, To: OFFICE })).text()).toBe(REJECT)
     expect(state.tables.fh_messages.map((m) => [m.id, m.call_status])).toEqual([
       ['bridge-live', 'connecting'], ['bridge-old', null], ['bridge-done', null], ['bridge-unanswered', 'no-answer'], ['in-stale', 'ringing'],
     ])
     expect(events(state, 'call.bridge_missed')).toEqual([])
   })
 
-  it('marks the newer of a bridge and a waiting dial', async () => {
-    const { state, post } = voice({ tables: { fh_messages: [bridgeCall({ created_at: ago(60) }), ringing({ created_at: ago(10) })], fh_outbox: [bridgeBox()] } })
-    await post('inbound', { CallSid: 'CA-bounce', From: OFFICE, To: OFFICE })
-    expect(message(state, 'in-1')?.call_status).toBe('missed')
-    expect(message(state, 'bridge-1')?.call_status).toBe(null)
-    expect(events(state, 'call.bridge_missed')).toEqual([])
+  it('a bounce never marks a waiting dial: two dials ringing at once each keep their own status', async () => {
+    const { state, post } = voice({ tables: { fh_messages: [
+      ringing({ id: 'in-1', dedupe_key: 'twilio:CA-one', created_at: ago(12) }),
+      ringing({ id: 'in-2', from_address: '+16155550122', dedupe_key: 'twilio:CA-two', created_at: ago(8) }),
+    ] } })
+    expect(await (await post('inbound', { CallSid: 'CA-loop', From: OFFICE, To: OFFICE, ForwardedFrom: OWNER })).text()).toBe(REJECT)
+    expect(state.tables.fh_messages.map((m) => [m.id, m.call_status])).toEqual([['in-1', 'ringing'], ['in-2', 'ringing']])
+    expect(rpcCalls(state, 'fh_emit_event')).toEqual([])
+    // The owner picked up the older call; the newer one was the leg that bounced.
+    expect(await (await post('dial_result', { DialCallStatus: 'completed', DialCallDuration: '42', DialBridged: 'true' }, 'in-1')).text()).toBe(HANGUP)
+    const twiml = await (await post('dial_result', { DialCallStatus: 'busy', DialCallDuration: '0' }, 'in-2')).text()
+    expect(twiml).toContain('<Record ')
+    expect(state.tables.fh_messages.map((m) => [m.id, m.call_status])).toEqual([['in-1', 'completed'], ['in-2', 'busy']])
+    expect(events(state, 'call.inbound').map((e) => [e.p_payload.message_id, e.p_payload.call_status])).toEqual([['in-1', 'completed'], ['in-2', 'busy']])
   })
 
-  it('a bounced dial to the owner sends the waiting caller to voicemail, not a hang up', async () => {
+  it.each([
+    ['no-answer', '0', undefined, 'no-answer'],
+    ['busy', '0', undefined, 'busy'],
+    ['failed', '0', undefined, 'failed'],
+    ['canceled', '0', undefined, 'canceled'],
+    // Twilio reports completed with no time on the line: nobody talked.
+    ['completed', '0', undefined, 'missed'],
+    ['completed', '', undefined, 'missed'],
+    // Answered but never connected to the caller (hung up during the whisper).
+    ['completed', '3', 'false', 'missed'],
+  ])('a dial that ends %s after %js (bridged %s) is %s and the caller goes to voicemail', async (status, seconds, bridged, want) => {
     const { state, post } = voice({ tables: { fh_messages: [ringing()] } })
-    expect(await (await post('inbound', { CallSid: 'CA-loop', From: OFFICE, To: OFFICE, ForwardedFrom: OWNER })).text()).toBe(HANGUP)
-    expect(message(state, 'in-1')?.call_status).toBe('missed')
-    // The 629 leg was answered by the bounce and ended at once.
-    const twiml = await (await post('dial_result', { CallSid: 'CA-original', DialCallStatus: 'completed', DialCallDuration: '1' }, 'in-1')).text()
+    const params: Record<string, string> = { DialCallStatus: status, DialCallDuration: seconds }
+    if (bridged) params.DialBridged = bridged
+    const twiml = await (await post('dial_result', params, 'in-1')).text()
     expect(twiml).toContain('<Record ')
     expect(twiml).not.toContain('<Hangup/>')
-    expect(message(state, 'in-1')?.call_status).toBe('missed')
-    expect(events(state, 'call.inbound').map((e) => e.p_payload.call_status)).toEqual(['missed'])
+    expect(message(state, 'in-1')?.call_status).toBe(want)
+    expect(events(state, 'call.inbound').map((e) => e.p_payload.call_status)).toEqual([want])
   })
 
   it('still hangs up after a dial the owner really answered', async () => {

@@ -29,7 +29,7 @@
 
 ## Review Focus
 
-1. **Call loop between 629 and the office line.** A call forwarded from 629 must not ring 629 again, and a bridge call to 629 that Jesse misses must not come back in as a new caller. Expected: caller goes straight to the greeting and voicemail; the bounced bridge hangs up and marks the call missed. Tests in Task 4.
+1. **Call loop between 629 and the office line.** A call forwarded from 629 must not ring 629 again, and a bridge call to 629 that Jesse misses must not come back in as a new caller. Expected: caller goes straight to the greeting and voicemail; the bounced leg is rejected as busy before it is answered, and a bounced booked call is marked missed. Tests in Task 4.
 2. **Same person, two captures within minutes** (website then Meta, or a double submit). Expected: one lead, one instant text, one owner alert. Tests in Task 1 and Task 2.
 3. **Opted out person comes back.** Someone who texted STOP later fills out the form. Expected: the lead is saved and Jesse is alerted, but no text goes to them, including the instant one. Test in Task 1.
 4. **Lead with a missing or odd name** (phone only, "ABC Properties", all caps). Expected: texts read naturally with no blank greeting. Tests in Task 1 (`greeting`) and Task 10 (copy uses it).
@@ -156,7 +156,7 @@
 - Produces: event `call.bridge_missed` with payload `{appointment_id, client_id}`.
 
 - [ ] **Step 1: Write the failing tests:**
-  * `bounced bridge hangs up`: inbound `From` equals any `fh_phone_numbers.e164` of the org; TwiML is `<Hangup/>`, no client resolved, the original bridge message gets `call_status 'missed'`.
+  * `bounced bridge is rejected as busy`: inbound `From` equals any `fh_phone_numbers.e164` of the org; TwiML is `<Reject reason="busy"/>` as the first verb (Twilio never answers it), no client resolved, the original bridge message gets `call_status 'missed'`; a caller waiting on a dial is left to its own dial result.
   * `forwarded call skips the dial`: `ForwardedFrom` `+16294019356`; TwiML has `<Record` and no `<Dial`.
   * `repeat caller within 90 seconds skips the dial`: a dial message to the owner for the same `From` created 30 seconds ago; no `<Dial`.
   * `voicemail from unknown caller becomes a lead`: transcription callback for a caller with `fh_known_party` null; `fh_lead_capture` with `p_via 'voicemail'` and the transcript as message.

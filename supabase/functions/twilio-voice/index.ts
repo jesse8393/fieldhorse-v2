@@ -6,9 +6,10 @@
 // Loop guards. The office line rings the owner (voice_forward_to), and the
 // owner's phone may forward unanswered calls back to the office line.
 //   * A call from one of the company's own numbers is a bounced bridge or dial:
-//     it is hung up with no client, and the call it came from is marked missed
-//     (a booked call then emits call.bridge_missed; a caller waiting on the
-//     dial goes to the greeting).
+//     it is rejected as busy before Twilio answers it (<Reject> as the first
+//     verb is never answered or billed), with no client. A booked call bridge
+//     it came from is marked missed and emits call.bridge_missed; a caller
+//     waiting on a dial is left to that dial's own result.
 //   * A call forwarded from the owner (ForwardedFrom is the number the office
 //     line rings, or fh_known_party says owner), or from a caller the owner was
 //     rung for in the last 90 seconds, skips the dial: greeting and voicemail,
@@ -73,8 +74,10 @@ async function inbound(db: any, p: Record<string, unknown>) {
   if (numbersError) log("twilio-voice", "org numbers lookup failed", numbersError.message);
   const orgNumbers: any[] = numbersError ? [number] : (found ?? []);
   if (from && orgNumbers.some((n: any) => e164(n.e164) === from)) {
-    await markBounced(db, number.org_id, from, orgNumbers);
-    return twiml("<Hangup/>");
+    await markBounced(db, number.org_id, from, e164(p.ForwardedFrom));
+    // Reject first: Twilio never answers it, so the leg that rang the owner
+    // ends unanswered (busy) and its own dial result or status says so.
+    return twiml(`<Reject reason="busy"/>`);
   }
 
   let clientId: string | null = null; let conversationId: string | null = null;
@@ -144,32 +147,22 @@ function ringsOwner(orgNumbers: any[]): string[] {
   return orgNumbers.filter((n: any) => e164(n.voice_forward_to)).map((n: any) => n.id);
 }
 
-// A call from one of our own numbers. Find what it bounced from, in the last
-// few minutes, still in progress: a booked call bridge to the owner from that
-// number (sent, no key pressed, not finished), or a caller still waiting on a
-// dial to the owner from a number that rings them (to that number, ringing).
-// Mark the newest missed.
-async function markBounced(db: any, orgId: string, ownNumber: string, orgNumbers: any[]) {
+// A call from one of our own numbers. It may be a booked call bridge to the
+// owner from that number (sent, no key pressed, not finished, in the last few
+// minutes): the newest is marked missed. A caller waiting on a dial to the
+// owner is left alone; the rejected leg ends that dial, and its own dial
+// result says how.
+async function markBounced(db: any, orgId: string, ownNumber: string, forwardedFrom: string | null) {
   const since = new Date(Date.now() - BOUNCE_LOOKBACK_SECONDS * 1000).toISOString();
-  const ringing = ringsOwner(orgNumbers);
-  const [bridges, dials] = await Promise.all([
-    db.from("fh_messages").select("id, org_id, client_id, status, call_status, created_at")
-      .eq("org_id", orgId).eq("channel", "call").eq("direction", "outbound").eq("from_address", ownNumber)
-      .gte("created_at", since).order("created_at", { ascending: false }).limit(5),
-    ringing.length
-      ? db.from("fh_messages").select("id, org_id, client_id, call_status, created_at")
-        .eq("org_id", orgId).eq("channel", "call").eq("direction", "inbound").eq("to_address", ownNumber).eq("call_status", "ringing")
-        .in("phone_number_id", ringing).gte("created_at", since).order("created_at", { ascending: false }).limit(1)
-      : Promise.resolve({ data: [], error: null }),
-  ]);
-  if (bridges.error || dials.error) { log("twilio-voice", "bounce lookup failed", bridges.error?.message ?? dials.error?.message); return; }
-  const bridge = (bridges.data ?? []).find((m: any) => !m.call_status && !CALL_FINISHED.includes(m.status)) ?? null;
-  const dial = (dials.data ?? [])[0] ?? null;
-  const original = bridge && dial ? (String(bridge.created_at) >= String(dial.created_at) ? bridge : dial) : (bridge ?? dial);
-  log("twilio-voice", "bounced call", { from: ownNumber, original: original?.id ?? null });
-  if (!original) return;
-  await db.from("fh_messages").update({ call_status: "missed", updated_at: new Date().toISOString() }).eq("id", original.id);
-  if (original === bridge) await bridgeMissed(db, original, "missed");
+  const { data: bridges, error } = await db.from("fh_messages").select("id, org_id, client_id, status, call_status, created_at")
+    .eq("org_id", orgId).eq("channel", "call").eq("direction", "outbound").eq("from_address", ownNumber)
+    .gte("created_at", since).order("created_at", { ascending: false }).limit(5);
+  if (error) { log("twilio-voice", "bounce lookup failed", error.message); return; }
+  const bridge = (bridges ?? []).find((m: any) => !m.call_status && !CALL_FINISHED.includes(m.status)) ?? null;
+  log("twilio-voice", "bounced call", { from: ownNumber, forwarded_from: forwardedFrom, bridge: bridge?.id ?? null });
+  if (!bridge) return;
+  await db.from("fh_messages").update({ call_status: "missed", updated_at: new Date().toISOString() }).eq("id", bridge.id);
+  await bridgeMissed(db, bridge, "missed");
 }
 
 // A booked call (an outbox call row with payload.appointment_id) did not reach
@@ -207,19 +200,20 @@ async function dialResult(db: any, p: Record<string, unknown>, mid: string | nul
   const st = String(p.DialCallStatus ?? "");
   const dur = Number(p.DialCallDuration ?? 0);
   if (!mid) return twiml("");
-  const { data: msg } = await db.from("fh_messages").select("id, org_id, client_id, contact_id, phone_number_id, to_address, call_status").eq("id", mid).maybeSingle();
+  const { data: msg } = await db.from("fh_messages").select("id, org_id, client_id, contact_id, phone_number_id, to_address").eq("id", mid).maybeSingle();
   if (!msg) return twiml("");
   const { data: number } = await db.from("fh_phone_numbers").select("*").eq("id", msg.phone_number_id).maybeSingle();
-  // The owner's phone forwarded the dial back to us and the bounce hung up: Twilio
-  // reports the dial as answered, but nobody was there.
-  const bounced = msg.call_status === "missed";
-  if (st === "completed" && dur > 0 && !bounced) {
+  // Answered and connected to the caller. DialBridged false means the owner's
+  // phone picked up but never joined the caller (hung up during the whisper).
+  if (st === "completed" && dur > 0 && String(p.DialBridged ?? "") !== "false") {
     await db.from("fh_messages").update({ call_status: "completed", call_duration_sec: dur, status: "received", updated_at: new Date().toISOString() }).eq("id", mid);
     await rpc(db, "fh_emit_event", { p_org_id: msg.org_id, p_type: "call.inbound", p_client_id: msg.client_id, p_contact_id: msg.contact_id,
       p_payload: { message_id: mid, channel: "call", call_status: "completed", duration_sec: dur, phone_number_id: msg.phone_number_id }, p_source: "voice", p_dedupe_key: `twilio:call:${mid}:final` }).catch(() => {});
     return twiml("<Hangup/>");
   }
-  const missed = bounced ? "missed" : st === "no-answer" || st === "busy" || st === "failed" || st === "canceled" || dur === 0 ? (st || "no-answer") : st;
+  // Not answered: Twilio's own status, or missed when it says completed with
+  // nobody on the line.
+  const missed = CALL_NOT_ANSWERED.includes(st) ? st : st === "completed" ? "missed" : (st || "no-answer");
   await db.from("fh_messages").update({ call_status: missed, call_duration_sec: dur, updated_at: new Date().toISOString() }).eq("id", mid);
   await rpc(db, "fh_emit_event", { p_org_id: msg.org_id, p_type: "call.inbound", p_client_id: msg.client_id, p_contact_id: msg.contact_id,
     p_payload: { message_id: mid, channel: "call", call_status: missed, phone_number_id: msg.phone_number_id }, p_source: "voice", p_dedupe_key: `twilio:call:${mid}:final` }).catch(() => {});
