@@ -801,7 +801,7 @@ function Row({ draw, number, busy, readOnly, onDownload, onSend, onMarkPaid, onV
   const actions = !readOnly && (
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: narrow ? 'flex-start' : 'flex-end', gridColumn: '1 / -1' }}>
       {!isVoid && (
-        <RowBtn onClick={onSend} disabled={busy} title={sendArmedTo ? `Tap again to email ${sendArmedTo}` : 'Email to client. Asks for a second tap first.'} aria-label={sendArmedTo ? `Tap again to email ${sendArmedTo}` : `Email ${name}`}>
+        <RowBtn onClick={onSend} disabled={busy} armed={!!sendArmedTo} title={sendArmedTo ? `Tap again to email ${sendArmedTo}` : 'Email to the customer. Asks for a second tap first.'} aria-label={sendArmedTo ? `Tap again to email ${sendArmedTo}` : `Email ${name}`}>
           {sendArmedTo ? `Tap again to email ${sendArmedTo}` : 'Email'}
         </RowBtn>
       )}
@@ -824,13 +824,13 @@ function Row({ draw, number, busy, readOnly, onDownload, onSend, onMarkPaid, onV
         </RowLink>
       )}
       {!isVoid && (
-        <RowBtn onClick={onVoid} disabled={busy} title={voidArmed ? 'Tap again to void. It stops counting toward the unbilled total.' : 'Void'} aria-label={voidArmed ? 'Tap again to void' : `Void ${name}`}>
+        <RowBtn onClick={onVoid} disabled={busy} armed={voidArmed} tone={voidArmed ? 'danger' : undefined} title={voidArmed ? 'Tap again to void. It stops counting toward the unbilled total.' : 'Void'} aria-label={voidArmed ? 'Tap again to void' : `Void ${name}`}>
           {voidArmed ? 'Tap again to void' : 'Void'}
         </RowBtn>
       )}
       {/* Drafts only: a sent or paid draw is voided, never deleted. */}
       {draw.status === 'draft' && (
-        <RowBtn onClick={onDelete} tone="danger" title={deleteArmed ? 'Tap again to delete. This cannot be undone.' : 'Delete'} aria-label={deleteArmed ? 'Tap again to delete' : `Delete ${name}`}>
+        <RowBtn onClick={onDelete} tone="danger" armed={deleteArmed} title={deleteArmed ? 'Tap again to delete. This cannot be undone.' : 'Delete'} aria-label={deleteArmed ? 'Tap again to delete' : `Delete ${name}`}>
           {deleteArmed ? 'Tap again to delete' : 'Delete'}
         </RowBtn>
       )}
@@ -914,12 +914,19 @@ function Tag({ tone, children }: any) {
 
 // One action on a row: its word on a 44 px target. The words may wrap,
 // so an armed Email can carry a long address on a narrow phone.
-function rowActionStyle({ danger = false, disabled = false }: { danger?: boolean; disabled?: boolean }): import('react').CSSProperties {
+//
+// Armed, waiting for its second tap (Email, Void, Delete), a button wears
+// a 2 px edge in the accent, or in red for Void and Delete, over a tint of
+// the same, so "the next tap sends" stands apart from the quiet buttons
+// beside it (flows-ops-4, review). The padding gives back the extra pixel
+// of edge, so nothing moves.
+function rowActionStyle({ danger = false, disabled = false, armed = false }: { danger?: boolean; disabled?: boolean; armed?: boolean }): import('react').CSSProperties {
+  const edge = danger ? 'var(--v3-danger-text)' : 'var(--v3-primary-text)'
   return {
-    minWidth: 44, maxWidth: '100%', minHeight: 44, padding: '8px 12px', borderRadius: 10, boxSizing: 'border-box',
+    minWidth: 44, maxWidth: '100%', minHeight: 44, padding: armed ? '7px 11px' : '8px 12px', borderRadius: 10, boxSizing: 'border-box',
     display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-    background: 'transparent',
-    border: `1px solid ${danger ? 'rgba(192, 57, 43, 0.35)' : 'var(--v3-border-strong)'}`,
+    background: armed ? `color-mix(in srgb, ${edge} 12%, transparent)` : 'transparent',
+    border: armed ? `2px solid ${edge}` : `1px solid ${danger ? 'rgba(192, 57, 43, 0.35)' : 'var(--v3-border-strong)'}`,
     color: danger ? 'var(--v3-danger-text)' : 'var(--v3-text)',
     fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, lineHeight: '16px',
     textAlign: 'left', overflowWrap: 'anywhere', textDecoration: 'none',
@@ -928,7 +935,7 @@ function rowActionStyle({ danger = false, disabled = false }: { danger?: boolean
   }
 }
 
-function RowBtn({ children, onClick, disabled, tone, title, ...rest }: any) {
+function RowBtn({ children, onClick, disabled, tone, armed = false, title, ...rest }: any) {
   return (
     <button
       type="button"
@@ -936,7 +943,7 @@ function RowBtn({ children, onClick, disabled, tone, title, ...rest }: any) {
       disabled={disabled}
       title={title}
       {...rest}
-      style={rowActionStyle({ danger: tone === 'danger', disabled })}
+      style={rowActionStyle({ danger: tone === 'danger', disabled, armed })}
     >
       {children}
     </button>

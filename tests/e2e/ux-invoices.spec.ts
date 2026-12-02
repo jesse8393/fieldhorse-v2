@@ -173,6 +173,39 @@ test.describe('flows-ops-4: a job invoice row never emails on one tap', () => {
     expect(sends[0].recipient_email).toBe('lena.tuttle@example.com')
   })
 
+  // After review: the armed Email looked exactly like a resting one, the
+  // same white fill and grey outline, so "this sends on the next tap" did
+  // not stand out. An armed button now carries a 2 px coloured edge and a
+  // tint, in Day and Night.
+  for (const mode of ['day', 'night'] as const) {
+    test(`an armed Email looks armed in ${mode}`, async ({ context, page }, testInfo) => {
+      test.skip(!onPhone(testInfo.project.name), 'phone layout')
+      await signIn(context, { mode, tables: tables() })
+      await stubSends(context)
+      await phone(page)
+      await page.goto('/jobs/c-tuttle?tab=draws', { waitUntil: 'domcontentloaded' })
+      const sent = page.locator('.fh-draws-row').filter({ hasText: 'Final balance' })
+      const email = sent.getByRole('button', { name: /^Email/ })
+      await expect(email).toBeVisible({ timeout: 30_000 })
+      const look = (locator: typeof email) => locator.evaluate((el) => {
+        const cs = getComputedStyle(el)
+        return { edge: cs.borderTopWidth, fill: cs.backgroundColor }
+      })
+      const resting = await look(email)
+      expect(resting.edge).toBe('1px')
+      await email.click()
+      const armed = sent.getByRole('button', { name: /^Tap again to email/ })
+      await expect(armed).toBeVisible()
+      const now = await look(armed)
+      expect(now.edge, 'an armed button has a heavier edge').toBe('2px')
+      expect(now.fill, 'and a fill of its own').not.toBe(resting.fill)
+      expect(await contrastOf(armed, 'border'), 'its edge reads at 3 to 1').toBeGreaterThanOrEqual(3)
+      expect(await contrastOf(armed), 'its words read at 4.5 to 1').toBeGreaterThanOrEqual(4.5)
+      // The resting PDF beside it keeps the quiet look.
+      expect((await look(sent.getByRole('button', { name: /^PDF/ }))).edge).toBe('1px')
+    })
+  }
+
   test('a fast double tap on Email sends nothing, and the wait wears off', async ({ context, page }, testInfo) => {
     test.skip(!onPhone(testInfo.project.name), 'phone layout')
     await signIn(context, { tables: tables() })
@@ -252,6 +285,27 @@ test.describe('flows-ops-3: a new invoice always has a due date', () => {
     await openNew(page, 'c-oak')
     await expect(pressed(page)).toHaveCount(1)
     await expect(pressed(page)).toHaveText('14 days')
+  })
+
+  // After review: the job's Invoices list showed the stored status, so an
+  // invoice 4 days past due read Sent there while its own screen, Money and
+  // Today said overdue; a draft showed a due day that may pass before it
+  // is sent. The list now reads each invoice the way its own screen does.
+  test("the job's Invoices list says overdue, and a draft says its term", async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: tables() })
+    await phone(page)
+    await page.goto('/jobs/c-oak?tab=draws', { waitUntil: 'domcontentloaded' })
+    const late = page.locator('.fh-draws-row').filter({ hasText: 'Mobilization and materials' })
+    await expect(late.getByText('4 days overdue', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(late.getByText('Sent', { exact: true })).toHaveCount(0)
+    expect(await contrastOf(late.getByText('4 days overdue', { exact: true }))).toBeGreaterThanOrEqual(4.5)
+
+    await page.goto('/jobs/c-brennan?tab=draws', { waitUntil: 'domcontentloaded' })
+    const draft = page.locator('.fh-draws-row').filter({ hasText: 'Insurance first check' })
+    await expect(draft.getByText('Due 14 days after it is sent', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(draft.getByText('Draft', { exact: true })).toBeVisible()
+    await nothingRunsOffTheSide(page, '/jobs/c-brennan?tab=draws')
   })
 
   test('an old invoice sent with no due date reads as overdue on its own screen', async ({ context, page }, testInfo) => {
