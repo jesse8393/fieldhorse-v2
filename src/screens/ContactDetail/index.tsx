@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useMemo, useEffect, useRef } from 'react'
+import { Suspense, useState, useMemo, useEffect, useRef } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { XCircle, ArrowRight } from 'lucide-react'
@@ -26,6 +26,9 @@ import OverviewTab from './tabs/Overview.tsx'
 // ContactDetail route chunk. Overview stays eager because it's the
 // default tab (and would otherwise flash a suspense fallback on every
 // detail-page open).
+// lazyWithRetry: with no signal a missing part says so in its own place
+// (PartBoundary around tabPanels) instead of taking the job page down.
+const lazy = lazyWithRetry
 const DetailsTab = lazy(() => import('./tabs/Details.tsx'))
 const FinancialsTab = lazy(() => import('./tabs/Financials.tsx'))
 const FilesTab = lazy(() => import('./tabs/Files.tsx'))
@@ -35,6 +38,8 @@ const MaterialsSection = lazy(() => import('./sections/Materials.tsx'))
 const ChangeOrdersSection = lazy(() => import('./sections/ChangeOrdersSection.tsx'))
 const SnowJobDetailBuild = lazy(() => import('../../components/desktop/SnowJobDetailBuild.tsx'))
 import { useIsDesktop } from '../../lib/useMediaQuery.ts'
+import { lazyWithRetry } from '../../lib/lazyWithRetry.ts'
+import PartBoundary from '../../components/PartBoundary.tsx'
 import { useHideDock } from '../../lib/dockVisibility.ts'
 import { openCapture } from '../../lib/captureAttach.ts'
 import { jobMoney } from './lib/spine.ts'
@@ -581,7 +586,7 @@ export default function ContactDetail() {
   // onOpenMarkComplete (a dead Mark complete button), and Quote, Details
   // and Financials lost their insurance and change order data.
   const tabPanels = (
-    <>
+    <PartBoundary resetKey={tab}>
       {tab === 'overview' && (
         <OverviewTab
           contact={contact}
@@ -690,7 +695,7 @@ export default function ContactDetail() {
           />
         </Suspense>
       )}
-    </>
+    </PartBoundary>
   )
 
   return (

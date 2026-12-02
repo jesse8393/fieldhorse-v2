@@ -131,6 +131,36 @@ test.describe('a screen whose code is not on the phone yet (states-2)', () => {
   })
 })
 
+test.describe('a part of the job page whose code is not on the phone yet (states-2)', () => {
+  test('says so in its own place, and the job around it stays usable', async ({ context, page }) => {
+    await signIn(context)
+    await page.goto('/jobs/c-job1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.getByRole('heading', { level: 1 }).first()).toContainText('Slab + trench', { timeout: 30_000 })
+    await page.waitForLoadState('networkidle').catch(() => {})
+
+    // Daily logs' code was never fetched, and now there is no signal.
+    const gone = { on: true }
+    await context.route((url) => url.pathname.includes('/sections/DailyLogs.tsx'), (route) => (gone.on ? route.abort('internetdisconnected') : route.fallback()))
+    const restore = await cutSignal(context)
+    let loads = 0
+    page.on('load', () => { loads += 1 })
+    await spaGo(page, '/jobs/c-job1?tab=logs')
+
+    const part = page.getByTestId('part-not-loaded')
+    await expect(part).toBeVisible({ timeout: 10_000 })
+    await expect(part).toContainText(/This part is not on the (phone|computer) yet\./)
+    await expect(part.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await expect(page.getByTestId('screen-not-loaded')).toHaveCount(0)
+    // The job's own heading stays, so the rest of the job is still there.
+    await expect(page.getByRole('heading', { level: 1 }).first()).toContainText('Slab + trench')
+    expect(loads).toBe(0)
+
+    gone.on = false
+    await restore()
+    await expect(page.getByTestId('part-not-loaded')).toHaveCount(0, { timeout: 30_000 })
+  })
+})
+
 test.describe('a screen outside the app shell opened with no signal (states-2)', () => {
   test('a public page says it is not on the phone yet, with no crash card and no reload', async ({ context, page }) => {
     await context.route((url) => url.hostname.endsWith('supabase.co'), (route) => route.abort())
