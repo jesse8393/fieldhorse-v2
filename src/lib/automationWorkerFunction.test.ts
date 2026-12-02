@@ -854,17 +854,22 @@ describe('booked call to the owner', () => {
     const worker = runtime.load('automation-worker/index.ts', { './lib.ts': runtime.shared }).sandbox
     const lookups: any[] = []
     const from = (table: string) => {
-      const q: any = { table, filters: {} }
+      const q: any = { table, filters: {}, columns: '' }
       lookups.push(q)
       const query: any = {
-        select: () => query, eq: (c: string, v: unknown) => { q.filters[c] = v; return query },
+        select: (columns: string) => { q.columns = columns; return query },
+        update: (patch: any) => { q.patch = patch; return query },
+        eq: (c: string, v: unknown) => { q.filters[c] = v; return query },
         single: async () => ({ data: { ...message, ...more.message }, error: null }),
-        maybeSingle: async () => (table === 'fh_appointments' ? more.appointment ?? { data: { status: 'booked' }, error: null } : number)
+        maybeSingle: async () => (table === 'fh_appointments' ? more.appointment ?? { data: { status: 'booked', start_at: null }, error: null } : number),
+        then: (resolve: any, reject: any) => Promise.resolve({ data: null, error: null }).then(resolve, reject)
       }
       return query
     }
-    const result = await worker.placeCall({ from }, { ...row, kind: 'call', phone_number_id: 'number', payload: { owner_to: '+16294019356', ...payload } })
-    return { result, fetch, timeout: fetch.mock.calls.length ? new URLSearchParams(fetch.mock.calls[0][1].body).get('Timeout') : null, lookups }
+    const rpc = vi.fn(async (_fn: string, _args: any) => ({ data: null, error: null }))
+    const result = await worker.placeCall({ from, rpc }, { ...row, kind: 'call', phone_number_id: 'number', payload: { owner_to: '+16294019356', ...payload } })
+    const escalations = rpc.mock.calls.filter(([fn]) => fn === 'fh_booked_call_escalate').map(([, args]) => args)
+    return { result, fetch, escalations, timeout: fetch.mock.calls.length ? new URLSearchParams(fetch.mock.calls[0][1].body).get('Timeout') : null, lookups }
   }
 
   it('rings for payload.timeout_sec when the job sets it', async () => {
@@ -884,53 +889,104 @@ describe('booked call to the owner', () => {
   })
 
   // A booked call (payload.appointment_id) must ring the owner once, on time,
-  // and only while the appointment still stands.
+  // and only while the appointment still stands at the time it was queued for.
   describe('booked call guards', () => {
     const number = { data: { voice_timeout_sec: 15 }, error: null }
-    const later = () => new Date(Date.now() + 5 * 60_000).toISOString()
-    const booked = (more: Record<string, unknown> = {}) => ({ appointment_id: 'appointment', expires_at: later(), ...more })
+    const iso = (ms: number) => new Date(ms).toISOString()
+    // Booked 5 minutes ago: the row expires 10 minutes after the booked time.
+    const startedAgo = (minutes: number) => Date.now() - minutes * 60_000
+    const call = (start: number, more: Record<string, unknown> = {}) => ({ appointment_id: 'appointment', expires_at: iso(start + 10 * 60_000), ...more })
+    const standing = (start: number, status = 'booked') => ({ data: { status, start_at: iso(start).replace('.000Z', '+00:00') }, error: null })
 
-    it('a call still booked rings, reading the appointment by id within the company', async () => {
+    it('a call still booked at its time rings, reading status and start_at by id within the company', async () => {
       for (const status of ['booked', 'confirmed']) {
-        const f = await ringFor(number, booked(), { appointment: { data: { status }, error: null } })
+        const start = startedAgo(5)
+        const f = await ringFor(number, call(start), { appointment: standing(start, status) })
         expect(f.fetch).toHaveBeenCalledTimes(1)
         expect(f.result.result).toMatchObject({ provider: 'twilio', status: 'sent' })
-        expect(f.lookups.find((q) => q.table === 'fh_appointments').filters).toEqual({ id: 'appointment', org_id: 'company' })
+        const lookup = f.lookups.find((q) => q.table === 'fh_appointments')
+        expect(lookup.filters).toEqual({ id: 'appointment', org_id: 'company' })
+        expect(lookup.columns).toMatch(/\bstatus\b/)
+        expect(lookup.columns).toMatch(/\bstart_at\b/)
+        expect(f.escalations).toEqual([])
       }
     })
 
-    it('a call past its expires_at is not dialed and its message is canceled', async () => {
-      for (const expires_at of [new Date(Date.now() - 1000).toISOString(), 'not a time']) {
-        const f = await ringFor(number, booked({ expires_at }))
-        expect(f.result).toEqual({ result: { skipped: 'booked call expired', status: 'canceled' } })
-        expect(f.fetch).not.toHaveBeenCalled()
-      }
-    })
-
-    it('a call already placed is never dialed again', async () => {
+    it('a call already placed is never dialed again, even past its expiry, and never escalates', async () => {
       for (const message of [{ call_status: 'no-answer' }, { provider_status: 'queued' }, { status: 'undelivered' }]) {
-        const f = await ringFor(number, booked(), { message })
-        expect(f.result.result).toEqual({ skipped: 'booked call already placed', status: (message as any).status ?? 'queued' })
+        for (const start of [startedAgo(5), startedAgo(30)]) {
+          const f = await ringFor(number, call(start), { message, appointment: standing(start) })
+          expect(f.result.result).toEqual({ skipped: 'booked call already placed', status: 'sent' })
+          expect(f.fetch).not.toHaveBeenCalled()
+          expect(f.escalations).toEqual([])
+        }
+      }
+    })
+
+    // fh_outbox_complete escalates once on exactly this result, so the worker never does.
+    it('a call past its expires_at is not dialed and returns the exact skip fh_outbox_complete escalates on', async () => {
+      const start = startedAgo(11)
+      const f = await ringFor(number, call(start), { appointment: standing(start) })
+      expect(f.result).toEqual({ result: { skipped: 'booked call expired', status: 'canceled' } })
+      expect(f.result.result.skipped).toBe('booked call expired')
+      expect(f.fetch).not.toHaveBeenCalled()
+      expect(f.escalations).toEqual([])
+    })
+
+    it('an unreadable expires_at counts as expired, never as a time', async () => {
+      for (const expires_at of ['not a time', '', 12]) {
+        const start = startedAgo(5)
+        const f = await ringFor(number, call(start, { expires_at }), { appointment: standing(start) })
+        expect(f.result).toEqual({ result: { skipped: 'booked call expired', status: 'canceled' } })
+        expect(f.escalations).toEqual([])
         expect(f.fetch).not.toHaveBeenCalled()
       }
     })
 
-    it('a call whose appointment no longer stands is not dialed', async () => {
-      for (const [appointment, skipped] of [[{ data: { status: 'cancelled' }, error: null }, 'appointment is cancelled'], [{ data: { status: 'rescheduled' }, error: null }, 'appointment is rescheduled'], [{ data: null, error: null }, 'appointment not found']] as const) {
-        const f = await ringFor(number, booked(), { appointment })
+    it('without expires_at a call expires 10 minutes after its booked time', async () => {
+      const late = startedAgo(11)
+      const expired = await ringFor(number, { appointment_id: 'appointment' }, { appointment: standing(late) })
+      expect(expired.result.result.skipped).toBe('booked call expired')
+      const due = startedAgo(5)
+      const rings = await ringFor(number, { appointment_id: 'appointment' }, { appointment: standing(due) })
+      expect(rings.fetch).toHaveBeenCalledTimes(1)
+    })
+
+    it('a moved appointment is not dialed: the row waits 5 minutes for the sweep', async () => {
+      for (const moved of [startedAgo(5) + 30 * 60_000, startedAgo(5) - 60 * 60_000]) {
+        const before = Date.now()
+        const f = await ringFor(number, call(startedAgo(5)), { appointment: standing(moved) })
+        expect(f.result).toEqual({ deferred: true })
+        expect(f.fetch).not.toHaveBeenCalled()
+        expect(f.escalations).toEqual([])
+        const update = f.lookups.find((q) => q.table === 'fh_outbox' && q.patch)
+        expect(update.filters).toEqual({ id: 'outbox' })
+        expect(update.patch).toMatchObject({ status: 'queued', locked_at: null, locked_by: null, last_error: 'appointment moved' })
+        const wait = Date.parse(update.patch.next_attempt_at) - before
+        expect(wait).toBeGreaterThanOrEqual(5 * 60_000 - 1000)
+        expect(wait).toBeLessThanOrEqual(5 * 60_000 + 5000)
+      }
+    })
+
+    it('a call whose appointment no longer stands is not dialed and not escalated', async () => {
+      const start = startedAgo(5)
+      for (const [appointment, skipped] of [[standing(start, 'cancelled'), 'appointment is cancelled'], [standing(start, 'rescheduled'), 'appointment is rescheduled'], [{ data: null, error: null }, 'appointment not found']] as const) {
+        const f = await ringFor(number, call(start), { appointment })
         expect(f.result).toEqual({ result: { skipped, status: 'canceled' } })
         expect(f.fetch).not.toHaveBeenCalled()
+        expect(f.escalations).toEqual([])
       }
     })
 
     it('an appointment that cannot be read is tried again, not dialed', async () => {
-      await expect(ringFor(number, booked(), { appointment: { data: null, error: { message: 'unavailable' } } })).rejects.toThrow('appointment lookup failed')
+      await expect(ringFor(number, call(startedAgo(5)), { appointment: { data: null, error: { message: 'unavailable' } } })).rejects.toThrow('appointment lookup failed')
     })
 
     it('a call with no appointment_id rings as before', async () => {
-      const f = await ringFor(number, { expires_at: new Date(Date.now() - 1000).toISOString() }, { message: { call_status: 'no-answer', provider_status: 'queued' } })
+      const f = await ringFor(number, { expires_at: iso(Date.now() - 1000) }, { message: { call_status: 'no-answer', provider_status: 'queued' } })
       expect(f.fetch).toHaveBeenCalledTimes(1)
       expect(f.lookups.some((q) => q.table === 'fh_appointments')).toBe(false)
+      expect(f.escalations).toEqual([])
     })
   })
 })

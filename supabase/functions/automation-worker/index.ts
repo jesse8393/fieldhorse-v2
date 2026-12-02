@@ -176,8 +176,13 @@ async function placeCall(db: any, row: Outbox) {
   const msg = await loadMessage(db, row);
   if (["canceled", "sent", "delivered"].includes(msg.status)) return { result: { skipped: msg.status } };
   if (row.payload?.appointment_id) {
-    const skip = await bookedCallSkip(db, row, msg);
-    if (skip) return { result: skip };
+    const check = await bookedCallCheck(db, row, msg);
+    if (check === "moved") {
+      // fh_dispatch_due_calls cancels this row and queues the call for the new time.
+      await requeue(db, row, new Date(Date.now() + 5 * 60_000).toISOString(), "appointment moved");
+      return { deferred: true };
+    }
+    if (check) return { result: check };
   }
   const ownerTo = e164(row.payload.owner_to);
   const from = row.payload.from ?? msg.from_address;
@@ -196,23 +201,33 @@ async function placeCall(db: any, row: Outbox) {
   return { result: { provider: "twilio", provider_message_id: res.body.sid, provider_status: res.body.status, status: "sent" } };
 }
 
+/** A booked call row expires this long after the booked time (fh_dispatch_due_calls sets expires_at so). */
+const BOOKED_CALL_GRACE_MS = 10 * 60_000;
+
 /**
- * Why a booked call (payload.appointment_id) must not ring the owner, or null
- * to ring. It is past payload.expires_at; or it was already placed (the
- * message has a call or provider status, or is undelivered), as when a retry
- * follows a lost Twilio response or a stale lock; or the appointment is no
- * longer booked or confirmed. The status keeps the message from reading as
- * sent (fh_outbox_complete marks it sent when none is given). An appointment
- * that cannot be read throws, so the job is tried again.
+ * Whether a booked call (payload.appointment_id) may ring the owner: null to
+ * ring, "moved" when the appointment's time is not the one the row was queued
+ * for, or a skip with its reason and the message status to keep. In order:
+ * already placed (the message has a call or provider status, or is
+ * undelivered: a retry after a lost Twilio response or a stale lock); the
+ * appointment missing or no longer booked or confirmed; moved; past
+ * expires_at (or expires_at is not a time). fh_outbox_complete escalates an
+ * expired call to the owners once, on exactly {skipped: "booked call
+ * expired", status: "canceled"}, so the worker does not. An appointment that
+ * cannot be read throws, so the job is tried again.
  */
-async function bookedCallSkip(db: any, row: Outbox, msg: any): Promise<{ skipped: string; status: string } | null> {
-  const expires = row.payload.expires_at;
-  if (expires != null && !(Date.now() <= Date.parse(String(expires)))) return { skipped: "booked call expired", status: "canceled" };
-  if (msg.call_status || msg.provider_status || msg.status === "undelivered") return { skipped: "booked call already placed", status: msg.status };
-  const { data, error } = await db.from("fh_appointments").select("status").eq("id", row.payload.appointment_id).eq("org_id", row.org_id).maybeSingle();
+async function bookedCallCheck(db: any, row: Outbox, msg: any): Promise<{ skipped: string; status: string } | "moved" | null> {
+  if (msg.call_status || msg.provider_status || msg.status === "undelivered") return { skipped: "booked call already placed", status: "sent" };
+  const { data, error } = await db.from("fh_appointments").select("status, start_at").eq("id", row.payload.appointment_id).eq("org_id", row.org_id).maybeSingle();
   if (error) throw new Error(`appointment lookup failed: ${error.message}`);
   if (!data) return { skipped: "appointment not found", status: "canceled" };
   if (!UPCOMING_STATUSES.includes(data.status)) return { skipped: `appointment is ${data.status}`, status: "canceled" };
+  const startMs = Date.parse(String(data.start_at ?? ""));
+  const raw = row.payload.expires_at;
+  // No expires_at reads as 10 minutes after the booked time, as the SQL sweep reads it; one that is not a time is past.
+  const expiresMs = raw == null ? startMs + BOOKED_CALL_GRACE_MS : typeof raw === "string" ? Date.parse(raw) : NaN;
+  if (Number.isFinite(expiresMs) && Number.isFinite(startMs) && expiresMs - BOOKED_CALL_GRACE_MS !== startMs) return "moved";
+  if (!(Date.now() <= expiresMs)) return { skipped: "booked call expired", status: "canceled" };
   return null;
 }
 
