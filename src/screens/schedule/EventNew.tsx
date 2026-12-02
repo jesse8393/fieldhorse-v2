@@ -36,7 +36,8 @@ import { todayYmd, toYmd, dateAndTime, timeOfDay } from '../../lib/dates.ts'
 import { localDateTimeMs, eventDurationMs, scheduleOccurrences } from '../../lib/scheduleDates.ts'
 import { isMovedStage } from '../../lib/stages.ts'
 import { jobLabel } from '../../lib/scheduleBoard.ts'
-import { leadName, leadNeed } from '../../lib/leadsView.ts'
+import { leadName } from '../../lib/leadsView.ts'
+import { visitLinkOptions } from './eventForm.ts'
 import { hapticMedium } from '../../lib/haptics.ts'
 import { countNoun } from '../../lib/format.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
@@ -331,6 +332,7 @@ function EventForm({ event }: { event: EventRow | null }) {
   }, [link, leads, quotes, jobs, whereTyped, follow])
 
   const listsLoading = jobsQuery.isPending || (membership.canSeeFinancials && (leadsQuery.isPending || quotesQuery.isPending))
+  const linkOptions = useMemo(() => visitLinkOptions({ jobs, leads, quotes }), [jobs, leads, quotes])
 
   // One id per visit for the life of the form, so a retry after a save
   // whose answer was lost writes the same rows instead of new ones.
@@ -471,9 +473,8 @@ function EventForm({ event }: { event: EventRow | null }) {
         error={jobsQuery.isError || (membership.canSeeFinancials && (leadsQuery.isError || quotesQuery.isError)) ? 'Some records could not load. Existing links remain selected.' : undefined}
         options={[
           ...(presetMissing && link ? [{ value: linkValue(link), label: `Linked ${link.kind}`, description: 'Unavailable in this list' }] : []),
-          ...jobs.map((j) => ({ value: `job:${j.id}`, label: jobLabel(j), description: [j.job_title, j.address, j.id.slice(0, 8)].filter(Boolean).join(' · '), group: 'Jobs' })),
-          ...(membership.canSeeFinancials ? leads.map((l) => ({ value: `lead:${l.id}`, label: leadName(l), description: [leadNeed(l), l.fh_clients?.address, l.id.slice(0, 8)].filter(Boolean).join(' · '), group: 'Leads' })) : []),
-          ...(membership.canSeeFinancials ? quotes.map((q) => ({ value: `quote:${q.id}`, label: q.fh_clients?.name?.trim() || q.title || 'Unnamed quote', description: [q.title, q.fh_clients?.address, q.id.slice(0, 8)].filter(Boolean).join(' · '), group: 'Quotes' })) : [])
+          // Who, what and where; never a piece of the record's id (nav-copy-23).
+          ...linkOptions
         ]} />
       <Field
         label="Where"

@@ -751,3 +751,74 @@ test.describe('states-18: deleting a visit', () => {
     await expect(dayList(page).getByText('Weekly cure check')).toBeVisible()
   })
 })
+
+// ---- Part 2: adding and moving a visit ----
+
+// Tuesday, December 1, 2026 at 2:10 pm Central: after noon.
+const AFTERNOON = new Date('2026-12-01T20:10:00Z')
+// A customer with a name and a phone, and no address yet, and her lead.
+// The lead's id is shaped like a real one, so a piece of it would show.
+const DANA = { id: 'cl-dana', name: 'Dana Whitfield', phone: '615-555-0142', email: null, address: null as string | null }
+const DANA_LEAD = '426464a7-5b1c-4c2e-9d3f-0a1b2c3d4e5f'
+const danaLead = (address: string | null) => ({
+  id: DANA_LEAD, user_id: USER.id, client_id: DANA.id, status: 'open', title: 'Driveway replacement', job_type: null, source: null,
+  referred_by: null, notes: null, last_contact: null, quote_id: null, follow_up_on: null, origin_contact_id: null,
+  created_at: '2026-11-30T12:00:00Z', updated_at: '2026-11-30T12:00:00Z', fh_clients: { ...DANA, address }
+})
+const ROSTER = [
+  { user_id: USER.id, name: 'Jesse Parker', email: 'jesse@parker.test', role: 'owner' },
+  { user_id: 'u-luis', name: 'Luis Ortega', email: 'luis@parker.test', role: 'foreman' },
+  { user_id: 'u-kim', name: 'Kim Alvarez', email: 'kim@parker.test', role: 'crew' }
+]
+// Eight hex characters in a row: a piece of a database id.
+const ID_PIECE = /[0-9a-f]{8}/
+
+type FormOptions = OpenOptions & { now?: Date; roster?: typeof ROSTER | null; heading?: RegExp | string }
+
+/** Opens a visit form on a phone, with the Schedule's reads answered and the crew roster served. */
+async function openForm(context: BrowserContext, page: Page, path: string, { width = 390, height = 844, rows = VISITS, now = NOW, roster = ROSTER, heading, ...sign }: FormOptions = {}) {
+  await signIn(context, { ...sign, tables: { fh_schedule: rows, ...sign.tables } })
+  await context.route('https://api.open-meteo.com/**', (route) => route.abort())
+  if (roster) await context.route('**/api/org-members-list', (route) => route.fulfill({ json: { ok: true, caller_role: 'owner', org_id: 'org-1', members: roster, invites: [] } }))
+  const feed = await feedSchedule(context, rows)
+  await page.clock.setFixedTime(now)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width, height })
+  await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await expect(page.getByRole('heading', { level: 1, name: heading ?? /event|estimate/i })).toBeVisible({ timeout: 30_000 })
+  return feed
+}
+
+const form = (page: Page) => page.locator('form.fhnew')
+const lengthGroup = (page: Page) => form(page).getByRole('group', { name: 'Length' })
+/** The top of the dock, the first screen's floor on a phone. */
+async function dockTop(page: Page) {
+  return page.getByRole('navigation', { name: 'Primary' }).evaluate((el) => el.getBoundingClientRect().top)
+}
+async function bottomOf(page: Page, locator: ReturnType<Page['locator']>) {
+  return locator.evaluate((el) => el.getBoundingClientRect().bottom)
+}
+
+test.describe('nav-copy-23 and flows-ops-20: Link to never shows a piece of an id', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone visit form')
+
+  test('the rows and the line under the picked record name the job, never its id', async ({ context, page }) => {
+    const job = (id: string, address: string | null) => ({ id, stage: 'job', name: 'Marisol Avery', job_title: 'Driveway tear out and repour', address, client_id: 'cl-1', user_id: USER.id, amount: 1000, created_at: '2026-11-01T12:00:00Z', updated_at: '2026-11-01T12:00:00Z' })
+    await openForm(context, page, `/schedule/new?lead=${DANA_LEAD}`, { now: AFTERNOON, tables: {
+      fh_clients: [{ ...DANA, user_id: USER.id }],
+      fh_leads: [danaLead(null)],
+      fh_contacts: [job('9a41c2e7-1111-4222-8333-444455556666', '1408 Willow Bend Dr, Broken Arrow'), job('c3d4e5f6-1111-4222-8333-444455556666', '22 Kessler Ct, Broken Arrow')]
+    } })
+    const picker = form(page).getByRole('combobox', { name: 'Link to', exact: true })
+    await expect(picker).toHaveValue('Dana Whitfield')
+    const line = form(page).locator('.fh-record-picker > .fh-record-picker__description')
+    await expect(line).toHaveText('Driveway replacement')
+    await picker.click()
+    const options = page.getByRole('option')
+    await expect(options.filter({ hasText: 'Marisol Avery' })).toHaveCount(2)
+    for (const text of await options.allInnerTexts()) expect(text, `option "${text}"`).not.toMatch(ID_PIECE)
+    // Two jobs of the same name are told apart by their address.
+    await expect(options.filter({ hasText: '1408 Willow Bend Dr' })).toHaveCount(1)
+    await expect(options.filter({ hasText: '22 Kessler Ct' })).toHaveCount(1)
+  })
+})

@@ -69,7 +69,7 @@ export default function CrewAllocation({ orgId, visits, assignedIds, onChange, e
             return <label key={member.user_id} className="fhev-crew__member">
               <input type="checkbox" checked={checked} disabled={disabled || readOnly || availability !== 'ready' || (!checked && busy.length > 0)}
                 onChange={() => onChange(checked ? assignedIds.filter((id) => id !== member.user_id) : [...assignedIds, member.user_id])} />
-              <span><strong>{member.name || member.email || `Member ${member.user_id.slice(0, 8)}`}</strong><small>{member.role} · {availability !== 'ready' ? 'Availability unknown' : busy.length ? `${busy.length} ${busy.length === 1 ? 'conflict' : 'conflicts'}` : 'No scheduled conflicts'}</small></span>
+              <span><strong>{member.name || member.email || 'Team member'}</strong><small>{member.role} · {availability !== 'ready' ? 'Availability unknown' : busy.length ? `${busy.length} ${busy.length === 1 ? 'conflict' : 'conflicts'}` : 'No scheduled conflicts'}</small></span>
             </label>
           })}
         </div>

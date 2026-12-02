@@ -70,7 +70,7 @@ test.describe('the lead screen', () => {
     const linkedRecord = page.getByRole('combobox', { name: 'Link to', exact: true })
     await expect(linkedRecord).toHaveValue('Jeff Roy')
     await linkedRecord.click()
-    await expect(page.getByRole('option').filter({ hasText: 'Vintage Burkitt Station Drainage' }).filter({ hasText: 'l-lead1' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('option').filter({ hasText: 'Vintage Burkitt Station Drainage' })).toHaveAttribute('aria-selected', 'true')
     await linkedRecord.press('Escape')
     await expect(page.getByLabel('Where')).toHaveValue('Jeff Roy, 412 Burkitt Station Rd')
     await expect(page.getByRole('dialog')).toHaveCount(0)
