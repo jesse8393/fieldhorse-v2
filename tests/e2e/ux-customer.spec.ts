@@ -1005,3 +1005,76 @@ for (const size of [PHONE, { width: 1440, height: 900 }]) {
     expect(small).toEqual([])
   })
 }
+
+/* ---- a11y-2: the keyboard focus ring on the customer's cream page ---- */
+
+// The focus ring of the focused element against what it is drawn on: the
+// ring sits outside the control (outline-offset), so on its parent's ground.
+async function focusRing(page: Page) {
+  return page.evaluate(() => {
+    const el = document.activeElement as HTMLElement
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+    const rgba = (css: string) => {
+      ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = '#000'; ctx.fillStyle = css; ctx.fillRect(0, 0, 1, 1)
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data
+      return [r, g, b, a / 255]
+    }
+    let ground = [255, 255, 255]
+    const chain: Element[] = []
+    for (let node = el.parentElement; node; node = node.parentElement) chain.unshift(node)
+    for (const node of chain) {
+      const [r, g, b, a] = rgba(getComputedStyle(node).backgroundColor)
+      if (a > 0) ground = [r, g, b].map((c, i) => c * a + ground[i] * (1 - a))
+    }
+    const style = getComputedStyle(el)
+    const [r, g, b, a] = rgba(style.outlineColor)
+    const ring = [r, g, b].map((c, i) => c * a + ground[i] * (1 - a))
+    const lum = (c: number[]) => c.map((v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 })
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
+    const [x, y] = [lum(ring), lum(ground)]
+    return {
+      name: (el.textContent || el.getAttribute('aria-label') || el.tagName).trim().slice(0, 40),
+      width: parseFloat(style.outlineWidth),
+      style: style.outlineStyle,
+      contrast: (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+    }
+  })
+}
+
+for (const size of [PHONE, { width: 1440, height: 900 }]) {
+  test(`at ${size.width} px in Night every control on the customer's invoice shows a focus ring that can be seen (a11y-2)`, async ({ page, context }) => {
+    await setThemeMode(context, 'night')
+    await page.setViewportSize(size)
+    await mockPortal(context, invoicePayload({ company: { payment_link: PAY_LINK } }))
+    await openDoc(page, 'Billed to')
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('link', { name: 'Pay $10,229.00 now' })).toBeFocused()
+    const seen: string[] = []
+    for (let i = 0; i < 6; i++) {
+      const ring = await focusRing(page)
+      seen.push(ring.name)
+      expect(ring.style, `${ring.name} has a ring`).not.toBe('none')
+      expect(ring.width, `${ring.name} ring width`).toBeGreaterThanOrEqual(2)
+      expect(ring.contrast, `${ring.name} ring against the card it sits on`).toBeGreaterThanOrEqual(3)
+      await page.keyboard.press('Tab')
+    }
+    expect(seen).toContain('(615) 555-0100')
+  })
+}
+
+test('in Night the focus ring shows on the classic quote and its approval form too (a11y-2)', async ({ page, context }) => {
+  await setThemeMode(context, 'night')
+  await page.setViewportSize(PHONE)
+  await mockPortal(context, proposalPayload())
+  await openQuote(page)
+  await page.getByLabel('Your full name').focus()
+  for (let i = 0; i < 4; i++) {
+    const ring = await focusRing(page)
+    expect(ring.contrast, `${ring.name} ring`).toBeGreaterThanOrEqual(3)
+    await page.keyboard.press('Tab')
+  }
+})

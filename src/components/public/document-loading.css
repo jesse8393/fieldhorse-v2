@@ -11,6 +11,10 @@
   min-height: 100dvh;
   padding: calc(24px + env(safe-area-inset-top, 0px)) 12px 48px;
   background: #F2EDE4;
+  /* The page is light in Night too, so the keyboard ring is the dark one
+     whatever the theme: Night's light ring vanished on the cream and the
+     white cards (a11y-2). */
+  --fh-focus: #141414;
 }
 
 .pdl {
