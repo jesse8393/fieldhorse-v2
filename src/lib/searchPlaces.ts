@@ -1,0 +1,183 @@
+// The app's own screens and commands, as Search and the command palette
+// find them (nav-copy-7). A screen's name comes from lib/navItems.ts, the
+// list the sidebar, the dock and the workspace menu draw, so a screen is
+// found by the name its menu prints and the two cannot drift apart. The
+// commands are the palette's quick actions.
+//
+// Pure apart from the icons: placesFor() picks what a role may open and
+// matchPlaces() filters by what was typed, so both are unit tested
+// (searchPlaces.test.ts).
+
+import type { LucideIcon } from 'lucide-react'
+import { Bell, Briefcase, FileText, MessageSquare, Mic, Plus, Receipt, Target, UserPlus } from 'lucide-react'
+import { INBOX, MENU_GROUPS, SIDEBAR_MORE, sidebarPrimary, type NavItem } from './navItems.ts'
+import { canViewRoute, permissionRouteForPath, type OrgRole } from './permissions.ts'
+
+export type SearchPlace = {
+  id: string
+  /** What the row says: the menu's name for a screen. */
+  label: string
+  /** The short line under it. */
+  hint: string
+  icon: LucideIcon
+  to: string
+  kind: 'command' | 'screen'
+  /** Other words a person may type for it. */
+  words?: string
+}
+
+// The palette's quick actions. The New items open the create screens
+// (SPEC D58): a lead, a quote or a job starts on its own.
+export const COMMANDS: SearchPlace[] = [
+  { id: 'capture', label: 'Capture anything', hint: 'Voice, text, receipt, or photo', icon: Mic, to: '/capture', kind: 'command', words: 'record voice photo receipt' },
+  { id: 'newLead', label: 'New lead', hint: 'Someone who called', icon: Plus, to: '/leads/new', kind: 'command', words: 'add create' },
+  { id: 'newQuote', label: 'New quote', hint: 'Scope and a price to send', icon: FileText, to: '/quotes/new', kind: 'command', words: 'add create estimate proposal' },
+  { id: 'newJob', label: 'New job', hint: 'Work that is on', icon: Briefcase, to: '/jobs/new', kind: 'command', words: 'add create' },
+  { id: 'newInvoice', label: 'New invoice', hint: 'Bill a customer', icon: Receipt, to: '/invoices/new', kind: 'command', words: 'add create bill' },
+  { id: 'newCustomer', label: 'New customer', hint: 'Name, phone, and address', icon: UserPlus, to: '/clients/new', kind: 'command', words: 'add create client' },
+  { id: 'followups', label: 'Work follow ups', hint: 'Deals due for a touch, up top', icon: Target, to: '/leads', kind: 'command' },
+  { id: 'collect', label: 'Collect money', hint: 'Invoices and balances', icon: Receipt, to: '/invoices', kind: 'command', words: 'payments' },
+  { id: 'compose', label: 'Draft message', hint: 'AI compose for customers', icon: MessageSquare, to: '/compose', kind: 'command', words: 'text email write' },
+]
+
+// The short line under each screen, by route. A screen without one shows
+// its name alone.
+const SCREEN_HINTS: Record<string, string> = {
+  '/': 'What needs you today',
+  '/jobs': 'Every deal, lead to done, one list',
+  '/clients': 'Customer profiles',
+  '/schedule': 'Day, week, and month planning',
+  '/invoices': 'Collect and reconcile',
+  '/inbox': 'Customer messages',
+  '/analytics': 'Pipeline and margin',
+  '/bid': 'Scope to number',
+  '/pour-window': 'Pour window and capacity',
+  '/notes': 'Notes and field intelligence',
+  '/crew': 'Your day and the time clock',
+  '/tasks': 'Owner queue',
+  '/timesheets': 'Hours to approve',
+  '/team': 'Roles and operators',
+  '/subs': 'Vendors and trades',
+  '/partners': 'Companies you share jobs with',
+  '/sub-portal': 'Jobs you work on for others',
+  '/activity': 'What happened, newest first',
+  '/compose': 'Draft a message to a customer',
+  '/import': 'CSV and webhooks',
+  '/settings': 'Profile, templates, payments',
+  '/leads': 'People who called',
+  '/quotes': 'Proposals out and waiting',
+  '/notifications': 'Alerts and updates',
+}
+
+const SCREEN_WORDS: Record<string, string> = {
+  '/': 'home dashboard',
+  '/jobs': 'work pipeline',
+  '/clients': 'clients',
+  '/invoices': 'invoices payments',
+  '/analytics': 'analytics',
+  '/bid': 'bid',
+  '/pour-window': 'weather',
+  '/notes': 'notes',
+  '/crew': 'clock',
+  '/timesheets': 'hours time',
+  '/team': 'teammates members invite',
+  '/subs': 'subcontractors',
+  '/settings': 'preferences account profile',
+}
+
+// Screens the menus reach in other ways (the Jobs tabs, the bell), named
+// as their own screens title themselves.
+const MORE_SCREENS: NavItem[] = [
+  { to: '/leads', label: 'Leads', icon: Target },
+  { to: '/quotes', label: 'Quotes', icon: FileText },
+  { to: '/notifications', label: 'Notifications', icon: Bell },
+]
+
+function screen(item: NavItem): SearchPlace {
+  return {
+    id: `screen:${item.to}`,
+    label: item.label,
+    hint: SCREEN_HINTS[item.to] ?? '',
+    icon: item.icon,
+    to: item.to,
+    kind: 'screen',
+    words: SCREEN_WORDS[item.to],
+  }
+}
+
+/** Every screen once, in the sidebar's order, then the menu's, then the rest. */
+export const SCREENS: SearchPlace[] = (() => {
+  const seen = new Set<string>()
+  const out: SearchPlace[] = []
+  const items = [
+    ...sidebarPrimary(true),
+    ...SIDEBAR_MORE.flatMap((g) => g.items),
+    ...MENU_GROUPS.flatMap((g) => g.items),
+    ...MORE_SCREENS,
+  ]
+  for (const item of items) {
+    if (seen.has(item.to)) continue
+    seen.add(item.to)
+    out.push(screen(item))
+  }
+  return out
+})()
+
+export type PlaceAccess = {
+  role: OrgRole | null
+  /** Membership is still loading, or failed: nothing is offered yet. */
+  pending: boolean
+  isPartner: boolean
+  /** The company's messaging engine is on, so Inbox exists. */
+  engineEnabled: boolean | undefined
+}
+
+/**
+ * Whether this person may open `to`: the same rule the app shell applies
+ * before it draws a screen, so a row never leads to a redirect.
+ */
+export function placeAllowed(to: string, access: PlaceAccess): boolean {
+  const path = to.split('?')[0].split('#')[0]
+  if (access.pending) return false
+  if (path === '/sub-portal') return access.isPartner
+  if (path === INBOX.to && access.engineEnabled !== true) return false
+  if (!access.role) return false
+  return canViewRoute(access.role, permissionRouteForPath(path))
+}
+
+/** The commands and the screens this person may open. */
+export function placesFor(access: PlaceAccess, extra: SearchPlace[] = []): { commands: SearchPlace[]; screens: SearchPlace[] } {
+  return {
+    commands: [...COMMANDS, ...extra].filter((p) => placeAllowed(p.to, access)),
+    screens: SCREENS.filter((p) => placeAllowed(p.to, access)),
+  }
+}
+
+const words = (text: string) => text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+
+/**
+ * The places that match what was typed, best first: each typed word must
+ * start a word of the name or of the other words, or be a whole word of
+ * the hint (so "new" finds New lead but not a hint that says "newest").
+ * A name that starts with the text comes first, then a name that holds
+ * every word, then the rest, each in the list's own order.
+ */
+export function matchPlaces(query: string, places: SearchPlace[], limit = 6): SearchPlace[] {
+  const typed = words(query)
+  if (!typed.length) return []
+  const q = typed.join(' ')
+  const scored: { place: SearchPlace; score: number; index: number }[] = []
+  places.forEach((place, index) => {
+    const label = words(place.label)
+    const named = [...label, ...words(place.words ?? '')]
+    const hint = words(place.hint)
+    const found = (t: string) => named.some((w) => w.startsWith(t)) || hint.includes(t)
+    if (!typed.every(found)) return
+    const score = label.join(' ').startsWith(q) ? 0 : typed.every((t) => label.some((w) => w.startsWith(t))) ? 1 : 2
+    scored.push({ place, score, index })
+  })
+  return scored
+    .sort((a, b) => a.score - b.score || a.index - b.index)
+    .slice(0, limit)
+    .map((s) => s.place)
+}

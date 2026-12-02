@@ -8,7 +8,9 @@
 // "Nothing matched", and a result that goes to its record.
 //
 // Uses the same universalSearch lib as the palette so result shapes and
-// company scoping stay shared.
+// company scoping stay shared, and the same list of the app's screens and
+// commands (lib/searchPlaces.ts), so typing a screen's name, such as
+// Timesheets, offers it under Go to (nav-copy-7).
 
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -24,6 +26,8 @@ import Field from '../components/fh/Field.tsx'
 import Icon from '../components/fh/Icon.tsx'
 import IconButton from '../components/fh/IconButton.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
+import { matchPlaces, placesFor, type SearchPlace } from '../lib/searchPlaces.ts'
+import { useEngineEnabled } from '../lib/inbox.ts'
 import { hapticTap } from '../lib/haptics.ts'
 import './search.css'
 
@@ -52,7 +56,8 @@ export default function Search() {
   const orgScope = useOrgScope(user?.id)
   // Invoices are found and shown by their printed number (formats-1).
   const companyName = useDocumentCompanyName(orgScope)
-  const { role, canSeeAllJobs, loading: membershipLoading, error: membershipError, refresh: refreshMembership } = useMembership()
+  const { role, canSeeAllJobs, isPartner, loading: membershipLoading, error: membershipError, refresh: refreshMembership } = useMembership()
+  const engineEnabled = useEngineEnabled()
   const [query, setQuery] = useState('')
   // null while idle, a result set once a query has been answered.
   const [snapshot, setSnapshot] = useState<{ userId: string; scope: OrgScope; role: OrgRole; query: string; data: SearchResults } | null>(null)
@@ -108,6 +113,9 @@ export default function Search() {
   }
 
   const q = query.trim()
+  // The screens and commands this person may open whose name matches.
+  const places = placesFor({ role, pending: membershipLoading || Boolean(membershipError), isPartner, engineEnabled })
+  const placeHits = q ? matchPlaces(q, [...places.commands, ...places.screens]) : []
   const searchSubjects = canSeeAllJobs ? 'jobs, clients, notes, events, and files' : 'jobs, notes, events, and files'
 
   return (
@@ -148,12 +156,13 @@ export default function Search() {
             }}
           />
         )}
-        {q && !searching && !searchFailed && results && results.total === 0 && (
+        {q && !searching && !searchFailed && results && results.total === 0 && placeHits.length === 0 && (
           <p className="fhsr-note">Nothing matched "{q}".</p>
         )}
-        {q && results && results.total > 0 && (
+        {q && ((results && results.total > 0) || placeHits.length > 0) && (
           <div className="fhsr-groups">
-            {GROUP_ORDER.map((groupKey) => {
+            {placeHits.length > 0 && <PlaceGroup id="fhsr-goto" heading="Go to" places={placeHits} onGo={go} />}
+            {results && GROUP_ORDER.map((groupKey) => {
               const items = results[groupKey as Exclude<keyof SearchResults, 'total'>]
               if (items.length === 0) return null
               const meta = KIND_META[GROUP_TO_KIND[groupKey]]
@@ -184,5 +193,28 @@ export default function Search() {
         )}
       </div>
     </div>
+  )
+}
+
+/** A group of the app's screens and commands, as rows like the results. */
+function PlaceGroup({ id, heading, places, onGo }: { id: string; heading: string; places: SearchPlace[]; onGo: (to: string) => void }) {
+  return (
+    <section className="fhsr-group" aria-labelledby={id}>
+      <h2 className="fhsr-group__title" id={id}>{heading}</h2>
+      <ul className="fhsr-list">
+        {places.map((place) => (
+          <li key={place.id}>
+            <button type="button" className="fhsr-row" onClick={() => onGo(place.to)}>
+              <span className="fhsr-row__tile" aria-hidden="true"><Icon icon={place.icon} size={18} /></span>
+              <span className="fhsr-row__text">
+                <span className="fhsr-row__title">{place.label}</span>
+                {place.hint && <span className="fhsr-row__sub">{place.hint}</span>}
+              </span>
+              <Icon icon={ChevronRight} size={18} className="fhsr-row__chevron" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }

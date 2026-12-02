@@ -3,11 +3,14 @@
 // Desktop only: it opens at 900 px and up, from Control or Cmd+K or the
 // `fh:open-palette` event. Below 900 px the /search screen takes over.
 //
-// Search groups: Jobs, Actions (for the highlighted job), Customers,
-// Documents (only when files match), then Notes and Schedule when they
-// match. With nothing typed it lists the quick actions and the places to
-// go. universalSearch has already filtered on the server, so cmdk's own
-// matcher is off.
+// Search groups: Go to (the app's screens and commands whose name, hint
+// or other words match, nav-copy-7), Jobs, Actions (for the highlighted
+// job), Customers, Documents (only when files match), then Notes and
+// Schedule when they match. With nothing typed it lists the quick actions
+// and every screen. The screens carry the names the menus print
+// (lib/searchPlaces.ts reads them from lib/navItems.ts). universalSearch
+// has already filtered on the server and matchPlaces filters the places,
+// so cmdk's own matcher is off.
 //
 // Keyboard rule for the job actions: plain letters always type into the
 // search field. A shortcut is Alt plus I, M or N, or Control plus Option
@@ -23,29 +26,18 @@ import { useNavigate } from 'react-router-dom'
 import { Command } from 'cmdk'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import {
-  BarChart3,
-  Briefcase,
   Calendar,
-  Calculator,
   ChevronRight,
-  ClipboardCheck,
   FileText,
   HardHat,
-  Home,
   Image as ImageIcon,
-  LineChart,
   MapPin,
   MessageSquare,
-  Mic,
   NotepadText,
-  Plus,
   Receipt,
   Search,
-  Settings,
   Target,
-  Upload,
   Users,
-  UsersRound,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Icon, KeyCap } from './fh/index.ts'
@@ -65,52 +57,11 @@ import { useMembership } from '../contexts/MembershipContext.tsx'
 import { useOrgScope, type OrgScope } from '../lib/orgScope.ts'
 import { useDocumentCompanyName } from '../lib/companyBranding.ts'
 import type { OrgRole } from '../lib/permissions.ts'
+import { matchPlaces, placesFor, type SearchPlace } from '../lib/searchPlaces.ts'
+import { useEngineEnabled } from '../lib/inbox.ts'
 import DataErrorState from './DataErrorState.tsx'
 import '../styles/command-palette.css'
 import { plainError } from '../lib/serviceErrors.ts'
-
-type NavEntry = {
-  id: string
-  label: string
-  hint: string
-  icon: LucideIcon
-  to?: string
-  event?: string
-}
-
-// The three New items open the create screens (SPEC D58): a lead, a
-// quote or a job starts on its own, with no chooser first.
-const QUICK_ACTIONS: NavEntry[] = [
-  { id: 'capture', label: 'Capture anything', hint: 'Voice, text, receipt, or photo', icon: Mic, to: '/capture' },
-  { id: 'newLead', label: 'New lead', hint: 'Someone who called', icon: Plus, to: '/leads/new' },
-  { id: 'newQuote', label: 'New quote', hint: 'Scope and a price to send', icon: FileText, to: '/quotes/new' },
-  { id: 'newJob', label: 'New job', hint: 'Work that is on', icon: Briefcase, to: '/jobs/new' },
-  { id: 'followups', label: 'Work follow ups', hint: 'Deals due for a touch, up top', icon: Target, to: '/leads' },
-  { id: 'collect', label: 'Collect money', hint: 'Invoices and balances', icon: Receipt, to: '/invoices' },
-  { id: 'compose', label: 'Draft message', hint: 'AI compose for customers', icon: MessageSquare, to: '/compose' },
-]
-
-const NAV_ITEMS: NavEntry[] = [
-  { id: 'home', label: 'Today', hint: 'What needs you today', icon: Home, to: '/' },
-  { id: 'work', label: 'Jobs', hint: 'Every deal, lead to done, one list', icon: Briefcase, to: '/jobs' },
-  { id: 'clients', label: 'Customers', hint: 'Customer profiles', icon: Users, to: '/clients' },
-  { id: 'schedule', label: 'Schedule', hint: 'Day, week, and month planning', icon: Calendar, to: '/schedule' },
-]
-
-const REVENUE_ITEMS: NavEntry[] = [
-  { id: 'bid', label: 'Estimates', hint: 'Scope to number', icon: Calculator, to: '/bid' },
-  { id: 'invoices', label: 'Money', hint: 'Collect and reconcile', icon: Receipt, to: '/invoices' },
-  { id: 'analytics', label: 'Reports', hint: 'Pipeline and margin', icon: BarChart3, to: '/analytics' },
-  { id: 'forecast', label: 'Forecast', hint: 'Pour window and capacity', icon: LineChart, to: '/pour-window' },
-]
-
-const SYSTEM_ITEMS: NavEntry[] = [
-  { id: 'notes', label: 'Field reports', hint: 'Notes and field intelligence', icon: FileText, to: '/notes' },
-  { id: 'tasks', label: 'Tasks', hint: 'Owner queue', icon: ClipboardCheck, to: '/tasks' },
-  { id: 'team', label: 'Team', hint: 'Roles and operators', icon: UsersRound, to: '/team' },
-  { id: 'import', label: 'Import data', hint: 'CSV and webhooks', icon: Upload, to: '/import' },
-  { id: 'settings', label: 'Settings', hint: 'Profile, templates, payments', icon: Settings, to: '/settings' },
-]
 
 const ICON_FOR_KIND: Record<string, LucideIcon> = {
   lead: Target,
@@ -201,7 +152,8 @@ export default function CommandPalette() {
   const orgScope = useOrgScope(user?.id)
   // Invoices are found and shown by their printed number (formats-1).
   const companyName = useDocumentCompanyName(orgScope)
-  const { canViewRoute, canCreateFinancialDocs, role, loading: membershipLoading, error: membershipError, refresh: refreshMembership } = useMembership()
+  const { canCreateFinancialDocs, role, isPartner, loading: membershipLoading, error: membershipError, refresh: refreshMembership } = useMembership()
+  const engineEnabled = useEngineEnabled()
   // Old-company rows disappear in the render that changes workspace, before
   // the next request starts. Late answers are also rejected by effect cleanup.
   const results = !membershipLoading && !membershipError && resultSnapshot && resultSnapshot.userId === user?.id && resultSnapshot.scope === orgScope && resultSnapshot.role === role && resultSnapshot.query === query.trim()
@@ -315,15 +267,6 @@ export default function CommandPalette() {
     }
   }
 
-  function itemAllowed(it: NavEntry) {
-    if (it.event) return true
-    if (!it.to) return true
-    const path = it.to.split('?')[0].split('#')[0]
-    if (membershipLoading || membershipError) return false
-    if (role) return path === '/sub-portal' || canViewRoute(path)
-    return path === '/sub-portal'
-  }
-
   const jobs = results.jobs
   const activeJob =
     jobs.find((j) => j.job?.id === activeJobId)?.job ?? jobs.find((j) => j.job)?.job ?? null
@@ -365,7 +308,7 @@ export default function CommandPalette() {
     )
   }
 
-  function renderNavGroup(heading: string, items: NavEntry[]) {
+  function renderNavGroup(heading: string, items: SearchPlace[]) {
     if (!items.length) return null
     return (
       <Command.Group heading={heading} className="fhp-group">
@@ -375,15 +318,8 @@ export default function CommandPalette() {
             value={`nav:${it.id}`}
             icon={it.icon}
             title={it.label}
-            sub={it.hint}
-            onSelect={() => {
-              if (it.event) {
-                setOpen(false)
-                window.dispatchEvent(new CustomEvent(it.event))
-              } else if (it.to) {
-                go(it.to)
-              }
-            }}
+            sub={it.hint || undefined}
+            onSelect={() => go(it.to)}
           />
         ))}
       </Command.Group>
@@ -391,11 +327,11 @@ export default function CommandPalette() {
   }
 
   const hasQuery = query.trim().length > 0
-  const hasResults = results.total > 0
-  const quickActions = QUICK_ACTIONS.filter(itemAllowed)
-  const navItems = NAV_ITEMS.filter(itemAllowed)
-  const revenueItems = REVENUE_ITEMS.filter(itemAllowed)
-  const systemItems = SYSTEM_ITEMS.filter(itemAllowed)
+  // The commands and screens this person may open (the same rule the shell
+  // applies before it draws a screen), and those the typed text matches.
+  const places = placesFor({ role, pending: membershipLoading || Boolean(membershipError), isPartner, engineEnabled })
+  const placeHits = hasQuery ? matchPlaces(query, [...places.commands, ...places.screens]) : []
+  const hasResults = results.total > 0 || placeHits.length > 0
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
@@ -433,7 +369,7 @@ export default function CommandPalette() {
               <Command.Input
                 ref={inputRef}
                 className="fhp-input"
-                placeholder="Search jobs, customers, notes and files"
+                placeholder="Search jobs, customers, invoices, and screens"
                 value={query}
                 onValueChange={setQuery}
               />
@@ -461,6 +397,7 @@ export default function CommandPalette() {
                   {!searching && !searchError && !hasResults && (
                     <Command.Empty className="fhp-note">Nothing matched.</Command.Empty>
                   )}
+                  {renderNavGroup('Go to', placeHits)}
                   {jobs.length > 0 && (
                     <Command.Group heading="Jobs" className="fhp-group">
                       {jobs.map((item) => (
@@ -502,10 +439,8 @@ export default function CommandPalette() {
               ) : (
                 <>
                   <Command.Empty className="fhp-note">Type to search across everything.</Command.Empty>
-                  {renderNavGroup('Quick actions', quickActions)}
-                  {renderNavGroup('CRM workspace', navItems)}
-                  {renderNavGroup('Revenue tools', revenueItems)}
-                  {renderNavGroup('System', systemItems)}
+                  {renderNavGroup('Quick actions', places.commands)}
+                  {renderNavGroup('Go to', places.screens)}
                 </>
               )}
             </Command.List>
