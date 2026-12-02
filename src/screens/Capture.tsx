@@ -536,6 +536,9 @@ export default function Capture() {
     ? 'Tap the square to finish.'
     : canCreateFinancialDocs ? 'A payment, task, lead or note.' : 'A task, expense, visit or note.'
 
+  // File it is waiting for words: say so under it (craft-phone-19).
+  const waiting = phase === 'input' && !listening && !text.trim()
+
   const heardLabel = source === 'voice' ? 'Heard' : source === 'receipt' ? 'Read from the receipt' : 'You typed'
   const heardIcon: LucideIcon = source === 'voice' ? Mic : source === 'receipt' ? ReceiptText : Keyboard
   const heardText = source === 'receipt' ? null : text.trim()
@@ -660,9 +663,11 @@ export default function Capture() {
               block
               loading={phase === 'parsing'}
               disabled={listening || !text.trim() || membershipLoading}
+              aria-describedby={waiting ? `${ids}-wait` : undefined}
             >
               File it
             </Button>
+            {waiting && <p className="fh-capture__wait" id={`${ids}-wait`}>Say or type something to file it.</p>}
           </div>
         )}
 

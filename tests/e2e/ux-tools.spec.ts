@@ -186,3 +186,39 @@ test.describe('Capture keeps its promises (flows-ops-18)', () => {
     await expect(toast).not.toContainText('Save a note')
   })
 })
+
+// craft-phone-19: before anything is typed, File it had the tray's own
+// fill and no edge, so it read as a caption, and nothing said why it
+// could not be tapped.
+test.describe('File it while it waits (craft-phone-19)', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('mobile'), 'Phone capture screen')
+    await page.setViewportSize(PHONE)
+  })
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`keeps the shape of a button and says what it waits for, in ${mode}`, async ({ context, page }) => {
+      await signIn(context, { mode })
+      await open(page, '/capture')
+      const fileIt = page.getByRole('button', { name: 'File it', exact: true })
+      await expect(fileIt).toBeDisabled()
+      const look = await fileIt.evaluate((el) => {
+        const b = getComputedStyle(el)
+        const panel = getComputedStyle(el.closest('.fh-capture__panel') as Element)
+        // The 1 px inset edge, from "rgb(…) 0px 0px 0px 1px inset".
+        const edge = /^(rgba?\([^)]*\)) 0px 0px 0px 1px inset$/.exec(b.boxShadow.trim())?.[1] ?? null
+        return { fill: b.backgroundColor, panel: panel.backgroundColor, edge }
+      })
+      expect(look.fill).not.toBe(look.panel)
+      expect(look.edge).not.toBeNull()
+      expect(look.edge).not.toBe(look.panel)
+      // What it is waiting for, tied to the button.
+      await expect(fileIt).toHaveAccessibleDescription('Say or type something to file it.')
+      await expect(page.getByText('Say or type something to file it.')).toBeVisible()
+
+      await page.getByRole('textbox', { name: 'Or type it' }).fill('Pour moved to Friday')
+      await expect(fileIt).toBeEnabled()
+      await expect(page.getByText('Say or type something to file it.')).toHaveCount(0)
+    })
+  }
+})
