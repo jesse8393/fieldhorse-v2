@@ -228,9 +228,15 @@ async function nextStopRingContrast(page: Page) {
   })
 }
 
-for (const mode of ['day', 'night'] as const) {
-  test(`the keyboard ring on the next stop card shows in ${mode === 'day' ? 'Day' : 'Night'}`, async ({ context, page, isMobile }) => {
-    await signIn(context, { mode, tables: { ...EMPTY, fh_clients: [DANA], fh_leads: [DANA_LEAD], fh_schedule: [ESTIMATE] } })
+// The card for a job visit, the case the findings below describe, and for
+// an estimate on a lead, which can be the next stop too (flows-sales-2).
+const NEXT_JOB_VISIT = { ...visitAt('v-next', 'Pour driveway', iso(NINE_AM.getTime() + HOUR), iso(NINE_AM.getTime() + 3 * HOUR)), assigned_user_ids: null, assigned_to: null, recurring: null, weather_locked: null }
+const NEXT_JOB = { fh_clients: [DANA], fh_contacts: [JOB], fh_schedule: [NEXT_JOB_VISIT] }
+const NEXT_ESTIMATE = { fh_clients: [DANA], fh_leads: [DANA_LEAD], fh_schedule: [ESTIMATE] }
+
+for (const [mode, next] of [['day', 'job'], ['night', 'job'], ['day', 'estimate']] as const) {
+  test(`the keyboard ring on the next stop card shows in ${mode === 'day' ? 'Day' : 'Night'}, for ${next === 'job' ? 'a job visit' : 'an estimate'}`, async ({ context, page, isMobile }) => {
+    await signIn(context, { mode, tables: { ...EMPTY, ...(next === 'job' ? NEXT_JOB : NEXT_ESTIMATE) } })
     await context.route('https://api.open-meteo.com/**', (route) => route.abort('internetdisconnected'))
     await page.setViewportSize(isMobile ? PHONE : DESKTOP)
     await page.clock.setFixedTime(NINE_AM)
@@ -310,7 +316,7 @@ test('a change request row says Revise and opens the quote with the customer\'s 
 test('the cards on Today start their text at the same inset', async ({ context, page, isMobile }) => {
   test.skip(!isMobile, 'Phone layout')
   const asked = { ...DANA_YES, id: 'q-asked', status: 'changes_requested', change_request_note: 'Please separate the railing allowance.', change_requested_at: iso(NINE_AM.getTime() - 2 * HOUR) }
-  await openToday(context, page, { viewport: PHONE, tables: { fh_clients: [DANA], fh_leads: [DANA_LEAD], fh_schedule: [ESTIMATE], fh_quotes: [asked] } })
+  await openToday(context, page, { viewport: PHONE, tables: { ...NEXT_JOB, fh_quotes: [asked] } })
   const left = (selector: string) => page.locator(selector).first().evaluate((el) => {
     const range = document.createRange()
     range.selectNodeContents(el)
@@ -333,7 +339,14 @@ for (const viewport of [PHONE, { width: 820, height: 1180 }]) {
   test(`every control on Today is at least 44 px at ${viewport.width} px`, async ({ context, page, isMobile }) => {
     test.skip(!isMobile, 'Touch layouts')
     const asked = { ...DANA_YES, id: 'q-asked', status: 'changes_requested', change_request_note: 'Please separate the railing allowance.', change_requested_at: iso(NINE_AM.getTime() - 2 * HOUR) }
-    await openToday(context, page, { viewport, tables: { fh_clients: [DANA, PAT], fh_leads: [DANA_LEAD, PAT_LEAD], fh_schedule: [ESTIMATE], fh_quotes: [asked] } })
+    // A job visit is the next stop; the estimate on Dana's lead comes later
+    // in the day list, so the sweep covers both kinds of row.
+    const laterEstimate = { ...ESTIMATE, start_at: iso(NINE_AM.getTime() + 4 * HOUR), end_at: iso(NINE_AM.getTime() + 5 * HOUR) }
+    await openToday(context, page, {
+      viewport,
+      tables: { fh_clients: [DANA, PAT], fh_contacts: [JOB], fh_leads: [DANA_LEAD, PAT_LEAD], fh_schedule: [NEXT_JOB_VISIT, laterEstimate], fh_quotes: [asked] }
+    })
+    await expect(page.locator('.fht-next__link')).toHaveText('Marisol Avery')
     await expect(page.locator('.fht-next__link')).toBeVisible()
     const small = await page.locator('main').evaluate((main) => [...main.querySelectorAll('a, button, summary')]
       .map((el) => ({ el, box: el.getBoundingClientRect() }))
