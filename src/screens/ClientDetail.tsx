@@ -12,12 +12,13 @@ import {
 } from 'lucide-react'
 import { hapticTap, hapticMedium, hapticError } from '../lib/haptics.ts'
 import RecordLoading from '../components/RecordLoading.tsx'
+import { SkeletonRows } from '../components/fh'
 import DataErrorState from '../components/DataErrorState.tsx'
-import CustomerBlockers from '../components/CustomerBlockers.tsx'
+import CustomerBlockers, { customerVisitsQuery } from '../components/CustomerBlockers.tsx'
 import { SegmentedTabs, Eyebrow, StampNumber } from '../components/v3'
 import { tabPanelProps } from '../lib/tabs.ts'
 import { supabase } from '../lib/supabase.ts'
-import { useClientDetail, useInvalidateClientDetail, useInvalidateClients } from '../lib/queries.ts'
+import { clientsKey, useClientDetail, useInvalidateClientDetail, useInvalidateClients, type ClientsBundle } from '../lib/queries.ts'
 import { homeDashboardKey } from '../lib/homeDashboard.ts'
 import { useOrgScope } from '../lib/orgScope.ts'
 import { useDocumentCompanyName } from '../lib/companyBranding.ts'
@@ -40,6 +41,8 @@ import { plainError } from '../lib/serviceErrors.ts'
 import { moneyCents } from '../lib/format.ts'
 import { formatPhone } from '../lib/utils.ts'
 import { useFitWidth } from '../lib/useFitWidth.ts'
+import LoadingValue from '../components/LoadingValue.tsx'
+import { clientStatus } from '../lib/clientStatus.ts'
 
 // One customer's money to the cent, the figure Money and the statement
 // show, never "$12K" (formats-4).
@@ -73,13 +76,26 @@ export default function ClientDetail() {
   const invalidateClients = useInvalidateClients()
   const client = bundle?.client ?? null
   const jobs = useMemo(() => bundle?.jobs ?? [], [bundle?.jobs])
-  const leads = bundle?.leads ?? []
-  const quotes = bundle?.quotes ?? []
+  const leads = useMemo(() => bundle?.leads ?? [], [bundle?.leads])
+  const quotes = useMemo(() => bundle?.quotes ?? [], [bundle?.quotes])
   const invoices = useMemo(() => bundle?.invoices ?? [], [bundle?.invoices])
-  const notes = bundle?.notes ?? []
+  const notes = useMemo(() => bundle?.notes ?? [], [bundle?.notes])
   const files = bundle?.files ?? []
   const payments = useMemo(() => bundle?.payments ?? [], [bundle?.payments])
   const changeOrders = useMemo(() => bundle?.changeOrders ?? [], [bundle?.changeOrders])
+  // Opened from Customers, the list already on the phone holds this
+  // customer's row and job ids. While the page's own reads are out, the
+  // name, Call, Text, Email, Map and contact details show from it. The
+  // figures wait for the page's own read (states-13).
+  const listed = useMemo(() => {
+    if (!loading || !id) return null
+    const list = queryClient.getQueryData<ClientsBundle>(clientsKey(user?.id, orgId))
+    const row = list?.clients?.find((c) => c.id === id)
+    if (!row) return null
+    return { client: row, jobs: (list?.jobs ?? []).filter((j) => j.client_id === id) }
+  }, [loading, id, queryClient, user?.id, orgId])
+  const pending = loading && !!listed
+  const shownClient = client ?? listed?.client ?? null
   const [tab, setTab] = useState('overview')
   // Every row on the Projects tab opens its own record (D53).
   const openRecord = (kind: RecordKind, recordId: string) => navigate(recordRoute(kind, recordId))
@@ -116,6 +132,17 @@ export default function ClientDetail() {
   const lifetime = rollup.lifetime
   const outstanding = rollup.outstanding
   const activeCount = rollup.activeCount
+  // The word under the name, from the customer's real records: a lead
+  // saved a minute ago reads Lead, never Inactive (flows-sales-21).
+  const lastMessageAt = bundle?.lastMessageAt
+  const status = useMemo(
+    () => clientStatus({
+      lastActivityAt: client?.last_activity_at, jobs, leads, quotes, invoices, notes, payments,
+      messages: lastMessageAt ? [{ created_at: lastMessageAt }] : [],
+      partial: lastMessageAt === undefined
+    }),
+    [client?.last_activity_at, jobs, leads, quotes, invoices, notes, payments, lastMessageAt]
+  )
 
   // Statement rollup, the SAME computation the statement screen and PDF use,
   // so the "Statement · $X across N properties" button always agrees
@@ -125,23 +152,30 @@ export default function ClientDetail() {
   // invoices and payments through the same query, so the total is what is
   // owed on sent invoices, never the contract less what was paid
   // (formats-5). Until that read is in, the button waits.
-  const statementJobIds = useMemo(() => jobs.map((j: any) => j.id as string), [jobs])
+  // It needs only the customer, so it starts with the page's own reads,
+  // however the page was opened, and a slow signal costs one wait
+  // (states-13). So does the delivery and billing review's read of the
+  // visits, which the review below then finds already on its way.
   const statementMoney = useQuery({
-    ...statementMoneyQuery(id, statementJobIds),
-    enabled: !!id && !!client
+    ...statementMoneyQuery(id),
+    enabled: !!id
   })
+  useQuery(customerVisitsQuery(id, user?.id, orgId))
+  // The statement's total needs this page's jobs and change orders too, so
+  // it is worked out only once the page's own read is in.
+  const statementData = pending ? undefined : statementMoney.data
   const statementSummary = useMemo(
-    () => statementMoney.data
-      ? gatherStatement(jobs as any, statementMoney.data.payments, changeOrders as any, { invoices: statementMoney.data.invoices })
+    () => statementData
+      ? gatherStatement(jobs as any, statementData.payments, changeOrders as any, { invoices: statementData.invoices })
       : { lines: [], totalDue: 0, notInvoiced: [], notInvoicedTotal: 0 },
-    [jobs, changeOrders, statementMoney.data]
+    [jobs, changeOrders, statementData]
   )
   // The control stays one tap away while the total loads or if it cannot be
   // read, and for work not yet invoiced; it names a figure only once the
   // read is in and something is owed on sent invoices.
-  const statementTotalKnown = !!statementMoney.data && statementSummary.totalDue > 0
-  const showStatement = jobs.length > 0 && (
-    !statementMoney.data || statementSummary.totalDue > 0 || statementSummary.notInvoicedTotal > 0
+  const statementTotalKnown = !!statementData && statementSummary.totalDue > 0
+  const showStatement = (pending ? listed?.jobs ?? [] : jobs).length > 0 && (
+    !statementData || statementSummary.totalDue > 0 || statementSummary.notInvoicedTotal > 0
   )
 
   // The first tap checks what would be lost and arms the button, the
@@ -217,9 +251,9 @@ export default function ClientDetail() {
   // New for this client (SPEC D58): the New screen, with this client
   // carried to every create screen, so no chooser opens here.
   function openNew() {
-    if (!client?.id) return
+    if (!shownClient?.id) return
     hapticTap()
-    navigate(`/new?client=${encodeURIComponent(client.id)}`)
+    navigate(`/new?client=${encodeURIComponent(shownClient.id)}`)
   }
 
   // Rules-of-hooks: useIsDesktop must run before any conditional
@@ -227,9 +261,10 @@ export default function ClientDetail() {
   // this component (loading → not-found → desktop branch → mobile).
   const isDesktop = useIsDesktop()
 
-  // The client's name and Back at once, then its shape; with no signal and
-  // nothing saved it says so (components/RecordLoading.tsx).
-  if (loading) {
+  // The customer's name and Back at once, then its shape; with no signal and
+  // nothing saved it says so (components/RecordLoading.tsx). On a phone a
+  // customer already in the list opens from it while the rest loads.
+  if (loading && (!listed || isDesktop)) {
     return (
       <div className="v3-screen" style={{ background: 'var(--v3-bg)' }}>
         <RecordLoading noun="client" id={id} backLabel="Customers" onBack={() => navigate('/clients')} onRetry={() => { void refetch() }} />
@@ -254,7 +289,7 @@ export default function ClientDetail() {
     )
   }
 
-  if (!client) {
+  if (!shownClient) {
     return (
       <div className="v3-screen" style={{ padding: '24px 24px 48px', background: 'var(--v3-bg)' }}>
         <button type="button" onClick={() => navigate('/clients')} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--v3-primary-text)', fontWeight: 700, cursor: 'pointer' }}>← Back to clients</button>
@@ -263,24 +298,31 @@ export default function ClientDetail() {
     )
   }
 
-  const initial = (client.name || '·').trim().charAt(0).toUpperCase()
+  const initial = (shownClient.name || '·').trim().charAt(0).toUpperCase()
 
   // The tab body is the only piece we want to render inside the
   // desktop Build chrome, everything else (top bar, hero, tabs) is
   // already provided by SnowClientDetailBuild. The mobile branch
-  // below renders the original chrome + this same body unchanged.
-  const tabBody = (
+  // below renders the original chrome + this same body.
+  // While the page's own reads are out, the overview shows the contact
+  // details the list knew and the delivery review starts its read; every
+  // other part waits in place.
+  const tabBody = pending ? (
+    tab === 'overview' && !isEditing
+      ? <OverviewRead client={shownClient} pending jobs={listed?.jobs ?? []} onJump={() => setTab('projects')} />
+      : <SkeletonRows rows={4} label="Loading this customer" />
+  ) : (
     <>
       {tab === 'overview' && (
         isEditing
-          ? <OverviewEdit client={client} onCommit={saveClientEdits} onCancel={() => setIsEditing(false)} />
-          : <OverviewRead client={client} lifetime={lifetime} outstanding={outstanding} activeCount={activeCount} jobs={jobs} payments={payments} onJump={() => setTab('projects')} />
+          ? <OverviewEdit client={shownClient} onCommit={saveClientEdits} onCancel={() => setIsEditing(false)} />
+          : <OverviewRead client={shownClient} jobs={jobs} payments={payments} onJump={() => setTab('projects')} />
       )}
       {tab === 'activity' && (
         <ClientTimeline jobs={jobs} payments={payments} notes={notes} files={files} onOpen={(jobId: any) => jobId && navigate(`/jobs/${jobId}`)} />
       )}
       {tab === 'projects' && (
-        <ProjectsList jobs={jobs} leads={leads} quotes={quotes} invoices={invoices} payments={payments} changeOrders={changeOrders} clientId={client?.id} companyName={companyName} onOpen={openRecord} />
+        <ProjectsList jobs={jobs} leads={leads} quotes={quotes} invoices={invoices} payments={payments} changeOrders={changeOrders} clientId={shownClient.id} companyName={companyName} onOpen={openRecord} />
       )}
       {tab === 'files' && <FilesList rows={files} />}
       {tab === 'notes' && <NotesList notes={notes} />}
@@ -291,10 +333,11 @@ export default function ClientDetail() {
     return (
       <Suspense fallback={null}>
         <SnowClientDetailBuild
-          client={client}
+          client={shownClient}
           lifetime={lifetime}
           outstanding={outstanding}
           activeCount={activeCount}
+          status={status}
           jobs={jobs}
           payments={payments}
           tabs={TABS}
@@ -344,7 +387,7 @@ export default function ClientDetail() {
               onClick={() => { hapticError(); void requestDelete() }}
               disabled={deleting}
               aria-label="Tap again to delete"
-              title={`Tap again to delete ${client?.name || 'this client'}. Its jobs stay, with no client.`}
+              title={`Tap again to delete ${shownClient.name || 'this client'}. Its jobs stay, with no client.`}
               style={{
                 minHeight: 40, padding: '0 12px', borderRadius: 10,
                 background: 'rgba(192, 57, 43, 0.10)', border: '1px solid color-mix(in srgb, var(--v3-danger) 35%, transparent)',
@@ -355,7 +398,7 @@ export default function ClientDetail() {
               Tap again to delete
             </motion.button>
           ) : (
-            <IconBtn onClick={() => { hapticError(); void requestDelete() }} ariaLabel="Delete client" tone="danger" disabled={deleting}>
+            <IconBtn onClick={() => { hapticError(); void requestDelete() }} ariaLabel="Delete client" tone="danger" disabled={deleting || pending}>
               <Trash2 size={16} />
             </IconBtn>
           )}
@@ -391,20 +434,16 @@ export default function ClientDetail() {
                 fontWeight: 600,
                 color: 'var(--v3-text)'
               }}>
-                {client.name}
+                {shownClient.name}
               </h1>
               <div style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                {activeCount > 0 ? (
-                  <Eyebrow style={{ gap: 4, fontVariantNumeric: 'tabular-nums' }}>
-                    <span aria-hidden="true" style={{ width: 5, height: 5, borderRadius: '50%', background: 'currentColor' }} />
-                    Active
-                  </Eyebrow>
-                ) : (
+                {!pending && status.label && (
                   <Eyebrow style={{ gap: 4 }}>
-                    Inactive
+                    {status.tone !== 'neutral' && <span aria-hidden="true" style={{ width: 5, height: 5, borderRadius: '50%', background: 'currentColor' }} />}
+                    {status.label}
                   </Eyebrow>
                 )}
-                {client.company_name && (
+                {shownClient.company_name && (
                   <span style={{
                     fontFamily: 'var(--font-body)',
                     fontSize: 12,
@@ -412,7 +451,7 @@ export default function ClientDetail() {
                     whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
                     minWidth: 0
                   }}>
-                    {client.company_name}
+                    {shownClient.company_name}
                   </span>
                 )}
               </div>
@@ -423,7 +462,7 @@ export default function ClientDetail() {
               share of the row while each figure fits. The amounts carry
               cents, so a figure that does not fit beside the others moves
               to the next line instead of running into its neighbour. */}
-          {(lifetime > 0 || outstanding > 0 || activeCount > 0) && (
+          {(pending ? (listed?.jobs.length ?? 0) > 0 : lifetime > 0 || outstanding > 0 || activeCount > 0) && (
             <div style={{
               display: 'flex',
               flexWrap: 'wrap',
@@ -433,17 +472,18 @@ export default function ClientDetail() {
               paddingTop: 12,
               borderTop: '1px solid var(--v3-border)'
             }}>
-              <CockpitMetric label="Lifetime" tone="gold" size="lg">
+              <CockpitMetric label="Lifetime" tone="gold" size="lg" pending={pending}>
                 {money(lifetime)}
               </CockpitMetric>
               <CockpitMetric
                 label="Contract balance"
                 tone={outstanding > 0 ? 'danger' : 'default'}
                 size="md"
+                pending={pending}
               >
                 {money(outstanding)}
               </CockpitMetric>
-              <CockpitMetric label="Active" size="md">
+              <CockpitMetric label="Active" size="md" pending={pending}>
                 {activeCount}
               </CockpitMetric>
             </div>
@@ -454,22 +494,22 @@ export default function ClientDetail() {
             <ActionTile
               icon={Phone}
               label="Call"
-              href={client.phone ? `tel:${client.phone}` : null}
+              href={shownClient.phone ? `tel:${shownClient.phone}` : null}
             />
             <ActionTile
               icon={MessageSquare}
               label="Text"
-              href={client.phone ? `sms:${client.phone}` : null}
+              href={shownClient.phone ? `sms:${shownClient.phone}` : null}
             />
             <ActionTile
               icon={Mail}
               label="Email"
-              href={client.email ? `mailto:${client.email}` : null}
+              href={shownClient.email ? `mailto:${shownClient.email}` : null}
             />
             <ActionTile
               icon={MapPin}
               label="Map"
-              href={client.address ? navigateHrefHere(client.address) : null}
+              href={shownClient.address ? navigateHrefHere(shownClient.address) : null}
               external
             />
           </div>
@@ -533,19 +573,7 @@ export default function ClientDetail() {
 
       {/* TAB CONTENT */}
       <div {...tabPanelProps('fh-client-tabs', tab)} style={{ padding: '0 24px' }}>
-        {tab === 'overview' && (
-          isEditing
-            ? <OverviewEdit client={client} onCommit={saveClientEdits} onCancel={() => setIsEditing(false)} />
-            : <OverviewRead client={client} lifetime={lifetime} outstanding={outstanding} activeCount={activeCount} jobs={jobs} payments={payments} onJump={() => setTab('projects')} />
-        )}
-        {tab === 'activity' && (
-          <ClientTimeline jobs={jobs} payments={payments} notes={notes} files={files} onOpen={(jobId: any) => jobId && navigate(`/jobs/${jobId}`)} />
-        )}
-        {tab === 'projects' && (
-          <ProjectsList jobs={jobs} leads={leads} quotes={quotes} invoices={invoices} payments={payments} changeOrders={changeOrders} clientId={client?.id} companyName={companyName} onOpen={openRecord} />
-        )}
-        {tab === 'files' && <FilesList rows={files} />}
-        {tab === 'notes' && <NotesList notes={notes} />}
+        {tabBody}
       </div>
     </motion.div>
   )
@@ -647,18 +675,20 @@ function ActionTile({ icon: Icon, label, href, external }: any) {
 // The figure's size in px, the StampNumber scale for the two sizes used here.
 const METRIC_PX: Record<string, number> = { md: 22, lg: 28 }
 
-function CockpitMetric({ label, tone = 'default', size = 'md', children }: any) {
+function CockpitMetric({ label, tone = 'default', size = 'md', pending = false, children }: any) {
   // A figure with cents is wide. Each figure takes its own width and moves
   // to the next line when it does not fit beside the others; a figure too
   // wide even for a line of its own is scaled down to fit, whole and on
   // one line, by the same fit to width hook as the money totals.
-  const fitRef = useFitWidth<HTMLDivElement>(String(children ?? ''))
+  const fitRef = useFitWidth<HTMLDivElement>(pending ? '' : String(children ?? ''))
   const px = METRIC_PX[size] ?? METRIC_PX.md
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 auto', minWidth: 0, maxWidth: '100%' }}>
       <Eyebrow tone={tone === 'gold' ? 'gold' : 'default'}>{label}</Eyebrow>
       <div ref={fitRef} style={{ whiteSpace: 'nowrap' }}>
-        <StampNumber size={size} tone={tone} style={{ fontSize: `calc(${px}px * var(--fh-fit, 1))` }}>{children}</StampNumber>
+        {pending
+          ? <LoadingValue label={`Loading ${label.toLowerCase()}`} width={size === 'lg' ? 120 : 72} height={px} />
+          : <StampNumber size={size} tone={tone} style={{ fontSize: `calc(${px}px * var(--fh-fit, 1))` }}>{children}</StampNumber>}
       </div>
     </div>
   )
@@ -669,14 +699,16 @@ function CockpitMetric({ label, tone = 'default', size = 'md', children }: any) 
    live in the cockpit header above)
    ============================================================ */
 
-function OverviewRead({ client, lifetime, outstanding, activeCount, jobs = [], payments = [], onJump }: any) {
+function OverviewRead({ client, pending = false, jobs = [], payments = [], onJump }: any) {
   return (
     <div className="fh-client-overview">
 
       <CustomerBlockers clientId={client.id} jobs={jobs} />
 
-      {/* PIPELINE DISTRIBUTION, counts + value per stage, jumps to Projects */}
-      {jobs.length > 0 && (
+      {/* PIPELINE DISTRIBUTION, counts + value per stage, jumps to Projects.
+          It needs the page's own read of the jobs and payments. */}
+      {pending && jobs.length > 0 && <SkeletonRows rows={2} label="Loading this customer's jobs" />}
+      {!pending && jobs.length > 0 && (
         <PipelineDistribution jobs={jobs} payments={payments} onJump={onJump} />
       )}
 

@@ -463,12 +463,13 @@ test.describe('the desktop Customers table', () => {
     await open(page, '/clients')
     const names = page.locator('.fh-build-table__row.is-clients strong')
     await expect(names).toHaveCount(3)
-    await page.getByRole('button', { name: 'Sort by Client' }).click()
+    await page.getByRole('button', { name: 'Client', exact: true }).click()
     await expect(names).toHaveText(['alpha Concrete', 'Bravo Paving', 'Zed Builders'])
 
     await page.getByRole('textbox', { name: 'Search clients' }).fill('r')
     await expect(page).toHaveURL(/[?&]q=r\b/)
-    await expect(page.getByRole('button', { name: 'Sort by Client' })).toContainText('Sorted ascending')
+    // The column header says how it is sorted (a11y-11).
+    await expect(page.getByRole('columnheader', { name: 'Client', exact: true })).toHaveAttribute('aria-sort', 'ascending')
     await expect(names).toHaveText(['alpha Concrete', 'Bravo Paving', 'Zed Builders'])
 
     const old = page.locator('.fh-build-table__row.is-clients').filter({ hasText: 'Bravo Paving' }).locator('.fh-build-rel').first()

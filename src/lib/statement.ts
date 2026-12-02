@@ -217,44 +217,63 @@ function gatherFromInvoices(
  * directly, and the payments on those jobs and invoices with the invoice
  * each one paid. Row level security keeps it to the signed in company.
  */
-export async function fetchStatementMoney(clientId: string, jobIds: string[]): Promise<{ invoices: StatementInvoice[]; payments: StatementPayment[] }> {
-  const { supabase } = await import('./supabase.ts')
+export async function fetchStatementMoney(clientId: string): Promise<{ invoices: StatementInvoice[]; payments: StatementPayment[] }> {
+  const [{ supabase }, { MOVED_STAGE_FILTER }] = await Promise.all([import('./supabase.ts'), import('./stages.ts')])
   const invoiceColumns = 'id, contact_id, client_id, title, amount, status, due_at, sequence_number, created_at'
-  const [byClient, byJob] = await Promise.all([
+  const paymentColumns = 'id, contact_id, invoice_id, amount'
+  // Every read needs only the customer, so they all start together and a
+  // slow signal costs one wait, however the customer page was opened
+  // (states-13). Invoices and payments on the customer's jobs are found
+  // through the job, and payments on bills straight to the customer through
+  // the bill (inner joins), then kept to the jobs and bills read here.
+  const onCustomersJobs = <T extends { not: (column: string, operator: string, value: string) => T; eq: (column: string, value: string) => T }>(query: T) =>
+    query.eq('fh_contacts.client_id', clientId).not('fh_contacts.stage', 'in', MOVED_STAGE_FILTER)
+  const [jobsRes, byClient, byJob, onJobs, onBills] = await Promise.all([
+    supabase.from('fh_contacts').select('id').eq('client_id', clientId).not('stage', 'in', MOVED_STAGE_FILTER),
     supabase.from('fh_invoices').select(invoiceColumns).eq('client_id', clientId).neq('status', 'void'),
-    jobIds.length > 0
-      ? supabase.from('fh_invoices').select(invoiceColumns).in('contact_id', jobIds).neq('status', 'void')
-      : Promise.resolve({ data: [], error: null })
+    onCustomersJobs(supabase.from('fh_invoices').select(`${invoiceColumns}, fh_contacts!fh_invoices_contact_id_fkey!inner(client_id, stage)`))
+      .neq('status', 'void'),
+    onCustomersJobs(supabase.from('fh_payments').select(`${paymentColumns}, fh_contacts!fh_payments_contact_id_fkey!inner(client_id, stage)`)),
+    supabase.from('fh_payments').select(`${paymentColumns}, fh_invoices!fh_payments_invoice_id_fkey!inner(client_id, contact_id)`)
+      .eq('fh_invoices.client_id', clientId)
+      .is('fh_invoices.contact_id', null)
   ])
+  if (jobsRes.error) throw jobsRes.error
   if (byClient.error) throw byClient.error
   if (byJob.error) throw byJob.error
-  const invoices = uniqueById([...(byClient.data ?? []), ...(byJob.data ?? [])] as StatementInvoice[])
-    .filter((inv) => !inv.contact_id || jobIds.includes(inv.contact_id))
-  const directIds = invoices.filter((inv) => !inv.contact_id).map((inv) => inv.id)
-  const paymentColumns = 'id, contact_id, invoice_id, amount'
-  const [onJobs, onDirect] = await Promise.all([
-    jobIds.length > 0
-      ? supabase.from('fh_payments').select(paymentColumns).in('contact_id', jobIds)
-      : Promise.resolve({ data: [], error: null }),
-    directIds.length > 0
-      ? supabase.from('fh_payments').select(paymentColumns).in('invoice_id', directIds)
-      : Promise.resolve({ data: [], error: null })
-  ])
   if (onJobs.error) throw onJobs.error
-  if (onDirect.error) throw onDirect.error
-  const payments = uniqueById([...(onJobs.data ?? []), ...(onDirect.data ?? [])] as Array<StatementPayment & { id: string }>)
+  if (onBills.error) throw onBills.error
+  const jobIds = new Set(((jobsRes.data ?? []) as { id: string }[]).map((j) => j.id))
+  // The joins are how the rows were found, not part of what they hold.
+  const invoiceRow = ({ id, contact_id, client_id, title, amount, status, due_at, sequence_number, created_at }: StatementInvoice & Record<string, unknown>) =>
+    ({ id, contact_id, client_id, title, amount, status, due_at, sequence_number, created_at }) as StatementInvoice
+  const paymentRow = ({ id, contact_id, invoice_id, amount }: StatementPayment & { id: string }) => ({ id, contact_id, invoice_id, amount })
+  const invoices = uniqueById([...(byClient.data ?? []), ...(byJob.data ?? [])].map((row) => invoiceRow(row as StatementInvoice & Record<string, unknown>)))
+    .filter((inv) => !inv.contact_id || jobIds.has(inv.contact_id))
+  const directIds = new Set(invoices.filter((inv) => !inv.contact_id).map((inv) => inv.id))
+  const jobPayments = ((onJobs.data ?? []) as Array<StatementPayment & { id: string }>)
+    .filter((p) => !!p.contact_id && jobIds.has(p.contact_id))
+    .map(paymentRow)
+  // A void bill is not on the statement, so neither is a payment on it.
+  const billPayments = ((onBills.data ?? []) as Array<StatementPayment & { id: string }>)
+    .filter((p) => !!p.invoice_id && directIds.has(p.invoice_id))
+    .map(paymentRow)
+  const payments = uniqueById([...jobPayments, ...billPayments])
   return { invoices, payments }
 }
 
 /**
  * The one read of a customer's statement money, shared by the customer
  * page's Statement button and the statement screen, so both total the same
- * invoices and payments through gatherStatement (formats-5).
+ * invoices and payments through gatherStatement (formats-5). It needs only
+ * the customer: the read finds their jobs itself, so the page can start it
+ * the moment it opens (states-13). A list of job ids from an older caller is
+ * not needed and does not change the read.
  */
-export function statementMoneyQuery(clientId: string | undefined, jobIds: string[]) {
+export function statementMoneyQuery(clientId: string | undefined, _jobIds?: readonly string[]) {
   return {
-    queryKey: ['clientStatementMoney', clientId, jobIds] as const,
-    queryFn: () => fetchStatementMoney(clientId as string, jobIds)
+    queryKey: ['clientStatementMoney', clientId] as const,
+    queryFn: () => fetchStatementMoney(clientId as string)
   }
 }
 

@@ -3,7 +3,7 @@ import { phoneMatches } from '../lib/searchFilter.ts'
 import { lazy, Suspense, useCallback, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Plus, Search, ChevronRight, AlertTriangle, Phone, Users } from 'lucide-react'
+import { Plus, Search, AlertTriangle, Phone, Users } from 'lucide-react'
 import { hapticTap, hapticMedium } from '../lib/haptics.ts'
 import { SkeletonRows } from '../components/fh/Skeleton.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
@@ -14,16 +14,20 @@ import { useAuth } from '../contexts/AuthContext.tsx'
 import { useClientsBundle, useInvalidateClients } from '../lib/queries.ts'
 import { rollupByClient } from '../lib/rollups.ts'
 import { findDuplicateClusters, loadNotDuplicates } from '../lib/clientMerge.ts'
-import { clientActivity } from '../lib/clientActivity.ts'
+import { rosterStatus, touchedRecently, type ClientStatus } from '../lib/clientStatus.ts'
 import { FilterPill, Eyebrow } from '../components/v3'
 import { Button, EmptyState } from '../components/fh'
 const SnowClients = lazy(() => import('../components/desktop/SnowClientsBuild.tsx'))
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
 import { keepFocusOnRetry } from '../lib/retryFocus.ts'
 import { moneyCents } from '../lib/format.ts'
+import { useFitWidth } from '../lib/useFitWidth.ts'
 
 // A customer's money to the cent, never "$12K" (formats-4).
 const money = moneyCents
+
+// A customer the list has no records for yet: no word, no date.
+const NO_STATUS: ClientStatus = { label: null, tone: 'neutral', lastTouch: null }
 
 const validWindow = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 40 && Number(value) <= 100_000
 
@@ -90,6 +94,18 @@ export default function Clients() {
     return map
   }, [jobs, leads, quotes, payments, changeOrders])
 
+  // The word beside each customer and their last touch, by the same rule as
+  // the customer page, from every record the list holds: their work, and
+  // texts, calls, emails, invoices and notes in the last 30 days. Recent,
+  // the follow up count, each row's date and the desktop Status column all
+  // read it, so a person who called today is never Dormant or Inactive here
+  // while their page says otherwise (flows-sales-21).
+  const statuses = useMemo(
+    () => rosterStatus({ clients: rows, jobs, leads, quotes, payments, recent: bundle?.recent }),
+    [rows, jobs, leads, quotes, payments, bundle?.recent]
+  )
+  const statusFor = useCallback((clientId: string) => statuses.get(clientId) ?? NO_STATUS, [statuses])
+
   // Duplicate detection, runs every time the client roster changes.
   // Match policy lives in lib/clientMerge.ts (phone or email normalized).
   // Pairs the operator marked as different clients on the merge screen
@@ -113,7 +129,7 @@ export default function Clients() {
     if (filter === 'active') base = base.filter((r) => rollupFor(r.id).activeCount > 0)
     if (filter === 'recent') {
       const now = Date.now()
-      base = base.filter((r) => clientActivity(r.last_activity_at, now).state === 'recent')
+      base = base.filter((r) => touchedRecently(statusFor(r.id).lastTouch, now))
     }
     if (!needle) return base
     return base.filter((r) =>
@@ -125,7 +141,7 @@ export default function Clients() {
       || phoneMatches(r.phone, needle)
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, q, filter, rollupMap])
+  }, [rows, q, filter, rollupMap, statuses])
 
   const [visibleCount, setVisibleCount] = useHistoryEntryState(`clients:${user?.id || ''}`, 40, validWindow)
   const visibleClients = filtered.slice(0, visibleCount)
@@ -159,12 +175,10 @@ export default function Clients() {
     const now = Date.now()
     const all = rows.length
     const active = rows.filter((r) => rollupFor(r.id).activeCount > 0).length
-    const recent = rows.filter(
-      (r) => clientActivity(r.last_activity_at, now).state === 'recent'
-    ).length
+    const recent = rows.filter((r) => touchedRecently(statusFor(r.id).lastTouch, now)).length
     return { all, active, recent }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, rollupMap])
+  }, [rows, rollupMap, statuses])
 
   // The single highest-lifetime client in the filtered set, surfaces
   // a small "TOP" gold rib when the list has enough scale to warrant it
@@ -223,6 +237,7 @@ export default function Clients() {
             setFilter={setFilter}
             filterCounts={filterCounts}
             rollupFor={rollupFor}
+            statusFor={statusFor}
             jobs={jobs}
             screenStats={screenStats}
             topClientId={topClientId}
@@ -245,31 +260,29 @@ export default function Clients() {
 
   return (
     <motion.div className="v3-screen v3-screen--clients" variants={stagger} initial="hidden" animate="show" style={{ paddingBottom: 48, position: 'relative', background: 'var(--v3-bg)' }}>
+      {/* The list comes first (craft-phone-3): the title shares its row with
+          New customer, the two totals are one compact row, and the guide
+          card waits below the list as it does on Jobs and Quotes. */}
       <motion.div className="fh-clients__cockpit" variants={item}>
         <header className="fh-customers-heading">
-          <h1>Customers</h1>
-          {!noCustomers && <p>{loading ? <LoadingValue label="Loading your accounts" width={72} height={16} /> : `${rows.length} ${rows.length === 1 ? 'account' : 'accounts'} on file`}</p>}
+          <div className="fh-customers-heading__title">
+            <h1>Customers</h1>
+            {!noCustomers && <p>{loading ? <LoadingValue label="Loading your accounts" width={72} height={16} /> : `${rows.length} ${rows.length === 1 ? 'account' : 'accounts'} on file`}</p>}
+          </div>
           {!noCustomers && (
-            <Button variant="primary" icon={Plus} onClick={() => { hapticMedium(); openNew() }}>
+            <Button variant="primary" size="mini" icon={Plus} onClick={() => { hapticMedium(); openNew() }}>
               New customer
             </Button>
           )}
         </header>
         {!noCustomers && <section className="fh-customers-metrics" aria-label="Customer totals">
-          <div>
-            <span>Won contract value</span>
-            <strong>{loading ? <LoadingValue label="Loading won contract value" width={96} height={28} /> : money(totalLifetime)}</strong>
-          </div>
-          <div>
-            <span>Contract balance</span>
-            <strong>{loading ? <LoadingValue label="Loading contract balance" width={96} height={28} /> : money(screenStats.outstanding)}</strong>
-          </div>
+          <CustomerTotal label="Won contract value" loading={loading} value={money(totalLifetime)} />
+          <CustomerTotal label="Contract balance" loading={loading} value={money(screenStats.outstanding)} />
         </section>}
       </motion.div>
 
-      <div style={{ margin: '0 24px 20px' }}><WorkspaceHelp topic="customers" /></div>
       {/* Search + filter row, unified gutter, FilterPill primitive */}
-      {!noCustomers && <motion.div className="fh-clients__filters" variants={item} style={{ padding: '0 24px 12px' }}>
+      {!noCustomers && <motion.div className="fh-clients__filters" variants={item} style={{ padding: '0 24px 4px' }}>
         <div style={{ position: 'relative' }}>
           <Search size={14} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--v3-text-muted)', pointerEvents: 'none' }} />
           <input
@@ -380,7 +393,7 @@ export default function Clients() {
           >
             {visibleClients.map((c) => {
               const r = rollupFor(c.id)
-              const lastActivity = clientActivity(c.last_activity_at).lastTouch
+              const lastActivity = statusFor(c.id).lastTouch
               const lastActivityRel = lastActivity ? formatRelative(new Date(lastActivity)) : null
               return (
                 <ClientRow
@@ -402,7 +415,21 @@ export default function Clients() {
         )}
       </motion.div>
 
+      <div style={{ margin: '0 24px 20px' }}><WorkspaceHelp topic="customers" /></div>
     </motion.div>
+  )
+}
+
+// One headline total: its label, then the figure whole and on one line. A
+// figure wider than its half of the row is drawn smaller, never broken
+// inside the number (craft-phone-1, states-12).
+function CustomerTotal({ label, value, loading }: { label: string; value: string; loading: boolean }) {
+  const fitRef = useFitWidth<HTMLElement>(loading ? '' : value)
+  return (
+    <div>
+      <span>{label}</span>
+      <strong ref={fitRef}>{loading ? <LoadingValue label={`Loading ${label.toLowerCase()}`} width={96} height={22} /> : value}</strong>
+    </div>
   )
 }
 
@@ -425,16 +452,16 @@ function ClientRow({ client: c, rollup: r, lastActivityRel, isTop, onOpen }: any
       : c.company_name || 'No active work'
 
   // Call sits beside the row, so finding a customer and calling them is
-  // one tap from the list (S20).
+  // one tap from the list (S20). Like the Jobs and Quotes rows, the row has
+  // no chevron: the name has that width instead.
   return (
     <div role="listitem" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
       <button type="button" className="fh-customer-row" style={{ flex: 1, minWidth: 0 }} onClick={() => { hapticTap(); onOpen() }}>
         <span className="fh-customer-row__name">{c.name || 'Unnamed client'}</span>
         <span className="fh-customer-row__value">{money(r.lifetime)}</span>
-        <ChevronRight size={16} aria-hidden="true" />
         <span className="fh-customer-row__context">{subline}</span>
-        {isTop && <span className="fh-customer-row__meta">Highest contract value</span>}
-        <span className="fh-customer-row__meta">{r.activeCount > 0 && r.outstanding > 0
+        {/* One line under the context, so every row is the same height. */}
+        <span className="fh-customer-row__meta">{isTop ? 'Highest contract value · ' : ''}{r.activeCount > 0 && r.outstanding > 0
           ? `${r.activeCount} active work ${r.activeCount === 1 ? 'item' : 'items'}`
           : lastActivityRel ? `Last activity ${lastActivityRel}` : 'Activity date unavailable'}</span>
       </button>

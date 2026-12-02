@@ -3957,6 +3957,16 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   .fh-build-table__row.is-clients {
     grid-template-columns: 1.4fr 100px 90px 110px 80px 1.1fr 14px;
   }
+  /* The name is the row's one link (a11y-11). Its cell cuts off a long
+     name, which would cut its focus ring too, so the ring goes round the
+     whole row. */
+  .fh-build-row-link { color: inherit; text-decoration: none; }
+  /* The forced ring on every link (below) wins without the importance. */
+  .fh-build-table__row.is-clients .fh-build-row-link:focus-visible { outline: none !important; }
+  .fh-build-table__row.is-clients:has(.fh-build-row-link:focus-visible) {
+    outline: 2px solid var(--fh-focus);
+    outline-offset: -2px;
+  }
 
   /* ---------- SUBS / TEAMS ---------- */
   .fh-build-content-grid--subs {
