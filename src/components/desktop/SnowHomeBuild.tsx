@@ -28,6 +28,7 @@ import type { HomeTodayOnSite } from '../../lib/homeDashboard.ts'
 import {
   AnswerList,
   AnswersMore,
+  GetStarted,
   NextStopCard,
   SectionHead,
   StageHero,
@@ -114,13 +115,14 @@ export default function SnowHomeBuild({
   forecastError,
   hasLocation,
   onPinLocation,
-  actionPath
+  actionPath,
+  timesheets
 }: TodayScreenProps) {
   const [params] = useSearchParams()
   const showAllAnswers = params.get('answers') === 'all'
 
   const weather = hasLocation ? todayWeather(forecast, services) : null
-  const view = bundle ? buildTodayView({ bundle, now, lat, lon, weather }) : null
+  const view = bundle ? buildTodayView({ bundle, now, lat, lon, weather, timesheets }) : null
   const evening = view?.evening ?? false
   const maps = deviceMaps()
 
@@ -255,7 +257,7 @@ export default function SnowHomeBuild({
         </ul>
       </section>
     )
-  } else {
+  } else if (view.planWeek) {
     daySections = (
       <EmptyState
         className="fhtd-empty"
@@ -275,6 +277,7 @@ export default function SnowHomeBuild({
         <div className="fhtd-main">
           {stage}
           {next && <NextStopCard next={next} maps={maps} ratio="21 / 8" />}
+          <GetStarted steps={view.getStarted} />
           {daySections}
         </div>
         {side}

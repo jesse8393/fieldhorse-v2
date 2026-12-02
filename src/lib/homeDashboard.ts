@@ -8,6 +8,7 @@ import { useOrgScope } from './orgScope.ts'
 import { OPEN_INVOICE_STATUSES, amountsDueByInvoice, knownContractTotal } from './invoiceSettlement.ts'
 import { classifyInvoice } from './moneyView.ts'
 import { moneyExact } from './format.ts'
+import { orgTimesheetsList, type PendingPunch } from './orgApi.ts'
 import type { RecordKind } from './records.ts'
 import type { Database } from './database.types.ts'
 
@@ -26,29 +27,62 @@ type ContactRow = Pick<
   'quote_change_request_note' | 'quote_change_requested_at' | 'address' | 'job_title'
 >>
 
-type ClientName = { name: string | null; phone?: string | null } | null
+type ClientName = { name: string | null; phone?: string | null; address?: string | null } | null
 
 // Phase 9 (D53, D55): leads and quotes are their own records, each
 // pointing at a client, whose name is what Today calls them.
 type LeadSourceRow = Pick<
   Database['public']['Tables']['fh_leads']['Row'],
   'id' | 'client_id' | 'title' | 'status' | 'follow_up_on' | 'last_contact' | 'created_at' | 'updated_at'
-> & { fh_clients: ClientName }
+> & Partial<Pick<Database['public']['Tables']['fh_leads']['Row'], 'quote_id'>> & { fh_clients: ClientName }
 
 type QuoteSourceRow = Pick<
   Database['public']['Tables']['fh_quotes']['Row'],
   'id' | 'client_id' | 'title' | 'status' | 'amount' | 'job_id' | 'sent_at' | 'change_request_note' | 'change_requested_at' | 'created_at' | 'updated_at'
-> & { fh_clients: ClientName }
+> & Partial<Pick<Database['public']['Tables']['fh_quotes']['Row'], 'lead_id'>> & { fh_clients: ClientName }
 
 // A quote still in play: not decided against, and not yet made a job.
 const OPEN_QUOTE_STATUSES = ['draft', 'sent', 'viewed', 'changes_requested', 'approved']
 // A quote waiting on the customer.
 const QUOTE_OUT_STATUSES = ['sent', 'viewed']
+// The most leads with no next step that Needs an answer lists at once,
+// oldest first, so a run of new leads does not bury the rest.
+export const NEW_LEADS_LISTED = 3
+
+/**
+ * Open leads with nothing planned so far: no follow up date, no quote made
+ * from them and no quote pointing back at them. Whether a visit is booked
+ * is read for these alone.
+ */
+export function leadsWithoutPlan(
+  leads: Pick<LeadSourceRow, 'id' | 'status' | 'follow_up_on' | 'quote_id'>[],
+  quotes: Pick<QuoteSourceRow, 'lead_id'>[]
+): string[] {
+  const quoted = new Set(quotes.map((quote) => quote.lead_id).filter((id): id is string => !!id))
+  return leads
+    .filter((lead) => lead.status === 'open' && !lead.follow_up_on && !lead.quote_id && !quoted.has(lead.id))
+    .map((lead) => lead.id)
+}
 
 type ScheduleRow = Pick<
   Database['public']['Tables']['fh_schedule']['Row'],
   'id' | 'contact_id' | 'start_at' | 'end_at' | 'title'
->
+> & Partial<Pick<Database['public']['Tables']['fh_schedule']['Row'], 'lead_id' | 'quote_id' | 'description'>>
+
+/**
+ * The place in a visit's typed Where line, which the visit form fills as
+ * "<customer name>, <address>": the line without the name in front. Null
+ * when nothing but the name is there.
+ */
+function whereLine(description: string | null | undefined, name: string | null | undefined): string | null {
+  let line = description?.trim() ?? ''
+  const who = name?.trim()
+  if (who && line.toLowerCase().startsWith(who.toLowerCase())) {
+    const rest = line.slice(who.length)
+    if (rest === '' || /^\s*,/.test(rest)) line = rest.replace(/^\s*,\s*/, '')
+  }
+  return line.trim() || null
+}
 
 type ScheduleContact = Pick<ContactRow, 'name' | 'stage' | 'address' | 'job_title'>
 
@@ -87,6 +121,9 @@ export type HomeActionIntent =
   | 'send_invoice'
   | 'nudge_invoice'
   | 'change_order_followup'
+  | 'make_job'
+  | 'schedule_estimate'
+  | 'approve_timesheets'
 
 export type HomeNextAction = {
   id: string
@@ -99,8 +136,11 @@ export type HomeNextAction = {
     | 'quote-changes'
     | 'co-unsigned'
     | 'inv-overdue'
-  /** Which record the row opens (D53): a lead, a quote or a job. */
-  recordKind: Extract<RecordKind, 'lead' | 'quote' | 'job'>
+    | 'quote-approved'
+    | 'lead-new'
+    | 'timesheets'
+  /** Which record the row opens (D53): a lead, a quote or a job, or the timesheets waiting. */
+  recordKind: Extract<RecordKind, 'lead' | 'quote' | 'job'> | 'timesheets'
   /** That record's id. */
   recordId: string
   /** The job's id, or '' when the row is about a lead or a quote. */
@@ -127,6 +167,10 @@ export type HomeNextAction = {
 export type HomeTodayOnSite = {
   id: string
   contactId: string | null
+  /** The lead an estimate visit is booked on, when it has no job. */
+  leadId?: string | null
+  /** The quote a visit is booked on, when it has no job and no lead. */
+  quoteId?: string | null
   title: string
   clientName: string | null
   stage: string | null
@@ -200,7 +244,14 @@ export type HomeDashboardBundle = {
    */
   nextActionsTotal?: number
   photoUrlByJob: Record<string, string>
+  /**
+   * The company's first steps, each true once its record exists: a
+   * customer, a quote, a job. Missing on a bundle cached by an older build.
+   */
+  setup?: HomeSetup
 }
+
+export type HomeSetup = { customers: boolean; quotes: boolean; jobs: boolean }
 
 export type HomeDashboardSource = {
   now: Date
@@ -221,6 +272,14 @@ export type HomeDashboardSource = {
   leads: LeadSourceRow[]
   /** Every quote of the scope. */
   quotes: QuoteSourceRow[]
+  /**
+   * Of the open leads with no quote and no follow up date, the ones with a
+   * visit booked, past or to come. Left out when they were not read, and
+   * then no lead is called one with no next step.
+   */
+  leadIdsWithVisit?: string[]
+  /** Whether the company has a customer at all. Left out when not read. */
+  hasCustomer?: boolean
   sentChangeOrders: ChangeOrderRow[]
   openInvoices: InvoiceRow[]
   /**
@@ -230,6 +289,36 @@ export type HomeDashboardSource = {
    */
   settledInvoices?: InvoiceRow[]
   approvedChangeOrders: ApprovedCoRow[]
+}
+
+/** Shifts clocked out and waiting for approval, and their hours. */
+export type PendingTimesheets = { count: number; minutes: number }
+
+/**
+ * Every shift waiting counts; the hours are those of the shifts that are
+ * neither flagged nor zero length, as the Timesheets total reads them.
+ */
+export function pendingTimesheetsSummary(punches: Pick<PendingPunch, 'minutes' | 'flagged' | 'invalid'>[]): PendingTimesheets {
+  const minutes = punches
+    .filter((punch) => !punch.flagged && !punch.invalid)
+    .reduce((sum, punch) => sum + Number(punch.minutes || 0), 0)
+  return { count: punches.length, minutes }
+}
+
+/**
+ * The shifts waiting for approval, for Today's Needs an answer
+ * (nav-copy-17). Only for those who approve them; read again each time
+ * Today opens, since approving happens on Timesheets.
+ */
+export function usePendingTimesheets(orgId: string | null | undefined, canApprove: boolean) {
+  return useQuery({
+    queryKey: ['todayTimesheets', orgId ?? null],
+    queryFn: async () => pendingTimesheetsSummary((await orgTimesheetsList()).punches ?? []),
+    enabled: canApprove && !!orgId,
+    staleTime: 30_000,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: true,
+  })
 }
 
 export const homeDashboardKey = (userId: string | undefined, orgId?: string | null) =>
@@ -572,6 +661,69 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
     })
   }
 
+  // The customer said yes and no job has been made yet (flows-sales-4).
+  // Closest to money, so first; the longest waiting first among them.
+  for (const quote of openQuotes.filter((q) => q.status === 'approved')) {
+    const approvedMs = latestMs(quote.updated_at, quote.sent_at, quote.created_at)
+    const waitedDays = Math.max(0, (now.getTime() - approvedMs) / 86400000)
+    const name = clientName(quote, 'Customer')
+    actions.push({
+      id: `quote-approved-${quote.id}`,
+      kind: 'quote-approved',
+      recordKind: 'quote',
+      recordId: quote.id,
+      contactId: '',
+      verb: 'Make job',
+      contactName: name,
+      contactAmount: Number(quote.amount || 0),
+      dueIso: new Date(approvedMs || now.getTime()).toISOString(),
+      dueKind: 'waited',
+      title: `${name} approved the quote`,
+      detail: quote.title?.trim() || '',
+      urgencyLabel: 'Approved',
+      urgencyTone: 'success',
+      urgency: -1 - Math.min(waitedDays, 365) / 1000,
+      tab: 'quote',
+      intent: 'make_job',
+    })
+  }
+
+  // A lead with no visit, no quote and no follow up date has no next step.
+  // Only when the visits were read; the oldest few, after the follow ups due.
+  if (source.leadIdsWithVisit) {
+    const visited = new Set(source.leadIdsWithVisit)
+    const unplanned = new Set(leadsWithoutPlan(openLeads, source.quotes ?? []))
+    const waiting = openLeads
+      .filter((lead) => unplanned.has(lead.id) && !visited.has(lead.id))
+      .sort((a, b) => latestMs(a.created_at) - latestMs(b.created_at))
+      .slice(0, NEW_LEADS_LISTED)
+    for (const lead of waiting) {
+      const addedMs = latestMs(lead.created_at) || now.getTime()
+      const ageDays = Math.max(0, (now.getTime() - addedMs) / 86400000)
+      const name = clientName(lead, 'Unnamed lead')
+      actions.push({
+        id: `lead-new-${lead.id}`,
+        kind: 'lead-new',
+        recordKind: 'lead',
+        recordId: lead.id,
+        contactId: '',
+        clientId: lead.client_id,
+        contactPhone: lead.fh_clients?.phone?.trim() || null,
+        verb: 'Schedule',
+        contactName: name,
+        contactAmount: 0,
+        dueIso: new Date(addedMs).toISOString(),
+        dueKind: 'waited',
+        title: `${name} has no next step`,
+        detail: lead.title?.trim() || '',
+        urgencyLabel: 'New lead',
+        urgencyTone: 'warn',
+        urgency: 6 + 1 / (1 + ageDays),
+        intent: 'schedule_estimate',
+      })
+    }
+  }
+
   actions.sort((a, b) => a.urgency - b.urgency)
 
   const jobsUnderWay = contacts.filter((contact) => contact.stage === 'job' || contact.stage === 'invoice')
@@ -597,7 +749,31 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
 
   // The job comes embedded with each visit. A visit read without the
   // embed falls back to the job's own contact row.
+  const leadsById = new Map((source.leads ?? []).map((lead) => [lead.id, lead]))
+  const quotesById = new Map((source.quotes ?? []).map((quote) => [quote.id, quote]))
   const onSite = (schedule: ScheduleWithContact): HomeTodayOnSite => {
+    // An estimate booked on a lead, or a visit booked on a quote, has no
+    // job (flows-sales-2): it is named after the client of that lead or
+    // quote, with their address, and says what they want.
+    if (!schedule.contact_id && (schedule.lead_id || schedule.quote_id)) {
+      const lead = schedule.lead_id ? leadsById.get(schedule.lead_id) : undefined
+      const quote = !schedule.lead_id && schedule.quote_id ? quotesById.get(schedule.quote_id) : undefined
+      const sale = lead ?? quote
+      const client = sale?.fh_clients
+      return {
+        id: schedule.id,
+        contactId: null,
+        ...(schedule.lead_id ? { leadId: schedule.lead_id } : { quoteId: schedule.quote_id }),
+        title: schedule.title || client?.name?.trim() || 'Scheduled visit',
+        clientName: client?.name?.trim() || null,
+        stage: schedule.lead_id ? 'lead' : 'quote',
+        startAt: schedule.start_at,
+        endAt: schedule.end_at,
+        // The customer's address on file, else the visit's own Where line.
+        address: client?.address?.trim() || whereLine(schedule.description, client?.name),
+        jobTitle: sale?.title?.trim() || null,
+      }
+    }
     const job: Partial<ScheduleContact> | undefined = schedule.fh_contacts
       ?? (schedule.contact_id ? contactsById.get(schedule.contact_id) : undefined)
     return {
@@ -688,6 +864,14 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
     nextActions: actions,
     nextActionsTotal: actions.length,
     photoUrlByJob: source.photoUrlByJob,
+    // Every lead, quote and job has a client, so any of them means a customer.
+    ...(source.hasCustomer === undefined ? {} : {
+      setup: {
+        customers: source.hasCustomer || contacts.length > 0 || (source.leads ?? []).length > 0 || (source.quotes ?? []).length > 0,
+        quotes: (source.quotes ?? []).length > 0,
+        jobs: contacts.length > 0,
+      },
+    }),
   }
 }
 
@@ -713,13 +897,16 @@ const CONTACT_COLUMNS =
 
 const INVOICE_COLUMNS = 'id, contact_id, client_id, title, amount, due_at, status, sequence_number, created_at, fh_clients!fh_invoices_client_id_fkey(name)'
 
-const LEAD_COLUMNS = 'id, client_id, title, status, follow_up_on, last_contact, created_at, updated_at, fh_clients!fh_leads_client_id_fkey(name, phone)'
+const LEAD_COLUMNS = 'id, client_id, title, status, quote_id, follow_up_on, last_contact, created_at, updated_at, fh_clients!fh_leads_client_id_fkey(name, phone, address)'
 
 const QUOTE_COLUMNS =
-  'id, client_id, title, status, amount, job_id, sent_at, change_request_note, change_requested_at, created_at, updated_at, fh_clients!fh_quotes_client_id_fkey(name)'
+  'id, client_id, title, status, amount, job_id, lead_id, sent_at, change_request_note, change_requested_at, created_at, updated_at, fh_clients!fh_quotes_client_id_fkey(name, address)'
 
 // Visits with the job they belong to, for Today's next stop and day list.
-const SCHEDULE_COLUMNS = 'id, contact_id, start_at, end_at, title, fh_contacts(name, stage, address, job_title)'
+// A visit booked on a lead or a quote names it by id; the leads and quotes
+// read below carry its client's name and address, and the visit's Where
+// line (description) stands in when the client has none.
+const SCHEDULE_COLUMNS = 'id, contact_id, lead_id, quote_id, start_at, end_at, title, description, fh_contacts(name, stage, address, job_title)'
 
 // The most visits Today reads for one day. Its headline, next stop and
 // "Today, done" count every visit it gets, so this sits well above a full
@@ -822,6 +1009,12 @@ export async function fetchHomeDashboard(
       .range(from, to)
   )
 
+  // One customer is enough to know the company has one (Today's first steps).
+  const customerQuery = (orgId
+    ? supabase.from('fh_clients').select('id').eq('org_id', orgId)
+    : supabase.from('fh_clients').select('id').eq('user_id', userId)
+  ).limit(1)
+
   const sentChangeOrdersPromise = fetchAllLabelled<ChangeOrderRow>('sent change orders', (from, to) =>
     (orgId
       ? supabase.from('fh_change_orders').select('id, contact_id, sequence_number, title, amount, updated_at').eq('org_id', orgId)
@@ -865,6 +1058,7 @@ export async function fetchHomeDashboard(
     tomorrowSchedRes,
     settledInvoices,
     quotes,
+    customerRes,
   ] = await Promise.all([
     contactsPromise,
     overdueScheduleQuery,
@@ -877,16 +1071,18 @@ export async function fetchHomeDashboard(
     tomorrowScheduleQuery,
     settledInvoicesPromise,
     quotesPromise,
+    customerQuery,
   ])
 
   assertOk('overdue schedule', overdueSchedRes)
   assertOk('today schedule', todaySchedRes)
   assertOk('tomorrow schedule', tomorrowSchedRes)
+  assertOk('customers', customerRes)
 
   // Of the jobs with a past visit, the ones that also have a visit from
   // today on are on track. Read only for those jobs.
   const pastJobIds = [...new Set(((overdueSchedRes.data ?? []) as Pick<ScheduleRow, 'contact_id'>[]).map((row) => row.contact_id).filter((id): id is string => !!id))]
-  const laterParts = await Promise.all(chunkIds(pastJobIds).map(async (chunk) => {
+  const laterPartsPromise = Promise.all(chunkIds(pastJobIds).map(async (chunk) => {
     const res = await (orgId
       ? supabase.from('fh_schedule').select('contact_id').eq('org_id', orgId)
       : supabase.from('fh_schedule').select('contact_id').eq('user_id', userId)
@@ -894,6 +1090,18 @@ export async function fetchHomeDashboard(
     assertOk('later schedule', res)
     return ((res.data ?? []) as Pick<ScheduleRow, 'contact_id'>[]).map((row) => row.contact_id).filter((id): id is string => !!id)
   }))
+  // Of the open leads with nothing else planned, the ones with a visit
+  // booked, read for those leads alone.
+  const unplannedLeadIds = leadsWithoutPlan(leads.filter((lead) => lead.status === 'open'), quotes)
+  const visitedPartsPromise = Promise.all(chunkIds(unplannedLeadIds).map(async (chunk) => {
+    const res = await (orgId
+      ? supabase.from('fh_schedule').select('lead_id').eq('org_id', orgId)
+      : supabase.from('fh_schedule').select('lead_id').eq('user_id', userId)
+    ).in('lead_id', chunk)
+    assertOk('lead visits', res)
+    return ((res.data ?? []) as { lead_id: string | null }[]).map((row) => row.lead_id).filter((id): id is string => !!id)
+  }))
+  const [laterParts, visitedParts] = await Promise.all([laterPartsPromise, visitedPartsPromise])
 
   return buildHomeDashboardBundle({
     now,
@@ -906,6 +1114,8 @@ export async function fetchHomeDashboard(
     photoUrlByJob: {},
     leads,
     quotes,
+    leadIdsWithVisit: [...new Set(visitedParts.flat())],
+    hasCustomer: (customerRes.data ?? []).length > 0,
     sentChangeOrders,
     openInvoices,
     settledInvoices,

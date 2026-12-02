@@ -4,13 +4,15 @@
 //
 // Evening is decided by the sun at the company's location, not by the
 // display mode: Night mode at noon still shows the day view, and the
-// evening view shows in Day mode after sunset.
+// evening view shows in Day mode after sunset, once no visit is left.
 
-import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite } from './homeDashboard.ts'
+import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite, PendingTimesheets } from './homeDashboard.ts'
 import { clockTime, dayHeadline, nightHeadline } from './todayHeadline.ts'
 import { dayWindows, resolveTheme } from './themeMode.ts'
 import { hourlyStrip, weatherLabel, workWindow } from './weather.ts'
 import { moneyCents } from './format.ts'
+import { recordRoute } from './records.ts'
+import { scheduleEstimateRoute } from './leadsView.ts'
 
 const DAY_MS = 86_400_000
 
@@ -18,12 +20,27 @@ export type TodayWorkWindow = { status: 'go' | 'warn' | 'stop'; label: string }
 export type TodayWeather = { tempF: number | null; code: number | null; window: TodayWorkWindow }
 
 export type TodayNextStop = {
-  jobId: string
+  /** What the card opens: the job, or the lead or quote an estimate is booked on. */
+  kind: 'job' | 'lead' | 'quote'
+  /** The job's id, for its photo; null for a lead or a quote. */
+  jobId: string | null
+  /** Where the card and its Open button go. */
+  path: string
   title: string
   jobTitle?: string
   startAt: string
   address: string | null
   photoUrl: string | null
+}
+
+/** One first step a new company has not taken yet (first-impression-21). */
+export type GetStartedStep = {
+  key: 'customers' | 'quote' | 'job'
+  title: string
+  subline: string
+  path: string
+  /** A second way in, such as Import beside Add your first customer. */
+  action?: { label: string; path: string; ariaLabel: string }
 }
 
 export type TodayView = {
@@ -40,6 +57,49 @@ export type TodayView = {
   day: HomeTodayOnSite[]
   done: HomeTodayOnSite[]
   tomorrow: HomeTodayOnSite[]
+  /** On a day with no visits, the first steps the company has not taken. */
+  getStarted: GetStartedStep[]
+  /** Whether Plan the week has anything to plan: a job, an open lead or quote. */
+  planWeek: boolean
+}
+
+const FIRST_STEPS: GetStartedStep[] = [
+  {
+    key: 'customers',
+    title: 'Add your first customer',
+    subline: 'Or bring your whole list in from a spreadsheet.',
+    path: '/clients/new',
+    action: { label: 'Import', path: '/import', ariaLabel: 'Import, bring your customers in from a spreadsheet' }
+  },
+  { key: 'quote', title: 'Make your first quote', subline: 'Price the work and send it for a yes.', path: '/quotes/new' },
+  { key: 'job', title: 'Add your first job', subline: 'Work you have already won, with its price.', path: '/jobs/new' }
+]
+
+/**
+ * The first steps still to take, on a day with no visits so they never push
+ * the day's stops down. A bundle cached before it knew them shows none.
+ */
+function firstSteps(bundle: HomeDashboardBundle, dayIsEmpty: boolean): GetStartedStep[] {
+  const setup = bundle.setup
+  if (!setup || !dayIsEmpty) return []
+  const done = { customers: setup.customers, quote: setup.quotes, job: setup.jobs }
+  // A quote the customer approved is the first job, made on its own screen
+  // with the customer and price already there, not typed again on a blank
+  // job form. Make job in Needs an answer goes to the same place.
+  const yes = (bundle.nextActions ?? []).find((action) => action.kind === 'quote-approved' && action.recordId)
+  return FIRST_STEPS.filter((step) => !done[step.key]).map((step) => step.key === 'job' && yes
+    ? {
+        ...step,
+        subline: `${yes.contactName.trim() || 'Your customer'} said yes. Make it a job.`,
+        path: recordRoute('quote', yes.recordId)
+      }
+    : step)
+}
+
+/** Something to put on the schedule: a job, or an open lead or quote. */
+function hasWorkToPlan(bundle: HomeDashboardBundle): boolean {
+  if (!bundle.setup || bundle.setup.jobs) return true
+  return (bundle.stageRail ?? []).some((stage) => (stage.key === 'lead' || stage.key === 'quote' || stage.key === 'job') && stage.count > 0)
 }
 
 export type TodayViewInput = {
@@ -48,6 +108,8 @@ export type TodayViewInput = {
   lat?: number | null
   lon?: number | null
   weather?: TodayWeather | null
+  /** Shifts waiting for approval, for those who approve them; null when not read. */
+  timesheets?: PendingTimesheets | null
 }
 
 /** After sunset at the location (7 pm without one), and past noon. */
@@ -84,6 +146,30 @@ function isOver(item: HomeTodayOnSite, nowMs: number): boolean {
 // as one here and every visit is placed by its own local start day: on
 // today, on tomorrow, or nowhere. A visit with no start stays where its
 // query put it, and one listed twice counts once.
+/**
+ * Where a visit opens (flows-sales-2): its job, or the lead or quote it is
+ * booked on, the way the Schedule opens it. Null for a visit for nothing.
+ */
+export function visitRoute(item: HomeTodayOnSite): string | null {
+  if (item.contactId) return recordRoute('job', item.contactId)
+  if (item.leadId) return recordRoute('lead', item.leadId)
+  if (item.quoteId) return recordRoute('quote', item.quoteId)
+  return null
+}
+
+/**
+ * What a visit with no job is for, under the client's name: "Estimate,
+ * Driveway replacement". Null when it adds nothing.
+ */
+export function saleVisitDetail(item: HomeTodayOnSite): string | null {
+  const parts: string[] = []
+  for (const part of [item.title, item.jobTitle]) {
+    const text = part?.trim()
+    if (text && text !== item.clientName && !parts.includes(text)) parts.push(text)
+  }
+  return parts.length ? parts.join(', ') : null
+}
+
 function placeByDay(bundle: HomeDashboardBundle, now: Date): { day: HomeTodayOnSite[]; tomorrow: HomeTodayOnSite[] } {
   const todayKey = dayKey(now)
   const tomorrowKey = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))
@@ -121,33 +207,98 @@ export function weatherLine(weather: TodayWeather | null | undefined): string | 
   return line || null
 }
 
-export function buildTodayView({ bundle, now, lat, lon, weather }: TodayViewInput): TodayView {
+/** "24 h 30 min", "17 h", "45 min". */
+function crewTime(minutes: number): string {
+  const total = Math.max(0, Math.round(minutes))
+  const hours = Math.floor(total / 60)
+  const rest = total % 60
+  if (hours === 0) return `${rest} min`
+  return rest ? `${hours} h ${rest} min` : `${hours} h`
+}
+
+/**
+ * The shifts waiting for approval as a row of Needs an answer
+ * (nav-copy-17), after a yes from a customer and asked changes, before the
+ * follow ups. Null when none wait.
+ */
+export function timesheetsAction(pending: PendingTimesheets | null | undefined, now: Date): HomeNextAction | null {
+  if (!pending || pending.count <= 0) return null
+  const shifts = pending.count === 1 ? '1 shift' : `${pending.count} shifts`
+  return {
+    id: 'timesheets',
+    kind: 'timesheets',
+    recordKind: 'timesheets',
+    recordId: '',
+    contactId: '',
+    verb: 'Review',
+    contactName: '',
+    contactAmount: 0,
+    dueIso: now.toISOString(),
+    dueKind: 'waited',
+    title: `${shifts} waiting for approval`,
+    detail: `${crewTime(pending.minutes)} of crew time`,
+    urgencyLabel: 'Timesheets',
+    urgencyTone: 'warn',
+    urgency: 0.75,
+    intent: 'approve_timesheets'
+  }
+}
+
+/** Review on the shifts waiting opens Timesheets on everything waiting, not this week alone. */
+export function answerTimesheetsPath(action: HomeNextAction): string | null {
+  return action.kind === 'timesheets' ? '/timesheets?window=all' : null
+}
+
+export function buildTodayView({ bundle, now, lat, lon, weather, timesheets }: TodayViewInput): TodayView {
   const nowMs = now.getTime()
   const { day, tomorrow } = placeByDay(bundle, now)
   const done = day.filter((item) => isOver(item, nowMs))
 
-  // The card links to a job and opens maps, so visits with no job or no
-  // start time stay in the day list only.
-  const next = day.find((item) => item.contactId && item.startAt && !isOver(item, nowMs))
-  const nextStop: TodayNextStop | null = next
-    ? {
-        jobId: next.contactId as string,
-        title: next.clientName || next.title,
-        ...(next.jobTitle ? { jobTitle: next.jobTitle } : {}),
-        startAt: next.startAt as string,
-        address: next.address ?? null,
-        photoUrl: bundle.photoUrlByJob?.[next.contactId as string] ?? null
-      }
-    : null
+  // The card opens the visit's job, or the lead or quote an estimate is
+  // booked on, so a visit for nothing or with no start time stays in the
+  // day list only.
+  const next = day.find((item) => visitRoute(item) && item.startAt && !isOver(item, nowMs))
+  let nextStop: TodayNextStop | null = null
+  if (next?.contactId) {
+    nextStop = {
+      kind: 'job',
+      jobId: next.contactId,
+      path: recordRoute('job', next.contactId),
+      title: next.clientName || next.title,
+      ...(next.jobTitle ? { jobTitle: next.jobTitle } : {}),
+      startAt: next.startAt as string,
+      address: next.address ?? null,
+      photoUrl: bundle.photoUrlByJob?.[next.contactId] ?? null
+    }
+  } else if (next) {
+    const detail = saleVisitDetail(next)
+    nextStop = {
+      kind: next.leadId ? 'lead' : 'quote',
+      jobId: null,
+      path: visitRoute(next) as string,
+      title: next.clientName || next.title,
+      ...(detail ? { jobTitle: detail } : {}),
+      startAt: next.startAt as string,
+      address: next.address ?? null,
+      photoUrl: null
+    }
+  }
 
-  const actions = bundle.nextActions ?? []
+  const listed = bundle.nextActions ?? []
+  const hours = timesheetsAction(timesheets, now)
   // The bundle keeps the most urgent few and counts them all. A bundle
   // cached by an older build has no total, so count what it lists.
-  const answersTotal = Math.max(bundle.nextActionsTotal ?? 0, actions.length)
-  const evening = isEvening(now, lat, lon)
+  const answersTotal = Math.max(bundle.nextActionsTotal ?? 0, listed.length) + (hours ? 1 : 0)
+  // The bundle's order is by urgency; the shifts waiting take their place in it.
+  const actions = hours ? [...listed, hours].sort((a, b) => a.urgency - b.urgency) : listed
+  // The evening wrap up waits for the last visit too (flows-ops-7): a
+  // winter sunset at 4:35 pm leaves the day view while a visit is still
+  // ahead or under way, so the headline and the next stop card say so.
+  const visitsLeft = day.some((item) => item.startAt && !isOver(item, nowMs))
+  const evening = isEvening(now, lat, lon) && !visitsLeft
   const title = evening
     ? nightHeadline({ stopsToday: done.length, openAnswers: answersTotal }).title
-    : dayHeadline(day.map((item) => ({ startAt: item.startAt ?? '', title: item.title }))).title
+    : dayHeadline(day.map((item) => ({ startAt: item.startAt ?? '', endAt: item.endAt, title: item.title })), now, { openAnswers: answersTotal }).title
 
   return {
     evening,
@@ -159,7 +310,9 @@ export function buildTodayView({ bundle, now, lat, lon, weather }: TodayViewInpu
     answersTotal,
     day,
     done,
-    tomorrow
+    tomorrow,
+    getStarted: firstSteps(bundle, day.length === 0),
+    planWeek: hasWorkToPlan(bundle)
   }
 }
 
@@ -348,7 +501,7 @@ export function tomorrowLine(tomorrow: HomeTodayOnSite[], forecast?: unknown): s
 
 /* ---------------- Needs an answer ---------------- */
 
-export type AnswerAction = 'Remind' | 'Nudge' | 'Reply' | 'Schedule' | 'Close job' | 'Add phone' | 'Invoice'
+export type AnswerAction = 'Remind' | 'Nudge' | 'Revise' | 'Schedule' | 'Close job' | 'Add phone' | 'Invoice' | 'Make job' | 'Review'
 export type AnswerDot = 'danger' | 'neutral' | 'info'
 export type AnswerCopy = { title: string; subline: string; actionLabel: AnswerAction; dot: AnswerDot }
 
@@ -375,6 +528,30 @@ export function answerRemindPath(action: HomeNextAction): string | null {
   if (action.kind !== 'inv-overdue') return null
   const invoiceId = action.invoiceId || action.id.replace(/^inv-overdue-/, '')
   return invoiceId ? `/invoices/${encodeURIComponent(invoiceId)}/remind` : null
+}
+
+/**
+ * Where a row's mini button goes when it is not where the row goes: Schedule
+ * on a lead with no next step books its estimate, while the row opens the
+ * lead. Null when the button and the row go to the same place.
+ */
+export function answerButtonPath(action: HomeNextAction): string | null {
+  if (action.kind === 'lead-new' && action.recordId) return scheduleEstimateRoute(action.recordId)
+  return null
+}
+
+/** When a lead came in, by local calendar day: "added today", "added yesterday", "added 3 days ago". */
+function addedAgo(iso: string, now: Date): string {
+  const ms = parse(iso)
+  if (Number.isNaN(ms)) return ''
+  const added = new Date(ms)
+  const days = Math.max(0, Math.round((
+    new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+    - new Date(added.getFullYear(), added.getMonth(), added.getDate()).getTime()
+  ) / DAY_MS))
+  if (days === 0) return 'added today'
+  if (days === 1) return 'added yesterday'
+  return `added ${days} days ago`
 }
 
 /** Missing lead contact details open the existing customer editor. */
@@ -418,15 +595,24 @@ export function answerCopy(action: HomeNextAction, now: Date): AnswerCopy {
     }
     case 'viewed-quiet':
       return { title: `${name} opened the quote, no reply`, subline: sentence([money, `viewed ${days} ago`]), actionLabel: 'Nudge', dot }
+    case 'timesheets':
+      return { title: action.title, subline: action.detail, actionLabel: 'Review', dot }
+    case 'quote-approved':
+      // The customer said yes; the quote's own screen makes the job.
+      return { title: `${name} approved the quote`, subline: sentence([money, action.detail, 'no job yet']), actionLabel: 'Make job', dot }
+    case 'lead-new':
+      return { title: `${name} has no next step`, subline: sentence([action.detail, addedAgo(action.dueIso, now)]), actionLabel: 'Schedule', dot }
     case 'quote-changes':
-      // The customer's own note, shown as they wrote it.
-      return { title: `${name} asked for quote changes`, subline: action.detail, actionLabel: 'Reply', dot }
+      // The customer's own note, shown as they wrote it. The button opens
+      // the quote, where the request is read and the quote revised and sent
+      // again (flows-sales-m7), so it says Revise, not Reply.
+      return { title: `${name} asked for quote changes`, subline: action.detail, actionLabel: 'Revise', dot }
     case 'co-unsigned':
       return { title: `${name} has not signed the change order`, subline: sentence([money, `sent ${days} ago`]), actionLabel: 'Nudge', dot }
     case 'reschedule':
       return { title: `${name} is behind schedule`, subline: 'Set a new date and tell the client.', actionLabel: 'Schedule', dot }
     default:
-      return { title: action.title, subline: action.detail, actionLabel: 'Reply', dot }
+      return { title: action.title, subline: action.detail, actionLabel: 'Review', dot }
   }
 }
 

@@ -340,7 +340,8 @@ test.describe('today on a phone', () => {
 
   test('with eight visits the seventh is the next stop in the afternoon', async ({ context, page }) => {
     await setUp(context, page, { at: AFTERNOON, tables: { fh_schedule: EIGHT_VISITS } })
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Eight stops. First pour at 7:30 am.')
+    // At 2:00 pm the headline follows the clock (flows-ops-7).
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Six of eight stops done. Next at 2:30 pm.')
     const nextStop = page.getByRole('region', { name: 'Next stop' })
     await expect(nextStop.getByText('Next stop, 2:30 pm')).toBeVisible()
     await expect(nextStop.getByText('Harold Wickham')).toBeVisible()
@@ -429,7 +430,8 @@ test.describe('today on a desktop', () => {
 
   test('eight visits all count, and the seventh is the next stop in the afternoon', async ({ context, page }) => {
     await setUp(context, page, { at: AFTERNOON, tables: { fh_schedule: EIGHT_VISITS } })
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Eight stops. First pour at 7:30 am.')
+    // At 2:00 pm the headline follows the clock (flows-ops-7).
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Six of eight stops done. Next at 2:30 pm.')
     const day = page.getByRole('region', { name: 'Your day' })
     await expect(day.getByRole('listitem')).toHaveCount(8)
     await expect(day.getByText('Done', { exact: true })).toHaveCount(6)
