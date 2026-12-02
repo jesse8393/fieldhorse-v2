@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Phone, Plus, Search, Hammer, ChevronRight, MessageSquare, IdCard } from 'lucide-react'
 import { Button, EmptyState } from '../components/fh'
+import DataErrorState from '../components/DataErrorState.tsx'
 import { supabase } from '../lib/supabase.ts'
 import { useSubsBundle, useInvalidateSubs } from '../lib/queries.ts'
 import { formatPhone } from '../lib/utils.ts'
@@ -66,9 +67,12 @@ export default function Subs() {
   const { user } = useAuth()
   const membership = useMembership()
   const scopeOrgId = membership.loading ? undefined : membership.orgId
-  const { data: bundle, isLoading: subsLoading } = useSubsBundle(user?.id, scopeOrgId)
+  const { data: bundle, isLoading: subsLoading, isError: subsError } = useSubsBundle(user?.id, scopeOrgId)
   const loading = membership.loading || subsLoading
   const load = useInvalidateSubs(user?.id, scopeOrgId)
+  // A read that failed with nothing saved is not an empty directory: say
+  // it failed, never "No subs yet" over a full list (states-16).
+  const failed = !loading && subsError && !bundle
   const rows = useMemo(() => bundle?.subs ?? [], [bundle?.subs])
   const [q, setQ] = useState('')
   const [tradeFilter, setTradeFilter] = useState('')
@@ -189,6 +193,8 @@ export default function Subs() {
             filtered={filtered}
             total={grouped.length}
             loading={loading}
+            failed={failed}
+            onRetry={() => { void load() }}
             q={q}
             setQ={setQ}
             tradeFilter={tradeFilter}
@@ -361,7 +367,9 @@ export default function Subs() {
 
         {loading && <SkeletonList rows={3} />}
 
-        {!loading && grouped.length === 0 && (
+        {failed && <DataErrorState title="Couldn't load your subs" onRetry={() => { void load() }} />}
+
+        {!loading && !failed && grouped.length === 0 && (
           <EmptyState
             icon={Hammer}
             title="No subs yet."
