@@ -225,4 +225,5 @@
 @media (min-width: 900px) {
   .fhev-danger { max-width: 640px; margin-inline: auto; padding-left: var(--fh-gutter-desktop); padding-right: var(--fh-gutter-desktop); }
 }
+.fhev-more { margin-top: 16px; }
 .fhev-extras:focus { outline: none; }

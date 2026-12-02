@@ -63,8 +63,8 @@ test.describe('the lead screen', () => {
     await page.getByRole('link', { name: 'Schedule estimate' }).click()
     await expect(page).toHaveURL(/\/schedule\/new\?lead=l-lead1$/, { timeout: 30_000 })
     // The screen is prefilled from the lead (D60): the title reads Estimate,
-    // the lead is the linked record and the client's name and address are
-    // the where line. No sheet anywhere.
+    // the lead is the linked record and the customer's address is the
+    // where line, never their name (flows-sales-10). No sheet anywhere.
     await expect(page.getByRole('heading', { name: 'Schedule estimate' })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByLabel('Title')).toHaveValue('Estimate')
     const linkedRecord = page.getByRole('combobox', { name: 'Link to', exact: true })
@@ -72,7 +72,7 @@ test.describe('the lead screen', () => {
     await linkedRecord.click()
     await expect(page.getByRole('option').filter({ hasText: 'Vintage Burkitt Station Drainage' })).toHaveAttribute('aria-selected', 'true')
     await linkedRecord.press('Escape')
-    await expect(page.getByLabel('Where')).toHaveValue('Jeff Roy, 412 Burkitt Station Rd')
+    await expect(page.getByLabel('Where')).toHaveValue('412 Burkitt Station Rd')
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 

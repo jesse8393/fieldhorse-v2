@@ -938,3 +938,53 @@ test.describe('flows-sales-11: Schedule estimate is short', () => {
     await expect(form(page).getByLabel('Time', { exact: true })).toHaveValue('08:00')
   })
 })
+
+test.describe('flows-sales-10: an address typed for a customer who has none is saved to them', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone visit form')
+
+  test('Schedule estimate saves the address to the customer, and the lead shows it', async ({ context, page }) => {
+    let address: string | null = null
+    const patches: Record<string, unknown>[] = []
+    await openForm(context, page, `/leads/${DANA_LEAD}`, { now: AFTERNOON, heading: /Dana Whitfield/, tables: { fh_clients: [{ ...DANA, user_id: USER.id }], fh_leads: [danaLead(null)] } })
+    // The lead embeds its customer, as the database joins it.
+    await context.route('**/rest/v1/fh_leads*', async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback()
+      const row = danaLead(address)
+      const one = (route.request().headers()['accept'] || '').includes('vnd.pgrst.object')
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(one ? row : [row]) })
+    })
+    await context.route('**/rest/v1/fh_clients*', async (route) => {
+      if (route.request().method() === 'PATCH') {
+        const body = route.request().postDataJSON() as Record<string, unknown>
+        patches.push(body)
+        if (typeof body.address === 'string') address = body.address
+      }
+      return route.fallback()
+    })
+    await expect(page.getByText('No address yet.')).toBeVisible()
+    await page.getByRole('link', { name: 'Schedule estimate' }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Schedule estimate')
+    // A place field, never the person's name, saying where it saves.
+    const field = form(page).getByLabel('Address', { exact: true })
+    await expect(field).toHaveValue('')
+    await expect(form(page).getByText('Saves to Dana Whitfield', { exact: true })).toBeVisible()
+    await field.fill('88 Mill Creek Rd, Smyrna')
+    await form(page).getByRole('button', { name: 'Save event', exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`/leads/${DANA_LEAD}$`))
+    expect(patches).toEqual([expect.objectContaining({ address: '88 Mill Creek Rd, Smyrna' })])
+    await expect(page.getByText('88 Mill Creek Rd, Smyrna')).toBeVisible()
+    await expect(page.getByText('No address yet.')).toHaveCount(0)
+  })
+
+  test('a customer who has an address keeps it, and the visit takes it as its place', async ({ context, page }) => {
+    const patches: string[] = []
+    page.on('request', (r) => { if (r.method() === 'PATCH' && r.url().includes('/rest/v1/fh_clients')) patches.push(r.url()) })
+    await openForm(context, page, '/schedule/new?lead=l-lead1')
+    const where = form(page).getByLabel('Where', { exact: true })
+    await expect(where).toHaveValue('412 Burkitt Station Rd')
+    await expect(form(page).getByText(/^Saves to /)).toHaveCount(0)
+    await form(page).getByRole('button', { name: 'Save event', exact: true }).click()
+    await expect(page).toHaveURL(/\/schedule(\?|$)/)
+    expect(patches).toEqual([])
+  })
+})

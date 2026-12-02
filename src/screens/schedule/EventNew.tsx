@@ -41,6 +41,7 @@ import { LENGTHS, QUICK_DATES, endsLine, lengthLabel, minutesBetween, newVisitSt
 import { hapticMedium } from '../../lib/haptics.ts'
 import { countNoun } from '../../lib/format.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
+import { syncClientContact } from '../../lib/clients.ts'
 import './schedule-event.css'
 import { plainError } from '../../lib/serviceErrors.ts'
 
@@ -90,11 +91,6 @@ function linkFromRow(row: EventRow): Link {
   if (row.lead_id) return { kind: 'lead', id: row.lead_id }
   if (row.quote_id) return { kind: 'quote', id: row.quote_id }
   return null
-}
-
-/** The client's name and address on one line, the where of a visit. */
-function whereLine(client: { name?: string | null; address?: string | null } | null | undefined): string {
-  return [client?.name?.trim(), client?.address?.trim()].filter(Boolean).join(', ')
 }
 
 async function fetchEvent(id: string, userId: string, orgId: string | null): Promise<EventRow | null> {
@@ -317,23 +313,47 @@ function EventForm({ event }: { event: EventRow | null }) {
     if (job) follow({ title: jobLabel(job) })
   }, [link, jobs, titleTyped, follow])
 
-  // A lead's estimate carries the client's name and address (D60); a job
-  // or a quote fills the same line from its client when nothing is typed.
+  // The customer a lead or a quote is for. With no address on file, the
+  // place typed on this screen is their address, and it is saved to them
+  // as well, so the lead, the quote and the job made later all show it
+  // (flows-sales-10).
+  const linkedCustomer = useMemo(() => {
+    const row = link?.kind === 'lead' ? leads.find((l) => l.id === link.id) : link?.kind === 'quote' ? quotes.find((q) => q.id === link.id) : null
+    if (!row?.client_id) return null
+    return { id: row.client_id, name: row.fh_clients?.name?.trim() || '', address: row.fh_clients?.address?.trim() || '' }
+  }, [link, leads, quotes])
+  const addressForCustomer = !!linkedCustomer && !linkedCustomer.address
+
+  // The where line follows the linked record's address until something is
+  // typed (D60): the customer's for a lead or a quote, the site's for a
+  // job. A place, never a person's name (flows-sales-10).
   useEffect(() => {
     if (whereTyped || !link) return
-    let line = ''
-    if (link.kind === 'lead') {
-      const lead = leads.find((l) => l.id === link.id)
-      line = whereLine(lead?.fh_clients)
-    } else if (link.kind === 'quote') {
-      const quote = quotes.find((q) => q.id === link.id)
-      line = whereLine(quote?.fh_clients)
-    } else {
+    if (link.kind === 'job') {
       const job = jobs.find((j) => j.id === link.id)
-      line = job ? [job.name?.trim() || job.fh_clients?.name?.trim(), job.address?.trim()].filter(Boolean).join(', ') : ''
+      if (job) follow({ where: job.address?.trim() || '' })
+      return
     }
-    if (line) follow({ where: line })
+    const row = link.kind === 'lead' ? leads.find((l) => l.id === link.id) : quotes.find((q) => q.id === link.id)
+    if (row) follow({ where: row.fh_clients?.address?.trim() || '' })
   }, [link, leads, quotes, jobs, whereTyped, follow])
+
+  // Saves the typed place to a customer who had no address. The visit is
+  // already saved by then, so a failure here says only what did not save.
+  async function saveAddressToCustomer() {
+    const address = where.trim()
+    if (!addressForCustomer || !linkedCustomer || !address) return
+    try {
+      await syncClientContact(linkedCustomer.id, { address })
+      void queryClient.invalidateQueries({ queryKey: ['leads'] })
+      void queryClient.invalidateQueries({ queryKey: ['lead'] })
+      void queryClient.invalidateQueries({ queryKey: ['quotes'] })
+      void queryClient.invalidateQueries({ queryKey: ['quote'] })
+      void queryClient.invalidateQueries({ queryKey: ['clientDetail', linkedCustomer.id] })
+    } catch (e) {
+      toastError(`Couldn't save the address to ${linkedCustomer.name || 'the customer'}`, plainError(e, 'The visit is saved. Check your connection and add the address to the customer.'))
+    }
+  }
 
   const listsLoading = jobsQuery.isPending || (membership.canSeeFinancials && (leadsQuery.isPending || quotesQuery.isPending))
   const linkOptions = useMemo(() => visitLinkOptions({ jobs, leads, quotes }), [jobs, leads, quotes])
@@ -382,6 +402,7 @@ function EventForm({ event }: { event: EventRow | null }) {
         if (error) throw new Error(allocationWriteError(error))
         if (!updated?.length) throw new Error('The event was not changed. Refresh and try again.')
         form.done()
+        await saveAddressToCustomer()
         invalidateSchedule()
         hapticMedium()
         toastSuccess('Event saved', title.trim())
@@ -409,6 +430,7 @@ function EventForm({ event }: { event: EventRow | null }) {
       const result = await createScheduleEvents(rows)
       if ('error' in result) throw new Error(result.error)
       form.done()
+      await saveAddressToCustomer()
       invalidateSchedule()
       hapticMedium()
       toastSuccess('Event scheduled', 'Added to schedule')
@@ -516,19 +538,22 @@ function EventForm({ event }: { event: EventRow | null }) {
           ...linkOptions
         ]} />
       <Field
-        label="Where"
+        label={addressForCustomer ? 'Address' : 'Where'}
         value={where}
-        placeholder="Client and address"
+        placeholder={addressForCustomer ? 'Street and town' : 'Address or place'}
+        helper={addressForCustomer ? `Saves to ${linkedCustomer?.name || 'this customer'}` : undefined}
         autoComplete="off"
         onChange={(e) => form.patch({ where: e.target.value, whereTyped: true })}
       />
       {!extrasOpen && (
-        <Button variant="secondary" size="md" block icon={Plus} onClick={() => {
-          setExtrasOpen(true)
-          requestAnimationFrame(() => crewRef.current?.focus({ preventScroll: false }))
-        }}>
-          Add crew or repeat
-        </Button>
+        <div className="fhev-more">
+          <Button variant="secondary" size="md" block icon={Plus} onClick={() => {
+            setExtrasOpen(true)
+            requestAnimationFrame(() => crewRef.current?.focus({ preventScroll: false }))
+          }}>
+            Add crew or repeat
+          </Button>
+        </div>
       )}
       {extrasOpen && <div ref={crewRef} tabIndex={-1} className="fhev-extras">
       {orgScope && <CrewAllocation orgId={orgScope} visits={visitPreview} assignedIds={assignedIds} onChange={(ids) => set('assignedIds', ids)} editingId={event?.id} disabled={saving} readOnly={!mayAllocate} />}
