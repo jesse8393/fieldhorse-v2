@@ -557,11 +557,14 @@ Parker's phase 1 data, `supabase/manual/20261201_parker_phase1_data.sql`
   * Booking type `phone_call` (new): "Phone call with a Parker
     representative", 15 minutes on the half hour (`slot_interval_min` 30, so
     the 15 minute buffer after is real), by phone, 2 hours notice, up to 7
-    days out, 8 a day, a reminder 60 minutes before, weekdays 08:30 to 18:00
+    days out, 20 a day, a reminder 60 minutes before, weekdays 08:30 to 18:00
     Central (last start 17:30; never inside the owner alert quiet hours; an
-    8:30 call's reminder goes out at 8:00, when the send window opens). With
-    8 a day, a day lists its first 8 half hours (8:30 to 12:00) until the
-    morning fills, and the agents offer the first 6 open times in 7 days.
+    8:30 call's reminder goes out at 8:00, when the send window opens).
+    `fh_booking_slots` stops listing a day once booked plus listed times reach
+    `max_per_day`, so 20 (not the plan's first 8) lists the whole day, 19
+    half hours, and still caps booked calls. The worker in this repo offers 6
+    of them spread over the week: day by day the earliest morning time and
+    the earliest at or after 1 pm, then the next earliest if fewer than 6.
     Hours, length and notice are placeholders until Jesse confirms.
     `confirmation_sms` is set to the plan copy but nothing reads that column;
     the confirmation is the appointment_confirmation workflow. The reminder

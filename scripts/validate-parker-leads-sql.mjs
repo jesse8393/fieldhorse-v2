@@ -3762,7 +3762,7 @@ ${anchor}`)
     const call = types.phone_call
     assert.deepEqual([call.name, call.duration_min, call.slot_interval_min, call.location_mode, call.min_notice_hours, call.max_days_ahead,
       call.max_per_day, call.buffer_after_min, call.reminder_offsets_min, call.status],
-    ['Phone call with a Parker representative', 15, 30, 'phone', 2, 7, 8, 15, [60], 'active'])
+    ['Phone call with a Parker representative', 15, 30, 'phone', 2, 7, 20, 15, [60], 'active'])
     assert.deepEqual(call.availability.mon, [['08:30', '18:00']])
     assert.deepEqual(call.availability.sat, [])
 
@@ -3809,7 +3809,7 @@ ${anchor}`)
     assert.deepEqual(await parkerState(), before, 'the raise undid everything')
   })
 
-  await test('the phone call type offers weekday half hours from 8:30 am to 5:30 pm Central, 8 a day, never in quiet hours', async () => {
+  await test('the phone call type lists every weekday half hour from 8:30 am to 5:30 pm Central, never in quiet hours', async () => {
     await realParker()
     await applyData()
     const offered = async () => {
@@ -3817,19 +3817,28 @@ ${anchor}`)
       const local = await rows(`select (s->>'day') as day, extract(isodow from (s->>'start')::timestamptz at time zone 'America/Chicago')::int as dow,
           to_char((s->>'start')::timestamptz at time zone 'America/Chicago', 'HH24:MI') as at
          from jsonb_array_elements($1::jsonb) s order by (s->>'start')::timestamptz`, [JSON.stringify(slots)])
-      return Object.values(local.reduce((m, s) => ({ ...m, [s.day]: { dow: s.dow, at: [...(m[s.day]?.at ?? []), s.at] } }), {}))
+      return Object.entries(local.reduce((m, s) => ({ ...m, [s.day]: { dow: s.dow, at: [...(m[s.day]?.at ?? []), s.at] } }), {}))
     }
-    const days = await offered()
-    assert.ok(days.length >= 4, 'about a week of weekdays')
-    for (const day of days) {
-      assert.ok(day.dow <= 5, 'weekdays only')
-      assert.deepEqual(day.at, ['08:30', '09:00', '09:30', '10:00', '10:30', '11:00', '11:30', '12:00'], 'the first 8 half hours of the day')
-    }
-    // With the day's cap out of the way the whole window shows: 8:30 to 5:30, never inside 9 pm to 7 am.
-    await db.query("update public.fh_booking_types set max_per_day = 50 where org_id = $1 and key = 'phone_call'", [REAL_PARKER])
+    // fh_booking_slots stops listing a day at max_per_day (booked plus listed); 20 lists the whole day.
     const whole = ['08:30', '09:00', '09:30', '10:00', '10:30', '11:00', '11:30', '12:00', '12:30', '13:00', '13:30', '14:00', '14:30',
       '15:00', '15:30', '16:00', '16:30', '17:00', '17:30']
-    for (const day of await offered()) assert.deepEqual(day.at, whole)
+    const days = await offered()
+    assert.ok(days.length >= 4, 'about a week of weekdays')
+    for (const [, day] of days) {
+      assert.ok(day.dow <= 5, 'weekdays only')
+      assert.deepEqual(day.at, whole, 'mornings and afternoons, never inside 9 pm to 7 am')
+    }
+    // Two calls booked on the first day take their own half hours and nothing else.
+    const [firstDay] = days[0]
+    const typeId = (await one("select id from public.fh_booking_types where org_id = $1 and key = 'phone_call'", [REAL_PARKER])).id
+    const client = await addClient({ org: REAL_PARKER, name: 'Booked Twice', phone: '+16155550793' })
+    for (const at of ['08:30', '09:00']) {
+      await db.query(`insert into public.fh_appointments(org_id, booking_type_id, client_id, start_at, end_at, status, source)
+        values ($1, $2, $3, ($4::date + $5::time) at time zone 'America/Chicago', ($4::date + $5::time + interval '15 minutes') at time zone 'America/Chicago', 'booked', 'agent')`,
+      [REAL_PARKER, typeId, client, firstDay, at])
+    }
+    const after = Object.fromEntries(await offered())
+    assert.deepEqual(after[firstDay].at, whole.slice(2))
   })
 
   await test('a website lead gets one owner alert and one first text, and a double submit adds neither', async () => {

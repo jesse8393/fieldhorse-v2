@@ -346,7 +346,7 @@ check('appointment confirmation v2: every booking, texts by booking type, no ema
 // ---------------------------------------------------------------------------- booking type and settings
 check('phone call booking type as the plan sets it', () => {
   const want = { key: 'phone_call', name: 'Phone call with a Parker representative', duration_min: 15, location_mode: 'phone', min_notice_hours: 2,
-    max_days_ahead: 7, max_per_day: 8, buffer_after_min: 15, reminder_offsets_min: [60] }
+    max_days_ahead: 7, max_per_day: 20, buffer_after_min: 15, reminder_offsets_min: [60] }
   for (const [k, v] of Object.entries(want)) assert.deepEqual(phoneCall[k], v, k)
   const weekdays = ['mon', 'tue', 'wed', 'thu', 'fri']
   assert.deepEqual(Object.keys(phoneCall.availability).sort(), [...weekdays, 'sat', 'sun'].sort())

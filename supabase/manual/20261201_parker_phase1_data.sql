@@ -10,7 +10,7 @@
 --      owner_notify_user_ids, added to what is there. No other setting moves.
 --   2. Booking type phone_call, "Phone call with a Parker representative":
 --      15 minutes on the half hour, by phone, 2 hours notice, up to 7 days
---      out, 8 a day, 15 minutes after each, a reminder 60 minutes before,
+--      out, 20 a day, 15 minutes after each, a reminder 60 minutes before,
 --      weekdays 08:30 to 18:00 Central (never inside the owner alert quiet
 --      hours, 9 pm to 7 am). Hours, length and notice wait on Jesse.
 --   3. Agents lead_qualifier, follow_up and client_comms: new prompts (texting
@@ -63,7 +63,7 @@ $settings_parker$::jsonb;
   "buffer_after_min": 15,
   "min_notice_hours": 2,
   "max_days_ahead": 7,
-  "max_per_day": 8,
+  "max_per_day": 20,
   "location_mode": "phone",
   "availability": {
     "mon": [["08:30", "18:00"]],
