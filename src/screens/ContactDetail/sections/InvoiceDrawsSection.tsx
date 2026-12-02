@@ -53,7 +53,9 @@ import { reviewInvoice } from '../../../lib/invoiceReview.js'
 import { billTo, invoiceAmountDue, invoiceDescription, jobInvoicesKey, readJobInvoices, retryOnce } from '../../../lib/invoices.ts'
 import { invoicesPaidInFull } from '../../../lib/invoiceSettlement.ts'
 import { drawsFromTerms } from '../../../lib/paymentSchedule.ts'
-import { asIfSentNow } from '../../../lib/invoiceTerms.ts'
+import { asIfSentNow, draftDueWords, termDays } from '../../../lib/invoiceTerms.ts'
+import { classifyInvoice } from '../../../lib/moneyView.ts'
+import { useNow } from '../../../lib/useNow.ts'
 import { quoteMoney } from '../../../lib/quoteMoney.ts'
 import { useMembership } from '../../../contexts/MembershipContext.tsx'
 import { canEditJobMoney } from '../lib/jobAccess.ts'
@@ -320,6 +322,12 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
   function drawAmountDue(draw: any) {
     return invoiceAmountDue({ invoice: draw, contact, payments, changeOrders, invoices: draws })
   }
+
+  // How each row reads its status: by the rule the invoice's own screen,
+  // Money and Today use (classifyInvoice), so an invoice past its due day
+  // says overdue here too, where the stored status said Sent (flows-ops-3).
+  const now = useNow()
+  const standingOf = (draw: any) => classifyInvoice(draw, drawAmountDue(draw), now)
 
   // Who the draw bills, by the rule every invoice uses (billTo): the email
   // and phone of the linked client as it is now, read fresh, since the job
@@ -588,7 +596,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
       <Shell>
         <Header count={draws.length} />
         <Summary contractTotal={contractTotal} drawsIssued={drawsIssued} previouslyPaid={previouslyPaid} unbilled={unbilled} />
-        <List draws={draws} drawNumber={drawNumber} readOnly />
+        <List draws={draws} drawNumber={drawNumber} standingOf={standingOf} readOnly />
       </Shell>
     )
   }
@@ -616,6 +624,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
         <List
           draws={draws}
           drawNumber={drawNumber}
+          standingOf={standingOf}
           busyId={busyId}
           sendingIds={sendingIds}
           onMarkPaid={handleMarkPaid}
@@ -748,7 +757,7 @@ function Summary({ contractTotal, drawsIssued, previouslyPaid, unbilled }: any) 
   )
 }
 
-function List({ draws, drawNumber, busyId, sendingIds, readOnly, armedKey, sendTo, onMarkPaid, onVoid, onDelete, onDownload, onSend }: any) {
+function List({ draws, drawNumber, standingOf, busyId, sendingIds, readOnly, armedKey, sendTo, onMarkPaid, onVoid, onDelete, onDownload, onSend }: any) {
   if (draws.length === 0) {
     return (
       <div style={{
@@ -766,6 +775,7 @@ function List({ draws, drawNumber, busyId, sendingIds, readOnly, armedKey, sendT
         <li key={d.id} style={{ borderTop: i > 0 ? '1px solid var(--v3-border)' : 'none' }}>
           <Row
             draw={d}
+            standing={standingOf?.(d)}
             number={drawNumber(d)}
             busy={busyId === d.id || !!sendingIds?.has(d.id)}
             readOnly={readOnly}
@@ -784,10 +794,14 @@ function List({ draws, drawNumber, busyId, sendingIds, readOnly, armedKey, sendT
   )
 }
 
-function Row({ draw, number, busy, readOnly, onDownload, onSend, onMarkPaid, onVoid, onDelete, voidArmed = false, deleteArmed = false, sendArmedTo = '' }: any) {
+function Row({ draw, standing, number, busy, readOnly, onDownload, onSend, onMarkPaid, onVoid, onDelete, voidArmed = false, deleteArmed = false, sendArmedTo = '' }: any) {
   const isPaid = draw.status === 'paid'
   const isVoid = draw.status === 'void'
-  const isOverdue = draw.status === 'overdue'
+  // What the chip says: the status the invoice's own screen shows.
+  const shown = standing?.status ?? draw.status
+  const daysLate = standing?.daysLate ?? 0
+  // A draft says its term, which counts from the day it is sent.
+  const term = draw.status === 'draft' ? termDays(draw.created_at, draw.due_at) : null
   // Below 600 px the buttons take a row of their own (OPS-14): beside the
   // title they covered it and squeezed the dates to a word per line.
   const narrow = useMediaQuery('(max-width: 599px)')
@@ -856,17 +870,19 @@ function Row({ draw, number, busy, readOnly, onDownload, onSend, onMarkPaid, onV
         </div>
         <div style={{ marginTop: 4, display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 12, color: 'var(--v3-text-muted)' }}>
           {draw.issued_at && <span style={{ whiteSpace: 'nowrap' }}>Issued {shortDate(draw.issued_at)}</span>}
-          {draw.due_at && <span style={{ whiteSpace: 'nowrap' }}>Due {shortDate(draw.due_at)}</span>}
+          {term != null
+            ? <span>{draftDueWords(term)}</span>
+            : draw.due_at && <span style={{ whiteSpace: 'nowrap' }}>Due {shortDate(draw.due_at)}</span>}
           {/* When it was last emailed again after it first went out (flows-ops-11). */}
           {draw.last_reminded_at && !isVoid && <span style={{ whiteSpace: 'nowrap' }}>Reminded {shortDate(draw.last_reminded_at)}</span>}
           {draw.notes && <span style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>· {draw.notes}</span>}
         </div>
         <div style={{ marginTop: 6, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          {isPaid && <Tag tone="green">Paid</Tag>}
-          {isVoid && <Tag tone="muted">Void</Tag>}
-          {isOverdue && <Tag tone="red">Overdue</Tag>}
-          {!isPaid && !isVoid && !isOverdue && draw.status === 'draft' && <Tag tone="muted">Draft</Tag>}
-          {!isPaid && !isVoid && !isOverdue && draw.status === 'sent'  && <Tag tone="gold">Sent</Tag>}
+          {shown === 'paid' && <Tag tone="green">Paid</Tag>}
+          {shown === 'void' && <Tag tone="muted">Void</Tag>}
+          {shown === 'overdue' && <Tag tone="red">{daysLate > 0 ? `${daysLate} ${daysLate === 1 ? 'day' : 'days'} overdue` : 'Overdue'}</Tag>}
+          {shown === 'draft' && <Tag tone="muted">Draft</Tag>}
+          {shown === 'sent' && <Tag tone="gold">Sent</Tag>}
           {/* Each draw is an invoice of its own with a screen at /invoices/:id (D62). */}
           <Link
             to={`/invoices/${draw.id}`}
