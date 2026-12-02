@@ -200,7 +200,9 @@ Behavior that changes once `20261201093000_call_booking_and_bridge` is applied
   (book_visit, quote_no_visit or not_fit) and `outcome_at`, a partial index on
   `start_at` for appointments not handled yet, and a unique index
   (`fh_appointments_one_active_booking_idx`): one booked or confirmed
-  appointment per booking type, client and start. Production had no
+  appointment per booking type, client and start, leaving out Jobber's own
+  mirrored visits (`source 'jobber'`, written by
+  `fh_jobber_upsert_appointment`, which may hold two at one start). Production had no
   appointments at all on 2026-12-01 (checked read only), so no row breaks it.
   For every company a second active booking of the same type, client and
   start is refused with 23505, from the booking page too (a double submit at
@@ -279,7 +281,15 @@ Behavior that changes once `20261201093000_call_booking_and_bridge` is applied
   expired, already placed or no longer booked) leaves the message status as it
   is, or sets the message status the result names, and emits no
   `message.sent`. Before, every such message was marked sent. A booked call the
-  worker found expired escalates once, like one the tick cancels.
+  worker found expired, or one that fails for good, escalates once; the notice
+  takes the booked time from `expires_at`, else the appointment's start. A
+  failure reported for a row already done, canceled or failed (a lost reply
+  after it finished) changes nothing, so it is never queued again.
+* A future reschedule path (an app button, the booking page, a Jobber sync)
+  must clear `bridged_at` and `bridge_skipped` whenever it changes `start_at`
+  of a phone appointment. The tick only notices a move while the call row is
+  still waiting to go out; once the call rang or was skipped, an appointment
+  moved to a later time keeps `bridged_at` and never rings at the new time.
 * Apply order: after `20261201091000`, and before the Task 6
   `automation-worker` is deployed: that worker selects
   `fh_appointments.call_outcome` and reads `payload.expires_at`, and relies on
