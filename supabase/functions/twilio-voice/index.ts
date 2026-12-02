@@ -15,6 +15,12 @@
 //     still being rung for (an earlier call in the last 90 seconds, never
 //     answered), skips the dial: greeting and voicemail, marked missed so the
 //     text back still goes.
+//   * The same leg shown under the owner's caller id (some carriers do that on
+//     forwarded calls) while a dial still rings the owner is rejected too.
+// Nobody to text back: a blocked caller id, or the owner's own phone (the
+// owner alert phone, a number the office line rings, or fh_known_party says
+// owner). The greeting and voicemail only: no client, no message, no dial, no
+// call event. The transcript goes to the owner (fh_owner_alert, no client).
 // Voicemail transcripts: a stranger's opens a voicemail lead; someone known
 // (fh_known_party) alerts the owner with their name and the transcript.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
@@ -45,14 +51,17 @@ Deno.serve(async (req: Request) => {
   const url = new URL(req.url);
   const action = url.searchParams.get("action") ?? "inbound";
   const messageId = url.searchParams.get("message_id");
+  // A voicemail nobody can be texted back about (the owner's own phone, or a
+  // blocked caller id) has no message; its callbacks carry the number instead.
+  const noReply = noReplyTarget(url);
 
   try {
     switch (action) {
       case "inbound": return await inbound(db, p);
       case "whisper": return twiml(`<Say voice="Polly.Matthew">${xmlEscape(url.searchParams.get("text") ?? "Incoming call")}</Say>`);
       case "dial_result": return await dialResult(db, p, messageId);
-      case "recording_done": return await recordingDone(db, p, messageId);
-      case "transcription": return await transcription(db, p, messageId);
+      case "recording_done": return noReply && !messageId ? await noReplyClosing(db, noReply) : await recordingDone(db, p, messageId);
+      case "transcription": return noReply && !messageId ? await noReplyTranscript(db, p, noReply) : await transcription(db, p, messageId);
       case "connect": return await connect(db, messageId);
       case "bridge": return await bridge(db, p, messageId);
       case "drop": return await drop(db, messageId);
@@ -78,31 +87,41 @@ async function inbound(db: any, p: Record<string, unknown>) {
   // Without the list, the number called is still known to be ours.
   if (numbersError) log("twilio-voice", "org numbers lookup failed", numbersError.message);
   const orgNumbers: any[] = numbersError ? [number] : (found ?? []);
+  const forwardedFrom = e164(p.ForwardedFrom);
   if (from && orgNumbers.some((n: any) => e164(n.e164) === from)) {
-    await markBounced(db, number.org_id, from, e164(p.ForwardedFrom));
+    await markBounced(db, number.org_id, from, forwardedFrom);
     // Reject first: Twilio never answers it, so the leg that rang the owner
     // ends unanswered (busy) and its own dial result or status says so.
     return twiml(`<Reject reason="busy"/>`);
   }
-
-  let clientId: string | null = null; let conversationId: string | null = null;
-  if (from) {
-    const resolved = await rpc<any>(db, "fh_resolve_client", { p_org_id: number.org_id, p_phone: from, p_email: null, p_name: null, p_address: null, p_source: number.source_tag ? `call:${number.source_tag}` : "inbound_call" });
-    const r = Array.isArray(resolved) ? resolved[0] : resolved;
-    clientId = r.client_id;
-    conversationId = await rpc<string>(db, "fh_conversation_for_client", { p_org_id: number.org_id, p_client_id: clientId });
-    await db.from("fh_messages").insert({
-      org_id: number.org_id, conversation_id: conversationId, client_id: clientId, channel: "call", direction: "inbound", status: "received",
-      call_status: "ringing", from_address: from, to_address: to, provider: "twilio", provider_message_id: sid, sent_by_kind: "contact",
-      phone_number_id: number.id, dedupe_key: `twilio:${sid}`, body: `Incoming call${number.source_tag ? " via " + number.source_tag : ""}`,
-    });
+  // A carrier that shows the owner's own number on calls it forwards: the leg
+  // that rang the owner comes back as the owner while a dial still rings them.
+  if (from && await ownerLegBounced(db, number.org_id, orgNumbers, from)) {
+    log("twilio-voice", "bounced call", { from, forwarded_from: forwardedFrom, shown_as: "owner" });
+    return twiml(`<Reject reason="busy"/>`);
   }
+
+  // Nobody to text back: a blocked caller id, or the owner's own phone. The
+  // greeting and voicemail, the transcript to the owner, and nothing stored:
+  // no client, no message, no dial, no call event.
+  if (!from || blockedCallerId(p.From)) return voicemailPrompt(number, "", { caller: "blocked" });
+  if (await isOwnerPhone(db, number.org_id, orgNumbers, from)) return voicemailPrompt(number, "", { caller: "owner", from });
+
+  const resolved = await rpc<any>(db, "fh_resolve_client", { p_org_id: number.org_id, p_phone: from, p_email: null, p_name: null, p_address: null, p_source: number.source_tag ? `call:${number.source_tag}` : "inbound_call" });
+  const r = Array.isArray(resolved) ? resolved[0] : resolved;
+  const clientId: string | null = r.client_id;
+  const conversationId = await rpc<string>(db, "fh_conversation_for_client", { p_org_id: number.org_id, p_client_id: clientId });
+  await db.from("fh_messages").insert({
+    org_id: number.org_id, conversation_id: conversationId, client_id: clientId, channel: "call", direction: "inbound", status: "received",
+    call_status: "ringing", from_address: from, to_address: to, provider: "twilio", provider_message_id: sid, sent_by_kind: "contact",
+    phone_number_id: number.id, dedupe_key: `twilio:${sid}`, body: `Incoming call${number.source_tag ? " via " + number.source_tag : ""}`,
+  });
   const { data: msg } = await db.from("fh_messages").select("id").eq("dedupe_key", `twilio:${sid}`).maybeSingle();
   const mid = msg?.id ?? "";
   const forward = e164(number.voice_forward_to);
   if (!forward) return voicemailPrompt(number, mid);
 
-  const skip = await skipDial(db, number, orgNumbers, forward, from, e164(p.ForwardedFrom), sid);
+  const skip = await skipDial(db, number, orgNumbers, forward, from, forwardedFrom, sid);
   if (skip) {
     // Straight to the greeting. Marked missed now, since no dial result will come,
     // so the missed call text back still goes out.
@@ -155,6 +174,48 @@ function ringsOwner(orgNumbers: any[]): string[] {
   return orgNumbers.filter((n: any) => e164(n.voice_forward_to)).map((n: any) => n.id);
 }
 
+// The owner's own phone: the owner alert phone, a number the office line
+// rings, or fh_known_party says owner (an owner, admin or manager profile
+// phone). Compared directly first, so a failed lookup still knows 629.
+async function isOwnerPhone(db: any, orgId: string, orgNumbers: any[], from: string): Promise<boolean> {
+  if (orgNumbers.some((n: any) => e164(n.voice_forward_to) === from)) return true;
+  const { data: settings, error } = await db.from("fh_org_settings").select("owner_alert_phone").eq("org_id", orgId).maybeSingle();
+  if (error) log("twilio-voice", "owner alert phone lookup failed", error.message);
+  if (e164(settings?.owner_alert_phone) === from) return true;
+  try {
+    return await rpc<string | null>(db, "fh_known_party", { p_org_id: orgId, p_phone: from }) === "owner";
+  } catch (e) {
+    log("twilio-voice", "known party lookup failed", (e as Error).message);
+    return false;
+  }
+}
+
+// A call showing a number the office line rings, while a dial to that number
+// is still ringing: the owner's carrier forwarded that dial back under the
+// owner's caller id. A call from the owner's phone at any other time is the owner.
+async function ownerLegBounced(db: any, orgId: string, orgNumbers: any[], from: string): Promise<boolean> {
+  const ringing = orgNumbers.filter((n: any) => e164(n.voice_forward_to) === from).map((n: any) => n.id);
+  if (!ringing.length) return false;
+  const since = new Date(Date.now() - BOUNCE_LOOKBACK_SECONDS * 1000).toISOString();
+  const { data, error } = await db.from("fh_messages").select("id")
+    .eq("org_id", orgId).eq("channel", "call").eq("direction", "inbound").eq("call_status", "ringing")
+    .in("phone_number_id", ringing).gte("created_at", since).limit(1);
+  if (error) { log("twilio-voice", "owner leg lookup failed", error.message); return false; }
+  return Boolean(data?.length);
+}
+
+// Caller id withheld. Twilio now sends "anonymous" in From
+// (twilio.com/en-us/changelog/changes-to-withheld-caller-id-behavior); some
+// carriers send a word spelled on the keypad (support.twilio.com article
+// 223179988: RESTRICTED, BLOCKED, UNKNOWN, ANONYMOUS, UNAVAILABLE, EMPTY).
+// Anything that is not a phone number counts too.
+const WITHHELD_DIGITS = new Set(["7378742833", "2562533", "8656696", "266696687", "86282452253", "464"]);
+function blockedCallerId(raw: unknown): boolean {
+  if (!e164(raw)) return true;
+  const digits = String(raw).replace(/\D/g, "");
+  return WITHHELD_DIGITS.has(digits) || (digits.length === 11 && digits.startsWith("1") && WITHHELD_DIGITS.has(digits.slice(1)));
+}
+
 // A call from one of our own numbers. It may be a booked call bridge to the
 // owner from that number (sent, no key pressed, not finished, in the last few
 // minutes): the newest is marked missed. A caller waiting on a dial to the
@@ -188,13 +249,60 @@ async function bridgeMissed(db: any, msg: { id: string; org_id: string; client_i
   await tick(db);
 }
 
-// The number's own greeting, or the generic one every number had before.
-function voicemailPrompt(number: any, mid: string) {
+type NoReply = { caller: "owner" | "blocked"; from?: string; numberId?: string };
+
+// The number's own greeting, or the generic one every number had before. A
+// voicemail with nobody to text back carries the number, who called and
+// (for the owner) their phone instead of a message id.
+function voicemailPrompt(number: any, mid: string, noReply?: NoReply) {
   const greeting = String(number.voicemail_greeting ?? "").trim() || GENERIC_GREETING;
+  const target = noReply
+    ? `number_id=${encodeURIComponent(String(number.id ?? ""))}&amp;caller=${noReply.caller}${noReply.from ? `&amp;from=${encodeURIComponent(noReply.from)}` : ""}`
+    : `message_id=${mid}`;
   return twiml(
     `<Say voice="Polly.Matthew">${xmlEscape(greeting)}</Say>` +
-    `<Record maxLength="120" playBeep="true" action="${FUNCTIONS_URL}/twilio-voice?action=recording_done&amp;message_id=${mid}" transcribe="true" transcribeCallback="${FUNCTIONS_URL}/twilio-voice?action=transcription&amp;message_id=${mid}" />`,
+    `<Record maxLength="120" playBeep="true" action="${FUNCTIONS_URL}/twilio-voice?action=recording_done&amp;${target}" transcribe="true" transcribeCallback="${FUNCTIONS_URL}/twilio-voice?action=transcription&amp;${target}" />`,
   );
+}
+
+function noReplyTarget(url: URL): NoReply | null {
+  const caller = url.searchParams.get("caller");
+  const numberId = url.searchParams.get("number_id");
+  if ((caller !== "owner" && caller !== "blocked") || !numberId) return null;
+  return { caller, numberId, from: e164(url.searchParams.get("from")) ?? undefined };
+}
+
+// The owner or a blocked caller left a voicemail: the closing line, nothing stored.
+async function noReplyClosing(db: any, noReply: NoReply) {
+  const closing = await closingLine(db, noReply.numberId ?? null);
+  return twiml(`<Say voice="Polly.Matthew">${xmlEscape(closing)}</Say><Hangup/>`);
+}
+
+// Their transcript goes to the owner: straight to the owner's phone
+// (fh_owner_alert takes no client), or, when nothing was queued (no alert
+// phone, 629 opted out, the same words a moment ago) or it failed, an in app
+// notice. The notice's title and body join into the same words, so the
+// notice's own owner alert text is not sent twice.
+async function noReplyTranscript(db: any, p: Record<string, unknown>, noReply: NoReply) {
+  const t = String(p.TranscriptionText ?? "").trim();
+  const failed = String(p.TranscriptionStatus ?? "") === "failed";
+  if (!t && !failed) return text("", 204);
+  const { data: number, error } = await db.from("fh_phone_numbers").select("id, org_id").eq("id", noReply.numberId).maybeSingle();
+  if (error || !number) { log("twilio-voice", "no reply voicemail number not found", { number_id: noReply.numberId, error: error?.message }); return text("", 204); }
+  const title = `Voicemail from ${noReply.caller === "owner" && noReply.from ? spokenNumber(noReply.from) : "a blocked number"}`;
+  const said = t || "Left a voicemail that could not be transcribed.";
+  let queued: string | null = null;
+  try {
+    queued = await rpc<string | null>(db, "fh_owner_alert", { p_org_id: number.org_id, p_client_id: null, p_kind: "voicemail", p_text: `${title}\n${said}`, p_link: null });
+  } catch (e) {
+    log("twilio-voice", "no reply voicemail alert failed", (e as Error).message);
+  }
+  if (!queued) {
+    await rpc(db, "fh_notify_org", { p_org_id: number.org_id, p_kind: "voicemail", p_title: title, p_body: said, p_link: null, p_to: "owners" })
+      .catch((e) => log("twilio-voice", "no reply voicemail notice failed", (e as Error).message));
+  }
+  await tick(db);
+  return text("", 204);
 }
 
 // What a caller hears after leaving a voicemail: the number's own closing line

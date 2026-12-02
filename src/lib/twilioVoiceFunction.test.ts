@@ -28,9 +28,11 @@ const GENERIC_GREETING = 'Thanks for calling. We are with another customer right
 const GENERIC_CLOSING = 'Thank you. We will call you back shortly.'
 
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString()
+// fh_known_party as production answers it when only 629 is an owner phone.
+const ownerOnly = (args: { p_phone: string }) => (args.p_phone === OWNER ? 'owner' : null)
 
-function twilioRequest(action: string, params: Record<string, string>, messageId?: string) {
-  const url = `${HOOK}?action=${action}${messageId ? `&message_id=${messageId}` : ''}`
+function twilioRequest(action: string, params: Record<string, string>, messageId?: string, query = '') {
+  const url = `${HOOK}?action=${action}${messageId ? `&message_id=${messageId}` : ''}${query}`
   const signed = url + Object.keys(params).sort().map((k) => k + params[k]).join('')
   return new Request(url, { method: 'POST', body: new URLSearchParams(params).toString(), headers: {
     'content-type': 'application/x-www-form-urlencoded', 'x-twilio-signature': createHmac('sha1', TOKEN).update(signed).digest('base64')
@@ -56,6 +58,7 @@ function voice(options: { party?: string | null | ((args: any) => any); number?:
     fh_resolve_client: () => [{ client_id: 'client-1', is_new: true }],
     fh_conversation_for_client: () => 'conv-1',
     fh_emit_event: () => 'event-1',
+    fh_owner_alert: () => 'box-alert-1',
     fh_automation_tick: () => null,
     fh_lead_capture: () => ({ ok: true, client_id: 'client-1', lead_id: 'lead-1' }),
     fh_notify_org: () => 1,
@@ -64,7 +67,7 @@ function voice(options: { party?: string | null | ((args: any) => any); number?:
   const app = edgeRuntime({ TWILIO_AUTH_TOKEN: TOKEN })
   app.createClient.mockImplementation(() => fakeClient(state) as any)
   const handler = app.endpoint('twilio-voice')
-  return { state, post: (action: string, params: Record<string, string>, messageId?: string) => handler(twilioRequest(action, params, messageId)) }
+  return { state, post: (action: string, params: Record<string, string>, messageId?: string, query = '') => handler(twilioRequest(action, params, messageId, query)) }
 }
 
 const rpcCalls = (state: FakeState, fn: string) => state.log.filter((l) => l.op === 'rpc' && l.fn === fn).map((l) => l.payload)
@@ -167,9 +170,10 @@ describe('office line loop guards', () => {
   })
 
   it('forwarded call skips the dial', async () => {
-    const { state, post } = voice({ party: 'owner', number: { voice_forward_to: '+16155550111' } })
+    const { state, post } = voice({ party: ownerOnly, number: { voice_forward_to: '+16155550111' } })
     const twiml = await (await post('inbound', { CallSid: 'CA-fwd', From: CALLER, To: OFFICE, ForwardedFrom: '(629) 401 9356' })).text()
-    expect(rpcCalls(state, 'fh_known_party')).toEqual([{ p_org_id: ORG, p_phone: OWNER }])
+    // Is the caller the owner? No. Was it forwarded from the owner? Yes.
+    expect(rpcCalls(state, 'fh_known_party')).toEqual([{ p_org_id: ORG, p_phone: CALLER }, { p_org_id: ORG, p_phone: OWNER }])
     expect(twiml).toContain('<Record ')
     expect(twiml).not.toContain('<Dial')
     expect(said(twiml)).toEqual([GREETING])
@@ -224,6 +228,116 @@ describe('office line loop guards', () => {
     const { post } = voice()
     await post('inbound', { CallSid: 'CA-same', From: CALLER, To: OFFICE })
     expect(await (await post('inbound', { CallSid: 'CA-same', From: CALLER, To: OFFICE })).text()).toContain('<Dial ')
+  })
+})
+
+describe('calls nobody can text back', () => {
+  const settings = (phone: string | null = OWNER) => ({ fh_org_settings: [{ org_id: ORG, owner_alert_phone: phone }, { org_id: 'org-other', owner_alert_phone: CALLER }] })
+  const noReply = (caller: string, from?: string) =>
+    `action=recording_done&amp;number_id=num-1&amp;caller=${caller}${from ? `&amp;from=${encodeURIComponent(from)}` : ''}`
+  const transcribed = (caller: string, from?: string) =>
+    `transcribeCallback="/functions/v1/twilio-voice?action=transcription&amp;number_id=num-1&amp;caller=${caller}${from ? `&amp;from=${encodeURIComponent(from)}` : ''}"`
+  function nothingStored(state: FakeState) {
+    expect(rpcCalls(state, 'fh_resolve_client_locked')).toEqual([])
+    expect(rpcCalls(state, 'fh_resolve_client')).toEqual([])
+    expect(rpcCalls(state, 'fh_conversation_for_client')).toEqual([])
+    expect(state.log.filter((l) => l.op === 'insert')).toEqual([])
+    expect(rpcCalls(state, 'fh_emit_event')).toEqual([])
+    expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
+  }
+
+  it.each([
+    ['the owner alert phone', { tables: settings() }, OWNER],
+    // Before an alert phone is set, the phone the office line rings is still the owner.
+    ['the number the office line rings', { tables: settings(null) }, OWNER],
+    ['the alert phone, even when the known party lookup fails', { tables: settings(), party: () => { throw new Error('function fh_known_party does not exist') } }, OWNER],
+    ['a manager phone fh_known_party knows', { tables: settings(), party: (a: any) => (a.p_phone === '+16155550144' ? 'owner' : null) }, '+16155550144'],
+  ])('the owner calling the office line from %s gets the greeting and voicemail, and nothing else', async (_label, options, from) => {
+    const { state, post } = voice(options as any)
+    const twiml = await (await post('inbound', { CallSid: 'CA-own', From: from, To: OFFICE })).text()
+    expect(said(twiml)).toEqual([GREETING])
+    expect(twiml).not.toContain('<Dial')
+    expect(twiml).toContain(`<Record maxLength="120" playBeep="true" action="/functions/v1/twilio-voice?${noReply('owner', from)}"`)
+    expect(twiml).toContain(transcribed('owner', from))
+    nothingStored(state)
+  })
+
+  it('the owner hears the closing line, and the transcript reaches the owner with no client', async () => {
+    const { state, post } = voice({ tables: settings() })
+    const done = await post('recording_done', { RecordingUrl: 'https://api.twilio.test/rec/RE9', RecordingDuration: '6' }, undefined, `&number_id=num-1&caller=owner&from=${encodeURIComponent(OWNER)}`)
+    expect(said(await done.text())).toEqual([CLOSING])
+    const response = await post('transcription', { TranscriptionStatus: 'completed', TranscriptionText: ' Testing the office line. ' }, undefined, `&number_id=num-1&caller=owner&from=${encodeURIComponent(OWNER)}`)
+    expect(response.status).toBe(204)
+    expect(rpcCalls(state, 'fh_owner_alert')).toEqual([{
+      p_org_id: ORG, p_client_id: null, p_kind: 'voicemail', p_text: 'Voicemail from (629) 401 9356\nTesting the office line.', p_link: null,
+    }])
+    // It went to the owner's phone, so no in app copy.
+    expect(rpcCalls(state, 'fh_notify_org')).toEqual([])
+    expect(rpcCalls(state, 'fh_known_party')).toEqual([])
+    nothingStored(state)
+    expect(state.log.filter((l) => l.op === 'update')).toEqual([])
+    expect(rpcCalls(state, 'fh_automation_tick')).toHaveLength(1)
+  })
+
+  it.each([
+    ['nothing queued (no alert phone, or 629 opted out)', () => null],
+    ['the owner alert failing', () => { throw new Error('boom') }],
+  ])('a no reply voicemail falls back to an in app notice on %s', async (_label, alert) => {
+    const { state, post } = voice({ tables: settings(), rpc: { fh_owner_alert: alert } })
+    await post('transcription', { TranscriptionStatus: 'failed', TranscriptionText: '' }, undefined, '&number_id=num-1&caller=blocked')
+    expect(rpcCalls(state, 'fh_owner_alert').map((c) => c.p_text)).toEqual(['Voicemail from a blocked number\nLeft a voicemail that could not be transcribed.'])
+    expect(rpcCalls(state, 'fh_notify_org')).toEqual([{
+      p_org_id: ORG, p_kind: 'voicemail', p_title: 'Voicemail from a blocked number', p_body: 'Left a voicemail that could not be transcribed.', p_link: null, p_to: 'owners',
+    }])
+  })
+
+  it.each([
+    ['no caller id at all', undefined],
+    ['an empty caller id', ''],
+    ['anonymous', 'anonymous'],
+    ['Anonymous spelled on the keypad', '+266696687'],
+    ['restricted', 'Restricted'],
+    ['restricted spelled on the keypad', '+17378742833'],
+    ['unavailable spelled on the keypad', '+86282452253'],
+    ['unknown', 'unknown'],
+  ])('a blocked caller (%s) gets the greeting and voicemail, and the owner gets the transcript', async (_label, from) => {
+    const { state, post } = voice({ tables: settings() })
+    const params: Record<string, string> = { CallSid: 'CA-blocked', To: OFFICE }
+    if (from !== undefined) params.From = from
+    const twiml = await (await post('inbound', params)).text()
+    expect(said(twiml)).toEqual([GREETING])
+    expect(twiml).not.toContain('<Dial')
+    expect(twiml).toContain(noReply('blocked'))
+    expect(twiml).toContain(transcribed('blocked'))
+    nothingStored(state)
+    expect(rpcCalls(state, 'fh_known_party')).toEqual([])
+    await post('transcription', { TranscriptionStatus: 'completed', TranscriptionText: 'Call me about the roof.' }, undefined, '&number_id=num-1&caller=blocked')
+    expect(rpcCalls(state, 'fh_owner_alert').map((c) => [c.p_client_id, c.p_kind, c.p_text, c.p_link]))
+      .toEqual([[null, 'voicemail', 'Voicemail from a blocked number\nCall me about the roof.', null]])
+    nothingStored(state)
+  })
+
+  it('a no reply voicemail with nothing said, or on a number that is gone, alerts nobody', async () => {
+    const { state, post } = voice({ tables: settings() })
+    await post('transcription', { TranscriptionStatus: 'in-progress', TranscriptionText: '' }, undefined, '&number_id=num-1&caller=blocked')
+    await post('transcription', { TranscriptionStatus: 'completed', TranscriptionText: 'Hello' }, undefined, '&number_id=num-gone&caller=blocked')
+    expect(rpcCalls(state, 'fh_owner_alert')).toEqual([])
+    expect(rpcCalls(state, 'fh_notify_org')).toEqual([])
+  })
+
+  it('a bounce shown with the owner caller id while a dial rings the owner is rejected, not answered', async () => {
+    const { state, post } = voice({ tables: { ...settings(), fh_messages: [ringing()] } })
+    expect(await (await post('inbound', { CallSid: 'CA-loop', From: OWNER, To: OFFICE, ForwardedFrom: OWNER })).text()).toBe(REJECT)
+    expect(message(state, 'in-1')?.call_status).toBe('ringing')
+    nothingStored(state)
+    // With nothing ringing the owner, it is the owner (or a caller forwarded under the owner's caller id).
+    const idle = voice({ tables: { ...settings(), fh_messages: [ringing({ call_status: 'no-answer' })] } })
+    expect(await (await idle.post('inbound', { CallSid: 'CA-own', From: OWNER, To: OFFICE, ForwardedFrom: OWNER })).text()).toContain('<Record ')
+    // A real caller forwarded from the owner's phone while another dial rings is not a bounce.
+    const real = voice({ tables: { ...settings(), fh_messages: [ringing({ from_address: '+16155550122', dedupe_key: 'twilio:CA-other' })] } })
+    const twiml = await (await real.post('inbound', { CallSid: 'CA-fwd', From: CALLER, To: OFFICE, ForwardedFrom: OWNER })).text()
+    expect(twiml).toContain('<Record ')
+    expect(twiml).toContain('message_id=')
   })
 })
 
