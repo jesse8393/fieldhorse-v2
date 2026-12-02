@@ -1,6 +1,8 @@
 import type { Json } from '../../lib/database.types.ts'
 import { preferenceObject } from '../../lib/profilePreferences.ts'
 import type { QuoteWithClient } from '../quotes/quoteShape.ts'
+import { formatDate } from '../../lib/dates.ts'
+import { shortDate } from '../ContactDetail/lib/quoteStatus.ts'
 
 export type TemplateCategory = 'reusable' | 'imported'
 export type TemplatePreferences = { favorite: boolean; category: TemplateCategory }
@@ -41,4 +43,15 @@ export function filterQuoteLibrary(quotes: QuoteWithClient[], query: string, sta
     .sort((a, b) => sort === 'value' ? Number(b.amount || 0) - Number(a.amount || 0)
       : sort === 'customer' ? (a.fh_clients?.name || '').localeCompare(b.fh_clients?.name || '')
         : new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())
+}
+
+/**
+ * When a quote was last changed, the way every other screen writes a date:
+ * Nov 30 this year, Nov 30, 2025 before it (nav-copy-m6). Empty when unknown.
+ */
+export function updatedLabel(value: string | null | undefined, now: Date = new Date()): string {
+  if (!value) return ''
+  const at = new Date(value)
+  if (Number.isNaN(at.getTime())) return ''
+  return at.getFullYear() === now.getFullYear() ? shortDate(value) : formatDate(value)
 }

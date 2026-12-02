@@ -1178,3 +1178,13 @@ test.describe('flows-sales-m4: the Estimates result card holds all of its contro
     await expect(card.getByText(/^\$[\d,]+$/).first()).toBeVisible()
   })
 })
+
+test.describe('nav-copy-m6: the quote library writes dates the way the rest of the app does', () => {
+  test('All quotes reads Updated Nov 30, never a numeric date', async ({ context, page }) => {
+    await world(context, { fh_quotes: [quote({ updated_at: '2026-11-30T15:00:00.000Z' })], fh_clients: [client()], fh_quote_items: [] })
+    await page.goto('/bid?view=quotes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const rows = page.getByRole('list', { name: 'Estimate quotes' })
+    await expect(rows.getByText(/Updated Nov 30$/)).toBeVisible({ timeout: 30_000 })
+    expect(await page.locator('main').innerText()).not.toMatch(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/)
+  })
+})

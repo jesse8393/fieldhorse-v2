@@ -5,7 +5,7 @@ import { useActiveCompany, useQuotes } from '../../lib/queries.ts'
 import { onlyActiveCompany } from '../../lib/activeCompany.ts'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import { quoteTitle, quoteStatusView, type QuoteWithClient } from '../quotes/quoteShape.ts'
-import { filterQuoteLibrary, QUOTE_FILTERS, quoteBucket, type QuoteFilter } from './estimateLibrary.ts'
+import { filterQuoteLibrary, QUOTE_FILTERS, quoteBucket, updatedLabel, type QuoteFilter } from './estimateLibrary.ts'
 import './estimate-library.css'
 
 const money = (amount: number) => amount.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
@@ -48,7 +48,7 @@ export default function QuoteLibrary() {
             const state = quote.job_id ? 'Converted to job' : quoteStatusView(quote).label
             const action = quoteBucket(quote) === 'draft' || quoteBucket(quote) === 'changes_requested' ? 'Continue editing' : 'Open quote'
             return <li key={quote.id}>
-              <div className="fh-estimate-library__record"><Link to={href}>{quoteTitle(quote)}</Link><span>{quote.fh_clients?.name || 'No customer linked'}</span><small>Ref {quote.id.slice(0, 8).toUpperCase()} · Updated {new Date(quote.updated_at).toLocaleDateString()}</small></div>
+              <div className="fh-estimate-library__record"><Link to={href}>{quoteTitle(quote)}</Link><span>{quote.fh_clients?.name || 'No customer linked'}</span><small>Ref {quote.id.slice(0, 8).toUpperCase()} · Updated {updatedLabel(quote.updated_at)}</small></div>
               <div className="fh-estimate-library__value"><strong>{money(Number(quote.amount || 0))}</strong><span>{state}</span></div>
               <div className="fh-estimate-library__actions"><Link to={href}>{action}</Link><Link to={`${href}/preview`} aria-label={`Preview ${quoteTitle(quote)}`}>Preview</Link>{quote.job_id && <Link to={`/jobs/${encodeURIComponent(quote.job_id)}`}>Open job</Link>}</div>
             </li>
