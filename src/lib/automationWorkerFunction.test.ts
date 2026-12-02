@@ -19,6 +19,12 @@ const slotAt = (iso: string) => ({ start: iso.replace('.000Z', '+00:00'), end: i
 const slotList = (...isos: string[]) => ({ timezone: 'America/Chicago', slots: isos.map(slotAt) })
 const callSlots = slotList('2026-12-03T15:00:00.000Z', '2026-12-03T15:30:00.000Z', '2026-12-03T16:00:00.000Z', '2026-12-03T16:30:00.000Z', '2026-12-03T17:00:00.000Z', '2026-12-03T17:30:00.000Z', '2026-12-03T18:00:00.000Z', '2026-12-03T18:30:00.000Z')
 const visitSlots = slotList('2026-12-04T14:00:00.000Z', '2026-12-10T14:00:00.000Z')
+// fh_appointments rows as the worker selects them, with the booking type embedded.
+const appointment = (key: string, start: string, more: Record<string, unknown> = {}) => ({
+  start_at: start, status: 'booked', call_outcome: null, fh_booking_types: { key, name: key === 'phone_call' ? 'Phone call with a Parker representative' : 'Free Estimate Visit' }, ...more
+})
+// The phone call happened and the owner tapped "book a visit".
+const callSaysVisit = appointment('phone_call', '2026-12-01T16:00:00+00:00', { call_outcome: 'book_visit' })
 const PRICE_LINE = 'Every project is different, so pricing gets covered on your call with a Parker representative.'
 const propose = (body: string) => ({ type: 'tool_use', name: 'propose_message', input: { channel: 'sms', body } })
 
@@ -293,7 +299,7 @@ describe('agent booking tools', () => {
     expect(plain.calls('fh_booking_slots')).toHaveLength(0)
     expect(plain.prompt()).not.toContain('AVAILABLE CALL TIMES')
 
-    const booker = agentFixture({ agent: { tools: ['propose_message', 'book_call', 'book_visit'] }, slots: { phone_call: callSlots, free_estimate: visitSlots } })
+    const booker = agentFixture({ agent: { tools: ['propose_message', 'book_call', 'book_visit'] }, slots: { phone_call: callSlots, free_estimate: visitSlots }, appointments: [callSaysVisit] })
     await booker.worker.runAgent(booker.db, row)
     const tools = booker.request().tools.map((t: any) => t.name)
     expect(tools).toEqual(expect.arrayContaining(['book_call', 'book_visit']))
@@ -319,7 +325,7 @@ describe('agent booking tools', () => {
   })
 
   it('lists visit times for a book_visit agent, dropping any past seven days', async () => {
-    const f = agentFixture({ agent: { tools: ['propose_message', 'book_visit'] }, slots: { free_estimate: visitSlots } })
+    const f = agentFixture({ agent: { tools: ['propose_message', 'book_visit'] }, slots: { free_estimate: visitSlots }, appointments: [callSaysVisit] })
     await f.worker.runAgent(f.db, row)
     const prompt = f.prompt()
     expect(prompt).toContain('AVAILABLE VISIT TIMES')
@@ -414,12 +420,104 @@ describe('agent booking tools', () => {
 
   it('a booking that does not auto send is stored as a proposal action', async () => {
     const f = agentFixture({
-      run: { mode: 'draft' }, agent: { tools: ['propose_message', 'book_visit'] }, slots: { free_estimate: visitSlots },
+      run: { mode: 'draft' }, agent: { tools: ['propose_message', 'book_visit'] }, slots: { free_estimate: visitSlots }, appointments: [callSaysVisit],
       content: [propose('Friday morning it is.'), { type: 'tool_use', name: 'book_visit', input: { start: '2026-12-04T14:00:00.000Z' } }]
     })
     expect((await f.worker.runAgent(f.db, row)).result.status).toBe('proposed')
     expect(f.calls('fh_book_appointment')).toHaveLength(0)
     expect(f.proposed().proposal.actions).toContainEqual({ type: 'book', booking_type_key: 'free_estimate', start: '2026-12-04T14:00:00.000Z' })
+  })
+
+  describe('appointments already booked', () => {
+    const upcomingCall = appointment('phone_call', '2026-12-03T15:00:00+00:00', { location: '12 Main St, Murfreesboro', notes: 'Gate code 1234' })
+    const toolNames = (f: ReturnType<typeof agentFixture>) => f.request().tools.map((t: any) => t.name)
+    const slotTypes = (f: ReturnType<typeof agentFixture>) => f.calls('fh_booking_slots').map((a: any) => a.p_type_key)
+
+    it('lists the client\'s upcoming appointments by type and Central time, nothing else', async () => {
+      const f = agentFixture({ ...caller, appointments: [
+        upcomingCall,
+        appointment('free_estimate', '2026-11-20T15:00:00+00:00'),
+        appointment('free_estimate', '2026-12-05T15:00:00+00:00', { status: 'cancelled' }),
+        appointment('phone_call', '2026-12-02T17:00:00+00:00')
+      ] })
+      await f.worker.runAgent(f.db, row)
+      const prompt = f.prompt()
+      const section = prompt.slice(prompt.indexOf('UPCOMING APPOINTMENTS'))
+      expect(section.split('\n').slice(0, 3)).toEqual(['UPCOMING APPOINTMENTS (Central time):', '1. Phone call, Thu, Dec 3, 9:00 AM', expect.stringContaining('escalate')])
+      for (const hidden of ['Nov 20', 'Dec 5', 'Dec 2', '12 Main', 'Gate code', 'Parker representative']) expect(section).not.toContain(hidden)
+      expect(f.queries.find((q) => q.table === 'fh_appointments').filters).toMatchObject({ org_id: 'company', client_id: 'client' })
+    })
+
+    it('tells the agent to escalate a change or cancel instead of booking, with escalate offered', async () => {
+      const f = agentFixture({ agent: { tools: ['propose_message', 'book_call'] }, slots: { phone_call: callSlots }, appointments: [upcomingCall] })
+      await f.worker.runAgent(f.db, row)
+      expect(f.prompt()).toMatch(/change or cancel[^\n]*call escalate with a short reason/i)
+      expect(toolNames(f)).toContain('escalate')
+    })
+
+    it('offers no book_call while a call is already booked', async () => {
+      const f = agentFixture({ ...caller, appointments: [upcomingCall], content: [bookCall(offered)] })
+      const result = (await f.worker.runAgent(f.db, row)).result
+      expect(toolNames(f)).not.toContain('book_call')
+      expect(f.prompt()).not.toContain('AVAILABLE CALL TIMES')
+      expect(slotTypes(f)).toEqual([])
+      expect(result.status).toBe('no_action')
+      expect(f.calls('fh_agent_run_approve')).toHaveLength(0)
+    })
+
+    it('a confirmed call counts as booked too', async () => {
+      const f = agentFixture({ ...caller, appointments: [{ ...upcomingCall, status: 'confirmed' }] })
+      await f.worker.runAgent(f.db, row)
+      expect(toolNames(f)).not.toContain('book_call')
+    })
+
+    it('an agent with no booking tool reads no appointments and gets no section', async () => {
+      const f = agentFixture({ appointments: [upcomingCall] })
+      await f.worker.runAgent(f.db, row)
+      expect(f.queries.some((q) => q.table === 'fh_appointments')).toBe(false)
+      expect(f.prompt()).not.toContain('UPCOMING APPOINTMENTS')
+      expect(toolNames(f)).toEqual(['propose_message', 'no_action'])
+    })
+
+    it('does not call the model when appointments cannot be read', async () => {
+      const f = agentFixture({ ...caller, appointmentsError: true })
+      await expect(f.worker.runAgent(f.db, row)).rejects.toThrow('appointment lookup failed')
+      expect(f.fetch).not.toHaveBeenCalled()
+    })
+  })
+
+  // Call before visit: the visit is offered only after a call the owner marked "book a visit".
+  describe('call before visit', () => {
+    const visitor = { agent: { tools: ['propose_message', 'escalate', 'book_call', 'book_visit'] }, slots: { phone_call: callSlots, free_estimate: visitSlots } }
+    const toolNames = (f: ReturnType<typeof agentFixture>) => f.request().tools.map((t: any) => t.name)
+
+    it('a client with no such call never sees visit times, even when they ask to skip the call', async () => {
+      const skip = [inbound('Can we skip the phone call and have someone come look Friday morning?', 31)]
+      for (const appointments of [[], [appointment('phone_call', '2026-12-01T16:00:00+00:00')], [appointment('phone_call', '2026-12-01T16:00:00+00:00', { call_outcome: 'not_fit' })], [{ ...callSaysVisit, status: 'cancelled' }]]) {
+        const f = agentFixture({ ...visitor, history: skip, appointments, content: [propose('Thanks!'), { type: 'tool_use', name: 'book_visit', input: { start: '2026-12-04T14:00:00.000Z' } }] })
+        await f.worker.runAgent(f.db, row)
+        expect(toolNames(f)).not.toContain('book_visit')
+        expect(f.prompt()).not.toContain('AVAILABLE VISIT TIMES')
+        expect(f.prompt()).not.toContain('Fri, Dec 4')
+        expect(f.calls('fh_booking_slots').map((a: any) => a.p_type_key)).toEqual(['phone_call'])
+        expect(f.proposed()?.proposal.actions ?? []).not.toContainEqual(expect.objectContaining({ type: 'book' }))
+      }
+    })
+
+    it('offers visit times after the owner marks the call "book a visit"', async () => {
+      const f = agentFixture({ ...visitor, appointments: [callSaysVisit] })
+      await f.worker.runAgent(f.db, row)
+      expect(toolNames(f)).toContain('book_visit')
+      expect(f.prompt()).toContain('AVAILABLE VISIT TIMES')
+    })
+
+    it('offers no visit times while a visit is already booked', async () => {
+      const f = agentFixture({ ...visitor, appointments: [appointment('free_estimate', '2026-12-04T14:00:00+00:00'), callSaysVisit] })
+      await f.worker.runAgent(f.db, row)
+      expect(toolNames(f)).not.toContain('book_visit')
+      expect(f.prompt()).not.toContain('AVAILABLE VISIT TIMES')
+      expect(f.prompt()).toContain('1. Free estimate visit, Fri, Dec 4, 8:00 AM')
+    })
   })
 
   it('passes the client\'s open lead into the prompt', async () => {

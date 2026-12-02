@@ -317,6 +317,10 @@ const BOOKING_TOOLS: Record<string, { typeKey: string; heading: string }> = {
   book_call: { typeKey: "phone_call", heading: "AVAILABLE CALL TIMES" },
   book_visit: { typeKey: "free_estimate", heading: "AVAILABLE VISIT TIMES" },
 };
+/** How the prompt names an upcoming appointment of each booking type. */
+const BOOKING_LABELS: Record<string, string> = { phone_call: "Phone call", free_estimate: "Free estimate visit" };
+/** Appointment statuses that hold a time. */
+const UPCOMING_STATUSES = ["booked", "confirmed"];
 const SLOTS_OFFERED = 6;
 /** A booking start must say its offset ("Z" or "+00:00"); a bare wall time is ambiguous. */
 const START_WITH_OFFSET = /(Z|[+-]\d\d:?\d\d)$/;
@@ -330,6 +334,7 @@ const OWNER_HANDLING_TAG = "owner_handling";
 const RUN_MOVED_ON = { result: { skipped: "run changed while the agent worked" } };
 
 type Slot = { start: string; ms: number; label: string };
+type Appointment = { key: string | null; name: string | null; ms: number; status: string; callOutcome: string | null };
 type BookAction = { type: "book"; booking_type_key: string; start: string };
 
 /**
@@ -391,8 +396,32 @@ async function loadSlots(db: any, publicKey: unknown, typeKey: string, fallbackT
   return { slots, tz };
 }
 
+const zoneName = (tz: string) => (tz === DEFAULT_TIMEZONE ? "Central time" : tz);
+
+/**
+ * The client's appointments, newest first: the booking type, start, status
+ * and call outcome only. Throws when they cannot be read, so nothing is
+ * booked without knowing what is already booked.
+ */
+async function loadAppointments(db: any, orgId: string, clientId: string): Promise<Appointment[]> {
+  const { data, error } = await db.from("fh_appointments").select("start_at, status, call_outcome, fh_booking_types(key, name)")
+    .eq("org_id", orgId).eq("client_id", clientId).order("start_at", { ascending: false }).limit(50);
+  if (error || !Array.isArray(data)) throw new Error(`appointment lookup failed: ${error?.message ?? "no rows"}`);
+  return data.map((a: any) => {
+    const type = Array.isArray(a.fh_booking_types) ? a.fh_booking_types[0] : a.fh_booking_types;
+    return { key: type?.key ?? null, name: type?.name ?? null, ms: Date.parse(String(a.start_at ?? "")), status: String(a.status ?? ""), callOutcome: a.call_outcome ?? null };
+  });
+}
+
+/** Booked times the client already has: type and time only, so the agent never books a second one. */
+function upcomingSection(upcoming: Appointment[], tz: string): string {
+  const lines = upcoming.map((a, i) => `${i + 1}. ${BOOKING_LABELS[a.key ?? ""] ?? a.name ?? "Appointment"}, ${slotLabel(a.ms, tz)}`);
+  return `UPCOMING APPOINTMENTS (${zoneName(tz)}):\n${lines.join("\n")}\n`
+    + "These are booked; never book another of the same kind. If the client wants to change or cancel one, do not book anything: call escalate with a short reason.";
+}
+
 function timesSection(heading: string, slots: Slot[], tz: string): string {
-  const zone = tz === DEFAULT_TIMEZONE ? "Central time" : tz;
+  const zone = zoneName(tz);
   if (!slots.length) return `${heading} (${zone}):\nNone open in the next ${SLOT_DAYS} days. Do not book a time; say our team will follow up with times.`;
   return `${heading} (${zone}; to book one, pass its start value exactly as written):\n${slots.map((s, i) => `${i + 1}. ${s.label}, start ${s.start}`).join("\n")}`;
 }
@@ -493,11 +522,21 @@ async function runAgent(db: any, row: Outbox) {
   const forcedDraftReason = lastInbound && escalateWords.some((w) => (lastInbound.body ?? "").toLowerCase().includes(String(w).toLowerCase()))
     ? "escalation keyword in last client message" : null;
 
+  // What the client already has booked, read only for an agent that can book.
+  const canBook = Object.keys(BOOKING_TOOLS).some((tool) => agentTools.includes(tool));
+  const appointments = canBook ? await loadAppointments(db, row.org_id, ar.client_id) : [];
+  const now = Date.now();
+  const upcoming = appointments.filter((a) => UPCOMING_STATUSES.includes(a.status) && Number.isFinite(a.ms) && a.ms >= now).sort((a, b) => a.ms - b.ms);
+  const booked = new Set(upcoming.map((a) => a.key));
+  // Call before visit: a visit only after a phone call the owner marked "book a visit".
+  const callSaysVisit = appointments.some((a) => a.key === "phone_call" && a.callOutcome === "book_visit" && a.status !== "cancelled");
+
   // Open times for each booking tool this agent has. Only a time listed here can be booked.
   const offered: Record<string, Slot[]> = {};
-  const timeSections: string[] = [];
+  const timeSections: string[] = upcoming.length ? [upcomingSection(upcoming, tz)] : [];
   for (const [tool, booking] of Object.entries(BOOKING_TOOLS)) {
-    if (!agentTools.includes(tool)) continue;
+    if (!agentTools.includes(tool) || booked.has(booking.typeKey)) continue;
+    if (tool === "book_visit" && !callSaysVisit) continue;
     const { slots, tz: slotTz } = await loadSlots(db, ctx?.company?.public_key, booking.typeKey, tz);
     offered[tool] = slots;
     timeSections.push(timesSection(booking.heading, slots, slotTz));
@@ -513,6 +552,8 @@ async function runAgent(db: any, row: Outbox) {
       + (bookingTools.length ? ` When the client agrees to one of the listed times, also call ${bookingTools.join(" or ")} with that time's start value and confirm the time in your message. Never book a time that is not listed.` : ""),
   ].filter(Boolean).join("\n\n");
 
+  // A booking tool only when its times are listed; escalate whenever the prompt asks for it.
+  const modelTools = new Set([...agentTools.filter((t) => !(t in BOOKING_TOOLS)), ...bookingTools, "propose_message", "no_action", ...(upcoming.length ? ["escalate"] : [])]);
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": Deno.env.get("ANTHROPIC_API_KEY")!, "anthropic-version": "2023-06-01", "content-type": "application/json" },
@@ -520,7 +561,7 @@ async function runAgent(db: any, row: Outbox) {
       model: agent.model || "claude-sonnet-5",
       max_tokens: 1024,
       system,
-      tools: AGENT_TOOLS.filter((t) => agentTools.includes(t.name) || t.name === "no_action" || t.name === "propose_message"),
+      tools: AGENT_TOOLS.filter((t) => modelTools.has(t.name)),
       messages: [{ role: "user", content: userPrompt }],
     }),
   });
