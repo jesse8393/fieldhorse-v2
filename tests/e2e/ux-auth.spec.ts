@@ -245,6 +245,26 @@ test.describe('first-impression-10: check your email is a state of its own', () 
     await expect(page.getByLabel('Email')).toBeFocused()
   })
 
+  test('at 320 px a long address wraps inside the column instead of running off the screen', async ({ context, page }) => {
+    await stubAuth(context, 'confirm')
+    await page.setViewportSize({ width: 320, height: 844 })
+    await page.goto('/login?mode=signup')
+    const address = 'jesse.longname@oakandstonebuilders.example'
+    expect(address.length).toBeGreaterThanOrEqual(40)
+    await page.getByLabel('Email').fill(address)
+    await page.getByLabel('Password', { exact: true }).fill('abcdef12')
+    await page.getByRole('button', { name: 'Create account', exact: true }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Check your email' })).toBeVisible()
+    const strong = page.locator('.fha-lede strong', { hasText: 'jesse.longname' })
+    const edges = await strong.evaluate((el) => {
+      const col = el.closest('.fha-lede')!.getBoundingClientRect()
+      const rects = [...el.getClientRects()]
+      return { right: Math.max(...rects.map((r) => r.right)), col: col.right, screen: document.documentElement.clientWidth }
+    })
+    expect(edges.right, JSON.stringify(edges)).toBeLessThanOrEqual(edges.col + 0.5)
+    expect(edges.right).toBeLessThanOrEqual(edges.screen - 16)
+  })
+
   test('the email sent again lands where the first one would', async ({ context, page }) => {
     const calls = await stubAuth(context, 'confirm')
     await page.goto('/login?mode=signup&next=%2Finvite%2Ftok123')

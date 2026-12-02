@@ -46,6 +46,14 @@ export type AuthFormProps = {
 const PASSWORD_CODES = new Set(['invalid_credentials', 'weak_password', 'same_password'])
 const EMAIL_CODES = new Set(['user_already_exists', 'email_exists', 'email_address_invalid', 'invalid_email'])
 
+// An address may break after its @ on a narrow phone, before it has to
+// break anywhere (the lede wraps anywhere as a last resort).
+function breakable(address: string): ReactNode {
+  const at = address.indexOf('@')
+  if (at < 0) return address
+  return <>{address.slice(0, at + 1)}<wbr />{address.slice(at + 1)}</>
+}
+
 function codeOf(error: unknown): string {
   if (!error || typeof error !== 'object') return ''
   const e = error as { code?: unknown; error_code?: unknown }
@@ -211,7 +219,7 @@ export default function AuthForm({
         <h1 id={titleId} ref={titleRef} tabIndex={-1} className="fha-line">Check your email</h1>
         <p className="fha-lede">
           {sent.kind === 'reset' ? 'We sent a reset link to ' : 'We sent a link to '}
-          <strong>{sent.email}</strong>.{' '}
+          <strong>{breakable(sent.email)}</strong>.{' '}
           {sent.kind === 'reset' ? 'Open it to choose a new password.' : confirmNext}
         </p>
         <p className="fha-lede">Not there after a minute? Look in spam, then send it again.</p>
