@@ -224,6 +224,19 @@ test.describe('Back on a job goes back', () => {
   })
 })
 
+/** A job with five and six figure amounts, the widest the money line has to hold. */
+function bigJobTables(invoiced = 38535) {
+  return {
+    fh_contacts: [{
+      id: 'c-big', stage: 'job', name: 'Whitcomb', job_title: 'Warehouse slab', amount: 128450, user_id: 'qa-user-1', org_id: 'org-1', client_id: null,
+      phone: '615 555 0148', email: 'd@w.com', address: '2210 Ridgecrest Dr', created_at: '2026-09-23T15:00:00.000Z', updated_at: '2026-10-09T15:00:00.000Z',
+      completed_at: null, proposal_status: 'approved', milestones: [], follow_up_on: null, notes: null, scope_text: null
+    }],
+    fh_payments: [{ id: 'p-big', user_id: 'qa-user-1', org_id: 'org-1', contact_id: 'c-big', amount: 5535, method: 'check', reference: '1', paid_on: '2026-09-30', created_at: '2026-09-30T15:00:00.000Z' }],
+    fh_invoices: [{ id: 'i-big', user_id: 'qa-user-1', org_id: 'org-1', client_id: null, contact_id: 'c-big', title: 'Deposit', amount: invoiced, status: 'sent', sequence_number: 1, issued_at: '2026-09-25T15:00:00.000Z', due_at: '2026-10-25T15:00:00.000Z', created_at: '2026-09-25T15:00:00.000Z', description: null, notes: null }]
+  }
+}
+
 /** The part of the phone screen the floating action capsule does not cover. */
 async function openArea(page: Page) {
   const capsule = await page.locator('.fhj-capsule').boundingBox()
@@ -271,17 +284,7 @@ test.describe('the money line at the top of the job', () => {
 
   test('large amounts stay whole on one line at 320 wide', async ({ context, page }) => {
     await page.setViewportSize({ width: 320, height: 568 })
-    await signIn(context, {
-      tables: {
-        fh_contacts: [{
-          id: 'c-big', stage: 'job', name: 'Whitcomb', job_title: 'Warehouse slab', amount: 128450, user_id: 'qa-user-1', org_id: 'org-1', client_id: null,
-          phone: '615 555 0148', email: 'd@w.com', address: '2210 Ridgecrest Dr', created_at: '2026-09-23T15:00:00.000Z', updated_at: '2026-10-09T15:00:00.000Z',
-          completed_at: null, proposal_status: 'approved', milestones: [], follow_up_on: null, notes: null, scope_text: null
-        }],
-        fh_payments: [{ id: 'p-big', user_id: 'qa-user-1', org_id: 'org-1', contact_id: 'c-big', amount: 5535, method: 'check', reference: '1', paid_on: '2026-09-30', created_at: '2026-09-30T15:00:00.000Z' }],
-        fh_invoices: [{ id: 'i-big', user_id: 'qa-user-1', org_id: 'org-1', client_id: null, contact_id: 'c-big', title: 'Deposit', amount: 38535, status: 'sent', sequence_number: 1, issued_at: '2026-09-25T15:00:00.000Z', due_at: '2026-10-25T15:00:00.000Z', created_at: '2026-09-25T15:00:00.000Z', description: null, notes: null }]
-      }
-    })
+    await signIn(context, { tables: bigJobTables() })
     await page.goto('/jobs/c-big', { waitUntil: 'domcontentloaded', timeout: 60_000 })
     const line = page.getByRole('list', { name: 'Money on this job' })
     await expect(line).toBeVisible({ timeout: 30_000 })
@@ -301,6 +304,26 @@ test.describe('the money line at the top of the job', () => {
       expect(f.lines, `${f.text} is one line`).toBe(1)
     }
   })
+
+  // flows-ops-10 (review): between 360 and 389 wide each figure shrank on
+  // its own, so 12 px figures sat beside a 16 px one. The four share one
+  // size, and the line goes two by two before that size drops under 14 px.
+  for (const width of [390, 375, 360, 320]) {
+    test(`at ${width} wide the four figures share one size of at least 14 px`, async ({ context, page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await signIn(context, { tables: bigJobTables(138535) })
+      await page.goto('/jobs/c-big', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      const line = page.getByRole('list', { name: 'Money on this job' })
+      await expect(line.getByRole('button', { name: 'Invoiced $138,535.00' })).toBeVisible({ timeout: 30_000 })
+      await page.waitForTimeout(300)
+      const sizes = await line.locator('.fhj-moneyline__value').evaluateAll((els) => els.map((el) => parseFloat(getComputedStyle(el).fontSize)))
+      expect(sizes).toHaveLength(4)
+      expect(Math.max(...sizes) - Math.min(...sizes), `one size for all four: ${sizes.join(', ')}`).toBeLessThan(0.5)
+      expect(Math.min(...sizes), 'no figure under 14 px').toBeGreaterThanOrEqual(14)
+      const figures = await line.locator('.fhj-moneyline__value').evaluateAll((els) => els.map((el) => ({ scroll: el.scrollWidth, client: el.clientWidth })))
+      for (const f of figures) expect(f.scroll, 'each figure is whole').toBeLessThanOrEqual(f.client + 1)
+    })
+  }
 
   for (const mode of ['day', 'night'] as const) {
     test(`the money line reads at 4.5 to 1 in ${mode}`, async ({ context, page }) => {
