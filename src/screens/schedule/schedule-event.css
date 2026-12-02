@@ -13,6 +13,11 @@
   gap: 12px;
 }
 
+/* The visit form keeps the full 640 px column on a desktop, the same
+   width as Delete under it: the shell's main column is a flex column, and
+   a flex item with auto side margins shrinks to its content. */
+.fhnew:has(.fhev-quick) { width: 100%; }
+
 /* Date and time share a row from 360 px up, so when fits the first screen. */
 @media (max-width: 359px) {
   .fhev-when { grid-template-columns: minmax(0, 1fr); }
