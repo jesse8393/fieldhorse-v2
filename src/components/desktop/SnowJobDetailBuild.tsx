@@ -8,6 +8,7 @@ import { openCapture } from '../../lib/captureAttach.ts'
 import { JobSectionTabs } from '../../screens/ContactDetail/phone/JobHeaderPhone.tsx'
 import type { JobMoney } from '../../screens/ContactDetail/lib/spine.ts'
 import JobMoneyLine, { type MoneyLineItem } from '../../screens/ContactDetail/phone/JobMoneyLine.tsx'
+import { FROM_JOB } from '../../screens/ContactDetail/lib/jobReturn.ts'
 import JobFactsPanel from './JobFactsPanel.tsx'
 import JobStatus from '../fh/JobStatus.tsx'
 import TopbarWeather from './TopbarWeather.tsx'
@@ -84,7 +85,7 @@ export default function SnowJobDetailBuild(props: Props) {
               <Button variant="primary" icon={Plus} onClick={() => openCapture({ jobId: contact.id })}>Add update</Button>
               {/* The job's More screen holds Edit, follow up and Delete (with
                   its second tap), the same route the phone uses (D57). */}
-              {(onEdit || onDelete) && <IconButton variant="paper" icon={MoreHorizontal} aria-label="More actions for this job" to={`/jobs/${encodeURIComponent(contact.id)}/more`} />}
+              {(onEdit || onDelete) && <IconButton variant="paper" icon={MoreHorizontal} aria-label="More actions for this job" to={`/jobs/${encodeURIComponent(contact.id)}/more`} state={FROM_JOB} />}
             </div>
           </div>
           {moneyLine && <div className="fh-job-moneyline"><JobMoneyLine items={moneyLine} /></div>}

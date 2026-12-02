@@ -23,6 +23,7 @@ import { useJobData } from './hooks/useJobData.ts'
 import { computeJobHealth } from './lib/jobHealth.ts'
 import { tabsForStage, resolveTabForStage, canonicalJobTab, stageCta as stageCtaFor } from './lib/stageWorkspace.ts'
 import { tabsForRole, pickVisibleTab } from './lib/jobAccess.ts'
+import { FROM_JOB, takeJobEditRequest } from './lib/jobReturn.ts'
 import OverviewTab from './tabs/Overview.tsx'
 // Lazy, non-default tabs + sections only render
 // when the operator picks them. Saves ~290KB of code from the initial
@@ -391,6 +392,16 @@ export default function ContactDetail() {
     else sp.delete('edit')
     if (sp.toString() !== searchParams.toString()) setSearchParams(sp, { replace: true })
   }
+  // Edit job details on the More screen steps back to this job, instead of
+  // stacking a second copy of it, and asks for the editor here, on the
+  // Overview where it lives (native-feel-11).
+  useEffect(() => {
+    if (!takeJobEditRequest(id)) return
+    setLocalTab('overview')
+    const sp = new URLSearchParams(searchParams)
+    sp.delete('tab')
+    setIsEditing(true, sp)
+  }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Phone (spec 8.1 and 9.4): the page brings its own onyx action
   // capsule, so the dock steps aside while it is mounted. The header's
@@ -877,7 +888,7 @@ export default function ContactDetail() {
           moneyLine={moneyLine}
           backLabel={backLabel}
           onBack={goBack}
-          onMore={() => navigate(`${home}/more`)}
+          onMore={() => navigate(`${home}/more`, { state: FROM_JOB })}
           onOpenPhotos={() => openSection('files')}
           editHref={canMoveMoney ? `${home}?edit=1` : undefined}
           canMessage={canMessage}

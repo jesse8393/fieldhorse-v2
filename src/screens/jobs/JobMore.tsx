@@ -5,7 +5,7 @@
 // is a route of its own; Back returns to the job.
 
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
 import { Button, IconButton, Row, SkeletonRows } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
@@ -22,11 +22,17 @@ import '../new/new.css'
 import { plainError } from '../../lib/serviceErrors.ts'
 import { canAllocateCrew } from '../../lib/scheduleAllocation.ts'
 import { countNoun } from '../../lib/format.ts'
+import { cameFromJob, jobStepsBack, requestJobEdit } from '../ContactDetail/lib/jobReturn.ts'
 
 export default function JobMore() {
   const { id = '' } = useParams()
   const { user, data, home, goBack } = useJobScreen(id)
   const navigate = useNavigate()
+  const location = useLocation()
+  // Opened from the job page, which is then one step back: Edit job details
+  // and Set follow up return to that job instead of stacking a second copy
+  // of it, so the job's Back still leaves the job in one step (native-feel-11).
+  const fromJob = cameFromJob(location.state) && ((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0
   const membership = useMembership()
   const deleteTap = useSecondTap()
   const lostTap = useSecondTap()
@@ -104,9 +110,16 @@ export default function JobMore() {
         <>
           <ul className="fhja-rows" aria-label="More actions">
             {/* Editing a job shows its price, and the partner invite promises job pricing. */}
-            {canMoveMoney && <Row as="li" title="Edit job details" to={`${home}?edit=1`} />}
+            {canMoveMoney && (
+              <Row
+                as="li"
+                title="Edit job details"
+                to={`${home}?edit=1`}
+                onClick={fromJob ? (e) => { e.preventDefault(); requestJobEdit(contact.id); navigate(-1) } : undefined}
+              />
+            )}
             {stage !== 'lost' && stage !== 'closed' && (
-              <Row as="li" title="Set follow up" subline={followUp?.label} to={`${home}/follow-up`} />
+              <Row as="li" title="Set follow up" subline={followUp?.label} to={`${home}/follow-up`} state={fromJob ? jobStepsBack(2) : undefined} />
             )}
             {canOpenClient && isOwnerView && contact.client_id && (
               <Row as="li" title="Open the client" subline={data.clientSummary?.name || undefined} to={recordRoute('client', contact.client_id)} />

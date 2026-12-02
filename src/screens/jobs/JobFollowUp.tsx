@@ -4,7 +4,7 @@
 // follow up when one is set. Every choice saves and goes back to the job.
 
 import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Button, Field } from '../../components/fh'
 import CreateShell from '../new/CreateShell.tsx'
@@ -12,11 +12,13 @@ import { FOLLOW_UP_PRESETS, followUpMeta, localYmd, saveFollowUp, type FollowUpW
 import { hapticTap } from '../../lib/haptics.ts'
 import { JobScreenFallback, useJobScreen } from './jobScreen.tsx'
 import { plainError } from '../../lib/serviceErrors.ts'
+import { readJobStepsBack } from '../ContactDetail/lib/jobReturn.ts'
 
 export default function JobFollowUp() {
   const { id } = useParams()
   const { user, data, home } = useJobScreen(id)
   const navigate = useNavigate()
+  const location = useLocation()
   const queryClient = useQueryClient()
   const [picked, setPicked] = useState('')
   const [error, setError] = useState<string | undefined>()
@@ -37,8 +39,12 @@ export default function JobFollowUp() {
     const res = await saveFollowUp(queryClient, contact, user?.id, when)
     setSaving(false)
     if (res.error) { setError(plainError(res.error, 'The follow up was not saved. Try again.')); return }
-    // Saving lands on the job, whichever screen led here.
-    navigate(home, { replace: true })
+    // Saving lands on the job, whichever screen led here: back to it when it
+    // is behind this screen (More, opened from the job), so no second copy of
+    // the job is stacked (native-feel-11), and in this screen's place otherwise.
+    const steps = readJobStepsBack(location.state)
+    if (steps) navigate(-steps)
+    else navigate(home, { replace: true })
   }
 
   function setDate() {

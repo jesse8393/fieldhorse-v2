@@ -15,6 +15,11 @@ async function openJobPage(page: Page) {
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 30_000 })
 }
 
+/** A link to the job page itself, not to its More screen. */
+function jobLink(page: Page, id: string) {
+  return page.locator(`#fh-main a[href^="/jobs/${id}"]:not([href*="/more"])`).first()
+}
+
 /** The job page's own Back control, whatever it is labelled. */
 function jobBack(page: Page) {
   return page.locator('.fh-job-back')
@@ -132,6 +137,48 @@ test.describe('Back on a job goes back', () => {
     expect(await page.evaluate(() => window.history.length), 'the job was replaced, not stacked').toBe(lengthBefore)
     await page.goBack().catch(() => null)
     expect(new URL(page.url()).pathname).not.toMatch(/^\/jobs\/c-job1/)
+  })
+
+  // The More screen's Set follow up and Edit job details came back to the
+  // job as a second copy of it, so the job's Back went to More and then to
+  // the job again: three Backs to leave the job instead of one.
+  test('after More and Set follow up, Back leaves the job in one step', async ({ context, page }) => {
+    await signIn(context)
+    await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const toJob = jobLink(page, 'c-job1')
+    await expect(toJob).toBeVisible({ timeout: 30_000 })
+    const before = await idx(page)
+    await toJob.click()
+    await openJobPage(page)
+    await page.getByLabel('More actions for this job').click()
+    await page.getByText('Set follow up', { exact: true }).click()
+    await page.getByRole('button', { name: 'Tomorrow', exact: true }).click()
+    await expect.poll(() => here(page)).toBe('/jobs/c-job1')
+    await openJobPage(page)
+    expect(await idx(page), 'the follow up returned to the job it came from').toBe(before + 1)
+    await jobBack(page).click()
+    await expect.poll(() => here(page)).toBe('/')
+    expect(await idx(page)).toBe(before)
+  })
+
+  test('after More and Edit job details, Back leaves the job in one step', async ({ context, page }) => {
+    await signIn(context)
+    await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const toJob = jobLink(page, 'c-job1')
+    await expect(toJob).toBeVisible({ timeout: 30_000 })
+    const before = await idx(page)
+    await toJob.click()
+    await openJobPage(page)
+    await page.getByLabel('More actions for this job').click()
+    await page.getByText('Edit job details', { exact: true }).click()
+    const form = page.getByRole('form', { name: 'Edit job details' })
+    await expect(form).toBeVisible({ timeout: 30_000 })
+    expect(await idx(page), 'the editor opened on the job it came from').toBe(before + 1)
+    await form.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(form).toHaveCount(0)
+    await jobBack(page).click()
+    await expect.poll(() => here(page)).toBe('/')
+    expect(await idx(page)).toBe(before)
   })
 
   test('Add phone opens the edit in place, so Back after it still leaves the job', async ({ context, page }, testInfo) => {
