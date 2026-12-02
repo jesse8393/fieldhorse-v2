@@ -120,12 +120,20 @@
 .fhev-nav__today { padding: 0 12px; }
 .fhev-nav__btn:active { background: color-mix(in srgb, var(--fh-ink) 8%, transparent); }
 .fhev-nav__btn:focus-visible { outline-offset: -2px; }
+/* On a 320 px phone the two groups still share one row, every target
+   still 44 px: narrower padding, and a slightly smaller Today. */
+@media (max-width: 359px) {
+  .fhev-view-controls { gap: 4px; }
+  .fhev-view-controls .dispatch-state__opt { padding: 8px 3px; }
+  .fhev-nav__today { padding: 0 6px; font-size: 13px; }
+}
 
 /* The list, and its loading shape: rows the size of a visit row. */
 .fhev-list { padding: 4px var(--fh-gutter) 24px; }
 /* Month: a 12 px edge, so seven columns clear 44 px on a 360 px phone. */
 .fhev-list--month { padding-left: 12px; padding-right: 12px; }
-.fhev-list--month .fh-data-error { margin-bottom: 8px; }
+/* Its notice keeps the column of the controls above it, not the grid's. */
+.fhev-list--month .fh-data-error { width: auto; margin: 0 calc(var(--fh-gutter) - 12px) 8px; }
 .fhev-none { margin: 0; padding: 24px 0; text-align: center; font-family: var(--fh-font-body); font-size: 14px; line-height: 20px; color: var(--fh-ink-2); }
 .fhev-none strong { color: var(--fh-ink); }
 .fhev-skel__row { display: grid; grid-template-columns: 72px minmax(0, 1fr); column-gap: 12px; min-height: 64px; padding: 12px 0; }

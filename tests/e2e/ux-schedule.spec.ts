@@ -499,6 +499,59 @@ test.describe('craft-phone-3: visits come before controls', () => {
     await expect(main(page).getByText('Day’s clear.')).toBeVisible()
     await expect(page.getByRole('tablist', { name: 'Filter schedule by status' })).toHaveCount(0)
   })
+
+  test('at 320 wide the controls keep one row, the count keeps its noun, and the month notice lines up', async ({ context, page }) => {
+    await openPhone(context, page, { width: 320, height: 568 })
+    await expect(dayList(page).locator('li')).toHaveCount(3)
+    const groups = () => page.evaluate(() => {
+      const box = (sel: string) => { const r = document.querySelector(sel)!.getBoundingClientRect(); return { top: Math.round(r.top), left: Math.round(r.left), right: Math.round(r.right) } }
+      return { view: box('.fhev-view-controls .dispatch-state'), nav: box('.fhev-nav') }
+    })
+    // Day, Week, Month and back, Today, forward share one row.
+    const row = await groups()
+    expect(row.nav.top, JSON.stringify(row)).toBe(row.view.top)
+    for (const control of await page.locator('.fhev-view-controls button').all()) {
+      const box = (await control.boundingBox())!
+      expect(Math.round(box.height), await control.innerText()).toBeGreaterThanOrEqual(44)
+      expect(Math.round(box.width), await control.innerText()).toBeGreaterThanOrEqual(44)
+    }
+    await nothingRunsOffTheSide(page, 'the Schedule at 320 wide')
+
+    // Month: "6 visits" is never split over two lines.
+    await page.getByRole('tab', { name: 'Month', exact: true }).click()
+    const meta = page.locator('.fhev-head__meta')
+    await expect(meta).toContainText(/December 2026/)
+    await expect(meta).toContainText(/6\svisits/)
+    const lines = await meta.evaluate((el) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      const nodes: Text[] = []
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text)
+      const full = nodes.map((t) => t.data).join('')
+      const match = /\d+\s+visits?/.exec(full)
+      if (!match) return -1
+      const locate = (offset: number): [Text, number] => {
+        for (const t of nodes) { if (offset < t.data.length) return [t, offset]; offset -= t.data.length }
+        const last = nodes[nodes.length - 1]
+        return [last, last.data.length]
+      }
+      const range = document.createRange()
+      range.setStart(...locate(match.index))
+      range.setEnd(...locate(match.index + match[0].length))
+      return new Set(Array.from(range.getClientRects()).filter((r) => r.width > 0).map((r) => Math.round(r.top))).size
+    })
+    expect(lines).toBe(1)
+
+    // The month's notice sits in the same column as the controls above it.
+    await context.setOffline(true)
+    await page.getByRole('button', { name: 'Next month', exact: true }).click()
+    const notice = main(page).getByRole('alert').filter({ hasText: 'No signal. This month is not saved on this phone yet.' })
+    await expect(notice).toBeVisible()
+    const box = (await notice.boundingBox())!
+    const edges = await groups()
+    expect(Math.round(box.x), JSON.stringify({ box, edges })).toBe(edges.view.left)
+    expect(Math.round(box.x + box.width), JSON.stringify({ box, edges })).toBe(edges.nav.right)
+    await context.setOffline(false)
+  })
 })
 
 test.describe('craft-phone-m2: Month shows the month', () => {

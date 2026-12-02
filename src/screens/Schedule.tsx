@@ -346,7 +346,8 @@ export default function Schedule() {
             <h1>Schedule</h1>
             <p className="fhev-head__meta">
               {rangeLabel}
-              {rangeCount > 0 && <> · {rangeCount} {rangeCount === 1 ? 'visit' : 'visits'}</>}
+              {/* A count and its noun never part over two lines. */}
+              {rangeCount > 0 && <> · {rangeCount}{'\u00a0'}{rangeCount === 1 ? 'visit' : 'visits'}</>}
             </p>
           </div>
           {mayPlan && (
