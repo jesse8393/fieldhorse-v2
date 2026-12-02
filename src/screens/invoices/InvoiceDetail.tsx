@@ -17,7 +17,8 @@ import { invoiceReference } from '../../lib/invoiceReference.ts'
 // link. Void sits last on the screen and confirms with a second tap on
 // the same button within 4 seconds (D57); the confirming tap shows it is
 // working at once, and the toast offers Undo, which puts the status back
-// (states-18): voiding changes nothing else, so it can be undone honestly. While an email of this invoice
+// (states-18): voiding changes nothing else, so it can be undone
+// honestly. While an email of this invoice
 // is going out, Collect payment and Void wait, and a line under the list
 // says why: the email landing marks the invoice sent, so a payment or a
 // void recorded meanwhile would read as sent again (review of Phase 8,
