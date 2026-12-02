@@ -54,7 +54,6 @@ export default function OrgSwitcher() {
         className="fhc-field__control"
         style={{
           appearance: 'auto',
-          WebkitAppearance: 'auto',
           width: '100%',
           boxSizing: 'border-box'
         }}
