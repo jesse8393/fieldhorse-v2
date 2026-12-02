@@ -1070,7 +1070,7 @@ describe('booked call to the owner', () => {
       for (const message of [{ call_status: 'no-answer' }, { provider_status: 'queued' }, { status: 'undelivered' }]) {
         for (const start of [startedAgo(5), startedAgo(30)]) {
           const f = await ringFor(number, call(start), { message, appointment: standing(start) })
-          expect(f.result.result).toEqual({ skipped: 'booked call already placed', status: 'sent' })
+          expect(f.result.result).toEqual({ skipped: 'booked call already placed' })
           expect(f.fetch).not.toHaveBeenCalled()
           expect(f.escalations).toEqual([])
         }

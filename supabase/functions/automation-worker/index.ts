@@ -207,7 +207,7 @@ const BOOKED_CALL_GRACE_MS = 10 * 60_000;
 /**
  * Whether a booked call (payload.appointment_id) may ring the owner: null to
  * ring, "moved" when the appointment's time is not the one the row was queued
- * for, or a skip with its reason and the message status to keep. In order:
+ * for, or a skip with its reason and, where it changes, the message status. In order:
  * already placed (the message has a call or provider status, or is
  * undelivered: a retry after a lost Twilio response or a stale lock); the
  * appointment missing or no longer booked or confirmed; moved; past
@@ -216,8 +216,9 @@ const BOOKED_CALL_GRACE_MS = 10 * 60_000;
  * expired", status: "canceled"}, so the worker does not. An appointment that
  * cannot be read throws, so the job is tried again.
  */
-async function bookedCallCheck(db: any, row: Outbox, msg: any): Promise<{ skipped: string; status: string } | "moved" | null> {
-  if (msg.call_status || msg.provider_status || msg.status === "undelivered") return { skipped: "booked call already placed", status: "sent" };
+async function bookedCallCheck(db: any, row: Outbox, msg: any): Promise<{ skipped: string; status?: string } | "moved" | null> {
+  // No status: fh_outbox_complete keeps the message as twilio-voice left it (sent, delivered or undelivered).
+  if (msg.call_status || msg.provider_status || msg.status === "undelivered") return { skipped: "booked call already placed" };
   const { data, error } = await db.from("fh_appointments").select("status, start_at").eq("id", row.payload.appointment_id).eq("org_id", row.org_id).maybeSingle();
   if (error) throw new Error(`appointment lookup failed: ${error.message}`);
   if (!data) return { skipped: "appointment not found", status: "canceled" };
