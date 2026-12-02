@@ -589,7 +589,7 @@ button.fhj-moneyline__cell:hover .fhj-moneyline__name { color: var(--fh-ink); te
 button.fhj-moneyline__cell:active { background: var(--fh-tray); box-shadow: 0 0 0 4px var(--fh-tray); }
 button.fhj-moneyline__cell:focus-visible { outline: 2px solid var(--fh-focus); outline-offset: 2px; }
 /* The label, with a small chevron saying the figure opens its section. */
-.fhj-moneyline__label { display: flex; align-items: center; gap: 2px; min-width: 0; font-size: 13px; line-height: 16px; font-weight: 500; color: var(--fh-ink-2); }
+.fhj-moneyline__label { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 13px; line-height: 16px; font-weight: 500; color: var(--fh-ink-2); }
 .fhj-moneyline__name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fhj-moneyline__label > svg { flex: none; }
 .fhj-moneyline__value { display: block; min-width: 0; font-size: calc(16px * var(--fh-fit, 1)); line-height: 20px; font-weight: 650; color: var(--fh-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
