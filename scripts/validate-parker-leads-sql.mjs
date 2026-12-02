@@ -11,6 +11,7 @@
 //   20261201090000_leads_capture_into_fh_leads.sql  capture writes fh_leads; lead.captured carries lead_id
 //   20261201091000_owner_alerts_and_takeover.sql    known parties, owner alert texts, takeover, opt outs by phone
 //   20261201092000_office_line_fixes.sql            client lookup under the capture lock, closing line column
+//   20261201093000_call_booking_and_bridge.sql      booked calls ring the owner, call outcomes, booking on approval
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -23,6 +24,7 @@ const LIVE = 'supabase/reference/live_2026-12-01'
 const CAPTURE = 'supabase/migrations/20261201090000_leads_capture_into_fh_leads.sql'
 const ALERTS = 'supabase/migrations/20261201091000_owner_alerts_and_takeover.sql'
 const FIXES = 'supabase/migrations/20261201092000_office_line_fixes.sql'
+const CALLS = 'supabase/migrations/20261201093000_call_booking_and_bridge.sql'
 const DEPLOYED = 'supabase/reference/deployed_migrations'
 // fh_client_ctx as production runs it since 20261201090000 was applied (md5(prosrc) production reported).
 const CLIENT_CTX_LIVE = '4a079a62393d38cf1b80ef6e7193181c'
@@ -49,11 +51,21 @@ const LIVE_HELPERS = [
   ['supabase/migrations/20261101014840_growth_context_boundaries.sql', 'fh_enqueue_message', 'd9296650ee32f608070f69ae58810a3f'],
   ['supabase/migrations/20261101014840_growth_context_boundaries.sql', 'fh_client_ctx_app', 'ce5bbff1ad516e834ca80d64d69e3477'],
   ['supabase/migrations/20261101014840_growth_context_boundaries.sql', 'fh_send_message', '5ee9c71a3d041a2d791bff1778f5ceba'],
+  // Task 5: booking and agent requests, as production runs them.
+  [`${DEPLOYED}/20260920200841_070_growth_core.sql`, 'fh_random_key', '24312fc6313ef84f8f957e9f6166a1f7'],
+  [`${DEPLOYED}/20260920201417_071_growth_automation.sql`, 'fh_org_tz', '40e560008cd9e893dc22690d46f2dcb3'],
+  [`${DEPLOYED}/20260920202322_073_growth_capture_booking_campaigns.sql`, 'fh_booking_windows', 'c2289000a4b82ea74c941a9a61eb29de'],
+  [`${DEPLOYED}/20260920202322_073_growth_capture_booking_campaigns.sql`, 'fh_book_appointment', 'e7c27301c97e818e4d049954e06835ec'],
+  [`${DEPLOYED}/20260920202322_073_growth_capture_booking_campaigns.sql`, 'fh_appointments_mirror', 'cc5af0b1adc8d75dcc58a84e69fa3198'],
+  [`${DEPLOYED}/20260920202322_073_growth_capture_booking_campaigns.sql`, 'fh_appointments_mirror_after', '43d13b013725c29b0497f747a6bc3bee'],
+  [`${DEPLOYED}/20260920202322_073_growth_capture_booking_campaigns.sql`, 'fh_appointments_events', '3289ad11205bd4ae6b251287f8cd4544'],
+  ['supabase/migrations/20261101014840_growth_context_boundaries.sql', 'fh_agent_request', '9263e0ec214ffcc8a345eb69fd22c8a8'],
 ]
 // Captured whole from production; md5.json holds md5(pg_get_functiondef).
 const LIVE_FILES = ['fh_message_hold.sql', 'fh_client_ctx.sql', 'fh_form_submit.sql', 'fh_lead_capture.sql',
   'fh_consent_set.sql', 'fh_notify_org.sql', 'fh_run_cancel.sql', 'fh_is_org_manager.sql', 'fh_messages_after_insert.sql', 'fh_outbox_release_holds.sql',
-  'fh_outbox_claim.sql', 'fh_outbox_complete.sql', 'auth_user_org_ids.sql', 'fh_money_visible.sql']
+  'fh_outbox_claim.sql', 'fh_outbox_complete.sql', 'auth_user_org_ids.sql', 'fh_money_visible.sql',
+  'fh_booking_slots.sql', 'fh_agent_run_approve.sql', 'fh_automation_tick.sql']
 
 /** One `create or replace function` statement whose body has the given md5. */
 function liveFunction(text, name, want) {
@@ -130,7 +142,7 @@ create table public.profiles(user_id uuid primary key, full_name text, company_n
   company_website text, company_address text, payment_link text, org_id uuid);
 create table public.fh_org_settings(org_id uuid primary key, engine_enabled boolean not null default false, public_key text not null,
   timezone text not null default 'America/Chicago', send_window_start time not null default '08:00', send_window_end time not null default '20:00',
-  hold_all_outside_window boolean not null default true, sms_policy text not null default 'strict', default_from_email text,
+  hold_all_outside_window boolean not null default true, business_hours jsonb not null default '{}', sms_policy text not null default 'strict', default_from_email text,
   app_base_url text not null default 'https://fieldhorse.app', owner_notify_user_ids uuid[] not null default '{}', review_links jsonb not null default '{}');
 
 create table public.fh_clients(id uuid primary key default gen_random_uuid(), user_id uuid not null, name text not null, company_name text,
@@ -218,7 +230,8 @@ create table public.fh_job_partners(id uuid primary key default gen_random_uuid(
 create table public.fh_agents(id uuid primary key default gen_random_uuid(), org_id uuid not null, key text not null, name text not null default 'Agent',
   status text not null default 'active');
 create table public.fh_agent_runs(id uuid primary key default gen_random_uuid(), org_id uuid not null, agent_id uuid not null, client_id uuid, contact_id uuid,
-  conversation_id uuid, trigger_kind text not null default 'manual', run_id uuid, mode text not null default 'draft', input jsonb not null default '{}',
+  conversation_id uuid, trigger_kind text not null default 'manual' check (trigger_kind in ('workflow','inbox','schedule','manual')), run_id uuid,
+  mode text not null default 'draft' check (mode in ('draft','auto')), input jsonb not null default '{}',
   output jsonb, proposal jsonb,
   status text not null default 'pending' check (status in ('pending','running','proposed','approved','rejected','executed','auto_executed','failed','no_action')),
   approved_by uuid, approved_at timestamptz, executed_message_id uuid, error text,
@@ -231,6 +244,43 @@ create table public.fh_workflow_runs(id uuid primary key default gen_random_uuid
   started_at timestamptz not null default now(), ended_at timestamptz, ended_reason text, updated_at timestamptz not null default now());
 create table public.fh_workflow_run_events(id uuid primary key default gen_random_uuid(), org_id uuid not null, run_id uuid, step_type text, status text,
   detail jsonb not null default '{}', created_at timestamptz not null default now());
+
+-- Task 5: booking as production has it (fh_appointments follows in BOOKING, after fh_random_key exists).
+create table public.fh_app_config(key text primary key, value text not null, updated_at timestamptz not null default now());
+create table public.fh_schedule(id uuid primary key default gen_random_uuid(), user_id uuid, org_id uuid, contact_id uuid, title text, description text,
+  start_at timestamptz, end_at timestamptz, assigned_to uuid);
+create table public.fh_booking_types(id uuid primary key default gen_random_uuid(), org_id uuid not null references public.organizations(id) on delete cascade,
+  key text not null, name text not null, description text, duration_min integer not null default 60, slot_interval_min integer,
+  buffer_before_min integer not null default 0, buffer_after_min integer not null default 30, min_notice_hours integer not null default 12,
+  max_days_ahead integer not null default 21, max_per_day integer not null default 4, availability jsonb, assigned_user_ids uuid[] not null default '{}',
+  location_mode text not null default 'at_client_address' check (location_mode in ('at_client_address','phone','office','video')),
+  confirmation_sms text, confirmation_email_subject text, confirmation_email_body text, reminder_offsets_min integer[] not null default '{1440,120}',
+  reminder_sms text, block_on_schedule boolean not null default false, tags jsonb not null default '["booked_appointment"]'::jsonb,
+  status text not null default 'active' check (status in ('active','disabled')),
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now(), unique (org_id, key));
+`
+// fh_appointments and its triggers as production has them (needs fh_random_key and the trigger functions).
+// The tick's campaign, event and workflow steps are stand ins returning 0: their live bodies read tables
+// this file does not build, and the tick check below compares the new tick body with the live one line by line.
+const BOOKING = `
+create table public.fh_appointments(id uuid primary key default gen_random_uuid(), org_id uuid not null references public.organizations(id) on delete cascade,
+  booking_type_id uuid references public.fh_booking_types(id) on delete set null, client_id uuid not null references public.fh_clients(id) on delete cascade,
+  contact_id uuid references public.fh_contacts(id) on delete set null, schedule_id uuid references public.fh_schedule(id) on delete set null,
+  start_at timestamptz not null, end_at timestamptz not null,
+  status text not null default 'booked' check (status in ('booked','confirmed','completed','cancelled','no_show','rescheduled')),
+  assigned_to uuid, location text, notes text, source text not null default 'booking_page',
+  manage_token text not null unique default public.fh_random_key(16), reminders_sent integer[] not null default '{}',
+  created_at timestamptz not null default now(), updated_at timestamptz not null default now());
+create trigger fh_appointments_events_trg after insert or update of status, start_at on public.fh_appointments
+  for each row execute function public.fh_appointments_events();
+create trigger fh_appointments_mirror_after_trg after update of status on public.fh_appointments
+  for each row execute function public.fh_appointments_mirror_after();
+create trigger fh_appointments_mirror_trg before insert or update of start_at, end_at, status, assigned_to on public.fh_appointments
+  for each row execute function public.fh_appointments_mirror();
+create trigger zzzz_assert_parent_org before insert or update on public.fh_appointments for each row execute function public.fh_assert_parent_org();
+create function public.fh_campaigns_launch_due(p_limit integer) returns integer language sql as $$ select 0 $$;
+create function public.fh_dispatch_events(p_limit integer) returns integer language sql as $$ select 0 $$;
+create function public.fh_advance_runs(p_limit integer) returns integer language sql as $$ select 0 $$;
 `
 // Production triggers and policies on the tables above that these checks rely on.
 const LIVE_TRIGGERS = `
@@ -257,6 +307,7 @@ grant execute on function public.fh_run_cancel(uuid,text), public.fh_tag_add(uui
   public.fh_is_org_member(uuid), public.fh_send_message(uuid,text,text,text,uuid,uuid,jsonb) to authenticated;
 grant execute on function public.fh_message_hold(uuid,uuid,text,text,boolean,uuid) to anon, authenticated;
 grant execute on function public.auth_user_org_ids(), public.fh_money_visible(uuid) to authenticated;
+grant execute on function public.fh_agent_request(text,uuid,text,uuid), public.fh_agent_run_approve(uuid,text,text) to authenticated;
 `
 
 /** The body between the dollar quotes of one function in a migration file. */
@@ -287,6 +338,7 @@ async function makeDb() {
     assert.equal(md5(text), sums[file].pg_get_functiondef_md5, `${file} is the body production runs`)
     await db.exec(text)
   }
+  await db.exec(BOOKING)
   await db.exec(LIVE_TRIGGERS)
   await db.exec(LIVE_GRANTS)
   const migration = await readOptional(CAPTURE)
@@ -301,10 +353,13 @@ async function makeDb() {
   const fixes = await readOptional(FIXES)
   if (fixes) await db.exec(fixes)
   else console.log(`NOTE ${FIXES} not found; checking without it`)
-  return { db, migration, alerts, fixes }
+  const calls = await readOptional(CALLS)
+  if (calls) await db.exec(calls)
+  else console.log(`NOTE ${CALLS} not found; checking what production runs today`)
+  return { db, migration, alerts, fixes, calls }
 }
 
-const { db, migration, alerts, fixes } = await makeDb()
+const { db, migration, alerts, fixes, calls } = await makeDb()
 const rows = async (sql, args = []) => (await db.query(sql, args)).rows
 const one = async (sql, args = []) => (await db.query(sql, args)).rows[0]
 const count = async (sql, args = []) => Number((await one(`select count(*)::int as n from (${sql}) x`, args)).n)
@@ -341,6 +396,7 @@ async function reset() {
     public.fh_leads, public.fh_quotes, public.fh_contacts, public.fh_clients, public.fh_channels, public.fh_phone_numbers, public.fh_org_settings,
     public.fh_notifications, public.fh_subs, public.fh_sub_profiles, public.fh_job_partners, public.fh_agent_runs, public.fh_agents,
     public.fh_workflow_run_events, public.fh_workflow_runs, public.fh_workflows,
+    public.fh_appointments, public.fh_booking_types, public.fh_schedule, public.fh_app_config,
     public.profiles, public.org_members, public.organizations cascade; truncate auth.users;`)
   await seed()
 }
@@ -1491,6 +1547,497 @@ try {
     if (error) throw error
     assert.deepEqual(result, { client_id: first.client_id, is_new: false })
     assert.equal(await count("select 1 from public.fh_clients where phone = '+16155550471'"), 1)
+  })
+
+  // ------------------------------------------------------------------ Task 5
+  const ALL_DAY = Object.fromEntries(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].map(d => [d, [['00:00', '23:59']]]))
+  async function bookingType(key, mode, { org = PARKER, minutes = 15 } = {}) {
+    return (await one(`insert into public.fh_booking_types(org_id, key, name, duration_min, slot_interval_min, buffer_after_min, min_notice_hours,
+        max_days_ahead, max_per_day, availability, location_mode)
+      values ($1, $2, $3, $4, $4, 0, 1, 7, 50, $5::jsonb, $6) returning id`, [org, key, `Synthetic ${key}`, minutes, JSON.stringify(ALL_DAY), mode])).id
+  }
+  async function appointment(client, type, { org = PARKER, startsIn = '-1 minute', status = 'booked', minutes = 15 } = {}) {
+    return (await one(`insert into public.fh_appointments(org_id, booking_type_id, client_id, start_at, end_at, status, source)
+      values ($1, $2, $3, now() + $4::interval, now() + $4::interval + make_interval(mins => $5), $6, 'agent') returning id`,
+    [org, type, client, startsIn, minutes, status])).id
+  }
+  /** A client with an open lead and a phone call booked to start a minute ago. */
+  async function bookedCall({ org = PARKER, name = 'Mary Smith', phone = '+16155550600', startsIn = '-1 minute' } = {}) {
+    const client = await addClient({ org, name, phone })
+    const lead = (await one("insert into public.fh_leads(org_id, user_id, client_id, title, source) values ($1, $2, $3, 'Deck repair', 'website') returning id",
+      [org, org === PARKER ? OWNER : id(5), client])).id
+    const type = (await one("select id from public.fh_booking_types where org_id = $1 and key = 'phone_call'", [org]))?.id ?? await bookingType('phone_call', 'phone', { org })
+    return { client, lead, type, appointment: await appointment(client, type, { org, startsIn }) }
+  }
+  const automationTick = async () => (await one('select public.fh_automation_tick() as t')).t
+  const callRows = (org = PARKER) => rows("select * from public.fh_outbox where org_id = $1 and kind = 'call' order by created_at, id", [org])
+  const appt = apptId => one('select * from public.fh_appointments where id = $1', [apptId])
+  const escalations = (org = PARKER) => rows("select * from public.fh_notifications where org_id = $1 and kind = 'escalation' order by created_at, user_id", [org])
+  const callOutcome = async (apptId, outcome, session = db) => (await session.query('select public.fh_call_outcome($1, $2) as r', [apptId, outcome])).rows[0].r
+  async function leadQualifier(org = PARKER) {
+    return (await one("select id from public.fh_agents where org_id = $1 and key = 'lead_qualifier'", [org]))?.id
+      ?? (await one("insert into public.fh_agents(org_id, key, name) values ($1, 'lead_qualifier', 'Lead qualifier') returning id", [org])).id
+  }
+  const DASH = /[-‐-―−]/
+
+  await test('due call dispatches once', async () => {
+    await setAlertPhone()
+    const { client, appointment: a } = await bookedCall()
+    const first = await automationTick()
+    assert.equal(first.calls, 1, 'the tick reports the call it queued')
+    assert.equal((await automationTick()).calls, 0)
+    const [call, ...more] = await callRows()
+    assert.equal(more.length, 0, 'one call, not two')
+    assert.equal(call.payload.owner_to, JESSE)
+    assert.equal(call.payload.to, '+16155550600')
+    assert.equal(call.payload.from, '+16155550199', 'from the default number')
+    assert.equal(call.payload.appointment_id, a)
+    assert.equal(call.status, 'queued')
+    assert.equal(call.client_id, client)
+    const number = (await one('select id from public.fh_phone_numbers where org_id = $1 and is_default', [PARKER])).id
+    assert.equal(call.phone_number_id, number)
+    assert.ok(call.message_id, 'the call row points at its message')
+    const msg = await message(call.message_id)
+    assert.deepEqual([msg.channel, msg.direction, msg.client_id], ['call', 'outbound', client], 'the outbound call message placeCall loads')
+    const row = await appt(a)
+    assert.ok(row.bridged_at, 'bridged_at is set')
+    assert.equal(row.bridge_skipped, null)
+    assert.equal((await escalations()).length, 0)
+  })
+
+  await test('the call message is the one the worker and twilio-voice read', async () => {
+    await setAlertPhone()
+    const { client, appointment: a } = await bookedCall()
+    await automationTick()
+    const [call] = await callRows()
+    const msg = await message(call.message_id)
+    // automation-worker loadMessage: same org and client as the outbox row, not already sent or canceled.
+    assert.equal(msg.org_id, call.org_id)
+    assert.equal(msg.client_id, call.client_id)
+    assert.equal(msg.status, 'queued')
+    // twilio-voice: connect sets answered only while call_status is empty; a bounce finds an outbound call
+    // from our own number with no call_status; bridge dials to_address with from_address as caller id.
+    assert.deepEqual([msg.channel, msg.direction, msg.call_status], ['call', 'outbound', null])
+    assert.equal(msg.from_address, '+16155550199')
+    assert.equal(msg.to_address, '+16155550600')
+    assert.equal(msg.phone_number_id, call.phone_number_id)
+    assert.ok(msg.conversation_id)
+    assert.equal(msg.sent_by_kind, 'system')
+    // The whisper the owner hears before pressing 1.
+    assert.equal(msg.body, 'Booked call with Mary Smith. Press 1 to connect.')
+    assert.ok(!DASH.test(msg.body))
+    // bridgeMissed looks the appointment up by the message.
+    const box = await one("select payload from public.fh_outbox where org_id = $1 and message_id = $2 and kind = 'call'", [PARKER, msg.id])
+    assert.equal(box.payload.appointment_id, a)
+    assert.equal(client, msg.client_id)
+  })
+
+  await test('visit appointments never dispatch', async () => {
+    await setAlertPhone()
+    const client = await addClient({ phone: '+16155550601' })
+    const visit = await bookingType('free_estimate', 'at_client_address', { minutes: 60 })
+    const a = await appointment(client, visit)
+    await automationTick()
+    assert.equal((await callRows()).length, 0)
+    assert.equal((await appt(a)).bridged_at, null)
+  })
+
+  await test('only booked calls starting in the last 2 minutes dispatch', async () => {
+    await setAlertPhone()
+    const type = await bookingType('phone_call', 'phone')
+    const mk = async (phone, startsIn, status = 'booked') => appointment(await addClient({ phone }), type, { startsIn, status })
+    const late = await mk('+16155550611', '-3 minutes')
+    const early = await mk('+16155550612', '1 minute')
+    const cancelled = await mk('+16155550613', '-1 minute', 'cancelled')
+    const done = await mk('+16155550614', '-1 minute', 'completed')
+    const confirmed = await mk('+16155550615', '-30 seconds', 'confirmed')
+    await automationTick()
+    const sent = await callRows()
+    assert.deepEqual(sent.map(c => c.payload.appointment_id), [confirmed], 'a confirmed call rings too')
+    for (const a of [late, early, cancelled, done]) assert.equal((await appt(a)).bridged_at, null)
+  })
+
+  await test('missing owner alert phone dispatches nothing and raises one escalation', async () => {
+    const { client, lead, appointment: a } = await bookedCall()
+    await automationTick()
+    await automationTick()
+    assert.equal((await callRows()).length, 0)
+    const row = await appt(a)
+    assert.ok(row.bridged_at, 'marked, so it is not tried every minute')
+    assert.equal(row.bridge_skipped, 'no_owner_phone')
+    const notes = await escalations()
+    // fh_notify_org writes one row per owner or manager: the owner and the manager each get it once.
+    assert.deepEqual(notes.map(n => n.user_id).sort(), [OWNER, id(2)].sort())
+    assert.equal(new Set(notes.map(n => n.title)).size, 1)
+    assert.equal(notes[0].link, `/leads/${lead}`)
+    assert.match(notes[0].title, /Mary Smith/)
+    assert.match(notes[0].body, /owner alert phone/)
+    for (const n of notes) assert.ok(!DASH.test(`${n.title} ${n.body}`), 'no dash in the notice')
+    assert.equal(client, (await one('select client_id from public.fh_appointments where id = $1', [a])).client_id)
+  })
+
+  await test('no default number or no client phone: no dial, one escalation each, and the owner is texted when he can be', async () => {
+    await setAlertPhone()
+    await quietAwayFromNow()
+    const noPhone = await bookedCall({ phone: null, name: 'No Phone' })
+    await automationTick()
+    assert.equal((await appt(noPhone.appointment)).bridge_skipped, 'no_client_phone')
+    assert.equal((await callRows()).length, 0)
+    assert.equal((await toOwner()).length, 1, 'the escalation also texts the owner')
+    await db.query('update public.fh_phone_numbers set is_default = false where org_id = $1', [PARKER])
+    const noNumber = await bookedCall({ phone: '+16155550621', name: 'No Number' })
+    await automationTick()
+    assert.equal((await appt(noNumber.appointment)).bridge_skipped, 'no_default_number')
+    assert.equal((await callRows()).length, 0)
+    assert.equal((await escalations()).length, 4, 'two notices, each to the owner and the manager')
+  })
+
+  await test('a customer who opted out of calls or whose phone is ours is not dialed', async () => {
+    await setAlertPhone()
+    const out = await bookedCall({ phone: '+16155550631', name: 'Opted Out' })
+    await db.query("insert into public.fh_consent(client_id, org_id, calls_status) values ($1, $2, 'opted_out')", [out.client, PARKER])
+    const dnd = await bookedCall({ phone: '+16155550632', name: 'Do Not Disturb' })
+    await db.query("insert into public.fh_consent(client_id, org_id, dnd_all) values ($1, $2, true)", [dnd.client, PARKER])
+    const owner = await bookedCall({ phone: '629-401-9356', name: 'Owner Test' })
+    await automationTick()
+    assert.equal((await callRows()).length, 0)
+    assert.deepEqual([(await appt(out.appointment)).bridge_skipped, (await appt(dnd.appointment)).bridge_skipped, (await appt(owner.appointment)).bridge_skipped],
+      ['client_opted_out', 'client_dnd', 'client_phone_is_company'])
+  })
+
+  await test('a client the owner took over still gets the booked call', async () => {
+    await setAlertPhone()
+    const { client } = await bookedCall()
+    await takeoverInternal(PARKER, client)
+    await automationTick()
+    assert.equal((await callRows()).length, 1)
+  })
+
+  await test('engine off: nothing dispatched and nothing marked', async () => {
+    await setAlertPhone()
+    const { appointment: a } = await bookedCall()
+    await db.query('update public.fh_org_settings set engine_enabled = false where org_id = $1', [PARKER])
+    await db.query('select public.fh_dispatch_due_calls()')
+    assert.equal((await callRows()).length, 0)
+    assert.equal((await appt(a)).bridged_at, null)
+    assert.equal((await escalations()).length, 0)
+  })
+
+  await test('another company dispatches with its own settings', async () => {
+    await setAlertPhone()
+    await setAlertPhone(OTHER, '+16155550699')
+    await bookedCall()
+    const other = await bookedCall({ org: OTHER, phone: '+16155550600' })
+    await automationTick()
+    const [parker] = await callRows()
+    const [theirs] = await callRows(OTHER)
+    assert.equal(parker.payload.owner_to, JESSE)
+    assert.equal(theirs.payload.owner_to, '+16155550699')
+    assert.equal(theirs.client_id, other.client)
+    assert.equal((await message(theirs.message_id)).org_id, OTHER)
+  })
+
+  await test('one failing call does not stop the others or the tick', async () => {
+    await setAlertPhone()
+    await db.exec(`create function public.test_fail_call() returns trigger language plpgsql as $$
+      begin if new.channel = 'call' and new.body like '%Broken%' then raise exception 'synthetic failure'; end if; return new; end $$;
+      create trigger test_fail_call before insert on public.fh_messages for each row execute function public.test_fail_call();`)
+    try {
+      const broken = await bookedCall({ name: 'Broken Phone', phone: '+16155550641' })
+      const fine = await bookedCall({ name: 'Fine Phone', phone: '+16155550642' })
+      const t = await automationTick()
+      assert.equal(t.calls, 1)
+      assert.deepEqual((await callRows()).map(c => c.payload.appointment_id), [fine.appointment])
+      assert.equal((await appt(broken.appointment)).bridge_skipped, 'error')
+      assert.equal(await count('select 1 from public.fh_messages where client_id = $1', [broken.client]), 0, 'nothing half made')
+      assert.equal((await escalations()).length, 2)
+    } finally {
+      await db.exec('drop trigger test_fail_call on public.fh_messages; drop function public.test_fail_call()')
+    }
+  })
+
+  await test('outcome book_visit starts an auto agent run', async () => {
+    await leadQualifier()
+    const { client, appointment: a } = await bookedCall({ startsIn: '-20 minutes' })
+    const r = await asUser(OWNER, () => callOutcome(a, 'book_visit'))
+    assert.ok(r.agent_run_id)
+    assert.equal(r.quote_path, undefined)
+    const run = await one('select * from public.fh_agent_runs where id = $1', [r.agent_run_id])
+    assert.deepEqual([run.mode, run.status, run.client_id, run.org_id], ['auto', 'pending', client, PARKER])
+    assert.match(run.input.instructions, /Free Estimate Visit/)
+    assert.equal(run.input.appointment_id, a)
+    assert.equal(run.input.call_outcome, 'book_visit')
+    assert.equal(await count("select 1 from public.fh_outbox where kind = 'agent' and agent_run_id = $1", [run.id]), 1, 'queued for the worker')
+    const row = await appt(a)
+    assert.equal(row.call_outcome, 'book_visit')
+    assert.ok(row.outcome_at)
+  })
+
+  await test('outcome not_fit starts a draft run; a crew member is refused with 42501', async () => {
+    await leadQualifier()
+    const { appointment: a } = await bookedCall()
+    await addMember(PARKER, id(3), 'crew')
+    await assert.rejects(asUser(id(3), () => callOutcome(a, 'not_fit')), e => e.code === '42501')
+    await assert.rejects(callOutcome(a, 'not_fit'), e => e.code === '42501', 'no signed in person')
+    assert.equal((await appt(a)).call_outcome, null)
+    const r = await asUser(id(2), () => callOutcome(a, 'not_fit'))
+    const run = await one('select * from public.fh_agent_runs where id = $1', [r.agent_run_id])
+    assert.equal(run.mode, 'draft')
+    assert.match(run.input.instructions, /polite/)
+    for (const outcome of ['book_visit', 'not_fit']) {
+      const text = (await one('select input from public.fh_agent_runs where id = $1', [r.agent_run_id])).input.instructions
+      assert.ok(!DASH.test(text) && !/jesse|general contractor|\$/i.test(text), `${outcome} instructions follow the copy rules`)
+    }
+  })
+
+  await test('outcome quote_no_visit returns the quote path and starts no agent', async () => {
+    await leadQualifier()
+    const { lead, appointment: a } = await bookedCall()
+    const r = await asUser(OWNER, () => callOutcome(a, 'quote_no_visit'))
+    assert.equal(r.quote_path, `/quotes/new?lead=${lead}`)
+    assert.equal(r.agent_run_id, undefined)
+    assert.equal(await count('select 1 from public.fh_agent_runs'), 0)
+    assert.equal((await appt(a)).call_outcome, 'quote_no_visit')
+    // Without an open lead the quote starts from the client.
+    const solo = await addClient({ name: 'No Lead', phone: '+16155550651' })
+    const b = await appointment(solo, (await one("select id from public.fh_booking_types where key = 'phone_call'")).id)
+    assert.equal((await asUser(OWNER, () => callOutcome(b, 'quote_no_visit'))).quote_path, `/quotes/new?client=${solo}`)
+  })
+
+  await test('fh_call_outcome twice starts one run', async () => {
+    await leadQualifier()
+    const { appointment: a } = await bookedCall()
+    const first = await asUser(OWNER, () => callOutcome(a, 'book_visit'))
+    const again = await asUser(OWNER, () => callOutcome(a, 'book_visit'))
+    assert.equal(again.agent_run_id, first.agent_run_id)
+    assert.equal(again.already, true)
+    assert.equal(await count('select 1 from public.fh_agent_runs'), 1)
+    const at = (await appt(a)).outcome_at
+    await assert.rejects(asUser(OWNER, () => callOutcome(a, 'not_fit')), /already/)
+    assert.equal(await count('select 1 from public.fh_agent_runs'), 1)
+    assert.deepEqual([(await appt(a)).call_outcome, (await appt(a)).outcome_at], ['book_visit', at])
+  })
+
+  await test('an appointment for another org cannot be touched', async () => {
+    await leadQualifier()
+    await leadQualifier(OTHER)
+    const theirs = await bookedCall({ org: OTHER, phone: '+16155550661' })
+    await assert.rejects(asUser(OWNER, () => callOutcome(theirs.appointment, 'book_visit')), e => e.code === '42501')
+    await assert.rejects(asUser(OWNER, () => callOutcome(id(99), 'book_visit')), e => e.code === '42501', 'a made up id gets the same answer')
+    assert.equal((await appt(theirs.appointment)).call_outcome, null)
+    assert.equal(await count('select 1 from public.fh_agent_runs'), 0)
+    // Their own owner can.
+    assert.ok((await asUser(id(5), () => callOutcome(theirs.appointment, 'book_visit'))).agent_run_id)
+  })
+
+  await test('call outcome checks the outcome and the appointment', async () => {
+    await leadQualifier()
+    const { client, appointment: a } = await bookedCall()
+    await assert.rejects(asUser(OWNER, () => callOutcome(a, 'maybe')), e => e.code === '22023')
+    const visit = await appointment(client, await bookingType('free_estimate', 'at_client_address', { minutes: 60 }))
+    await assert.rejects(asUser(OWNER, () => callOutcome(visit, 'book_visit')), e => e.code === '22023', 'only a booked call has an outcome')
+    await db.query("update public.fh_appointments set status = 'cancelled' where id = $1", [a])
+    await assert.rejects(asUser(OWNER, () => callOutcome(a, 'book_visit')), e => e.code === '22023', 'a cancelled call has none')
+    await assert.rejects(db.query("update public.fh_appointments set call_outcome = 'other' where id = $1", [a]), /check/)
+  })
+
+  await test('book_visit for a client the owner took over starts a draft', async () => {
+    await leadQualifier()
+    const { client, appointment: a } = await bookedCall()
+    await takeoverInternal(PARKER, client)
+    const r = await asUser(OWNER, () => callOutcome(a, 'book_visit'))
+    assert.equal((await one('select mode from public.fh_agent_runs where id = $1', [r.agent_run_id])).mode, 'draft')
+  })
+
+  // Tomorrow at 10:00 on the company's clock, a slot every test booking type offers.
+  const tomorrowAt10 = async () => (await one("select (((now() at time zone 'America/Chicago')::date + 1) + time '10:00') at time zone 'America/Chicago' as s")).s
+  async function proposedBooking(client, key, start, { body = 'You are all set. See you then.' } = {}) {
+    const run = await agentRun(client, 'proposed')
+    await db.query('update public.fh_agent_runs set proposal = $2::jsonb where id = $1',
+      [run, JSON.stringify({ channel: 'sms', body, actions: [{ type: 'book', booking_type_key: key, start: start.toISOString() }] })])
+    return run
+  }
+  const approve = (run, session = db) => session.query('select public.fh_agent_run_approve($1) as m', [run]).then(r => r.rows[0].m)
+
+  await test('approving a draft with a book action books it', async () => {
+    await bookingType('free_estimate', 'at_client_address', { minutes: 60 })
+    const client = await addClient({ name: 'Visit Person', phone: '+16155550671', email: 'visit@example.invalid' })
+    await db.query("insert into public.fh_consent(client_id, org_id, email_status) values ($1, $2, 'opted_out')", [client, PARKER])
+    const start = await tomorrowAt10()
+    const run = await proposedBooking(client, 'free_estimate', start)
+    const msg = await asUser(OWNER, () => approve(run))
+    const booked = await rows(`select a.*, t.key from public.fh_appointments a join public.fh_booking_types t on t.id = a.booking_type_id
+      where a.client_id = $1`, [client])
+    assert.equal(booked.length, 1)
+    assert.equal(booked[0].key, 'free_estimate')
+    assert.equal(new Date(booked[0].start_at).getTime(), start.getTime())
+    assert.equal(booked[0].status, 'booked')
+    assert.equal(booked[0].source, 'agent')
+    const done = await one('select * from public.fh_agent_runs where id = $1', [run])
+    assert.equal(done.status, 'executed')
+    assert.deepEqual(done.proposal.booked_appointment_ids, [booked[0].id])
+    assert.equal((await message(msg)).status, 'queued')
+    assert.equal((await one('select email_status from public.fh_consent where client_id = $1', [client])).email_status, 'opted_out',
+      'booking for an agent never turns an email opt out back on')
+    assert.equal(await count('select 1 from public.fh_clients'), 1, 'no second client')
+  })
+
+  await test('a booking already made is not made twice; a time no longer offered sends nothing', async () => {
+    const type = await bookingType('phone_call', 'phone')
+    const client = await addClient({ name: 'Call Person', phone: '+16155550681' })
+    const start = await tomorrowAt10()
+    await db.query(`insert into public.fh_appointments(org_id, booking_type_id, client_id, start_at, end_at, source)
+      values ($1, $2, $3, $4, $4::timestamptz + interval '15 minutes', 'agent')`, [PARKER, type, client, start])
+    const repeat = await proposedBooking(client, 'phone_call', start)
+    await asUser(OWNER, () => approve(repeat))
+    assert.equal(await count('select 1 from public.fh_appointments where client_id = $1', [client]), 1)
+    const kept = await one('select status, proposal from public.fh_agent_runs where id = $1', [repeat])
+    assert.equal(kept.status, 'executed')
+    assert.deepEqual(kept.proposal.booked_appointment_ids, [(await one('select id from public.fh_appointments where client_id = $1', [client])).id])
+    // The worker in auto mode (Task 6): it books first, then approves as the service role; approve books nothing more.
+    const workerRun = await proposedBooking(client, 'phone_call', start, { body: 'You are set.' })
+    assert.ok(await approve(workerRun))
+    assert.equal((await one('select status from public.fh_agent_runs where id = $1', [workerRun])).status, 'executed')
+    assert.equal(await count('select 1 from public.fh_appointments where client_id = $1', [client]), 1)
+    // Someone else holds the time now.
+    const other = await addClient({ name: 'Other Person', phone: '+16155550682' })
+    const run = await proposedBooking(other, 'phone_call', start, { body: 'Booked for 10.' })
+    await assert.rejects(asUser(OWNER, () => approve(run)), /slot no longer available/)
+    assert.equal((await one('select status from public.fh_agent_runs where id = $1', [run])).status, 'proposed')
+    assert.equal(await count("select 1 from public.fh_messages where client_id = $1", [other]), 0, 'the text does not go without the booking')
+    assert.equal(await count('select 1 from public.fh_appointments where client_id = $1', [other]), 0)
+  })
+
+  await test('a book action needs a known booking type, a time and a phone', async () => {
+    await bookingType('jobber_visit', 'at_client_address')
+    await bookingType('phone_call', 'phone')
+    const client = await addClient({ name: 'Rules Person', phone: '+16155550691' })
+    const start = await tomorrowAt10()
+    const jobber = await proposedBooking(client, 'jobber_visit', start)
+    await assert.rejects(asUser(OWNER, () => approve(jobber)), e => e.code === '22023')
+    const bad = await agentRun(client, 'proposed')
+    await db.query("update public.fh_agent_runs set proposal = $2::jsonb where id = $1",
+      [bad, JSON.stringify({ actions: [{ type: 'book', booking_type_key: 'phone_call', start: 'next tuesday' }] })])
+    await assert.rejects(asUser(OWNER, () => approve(bad)), e => e.code === '22023')
+    const noPhone = await addClient({ name: 'Email Only', phone: null, email: 'only@example.invalid' })
+    const emailOnly = await proposedBooking(noPhone, 'phone_call', start)
+    await assert.rejects(asUser(OWNER, () => approve(emailOnly)), e => e.code === '22023')
+    assert.equal(await count('select 1 from public.fh_appointments'), 0)
+  })
+
+  await test('the server cannot approve for a client the owner took over', async () => {
+    const client = await addClient({ name: 'Taken Over', phone: '+16155550695' })
+    const run = await agentRun(client, 'proposed')
+    await db.query("update public.fh_agent_runs set proposal = '{\"channel\":\"sms\",\"body\":\"Hi there\"}'::jsonb where id = $1", [run])
+    await db.query("select public.fh_tag_add($1, $2, 'owner_handling', 'test', null)", [PARKER, client])
+    await assert.rejects(approve(run), e => e.code === '42501')
+    await db.exec('set role service_role')
+    try {
+      await assert.rejects(approve(run), e => e.code === '42501')
+    } finally {
+      await db.exec('reset role')
+    }
+    assert.equal(await count('select 1 from public.fh_messages where client_id = $1', [client]), 0)
+    assert.equal((await one('select status from public.fh_agent_runs where id = $1', [run])).status, 'proposed')
+    // The owner, signed in, still can.
+    assert.ok(await asUser(OWNER, () => approve(run)))
+    // A client nobody took over: the worker's approval still works.
+    const free = await addClient({ name: 'Not Taken', phone: '+16155550696' })
+    const auto = await agentRun(free, 'proposed')
+    await db.query("update public.fh_agent_runs set proposal = '{\"channel\":\"sms\",\"body\":\"Hi there\"}'::jsonb where id = $1", [auto])
+    assert.ok(await approve(auto))
+  })
+
+  await test('Task 5 functions: grants, search path and security', async () => {
+    const procs = await rows(`select p.proname, p.prosecdef, array_to_string(p.proconfig, ',') as config,
+        has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as auth,
+        has_function_privilege('service_role', p.oid, 'execute') as service, has_function_privilege('public', p.oid, 'execute') as everyone
+      from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public'
+       and p.proname in ('fh_dispatch_due_calls', 'fh_call_outcome', 'fh_automation_tick', 'fh_agent_run_approve') order by 1`)
+    assert.deepEqual(procs.map(p => `${p.proname}:${p.prosecdef}:${p.anon}:${p.auth}:${p.service}:${p.everyone}`), [
+      'fh_agent_run_approve:true:false:true:true:false', 'fh_automation_tick:true:false:false:true:false',
+      'fh_call_outcome:true:false:true:false:false', 'fh_dispatch_due_calls:false:false:false:true:false'])
+    for (const p of procs) assert.match(p.config, /search_path=pg_catalog, public/, `${p.proname} sets its search path`)
+    const cols = await rows(`select column_name, data_type, is_nullable from information_schema.columns
+      where table_schema = 'public' and table_name = 'fh_appointments' and column_name in ('bridged_at','bridge_skipped','call_outcome','outcome_at') order by 1`)
+    assert.deepEqual(cols.map(c => `${c.column_name}:${c.data_type}:${c.is_nullable}`), [
+      'bridge_skipped:text:YES', 'bridged_at:timestamp with time zone:YES', 'call_outcome:text:YES', 'outcome_at:timestamp with time zone:YES'])
+  })
+
+  await test('the tick changes only by the call dispatch', async () => {
+    assert.ok(calls, `${CALLS} exists`)
+    const live = bodyOf(await read(`${LIVE}/fh_automation_tick.sql`), 'fh_automation_tick')
+    const want = live
+      .replace('v_campaigns int; v_url text;', 'v_campaigns int; v_calls int := 0; v_url text;')
+      .replace('  v_released := public.fh_outbox_release_holds();\n', `  v_released := public.fh_outbox_release_holds();
+  -- Booked phone calls starting now ring the owner. A failure here never stops the rest of the tick.
+  begin
+    v_calls := public.fh_dispatch_due_calls();
+  exception when others then
+    raise warning 'fh_dispatch_due_calls: %', sqlerrm;
+  end;
+`)
+      .replace("'campaigns', v_campaigns, 'at', now()", "'campaigns', v_campaigns, 'calls', v_calls, 'at', now()")
+    assert.notEqual(want, live)
+    assert.equal(bodyOf(calls, 'fh_automation_tick'), want)
+    // fh_agent_run_approve keeps every line of its live body.
+    const approveLive = bodyOf(await read(`${LIVE}/fh_agent_run_approve.sql`), 'fh_agent_run_approve').split('\n').filter(l => !/^declare /.test(l) && !/final_body/.test(l))
+    const approveNew = bodyOf(calls, 'fh_agent_run_approve')
+    let at = 0
+    for (const line of approveLive) {
+      const found = approveNew.indexOf(line, at)
+      assert.ok(found >= 0, `kept in order: ${line}`)
+      at = found + line.length
+    }
+  })
+
+  await test('the call booking migration names no removing statement and applies twice', async () => {
+    assert.ok(calls, `${CALLS} exists`)
+    assert.ok(!/drop|delet|truncat/i.test(calls), 'no removing word anywhere, not even in a comment')
+    await db.exec(calls)
+    assert.equal(await count(`select 1 from pg_constraint where conrelid = 'public.fh_appointments'::regclass and contype = 'c'
+      and pg_get_constraintdef(oid) like '%call_outcome%'`), 1, 'one outcome check, not two')
+    await setAlertPhone()
+    await bookedCall()
+    assert.equal((await automationTick()).calls, 1)
+  })
+
+  await twoSessionTest('two ticks at the same moment dispatch a booked call once', async (a, b) => {
+    await setAlertPhone()
+    await bookedCall()
+    await a.query('begin')
+    assert.equal((await a.query('select public.fh_automation_tick() as t')).rows[0].t.calls, 1)
+    // The second tick skips the call the first one holds instead of waiting for it.
+    const second = await b.query('select public.fh_automation_tick() as t')
+    assert.equal(second.rows[0].t.calls, 0)
+    await a.query('commit')
+    assert.equal((await b.query('select public.fh_automation_tick() as t')).rows[0].t.calls, 0)
+    assert.equal((await callRows()).length, 1)
+  })
+
+  await twoSessionTest('two outcome taps at the same moment start one run', async (a, b) => {
+    await leadQualifier()
+    const { appointment: apptId } = await bookedCall()
+    for (const s of [a, b]) {
+      await s.query("select set_config('request.jwt.claim.sub', $1, false)", [OWNER])
+      await s.query('set role authenticated')
+    }
+    await a.query('begin')
+    const first = await callOutcome(apptId, 'book_visit', a)
+    const pid = (await b.query('select pg_backend_pid() as pid')).rows[0].pid
+    const second = settle(callOutcome(apptId, 'book_visit', b))
+    let waited = false
+    for (let i = 0; i < 50 && !waited; i++) {
+      waited = (await count("select 1 from pg_stat_activity where pid = $1 and wait_event_type = 'Lock'", [pid])) > 0
+      if (!waited) await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    assert.ok(waited, 'the second tap waits for the first')
+    await a.query('commit')
+    const { result, error } = await second
+    if (error) throw error
+    assert.equal(result.already, true)
+    assert.equal(result.agent_run_id, first.agent_run_id)
+    assert.equal(await count('select 1 from public.fh_agent_runs'), 1)
   })
 
   if (failed.length) {
