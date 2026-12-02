@@ -24,7 +24,7 @@
 // Settings, Remove sample data) finds them: fh_leads.source is the
 // referral source and fh_quotes has no source.
 //
-// Every sample customer and job name ends in "(sample)", so the word
+// Every sample customer, job and visit name ends in "(sample)", so the word
 // shows wherever the record does (lists, Today, Money, search, a PDF)
 // and nobody mistakes a made up customer for a real one
 // (first-impression-m3).
@@ -289,15 +289,17 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
   const murray = jobs.find((j: any) => j.job_title === 'Detached 2-car garage')
 
   // ============================================================
-  // 4. SCHEDULE, 4 events in the next 7 days
+  // 4. SCHEDULE, 4 events in the next 7 days. Each title says it is a
+  //    sample, as the desktop week grid shows the title alone, and is short
+  //    enough that the word fits the grid's two lines on a 1280 px screen.
   // ============================================================
   const { data: events, error: eventsErr } = await supabase
     .from('fh_schedule')
     .insert([
-      { user_id: userId, org_id: orgId, contact_id: henKitchen.id, title: 'Site visit for counter template', start_at: todayAt(9, 0) },
-      { user_id: userId, org_id: orgId, contact_id: murray.id,    title: 'Concrete pour, slab',           start_at: todayAt(laterHourToday(), 0) },
-      { user_id: userId, org_id: orgId, contact_id: mccOffice.id, title: 'Final walkthrough w/ client',    start_at: dayAt(1, 8, 30) },
-      { user_id: userId, org_id: orgId, lead_id: patelYard.id,    title: 'Quote review on site',           start_at: dayAt(3, 10, 0) }
+      { user_id: userId, org_id: orgId, contact_id: henKitchen.id, title: sampleName('Site visit'), start_at: todayAt(9, 0) },
+      { user_id: userId, org_id: orgId, contact_id: murray.id,    title: sampleName('Slab pour'),           start_at: todayAt(laterHourToday(), 0) },
+      { user_id: userId, org_id: orgId, contact_id: mccOffice.id, title: sampleName('Walkthrough'),    start_at: dayAt(1, 8, 30) },
+      { user_id: userId, org_id: orgId, lead_id: patelYard.id,    title: sampleName('Quote review'),           start_at: dayAt(3, 10, 0) }
     ])
     .select('id')
   if (eventsErr) throw eventsErr

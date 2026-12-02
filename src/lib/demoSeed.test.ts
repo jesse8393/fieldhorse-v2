@@ -117,6 +117,14 @@ describe('seedDemoData', () => {
     }
   })
 
+  // The desktop Schedule week grid shows a visit by its title alone.
+  it('names every sample visit as a sample', async () => {
+    const db = owner()
+    await seedDemoData(db.client, USER, ORG)
+    expect(db.tables.fh_schedule.length).toBeGreaterThan(0)
+    for (const row of db.tables.fh_schedule) expect(row.title).toMatch(/ \(sample\)$/)
+  })
+
   // A second try after the samples went in (the profile save failed, and
   // the person reopened the app and tapped Start with sample data again)
   // must not add a second set: the page's own memory of the first is gone.

@@ -693,7 +693,7 @@ test.describe('first-impression-1: Start with sample data lands on a Today that 
     await expect(hero).toContainText(/stops?\./)
     await expect(hero).not.toContainText('Clear day')
     const main = page.locator('#fh-main')
-    await expect(main).toContainText('Site visit for counter template')
+    await expect(main).toContainText('Site visit (sample)')
     await expect(main).toContainText(/invoice is \d+ days overdue/)
     await expect(main).toContainText(/quiet for \d+ days/)
 
@@ -992,7 +992,7 @@ test.describe('first-impression-m3: samples say they are samples, and come out f
     await page.waitForURL((url) => url.pathname === '/')
 
     const main = page.locator('#fh-main')
-    await expect(main).toContainText('Site visit for counter template')
+    await expect(main).toContainText('Site visit (sample)')
     // Every sample customer and job carries the word, so it shows wherever
     // the record does.
     for (const row of [...tables.fh_clients, ...tables.fh_contacts]) expect(row.name, row.name).toMatch(/\(sample\)$/)
@@ -1010,9 +1010,42 @@ test.describe('first-impression-m3: samples say they are samples, and come out f
     await page.waitForTimeout(600)
     await confirm.click()
     await expect(page.getByRole('button', { name: /Remove sample data|Tap again to remove/ })).toHaveCount(0)
-    await expect(main).not.toContainText('Site visit for counter template')
+    await expect(main).not.toContainText('Site visit (sample)')
     expect(tables.fh_clients.map((c) => c.name)).toEqual(['Rivera Homes'])
     for (const table of ['fh_contacts', 'fh_leads', 'fh_quotes', 'fh_schedule', 'fh_invoices']) expect(tables[table], table).toEqual([])
+  })
+
+  test('the desktop week grid marks every sample visit, whole, at 1280 px', async ({ context, page }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('desktop'), 'The week grid is the desktop Schedule')
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await newAccount(context)
+    await page.clock.setFixedTime(MORNING)
+    await page.goto('/onboarding')
+    await page.getByLabel('Company name', { exact: true }).fill('Oak and Stone Builders')
+    await page.getByRole('button', { name: 'Framing', exact: true }).click()
+    await page.getByRole('button', { name: 'Start with sample data', exact: true }).click()
+    await page.waitForURL((url) => url.pathname === '/')
+    await page.goto('/schedule')
+    const titles = page.locator('.fhsch-event__title')
+    await expect(titles.first()).toBeVisible()
+    // The word itself is inside the tile's two lines, not cut off below.
+    const seen = await titles.evaluateAll((els) => els.map((el) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      let node: Node | null
+      while ((node = walker.nextNode())) {
+        const at = (node.textContent || '').indexOf('(sample)')
+        if (at < 0) continue
+        const range = document.createRange()
+        range.setStart(node, at)
+        range.setEnd(node, at + '(sample)'.length)
+        const word = range.getBoundingClientRect()
+        const box = el.getBoundingClientRect()
+        return { text: el.textContent, shown: (word.top + word.bottom) / 2 <= box.top + el.clientHeight && word.right <= box.right + 1 }
+      }
+      return { text: el.textContent, shown: false }
+    }))
+    expect(seen.length).toBeGreaterThanOrEqual(3)
+    for (const tile of seen) expect(tile.shown, JSON.stringify(tile)).toBe(true)
   })
 
   test('an account with no samples sees no remove row', async ({ context, page }) => {
