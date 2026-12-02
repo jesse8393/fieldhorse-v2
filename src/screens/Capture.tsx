@@ -893,7 +893,9 @@ export default function Capture() {
         )}
       </form>
 
-      {starts.length > 0 && (
+      {/* A waiting photo is the one thing on screen: a row would leave and
+          drop it, or open the receipt camera, whose card the photo hides. */}
+      {starts.length > 0 && !inPhoto && (
         <section className="fh-capture__start" aria-labelledby={`${ids}-start`}>
           <h3 className="fh-capture__start-title" id={`${ids}-start`}>Or start with</h3>
           <ul className="fh-capture__starts" aria-labelledby={`${ids}-start`}>

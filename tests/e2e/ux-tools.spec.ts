@@ -147,6 +147,29 @@ test.describe('Capture keeps its promises (flows-ops-18)', () => {
     expect(kept.rows[0]).toMatchObject({ job_id: 'c-job1', kind: 'photo' })
   })
 
+  // Review of flows-ops-18: with a photo waiting, the Or start with rows
+  // stayed live. Expense parsed a receipt whose card never showed, and the
+  // next Save filed only the photo; a link row left and dropped the photo.
+  test('while a photo waits, the Or start with rows step aside', async ({ context, page }) => {
+    await signIn(context, { tables: { fh_schedule: [visitNow()] } })
+    const kept = await keepPhotos(page)
+    await open(page, '/capture')
+    await expect(startRows(page).getByRole('button', { name: /^Expense/ })).toBeVisible()
+    await takePhoto(page)
+    await expect(page.getByText('Photo taken', { exact: true })).toBeVisible()
+    await expect(startRows(page)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /^Expense/ })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: /^Note/ })).toHaveCount(0)
+    // Start over lets the photo go and brings the rows back.
+    await page.getByRole('button', { name: 'Start over' }).click()
+    await expect(startRows(page).getByRole('button', { name: /^Expense/ })).toBeVisible()
+    await takePhoto(page)
+    await expect(startRows(page)).toHaveCount(0)
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect.poll(() => kept.rows.length).toBe(1)
+    expect(kept.rows[0]).toMatchObject({ job_id: 'c-job1', kind: 'photo' })
+  })
+
   test('opened on a job, Photo opens the camera and files there at once', async ({ context, page }) => {
     await signIn(context)
     const kept = await keepPhotos(page)
