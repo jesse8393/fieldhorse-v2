@@ -21,6 +21,7 @@ const SnowClients = lazy(() => import('../components/desktop/SnowClientsBuild.ts
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
 import { keepFocusOnRetry } from '../lib/retryFocus.ts'
 import { moneyCents } from '../lib/format.ts'
+import { useFitWidth } from '../lib/useFitWidth.ts'
 
 // A customer's money to the cent, never "$12K" (formats-4).
 const money = moneyCents
@@ -240,29 +241,27 @@ export default function Clients() {
 
   return (
     <motion.div className="v3-screen v3-screen--clients" variants={stagger} initial="hidden" animate="show" style={{ paddingBottom: 48, position: 'relative', background: 'var(--v3-bg)' }}>
+      {/* The list comes first (craft-phone-3): the title shares its row with
+          New customer, the two totals are one compact row, and the guide
+          card waits below the list as it does on Jobs and Quotes. */}
       <motion.div className="fh-clients__cockpit" variants={item}>
         <header className="fh-customers-heading">
-          <h1>Customers</h1>
-          <p>{loading ? <LoadingValue label="Loading your accounts" width={72} height={16} /> : `${rows.length} ${rows.length === 1 ? 'account' : 'accounts'} on file`}</p>
-          <Button variant="primary" icon={Plus} onClick={() => { hapticMedium(); openNew() }}>
+          <div className="fh-customers-heading__title">
+            <h1>Customers</h1>
+            <p>{loading ? <LoadingValue label="Loading your accounts" width={72} height={16} /> : `${rows.length} ${rows.length === 1 ? 'account' : 'accounts'} on file`}</p>
+          </div>
+          <Button variant="primary" size="mini" icon={Plus} onClick={() => { hapticMedium(); openNew() }}>
             New customer
           </Button>
         </header>
         <section className="fh-customers-metrics" aria-label="Customer totals">
-          <div>
-            <span>Won contract value</span>
-            <strong>{loading ? <LoadingValue label="Loading won contract value" width={96} height={28} /> : money(totalLifetime)}</strong>
-          </div>
-          <div>
-            <span>Contract balance</span>
-            <strong>{loading ? <LoadingValue label="Loading contract balance" width={96} height={28} /> : money(screenStats.outstanding)}</strong>
-          </div>
+          <CustomerTotal label="Won contract value" loading={loading} value={money(totalLifetime)} />
+          <CustomerTotal label="Contract balance" loading={loading} value={money(screenStats.outstanding)} />
         </section>
       </motion.div>
 
-      <div style={{ margin: '0 24px 20px' }}><WorkspaceHelp topic="customers" /></div>
       {/* Search + filter row, unified gutter, FilterPill primitive */}
-      <motion.div className="fh-clients__filters" variants={item} style={{ padding: '0 24px 12px' }}>
+      <motion.div className="fh-clients__filters" variants={item} style={{ padding: '0 24px 4px' }}>
         <div style={{ position: 'relative' }}>
           <Search size={14} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--v3-text-muted)', pointerEvents: 'none' }} />
           <input
@@ -432,7 +431,21 @@ export default function Clients() {
         )}
       </motion.div>
 
+      <div style={{ margin: '0 24px 20px' }}><WorkspaceHelp topic="customers" /></div>
     </motion.div>
+  )
+}
+
+// One headline total: its label, then the figure whole and on one line. A
+// figure wider than its half of the row is drawn smaller, never broken
+// inside the number (craft-phone-1, states-12).
+function CustomerTotal({ label, value, loading }: { label: string; value: string; loading: boolean }) {
+  const fitRef = useFitWidth<HTMLElement>(loading ? '' : value)
+  return (
+    <div>
+      <span>{label}</span>
+      <strong ref={fitRef}>{loading ? <LoadingValue label={`Loading ${label.toLowerCase()}`} width={96} height={22} /> : value}</strong>
+    </div>
   )
 }
 
@@ -463,8 +476,8 @@ function ClientRow({ client: c, rollup: r, lastActivityRel, isTop, onOpen }: any
         <span className="fh-customer-row__value">{money(r.lifetime)}</span>
         <ChevronRight size={16} aria-hidden="true" />
         <span className="fh-customer-row__context">{subline}</span>
-        {isTop && <span className="fh-customer-row__meta">Highest contract value</span>}
-        <span className="fh-customer-row__meta">{r.activeCount > 0 && r.outstanding > 0
+        {/* One line under the context, so every row is the same height. */}
+        <span className="fh-customer-row__meta">{isTop ? 'Highest contract value · ' : ''}{r.activeCount > 0 && r.outstanding > 0
           ? `${r.activeCount} active work ${r.activeCount === 1 ? 'item' : 'items'}`
           : lastActivityRel ? `Last activity ${lastActivityRel}` : 'Activity date unavailable'}</span>
       </button>

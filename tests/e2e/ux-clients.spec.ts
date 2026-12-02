@@ -1,0 +1,129 @@
+// Customers, the list and the customer page (UI and UX audit, lane clients).
+// A list of customers first, whole numbers and honest labels.
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { signIn } from './helpers/signIn.ts'
+import { USER } from '../../scripts/qa-mock.mjs'
+
+const NOW = Date.now()
+const DAY = 86_400_000
+const iso = (ms: number) => new Date(ms).toISOString()
+const day = (ms: number) => iso(ms).slice(0, 10)
+const isPhone = (testInfo: TestInfo) => testInfo.project.name.startsWith('mobile')
+
+// Eight invented customers. Six jobs add up to $149,600.00 of won work, and
+// $31,805.00 paid on them leaves $117,795.00 of contract balance.
+const CLIENTS = [
+  ['cl-avery', 'Marisol Avery', '918-555-0117'],
+  ['cl-kessler', 'Kessler Farm Supply', '918-555-0163'],
+  ['cl-tuttle', 'Graham and Lena Tuttle', '918-555-0188'],
+  ['cl-oak', 'Oak Hollow Community Church', '918-555-0124'],
+  ['cl-raman', 'Priya Raman', '918-555-0179'],
+  ['cl-hill', 'Hillside Dental Group', '918-555-0136'],
+  ['cl-brennan', 'Colin Brennan', '918-555-0151'],
+  ['cl-north', 'Northgate Self Storage', '918-555-0195']
+].map(([id, name, phone], i) => ({
+  id, user_id: USER.id, name, phone, email: `${id}@example.com`, address: `${100 + i} Willow Bend Dr`, company_name: null,
+  created_at: iso(NOW - 90 * DAY), last_activity_at: iso(NOW - (i + 1) * DAY)
+}))
+const nameOf = (id: string) => CLIENTS.find((c) => c.id === id)!.name
+
+const job = (id: string, clientId: string, stage: string, title: string, amount: number) => ({
+  id, user_id: USER.id, client_id: clientId, name: nameOf(clientId), stage, job_title: title, job_type: 'Concrete', amount,
+  created_at: iso(NOW - 30 * DAY), updated_at: iso(NOW - 2 * DAY)
+})
+const JOBS = [
+  job('c-avery', 'cl-avery', 'job', 'Driveway tear out and repour', 18450),
+  job('c-kessler', 'cl-kessler', 'job', 'Shop slab, 40 by 60', 31800),
+  job('c-tuttle', 'cl-tuttle', 'invoice', 'Stamped patio and front walk', 12900),
+  job('c-oak', 'cl-oak', 'job', 'Parking lot patch and curb repair', 46200),
+  job('c-brennan', 'cl-brennan', 'job', 'Storm damage reroof', 17850),
+  job('c-north', 'cl-north', 'closed', 'Metal roof coating', 22400)
+]
+const PAYMENTS = [
+  { id: 'p-1', user_id: USER.id, contact_id: 'c-tuttle', invoice_id: 'inv-tuttle-1', amount: 3870, method: 'check', paid_on: day(NOW - 31 * DAY), created_at: iso(NOW - 31 * DAY) },
+  { id: 'p-2', user_id: USER.id, contact_id: 'c-avery', invoice_id: null, amount: 5535, method: 'card', paid_on: day(NOW - 18 * DAY), created_at: iso(NOW - 18 * DAY) },
+  { id: 'p-3', user_id: USER.id, contact_id: 'c-north', invoice_id: null, amount: 22400, method: 'transfer', paid_on: day(NOW - DAY), created_at: iso(NOW - DAY) }
+]
+const INVOICES = [
+  { id: 'inv-tuttle-1', user_id: USER.id, client_id: 'cl-tuttle', contact_id: 'c-tuttle', title: 'Deposit', amount: 3870, status: 'paid', sequence_number: 1041, issued_at: iso(NOW - 34 * DAY), due_at: day(NOW - 27 * DAY), created_at: iso(NOW - 34 * DAY), updated_at: iso(NOW - 31 * DAY) },
+  { id: 'inv-tuttle-2', user_id: USER.id, client_id: 'cl-tuttle', contact_id: 'c-tuttle', title: 'Final balance', amount: 9030, status: 'sent', sequence_number: 1052, issued_at: iso(NOW - 5 * DAY), due_at: day(NOW + 9 * DAY), created_at: iso(NOW - 5 * DAY), updated_at: iso(NOW - 5 * DAY) }
+]
+const BOOK = {
+  fh_clients: CLIENTS,
+  fh_contacts: JOBS,
+  fh_leads: [],
+  fh_quotes: [],
+  fh_invoices: INVOICES,
+  fh_payments: PAYMENTS,
+  fh_change_orders: [],
+  fh_notes: [],
+  fh_job_files: [],
+  fh_schedule: []
+}
+
+// One very large book: a single job of $9,876,543.21, nothing paid.
+const BIG_BOOK = { ...BOOK, fh_contacts: [job('c-big', 'cl-avery', 'job', 'Distribution center slab', 9_876_543.21)], fh_payments: [], fh_invoices: [] }
+
+async function openList(page: Page) {
+  await page.goto('/clients', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await expect(page.getByRole('list').getByRole('button', { name: /^Marisol Avery/ })).toBeVisible({ timeout: 30_000 })
+}
+
+/** How many line boxes the text inside an element takes. */
+function lineCount(page: Page, selector: string) {
+  return page.locator(selector).evaluateAll((nodes) => nodes.map((node) => {
+    const range = document.createRange()
+    range.selectNodeContents(node)
+    const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)))
+    return { text: (node.textContent || '').trim(), lines: tops.size, overflow: node.scrollWidth - node.clientWidth }
+  }))
+}
+
+test.describe('craft-phone-1, states-12: Customers totals never break inside the number', () => {
+  for (const [label, tables, won, balance] of [
+    ['an ordinary book', BOOK, '$149,600.00', '$117,795.00'],
+    ['a very large book', BIG_BOOK, '$9,876,543.21', '$9,876,543.21']
+  ] as const) {
+    test(`each total is one line at 320, 375 and 390 px wide, ${label}`, async ({ context, page }, testInfo) => {
+      test.skip(!isPhone(testInfo), 'The phone Customers list')
+      await signIn(context, { tables })
+      for (const [width, height] of [[390, 844], [375, 667], [320, 568]]) {
+        await page.setViewportSize({ width, height })
+        await openList(page)
+        const totals = page.getByRole('region', { name: 'Customer totals' })
+        await expect(totals.getByText(won, { exact: true }).first()).toBeVisible()
+        await expect(totals.getByText(balance, { exact: true }).last()).toBeVisible()
+        await page.evaluate(() => document.fonts.ready)
+        const figures = await lineCount(page, '[aria-label="Customer totals"] strong')
+        expect(figures.map((f) => f.text)).toEqual([won, balance])
+        for (const f of figures) {
+          expect(f.lines, `${f.text} at ${width} px is on one line`).toBe(1)
+          expect(f.overflow, `${f.text} at ${width} px fits its box`).toBeLessThanOrEqual(1)
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      }
+    })
+  }
+})
+
+test('craft-phone-3: a small phone shows three customers on the first screen', async ({ context, page }, testInfo) => {
+  test.skip(!isPhone(testInfo), 'The phone Customers list')
+  await signIn(context, { tables: BOOK })
+  await page.setViewportSize({ width: 375, height: 667 })
+  await openList(page)
+  await page.evaluate(() => document.fonts.ready)
+  const shape = await page.evaluate(() => {
+    const dockTop = document.querySelector('.fhs-dock')!.getBoundingClientRect().top
+    const rows = [...document.querySelectorAll('.fh-customer-list [role="listitem"]')].map((r) => r.getBoundingClientRect())
+    const search = document.querySelector('input[aria-label="Search customers"]')!.getBoundingClientRect()
+    const filters = [...document.querySelectorAll('[aria-label="Customer filters"] button')].map((b) => Math.round(b.getBoundingClientRect().top))
+    return { dockTop, rowsOnFirstScreen: rows.filter((r) => r.bottom <= dockTop).length, searchBottom: search.bottom, filterRows: new Set(filters).size }
+  })
+  expect(shape.rowsOnFirstScreen, 'customers that end above the dock').toBeGreaterThanOrEqual(3)
+  expect(shape.searchBottom, 'search stays on the first screen').toBeLessThan(shape.dockTop)
+  expect(shape.filterRows, 'the filters are one row').toBe(1)
+  // The guide card sits after the list, as on Jobs, Quotes and Today.
+  const help = page.locator('summary', { hasText: 'Keep customer details together' })
+  const lastRow = page.locator('.fh-customer-list [role="listitem"]').last()
+  expect((await help.boundingBox())!.y).toBeGreaterThan((await lastRow.boundingBox())!.y)
+})
