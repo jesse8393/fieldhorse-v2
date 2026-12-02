@@ -241,7 +241,7 @@ describe('buildTodayView', () => {
     const under = buildTodayView({ ...input, now: dec(17, 45) })
     expect(under.evening).toBe(false)
     expect(under.nextStop?.jobId).toBe('job-3')
-    expect(under.title[0]).toBe('Two of three stops done.')
+    expect(under.title).toEqual(['Two of three stops done.', 'On site since 5:30 pm.'])
 
     // Once the last visit is over, the evening wrap up.
     const after = buildTodayView({ ...input, now: dec(18, 20) })

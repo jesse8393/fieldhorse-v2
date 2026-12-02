@@ -6,8 +6,9 @@
 //
 // Given the clock, the day line follows it (flows-ops-7): before the first
 // stop as above; then "One of three stops done." / "Next at 12:30 pm.", or
-// "Started at 3:30 pm." while a stop is on; and once every stop is
-// over, the night wrap up, without waiting for sunset.
+// "On site since 3:30 pm." ("Pouring since" for a pour) while a stop is
+// on; and once every stop is over, the night wrap up, without waiting for
+// sunset.
 //
 // Times are local, on a 12 hour clock, with am or pm the way every other
 // screen writes a time (formats-12). Counts are words up to ten and
@@ -80,7 +81,7 @@ export function dayHeadline(stops: HeadlineStop[], now?: Date, { openAnswers = 0
   if (!current) return { title: [count, `${counted(stops.length - done, 'stop', 'stops')} left.`] }
   const pour = isPour(current.title)
   if (current.at > nowMs) return { title: [count, pour ? `Next pour at ${time(current.at)}.` : `Next at ${time(current.at)}.`] }
-  return { title: [count, pour ? `Pour started at ${time(current.at)}.` : `Started at ${time(current.at)}.`] }
+  return { title: [count, pour ? `Pouring since ${time(current.at)}.` : `On site since ${time(current.at)}.`] }
 }
 
 export function nightHeadline({ stopsToday, openAnswers }: { stopsToday: number; openAnswers: number }): Headline {

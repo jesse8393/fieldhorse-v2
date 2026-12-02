@@ -64,6 +64,9 @@
 
 .fht-hero__line {
   display: block;
+  /* A sentence that wraps keeps its words together: "On site since" over
+     "3:30 pm.", never a lone "pm." on a small phone. */
+  text-wrap: balance;
 }
 
 .fht-hero--loading {

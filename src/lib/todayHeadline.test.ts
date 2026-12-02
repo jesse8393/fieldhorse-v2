@@ -91,8 +91,8 @@ describe('dayHeadline through the day', () => {
     expect(dayHeadline(day, now(6, 30), { openAnswers: 2 }).title).toEqual(['Three stops.', 'First pour at 7:00 am.'])
   })
 
-  it('while the first stop is on, says when it started instead of naming it as ahead', () => {
-    expect(dayHeadline(day, now(8), { openAnswers: 2 }).title).toEqual(['Three stops.', 'Pour started at 7:00 am.'])
+  it('while the first stop is on, says what is on and since when, instead of naming it as ahead', () => {
+    expect(dayHeadline(day, now(8), { openAnswers: 2 }).title).toEqual(['Three stops.', 'Pouring since 7:00 am.'])
   })
 
   it('between stops, counts what is done and names the next', () => {
@@ -101,7 +101,7 @@ describe('dayHeadline through the day', () => {
   })
 
   it('at 5 pm with the last stop under way, never says first pour at 7:00 am', () => {
-    expect(dayHeadline(day, now(17), { openAnswers: 2 }).title).toEqual(['Two of three stops done.', 'Started at 4:30 pm.'])
+    expect(dayHeadline(day, now(17), { openAnswers: 2 }).title).toEqual(['Two of three stops done.', 'On site since 4:30 pm.'])
   })
 
   it('once every stop is over, wraps up the day before sunset', () => {

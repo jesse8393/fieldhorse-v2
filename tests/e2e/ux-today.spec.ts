@@ -149,9 +149,38 @@ test('the headline follows the clock: in the afternoon it never names the 7:00 a
     tables: { fh_clients: [DANA], fh_contacts: [JOB], fh_schedule: THREE_VISITS }
   })
   const headline = page.getByRole('heading', { level: 1 })
-  await expect(headline).toHaveText('Two of three stops done. Started at 3:30 pm.')
+  await expect(headline).toHaveText('Two of three stops done. On site since 3:30 pm.')
   await expect(headline).not.toContainText('7:00 am')
   await expect(page.getByRole('region', { name: 'Your day' }).getByText('Done', { exact: true })).toHaveCount(2)
+})
+
+// The headline wraps whole: at the smallest phone no line is one word, so
+// "3:30 pm." never breaks into "3:30" and a lone "pm.".
+test('on a small phone the headline never leaves one word on a line', async ({ context, page, isMobile }) => {
+  test.skip(!isMobile, 'Phone layout')
+  await openToday(context, page, {
+    at: new Date('2026-12-01T22:00:00Z'), // 4:00 pm Central, the third visit under way
+    viewport: { width: 320, height: 640 },
+    tables: { fh_clients: [DANA], fh_contacts: [JOB], fh_schedule: THREE_VISITS }
+  })
+  const headline = page.getByRole('heading', { level: 1 })
+  await expect(headline).toHaveText('Two of three stops done. On site since 3:30 pm.')
+  const lines = await headline.evaluate((h1) => {
+    const byTop = new Map<number, string[]>()
+    const walker = document.createTreeWalker(h1, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const text = node.textContent ?? ''
+      for (const match of text.matchAll(/\S+/g)) {
+        const range = document.createRange()
+        range.setStart(node, match.index)
+        range.setEnd(node, match.index + match[0].length)
+        const top = Math.round(range.getBoundingClientRect().top)
+        byTop.set(top, [...(byTop.get(top) ?? []), match[0]])
+      }
+    }
+    return [...byTop.entries()].sort((a, b) => a[0] - b[0]).map(([, words]) => words.join(' '))
+  })
+  for (const line of lines) expect(line.split(' ').length, `headline lines: ${lines.join(' | ')}`).toBeGreaterThan(1)
 })
 
 // flows-ops-7 after a winter sunset: at 4:45 pm in December the sun is down
