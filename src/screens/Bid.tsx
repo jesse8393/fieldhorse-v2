@@ -26,7 +26,7 @@ import { useProfile } from '../contexts/ProfileContext.tsx'
 import { useActiveCompany } from '../lib/queries.ts'
 import { onlyActiveCompany } from '../lib/activeCompany.ts'
 import { updateProfilePreferences } from '../lib/profilePreferences.ts'
-import { changeTemplatePreferences, templatePreferences, type TemplatePreferences } from './estimates/estimateLibrary.ts'
+import { changeTemplatePreferences, templatePreferences, updatedLabel, type TemplatePreferences } from './estimates/estimateLibrary.ts'
 import QuoteLibrary from './estimates/QuoteLibrary.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
 import { plainError } from '../lib/serviceErrors.ts'
@@ -552,7 +552,7 @@ export default function Bid() {
                       {t.job_type ? ` · ${capitalize(t.job_type)}` : ''}
                     </span>
                     <span style={{ fontSize: 12, color: 'var(--v3-text-muted)' }}>
-                      {templatePreferences(profile?.preferences, t.id).category === 'imported' ? 'Imported reference' : 'Reusable template'} · Updated {new Date(t.updated_at).toLocaleDateString()}
+                      {templatePreferences(profile?.preferences, t.id).category === 'imported' ? 'Imported reference' : 'Reusable template'} · Updated {updatedLabel(t.updated_at)}
                       {Array.isArray(t.line_items) && t.line_items.length > 0
                         ? ` · Units: ${Array.from(new Set((t.line_items as any[]).map(line => line?.unit).filter(Boolean))).join(', ') || 'per item'}` : ''}
                     </span>

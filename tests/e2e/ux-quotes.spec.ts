@@ -1323,6 +1323,14 @@ test.describe('nav-copy-m6: the quote library writes dates the way the rest of t
     await expect(rows.getByText(/Updated Nov 30$/)).toBeVisible({ timeout: 30_000 })
     expect(await page.locator('main').innerText()).not.toMatch(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/)
   })
+
+  test('Templates reads Updated Nov 30 too', async ({ context, page }) => {
+    await world(context, { fh_quotes: [], fh_clients: [client()], fh_quote_items: [], fh_estimate_templates: [TEMPLATE] })
+    await page.goto('/bid?view=templates', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const main = page.locator('main')
+    await expect(main.getByText(/Updated Nov 30\b/)).toBeVisible({ timeout: 30_000 })
+    expect(await main.innerText()).not.toMatch(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/)
+  })
 })
 
 test.describe('flows-sales-1: Push to quote on Estimates starts with the company defaults', () => {
