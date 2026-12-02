@@ -24,7 +24,7 @@ async function stubAuth(context: BrowserContext, signup: SignupAnswer = 'session
     const json = (status: number, body: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
     if (url.pathname.endsWith('/signup')) {
       return signup === 'session'
-        ? json(200, session)
+        ? json(200, sessionFor(emailIn(request.postData() || '')))
         : json(200, { id: USER.id, email: 'new@example.com', aud: 'authenticated', role: 'authenticated', confirmation_sent_at: new Date().toISOString(), identities: [{ id: 'i1' }] })
     }
     if (url.pathname.endsWith('/token') && url.searchParams.get('grant_type') === 'password') {
@@ -37,6 +37,15 @@ async function stubAuth(context: BrowserContext, signup: SignupAnswer = 'session
   })
   await context.route('**/welcome.jpg', (route) => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not found' }))
   return calls
+}
+
+// The session a sign up or sign in brings, for the address it was made with.
+function sessionFor(email: string) {
+  return { ...session, user: { ...USER, email, email_confirmed_at: new Date().toISOString() } }
+}
+
+function emailIn(body: string) {
+  try { return String(JSON.parse(body).email || USER.email) } catch { return USER.email }
 }
 
 const posts = (calls: AuthCall[], ending: string) => calls.filter((call) => call.method === 'POST' && call.path.endsWith(ending))
@@ -293,7 +302,7 @@ test.describe('first-impression-8: an invited teammate joins in one pass', () =>
   test('someone with an account signs in on the same screen and joins', async ({ context, page }) => {
     const calls = await stubAuth(context, 'session')
     // This time the password is right.
-    await context.route('**/auth/v1/token**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(session) }))
+    await context.route('**/auth/v1/token**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sessionFor(emailIn(route.request().postData() || ''))) }))
     const accepts = await stubInvite(context, { ...INVITE, role: 'foreman' })
     await page.goto('/invite/tok123')
     await expect(page.getByRole('heading', { level: 1, name: 'Join Oak and Stone Builders as a foreman' })).toBeVisible()
@@ -337,6 +346,18 @@ test.describe('first-impression-8: an invited teammate joins in one pass', () =>
     await page.getByRole('button', { name: 'Accept invite' }).click()
     await expect(page).not.toHaveURL(/\/invite\//, { timeout: 15_000 })
     expect(accepts).toHaveLength(1)
+  })
+
+  test('signed in as someone else, it says so before trying, and Switch account shows the invite sign in', async ({ context, page }) => {
+    await signIn(context)
+    const accepts = await stubInvite(context)
+    await page.goto('/invite/tok123?join=1')
+    await expect(page.getByRole('heading', { level: 1, name: 'Wrong account' })).toBeVisible()
+    await page.getByRole('button', { name: 'Switch account' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Join Oak and Stone Builders as crew' })).toBeVisible()
+    await expect(page.getByLabel('Email')).toHaveValue('riley@example.com')
+    await expect(page.getByRole('button', { name: 'Sign in and join' })).toBeVisible()
+    expect(accepts).toEqual([])
   })
 
   test('the owner is told what the link does', async ({ context, page }) => {

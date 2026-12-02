@@ -81,7 +81,7 @@ export default function TeamInvite() {
   if (acceptUrl) {
     return (
       <CreateShell title="Invite created" saveLabel="Done" backTo="/team" onSave={goBack}>
-        <p className="fhnew-lede">Share this link with {email.trim().toLowerCase()}. It signs them in as {role}.</p>
+        <p className="fhnew-lede">Share this link with {email.trim().toLowerCase()}. They open it to make their account and join as {role}.</p>
         <Field label="Invite link" value={acceptUrl} readOnly onChange={() => {}} onFocus={(e) => e.currentTarget.select()} />
         <div className="fhnew-rows">
           <Button variant="secondary" size="lg" onClick={() => copy(acceptUrl)}>Copy link</Button>
@@ -92,7 +92,7 @@ export default function TeamInvite() {
 
   return (
     <CreateShell title="Invite teammate" saveLabel="Create invite" saving={sending} error={error} backTo="/team" onSave={create}>
-      <p className="fhnew-lede">Add someone to the field. They get a link that signs them in with the role you pick.</p>
+      <p className="fhnew-lede">Add someone to the field. They get a link to make their account and join with the role you pick.</p>
       <Field
         label="Email"
         type="email"
