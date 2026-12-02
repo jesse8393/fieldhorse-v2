@@ -14,9 +14,11 @@ All assets are self hosted under `public/media`. No Higgsfield account or runtim
 
 | Asset | Purpose | Format |
 | --- | --- | --- |
-| `fieldhorse-craft.webp`, `fieldhorse-craft-small.webp` | Responsive still for the welcome film | WebP, 1344 and 800 pixels wide |
-| `fieldhorse-welcome.mp4` | Eight second fieldwork introduction | H.264, 1280 pixels wide, silent, fast start |
+| `fieldhorse-craft.webp` | The still from the former welcome film; the specs use it as a site photo | WebP, 1344 pixels wide |
+| `app-today-phone.webp`, `app-today-answers-phone.webp` | Today on a phone, from the App Store screenshots: the welcome page's hero, and its second picture on a phone | WebP, 600 pixels wide |
 | `fieldhorse-today.webp` | Actual desktop Today screen with sample records | WebP, 1280 by 960 |
+
+The welcome film and its small still were removed in December 2026 (first-impression-11): the welcome page shows the app itself instead.
 | `guide-job.mp4` | Create a job, choose a customer, enter title and scope, save | H.264, 720 by 1280, about 17 seconds |
 | `guide-day.mp4` | Check Today, create a visit, link a job, review Schedule | H.264, 720 by 1280, about 16 seconds |
 | `guide-update.mp4` | Open a job, review Photos, Contract balance and Invoices | H.264, 720 by 1280, about 17 seconds |

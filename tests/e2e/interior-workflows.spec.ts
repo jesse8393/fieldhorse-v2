@@ -59,19 +59,20 @@ test('workspace checklist reads saved records and opens the matching work', asyn
   await expect(page.getByRole('heading', { name: 'New job', exact: true })).toBeVisible()
 })
 
-test('setup steps reflect entered details and support keyboard navigation', async ({ context, page }) => {
+// The setup steps card is gone (first-impression-12): the page is two
+// fields, so it shows what is picked on the chips themselves, and the
+// keyboard picks a trade with Tab and Space.
+test('setup shows what is entered and picks trades from the keyboard', async ({ context, page }) => {
   await signIn(context, { tables: { profiles: [{ user_id: 'qa-user-1', company_name: '', onboarded_at: null, services: [] }] } })
   await page.goto('/onboarding')
-  const steps = page.getByRole('navigation', { name: 'Workspace setup sections' })
-  await expect(steps.getByRole('link', { name: 'Company Required' })).toBeVisible()
   await page.getByLabel('Company name', { exact: true }).fill('Oak & Stone')
-  await expect(steps.getByRole('link', { name: 'Company Added' })).toBeVisible()
-  await steps.getByRole('link', { name: 'Services Required' }).focus()
+  const framing = page.getByRole('group', { name: 'What you do' }).getByRole('button', { name: 'Framing', exact: true })
+  await expect(framing).toHaveAttribute('aria-pressed', 'false')
+  await framing.focus()
+  await page.keyboard.press('Space')
+  await expect(framing).toHaveAttribute('aria-pressed', 'true')
   await page.keyboard.press('Enter')
-  await expect(page.locator('#setup-services')).toBeFocused()
-  await page.getByRole('button', { name: 'Framing', exact: true }).click()
-  await expect(steps.getByRole('link', { name: 'Services Added' })).toBeVisible()
-  await expect(steps.getByRole('link', { name: 'Location Optional' })).toBeVisible()
+  await expect(framing).toHaveAttribute('aria-pressed', 'false')
   await expect(page.getByLabel('Company name', { exact: true })).toHaveValue('Oak & Stone')
 })
 
@@ -88,7 +89,7 @@ test('making the workspace on a weak signal says so in plain words', async ({ co
     : route.fulfill({ status: FAIL.check('organizations', 'organizations_name_check').status, contentType: 'application/json', body: FAIL.check('organizations', 'organizations_name_check').body }))
   await page.goto('/onboarding')
   await page.getByLabel('Company name', { exact: true }).fill('Fresh Concrete Co')
-  await page.getByRole('group', { name: 'Trade services' }).getByRole('button').first().click()
+  await page.getByRole('group', { name: 'What you do' }).getByRole('button').first().click()
   await page.getByRole('button', { name: 'Start with sample data' }).click()
   // No control is named Start, so the sentence names none (raw-errors-12).
   await expectPlain(page.getByRole('alert'), 'Your workspace was not made yet. Try again.')
@@ -119,11 +120,12 @@ test('onboarding shows the loading stage while its reads are slow', async ({ con
 
 // The only way to start without sample data was 12 px underlined text in
 // a 26 px tall target. It is a real secondary button now: at least 44 px
-// tall with 16 px text, and still not the primary.
-test('onboarding Skip and start empty is a full size secondary button', async ({ context, page }) => {
+// tall with 16 px text, and still not the primary. It says what it does,
+// Start with my own data, instead of Skip (nav-copy-m2).
+test('onboarding Start with my own data is a full size secondary button', async ({ context, page }) => {
   await signIn(context, { tables: { profiles: [{ user_id: 'qa-user-1', company_name: '', onboarded_at: null, services: [] }] } })
   await page.goto('/onboarding')
-  const skip = page.getByRole('button', { name: 'Skip and start empty', exact: true })
+  const skip = page.getByRole('button', { name: 'Start with my own data', exact: true })
   await expect(skip).toBeVisible()
   const box = await skip.boundingBox()
   expect(box?.height ?? 0).toBeGreaterThanOrEqual(44)

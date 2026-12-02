@@ -34,7 +34,7 @@ import { plainError } from '../lib/serviceErrors.ts'
 
 const SettingsSectionContext = createContext<SettingsSection>('business')
 
-const SERVICES = ['Concrete', 'Framing', 'Roofing', 'Electrical', 'Plumbing', 'HVAC', 'Drywall', 'Paint', 'Tile', 'Landscaping', 'Excavation', 'Insulation']
+const SERVICES = ['General contracting', 'Remodeling', 'Handyman', 'Concrete', 'Framing', 'Roofing', 'Electrical', 'Plumbing', 'HVAC', 'Drywall', 'Paint', 'Tile', 'Landscaping', 'Excavation', 'Insulation', 'Other']
 
 function canonicalServices(services: unknown): string[] {
   const canonical = new Set(SERVICES)
@@ -1367,7 +1367,7 @@ function BrandColorEditor({ value, onChange, companyName }: any) {
           fontFamily: 'var(--font-body)', fontSize: 14,
           color: 'var(--ink-faint, var(--ink-muted))'
         }}>
-          Using the FieldHorse default. Pick a preset, paste a hex (e.g. <code>#5C5C5C</code>), or tap the swatch to choose your own.
+          Using the Fieldhorse default. Pick a preset, paste a hex (e.g. <code>#5C5C5C</code>), or tap the swatch to choose your own.
         </span>
       )}
     </div>

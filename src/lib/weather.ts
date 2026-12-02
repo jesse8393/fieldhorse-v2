@@ -84,6 +84,11 @@ type WeatherSnapshot = {
   relative_humidity_2m?: number | null
 }
 
+// The general building rules: with no trade picked, and for the general
+// choices onboarding offers (stored as their labels, read lower case).
+const GC: TradeRule = { stop: { tempMin: 15, tempMax: 105, rain: 0.5, wind: 35 },
+                        warn: { wind: 25 } }
+
 export const TRADE_RULES: Record<string, TradeRule> = {
   concrete:   { stop: { tempMin: 40, tempMax: 95, rain: 0.05, wind: 30 },
                 warn: { tempMin: 50, tempMax: 85, rain: 0.01, humidity: 85 } },
@@ -93,8 +98,11 @@ export const TRADE_RULES: Record<string, TradeRule> = {
                 warn: { tempMin: 50, tempMax: 85, humidity: 70 } },
   framing:    { stop: { tempMin: 15, tempMax: 105, rain: 0.25, wind: 35 },
                 warn: { wind: 25 } },
-  gc:         { stop: { tempMin: 15, tempMax: 105, rain: 0.5, wind: 35 },
-                warn: { wind: 25 } },
+  gc:         GC,
+  'general contracting': GC,
+  remodeling: GC,
+  handyman:   GC,
+  other:      GC,
   electrical: { stop: { rain: 0.1, wind: 35 },
                 warn: { rain: 0.02 } },
   plumbing:   { stop: { tempMin: 20, rain: 0.5, wind: 40 },

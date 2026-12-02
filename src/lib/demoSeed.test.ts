@@ -1,7 +1,9 @@
 import fs from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseDatabaseTypes } from '../../scripts/lib/schemaRefs.mjs'
-import { removeDemoData, seedDemoData } from './demoSeed.ts'
+import { removeDemoData, sampleName, seedDemoData } from './demoSeed.ts'
+import { buildHomeDashboardBundle } from './homeDashboard.ts'
+import { buildTodayView } from './todayView.ts'
 
 // What Start with sample data writes, held against the screens that read
 // it: leads on fh_leads, quotes on fh_quotes with their lines, jobs on
@@ -13,7 +15,7 @@ type Row = Record<string, any>
 
 // A small in memory database with the query shapes the seed and the
 // removal use: insert then select, select with eq, is and in filters,
-// maybeSingle, and delete with a count. failDelete makes a table's
+// maybeSingle, a select's count, and delete with a count. failDelete makes a table's
 // delete fail with that message.
 function fakeDb(initial: Record<string, Row[]> = {}, failDelete: Record<string, string> = {}) {
   const tables: Record<string, Row[]> = {}
@@ -48,7 +50,7 @@ function fakeDb(initial: Record<string, Row[]> = {}, failDelete: Record<string, 
           tables[table] = rows.filter((r) => !hit.includes(r))
           return { data: null, error: null, count: hit.length }
         }
-        return { data: single ? (hit[0] ?? null) : hit, error: null }
+        return { data: single ? (hit[0] ?? null) : hit, error: null, count: hit.length }
       }).then(resolve, reject)
     }
     return b
@@ -66,8 +68,8 @@ describe('seedDemoData', () => {
     const db = owner()
     await seedDemoData(db.client, USER, ORG)
     const clients = db.tables.fh_clients
-    const patel = clients.find((c) => c.name === 'Jane Patel')
-    const henderson = clients.find((c) => c.name === 'Henderson Family')
+    const patel = clients.find((c) => c.name === sampleName('Jane Patel'))
+    const henderson = clients.find((c) => c.name === sampleName('Henderson Family'))
 
     const lead = (db.tables.fh_leads ?? []).find((l) => l.title === 'Front yard redesign')
     expect(lead).toMatchObject({ client_id: patel?.id, status: 'open', user_id: USER, org_id: ORG })
@@ -105,6 +107,36 @@ describe('seedDemoData', () => {
     for (const r of db.tables.fh_expenses) expect(jobs.has(r.contact_id)).toBe(true)
   })
 
+  // first-impression-m3: the word travels with the record to every screen.
+  it('names every sample customer and job as a sample', async () => {
+    const db = owner()
+    await seedDemoData(db.client, USER, ORG)
+    for (const row of [...db.tables.fh_clients, ...db.tables.fh_contacts]) {
+      expect(row.name).toMatch(/ \(sample\)$/)
+      expect(row.source).toBe('demo')
+    }
+  })
+
+  // The desktop Schedule week grid shows a visit by its title alone.
+  it('names every sample visit as a sample', async () => {
+    const db = owner()
+    await seedDemoData(db.client, USER, ORG)
+    expect(db.tables.fh_schedule.length).toBeGreaterThan(0)
+    for (const row of db.tables.fh_schedule) expect(row.title).toMatch(/ \(sample\)$/)
+  })
+
+  // A second try after the samples went in (the profile save failed, and
+  // the person reopened the app and tapped Start with sample data again)
+  // must not add a second set: the page's own memory of the first is gone.
+  it('adds nothing when this person already has the samples', async () => {
+    const db = owner()
+    await seedDemoData(db.client, USER, ORG)
+    const sizes = () => Object.fromEntries(Object.entries(db.tables).map(([t, rows]) => [t, rows.length]))
+    const before = sizes()
+    await seedDemoData(db.client, USER, ORG)
+    expect(sizes()).toEqual(before)
+  })
+
   it('writes only columns the database has', async () => {
     const db = owner()
     await seedDemoData(db.client, USER, ORG)
@@ -113,6 +145,80 @@ describe('seedDemoData', () => {
       if (table === 'org_members') continue
       const columns = new Set(schema.tables[table]?.columns ?? [])
       for (const row of rows) for (const key of Object.keys(row)) expect(columns.has(key), `${table}.${key}`).toBe(true)
+    }
+  })
+})
+
+// Today, built the way the dashboard builds it, from what the seed wrote:
+// the day's visits with their job, the quotes and leads with their
+// customer, and the invoices still open.
+function todayFrom(tables: Record<string, Row[]>, now: Date) {
+  const jobs = new Map((tables.fh_contacts ?? []).map((c) => [c.id, c]))
+  const customers = new Map((tables.fh_clients ?? []).map((c) => [c.id, c]))
+  const dayStart = new Date(now)
+  dayStart.setHours(0, 0, 0, 0)
+  const dayAfter = (days: number) => {
+    const d = new Date(dayStart)
+    d.setDate(d.getDate() + days)
+    return d.getTime()
+  }
+  const visits = (from: number, to: number) => (tables.fh_schedule ?? [])
+    .filter((s) => Date.parse(s.start_at) >= from && Date.parse(s.start_at) < to)
+    .sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at))
+    .map((s) => ({ end_at: null, ...s, fh_contacts: s.contact_id ? jobs.get(s.contact_id) ?? null : null }))
+  const withCustomer = (rows: Row[] = []) => rows.map((r) => ({ ...r, fh_clients: customers.get(r.client_id) ?? null }))
+  const bundle = buildHomeDashboardBundle({
+    now,
+    contacts: (tables.fh_contacts ?? []) as any,
+    overdueSchedules: [],
+    laterVisitContactIds: [],
+    payments: [],
+    todaySchedules: visits(dayStart.getTime(), dayAfter(1)) as any,
+    tomorrowSchedules: visits(dayAfter(1), dayAfter(2)) as any,
+    photoUrlByJob: {},
+    leads: withCustomer(tables.fh_leads) as any,
+    quotes: withCustomer(tables.fh_quotes) as any,
+    sentChangeOrders: [],
+    openInvoices: withCustomer((tables.fh_invoices ?? []).filter((i) => ['sent', 'viewed', 'overdue'].includes(i.status))) as any,
+    settledInvoices: [],
+    approvedChangeOrders: []
+  })
+  return buildTodayView({ bundle, now })
+}
+
+describe('first-impression-1: Today right after Start with sample data', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  // A morning, an afternoon, and an evening sign up.
+  for (const hour of [8, 15, 21]) {
+    it(`shows a visit today, a quote waiting and an invoice past due at ${hour}:00`, async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      const now = new Date(2026, 11, 1, hour, 10)
+      vi.setSystemTime(now)
+      const db = owner()
+      await seedDemoData(db.client, USER, ORG)
+      const view = todayFrom(db.tables, now)
+
+      expect(view.day.length, 'visits today').toBeGreaterThan(0)
+      expect(view.title.join(' ')).not.toMatch(/Clear day/)
+      // Before the evening view there is still a visit ahead of the person.
+      if (!view.evening) expect(view.nextStop, 'a visit still ahead today').not.toBeNull()
+      const kinds = view.seeAll.map((a) => a.id)
+      expect(kinds.some((id) => id.startsWith('followup-')), 'a quote waiting on the customer').toBe(true)
+      expect(view.seeAll.some((a) => a.kind === 'inv-overdue'), 'an invoice past due').toBe(true)
+    })
+  }
+
+  it('bills the past due invoice within its sample job', async () => {
+    const db = owner()
+    await seedDemoData(db.client, USER, ORG)
+    const invoices = db.tables.fh_invoices ?? []
+    expect(invoices.length).toBeGreaterThan(0)
+    for (const invoice of invoices) {
+      const job = db.tables.fh_contacts.find((c) => c.id === invoice.contact_id)
+      expect(job?.source).toBe('demo')
+      expect(invoice.amount).toBeGreaterThan(0)
+      expect(invoice.amount).toBeLessThanOrEqual(job?.amount)
     }
   })
 })

@@ -124,7 +124,7 @@ function EngineOff() {
         title="Inbox turns on with messaging"
         action={
           <p className="fhi-off__note">
-            The FieldHorse team turns messaging on for your company. Email <a href="mailto:support@fieldhorse.com">support@fieldhorse.com</a> to ask. Recorded communications remain available under Communication history.
+            The Fieldhorse team turns messaging on for your company. Email <a href="mailto:support@fieldhorse.com">support@fieldhorse.com</a> to ask. Recorded communications remain available under Communication history.
           </p>
         }
       />

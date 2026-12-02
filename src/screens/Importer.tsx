@@ -22,11 +22,25 @@ import { leadKeys, markRepeats } from '../lib/importDedupe.ts'
 import { fetchAllRows } from '../lib/queries.ts'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import {
-  TARGET_FIELDS, PRESETS, buildHeaderMap, mapRows, markFileRepeats, looksLikeCsv, hasNameSource,
+  TARGET_FIELDS, PRESETS, aiMapInstructions, buildHeaderMap, mapRows, markFileRepeats, looksLikeCsv, hasNameSource,
   type HeaderMap, type ImportField, type ImportRecord
 } from '../lib/importMapping.ts'
 import { runImport } from '../lib/importRun.ts'
 import { plainError } from '../lib/serviceErrors.ts'
+
+// "Added 3 customers and 1 lead. 1 was already in your customers."
+function importSummary(landed: number, made: number, leads: number): string {
+  const added = `Added ${made} ${countNoun(made, 'customer')}${leads > 0 ? ` and ${leads} ${countNoun(leads, 'lead')}` : ''}.`
+  const known = landed - made
+  return known > 0 ? `${added} ${known} ${known === 1 ? 'was' : 'were'} already in your customers.` : added
+}
+
+// The second line of a preview row: only the parts the row has, so a row
+// with no job title never starts with a stray dot.
+function previewLine(m: ImportRecord, note: string | null): string {
+  const lead = m.lead ? (m.job_title ? `Lead: ${m.job_title}` : 'Lead') : 'Customer'
+  return [lead, m.company, m.phone || m.email || 'No phone or email', note].filter(Boolean).join(' · ')
+}
 
 export default function Importer() {
   const isDesktop = useIsDesktop()
@@ -202,7 +216,7 @@ export default function Importer() {
     hapticMedium()
     try {
       const sample = rows.slice(0, 3)
-      const system = `You map spreadsheet columns to a fixed set of CRM fields for a contractor's job/lead import. The target fields are: ${TARGET_FIELDS.map((f) => f.key).join(', ')}. Given the CSV headers and a few sample rows, return ONLY a JSON object whose keys are the target field names and whose values are the EXACT matching CSV header string (or null if no column fits). Map "name" to a column holding the customer's full name. When names are split, map "first_name" and "last_name" instead and leave "name" null. Map "company" to the company or business name column. Map "amount" to the column holding the dollar value of the job/deal. Never invent headers, values must be exact strings from the provided header list or null. Return ONLY the JSON object, no prose.`
+      const system = aiMapInstructions()
       const userContent = `CSV headers: ${JSON.stringify(csvHeaders)}\n\nSample rows:\n${JSON.stringify(sample, null, 2)}`
       const res = await claudeMessage({
         system,
@@ -243,7 +257,7 @@ export default function Importer() {
     setImporting(true)
     setProgress(5)
     const payload = toImport
-    const { landed, count: finalCount, error } = await runImport({
+    const { landed, made, leads, error } = await runImport({
       userId: user.id,
       orgId,
       records: payload,
@@ -276,10 +290,11 @@ export default function Importer() {
       return
     }
     hapticSuccess()
-    setDone({ count: finalCount })
+    const summary = importSummary(landed, made, leads)
+    setDone({ summary, leads })
     clearFile()
     setIncludeRepeats(false)
-    toastSuccess(`Imported ${finalCount} ${countNoun(finalCount, 'contact')}`, 'Open Jobs, then Leads to review imported records.')
+    toastSuccess(summary, leads > 0 ? 'Your customers are in Customers, and the leads in Jobs under Leads.' : 'Your customers are in Customers.')
   }
 
   async function copyWebhook() {
@@ -347,7 +362,7 @@ export default function Importer() {
                 ? `${mapped.length} ${countNoun(mapped.length, 'record')} ready for review.`
                 : `Choose a ${PRESETS[preset].label} export or a generic CSV.`}
             </p>
-            <Link className="fh-importer-build__focus-meta" to="/jobs?stage=leads">Destination · Jobs / Leads</Link>
+            <Link className="fh-importer-build__focus-meta" to="/clients">Goes to Customers</Link>
           </div>
           <div className="fh-build-mini-grid">
             <MiniMetric label="Rows loaded" value={String(rows.length)} accent={rows.length > 0} />
@@ -366,8 +381,8 @@ export default function Importer() {
           </Eyebrow>
         </header>
         <p style={{ fontSize: 14, lineHeight: 1.5, color: 'var(--ink-muted)' }}>
-          Upload a CSV, review column mapping and preview records before importing. Imported records appear in Jobs under Leads.
-          {' '}<Link to="/jobs?stage=leads" style={{ color: 'var(--v3-primary-text)', textDecoration: 'underline' }}>Open lead workspace</Link>
+          Choose a contact file (CSV) exported from Jobber, HubSpot or a spreadsheet. Each row becomes a customer, with its company, phone, email and address. A row with a job title, an amount or a lead status also becomes a lead.
+          {' '}<Link to="/clients" style={{ color: 'var(--v3-primary-text)', textDecoration: 'underline' }}>Open customers</Link>
         </p>
 
         {/* Preset selector */}
@@ -530,8 +545,7 @@ export default function Importer() {
                       {m.name}
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--ink-muted)', marginTop: 2 }}>
-                      {m.job_title || '\u2003'} · {m.phone || m.email || 'no contact'}
-                      {fileRepeatFlags[i] ? ' · repeats an earlier row' : repeatFlags[i] ? ' · already in pipeline' : ''}
+                      {previewLine(m, fileRepeatFlags[i] ? 'Repeats an earlier row' : repeatFlags[i] ? 'Already in your pipeline' : null)}
                     </div>
                   </div>
                   <div style={{ fontFamily: 'var(--font-display)', fontSize: 14, letterSpacing: 0, color: 'var(--field-gold-bright)' }}>
@@ -597,7 +611,7 @@ export default function Importer() {
               }}
             >
               <Upload size={16} />
-              {importing ? 'Importing…' : `Import ${toImport.length} ${countNoun(toImport.length, 'contact')}`}
+              {importing ? 'Importing…' : `Import ${toImport.length} ${countNoun(toImport.length, 'customer')}`}
             </motion.button>
           </div>
         )}
@@ -620,9 +634,10 @@ export default function Importer() {
                 fontWeight: 600
               }}
             >
-              {done.err || `Imported ${done.count} ${countNoun(done.count, 'contact')}`}
-              <div style={{ marginTop: 12 }}>
-                <Link to="/jobs?stage=leads" className="fh-build-secondary-btn" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>View imported leads</Link>
+              {done.err || done.summary}
+              <div style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                <Link to="/clients" className="fh-build-secondary-btn" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>View customers</Link>
+                {done.leads > 0 && <Link to="/jobs?stage=leads" className="fh-build-secondary-btn" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>View leads</Link>}
               </div>
             </motion.div>
           )}

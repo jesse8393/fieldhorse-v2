@@ -18,7 +18,7 @@ export default function NotFound() {
           <h1 className="fh-build-title" style={{ margin: '8px 0 10px' }}>Nothing here.</h1>
           <p style={{ margin: '0 0 18px', fontSize: 14, lineHeight: 1.5, color: 'var(--v3-text-muted)' }}>
             <code style={{ fontFamily: 'inherit', color: 'var(--v3-text)' }}>{pathname}</code> doesn&rsquo;t match
-            anything in FieldHorse. The link may be stale or mistyped.
+            anything in Fieldhorse. The link may be stale or mistyped.
           </p>
           <Link to="/" className="v3-btn v3-btn--primary v3-btn--sm" style={{ textDecoration: 'none', display: 'inline-flex' }}>
             Back to home

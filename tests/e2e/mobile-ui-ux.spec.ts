@@ -369,13 +369,13 @@ test('public entry has clear hierarchy, reachable actions and no founder story',
       body: Number.parseFloat(getComputedStyle(el.querySelector('.fh-landing-intro')!).fontSize)
     }))
     expect(sizes.title).toBeGreaterThan(sizes.body * 1.8)
-    const signup = page.getByRole('link', { name: 'Create a free account' })
+    const signup = page.getByRole('link', { name: 'Create account' })
     expect((await signup.boundingBox())!.height).toBeGreaterThanOrEqual(44)
     await expect(signup).toHaveAttribute('href', '/login?mode=signup')
     await expect(page.getByText(/I run Parker Construction|Jesse Parker|Built by a contractor/)).toHaveCount(0)
     await nothingRunsOffTheSide(page)
   }
-  await page.getByRole('link', { name: 'Create a free account' }).click()
+  await page.getByRole('link', { name: 'Create account' }).click()
   await expect(page).toHaveURL(/\/login\?mode=signup$/)
 })
 
