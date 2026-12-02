@@ -437,6 +437,24 @@ test.describe('flows-ops-m2: a shift with the wrong hours can be corrected', () 
     await expect(page.getByLabel('Clock in')).toHaveValue('2026-11-30T07:02')
   })
 
+  // Review: job cost counts unapproved, unflagged hours, and Approve and
+  // Flag refresh it; saving corrected times did not.
+  test('saving corrected times works the job\'s cost out again', async ({ context, page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-01T15:00:00Z'))
+    await signIn(context)
+    await serveStatefulTimesheets(context, [PENDING])
+    const costWrites: string[] = []
+    context.on('request', (request) => {
+      const url = new URL(request.url())
+      if (request.method() === 'PATCH' && url.pathname === '/rest/v1/fh_contacts') costWrites.push(url.searchParams.get('id') || '')
+    })
+    await page.goto('/timesheets/tp-1/edit')
+    await expect(page.getByLabel('Clock out')).toHaveValue('2026-11-30T15:34', { timeout: 30_000 })
+    await page.getByLabel('Clock out').fill('2026-11-30T15:00')
+    await page.getByRole('button', { name: 'Save times' }).click()
+    await expect(page).toHaveURL(/\/timesheets$/)
+    await expect.poll(() => costWrites).toEqual(['eq.c-job1'])
+  })
 })
 
 // ── Team ────────────────────────────────────────────────────────────────

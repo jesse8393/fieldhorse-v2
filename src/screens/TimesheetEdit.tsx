@@ -13,10 +13,12 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Field, Skeleton } from '../components/fh'
 import CreateShell from './new/CreateShell.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
+import { useAuth } from '../contexts/AuthContext.tsx'
 import { orgPunchEdit, orgTimesheetsList, type PendingPunch } from '../lib/orgApi.ts'
 import { fromLocalInput, shiftProblem, toLocalInput, workedSpan } from '../lib/timePunches.ts'
 import { timeOfDay } from '../lib/dates.ts'
 import { plainError } from '../lib/serviceErrors.ts'
+import { recalcCost } from '../lib/stages.ts'
 import { toastSuccess } from '../lib/toast.ts'
 import { hapticMedium, hapticTap } from '../lib/haptics.ts'
 
@@ -42,6 +44,7 @@ export default function TimesheetEdit() {
   const navigate = useNavigate()
   const location = useLocation()
   const { loading: memLoading, canApproveTimesheets, role } = useMembership()
+  const { user } = useAuth()
   const handed = (location.state as { punch?: PendingPunch } | null)?.punch
   const [found, setFound] = useState<Found>(() => handed && handed.id === id ? { state: 'ready', punch: handed } : { state: 'loading' })
 
@@ -141,6 +144,9 @@ export default function TimesheetEdit() {
         breakMinutes,
         note: note.trim(),
       })
+      // Job cost counts unapproved hours that are not flagged, so the job's
+      // cached cost follows the new times, as it does after Approve and Flag.
+      if (res.changed && punch.contact_id && user?.id) recalcCost(punch.contact_id, user.id).catch(() => {})
       hapticMedium()
       toastSuccess('Times saved', `${who}: ${hours(res.punch.minutes)}, was ${hours(punch.minutes)}`)
       goBack()
