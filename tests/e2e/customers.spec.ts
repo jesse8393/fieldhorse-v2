@@ -398,8 +398,10 @@ test.describe('the customer page', () => {
     await page.waitForTimeout(300)
     expect(writes).toEqual([])
 
-    // Left alone, the button goes back to resting and nothing is written.
-    await expect(del).toBeVisible({ timeout: 6000 })
+    // A tap anywhere else puts the button back and nothing is written. It
+    // no longer goes back on a clock (a11y-1).
+    await page.locator('#fh-main h1').first().click()
+    await expect(del).toBeVisible()
     expect(writes).toEqual([])
 
     await del.click()

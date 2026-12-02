@@ -242,8 +242,10 @@ test.describe('Reopen asks first, like Mark lost', () => {
     await page.waitForTimeout(300)
     expect(patches).toEqual([])
 
-    // Left alone, the button goes back to resting and nothing is written.
-    await expect(again).toBeHidden({ timeout: 6000 })
+    // A tap anywhere else puts the button back and nothing is written. It
+    // no longer goes back on a clock (a11y-1).
+    await page.locator('#fh-main h1').first().click()
+    await expect(again).toBeHidden()
     expect(patches).toEqual([])
 
     await card.getByRole('button', { name: 'Reopen', exact: true }).click()
@@ -271,8 +273,10 @@ test.describe('Reopen asks first, like Mark lost', () => {
     await page.waitForTimeout(300)
     expect(patches).toEqual([])
 
-    // Left alone, it goes back to resting and nothing is written.
-    await expect(reopen).toHaveText('Reopen', { timeout: 6000 })
+    // A tap anywhere else puts it back and nothing is written. It no
+    // longer goes back on a clock (a11y-1).
+    await page.locator('#fh-main h1').first().click()
+    await expect(reopen).toHaveText('Reopen')
     expect(patches).toEqual([])
 
     await reopen.click()
@@ -362,7 +366,8 @@ test.describe('Reopen asks first, like Mark lost', () => {
   // The closeout record's own Reopen deletes the record (sign off, warranty,
   // notes) and moves the job back, so it asks first as well. The record is
   // a screen of its own now (Phase 9, Task 13, D57), and the question is a
-  // second tap on the same button, which goes back to resting on its own.
+  // second tap on the same button, which goes back to resting when the
+  // person taps elsewhere or moves on.
   test('the closeout record asks before it reopens, and keeps the record until the second tap', async ({ context, page }, testInfo) => {
     test.skip(!isPhone(testInfo.project.name), 'Phone job page')
     await signIn(context, { tables: { fh_closeouts: [CLOSEOUT] } })

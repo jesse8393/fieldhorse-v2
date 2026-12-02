@@ -226,6 +226,18 @@
   color: color-mix(in srgb, var(--fh-danger) 50%, var(--fh-linen));
 }
 
+/* A button armed by its first tap, waiting for the second that confirms
+   (lib/secondTap.ts sets data-armed): a tinted danger fill and a heavy
+   danger edge, so the next tap reads plainly as the decision. */
+[data-armed='true'],
+.fhc-btn[data-armed='true'],
+.fh-onyx-scope [data-armed='true'] {
+  background: var(--fh-danger-fill);
+  box-shadow: inset 0 0 0 2px var(--fh-danger);
+  color: var(--fh-danger-ink);
+  font-weight: 600;
+}
+
 /* Disabled */
 .fhc-btn:disabled,
 .fhc-btn.is-disabled {

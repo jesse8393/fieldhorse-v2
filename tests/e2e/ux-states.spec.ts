@@ -701,3 +701,46 @@ test.describe('an Undo message (states-10, flows-ops-15, a11y-13)', () => {
     await expect(undoToasts(page)).toHaveCount(0, { timeout: 2_000 })
   })
 })
+
+/** The words in every live region on the page. */
+const liveWords = (page: Page) => page.evaluate(() => Array.from(document.querySelectorAll('[role="status"], [aria-live]'))
+  .map((el) => (el.textContent || '').trim()).filter(Boolean))
+
+test.describe('a second tap that confirms (a11y-1)', () => {
+  test('is said when it arms and when it goes back, and waits while focus stays on it', async ({ context, page }) => {
+    test.setTimeout(90_000)
+    await signIn(context)
+    await page.goto('/jobs/c-job1/more', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const del = page.getByRole('button', { name: 'Delete job' })
+    await expect(del).toBeVisible({ timeout: 30_000 })
+    const resting = await del.evaluate((el) => getComputedStyle(el).backgroundColor)
+
+    await del.focus()
+    await page.keyboard.press('Enter')
+    const armed = page.getByRole('button', { name: 'Tap again to delete' })
+    await expect(armed).toBeFocused()
+    await expect.poll(() => liveWords(page)).toContain('Tap again to delete')
+    // The armed look is plain: its fill changes.
+    expect(await armed.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(resting)
+
+    // Still armed after ten seconds with focus on it.
+    await page.waitForTimeout(10_500)
+    await expect(armed).toBeFocused()
+
+    // Focus leaves: it goes back, and says so.
+    await page.keyboard.press('Shift+Tab')
+    await expect(page.getByRole('button', { name: 'Delete job' })).toBeVisible()
+    await expect.poll(() => liveWords(page)).toContain('Delete cancelled')
+  })
+
+  test('a tap anywhere else puts it back', async ({ context, page }) => {
+    await signIn(context)
+    await page.goto('/jobs/c-job1/more', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('button', { name: 'Delete job' }).click({ timeout: 30_000 })
+    await expect(page.getByRole('button', { name: 'Tap again to delete' })).toBeVisible()
+    await page.locator('.fhja-danger__why').click()
+    // At once, not when a clock runs out.
+    await expect(page.getByRole('button', { name: 'Delete job' })).toBeVisible({ timeout: 1_000 })
+  })
+})
+
