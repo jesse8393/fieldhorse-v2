@@ -68,7 +68,9 @@
 --                                    the escalation notice when a booked call
 --                                    does not ring; the service role only
 --   fh_call_outcome(appointment, outcome)
---                                    signed in owner, admin or manager only
+--                                    signed in owner, admin or manager only;
+--                                    returns needs_owner when no agent will
+--                                    follow up
 --
 -- No statement here removes anything, and the file applies twice.
 
@@ -328,29 +330,41 @@ grant execute on function public.fh_dispatch_due_calls() to service_role;
 --   book_visit      the lead qualifier texts Free Estimate Visit times and books
 --                   one (mode auto; a draft for a client the owner took over,
 --                   so he approves the text himself)
---   not_fit         the lead qualifier drafts a short polite note for approval
---   quote_no_visit  returns quote_path, a new quote from the client's open lead
--- The outcome is recorded once. Tapping the same outcome again returns what
--- was recorded and starts nothing; a different one is refused. The caller must
--- be a signed in owner, admin or manager of the company, checked before the
--- appointment is looked at; another company's appointment gets the same answer.
+--   not_fit         the lead qualifier drafts a short polite note for approval,
+--                   and the client's open leads close as lost
+--   quote_no_visit  returns quote_path, a new quote from the client's open lead,
+--                   and the owner takes the client over (owner_handling), so
+--                   agents and workflows stop while he quotes it
+-- With the engine off or no active lead_qualifier the outcome is still
+-- recorded, no run starts, and needs_owner is true: the owner follows up
+-- himself. The outcome is recorded once. Tapping the same outcome again
+-- returns what was recorded and starts nothing; a different one is refused.
+-- The caller must be a signed in owner, admin or manager of the company,
+-- checked before the appointment is locked; another company's appointment
+-- gets the same answer.
 create or replace function public.fh_call_outcome(p_appointment_id uuid, p_outcome text)
 returns jsonb
 language plpgsql security definer
 set search_path = pg_catalog, public
 as $function$
 declare
-  a record; v_lead uuid; v_run uuid; v_mode text; v_instructions text; v_already boolean := false;
+  a record; v_org uuid; v_lead uuid; v_run uuid; v_mode text; v_instructions text; v_already boolean := false;
+  v_needs_owner boolean := false;
 begin
   if auth.uid() is null or p_appointment_id is null then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+  -- The role is checked before the appointment is locked: a caller who is refused never waits on it or holds it.
+  select ap.org_id into v_org from public.fh_appointments ap where ap.id = p_appointment_id;
+  if v_org is null or not public.fh_is_org_manager(v_org) then
     raise exception 'not allowed' using errcode = '42501';
   end if;
   select ap.id, ap.org_id, ap.client_id, ap.status, ap.call_outcome, t.location_mode into a
     from public.fh_appointments ap
     left join public.fh_booking_types t on t.id = ap.booking_type_id
-   where ap.id = p_appointment_id
+   where ap.id = p_appointment_id and ap.org_id = v_org
    for update of ap;
-  if a.id is null or not public.fh_is_org_manager(a.org_id) then
+  if a.id is null then
     raise exception 'not allowed' using errcode = '42501';
   end if;
   if p_outcome is null or p_outcome not in ('book_visit', 'quote_no_visit', 'not_fit') then
@@ -385,17 +399,30 @@ begin
         || 'Keep it warm, give no reasons, do not mention price, and do not recommend or criticize any other company.';
       v_mode := 'draft';
     end if;
-    v_run := public.fh_agent_request('lead_qualifier', a.client_id, v_instructions, null);
-    update public.fh_agent_runs
-       set mode = v_mode,
-           input = coalesce(input, '{}'::jsonb) || jsonb_build_object('appointment_id', a.id, 'call_outcome', p_outcome),
-           updated_at = now()
-     where id = v_run;
+    -- With the engine off or no active lead qualifier no worker would ever run it: the owner acts himself.
+    if public.fh_engine_enabled(a.org_id)
+       and exists (select 1 from public.fh_agents g where g.org_id = a.org_id and g.key = 'lead_qualifier' and g.status = 'active') then
+      v_run := public.fh_agent_request('lead_qualifier', a.client_id, v_instructions, null);
+      update public.fh_agent_runs
+         set mode = v_mode,
+             input = coalesce(input, '{}'::jsonb) || jsonb_build_object('appointment_id', a.id, 'call_outcome', p_outcome),
+             updated_at = now()
+       where id = v_run;
+    end if;
   end if;
 
   if not v_already then
     update public.fh_appointments set call_outcome = p_outcome, outcome_at = now() where id = a.id;
+    if p_outcome = 'not_fit' then
+      -- Not a fit: the client's open leads close as lost, so agents stop treating them as a lead.
+      update public.fh_leads set status = 'lost', updated_at = now()
+       where org_id = a.org_id and client_id = a.client_id and status = 'open';
+    elsif p_outcome = 'quote_no_visit' then
+      -- The owner quotes it himself: the client is his (owner_handling), and agents and workflows stop.
+      perform public.fh_owner_takeover_internal(a.org_id, a.client_id, 'call_outcome');
+    end if;
   end if;
+  v_needs_owner := p_outcome in ('book_visit', 'not_fit') and v_run is null;
 
   if p_outcome = 'quote_no_visit' then
     select l.id into v_lead from public.fh_leads l
@@ -408,6 +435,7 @@ begin
     'appointment_id', a.id,
     'outcome', p_outcome,
     'already', v_already,
+    'needs_owner', v_needs_owner,
     'agent_run_id', v_run,
     'quote_path', case when p_outcome = 'quote_no_visit' then
                     case when v_lead is not null then '/quotes/new?lead=' || v_lead::text

@@ -2039,10 +2039,63 @@ try {
     const run = await one('select * from public.fh_agent_runs where id = $1', [r.agent_run_id])
     assert.equal(run.mode, 'draft')
     assert.match(run.input.instructions, /polite/)
-    for (const outcome of ['book_visit', 'not_fit']) {
-      const text = (await one('select input from public.fh_agent_runs where id = $1', [r.agent_run_id])).input.instructions
-      assert.ok(!DASH.test(text) && !/jesse|general contractor|\$/i.test(text), `${outcome} instructions follow the copy rules`)
+    // Each outcome's own run, read once each.
+    const visit = await bookedCall({ name: 'Visit Next', phone: '+16155550811' })
+    const runs = { not_fit: r.agent_run_id, book_visit: (await asUser(OWNER, () => callOutcome(visit.appointment, 'book_visit'))).agent_run_id }
+    assert.notEqual(runs.book_visit, runs.not_fit)
+    for (const [outcome, runId] of Object.entries(runs)) {
+      const input = (await one('select input from public.fh_agent_runs where id = $1', [runId])).input
+      assert.equal(input.call_outcome, outcome, `${outcome}: its own run`)
+      assert.ok(!DASH.test(input.instructions) && !/jesse|general contractor|\$/i.test(input.instructions), `${outcome} instructions follow the copy rules`)
     }
+  })
+
+  await test('not_fit closes the client\'s open lead as lost; book_visit leaves it open', async () => {
+    await leadQualifier()
+    const { client, lead, appointment: a } = await bookedCall()
+    const quoted = (await one("insert into public.fh_leads(org_id, user_id, client_id, title, source, status) values ($1, $2, $3, 'Fence', 'website', 'quoted') returning id",
+      [PARKER, OWNER, client])).id
+    const kept = await bookedCall({ name: 'Visit Wanted', phone: '+16155550812' })
+    await asUser(OWNER, () => callOutcome(kept.appointment, 'book_visit'))
+    assert.equal((await one('select status from public.fh_leads where id = $1', [kept.lead])).status, 'open')
+    await asUser(OWNER, () => callOutcome(a, 'not_fit'))
+    assert.equal((await one('select status from public.fh_leads where id = $1', [lead])).status, 'lost', 'agents stop treating them as a lead')
+    assert.equal((await one('select status from public.fh_leads where id = $1', [quoted])).status, 'quoted', 'a quoted lead is left as it is')
+  })
+
+  await test('quote_no_visit hands the client to the owner: tagged owner_handling, agents stop', async () => {
+    await leadQualifier()
+    const { client, lead, appointment: a } = await bookedCall()
+    const waiting = await agentRun(client, 'proposed')
+    const r = await asUser(OWNER, () => callOutcome(a, 'quote_no_visit'))
+    assert.equal(r.quote_path, `/quotes/new?lead=${lead}`)
+    assert.ok((await tagsOf(client)).includes('owner_handling'))
+    assert.equal((await one('select status from public.fh_agent_runs where id = $1', [waiting])).status, 'rejected', 'a waiting draft is turned down')
+    assert.equal((await one('select status from public.fh_leads where id = $1', [lead])).status, 'open', 'the lead stays open for the quote')
+    assert.equal(r.needs_owner, false)
+  })
+
+  await test('with the engine off or no active lead qualifier the outcome is recorded and the owner is told to act', async () => {
+    const { appointment: off } = await bookedCall({ name: 'Engine Off', phone: '+16155550821' })
+    await db.query("insert into public.fh_agents(org_id, key, name, status) values ($1, 'lead_qualifier', 'Lead qualifier', 'paused')", [PARKER])
+    const paused = await asUser(OWNER, () => callOutcome(off, 'book_visit'))
+    assert.deepEqual([paused.needs_owner, paused.agent_run_id, paused.outcome], [true, undefined, 'book_visit'], 'no active lead qualifier')
+    assert.equal((await appt(off)).call_outcome, 'book_visit')
+    assert.equal((await asUser(OWNER, () => callOutcome(off, 'book_visit'))).needs_owner, true, 'the same tap again says the same')
+    await db.query("update public.fh_agents set status = 'active' where org_id = $1", [PARKER])
+    await db.query('update public.fh_org_settings set engine_enabled = false where org_id = $1', [PARKER])
+    const { lead, appointment: a } = await bookedCall({ name: 'Not Fit Off', phone: '+16155550822' })
+    const r = await asUser(OWNER, () => callOutcome(a, 'not_fit'))
+    assert.deepEqual([r.needs_owner, r.agent_run_id], [true, undefined], 'engine off')
+    assert.equal((await appt(a)).call_outcome, 'not_fit')
+    assert.equal((await one('select status from public.fh_leads where id = $1', [lead])).status, 'lost')
+    assert.equal(await count('select 1 from public.fh_agent_runs'), 0, 'no run waits for a worker that will not come')
+    assert.equal(await count("select 1 from public.fh_outbox where kind = 'agent'"), 0)
+    // With both on, the run starts and the owner need not act.
+    await db.query('update public.fh_org_settings set engine_enabled = true where org_id = $1', [PARKER])
+    const on = await bookedCall({ name: 'All On', phone: '+16155550823' })
+    const started = await asUser(OWNER, () => callOutcome(on.appointment, 'book_visit'))
+    assert.deepEqual([started.needs_owner, typeof started.agent_run_id], [false, 'string'])
   })
 
   await test('outcome quote_no_visit returns the quote path and starts no agent', async () => {
@@ -2395,6 +2448,30 @@ try {
     assert.equal(result.already, true)
     assert.equal(result.agent_run_id, first.agent_run_id)
     assert.equal(await count('select 1 from public.fh_agent_runs'), 1)
+  })
+
+  await twoSessionTest('a crew member\'s tap is refused at once, never waiting on the owner\'s lock', async (a, b) => {
+    await leadQualifier()
+    const { appointment: apptId } = await bookedCall()
+    await addMember(PARKER, id(3), 'crew')
+    for (const [s, user] of [[a, OWNER], [b, id(3)]]) {
+      await s.query("select set_config('request.jwt.claim.sub', $1, false)", [user])
+      await s.query('set role authenticated')
+    }
+    // The owner's tap holds the appointment.
+    await a.query('begin')
+    await callOutcome(apptId, 'book_visit', a)
+    const pid = (await b.query('select pg_backend_pid() as pid')).rows[0].pid
+    const tap = settle(callOutcome(apptId, 'not_fit', b))
+    let waited = false
+    for (let i = 0; i < 20 && !waited; i++) {
+      waited = (await count("select 1 from pg_stat_activity where pid = $1 and wait_event_type = 'Lock'", [pid])) > 0
+      if (!waited) await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    await a.query('commit')
+    const { error } = await tap
+    assert.equal(error?.code, '42501')
+    assert.ok(!waited, 'the role is checked before the appointment is locked')
   })
 
   await twoSessionTest('a booking page booking and an approval for the same time book once', async (a, b) => {
