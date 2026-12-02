@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // update / eq / in / maybeSingle) for logPayment, and it applies every
 // filter the code sends, so a stray user_id filter shows up as a miss.
 const fake = vi.hoisted(() => {
-  const state = { tables: {} as Record<string, any[]>, failInvoiceUpdates: 0, sessionUserId: null as string | null }
+  const state = { tables: {} as Record<string, any[]>, failInvoiceUpdates: 0 }
   function from(table: string) {
     const q = {
       op: 'select' as 'select' | 'insert' | 'update' | 'delete',
@@ -54,13 +54,7 @@ const fake = vi.hoisted(() => {
     }
     return api
   }
-  const auth = {
-    getSession: async () => ({
-      data: { session: state.sessionUserId ? { user: { id: state.sessionUserId } } : null },
-      error: null
-    })
-  }
-  return { state, supabase: { from, auth } }
+  return { state, supabase: { from } }
 })
 
 vi.mock('./supabase.ts', () => ({ supabase: fake.supabase }))
@@ -153,7 +147,6 @@ describe('logPayment', () => {
   beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     fake.state.failInvoiceUpdates = 0
-    fake.state.sessionUserId = null
     fake.state.tables = {
       fh_contacts: [{ ...job }],
       fh_invoices: [],
@@ -167,27 +160,15 @@ describe('logPayment', () => {
     ({ id, contact_id: 'job', user_id: 'admin', sequence_number, amount, status })
 
   // Owner call 11 (2026-12-02, finding flows-ops-25): the person who
-  // records a payment already knows about it, so their own bell stays
-  // quiet. Anyone else the alert goes to still gets it.
-  it('sends no notification to the person who recorded the payment', async () => {
-    fake.state.sessionUserId = 'owner'
+  // records a payment gets no alert, and the company's other owners and
+  // managers do. Row security lets the browser write only into its own
+  // bell, so the database writes the alerts (20261202120000_payment_alerts,
+  // checked in scripts/validate-payment-alerts-sql.mjs) and the browser
+  // writes none.
+  it('writes no notification itself', async () => {
     await logPayment(job, { amount: 2000 })
     expect(fake.state.tables.fh_payments).toHaveLength(1)
     expect(fake.state.tables.fh_notifications).toEqual([])
-  })
-
-  it('still tells the job owner when a teammate records the payment', async () => {
-    fake.state.sessionUserId = 'admin'
-    await logPayment(job, { amount: 2000 })
-    expect(fake.state.tables.fh_notifications).toEqual([
-      expect.objectContaining({ user_id: 'owner', kind: 'payment_received', title: 'Payment received · $2,000.00' })
-    ])
-  })
-
-  it('keeps the notification when the signed in person cannot be read', async () => {
-    fake.state.sessionUserId = null
-    await logPayment(job, { amount: 2000 })
-    expect(fake.state.tables.fh_notifications).toHaveLength(1)
   })
 
   it('settles a teammate\'s invoice when a payment logged against the job pays it', async () => {
