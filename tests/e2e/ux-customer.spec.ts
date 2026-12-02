@@ -981,6 +981,24 @@ test('a paid invoice says when it was paid and never asks for payment (first-imp
   await expect(page.getByRole('link', { name: /^(Pay|Call|Text) / })).toHaveCount(0)
 })
 
+for (const width of [320, 390]) {
+  test(`at ${width} px a phone number on the invoice never breaks across two lines (first-impression-5)`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await mockPortal(context, invoicePayload())
+    await openDoc(page, 'Billed to')
+    const phones = page.locator('article a[href^="tel:"]')
+    expect(await phones.count(), 'the letterhead, the footer and How to pay').toBeGreaterThanOrEqual(3)
+    // One line box per number: the words around it wrap, the number does not.
+    const lines = await phones.evaluateAll((links) => links.map((link) => {
+      const range = document.createRange()
+      range.selectNodeContents(link)
+      const tops = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)))
+      return `${link.textContent}: ${tops.size}`
+    }))
+    expect(lines).toEqual(lines.map((line) => line.replace(/\d+$/, '1')))
+  })
+}
+
 test('a paid invoice never borrows the date another invoice was paid (first-impression-5)', async ({ page, context }) => {
   await page.setViewportSize(PHONE)
   // The deposit was paid on November 18; the second draw is marked paid with

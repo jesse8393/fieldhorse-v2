@@ -43,6 +43,13 @@
   padding-block: 14px;
   overflow-wrap: anywhere;
 }
+/* A phone number is never broken in the middle ("(615) 555-" then "0100"):
+   the words around it wrap instead. */
+.fh-doc-link[href^="tel:"],
+.fh-doc-contact__link[href^="tel:"] {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
 .fh-doc-mark { flex: 0 0 auto; }
 .fhp-lines .fhc-row__sub { white-space: pre-wrap; overflow: visible; text-overflow: clip; }
 
