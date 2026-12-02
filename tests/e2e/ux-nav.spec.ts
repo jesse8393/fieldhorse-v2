@@ -322,6 +322,12 @@ test.describe('a first tap on a tab', () => {
     await open(page, '/')
     await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
     const tab = page.locator('.fh-glass-nav').getByRole('link', { name: 'Schedule', exact: true })
+    // A click that opens a new tab leaves this page as it is.
+    await tab.click({ modifiers: ['ControlOrMeta'] })
+    await page.waitForTimeout(300)
+    await expect(page).toHaveURL(/\/$/)
+    await expect(page.locator('.fh-route-fallback')).toHaveCount(0)
+    await expect(tab).not.toHaveAttribute('aria-current', 'page')
     await tab.click()
     await expect(tab).toHaveAttribute('aria-current', 'page', { timeout: 150 })
     await expect(page.locator('.fh-route-fallback:visible')).toContainText('Schedule', { timeout: 150 })

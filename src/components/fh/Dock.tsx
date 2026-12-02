@@ -11,7 +11,7 @@ import { useKeyboardOpen } from '../../lib/useKeyboardOpen.ts'
 import { useMediaQuery } from '../../lib/useMediaQuery.ts'
 import { useTheme } from '../../contexts/ThemeContext.tsx'
 import { hapticMedium } from '../../lib/haptics.ts'
-import { beginRouteSwitch, prefetchRoute } from '../../lib/routePrefetch.ts'
+import { beginRouteSwitch, isPlainClick, prefetchRoute } from '../../lib/routePrefetch.ts'
 import { openCapture } from '../../lib/captureAttach.ts'
 import { browserEnv, desktopShortcut } from '../../lib/shortcutKeys.ts'
 
@@ -59,6 +59,7 @@ function DockItem({ item, pathname, night, tapped, onTap, fromTab }: {
       onPointerEnter={() => prefetchRoute(item.to)}
       onFocus={() => prefetchRoute(item.to)}
       onClick={(e) => {
+        if (!isPlainClick(e)) return
         if (pathname === item.to) {
           e.preventDefault()
           scrollToTop()

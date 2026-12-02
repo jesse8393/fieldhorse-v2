@@ -11,7 +11,7 @@ import { useDockItems } from './fh/Dock.tsx'
 import { TODAY, SCHEDULE, JOBS, MONEY, INBOX, isActive, menuItemFor, underMenu } from '../lib/navItems.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
 import { useEngineEnabled } from '../lib/inbox.ts'
-import { beginRouteSwitch, prefetchRoute, usePendingRoute } from '../lib/routePrefetch.ts'
+import { beginRouteSwitch, isPlainClick, prefetchRoute, usePendingRoute } from '../lib/routePrefetch.ts'
 import { openCapture } from '../lib/captureAttach.ts'
 import { browserEnv, desktopShortcut } from '../lib/shortcutKeys.ts'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
@@ -64,7 +64,7 @@ export default function AppHeader() {
       <nav className="fh-glass-nav" aria-label="Primary">
         {primary.map(item => <Link key={item.to} to={item.to} aria-current={lit(item) ? 'page' : undefined}
           onPointerEnter={() => prefetchRoute(item.to)} onFocus={() => prefetchRoute(item.to)}
-          onClick={() => { if (!isActive(item, pathname)) beginRouteSwitch(item.to) }}>{item.label}</Link>)}
+          onClick={(e) => { if (isPlainClick(e) && !isActive(item, pathname)) beginRouteSwitch(item.to) }}>{item.label}</Link>)}
         {canMenu && (
           <Link to="/workspace" aria-current={inMenu && !pendingRoute ? 'page' : undefined}>
             More

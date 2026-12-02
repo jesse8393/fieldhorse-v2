@@ -83,6 +83,15 @@ function subscribe(listener: () => void) {
 }
 
 /**
+ * A click the app handles itself: the main button with no key held. A
+ * Command, Control, Shift or middle click opens a new tab or window, and
+ * this page does not move.
+ */
+export function isPlainClick(e: { button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; defaultPrevented: boolean }) {
+  return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.defaultPrevented
+}
+
+/**
  * A tab was tapped. When its screen's code is not in yet, the shell shows
  * the loading shape for it until the route changes (endRouteSwitch);
  * a screen already in hand swaps as before, with no flash.
