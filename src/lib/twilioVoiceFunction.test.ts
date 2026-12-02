@@ -595,6 +595,30 @@ describe('missed booked calls', () => {
     expect(events(state, 'call.bridge_missed').map((e) => e.p_payload.call_status)).toEqual(['completed'])
   })
 
+  it('a bounce while the owner sits at the press 1 prompt leaves the booked call alone; no key pressed still emits once', async () => {
+    const { state, post } = voice({ tables: { fh_messages: [bridgeCall()], fh_outbox: [bridgeBox()] } })
+    // The owner picked up the booked call: Twilio asks for the press 1 prompt.
+    expect(await (await post('connect', {}, 'bridge-1')).text()).toContain('<Gather numDigits="1"')
+    expect(message(state, 'bridge-1')?.call_status).toBe('answered')
+    // Meanwhile another dial to 629 finds it busy and the carrier forwards that leg back to the office line.
+    expect(await (await post('inbound', { CallSid: 'CA-bounce', From: OFFICE, To: OFFICE, ForwardedFrom: OWNER })).text()).toBe(REJECT)
+    expect(message(state, 'bridge-1')?.call_status).toBe('answered')
+    expect(events(state, 'call.bridge_missed')).toEqual([])
+    // The owner hangs up without pressing a key: the booked call did not happen.
+    await post('status', { CallStatus: 'completed', CallDuration: '12' }, 'bridge-1')
+    expect(events(state, 'call.bridge_missed')).toEqual([{
+      p_org_id: ORG, p_type: 'call.bridge_missed', p_client_id: 'client-9', p_contact_id: null,
+      p_payload: { appointment_id: 'appt-1', client_id: 'client-9', message_id: 'bridge-1', call_status: 'completed' },
+      p_source: 'voice', p_dedupe_key: 'twilio:bridge_missed:bridge-1',
+    }])
+  })
+
+  it('the press 1 prompt never overwrites what the call already says', async () => {
+    const { state, post } = voice({ tables: { fh_messages: [bridgeCall({ call_status: 'connecting' })] } })
+    await post('connect', {}, 'bridge-1')
+    expect(message(state, 'bridge-1')?.call_status).toBe('connecting')
+  })
+
   it('a bridge that connected emits nothing', async () => {
     const { state, post } = voice({ tables: { fh_messages: [bridgeCall()], fh_outbox: [bridgeBox()] } })
     await post('bridge', { Digits: '1' }, 'bridge-1')

@@ -254,8 +254,9 @@ function blockedCallerId(raw: unknown): boolean {
 }
 
 // A call from one of our own numbers. It may be a booked call bridge to the
-// owner from that number (sent, no key pressed, not finished, in the last few
-// minutes): the newest is marked missed. A caller waiting on a dial to the
+// owner from that number (sent, not answered, not finished, in the last few
+// minutes): the newest is marked missed. One the owner answered (call_status
+// answered, set by connect) is not it. A caller waiting on a dial to the
 // owner is left alone; the rejected leg ends that dial, and its own dial
 // result says how.
 async function markBounced(db: any, orgId: string, ownNumber: string, forwardedFrom: string | null) {
@@ -472,9 +473,14 @@ async function voicemailLeadOrAlert(db: any, msg: any, from: string, said: strin
     .catch((e) => log("twilio-voice", "voicemail alert failed", { message_id: msg.id, error: (e as Error).message }));
 }
 
-// Owner first call: whisper who it is, press 1 to connect to the lead
+// Owner first call: whisper who it is, press 1 to connect to the lead. Twilio
+// asks for this once the owner picked up, so the call is marked answered (when
+// it says nothing yet): a bounce from another dial is then never taken for
+// this call, and status() still emits bridge_missed if no key is pressed.
 async function connect(db: any, mid: string | null) {
   if (!mid) return twiml("<Hangup/>");
+  const { error } = await db.from("fh_messages").update({ call_status: "answered", updated_at: new Date().toISOString() }).eq("id", mid).is("call_status", null);
+  if (error) log("twilio-voice", "answered not saved", { message_id: mid, error: error.message });
   const { data: msg } = await db.from("fh_messages").select("body").eq("id", mid).maybeSingle();
   const whisper = msg?.body ?? "New lead waiting. Press 1 to connect.";
   return twiml(
@@ -536,10 +542,12 @@ async function status(db: any, p: Record<string, unknown>, mid: string | null) {
   await db.from("fh_messages").update(patch).eq("id", mid);
   // An owner first call ended. Unless the owner pressed 1 (connecting), a
   // booked call did not happen: not answered, declined, voicemail picked up,
-  // no key pressed, or bounced back to the office line.
+  // no key pressed (answered, reported as Twilio's completed), or bounced back
+  // to the office line.
   if (msg && msg.channel === "call" && msg.direction === "outbound"
       && (CALL_NOT_ANSWERED.includes(st) || (st === "completed" && msg.call_status !== "connecting"))) {
-    await bridgeMissed(db, msg, CALL_NOT_ANSWERED.includes(st) ? st : (msg.call_status ?? st));
+    const said = msg.call_status && msg.call_status !== "answered" ? msg.call_status : st;
+    await bridgeMissed(db, msg, CALL_NOT_ANSWERED.includes(st) ? st : said);
   }
   return text("", 204);
 }
