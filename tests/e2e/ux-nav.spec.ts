@@ -378,3 +378,40 @@ test('focus in the top bar runs left to right', async ({ context, page }, testIn
     expect(stops[i].x, JSON.stringify(stops)).toBeGreaterThan(stops[i - 1].x)
   }
 })
+
+// native-feel-22: switching dock tabs does not pile entries into Back, and
+// a tap on the tab you are on returns its screen to the top.
+test('the dock switches tabs in place and its current tab scrolls to the top', async ({ context, page }) => {
+  await page.setViewportSize(PHONE)
+  await signIn(context)
+  await open(page, '/')
+  const dock = page.getByRole('navigation', { name: 'Primary' })
+  const length = () => page.evaluate(() => window.history.length)
+  const before = await length()
+  for (const [name, url] of [['Jobs', /\/jobs$/], ['Money', /\/invoices$/], ['Schedule', /\/schedule$/], ['Jobs', /\/jobs$/]] as const) {
+    await dock.getByRole('link', { name, exact: true }).click()
+    await expect(page).toHaveURL(url)
+  }
+  expect(await length()).toBe(before)
+
+  await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+  await page.evaluate(() => {
+    document.body.style.minHeight = '3000px'
+    window.scrollTo({ top: 400, behavior: 'instant' })
+  })
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(400)
+  await dock.getByRole('link', { name: 'Jobs', exact: true }).click()
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+  expect(await length()).toBe(before)
+
+  // From a record, a tab still adds a step, so Back returns to the record.
+  await open(page, '/jobs/c-job1')
+  const onRecord = await length()
+  await page.goto('/invoices/inv-1', { waitUntil: 'domcontentloaded' })
+  await expect(dock).toBeVisible({ timeout: 30_000 })
+  await dock.getByRole('link', { name: 'Schedule', exact: true }).click()
+  await expect(page).toHaveURL(/\/schedule$/)
+  expect(await length()).toBeGreaterThan(onRecord)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/invoices\/inv-1$/)
+})

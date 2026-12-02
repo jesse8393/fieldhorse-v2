@@ -27,13 +27,22 @@ import { browserEnv, desktopShortcut } from '../../lib/shortcutKeys.ts'
 // Portaled to body: screens animate with transforms, which would
 // otherwise re-anchor position: fixed.
 
-function DockItem({ item, pathname, night, tapped, onTap }: {
+// A tap on the tab you are on, at its top level, brings its screen back
+// to the top, as a phone's tab bar does (native-feel-22).
+function scrollToTop() {
+  const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' })
+}
+
+function DockItem({ item, pathname, night, tapped, onTap, fromTab }: {
   item: NavItem
   pathname: string
   night: boolean
   /** The tab just tapped, lit at once while its screen swaps in (states-6). */
   tapped: string | null
   onTap: (to: string) => void
+  /** The open screen is one of the dock's tabs. */
+  fromTab: boolean
 }) {
   const active = tapped ? tapped === item.to : isActive(item, pathname)
   // Today shows the moon after sunset, as in the night render.
@@ -41,11 +50,20 @@ function DockItem({ item, pathname, night, tapped, onTap }: {
   return (
     <Link
       to={item.to}
+      // Moving between tabs takes the place of the tab you leave, so the
+      // tabs never pile up in Back (native-feel-22). From a record, a tab
+      // still adds a step, so Back returns to the record.
+      replace={fromTab}
       className={`fhs-dock__item${active ? ' is-active' : ''}`}
       aria-current={active ? 'page' : undefined}
       onPointerEnter={() => prefetchRoute(item.to)}
       onFocus={() => prefetchRoute(item.to)}
-      onClick={() => {
+      onClick={(e) => {
+        if (pathname === item.to) {
+          e.preventDefault()
+          scrollToTop()
+          return
+        }
         if (isActive(item, pathname)) return
         onTap(item.to)
         beginRouteSwitch(item.to)
@@ -115,6 +133,8 @@ export default function Dock() {
   const [tapped, setTapped] = useState<{ to: string; from: string } | null>(null)
   const lit = tapped && tapped.from === pathname ? tapped.to : null
   useLayoutEffect(() => { setTapped(null) }, [pathname])
+  const tap = (to: string) => setTapped({ to, from: pathname })
+  const fromTab = [...left, ...right].some((it) => it.to === pathname)
   const { ref, iconsOnly } = useIconsOnly([...left, ...right].map((it) => it.to).join(' '))
 
   if (typeof document === 'undefined') return null
@@ -133,7 +153,7 @@ export default function Dock() {
       aria-label="Primary"
     >
       <div className="fhs-dock__side">
-        {left.map((item) => <DockItem key={item.to} item={item} pathname={pathname} night={night} tapped={lit} onTap={(to) => setTapped({ to, from: pathname })} />)}
+        {left.map((item) => <DockItem key={item.to} item={item} pathname={pathname} night={night} tapped={lit} onTap={tap} fromTab={fromTab} />)}
       </div>
       {canCapture && <div className="fhs-dock__center">
         <button
@@ -154,7 +174,7 @@ export default function Dock() {
         <span className="fhs-dock__label fhs-dock__label--coin" aria-hidden="true">Capture</span>
       </div>}
       <div className="fhs-dock__side">
-        {right.map((item) => <DockItem key={item.to} item={item} pathname={pathname} night={night} tapped={lit} onTap={(to) => setTapped({ to, from: pathname })} />)}
+        {right.map((item) => <DockItem key={item.to} item={item} pathname={pathname} night={night} tapped={lit} onTap={tap} fromTab={fromTab} />)}
       </div>
     </nav>
   )
