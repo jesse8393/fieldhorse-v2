@@ -31,7 +31,9 @@ Deno.serve(async (req: Request) => {
     const rows = await rpc<Outbox[]>(db, "fh_outbox_claim", { p_worker: WORKER, p_limit: BATCH });
     if (!rows || rows.length === 0) break;
     stats.claimed += rows.length;
-    for (const row of rows) {
+    // Calendar work goes last in a batch, so a slow calendar never holds up a call or a text.
+    const ordered = [...rows.filter((r) => !CALENDAR_KINDS.includes(r.kind)), ...rows.filter((r) => CALENDAR_KINDS.includes(r.kind))];
+    for (const row of ordered) {
       try {
         const r = await process(db, row, tokens);
         if (r.deferred) { stats.deferred++; continue; }
@@ -360,6 +362,11 @@ type Tokens = Map<string, string>;
 type Calendar = { id: string; orgId: string; calendarId: string };
 type GoogleReply = { status: number; body: any };
 
+const CALENDAR_KINDS = ["gcal_event", "gcal_busy"];
+/** Every Google call gives up after this long, so a hang is a retry, not a stuck worker. */
+const GOOGLE_TIMEOUT_MS = 10_000;
+/** A Google Calendar event id: base32hex letters and digits, 5 to 1024 of them. */
+const EVENT_ID = /^[a-v0-9]{5,1024}$/;
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_CALENDAR_API = "https://www.googleapis.com/calendar/v3";
 const BUSY_DAYS = 21;
@@ -409,6 +416,7 @@ async function accessToken(db: any, row: Outbox, calendar: Calendar, tokens: Tok
   if (!refresh) return { reconnect: "no refresh token" };
   const res = await fetch(GOOGLE_TOKEN_URL, {
     method: "POST",
+    signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       client_id: Deno.env.get("GOOGLE_CLIENT_ID") ?? "", client_secret: Deno.env.get("GOOGLE_CLIENT_SECRET") ?? "",
@@ -427,6 +435,7 @@ async function accessToken(db: any, row: Outbox, calendar: Calendar, tokens: Tok
 async function googleCall(token: string, method: string, path: string, body?: unknown): Promise<GoogleReply> {
   const res = await fetch(`${GOOGLE_CALENDAR_API}${path}`, {
     method,
+    signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
     headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
@@ -489,10 +498,12 @@ async function saveEventRef(db: any, row: Outbox, calendar: Calendar, eventId: s
 
 /**
  * The event for a live appointment, built from an allowlist: title, the link
- * to the lead, the client address for a visit, and the times in the company's
- * zone. Reads only the columns it writes.
+ * to the lead, the client address for a visit at the client's address (or an
+ * appointment with no booking type), and the times in the company's zone.
+ * Reads only the columns it writes. A first write leaves out an empty
+ * location; a patch sends location "" so an old address never lingers.
  */
-async function eventFor(db: any, row: Outbox, appt: any): Promise<{ body: Record<string, unknown>; startIso: string; endIso: string }> {
+async function eventFor(db: any, row: Outbox, appt: any): Promise<{ insert: Record<string, unknown>; patch: Record<string, unknown>; startIso: string; endIso: string }> {
   const startMs = Date.parse(String(appt.start_at ?? ""));
   const endMs = Date.parse(String(appt.end_at ?? ""));
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) throw fatal("appointment has no usable time");
@@ -514,23 +525,42 @@ async function eventFor(db: any, row: Outbox, appt: any): Promise<{ body: Record
   const lead = list.find((l: any) => l?.status === "open") ?? list[0];
   const link = lead?.id ? `${base}/leads/${encodeURIComponent(String(lead.id))}` : `${base}/inbox?client=${encodeURIComponent(String(appt.client_id))}`;
   const isCall = type?.location_mode === "phone";
-  const address = isCall ? null : calendarText(client?.address);
+  const atClient = !type || type.location_mode === "at_client_address";
+  const address = atClient ? calendarText(client?.address) : null;
   const body: Record<string, unknown> = {
     summary: `${isCall ? "Call" : "Visit"}: ${calendarText(client?.name) ?? "Customer"}`,
     description: link,
-    ...(address ? { location: address } : {}),
     start: { dateTime: localDateTime(startMs, tz), timeZone: tz },
     end: { dateTime: localDateTime(endMs, tz), timeZone: tz },
     status: "confirmed",
   };
-  return { body, startIso: new Date(startMs).toISOString(), endIso: new Date(endMs).toISOString() };
+  return {
+    insert: address ? { ...body, location: address } : body,
+    patch: { ...body, location: address ?? "" },
+    startIso: new Date(startMs).toISOString(), endIso: new Date(endMs).toISOString(),
+  };
+}
+
+/** The appointment fields an event is built from, compared as moments, not as text. */
+function sameAppointment(a: any, b: any): boolean {
+  if (!a || !b) return !a && !b;
+  return a.status === b.status && Date.parse(String(a.start_at)) === Date.parse(String(b.start_at)) && Date.parse(String(b.end_at)) === Date.parse(String(a.end_at));
 }
 
 /**
  * Puts one appointment on the calendar as it is when the job runs (the job's
  * op is only what changed): a live appointment is written (insert, or patch
  * once it is there), one cancelled, rescheduled or gone is taken off. An event
- * already gone counts as done. Jobber's own visits are never written.
+ * already gone counts as done. Jobber's own visits are never written. The
+ * appointment is read again just before the write; a change since the event
+ * was built throws, so the job runs again with the newer one.
+ *
+ * The event id is fixed per appointment ("fh" and the uuid), so a retried
+ * first write finds its own event (409) and patches it. Google keeps the id of
+ * a removed event, so after a cancel and a rebook the fixed id can be taken:
+ * then the event goes up under the fixed id and "r" and a number, the
+ * reference stores that id, and it is used from then on. At most four calls,
+ * never a loop.
  */
 async function gcalEvent(db: any, row: Outbox, tokens: Tokens = new Map()) {
   const appointmentId = String(row.payload?.appointment_id ?? "");
@@ -542,26 +572,41 @@ async function gcalEvent(db: any, row: Outbox, tokens: Tokens = new Map()) {
     .eq("id", appointmentId).eq("org_id", row.org_id).maybeSingle();
   if (error) throw new Error(`appointment lookup failed: ${error.message}`);
   if (appt?.source === "jobber") return { result: { skipped: "jobber visit" } };
-  const eventId = calendarEventId(appointmentId);
-  const { data: ref, error: refError } = await db.from("fh_external_refs").select("external_id, raw")
-    .eq("integration_id", calendar.id).eq("entity", "gcal_event").eq("external_id", eventId).maybeSingle();
+  const { data: refRows, error: refError } = await db.from("fh_external_refs").select("external_id, raw, created_at")
+    .eq("integration_id", calendar.id).eq("entity", "gcal_event").eq("local_table", "fh_appointments").eq("local_id", appointmentId)
+    .order("created_at", { ascending: false }).limit(50);
   if (refError) throw new Error(`calendar reference lookup failed: ${refError.message}`);
+  const fixedId = calendarEventId(appointmentId);
+  const refs = (Array.isArray(refRows) ? refRows : []).filter((r: any) => typeof r?.external_id === "string" && EVENT_ID.test(r.external_id));
+  const ref = refs[0] ?? null;
+  let eventId: string = ref ? ref.external_id : fixedId;
+  /** The next id after the fixed one: "r1", "r2", and so on past any already used. */
+  const nextId = () => {
+    const used = refs.map((r: any) => (r.external_id.startsWith(`${fixedId}r`) ? Number(r.external_id.slice(fixedId.length + 1)) : 0));
+    return `${fixedId}r${Math.max(0, ...used.filter(Number.isFinite)) + 1}`;
+  };
   const live = !!appt && !OFF_CALENDAR.includes(appt.status);
   const event = live ? await eventFor(db, row, appt) : null;
 
   const grant = await accessToken(db, row, calendar, tokens);
   if ("foreign" in grant) return foreignToken(row, calendar);
   if ("reconnect" in grant) return needsReconnect(db, row, calendar, grant.reconnect);
+  // Just before writing: the appointment must still be what the event was built from.
+  const { data: now, error: nowError } = await db.from("fh_appointments").select("start_at, end_at, status")
+    .eq("id", appointmentId).eq("org_id", row.org_id).maybeSingle();
+  if (nowError) throw new Error(`appointment lookup failed: ${nowError.message}`);
+  if (!sameAppointment(appt, now)) throw new Error("appointment changed while its event was built; trying again");
+
   const events = `/calendars/${encodeURIComponent(calendar.calendarId)}/events`;
-  const one = `${events}/${eventId}?sendUpdates=none`;
+  const one = (id: string) => `${events}/${id}?sendUpdates=none`;
+  const gone = (reply: GoogleReply) => reply.status === 404 || reply.status === 410;
 
   if (!event) {
-    const reply = await googleCall(grant.token, "DELETE", one);
+    const reply = await googleCall(grant.token, "DELETE", one(eventId));
     if (reply.status === 401) return needsReconnect(db, row, calendar, "google 401");
-    const gone = reply.status === 404 || reply.status === 410;
-    if (!gone && !googleOk(reply)) throw googleFailure(reply);
+    if (!gone(reply) && !googleOk(reply)) throw googleFailure(reply);
     // An event that never reached Google needs no record.
-    if (ref || !gone) {
+    if (ref || !gone(reply)) {
       await saveEventRef(db, row, calendar, eventId, appointmentId, {
         calendar_id: calendar.calendarId,
         start: appt ? new Date(Date.parse(appt.start_at)).toISOString() : ref?.raw?.start ?? null,
@@ -569,20 +614,38 @@ async function gcalEvent(db: any, row: Outbox, tokens: Tokens = new Map()) {
         status: "cancelled",
       });
     }
-    return { result: { provider: "google", event_id: eventId, action: "cancel", ...(gone ? { already_gone: true } : {}) } };
+    return { result: { provider: "google", event_id: eventId, action: "cancel", ...(gone(reply) ? { already_gone: true } : {}) } };
   }
 
+  const post = (id: string) => googleCall(grant.token, "POST", `${events}?sendUpdates=none`, { id, ...event.insert });
+  const patch = (id: string) => googleCall(grant.token, "PATCH", one(id), event.patch);
   let action: "insert" | "patch" = ref && ref.raw?.status !== "cancelled" ? "patch" : "insert";
-  const write = (how: "insert" | "patch") => (how === "patch"
-    ? googleCall(grant.token, "PATCH", one, event.body)
-    : googleCall(grant.token, "POST", `${events}?sendUpdates=none`, { id: eventId, ...event.body }));
-  let reply = await write(action);
-  // Already there (a retry after a lost answer, or booked again after a cancel): update it. Gone from Google: write it again.
-  if (action === "insert" && reply.status === 409) reply = await write(action = "patch");
-  else if (action === "patch" && (reply.status === 404 || reply.status === 410)) reply = await write(action = "insert");
+  let reply = action === "patch" ? await patch(eventId) : await post(eventId);
+  // A new id answered 409: our own earlier try (a lost answer) made it, so it is patched.
+  const underNewId = async () => {
+    eventId = nextId();
+    action = "insert";
+    reply = await post(eventId);
+    if (reply.status === 409) { action = "patch"; reply = await patch(eventId); }
+  };
+  if (action === "insert" && reply.status === 409) {
+    // Already there: a retry after a lost answer, or the id of a removed event.
+    action = "patch";
+    reply = await patch(eventId);
+    if (gone(reply)) await underNewId();
+  } else if (action === "patch" && gone(reply)) {
+    // Gone from Google: written again, under a new id when the old one is still taken.
+    action = "insert";
+    reply = await post(eventId);
+    if (reply.status === 409) await underNewId();
+  }
   if (reply.status === 401) return needsReconnect(db, row, calendar, "google 401");
   if (!googleOk(reply)) throw googleFailure(reply);
   await saveEventRef(db, row, calendar, eventId, appointmentId, { calendar_id: calendar.calendarId, start: event.startIso, end: event.endIso, status: "confirmed" });
+  // The reference it replaced no longer stands for a live event, so busy times never take it out.
+  if (ref && ref.external_id !== eventId && ref.raw?.status !== "cancelled") {
+    await saveEventRef(db, row, calendar, ref.external_id, appointmentId, { ...(ref.raw ?? {}), calendar_id: calendar.calendarId, status: "cancelled" });
+  }
   return { result: { provider: "google", event_id: eventId, action } };
 }
 

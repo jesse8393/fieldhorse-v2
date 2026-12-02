@@ -1195,8 +1195,12 @@ describe('google calendar', () => {
     integration?: Record<string, unknown> | null; integrationError?: boolean
     secret?: Record<string, unknown> | null
     appointment?: Record<string, unknown> | null; appointmentError?: boolean
+    // The appointment as each read finds it, in order (the last repeats): the worker reads it again just before writing.
+    appointmentReads?: (Record<string, unknown> | null)[]
     type?: Record<string, unknown> | null; client?: Record<string, unknown> | null; leads?: any[]
-    ref?: Record<string, unknown> | null; refSaveError?: boolean
+    ref?: Record<string, unknown> | null; refs?: Record<string, unknown>[]; refSaveError?: boolean
+    // A fetch that never answers in time, by host.
+    hang?: 'token' | 'calendar'
     token?: Reply
     google?: (method: string, url: string, body: any) => Reply | undefined
   }
@@ -1205,19 +1209,25 @@ describe('google calendar', () => {
     const queries: any[] = []
     const upserts: any[] = []
     const updates: any[] = []
+    let appointmentRead = 0
     const fail = { data: null, error: { message: 'unavailable' } }
     const answer = (q: any) => {
       switch (q.table) {
         case 'fh_integrations': return o.integrationError ? fail : { data: state.integration, error: null }
         case 'fh_integration_secrets': return { data: o.secret === undefined ? { refresh_token: REFRESH, org_id: 'company' } : o.secret, error: null }
-        case 'fh_appointments': return o.appointmentError ? fail : { data: o.appointment === undefined ? appointmentRow : o.appointment, error: null }
+        case 'fh_appointments': {
+          if (o.appointmentError) return fail
+          const reads = o.appointmentReads
+          if (reads) return { data: reads[Math.min(appointmentRead++, reads.length - 1)], error: null }
+          return { data: o.appointment === undefined ? appointmentRow : o.appointment, error: null }
+        }
         case 'fh_booking_types': return { data: o.type === undefined ? { location_mode: 'phone', name: 'Phone call with a Parker representative' } : o.type, error: null }
         case 'fh_clients': return { data: o.client === undefined ? clientRow : o.client, error: null }
         case 'fh_leads': return { data: o.leads ?? [leadRow], error: null }
         case 'fh_org_settings': return { data: { timezone: 'America/Chicago', app_base_url: 'https://fieldhorse.app' }, error: null }
         case 'fh_external_refs':
           if (q.upsert) { upserts.push(q.upsert); return o.refSaveError ? fail : { data: null, error: null } }
-          return { data: o.ref ?? null, error: null }
+          return { data: o.refs ?? (o.ref ? [o.ref] : []), error: null }
         case 'fh_outbox': updates.push(q.patch); return { data: null, error: null }
         default: return { data: null, error: null }
       }
@@ -1245,23 +1255,27 @@ describe('google calendar', () => {
       if (fn === 'fh_calendar_busy_replace') return { data: (args.p_busy as unknown[]).length, error: null }
       return { data: null, error: null }
     })
-    const calls: { method: string; url: string; body: any; headers: any }[] = []
+    const calls: { method: string; url: string; body: any; headers: any; signal: any }[] = []
     const fetch = vi.fn(async (url: string, init: any) => {
       const method = init?.method ?? 'GET'
       const raw = typeof init?.body === 'string' ? init.body : null
       const body = raw == null ? undefined : url === TOKEN_URL ? Object.fromEntries(new URLSearchParams(raw)) : JSON.parse(raw)
-      calls.push({ method, url, body, headers: init?.headers })
+      calls.push({ method, url, body, headers: init?.headers, signal: init?.signal })
+      if ((o.hang === 'token' && url === TOKEN_URL) || (o.hang === 'calendar' && url.startsWith(CAL))) {
+        throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' })
+      }
       const reply: Reply = url === TOKEN_URL
         ? o.token ?? { status: 200, body: { access_token: ACCESS, expires_in: 3599, token_type: 'Bearer' } }
         : o.google?.(method, url, body) ?? (method === 'DELETE' ? { status: 204 } : { status: 200, body: { id: EVENT, status: 'confirmed' } })
       return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), { status: reply.status })
     })
-    const runtime = edgeRuntime(o.env ?? google, { fetch })
+    const timeouts = vi.fn((ms: number) => AbortSignal.timeout(ms))
+    const runtime = edgeRuntime(o.env ?? google, { fetch, AbortSignal: { timeout: timeouts } })
     const worker = runtime.load('automation-worker/index.ts', { './lib.ts': runtime.shared }).sandbox
     const api = () => calls.filter((c) => c.url.startsWith(CAL))
     const tokenCalls = () => calls.filter((c) => c.url === TOKEN_URL)
     const logs = () => JSON.stringify(worker.console.log.mock.calls)
-    return { worker, db: { from, rpc }, rpc, fetch, calls, api, tokenCalls, queries, upserts, updates, state, logs }
+    return { worker, db: { from, rpc }, rpc, fetch, calls, api, tokenCalls, queries, upserts, updates, state, logs, timeouts }
   }
   const visit = { type: { location_mode: 'at_client_address', name: 'Free Estimate Visit' } }
   const failure = (promise: Promise<unknown>) => promise.then(() => { throw new Error('expected a failure') }, (e: any) => e)
@@ -1343,8 +1357,41 @@ describe('google calendar', () => {
       const [patch, ...more] = f.api()
       expect(more).toEqual([])
       expect([patch.method, patch.url]).toEqual(['PATCH', `${CAL}/calendars/primary/events/${EVENT}?sendUpdates=none`])
-      expect(patch.body).toEqual(callBody)
+      expect(patch.body).toEqual({ ...callBody, location: '' })
       expect(f.upserts).toHaveLength(1)
+    })
+
+    it('a patch clears an old address: location is empty when there is none, the address when there is', async () => {
+      const ref = { external_id: EVENT, raw: { status: 'confirmed' } }
+      const none = calendarFixture({ ...visit, ref, client: { ...clientRow, address: null } })
+      await none.worker.gcalEvent(none.db, job('gcal_event'))
+      expect(none.api()[0]).toMatchObject({ method: 'PATCH', body: { summary: 'Visit: Mary Smith', location: '' } })
+      const some = calendarFixture({ ...visit, ref })
+      await some.worker.gcalEvent(some.db, job('gcal_event'))
+      expect(some.api()[0].body.location).toBe('12 Main St, Murfreesboro, TN 37130')
+      // A first write never sends an empty location.
+      const first = calendarFixture({ ...visit, client: { ...clientRow, address: null } })
+      await first.worker.gcalEvent(first.db, job('gcal_event'))
+      expect(first.api()[0].body).not.toHaveProperty('location')
+    })
+
+    it('only a visit at the client address, or an appointment with no booking type, carries the address', async () => {
+      for (const [type, summary, address] of [
+        [{ location_mode: 'at_client_address' }, 'Visit: Mary Smith', true], [null, 'Visit: Mary Smith', true],
+        [{ location_mode: 'video' }, 'Visit: Mary Smith', false], [{ location_mode: 'office' }, 'Visit: Mary Smith', false],
+        [{ location_mode: 'something new' }, 'Visit: Mary Smith', false], [{ location_mode: 'phone' }, 'Call: Mary Smith', false]
+      ] as const) {
+        const f = calendarFixture({ type })
+        await f.worker.gcalEvent(f.db, job('gcal_event'))
+        const body = f.api()[0].body
+        expect(body.summary).toBe(summary)
+        if (address) expect(body.location).toBe('12 Main St, Murfreesboro, TN 37130')
+        else expect(body).not.toHaveProperty('location')
+      }
+      const untyped = calendarFixture({ appointment: { ...appointmentRow, booking_type_id: null } })
+      await untyped.worker.gcalEvent(untyped.db, job('gcal_event'))
+      expect(untyped.api()[0].body).toMatchObject({ summary: 'Visit: Mary Smith', location: '12 Main St, Murfreesboro, TN 37130' })
+      expect(untyped.queries.some((q) => q.table === 'fh_booking_types')).toBe(false)
     })
 
     it('a first write that finds the event already there patches it, so a retry never writes it twice', async () => {
@@ -1398,7 +1445,7 @@ describe('google calendar', () => {
       for (const table of ['fh_appointments', 'fh_clients', 'fh_booking_types', 'fh_integrations', 'fh_org_settings']) {
         expect(f.queries.find((q) => q.table === table).filters, table).toMatchObject({ org_id: 'company' })
       }
-      expect(f.queries.find((q) => q.table === 'fh_external_refs').filters).toMatchObject({ integration_id: 'integration', entity: 'gcal_event', external_id: EVENT })
+      expect(f.queries.find((q) => q.table === 'fh_external_refs').filters).toEqual({ integration_id: 'integration', entity: 'gcal_event', local_table: 'fh_appointments', local_id: APPT })
     })
 
     it('a job with no appointment id fails for good before any Google call', async () => {
@@ -1410,8 +1457,97 @@ describe('google calendar', () => {
     })
 
     it('a reference that cannot be saved is tried again, and the retry patches instead of writing twice', async () => {
-      const f = calendarFixture({ refSaveError: true })
-      expect((await failure(f.worker.gcalEvent(f.db, job('gcal_event')))).message).toContain('calendar reference')
+      const first = calendarFixture({ refSaveError: true })
+      const error = await failure(first.worker.gcalEvent(first.db, job('gcal_event')))
+      expect(error.message).toContain('calendar reference')
+      expect(error.retryable).not.toBe(false)
+      expect(first.api().map((c) => c.method)).toEqual(['POST'])
+      // The retry: still no reference, and Google already has the event under the fixed id.
+      const retry = calendarFixture({ google: (method) => (method === 'POST' ? { status: 409, body: { error: { code: 409, message: 'The requested identifier already exists.' } } } : undefined) })
+      expect((await retry.worker.gcalEvent(retry.db, job('gcal_event'))).result).toEqual({ provider: 'google', event_id: EVENT, action: 'patch' })
+      expect(retry.api().map((c) => [c.method, c.url])).toEqual([
+        ['POST', `${CAL}/calendars/primary/events?sendUpdates=none`], ['PATCH', `${CAL}/calendars/primary/events/${EVENT}?sendUpdates=none`]])
+      expect(retry.upserts).toHaveLength(1)
+      expect(retry.upserts[0].value).toMatchObject({ external_id: EVENT, raw: { status: 'confirmed' } })
+    })
+
+    it('an appointment that changed while its event was built is not written: tried again', async () => {
+      const moved = { ...appointmentRow, start_at: '2026-12-03T17:00:00+00:00', end_at: '2026-12-03T17:15:00+00:00' }
+      for (const reads of [[appointmentRow, moved], [appointmentRow, { ...appointmentRow, status: 'cancelled' }], [appointmentRow, null],
+        [{ ...appointmentRow, status: 'cancelled' }, appointmentRow]]) {
+        const f = calendarFixture({ appointmentReads: reads })
+        const error = await failure(f.worker.gcalEvent(f.db, job('gcal_event')))
+        expect(error.message).toContain('appointment changed')
+        expect(error.retryable).not.toBe(false)
+        expect(f.api()).toEqual([])
+        expect(f.upserts).toEqual([])
+      }
+      // The same time written in another form is the same time.
+      const same = calendarFixture({ appointmentReads: [appointmentRow, { ...appointmentRow, start_at: '2026-12-03T16:00:00Z', end_at: '2026-12-03T10:15:00-06:00' }] })
+      expect((await same.worker.gcalEvent(same.db, job('gcal_event'))).result.action).toBe('insert')
+      const reread = same.queries.filter((q) => q.table === 'fh_appointments')
+      expect(reread).toHaveLength(2)
+      expect(reread[1].filters).toEqual({ id: APPT, org_id: 'company' })
+    })
+
+    describe('cancelled and booked again', () => {
+      const conflict = { status: 409, body: { error: { code: 409, message: 'The requested identifier already exists.' } } }
+      const cancelledRef = { external_id: EVENT, raw: { calendar_id: 'primary', start: 'x', end: 'y', status: 'cancelled' }, created_at: '2026-12-01T10:00:00Z' }
+      const liveRef = { external_id: EVENT, raw: { calendar_id: 'primary', start: 'x', end: 'y', status: 'confirmed' }, created_at: '2026-12-01T10:00:00Z' }
+      const NEW_ID = `${EVENT}r1`
+
+      it('a patch finding the event gone, then an insert refused as taken, writes it under a new id and keeps that id', async () => {
+        // PATCH 410, then POST with the fixed id 409, then POST with the new id answers.
+        let posts = 0
+        const g = calendarFixture({ ref: liveRef, google: (method) => (method === 'PATCH' ? { status: 410 } : method === 'POST' && ++posts === 1 ? conflict : undefined) })
+        expect((await g.worker.gcalEvent(g.db, job('gcal_event'))).result).toEqual({ provider: 'google', event_id: NEW_ID, action: 'insert' })
+        expect(g.api().map((c) => [c.method, c.body?.id])).toEqual([['PATCH', undefined], ['POST', EVENT], ['POST', NEW_ID]])
+        // The old reference no longer stands for a live event, so busy times never take it out.
+        expect(g.upserts.map((u) => [u.value.external_id, u.value.raw.status])).toEqual([[NEW_ID, 'confirmed'], [EVENT, 'cancelled']])
+      })
+
+      it('booked again after a cancel: the fixed id is taken by the removed event, so it goes up under a new id', async () => {
+        let posts = 0
+        const f = calendarFixture({ ref: cancelledRef, google: (method) => (method === 'POST' && ++posts === 1 ? conflict : method === 'PATCH' ? { status: 404 } : undefined) })
+        expect((await f.worker.gcalEvent(f.db, job('gcal_event'))).result).toEqual({ provider: 'google', event_id: NEW_ID, action: 'insert' })
+        expect(f.api().map((c) => [c.method, c.body?.id ?? c.url.split('/events/')[1]])).toEqual([['POST', EVENT], ['PATCH', `${EVENT}?sendUpdates=none`], ['POST', NEW_ID]])
+        expect(f.upserts.map((u) => [u.value.external_id, u.value.raw.status])).toEqual([[NEW_ID, 'confirmed']])
+      })
+
+      it('uses the stored id from then on, for writes and for a cancel', async () => {
+        const refs = [{ external_id: NEW_ID, raw: { status: 'confirmed' }, created_at: '2026-12-02T10:00:00Z' }, cancelledRef]
+        const write = calendarFixture({ refs })
+        expect((await write.worker.gcalEvent(write.db, job('gcal_event'))).result).toEqual({ provider: 'google', event_id: NEW_ID, action: 'patch' })
+        expect(write.api().map((c) => [c.method, c.url])).toEqual([['PATCH', `${CAL}/calendars/primary/events/${NEW_ID}?sendUpdates=none`]])
+        const cancel = calendarFixture({ refs, appointment: { ...appointmentRow, status: 'cancelled' } })
+        await cancel.worker.gcalEvent(cancel.db, job('gcal_event'))
+        expect(cancel.api().map((c) => [c.method, c.url])).toEqual([['DELETE', `${CAL}/calendars/primary/events/${NEW_ID}?sendUpdates=none`]])
+        // A second rebook after that takes the next id.
+        let posts = 0
+        const again = calendarFixture({ refs: [{ ...refs[0], raw: { status: 'cancelled' } }, cancelledRef],
+          google: (method) => (method === 'POST' && ++posts === 1 ? conflict : method === 'PATCH' ? { status: 410 } : undefined) })
+        expect((await again.worker.gcalEvent(again.db, job('gcal_event'))).result.event_id).toBe(`${EVENT}r2`)
+      })
+
+      it('a new id Google already has (a lost answer) is patched, and nothing ever loops', async () => {
+        let posts = 0
+        const lost = calendarFixture({ ref: liveRef, google: (method) => (method === 'PATCH' && posts === 0 ? { status: 404 } : method === 'POST' ? (++posts, conflict) : undefined) })
+        expect((await lost.worker.gcalEvent(lost.db, job('gcal_event'))).result).toEqual({ provider: 'google', event_id: NEW_ID, action: 'patch' })
+        expect(lost.api().map((c) => c.method)).toEqual(['PATCH', 'POST', 'POST', 'PATCH'])
+        // Google refusing every step: four calls at most, then the job is tried again later.
+        const stuck = calendarFixture({ ref: liveRef, google: (method) => (method === 'PATCH' ? { status: 404 } : conflict) })
+        const error = await failure(stuck.worker.gcalEvent(stuck.db, job('gcal_event')))
+        expect(error.message).toContain('google 404')
+        expect(stuck.api()).toHaveLength(4)
+        expect(stuck.upserts).toEqual([])
+      })
+
+      it('a stored id that is not a Google event id is never put in an address', async () => {
+        const f = calendarFixture({ ref: { external_id: '../../calendars/other/events/x', raw: { status: 'confirmed' } } })
+        await f.worker.gcalEvent(f.db, job('gcal_event'))
+        expect(f.api()[0].url).toBe(`${CAL}/calendars/primary/events?sendUpdates=none`)
+        expect(f.api()[0].body.id).toBe(EVENT)
+      })
     })
   })
 
@@ -1451,6 +1587,55 @@ describe('google calendar', () => {
         expect(error.retryable).not.toBe(false)
         expect(f.rpc).not.toHaveBeenCalled()
       }
+    })
+  })
+
+  describe('timeouts and order', () => {
+    it('every Google call gives up after 10 seconds', async () => {
+      const f = calendarFixture({ google: (method, url) => (url.endsWith('/freeBusy') ? { status: 200, body: { calendars: { primary: { busy: [] } } } } : undefined) })
+      const tokens = new Map()
+      await f.worker.gcalEvent(f.db, job('gcal_event'), tokens)
+      await f.worker.gcalBusy(f.db, job('gcal_busy'), tokens)
+      expect(f.calls.map((c) => c.url.startsWith(CAL) ? 'calendar' : 'token')).toEqual(['token', 'calendar', 'calendar'])
+      expect(f.timeouts.mock.calls).toEqual([[10_000], [10_000], [10_000]])
+      f.timeouts.mock.results.forEach((r, i) => expect(f.calls[i].signal).toBe(r.value))
+    })
+
+    it('a Google call that hangs is tried again, never failed for good', async () => {
+      for (const hang of ['token', 'calendar'] as const) {
+        for (const kind of ['gcal_event', 'gcal_busy']) {
+          const f = calendarFixture({ hang })
+          const run = kind === 'gcal_event' ? f.worker.gcalEvent : f.worker.gcalBusy
+          const error = await failure(run(f.db, job(kind)))
+          expect(error.retryable).not.toBe(false)
+          expect(f.rpc).not.toHaveBeenCalled()
+          expect(f.upserts).toEqual([])
+        }
+      }
+    })
+
+    it('a claimed batch runs calendar jobs after every other job', async () => {
+      const ids = { cal1: 'a0000000-0000-4000-8000-000000000001', cal2: 'a0000000-0000-4000-8000-000000000002' }
+      const claimed = [
+        { ...job('gcal_event', { appointment_id: ids.cal1 }), id: 'cal-1' }, { ...row, id: 'push-1', kind: 'push', payload: {} },
+        { ...job('gcal_busy'), id: 'cal-2' }, { ...row, id: 'push-2', kind: 'push', payload: {} }
+      ]
+      let claims = 0
+      const completed: string[] = []
+      const query: any = { select: () => query, eq: () => query, maybeSingle: async () => ({ data: null, error: null }) }
+      const db = {
+        from: () => query,
+        rpc: vi.fn(async (fn: string, args: any) => {
+          if (fn === 'fh_outbox_claim') return { data: claims++ === 0 ? claimed : [], error: null }
+          if (fn === 'fh_outbox_complete') completed.push(args.p_id)
+          return { data: null, error: null }
+        })
+      }
+      const runtime = edgeRuntime({ WORKER_SECRET: 'secret', ...google })
+      runtime.createClient.mockReturnValue(db as any)
+      const response = await runtime.endpoint('automation-worker')(new Request('https://example.test/worker', { method: 'POST', headers: { authorization: 'Bearer secret' } }))
+      expect(response.status).toBe(200)
+      expect(completed).toEqual(['push-1', 'push-2', 'cal-1', 'cal-2'])
     })
   })
 
