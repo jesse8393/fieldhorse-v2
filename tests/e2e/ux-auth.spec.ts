@@ -331,6 +331,25 @@ test.describe('first-impression-8: an invited teammate joins in one pass', () =>
     await expect(page.getByRole('button', { name: 'Accept invite' })).toHaveCount(0)
   })
 
+  for (const width of [320, 360, 390]) {
+    test(`at ${width} px both invite buttons hold one line`, async ({ context, page }) => {
+      await stubAuth(context, 'session')
+      await stubInvite(context)
+      await page.setViewportSize({ width, height: 844 })
+      await page.goto('/invite/tok123')
+      const create = page.getByRole('button', { name: 'Create account and join', exact: true })
+      const have = page.getByRole('button', { name: 'I have an account', exact: true })
+      await expect(create).toBeVisible()
+      await expect(have).toBeVisible()
+      expect((await boxOf(create)).height).toBe(56)
+      expect((await boxOf(have)).height, 'the second button is one line, as tall as the first').toBe(56)
+      await have.click()
+      for (const name of ['Sign in and join', 'Create account instead']) {
+        expect((await boxOf(page.getByRole('button', { name, exact: true }))).height, name).toBe(56)
+      }
+    })
+  }
+
   test('someone with an account signs in on the same screen and joins', async ({ context, page }) => {
     const calls = await stubAuth(context, 'session')
     // This time the password is right.
@@ -338,7 +357,7 @@ test.describe('first-impression-8: an invited teammate joins in one pass', () =>
     const accepts = await stubInvite(context, { ...INVITE, role: 'foreman' })
     await page.goto('/invite/tok123')
     await expect(page.getByRole('heading', { level: 1, name: 'Join Oak and Stone Builders as a foreman' })).toBeVisible()
-    await page.getByRole('button', { name: 'I already have an account' }).click()
+    await page.getByRole('button', { name: 'I have an account', exact: true }).click()
     await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('autocomplete', 'current-password')
     await page.getByLabel('Password', { exact: true }).fill('abcdef12')
     await page.getByRole('button', { name: 'Sign in and join' }).click()

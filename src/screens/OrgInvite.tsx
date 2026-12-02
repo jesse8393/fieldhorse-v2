@@ -177,7 +177,7 @@ export default function OrgInvite() {
             signin: `${who} invited you. Sign in to join.`
           }}
           submitLabel={{ signup: 'Create account and join', signin: 'Sign in and join' }}
-          switchLabel={{ signup: 'I already have an account', signin: 'Create account instead' }}
+          switchLabel={{ signup: 'I have an account', signin: 'Create account instead' }}
           fixedEmail={invite.email}
           confirmPath={`/invite/${token}?join=1`}
           confirmNext={`Open it to finish making your account and join ${org}.`}
