@@ -189,9 +189,13 @@ test.describe('More lights on its screens on a desktop', () => {
       await expect(more, path).not.toHaveAttribute('aria-current', 'page')
       await expect(nav.getByRole('link', { name: lit, exact: true }), path).toHaveAttribute('aria-current', 'page')
     }
-    for (const path of ['/notifications', '/new']) {
+    // New and the bell are not in the bar: each lights on its own screen.
+    const header = page.locator('header.fh-app-header')
+    for (const [path, control] of [['/notifications', header.getByRole('button', { name: /^Notifications/ })], ['/new', header.getByRole('link', { name: 'New', exact: true })]] as const) {
       await open(page, path)
       await expect(more, path).not.toHaveAttribute('aria-current', 'page')
+      await expect(control, path).toHaveAttribute('aria-current', 'page')
+      expect(await header.locator('[aria-current="page"]').count(), path).toBe(1)
     }
   })
 })

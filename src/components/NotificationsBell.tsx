@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Bell } from 'lucide-react'
 import Icon from './fh/Icon.tsx'
 import { useAuth } from '../contexts/AuthContext.tsx'
@@ -21,6 +21,8 @@ export default function NotificationsBell() {
   // must not read the count again or rebuild the realtime channel.
   const userId = user?.id ?? null
   const navigate = useNavigate()
+  // Marks its own screen as the header's current place (nav-copy-14).
+  const here = useLocation().pathname === '/notifications'
   const [unread, setUnread] = useState(0)
 
   const refresh = useCallback(async () => {
@@ -66,6 +68,7 @@ export default function NotificationsBell() {
       aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
       onClick={() => { hapticTap(); navigate('/notifications') }}
       className="fhs-icon-btn"
+      aria-current={here ? 'page' : undefined}
     >
       <Icon icon={Bell} size={22} />
       {unread > 0 && (

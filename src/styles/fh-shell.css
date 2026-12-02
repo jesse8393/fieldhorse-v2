@@ -155,6 +155,23 @@
     transform: translateY(-50%);
   }
 }
+/* New and the bell sit outside the bar, so each marks its own screen the
+   way the bar marks its tabs: brighter, with the copper line under it
+   (nav-copy-14). */
+.fh-glass-header .fhs-icon-btn[aria-current='page'] { color: var(--fh-ink); }
+.fh-glass-header .fhs-icon-btn[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -11px;
+  height: 3px;
+  border-radius: var(--fh-r-hairline);
+  background: var(--fh-gold-line);
+}
+@media (max-width: 899px) {
+  .fh-glass-header .fhs-icon-btn[aria-current='page']::after { bottom: -7px; }
+}
 
 /* ---- Screen title row (Phase 2): the title on the left and, on a
    phone, the screen's add action as a secondary mini button on the

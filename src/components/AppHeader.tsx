@@ -84,7 +84,7 @@ export default function AppHeader() {
             No key: the browser keeps Cmd or Ctrl+N for a new window (D09).
             Only for a role that may create, so crew never bounce off it. */}
         {canSee('/new') && (
-          <Link to="/new" className="fhs-icon-btn" aria-label="New" title="New">
+          <Link to="/new" className="fhs-icon-btn" aria-label="New" title="New" aria-current={pathname === '/new' ? 'page' : undefined}>
             <Icon icon={Plus} size={22} />
           </Link>
         )}
