@@ -769,7 +769,7 @@ async function expectInvoiceWithoutAJob(page: Page) {
   await expect(page.locator('.fhinv-actions').getByRole('link', { name: 'Open job' })).toHaveCount(0)
   await page.locator('.fhinv-actions').getByRole('link', { name: 'Collect payment' }).click()
   await expect(page).toHaveURL(/\/invoices\/i-solo\/payment$/)
-  await expect(page.locator('#fhinv-pay-amount')).toHaveValue('1000')
+  await expect(page.locator('#fhinv-pay-amount')).toHaveValue('1,000.00')
 }
 
 test.describe('money on a phone', () => {
@@ -939,7 +939,7 @@ test.describe('money on a phone', () => {
     await page.locator('.fhinv-actions').getByRole('link', { name: 'Collect payment' }).click()
     await expect(page).toHaveURL(/\/invoices\/i-sam-1\/payment$/)
     await expect(page.getByRole('heading', { level: 1, name: 'Collect payment' })).toBeVisible()
-    await expect(page.locator('#fhinv-pay-amount')).toHaveValue('3000')
+    await expect(page.locator('#fhinv-pay-amount')).toHaveValue('3,000.00')
   })
 
   test('an old open invoice still counts when 620 invoices outgrow the list', async ({ context, page }) => {
@@ -997,7 +997,7 @@ test.describe('money on a phone', () => {
     await expect(page).toHaveURL(/\/invoices\/inv-1\/payment$/)
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1, name: 'Collect payment' })).toBeVisible()
-    await expect(page.locator('#fhinv-pay-amount')).toHaveValue('2960')
+    await expect(page.locator('#fhinv-pay-amount')).toHaveValue('2,960.00')
     await expect(page.getByRole('combobox', { name: 'Method', exact: true })).toHaveValue('check')
     // The one gold button records it.
     await expect(page.locator('.fhc-btn--primary')).toHaveCount(1)
@@ -1332,7 +1332,7 @@ test.describe('money on a desktop', () => {
     await expect(page.locator('.fhinv-hero').getByText('$3,000.00', { exact: true })).toBeVisible()
     await page.locator('.fhinv-actions').getByRole('link', { name: 'Collect payment' }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'Collect payment' })).toBeVisible({ timeout: 15_000 })
-    await expect(page.locator('#fhinv-pay-amount')).toHaveValue('3000')
+    await expect(page.locator('#fhinv-pay-amount')).toHaveValue('3,000.00')
   })
 
   test('desktop old open invoice still counts when 620 invoices outgrow the list', async ({ context, page }) => {

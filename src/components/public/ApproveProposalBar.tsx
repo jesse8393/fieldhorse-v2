@@ -648,7 +648,7 @@ function FieldhorseCapsule(p: CapsuleProps) {
         />
         <Field
           multiline
-          label="Note for the contractor (optional)"
+          label="Note for the contractor"
           rows={2}
           disabled={p.busy}
           value={p.note}

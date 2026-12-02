@@ -18,6 +18,7 @@ import { readSavedCacheAfter, shouldPersistMutation, shouldPersistQuery } from '
 import { isChunkLoadError, recoverFromChunkError } from './lib/lazyWithRetry.ts'
 import { isLoadingAhead } from './lib/routePrefetch.ts'
 import { installErrorReporting } from './lib/reportClientError.ts'
+import { installNumberWheelGuard } from './lib/numberWheel.ts'
 // Self hosted variable type remains available in the installed app.
 import './styles/fonts.css'
 import './styles/tokens.css'
@@ -97,6 +98,7 @@ if (typeof window !== 'undefined') {
 
 // Errors and rejected promises nothing else caught go to /api/client-error.
 if (typeof window !== 'undefined') installErrorReporting(window)
+installNumberWheelGuard()
 
 // A lazy screen or its styles failed to load. Either a deploy replaced the
 // hashed chunks this page was built against, and one reload picks up the

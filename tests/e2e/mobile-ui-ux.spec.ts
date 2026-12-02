@@ -34,7 +34,7 @@ test('failed subcontractor profile loading recovers through a named keyboard ret
   await expect(save).not.toHaveAttribute('aria-busy', 'true')
   refuse = false
   await page.getByRole('button', { name: 'Try again', exact: true }).press('Enter')
-  await expect(page.getByLabel('Phone', { exact: true })).toHaveValue('6155550182')
+  await expect(page.getByLabel('Phone', { exact: true })).toHaveValue('(615) 555-0182')
   await expect(save).toBeEnabled()
   await expect(page.getByRole('main')).toBeFocused()
 })
@@ -266,7 +266,7 @@ test('failed job creation returns to the first correction and preserves entered 
   await expect(page.getByRole('combobox', { name: 'Client', exact: true })).toBeFocused()
   await expect(page.getByText('Enter a client.', { exact: true })).toBeInViewport()
   await expect(page.getByLabel('Scope', { exact: true })).toHaveValue('Keep access open during concrete delivery.')
-  const jobType = page.getByRole('combobox', { name: 'Job type Optional' })
+  const jobType = page.getByRole('combobox', { name: 'Job type', exact: true })
   await jobType.selectOption('Concrete')
   await expect(jobType).toHaveValue('Concrete')
   await jobType.selectOption('')

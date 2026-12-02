@@ -73,6 +73,7 @@ export default function SubNew() {
       <p className="fhnew-lede">Name is enough to start. Trade and phone help when you assign them to a job later.</p>
       <Field
         label="Name"
+        required
         value={name}
         placeholder="Crew lead or company"
         autoComplete="off"

@@ -160,7 +160,7 @@ test('an invoice from a job prefills only unbilled contract value', async ({ con
   await open(page, '/invoices/new?job=c-job2')
   await expect(page.getByRole('heading', { level: 1, name: 'New invoice' })).toBeVisible({ timeout: 30_000 })
   // Harold's $12,800 contract less the $6,400 already invoiced.
-  await expect(page.getByLabel('Amount')).toHaveValue('6400', { timeout: 30_000 })
+  await expect(page.getByLabel('Amount')).toHaveValue('6,400.00', { timeout: 30_000 })
   await expect(page.getByLabel('Description')).toHaveValue('Driveway replacement')
   await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy')
   await page.getByRole('button', { name: 'Save invoice' }).click()
@@ -655,7 +655,8 @@ test('New lead marks its name as required', async ({ context, page }) => {
   await expect(name).toBeVisible()
   const required = (field: typeof name) => field.evaluate(el => (el as HTMLInputElement).required || el.getAttribute('aria-required') === 'true')
   expect(await required(name)).toBe(true)
-  await expect(page.locator('label', { has: page.getByText('Required', { exact: true }) })).toHaveText(/^Name\s*Required$/)
+  await expect(page.locator('.fhc-field__head', { has: page.getByText('Required', { exact: true }) })).toHaveText(/^Name\s*Required$/)
+  await expect(page.getByLabel('Name', { exact: true })).toHaveAttribute('aria-required', 'true')
   // The optional fields stay optional.
   expect(await required(page.getByRole('textbox', { name: /^Phone/ }))).toBe(false)
 })

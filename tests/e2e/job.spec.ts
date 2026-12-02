@@ -321,7 +321,7 @@ test.describe('job page on a phone', () => {
     await page.locator('.fhj-capsule').getByRole('button', { name: 'Invoice this' }).click()
     await expect(page).toHaveURL(/\/invoices\/new\?job=c-job1$/)
     await expect(page.getByRole('heading', { level: 1, name: 'New invoice' })).toBeVisible()
-    await expect(page.getByLabel('Amount')).toHaveValue('33100')
+    await expect(page.getByLabel('Amount')).toHaveValue('33,100.00')
     await expect(page.getByLabel('Description')).toHaveValue('Slab + trench')
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
@@ -683,7 +683,7 @@ test.describe('job page on a desktop, redesigned', () => {
     await page.locator('.fh-job-workspace').getByRole('button', { name: 'Invoice this' }).click()
     await expect(page).toHaveURL(/\/invoices\/new\?job=c-job1$/)
     await expect(page.getByRole('heading', { level: 1, name: 'New invoice' })).toBeVisible()
-    await expect(page.getByLabel('Amount')).toHaveValue('33100')
+    await expect(page.getByLabel('Amount')).toHaveValue('33,100.00')
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 
@@ -859,7 +859,7 @@ test('a failed payment on the job says what to do once, in plain words', async (
   answer = 'refuse'
   await page.getByRole('button', { name: /^Record/ }).click()
   await expectPlain(page.locator('.fhnew-error'), 'The payment was not recorded. Check the amount and kind, then try again.')
-  await expect(amount).toHaveValue('500')
+  await expect(amount).toHaveValue('500.00')
 })
 
 // raw-errors-6: Delete job on no signal said "TypeError: Failed to fetch".

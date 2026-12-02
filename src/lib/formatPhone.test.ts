@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement } from 'react'
-import { formatPhone } from './utils.ts'
+import { formatPhone, isPhoneNumber } from './utils.ts'
 import { BillToBlock, DocumentShell } from '../components/documents/index'
 
 vi.mock('./pdfLogo.ts', () => ({ loadLogoForPdf: async () => null, loadImageForPdf: async () => null }))
@@ -24,6 +24,21 @@ describe('formatPhone', () => {
   it('leaves anything else as typed', () => {
     expect(formatPhone('555-0101')).toBe('555-0101')
     expect(formatPhone(null)).toBe('')
+  })
+})
+
+// forms-15: what a phone field takes before a form saves.
+describe('isPhoneNumber', () => {
+  it('takes a number however it is usually written', () => {
+    for (const ok of ['6155550142', '(615) 555-0142', '615.555.0142', '615-555-0142', '+1 615 555 0142', '+44 20 7946 0958', '555-0101', '615 555 0142 x12', '615-555-0142 ext. 3', '']) {
+      expect(isPhoneNumber(ok), ok).toBe(true)
+    }
+  })
+
+  it('refuses words and numbers too short to call', () => {
+    for (const bad of ['call after 5', 'ask Dave', '555', '12345', '615 555 0142 call after 5', '615+555+0142', '1234567890123456']) {
+      expect(isPhoneNumber(bad), bad).toBe(false)
+    }
   })
 })
 

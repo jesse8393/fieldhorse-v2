@@ -7,8 +7,20 @@
  * choice chips, the job list and the save band.
  */
 
+/* One column, 640 px at most and centred, at every width. The width is
+   set, not left to the content: the shell's main column is a flex column,
+   and a flex item with auto side margins shrinks to its longest word. */
 .fhnew {
+  width: 100%;
+  max-width: 640px;
+  margin-inline: auto;
   padding-bottom: 24px;
+}
+
+/* A create form ends with its Save bar, which keeps its own distance from
+   the bottom of the page. */
+form.fhnew {
+  padding-bottom: 0;
 }
 
 /* ---- Title row: back and the title ---- */
@@ -36,6 +48,11 @@
   outline: none;
 }
 
+/* ---- Earlier work brought back: one quiet line under the title ---- */
+.fhnew-restored {
+  padding: 0 var(--fh-gutter) 4px;
+}
+
 /* ---- The body: one column of fields ---- */
 .fhnew-body {
   display: flex;
@@ -52,6 +69,12 @@
   font-size: 15px;
   line-height: 20px;
   color: var(--fh-ink-2);
+}
+
+/* Inside a form's column the body already holds the side gutter, so the
+   line starts where the fields do. */
+.fhnew-body > .fhnew-lede {
+  padding-inline: 0;
 }
 
 /* ---- The New screen's rows ---- */
@@ -254,31 +277,104 @@
   color: var(--fh-danger-ink);
 }
 
-/* ---- The one gold button ---- */
+/* The line takes focus only so it is read out after a failed save; it is
+   not a control, so it draws no focus box (forms-19). */
+.fhnew-error:focus {
+  outline: none;
+}
+
+/* ---- The one gold button, in a bar that stays in view ----
+   On a phone the bar sticks above the dock, at the height where the page
+   itself ends (the shell pads the page by the dock's height and 32 px), so
+   Save sits in the same place while the form scrolls and when it stops.
+   With the keyboard up CreateShell lifts the bar to sit on the keyboard.
+   Everything under the bar is covered down to the bottom of the screen,
+   so no field shows between Save and the dock; a short fade above it
+   lets the fields pass behind. */
 .fhnew-save {
-  padding: 16px var(--fh-gutter) 0;
+  position: sticky;
+  bottom: calc(var(--fh-mobile-dock-height) + 32px);
+  z-index: 2;
+  margin-top: 16px;
+  padding: 8px var(--fh-gutter) 0;
+  background: var(--fh-plaster);
+}
+
+.fhnew-save::before,
+.fhnew-save::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+
+.fhnew-save::before {
+  bottom: 100%;
+  height: 16px;
+  background: linear-gradient(180deg, transparent, var(--fh-plaster));
+  pointer-events: none;
+}
+
+.fhnew-save::after {
+  top: 100%;
+  height: calc(var(--fh-mobile-dock-height) + 32px);
+  background: var(--fh-plaster);
 }
 
 .fhnew-save .fhc-btn {
   width: 100%;
 }
 
+/* The mobile site's install banner floats at the height of the Save bar.
+   It waits while a form is open and comes back on the next screen. */
+body:has(form.fhnew) [role="region"][aria-label="Install Fieldhorse"] {
+  display: none !important;
+}
+
+/* A toast floats at the same height, and an error toast stays until it is
+   closed, while after a failed save the next thing to do is tap Save
+   again. On a create form the toasts sit above the bar instead: 8 px above
+   its top (the dock's height, 32 px, the 64 px bar). Sonner reads its
+   distance from the bottom from these two properties, the second one at
+   600 px and under. */
+body:has(form.fhnew) [data-sonner-toaster] {
+  --offset-bottom: calc(var(--fh-mobile-dock-height) + 104px) !important;
+  --mobile-offset-bottom: calc(var(--fh-mobile-dock-height) + 104px) !important;
+}
+
 .fhnew-select { appearance: auto; -webkit-appearance: auto; margin-bottom: 12px; }
-.fhnew-optional { float: right; font-size: 13px; font-weight: 400; color: var(--fh-ink-3); }
 .fhnew :is(input, textarea, select, .fhnew-error) { scroll-margin-block: 96px; }
 
 /* ---- Desktop: one column, like the phone, in the shell ---- */
 @media (min-width: 900px) {
   .fhnew {
-    max-width: 640px;
-    margin-inline: auto;
     padding-bottom: 32px;
+  }
+
+  form.fhnew {
+    padding-bottom: 0;
+  }
+
+  /* No dock here. The bar sticks 64 px above the bottom of the window,
+     which is where the shell's own padding ends the page, so it does not
+     move when the form reaches its end. */
+  .fhnew-save {
+    bottom: 64px;
+  }
+
+  .fhnew-save::after {
+    height: 64px;
+  }
+
+  body:has(form.fhnew) [data-sonner-toaster] {
+    --offset-bottom: 136px !important;
   }
 
   .fhnew-head {
     padding: 12px var(--fh-gutter-desktop) 8px 20px;
   }
 
+  .fhnew-restored,
   .fhnew-body,
   .fhnew-rows,
   .fhnew-lede,
