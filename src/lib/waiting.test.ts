@@ -50,6 +50,7 @@ const {
   callOutcomeNote,
   failureLine,
   holdReasonLine,
+  loadClientCalls,
   outcomeHint,
   ownerNameWords,
   sendBlock,
@@ -545,6 +546,40 @@ describe('callOutcomeNote', () => {
 // The call outcome panel on a lead
 // ---------------------------------------------------------------------------
 
+describe('loadClientCalls', () => {
+  const appt = (id: string, mode: string, extra: Record<string, unknown> = {}) =>
+    ({ id, start_at: '2026-12-01T16:00:00Z', status: 'booked', call_outcome: null, bridge_skipped: null, fh_booking_types: { location_mode: mode }, ...extra })
+
+  it("reads each phone call's bridge call: connected only when the owner pressed 1 and the customer picked up", async () => {
+    answers.push({ data: [appt('a-connected', 'phone'), appt('a-declined', 'phone'), appt('a-no-answer', 'phone'), appt('a-ringing', 'phone'),
+      appt('a-none', 'phone'), appt('a-visit', 'at_client_address'), appt('a-skipped', 'phone', { bridge_skipped: 'quiet_hours' })], error: null })
+    answers.push({ data: [
+      { message_id: 'm-1', payload: { appointment_id: 'a-connected' } }, { message_id: 'm-2', payload: { appointment_id: 'a-declined' } },
+      { message_id: 'm-3', payload: { appointment_id: 'a-no-answer' } }, { message_id: 'm-4', payload: { appointment_id: 'a-ringing' } },
+    ], error: null })
+    answers.push({ data: [
+      { id: 'm-1', status: 'delivered', call_status: 'connecting' }, { id: 'm-2', status: 'delivered', call_status: 'declined' },
+      { id: 'm-3', status: 'undelivered', call_status: 'no-answer' }, { id: 'm-4', status: 'sending', call_status: null },
+    ], error: null })
+    const list = await loadClientCalls('org-parker', 'cl-maple')
+    expect(Object.fromEntries(list.map((a) => [a.id, a.bridge_connected]))).toEqual({
+      'a-connected': true, 'a-declined': false, 'a-no-answer': false, 'a-ringing': null, 'a-none': null, 'a-visit': null, 'a-skipped': null,
+    })
+    expect(String(calls(0, 'select')[0][1])).toContain('bridge_skipped')
+    expect(calls(1, 'from')).toEqual([['from', 'fh_outbox']])
+    expect(calls(1, 'eq')).toEqual([['eq', 'org_id', 'org-parker'], ['eq', 'kind', 'call']])
+    expect(calls(1, 'in')).toEqual([['in', 'payload->>appointment_id', ['a-connected', 'a-declined', 'a-no-answer', 'a-ringing', 'a-none']]])
+    expect(calls(2, 'from')).toEqual([['from', 'fh_messages']])
+    expect(calls(2, 'in')).toEqual([['in', 'id', ['m-1', 'm-2', 'm-3', 'm-4']]])
+  })
+
+  it('a bridge lookup that fails leaves every call unknown, so the panel still asks', async () => {
+    answers.push({ data: [appt('a-1', 'phone')], error: null })
+    answers.push({ data: null, error: { message: 'permission denied' } })
+    expect((await loadClientCalls('org-parker', 'cl-maple')).map((a) => a.bridge_connected)).toEqual([null])
+  })
+})
+
 describe('callNeedingOutcome', () => {
   const phone = { location_mode: 'phone' }
   const call = (partial: Record<string, unknown>) => ({
@@ -585,6 +620,21 @@ describe('callNeedingOutcome', () => {
     // A newer rescheduled call does not hide the older one that happened.
     const list = [call({ id: 'held', start_at: '2026-12-01T15:00:00Z' }), call({ id: 'moved', start_at: '2026-12-01T16:00:00Z', status: 'rescheduled' })]
     expect(callNeedingOutcome(list, at('2026-12-01T19:00:00Z'))?.id).toBe('held')
+  })
+
+  // A call that never connected is not asked about: the bridge was skipped
+  // (no owner phone, quiet hours, too late and so on), or the bridge call
+  // ended without the owner pressing 1 and the customer picking up.
+  it('never asks about a call that never connected', () => {
+    const now = at('2026-12-01T19:00:00Z')
+    expect(callNeedingOutcome([call({ bridge_skipped: 'no_owner_phone' })], now)).toBeNull()
+    expect(callNeedingOutcome([call({ bridge_connected: false })], now)).toBeNull()
+    expect(callNeedingOutcome([call({ bridge_connected: true })], now)?.id).toBe('appt-1')
+    expect(callNeedingOutcome([call({ bridge_connected: null })], now)?.id).toBe('appt-1')
+    // A missed call booked again: the newer one that connected is the one asked about, and before it happens nothing is.
+    const missed = call({ id: 'missed', start_at: '2026-12-01T16:00:00Z', bridge_connected: false })
+    expect(callNeedingOutcome([missed, call({ id: 'again', start_at: '2026-12-02T16:00:00Z', bridge_connected: true })], at('2026-12-02T17:00:00Z'))?.id).toBe('again')
+    expect(callNeedingOutcome([missed, call({ id: 'again', start_at: '2026-12-02T16:00:00Z' })], at('2026-12-01T19:00:00Z'))).toBeNull()
   })
 
   it('picks the latest call that has passed', () => {

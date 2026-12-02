@@ -537,6 +537,14 @@ export type CallAppointment = {
   start_at: string
   status: string
   call_outcome: string | null
+  /** Why the booked call was never dialed (no owner phone, quiet hours, too late and so on), or null. */
+  bridge_skipped?: string | null
+  /**
+   * Whether the bridge call connected: true when the owner pressed 1 and the
+   * customer picked up, false when it ended any other way, null when there is
+   * no bridge call to read or it has not ended.
+   */
+  bridge_connected?: boolean | null
   fh_booking_types: { location_mode: string | null } | null
 }
 
@@ -554,6 +562,8 @@ export function callNeedingOutcome<T extends CallAppointment>(appointments: T[],
   let latestAt = -Infinity
   for (const a of appointments) {
     if (a.fh_booking_types?.location_mode !== 'phone' || !HELD_CALL.has(String(a.status).toLowerCase())) continue
+    // A call that never connected is not asked about.
+    if (a.bridge_skipped || a.bridge_connected === false) continue
     const at = Date.parse(a.start_at)
     if (!Number.isFinite(at) || at > now || at <= latestAt) continue
     latest = a
@@ -562,17 +572,63 @@ export function callNeedingOutcome<T extends CallAppointment>(appointments: T[],
   return latest && !latest.call_outcome ? latest : null
 }
 
-/** A client's phone calls and visits, newest first, for the call outcome panel. */
+/** Bridge call states that end with the owner and the customer talking (the owner pressed 1; customer_no_answer replaces it). */
+const BRIDGE_CONNECTED = new Set(['connecting'])
+/** Message statuses of a bridge call that ended, or never rang. */
+const BRIDGE_ENDED = new Set(['delivered', 'undelivered', 'failed', 'canceled'])
+
+/**
+ * Whether each phone call's bridge connected, from the call message the
+ * booked call dispatch made for it (fh_outbox call row, payload.appointment_id).
+ * Null for a call with no such message or one still ringing; all null when it
+ * cannot be read, so the panel still asks.
+ */
+async function bridgeStates(orgId: string, ids: string[]): Promise<Map<string, boolean | null>> {
+  const states = new Map<string, boolean | null>()
+  if (!ids.length) return states
+  const { data: boxes, error } = await supabase
+    .from('fh_outbox')
+    .select('message_id, payload')
+    .eq('org_id', orgId)
+    .eq('kind', 'call')
+    .in('payload->>appointment_id', ids)
+  if (error || !Array.isArray(boxes)) return states
+  const byMessage = new Map<string, string>()
+  for (const b of boxes as Array<{ message_id: string | null; payload: { appointment_id?: string } | null }>) {
+    if (b.message_id && b.payload?.appointment_id) byMessage.set(b.message_id, b.payload.appointment_id)
+  }
+  if (!byMessage.size) return states
+  const { data: messages, error: messageError } = await supabase
+    .from('fh_messages')
+    .select('id, status, call_status')
+    .in('id', [...byMessage.keys()])
+  if (messageError || !Array.isArray(messages)) return states
+  for (const m of messages as Array<{ id: string; status: string | null; call_status: string | null }>) {
+    const appointmentId = byMessage.get(m.id)
+    if (!appointmentId) continue
+    const connected = BRIDGE_CONNECTED.has(String(m.call_status))
+    const ended = connected || (m.call_status !== null && m.call_status !== undefined) || BRIDGE_ENDED.has(String(m.status))
+    // A connected bridge wins over any other call for the same appointment.
+    if (connected) states.set(appointmentId, true)
+    else if (ended && states.get(appointmentId) !== true) states.set(appointmentId, false)
+  }
+  return states
+}
+
+/** A client's phone calls and visits, newest first, for the call outcome panel, each phone call with whether its bridge connected. */
 export async function loadClientCalls(orgId: string, clientId: string): Promise<CallAppointment[]> {
   const { data, error } = await supabase
     .from('fh_appointments')
-    .select('id, start_at, status, call_outcome, fh_booking_types(location_mode)')
+    .select('id, start_at, status, call_outcome, bridge_skipped, fh_booking_types(location_mode)')
     .eq('org_id', orgId)
     .eq('client_id', clientId)
     .order('start_at', { ascending: false })
     .limit(20)
   if (error) throw error
-  return (data ?? []) as unknown as CallAppointment[]
+  const list = (data ?? []) as unknown as CallAppointment[]
+  const phoneCalls = list.filter((a) => a.fh_booking_types?.location_mode === 'phone' && !a.bridge_skipped).map((a) => a.id)
+  const states = await bridgeStates(orgId, phoneCalls)
+  return list.map((a) => ({ ...a, bridge_connected: states.get(a.id) ?? null }))
 }
 
 /** True when the owner already took this client over (tag owner_handling). */
