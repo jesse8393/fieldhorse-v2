@@ -41,3 +41,24 @@ test.describe('Help in Workspace', () => {
     })
   }
 })
+
+// craft-phone-7: a plus means New and nothing else; Capture has one glyph
+// wherever it shows (the dock coin, the Today tile, the desktop header).
+test('Capture has one glyph and the plus belongs to New alone', async ({ context, page }, testInfo) => {
+  const phone = testInfo.project.name.startsWith('mobile')
+  await page.setViewportSize(phone ? PHONE : DESKTOP)
+  await signIn(context)
+  await open(page, '/')
+  const tile = page.getByRole('button', { name: 'Capture update' })
+  await expect(tile).toBeVisible({ timeout: 30_000 })
+  const glyph = (scope: ReturnType<Page['locator']>) => scope.locator('svg').first().getAttribute('class')
+  const tileGlyph = (await glyph(tile))?.match(/lucide-[a-z-]+/)?.[0]
+  expect(tileGlyph).toBeTruthy()
+  const capture = phone
+    ? page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: /Capture/ })
+    : page.locator('.fh-glass-header').getByRole('button', { name: /Capture/ })
+  expect(await glyph(capture)).toContain(tileGlyph!)
+  const pluses = await page.locator('.fh-glass-header svg.lucide-plus, .fhs-dock svg.lucide-plus').evaluateAll((svgs) =>
+    svgs.map((svg) => svg.closest('a, button')?.getAttribute('aria-label')))
+  expect(pluses).toEqual(['New'])
+})

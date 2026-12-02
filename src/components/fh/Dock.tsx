@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation } from 'react-router-dom'
-import { Moon, Plus } from 'lucide-react'
+import { Camera, Moon } from 'lucide-react'
 import Icon from './Icon.tsx'
 import { DOCK_LEFT, INBOX, TODAY, dockRight, isActive, type NavItem } from '../../lib/navItems.ts'
 import { useEngineEnabled } from '../../lib/inbox.ts'
@@ -122,7 +122,9 @@ export default function Dock() {
             openCapture()
           }}
         >
-          <Icon icon={Plus} size={24} />
+          {/* Capture's one glyph, as on Today and the desktop header: the
+              plus means New (craft-phone-7). */}
+          <Icon icon={Camera} size={24} />
         </button>
         <span className="fhs-dock__label fhs-dock__label--coin" aria-hidden="true">Capture</span>
       </div>}

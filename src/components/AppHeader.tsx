@@ -1,4 +1,4 @@
-import { Mic, Plus, Search } from 'lucide-react'
+import { Camera, Plus, Search } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useProfile } from '../contexts/ProfileContext.tsx'
@@ -67,7 +67,7 @@ export default function AppHeader() {
       <div className="fhs-header__actions">
         {canSee('/capture') && (
           <button type="button" className="fh-glass-capture" aria-label={`Capture (${captureKeys.spoken})`} aria-keyshortcuts={captureKeys.combo} onClick={() => openCapture()} title={`Capture a note, photo, or update (${captureKeys.keys})`}>
-            <Icon icon={Mic} size={18} /><span>Capture</span>
+            <Icon icon={Camera} size={18} /><span>Capture</span>
           </button>
         )}
         {/* One New button (D58): the full screen with Lead, Quote, Job,
