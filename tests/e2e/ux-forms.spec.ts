@@ -1035,6 +1035,28 @@ test.describe('phone fields', () => {
   // in it were wrong, and the form saved them anyway. Each form with a
   // phone field now refuses to save past one, says so at the field even
   // when it was never left, and moves there.
+  // Review of forms-15: a wrong phone stopped the save before the form's
+  // own checks ran, so an empty Name said so only on a second Save.
+  for (const [path, heading, nameError] of [
+    ['/clients/new', 'New client', 'Enter a name.'],
+    ['/leads/new', 'New lead', 'Enter a name.'],
+    ['/subs/new', 'New sub', 'Enter the sub or company name.']
+  ] as const) {
+    test(`one Save on ${heading} shows a wrong phone and an empty name together`, async ({ context, page }) => {
+      await signIn(context)
+      await page.setViewportSize({ width: 390, height: 844 })
+      const sent = writes(page)
+      await open(page, path, heading)
+      const phone = page.getByLabel('Phone', { exact: true })
+      await phone.fill('call after 5')
+      await page.locator('form.fhnew button[type=submit]').click()
+      await expect(page.getByText(nameError, { exact: true })).toBeVisible()
+      await expect(page.locator('.fhc-field', { has: page.getByLabel('Phone', { exact: true }) }).locator('.fhc-field__error')).toContainText(PHONE_ERROR)
+      await page.waitForTimeout(500)
+      expect(sent).toEqual([])
+    })
+  }
+
   test('the job Subs section refuses words in Phone and saves nothing', async ({ context, page }) => {
     await signIn(context)
     const sent = writes(page)

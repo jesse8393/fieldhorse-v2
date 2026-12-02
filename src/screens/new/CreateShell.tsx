@@ -13,8 +13,7 @@ import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
 import { Button, IconButton } from '../../components/fh'
-import { FieldCheckContext } from '../../components/fh/Field.tsx'
-import { isPhoneNumber } from '../../lib/utils.ts'
+import { FieldCheckContext, wrongPhones } from '../../components/fh/Field.tsx'
 import { hapticTap } from '../../lib/haptics.ts'
 import { clearDraft, readDraft, writeDraft } from '../../lib/drafts.ts'
 import { useKeyboardInset, useKeyboardOpen } from '../../lib/useKeyboardOpen.ts'
@@ -125,10 +124,15 @@ type Props = {
   /** Where Back goes when there is no history, such as the New screen. */
   backTo?: string
   onSave: () => void | Promise<void>
+  /**
+   * The form will not save past a wrong phone. This runs the screen's own
+   * checks then, so every correction shows at once, not one per Save.
+   */
+  onRefused?: () => void
   children: ReactNode
 }
 
-export default function CreateShell({ title, saveLabel, saving = false, saveDisabled = false, error, backTo = '/new', onSave, children }: Props) {
+export default function CreateShell({ title, saveLabel, saving = false, saveDisabled = false, error, backTo = '/new', onSave, onRefused, children }: Props) {
   const navigate = useNavigate()
   const titleRef = useRef<HTMLHeadingElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
@@ -206,9 +210,10 @@ export default function CreateShell({ title, saveLabel, saving = false, saveDisa
     if (saving || saveDisabled) return
     // A phone field holding words ("call after 5") is not a number a Call
     // or Message link can use. The field says so (Field.tsx), and nothing
-    // saves until it holds a number or nothing (forms-15).
-    const phones = formRef.current?.querySelectorAll<HTMLInputElement>('input[type="tel"]') ?? []
-    if (Array.from(phones).some((phone) => !isPhoneNumber(phone.value))) {
+    // saves until it holds a number or nothing (forms-15). The screen's
+    // own checks say their piece in the same Save.
+    if (wrongPhones(formRef.current).length > 0) {
+      onRefused?.()
       setSubmitAttempt(attempt => attempt + 1)
       return
     }
