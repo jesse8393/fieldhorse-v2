@@ -535,6 +535,28 @@ test.describe('the common desktop shortcuts (craft-wide-9)', () => {
     await expect(page.getByLabel('What they need')).toHaveValue('Shed slab')
   })
 
+  test('a held Escape leaves one screen, not the whole chain', async ({ context, page }) => {
+    await signIn(context)
+    await open(page, '/jobs')
+    await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible()
+    for (const to of ['/new', '/leads/new']) {
+      await page.evaluate((path) => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: path } })), to)
+      await expect(page).toHaveURL(new RegExp(`${to.replace(/\//g, '\\/')}$`))
+    }
+    await page.locator('h1').first().click()
+    const path = () => new URL(page.url()).pathname
+    await page.keyboard.down('Escape')
+    await expect.poll(path).toBe('/new')
+    // The key repeats while it is held.
+    for (let i = 0; i < 3; i += 1) {
+      await page.waitForTimeout(250)
+      await page.keyboard.down('Escape')
+    }
+    await page.keyboard.up('Escape')
+    await page.waitForTimeout(300)
+    expect(path()).toBe('/new')
+  })
+
   test('Escape leaves Search, the workspace menu and a payment screen', async ({ context, page }) => {
     await signIn(context)
     for (const path of ['/search', '/workspace', '/notifications', '/invoices/inv1/payment']) {

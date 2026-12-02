@@ -103,6 +103,13 @@ describe('shellKeyAction', () => {
     expect(shellKeyAction(key('Escape'), { ...on, pathname: '/leads/new', dialogOpen: true })).toBeNull()
   })
 
+  // A held Escape repeats; each repeat used to press Back again, so one
+  // hold walked back through a chain of flows.
+  it('ignores a held Escape after its first press', () => {
+    expect(shellKeyAction(key('Escape', { repeat: true }), { ...on, pathname: '/new' })).toBeNull()
+    expect(shellKeyAction(key('Escape', { repeat: true }), { ...on, pathname: '/leads/new', typing: true })).toBeNull()
+  })
+
   it('leaves Escape alone on a list or a record', () => {
     for (const pathname of ['/', '/jobs', '/jobs/c-1', '/quotes/q-1', '/invoices/i-1', '/clients', '/schedule', '/settings']) {
       expect(isFlowPath(pathname), pathname).toBe(false)

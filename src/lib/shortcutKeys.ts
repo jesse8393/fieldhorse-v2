@@ -107,14 +107,16 @@ export type ShellKeyAction = 'search' | 'shortcuts' | 'back' | 'leave-field' | n
 
 /** What the shell does with a key press, or null to leave it alone. */
 export function shellKeyAction(e: ShellKeyEvent, ctx: ShellKeyContext): ShellKeyAction {
-  if (e.defaultPrevented || e.isComposing || ctx.dialogOpen) return null
+  // A held key repeats: only its first press counts, so a held Escape
+  // leaves one screen, not a chain of them.
+  if (e.defaultPrevented || e.isComposing || e.repeat || ctx.dialogOpen) return null
   if (e.ctrlKey || e.metaKey || e.altKey) return null
   if (e.key === 'Escape') {
     if (!isFlowPath(ctx.pathname)) return null
     if (ctx.typing) return ctx.expanded ? null : 'leave-field'
     return 'back'
   }
-  if (ctx.typing || !ctx.singleKeys || e.repeat) return null
+  if (ctx.typing || !ctx.singleKeys) return null
   if (e.key === '/') return 'search'
   if (e.key === '?') return 'shortcuts'
   return null
