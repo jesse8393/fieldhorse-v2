@@ -284,7 +284,7 @@ test.describe('job page on a phone', () => {
     await signIn(context)
     await open(page, '/jobs/c-job1')
     const steps: [string, RegExp][] = [
-      ['Log payment', /\/jobs\/c-job1\/payment$/],
+      ['Collect payment', /\/jobs\/c-job1\/payment$/],
       ['Schedule event', /\/schedule\/new\?job=c-job1$/],
       ['Invite partner', /\/jobs\/c-job1\/partner$/],
       ['Mark complete', /\/jobs\/c-job1\/complete$/]
@@ -697,7 +697,7 @@ test.describe('job page on a desktop, redesigned', () => {
     await page.goBack()
     await expect(page.locator('[data-build-screen="SnowJobDetailBuild"]')).toBeVisible({ timeout: 30_000 })
     const steps: [string, RegExp][] = [
-      ['Log payment', /\/jobs\/c-job1\/payment$/],
+      ['Collect payment', /\/jobs\/c-job1\/payment$/],
       ['Invite partner', /\/jobs\/c-job1\/partner$/],
       ['Mark complete', /\/jobs\/c-job1\/complete$/]
     ]

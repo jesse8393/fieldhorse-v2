@@ -398,7 +398,7 @@ export default function OverviewTab({
         )}
         {canMoveMoney && isExecutionStage && (
           <Button variant="secondary" leftIcon={Plus} onClick={() => { hapticTap(); onOpenLogPayment?.() }}>
-            Log payment
+            Collect payment
           </Button>
         )}
         {canMoveMoney && isExecutionStage && (

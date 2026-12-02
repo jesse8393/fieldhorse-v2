@@ -1474,9 +1474,9 @@ test.describe('money on a desktop', () => {
     await expect(aging.getByText('Remaining contract value', { exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Rosa Delgado', exact: true })).toHaveAttribute('href', '/jobs/c-rosa?tab=financials')
     await page.getByRole('button', { name: 'Sort by Balance' }).click()
-    await page.getByRole('button', { name: 'Log payment for Rosa Delgado' }).click()
-    // Log payment is the job's payment screen (Task 14, D57), the one
-    // payment form, titled Collect payment from every door (forms-20).
+    await page.getByRole('button', { name: 'Collect payment for Rosa Delgado' }).click()
+    // The job's payment screen (Task 14, D57), the one payment form, named
+    // Collect payment on every door and on the screen (forms-20).
     await expect(page).toHaveURL(/\/jobs\/[^/]+\/payment$/)
     await expect(page.getByRole('heading', { level: 1, name: 'Collect payment' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('dialog')).toHaveCount(0)
