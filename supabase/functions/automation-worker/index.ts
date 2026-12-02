@@ -774,8 +774,15 @@ const RUN_MOVED_ON = { result: { skipped: "run changed while the agent worked" }
 const KEYWORD_HOLD = "escalation keyword in a client message";
 /** What the owner reads when the model gave no summary of its own for such a run. */
 const KEYWORD_SUMMARY = "They mentioned something that needs you, like a lawyer, insurance, a refund or a complaint.";
-/** Why a run with no instructions closes without asking the model: nothing came from the client since our last text. */
+/** Why a run with no instructions closes without asking the model: an agent text already answered everything the client sent. */
 const NOTHING_NEW = "nothing new to answer";
+/** Why a run is held when a full page of history holds no answer of ours, so an older message went unread. */
+const TOO_LONG = "conversation too long to check";
+/** What the owner reads for a run held for a reason of its own when the model gave no summary. */
+const FORCED_SUMMARY: Record<string, string> = {
+  [KEYWORD_HOLD]: KEYWORD_SUMMARY,
+  [TOO_LONG]: "They sent a long run of texts, more than the agent reads at once. Please read the conversation.",
+};
 
 type Slot = { start: string; ms: number; label: string };
 type Appointment = { key: string | null; name: string | null; ms: number; status: string; callOutcome: string | null };
@@ -1048,24 +1055,58 @@ function keywordPattern(keyword: unknown): RegExp | null {
   return new RegExp(`(?<![\\p{L}\\p{N}])${words.join("\\s+")}(?:s|es|d|ed|ing)?(?![\\p{L}\\p{N}])`, "iu");
 }
 
-/** Our texts that never reached the client, which do not end what the client said since our last text. */
+/** Our texts that never reached the client, which answer nothing. */
 const NEVER_REACHED = ["held", "canceled", "failed", "undelivered"];
 
 /** How many of the newest conversation messages the agent reads. */
 const HISTORY_LIMIT = 20;
 
 /**
- * Everything the client wrote since our last text that reached them, as plain
- * text (history is newest first), and whether that is all of it: false when
- * a full page passed without one of our texts, so older messages went unread.
+ * A database time as microseconds, so two times compare exactly whatever the
+ * number of fraction digits (Date.parse alone stops at milliseconds). NaN
+ * when it does not read as a time.
  */
-function clientSaidSinceOurLastText(history: any[]): { said: string[]; complete: boolean } {
-  const said: string[] = [];
-  for (const m of history) {
-    if (m.direction === "outbound" && !NEVER_REACHED.includes(m.status)) return { said, complete: true };
-    if (m.direction === "inbound") said.push(plainText(`${m.subject ?? ""}\n${m.body ?? ""}`));
+function instant(value: unknown): number {
+  const text = String(value ?? "");
+  const ms = Date.parse(text);
+  const fraction = /T[0-9:]+\.([0-9]+)/.exec(text)?.[1] ?? "";
+  return ms * 1000 + Number(`${fraction}000000`.slice(3, 6));
+}
+
+const reached = (m: any) => m?.direction === "outbound" && !NEVER_REACHED.includes(m.status);
+/** A text an agent run wrote that reached the client. Reminders, confirmations, bridge calls and emails are not. */
+const agentTextOf = (m: any) => reached(m) && m.sent_by_kind === "agent" && TEXT_CHANNELS.includes(m.channel);
+
+type ClientSaid = { said: string[]; complete: boolean; answered: boolean };
+
+/**
+ * What the client sent that no answer of ours has read yet, as plain text
+ * (history is newest first). An answer is an agent text that reached them:
+ * everything up to the newest message its run read (read_through, kept on
+ * the run) is answered. A text from a run that kept no read_through counts
+ * up to its own time, as before, and an owner's own text counts up to its
+ * time. Reminders, confirmations, bridge calls and emails answer nothing.
+ * complete is false when a full page holds no answer reaching back far
+ * enough, so an older message went unread. answered is true only when the
+ * newest of our messages that reached the client is an agent text whose run
+ * read every client message here: then there is nothing new to answer.
+ */
+async function clientSaidSince(db: any, orgId: string, history: any[]): Promise<ClientSaid> {
+  const anchor = history.find((m) => agentTextOf(m) || (reached(m) && m.sent_by_kind === "user"));
+  let through = anchor ? instant(anchor.created_at) : -Infinity;
+  let readThrough: number | null = null;
+  if (anchor && agentTextOf(anchor) && anchor.agent_run_id) {
+    const { data, error } = await db.from("fh_agent_runs").select("id, output").eq("id", anchor.agent_run_id).eq("org_id", orgId).maybeSingle();
+    if (error) throw new Error(`agent run lookup failed: ${error.message}`);
+    const recorded = data?.output?.read_through;
+    if (typeof recorded === "string" && Number.isFinite(instant(recorded))) through = readThrough = instant(recorded);
   }
-  return { said, complete: history.length < HISTORY_LIMIT };
+  const said = history.filter((m) => m.direction === "inbound" && !(instant(m.created_at) <= through))
+    .map((m) => plainText(`${m.subject ?? ""}\n${m.body ?? ""}`));
+  const oldest = history[history.length - 1];
+  const complete = history.length < HISTORY_LIMIT || (!!anchor && instant(oldest?.created_at) <= through);
+  const answered = complete && !said.length && readThrough !== null && history.find(reached) === anchor;
+  return { said, complete, answered };
 }
 
 async function runAgent(db: any, row: Outbox) {
@@ -1085,7 +1126,7 @@ async function runAgent(db: any, row: Outbox) {
   const tz = validTimezone(ctx?.company?.timezone) ?? DEFAULT_TIMEZONE;
 
   const { data: history, error: historyError } = await db.from("fh_messages")
-    .select("channel, direction, body, subject, created_at, sent_by_kind, status")
+    .select("id, channel, direction, body, subject, created_at, sent_by_kind, status, agent_run_id")
     .eq("conversation_id", ar.conversation_id).eq("org_id", row.org_id).neq("channel", "note")
     .order("created_at", { ascending: false }).limit(HISTORY_LIMIT);
   if (historyError) throw new Error(`conversation lookup failed: ${historyError.message}`);
@@ -1094,17 +1135,20 @@ async function runAgent(db: any, row: Outbox) {
 
   const guard = agent.guardrails ?? {};
   const escalateWords = (Array.isArray(guard.escalate_keywords) ? guard.escalate_keywords : []).map(keywordPattern).filter((p: RegExp | null): p is RegExp => !!p);
-  // Fails closed: when the page ends before our last text, an older message may hold a keyword.
-  const clientSaid = clientSaidSinceOurLastText(history ?? []);
+  // Fails closed: when the page ends before an answer of ours, an older message may hold a keyword.
+  const clientSaid = await clientSaidSince(db, row.org_id, history ?? []);
   const forcedDraftReason = !escalateWords.length ? null
     : clientSaid.said.some((text) => escalateWords.some((p: RegExp) => p.test(text))) ? KEYWORD_HOLD
-    : !clientSaid.complete ? "conversation too long to check" : null;
+    : !clientSaid.complete ? TOO_LONG : null;
+  // The newest message this run reads, kept on the run: a later run knows its text answered everything up to here.
+  const readThrough: string | null = history?.[0]?.created_at ?? null;
 
-  // A run nobody gave instructions to answers the client. When nothing came
-  // from them since our last text that reached them (two quick texts, the
-  // first run already answered both), there is nothing to answer.
-  if (!ar.input?.instructions && clientSaid.complete && !clientSaid.said.length) {
-    if (!await saveAgentRun(db, ar, "running", { status: "no_action", error: NOTHING_NEW, updated_at: new Date().toISOString() })) return RUN_MOVED_ON;
+  // A run nobody gave instructions to answers the client. When the agent text
+  // they got last came from a run that read every message they sent (two
+  // quick texts, the first run read and answered both), there is nothing to
+  // answer.
+  if (!ar.input?.instructions && clientSaid.answered) {
+    if (!await saveAgentRun(db, ar, "running", { status: "no_action", error: NOTHING_NEW, output: { read_through: readThrough }, updated_at: new Date().toISOString() })) return RUN_MOVED_ON;
     return { result: { status: "no_action", reason: NOTHING_NEW } };
   }
 
@@ -1219,7 +1263,7 @@ async function runAgent(db: any, row: Outbox) {
   const waitingLink = await ownerGetsAlertTexts(db, row.org_id)
     ? `/waiting/${encodeURIComponent(ar.id)}?client=${encodeURIComponent(ar.client_id)}`
     : inboxLink;
-  const output = { text: textOut, tool_uses: toolUses.map((t) => ({ name: t.name, input: t.input })), model: body.model };
+  const output = { text: textOut, tool_uses: toolUses.map((t) => ({ name: t.name, input: t.input })), model: body.model, read_through: readThrough };
   const base = { output, proposal, tokens_in: usage.input_tokens ?? null, tokens_out: usage.output_tokens ?? null, updated_at: new Date().toISOString() };
   const draftNotice = () => rpc(db, "fh_notify_org", { p_org_id: row.org_id, p_kind: "ai_draft", p_title: `${agent.name} drafted a reply for ${ctx?.client?.name ?? "a client"}`, p_body: (proposal.body ?? "").slice(0, 140), p_link: waitingLink, p_to: "owners", p_user_ids: null }).catch(() => {});
 
@@ -1232,16 +1276,19 @@ async function runAgent(db: any, row: Outbox) {
   // An escalation word in what the client said fails closed: whatever the
   // model returned (no_action, words with no tool, a draft, or a draft with
   // escalate), the run waits for the owner as an escalation, any draft kept
-  // for the owner to send or change.
-  if (forcedDraftReason === KEYWORD_HOLD) {
-    if (!proposal.escalate) proposal.escalate = KEYWORD_SUMMARY;
+  // for the owner to send or change. A run held for another reason of its
+  // own (a conversation too long to check) does the same when the model
+  // answered nothing; a draft of it waits as a draft below.
+  const nothingDone = !!proposal.no_action || (!proposal.body && !proposal.escalate && !booking);
+  if (forcedDraftReason === KEYWORD_HOLD || (forcedDraftReason && nothingDone)) {
+    if (!proposal.escalate) proposal.escalate = FORCED_SUMMARY[forcedDraftReason] ?? KEYWORD_SUMMARY;
     if (!proposal.actions.some((a: any) => a.type === "add_tag" && a.tag === "needs_owner")) proposal.actions.push({ type: "add_tag", tag: "needs_owner" });
-    if (!await saveAgentRun(db, ar, "running", { ...base, status: "proposed", error: KEYWORD_HOLD })) return RUN_MOVED_ON;
+    if (!await saveAgentRun(db, ar, "running", { ...base, status: "proposed", error: forcedDraftReason })) return RUN_MOVED_ON;
     await escalateToOwner();
-    return { result: { status: "escalated", reason: KEYWORD_HOLD } };
+    return { result: { status: "escalated", reason: forcedDraftReason } };
   }
 
-  if (proposal.no_action || (!proposal.body && !proposal.escalate && !booking)) {
+  if (nothingDone) {
     if (!await saveAgentRun(db, ar, "running", { ...base, status: "no_action", error: proposal.no_action ?? null })) return RUN_MOVED_ON;
     await createOwnerTasks(db, row, agent, proposal, inboxLink);
     return { result: { status: "no_action" } };

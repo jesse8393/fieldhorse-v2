@@ -38,6 +38,8 @@ type AgentOptions = {
   inWindow?: boolean | (() => boolean); nextWindow?: string | null
   // Other runs of the company's agents for this client, as fh_agent_runs rows.
   otherRuns?: any[]; knownParty?: string | null
+  // Earlier runs looked up by id (the run behind one of our texts), and a failed lookup.
+  priorRuns?: Record<string, any>; priorRunsError?: boolean
   // fh_org_settings.owner_alert_phone of the company (alerts link to Waits for you only where it is set).
   ownerAlertPhone?: string | null; settingsError?: boolean
   // fh_agent_run_approve: return an error message to refuse, after any change it makes to the run.
@@ -103,6 +105,7 @@ function agentFixture(options: AgentOptions = {}) {
   const respond = (q: any) => {
     if (q.table === 'fh_agent_runs') {
       if (!q.patch && q.conds.some(([op, column]: [string, string]) => op === 'neq' && column === 'id')) return { data: select(options.otherRuns ?? [], q), error: null }
+      if (!q.patch && 'id' in q.filters && q.filters.id !== run.id && q.filters.id !== row.agent_run_id) return options.priorRunsError ? fail : { data: options.priorRuns?.[q.filters.id as string] ?? null, error: null }
       if (!q.patch) return { data: { ...run, status: state.status }, error: null }
       // An update names the status it expects; a run that moved on matches no row.
       if ('status' in q.filters && q.filters.status !== state.status) return { data: null, error: null }
@@ -170,7 +173,7 @@ describe('automation worker guardrails', () => {
 
   describe('escalation keywords', () => {
     const keywords = { guardrails: { escalate_keywords: ['lawyer', 'attorney', 'refund', 'sue', 'complaint', 'bbb', 'insurance', 'claim', 'adjuster'] } }
-    const ours = (day: number, status = 'sent') => ({ channel: 'sms', direction: 'outbound', body: 'Thanks for the details.', status, created_at: `2026-10-${day}T12:00:00Z` })
+    const ours = (day: number, status = 'sent') => ({ channel: 'sms', direction: 'outbound', sent_by_kind: 'agent', body: 'Thanks for the details.', status, created_at: `2026-10-${day}T12:00:00Z` })
     const escalated = { status: 'escalated', reason: 'escalation keyword in a client message' }
 
     // Fails closed: whatever the model returned, a keyword in what the client said goes to the owner as an
@@ -219,13 +222,13 @@ describe('automation worker guardrails', () => {
 
     // History is the 20 newest messages; a full page with no text of ours may hide an older keyword.
     it('fail closed when 20 client messages pass without a text of ours', async () => {
-      const page = (n: number) => Array.from({ length: n }, (_, i) => inbound(`message ${i}`, 31))
+      const page = (n: number, day = 31) => Array.from({ length: n }, (_, i) => inbound(`message ${i}`, day))
       const full = agentFixture({ ...keywords, history: page(20) })
       expect((await full.worker.runAgent(full.db, row)).result).toEqual({ status: 'proposed', reason: 'conversation too long to check' })
       expect(full.calls('fh_agent_run_approve')).toHaveLength(0)
       const short = agentFixture({ ...keywords, history: page(19) })
       expect((await short.worker.runAgent(short.db, row)).result.status).toBe('auto_executed')
-      const answered = agentFixture({ ...keywords, history: [...page(5), ours(30), ...page(14)] })
+      const answered = agentFixture({ ...keywords, history: [...page(5), ours(30), ...page(14, 29)] })
       expect((await answered.worker.runAgent(answered.db, row)).result.status).toBe('auto_executed')
       const flagged = agentFixture({ ...keywords, history: [inbound('I want a refund', 31), ...page(19)] })
       expect((await flagged.worker.runAgent(flagged.db, row)).result).toEqual(escalated)
@@ -1072,36 +1075,132 @@ describe('agent owner name guard', () => {
 })
 
 describe('agent runs with nothing new to answer', () => {
-  const at = (iso: string) => iso
-  const text = (direction: string, body: string, created_at: string, status = direction === 'inbound' ? 'received' : 'sent') =>
-    ({ channel: 'sms', direction, body, status, created_at, sent_by_kind: direction === 'inbound' ? 'contact' : 'agent' })
-  // A stranger texted twice, 20 seconds apart. The first run answered both; the second run finds only our answer since.
-  const answered = [
-    text('outbound', 'Happy to help. What town is the fence in?', at('2026-12-02T17:59:00Z')),
-    text('inbound', 'About 200 feet, wood', at('2026-12-02T17:58:20Z')),
-    text('inbound', 'Need a fence quote', at('2026-12-02T17:58:00Z')),
-  ]
+  const text = (direction: string, body: string, created_at: string, more: Record<string, unknown> = {}) =>
+    ({ channel: 'sms', direction, body, status: direction === 'inbound' ? 'received' : 'sent', created_at, sent_by_kind: direction === 'inbound' ? 'contact' : 'agent', ...more })
+  const ourAnswer = (created_at: string, more: Record<string, unknown> = {}) =>
+    text('outbound', 'Happy to help. What town is the fence in?', created_at, { id: 'msg-ours', agent_run_id: 'run-1', ...more })
+  // The run that wrote a text, with the newest message time it read before it wrote it.
+  const readThrough = (iso: string) => ({ 'run-1': { id: 'run-1', output: { read_through: iso } } })
+  // A stranger texted twice, 20 seconds apart. The first run read both and answered; the second run finds only that answer since.
+  const quickTexts = [text('inbound', 'About 200 feet, wood', '2026-12-02T17:58:20Z'), text('inbound', 'Need a fence quote', '2026-12-02T17:58:00Z')]
+  const answered = [ourAnswer('2026-12-02T17:59:00Z'), ...quickTexts]
+  const answeredBoth = { history: answered, priorRuns: readThrough('2026-12-02T17:58:20Z') }
 
-  it('a run with no instructions closes as no_action without asking the model', async () => {
-    const f = agentFixture({ history: answered })
+  it('a run with no instructions closes as no_action without asking the model when the run behind our last text read every client text', async () => {
+    const f = agentFixture(answeredBoth)
     expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'no_action', reason: 'nothing new to answer' })
     expect(f.fetch).not.toHaveBeenCalled()
     expect(f.writes.at(-1)).toMatchObject({ status: 'no_action', error: 'nothing new to answer' })
     expect(f.calls('fh_notify_org')).toHaveLength(0)
+    expect(f.queries.find((q) => q.table === 'fh_agent_runs' && q.filters.id === 'run-1')?.filters).toMatchObject({ org_id: 'company' })
   })
 
-  it('the first of the two runs answers; a held text of ours is not an answer', async () => {
-    const first = agentFixture({ history: answered.slice(1) })
+  it('two quick texts are answered once: the first run records how far it read, the second closes', async () => {
+    const first = agentFixture({ history: quickTexts })
     expect((await first.worker.runAgent(first.db, row)).result.status).toBe('auto_executed')
     expect(first.fetch).toHaveBeenCalledTimes(1)
-    const held = agentFixture({ history: [{ ...answered[0], status: 'held' }, ...answered.slice(1)] })
+    expect(first.proposed().output.read_through).toBe('2026-12-02T17:58:20Z')
+    const second = agentFixture({ history: answered, priorRuns: readThrough(first.proposed().output.read_through) })
+    expect((await second.worker.runAgent(second.db, row)).result).toEqual({ status: 'no_action', reason: 'nothing new to answer' })
+    expect(second.fetch).not.toHaveBeenCalled()
+  })
+
+  it('a client text that landed while the first run was asking the model is answered by the second run', async () => {
+    const late = text('inbound', 'Also the side gate', '2026-12-02T17:58:40Z')
+    const f = agentFixture({ history: [ourAnswer('2026-12-02T17:59:00Z'), late, ...quickTexts], priorRuns: readThrough('2026-12-02T17:58:20Z') })
+    expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
+    expect(f.fetch).toHaveBeenCalledTimes(1)
+    expect(f.prompt()).toContain('Also the side gate')
+  })
+
+  it('an escalation word in that late text still escalates', async () => {
+    const late = text('inbound', 'My lawyer says the fence is over the line', '2026-12-02T17:58:40Z')
+    const f = agentFixture({ history: [ourAnswer('2026-12-02T17:59:00Z'), late, ...quickTexts], priorRuns: readThrough('2026-12-02T17:58:20Z') })
+    expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'escalated', reason: 'escalation keyword in a client message' })
+    expect(f.calls('fh_notify_org').map((n: any) => n.p_kind)).toEqual(['escalation'])
+    expect(f.calls('fh_tag_add')).toHaveLength(1)
+  })
+
+  it('a reminder sent after the client texted is no answer: the run answers', async () => {
+    const reminder = text('outbound', 'Reminder: your call with a Parker representative is Thu Dec 03 at 09:00 AM.', '2026-12-02T17:59:30Z', { sent_by_kind: 'system' })
+    const f = agentFixture({ history: [reminder, text('inbound', 'Can we move it to Friday?', '2026-12-02T17:59:00Z')] })
+    expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
+    expect(f.fetch).toHaveBeenCalledTimes(1)
+    // The same after an earlier answer that read only the first text.
+    const later = agentFixture({
+      history: [reminder, text('inbound', 'Can we move it to Friday?', '2026-12-02T17:59:00Z'), ourAnswer('2026-12-02T17:58:40Z'), ...quickTexts],
+      priorRuns: readThrough('2026-12-02T17:58:20Z')
+    })
+    expect((await later.worker.runAgent(later.db, row)).result.status).toBe('auto_executed')
+    expect(later.prompt()).toContain('Can we move it to Friday?')
+    // A keyword before the reminder is not hidden by it.
+    const hidden = agentFixture({ history: [reminder, text('inbound', 'My lawyer wants the deposit back', '2026-12-02T17:59:00Z')] })
+    expect((await hidden.worker.runAgent(hidden.db, row)).result).toEqual({ status: 'escalated', reason: 'escalation keyword in a client message' })
+  })
+
+  it('a confirmation, a bridge call, an email, an owner text or a text after the run read never closes a run', async () => {
+    const newest: [string, any][] = [
+      ['confirmation', text('outbound', 'You are booked.', '2026-12-02T17:59:30Z', { sent_by_kind: 'workflow' })],
+      ['bridge call', { channel: 'call', direction: 'outbound', body: null, status: 'completed', call_status: 'answered', created_at: '2026-12-02T17:59:30Z', sent_by_kind: 'system' }],
+      ['agent email', ourAnswer('2026-12-02T17:59:30Z', { channel: 'email', id: 'msg-email' })],
+      ['owner text', text('outbound', 'Jesse here, I will call you.', '2026-12-02T17:59:30Z', { sent_by_kind: 'user' })],
+    ]
+    for (const [why, message] of newest) {
+      const f = agentFixture({ history: [message, ...answered], priorRuns: readThrough('2026-12-02T17:58:20Z') })
+      expect((await f.worker.runAgent(f.db, row)).result.status, why).not.toBe('no_action')
+      expect(f.fetch, why).toHaveBeenCalledTimes(1)
+    }
+    // A text from a run that recorded no read_through (sent before this rule) is not proof either.
+    const legacy = agentFixture({ history: answered, priorRuns: { 'run-1': { id: 'run-1', output: {} } } })
+    expect((await legacy.worker.runAgent(legacy.db, row)).result.status).toBe('auto_executed')
+    const noRun = agentFixture({ history: [ourAnswer('2026-12-02T17:59:00Z', { agent_run_id: null }), ...quickTexts] })
+    expect((await noRun.worker.runAgent(noRun.db, row)).result.status).toBe('auto_executed')
+  })
+
+  it('a failed lookup of the run behind our text retries instead of guessing', async () => {
+    const f = agentFixture({ ...answeredBoth, priorRunsError: true })
+    await expect(f.worker.runAgent(f.db, row)).rejects.toThrow('agent run lookup failed')
+    expect(f.fetch).not.toHaveBeenCalled()
+  })
+
+  it('a held text of ours is not an answer', async () => {
+    const held = agentFixture({ history: [ourAnswer('2026-12-02T17:59:00Z', { status: 'held' }), ...quickTexts], priorRuns: readThrough('2026-12-02T17:58:20Z') })
     expect((await held.worker.runAgent(held.db, row)).result.status).toBe('auto_executed')
   })
 
   it('a run a workflow or the owner gave instructions still runs', async () => {
-    const f = agentFixture({ run: { input: { instructions: 'Offer two or three new call times.' } }, history: answered })
+    const f = agentFixture({ run: { input: { instructions: 'Offer two or three new call times.' } }, ...answeredBoth })
     expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
     expect(f.fetch).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a run held for a reason of its own goes to the owner when the model does nothing', () => {
+  const page = (n: number) => Array.from({ length: n }, (_, i) => inbound(`message ${i}`, 31))
+  it('conversation too long to check: no_action or an empty answer escalates once, with needs_owner', async () => {
+    const cases: [string, any[]][] = [
+      ['no_action', [{ type: 'tool_use', name: 'no_action', input: { reason: 'Nothing to add.' } }]],
+      ['text only', [{ type: 'text', text: 'Let me think.' }]],
+      ['nothing', []],
+    ]
+    for (const [why, content] of cases) {
+      const f = agentFixture({ history: page(20), content })
+      expect((await f.worker.runAgent(f.db, row)).result, why).toEqual({ status: 'escalated', reason: 'conversation too long to check' })
+      expect(f.proposed(), why).toMatchObject({ status: 'proposed', error: 'conversation too long to check' })
+      expect(f.proposed().proposal.actions, why).toContainEqual({ type: 'add_tag', tag: 'needs_owner' })
+      const notices = f.calls('fh_notify_org')
+      expect(notices.map((n: any) => n.p_kind), why).toEqual(['escalation'])
+      expect(notices[0].p_body, why).toBe('They sent a long run of texts, more than the agent reads at once. Please read the conversation.')
+      expect(notices[0].p_body, why).not.toMatch(/[-\u2010-\u2015]/)
+      expect(f.calls('fh_tag_add'), why).toEqual([{ p_org_id: 'company', p_client_id: 'client', p_tag: 'needs_owner', p_source: 'agent', p_user: null }])
+      expect(f.calls('fh_agent_run_approve'), why).toHaveLength(0)
+    }
+  })
+
+  it('a draft for such a run still waits as a draft', async () => {
+    const f = agentFixture({ history: page(20) })
+    expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'proposed', reason: 'conversation too long to check' })
+    expect(f.calls('fh_notify_org').map((n: any) => n.p_kind)).toEqual(['ai_draft'])
   })
 })
 
