@@ -23,6 +23,7 @@ import { useSecondTap } from '../lib/secondTap.ts'
 import { Eyebrow } from '../components/v3'
 import PaletteKeyCap, { paletteShortcut } from '../components/desktop/PaletteKeyCap.tsx'
 import { teamLoadError, plainError } from '../lib/serviceErrors.ts'
+import DataErrorState from '../components/DataErrorState.tsx'
 
 function fmtJoined(iso: string | null): string {
   if (!iso) return '\u2003'
@@ -158,11 +159,7 @@ export default function Team() {
         </section>
 
         {error && (
-          <div role="alert" className="fh-build-banner is-warn" style={{ cursor: 'default' }}>
-            <X size={14} />
-            <span>{error}</span>
-            <button type="button" className="fh-build-banner__cta" onClick={load} style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer' }}>Retry →</button>
-          </div>
+          <DataErrorState title="Couldn't load your team" message={error} onRetry={load} />
         )}
 
         {readOnly && (

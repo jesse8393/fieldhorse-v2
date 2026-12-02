@@ -28,6 +28,7 @@ import { orgMembersList, type OrgMember } from '../lib/orgApi.ts'
 import { toastError, toastSuccess, toastUndo } from '../lib/toast.ts'
 import { Button } from '../ui/index.ts'
 import { Button as FhButton, EmptyState } from '../components/fh'
+import DataErrorState from '../components/DataErrorState.tsx'
 import './tasks.css'
 import { plainError } from '../lib/serviceErrors.ts'
 import { useRefreshOnReturn } from '../lib/refreshOnReturn.ts'
@@ -303,14 +304,14 @@ export default function Tasks() {
         {!composerOpen && !noTasks && <Button ref={newTaskRef} type="button" leftIcon={Plus} disabled={loading || Boolean(error)} onClick={() => setComposerOpen(true)}>New task</Button>}
       </header>
 
-      {!noTasks && <dl className="fh-tasks-summary" aria-label="Task summary">
+      {!noTasks && !error && <dl className="fh-tasks-summary" aria-label="Task summary">
         {[
           ['Total open', kpi.total], ['Overdue', kpi.overdue],
           ['Due today', kpi.today], ['Unassigned', kpi.unassigned]
         ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{loading ? '…' : error ? 'Not available' : value}</dd></div>)}
       </dl>}
 
-      {!noTasks && <div className="fh-tasks-filter">
+      {!noTasks && !error && <div className="fh-tasks-filter">
         <label htmlFor="task-assignee-filter">Show tasks for</label>
         <select id="task-assignee-filter" value={filterAssignee} onChange={e => setFilterAssignee(e.target.value)}>
           <option value="">Everyone</option><option value="__mine__">Just mine</option><option value="__unassigned__">Unassigned</option>
@@ -319,7 +320,7 @@ export default function Tasks() {
         {!loading && !error && <span role="status">{filteredTasks.length} {filteredTasks.length === 1 ? 'task' : 'tasks'}</span>}
       </div>}
 
-      {error && <div className="fh-tasks-error" role="alert"><AlertTriangle size={20} /><span>{error}</span><Button type="button" variant="outline" onClick={load}>Retry</Button></div>}
+      {error && <DataErrorState title="Couldn't load tasks" message={error} onRetry={load} />}
       {composerOpen && <TaskComposer jobs={allJobs} members={members} onCancel={closeComposer}
         onCreate={async input => { const ok = await createTask(input); if (ok) closeComposer() }} />}
       {loading && <p role="status">Loading tasks…</p>}

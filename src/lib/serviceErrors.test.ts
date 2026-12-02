@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { aiDraftError, teamLoadError } from './serviceErrors.ts'
+import { aiDraftError, kindSentence, teamLoadError } from './serviceErrors.ts'
 
 describe('service recovery messages', () => {
   it('does not expose deployment instructions or provider errors to operators', () => {
@@ -13,7 +13,18 @@ describe('service recovery messages', () => {
   it('distinguishes setup failures from connection retries', () => {
     expect(aiDraftError({ code: 'missing_api_key', status: 500 })).toContain('not ready for this workspace')
     expect(teamLoadError({ message: 'server_misconfigured', status: 500 })).toContain('workspace setup')
-    expect(teamLoadError(new Error('Failed to fetch'))).toContain('Check your connection')
+    // A lost signal is said the way every screen says it (states-16).
+    expect(teamLoadError(new Error('Failed to fetch'))).toContain('No signal right now')
+    expect(teamLoadError({ status: 500 })).toContain('Something went wrong on our side')
+  })
+
+  it('has a sentence for each kind of failed read a screen can name', () => {
+    expect(kindSentence('offline')).toMatch(/^No signal right now\./)
+    expect(kindSentence('server')).toMatch(/^Something went wrong on our side\./)
+    expect(kindSentence('session')).toMatch(/^Your sign in ran out\./)
+    expect(kindSentence('permission')).toMatch(/^Your role does not allow this\./)
+    expect(kindSentence('unknown')).toBeNull()
+    expect(kindSentence(null)).toBeNull()
   })
 
   it('offers appropriate recovery for authentication, authorization and throttling', () => {

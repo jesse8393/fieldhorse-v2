@@ -1066,7 +1066,7 @@ function MobileUnscheduledJobs({ onSchedule }: { onSchedule: (job: import('../li
     <section className="fhev-unscheduled" aria-label="Unscheduled jobs">
       <h2>Unscheduled jobs</h2>
       {jobs.isPending || booked.isPending ? <SkeletonRows rows={2} label="Loading unscheduled jobs" /> : <>
-        {failed && <div role="alert"><p>Could not refresh unscheduled jobs.</p><Button variant="secondary" size="mini" onClick={() => { void jobs.refetch(); void booked.refetch() }}>Try again</Button></div>}
+        {failed && <DataErrorState compact title="Couldn't load unscheduled jobs" onRetry={() => { void jobs.refetch(); void booked.refetch() }} />}
         {available && available.length === 0 && (hasAnyJob
           ? <p>Every active job has a date.</p>
           : <div><p>No jobs yet.</p><Button variant="secondary" size="mini" to="/jobs/new">New job</Button></div>)}

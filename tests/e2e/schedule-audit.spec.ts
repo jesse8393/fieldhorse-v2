@@ -282,7 +282,7 @@ test('a failed timesheets read shows plain words and no empty line', async ({ co
   await signIn(context)
   await context.route('**/api/org-timesheets-list', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'server_error' }) }))
   await page.goto('/timesheets')
-  await expect(page.getByText(/Could not load timesheets/)).toBeVisible()
+  await expect(page.getByText(/Couldn't load timesheets/)).toBeVisible()
   await expect(page.getByText('server_error')).toHaveCount(0)
   await expect(page.getByText('No timesheets are waiting for approval.')).toHaveCount(0)
 })

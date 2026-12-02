@@ -43,7 +43,7 @@ test('failed quote reads show recovery instead of an empty inventory', async ({ 
   // A server read failure exercises recovery without the SDK's separate 503 backoff.
   await context.route('**/rest/v1/fh_quotes?*', route => fail ? route.fulfill({ status: 500, json: { message: 'Temporarily unavailable' } }) : route.fallback())
   await page.goto('/quotes')
-  await expect(page.getByText('Could not load quotes', { exact: true })).toBeVisible()
+  await expect(page.getByText("Couldn't load quotes", { exact: true })).toBeVisible()
   await expect(page.getByText('No quotes yet.', { exact: true })).toHaveCount(0)
   fail = false
   await page.getByRole('button', { name: /Try again|Retry/ }).click()

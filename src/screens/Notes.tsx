@@ -314,11 +314,11 @@ export default function Notes() {
         <input type="date" value={historyTo} min={historyFrom || undefined} onChange={event => setHistoryFilter('to', event.target.value)} style={historyControl} />
       </label>
     </div>
-    {!contactsReady && <p role={contactsError ? 'alert' : 'status'} style={{ lineHeight: 1.5 }}>
-      {contactsError ? 'Job names could not load. Report text and dates remain available.' : 'Loading job names…'}
+    {!contactsReady && !contactsError && <p role="status" style={{ lineHeight: 1.5 }}>
+      Loading job names…
       {historyLinkage === 'unavailable' && ' Unavailable job filtering is paused. Showing reports matching your other filters.'}
-      {contactsError && <button type="button" className="fh-build-inline-link" style={{ minHeight: 44, marginLeft: 8 }} onClick={() => { void retryContacts() }}>Retry job lookup</button>}
     </p>}
+    {contactsError && <DataErrorState compact title="Couldn't load job names" message={`Report text and dates are still here.${historyLinkage === 'unavailable' ? ' Unavailable job filtering is paused. Showing reports matching your other filters.' : ''}`} onRetry={() => { void retryContacts() }} />}
     {historyFrom && historyTo && historyFrom > historyTo && <p role="alert">Through date must be on or after From date.</p>}
     {historyFiltered && <button type="button" className="fh-build-secondary-btn" style={{ marginTop: 12, minHeight: 44 }} onClick={() => {
       const next = new URLSearchParams(searchParams)
@@ -549,9 +549,10 @@ export default function Notes() {
           paddingTop: 12,
           borderTop: '1px solid var(--v3-border)'
         }}>
-          <RecordPicker label="Link this note to a job" disabled={!contactsReady} loading={!contactsReady && !contactsError} error={contactsError ? 'Job names unavailable. Retry job lookup below.' : undefined} value={contactId} onChange={setContactId}
+          <RecordPicker label="Link this note to a job" disabled={!contactsReady} loading={!contactsReady && !contactsError} value={contactId} onChange={setContactId}
             options={contacts.map((c) => ({ value: c.id, label: reportJobLabel(c) }))}
             clearLabel="No job link" placeholder="Search customer, job, address or reference" />
+          {contactsError && <DataErrorState compact title="Couldn't load job names" message="The note saves without a job link." onRetry={() => { void retryContacts() }} />}
 
           <button
             type="button"

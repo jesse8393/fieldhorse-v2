@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import type { Database } from './database.types.ts'
 import { readHealth } from './readHealth.ts'
+import { noteReadDied, noteReadStatus } from './readProblem.ts'
 
 const env = (import.meta as any).env
 const url = env.VITE_SUPABASE_URL as string
@@ -87,11 +88,14 @@ export function fetchWithActiveOrg(input: RequestInfo | URL, init?: RequestInit)
   return withReadTimeout(outer, (signal) => sendWithActiveOrg(input, { ...init, signal }, url, isRequest)).then(
     (response) => {
       readHealth.answered(read)
+      // An error state says which kind of failure it was (lib/readProblem.ts).
+      noteReadStatus(response.status)
       return response
     },
     (error) => {
       const offline = typeof navigator !== 'undefined' && navigator.onLine === false
       readHealth.failed(read, Boolean(outer?.aborted) || offline)
+      if (!outer?.aborted) noteReadDied()
       throw error
     }
   )

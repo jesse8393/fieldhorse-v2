@@ -96,7 +96,7 @@ for (const surface of ['phone', 'desktop'] as const) {
     const search = surface === 'phone' ? page.locator('.fhsr') : page.getByRole('dialog', { name: 'Command palette' })
     const input = surface === 'phone' ? search.getByLabel('Search', { exact: true }) : search.getByRole('combobox')
     await input.fill('Slab')
-    await search.getByRole('button', { name: 'Retry', exact: true }).press('Enter')
+    await search.getByRole('button', { name: 'Try again', exact: true }).press('Enter')
     await expect(input).toBeFocused()
     await expect(input).toHaveValue('Slab')
     const invoices = surface === 'phone' ? search.getByRole('heading', { name: 'Invoices', exact: true }) : search.getByRole('group', { name: 'Invoices', exact: true })

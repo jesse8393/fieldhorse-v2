@@ -559,7 +559,7 @@ test("Today's error card says what to do in plain words", async ({ context, page
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   const card = page.getByRole('alert').filter({ hasText: 'Today could not load' })
   await expectPlain(card, 'No signal right now. Try again when the signal is back.')
-  await expect(card.getByRole('button', { name: /Retry/ })).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Try again' })).toBeVisible()
 })
 
 // formats-12: one visit time reads the same way on Today, Schedule and the

@@ -176,6 +176,20 @@ export default function JobsPhone({
     if (leadsFailed) void leadsQuery.refetch()
     if (quotesFailed) void quotesQuery.refetch()
   }
+  // An error names the part of the list that failed (states-16).
+  const listWords = (parts: (string | false)[]) => {
+    const named = parts.filter((part): part is string => Boolean(part))
+    return named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}` : named[0] || 'jobs'
+  }
+  const leadsShown = leadsFailed && (tab === 'all' || tab === 'leads')
+  const quotesShown = quotesFailed && (tab === 'all' || tab === 'quotes')
+  const salesWords = listWords([leadsShown && 'leads', quotesShown && 'quotes'])
+  const failedWords = listWords([Boolean(loadError) && tab !== 'leads' && tab !== 'quotes' && 'jobs', leadsShown && 'leads', quotesShown && 'quotes'])
+  const retryFailed = () => {
+    if (loadError) onRetry()
+    retrySales()
+  }
+  const retryLabel = retrying ? 'Trying again' : 'Try again'
 
   // Each change rewrites only its own keys, on the address as it is now.
   // The updater's own argument is the address of the last render, which
@@ -253,14 +267,14 @@ export default function JobsPhone({
   if ((loading || tabLoading) && (!hasRows || tab === 'all')) {
     body = <SkeletonRows rows={6} label="Loading jobs" />
   } else if (salesError && !hasRows) {
-    body = <DataErrorState title="Could not load sales records" message="Your leads and quotes could not be loaded. Try again." onRetry={retrySales} />
+    body = <DataErrorState title={`Couldn't load your ${failedWords}`} onRetry={retryFailed} actionLabel={retryLabel} />
   } else if (loadError && !hasRows && tab !== 'leads' && tab !== 'quotes') {
     body = (
       <DataErrorState
-        title="Could not load your jobs"
+        title="Couldn't load your jobs"
         message={loadError}
         onRetry={onRetry}
-        actionLabel={retrying ? 'Retrying' : 'Retry'}
+        actionLabel={retryLabel}
       />
     )
   } else if (!hasRows) {
@@ -428,15 +442,15 @@ export default function JobsPhone({
       </div>}
 
       <div className="fhjl-list" {...(noRecords ? {} : tabPanelProps(idBase, tab))}>
-        {salesError && hasRows && <div className="fhjl-notice"><DataErrorState compact title="Some sales records could not load" message="These results may be incomplete. Retry to refresh your leads and quotes." onRetry={retrySales} /></div>}
+        {salesError && hasRows && <div className="fhjl-notice"><DataErrorState compact title={`Couldn't load your ${salesWords}`} message="The rest of the list is below." onRetry={retrySales} /></div>}
         {loadError && hasRows && (
           <div className="fhjl-notice">
             <DataErrorState
               compact
-              title="Could not refresh"
-              message="Showing the last loaded results."
+              title={jobs.length ? "Couldn't refresh your jobs" : "Couldn't load your jobs"}
+              message={jobs.length ? 'Showing the jobs last loaded.' : 'Your leads and quotes are below.'}
               onRetry={onRetry}
-              actionLabel={retrying ? 'Retrying' : 'Retry'}
+              actionLabel={retryLabel}
             />
           </div>
         )}

@@ -20,6 +20,7 @@ import { startOfWeek, SCHEDULE_WEEK_START } from '../lib/scheduleDates.ts'
 import { Button } from '../ui/index.ts'
 import PaletteKeyCap, { paletteShortcut } from '../components/desktop/PaletteKeyCap.tsx'
 import { plainError } from '../lib/serviceErrors.ts'
+import DataErrorState from '../components/DataErrorState.tsx'
 import { timeOfDay } from '../lib/dates.ts'
 
 // HH:MM format, see comment in screens/Crew.tsx. Bebas Neue
@@ -80,9 +81,10 @@ export default function Timesheets() {
       }
       const res = await orgTimesheetsList(opts)
       setPunches(res.punches || [])
-    } catch {
-      // Plain words, never the server's code or message (OPS-18).
-      setError('Could not load timesheets. Check your connection and try again.')
+    } catch (e) {
+      // Plain words, never the server's code or message (OPS-18), and
+      // the kind of failure, not a guess at the signal (states-16).
+      setError(plainError(e, 'Try again in a moment.'))
     } finally {
       setLoading(false)
     }
@@ -295,11 +297,7 @@ export default function Timesheets() {
         </section>
 
         {error && (
-          <div className="fh-build-banner is-warn" style={{ cursor: 'default' }}>
-            <AlertTriangle size={14} />
-            <span>{error}</span>
-            <button type="button" className="fh-build-banner__cta" onClick={load} style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer' }}>Retry →</button>
-          </div>
+          <DataErrorState title="Couldn't load timesheets" message={error} onRetry={load} />
         )}
 
         {loading && (

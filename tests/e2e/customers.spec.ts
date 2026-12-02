@@ -137,7 +137,7 @@ test.describe('duplicates are reviewed on a screen', () => {
       ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'upstream connect error' }) })
       : route.fallback())
     await open(page, '/clients/merge')
-    await expect(page.getByText('Could not load your clients', { exact: false })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText("Couldn't load your clients", { exact: false })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText('All clean.')).toHaveCount(0)
     await expect(page.getByText(/Nice cleanup/)).toHaveCount(0)
     await expect(page.getByRole('button', { name: /Try again|Retry/ })).toBeVisible()

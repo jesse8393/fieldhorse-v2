@@ -3,6 +3,7 @@
 // it is doing and always leaves a way back.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
+import { goInApp } from './helpers/doubleTap.ts'
 import { restResponse } from '../../scripts/qa-mock.mjs'
 
 const isPhone = (project: string) => project.startsWith('mobile')
@@ -820,4 +821,73 @@ test.describe('an empty list shows one message and one action (craft-phone-m3)',
       expect(facts.zeroMoney).toBe(false)
     })
   }
+})
+
+/** Every table read, and every call to our own functions, answers with this status. */
+async function failReads(context: BrowserContext, status: number, message: string) {
+  await context.route((url) => url.pathname.startsWith('/rest/v1/') || url.pathname.startsWith('/api/'), (route) => {
+    const request = route.request()
+    if (url(request.url()).pathname.startsWith('/rest/v1/') && request.method() !== 'GET' && request.method() !== 'HEAD') return route.fallback()
+    return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ code: String(status), message }) })
+  })
+}
+const url = (href: string) => new URL(href)
+
+/** The error states on screen: their look, title, sentence and buttons. */
+async function errorStates(page: Page) {
+  return page.evaluate(() => {
+    const main = document.querySelector('#fh-main') as HTMLElement
+    const alerts = Array.from(main.querySelectorAll('[role="alert"]')).filter((el) => (el as HTMLElement).offsetParent !== null)
+    return {
+      states: alerts.map((el) => ({
+        shared: el.classList.contains('fh-data-error'),
+        text: (el as HTMLElement).innerText.replace(/\s+/g, ' ').trim(),
+        buttons: Array.from(el.querySelectorAll('button')).map((b) => (b as HTMLElement).innerText.trim())
+      })),
+      text: main.innerText
+    }
+  })
+}
+
+test.describe('a failed read is said one way (states-16)', () => {
+  for (const path of ['/jobs', '/jobs/c-job1', '/leads', '/quotes', '/schedule', '/clients', '/notifications', '/tasks', '/team', '/timesheets', '/notes', '/activity']) {
+    test(`${path} when the server fails`, async ({ context, page }, testInfo) => {
+      test.skip(!isPhone(testInfo.project.name), 'one sweep, on the phone')
+      test.setTimeout(90_000)
+      await signIn(context)
+      await page.setViewportSize({ width: 390, height: 844 })
+      // The app is open and knows who is signed in; then the server fails
+      // and the person moves to the screen, as the audit did.
+      await openToday(page)
+      await failReads(context, 500, 'internal server error')
+      await goInApp(page, path)
+      await expect(page.locator('#fh-main [role="alert"]').first()).toBeVisible({ timeout: 45_000 })
+      // Past the app's own second try, when the screen has settled.
+      await page.waitForTimeout(5000)
+      const { states, text } = await errorStates(page)
+      expect(states.length).toBeGreaterThan(0)
+      // One look, one button name.
+      expect(states.filter((s) => !s.shared)).toEqual([])
+      expect(states.flatMap((s) => s.buttons).filter((b) => b !== 'Try again')).toEqual([])
+      // The sentence names the server, not the signal, and titles read one way.
+      expect(text).not.toMatch(/check your connection/i)
+      expect(text).not.toMatch(/\bCould not\b/)
+      expect(text).not.toContain('Not available')
+      expect(states.some((s) => s.text.includes('Something went wrong on our side.'))).toBe(true)
+    })
+  }
+
+  test('with no answer at all it names the signal', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'one check, on the phone')
+    test.setTimeout(90_000)
+    await signIn(context)
+    await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    await context.route((u) => u.pathname === '/rest/v1/fh_leads', (route) => route.abort('connectionrefused'))
+    await goInApp(page, '/leads')
+    const state = page.locator('#fh-main .fh-data-error')
+    await expect(state).toBeVisible({ timeout: 45_000 })
+    await expect(state).toContainText('No signal right now.')
+    await expect(state.getByRole('button', { name: 'Try again', exact: true })).toBeVisible()
+  })
 })
