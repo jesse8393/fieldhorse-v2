@@ -856,12 +856,16 @@ export default function Bid() {
             className="v3-section v3-section--primary fh-bid-workspace__result"
             style={{ margin: '0 var(--v3-gutter) 28px' }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 }}>
+            {/* The head wraps: on a phone the label takes its own line and the
+                controls wrap under it, so nothing is wider than the card and
+                the card never slides sideways when the client field takes
+                focus (flows-sales-m4). */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 }}>
               <span className="v3-eyebrow" style={{ color: 'var(--v3-primary-text)', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                 <Sparkles size={11} />
                 Recommended price · {marginPct}% margin
               </span>
-              <div style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', flex: '1 1 auto', justifyContent: 'flex-end', minWidth: 0, maxWidth: '100%', gap: 8, flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   onClick={saveAsTemplate}
@@ -871,6 +875,7 @@ export default function Bid() {
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 4,
+                    minHeight: 44,
                     padding: '8px 12px',
                     borderRadius: 10,
                     border: '1px solid var(--v3-border-strong)',
@@ -893,6 +898,7 @@ export default function Bid() {
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 4,
+                    minHeight: 44,
                     padding: '8px 12px',
                     borderRadius: 10,
                     border: '1px solid var(--v3-border-strong)',
@@ -918,6 +924,7 @@ export default function Bid() {
                   style={{
                     minWidth: 0,
                     flex: '1 1 160px',
+                    minHeight: 44,
                     padding: '8px 12px',
                     borderRadius: 10,
                     border: '1px solid var(--v3-border-strong)',

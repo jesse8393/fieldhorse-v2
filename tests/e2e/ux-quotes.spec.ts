@@ -1137,3 +1137,44 @@ test.describe('states-15: nothing on the quote moves under the finger once it ha
     expect(await shiftSoFar(page)).toBeLessThan(0.1)
   })
 })
+
+test.describe('flows-sales-m4: the Estimates result card holds all of its controls on a phone', () => {
+  const TEMPLATE = {
+    id: 'tpl-1', user_id: 'qa-user-1', name: 'Driveway replacement', description: 'Tear out and repour a residential driveway',
+    job_type: 'concrete', total_low: 8100, total_high: 8100, created_at: iso(NOW - 30 * DAY), updated_at: iso(NOW - 30 * DAY),
+    line_items: [
+      { name: 'Remove and haul off old driveway', qty: 600, unit: 'sq ft', rate_low: 2.5, rate_high: 2.5 },
+      { name: '4 in concrete, broom finish', qty: 600, unit: 'sq ft', rate_low: 8.5, rate_high: 8.5 }
+    ]
+  }
+
+  test('nothing in the card is wider than the card, and typing a customer does not slide it', async ({ context, page }, info) => {
+    await phone(page, info)
+    await world(context, { fh_quotes: [], fh_clients: [client()], fh_quote_items: [], fh_estimate_templates: [TEMPLATE] })
+    await page.goto('/bid?view=templates', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.locator('main').getByRole('button', { name: 'Load' }).click()
+    const card = page.locator('.fh-bid-workspace__result')
+    const push = card.getByRole('button', { name: /Push to quote/ })
+    await expect(push).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(1500)
+    const overflow = () => card.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      const out = [...el.querySelectorAll('button, input, a')].filter((n) => {
+        const r = n.getBoundingClientRect()
+        return r.width > 0 && (r.right > box.right + 0.5 || r.left < box.left - 0.5)
+      }).map((n) => (n as HTMLInputElement).placeholder || n.textContent?.trim())
+      return { out, scrollLeft: el.scrollLeft, wide: el.scrollWidth > el.clientWidth + 1 }
+    })
+    expect(await overflow()).toEqual({ out: [], scrollLeft: 0, wide: false })
+    // Every control in the card's head is a full size target.
+    for (const control of [card.getByRole('button', { name: /Save template/ }), card.getByRole('button', { name: /^Copy/ }), card.getByRole('combobox', { name: 'Client for the quote' }), push]) {
+      expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    }
+    const field = card.getByRole('combobox', { name: 'Client for the quote' })
+    await field.tap()
+    await field.pressSequentially('Dana', { delay: 40 })
+    await page.waitForTimeout(400)
+    expect(await overflow()).toEqual({ out: [], scrollLeft: 0, wide: false })
+    await expect(card.getByText(/^\$[\d,]+$/).first()).toBeVisible()
+  })
+})
