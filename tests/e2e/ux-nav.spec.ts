@@ -102,3 +102,31 @@ test('a manager\'s tablet dock stays balanced with the Inbox off', async ({ cont
   await open(page, '/jobs')
   await expect.poll(() => dockLabels(page)).toEqual([['Today', 'Schedule'], ['Jobs', 'Money']])
 })
+
+// craft-wide-8: on a desktop More is laid out for the width, groups side
+// by side, with Settings and Sign out on the first screen.
+test.describe('Workspace on a desktop', () => {
+  for (const viewport of [DESKTOP, { width: 1180, height: 820 }, { width: 1920, height: 1080 }]) {
+    test(`shows every row without scrolling at ${viewport.width}x${viewport.height}`, async ({ context, page }) => {
+      await page.setViewportSize(viewport)
+      await signIn(context)
+      await open(page, '/workspace')
+      const menu = page.getByRole('navigation', { name: 'Workspace' })
+      await expect(menu.getByRole('button', { name: 'Customers', exact: true })).toBeVisible({ timeout: 30_000 })
+      const rows = page.locator('.fhws').getByRole('button').or(page.locator('.fhws').getByRole('link'))
+      const boxes = await rows.evaluateAll((els) => els.map((el) => {
+        const r = el.getBoundingClientRect()
+        return { name: (el.textContent || '').trim(), bottom: Math.round(r.bottom) }
+      }))
+      const below = boxes.filter((b) => b.bottom > viewport.height).map((b) => `${b.name} at ${b.bottom}`)
+      expect(below).toEqual([])
+      for (const name of ['Settings', 'Sign out']) {
+        await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+      }
+      // The groups sit side by side, not in one column.
+      const tops = await page.locator('.fhws-group__title').evaluateAll((els) => els.slice(0, 3).map((el) => Math.round(el.getBoundingClientRect().top)))
+      expect(new Set(tops).size).toBe(1)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width)
+    })
+  }
+})

@@ -27,6 +27,7 @@ const RESPONSIVE_ROUTES = new Set([
   '/partners',
   '/sub-portal',
   '/templates',
+  '/workspace',
 ])
 
 const RESPONSIVE_PREFIXES = [
