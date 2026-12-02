@@ -374,7 +374,7 @@ export function renderInviteHtml({ senderLine, jobName, inviteUrl, companyName, 
   // which used to print the role twice ("as an Estimator Estimator").
   const article = /^[aeiou]/i.test(String(partnerRole || '').trim()) ? 'an' : 'a'
   const roleClause = partnerRole
-    ? `as ${article} <strong style="color:#C9963A;">${safe(partnerRole)}</strong>`
+    ? `as ${article} <strong style="color:#141414;">${safe(partnerRole)}</strong>`
     : 'as a partner'
   return `<!doctype html>
 <html lang="en">
@@ -385,7 +385,7 @@ ${EMAIL_HEAD}
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;max-width:560px;background:#F2EDE4;border-radius:10px;border:1px solid #5C5C5C;overflow:hidden;">
         <tr><td style="padding:32px 32px 8px;">
           <p style="margin:0;font-size:12px;letter-spacing:0;color:#5C5C5C;">Partner invite</p>
-          <h1 style="margin:8px 0 0;font-size:24px;font-weight:600;color:#141414;letter-spacing:0;">You've been invited to help manage <em style="color:#C9963A;">${safe(jobName)}</em>.</h1>
+          <h1 style="margin:8px 0 0;font-size:24px;font-weight:600;color:#141414;letter-spacing:0;">You've been invited to help manage <em style="color:#141414;">${safe(jobName)}</em>.</h1>
         </td></tr>
         <tr><td style="padding:16px 32px;">
           <p style="margin:0 0 12px;font-size:16px;color:#141414;">${greeting}</p>

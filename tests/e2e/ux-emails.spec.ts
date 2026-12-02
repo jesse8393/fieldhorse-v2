@@ -6,6 +6,7 @@ import { renderInvoiceHtml } from '../../netlify/functions/send-invoice.js'
 import { renderCertificateHtml } from '../../netlify/functions/send-certificate.js'
 import { renderMessageHtml } from '../../netlify/functions/send-message.js'
 import { renderStatementHtml } from '../../netlify/functions/send-statement.js'
+import { contrastOf } from './helpers/contrast.ts'
 
 // Every email the app sends, built by the function's own renderer and
 // opened at phone widths: it must fit the screen with no sideways scroll
@@ -52,6 +53,31 @@ for (const [name, html] of Object.entries(emails)) {
         }
       }
     }
+  })
+}
+
+// Every word in every email reads at 4.5 to 1 or better against what is
+// behind it. The partner invite printed the job name in its heading and
+// the partner's role in gold on cream, 2.3 to 1.
+for (const [name, html] of Object.entries(emails)) {
+  test(`the ${name} email text meets 4.5 to 1 contrast`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.setContent(html, { waitUntil: 'load' })
+    const count = await page.evaluate(() => {
+      let n = 0
+      for (const el of Array.from(document.body.querySelectorAll('*'))) {
+        if (Array.from(el.childNodes).some((c) => c.nodeType === Node.TEXT_NODE && c.textContent!.trim())) el.setAttribute('data-text', String(n++))
+      }
+      return n
+    })
+    expect(count).toBeGreaterThanOrEqual(3)
+    const low: string[] = []
+    for (let i = 0; i < count; i++) {
+      const el = page.locator(`[data-text="${i}"]`)
+      const ratio = await contrastOf(el)
+      if (ratio < 4.5) low.push(`${(await el.innerText()).slice(0, 40)}: ${ratio.toFixed(2)}`)
+    }
+    expect(low).toEqual([])
   })
 }
 
