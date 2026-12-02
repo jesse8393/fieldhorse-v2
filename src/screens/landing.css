@@ -64,5 +64,5 @@
    (a 600 px screen shown 268 px wide). They reach into the gutters there,
    4 px from each edge, with a thinner phone edge, so the text in them
    stays at half its size or larger. */
-@media(max-width: 359px) { .fh-landing-phone { width: auto; margin-inline: -16px; border-width: 4px; border-radius: 24px; } .fh-landing-product-frame { margin-inline: -16px; } }
+@media(max-width: 359px) { .fh-landing-phone { width: auto; margin-inline: -16px; border-width: 4px; } .fh-landing-product-frame { margin-inline: -16px; } }
 @media(prefers-reduced-motion: reduce) { .fh-landing *, .fh-landing *::before, .fh-landing *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }
