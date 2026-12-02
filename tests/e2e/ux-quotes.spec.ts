@@ -920,3 +920,19 @@ test.describe('a11y-4: the line editor gives focus back to what opened it', () =
     await expect(page.getByRole('button', { name: 'Add a line', exact: true })).toBeFocused()
   })
 })
+
+test.describe('craft-phone-17: a quote row leads with the customer, as Jobs does', () => {
+  test('the same quote reads customer first on Quotes and on Jobs', async ({ context, page }, info) => {
+    await phone(page, info)
+    await world(context, { fh_quotes: [quote({ status: 'sent', sent_at: iso(NOW - 2 * DAY) })], fh_clients: [client()], fh_quote_items: ITEMS })
+    await page.goto('/quotes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const row = page.getByRole('list', { name: 'Quotes', exact: true }).getByRole('listitem').first()
+    await expect(row.locator('.fhc-row__title')).toHaveText('Dana Whitfield', { timeout: 30_000 })
+    await expect(row.locator('.fhc-row__sub')).toContainText('Driveway replacement')
+
+    await page.goto('/jobs?stage=quotes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const job = page.getByRole('link', { name: /Driveway replacement/ }).first()
+    await expect(job).toBeVisible({ timeout: 30_000 })
+    expect((await job.innerText()).trim().split('\n')[0]).toBe('Dana Whitfield')
+  })
+})

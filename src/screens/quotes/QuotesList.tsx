@@ -55,7 +55,8 @@ export default function QuotesList() {
       <p className="fh-quote-result-count" role="status">{view.visible.length} {view.visible.length === 1 ? 'quote' : 'quotes'}{query ? ' matching your search' : ''}</p>
       {view.visible.length ? <><ul className="fhqt-rows" aria-label="Quotes">{shown.map(q => {
         const chip = statusChip(quoteStatusView(q))
-        return <Row key={q.id} as="li" title={quoteTitle(q)} subline={q.fh_clients?.name || 'No client'} money={Number(q.amount) || 0} next={<Chip tone={chip.tone} label={chip.label} />} to={recordRoute('quote', q.id)} />
+        // Who first, then the work, as the Jobs list reads (craft-phone-17).
+        return <Row key={q.id} as="li" title={q.fh_clients?.name || 'No client'} subline={quoteTitle(q)} money={Number(q.amount) || 0} next={<Chip tone={chip.tone} label={chip.label} />} to={recordRoute('quote', q.id)} />
       })}</ul><ListMore shown={shown.length} total={view.visible.length} noun="quotes" onMore={showMore} /></> : <EmptyState icon={SearchX} title="No matching quotes" sub="Try another status or customer name." action={<Button variant="secondary" onClick={clear}>Clear filters</Button>} />}
     </>}
     <WorkspaceHelp topic="quotes" />
