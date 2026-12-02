@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  buildLeadRows, buildQuoteRows, followUpLine, jobsByLead, leadChip, leadFromText, leadStage, listedLeads, listedQuotes, nextVisitByLead, sortLeads, visitDay, visitTime
+  buildLeadRows, buildQuoteRows, followUpLine, jobsByLead, leadChip, leadFromText, leadStage, listedLeads, listedQuotes, nextVisitByLead, pickLeadVisit, sortLeads,
+  visitDay, visitTime
 } from './leadsView.ts'
 import type { LeadRow, QuoteRow } from './queries.ts'
 import { formatPhone } from './utils.ts'
@@ -145,6 +146,50 @@ describe('leadStage and the row chip', () => {
 
   it('says Quoted on a row even with an estimate visit on the books', () => {
     expect(leadChip({ status: 'quoted' }, new Date(2026, 9, 10, 9))).toEqual({ label: 'Quoted', tone: 'success' })
+  })
+})
+
+// flows-sales-12, review 1: the visit a lead shows, and so its gold
+// button, does not drop away the moment the visit starts. On site, or the
+// day after, the next step is Quote this, never a second visit.
+describe('pickLeadVisit', () => {
+  const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60000).toISOString()
+  const v = (id: string, start: number | null, end: number | null) => ({ id, start_at: start == null ? null : at(start), end_at: end == null ? null : at(end) })
+
+  it('is nothing without a visit', () => {
+    expect(pickLeadVisit([], NOW)).toBeNull()
+    expect(pickLeadVisit(undefined, NOW)).toBeNull()
+    expect(pickLeadVisit(null, NOW)).toBeNull()
+    expect(pickLeadVisit([v('bad', null, null), { id: 'x', start_at: 'not a date', end_at: null }], NOW)).toBeNull()
+  })
+
+  it('shows a visit ahead as ahead', () => {
+    const got = pickLeadVisit([v('a', 2 * 1440, 2 * 1440 + 60)], NOW)
+    expect(got?.visit.id).toBe('a')
+    expect(got?.when).toBe('ahead')
+    expect(got?.at.toISOString()).toBe(at(2 * 1440))
+  })
+
+  it('keeps a visit that started and has not ended, as under way', () => {
+    expect(pickLeadVisit([v('on-site', -10, 50)], NOW)).toMatchObject({ when: 'now', visit: { id: 'on-site' } })
+  })
+
+  it('keeps a visit that is over, as past', () => {
+    expect(pickLeadVisit([v('yesterday', -1440, -1380)], NOW)).toMatchObject({ when: 'past', visit: { id: 'yesterday' } })
+    // No end time: it ends when it starts.
+    expect(pickLeadVisit([v('no-end', -10, null)], NOW)).toMatchObject({ when: 'past' })
+    expect(pickLeadVisit([v('bad-end', -10, null)].map((x) => ({ ...x, end_at: 'soon' })), NOW)).toMatchObject({ when: 'past' })
+  })
+
+  it('prefers the soonest visit that has not ended, then the latest that has', () => {
+    const visits = [v('old', -3 * 1440, -3 * 1440 + 60), v('later', 3 * 1440, 3 * 1440 + 60), v('yesterday', -1440, -1380), v('soon', 1440, 1500)]
+    expect(pickLeadVisit(visits, NOW)?.visit.id).toBe('soon')
+    expect(pickLeadVisit([...visits, v('on-site', -10, 50)], NOW)?.visit.id).toBe('on-site')
+    expect(pickLeadVisit(visits.filter((x) => x.id === 'old' || x.id === 'yesterday'), NOW)?.visit.id).toBe('yesterday')
+  })
+
+  it('does not trust a cached value that is not a list', () => {
+    expect(pickLeadVisit({ id: 'one', start_at: at(60), end_at: at(120) } as never, NOW)).toBeNull()
   })
 })
 

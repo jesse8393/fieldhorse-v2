@@ -101,6 +101,39 @@ export function nextVisitByLead(visits: LeadVisit[] | undefined, now: Date): Map
   return out
 }
 
+/** Where a lead's visit is in time: still to come, going on now, or over. */
+export type LeadVisitWhen = 'ahead' | 'now' | 'past'
+
+/**
+ * The visit the lead screen shows (flows-sales-12): the soonest one that
+ * has not ended, ahead or under way, else the latest one that has. So the
+ * visit stays on the lead while the estimator is on site and after, and
+ * the gold button stays Quote this instead of offering a second visit. A
+ * visit with no end time ends when it starts. Anything that is not a list
+ * (a value kept from an older build) is no visit.
+ */
+export function pickLeadVisit<V extends { start_at: string | null; end_at: string | null }>(
+  visits: V[] | null | undefined,
+  now: Date
+): { visit: V; at: Date; when: LeadVisitWhen } | null {
+  if (!Array.isArray(visits)) return null
+  let open: { visit: V; at: Date } | null = null
+  let over: { visit: V; at: Date } | null = null
+  for (const visit of visits) {
+    const at = visit.start_at ? new Date(visit.start_at) : null
+    if (!at || Number.isNaN(at.getTime())) continue
+    const endAt = visit.end_at ? new Date(visit.end_at).getTime() : NaN
+    const end = Number.isNaN(endAt) ? at.getTime() : Math.max(endAt, at.getTime())
+    if (end >= now.getTime()) {
+      if (!open || at < open.at) open = { visit, at }
+    } else if (!over || at > over.at) {
+      over = { visit, at }
+    }
+  }
+  if (open) return { visit: open.visit, at: open.at, when: open.at.getTime() > now.getTime() ? 'ahead' : 'now' }
+  return over ? { ...over, when: 'past' } : null
+}
+
 /** "Sat, Oct 10" for a visit, the day without a year. */
 export function visitDay(at: Date): string {
   return `${WEEKDAYS[at.getDay()]}, ${MONTHS[at.getMonth()]} ${at.getDate()}`

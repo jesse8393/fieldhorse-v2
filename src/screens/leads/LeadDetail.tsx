@@ -4,8 +4,9 @@
 // where (the address with Navigate), each corrected in place and saved to
 // the client they live on, what they need, notes saved in place
 // (on blur, after a pause in typing, and when the screen or page goes away)
-// with the sync pill, the next estimate visit when one is booked (with
-// Change, and Cancel visit on a second tap), one gold button that follows
+// with the sync pill, the lead's visit (the next one, or the one under way
+// or last done, with Change, and Cancel visit on a second tap while it is
+// still ahead), one gold button that follows
 // the lead's state (Schedule estimate, then Quote this, then Open the
 // quote, then Open the job), Mark lost and, for a lead made in error,
 // Delete lead, each with a second tap on the same button, and the notes
@@ -17,7 +18,7 @@
 // id, the screen renders `fallback`, the old detail screen, which follows
 // origin_contact_id to the new lead itself (MovedRecordRedirect).
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarPlus, ChevronLeft, FileText, HardHat, Mail, MessageSquare, Navigation, Phone } from 'lucide-react'
@@ -32,7 +33,7 @@ import { isEmail } from '../../lib/clients.ts'
 import { homeDashboardKey } from '../../lib/homeDashboard.ts'
 import { JOB_TYPES } from '../../lib/jobTypes.ts'
 import { Choices, LEAD_SOURCES } from '../new/CreateShell.tsx'
-import { jobsByLead, leadName, leadNeed, leadStage, scheduleEstimateRoute, visitDay, visitTime, type QuoteLink } from '../../lib/leadsView.ts'
+import { jobsByLead, leadName, leadNeed, leadStage, pickLeadVisit, scheduleEstimateRoute, visitDay, visitTime, type LeadVisitWhen, type QuoteLink } from '../../lib/leadsView.ts'
 import { newRecordRoute, recordRoute } from '../../lib/records.ts'
 import { navigateHrefHere } from '../../lib/todayView.ts'
 import { resilientUpdate } from '../../lib/outbox.ts'
@@ -57,16 +58,24 @@ const CONFIRM_MIN_MS = 500
 /** Notes save this long after typing stops, as well as on blur. */
 const NOTES_SAVE_MS = 800
 
-async function fetchNextVisit(leadId: string): Promise<Visit | null> {
+// The lead's visits, latest first: past ones too, so a visit that has
+// started or is over stays on the lead (pickLeadVisit chooses which shows).
+async function fetchLeadVisits(leadId: string): Promise<Visit[]> {
   const { data, error } = await supabase
     .from('fh_schedule')
     .select('id, title, start_at, end_at')
     .eq('lead_id', leadId)
-    .gte('start_at', new Date().toISOString())
-    .order('start_at', { ascending: true })
-    .limit(1)
+    .order('start_at', { ascending: false })
+    .limit(50)
   if (error) throw error
-  return ((data ?? []) as Visit[])[0] ?? null
+  return (data ?? []) as Visit[]
+}
+
+/** The visit block's title, by where the visit is in time. */
+const VISIT_HEADING: Record<LeadVisitWhen, string> = {
+  ahead: 'Next estimate visit',
+  now: 'Visit under way',
+  past: 'Last visit'
 }
 
 // The quotes made from this lead: the ones that name it and the one it
@@ -174,8 +183,10 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   useEffect(() => { if (leadId) titleRef.current?.focus({ preventScroll: true }) }, [leadId])
 
   const visitQuery = useQuery({
-    queryKey: ['leadNextVisit', id],
-    queryFn: () => fetchNextVisit(id),
+    // Under 'leadNextVisit', which a schedule write refreshes; 'all' because
+    // it holds every visit of the lead now, not just the next one.
+    queryKey: ['leadNextVisit', id, 'all'],
+    queryFn: () => fetchLeadVisits(id),
     enabled: !!lead,
     // Schedule estimate books the visit on another screen; coming back here
     // reads it again so the next visit shows at once (DATA-13).
@@ -319,7 +330,9 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   async function removeLead() {
     if (!lead || deleting) return
     setDeleting(true)
-    const hadVisit = !!visitQuery.data
+    // A visit still ahead or under way stays booked; say so.
+    const booked = pickLeadVisit(visitQuery.data, new Date())
+    const hadVisit = !!booked && booked.when !== 'past'
     try {
       await deleteLead(lead.id)
     } catch (e) {
@@ -349,7 +362,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     setCancelling(false)
     if ('error' in res) { saySaveFailed('visit', res.error); return }
     saySaveWorked('visit')
-    queryClient.setQueryData<Visit | null>(['leadNextVisit', id], (prev) => (prev?.id === visitId ? null : prev))
+    queryClient.setQueryData<Visit[]>(['leadNextVisit', id, 'all'], (prev) => (Array.isArray(prev) ? prev.filter((v) => v.id !== visitId) : prev))
     invalidateVisitReads(queryClient)
   }
 
@@ -479,13 +492,6 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     closeContact(contactDraft.done)
   }
 
-  const visitAt = useMemo(() => {
-    const iso = visitQuery.data?.start_at
-    if (!iso) return null
-    const d = new Date(iso)
-    return Number.isNaN(d.getTime()) ? null : d
-  }, [visitQuery.data?.start_at])
-
   if (leadQuery.isPending) {
     return (
       <div className="fhl">
@@ -529,7 +535,10 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   const quoted = lead.status === 'quoted'
   const jobId = jobsByLead([lead], quotesQuery.data).get(lead.id) ?? null
   const jobQuoteId = jobId ? quotesQuery.data?.find((q) => q.job_id === jobId && (q.lead_id === lead.id || q.id === lead.quote_id))?.id ?? lead.quote_id : null
-  const stage = leadStage(lead, { jobId, hasVisit: !!visitAt })
+  // Any visit counts, ahead, under way or done: after a visit the next
+  // step is the quote, and a second visit is never one tap away.
+  const picked = pickLeadVisit(visitQuery.data, new Date())
+  const stage = leadStage(lead, { jobId, hasVisit: !!picked })
   // The stage rests on two reads that land after the lead: its quotes and
   // its next visit. Until both are back, the gold button holds its place
   // with no label to press, so a tap never books a second visit or lands
@@ -548,7 +557,9 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
       {deleteTap.armed ? 'Tap again to delete' : 'Delete lead'}
     </Button>
   )
-  const visit = visitAt ? visitQuery.data ?? null : null
+  // A lead that became a job or was lost shows only a visit still ahead,
+  // which may want cancelling; one under way or done is history there.
+  const visit = picked && (picked.when === 'ahead' || (stage !== 'job' && stage !== 'lost')) ? picked : null
   const statusChip = stage === 'job'
     ? <Chip label="Became a job" tone="success" />
     : lost
@@ -674,27 +685,29 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
           )}
         </section>
 
-        {visit && visitAt && (
-          <section className="fhl-section fhl-visit" aria-label="Next estimate visit">
-            <h2 className="fhl-section__title">Next estimate visit</h2>
+        {visit && (
+          <section className="fhl-section fhl-visit" aria-label={VISIT_HEADING[visit.when]}>
+            <h2 className="fhl-section__title">{VISIT_HEADING[visit.when]}</h2>
             <p className="fhl-visit__when">
-              <span className="fhl-visit__day">{visitDay(visitAt)}</span>
-              <span className="fhl-visit__time">{visitTime(visitAt)}</span>
+              <span className="fhl-visit__day">{visitDay(visit.at)}</span>
+              <span className="fhl-visit__time">{visitTime(visit.at)}</span>
             </p>
-            {visit.title && visit.title !== 'Estimate' && (
-              <p className="fhl-muted">{visit.title}</p>
+            {visit.visit.title && visit.visit.title !== 'Estimate' && (
+              <p className="fhl-muted">{visit.visit.title}</p>
             )}
             <span className="fhl-line__actions">
-              <Button variant="secondary" size="mini" to={`/schedule/${encodeURIComponent(visit.id)}/edit`}>Change</Button>
-              <Button
-                variant={cancelVisitTap.armed ? 'destructive' : 'quiet'}
-                size="mini"
-                disabled={cancelling}
-                aria-live="polite"
-                onClick={() => { hapticTap(); cancelVisitTap.tap(() => { void cancelVisit(visit.id) }) }}
-              >
-                {cancelVisitTap.armed ? 'Tap again to cancel the visit' : 'Cancel visit'}
-              </Button>
+              <Button variant="secondary" size="mini" to={`/schedule/${encodeURIComponent(visit.visit.id)}/edit`}>Change</Button>
+              {visit.when === 'ahead' && (
+                <Button
+                  variant={cancelVisitTap.armed ? 'destructive' : 'quiet'}
+                  size="mini"
+                  disabled={cancelling}
+                  aria-live="polite"
+                  onClick={() => { hapticTap(); cancelVisitTap.tap(() => { void cancelVisit(visit.visit.id) }) }}
+                >
+                  {cancelVisitTap.armed ? 'Tap again to cancel the visit' : 'Cancel visit'}
+                </Button>
+              )}
             </span>
           </section>
         )}
@@ -719,7 +732,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
                 <Button variant="primary" size="lg" block icon={FileText} to={recordRoute('quote', lead.quote_id)}>
                   Open the quote
                 </Button>
-                {!visit && (
+                {!picked && (
                   <Button variant="secondary" size="lg" block icon={CalendarPlus} to={scheduleEstimateRoute(lead.id)}>
                     Schedule estimate
                   </Button>

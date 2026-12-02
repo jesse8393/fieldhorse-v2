@@ -357,6 +357,36 @@ test.describe("the lead's gold button follows its state (flows-sales-12)", () =>
     expect(live.fh_schedule).toEqual([])
   })
 
+  // Review 1: the lead read only visits still to start, so the moment the
+  // estimator arrived the visit was gone from the lead and the gold button
+  // went back to Schedule estimate, one tap from a second visit.
+  const minutesFromNow = (minutes: number) => new Date(Date.now() + minutes * 60000).toISOString()
+  for (const [when, start, end, heading] of [
+    ['under way', -10, 50, 'Visit under way'],
+    ['from yesterday', -1440, -1380, 'Last visit']
+  ] as const) {
+    test(`with a visit ${when} it is still Quote this, and never Schedule estimate`, async ({ context, page }) => {
+      await page.setViewportSize(PHONE)
+      await signInKeepingWrites(context, {
+        ...BASE,
+        fh_schedule: [visit({ id: 's-est', lead_id: 'l-pat', start_at: minutesFromNow(start), end_at: minutesFromNow(end) })]
+      })
+      await open(page, '/leads/l-pat')
+      await expect(gold(page)).toHaveText('Quote this', { timeout: 30_000 })
+      await expect(gold(page)).toHaveCount(1)
+      await expect(gold(page)).toHaveAttribute('href', '/quotes/new?lead=l-pat')
+      await expect(page.getByRole('link', { name: 'Schedule estimate' })).toHaveCount(0)
+      // The visit is still on the lead, with its day and time, and can be moved.
+      const block = page.getByRole('region', { name: heading })
+      await expect(block).toBeVisible()
+      await expect(block.getByRole('heading', { name: heading })).toBeVisible()
+      await expect(block).toContainText(/\d{1,2}:\d{2}/)
+      await expect(block.getByRole('link', { name: 'Change' })).toHaveAttribute('href', '/schedule/s-est/edit')
+      // A visit that has started is not cancelled from here.
+      await expect(block.getByRole('button', { name: 'Cancel visit' })).toHaveCount(0)
+    })
+  }
+
   test('back from booking a visit, Schedule estimate is not offered while the visit is still being read', async ({ context, page }) => {
     await page.setViewportSize(PHONE)
     const live = await signInKeepingWrites(context, BASE)
