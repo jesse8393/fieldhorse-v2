@@ -89,6 +89,8 @@ type Props = {
   loading: boolean
   /** No read of the board's range has worked and the last one failed: an error line with Try again stands where the empty hint would. */
   failed?: boolean
+  /** No signal and nothing saved for the board's range: it says so instead of loading forever (states-1). */
+  waitingForSignal?: boolean
   onRetry?: () => void
   /** Up next: null until its first read is in. */
   upcoming: EventRow[] | null
@@ -163,7 +165,7 @@ function slotWords(id: unknown): string {
 
 export default function SnowScheduleBuild(props: Props) {
   const {
-    events: eventsIn, loading, failed = false, onRetry, cursor, setCursor,
+    events: eventsIn, loading, failed = false, waitingForSignal = false, onRetry, cursor, setCursor,
     upcoming, upcomingLoading = false, upcomingFailed = false, onRetryUpcoming,
     view: viewIn, setView, weather, onAddEvent, onNewJob, onScheduleJob, onOpenEvent, onAddAt,
   } = props
@@ -472,7 +474,7 @@ export default function SnowScheduleBuild(props: Props) {
         <div className={`fhsch-body${activeJob ? ' is-dragging' : ''}`}>
           <div className="fhsch-main">
             {view === 'month' ? (
-              <MonthGrid cursor={cursor} events={events} loading={loading} failed={failed} onRetry={onRetry} now={now} onOpenDay={openDay} />
+              <MonthGrid cursor={cursor} events={events} loading={loading} failed={failed} offline={waitingForSignal} onRetry={onRetry} now={now} onOpenDay={openDay} />
             ) : (
               <BoardGrid
                 days={days}
@@ -480,6 +482,7 @@ export default function SnowScheduleBuild(props: Props) {
                 events={inView}
                 loading={loading}
                 failed={failed}
+                offline={waitingForSignal}
                 onRetry={onRetry}
                 now={now}
                 onOpenEvent={onOpenEvent}

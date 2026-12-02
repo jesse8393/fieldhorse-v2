@@ -159,8 +159,11 @@ export default function Schedule() {
   const upcoming = upcomingQuery.data ?? []
   const loading = eventsPending
   // The desktop board also waits while a new week or day loads, even when
-  // an earlier read already holds some of its visits.
-  const boardLoading = eventsPending || eventsPlaceholder
+  // an earlier read already holds some of its visits. With no signal the
+  // read is paused rather than out, so the board does not wait on it: it
+  // shows what an earlier read holds, or says there is no signal.
+  const boardPaused = eventsFetchStatus === 'paused'
+  const boardLoading = (eventsPending || eventsPlaceholder) && !boardPaused
 
   const [weather, setWeather] = useState<any>(null)
   const [weatherFailed, setWeatherFailed] = useState(false)
@@ -310,6 +313,7 @@ export default function Schedule() {
             events={events}
             loading={boardLoading}
             failed={eventsFailed}
+            waitingForSignal={eventsWaitingForSignal}
             onRetry={() => { void refetchEvents() }}
             upcoming={upcomingQuery.data ?? null}
             upcomingLoading={upcomingQuery.isPending}

@@ -224,6 +224,37 @@ test.describe('states-1: the list only ever shows the day that was asked for', (
   })
 })
 
+// states-1 on a wide screen (review repair): an iPad in landscape or a
+// desktop with no signal says so, as the phone does, instead of loading
+// a week it cannot read forever.
+test('on a wide screen with no signal a week not read yet says so, with Try again', async ({ context, page, isMobile }) => {
+  test.skip(isMobile, 'Desktop Schedule board')
+  await signIn(context, { tables: { fh_schedule: VISITS } })
+  await feedSchedule(context)
+  await page.clock.setFixedTime(NOW)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1366, height: 1024 })
+  await page.goto('/schedule', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await expect(page.locator('.fh-build-weekplan')).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('.fhsch-event').filter({ hasText: TUESDAY[0] }).first()).toBeVisible()
+  await context.setOffline(true)
+  await main(page).getByRole('button', { name: 'Next week', exact: true }).click()
+  await expect(page.getByText('Dec 6 to 12, 2026', { exact: true })).toBeVisible()
+  const notice = main(page).getByRole('alert').filter({ hasText: 'No signal. This week is not saved on this device yet.' })
+  await expect(notice).toBeVisible()
+  await page.waitForTimeout(2000)
+  await expect(main(page).locator('.fhsch-loading')).toHaveCount(0)
+  await expect(notice).toBeVisible()
+  await expect(page.locator('.fhsch-event').filter({ hasText: TUESDAY[0] })).toHaveCount(0)
+  // Try again with still no signal changes nothing; the signal coming
+  // back reads the week on its own.
+  await notice.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(notice).toBeVisible()
+  await context.setOffline(false)
+  await expect(page.locator('.fhsch-event').filter({ hasText: 'Strip forms' }).first()).toBeVisible()
+  await expect(notice).toHaveCount(0)
+})
+
 test.describe('craft-phone-4: a visit is one row that opens the visit', () => {
   test.skip(({ isMobile }) => !isMobile, 'Phone Schedule')
 

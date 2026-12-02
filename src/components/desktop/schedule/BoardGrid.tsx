@@ -56,6 +56,8 @@ type BoardGridProps = {
   loading: boolean
   /** No read of the range has worked and the last one failed: an error line with Try again stands where the empty hint would. A failed refresh is not this: what the range read stays. */
   failed?: boolean
+  /** No signal and no read of the range saved on this device: a line that says so, with Try again, where a loading shape would never end (states-1). */
+  offline?: boolean
   onRetry?: () => void
   now: Date
   onOpenEvent?: (event: BoardEvent) => void
@@ -64,7 +66,7 @@ type BoardGridProps = {
   onAddAt?: (day: Date, hour: number) => void
 }
 
-export default function BoardGrid({ days, view, events, loading, failed = false, onRetry, now, onOpenEvent, onOpenDay, onAddAt }: BoardGridProps) {
+export default function BoardGrid({ days, view, events, loading, failed = false, offline = false, onRetry, now, onOpenEvent, onOpenDay, onAddAt }: BoardGridProps) {
   const { first, last } = useMemo(() => boardHours(days, events), [days, events])
   const hours = useMemo(() => Array.from({ length: last - first }, (_, i) => first + i), [first, last])
 
@@ -216,7 +218,24 @@ export default function BoardGrid({ days, view, events, loading, failed = false,
           <Skeleton shape="block" width="12%" height={120} />
         </div>
       )}
-      {empty && (failed ? (
+      {empty && offline && (
+        <div className="fhsch-hint" role="alert">
+          {view === 'day' ? 'No signal. This day is not saved on this device yet.' : 'No signal. This week is not saved on this device yet.'}{' '}
+          <span style={{ pointerEvents: 'auto' }}>
+            <Button
+              variant="quiet"
+              size="mini"
+              onClick={() => {
+                keepFocusOnRetry(boardRef.current)
+                onRetry?.()
+              }}
+            >
+              Try again
+            </Button>
+          </span>
+        </div>
+      )}
+      {empty && !offline && (failed ? (
         <div className="fhsch-hint" role="alert">
           {view === 'day' ? "Couldn't load this day." : "Couldn't load this week."} Check your connection and try again.{' '}
           {/* The hint lets clicks fall through to the slots; Try again takes them. */}
