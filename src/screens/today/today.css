@@ -139,6 +139,10 @@
 }
 
 .fht-next__link {
+  /* Inline padding grows the link's own box to 44 px or more without
+     moving a line of text (native-feel-23); its ::after below already
+     makes the whole band the target. */
+  padding-block: 6px;
   color: inherit;
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;

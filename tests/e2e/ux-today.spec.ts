@@ -309,3 +309,19 @@ test('the cards on Today start their text at the same inset', async ({ context, 
   // The rows' text hangs after their status dot, as it does on every list.
   expect(answersRow).toBeGreaterThan(answersHead)
 })
+
+// native-feel-23: the customer name link on the next stop card was 210 by
+// 33 px. Every control Today draws on a phone or an iPad is 44 px or more.
+for (const viewport of [PHONE, { width: 820, height: 1180 }]) {
+  test(`every control on Today is at least 44 px at ${viewport.width} px`, async ({ context, page, isMobile }) => {
+    test.skip(!isMobile, 'Touch layouts')
+    const asked = { ...DANA_YES, id: 'q-asked', status: 'changes_requested', change_request_note: 'Please separate the railing allowance.', change_requested_at: iso(NINE_AM.getTime() - 2 * HOUR) }
+    await openToday(context, page, { viewport, tables: { fh_clients: [DANA, PAT], fh_leads: [DANA_LEAD, PAT_LEAD], fh_schedule: [ESTIMATE], fh_quotes: [asked] } })
+    await expect(page.locator('.fht-next__link')).toBeVisible()
+    const small = await page.locator('main').evaluate((main) => [...main.querySelectorAll('a, button, summary')]
+      .map((el) => ({ el, box: el.getBoundingClientRect() }))
+      .filter(({ box }) => box.width > 0 && box.height > 0 && (box.width < 44 || box.height < 44))
+      .map(({ el, box }) => `${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 40)} ${Math.round(box.width)} by ${Math.round(box.height)}`))
+    expect(small).toEqual([])
+  })
+}
