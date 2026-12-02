@@ -432,6 +432,18 @@ test.describe('Long lists stay quick (states-5)', () => {
     expect(lags[2]).toBeLessThan(150)
     await page.getByRole('button', { name: 'Load more jobs' }).click()
     await expect(page.getByText('Showing 80 of 300 jobs.')).toBeVisible()
+    // With all 300 drawn, a key still redraws only the report box: the
+    // lists are memoized with steady handlers (review of states-5). Paging
+    // alone would leave this near 290 ms.
+    for (let shown = 120; shown <= 320; shown += 40) {
+      await page.getByRole('button', { name: 'Load more jobs' }).click()
+      await expect(page.getByText(`Showing ${Math.min(shown, 300)} of 300 jobs.`)).toBeVisible()
+    }
+    await expect(page.getByRole('button', { name: 'Load more jobs' })).toHaveCount(0)
+    const allDrawn: number[] = []
+    for (let i = 0; i < 5; i++) allDrawn.push(await keyToPaint(page))
+    allDrawn.sort((a, b) => a - b)
+    expect(allDrawn[2]).toBeLessThan(150)
   })
 
   // Each urgency group draws 40 rows at a time with its own Load more, so a
