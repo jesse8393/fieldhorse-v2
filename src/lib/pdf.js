@@ -1657,8 +1657,10 @@ function drawThemedParties(doc, { pageWidth, margin, y, company, recipient, t, l
   doc.text(company?.name || 'My Company', leftX, y + 12); doc.text(recipient?.name || '', rightX, y + 12)
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...t.mid)
   let ly = y + 17.5, ry = y + 17.5
-  for (const l of themedAddressLines(company)) { doc.text(doc.splitTextToSize(l, colW), leftX, ly); ly += 4.4 }
-  for (const l of themedAddressLines(recipient)) { doc.text(doc.splitTextToSize(l, colW), rightX, ry); ry += 4.4 }
+  // A line that wraps (a long address, the license and insured line) moves
+  // the next one down by as many lines as it took.
+  for (const l of themedAddressLines(company)) { const w = doc.splitTextToSize(l, colW); doc.text(w, leftX, ly); ly += w.length * 4.4 }
+  for (const l of themedAddressLines(recipient)) { const w = doc.splitTextToSize(l, colW); doc.text(w, rightX, ry); ry += w.length * 4.4 }
   return Math.max(ly, ry) + 4
 }
 

@@ -52,3 +52,46 @@ describe('the license and insured line on the quote PDF', () => {
     })
   }
 })
+
+// Where each piece of text sits on the first page, in points from the top
+// of the page, the last line of a wrapped piece included: jsPDF draws a
+// wrapped piece as one block, its first line at Td and each next line one
+// leading (TL) lower after a T*.
+function textBlocks(result: any): Array<{ text: string; top: number; bottom: number }> {
+  const out = String(result.doc.output())
+  const page = out.slice(0, out.indexOf('endstream'))
+  const pageHeight = 841.89
+  return [...page.matchAll(/BT\n([\s\S]*?)\nET/g)].map((m) => {
+    const block = m[1]
+    const leading = Number(/([\d.]+) TL/.exec(block)?.[1] || 0)
+    const y = Number(/[\d.]+ ([\d.]+) Td/.exec(block)?.[1] || 0)
+    const pieces = [...block.matchAll(/\(((?:\\.|[^\\()])*)\)\s*Tj/g)].map((t) => t[1])
+    const breaks = (block.match(/T\*/g) || []).length
+    return { text: pieces.join(' '), top: pageHeight - y, bottom: pageHeight - (y - breaks * leading) }
+  })
+}
+
+// How far below the last line of the license and insured line the PROJECT
+// label sits, in points.
+function gapToProject(result: any): number {
+  const blocks = textBlocks(result)
+  const trust = blocks.find((b) => /license TN 74211/.test(b.text))
+  const project = blocks.find((b) => b.text === 'PROJECT')
+  if (!trust || !project) throw new Error('trust line or PROJECT label not drawn')
+  return project.top - trust.bottom
+}
+
+describe('a long license and insured line on the Slate quote PDF', () => {
+  it('pushes the project title down as far as it wraps, so nothing overprints', async () => {
+    const short = await quote({ estimate_template: 'slate', license_number: 'TN 74211', insured_text: 'Licensed and insured' })
+    const long = await quote({
+      estimate_template: 'slate',
+      license_number: 'TN 74211',
+      insured_text: 'Licensed, bonded and insured in Tennessee, Kentucky and Alabama for residential and commercial work'
+    })
+    expect(textBlocks(long).find((b) => /license TN 74211/.test(b.text))!.bottom)
+      .toBeGreaterThan(textBlocks(long).find((b) => /license TN 74211/.test(b.text))!.top)
+    // The same room under the last line whether the line wraps or not.
+    expect(gapToProject(long)).toBeGreaterThanOrEqual(gapToProject(short) - 1)
+  })
+})
