@@ -775,6 +775,39 @@ test.describe('Turning the iPad keeps the field (craft-wide-13)', () => {
     await expect(reply).toHaveValue('Half typed reply, then more')
   })
 
+  // Review of craft-wide-13: in a thread longer than the screen, turning
+  // to landscape left the window scrolled about 1,100 px down past the
+  // split view, so the screen was blank and the reply sat above it.
+  test('in a long thread the reply stays on screen after each turn', async ({ context, page }) => {
+    const now = Date.now()
+    const fh_messages = Array.from({ length: 26 }, (_, i) => ({
+      id: `m-${i}`, org_id: 'org-1', conversation_id: 'conv-ana', client_id: 'cl-ana', direction: i % 2 ? 'inbound' : 'outbound', channel: 'sms',
+      body: `Message ${i + 1} about the pour and the pump truck timing`, status: i % 2 ? 'received' : 'sent', created_at: iso(now - (26 - i) * 300_000)
+    }))
+    await signIn(context, { tables: { ...ONE_CONVERSATION, fh_messages } })
+    await page.setViewportSize(PORTRAIT)
+    await open(page, '/inbox/conv-ana')
+    const reply = page.getByRole('textbox', { name: 'Write a reply' })
+    await expect(page.getByText('Message 26 about the pour and the pump truck timing')).toBeVisible({ timeout: 20_000 })
+    await reply.click()
+    await page.keyboard.type('On my way')
+    const onScreen = () => reply.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      return r.top >= 0 && r.bottom <= window.innerHeight
+    })
+    await page.setViewportSize(LANDSCAPE)
+    await expect(page.getByRole('complementary', { name: 'Conversations' })).toBeVisible()
+    await expect.poll(onScreen).toBe(true)
+    await expect(reply).toBeFocused()
+    // The split view fills the window and nothing hangs below it.
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(1)
+    await expect(page.getByText('Message 26 about the pour and the pump truck timing')).toBeInViewport()
+    await page.setViewportSize(PORTRAIT)
+    await expect(page.getByRole('complementary', { name: 'Conversations' })).toHaveCount(0)
+    await expect.poll(onScreen).toBe(true)
+    await expect(reply).toHaveValue('On my way')
+  })
+
   test('Customers search and a Settings field take the focus back after the turn', async ({ context, page }) => {
     await signIn(context)
     await page.setViewportSize(PORTRAIT)

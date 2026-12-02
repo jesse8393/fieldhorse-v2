@@ -676,7 +676,10 @@
     padding: 12px var(--fh-gutter-desktop);
   }
 
+  /* Positioned, so the visually hidden labels inside stay in the scroller
+     instead of stretching the page below the split view. */
   .fhi-thread.is-embedded .fhi-thread__scroll {
+    position: relative;
     overflow-y: auto;
   }
 

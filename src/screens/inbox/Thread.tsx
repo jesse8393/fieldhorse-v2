@@ -279,12 +279,17 @@ export default function Thread({ conversationId, row: listRow, embedded = false 
     void markRead(conversationId)
   }, [conversationId, inCompany, markRead])
 
-  // ---- Start at the newest message, and follow new ones.
+  // ---- Start at the newest message, and follow new ones. Beside the
+  // list the window itself goes back to the top, so an iPad turned to
+  // landscape from a long thread scrolled down on the phone layout shows
+  // the split view and the reply, not a blank page (craft-wide-13).
   const scrollRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const id = requestAnimationFrame(() => {
-      if (embedded && scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-      else window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
+      if (embedded && scrollRef.current) {
+        window.scrollTo({ top: 0, behavior: 'instant' })
+        scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+      } else window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })
     })
     return () => cancelAnimationFrame(id)
   }, [conversationId, itemCount, embedded])
