@@ -1119,96 +1119,96 @@ export const clientDetailKey = (id: string | undefined, userId: string | undefin
   ['clientDetail', id, userId, orgId ?? null] as const
 
 async function fetchClientDetail(id: string, userId: string, orgId?: string | null): Promise<ClientDetailBundle> {
+  // Every read needs only the customer's id, so they all start together
+  // and a slow signal costs one wait, not one per round (states-13). The
+  // notes, files, payments and change orders on the customer's jobs are
+  // read through the job (an inner join on fh_contacts.client_id), then
+  // kept to the jobs read here, so a moved or another customer's row can
+  // never count.
   // Org scoped: a client a teammate created must open for the owner
   // (it used to read "Client not found" because of a user_id filter).
-  const { data: client, error: clientErr } = await scoped(supabase.from('fh_clients').select('*'), userId, orgId)
-    .eq('id', id)
-    .maybeSingle()
-  if (clientErr) throw clientErr
-
-  if (!client) return { client: null, ...EMPTY_CLIENT_DETAIL }
-
-  const [jobsRes, leadsRes, quotesRes, invoicesRes] = await Promise.all([
+  const PAYMENT_COLUMNS = 'contact_id, invoice_id, amount, paid_on, created_at, method'
+  const onCustomersJobs = <T extends { not: (column: string, operator: string, value: string) => T; eq: (column: string, value: string) => T }>(query: T) =>
+    query.eq('fh_contacts.client_id', id).not('fh_contacts.stage', 'in', MOVED_STAGE_FILTER)
+  const [clientRes, jobsRes, leadsRes, quotesRes, invoicesRes, notesRes, filesRes, jobPaymentsRes, directPaymentsRes, coRes] = await Promise.all([
+    scoped(supabase.from('fh_clients').select('*'), userId, orgId)
+      .eq('id', id)
+      .maybeSingle(),
     scoped(supabase
       .from('fh_contacts')
       .select('id, name, stage, job_title, job_type, amount, updated_at, created_at'), userId, orgId)
-      .eq('client_id', client.id)
+      .eq('client_id', id)
       .not('stage', 'in', MOVED_STAGE_FILTER)
       .order('updated_at', { ascending: false }),
     scoped(supabase
       .from('fh_leads')
       .select('id, title, status, job_type, follow_up_on, updated_at, created_at'), userId, orgId)
-      .eq('client_id', client.id)
+      .eq('client_id', id)
       .order('updated_at', { ascending: false }),
     scoped(supabase
       .from('fh_quotes')
       .select('id, title, status, amount, job_id, sent_at, updated_at, created_at'), userId, orgId)
-      .eq('client_id', client.id)
+      .eq('client_id', id)
       .order('updated_at', { ascending: false }),
     scoped(supabase
       .from('fh_invoices')
       .select('id, contact_id, title, amount, status, due_at, sequence_number, issued_at, updated_at, created_at'), userId, orgId)
-      .eq('client_id', client.id)
-      .order('updated_at', { ascending: false })
+      .eq('client_id', id)
+      .order('updated_at', { ascending: false }),
+    onCustomersJobs(scoped(supabase.from('fh_notes').select('*, fh_contacts!fh_notes_contact_id_fkey!inner(name, client_id, stage)'), userId, orgId))
+      .order('created_at', { ascending: false })
+      .limit(40),
+    onCustomersJobs(scoped(supabase.from('fh_job_files').select('*, fh_contacts!fh_job_files_job_id_fkey!inner(name, client_id, stage)'), userId, orgId))
+      .order('uploaded_at', { ascending: false })
+      .limit(60),
+    onCustomersJobs(scoped(supabase.from('fh_payments').select(`${PAYMENT_COLUMNS}, fh_contacts!fh_payments_contact_id_fkey!inner(client_id, stage)`), userId, orgId)),
+    // Payments on invoices billed straight to the client (no job), so the
+    // client's totals count them (M-13).
+    scoped(supabase.from('fh_payments').select(`${PAYMENT_COLUMNS}, fh_invoices!fh_payments_invoice_id_fkey!inner(client_id, contact_id)`), userId, orgId)
+      .eq('fh_invoices.client_id', id)
+      .is('fh_invoices.contact_id', null),
+    onCustomersJobs(scoped(supabase.from('fh_change_orders').select('contact_id, amount, status, fh_contacts!fh_change_orders_contact_id_fkey!inner(client_id, stage)'), userId, orgId))
+      .eq('status', 'approved')
   ])
+  if (clientRes.error) throw clientRes.error
+  const client = clientRes.data
+  if (!client) return { client: null, ...EMPTY_CLIENT_DETAIL }
   if (jobsRes.error) throw jobsRes.error
   if (leadsRes.error) throw leadsRes.error
   if (quotesRes.error) throw quotesRes.error
   if (invoicesRes.error) throw invoicesRes.error
-
-  const jobs = (jobsRes.data ?? []) as ClientJob[]
-  const records = {
-    leads: (leadsRes.data ?? []) as ClientLead[],
-    quotes: (quotesRes.data ?? []) as ClientQuote[],
-    invoices: (invoicesRes.data ?? []) as ClientInvoice[]
-  }
-  const jobIds = jobs.map((r) => r.id)
-  // Payments on invoices billed straight to the client (no job), so the
-  // client's totals count them (M-13).
-  const directInvoiceIds = records.invoices.filter((inv) => !inv.contact_id).map((inv) => inv.id)
-  const PAYMENT_COLUMNS = 'contact_id, invoice_id, amount, paid_on, created_at, method'
-  const directPayments = async () => {
-    if (directInvoiceIds.length === 0) return [] as ClientDetailBundle['payments']
-    const res = await scoped(supabase.from('fh_payments').select(PAYMENT_COLUMNS), userId, orgId)
-      .in('invoice_id', directInvoiceIds)
-    if (res.error) throw res.error
-    return (res.data ?? []) as ClientDetailBundle['payments']
-  }
-  if (jobIds.length === 0) {
-    return { client: client as Client, ...EMPTY_CLIENT_DETAIL, ...records, payments: await directPayments() }
-  }
-
-  const [notesRes, filesRes, paymentsRes, coRes, invoicePayments] = await Promise.all([
-    scoped(supabase.from('fh_notes').select('*, fh_contacts(name)'), userId, orgId)
-      .in('contact_id', jobIds)
-      .order('created_at', { ascending: false })
-      .limit(40),
-    scoped(supabase.from('fh_job_files').select('*, fh_contacts(name)'), userId, orgId)
-      .in('job_id', jobIds)
-      .order('uploaded_at', { ascending: false })
-      .limit(60),
-    scoped(supabase.from('fh_payments').select(PAYMENT_COLUMNS), userId, orgId)
-      .in('contact_id', jobIds),
-    scoped(supabase.from('fh_change_orders').select('contact_id, amount, status'), userId, orgId)
-      .in('contact_id', jobIds)
-      .eq('status', 'approved'),
-    directPayments()
-  ])
   if (notesRes.error) throw notesRes.error
   if (filesRes.error) throw filesRes.error
-  if (paymentsRes.error) throw paymentsRes.error
+  if (jobPaymentsRes.error) throw jobPaymentsRes.error
+  if (directPaymentsRes.error) throw directPaymentsRes.error
   // A failed change order read must fail the bundle: resolving with no
   // COs would understate every contract and cache that as a success.
   if (coRes.error) throw coRes.error
 
+  const jobs = (jobsRes.data ?? []) as ClientJob[]
+  const invoices = (invoicesRes.data ?? []) as ClientInvoice[]
+  const jobIds = new Set(jobs.map((r) => r.id))
+  const directInvoiceIds = new Set(invoices.filter((inv) => !inv.contact_id).map((inv) => inv.id))
+  const onJob = (contactId: string | null | undefined) => !!contactId && jobIds.has(contactId)
+  // The join is how the rows were found, not part of what they hold.
+  const paymentRow = ({ contact_id, invoice_id, amount, paid_on, created_at, method }: ClientDetailBundle['payments'][number]) =>
+    ({ contact_id, invoice_id, amount, paid_on, created_at, method })
+  const jobPayments = ((jobPaymentsRes.data ?? []) as ClientDetailBundle['payments']).filter((p) => onJob(p.contact_id)).map(paymentRow)
+  const directPayments = ((directPaymentsRes.data ?? []) as ClientDetailBundle['payments'])
+    .filter((p) => !!p.invoice_id && directInvoiceIds.has(p.invoice_id)).map(paymentRow)
+
   return {
     client: client as Client,
     jobs,
-    ...records,
-    notes: (notesRes.data ?? []) as ClientDetailBundle['notes'],
-    files: (filesRes.data ?? []) as ClientDetailBundle['files'],
-    payments: [...(paymentsRes.data ?? []) as ClientDetailBundle['payments'], ...invoicePayments],
-    changeOrders: (coRes.data ?? []) as ClientDetailBundle['changeOrders']
+    leads: (leadsRes.data ?? []) as ClientLead[],
+    quotes: (quotesRes.data ?? []) as ClientQuote[],
+    invoices,
+    notes: ((notesRes.data ?? []) as ClientDetailBundle['notes']).filter((n) => onJob(n.contact_id)),
+    files: ((filesRes.data ?? []) as ClientDetailBundle['files']).filter((f) => onJob(f.job_id)),
+    payments: [...jobPayments, ...directPayments],
+    changeOrders: ((coRes.data ?? []) as ClientDetailBundle['changeOrders'])
+      .filter((co) => onJob(co.contact_id))
+      .map(({ contact_id, amount, status }) => ({ contact_id, amount, status }))
   }
 }
 

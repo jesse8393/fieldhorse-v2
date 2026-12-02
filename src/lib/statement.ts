@@ -220,27 +220,27 @@ function gatherFromInvoices(
 export async function fetchStatementMoney(clientId: string, jobIds: string[]): Promise<{ invoices: StatementInvoice[]; payments: StatementPayment[] }> {
   const { supabase } = await import('./supabase.ts')
   const invoiceColumns = 'id, contact_id, client_id, title, amount, status, due_at, sequence_number, created_at'
-  const [byClient, byJob] = await Promise.all([
+  const paymentColumns = 'id, contact_id, invoice_id, amount'
+  // The payments on the jobs need only the job ids, so they are read with
+  // the invoices rather than after them (states-13).
+  const [byClient, byJob, onJobs] = await Promise.all([
     supabase.from('fh_invoices').select(invoiceColumns).eq('client_id', clientId).neq('status', 'void'),
     jobIds.length > 0
       ? supabase.from('fh_invoices').select(invoiceColumns).in('contact_id', jobIds).neq('status', 'void')
+      : Promise.resolve({ data: [], error: null }),
+    jobIds.length > 0
+      ? supabase.from('fh_payments').select(paymentColumns).in('contact_id', jobIds)
       : Promise.resolve({ data: [], error: null })
   ])
   if (byClient.error) throw byClient.error
   if (byJob.error) throw byJob.error
+  if (onJobs.error) throw onJobs.error
   const invoices = uniqueById([...(byClient.data ?? []), ...(byJob.data ?? [])] as StatementInvoice[])
     .filter((inv) => !inv.contact_id || jobIds.includes(inv.contact_id))
   const directIds = invoices.filter((inv) => !inv.contact_id).map((inv) => inv.id)
-  const paymentColumns = 'id, contact_id, invoice_id, amount'
-  const [onJobs, onDirect] = await Promise.all([
-    jobIds.length > 0
-      ? supabase.from('fh_payments').select(paymentColumns).in('contact_id', jobIds)
-      : Promise.resolve({ data: [], error: null }),
-    directIds.length > 0
-      ? supabase.from('fh_payments').select(paymentColumns).in('invoice_id', directIds)
-      : Promise.resolve({ data: [], error: null })
-  ])
-  if (onJobs.error) throw onJobs.error
+  const onDirect = directIds.length > 0
+    ? await supabase.from('fh_payments').select(paymentColumns).in('invoice_id', directIds)
+    : { data: [], error: null }
   if (onDirect.error) throw onDirect.error
   const payments = uniqueById([...(onJobs.data ?? []), ...(onDirect.data ?? [])] as Array<StatementPayment & { id: string }>)
   return { invoices, payments }

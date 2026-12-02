@@ -159,3 +159,52 @@ test.describe('craft-wide-6: the customer page figures are whole at every deskto
     })
   }
 })
+
+// What the customer page reads. Anything else (the bell, the header) is not
+// part of opening a customer.
+const CUSTOMER_TABLES = new Set(['fh_clients', 'fh_contacts', 'fh_leads', 'fh_quotes', 'fh_invoices', 'fh_notes', 'fh_job_files', 'fh_payments', 'fh_change_orders', 'fh_schedule'])
+const ANSWER_MS = 1500
+
+test('states-13: a customer opened from the list shows at once and reads everything in one round', async ({ context, page }, testInfo) => {
+  test.skip(!isPhone(testInfo), 'The phone customer page')
+  await signIn(context, {
+    tables: {
+      ...BOOK,
+      fh_notes: [{ id: 'n-1', user_id: USER.id, contact_id: 'c-tuttle', text: 'Sealer goes on after the walkthrough.', category: 'note', created_at: iso(NOW - 2 * DAY) }],
+      fh_schedule: [{ id: 's-1', user_id: USER.id, contact_id: 'c-tuttle', title: 'Final walkthrough', start_at: iso(NOW + DAY), end_at: iso(NOW + DAY + 3_600_000), created_at: iso(NOW - 5 * DAY) }]
+    }
+  })
+  // Warm the customer page's code on another customer, then go back to the list.
+  await page.goto('/clients/cl-kessler', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await expect(page.getByRole('heading', { level: 1, name: 'Kessler Farm Supply' })).toBeVisible({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'Back to clients' }).click()
+  await expect(page.getByRole('list').getByRole('button', { name: /^Graham and Lena Tuttle/ })).toBeVisible({ timeout: 30_000 })
+  await page.waitForTimeout(500)
+
+  // Every answer from here on takes 1.5 s, as on a weak signal.
+  const starts: { table: string; at: number }[] = []
+  await context.route((u) => u.hostname === 'qa-mock.supabase.co' && u.pathname.startsWith('/rest/v1/') && !u.pathname.includes('/rpc/'), async (route) => {
+    if (route.request().method() === 'GET') {
+      starts.push({ table: new URL(route.request().url()).pathname.split('/rest/v1/')[1], at: Date.now() })
+      await new Promise((resolve) => setTimeout(resolve, ANSWER_MS))
+    }
+    await route.fallback()
+  })
+
+  const tapped = Date.now()
+  await page.getByRole('list').getByRole('button', { name: /^Graham and Lena Tuttle/ }).click()
+  // The name and Call come from the list already on the phone, before any answer.
+  await expect(page.getByRole('heading', { level: 1, name: 'Graham and Lena Tuttle' })).toBeVisible({ timeout: ANSWER_MS - 300 })
+  await expect(page.getByRole('link', { name: 'Call' })).toHaveAttribute('href', 'tel:918-555-0188', { timeout: 100 })
+  const shown = Date.now() - tapped
+  expect(shown, 'name and Call before the first answer').toBeLessThan(ANSWER_MS - 300)
+
+  // The figures arrive after one wait, not one wait per round.
+  await expect(page.getByText('$12,900.00', { exact: true }).first()).toBeVisible({ timeout: 4 * ANSWER_MS })
+  const content = Date.now() - tapped
+  await page.waitForTimeout(2 * ANSWER_MS + 500)
+  const reads = starts.filter((s) => CUSTOMER_TABLES.has(s.table)).map((s) => ({ table: s.table, after: s.at - tapped }))
+  expect(reads.length, 'the customer page read its records').toBeGreaterThanOrEqual(8)
+  expect(reads.filter((r) => r.after > ANSWER_MS - 500), 'reads that waited for an earlier answer').toEqual([])
+  expect(content, 'the figures after one round of answers').toBeLessThan(2 * ANSWER_MS - 100)
+})
