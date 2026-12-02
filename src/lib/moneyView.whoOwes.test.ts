@@ -145,6 +145,19 @@ describe('buildWhoOwes', () => {
     expect(avery).toMatchObject({ total: 640, invoiceCount: 1, chip: { label: '30 days overdue', tone: 'danger' } })
   })
 
+  it('says Due today for a bill due today, as Money and the statement do', () => {
+    const today = {
+      ...BUNDLE,
+      invoices: BUNDLE.invoices.map((inv) => (inv.id === 'inv-tuttle-2' ? invoice('inv-tuttle-2', 'cl-tuttle', 'c-tuttle', 'Final balance', 9030, 'sent', 1052, -5, 0) : inv))
+    } as unknown as InvoicesBundle
+    const tuttle = buildWhoOwes({ bundle: today, now: NOW }).find((r) => r.clientId === 'cl-tuttle')
+    expect(tuttle?.chip).toEqual({ label: 'Due today', tone: 'neutral' })
+    expect(buildInvoiceList({ bundle: today, now: NOW }).find((r) => r.id === 'inv-tuttle-2')?.note).toBe('Due today')
+    // Late in the evening the bill is still due today, not overdue.
+    const late = new Date(2026, 11, 1, 23, 45)
+    expect(buildWhoOwes({ bundle: today, now: late }).find((r) => r.clientId === 'cl-tuttle')?.chip).toEqual({ label: 'Due today', tone: 'neutral' })
+  })
+
   it('writes no dash in a chip', () => {
     for (const r of rows) expect(r.chip?.label ?? '').not.toMatch(/[-–—]/)
   })

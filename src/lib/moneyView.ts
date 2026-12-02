@@ -554,9 +554,11 @@ export function buildWhoOwes({ bundle, now }: { bundle: InvoicesBundle; now: Dat
       const d = parseDateOnly(l.dueAt)
       if (d && (!firstDue || d < firstDue)) firstDue = d
     }
+    // A bill due today reads "Due today", as Money's rows and the statement do.
+    const dueToday = firstDue != null && dayDiff(startOfDay(now), firstDue) === 0
     const chip: MoneyChip | null = daysOverdue > 0
       ? { label: `${plural(daysOverdue, 'day', 'days')} overdue`, tone: 'danger' }
-      : firstDue ? { label: `Due ${shortDate(firstDue, now)}`, tone: 'neutral' } : null
+      : firstDue ? { label: dueToday ? 'Due today' : `Due ${shortDate(firstDue, now)}`, tone: 'neutral' } : null
 
     const job = jobs[0]
     const named = names.get(cid)
