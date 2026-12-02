@@ -969,6 +969,12 @@ test('a paid invoice says when it was paid and never asks for payment (first-imp
   }))
   await openDoc(page, 'Billed to')
   await expect(page.getByText('Paid in full on November 22, 2026. Thank you.')).toBeVisible()
+  // The day it was paid is on the first screen too, beside Paid in full.
+  await expect(page.getByTestId('invoice-amount-due')).toHaveText('Paid in full')
+  const paidOnLine = page.getByTestId('invoice-paid-on')
+  await expect(paidOnLine).toHaveText('on November 22, 2026')
+  const box = (await paidOnLine.boundingBox())!
+  expect(box.y + box.height, 'on the first screen').toBeLessThanOrEqual(PHONE.height)
   await expect(page.getByRole('heading', { name: 'How to pay' })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Pay this invoice' })).toHaveCount(0)
   await expect(page.getByText(/remit payment|To pay, /)).toHaveCount(0)
@@ -990,6 +996,7 @@ test('a paid invoice never borrows the date another invoice was paid (first-impr
   await expect(page.getByRole('heading', { level: 1, name: /^Invoice OSB-JOB1-02 / })).toHaveCount(1)
   await expect(page.getByText('Paid in full. Thank you.', { exact: true })).toBeVisible()
   await expect(page.getByText('Paid in full on November 18, 2026. Thank you.')).toHaveCount(0)
+  await expect(page.getByTestId('invoice-paid-on')).toHaveCount(0)
 })
 
 test('a statement from a company with no payment link says to call or text them to pay (first-impression-5)', async ({ page, context }) => {

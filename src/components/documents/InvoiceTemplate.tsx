@@ -128,6 +128,7 @@ export default function InvoiceTemplate({
           dueDate={dueDate}
           timeZone={company?.timezone}
           isPaid={isPaid}
+          paidDate={paidDate}
           isOverdue={isOverdue}
           paid={paid}
           contractTotal={adjustedContractTotal}
@@ -249,7 +250,7 @@ export default function InvoiceTemplate({
 
 /* ─── Internal blocks ─── */
 
-function HeroBand({ brand, amountDue, dueDate, timeZone, isPaid, isOverdue, paid, contractTotal, balance }: any) {
+function HeroBand({ brand, amountDue, dueDate, timeZone, isPaid, paidDate, isOverdue, paid, contractTotal, balance }: any) {
   const pct = contractTotal > 0 ? Math.max(0, Math.min(1, paid / contractTotal)) : 0
   return (
     <section
@@ -281,6 +282,12 @@ function HeroBand({ brand, amountDue, dueDate, timeZone, isPaid, isOverdue, paid
           >
             {isPaid ? 'Paid in full' : money(amountDue, { cents: true })}
           </div>
+          {/* The day it was paid, on the first screen, when a payment says. */}
+          {isPaid && paidDate && (
+            <div data-testid="invoice-paid-on" style={{ marginTop: 6, fontSize: 14, lineHeight: 1.4, color: DOC_COLORS.ink }}>
+              on {paidDate}
+            </div>
+          )}
         </div>
         <div style={{ textAlign: 'right', fontSize: 12, color: DOC_COLORS.inkMuted, lineHeight: 1.6 }}>
           {!isPaid && dueDate && (
