@@ -90,8 +90,8 @@ export const toastInfo = (message: string, description?: string) => toast(messag
  * by itself after UNDO_MS, but never while it is focused, pressed or
  * pointed at, nor while the app is in the background, and it leaves when
  * the person moves to another screen (leaveRoute, from AppToaster). On a
- * phone it sits where the dock is, so it covers no row of the list being
- * worked (AppToaster).
+ * phone it sits just above the dock, and the page moves to keep the list
+ * being worked clear of it (AppToaster).
  *
  * Usage:
  *   const snapshot = { ...row }

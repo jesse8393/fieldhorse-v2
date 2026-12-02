@@ -768,9 +768,53 @@ async function tickBoxes(page: Page) {
 
 const undoToasts = (page: Page) => page.locator('[data-sonner-toast]').filter({ has: page.getByRole('button', { name: /^Undo/ }) })
 
+/** Whether a tap at the centre of each dock item, or each job capsule control, reaches it. */
+async function bottomBarReach(page: Page) {
+  return page.evaluate(() => Array.from(document.querySelectorAll('.fhs-dock:not(.is-hidden) a, .fhs-dock:not(.is-hidden) button, .fhj-capsule button, .fhj-capsule a')).flatMap((el) => {
+    const b = el.getBoundingClientRect()
+    if (!b.width || !b.height) return []
+    const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)
+    return [{ name: ((el as HTMLElement).innerText || el.getAttribute('aria-label') || '').trim(), reaches: !!hit && el.contains(hit) }]
+  }))
+}
+
 test.describe('an Undo message (states-10, flows-ops-15, a11y-13)', () => {
-  test('sits where the dock is, covers no task, and its Close and Undo are 44 px', async ({ context, page }, testInfo) => {
-    test.skip(!isPhone(testInfo.project.name), 'the phone places toasts over the dock')
+  test('an error that stays until closed leaves every dock item reachable', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'the dock is on the phone')
+    await signIn(context, { tables: { fh_job_todos: ['Pour the footing', 'Strip forms'].map((text, i) => ({ ...todo(`td-${i}`, text), created_at: new Date(Date.now() - (i + 1) * 3600e3).toISOString() })) } })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await context.route('**/rest/v1/fh_job_todos*', (route) => route.request().method() === 'PATCH'
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"boom"}' })
+      : route.fallback())
+    await page.goto('/tasks', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const main = page.locator('#fh-main')
+    await expect(main.getByText('Pour the footing')).toBeVisible({ timeout: 30_000 })
+    await main.getByRole('button', { name: 'Complete Pour the footing' }).click()
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(1, { timeout: 10_000 })
+    await page.waitForTimeout(1_000)
+    const dock = await bottomBarReach(page)
+    expect(dock.length).toBe(5)
+    expect(dock.filter((item) => !item.reaches)).toEqual([])
+  })
+
+  test('on a job, the Undo leaves the action capsule reachable', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'the capsule is on the phone')
+    await signIn(context, { tables: { fh_job_todos: fiveTasks() } })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/jobs/c-job1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const first = page.getByRole('checkbox', { name: 'Complete Photos of the finished drive' })
+    await expect(first).toBeVisible({ timeout: 30_000 })
+    await page.waitForLoadState('networkidle').catch(() => {})
+    await first.click()
+    await expect(undoToasts(page)).toHaveCount(1)
+    await page.waitForTimeout(700)
+    const capsule = await bottomBarReach(page)
+    expect(capsule.length).toBeGreaterThanOrEqual(3)
+    expect(capsule.filter((item) => !item.reaches)).toEqual([])
+  })
+
+  test('sits above the dock, covers no task, and its Close and Undo are 44 px', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'the phone places toasts above the dock')
     await signIn(context, { tables: { fh_job_todos: fiveTasks() } })
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/jobs/c-job1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
@@ -780,7 +824,8 @@ test.describe('an Undo message (states-10, flows-ops-15, a11y-13)', () => {
     await first.click()
     const toast = undoToasts(page)
     await expect(toast).toHaveCount(1)
-    await page.waitForTimeout(700)
+    // The toast slides in above the capsule and the tasks move clear of it.
+    await page.waitForTimeout(1_500)
 
     const boxes = await tickBoxes(page)
     expect(boxes.length).toBeGreaterThan(1)

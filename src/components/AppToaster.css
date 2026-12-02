@@ -7,10 +7,19 @@
   gap: 12px;
   font-size: 15px;
 }
-/* On a phone the card sits on the dock, or on a job's action capsule, and
-   is as tall as the capsule, so no edge of either shows above it. */
+/* The wrapper AppToaster watches for toasts; it takes no room. */
+.fhs-toaster { display: contents; }
+
+/* On a phone the card sits above the dock. While one has shown, the end
+   of the page has room for it, so the last row can still move clear of
+   it (AppToaster, lib/toastClearance.ts). */
 @media (max-width: 600px) {
-  [data-sonner-toaster] [data-sonner-toast].fhs-toast { min-height: 74px; }
+  .fh-app__main::after {
+    content: '';
+    display: block;
+    flex: none;
+    height: var(--fh-toast-space, 0px);
+  }
 }
 [data-sonner-toaster] [data-sonner-toast].fhs-toast [data-title] {
   font-size: 15px;
@@ -21,11 +30,11 @@
   font-size: 14px;
   line-height: 1.35;
 }
-/* An Undo names the row it is about on one line, so it keeps to the
-   dock's height. The whole line is still read out. */
+/* An Undo names the row it is about in up to two lines, so a long task
+   name still reads on a 320 px phone. The whole line is still read out. */
 [data-sonner-toaster] [data-sonner-toast].fhs-toast--undo [data-description] {
   display: -webkit-box;
-  -webkit-line-clamp: 1;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
