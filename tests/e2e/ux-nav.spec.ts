@@ -44,8 +44,9 @@ test.describe('Help in Workspace', () => {
   }
 
   // Help sits at the end of Workspace, so on a phone the row is tapped
-  // with the page scrolled. Its page opens at its title.
-  test('each Help page opens at its top', async ({ context, page }, testInfo) => {
+  // with the page scrolled. Its page opens at its title, and Back comes
+  // back to Workspace, not the screen before it.
+  test('each Help page opens at its top, and Back returns to Workspace', async ({ context, page }, testInfo) => {
     test.setTimeout(90_000)
     await page.setViewportSize(testInfo.project.name.startsWith('mobile') ? PHONE : DESKTOP)
     await signIn(context)
@@ -59,6 +60,10 @@ test.describe('Help in Workspace', () => {
       await expect(page).toHaveURL(new RegExp(`${path}$`))
       await expect(page.locator('h1:visible').first(), name).toBeInViewport()
       expect(await page.evaluate(() => window.scrollY), name).toBe(0)
+      await page.goBack()
+      await expect(page, name).toHaveURL(/\/workspace$/)
+      await page.goBack()
+      await expect(page, name).toHaveURL(/\/jobs$/)
     }
   })
 })

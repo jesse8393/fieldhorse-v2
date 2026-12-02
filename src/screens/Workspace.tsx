@@ -154,8 +154,10 @@ export default function Workspace() {
             <ul className="fhws-list">
               {HELP.map((it) => (
                 <li key={it.to}>
-                  {/* Takes this screen's place in history, as the rows above do. */}
-                  <Link to={it.to} replace className="fhws-row" onClick={() => hapticTap()}>
+                  {/* Unlike the rows above, these pages sit outside the app's
+                      bar and dock, so Workspace stays in history: Back from
+                      Privacy returns here (native-feel-19). */}
+                  <Link to={it.to} className="fhws-row" onClick={() => hapticTap()}>
                     <Icon icon={it.icon} size={22} className="fhws-row__icon" />
                     <span className="fhws-row__label">{it.label}</span>
                     <Icon icon={ChevronRight} size={18} className="fhws-row__chevron" />
