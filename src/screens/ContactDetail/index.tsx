@@ -298,6 +298,18 @@ export default function ContactDetail() {
         ? '/quotes'
         : '/jobs'
   const detailBackLabel = detailHome === '/quotes' ? 'Quotes' : detailHome === '/leads' ? 'Leads' : 'Jobs'
+  // Back returns to the screen the person came from (Today, Schedule, a
+  // customer, Search, the Jobs list with its tab, sort and scroll) through
+  // history, so the phone's own Back agrees with it and never lands in the
+  // job again. Only a job opened first (a shared link, a notification) goes
+  // to its list, in its place. The control says Back unless it goes there.
+  const openedFirst = ((window.history.state as { idx?: number } | null)?.idx ?? 0) === 0
+  const backLabel = openedFirst ? detailBackLabel : null
+  function goBack() {
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
+    if (idx > 0) navigate(-1)
+    else navigate(detailHome, { replace: true })
+  }
 
   // The todo "Next action" the old phone header carried lives on the
   // Overview's next action card, which uses the same resolver.
@@ -435,7 +447,7 @@ export default function ContactDetail() {
         return
       }
       toastSuccess('Deleted', `${deletedName} and cascading rows removed`)
-      navigate(detailHome)
+      navigate(detailHome, { replace: true })
     } catch (e: any) {
       console.error('Delete contact failed:', e)
       setDeleting(false)
@@ -774,8 +786,8 @@ export default function ContactDetail() {
               tabs={visibleTabs}
               activeTab={tab}
               onTabChange={setTab}
-              onBack={() => navigate(detailHome)}
-              backLabel={detailBackLabel}
+              onBack={goBack}
+              backLabel={backLabel}
               onEdit={handleEditClick}
               onDelete={canDeleteJob ? requestDelete : undefined}
               deleteArmed={deleteTap.armed}
@@ -813,8 +825,8 @@ export default function ContactDetail() {
           contact={contact}
           photos={jobPhotos}
           money={phoneMoney}
-          backLabel={detailBackLabel}
-          onBack={() => navigate(detailHome)}
+          backLabel={backLabel}
+          onBack={goBack}
           onMore={() => navigate(`${home}/more`)}
           onOpenPhotos={() => openSection('files')}
           editHref={canMoveMoney ? `${home}?edit=1` : undefined}

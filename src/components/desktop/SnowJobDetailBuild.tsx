@@ -21,7 +21,8 @@ type Props = {
   activeTab: string
   onTabChange: (id: string) => void
   onBack: () => void
-  backLabel?: string
+  /** The list Back goes to when the job was opened first; null when Back returns through history. */
+  backLabel?: string | null
   onEdit?: () => void
   /** Whether this viewer may delete the job; Delete lives on the More screen. */
   onDelete?: () => void
@@ -69,7 +70,7 @@ export default function SnowJobDetailBuild(props: Props) {
     <div className="fh-build-page fh-build-detail fhd-page fh-job-workspace" data-build-screen="SnowJobDetailBuild">
       <div className="fh-build-main">
         <header className="fh-job-heading">
-          <button type="button" className="fh-job-back" onClick={onBack} aria-label={`Back to ${backLabel.toLowerCase()}`}><ChevronLeft size={16} aria-hidden="true" />{backLabel}</button>
+          <button type="button" className="fh-job-back" onClick={onBack} aria-label={backLabel ? `Back to ${backLabel.toLowerCase()}` : 'Back'}><ChevronLeft size={16} aria-hidden="true" />{backLabel ?? 'Back'}</button>
           <div className="fh-job-heading__row">
             <div className="fh-job-heading__identity"><div className="fh-job-heading__title"><h1>{title}</h1><JobStatus record={contact} /></div>{subtitle && <p>{subtitle}</p>}<TopbarWeather className="fh-job-weather" /></div>
             <div className="fh-job-heading__actions">

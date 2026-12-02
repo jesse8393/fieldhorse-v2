@@ -23,7 +23,8 @@ export type JobHeaderPhoneProps = {
   photos: JobPhotos
   /** Contract, paid, balance and margin; null hides the strip (field roles). */
   money: JobMoney | null
-  backLabel: string
+  /** The list Back goes to when the job was opened first; null when Back returns through history. */
+  backLabel: string | null
   onBack: () => void
   /** Opens the job's More screen; omit to hide the more button. */
   onMore?: () => void
@@ -56,7 +57,7 @@ export default function JobHeaderPhone({ contact, photos, money, backLabel, onBa
     <div className="fhj-head">
       <header className="fh-job-phone-heading">
         <div className="fh-job-phone-heading__bar">
-          <button type="button" className="fh-job-back" onClick={onBack} aria-label={`Back to ${backLabel.toLowerCase()}`}><ChevronLeft size={17} aria-hidden="true" />{backLabel}</button>
+          <button type="button" className="fh-job-back" onClick={onBack} aria-label={backLabel ? `Back to ${backLabel.toLowerCase()}` : 'Back'}><ChevronLeft size={17} aria-hidden="true" />{backLabel ?? 'Back'}</button>
           <JobStatus record={contact} />
           {onMore && <IconButton variant="paper" icon={MoreHorizontal} aria-label="More actions for this job" onClick={onMore} />}
         </div>
@@ -72,7 +73,7 @@ export default function JobHeaderPhone({ contact, photos, money, backLabel, onBa
             {phone ? (
               <QuickAction icon={Phone} label="Call" href={`tel:${phone}`} aria-label={`Call ${who}`} />
             ) : (
-              <QuickAction icon={Phone} label={editHref ? 'Add phone' : 'No phone'} href={editHref} aria-label={editHref ? `Add a phone number for ${who}` : 'Call, no phone on file'} />
+              <QuickAction icon={Phone} label={editHref ? 'Add phone' : 'No phone'} href={editHref} replace aria-label={editHref ? `Add a phone number for ${who}` : 'Call, no phone on file'} />
             )}
           </li>
           <li>
@@ -82,7 +83,7 @@ export default function JobHeaderPhone({ contact, photos, money, backLabel, onBa
             {address ? (
               <QuickAction icon={Navigation} label="Navigate" href={navigateHrefHere(address)} external aria-label={`Navigate to ${address}`} />
             ) : (
-              <QuickAction icon={Navigation} label={editHref ? 'Add address' : 'No address'} href={editHref} aria-label={editHref ? 'Add the job site address' : 'Navigate, no address on file'} />
+              <QuickAction icon={Navigation} label={editHref ? 'Add address' : 'No address'} href={editHref} replace aria-label={editHref ? 'Add the job site address' : 'Navigate, no address on file'} />
             )}
           </li>
           <li>
@@ -133,12 +134,14 @@ export default function JobHeaderPhone({ contact, photos, money, backLabel, onBa
 
 /* A 48 px round paper disc with its label under it; the whole column is
    the control. A link for tel, sms and maps, a button otherwise, and a
-   disabled button when there is nothing to call or find. */
-function QuickAction({ icon, label, href, external, onClick, 'aria-label': ariaLabel }: {
+   disabled button when there is nothing to call or find. `replace` is for
+   a link that opens the edit on this same job, so Back still leaves it. */
+function QuickAction({ icon, label, href, external, replace, onClick, 'aria-label': ariaLabel }: {
   icon: LucideIcon
   label: string
   href?: string
   external?: boolean
+  replace?: boolean
   onClick?: () => void
   'aria-label': string
 }) {
@@ -149,7 +152,7 @@ function QuickAction({ icon, label, href, external, onClick, 'aria-label': ariaL
     </>
   )
   if (href?.startsWith('/')) {
-    return <Link className="fhj-quick__action" to={href} aria-label={ariaLabel} onClick={() => hapticTap()}>{body}</Link>
+    return <Link className="fhj-quick__action" to={href} replace={replace} aria-label={ariaLabel} onClick={() => hapticTap()}>{body}</Link>
   }
   if (href) {
     return (
