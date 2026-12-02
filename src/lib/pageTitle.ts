@@ -2,6 +2,10 @@
 // screen's name, then the app's, so every screen reads differently in the
 // tab list, the history and to a screen reader. AppShell sets it on each
 // route change and reads the name out in a polite live region.
+//
+// One name per screen (nav-copy-15): a screen the menu, the bar or the dock
+// opens is named as its entry in navItems is labelled, and any other screen
+// as its heading reads. pageTitle.test.ts holds the first to navItems.
 
 export const APP_NAME = 'Fieldhorse'
 
@@ -12,7 +16,7 @@ const SCREENS: Array<[RegExp, string]> = [
   [/^\/jobs\/new$/, 'New job'],
   [/^\/jobs\/[^/]+\/payment$/, 'Log payment'],
   [/^\/jobs\/[^/]+\/complete$/, 'Mark complete'],
-  [/^\/jobs\/[^/]+\/follow-up$/, 'Follow up'],
+  [/^\/jobs\/[^/]+\/follow-up$/, 'Set follow up'],
   [/^\/jobs\/[^/]+\/partner$/, 'Invite a partner'],
   [/^\/jobs\/[^/]+\/more$/, 'More for this job'],
   [/^\/jobs\/[^/]+$/, 'Job'],
@@ -23,7 +27,7 @@ const SCREENS: Array<[RegExp, string]> = [
   [/^\/quotes\/new$/, 'New quote'],
   [/^\/quotes\/[^/]+\/terms$/, 'Scope and terms'],
   [/^\/quotes\/[^/]+\/preview$/, 'Proposal preview'],
-  [/^\/quotes\/[^/]+\/approve$/, 'Approve quote'],
+  [/^\/quotes\/[^/]+\/approve$/, 'Lock the approved quote'],
   [/^\/quotes\/[^/]+$/, 'Quote'],
   [/^\/invoices$/, 'Money'],
   [/^\/invoices\/new$/, 'New invoice'],
@@ -33,11 +37,11 @@ const SCREENS: Array<[RegExp, string]> = [
   [/^\/invoices\/[^/]+$/, 'Invoice'],
   [/^\/clients$/, 'Customers'],
   [/^\/clients\/new$/, 'New customer'],
-  [/^\/clients\/merge$/, 'Merge customers'],
+  [/^\/clients\/merge$/, 'Merge duplicates'],
   [/^\/clients\/[^/]+\/statement$/, 'Customer statement'],
   [/^\/clients\/[^/]+$/, 'Customer'],
   [/^\/schedule$/, 'Schedule'],
-  [/^\/schedule\/new$/, 'New event'],
+  [/^\/schedule\/new$/, 'Add event'],
   [/^\/schedule\/[^/]+\/edit$/, 'Edit event'],
   [/^\/new$/, 'New'],
   [/^\/capture$/, 'Capture'],
@@ -45,16 +49,18 @@ const SCREENS: Array<[RegExp, string]> = [
   [/^\/workspace$/, 'Workspace'],
   [/^\/notifications$/, 'Notifications'],
   [/^\/inbox(\/.*)?$/, 'Inbox'],
+  // The menu says Field reports: Notes or Field reports is the owner's
+  // naming call, settled by the rename pass, so it stays as it is here.
   [/^\/notes$/, 'Notes'],
   [/^\/activity$/, 'Activity'],
   [/^\/analytics$/, 'Reports'],
-  [/^\/pour-window$/, 'Pour window'],
-  [/^\/bid$/, 'Bid'],
-  [/^\/compose$/, 'Draft a message'],
+  [/^\/pour-window$/, 'Forecast'],
+  [/^\/bid$/, 'Estimates'],
+  [/^\/compose$/, 'Compose'],
   [/^\/import$/, 'Import'],
   [/^\/settings$/, 'Settings'],
   [/^\/templates$/, 'Templates'],
-  [/^\/team\/invite$/, 'Invite a teammate'],
+  [/^\/team\/invite$/, 'Invite teammate'],
   [/^\/team$/, 'Team'],
   [/^\/crew$/, 'Crew'],
   [/^\/timesheets$/, 'Timesheets'],
@@ -66,7 +72,7 @@ const SCREENS: Array<[RegExp, string]> = [
   [/^\/sub-portal\/profile$/, 'Sub portal profile'],
   [/^\/sub-portal$/, 'Sub portal'],
   [/^\/miles\/new$/, 'Log miles'],
-  [/^\/learn$/, 'Learn'],
+  [/^\/learn$/, 'Quick guides'],
 ]
 
 /** The screen's own name, or null for a path no signed in screen owns. */
@@ -76,8 +82,10 @@ export function screenName(pathname: string): string | null {
   return null
 }
 
-/** "Quotes · Fieldhorse", or the app's name alone for an unknown path. */
+/** The shell's not found screen, the one a path no screen owns opens. */
+export const NOT_FOUND = 'Page not found'
+
+/** "Quotes · Fieldhorse"; a path no screen owns is the not found screen. */
 export function pageTitle(pathname: string): string {
-  const name = screenName(pathname)
-  return name ? `${name} · ${APP_NAME}` : APP_NAME
+  return `${screenName(pathname) ?? NOT_FOUND} · ${APP_NAME}`
 }

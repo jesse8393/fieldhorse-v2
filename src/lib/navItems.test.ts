@@ -57,7 +57,7 @@ describe('the dock', () => {
       for (const wide of [false, true]) {
         const { left, right } = dockItems({ canSee: as(role), engineEnabled: true, wide, fieldRole: true })
         expect([left.length, right.length]).toEqual([2, 2])
-        expect([...labels(left), ...labels(right)]).toEqual(expect.arrayContaining(['Crew home', 'Jobs', 'Schedule', 'Forecast']))
+        expect([...labels(left), ...labels(right)]).toEqual(expect.arrayContaining(['Crew', 'Jobs', 'Schedule', 'Forecast']))
       }
     }
   })

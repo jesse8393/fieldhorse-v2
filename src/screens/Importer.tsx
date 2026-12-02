@@ -319,11 +319,10 @@ export default function Importer() {
       {!isDesktop && <motion.div variants={item} style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: '24px 24px 12px' }}>
         <div style={{ minWidth: 0, flex: 1 }}>
           <Eyebrow>
-            Import
+            Office
           </Eyebrow>
           <h1 style={{ margin: '4px 0 0', fontSize: 24, lineHeight: 1.1, letterSpacing: 0, fontWeight: 600, color: 'var(--ink-strong)' }}>
-            Import your{' '}
-            data.
+            Import
           </h1>
         </div>
         <div
@@ -338,7 +337,7 @@ export default function Importer() {
         <motion.section variants={item} className="fh-build-hero-row fh-build-hero-row--page fh-importer-build__hero">
           <div>
             <div className="fh-build-good">Office</div>
-            <h1 className="fh-build-title">Import data.</h1>
+            <h1 className="fh-build-title">Import</h1>
           </div>
           <div className="fh-build-focus">
             <div className="fh-build-eyebrow">Import readiness</div>

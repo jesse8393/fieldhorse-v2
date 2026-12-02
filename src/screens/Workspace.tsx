@@ -34,8 +34,8 @@ declare const __FH_BUILD_SHA__: string
 const HELP: { to: string; label: string; icon: LucideIcon }[] = [
   { to: '/support', label: 'Support', icon: LifeBuoy },
   { to: '/learn', label: 'Quick guides', icon: BookOpen },
-  { to: '/privacy', label: 'Privacy', icon: ShieldCheck },
-  { to: '/terms', label: 'Terms', icon: FileText }
+  { to: '/privacy', label: 'Privacy policy', icon: ShieldCheck },
+  { to: '/terms', label: 'Terms of service', icon: FileText }
 ]
 
 /** "Version 1.0.0, build 9b27f7c" in the app, "Build 9b27f7c" in a browser. */

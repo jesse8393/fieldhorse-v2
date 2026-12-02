@@ -223,7 +223,7 @@ export default function Subs() {
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
             <Eyebrow as="h1" tone="gold" style={{ margin: 0 }}>
               <Hammer size={11} aria-hidden="true" />
-              Sub directory
+              Subs
             </Eyebrow>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               {!loading && (

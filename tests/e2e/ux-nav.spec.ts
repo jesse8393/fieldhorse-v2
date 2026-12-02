@@ -32,11 +32,11 @@ test.describe('Help in Workspace', () => {
       await inShell(context)
       await open(page, '/workspace')
       const help = page.getByRole('region', { name: 'Help' })
-      for (const [name, href] of [['Support', '/support'], ['Quick guides', '/learn'], ['Privacy', '/privacy'], ['Terms', '/terms']]) {
+      for (const [name, href] of [['Support', '/support'], ['Quick guides', '/learn'], ['Privacy policy', '/privacy'], ['Terms of service', '/terms']]) {
         await expect(help.getByRole('link', { name, exact: true })).toHaveAttribute('href', href)
       }
       await expect(help.getByText('Version 1.0.0')).toBeVisible()
-      await help.getByRole('link', { name: 'Privacy', exact: true }).click()
+      await help.getByRole('link', { name: 'Privacy policy', exact: true }).click()
       await expect(page).toHaveURL(/\/privacy$/)
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     })
@@ -235,7 +235,7 @@ test.describe('every control a role sees opens', () => {
       await signIn(context, { role })
       await open(page, '/jobs')
       const dock = page.getByRole('navigation', { name: 'Primary' })
-      const home = dock.getByRole('link', { name: 'Crew home', exact: true })
+      const home = dock.getByRole('link', { name: 'Crew', exact: true })
       await expect(home).toHaveAttribute('href', '/crew')
       await expect(dock.getByRole('link', { name: 'Today', exact: true })).toHaveCount(0)
       await home.click()
@@ -439,4 +439,54 @@ test.describe('the weather slot when the forecast cannot load', () => {
       }
     })
   }
+})
+
+/** The text of the screen's main heading, without a closing full stop. */
+function headingOf(page: Page) {
+  return page.locator('#fh-main h1').first().evaluate((h) => (h as HTMLElement).innerText.replace(/\s+/g, ' ').trim().replace(/\.$/, ''))
+}
+
+// nav-copy-15: one name per screen. The More row, the tab title and the
+// heading agree, on a phone and on a desktop. Field reports and Notes are
+// the owner's naming call (the rename pass), so that row is left out.
+test.describe('one name per screen', () => {
+  test('each More row opens a screen titled and headed with its label', async ({ context, page }, testInfo) => {
+    test.setTimeout(180_000)
+    const phone = testInfo.project.name.startsWith('mobile')
+    await page.setViewportSize(phone ? PHONE : DESKTOP)
+    await signIn(context)
+    await open(page, '/workspace')
+    const menu = page.getByRole('navigation', { name: 'Workspace' })
+    await expect(menu.getByRole('button').first()).toBeVisible({ timeout: 30_000 })
+    const labels = (await menu.locator('.fhws-row__label').allTextContents()).map((l) => l.trim()).filter((l) => l !== 'Field reports')
+    expect(labels.length).toBeGreaterThan(10)
+    const off: string[] = []
+    for (const label of labels) {
+      await open(page, '/workspace')
+      await menu.getByRole('button', { name: label, exact: true }).click()
+      await expect(page).not.toHaveURL(/\/workspace$/)
+      await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+      await expect.poll(() => page.title()).not.toBe('Workspace · Fieldhorse')
+      const [heading, title] = [await headingOf(page), await page.title()]
+      if (heading !== label || title !== `${label} · Fieldhorse`) off.push(`${label}: heading ${heading}, title ${title}`)
+    }
+    expect(off).toEqual([])
+  })
+
+  test('a screen\'s tab title is its heading', async ({ context, page }, testInfo) => {
+    const phone = testInfo.project.name.startsWith('mobile')
+    await page.setViewportSize(phone ? PHONE : DESKTOP)
+    await signIn(context)
+    const off: string[] = []
+    for (const path of ['/schedule/new', '/team/invite', '/clients/merge', '/quotes/q-quote/approve', '/jobs/c-job1/follow-up', '/compose', '/import', '/subs', '/bid', '/pour-window', '/no-such-screen']) {
+      await open(page, path)
+      await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+      const heading = await headingOf(page)
+      const expected = path === '/no-such-screen' ? 'Page not found · Fieldhorse' : `${heading} · Fieldhorse`
+      await expect.poll(() => page.title(), path).not.toBe('')
+      const title = await page.title()
+      if (title !== expected) off.push(`${path}: heading ${heading}, title ${title}`)
+    }
+    expect(off).toEqual([])
+  })
 })
