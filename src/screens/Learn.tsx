@@ -37,9 +37,10 @@ export default function Learn() {
   const { loading: membershipLoading } = useMembership()
   // A visitor without an account is offered one at the end of each guide,
   // instead of a button into the app that lands on Sign in
-  // (first-impression-11).
-  const { user } = useAuth()
-  const signedOut = !user
+  // (first-impression-11). Neither shows while the session is still
+  // being read, so a signed in person never sees Create account flash.
+  const { user, loading: authLoading } = useAuth()
+  const signedOut = !authLoading && !user
   const detailRef = useRef<HTMLElement>(null)
   const requested = params.has('guide')
   useEffect(() => {
@@ -58,7 +59,7 @@ export default function Learn() {
       {guide.recording && <div className="fh-guide-recording"><GuidePlayer key={guide.id} id={guide.id} title={guide.title} /><p>Recorded with sample records.</p></div>}
       <div className="fh-guide-copy">
         <ol className="fh-guide-steps">{guide.steps.map((step, index) => <li key={step.title}><span aria-hidden="true">0{index + 1}</span><div><h3>{step.title}</h3><p>{step.detail}</p></div></li>)}</ol>
-        {signedOut
+        {authLoading ? null : signedOut
           ? <><Link className="fh-landing-primary" to="/login?mode=signup">Create account<ArrowRight size={18} aria-hidden="true" /></Link><p className="fh-guide-access-note">Free during early access.</p></>
           : <><Link className="fh-landing-primary" to={guide.href}>{guide.action}<ArrowRight size={18} aria-hidden="true" /></Link><p className="fh-guide-access-note">Your role determines available tools.</p></>}
       </div>

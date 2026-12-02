@@ -1125,6 +1125,28 @@ test.describe('first-impression-11: the landing page says who it is for, shows t
     await expect(page.locator('footer').getByRole('link', { name: 'Support', exact: true })).toHaveAttribute('href', '/support')
   })
 
+  test('a signed in person on Quick guides never sees Create account while the session loads', async ({ context, page }) => {
+    await signIn(context)
+    // The saved session has run out, so the app refreshes it first, on a
+    // slow signal.
+    await context.addInitScript((saved) => {
+      localStorage.setItem('sb-qa-mock-auth-token', JSON.stringify({ ...saved, expires_at: Math.floor(Date.now() / 1000) - 60 }))
+      const seen = () => {
+        if ([...document.querySelectorAll('a')].some((a) => a.textContent?.trim() === 'Create account')) (window as any).__sawCreate = true
+      }
+      new MutationObserver(seen).observe(document, { childList: true, subtree: true, characterData: true })
+    }, session)
+    await context.route('**/auth/v1/token**', async (route) => {
+      await new Promise((r) => setTimeout(r, 1500))
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(session) })
+    })
+    await page.goto('/learn?guide=job')
+    await expect(page.getByRole('heading', { level: 2, name: /./ }).first()).toBeVisible()
+    await page.waitForTimeout(2500)
+    await expect(page.getByRole('link', { name: 'Create account', exact: true })).toHaveCount(0)
+    expect(await page.evaluate(() => Boolean((window as any).__sawCreate)), 'Create account flashed while the session loaded').toBe(false)
+  })
+
   test('a signed out visitor on Quick guides is offered Create account, from every guide', async ({ context, page }) => {
     await stubAuth(context)
     await page.setViewportSize({ width: 390, height: 844 })
