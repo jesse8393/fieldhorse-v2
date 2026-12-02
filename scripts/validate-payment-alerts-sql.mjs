@@ -141,6 +141,16 @@ try {
   await pay({ org_id: null, contact_id: id(JOB), amount: 10 })
   equal(await alerts(), [], 'a payment with no company tells nobody')
 
+  // An alert that cannot be written never costs the payment.
+  await db.query('reset role')
+  await db.query("alter table public.fh_notifications add constraint refuse_payment_alerts check (kind <> 'payment_received')")
+  await as(MANAGER)
+  await pay({ id: id(91), contact_id: id(JOB), amount: 333 })
+  await db.query('reset role')
+  equal((await db.query('select amount::float from public.fh_payments where id = $1', [id(91)])).rows, [{ amount: 333 }], 'a payment saves even when its alert cannot be written')
+  equal(await alerts(), [], 'and that failed alert leaves nothing half written')
+  await db.query('alter table public.fh_notifications drop constraint refuse_payment_alerts')
+
   // Signed in people still cannot write into someone else's bell themselves.
   await as(MANAGER)
   await assert.rejects(() => db.query("insert into public.fh_notifications(user_id, org_id, kind, title) values ($1, $2, 'payment_received', 'x')", [id(OWNER), id(ORG)]))

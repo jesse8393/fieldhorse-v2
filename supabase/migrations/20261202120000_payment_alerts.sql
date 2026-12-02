@@ -26,6 +26,7 @@
 -- A statement that adds more than five payments at once is an import or a
 -- repair, not money arriving now, so it tells nobody. A retried save that
 -- finds its payment already there updates that row and tells nobody again.
+-- If the alerts cannot be written, the payment still saves without them.
 --
 -- Additive: one function and one trigger, both "create or replace", so it
 -- runs twice safely. To turn the alerts off again:
@@ -97,6 +98,11 @@ begin
        and m.user_id is distinct from v_recorder;
   end loop;
 
+  return null;
+exception when others then
+  -- An alert is a courtesy; the payment is the record. If the alerts
+  -- cannot be written, they are left out and the payment still saves.
+  raise warning 'fh_payments_alert_team: %', sqlerrm;
   return null;
 end
 $$;
