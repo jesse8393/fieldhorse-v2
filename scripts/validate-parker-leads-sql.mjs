@@ -3056,11 +3056,65 @@ try {
     assert.equal((await gcalJobs(OTHER)).length, 0)
   })
 
+  await test('a resync staggers its jobs a second apart, so other companies\' texts go first', async () => {
+    const call = await bookingType('phone_call', 'phone')
+    const made = []
+    for (const [n, phone] of [[1, '+16155550941'], [2, '+16155550942'], [3, '+16155550943']]) {
+      made.push(await appointment(await addClient({ name: `Stagger ${n}`, phone }), call, { startsIn: `${n} days` }))
+    }
+    assert.equal((await gcalJobs()).length, 0, 'nothing queued while not connected')
+    await connectCalendar()
+    const text = await enqueue(await addClient({ org: OTHER, name: 'Other Text', phone: '+16155550944' }), { org: OTHER, body: 'Hello' })
+    assert.equal((await one('select public.fh_gcal_resync($1) as n', [PARKER])).n, 3)
+    const delays = await rows(`select payload->>'appointment_id' as a, extract(epoch from next_attempt_at - created_at)::int as s
+      from public.fh_outbox where kind = 'gcal_event' order by next_attempt_at`)
+    assert.deepEqual(delays.map(d => d.s), [1, 2, 3], 'one second apart, none due at once')
+    assert.deepEqual(delays.map(d => d.a), made, 'in appointment order')
+    const claimed = await rows("select id, kind from public.fh_outbox_claim('synthetic', 25)")
+    assert.deepEqual(claimed.map(c => c.id), [(await outboxFor(text)).id], 'the other company\'s text is claimed, the resync waits its turn')
+    // A write the trigger queues is due at once, as before.
+    await db.query("update public.fh_outbox set status = 'done' where kind = 'gcal_event'")
+    await appointment(await addClient({ name: 'Trigger One', phone: '+16155550945' }), call, { startsIn: '5 days' })
+    const [fresh] = (await gcalJobs()).filter(j => j.status === 'queued')
+    assert.equal(isoOf(fresh.next_attempt_at), isoOf(fresh.created_at))
+  })
+
+  await test('one calendar write per appointment at a time: a job writes only while it holds the appointment\'s lease', async () => {
+    await connectCalendar()
+    const call = await bookingType('phone_call', 'phone')
+    const a = await appointment(await addClient(), call, { startsIn: '1 day' })
+    const b = await appointment(await addClient({ name: 'Lease Other', phone: '+16155550951' }), call, { startsIn: '2 days' })
+    const [first] = await gcalJobs()
+    const lease = async boxId => (await one('select public.fh_gcal_lease($1) as l', [boxId])).l
+    assert.equal(await lease(first.id), false, 'a job the worker does not hold gets no lease')
+    await db.query("update public.fh_outbox set status = 'processing', locked_at = now(), locked_by = 'worker-1' where id = $1", [first.id])
+    // A change while the first job runs: a second job for the same appointment, claimed by another worker.
+    await db.query("update public.fh_appointments set end_at = end_at + interval '5 minutes' where id = $1", [a])
+    const second = (await gcalJobs()).find(j => j.id !== first.id && j.payload.appointment_id === a)
+    await db.query("update public.fh_outbox set status = 'processing', locked_at = now(), locked_by = 'worker-2' where id = $1", [second.id])
+    assert.equal(await lease(first.id), true)
+    assert.equal(await lease(first.id), true, 'asking again keeps it')
+    assert.equal(await lease(second.id), false, 'refused while the first holds it')
+    const otherJob = (await gcalJobs()).find(j => j.payload.appointment_id === b)
+    await db.query("update public.fh_outbox set status = 'processing' where id = $1", [otherJob.id])
+    assert.equal(await lease(otherJob.id), true, 'another appointment is not held up')
+    // A lease older than the worker's lock window no longer holds.
+    await db.query(`update public.fh_outbox set payload = jsonb_set(payload, '{lease_at}', to_jsonb(now() - interval '11 minutes')) where id = $1`, [first.id])
+    assert.equal(await lease(second.id), true)
+    assert.equal(await lease(first.id), false, 'and now the second holds it')
+    // The lease ends with the job.
+    await db.query("update public.fh_outbox set status = 'done' where id = $1", [second.id])
+    assert.equal(await lease(first.id), true)
+    assert.equal(await lease((await busyJobs())[0]?.id ?? id(77)), false, 'only a gcal_event job has a lease')
+  })
+
   await test('a connected calendar that has not synced for over an hour tells the owners once, until a sync works', async () => {
     await ready()
     const integ = await connectCalendar()
     const [t10, t11] = await times('10:00', '11:00')
     const notices = async () => (await escalations()).filter(n => /has not synced/.test(n.title))
+    // Connected two days ago; a reconnect starts the hour again (checked below), so this one is not new.
+    await db.query("update public.fh_integrations set connected_at = now() - interval '2 days' where id = $1", [integ])
     // Synced 59 minutes ago: fine.
     await db.query("update public.fh_integrations set last_synced_at = now() - interval '59 minutes' where id = $1", [integ])
     await automationTick()
@@ -3084,17 +3138,34 @@ try {
     assert.equal((await notices()).length, 4)
   })
 
-  await test('the stale sync notice: never synced counts from the connection, not for an engine off or a reconnect, and texts wait for quiet hours', async () => {
+  await test('the stale sync notice: a new connection or a reconnect has an hour, an engine off is never told, and texts wait for quiet hours', async () => {
     await setAlertPhone()
     const integ = await connectCalendar()
     const notices = async () => (await escalations()).filter(n => /has not synced/.test(n.title))
     await db.query("update public.fh_integrations set connected_at = now() - interval '10 minutes', last_synced_at = null where id = $1", [integ])
     await automationTick()
     assert.equal((await notices()).length, 0, 'a new connection has an hour')
-    await db.query("update public.fh_integrations set status = 'expired', connected_at = now() - interval '2 hours' where id = $1", [integ])
+    // Busy times last synced 3 hours ago; Google then refused the grant. A stall flag from before may still be on the row.
+    await db.query(`update public.fh_integrations
+       set status = 'expired', last_error = 'needs_reconnect: invalid_grant', connected_at = now() - interval '5 days',
+           last_synced_at = now() - interval '3 hours',
+           metadata = metadata || jsonb_build_object('sync_stale_notified_at', now() - interval '4 hours', 'kept', 'yes')
+     where id = $1`, [integ])
     await automationTick()
-    assert.equal((await notices()).length, 0, 'a reconnect notice already went')
-    await db.query("update public.fh_integrations set status = 'connected' where id = $1", [integ])
+    assert.equal((await notices()).length, 0, 'a connection needing a reconnect is not watched')
+    // The reconnect, written exactly as google-calendar-callback writes it: connected_at is now, last_synced_at keeps
+    // its old time, and the old metadata is merged with the email and the stall flag left out.
+    await db.query(`update public.fh_integrations
+       set status = 'connected', user_id = $2::uuid, external_account_id = 'owner@example.invalid', display_name = 'owner@example.invalid',
+           scopes = 'calendar.events calendar.freebusy', connected_at = now(), last_error = null,
+           metadata = (metadata - 'email' - 'sync_stale_notified_at')
+             || jsonb_build_object('calendar_id', 'primary', 'email', 'owner@example.invalid', 'connected_by', $2::text, 'disconnected_at', null),
+           updated_at = now()
+     where id = $1`, [integ, OWNER])
+    await automationTick()
+    assert.equal((await notices()).length, 0, 'a reconnect more than an hour after the last sync raises no false alarm')
+    // An hour after the reconnect with still no sync, it is a real stall.
+    await db.query("update public.fh_integrations set connected_at = now() - interval '61 minutes' where id = $1", [integ])
     await db.query('update public.fh_org_settings set engine_enabled = false where org_id = $1', [PARKER])
     await automationTick()
     assert.equal((await notices()).length, 0, 'the engine is off: no booking page offers a time')
@@ -3252,20 +3323,37 @@ ${anchor}`)
     assert.ok(await one("select has_table_privilege('service_role', 'public.fh_integrations', 'update') as u"))
   })
 
+  await test('the tick\'s calendar step never waits on a lock and never scans old jobs', async () => {
+    const watch = bodyOf(busy, 'fh_calendar_sync_watch')
+    assert.match(watch, /for update skip locked/, 'the sync watch takes only rows nobody holds')
+    const enqueue = bodyOf(busy, 'fh_calendar_busy_enqueue')
+    assert.match(enqueue, /o\.status in \('queued', 'held', 'processing'\)\)\s*\n\s*and not exists/, 'a waiting or running sync is one check')
+    assert.match(enqueue, /o\.created_at > now\(\) - interval '10 minutes'\)/, 'a recent sync is another')
+    assert.doesNotMatch(enqueue, / or o\.created_at/, 'never one check that has to read every old busy job')
+    const idx = await one("select indexdef from pg_indexes where indexname = 'fh_outbox_org_pending_idx'")
+    assert.ok(idx, 'an index for waiting and running jobs by company')
+    assert.match(idx.indexdef, /\(org_id, kind\)/)
+    assert.match(idx.indexdef, /queued/)
+    assert.match(idx.indexdef, /held/)
+    assert.match(idx.indexdef, /processing/)
+  })
+
   await test('Task 8 functions: grants, search path and security', async () => {
     const procs = await rows(`select p.proname, p.prosecdef, array_to_string(p.proconfig, ',') as config,
         has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as auth,
         has_function_privilege('service_role', p.oid, 'execute') as service, has_function_privilege('public', p.oid, 'execute') as everyone
       from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public'
        and p.proname in ('fh_calendar_busy_replace', 'fh_calendar_busy_enqueue', 'fh_calendar_needs_reconnect', 'fh_appointments_gcal_enqueue',
-         'fh_automation_tick', 'fh_booking_slots', 'fh_calendar_time', 'fh_gcal_queue', 'fh_gcal_resync', 'fh_calendar_sync_watch') order by 1`)
+         'fh_automation_tick', 'fh_booking_slots', 'fh_calendar_time', 'fh_gcal_queue', 'fh_gcal_resync', 'fh_calendar_sync_watch',
+         'fh_gcal_lease') order by 1`)
     // fh_booking_slots keeps what production reports (2026-12-01, read only): the service role only.
     assert.deepEqual(procs.map(p => `${p.proname}:${p.prosecdef}:${p.anon}:${p.auth}:${p.service}:${p.everyone}`), [
       'fh_appointments_gcal_enqueue:true:false:false:true:false', 'fh_automation_tick:true:false:false:true:false',
       'fh_booking_slots:true:false:false:true:false',
       'fh_calendar_busy_enqueue:false:false:false:true:false', 'fh_calendar_busy_replace:false:false:false:true:false',
       'fh_calendar_needs_reconnect:false:false:false:true:false', 'fh_calendar_sync_watch:false:false:false:true:false',
-      'fh_calendar_time:false:false:false:true:false', 'fh_gcal_queue:false:false:false:true:false', 'fh_gcal_resync:false:false:false:true:false'])
+      'fh_calendar_time:false:false:false:true:false', 'fh_gcal_lease:false:false:false:true:false', 'fh_gcal_queue:false:false:false:true:false',
+      'fh_gcal_resync:false:false:false:true:false'])
     for (const p of procs) assert.match(p.config, /search_path=pg_catalog, public/, `${p.proname} sets its search path`)
     const trigger = await one(`select pg_get_triggerdef(t.oid) as d from pg_trigger t where t.tgrelid = 'public.fh_appointments'::regclass and t.tgname = 'fh_appointments_gcal_trg'`)
     assert.match(trigger.d, /AFTER INSERT OR UPDATE OF start_at, end_at, status ON public\.fh_appointments FOR EACH ROW/)
@@ -3336,6 +3424,39 @@ ${anchor}`)
     await a.query('commit')
     const after = (await b.query('select starts_at from public.fh_calendar_busy where active')).rows.map(r => isoOf(r.starts_at))
     assert.deepEqual(after, [t14])
+  })
+
+  await twoSessionTest('the sync watch passes over a connection another session holds, never waiting for it', async (a, b) => {
+    await ready()
+    const integ = await connectCalendar()
+    await db.query("update public.fh_integrations set connected_at = now() - interval '2 days', last_synced_at = now() - interval '2 hours' where id = $1", [integ])
+    await a.query('begin')
+    await a.query('select 1 from public.fh_integrations where id = $1 for update', [integ])
+    const started = Date.now()
+    assert.equal((await b.query('select public.fh_calendar_sync_watch() as n')).rows[0].n, 0)
+    assert.ok(Date.now() - started < 2000, 'it did not wait')
+    await a.query('commit')
+    assert.equal((await b.query('select public.fh_calendar_sync_watch() as n')).rows[0].n, 1, 'the next run tells them')
+  })
+
+  await twoSessionTest('two jobs for one appointment asking for its lease at once: one gets it', async (a, b) => {
+    await connectCalendar()
+    const call = await bookingType('phone_call', 'phone')
+    const appt = await appointment(await addClient(), call, { startsIn: '1 day' })
+    const [first] = await gcalJobs()
+    await db.query("update public.fh_outbox set status = 'processing' where id = $1", [first.id])
+    await db.query("update public.fh_appointments set end_at = end_at + interval '5 minutes' where id = $1", [appt])
+    const second = (await gcalJobs()).find(j => j.id !== first.id)
+    await db.query("update public.fh_outbox set status = 'processing' where id = $1", [second.id])
+    await a.query('begin')
+    assert.equal((await a.query('select public.fh_gcal_lease($1) as l', [first.id])).rows[0].l, true)
+    const pid = (await b.query('select pg_backend_pid() as pid')).rows[0].pid
+    const other = settle(b.query('select public.fh_gcal_lease($1) as l', [second.id]))
+    assert.ok(await waitsForLock(pid), 'the second waits for the first')
+    await a.query('commit')
+    const { result, error } = await other
+    if (error) throw error
+    assert.equal(result.rows[0].l, false, 'and is refused once it sees the first holds the lease')
   })
 
   await twoSessionTest('two busy swaps for one company at once: the later one waits and the newest sync stands', async (a, b) => {

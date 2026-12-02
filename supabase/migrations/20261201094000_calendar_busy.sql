@@ -112,13 +112,19 @@
 --                        fh_calendar_sync_watch under the same try lock.
 --   fh_calendar_sync_watch()
 --                        a connected calendar (engine on) with no sync for
---                        over an hour, since its last sync or since it
---                        connected: the owners get one escalation notice
+--                        over an hour, since the later of its last sync and
+--                        its last connect: the owners get one escalation notice
 --                        ("Google Calendar has not synced"), texted by the
 --                        owner alert path outside quiet hours. Once per
 --                        stall (metadata.sync_stale_notified_at); a sync
---                        that works clears it.
---   fh_gcal_queue(org, client, appointment, op)
+--                        that works clears it, and so does a reconnect
+--                        (google-calendar-callback). Rows another session
+--                        holds are passed over, never waited for.
+--   fh_gcal_lease(outbox_id)
+--                        one calendar write per appointment at a time: the
+--                        worker asks just before writing to Google and puts
+--                        the job back a minute later when refused.
+--   fh_gcal_queue(org, client, appointment, op, delay)
 --                        queues one gcal_event or hands the change to the job
 --                        still waiting for that appointment; the trigger and
 --                        the resync share it.
@@ -209,6 +215,10 @@ create index if not exists fh_outbox_gcal_event_idx on public.fh_outbox ((payloa
   where kind = 'gcal_event' and status = 'queued';
 create index if not exists fh_outbox_gcal_busy_idx on public.fh_outbox (org_id, created_at)
   where kind = 'gcal_busy';
+-- Jobs still waiting or running, by company and kind: the tick's check for a
+-- busy sync in flight and the calendar lease read these, never the done ones.
+create index if not exists fh_outbox_org_pending_idx on public.fh_outbox (org_id, kind)
+  where status in ('queued', 'held', 'processing');
 
 -- A time from Google or from a stored reference, or null when it does not read as one.
 create or replace function public.fh_calendar_time(p_value text)
@@ -324,7 +334,8 @@ begin
 end $function$;
 
 -- A connected calendar whose busy times have not synced for over an hour
--- (since the last sync, or since it connected): the owners get one escalation
+-- (since the later of its last sync and its last connect, so a reconnect
+-- starts the hour again): the owners get one escalation
 -- notice, which the owner alert path texts outside quiet hours. One notice per
 -- stall: metadata.sync_stale_notified_at marks it, and a sync that works
 -- clears it (fh_calendar_busy_replace). Only for a company with the engine on,
@@ -337,13 +348,16 @@ set search_path = pg_catalog, public
 as $function$
 declare r record; v_n integer := 0;
 begin
+  -- Rows another session holds (a reconnect, a sync) are passed over, never waited for; the next tick sees them.
   for r in
     update public.fh_integrations i
        set metadata = coalesce(i.metadata, '{}'::jsonb) || jsonb_build_object('sync_stale_notified_at', now())
-     where i.provider = 'google_calendar' and i.status = 'connected' and i.org_id is not null
-       and coalesce(i.last_synced_at, i.connected_at, i.updated_at) < now() - interval '1 hour'
-       and not (coalesce(i.metadata, '{}'::jsonb) ? 'sync_stale_notified_at')
-       and public.fh_engine_enabled(i.org_id)
+     where i.id in (select j.id from public.fh_integrations j
+                     where j.provider = 'google_calendar' and j.status = 'connected' and j.org_id is not null
+                       and coalesce(greatest(j.last_synced_at, j.connected_at), j.updated_at) < now() - interval '1 hour'
+                       and not (coalesce(j.metadata, '{}'::jsonb) ? 'sync_stale_notified_at')
+                       and public.fh_engine_enabled(j.org_id)
+                     for update skip locked)
     returning i.org_id
   loop
     perform public.fh_notify_org(r.org_id, 'escalation', 'Google Calendar has not synced',
@@ -372,8 +386,9 @@ begin
     from public.fh_integrations i
    where i.provider = 'google_calendar' and i.status = 'connected' and i.org_id is not null
      and not exists (select 1 from public.fh_outbox o
-                      where o.org_id = i.org_id and o.kind = 'gcal_busy'
-                        and (o.status in ('queued', 'held', 'processing') or o.created_at > now() - interval '10 minutes'));
+                      where o.org_id = i.org_id and o.kind = 'gcal_busy' and o.status in ('queued', 'held', 'processing'))
+     and not exists (select 1 from public.fh_outbox o
+                      where o.org_id = i.org_id and o.kind = 'gcal_busy' and o.created_at > now() - interval '10 minutes');
   get diagnostics v_n = row_count;
   begin
     perform public.fh_calendar_sync_watch();
@@ -388,8 +403,10 @@ end $function$;
 -- what changed (insert, patch or cancel); the worker's gcal_event reads the
 -- appointment as it is when the job runs. A first write stays a first write
 -- until it reaches Google, and a resync's insert never overrides what a
--- waiting job already says. Returns true when a new job was made.
-create or replace function public.fh_gcal_queue(p_org_id uuid, p_client_id uuid, p_appointment_id uuid, p_op text)
+-- waiting job already says. A new job is due after p_delay (a resync spreads
+-- its jobs out). Returns true when a new job was made.
+create or replace function public.fh_gcal_queue(p_org_id uuid, p_client_id uuid, p_appointment_id uuid, p_op text,
+  p_delay interval default interval '0 seconds')
 returns boolean
 language plpgsql
 set search_path = pg_catalog, public
@@ -411,16 +428,19 @@ begin
      where id = v_box.id;
     return false;
   end if;
-  insert into public.fh_outbox (org_id, kind, client_id, payload)
-  values (p_org_id, 'gcal_event', p_client_id, jsonb_build_object('appointment_id', p_appointment_id, 'op', p_op));
+  insert into public.fh_outbox (org_id, kind, client_id, payload, next_attempt_at)
+  values (p_org_id, 'gcal_event', p_client_id, jsonb_build_object('appointment_id', p_appointment_id, 'op', p_op),
+          now() + coalesce(p_delay, interval '0 seconds'));
   return true;
 end $function$;
 
 -- After a company connects or reconnects its calendar (google-calendar-callback):
 -- one write for every booked or confirmed appointment not over yet, Jobber's
 -- visits aside, so nothing changed while it was not connected is missed. A job
--- still waiting for an appointment takes it instead of a second one. Nothing
--- for a company that is not connected. Returns how many new jobs it made.
+-- still waiting for an appointment takes it instead of a second one. The new
+-- jobs come due one second apart, starting a second from now, so a burst never
+-- sits ahead of other companies' texts. Nothing for a company that is not
+-- connected. Returns how many new jobs it made.
 create or replace function public.fh_gcal_resync(p_org_id uuid)
 returns integer
 language plpgsql
@@ -441,11 +461,42 @@ begin
      order by a.start_at, a.id
      limit 2000
   loop
-    if public.fh_gcal_queue(p_org_id, r.client_id, r.id, 'insert') then
+    if public.fh_gcal_queue(p_org_id, r.client_id, r.id, 'insert', make_interval(secs => v_n + 1)) then
       v_n := v_n + 1;
     end if;
   end loop;
   return v_n;
+end $function$;
+
+-- One calendar write per appointment at a time. A gcal_event job the worker
+-- holds (processing) asks for its appointment's lease just before it writes to
+-- Google. Granted when no other gcal_event job for that appointment holds one
+-- (processing, leased in the last 10 minutes, the worker's lock window);
+-- refused otherwise, and the worker puts the job back a minute later. Asking
+-- again keeps it. The lease ends with the job (done, failed, or back in the
+-- queue). Calls for one appointment are serialized, so two workers never both
+-- get it.
+create or replace function public.fh_gcal_lease(p_outbox_id uuid)
+returns boolean
+language plpgsql
+set search_path = pg_catalog, public
+as $function$
+declare o record;
+begin
+  select b.id, b.org_id, b.kind, b.status, b.payload->>'appointment_id' as appointment_id into o
+    from public.fh_outbox b where b.id = p_outbox_id;
+  if o.id is null or o.kind <> 'gcal_event' or o.status <> 'processing' or o.appointment_id is null then
+    return false;
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('fh_gcal_lease:' || o.appointment_id, 0));
+  if exists (select 1 from public.fh_outbox b
+              where b.org_id = o.org_id and b.kind = 'gcal_event' and b.status = 'processing' and b.id <> o.id
+                and b.payload->>'appointment_id' = o.appointment_id
+                and public.fh_calendar_time(b.payload->>'lease_at') > now() - interval '10 minutes') then
+    return false;
+  end if;
+  update public.fh_outbox set payload = payload || jsonb_build_object('lease_at', now()), updated_at = now() where id = o.id;
+  return true;
 end $function$;
 
 -- The appointment trigger. The status, time and connection checks come first
@@ -614,8 +665,10 @@ begin
   return jsonb_build_object('dispatched', v_dispatched, 'advanced', v_advanced, 'released', v_released, 'queued', v_queued, 'campaigns', v_campaigns, 'calls', v_calls, 'calendar', v_calendar, 'at', now());
 end $function$;
 
-revoke all on function public.fh_gcal_queue(uuid, uuid, uuid, text) from public, anon, authenticated;
-grant execute on function public.fh_gcal_queue(uuid, uuid, uuid, text) to service_role;
+revoke all on function public.fh_gcal_queue(uuid, uuid, uuid, text, interval) from public, anon, authenticated;
+grant execute on function public.fh_gcal_queue(uuid, uuid, uuid, text, interval) to service_role;
+revoke all on function public.fh_gcal_lease(uuid) from public, anon, authenticated;
+grant execute on function public.fh_gcal_lease(uuid) to service_role;
 revoke all on function public.fh_gcal_resync(uuid) from public, anon, authenticated;
 grant execute on function public.fh_gcal_resync(uuid) to service_role;
 revoke all on function public.fh_calendar_sync_watch() from public, anon, authenticated;
