@@ -203,11 +203,11 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
     const res = await undo(input)
     const amountWords = moneyExact(input.amount)
     if (res.error) {
-      toastError("Couldn't take the payment back", plainError(res.error, `${amountWords} is still recorded. Try again from the job's Contract balance.`))
+      toastError("Couldn't take the payment back", plainError(res.error, `${amountWords} is still recorded.`))
       return
     }
     if (res.statusError) {
-      toastError('Payment taken back', `${amountWords} removed, but the invoice and job status did not update. Check this job.`)
+      toastError('Payment taken back', `${amountWords} removed, but a status did not update. Open the invoice to check it.`)
       return
     }
     const parts = [res.reopenedInvoice ? 'The invoice is owed again.' : '', res.reopenedJob ? 'The job is open again.' : ''].filter(Boolean)
