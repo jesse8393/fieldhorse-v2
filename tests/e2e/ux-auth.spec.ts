@@ -805,3 +805,55 @@ test.describe('first-impression-m3: samples say they are samples, and come out f
     await expect(page.getByRole('button', { name: 'Remove sample data', exact: true })).toHaveCount(0)
   })
 })
+
+test.describe('first-impression-11: the landing page says who it is for, shows the product, and every path leads to sign up', () => {
+  test('the first line names contractors, and the pictures are the app at a readable size', async ({ context, page }) => {
+    await stubAuth(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/')
+    const hero = page.locator('.fh-landing-hero')
+    const firstLine = (await hero.innerText()).trim().split('\n')[0]
+    expect(firstLine).toMatch(/contractors/i)
+    // The product, not a stock film.
+    await expect(page.locator('video')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /welcome film/i })).toHaveCount(0)
+    const shot = hero.getByRole('img', { name: /Fieldhorse Today on a phone/ })
+    await expect(shot).toBeVisible()
+    const product = page.locator('main img')
+    for (let i = 0; i < await product.count(); i++) {
+      const img = product.nth(i)
+      if (!(await img.isVisible())) continue
+      await img.scrollIntoViewIfNeeded()
+      await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+      const scale = await img.evaluate((el) => (el as HTMLImageElement).naturalWidth / el.getBoundingClientRect().width)
+      expect(scale, `${await img.getAttribute('src')} is shown at a readable size`).toBeLessThanOrEqual(2)
+    }
+  })
+
+  test('each guide card has its own picture, and the footer has Support', async ({ context, page }) => {
+    await stubAuth(context)
+    await page.goto('/')
+    await expect(page.locator('.fh-landing-guide-card').first()).toBeVisible()
+    const icons = await page.locator('.fh-landing-guide-card__top svg').evaluateAll((svgs) => svgs.map((svg) => svg.getAttribute('class')))
+    expect(icons.length).toBeGreaterThan(1)
+    expect(new Set(icons).size).toBe(icons.length)
+    await expect(page.locator('footer').getByRole('link', { name: 'Support', exact: true })).toHaveAttribute('href', '/support')
+  })
+
+  test('a signed out visitor on Quick guides is offered Create account, from every guide', async ({ context, page }) => {
+    await stubAuth(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/')
+    await page.getByRole('link', { name: /See how it works/ }).click()
+    await expect(page).toHaveURL(/\/learn/)
+    for (const id of ['job', 'day', 'update', 'quote', 'billing']) {
+      await page.goto(`/learn?guide=${id}`)
+      const signup = page.getByRole('link', { name: 'Create account', exact: true })
+      await expect(signup, id).toHaveAttribute('href', '/login?mode=signup')
+      await expect(page.locator('a[href="/login"]').filter({ hasNotText: /sign in/i })).toHaveCount(0)
+    }
+    await page.getByRole('link', { name: 'Create account', exact: true }).click()
+    await expect(page).toHaveURL(/\/login\?mode=signup$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Create account' })).toBeVisible()
+  })
+})
