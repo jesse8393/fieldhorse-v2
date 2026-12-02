@@ -163,11 +163,13 @@ function quoteResult(qt: any): SearchResult {
 }
 
 function invoiceResult(inv: any, companyName: string | null): SearchResult {
+  // The printed number leads the line under the title, so a search by
+  // number always shows it, even where a narrow row cuts the line short.
   return {
     id: `invoice:${inv.id}`,
     kind: 'invoice',
     title: inv.title || invoiceReference(inv, companyName),
-    sub: [inv.fh_clients?.name, inv.title ? invoiceReference(inv, companyName) : null].filter(Boolean).join(' · '),
+    sub: [inv.title ? invoiceReference(inv, companyName) : null, inv.fh_clients?.name].filter(Boolean).join(' · '),
     status: searchStatus(inv.status),
     amount: fmtMoney(inv.amount) ?? undefined,
     to: recordRoute('invoice', String(inv.id))

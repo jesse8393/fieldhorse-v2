@@ -123,7 +123,8 @@ describe('search by invoice number', () => {
     const result = await universalSearch('PCC-RD-01', 'user-1', 'org-1', 'owner', 'Parker Construction Company')
     const numberRead = db.reads.filter((r) => r.table === 'fh_invoices').find((r) => r.filters.some(([column]) => column === 'sequence_number'))
     expect(numberRead?.filters).toContainEqual(['sequence_number', [1] as unknown as string])
-    expect(result.invoices[0].sub).toContain('PCC-')
+    // The number leads the line under the title (nav-copy-13).
+    expect(result.invoices[0].sub).toMatch(/^PCC-/)
   })
 
   // nav-copy-13: part of the number, or the number with spaces, finds it.

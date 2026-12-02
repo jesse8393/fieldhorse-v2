@@ -232,6 +232,16 @@ async function searchFor(page: Page, text: string) {
   return field
 }
 
+// What is cut off in the result rows: a name that runs past its two
+// lines, or anything cut at its right edge. The line under a name may
+// stop at two lines; the name, the amount and the status chip never do.
+async function cutInRows(page: Page) {
+  return page.locator('.fhsr-row').evaluateAll((rows) => rows.flatMap((r) => [r, ...Array.from(r.querySelectorAll('*'))])
+    .filter((el): el is HTMLElement => el instanceof HTMLElement && el.clientWidth > 0 && (
+      el.scrollWidth > el.clientWidth + 1 || (el.classList.contains('fhsr-row__title') && el.scrollHeight > el.clientHeight + 1)))
+    .map((el) => `${el.className}: ${el.textContent}`))
+}
+
 test.describe('search before and while typing (nav-copy-13)', () => {
   test('a job opened earlier is under Recent before anything is typed', async ({ context, page }) => {
     await searchSetUp(context, page)
@@ -284,13 +294,34 @@ test.describe('search before and while typing (nav-copy-13)', () => {
     await expect(row).toBeVisible()
     await expect(row.getByText('Job', { exact: true })).toBeVisible()
     await expect(row.getByText('$18,450.75')).toBeVisible()
-    // Nothing inside a result row is cut off with an ellipsis.
-    const cut = await page.locator('.fhsr-row').evaluateAll((rows) => rows.flatMap((r) => [r, ...Array.from(r.querySelectorAll('*'))])
-      .filter((el): el is HTMLElement => el instanceof HTMLElement && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1)
-      .map((el) => `${el.className}: ${el.textContent}`))
-    expect(cut).toEqual([])
+    // The status and the amount are whole, and so is every name; only the
+    // line under a name may stop at two lines.
+    expect(await cutInRows(page)).toEqual([])
     // A customer row leads with the phone, the thing a contractor reaches for.
     await expect(page.getByRole('region', { name: 'Clients' }).getByRole('button', { name: /615 555 0144/ })).toBeVisible()
+  })
+
+  // At 320 px the amount and the chip took about 90 px beside the text, so
+  // a two line name was cut, and so was the invoice number just searched for.
+  test('at 320 px a row keeps its whole name, and a searched number shows', async ({ context, page }) => {
+    await searchSetUp(context, page)
+    await page.setViewportSize({ width: 320, height: 640 })
+    await open(page, '/jobs/c-kessler')
+    await expect(page.getByText('Brandon and Ashley Kessler').first()).toBeVisible({ timeout: 30_000 })
+    await open(page, '/search')
+    const recent = page.getByRole('region', { name: 'Recent' }).getByRole('button', { name: /Brandon and Ashley Kessler/ })
+    await expect(recent).toBeVisible()
+    await expect(recent.getByText('$18,450.75')).toBeVisible()
+    expect(await cutInRows(page)).toEqual([])
+
+    await searchFor(page, 'TTLE-02')
+    const invoice = page.getByRole('region', { name: 'Invoices' }).getByRole('button', { name: /Final balance/ })
+    await expect(invoice).toBeVisible()
+    expect(await cutInRows(page)).toEqual([])
+    // The number leads the line under the name, so it is never the part cut.
+    const sub = invoice.locator('.fhsr-row__sub')
+    await expect(sub).toHaveText(/^PCC-TTLE-02\b/)
+    expect(await sub.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
   })
 
   // The same search feeds the desktop palette, which joined the status and

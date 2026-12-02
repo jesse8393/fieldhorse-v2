@@ -139,6 +139,24 @@
   white-space: nowrap;
 }
 
+/* On the narrowest phones the amount and the chip move to their own line
+   under the text, so the name and the line under it get the full width. */
+@media (max-width: 359px) {
+  .fhsr-row {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .fhsr-row__end {
+    order: 1;
+    display: flex;
+    flex: 0 0 calc(100% - 48px);
+    align-items: center;
+    gap: 8px;
+    margin-left: 48px;
+  }
+}
+
 /* The status line: empty and out of the way before typing, a small count
    over the results, or the centered note (Searching, Nothing matched). */
 .fhsr-status {
