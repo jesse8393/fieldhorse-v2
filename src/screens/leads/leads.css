@@ -247,14 +247,32 @@
   color: var(--fh-ink-3);
 }
 
-/* ---- Mark lost and Delete lead sit last and quiet, until a first tap
-   arms one. An armed label is longer, so the pair may wrap. ---- */
+/* ---- Mark lost and Delete lead sit last and quiet, one above the other,
+   until a first tap arms one. Stacked, an armed label grows about its own
+   middle and never pushes a button onto another line, so the second tap
+   lands where the first did, at any width (flows-sales-17). ---- */
 .fhl-lost {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
   gap: 8px;
   padding-top: 8px;
+}
+
+/* A label that keeps the room of its armed form, so arming the button
+   (Cancel visit) does not move it or the buttons beside it. The label and
+   a hidden copy of the armed one share one grid cell. */
+.fhl-steady {
+  display: inline-grid;
+  justify-items: start;
+}
+
+.fhl-steady > span {
+  grid-area: 1 / 1;
+}
+
+.fhl-steady__room {
+  visibility: hidden;
 }
 
 /* ---- Edit details in place (S13) ---- */

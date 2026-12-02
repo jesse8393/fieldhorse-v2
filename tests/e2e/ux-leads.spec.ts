@@ -349,7 +349,7 @@ test.describe("the lead's gold button follows its state (flows-sales-12)", () =>
     await expect(page.getByRole('dialog')).toHaveCount(0)
     expect(writes).toEqual([])
     await page.waitForTimeout(600)
-    await block.getByRole('button', { name: 'Tap again to cancel the visit' }).click()
+    await block.getByRole('button', { name: 'Tap again to cancel' }).click()
     await expect.poll(() => writes.length).toBe(1)
     expect(writes[0]).toMatch(/^DELETE \?id=eq\.s-est/)
     await expect(block).toHaveCount(0)
@@ -437,7 +437,7 @@ test.describe("the lead's gold button follows its state (flows-sales-12)", () =>
         expect(await contrastOf(control)).toBeGreaterThanOrEqual(4.5)
       }
       await cancel.click()
-      const armed = block.getByRole('button', { name: 'Tap again to cancel the visit' })
+      const armed = block.getByRole('button', { name: 'Tap again to cancel' })
       await expect(armed).toBeVisible()
       expect(await contrastOf(armed)).toBeGreaterThanOrEqual(4.5)
       // The armed label is longer: it still fits the phone.
@@ -515,6 +515,55 @@ test.describe('a lead made in error can be removed (flows-sales-17)', () => {
     await expect(page.getByRole('button', { name: 'Reopen' })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByRole('button', { name: 'Delete lead' })).toBeVisible()
   })
+})
+
+test.describe('the second tap lands on the same control on a narrow phone (flows-sales-17, review 1)', () => {
+  // At 320 and 360 an armed label is longer than the row has room for: it
+  // wrapped to a new line, so the second tap, where the thumb already was,
+  // hit Mark lost or empty space instead of the armed control.
+  const SET: Rows = {
+    fh_clients: [client({ id: 'cl-pat', name: 'Wrong Person', phone: '6155550111' })],
+    fh_leads: [lead({ id: 'l-oops', title: 'Typed by mistake' })],
+    fh_quotes: [],
+    fh_schedule: [visit({ id: 's-est', lead_id: 'l-oops', start_at: daysAhead(2), end_at: daysAhead(2) })]
+  }
+  const CONTROLS = [
+    { rest: 'Cancel visit', table: 'fh_schedule', write: /^DELETE \?id=eq\.s-est/ },
+    { rest: 'Delete lead', table: 'fh_leads', write: /^DELETE \?id=eq\.l-oops/ },
+    { rest: 'Mark lost', table: 'fh_leads', write: /^PATCH \?id=eq\.l-oops.*"status":"lost"/ }
+  ] as const
+  for (const width of [320, 360]) {
+    for (const { rest, table, write } of CONTROLS) {
+      test(`${rest} at ${width} px: armed where it rested, and a second tap there confirms`, async ({ context, page }) => {
+        await page.setViewportSize({ width, height: 844 })
+        await signInKeepingWrites(context, SET)
+        const writes = watchWrites(page, table)
+        await open(page, '/leads/l-oops')
+        const button = page.getByRole('button', { name: rest, exact: true })
+        await button.scrollIntoViewIfNeeded({ timeout: 30_000 })
+        const before = (await button.boundingBox())!
+        const x = before.x + before.width / 2
+        const y = before.y + before.height / 2
+        await page.mouse.click(x, y)
+        const armed = page.getByRole('button', { name: /^Tap again/ })
+        await expect(armed).toBeVisible()
+        expect(writes).toEqual([])
+        // The armed control covers the whole of where it rested: same row,
+        // nothing slid out from under the thumb.
+        const after = (await armed.boundingBox())!
+        expect(Math.round(after.y)).toBe(Math.round(before.y))
+        expect(after.x).toBeLessThanOrEqual(before.x + 0.5)
+        expect(after.x + after.width).toBeGreaterThanOrEqual(before.x + before.width - 0.5)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+
+        await page.waitForTimeout(600)
+        await page.mouse.click(x, y)
+        await expect.poll(() => writes.length).toBe(1)
+        expect(writes[0]).toMatch(write)
+        if (rest === 'Delete lead') await expect(page.getByText('Its visit is still on the schedule.')).toBeVisible()
+      })
+    }
+  }
 })
 
 test.describe('Edit details keeps keyboard focus (a11y-4)', () => {

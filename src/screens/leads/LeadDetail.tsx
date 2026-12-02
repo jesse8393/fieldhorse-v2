@@ -108,6 +108,21 @@ async function fetchEarlierNotes(leadId: string, originContactId: string | null)
   return out.sort((x, y) => (y.created_at ?? '').localeCompare(x.created_at ?? ''))
 }
 
+/**
+ * A button label that holds the room of its armed form from the start, so
+ * the first tap changes the words but not the button's size or place, and
+ * the second tap lands on it (flows-sales-17). The words shown are the
+ * button's name; the copy that keeps the room is hidden from everyone.
+ */
+function SteadyLabel({ armed, rest, armedLabel }: { armed: boolean; rest: string; armedLabel: string }) {
+  return (
+    <span className="fhl-steady">
+      <span>{armed ? armedLabel : rest}</span>
+      <span className="fhl-steady__room" aria-hidden="true">{armedLabel}</span>
+    </span>
+  )
+}
+
 function noteDay(iso: string | null): string {
   if (!iso) return ''
   const d = new Date(iso)
@@ -705,7 +720,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
                   aria-live="polite"
                   onClick={() => { hapticTap(); cancelVisitTap.tap(() => { void cancelVisit(visit.visit.id) }) }}
                 >
-                  {cancelVisitTap.armed ? 'Tap again to cancel the visit' : 'Cancel visit'}
+                  <SteadyLabel armed={cancelVisitTap.armed} rest="Cancel visit" armedLabel="Tap again to cancel" />
                 </Button>
               )}
             </span>
