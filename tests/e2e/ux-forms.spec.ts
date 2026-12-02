@@ -4,6 +4,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
 import { isReadOnlyRpc } from './helpers/readRpc.ts'
+import { contrastOf } from './helpers/contrast.ts'
 
 async function open(page: Page, path: string, heading: string) {
   await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
@@ -706,5 +707,83 @@ test.describe('typing over a number that is already there', () => {
     await length.fill('1440')
     await page.locator('form.fhnew button[type=submit]').click()
     await expect.poll(() => sent).toContain('POST fh_schedule')
+  })
+})
+
+// forms-6: money fields showed bare digits, 33100 beside a helper and a
+// button that read $33,100.00, and a six figure price was hard to check by
+// eye. A dollar sign sits inside every money field now, and the figure is
+// grouped once the field is left; while typing it is digits and one point.
+test.describe('money fields', () => {
+  /** The dollar sign drawn inside the field, and where it sits against the input. */
+  function dollar(page: Page, field: ReturnType<Page['locator']>) {
+    return page.locator('.fhc-field', { has: field }).locator('.fhc-field__prefix')
+  }
+
+  async function dollarInside(page: Page, field: ReturnType<Page['locator']>) {
+    const sign = await dollar(page, field).boundingBox()
+    const box = (await field.boundingBox())!
+    expect(sign, 'a dollar sign is drawn').not.toBeNull()
+    expect(sign!.x).toBeGreaterThanOrEqual(box.x)
+    expect(sign!.x + sign!.width).toBeLessThan(box.x + 40)
+    expect(sign!.y).toBeGreaterThanOrEqual(box.y)
+    expect(sign!.y + sign!.height).toBeLessThanOrEqual(box.y + box.height)
+  }
+
+  test('a price on New job shows a dollar sign and groups its thousands once typed', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    const posted: Record<string, unknown>[] = []
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/rest/v1/fh_contacts') posted.push(request.postDataJSON())
+    })
+    await open(page, '/jobs/new', 'New job')
+    const client = page.getByRole('combobox', { name: /^Client/ })
+    await client.fill('Je')
+    await page.getByRole('option', { name: /Jeff Roy/ }).click()
+    await page.getByLabel('Title', { exact: true }).fill('Shed slab')
+    const price = page.getByLabel('Price', { exact: true })
+    await price.fill('125000')
+    await expect(price).toHaveValue('125000')
+    await price.blur()
+    await expect(price).toHaveValue('125,000.00')
+    await dollarInside(page, price)
+    await expect(dollar(page, price)).toHaveText('$')
+    // Back in the field it is the plain figure, ready to be typed over.
+    await price.focus()
+    await expect(price).toHaveValue('125000')
+    expect(await price.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd])).toEqual([0, 6])
+    await price.blur()
+    await page.locator('form.fhnew button[type=submit]').click()
+    await expect.poll(() => posted.length).toBeGreaterThan(0)
+    const row = (Array.isArray(posted[0]) ? posted[0][0] : posted[0]) as { amount?: number }
+    expect(row.amount).toBe(125000)
+  })
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`the payment amount reads as money, ${mode}`, async ({ context, page }) => {
+      await signIn(context, { mode })
+      await page.setViewportSize({ width: 390, height: 844 })
+      await open(page, '/jobs/c-job1/payment', 'Log payment')
+      const amount = page.getByLabel('Amount', { exact: true })
+      await expect(amount).toHaveValue('33,100.00')
+      await dollarInside(page, amount)
+      expect(await contrastOf(dollar(page, amount)), 'the dollar sign is readable').toBeGreaterThanOrEqual(4.5)
+    })
+  }
+
+  test('the invoice payment and New invoice amounts read as money', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/invoices/inv1/payment', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const owed = page.locator('#fhinv-pay-amount')
+    await expect(owed).toHaveValue('6,400.00', { timeout: 30_000 })
+    await dollarInside(page, owed)
+    await open(page, '/invoices/new', 'New invoice')
+    const amount = page.getByLabel('Amount', { exact: true })
+    await amount.fill('1240.5')
+    await amount.blur()
+    await expect(amount).toHaveValue('1,240.50')
+    await dollarInside(page, amount)
   })
 })

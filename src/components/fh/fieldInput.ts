@@ -17,3 +17,15 @@ export function selectAll(el: HTMLInputElement) {
     el.select()
   }
 }
+
+/**
+ * An amount as a money field shows it when it is not being typed in:
+ * 125000 reads 125,000.00 and 1240.5 reads 1,240.50. The figure itself is
+ * never rounded, and anything that is not a plain figure shows as typed.
+ */
+export function groupMoney(raw: string): string {
+  const parts = /^(-?)(\d*)(?:\.(\d*))?$/.exec(raw.trim())
+  if (!parts || (!parts[2] && !parts[3])) return raw
+  const whole = (parts[2].replace(/^0+(?=\d)/, '') || '0').replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  return `${parts[1]}${whole}.${(parts[3] ?? '').padEnd(2, '0')}`
+}

@@ -160,7 +160,7 @@ test('an invoice from a job prefills only unbilled contract value', async ({ con
   await open(page, '/invoices/new?job=c-job2')
   await expect(page.getByRole('heading', { level: 1, name: 'New invoice' })).toBeVisible({ timeout: 30_000 })
   // Harold's $12,800 contract less the $6,400 already invoiced.
-  await expect(page.getByLabel('Amount')).toHaveValue('6400', { timeout: 30_000 })
+  await expect(page.getByLabel('Amount')).toHaveValue('6,400.00', { timeout: 30_000 })
   await expect(page.getByLabel('Description')).toHaveValue('Driveway replacement')
   await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy')
   await page.getByRole('button', { name: 'Save invoice' }).click()

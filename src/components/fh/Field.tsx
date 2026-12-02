@@ -1,9 +1,9 @@
-import { forwardRef, useId, useRef } from 'react'
+import { forwardRef, useId, useRef, useState } from 'react'
 import type { FocusEvent, InputHTMLAttributes, MouseEvent, ReactNode, Ref, TextareaHTMLAttributes } from 'react'
 import { CircleAlert } from 'lucide-react'
 import Icon from './Icon.tsx'
 import { cx } from './cx.ts'
-import { holdsNumber, selectAll } from './fieldInput.ts'
+import { groupMoney, holdsNumber, selectAll } from './fieldInput.ts'
 
 // Text field (spec section 7): label above, a 16 px input outlined in
 // --fh-edge-strong (3.6 to 1 on paper) with radius 12, helper below.
@@ -17,6 +17,11 @@ import { holdsNumber, selectAll } from './fieldInput.ts'
 // numeric) selects what it holds when it takes focus, so a deposit typed
 // over a prefilled balance replaces it instead of being added to the end
 // (forms-m1).
+//
+// A money field (money) has a dollar sign inside its left edge and reads
+// 125,000.00 when it is not being typed in. While it has focus it shows
+// the plain figure, all selected, so the cursor never fights the commas
+// and the value the screen holds is always the plain figure (forms-6).
 
 export type FieldOwnProps = {
   label: ReactNode
@@ -26,6 +31,8 @@ export type FieldOwnProps = {
   error?: ReactNode
   id?: string
   className?: string
+  /** A dollar amount: a $ inside the field, and the figure grouped when the field is left. */
+  money?: boolean
 }
 
 export type FieldInputProps = FieldOwnProps & { multiline?: false } &
@@ -36,7 +43,7 @@ export type FieldTextareaProps = FieldOwnProps & { multiline: true } &
 export type FieldProps = FieldInputProps | FieldTextareaProps
 
 const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(function Field(props, ref) {
-  const { label, helper, error, id, className, multiline, ...control } = props
+  const { label, helper, error, id, className, multiline, money: moneyProp, ...control } = props
   const autoId = useId()
   const controlId = id ?? `fhc-field-${autoId}`
   const messageId = `${controlId}-message`
@@ -48,8 +55,13 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
   // button comes up and drops the caret where it was pressed. That one
   // button release is skipped; a later click places the caret as usual.
   const pressed = useRef(false)
-  const input = control as InputHTMLAttributes<HTMLInputElement>
-  const selects = !multiline && holdsNumber(input.type, input.inputMode)
+  const money = !multiline && !!moneyProp
+  const [typing, setTyping] = useState(false)
+  const typed = control as InputHTMLAttributes<HTMLInputElement>
+  const input = money ? { inputMode: 'decimal' as const, ...typed } : typed
+  const plain = input.value == null ? '' : String(input.value)
+  const shown = money && !typing && (typeof input.value === 'string' || typeof input.value === 'number') ? groupMoney(plain) : input.value
+  const selects = !multiline && (money || holdsNumber(input.type, input.inputMode))
   const numberEvents = selects ? {
     onMouseDown(e: MouseEvent<HTMLInputElement>) {
       pressed.current = document.activeElement !== e.currentTarget
@@ -62,6 +74,12 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
     },
     onFocus(e: FocusEvent<HTMLInputElement>) {
       const el = e.currentTarget
+      if (money) {
+        setTyping(true)
+        // The plain figure goes in before it is selected, so the render
+        // that follows finds it there and leaves the selection alone.
+        if (input.value != null && el.value !== plain) el.value = plain
+      }
       if (el.value !== '' && !el.readOnly) {
         selectAll(el)
         // A phone places the caret after the focus lands; select again
@@ -70,6 +88,10 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
         requestAnimationFrame(() => { if (document.activeElement === el && el.value === held) selectAll(el) })
       }
       input.onFocus?.(e)
+    },
+    onBlur(e: FocusEvent<HTMLInputElement>) {
+      if (money) setTyping(false)
+      input.onBlur?.(e)
     }
   } : null
 
@@ -94,13 +116,28 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
           className={cx(shared.className, 'fhc-field__control--multiline')}
         />
       ) : (
-        <input
-          ref={ref as Ref<HTMLInputElement>}
-          type="text"
-          {...input}
-          {...numberEvents}
-          {...shared}
-        />
+        money ? (
+          <div className="fhc-field__box">
+            <span className="fhc-field__prefix" aria-hidden="true">$</span>
+            <input
+              ref={ref as Ref<HTMLInputElement>}
+              type="text"
+              {...input}
+              value={shown}
+              {...numberEvents}
+              {...shared}
+              className={cx(shared.className, 'fhc-field__control--money')}
+            />
+          </div>
+        ) : (
+          <input
+            ref={ref as Ref<HTMLInputElement>}
+            type="text"
+            {...input}
+            {...numberEvents}
+            {...shared}
+          />
+        )
       )}
       {/* Polite, so an error that appears after a save attempt is read out
           without cutting off what the screen reader is saying. */}

@@ -139,6 +139,7 @@ export default function InvoicePayment() {
         <Field
           id="fhinv-pay-amount"
           label="Amount"
+          money
           inputMode="decimal"
           autoComplete="off"
           value={shownAmount}

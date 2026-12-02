@@ -118,7 +118,7 @@ export default function JobNew() {
       <Field label="Title" placeholder="Driveway replacement" value={form.title} error={errors.title} onChange={(e) => { set('title', e.target.value); setErrors(current => ({ ...current, title: undefined })) }} />
       <Field label="Address" autoComplete="off" helper="From the client. Change it for another site." value={form.address} onChange={(e) => set('address', e.target.value)} />
       <Choices label="Job type" options={JOB_TYPES} value={form.jobType} onChange={(v) => set('jobType', v)} />
-      <Field label="Price" inputMode="decimal" placeholder="0.00" value={form.price} onChange={(e) => set('price', moneyInput(e.target.value))} />
+      <Field label="Price" money inputMode="decimal" placeholder="0.00" value={form.price} onChange={(e) => set('price', moneyInput(e.target.value))} />
       <Field label="Scope" multiline placeholder="What the price covers" value={form.scope} onChange={(e) => set('scope', e.target.value)} />
     </CreateShell>
   )

@@ -432,6 +432,30 @@
   resize: vertical;
 }
 
+/* A money field: a dollar sign inside the left edge, and digits that line
+   up. The sign is drawn over the input and lets taps through to it. */
+.fhc-field__box {
+  position: relative;
+  min-width: 0;
+}
+
+.fhc-field__prefix {
+  position: absolute;
+  top: 50%;
+  left: 16px;
+  transform: translateY(-50%);
+  font-family: var(--fh-font-body);
+  font-size: 16px;
+  line-height: 22px;
+  color: var(--fh-ink-2);
+  pointer-events: none;
+}
+
+.fhc-field__control--money {
+  padding-left: 28px;
+  font-variant-numeric: tabular-nums;
+}
+
 .fhc-field__control:focus-visible {
   border-color: var(--fh-ink);
 }

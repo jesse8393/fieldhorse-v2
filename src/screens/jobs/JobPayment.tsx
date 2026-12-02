@@ -95,6 +95,7 @@ function PaymentForm({ data, goBack, home }: { data: ReturnType<typeof useJobScr
       </p>
       <Field
         label="Amount"
+        money
         disabled={saving}
         inputMode="decimal"
         placeholder="0.00"

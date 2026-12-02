@@ -136,6 +136,7 @@ export default function InvoiceEdit() {
         <Field label="Title" value={shown.title} disabled={saving} placeholder="Deposit, Progress draw 2, Final balance" onChange={(e) => set({ title: e.target.value })} />
         <Field
           label="Amount"
+          money
           inputMode="decimal"
           autoComplete="off"
           value={shown.amount}
