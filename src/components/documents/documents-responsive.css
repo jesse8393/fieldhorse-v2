@@ -13,6 +13,16 @@
   overflow-wrap: anywhere;
 }
 .fh-doc-letterhead > *, .fh-doc-columns > * { min-width: 0; }
+/* A phone number, an email or a pay link inside the letter's words. The
+   padding makes a 44 px tall target without moving the line it sits on. */
+.fh-doc-link {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  padding-block: 14px;
+  overflow-wrap: anywhere;
+}
 .fh-doc-mark { flex: 0 0 auto; }
 .fhp-lines .fhc-row__sub { white-space: pre-wrap; overflow: visible; text-overflow: clip; }
 

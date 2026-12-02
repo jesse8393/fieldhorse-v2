@@ -316,6 +316,89 @@
   }
 }
 
+/* ---- How to pay an invoice or a statement (PayCard) ---- */
+
+/* An invoice is as wide as its letter. */
+.pd-invoice {
+  --pd-width: 816px;
+}
+
+.pd-pay {
+  box-sizing: border-box;
+  max-width: var(--pd-width, 760px);
+  margin: 0 auto 16px;
+  padding: 20px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  border: 1px solid rgba(20, 20, 20, 0.16);
+  box-shadow: 0 24px 48px -32px rgba(20, 20, 20, 0.25);
+  font-family: var(--font-body);
+  color: #141414;
+  display: grid;
+  gap: 12px;
+}
+
+.pd-pay p {
+  margin: 0;
+}
+
+.pd-pay__title {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+}
+
+.pd-pay__text {
+  font-size: 15px;
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pd-pay__actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+/* A plain way to reach the contractor, as a full size button: Call, Text
+   or Email. */
+.pd-action {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 10px;
+  border: 1px solid #5C5C5C;
+  background: #FFFFFF;
+  color: #141414;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.pd-action:focus-visible {
+  outline: 2px solid #141414;
+  outline-offset: 2px;
+}
+
+/* A laptop or an iPad: buttons, not bars across the card. */
+@media (min-width: 720px) {
+  .pd-pay > .pd-button {
+    justify-self: start;
+    min-width: 320px;
+  }
+
+  .pd-pay__actions {
+    grid-template-columns: repeat(auto-fit, minmax(200px, 260px));
+  }
+}
+
 /* A printed copy is the letter alone. */
 @media print {
   .pd-jump,

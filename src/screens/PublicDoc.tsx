@@ -35,10 +35,10 @@ import ApproveProposalBar, { type ApproveCheck } from '../components/public/Appr
 import QuoteSummary, { type SummaryStanding } from '../components/public/QuoteSummary.tsx'
 import ApprovedNext from '../components/public/ApprovedNext.tsx'
 import DocumentLoading from '../components/public/DocumentLoading.tsx'
+import PayCard from '../components/public/PayCard.tsx'
 import { useApprovalJump } from '../components/public/useApprovalJump.ts'
 import type { ProposalPortal } from '../components/documents/proposalThemes.tsx'
 import '../components/documents/fieldhorse-proposal.css'
-import { safePayUrl } from '../lib/payLink.ts'
 import { buildPortalView, portalStatus, quoteFingerprint, type PublicDocPayload } from '../lib/portalView.ts'
 import { gatherStatement } from '../lib/statement.ts'
 import { publicInvoiceView } from '../components/public/invoiceView.ts'
@@ -779,9 +779,11 @@ function InvoiceView({ data }: any) {
       }]
     : undefined
   return (
-    <>
-    {/* The Pay button quotes the same number as the page's "Amount due". */}
-    {view.amountDue > 0 && <PayNowBar company={company} amount={view.amountDue} heading="Pay this invoice" />}
+    <div className="pd-invoice">
+    {/* What the page asks for and how to pay it; the button quotes the
+        same number as the page's "Amount due". A paid invoice asks for
+        nothing. */}
+    {view.amountDue > 0 && <PayCard company={company} amount={view.amountDue} heading="Pay this invoice" />}
     <InvoiceTemplate
       company={company}
       contact={contact}
@@ -808,7 +810,7 @@ function InvoiceView({ data }: any) {
       changeOrders={changeOrders}
       photos={photos || []}
     />
-    </>
+    </div>
   )
 }
 
@@ -830,7 +832,7 @@ function StatementView({ data }: any) {
 
   return (
     <>
-      {rolled.totalDue > 0 && <PayNowBar company={company} amount={rolled.totalDue} />}
+      {rolled.totalDue > 0 && <PayCard company={company} amount={rolled.totalDue} heading="Pay your balance" />}
       <div style={{
         maxWidth: 760, margin: '0 auto',
         padding: '32px 24px 24px',
@@ -916,54 +918,5 @@ function StatementView({ data }: any) {
         )}
       </div>
     </>
-  )
-}
-
-/* Customer facing "Pay now" bar, the contractor's bring-your-own pay
-   link (Venmo / Zelle / Square / Stripe Payment Link) plus any
-   instructions. Renders nothing when the contractor hasn't set a link.
-   Cream-paper aesthetic to match the document, not the app chrome. */
-function PayNowBar({ company, amount, heading = 'Pay your balance' }: any) {
-  const brand = resolveBrandGold(company)
-  const link = (company?.payment_link || '').trim()
-  const instructions = (company?.payment_instructions || '').trim()
-  if (!link && !instructions) return null
-  // Allow-list the scheme so a pasted `javascript:`/`data:` link can
-  // never become an href on this customer facing page.
-  const url = safePayUrl(link)
-  const amountLabel = amount > 0 ? money(amount, { cents: true }) : ''
-  return (
-    <div style={{
-      maxWidth: 760, margin: '0 auto 16px',
-      padding: '24px 24px', borderRadius: 10,
-      background: '#F2EDE4', border: '1px solid rgba(201, 150, 58, 0.45)',
-      boxShadow: '0 24px 64px -32px rgba(20, 20, 20, 0.25)',
-      fontFamily: 'var(--font-body)', color: '#141414',
-      textAlign: 'center'
-    }}>
-      <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0, color: brand, marginBottom: 10 }}>
-        {heading}
-      </div>
-      {url && (
-        <a
-          href={url}
-          target="_blank"
-          rel="noopener noreferrer"
-          style={{
-            display: 'inline-block', padding: '12px 24px', borderRadius: 10,
-            background: 'linear-gradient(135deg, #C9963A 0%, #C9963A 100%)',
-            color: '#141414', fontSize: 14, fontWeight: 700, textDecoration: 'none',
-            letterSpacing: 0, boxShadow: '0 6px 16px rgba(201, 150, 58, 0.3)'
-          }}
-        >
-          Pay{amountLabel ? ` ${amountLabel}` : ''} now
-        </a>
-      )}
-      {instructions && (
-        <p style={{ margin: `${url ? 14 : 0}px 0 0`, fontSize: 14, lineHeight: 1.5, color: '#5C5C5C', whiteSpace: 'pre-wrap' }}>
-          {instructions}
-        </p>
-      )}
-    </div>
   )
 }

@@ -808,3 +808,153 @@ test('a wrong or removed link says to ask the sender for a new one (nav-copy-m5)
   await expect.poll(() => page.title()).toBe('Link not available')
   expect(await page.title()).not.toMatch(/fieldhorse/i)
 })
+
+/* ---- Part 2: the invoice, the statement, the change order and a copy to keep ---- */
+
+const COMPANY = {
+  name: 'Oak and Stone Builders', phone: '615 555 0100', email: 'office@oakandstone.example', logo_url: null,
+  estimate_template: 'classic', payment_link: '', payment_instructions: ''
+}
+
+const DEPOSIT_INVOICE = {
+  id: 'inv-1', contact_id: 'job-1', sequence_number: 1, title: 'Deposit', amount: 10229, status: 'sent',
+  issued_at: '2026-11-20T12:00:00.000Z', due_at: '2099-12-10', description: null
+}
+
+// An invoice link for the $10,229.00 deposit on a $20,458.00 deck, from a
+// company with no payment link and no payment details (a new company's
+// default), unless `company` says otherwise.
+function invoicePayload({ company = {}, invoices = [DEPOSIT_INVOICE], payments = [] }: {
+  company?: Record<string, unknown>
+  invoices?: Array<Record<string, unknown>>
+  payments?: Array<Record<string, unknown>>
+} = {}): Payload {
+  return {
+    ok: true,
+    kind: 'invoice',
+    change_order_id: null,
+    contact: {
+      id: 'job-1', name: 'Dana Whitfield', address: '1150 Cherry Blossom Ln, La Vergne, TN', phone: '615 555 0142',
+      email: 'dana@example.com', job_title: 'Deck rebuild', stage: 'job', amount: 20458, created_at: '2026-11-16T12:00:00.000Z'
+    },
+    company: { ...COMPANY, ...company },
+    items: [],
+    payments,
+    changeOrders: [],
+    insurance: null,
+    invoices,
+    photos: []
+  }
+}
+
+// A statement for two jobs: the deck deposit, due December 10, and the
+// fence repair, three weeks past due since November 10.
+function statementPayload({ company = {} }: { company?: Record<string, unknown> } = {}): Payload {
+  return {
+    ok: true,
+    kind: 'statement',
+    client: { id: 'cl-1', name: 'Dana Whitfield', company_name: null, email: 'dana@example.com', address: '1150 Cherry Blossom Ln' },
+    company: { ...COMPANY, ...company },
+    jobs: [
+      { id: 'job-1', name: 'Dana Whitfield', job_title: 'Deck rebuild', stage: 'job', amount: 20458, created_at: '2026-11-01T00:00:00.000Z' },
+      { id: 'job-2', name: 'Dana Whitfield', job_title: 'Fence repair', stage: 'job', amount: 1850.5, created_at: '2026-10-20T00:00:00.000Z' }
+    ],
+    invoices: [
+      { ...DEPOSIT_INVOICE, client_id: 'cl-1', due_at: '2026-12-10', amount_due: 10229 },
+      { id: 'inv-2', contact_id: 'job-2', client_id: 'cl-1', sequence_number: 1, title: 'Fence repair', amount: 1850.5, status: 'overdue', issued_at: '2026-10-27T12:00:00.000Z', due_at: '2026-11-10', amount_due: 1850.5 }
+    ],
+    payments: [],
+    changeOrders: []
+  }
+}
+
+// A sent change order of $4,950.00 on the $20,458.00 deck.
+function changeOrderPayload({ co = {}, company = {} }: { co?: Record<string, unknown>; company?: Record<string, unknown> } = {}): Payload {
+  return {
+    ok: true,
+    kind: 'change_order',
+    change_order_id: 'co-1',
+    contact: { id: 'job-1', name: 'Dana Whitfield', address: '1150 Cherry Blossom Ln, La Vergne, TN', job_title: 'Deck rebuild', stage: 'job', amount: 20458 },
+    company: { ...COMPANY, ...company },
+    items: [],
+    payments: [],
+    changeOrders: [{ id: 'co-1', sequence_number: 1, title: 'Pergola over dining area', description: 'Cedar pergola, 10 by 12 ft, over the dining end of the deck.', amount: 4950, status: 'sent', updated_at: '2026-11-30T15:00:00.000Z', ...co }],
+    insurance: null,
+    invoices: [],
+    photos: []
+  }
+}
+
+async function openDoc(page: Page, text: string) {
+  await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByText(text).first()).toBeVisible()
+}
+
+/* ---- first-impression-5: an invoice always says how to pay ---- */
+
+test('an invoice from a company with no payment link says to call or text them to pay, on the first screen and under How to pay (first-impression-5)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  const spies = await mockPortal(context, invoicePayload())
+  await openDoc(page, 'Billed to')
+
+  // On the first screen: who to call or text to pay, with a way to do it.
+  const pay = page.getByRole('region', { name: 'Pay this invoice' })
+  await expect(pay.getByText('To pay, call or text Oak and Stone Builders at (615) 555-0100.')).toBeVisible()
+  const call = pay.getByRole('link', { name: 'Call (615) 555-0100' })
+  await expect(call).toHaveAttribute('href', 'tel:6155550100')
+  await expect(pay.getByRole('link', { name: 'Text (615) 555-0100' })).toHaveAttribute('href', 'sms:6155550100')
+  const box = (await call.boundingBox())!
+  expect(box.y + box.height, 'the way to pay is on the first screen').toBeLessThanOrEqual(PHONE.height)
+  expect(box.height).toBeGreaterThanOrEqual(44)
+
+  // In the letter, How to pay says the same, never "remit payment" with no way to do it.
+  const how = page.getByRole('region', { name: 'How to pay' })
+  await expect(how.getByText(/To pay, call or text Oak and Stone Builders at/)).toBeVisible()
+  await expect(how.getByRole('link', { name: '(615) 555-0100' })).toHaveAttribute('href', 'tel:6155550100')
+  await expect(page.getByText(/remit payment/)).toHaveCount(0)
+  expect(spies.stray).toEqual([])
+})
+
+test('an invoice gives the contractor\'s own payment details, and an email address when there is no phone (first-impression-5)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  const spies = await mockPortal(context, invoicePayload({ company: { payment_instructions: 'Zelle to pay@oakandstone.example, or a check to 22 Mill St.' } }))
+  await openDoc(page, 'Billed to')
+  const pay = page.getByRole('region', { name: 'Pay this invoice' })
+  await expect(pay.getByText('Zelle to pay@oakandstone.example, or a check to 22 Mill St.')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'How to pay' }).getByText('Zelle to pay@oakandstone.example, or a check to 22 Mill St.')).toBeVisible()
+  // Still a number to ask about it.
+  await expect(pay.getByRole('link', { name: 'Call (615) 555-0100' })).toBeVisible()
+
+  spies.setPayload(invoicePayload({ company: { phone: '' } }))
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await expect(page.getByText('Billed to')).toBeVisible()
+  const byEmail = page.getByRole('region', { name: 'Pay this invoice' })
+  await expect(byEmail.getByText('To pay, email Oak and Stone Builders at office@oakandstone.example.')).toBeVisible()
+  await expect(byEmail.getByRole('link', { name: 'Email office@oakandstone.example' })).toHaveAttribute('href', 'mailto:office@oakandstone.example')
+})
+
+test('a paid invoice says when it was paid and never asks for payment (first-impression-5)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  await mockPortal(context, invoicePayload({
+    invoices: [{ ...DEPOSIT_INVOICE, status: 'paid' }],
+    payments: [
+      { id: 'pay-1', contact_id: 'job-1', invoice_id: 'inv-1', amount: 5000, paid_on: '2026-11-18', method: 'check', kind: 'deposit' },
+      { id: 'pay-2', contact_id: 'job-1', invoice_id: 'inv-1', amount: 5229, paid_on: '2026-11-22', method: 'zelle', kind: 'deposit' }
+    ]
+  }))
+  await openDoc(page, 'Billed to')
+  await expect(page.getByText('Paid in full on November 22, 2026. Thank you.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'How to pay' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Pay this invoice' })).toHaveCount(0)
+  await expect(page.getByText(/remit payment|To pay, /)).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /^(Pay|Call|Text) / })).toHaveCount(0)
+})
+
+test('a statement from a company with no payment link says to call or text them to pay (first-impression-5)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  await mockPortal(context, statementPayload())
+  await openDoc(page, 'Statement for')
+  const pay = page.getByRole('region', { name: 'Pay your balance' })
+  await expect(pay.getByText('To pay, call or text Oak and Stone Builders at (615) 555-0100.')).toBeVisible()
+  await expect(pay.getByRole('link', { name: 'Call (615) 555-0100' })).toHaveAttribute('href', 'tel:6155550100')
+})

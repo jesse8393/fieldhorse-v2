@@ -13,10 +13,11 @@
 //   4. Billing schedule    (fh_invoices draws w/ PAID/DUE, current row marked)
 //   5. Contract position   (contract → change orders → paid → balance)
 //   6. Payment history     (every payment: date, method, reference)
-//   7. How to pay          (instructions + terms)
+//   7. How to pay          (the link, the details or who to call; paid: when)
 //   8. Insurance / photos  (when present)
 //   9. Disclaimer footer
 
+import { useId } from 'react'
 import DocumentShell from './DocumentShell.tsx'
 import LineItemsTable from './LineItemsTable.tsx'
 import PaymentHistoryBlock from './PaymentHistoryBlock.tsx'
@@ -26,8 +27,8 @@ import { DOC_COLORS, DOC_FONTS, resolveBrandGold } from './tokens.ts'
 import { money, longDate, shortDate } from './format.ts'
 import { parseDateOnly } from '../../lib/dates.ts'
 import { invoiceNumber, invoiceNumberFromSequence } from './numbers.ts'
+import { howToPay, paidOn } from './howToPay.ts'
 
-const DEFAULT_PAYMENT_COPY = 'Please remit payment by the due date above. Payments are applied to the project balance.'
 const DEFAULT_DISCLAIMER = 'Pricing covers labor, material, standard equipment, placement, finishing, and cleanup for the scope as billed. Hidden conditions, field changes, or scope deviations may require a separate change order.'
 
 export default function InvoiceTemplate({
@@ -100,7 +101,9 @@ export default function InvoiceTemplate({
   // billing schedule the customer will never receive.
   const scheduleRows = (invoices || []).filter((inv: any) => inv && inv.status !== 'void' && inv.status !== 'draft')
 
-  const paymentInstructions = (company?.payment_instructions || '').trim()
+  // The day a paid invoice was paid, from its latest payment.
+  const paidAt = isPaid ? paidOn(payments, currentInvoice?.id) : null
+  const paidDate = paidAt ? longDate(paidAt, company?.timezone) : ''
 
   return (
     <DocumentShell
@@ -186,7 +189,8 @@ export default function InvoiceTemplate({
         </section>
       )}
 
-      {/* How to pay */}
+      {/* How to pay, or when it was paid. A paid invoice never asks for
+          payment; an open one always says how (howToPay). */}
       <section
         style={{
           display: 'grid',
@@ -196,9 +200,15 @@ export default function InvoiceTemplate({
           paddingTop: 24
         }}
       >
-        <Detail label="How to pay">
-          {paymentInstructions || DEFAULT_PAYMENT_COPY}
-        </Detail>
+        {isPaid ? (
+          <Detail label="Paid">
+            {paidDate ? `Paid in full on ${paidDate}. Thank you.` : 'Paid in full. Thank you.'}
+          </Detail>
+        ) : (
+          <Detail label="How to pay" region>
+            <HowToPayText company={company} />
+          </Detail>
+        )}
         {notes && <Detail label="Notes">{notes}</Detail>}
       </section>
 
@@ -469,10 +479,11 @@ function SectionLabel({ children }: any) {
   )
 }
 
-function Detail({ label, children }: any) {
+function Detail({ label, children, region = false }: any) {
+  const id = useId()
   return (
-    <div>
-      <div style={{ fontFamily: DOC_FONTS.body, fontSize: 12, fontWeight: 700, letterSpacing: 0, textTransform: 'uppercase', color: DOC_COLORS.inkFaint, marginBottom: 5 }}>
+    <div role={region ? 'region' : undefined} aria-labelledby={region ? id : undefined}>
+      <div id={id} style={{ fontFamily: DOC_FONTS.body, fontSize: 12, fontWeight: 700, letterSpacing: 0, textTransform: 'uppercase', color: DOC_COLORS.inkFaint, marginBottom: 5 }}>
         {label}
       </div>
       <div style={{ fontFamily: DOC_FONTS.body, fontSize: 12, color: DOC_COLORS.inkMid, lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
@@ -480,6 +491,18 @@ function Detail({ label, children }: any) {
       </div>
     </div>
   )
+}
+
+// How to pay, in the letter: the contractor's own payment details, else
+// their payment link, else who to call or text (or email) to arrange it,
+// with the number as a link. Never "remit payment" with no way to do it.
+function HowToPayText({ company }: any) {
+  const how = howToPay(company)
+  if (how.instructions) return <>{how.instructions}</>
+  if (how.payUrl) return <>Pay online at <a className="fh-doc-link" href={how.payUrl} target="_blank" rel="noopener noreferrer">{how.payUrl}</a>.</>
+  if (how.tel) return <>To pay, call or text {how.who} at <a className="fh-doc-link" href={`tel:${how.tel}`}>{how.phone}</a>.</>
+  if (how.email) return <>To pay, email {how.who} at <a className="fh-doc-link" href={`mailto:${how.email}`}>{how.email}</a>.</>
+  return <>{how.ask}</>
 }
 
 function statusToChip(status: any, isOverdue: boolean) {
