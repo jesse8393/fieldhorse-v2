@@ -611,6 +611,9 @@
      (Settings' Save bar, a sub's Save, the toasts) drops to the bottom
      edge instead of hanging where the dock would be. */
   body:has(.fh-app--glass) { --fh-mobile-dock-height: 0px; }
+  /* A focused text box brings only its caret into view, which left most
+     of Notes below the edge: the page holds back a little at the bottom. */
+  html:has(.fh-app--glass) { scroll-padding-bottom: 64px; }
   body:has(.fh-app--glass) .fh-app-header.fh-glass-header.fhs-header { position: relative; }
   .fh-app .fh-app__main { padding-bottom: 0; }
   .fhs-dock {
