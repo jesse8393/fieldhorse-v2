@@ -55,7 +55,7 @@ describe('Google Calendar card', () => {
 
   it('points to a browser inside the phone app, where Google sign in cannot finish', () => {
     const out = text({ state: 'not_connected', email: null, native: true })
-    expect(out).toContain('Safari or Chrome')
+    expect(out).toContain('Safari or on a computer')
     expect(out).not.toContain('Connect Google Calendar')
   })
 

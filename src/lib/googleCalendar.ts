@@ -12,6 +12,7 @@
 // read here as "needs reconnect".
 
 import { supabase } from './supabase.ts'
+import { isNativeShell } from './nativeShell.ts'
 
 export type CalendarState = 'loading' | 'not_connected' | 'connected' | 'needs_reconnect'
 
@@ -55,11 +56,34 @@ async function post<T>(path: string, orgId: string): Promise<T> {
   })
   const parsed = await res.json().catch(() => ({}))
   if (!res.ok) {
-    const err = new Error(parsed?.message || 'Google Calendar did not answer. Try again in a minute.')
-    ;(err as Error & { status?: number }).status = res.status
+    // Same shape as orgApi: the code on the message and .error, the
+    // function's sentence on .detail, so plainError can say it in words
+    // (calendar_not_configured reads "Google Calendar is not set up yet.").
+    const code = typeof parsed?.error === 'string' ? parsed.error : `http_${res.status}`
+    const err = new Error(code) as Error & { status?: number; error?: string; detail?: string | null }
+    err.status = res.status
+    err.error = code
+    err.detail = typeof parsed?.message === 'string' ? parsed.message : null
     throw err
   }
   return parsed as T
+}
+
+/**
+ * True where the Google sign in cannot run to the end: the phone app shell
+ * (Google opens outside it), the iPhone home screen app and any installed
+ * app window. The sign in has to start and finish in one browser, so the
+ * card points to Safari or a computer there instead of a Connect button.
+ */
+export function googleSignInBlocked(): boolean {
+  if (isNativeShell()) return true
+  const nav = typeof navigator === 'undefined' ? null : navigator as Navigator & { standalone?: boolean }
+  if (nav?.standalone === true) return true
+  try {
+    return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches
+  } catch {
+    return false
+  }
 }
 
 /** Starts the Google sign in: returns the address to send the browser to. */

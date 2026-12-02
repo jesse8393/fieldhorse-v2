@@ -54,6 +54,7 @@ const CODE_SAYS: Record<string, string> = {
   send_failed: 'The email did not go out. Try again, or download the PDF and send it yourself.',
   sender_not_configured: 'Email sending is not set up for this company yet.',
   esign_not_configured: 'E-signature is not set up for this company yet. Send the quote link instead.',
+  calendar_not_configured: 'Google Calendar is not set up yet.',
   server_misconfigured: 'This is not available right now. Try again later.',
   missing_api_key: 'This is not available right now. Try again later.',
   billing_review_unavailable: 'This is not available right now. Try again later.',

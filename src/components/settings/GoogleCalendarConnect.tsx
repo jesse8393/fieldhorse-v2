@@ -6,12 +6,12 @@ import Chip from '../fh/Chip.tsx'
 import Icon from '../fh/Icon.tsx'
 import Skeleton from '../fh/Skeleton.tsx'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
-import { isNativeShell } from '../../lib/nativeShell.ts'
 import { plainError } from '../../lib/serviceErrors.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
 import {
   calendarReturnNotice,
   disconnectCalendar,
+  googleSignInBlocked,
   loadCalendarConnection,
   startCalendarConnect,
   type CalendarConnection,
@@ -23,9 +23,10 @@ import {
 // /settings with a gcal flag, which this card turns into a toast and then
 // takes out of the address. Disconnect asks once, inline.
 //
-// Google will not finish a sign in inside the phone app (the sign in has to
-// start and end in the same browser), so the app shows a short note in
-// place of the Connect button. Disconnect works everywhere.
+// Google will not finish a sign in inside the phone app or the home screen
+// app (the sign in has to start and end in the same browser), so there the
+// card shows a short note in place of the Connect button. Disconnect works
+// everywhere.
 
 export type GoogleCalendarCardProps = {
   state: CalendarState
@@ -34,7 +35,7 @@ export type GoogleCalendarCardProps = {
   failed?: boolean
   busy?: 'connect' | 'disconnect' | null
   confirming?: boolean
-  /** Inside the phone app, where the Google sign in cannot run. */
+  /** Inside the phone app or the home screen app, where the Google sign in cannot finish. */
   native?: boolean
   onConnect?: () => void
   onAskDisconnect?: () => void
@@ -113,7 +114,7 @@ export function GoogleCalendarCard({
       ) : (
         <div className="fh-gcal__actions">
           {askGoogle && (native ? (
-            <p className="fh-gcal__note">Open Fieldhorse in Safari or Chrome to {state === 'needs_reconnect' ? 'reconnect' : 'connect'}. Google sign in cannot finish inside the app.</p>
+            <p className="fh-gcal__note">To {state === 'needs_reconnect' ? 'reconnect' : 'connect'}, open fieldhorse.app in Safari or on a computer. Google sign in cannot finish inside the app.</p>
           ) : (
             <Button variant="primary" onClick={onConnect} loading={busy === 'connect'} icon={CalendarDays}>
               {state === 'needs_reconnect' ? 'Reconnect' : 'Connect Google Calendar'}
@@ -206,7 +207,7 @@ export default function GoogleCalendarConnect() {
       failed={failed}
       busy={busy}
       confirming={confirming}
-      native={isNativeShell()}
+      native={googleSignInBlocked()}
       onConnect={connect}
       onAskDisconnect={() => setConfirming(true)}
       onCancelDisconnect={() => setConfirming(false)}
