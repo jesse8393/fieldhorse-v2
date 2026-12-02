@@ -9,11 +9,12 @@
 -- visit, or not a fit.
 --
 -- Starting points: the live bodies in supabase/reference/live_2026-12-01
--- (fh_automation_tick.sql, fh_agent_run_approve.sql; md5 in md5.json). Every
--- line of those bodies is kept, except that in fh_agent_run_approve the role
--- check names fh_is_org_manager instead of fh_is_org_member, and the last
--- update also records booked_appointment_ids in the proposal; the changes
--- are only what is listed below.
+-- (fh_automation_tick.sql, fh_agent_run_approve.sql, fh_outbox_complete.sql;
+-- md5 in md5.json). Every line of those bodies is kept, except that in
+-- fh_agent_run_approve the role check names fh_is_org_manager instead of
+-- fh_is_org_member and the last update also records booked_appointment_ids
+-- in the proposal, and in fh_outbox_complete two lines now tell a skip from
+-- a send; the changes are only what is listed below.
 --
 -- Changed for every company
 --   fh_automation_tick     runs fh_dispatch_due_calls after releasing held
@@ -42,6 +43,13 @@
 --                          book_visit (42501). When the booking page booked
 --                          the same call at the same moment, the unique index
 --                          answer is the already booked skip.
+--   fh_outbox_complete     a result carrying skipped (the worker sent nothing:
+--                          a canceled, sent or delivered message, a booked call
+--                          expired, already placed or no longer booked) leaves
+--                          the message status as it is, or sets the message
+--                          status the result names, and emits no message.sent.
+--                          It marked every such message sent before. A booked
+--                          call the worker found expired escalates once.
 --   fh_appointments        a unique index: one booked or confirmed appointment
 --                          per booking type, client and start. A second one
 --                          from any path, the booking page included, is
@@ -607,3 +615,83 @@ end $function$;
 
 revoke all on function public.fh_agent_run_approve(uuid, text, text) from public, anon;
 grant execute on function public.fh_agent_run_approve(uuid, text, text) to authenticated, service_role;
+
+-- The worker completes a job it skipped with a result carrying skipped
+-- (automation-worker: a canceled, sent or delivered message, a booked call
+-- past expires_at, already placed, or no longer booked). That sent nothing,
+-- so the message keeps its status (or takes a message status the result
+-- names) and no message.sent is emitted; the live body marked every such
+-- message sent. Starting point: live_2026-12-01/fh_outbox_complete.sql (md5
+-- in md5.json); every other line is kept.
+CREATE OR REPLACE FUNCTION public.fh_outbox_complete(p_id uuid, p_ok boolean, p_result jsonb DEFAULT '{}'::jsonb, p_error text DEFAULT NULL::text, p_retryable boolean DEFAULT true)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+declare o record; v_backoff interval; v_skipped boolean := coalesce(p_result, '{}'::jsonb) ? 'skipped';
+begin
+  select * into o from public.fh_outbox where id = p_id;
+  if o.id is null then return; end if;
+  if p_ok then
+    update public.fh_outbox set status = 'done', result = coalesce(p_result,'{}'::jsonb), done_at = now(), locked_at = null, locked_by = null, last_error = null, updated_at = now() where id = p_id;
+    -- A job the worker skipped (the message was canceled, already sent, or a booked call expired) sent
+    -- nothing: the message keeps its status, or takes a message status the result names, and no
+    -- message.sent is emitted.
+    if o.message_id is not null and v_skipped then
+      update public.fh_messages set status = p_result->>'status', updated_at = now()
+       where id = o.message_id
+         and p_result->>'status' in ('queued','held','sending','sent','delivered','undelivered','failed','received','read','canceled')
+         and status is distinct from p_result->>'status';
+      -- A booked call the worker found past its expires_at: the owners hear once, as when the tick cancels one.
+      if o.kind = 'call' and p_result->>'skipped' = 'booked call expired' and o.payload ? 'appointment_id' then
+        begin
+          perform public.fh_booked_call_escalate(o.org_id, o.client_id,
+            (o.payload->>'expires_at')::timestamptz - interval '10 minutes', 'call_expired');
+        exception when others then
+          raise warning 'fh_outbox_complete: booked call %: %', o.id, sqlerrm;
+        end;
+      end if;
+    end if;
+    if o.message_id is not null and not v_skipped then
+      update public.fh_messages
+         set status = coalesce(p_result->>'status', 'sent'),
+             provider = coalesce(p_result->>'provider', provider),
+             provider_message_id = coalesce(p_result->>'provider_message_id', provider_message_id),
+             provider_status = coalesce(p_result->>'provider_status', provider_status),
+             sent_at = coalesce(sent_at, now()), hold_reason = null, error = null, updated_at = now()
+       where id = o.message_id;
+      perform public.fh_emit_event(o.org_id, 'message.sent', o.client_id, null,
+        jsonb_build_object('message_id', o.message_id, 'kind', o.kind, 'run_id', o.run_id), 'outbox');
+    end if;
+    if o.run_id is not null then
+      insert into public.fh_workflow_run_events (org_id, run_id, step_type, status, detail)
+      values (o.org_id, o.run_id, o.kind, 'info', jsonb_build_object('outbox_id', o.id, 'sent', not v_skipped, 'result', coalesce(p_result,'{}'::jsonb)));
+    end if;
+  else
+    if p_retryable and o.attempts < o.max_attempts then
+      v_backoff := make_interval(mins => (2 ^ least(o.attempts, 6))::int);
+      update public.fh_outbox set status = 'queued', next_attempt_at = now() + v_backoff, last_error = p_error, locked_at = null, locked_by = null, updated_at = now() where id = p_id;
+      if o.message_id is not null then
+        update public.fh_messages set status = 'queued', error = p_error, updated_at = now() where id = o.message_id;
+      end if;
+    else
+      update public.fh_outbox set status = 'failed', last_error = p_error, result = coalesce(p_result,'{}'::jsonb), locked_at = null, locked_by = null, done_at = now(), updated_at = now() where id = p_id;
+      if o.message_id is not null then
+        update public.fh_messages set status = 'failed', error = p_error, updated_at = now() where id = o.message_id;
+        perform public.fh_emit_event(o.org_id, 'message.failed', o.client_id, null,
+          jsonb_build_object('message_id', o.message_id, 'kind', o.kind, 'error', p_error, 'run_id', o.run_id), 'outbox');
+      end if;
+      if o.run_id is not null then
+        insert into public.fh_workflow_run_events (org_id, run_id, step_type, status, detail)
+        values (o.org_id, o.run_id, o.kind, 'error', jsonb_build_object('outbox_id', o.id, 'error', p_error));
+      end if;
+      if o.agent_run_id is not null then
+        update public.fh_agent_runs set status = 'failed', error = p_error, updated_at = now() where id = o.agent_run_id and status in ('pending','running');
+      end if;
+    end if;
+  end if;
+end $function$;
+
+revoke all on function public.fh_outbox_complete(uuid, boolean, jsonb, text, boolean) from public, anon, authenticated;
+grant execute on function public.fh_outbox_complete(uuid, boolean, jsonb, text, boolean) to service_role;

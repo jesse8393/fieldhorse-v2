@@ -210,7 +210,8 @@ create table public.fh_messages(id uuid primary key default gen_random_uuid(), o
   media jsonb not null default '[]', sent_by_user uuid,
   sent_by_kind text not null default 'user' check (sent_by_kind in ('user','workflow','agent','campaign','system','contact')),
   workflow_run_id uuid, agent_run_id uuid,
-  campaign_id uuid, phone_number_id uuid, error text, created_at timestamptz not null default now(), updated_at timestamptz not null default now());
+  campaign_id uuid, phone_number_id uuid, error text, created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
+  provider text, provider_message_id text, provider_status text, sent_at timestamptz, delivered_at timestamptz, call_duration_sec integer);
 create table public.fh_outbox(id uuid primary key default gen_random_uuid(), org_id uuid not null,
   kind text not null check (kind in ('sms','mms','email','call','voice_drop','webhook','agent','push','messenger','instagram')),
   payload jsonb not null default '{}',
@@ -2353,15 +2354,49 @@ try {
     assert.ok(await asUser(id(6), () => approve(run)), 'an admin can')
   })
 
+  await test('a job the worker skipped leaves its message as it was and says nothing was sent', async () => {
+    await ready()
+    const complete = (boxId, result) => db.query('select public.fh_outbox_complete($1, true, $2::jsonb)', [boxId, JSON.stringify(result)])
+    const sentEvents = messageId => count("select 1 from public.fh_events where type = 'message.sent' and payload->>'message_id' = $1", [messageId])
+    // Canceled after it was queued (a takeover): the worker finds it canceled and skips it.
+    const canceled = await enqueue(await addClient({ name: 'Skip Canceled', phone: '+16155550831' }), { body: 'Hello one' })
+    await db.query("update public.fh_messages set status = 'canceled' where id = $1", [canceled])
+    await complete((await outboxFor(canceled)).id, { skipped: 'canceled' })
+    // Already delivered (a retry after a lost response): it stays delivered.
+    const delivered = await enqueue(await addClient({ name: 'Skip Delivered', phone: '+16155550832' }), { body: 'Hello two' })
+    await db.query("update public.fh_messages set status = 'delivered' where id = $1", [delivered])
+    await complete((await outboxFor(delivered)).id, { skipped: 'delivered' })
+    // A booked call the worker found past expires_at: the status the result names, and one notice.
+    const { appointment: a } = await bookedCall({ name: 'Worker Expired' })
+    await automationTick()
+    const call = await callFor(a)
+    await complete(call.id, { skipped: 'booked call expired', status: 'canceled' })
+    assert.deepEqual([(await message(canceled)).status, (await message(delivered)).status, (await message(call.message_id)).status],
+      ['canceled', 'delivered', 'canceled'])
+    for (const m of [canceled, delivered, call.message_id]) assert.equal(await sentEvents(m), 0, 'no message.sent for a skip')
+    assert.equal((await box(call.id)).status, 'done', 'the job is finished')
+    assert.equal((await escalationsFor('Worker Expired')).length, 2, 'one notice, to the owner and the manager')
+    await automationTick()
+    assert.equal((await escalationsFor('Worker Expired')).length, 2, 'once')
+    // A real send still reads sent and says so once.
+    const real = await enqueue(await addClient({ name: 'Really Sent', phone: '+16155550833' }), { body: 'Hello three' })
+    await complete((await outboxFor(real)).id, { provider: 'twilio', provider_message_id: 'SM_SYNTHETIC', provider_status: 'queued', status: 'sent' })
+    const sent = await message(real)
+    assert.deepEqual([sent.status, sent.provider_message_id], ['sent', 'SM_SYNTHETIC'])
+    assert.ok(sent.sent_at)
+    assert.equal(await sentEvents(real), 1)
+  })
+
   await test('Task 5 functions: grants, search path and security', async () => {
     const procs = await rows(`select p.proname, p.prosecdef, array_to_string(p.proconfig, ',') as config,
         has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as auth,
         has_function_privilege('service_role', p.oid, 'execute') as service, has_function_privilege('public', p.oid, 'execute') as everyone
       from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public'
-       and p.proname in ('fh_dispatch_due_calls', 'fh_booked_call_escalate', 'fh_call_outcome', 'fh_automation_tick', 'fh_agent_run_approve') order by 1`)
+       and p.proname in ('fh_dispatch_due_calls', 'fh_booked_call_escalate', 'fh_call_outcome', 'fh_automation_tick', 'fh_agent_run_approve',
+         'fh_outbox_complete') order by 1`)
     assert.deepEqual(procs.map(p => `${p.proname}:${p.prosecdef}:${p.anon}:${p.auth}:${p.service}:${p.everyone}`), [
       'fh_agent_run_approve:true:false:true:true:false', 'fh_automation_tick:true:false:false:true:false', 'fh_booked_call_escalate:false:false:false:true:false',
-      'fh_call_outcome:true:false:true:false:false', 'fh_dispatch_due_calls:false:false:false:true:false'])
+      'fh_call_outcome:true:false:true:false:false', 'fh_dispatch_due_calls:false:false:false:true:false', 'fh_outbox_complete:true:false:false:true:false'])
     for (const p of procs) assert.match(p.config, /search_path=pg_catalog, public/, `${p.proname} sets its search path`)
     const cols = await rows(`select column_name, data_type, is_nullable from information_schema.columns
       where table_schema = 'public' and table_name = 'fh_appointments' and column_name in ('bridged_at','bridge_skipped','call_outcome','outcome_at') order by 1`)
@@ -2397,6 +2432,18 @@ try {
     for (const line of approveLive) {
       const found = approveNew.indexOf(line, at)
       assert.ok(found >= 0, `kept in order: ${line}`)
+      at = found + line.length
+    }
+    // fh_outbox_complete keeps every line of its live body but the two that now tell a skip from a send.
+    const completeLive = bodyOf(await read(`${LIVE}/fh_outbox_complete.sql`), 'fh_outbox_complete').split('\n')
+    const changed = ['    if o.message_id is not null then', "      values (o.org_id, o.run_id, o.kind, 'info', jsonb_build_object('outbox_id', o.id, 'sent', true, 'result', coalesce(p_result,'{}'::jsonb)));"]
+    for (const line of changed) assert.equal(completeLive.filter(l => l === line).length, 1, `the live body has: ${line}`)
+    const completeNew = bodyOf(calls, 'fh_outbox_complete')
+    assert.ok(completeNew, 'fh_outbox_complete is replaced')
+    at = 0
+    for (const line of completeLive.filter(l => !/^declare /.test(l) && !changed.includes(l))) {
+      const found = completeNew.indexOf(line, at)
+      assert.ok(found >= 0, `fh_outbox_complete kept in order: ${line}`)
       at = found + line.length
     }
   })
