@@ -78,6 +78,14 @@ async function feedSchedule(context: BrowserContext, rows: Visit[] = VISITS): Pr
       feed.rows.push(...sent)
       return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(sent.map((r) => ({ id: r.id }))) }).catch(() => {})
     }
+    if (request.method() === 'PATCH') {
+      // A visit changed on its own screen: the next read sees the change.
+      const id = (url.searchParams.get('id') || '').replace(/^eq\./, '')
+      if (!feed.rows.some((r) => r.id === id)) return route.fallback()
+      const change = request.postDataJSON() as Partial<Visit>
+      feed.rows = feed.rows.map((r) => (r.id === id ? { ...r, ...change } : r))
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ id }]) }).catch(() => {})
+    }
     if (request.method() !== 'GET') return route.fallback()
     const end = (url.searchParams.getAll('start_at').find((v) => v.startsWith('lt.')) || '').slice(3)
     const start = /start_at\.gte\."([^"]+)"/.exec(url.searchParams.get('or') || '')?.[1]
@@ -691,6 +699,40 @@ test.describe('nav-copy-11 and states-m2: the Schedule remembers the day', () =>
     await page.getByRole('button', { name: 'Today', exact: true }).click()
     await expect(pressedDay(page)).toHaveAccessibleName('Tuesday, December 1')
     await expect(page).toHaveURL(/\/schedule$/)
+  })
+
+  test('a visit saved on another day opens that day, where it is listed', async ({ context, page, isMobile }) => {
+    test.skip(!isMobile, 'Phone Schedule')
+    await openPhone(context, page)
+    await strip(page).getByRole('button', { name: 'Thursday, December 3' }).click()
+    await expect(page).toHaveURL(/\/schedule\?d=2026-12-03$/)
+
+    // Moved to Friday on its own screen: Save lands on Friday, with it.
+    await dayList(page).getByRole('button', { name: /Saw cut joints/ }).click()
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Saw cut joints')
+    await page.getByLabel('Date', { exact: true }).fill('2026-12-04')
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await expect(page).toHaveURL(/\/schedule\?d=2026-12-04$/)
+    await expect(pressedDay(page)).toHaveAccessibleName('Friday, December 4')
+    await expect(dayList(page).getByText('Saw cut joints')).toBeVisible()
+
+    // A new visit given another day than the one it was started on.
+    await page.getByRole('button', { name: 'New event', exact: true }).first().click()
+    await expect(page.getByLabel('Date', { exact: true })).toHaveValue('2026-12-04')
+    await page.getByLabel('Title', { exact: true }).fill('Seal the joints')
+    await page.locator('form.fhnew').getByRole('button', { name: 'Next week', exact: true }).click()
+    await expect(page.getByLabel('Date', { exact: true })).toHaveValue('2026-12-08')
+    await page.getByRole('button', { name: 'Save event', exact: true }).click()
+    await expect(page).toHaveURL(/\/schedule\?d=2026-12-08$/)
+    await expect(pressedDay(page)).toHaveAccessibleName('Tuesday, December 8')
+    await expect(dayList(page).getByText('Seal the joints')).toBeVisible()
+
+    // A save that keeps the day stays where it was.
+    await dayList(page).getByRole('button', { name: /Strip forms/ }).click()
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Strip forms')
+    await page.getByLabel('Where', { exact: true }).fill('North gate')
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await expect(page).toHaveURL(/\/schedule\?d=2026-12-08$/)
   })
 
   test('picking days never adds a history entry', async ({ context, page, isMobile }) => {

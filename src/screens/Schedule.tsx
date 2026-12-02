@@ -29,6 +29,7 @@ import { jobLabel, trayJobs } from '../lib/scheduleBoard.ts'
 import './schedule/schedule-event.css'
 import { timeOfDay } from '../lib/dates.ts'
 import { visitInRange } from '../lib/scheduleRange.ts'
+import { takeScheduleJump } from './schedule/scheduleJump.ts'
 const SnowSchedule = lazy(() => import('../components/desktop/SnowScheduleBuild.tsx'))
 
 const VIEWS = [
@@ -86,6 +87,12 @@ export default function Schedule() {
       return next
     }, { replace: true })
   }, [setParams])
+  // A visit just saved on another day than it was planned on: open that
+  // day, where it is listed (nav-copy-11). Taken once, as the Schedule shows.
+  useEffect(() => {
+    const day = dayFromParam(takeScheduleJump())
+    if (day) setCursor(day)
+  }, [setCursor])
   // Persist last-used calendar view per user. Most contractors live in
   // one mode (Day for the foreman, Week for the owner) and don't want
   // to keep clicking back to it after every session.
@@ -187,10 +194,10 @@ export default function Schedule() {
       if (preset.title) sp.set('title', preset.title)
     }
     const qs = sp.toString()
-    navigate(`/schedule/new${qs ? `?${qs}` : ''}`)
+    navigate(`/schedule/new${qs ? `?${qs}` : ''}`, { state: { fromSchedule: true } })
   }
   function openEditEvent(event: any) {
-    if (event?.id) navigate(`/schedule/${encodeURIComponent(event.id)}/edit`)
+    if (event?.id) navigate(`/schedule/${encodeURIComponent(event.id)}/edit`, { state: { fromSchedule: true } })
   }
   // The record a visit is for: the job, the lead or the quote.
   function recordRouteFor(event: any): string | null {

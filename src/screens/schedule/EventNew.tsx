@@ -13,7 +13,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ChevronRight, Plus } from 'lucide-react'
 import { Button, Field, Icon, Row, SkeletonRows } from '../../components/fh'
 import CreateShell, { Choices } from '../new/CreateShell.tsx'
@@ -41,6 +41,7 @@ import { LENGTHS, QUICK_DATES, endsLine, endsOnAnotherDay, lengthLabel, minutesB
 import { hapticMedium } from '../../lib/haptics.ts'
 import { countNoun } from '../../lib/format.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
+import { leaveScheduleJump } from './scheduleJump.ts'
 import { syncClientContact } from '../../lib/clients.ts'
 import './schedule-event.css'
 import { plainError } from '../../lib/serviceErrors.ts'
@@ -169,6 +170,8 @@ function EventForm({ event }: { event: EventRow | null }) {
   const navigate = useNavigate()
   const { user } = useAuth()
   const [params] = useSearchParams()
+  // Opened from the Schedule, which Back and Save return to.
+  const fromSchedule = !!(useLocation().state as { fromSchedule?: boolean } | null)?.fromSchedule
   const orgScope = useOrgScope(user?.id)
   const membership = useMembership()
   const mayAllocate = canAllocateCrew(membership.role)
@@ -432,7 +435,7 @@ function EventForm({ event }: { event: EventRow | null }) {
         invalidateSchedule()
         hapticMedium()
         toastSuccess('Event saved', title.trim())
-        goBack()
+        goBack(date)
         return
       }
       // One hour long by default, so the Live and Done filters have a window.
@@ -460,7 +463,7 @@ function EventForm({ event }: { event: EventRow | null }) {
       invalidateSchedule()
       hapticMedium()
       toastSuccess('Event scheduled', 'Added to schedule')
-      goBack()
+      goBack(date)
     } catch (e) {
       const message = plainError(e, 'The event was not saved. Try again.', { kept: true })
       setErrors({ save: message })
@@ -470,10 +473,16 @@ function EventForm({ event }: { event: EventRow | null }) {
     }
   }
 
-  function goBack() {
+  // Back to where the visit was opened from. A visit saved on another day
+  // than it was planned on opens that day on the Schedule, where it is
+  // listed (nav-copy-11); otherwise the Schedule keeps the day it was on.
+  function goBack(savedDay?: string) {
+    const moved = savedDay && savedDay !== initialWhen.date ? savedDay : null
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
-    if (idx > 0) navigate(-1)
-    else navigate('/schedule', { replace: true })
+    if (idx > 0) {
+      if (moved && fromSchedule) leaveScheduleJump(moved)
+      navigate(-1)
+    } else navigate(moved ? `/schedule?d=${moved}` : '/schedule', { replace: true })
   }
 
   // A preset record that is not in the lists yet (still loading, or lost)
