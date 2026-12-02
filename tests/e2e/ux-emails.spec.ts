@@ -18,7 +18,7 @@ const link = 'https://app.example.test/p/9f2c1e7ab04d4c6f8a1b2c3d4e5f6a7b'
 const emails: Record<string, string> = {
   quote: renderQuoteHtml({
     greeting: 'Hi Dana,', customMessage: '', jobTitle: 'Deck rebuild', approveUrl: link,
-    senderLine: company, companyName: company, totalLabel: '$20,458.00', validUntil: 'December 28', phone: '(512) 555-0142'
+    senderLine: company, totalLabel: '$20,458.00', validUntil: 'December 28', phone: '(512) 555-0142'
   }),
   'partner invite': renderInviteHtml({
     senderLine: company, jobName: 'Deck rebuild', inviteUrl: 'https://app.example.test/partner-invite/4b7e0c9d2a1f4e6b8c3d5a7f9e1b2c4d4b7e0c9d2a1f4e6b',
