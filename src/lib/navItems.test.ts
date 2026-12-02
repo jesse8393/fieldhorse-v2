@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MENU_GROUPS, SIDEBAR_MORE, dockItems } from './navItems.ts'
+import { MENU_GROUPS, SIDEBAR_MORE, dockItems, primaryItems } from './navItems.ts'
 import { canViewRoute } from './permissions.ts'
 
 // D06: an owner with no teammates yet had no menu entry for Team, Tasks or
@@ -60,5 +60,20 @@ describe('the dock', () => {
         expect([...labels(left), ...labels(right)]).toEqual(expect.arrayContaining(['Crew', 'Jobs', 'Schedule', 'Forecast']))
       }
     }
+  })
+})
+
+// nav-copy-8: the desktop bar offers a field role the home the dock does.
+describe('the desktop bar', () => {
+  it('opens Crew home for crew and foremen, in Today\'s place', () => {
+    for (const role of ['crew', 'foreman']) {
+      const tabs = primaryItems({ canSee: as(role), engineEnabled: true, fieldRole: true })
+      expect(tabs[0].to).toBe('/crew')
+      expect(labels(tabs)).not.toContain('Today')
+    }
+  })
+  it('keeps Today first for everyone else', () => {
+    const tabs = primaryItems({ canSee: as('owner'), engineEnabled: true })
+    expect(labels(tabs)).toEqual(['Today', 'Schedule', 'Jobs', 'Money', 'Inbox'])
   })
 })

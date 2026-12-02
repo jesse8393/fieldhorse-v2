@@ -8,7 +8,7 @@ import Icon from './fh/Icon.tsx'
 import Monogram from './fh/Monogram.tsx'
 import NotificationsBell from './NotificationsBell.tsx'
 import { useDockItems } from './fh/Dock.tsx'
-import { TODAY, SCHEDULE, JOBS, MONEY, INBOX, isActive, menuItemFor, underMenu } from '../lib/navItems.ts'
+import { isActive, menuItemFor, primaryItems, underMenu } from '../lib/navItems.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
 import { useEngineEnabled } from '../lib/inbox.ts'
 import { beginRouteSwitch, isPlainClick, prefetchRoute, usePendingRoute } from '../lib/routePrefetch.ts'
@@ -33,12 +33,13 @@ export default function AppHeader() {
   const { profile } = useProfile()
   const { orgName, memberships, isOwner } = useMembership()
   const { pathname } = useLocation()
-  const { canSee } = useNavAccess()
+  const { canSee, fieldRole } = useNavAccess()
   const engineEnabled = useEngineEnabled()
   const env = useMemo(() => browserEnv(), [])
   const captureKeys = desktopShortcut('J', env)
   const searchKeys = desktopShortcut('K', env)
-  const primary = [TODAY, SCHEDULE, JOBS, MONEY, ...(engineEnabled ? [INBOX] : [])].filter(item => canSee(item.to))
+  // Crew and foremen get Crew home in Today's place, as in the dock (nav-copy-8).
+  const primary = primaryItems({ canSee, engineEnabled, fieldRole })
   const company = headerName(orgName, profile?.company_name, profile?.full_name)
   const companyFull = headerFullName(orgName, profile?.company_name, profile?.full_name)
   const ownCompany = profileCompanyIsWorkspace({ orgName, companyName: profile?.company_name, ownsWorkspace: isOwner, workspacesOwned: memberships.filter(m => m.role === 'owner').length })

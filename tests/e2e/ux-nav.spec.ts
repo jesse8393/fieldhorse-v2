@@ -269,6 +269,23 @@ test.describe('every control a role sees opens', () => {
       await expect(home).toHaveAttribute('aria-current', 'page')
     })
 
+    test(`a ${role}'s desktop bar opens their home and lights it`, async ({ context, page }, testInfo) => {
+      test.skip(testInfo.project.name.startsWith('mobile'), 'The desktop bar')
+      await page.setViewportSize(DESKTOP)
+      await signIn(context, { role })
+      await open(page, '/jobs')
+      const bar = page.getByRole('navigation', { name: 'Primary' })
+      const home = bar.getByRole('link', { name: 'Crew', exact: true })
+      await expect(home).toHaveAttribute('href', '/crew')
+      await expect(bar.getByRole('link', { name: 'Today', exact: true })).toHaveCount(0)
+      await expect(page.getByRole('link', { name: 'Fieldhorse home' })).toHaveAttribute('href', '/crew')
+      await home.click()
+      await expect(page).toHaveURL(/\/crew$/)
+      await expect(home).toHaveAttribute('aria-current', 'page')
+      await expect(bar.getByRole('link', { name: /^More/ })).not.toHaveAttribute('aria-current', 'page')
+      await expect(bar.locator('[aria-current="page"]')).toHaveCount(1)
+    })
+
     test(`Workspace does not offer a ${role} the company's Activity`, async ({ context, page }) => {
       await signIn(context, { role })
       await open(page, '/workspace')
