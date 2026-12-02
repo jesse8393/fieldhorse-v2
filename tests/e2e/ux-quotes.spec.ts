@@ -411,6 +411,27 @@ test.describe('flows-sales-m2: an expired quote does not go out as it is', () =>
     await capsule(page).locator('.fhc-btn--primary').click()
     await expect.poll(() => w.sends.length, { timeout: 30_000 }).toBe(1)
   })
+
+  test('a draft past its date says so plainly, and cannot be marked sent', async ({ context, page }, info) => {
+    await phone(page, info)
+    await world(context, {
+      fh_quotes: [quote({ expires_at: iso(NOW - DAY) })], fh_clients: [client()], fh_quote_items: ITEMS
+    })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    await expect(chip(page)).toHaveText('Expired')
+    // It never went out, so nothing says "again".
+    await expect(next(page)).toContainText(/Expired .+\. Set a new date before it goes out\./)
+    await expect(next(page)).not.toContainText('again')
+    const share = page.getByRole('list', { name: 'Share or download' })
+    const mark = share.getByRole('button', { name: /Mark as sent/ })
+    await expect(mark).toBeDisabled()
+    await expect(mark).toContainText(/Set a new date first/)
+    // The row names the date as passed, not as one still ahead.
+    const terms = page.getByRole('link', { name: /Scope and terms/ })
+    await expect(terms).toContainText(/Expired [A-Z][a-z]{2} \d{1,2}/)
+    await expect(terms).not.toContainText(/Expires /)
+  })
 })
 
 /* ------------------------------------------------------------------ */

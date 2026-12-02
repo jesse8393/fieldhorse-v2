@@ -417,7 +417,8 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
     quote.scope_text && 'Scope',
     quote.exclusions_text && 'Exclusions',
     !payment.standard && 'Payment terms',
-    quote.expires_at && `Expires ${shortDate(quote.expires_at)}`
+    // A date that has passed reads as passed, never as one still ahead.
+    quote.expires_at && `${Date.parse(quote.expires_at) < Date.now() ? 'Expired' : 'Expires'} ${shortDate(quote.expires_at)}`
   ].filter(Boolean) as string[]
   const chevron = <Icon icon={ChevronRight} size={18} className="fhqt-chevron" />
   const number = quoteNumber(company.name, quote.id, quote.sent_at || quote.created_at)
