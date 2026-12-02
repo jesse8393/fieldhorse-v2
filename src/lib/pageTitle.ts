@@ -88,13 +88,18 @@ export function isPublicPage(pathname: string): boolean {
   return PUBLIC_PAGES.test(path)
 }
 
+/** The welcome page's name: its heading is a slogan, so the tab says what the app is. */
+export const WELCOME = 'Field operations for contractors'
+
 /**
  * A public page's name from its heading: "Reset your password." reads
  * Reset your password. Quick guides opens on a line of welcome, so it is
- * named as the menu row that opens it reads.
+ * named as the menu row that opens it reads, and the welcome page (the
+ * root, signed out) as what the app is (WCAG 2.4.2).
  */
 export function publicPageName(pathname: string, heading: string): string | null {
   if (/^\/learn\/?$/.test(pathname)) return screenName('/learn')
+  if (pathname === '/') return WELCOME
   const name = heading.replace(/\s+/g, ' ').trim().replace(/(?<!\.)\.$/, '')
   return name || null
 }

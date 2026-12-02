@@ -815,8 +815,10 @@ test.describe('titles of their own', () => {
       await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
       await expect(page.locator('h1:visible').first()).toBeVisible({ timeout: 30_000 })
       const heading = await pageHeading(page)
-      // Quick guides opens on a line of welcome, so it is titled as its menu row reads.
-      const name = path === '/learn' ? 'Quick guides' : heading
+      // Quick guides opens on a line of welcome, so it is titled as its menu
+      // row reads; the welcome page's heading is a slogan, so its tab says
+      // what the app is.
+      const name = path === '/learn' ? 'Quick guides' : path === '/' ? 'Field operations for contractors' : heading
       await expect.poll(() => page.title(), path).toBe(`${name} · Fieldhorse`)
       titles[path] = await page.title()
     }
