@@ -232,9 +232,12 @@ async function ownerOptIn(db: any, orgId: string, from: string): Promise<Respons
 // agents are working their open lead: a sub or a job partner; a client with no
 // open lead (spec section 5: known people skip the lead flow, and the owner
 // gets the alert with their name); a client whose lead the owner took over
-// (tag owner_handling); or anyone, when the known party lookup failed, so
-// nothing slips. When it cannot tell whether the agents have it, the owner
-// gets it. A failure here never loses the text, which is already stored.
+// (tag owner_handling), or that lead_qualifier_ai leaves alone (Task 10: no
+// agent_lead tag, as on every lead from before go live, or tagged
+// active_client or needs_owner); or anyone, when the known party lookup
+// failed, so nothing slips. When it cannot tell whether the agents have it,
+// the owner gets it. A failure here never loses the text, which is already
+// stored.
 async function knownPartyText(db: any, orgId: string, clientId: string, conversationId: string, party: string | null | undefined, from: string, body: string) {
   try {
     if (party === "client" && await agentsHaveIt(db, orgId, clientId)) return;
@@ -248,17 +251,23 @@ async function knownPartyText(db: any, orgId: string, clientId: string, conversa
   }
 }
 
-// The client has an open lead the owner has not taken over. Unsure is no.
+// Tags that keep lead_qualifier_ai off a client (its trigger filter in
+// supabase/manual/20261201_parker_phase1_data.sql).
+const AGENTS_LEAVE_ALONE = ["owner_handling", "active_client", "needs_owner"];
+
+// The client has an open lead that lead_qualifier_ai answers: tagged
+// agent_lead and none of AGENTS_LEAVE_ALONE. Unsure is no.
 async function agentsHaveIt(db: any, orgId: string, clientId: string): Promise<boolean> {
   const [leads, tags] = await Promise.all([
     db.from("fh_leads").select("id").eq("org_id", orgId).eq("client_id", clientId).eq("status", "open").limit(1),
-    db.from("fh_client_tags").select("tag").eq("org_id", orgId).eq("client_id", clientId).eq("tag", "owner_handling").limit(1),
+    db.from("fh_client_tags").select("tag").eq("org_id", orgId).eq("client_id", clientId).in("tag", ["agent_lead", ...AGENTS_LEAVE_ALONE]),
   ]);
   if (leads.error || tags.error) {
     log("twilio-sms", "open lead lookup failed", leads.error?.message ?? tags.error?.message);
     return false;
   }
-  return Boolean(leads.data?.length) && !tags.data?.length;
+  const has = new Set((tags.data ?? []).map((t: any) => t.tag));
+  return Boolean(leads.data?.length) && has.has("agent_lead") && !AGENTS_LEAVE_ALONE.some((t) => has.has(t));
 }
 
 // Open an office line lead for a stranger's text. fh_lead_capture resolves the

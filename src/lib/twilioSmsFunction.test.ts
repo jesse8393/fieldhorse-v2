@@ -340,8 +340,10 @@ describe('office line texts from everyone else', () => {
   it('known client text on an open lead the agents are working is not a new lead and does not alert', async () => {
     const { state, send } = office({ party: 'client', tables: {
       fh_leads: [{ id: 'lead-1', org_id: ORG, client_id: 'client-1', status: 'open' }],
+      // speed_to_lead tags a lead agent_lead (Task 10); lead_qualifier_ai answers only those.
       // A tag on another client, or another tag on this one, changes nothing.
-      fh_client_tags: [{ client_id: 'client-2', org_id: ORG, tag: 'owner_handling' }, { client_id: 'client-1', org_id: ORG, tag: 'website_lead' }],
+      fh_client_tags: [{ client_id: 'client-2', org_id: ORG, tag: 'owner_handling' }, { client_id: 'client-1', org_id: ORG, tag: 'website_lead' },
+        { client_id: 'client-1', org_id: ORG, tag: 'agent_lead' }, { client_id: 'client-2', org_id: ORG, tag: 'needs_owner' }],
     } })
     await send('Tuesday works for the call')
     expect(state.tables.fh_messages).toHaveLength(1)
@@ -397,6 +399,26 @@ describe('office line texts from everyone else', () => {
     }])
     // The whole text is still in the inbox.
     expect(state.tables.fh_messages[0].body).toBe(long.trim())
+  })
+
+  // Task 10: lead_qualifier_ai answers only a client tagged agent_lead (speed_to_lead tags every lead it
+  // takes on) and never one tagged owner_handling, active_client or needs_owner. Any other client with an
+  // open lead (a Thumbtack or Jobber lead from before go live, an escalation waiting on the owner, a current
+  // client) would hear from nobody, so the owner gets the text.
+  it.each([
+    ['an open lead the agents never took on (from before go live)', ['website_lead']],
+    ['an escalation waiting on the owner', ['agent_lead', 'needs_owner']],
+    ['the current client tag', ['agent_lead', 'active_client']],
+  ])('a client with %s gets their texts to the owner', async (_why, tags) => {
+    const { state, send } = office({ party: 'client', tables: {
+      fh_clients: [{ id: 'client-1', org_id: ORG, name: 'Dana Fields' }],
+      fh_leads: [{ id: 'lead-1', org_id: ORG, client_id: 'client-1', status: 'open' }],
+      fh_client_tags: tags.map((tag) => ({ client_id: 'client-1', org_id: ORG, tag })),
+    } })
+    await send('Still interested in that fence')
+    expect(rpcCalls(state, 'fh_owner_alert').map((c) => [c.p_client_id, c.p_kind, c.p_text]))
+      .toEqual([['client-1', 'text', 'Text from Dana Fields: Still interested in that fence']])
+    expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
   })
 
   it('a client whose open lead the owner took over gets their texts to the owner', async () => {
