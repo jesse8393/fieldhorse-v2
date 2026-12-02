@@ -1,0 +1,153 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { fakeSupabase, newFakeDb, recordingFetch, type FakeDb, type Outbound } from './functionTestDb.ts'
+
+// What a customer or a teammate reads in the emails the app sends
+// (first-impression-22, first-impression-19, first-impression-24): the quote
+// email gives the total, the valid until date and the contractor's phone and
+// names the company once, every email names the sender once, and the brand
+// is spelled Fieldhorse.
+
+let db: FakeDb
+let outbound: Outbound[] = []
+vi.mock('@supabase/supabase-js', () => ({ createClient: () => fakeSupabase(db) }))
+
+const ORG = '0b0b0b0b-0000-4000-8000-000000000002'
+const OWNER = 'user-owner'
+const COMPANY = 'Oak and Stone Builders'
+const PHONE = '(512) 555-0142'
+
+beforeEach(() => {
+  db = newFakeDb({
+    organizations: [{ id: ORG, name: COMPANY }],
+    org_members: [{ id: 'm-owner', org_id: ORG, user_id: OWNER, role: 'owner', joined_at: '2026-01-01T00:00:00Z', revoked_at: null }],
+    profiles: [{ user_id: OWNER, org_id: ORG, company_name: COMPANY, company_email: 'office@oakstone.example.test', company_phone: PHONE }],
+    fh_org_settings: [{ org_id: ORG, timezone: 'America/Chicago' }],
+    fh_clients: [{ id: 'client-1', org_id: ORG, user_id: OWNER, name: 'Dana Whitfield', email: 'dana@example.test' }],
+    fh_contacts: [{ id: 'job-1', org_id: ORG, user_id: OWNER, client_id: 'client-1', name: 'Dana Whitfield', job_title: 'Deck rebuild', amount: 20458, quote_expires_at: '2026-12-29T05:59:59.999Z', email: 'dana@example.test', stage: 'lead', proposal_status: 'draft' }],
+    // The end of December 28 in the company's zone, as the app stores it.
+    fh_quotes: [{ id: 'q1', org_id: ORG, user_id: OWNER, client_id: 'client-1', title: 'Deck rebuild', status: 'draft', amount: 20458, expires_at: '2026-12-29T05:59:59.999Z', job_id: null }],
+    fh_quote_items: [
+      { id: 'i1', quote_id: 'q1', contact_id: null, amount: 12000, qty: 1, rate: 12000, is_optional: false, is_excluded: false },
+      { id: 'i2', quote_id: 'q1', contact_id: null, amount: 8458, qty: 1, rate: 8458, is_optional: false, is_excluded: false },
+      { id: 'i3', quote_id: 'q1', contact_id: null, amount: 900, qty: 1, rate: 900, is_optional: true, is_excluded: false },
+      { id: 'i4', quote_id: 'q1', contact_id: null, amount: 500, qty: 1, rate: 500, is_optional: false, is_excluded: true }
+    ],
+    fh_invoices: [{ id: 'inv-2', org_id: ORG, user_id: OWNER, contact_id: 'job-1', client_id: 'client-1', title: 'Draw 2', description: null, amount: 5000, status: 'draft', due_at: null, issued_at: null, sequence_number: 2, updated_at: '2026-11-10T00:00:00Z' }],
+    fh_job_partners: [], fh_change_orders: [], fh_notes: [], fh_closeouts: [], fh_public_links: [], org_invites: []
+  })
+  db.users = { 'tok-owner': { id: OWNER, email: 'riley@example.test' } }
+  outbound = []
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-02T15:00:00Z'))
+  vi.stubEnv('SUPABASE_URL', 'https://db.example.test')
+  vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'test-service')
+  vi.stubEnv('SUPABASE_ANON_KEY', 'test-anon')
+  vi.stubEnv('RESEND_API_KEY', 're_test')
+  vi.stubEnv('SEND_EMAIL_FROM', 'notifications@mail.example.test')
+  vi.stubEnv('SEND_EMAIL_FROM_NAME', '')
+  vi.stubEnv('URL', 'https://app.example.test')
+  vi.stubGlobal('fetch', vi.fn(recordingFetch(outbound)))
+})
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals() })
+
+async function mailFrom(name: string, body: Record<string, unknown>) {
+  const handler = (await import(`../../netlify/functions/${name}.js`)).default
+  const res = await handler(new Request(`https://app.example.test/api/${name}`, {
+    method: 'POST', headers: { authorization: 'Bearer tok-owner', 'content-type': 'application/json' }, body: JSON.stringify(body)
+  }))
+  expect(res.status).toBe(200)
+  return outbound.find((o) => o.host === 'api.resend.com')!.body
+}
+
+// The words a reader sees in the HTML part, tags and entities removed.
+function readText(html: string) {
+  return html
+    .replace(/<head>[\s\S]*?<\/head>/, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+const count = (text: string, word: string) => text.split(word).length - 1
+
+const pdf = `${OWNER}/quotes/q1/a.pdf`
+const quoteBody = { quote_id: 'q1', sender_user_id: OWNER, recipient_email: 'dana@example.test', recipient_name: 'Dana Whitfield', storage_path: pdf }
+const jobBody = { contact_id: 'job-1', sender_user_id: OWNER, recipient_email: 'dana@example.test', recipient_name: 'Dana Whitfield', storage_path: pdf }
+
+describe('the quote email states the quote (first-impression-22)', () => {
+  it('gives the total with cents, the valid until date and the phone in both parts', async () => {
+    const mail = await mailFrom('send-quote', quoteBody)
+    const seen = readText(mail.html)
+    // Base lines only: the optional and the excluded line are not counted.
+    expect(seen).toContain('$20,458.00')
+    expect(seen).toContain('Valid until December 28')
+    expect(seen).toContain(PHONE)
+    expect(mail.html).toContain('href="tel:5125550142"')
+    expect(mail.text).toContain('Total: $20,458.00')
+    expect(mail.text).toContain('Valid until December 28')
+    expect(mail.text).toContain(PHONE)
+  })
+
+  it('reads the job proposal the same way, from the job amount', async () => {
+    const mail = await mailFrom('send-quote', jobBody)
+    const seen = readText(mail.html)
+    expect(seen).toContain('$20,458.00')
+    expect(seen).toContain('Valid until December 28')
+    expect(seen).toContain(PHONE)
+  })
+
+  it('names the company once, below the button', async () => {
+    const mail = await mailFrom('send-quote', quoteBody)
+    const seen = readText(mail.html)
+    expect(count(seen, COMPANY)).toBe(1)
+    expect(seen.indexOf(COMPANY)).toBeGreaterThan(seen.indexOf('View and approve'))
+    expect(seen).not.toContain('Sent on behalf of')
+    expect(count(mail.text, COMPANY)).toBe(1)
+  })
+
+  it('leaves out the date and the phone when the quote and the company have none', async () => {
+    db.tables.fh_quotes[0].expires_at = null
+    db.tables.profiles[0].company_phone = null
+    const mail = await mailFrom('send-quote', quoteBody)
+    expect(readText(mail.html)).toContain('$20,458.00')
+    expect(mail.html).not.toContain('Valid until')
+    expect(mail.text).not.toContain('Valid until')
+    expect(mail.html).not.toContain('tel:')
+  })
+
+  it('writes a date in another year with its year', async () => {
+    db.tables.fh_quotes[0].expires_at = '2027-01-16T05:59:59.999Z'
+    const mail = await mailFrom('send-quote', quoteBody)
+    expect(readText(mail.html)).toContain('Valid until January 15, 2027')
+  })
+
+  it('reads a bare date as that day, and an unknown zone as the default one', async () => {
+    const { validUntilLabel } = await import('../../netlify/functions/send-quote.js')
+    const now = new Date('2026-12-02T15:00:00Z')
+    expect(validUntilLabel('2026-12-28', 'Pacific/Kiritimati', now)).toBe('December 28')
+    expect(validUntilLabel('2026-12-29T05:59:59.999Z', 'Not/AZone', now)).toBe('December 28')
+    expect(validUntilLabel('2026-12-29T05:59:59.999Z', 'Asia/Tokyo', now)).toBe('December 29')
+    expect(validUntilLabel('', 'America/Chicago', now)).toBe('')
+    expect(validUntilLabel('soon', 'America/Chicago', now)).toBe('')
+  })
+})
+
+// The sign off names the company once; the line under the card that named
+// it again ("Sent on behalf of") is gone. The partner invite also names it
+// in the sentence that says who added the partner.
+describe('every email signs off once (first-impression-22, first-impression-24)', () => {
+  const senders: Record<string, { body: Record<string, unknown>; times: number }> = {
+    'send-invoice': { times: 1, body: { contact_id: 'job-1', invoice_id: 'inv-2', invoice_updated_at: '2026-11-10T00:00:00Z', sender_user_id: OWNER, recipient_email: 'dana@example.test', storage_path: pdf, amount_due: 5000 } },
+    'send-certificate': { times: 1, body: { contact_id: 'job-1', sender_user_id: OWNER, recipient_email: 'dana@example.test', storage_path: pdf } },
+    'send-message': { times: 1, body: { contact_id: 'job-1', sender_user_id: OWNER, recipient_email: 'dana@example.test', body: 'The crew starts Monday at 7.' } },
+    'partner-invite': { times: 2, body: { job_id: 'job-1', partner_email: 'sam@example.test', invited_by_user_id: OWNER, send_email: true, partner_name: 'Sam' } }
+  }
+  for (const [name, { body, times }] of Object.entries(senders)) {
+    it(`${name} says the company name ${times === 1 ? 'once' : 'twice, once in the sign off'}`, async () => {
+      const mail = await mailFrom(name, body)
+      const seen = readText(mail.html)
+      expect(count(seen, COMPANY)).toBe(times)
+      expect(seen).not.toContain('Sent on behalf of')
+    })
+  }
+})

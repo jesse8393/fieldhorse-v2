@@ -40,6 +40,8 @@ import { loadAccessibleRow, brandingUserIdFor } from './lib/orgAccess.js'
 import { hashIdentifier, checkRateLimit, checkDailySendCap, DAILY_SEND_LIMIT_MESSAGE } from './lib/rateLimit.js'
 import { formatFromHeader, renderParagraphs, textField, documentSendKey, sendViaResend, sendFailure, greetingFor, EMAIL_HEAD } from './lib/email.js'
 import { isOwnedStoragePath } from './lib/storagePath.js'
+import { moneyCents } from './lib/money.js'
+import { quoteMoney } from '../../src/lib/quoteMoney.ts'
 
 export default async (request) => {
   if (request.method === 'OPTIONS') {
@@ -142,8 +144,8 @@ export default async (request) => {
   // this check is what prevents open-relay use.
   const isQuote = Boolean(quote_id)
   const access = await loadAccessibleRow(supabase, isQuote
-    ? { table: 'fh_quotes', id: quote_id, callerId: sender_user_id, select: 'title, status, client_id' }
-    : { table: 'fh_contacts', id: contact_id, callerId: sender_user_id, select: 'name, job_title, stage, proposal_status' })
+    ? { table: 'fh_quotes', id: quote_id, callerId: sender_user_id, select: 'title, status, client_id, amount, expires_at, job_id' }
+    : { table: 'fh_contacts', id: contact_id, callerId: sender_user_id, select: 'name, job_title, stage, proposal_status, amount, quote_expires_at' })
   if (access.error === 'lookup_failed') {
     return json({ error: 'contact_lookup_failed', message: isQuote ? 'Could not load this quote. Try again.' : 'Could not load this job. Try again.' }, 500)
   }
@@ -170,12 +172,13 @@ export default async (request) => {
   const brandingUserId = (await brandingUserIdFor(supabase, contact)) || sender_user_id
   const { data: profile } = await supabase
     .from('profiles')
-    .select('full_name, company_name, company_email')
+    .select('full_name, company_name, company_email, company_phone')
     .eq('user_id', brandingUserId)
     .maybeSingle()
 
   const companyName = (profile?.company_name || profile?.full_name || '').trim()
   const replyTo = (profile?.company_email || authData.user.email || '').trim()
+  const phone = textField(profile?.company_phone)
 
   // 3. Download the uploaded proposal PDF from job-files. The service role
   // key ignores the per user folder rules, so the path is checked here
@@ -224,16 +227,23 @@ export default async (request) => {
   const approveUrl = await proposalLinkUrl(supabase, {
     request, isQuote, quoteId: quote_id, contactId: contact_id, orgId: access.row.org_id, senderId: sender_user_id
   })
+  // What the customer is asked to approve: the total and the valid until
+  // date, the same figures the PDF and the customer page print.
+  const { totalLabel, validUntil } = await quoteFigures(supabase, { isQuote, quoteId: quote_id, contactId: contact_id, row: access.row })
 
   const text = [
     greeting,
     '',
     customMessage || `Please find the proposal for ${contact.job_title || 'your project'} attached.`,
+    ...(totalLabel || validUntil ? [''] : []),
+    ...(totalLabel ? [`Total: ${totalLabel}`] : []),
+    ...(validUntil ? [`Valid until ${validUntil}`] : []),
     ...(approveUrl ? ['', `View and approve: ${approveUrl}`] : []),
     '',
     'Reply directly to this email if you have any questions.',
     '',
-    senderLine
+    senderLine,
+    ...(phone ? [phone] : [])
   ].join('\n')
 
   const html = renderQuoteHtml({
@@ -242,7 +252,9 @@ export default async (request) => {
     jobTitle: contact.job_title,
     approveUrl,
     senderLine,
-    companyName
+    totalLabel,
+    validUntil,
+    phone
   })
 
   const safeFilename = (textField(filename) || `proposal-${contact.id}.pdf`).replace(/[^a-z0-9._-]/gi, '_')
@@ -380,7 +392,72 @@ async function proposalLinkUrl(supabase, { request, isQuote, quoteId, contactId,
   }
 }
 
-function renderQuoteHtml({ greeting, customMessage, jobTitle, approveUrl, senderLine, companyName }) {
+// The total and the valid until date the customer is asked to approve. The
+// total follows the one rule the PDF and the customer page use
+// (src/lib/quoteMoney.ts): the base lines plus approved change orders, or
+// the record's own amount when no line is priced; it is left out when it
+// comes to nothing. The date is the calendar day in the company's time
+// zone, since the app stores the end of the chosen day there.
+async function quoteFigures(supabase, { isQuote, quoteId, contactId, row }) {
+  const jobId = isQuote ? row.job_id : contactId
+  const [items, changeOrders, timeZone] = await Promise.all([
+    supabase.from('fh_quote_items').select('amount, qty, rate, is_optional, is_excluded')
+      .eq(isQuote ? 'quote_id' : 'contact_id', isQuote ? quoteId : contactId)
+      .then(({ data }) => data || [], () => []),
+    jobId
+      ? supabase.from('fh_change_orders').select('amount, status').eq('contact_id', jobId).eq('status', 'approved')
+        .then(({ data }) => data || [], () => [])
+      : [],
+    companyTimeZone(supabase, row.org_id)
+  ])
+  const { total } = quoteMoney({ items, changeOrders, contactAmount: row.amount })
+  return {
+    totalLabel: total > 0 ? moneyCents(total) : '',
+    validUntil: validUntilLabel(isQuote ? row.expires_at : row.quote_expires_at, timeZone)
+  }
+}
+
+const DEFAULT_TIME_ZONE = 'America/Chicago'
+async function companyTimeZone(supabase, orgId) {
+  if (!orgId) return DEFAULT_TIME_ZONE
+  try {
+    const { data } = await supabase.from('fh_org_settings').select('timezone').eq('org_id', orgId).maybeSingle()
+    return textField(data?.timezone) || DEFAULT_TIME_ZONE
+  } catch {
+    return DEFAULT_TIME_ZONE
+  }
+}
+
+// "December 28" in the current year, "January 15, 2027" in any other, the
+// way the customer page writes it. A bare date is that calendar day; a
+// timestamp is read in the company's zone. '' when there is no date.
+export function validUntilLabel(value, timeZone = DEFAULT_TIME_ZONE, now = new Date()) {
+  const raw = textField(value)
+  if (!raw) return ''
+  const bare = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+  const date = new Date(bare ? `${raw}T12:00:00Z` : raw)
+  if (Number.isNaN(date.getTime())) return ''
+  const day = (d, zone) => {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, year: 'numeric', month: 'long', day: 'numeric' }).formatToParts(d)
+    const part = (type) => parts.find((p) => p.type === type)?.value
+    return { year: part('year'), month: part('month'), date: part('day') }
+  }
+  let zone = timeZone
+  try { day(now, zone) } catch { zone = DEFAULT_TIME_ZONE }
+  const when = day(date, bare ? 'UTC' : zone)
+  const label = `${when.month} ${when.date}`
+  return when.year === day(now, zone).year ? label : `${label}, ${when.year}`
+}
+
+// A phone number as a tel: link target: its digits, with a leading plus
+// kept. '' when it has too few digits to dial.
+function telTarget(phone) {
+  const digits = String(phone || '').replace(/\D/g, '')
+  if (digits.length < 7) return ''
+  return `${String(phone).trim().startsWith('+') ? '+' : ''}${digits}`
+}
+
+export function renderQuoteHtml({ greeting, customMessage, jobTitle, approveUrl, senderLine, totalLabel, validUntil, phone }) {
   const safe = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]))
@@ -388,6 +465,20 @@ function renderQuoteHtml({ greeting, customMessage, jobTitle, approveUrl, sender
   const msg = customMessage
     ? renderParagraphs(customMessage, safe)
     : `<p style="margin:0;">Please find the proposal for <strong>${safe(jobTitle || 'your project')}</strong> attached.</p>`
+  const figures = totalLabel || validUntil
+    ? `<tr><td style="padding:0 32px 16px;">
+          ${totalLabel ? `<p style="margin:0;font-size:14px;color:#5C5C5C;">Total</p>
+          <p style="margin:2px 0 0;font-size:24px;font-weight:700;color:#141414;">${safe(totalLabel)}</p>` : ''}
+          ${validUntil ? `<p style="margin:${totalLabel ? '4px' : '0'} 0 0;font-size:14px;color:#5C5C5C;">Valid until ${safe(validUntil)}</p>` : ''}
+        </td></tr>`
+    : ''
+  // The sign off names the company once, with its phone to call.
+  const tel = telTarget(phone)
+  const phoneLine = phone
+    ? `<p style="margin:0;font-size:16px;color:#141414;">${tel
+      ? `<a href="tel:${safe(tel)}" style="display:inline-block;padding:10px 0;color:#141414;">${safe(phone)}</a>`
+      : safe(phone)}</p>`
+    : ''
   return `<!doctype html>
 <html lang="en">
 ${EMAIL_HEAD}
@@ -401,6 +492,7 @@ ${EMAIL_HEAD}
         <tr><td style="padding:8px 32px 16px;">
           <div style="font-size:16px;color:#141414;">${msg}</div>
         </td></tr>
+        ${figures}
         ${approveUrl ? `<tr><td style="padding:4px 32px 16px;">
           <a href="${safe(approveUrl)}" style="display:inline-block;background:#C9963A;color:#141414;font-size:14px;font-weight:700;text-decoration:none;padding:12px 24px;border-radius:10px;">View and approve</a>
           <p style="margin:12px 0 0;font-size:12px;color:#5C5C5C;">Or open this link:</p>
@@ -411,9 +503,9 @@ ${EMAIL_HEAD}
         </td></tr>
         <tr><td style="padding:0 32px 32px;">
           <p style="margin:0;font-size:14px;color:#141414;">From ${safe(senderLine)}</p>
+          ${phoneLine}
         </td></tr>
       </table>
-      ${companyName ? `<p style="margin:16px 0 0;font-size:12px;color:#5C5C5C;letter-spacing:0;">Sent on behalf of ${safe(companyName)}</p>` : ''}
     </td></tr>
   </table>
 </body>
