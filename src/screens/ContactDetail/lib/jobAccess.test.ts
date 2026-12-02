@@ -22,6 +22,12 @@ describe('tabsForRole', () => {
     expect(tabs.find((t) => t.id === 'financials')?.label).toBe('Expenses')
   })
 
+  it('drops Partner access for field roles, whose invite would bounce them home', () => {
+    const tabs = [...JOB_TABS, { id: 'partner', label: 'Partner access' }]
+    expect(tabsForRole(tabs, true).map((t) => t.id)).toContain('partner')
+    expect(tabsForRole(tabs, false).map((t) => t.id)).not.toContain('partner')
+  })
+
   it('does not mutate the input tabs', () => {
     tabsForRole(JOB_TABS, false)
     expect(JOB_TABS.find((t) => t.id === 'financials')?.label).toBe('Financials')

@@ -892,8 +892,13 @@ test('margin and health count an approved change order', async ({ context, page 
     }
   })
   await open(page, '/jobs/c-co')
+  // The contract counts the approved change order: $10,000 and $5,000, with
+  // $12,000 paid. The money line at the top says it (the Overview's
+  // contract card, which said "80% collected", was removed: flows-ops-10).
+  const line = page.getByRole('list', { name: 'Money on this job' })
+  await expect(line.getByRole('button', { name: 'Contract $15,000.00' })).toBeVisible({ timeout: 30_000 })
+  await expect(line.getByRole('button', { name: 'Balance $3,000.00' })).toBeVisible()
   await openMoreAboutJob(page)
-  await expect(page.getByText('80% collected').filter({ visible: true }).first()).toBeVisible({ timeout: 30_000 })
   // The margin chip sits in the header strip, which this layout keeps in
   // the page but out of view.
   await expect(page.getByText('20.0% margin').first()).toBeAttached()
@@ -1014,9 +1019,10 @@ test('the desktop job page has one control named Schedule', async ({ context, pa
   await expect(named).toHaveCount(1)
 })
 
-// M-20: the Overview's contract card keeps cents on what was collected
-// and what remains, as Log payment does.
-test('the contract card shows cents', async ({ context, page }) => {
+// M-20: the job's money keeps cents on what was paid and what remains, as
+// Log payment does. The Overview's contract card that carried them was
+// removed (flows-ops-10): the money line at the top of the job says it once.
+test('the job money line shows cents', async ({ context, page }) => {
   const job = {
     id: 'c-card', stage: 'job', name: 'Whitcomb', job_title: 'Garage slab', amount: 10000,
     user_id: 'qa-user-1', client_id: null, phone: '615 555 0148', email: 'd@w.com', address: '2210 Ridgecrest Dr',
@@ -1029,15 +1035,13 @@ test('the contract card shows cents', async ({ context, page }) => {
       fh_payments: [{ id: 'p1', user_id: 'qa-user-1', contact_id: 'c-card', amount: 5000.5, method: 'check', reference: '1', paid_on: '2026-09-30', created_at: '2026-09-30T15:00:00.000Z' }]
     }
   })
-  // The phone page and the desktop build both carry the Overview.
+  // The phone page and the desktop build both carry the money line.
   await page.goto('/jobs/c-card', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-  await expect(page.getByRole('button', { name: 'More about this job' })).toBeVisible({ timeout: 30_000 })
-  await openMoreAboutJob(page)
-  const card = page.locator('.cockpit-headline')
-  await expect(card).toBeVisible({ timeout: 30_000 })
-  await expect(card.locator('.cockpit-headline__amt')).toHaveText('$10,000.00')
-  await expect(card.locator('.cockpit-headline__bar-meta')).toContainText('$5,000.50 collected')
-  await expect(card.locator('.cockpit-headline__bar-meta')).toContainText('$4,999.50 remaining')
+  const line = page.getByRole('list', { name: 'Money on this job' })
+  await expect(line).toBeVisible({ timeout: 30_000 })
+  await expect(line.getByRole('button', { name: 'Contract $10,000.00' })).toBeVisible()
+  await expect(line.getByRole('button', { name: 'Paid $5,000.50' })).toBeVisible()
+  await expect(line.getByRole('button', { name: 'Balance $4,999.50' })).toBeVisible()
 })
 
 // A double tap while the write is still out wrote twice: two lines for one
@@ -1053,7 +1057,7 @@ test.describe('one tap writes once on the job sections', () => {
     const posts = postsTo(context, '/rest/v1/fh_materials')
     await holdPosts(context, '**/rest/v1/fh_materials*', 1500, () => ({ status: 201, json: [] }))
     await page.goto('/jobs/c-job1?tab=materials', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const name = page.getByLabel('Material name')
+    const name = page.getByLabel('Material', { exact: true })
     await expect(name).toBeVisible({ timeout: 30_000 })
     await name.fill('2x4 studs')
     await twoTaps(page, page.getByRole('button', { name: 'Add material' }))
@@ -1311,14 +1315,14 @@ test.describe('typed words in the job sections', () => {
   test('a half written job note survives a tap on another section and a reload', async ({ context, page }) => {
     await signIn(context)
     await openJob(page, '/jobs/c-job1?tab=messages')
-    const box = page.getByPlaceholder('Log a note, call, touchpoint…')
+    const box = page.getByLabel('Log a note or call')
     await box.fill(WORDS)
     await sections(page).selectOption('tasks')
     await expect(box).toHaveCount(0)
     await sections(page).selectOption('messages')
     await expect(box).toHaveValue(WORDS)
     await page.reload()
-    await expect(page.getByPlaceholder('Log a note, call, touchpoint…')).toHaveValue(WORDS)
+    await expect(page.getByLabel('Log a note or call')).toHaveValue(WORDS)
   })
 })
 
@@ -1365,7 +1369,7 @@ test.describe('a milestone that fails to save', () => {
     await signIn(context)
     const refused = await refuseWrites(context, 'fh_contacts')
     await openJob(page, '/jobs/c-job1?tab=details')
-    const box = page.getByPlaceholder('Add milestone…')
+    const box = page.getByLabel('New milestone')
     await box.fill('Forms inspected before pour')
     await page.getByRole('button', { name: 'Add milestone' }).click()
     await expect.poll(() => refused.count).toBeGreaterThan(0)

@@ -31,10 +31,10 @@ export default function ScheduledSection({ scheduleItems = [], onOpenAddEvent }:
         <Eyebrow>
           Scheduled
         </Eyebrow>
-        <motion.button
+        {onOpenAddEvent && <motion.button
           type="button"
           whileTap={{ scale: 0.97 }}
-          onClick={() => { hapticTap(); onOpenAddEvent?.() }}
+          onClick={() => { hapticTap(); onOpenAddEvent() }}
           style={{
             display: 'inline-flex', alignItems: 'center', gap: 4,
             padding: '8px 12px', borderRadius: 10,
@@ -48,7 +48,7 @@ export default function ScheduledSection({ scheduleItems = [], onOpenAddEvent }:
         >
           <Plus size={11} aria-hidden="true" />
           Schedule event
-        </motion.button>
+        </motion.button>}
       </div>
 
       {scheduleItems.length === 0 ? (

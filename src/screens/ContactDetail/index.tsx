@@ -1,4 +1,4 @@
-import { Suspense, useState, useMemo, useEffect, useRef } from 'react'
+import { Suspense, useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { XCircle, ArrowRight } from 'lucide-react'
@@ -15,11 +15,14 @@ import { hapticTap } from '../../lib/haptics.ts'
 import { useSecondTap } from '../../lib/secondTap.ts'
 import RecordLoading from '../../components/RecordLoading.tsx'
 import DataErrorState from '../../components/DataErrorState.tsx'
+import TimeClockCard from '../../components/TimeClockCard.tsx'
 import { Eyebrow } from '../../components/v3'
 import { useJobData } from './hooks/useJobData.ts'
 import { computeJobHealth } from './lib/jobHealth.ts'
 import { tabsForStage, resolveTabForStage, canonicalJobTab, stageCta as stageCtaFor } from './lib/stageWorkspace.ts'
 import { tabsForRole, pickVisibleTab } from './lib/jobAccess.ts'
+import { FROM_JOB, takeJobEditRequest } from './lib/jobReturn.ts'
+import RecordGone from './RecordGone.tsx'
 import OverviewTab from './tabs/Overview.tsx'
 // Lazy, non-default tabs + sections only render
 // when the operator picks them. Saves ~290KB of code from the initial
@@ -44,12 +47,15 @@ import { useHideDock } from '../../lib/dockVisibility.ts'
 import { openCapture } from '../../lib/captureAttach.ts'
 import { jobMoney } from './lib/spine.ts'
 import { money } from './lib/format.ts'
+import { moneyCents } from '../../lib/format.ts'
+import type { MoneyLineItem } from './phone/JobMoneyLine.tsx'
 import { assignedCrewIds, railNotes } from './lib/jobDesktop.ts'
 import JobHeaderPhone, { JobSectionTabs } from './phone/JobHeaderPhone.tsx'
 import JobActionCapsule from './phone/JobActionCapsule.tsx'
 import { useJobPhotos } from './phone/SpineList.tsx'
 import { plainError } from '../../lib/serviceErrors.ts'
 import { takeJobPhotos } from '../../lib/jobPhotoKeep.ts'
+import { canAllocateCrew } from '../../lib/scheduleAllocation.ts'
 
 // Tab fallback for Suspense, replaces fallback={null}, which made tab
 // taps look broken (active state animates, then blank space for the
@@ -278,6 +284,14 @@ export default function ContactDetail() {
   // invited to (RLS would refuse the delete anyway).
   const canDeleteJob = !membership.loading && membership.canBillOrDelete
     && (!contact?.org_id || contact.org_id === membership.orgId)
+  // A role never sees a control that would bounce it home (nav-copy-8):
+  // Message needs the compose screen, the customer link needs the client
+  // page, a partner invite needs the roles that manage subs, and a new
+  // visit the roles that plan crew, as on the Schedule screen.
+  const canMessage = !membership.loading && membership.canViewRoute('/compose')
+  const canOpenClient = !membership.loading && membership.canViewRoute('/clients/:id')
+  const canInvitePartner = !membership.loading && membership.canManageSubs
+  const canPlanVisits = !membership.loading && canAllocateCrew(membership.role)
   // The job's invoices, for what is left to invoice (OPS-19). Under the
   // job's own key, so whatever refreshes the job (a payment, a draw) reads
   // them again, and read on every open, since a new invoice is made on
@@ -302,6 +316,18 @@ export default function ContactDetail() {
         ? '/quotes'
         : '/jobs'
   const detailBackLabel = detailHome === '/quotes' ? 'Quotes' : detailHome === '/leads' ? 'Leads' : 'Jobs'
+  // Back returns to the screen the person came from (Today, Schedule, a
+  // customer, Search, the Jobs list with its tab, sort and scroll) through
+  // history, so the phone's own Back agrees with it and never lands in the
+  // job again. Only a job opened first (a shared link, a notification) goes
+  // to its list, in its place. The control says Back unless it goes there.
+  const openedFirst = ((window.history.state as { idx?: number } | null)?.idx ?? 0) === 0
+  const backLabel = openedFirst ? detailBackLabel : null
+  function goBack() {
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
+    if (idx > 0) navigate(-1)
+    else navigate(detailHome, { replace: true })
+  }
 
   // The todo "Next action" the old phone header carried lives on the
   // Overview's next action card, which uses the same resolver.
@@ -345,9 +371,9 @@ export default function ContactDetail() {
   // The job's screens (D57). Each action is a route; Back returns here.
   const home = recordRoute('job', id || '')
   const openPayment = () => navigate(`${home}/payment`)
-  const openInvite = () => navigate(`${home}/partner`)
+  const openInvite = canInvitePartner ? () => navigate(`${home}/partner`) : undefined
   const openComplete = () => navigate(`${home}/complete`)
-  const openEvent = () => navigate(`/schedule/new?job=${encodeURIComponent(id || '')}`)
+  const openEvent = canPlanVisits ? () => navigate(`/schedule/new?job=${encodeURIComponent(id || '')}`) : undefined
   // Invoice this: a new invoice with the client and the balance filled (D61).
   const openInvoice = () => navigate(newRecordRoute('invoice', { job: id || '' }))
   // Delete asks with a second tap on the same button (D57).
@@ -369,6 +395,16 @@ export default function ContactDetail() {
     else sp.delete('edit')
     if (sp.toString() !== searchParams.toString()) setSearchParams(sp, { replace: true })
   }
+  // Edit job details on the More screen steps back to this job, instead of
+  // stacking a second copy of it, and asks for the editor here, on the
+  // Overview where it lives (native-feel-11).
+  useEffect(() => {
+    if (!takeJobEditRequest(id)) return
+    setLocalTab('overview')
+    const sp = new URLSearchParams(searchParams)
+    sp.delete('tab')
+    setIsEditing(true, sp)
+  }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Phone (spec 8.1 and 9.4): the page brings its own onyx action
   // capsule, so the dock steps aside while it is mounted. The header's
@@ -377,12 +413,16 @@ export default function ContactDetail() {
   useHideDock(!isDesktop)
   const jobPhotos = useJobPhotos(id)
   const tabsRef = useRef<HTMLDivElement | null>(null)
+  // Add task on the overview asks the Tasks section to take focus in its
+  // new task field once it opens (a11y-4).
+  const [focusTaskComposer, setFocusTaskComposer] = useState(false)
+  const taskComposerFocused = useCallback(() => setFocusTaskComposer(false), [])
   // Photos the capsule's camera took, waiting for the Files tab to upload.
   const [pendingPhotos, setPendingPhotos] = useState<File[] | null>(null)
   const requestedIntent = readJobActionIntent(searchParams.get('action'))
-  // Dashboard cues are billing or sales work, except a reschedule, so
-  // field roles only get that one.
-  const actionIntent = requestedIntent && (canMoveMoney || requestedIntent === 'reschedule')
+  // Dashboard cues are billing or sales work, except a reschedule, which
+  // goes to whoever plans visits.
+  const actionIntent = requestedIntent && (canMoveMoney || (requestedIntent === 'reschedule' && canPlanVisits))
     ? requestedIntent
     : null
   const actionIntentMeta = actionIntent ? JOB_ACTION_INTENTS[actionIntent] : null
@@ -404,7 +444,7 @@ export default function ContactDetail() {
     clearActionIntent(resolvedTab)
 
     if (actionIntent === 'reschedule') {
-      openEvent()
+      openEvent?.()
       return
     }
     if (actionIntent === 'send_invoice') {
@@ -439,7 +479,7 @@ export default function ContactDetail() {
         return
       }
       toastSuccess('Deleted', `${deletedName} and cascading rows removed`)
-      navigate(detailHome)
+      navigate(detailHome, { replace: true })
     } catch (e: any) {
       console.error('Delete contact failed:', e)
       setDeleting(false)
@@ -484,30 +524,19 @@ export default function ContactDetail() {
   // session) is not proof the job is gone, so it gets a retry instead of
   // "not found".
   if (!contact || lookForMoved) {
+    // The same plain words as the app's other missing records (nav-copy-m1),
+    // with Back and one way to the list the record belongs to.
+    const listName = routeHome === '/quotes' ? 'Quotes' : routeHome === '/leads' ? 'Leads' : 'Jobs'
+    const recordNoun = routeHome === '/quotes' ? 'quote' : routeHome === '/leads' ? 'lead' : 'job'
     const notFound = (
-      <div style={{ padding: '32px 24px', minHeight: '100%', background: 'var(--v3-bg)', textAlign: 'center' }}>
-        <button
-          type="button"
-          onClick={() => navigate(routeHome)}
-          style={{
-            background: 'none', border: 'none', color: 'var(--v3-primary-text)',
-            fontWeight: 700, fontSize: 14, cursor: 'pointer', padding: '8px 12px'
-          }}
-        >
-          ← Back to {routeHome === '/quotes' ? 'quotes' : routeHome === '/leads' ? 'leads' : 'jobs'}
-        </button>
-        {isError ? (
-          <div style={{ marginTop: 16, textAlign: 'left' }}>
-            <DataErrorState
-              title="Couldn't load this job"
-              message="Check your connection and try again. Nothing was changed."
-              onRetry={() => { void fetchAll() }}
-            />
-          </div>
-        ) : (
-          <p style={{ color: 'var(--v3-text-muted)', marginTop: 16 }}>Contact not found.</p>
-        )}
-      </div>
+      <RecordGone
+        noun={recordNoun}
+        listName={listName}
+        listPath={routeHome}
+        onBack={goBack}
+        failed={!!isError}
+        onRetry={() => { void fetchAll() }}
+      />
     )
     if (lookForMoved) return <MovedRecordRedirect id={id} fallback={notFound} />
     return notFound
@@ -575,6 +604,32 @@ export default function ContactDetail() {
     })
   }
 
+  // The time clock (flows-ops-22): near the top of the job, on the phone
+  // under the contact actions and on the desktop under the heading, for
+  // anyone who clocks time on a job in progress.
+  const clock = contact.stage === 'job' || contact.stage === 'invoice'
+    ? <TimeClockCard contact={contact} userId={user?.id} onLogged={fetchAll} />
+    : null
+
+  // The money line under the job's title, on the phone and the desktop
+  // alike (flows-ops-10): the figures the Contract balance section works
+  // from, plus what has been invoiced once the job's invoices are read.
+  // Each opens the section that explains it.
+  const invoicedTotal = jobInvoices
+    ? contractTotals({ contact, payments, changeOrders, invoices: jobInvoices }).invoiced
+    : null
+  const moneyLine: MoneyLineItem[] | null = phoneMoney
+    ? ([
+        { label: 'Contract', value: phoneMoney.contract, tab: 'financials' },
+        { label: 'Invoiced', value: invoicedTotal == null ? null : moneyCents(invoicedTotal), tab: 'draws' },
+        { label: 'Paid', value: phoneMoney.paid, tab: 'financials' },
+        { label: 'Balance', value: phoneMoney.balance, tab: 'financials' }
+      ]).map(({ tab: section, ...item }) => ({
+        ...item,
+        onOpen: visibleTabs.some((t) => t.id === section) ? () => openSection(section) : undefined
+      }))
+    : null
+
   // The more button opens the job's More screen, which carries what the
   // old menu did: edit, the client, a follow up, a visit, a partner, delete.
   const isOwnerView = !!user?.id && contact.user_id === user.id
@@ -616,6 +671,7 @@ export default function ContactDetail() {
           photos={jobPhotos}
           onOpenPhotos={() => openSection('files')}
           onOpenTasks={() => openSection('tasks')}
+          onAddTask={() => { setFocusTaskComposer(true); openSection('tasks') }}
           onOpenSchedule={() => openSection('schedule')}
         />
       )}
@@ -634,6 +690,8 @@ export default function ContactDetail() {
             onOpenInvitePartner={openInvite}
             insurance={insurance}
             canSeeMoney={canSeeMoney}
+            focusTaskComposer={focusTaskComposer}
+            onTaskComposerFocused={taskComposerFocused}
           />
         </Suspense>
       )}
@@ -780,8 +838,8 @@ export default function ContactDetail() {
               tabs={visibleTabs}
               activeTab={tab}
               onTabChange={setTab}
-              onBack={() => navigate(detailHome)}
-              backLabel={detailBackLabel}
+              onBack={goBack}
+              backLabel={backLabel}
               onEdit={handleEditClick}
               onDelete={canDeleteJob ? requestDelete : undefined}
               deleteArmed={deleteTap.armed}
@@ -792,7 +850,7 @@ export default function ContactDetail() {
               railNotes={deskRailNotes}
               crewIds={deskCrewIds}
               onInvitePartner={openInvite}
-              onOpenClient={isOwnerView && contact.client_id ? () => navigate(`/clients/${contact.client_id}`) : undefined}
+              onOpenClient={canOpenClient && isOwnerView && contact.client_id ? () => navigate(`/clients/${contact.client_id}`) : undefined}
               scheduleStatus={scheduleStatus}
               reportsMissing={reportsMissing}
               billingStatus={canSeeMoney ? billingStatus : null}
@@ -801,6 +859,9 @@ export default function ContactDetail() {
               paid={canSeeMoney ? paid : null}
               outstanding={canSeeMoney ? balance : null}
               showMoney={canSeeMoney}
+              moneyLine={moneyLine}
+              canMessage={canMessage}
+              clock={clock}
             >
               {actionIntentMeta && (
                 <ActionIntentBanner
@@ -819,11 +880,14 @@ export default function ContactDetail() {
           contact={contact}
           photos={jobPhotos}
           money={phoneMoney}
-          backLabel={detailBackLabel}
-          onBack={() => navigate(detailHome)}
-          onMore={() => navigate(`${home}/more`)}
+          moneyLine={moneyLine}
+          backLabel={backLabel}
+          onBack={goBack}
+          onMore={() => navigate(`${home}/more`, { state: FROM_JOB })}
           onOpenPhotos={() => openSection('files')}
           editHref={canMoveMoney ? `${home}?edit=1` : undefined}
+          canMessage={canMessage}
+          clock={clock}
         />
 
         {actionIntentMeta && (

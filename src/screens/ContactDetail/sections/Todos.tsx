@@ -23,8 +23,13 @@ import { errorKind, plainError } from '../../../lib/serviceErrors.ts'
  *
  * Delete uses toastUndo so a stray tap can be reversed within 6s.
  */
-export default function TodosSection({ jobId, userId, compact = false, onOpenTasks, onChanged, initialRows }: {
+export default function TodosSection({ jobId, userId, compact = false, onOpenTasks, onAddTask, focusComposer = false, onComposerFocused, onChanged, initialRows }: {
   jobId?: string; userId?: string; compact?: boolean; onOpenTasks?: () => void; onChanged?: () => void
+  /** The compact list's Add task; opens the Tasks section ready to type (falls back to onOpenTasks). */
+  onAddTask?: () => void
+  /** Put focus in the new task field once (a11y-4); onComposerFocused clears the request. */
+  focusComposer?: boolean
+  onComposerFocused?: () => void
   /**
    * The job's to-dos as the job page's own read brought them (useJobData,
    * ['jobDetail', jobId]). They stand as this section's first read, and
@@ -42,6 +47,7 @@ export default function TodosSection({ jobId, userId, compact = false, onOpenTas
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const composerRef = useRef<HTMLInputElement>(null)
   const readVersion = useRef(0)
   const [draft, setDraft] = useState('')
   // Optional due date for the new todo being composed. year month day or ''.
@@ -256,6 +262,15 @@ export default function TodosSection({ jobId, userId, compact = false, onOpenTas
 
   const undoneCount = rows.filter((r) => !r.done).length
 
+  // Add task on the job's overview opened this section to type a task:
+  // focus goes into the field, so the keyboard and a screen reader land
+  // where the work is (a11y-4). The page scrolls the section into view.
+  useEffect(() => {
+    if (compact || !focusComposer) return
+    composerRef.current?.focus({ preventScroll: true })
+    onComposerFocused?.()
+  }, [compact, focusComposer, onComposerFocused])
+
   if (compact) {
     const open = rows.filter(row => !row.done).sort((a, b) => {
       const assigned = Number(b.assigned_to === userId) - Number(a.assigned_to === userId)
@@ -265,7 +280,7 @@ export default function TodosSection({ jobId, userId, compact = false, onOpenTas
     return <section className="fh-work-tasks" aria-labelledby="fh-work-tasks-heading">
       <div className="fh-work-section-head">
         <h2 id="fh-work-tasks-heading" ref={headingRef} tabIndex={-1}>Open tasks {!loading && !loadError && <span>{undoneCount}</span>}</h2>
-        <button type="button" className="fh-work-link" onClick={onOpenTasks}><Plus size={16} aria-hidden="true" />Add task</button>
+        <button type="button" className="fh-work-link" onClick={onAddTask ?? onOpenTasks}><Plus size={16} aria-hidden="true" />Add task</button>
       </div>
       {loading ? <SkeletonList rows={2} card={false} /> : loadError ? <div className="fh-work-empty" role="status">Tasks could not load.<button className="fh-work-link" type="button" onClick={() => { void fetchRows() }}>Try again</button></div> : open.length ? <ul className="fh-work-task-list">
         {open.slice(0, 3).map((row, index) => {
@@ -291,7 +306,7 @@ export default function TodosSection({ jobId, userId, compact = false, onOpenTas
       <form className="fh-task-composer" onSubmit={(event) => { event.preventDefault(); void add() }}>
         <label className="fh-task-composer__text">
           <span>Task description</span>
-          <input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="What needs to happen?" />
+          <input ref={composerRef} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="What needs to happen?" />
         </label>
         <div className="fh-task-composer__options">
           <label>
