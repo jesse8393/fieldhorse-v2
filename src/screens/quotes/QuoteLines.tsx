@@ -21,6 +21,8 @@ import { cx } from '../../components/fh/cx.ts'
 import { formatMoney } from '../../components/fh/money.ts'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import { Switch } from '@/components/ui/switch'
+import { useQueryClient } from '@tanstack/react-query'
+import { keepQuoteLines, keptQuoteLines } from './quoteLinesCache.ts'
 import { keepFocusOnRetry } from '../../lib/retryFocus.ts'
 import { readDraftEntry } from '../../lib/drafts.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
@@ -96,6 +98,18 @@ export default function QuoteLines({ items, quoteId, userId, who, money, focusRe
   // are unknown, so nothing may say there are none.
   const linesFailed = !loading && failed && !loaded
   const suggestions = useItemSuggestions(userId)
+  const queryClient = useQueryClient()
+  // The lines this quote showed when it was last read (quoteLinesCache.ts).
+  // While the first read of this visit is out they show as they were, and
+  // nothing on them can be tapped until it lands, so nothing below them
+  // moves once the screen has painted (states-15).
+  const [lastRead] = useState(() => keptQuoteLines(queryClient, quoteId) ?? null)
+  const rereading = loading && !loaded && Boolean(lastRead?.length)
+  const fixed = locked || rereading
+  useEffect(() => {
+    if (!loaded || loading || failed) return
+    keepQuoteLines(queryClient, quoteId, rows)
+  }, [queryClient, quoteId, rows, loaded, loading, failed])
 
   // Optional switches flip here at once (is_optional by line id), then save
   // through updateItem. An entry leaves when the saved row catches up, or
@@ -121,14 +135,16 @@ export default function QuoteLines({ items, quoteId, userId, who, money, focusRe
     () => rows.map((r) => (r.id in optimistic ? { ...r, is_optional: optimistic[r.id] } : r)),
     [rows, optimistic]
   )
-  const live = useMemo(() => buildQuoteView(effective, money), [effective, money])
+  // What the screen draws: the lines from last time while they are read again.
+  const shown = useMemo(() => (rereading && lastRead ? lastRead : effective), [rereading, lastRead, effective])
+  const live = useMemo(() => buildQuoteView(shown, money), [shown, money])
   const byId = useMemo(
     () => new Map([...live.lines, ...live.optional, ...live.excluded].map((l) => [l.id, l])),
     [live]
   )
   const pending = (id: string) => Boolean(rows.find((r) => r.id === id)?._pending)
   const lines = live.lines.filter((l) => !toggled.has(l.id))
-  const optionalRows = effective.filter((r) => !r.is_excluded && (r.is_optional || toggled.has(r.id)))
+  const optionalRows = shown.filter((r) => !r.is_excluded && (r.is_optional || toggled.has(r.id)))
 
   // Switch saves in flight, by line id. While one is out, its switch waits
   // with aria-disabled, not disabled: a disabled control that has focus
@@ -264,7 +280,7 @@ export default function QuoteLines({ items, quoteId, userId, who, money, focusRe
 
   return (
     <div className="fhqt-lines" ref={root}>
-      {loading ? (
+      {loading && !rereading ? (
         <div className="fhqt-loading"><SkeletonRows rows={4} label="Loading the quote lines" /></div>
       ) : linesFailed ? (
         <div className="fhqt-loading">
@@ -286,10 +302,10 @@ export default function QuoteLines({ items, quoteId, userId, who, money, focusRe
         />
       ) : (
         <>
-          <ul className="fhqt-list" aria-label="Line items">
+          <ul className="fhqt-list" aria-label="Line items" aria-busy={rereading || undefined}>
             {lines.map((line) => (
               editorFor(line.id) ?? (
-                locked ? (
+                fixed ? (
                   <Row key={line.id} as="li" title={line.title} subline={wholeFigures(line.detail)} money={line.amount} />
                 ) : (
                   <Row
@@ -309,7 +325,7 @@ export default function QuoteLines({ items, quoteId, userId, who, money, focusRe
             {adding && editor}
           </ul>
           {!adding && !locked && (
-            <Button variant="quiet" icon={Plus} className="fhqt-add" onClick={() => open(null)}>Add a line</Button>
+            <Button variant="quiet" icon={Plus} className="fhqt-add" disabled={rereading} onClick={() => open(null)}>Add a line</Button>
           )}
         </>
       )}
@@ -327,7 +343,7 @@ export default function QuoteLines({ items, quoteId, userId, who, money, focusRe
               const showDetail = line.detail && line.detail !== formatMoney(line.amount)
               return (
                 <li className={cx('fhqt-opt', lineClass(r.id))} key={r.id}>
-                  <button type="button" className="fhqt-opt__main" onClick={() => open(r.id)} disabled={locked || pending(r.id)}>
+                  <button type="button" className="fhqt-opt__main" onClick={() => open(r.id)} disabled={fixed || pending(r.id)}>
                     <span className="fhqt-opt__title">{line.title}</span>
                     {showDetail && <span className="fhqt-opt__sub">{wholeFigures(line.detail)}</span>}
                     <span className="fhqt-opt__sub">{wholeFigures(`Adds ${formatMoney(line.amount)}`)}</span>
@@ -335,7 +351,7 @@ export default function QuoteLines({ items, quoteId, userId, who, money, focusRe
                   <Switch
                     className="fhqt-switch"
                     checked={included}
-                    disabled={locked || pending(r.id)}
+                    disabled={fixed || pending(r.id)}
                     aria-disabled={switchSaves.has(r.id) || undefined}
                     aria-label={`Include ${line.title} in the total`}
                     onCheckedChange={(on: boolean) => toggleOptional(r.id, on)}
@@ -353,7 +369,7 @@ export default function QuoteLines({ items, quoteId, userId, who, money, focusRe
           <ul className="fhqt-list" aria-label="Lines that are not included">
             {live.excluded.map((line) => (
               editorFor(line.id) ?? (
-                locked ? (
+                fixed ? (
                   <Row key={line.id} as="li" title={line.title} subline={wholeFigures(line.detail)} money={line.amount} />
                 ) : (
                   <Row

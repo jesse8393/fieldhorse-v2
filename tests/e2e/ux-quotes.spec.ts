@@ -1077,3 +1077,63 @@ test.describe('flows-sales-17: a draft made for the wrong customer is moved, not
     await expect(page.getByRole('button', { name: /Change customer/ })).toHaveCount(0)
   })
 })
+
+test.describe('states-15: nothing on the quote moves under the finger once it has painted', () => {
+  const eight = () => Array.from({ length: 8 }, (_, i) => item(`qi${i + 1}`, `Line ${i + 1}`, { qty: i + 1, unit: 'ea', rate: 100, amount: (i + 1) * 100, sort_order: i }))
+
+  // Every read answers 1.5 s late, as on a slow connection, and every layout
+  // shift the person did not cause is added up.
+  async function slowWorld(context: BrowserContext) {
+    await world(context, { fh_quotes: [quote({ amount: 3600 })], fh_clients: [client()], fh_quote_items: eight() })
+    await context.route((url) => url.pathname.startsWith('/rest/v1/'), async (route) => {
+      if (route.request().method() === 'GET') await new Promise((resolve) => setTimeout(resolve, 1500))
+      return route.fallback()
+    })
+    await context.addInitScript(() => {
+      const w = window as unknown as { __shift: number }
+      w.__shift = 0
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries() as unknown as { value: number; hadRecentInput: boolean }[]) {
+          if (!entry.hadRecentInput) w.__shift += entry.value
+        }
+      }).observe({ type: 'layout-shift', buffered: true })
+    })
+  }
+  const resetShift = (page: Page) => page.evaluate(() => { (window as unknown as { __shift: number }).__shift = 0 })
+  const shiftSoFar = (page: Page) => page.evaluate(() => (window as unknown as { __shift: number }).__shift)
+
+  test('a quote opened from the Quotes list, twice, shifts less than 0.1 each time', async ({ context, page }, info) => {
+    await phone(page, info)
+    await slowWorld(context)
+    await page.goto('/quotes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const row = page.getByRole('list', { name: 'Quotes', exact: true }).getByRole('link', { name: /Driveway replacement/ })
+    for (const visit of ['first', 'second']) {
+      await expect(row).toBeVisible({ timeout: 30_000 })
+      // A person reads the list for a moment before choosing.
+      await page.waitForLoadState('networkidle')
+      await resetShift(page)
+      await row.click()
+      await expect(lines(page).getByText('Line 8')).toBeVisible({ timeout: 30_000 })
+      await page.waitForTimeout(2500)
+      expect(await shiftSoFar(page), `${visit} open`).toBeLessThan(0.1)
+      await page.getByRole('button', { name: 'Back' }).click()
+    }
+  })
+
+  test('a quote opened by its address shows its lines from last time while it reads them again', async ({ context, page }, info) => {
+    await phone(page, info)
+    await slowWorld(context)
+    await page.goto('/quotes/q-1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(lines(page).getByText('Line 8')).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(500)
+    // Away and back, as from Today: the lines are there from the first paint.
+    await page.getByRole('button', { name: 'Back' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Quotes' })).toBeVisible({ timeout: 30_000 })
+    await resetShift(page)
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: '/quotes/q-1' } })))
+    await expect(lines(page).getByText('Line 8')).toBeVisible({ timeout: 1000 })
+    await expect(page.getByText('Loading the quote lines')).toHaveCount(0)
+    await page.waitForTimeout(2500)
+    expect(await shiftSoFar(page)).toBeLessThan(0.1)
+  })
+})

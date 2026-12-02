@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { FileText, Plus, Search, SearchX, X } from 'lucide-react'
 import { Button, Chip, EmptyState, Row, SkeletonRows } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
@@ -14,6 +15,7 @@ import { cx } from '../../components/fh/cx.ts'
 import { newRecordRoute, recordRoute } from '../../lib/records.ts'
 import { statusChip } from '../ContactDetail/lib/quoteStatus.ts'
 import { quoteStatusView, quoteTitle } from './quoteShape.ts'
+import { warmQuoteLines } from './quoteLinesCache.ts'
 import './quotes.css'
 
 export default function QuotesList() {
@@ -43,6 +45,13 @@ export default function QuotesList() {
   // Long lists draw 40 rows at a time.
   const { count, showMore } = useListWindow(`quotes:${user?.id || ''}`)
   const shown = view.visible.slice(0, count)
+  // The shown quotes' lines are read ahead, so a quote opened from here
+  // draws its lines at once and its Send button never moves (states-15).
+  const queryClient = useQueryClient()
+  const shownIds = shown.map(q => q.id).join(',')
+  useEffect(() => {
+    if (shownIds) void warmQuoteLines(queryClient, shownIds.split(','))
+  }, [queryClient, shownIds])
   return <div className="fhqt-page fhqt-page--list fh-quote-workspace">
     <header className="fhqt-list-head">
       <div><p className="fh-workspace-eyebrow">From scope to approval</p><h1 className="fhqt-list-title" ref={titleRef} tabIndex={-1}>Quotes</h1><p className="fh-workspace-subtitle">Clear proposals. Confident next steps.</p></div>
