@@ -165,10 +165,18 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
 
   return (
     <div className={cx('fhc-field', hasError && 'is-invalid', control.disabled && 'is-disabled', className)}>
-      <label className="fhc-field__label" htmlFor={controlId}>
-        {label}
-        {required && <span className="fhc-field__required" aria-hidden="true">Required</span>}
-      </label>
+      {required ? (
+        // The mark sits beside the label, not in it, so the label reads
+        // exactly the field's name wherever it is matched.
+        <div className="fhc-field__head">
+          <label className="fhc-field__label" htmlFor={controlId}>{label}</label>
+          <span className="fhc-field__required" aria-hidden="true">Required</span>
+        </div>
+      ) : (
+        <label className="fhc-field__label" htmlFor={controlId}>
+          {label}
+        </label>
+      )}
       {multiline ? (
         <textarea
           ref={ref as Ref<HTMLTextAreaElement>}

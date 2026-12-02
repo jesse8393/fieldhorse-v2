@@ -655,7 +655,8 @@ test('New lead marks its name as required', async ({ context, page }) => {
   await expect(name).toBeVisible()
   const required = (field: typeof name) => field.evaluate(el => (el as HTMLInputElement).required || el.getAttribute('aria-required') === 'true')
   expect(await required(name)).toBe(true)
-  await expect(page.locator('label', { has: page.getByText('Required', { exact: true }) })).toHaveText(/^Name\s*Required$/)
+  await expect(page.locator('.fhc-field__head', { has: page.getByText('Required', { exact: true }) })).toHaveText(/^Name\s*Required$/)
+  await expect(page.getByLabel('Name', { exact: true })).toHaveAttribute('aria-required', 'true')
   // The optional fields stay optional.
   expect(await required(page.getByRole('textbox', { name: /^Phone/ }))).toBe(false)
 })

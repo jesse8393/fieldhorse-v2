@@ -400,11 +400,21 @@
   color: var(--fh-ink-2);
 }
 
-/* The mark on a field the form cannot save without. */
+/* The mark on a field the form cannot save without, at the right of its
+   label. */
+.fhc-field__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
 .fhc-field__required {
-  float: right;
-  margin-left: 8px;
+  flex: none;
+  font-family: var(--fh-font-body);
   font-size: 13px;
+  line-height: 18px;
   font-weight: 400;
   color: var(--fh-ink-3);
 }

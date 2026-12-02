@@ -936,11 +936,9 @@ test.describe('required fields', () => {
       .filter((el) => el.getClientRects().length > 0 && el.id)
       .map((el) => {
         const label = document.querySelector(`label[for="${CSS.escape(el.id)}"]`)
-        const bare = label?.cloneNode(true) as HTMLElement | undefined
-        bare?.querySelectorAll('.fhc-field__required').forEach((mark) => mark.remove())
-        const mark = label?.querySelector('.fhc-field__required')
+        const mark = label?.closest('.fhc-field')?.querySelector('.fhc-field__required')
         return {
-          name: bare?.textContent?.trim() ?? '',
+          name: label?.textContent?.trim() ?? '',
           label: label?.textContent?.trim() ?? '',
           marked: !!mark && mark.textContent === 'Required' && mark.getClientRects().length > 0,
           ariaRequired: el.getAttribute('aria-required') === 'true',
@@ -972,8 +970,9 @@ test.describe('required fields', () => {
       const mark = page.locator('.fhc-field__required').first()
       await expect(mark).toBeVisible()
       expect(await contrastOf(mark)).toBeGreaterThanOrEqual(4.5)
-      // The accessible name stays the field's name; aria-required says the rest.
+      // The label and the accessible name stay the field's name; aria-required says the rest.
       await expect(page.getByRole('combobox', { name: 'Client', exact: true })).toHaveAttribute('aria-required', 'true')
+      await expect(page.getByLabel('Title', { exact: true })).toHaveAttribute('aria-required', 'true')
     })
   }
 })
