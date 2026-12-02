@@ -20,7 +20,12 @@ const SECOND = '+16155550198'
 const OWNER = '+16294019356'
 const CALLER = '+16155550101'
 const CLIENT_PHONE = '+16155550177'
+// Parker's own greeting and closing, set on its number in Task 11.
 const GREETING = 'Thanks for calling Parker Construction Co. Please leave a short message and we will text you right back.'
+const CLOSING = 'Thanks. We got your message and will text you right back.'
+// What every other number says when it has no greeting or closing of its own, as before this branch.
+const GENERIC_GREETING = 'Thanks for calling. We are with another customer right now. Leave your name, number, and what you need, and we will call you right back.'
+const GENERIC_CLOSING = 'Thank you. We will call you back shortly.'
 
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString()
 
@@ -36,7 +41,7 @@ function voice(options: { party?: string | null | ((args: any) => any); number?:
   const state = newState({
     fh_phone_numbers: [
       { id: 'num-1', org_id: ORG, e164: OFFICE, status: 'active', label: 'Parker Construction Co.', voice_forward_to: OWNER,
-        voice_timeout_sec: 20, voice_record: false, voicemail_greeting: null, source_tag: null, voice_whisper: null, ...options.number },
+        voice_timeout_sec: 20, voice_record: false, voicemail_greeting: GREETING, voice_closing: CLOSING, source_tag: null, voice_whisper: null, ...options.number },
       { id: 'num-2', org_id: ORG, e164: SECOND, status: 'active', voice_forward_to: null, voice_record: false },
       { id: 'num-other', org_id: 'org-other', e164: '+16155550150', status: 'active', voice_forward_to: null, voice_record: false },
     ],
@@ -223,25 +228,45 @@ describe('office line loop guards', () => {
 })
 
 describe('office line greeting and recording', () => {
-  it('greets with the number greeting when one is set, and the company greeting otherwise', async () => {
-    const own = voice({ number: { voice_forward_to: null, voicemail_greeting: 'You reached the office line. Leave a message.' } })
-    expect(said(await (await own.post('inbound', { CallSid: 'CA-1', From: CALLER, To: OFFICE })).text())).toEqual(['You reached the office line. Leave a message.'])
-    const fallback = voice({ number: { voice_forward_to: null } })
-    expect(said(await (await fallback.post('inbound', { CallSid: 'CA-1', From: CALLER, To: OFFICE })).text())).toEqual([GREETING])
-    const blank = voice({ number: { voice_forward_to: null, voicemail_greeting: '   ' } })
-    expect(said(await (await blank.post('inbound', { CallSid: 'CA-1', From: CALLER, To: OFFICE })).text())).toEqual([GREETING])
-    const other = voice({ number: { voice_forward_to: null }, tables: { organizations: [{ id: ORG, name: 'Shyld Roofing' }] } })
-    expect(said(await (await other.post('inbound', { CallSid: 'CA-1', From: CALLER, To: OFFICE })).text()))
-      .toEqual(['Thanks for calling Shyld Roofing. Please leave a short message and we will text you right back.'])
-    const nameless = voice({ number: { voice_forward_to: null }, tables: { organizations: [] } })
-    expect(said(await (await nameless.post('inbound', { CallSid: 'CA-1', From: CALLER, To: OFFICE })).text()))
-      .toEqual(['Thanks for calling. Please leave a short message and we will text you right back.'])
+  it('greets with the number greeting when one is set, and the generic greeting otherwise', async () => {
+    const own = voice({ number: { voice_forward_to: null } })
+    expect(said(await (await own.post('inbound', { CallSid: 'CA-1', From: CALLER, To: OFFICE })).text())).toEqual([GREETING])
+    for (const greeting of [null, '   ']) {
+      const fallback = voice({ number: { voice_forward_to: null, voicemail_greeting: greeting } })
+      expect(said(await (await fallback.post('inbound', { CallSid: 'CA-1', From: CALLER, To: OFFICE })).text())).toEqual([GENERIC_GREETING])
+    }
+    // Another company with no greeting of its own hears exactly what it heard before.
+    const other = voice({ number: { voice_forward_to: null, voicemail_greeting: null }, tables: { organizations: [{ id: ORG, name: 'Shyld Roofing' }] } })
+    expect(said(await (await other.post('inbound', { CallSid: 'CA-1', From: CALLER, To: OFFICE })).text())).toEqual([GENERIC_GREETING])
+  })
+
+  it('closes a voicemail with the number closing line when one is set, and the generic one otherwise', async () => {
+    const recorded = { RecordingUrl: 'https://api.twilio.test/rec/RE1', RecordingDuration: '9' }
+    const own = voice({ tables: { fh_messages: [ringing()] } })
+    expect(said(await (await own.post('recording_done', recorded, 'in-1')).text())).toEqual([CLOSING])
+    expect(message(own.state, 'in-1')).toMatchObject({ call_status: 'voicemail', recording_url: 'https://api.twilio.test/rec/RE1.mp3', body: 'Voicemail (9s)' })
+    for (const closing of [null, '  ']) {
+      const fallback = voice({ number: { voice_closing: closing }, tables: { fh_messages: [ringing()] } })
+      const twiml = await (await fallback.post('recording_done', recorded, 'in-1')).text()
+      expect(said(twiml)).toEqual([GENERIC_CLOSING])
+      expect(twiml).toContain('<Hangup/>')
+    }
+    // A call with no number on record still gets the generic closing.
+    const loose = voice({ tables: { fh_messages: [ringing({ phone_number_id: null })] } })
+    expect(said(await (await loose.post('recording_done', recorded, 'in-1')).text())).toEqual([GENERIC_CLOSING])
+    // The recording of a connected call only reports; nobody is left to hear anything.
+    const dial = voice({ tables: { fh_messages: [ringing()] } })
+    expect(await (await dial.post('recording_done', { RecordingUrl: 'https://api.twilio.test/rec/RE2', RecordingStatus: 'completed', RecordingDuration: '50' }, 'in-1')).text())
+      .toBe('<?xml version="1.0" encoding="UTF-8"?><Response></Response>')
   })
 
   it('nothing a caller hears has a dash in it', async () => {
     const lines: string[] = []
     const a = voice({ number: { voice_forward_to: null } })
     lines.push(...said(await (await a.post('inbound', { CallSid: 'CA-1', From: CALLER, To: OFFICE })).text()))
+    const generic = voice({ number: { voice_forward_to: null, voicemail_greeting: null, voice_closing: null }, tables: { fh_messages: [ringing()] } })
+    lines.push(...said(await (await generic.post('inbound', { CallSid: 'CA-1', From: CALLER, To: OFFICE })).text()))
+    lines.push(...said(await (await generic.post('recording_done', { RecordingDuration: '4' }, 'in-1')).text()))
     const b = voice({ tables: { fh_messages: [ringing()] } })
     lines.push(...said(await (await b.post('dial_result', { DialCallStatus: 'no-answer' }, 'in-1')).text()))
     lines.push(...said(await (await b.post('recording_done', { RecordingUrl: 'https://api.twilio.test/rec/RE1', RecordingDuration: '9' }, 'in-1')).text()))

@@ -28,6 +28,10 @@ const BOUNCE_LOOKBACK_SECONDS = 300;
 const CALL_NOT_ANSWERED = ["busy", "no-answer", "failed", "canceled"];
 // Message statuses of an outbound call that has ended (or never started).
 const CALL_FINISHED = ["delivered", "undelivered", "failed", "canceled"];
+// What callers hear on a number with no greeting or closing line of its own,
+// as every number did before the office line.
+const GENERIC_GREETING = "Thanks for calling. We are with another customer right now. Leave your name, number, and what you need, and we will call you right back.";
+const GENERIC_CLOSING = "Thank you. We will call you back shortly.";
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return text("ok");
@@ -96,7 +100,7 @@ async function inbound(db: any, p: Record<string, unknown>) {
   const { data: msg } = await db.from("fh_messages").select("id").eq("dedupe_key", `twilio:${sid}`).maybeSingle();
   const mid = msg?.id ?? "";
   const forward = e164(number.voice_forward_to);
-  if (!forward) return voicemailPrompt(db, number, mid);
+  if (!forward) return voicemailPrompt(number, mid);
 
   const skip = await skipDial(db, number, orgNumbers, forward, from, e164(p.ForwardedFrom), sid);
   if (skip) {
@@ -108,7 +112,7 @@ async function inbound(db: any, p: Record<string, unknown>) {
         p_payload: { message_id: mid, channel: "call", call_status: "missed", phone_number_id: number.id, dial_skipped: skip }, p_source: "voice", p_dedupe_key: `twilio:call:${mid}:final` }).catch(() => {});
       await tick(db);
     }
-    return voicemailPrompt(db, number, mid);
+    return voicemailPrompt(number, mid);
   }
 
   const whisper = number.voice_whisper ?? `Call from ${number.label ?? "your business line"}${number.source_tag ? ", " + number.source_tag : ""}.`;
@@ -184,19 +188,22 @@ async function bridgeMissed(db: any, msg: { id: string; org_id: string; client_i
   await tick(db);
 }
 
-// The number's own greeting, or one with the company name.
-async function voicemailPrompt(db: any, number: any, mid: string) {
-  let greeting = String(number.voicemail_greeting ?? "").trim();
-  if (!greeting) {
-    const { data: org } = number.org_id ? await db.from("organizations").select("name").eq("id", number.org_id).maybeSingle() : { data: null };
-    // "Parker Construction Co." already ends its sentence.
-    const name = String(org?.name ?? "").trim().replace(/[.!?]+$/, "");
-    greeting = `Thanks for calling${name ? " " + name : ""}. Please leave a short message and we will text you right back.`;
-  }
+// The number's own greeting, or the generic one every number had before.
+function voicemailPrompt(number: any, mid: string) {
+  const greeting = String(number.voicemail_greeting ?? "").trim() || GENERIC_GREETING;
   return twiml(
     `<Say voice="Polly.Matthew">${xmlEscape(greeting)}</Say>` +
     `<Record maxLength="120" playBeep="true" action="${FUNCTIONS_URL}/twilio-voice?action=recording_done&amp;message_id=${mid}" transcribe="true" transcribeCallback="${FUNCTIONS_URL}/twilio-voice?action=transcription&amp;message_id=${mid}" />`,
   );
+}
+
+// What a caller hears after leaving a voicemail: the number's own closing line
+// (voice_closing), or the generic one.
+async function closingLine(db: any, numberId: string | null): Promise<string> {
+  if (!numberId) return GENERIC_CLOSING;
+  const { data, error } = await db.from("fh_phone_numbers").select("voice_closing").eq("id", numberId).maybeSingle();
+  if (error) log("twilio-voice", "closing line lookup failed", error.message);
+  return String(data?.voice_closing ?? "").trim() || GENERIC_CLOSING;
 }
 
 // The forward leg ended: answered, or missed
@@ -222,7 +229,7 @@ async function dialResult(db: any, p: Record<string, unknown>, mid: string | nul
   await rpc(db, "fh_emit_event", { p_org_id: msg.org_id, p_type: "call.inbound", p_client_id: msg.client_id, p_contact_id: msg.contact_id,
     p_payload: { message_id: mid, channel: "call", call_status: missed, phone_number_id: msg.phone_number_id }, p_source: "voice", p_dedupe_key: `twilio:call:${mid}:final` }).catch(() => {});
   await tick(db);
-  return voicemailPrompt(db, number ?? {}, mid);
+  return voicemailPrompt(number ?? {}, mid);
 }
 
 async function recordingDone(db: any, p: Record<string, unknown>, mid: string | null) {
@@ -233,8 +240,10 @@ async function recordingDone(db: any, p: Record<string, unknown>, mid: string | 
   if (rec) patch.recording_url = rec;
   // a Record verb (voicemail) sends RecordingDuration; the Dial record sends RecordingStatus
   if (p.RecordingDuration !== undefined && !p.RecordingStatus) { patch.call_status = "voicemail"; patch.body = `Voicemail (${dur}s)`; }
-  await db.from("fh_messages").update(patch).eq("id", mid);
-  return twiml(p.RecordingStatus ? "" : "<Say voice=\"Polly.Matthew\">Thank you. We will call you back shortly.</Say><Hangup/>");
+  const { data: msg } = await db.from("fh_messages").update(patch).eq("id", mid).select("phone_number_id").maybeSingle();
+  if (p.RecordingStatus) return twiml("");
+  const closing = await closingLine(db, msg?.phone_number_id ?? null);
+  return twiml(`<Say voice="Polly.Matthew">${xmlEscape(closing)}</Say><Hangup/>`);
 }
 
 async function transcription(db: any, p: Record<string, unknown>, mid: string | null) {
