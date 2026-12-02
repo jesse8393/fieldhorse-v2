@@ -82,16 +82,22 @@ function useIconsOnly(tabs: string) {
   return { ref, iconsOnly }
 }
 
+/** The dock's tabs either side of the coin, for this person and width. */
+export function useDockItems() {
+  const { canSee } = useNavAccess()
+  const engineEnabled = useEngineEnabled()
+  const wide = useMediaQuery(DOCK_WIDE_QUERY)
+  // A role that cannot open the Inbox keeps Schedule in the fifth slot.
+  return dockItems({ canSee, engineEnabled, wide })
+}
+
 export default function Dock() {
   const { pathname } = useLocation()
   const { canSee } = useNavAccess()
   const { theme } = useTheme()
   const hiddenByScreen = useDockHidden()
   const keyboardOpen = useKeyboardOpen()
-  const engineEnabled = useEngineEnabled()
-  const wide = useMediaQuery(DOCK_WIDE_QUERY)
-  // A role that cannot open the Inbox keeps Schedule in the fifth slot.
-  const { left, right } = dockItems({ canSee, engineEnabled, wide })
+  const { left, right } = useDockItems()
   const { ref, iconsOnly } = useIconsOnly([...left, ...right].map((it) => it.to).join(' '))
 
   if (typeof document === 'undefined') return null

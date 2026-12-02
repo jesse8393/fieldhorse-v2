@@ -169,3 +169,42 @@ test.describe('More lights on its screens on a desktop', () => {
     }
   })
 })
+
+// nav-copy-3: on a phone the way to Customers, Timesheets, Team and
+// Settings is labelled, shows as current on every screen it leads to, and
+// Settings shows on Workspace without a scroll.
+test.describe('the phone menu control', () => {
+  test('reads Menu with the company mark and lights on its screens', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    const menu = page.getByRole('button', { name: 'Open workspace menu' })
+    await open(page, '/')
+    await expect(menu).toBeVisible()
+    await expect(menu.getByText('Menu', { exact: true })).toBeVisible()
+    await expect(menu.locator('.fhc-monogram')).toBeVisible()
+    const box = await menu.boundingBox()
+    expect(box!.width).toBeGreaterThanOrEqual(44)
+    expect(box!.height).toBeGreaterThanOrEqual(44)
+    for (const path of ['/workspace', '/clients', '/clients/cl-1', '/analytics', '/settings', '/team', '/timesheets', '/notes', '/tasks', '/bid', '/subs']) {
+      await open(page, path)
+      await expect(menu, path).toHaveAttribute('aria-current', 'page')
+    }
+    for (const path of ['/', '/jobs', '/invoices', '/schedule', '/notifications']) {
+      await open(page, path)
+      await expect(menu, path).not.toHaveAttribute('aria-current', 'page')
+    }
+  })
+
+  test('Settings shows on Workspace without a scroll', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    await open(page, '/workspace')
+    const settings = page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Settings', exact: true })
+    await expect(settings).toBeVisible()
+    const bottom = (await settings.boundingBox())!.y + (await settings.boundingBox())!.height
+    const dockTop = await page.locator('.fhs-dock').evaluate((el) => el.getBoundingClientRect().top)
+    expect(bottom).toBeLessThanOrEqual(dockTop)
+    await settings.click()
+    await expect(page).toHaveURL(/\/settings$/)
+  })
+})

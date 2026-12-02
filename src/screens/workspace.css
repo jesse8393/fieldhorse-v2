@@ -61,6 +61,11 @@
   padding: 0 12px 16px;
 }
 
+/* Settings, right under the company (nav-copy-3). */
+.fhws-account {
+  padding-top: 8px;
+}
+
 .fhws-group__title {
   margin: 0;
   padding: 16px 8px 8px;
@@ -184,6 +189,16 @@
 
   .fhws-side {
     padding: 0;
+  }
+
+  .fhws-account {
+    grid-column: 1 / -1;
+    justify-self: start;
+    padding-top: 12px;
+  }
+
+  .fhws-account .fhws-row {
+    padding-right: 16px;
   }
 
   .fhws-group--settings {

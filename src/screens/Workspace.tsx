@@ -20,7 +20,7 @@ import DeleteAccountRow from '../components/DeleteAccount.tsx'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useProfile } from '../contexts/ProfileContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
-import { MENU_GROUPS, isActive } from '../lib/navItems.ts'
+import { MENU_GROUPS, SETTINGS, isActive } from '../lib/navItems.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
 import { hapticTap } from '../lib/haptics.ts'
 import { headerFullName, profileCompanyIsWorkspace } from '../lib/headerName.ts'
@@ -104,6 +104,15 @@ export default function Workspace() {
           with the account column beside them (craft-wide-8). */}
       <div className="fhws-cols">
         <nav className="fhws-body" aria-label="Workspace">
+          {canSee(SETTINGS.to) && (
+            <div className="fhws-account">
+              <button type="button" className="fhws-row" onClick={() => { hapticTap(); go(SETTINGS.to) }}>
+                <Icon icon={SETTINGS.icon} size={22} className="fhws-row__icon" />
+                <span className="fhws-row__label">{SETTINGS.label}</span>
+                <Icon icon={ChevronRight} size={18} className="fhws-row__chevron" />
+              </button>
+            </div>
+          )}
           {groups.map((g) => (
             <section key={g.label} className="fhws-group" aria-labelledby={`fhws-${g.label}`}>
               <h2 className="fhws-group__title" id={`fhws-${g.label}`}>{g.label}</h2>

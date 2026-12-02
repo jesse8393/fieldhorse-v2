@@ -100,6 +100,21 @@
   transition: transform var(--dur-mechanical) var(--ease-mechanical);
 }
 .fhs-header__menu:active { transform: scale(0.96); }
+/* Below 900 px the menu reads Menu under the company mark and shows as
+   current on every screen it leads to (nav-copy-3). */
+.fhs-header__menu-label { display: none; }
+@media (max-width: 899px) {
+  .fhs-header .fhs-header__menu { align-content: center; row-gap: 2px; min-width: 44px; height: 48px; }
+  .fh-glass-header .fhs-header__menu .fhc-monogram { width: 28px; height: 28px; }
+  .fhs-header__menu-label {
+    display: block;
+    font: 500 12px/14px var(--fh-font-body);
+    color: var(--fh-ink-2);
+    white-space: nowrap;
+  }
+  .fhs-header__menu[aria-current='page'] .fhs-header__menu-label { color: var(--fh-ink); font-weight: 600; }
+  .fh-glass-header .fhs-header__menu[aria-current='page'] .fhc-monogram { box-shadow: 0 0 0 2px var(--fh-gold-line); }
+}
 .fhs-header__company {
   flex: 1;
   min-width: 0;

@@ -89,13 +89,18 @@ export type NavGroup = { label: string; items: NavItem[]; crewOnly?: boolean }
 /**
  * The phone workspace menu (spec 8.2). The Team group shows whatever the
  * member count: an owner with no teammates yet needs Team to invite the
- * first one (D06). Each item still follows its own role rule.
+ * first one (D06). Each item still follows its own role rule. Settings is
+ * not in a group: it sits right under the company, in view without a
+ * scroll on a phone (nav-copy-3).
  */
 export const MENU_GROUPS: NavGroup[] = [
   { label: 'Work', items: [SCHEDULE, ESTIMATES, FORECAST, CUSTOMERS, FIELD_REPORTS, REPORTS] },
   { label: 'Team', items: [CREW_HOME, TASKS, TIMESHEETS, TEAM] },
-  { label: 'Office', items: [SUBS, PARTNERS, SUB_PORTAL, ACTIVITY, COMPOSE, IMPORT, SETTINGS] }
+  { label: 'Office', items: [SUBS, PARTNERS, SUB_PORTAL, ACTIVITY, COMPOSE, IMPORT] }
 ]
+
+/** Every screen a More (Workspace) row opens: Settings, then the groups. */
+export const MENU_ITEMS: NavItem[] = [SETTINGS, ...MENU_GROUPS.flatMap((g) => g.items)]
 
 /**
  * Whether the screen at this path lives under More (Workspace): Workspace
@@ -110,8 +115,7 @@ export function underMenu(pathname: string, shown: NavItem[]): boolean {
 /** The More row whose screen is open, or null (see underMenu). */
 export function menuItemFor(pathname: string, shown: NavItem[]): NavItem | null {
   if (shown.some((it) => isActive(it, pathname))) return null
-  for (const g of MENU_GROUPS) for (const it of g.items) if (isActive(it, pathname)) return it
-  return null
+  return MENU_ITEMS.find((it) => isActive(it, pathname)) ?? null
 }
 
 /** The desktop sidebar's main list (spec 8.3). */

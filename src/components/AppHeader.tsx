@@ -7,12 +7,14 @@ import { headerFullName, headerName, profileCompanyIsWorkspace } from '../lib/he
 import Icon from './fh/Icon.tsx'
 import Monogram from './fh/Monogram.tsx'
 import NotificationsBell from './NotificationsBell.tsx'
+import { useDockItems } from './fh/Dock.tsx'
 import { TODAY, SCHEDULE, JOBS, MONEY, INBOX, isActive, menuItemFor, underMenu } from '../lib/navItems.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
 import { useEngineEnabled } from '../lib/inbox.ts'
 import { prefetchRoute } from '../lib/routePrefetch.ts'
 import { openCapture } from '../lib/captureAttach.ts'
 import { browserEnv, desktopShortcut } from '../lib/shortcutKeys.ts'
+import { useIsDesktop } from '../lib/useMediaQuery.ts'
 
 // Single entry point for search. CommandPalette opens at 900px and up; below
 // it the app shell takes the same event to the /search screen (D57).
@@ -44,9 +46,13 @@ export default function AppHeader() {
   // no company role that is just the sub portal (dead-ends-2).
   const canMenu = canSee('/workspace')
   // More lights on every screen it leads to, not just on itself, and on a
-  // wide screen names the one that is open (nav-copy-14).
-  const inMenu = underMenu(pathname, primary)
-  const here = menuItemFor(pathname, primary)
+  // wide screen names the one that is open (nav-copy-14). Below 900 px the
+  // menu button does, unless the dock carries the screen (nav-copy-3).
+  const isDesktop = useIsDesktop()
+  const dock = useDockItems()
+  const shown = isDesktop ? primary : [...dock.left, ...dock.right]
+  const inMenu = underMenu(pathname, shown)
+  const here = menuItemFor(pathname, shown)
   const home = primary[0]?.to ?? (canMenu ? '/workspace' : '/sub-portal')
 
   return (
@@ -67,10 +73,14 @@ export default function AppHeader() {
           type="button"
           className="fhs-header__menu"
           aria-label="Open workspace menu"
+          aria-current={inMenu && !isDesktop ? 'page' : undefined}
           title={companyFull}
           onClick={openWorkspaceMenu}
         >
           <Monogram name={company} logoUrl={ownCompany ? profile?.logo_url : null} size={40} />
+          {/* The word under the mark says what it opens (nav-copy-3); the
+              desktop bar says More instead. */}
+          <span className="fhs-header__menu-label" aria-hidden="true">Menu</span>
         </button>
       )}
       <div className="fhs-header__actions">
