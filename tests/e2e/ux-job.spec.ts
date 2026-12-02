@@ -3,6 +3,7 @@
 // what is next without scrolling, and Back goes back.
 import { expect, test, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
+import { contrastOf } from './helpers/contrast.ts'
 
 const PHONE = { width: 390, height: 844 }
 const DESKTOP = { width: 1440, height: 900 }
@@ -215,6 +216,22 @@ test.describe('the money line at the top of the job', () => {
       expect(f.lines, `${f.text} is one line`).toBe(1)
     }
   })
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`the money line reads at 4.5 to 1 in ${mode}`, async ({ context, page }) => {
+      await page.setViewportSize(PHONE)
+      await signIn(context, { mode })
+      await page.goto('/jobs/c-job2', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      const line = page.getByRole('list', { name: 'Money on this job' })
+      await expect(line.locator('.fhj-moneyline__value').nth(1)).toHaveText('$12,800.00', { timeout: 30_000 })
+      for (const part of ['.fhj-moneyline__label', '.fhj-moneyline__value']) {
+        const cells = line.locator(part)
+        for (let i = 0; i < 4; i++) {
+          expect(await contrastOf(cells.nth(i)), `${part} ${i + 1} in ${mode}`).toBeGreaterThanOrEqual(4.5)
+        }
+      }
+    })
+  }
 
   for (const role of ['crew', 'foreman']) {
     test(`${role} see no money on the job`, async ({ context, page }) => {
