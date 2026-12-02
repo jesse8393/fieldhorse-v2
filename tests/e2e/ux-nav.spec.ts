@@ -258,3 +258,73 @@ test.describe('every control a role sees opens', () => {
     await expect(page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Activity', exact: true })).toBeVisible({ timeout: 30_000 })
   })
 })
+
+// states-6: a first tap on a tab answers at once. The tab lights and the
+// screen shows its loading shape while its code arrives, and a screen
+// whose code is already in never flashes that shape.
+test.describe('a first tap on a tab', () => {
+  test('lights the tab and shows the loading shape at once', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    await context.route(/\/src\/screens\/Invoices\.tsx/, async (route) => {
+      await held
+      await route.continue()
+    })
+    await open(page, '/')
+    const dock = page.getByRole('navigation', { name: 'Primary' })
+    await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    const money = dock.getByRole('link', { name: 'Money', exact: true })
+    await money.click()
+    const answered = await page.evaluate(() => new Promise<{ lit: boolean; shape: boolean }>((resolve) => {
+      const started = performance.now()
+      const check = () => {
+        const lit = document.querySelector('.fhs-dock a[href="/invoices"]')?.getAttribute('aria-current') === 'page'
+        const shape = Boolean(document.querySelector('#fh-main .fh-route-fallback'))
+        if ((lit && shape) || performance.now() - started > 150) resolve({ lit, shape })
+        else requestAnimationFrame(check)
+      }
+      check()
+    }))
+    expect(answered).toEqual({ lit: true, shape: true })
+    // React hides, not removes, what a boundary covers: read the one on show.
+    await expect(page.locator('.fh-route-fallback:visible')).toContainText('Money')
+    release()
+    await expect(page.locator('.fh-route-fallback')).toHaveCount(0, { timeout: 30_000 })
+    await expect(money).toHaveAttribute('aria-current', 'page')
+
+    // A screen already in hand swaps without the loading shape.
+    await page.evaluate(() => {
+      const w = window as unknown as { __shape: boolean }
+      w.__shape = false
+      new MutationObserver(() => { if (document.querySelector('.fh-route-fallback')) w.__shape = true })
+        .observe(document.body, { childList: true, subtree: true })
+    })
+    await dock.getByRole('link', { name: 'Today', exact: true }).click()
+    await expect(page).toHaveURL(/\/$/)
+    await money.click()
+    await expect(page).toHaveURL(/\/invoices$/)
+    await page.waitForTimeout(300)
+    expect(await page.evaluate(() => (window as unknown as { __shape: boolean }).__shape)).toBe(false)
+  })
+
+  test('on a desktop the header tab answers the same way', async ({ context, page }) => {
+    await page.setViewportSize(DESKTOP)
+    await signIn(context)
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    await context.route(/\/src\/screens\/Schedule\.tsx/, async (route) => {
+      await held
+      await route.continue()
+    })
+    await open(page, '/')
+    await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    const tab = page.locator('.fh-glass-nav').getByRole('link', { name: 'Schedule', exact: true })
+    await tab.click()
+    await expect(tab).toHaveAttribute('aria-current', 'page', { timeout: 150 })
+    await expect(page.locator('.fh-route-fallback:visible')).toContainText('Schedule', { timeout: 150 })
+    release()
+    await expect(page.locator('.fh-route-fallback')).toHaveCount(0, { timeout: 30_000 })
+  })
+})

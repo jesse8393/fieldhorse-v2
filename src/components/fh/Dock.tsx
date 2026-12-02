@@ -11,7 +11,7 @@ import { useKeyboardOpen } from '../../lib/useKeyboardOpen.ts'
 import { useMediaQuery } from '../../lib/useMediaQuery.ts'
 import { useTheme } from '../../contexts/ThemeContext.tsx'
 import { hapticMedium } from '../../lib/haptics.ts'
-import { prefetchRoute } from '../../lib/routePrefetch.ts'
+import { beginRouteSwitch, prefetchRoute } from '../../lib/routePrefetch.ts'
 import { openCapture } from '../../lib/captureAttach.ts'
 import { browserEnv, desktopShortcut } from '../../lib/shortcutKeys.ts'
 
@@ -27,8 +27,15 @@ import { browserEnv, desktopShortcut } from '../../lib/shortcutKeys.ts'
 // Portaled to body: screens animate with transforms, which would
 // otherwise re-anchor position: fixed.
 
-function DockItem({ item, pathname, night }: { item: NavItem; pathname: string; night: boolean }) {
-  const active = isActive(item, pathname)
+function DockItem({ item, pathname, night, tapped, onTap }: {
+  item: NavItem
+  pathname: string
+  night: boolean
+  /** The tab just tapped, lit at once while its screen swaps in (states-6). */
+  tapped: string | null
+  onTap: (to: string) => void
+}) {
+  const active = tapped ? tapped === item.to : isActive(item, pathname)
   // Today shows the moon after sunset, as in the night render.
   const glyph = item === TODAY && night ? Moon : item.icon
   return (
@@ -38,6 +45,11 @@ function DockItem({ item, pathname, night }: { item: NavItem; pathname: string; 
       aria-current={active ? 'page' : undefined}
       onPointerEnter={() => prefetchRoute(item.to)}
       onFocus={() => prefetchRoute(item.to)}
+      onClick={() => {
+        if (isActive(item, pathname)) return
+        onTap(item.to)
+        beginRouteSwitch(item.to)
+      }}
     >
       <Icon icon={glyph} size={22} />
       <span className="fhs-dock__label">{item.label}</span>
@@ -98,6 +110,11 @@ export default function Dock() {
   const hiddenByScreen = useDockHidden()
   const keyboardOpen = useKeyboardOpen()
   const { left, right } = useDockItems()
+  // A tapped tab lights before its screen has swapped in; the route
+  // changing hands the lit state back to the path.
+  const [tapped, setTapped] = useState<{ to: string; from: string } | null>(null)
+  const lit = tapped && tapped.from === pathname ? tapped.to : null
+  useLayoutEffect(() => { setTapped(null) }, [pathname])
   const { ref, iconsOnly } = useIconsOnly([...left, ...right].map((it) => it.to).join(' '))
 
   if (typeof document === 'undefined') return null
@@ -116,7 +133,7 @@ export default function Dock() {
       aria-label="Primary"
     >
       <div className="fhs-dock__side">
-        {left.map((item) => <DockItem key={item.to} item={item} pathname={pathname} night={night} />)}
+        {left.map((item) => <DockItem key={item.to} item={item} pathname={pathname} night={night} tapped={lit} onTap={(to) => setTapped({ to, from: pathname })} />)}
       </div>
       {canCapture && <div className="fhs-dock__center">
         <button
@@ -137,7 +154,7 @@ export default function Dock() {
         <span className="fhs-dock__label fhs-dock__label--coin" aria-hidden="true">Capture</span>
       </div>}
       <div className="fhs-dock__side">
-        {right.map((item) => <DockItem key={item.to} item={item} pathname={pathname} night={night} />)}
+        {right.map((item) => <DockItem key={item.to} item={item} pathname={pathname} night={night} tapped={lit} onTap={(to) => setTapped({ to, from: pathname })} />)}
       </div>
     </nav>
   )

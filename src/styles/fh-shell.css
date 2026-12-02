@@ -578,3 +578,12 @@
 .fhs-side__person-email { font: 500 13px/16px var(--fh-font-body); color: var(--fh-smoke); }
 .fhs-side .fhs-icon-btn { color: var(--fh-smoke); }
 .fhs-side .fhs-icon-btn:hover { color: var(--fh-linen); }
+
+/* ---- The route's loading shape (AppShell RouteFallback): the screen's
+   name in the title's place, so a tab's first tap reads as answered at
+   once (states-6). ---- */
+.fh-route-fallback__title {
+  margin: 0 0 6px;
+  font: 600 30px/36px var(--fh-font-display);
+  color: var(--fh-ink);
+}

@@ -11,7 +11,7 @@ import { useDockItems } from './fh/Dock.tsx'
 import { TODAY, SCHEDULE, JOBS, MONEY, INBOX, isActive, menuItemFor, underMenu } from '../lib/navItems.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
 import { useEngineEnabled } from '../lib/inbox.ts'
-import { prefetchRoute } from '../lib/routePrefetch.ts'
+import { beginRouteSwitch, prefetchRoute, usePendingRoute } from '../lib/routePrefetch.ts'
 import { openCapture } from '../lib/captureAttach.ts'
 import { browserEnv, desktopShortcut } from '../lib/shortcutKeys.ts'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
@@ -54,15 +54,19 @@ export default function AppHeader() {
   const inMenu = underMenu(pathname, shown)
   const here = menuItemFor(pathname, shown)
   const home = primary[0]?.to ?? (canMenu ? '/workspace' : '/sub-portal')
+  // A tab clicked before its screen's code is in lights at once (states-6).
+  const pendingRoute = usePendingRoute()
+  const lit = (item: (typeof primary)[number]) => (pendingRoute ? pendingRoute === item.to : isActive(item, pathname))
 
   return (
     <header className="fh-app-header fhs-header fh-glass-header">
       <Link className="fh-glass-wordmark" to={home} aria-label="Fieldhorse home"><svg className="fh-wordmark-symbol" viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M5 25V4h20M10 25V10h15" stroke="currentColor" strokeWidth="2.5" /></svg><span className="fh-wordmark-text">fieldhorse<span aria-hidden="true">.</span></span></Link>
       <nav className="fh-glass-nav" aria-label="Primary">
-        {primary.map(item => <Link key={item.to} to={item.to} aria-current={isActive(item, pathname) ? 'page' : undefined}
-          onPointerEnter={() => prefetchRoute(item.to)} onFocus={() => prefetchRoute(item.to)}>{item.label}</Link>)}
+        {primary.map(item => <Link key={item.to} to={item.to} aria-current={lit(item) ? 'page' : undefined}
+          onPointerEnter={() => prefetchRoute(item.to)} onFocus={() => prefetchRoute(item.to)}
+          onClick={() => { if (!isActive(item, pathname)) beginRouteSwitch(item.to) }}>{item.label}</Link>)}
         {canMenu && (
-          <Link to="/workspace" aria-current={inMenu ? 'page' : undefined}>
+          <Link to="/workspace" aria-current={inMenu && !pendingRoute ? 'page' : undefined}>
             More
             {here && <span className="fh-glass-nav__here"><Icon icon={ChevronRight} size={18} />{here.label}</span>}
           </Link>
