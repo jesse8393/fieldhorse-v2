@@ -283,18 +283,19 @@ export default function Timesheets() {
                 All pending
               </button>
             </div>
-            <p>
+            {/* A failed read shows no zeros as if they were counted (states-16). */}
+            {!error && <p>
               {punches.length} {punches.length === 1 ? 'punch' : 'punches'} waiting ·
               {' '}{fmtMinutes(totalMinutes)} total
-            </p>
+            </p>}
           </div>
 
-          <div className="fh-build-mini-grid">
+          {!error && <div className="fh-build-mini-grid">
             <MiniMetric label="Pending punches" value={String(punches.length)} accent />
             <MiniMetric label="Total hours" value={fmtMinutes(totalMinutes)} />
             <MiniMetric label="Est. labor cost" value={fmtMoney(totalCost)} />
             <MiniMetric label="Flagged" value={String(flaggedCount)} tone={flaggedCount > 0 ? 'warn' : undefined} />
-          </div>
+          </div>}
         </section>
 
         {error && (

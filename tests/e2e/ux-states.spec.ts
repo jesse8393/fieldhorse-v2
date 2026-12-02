@@ -1097,6 +1097,9 @@ test.describe('a failed read is said one way (states-16)', () => {
       expect(text).not.toMatch(/check your connection/i)
       expect(text).not.toMatch(/\bCould not\b/)
       expect(text).not.toContain('Not available')
+      // No counters that contradict the error: no "Unavailable" cards, no zero hours.
+      expect(text).not.toContain('Unavailable')
+      expect(text).not.toMatch(/(^|\s)0:00(\s|$)/)
       expect(states.some((s) => s.text.includes('Something went wrong on our side.'))).toBe(true)
     })
   }
