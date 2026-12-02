@@ -22,6 +22,9 @@
 // to let the record take this screen's place in history, a habit kept
 // from when search was a pop up.
 //
+// One polite status line, mounted before anything is typed, says what came
+// back: Searching, 4 results, or Nothing matched (a11y-8, WCAG 4.1.3).
+//
 // Uses the same universalSearch lib as the palette so result shapes and
 // company scoping stay shared, and the same list of the app's screens and
 // commands (lib/searchPlaces.ts), so typing a screen's name, such as
@@ -183,6 +186,13 @@ export default function Search() {
   const places = placesFor(access)
   const placeHits = q ? matchPlaces(q, [...places.commands, ...places.screens]) : []
   const canAddCustomer = placeAllowed('/clients/new', access)
+  // What the status line says. A failed search speaks through its own alert.
+  const found = (results?.total ?? 0) + placeHits.length
+  const status = !q || searchFailed ? ''
+    : found > 0 ? `${found} ${found === 1 ? 'result' : 'results'}`
+    : searching || !results ? 'Searching'
+    : `Nothing matched "${q}".`
+  const statusClass = !status ? 'fhsr-status' : found > 0 ? 'fhsr-status fhsr-status--count' : 'fhsr-note'
 
   return (
     <div className="fhsr">
@@ -214,7 +224,7 @@ export default function Search() {
             {places.screens.length > 0 && <PlaceGroup id="fhsr-screens" heading="Go to" places={places.screens} onGo={go} />}
           </div>
         )}
-        {q && searching && !results && <p className="fhsr-note" aria-live="polite">Searching</p>}
+        <p className={statusClass} role="status">{status}</p>
         {q && !searching && searchFailed && (
           <DataErrorState
             compact
@@ -229,7 +239,6 @@ export default function Search() {
         )}
         {q && !searching && !searchFailed && results && results.total === 0 && placeHits.length === 0 && (
           <div className="fhsr-empty">
-            <p className="fhsr-note">Nothing matched "{q}".</p>
             {canAddCustomer && (
               <Button variant="secondary" size="md" icon={UserPlus} onClick={() => go(`/clients/new?text=${encodeURIComponent(q)}`)}>
                 New customer named {q}

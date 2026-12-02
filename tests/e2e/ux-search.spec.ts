@@ -477,3 +477,56 @@ test('a mouse and keyboard keep the key hints and need no Cancel', async ({ cont
   await expect(palette.getByText('to move,')).toBeVisible()
   await expect(palette.getByRole('button', { name: 'Cancel' })).toBeHidden()
 })
+
+// a11y-8: Search, the palette and the Jobs list never told a screen reader
+// how many results came back, or that nothing matched. One polite status
+// line, mounted before anything is typed, now says so.
+async function statusLine(scope: Page | ReturnType<Page['getByRole']>, page: Page) {
+  const status = scope.locator('[role="status"]:not([aria-busy="true"])').first()
+  await expect(status).toBeAttached()
+  const handle = await status.elementHandle()
+  return {
+    async text() { return (await page.evaluate((el) => (el?.isConnected ? el.textContent : 'detached'), handle)) ?? '' },
+  }
+}
+
+test.describe('search counts are read out (a11y-8)', () => {
+  test('the phone search says how many came back, and that nothing matched', async ({ context, page }) => {
+    await searchSetUp(context, page)
+    await open(page, '/search')
+    const status = await statusLine(page.locator('.fhsr'), page)
+    await searchFor(page, 'Kessler')
+    await expect(page.getByRole('region', { name: 'Jobs' })).toBeVisible()
+    await expect.poll(() => status.text()).toMatch(/^\d+ results?$/)
+    await searchFor(page, 'zzzz')
+    await expect.poll(() => status.text()).toBe('Nothing matched "zzzz".')
+  })
+
+  test('the palette says how many came back', async ({ context, page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'Desktop palette')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await signIn(context, { tables: SEARCH_TABLES })
+    await installTextFilters(context, SEARCH_TABLES)
+    await open(page, '/schedule')
+    const palette = await openPalette(page)
+    const status = await statusLine(palette, page)
+    await palette.getByRole('combobox').fill('Kessler')
+    await expect(palette.getByRole('group', { name: 'Jobs' })).toBeVisible()
+    await expect.poll(() => status.text()).toMatch(/^\d+ results?$/)
+    await palette.getByRole('combobox').fill('zzzz')
+    await expect.poll(() => status.text()).toBe('Nothing matched "zzzz".')
+  })
+
+  test('the Jobs list search says how many match', async ({ context, page }) => {
+    await searchSetUp(context, page)
+    await open(page, '/jobs')
+    await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible()
+    const toggle = page.getByRole('button', { name: 'Search jobs' })
+    if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
+    const status = await statusLine(page.locator('.fhjl'), page)
+    await page.getByRole('searchbox', { name: 'Search jobs' }).fill('kessler')
+    await expect.poll(() => status.text()).toMatch(/^\d+ (result|results) matching your search$/)
+    await page.getByRole('searchbox', { name: 'Search jobs' }).fill('zzzz')
+    await expect.poll(() => status.text()).toBe('Nothing matches that search.')
+  })
+})

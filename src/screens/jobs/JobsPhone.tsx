@@ -45,6 +45,8 @@ export type JobsPhoneProps = {
   onSearchChange: (value: string) => void
   /** The whole book search failed; the rows are the cached ones only. */
   searchDegraded: boolean
+  /** The search has its full answer, so its count can be read out (a11y-8). */
+  searchSettled?: boolean
   /** Owner, admin and manager. Crew and field roles never see money. */
   showMoney: boolean
   /** Field roles see only the work they are on: no Leads or Quotes tabs. */
@@ -107,6 +109,7 @@ export default function JobsPhone({
   search,
   onSearchChange,
   searchDegraded,
+  searchSettled = true,
   showMoney,
   fieldView,
   onNewLead,
@@ -239,6 +242,12 @@ export default function JobsPhone({
   const query = search.trim()
   const hasRows = view.groups.length > 0
   const tabLoading = !fieldView && ((tab === 'all' && salesPending) || (tab === 'leads' && leadsQuery.isPending) || (tab === 'quotes' && quotesQuery.isPending))
+
+  // A screen reader hears how many rows match, or that none do, once the
+  // search has its answer (a11y-8, WCAG 4.1.3).
+  const searchStatus = !query || loading || tabLoading || !searchSettled ? ''
+    : hasRows ? `${totalRows} ${totalRows === 1 ? 'result' : 'results'} matching your search`
+    : 'Nothing matches that search.'
 
   let body: ReactNode
   // All mixes jobs with leads and quotes, which land later (they wait on
@@ -419,6 +428,7 @@ export default function JobsPhone({
         })}
       </div>
 
+      <p className="fhc-vh" role="status">{searchStatus}</p>
       <div className="fhjl-list" {...tabPanelProps(idBase, tab)}>
         {salesError && hasRows && <div className="fhjl-notice"><DataErrorState compact title="Some sales records could not load" message="These results may be incomplete. Retry to refresh your leads and quotes." onRetry={retrySales} /></div>}
         {loadError && hasRows && (

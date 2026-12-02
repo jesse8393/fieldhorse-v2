@@ -12,6 +12,11 @@
 // has already filtered on the server and matchPlaces filters the places,
 // so cmdk's own matcher is off.
 //
+// A polite status line, visually hidden and mounted while the palette is
+// open, says what came back: Searching, 4 results or Nothing matched
+// (a11y-8, WCAG 4.1.3). It sits outside the listbox, which may only hold
+// options.
+//
 // On a touch screen (an iPad without a keyboard) the key caps and the
 // footer of key hints are hidden and a Cancel button closes the palette,
 // since a finger has no esc key (craft-wide-15). The styles decide by the
@@ -357,7 +362,14 @@ export default function CommandPalette() {
   // applies before it draws a screen), and those the typed text matches.
   const places = placesFor({ role, pending: membershipLoading || Boolean(membershipError), isPartner, engineEnabled })
   const placeHits = hasQuery ? matchPlaces(query, [...places.commands, ...places.screens]) : []
-  const hasResults = results.total > 0 || placeHits.length > 0
+  const found = results.total + placeHits.length
+  const hasResults = found > 0
+  const trimmed = query.trim()
+  // What the status line says. A failed search speaks through its own alert.
+  const status = !hasQuery || (!searching && searchError) ? ''
+    : hasResults ? `${found} ${found === 1 ? 'result' : 'results'}`
+    : searching ? 'Searching'
+    : `Nothing matched "${trimmed}".`
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
@@ -404,11 +416,12 @@ export default function CommandPalette() {
                 <Button variant="quiet" size="md" className="fhp-cancel">Cancel</Button>
               </DialogPrimitive.Close>
             </div>
+            <p className="fhc-vh" role="status">{status}</p>
             <Command.List className="fhp-list">
               {hasQuery ? (
                 <>
                   {searching && !hasResults && (
-                    <div className="fhp-note" role="status">Searching...</div>
+                    <div className="fhp-note">Searching</div>
                   )}
                   {!searching && searchError && (
                     <div onKeyDown={(e) => {
@@ -424,7 +437,7 @@ export default function CommandPalette() {
                     </div>
                   )}
                   {!searching && !searchError && !hasResults && (
-                    <Command.Empty className="fhp-note">Nothing matched.</Command.Empty>
+                    <Command.Empty className="fhp-note">Nothing matched "{trimmed}".</Command.Empty>
                   )}
                   {renderNavGroup('Go to', placeHits)}
                   {jobs.length > 0 && (
