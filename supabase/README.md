@@ -139,21 +139,35 @@ Behavior that changes for every company, not only Parker, once
 Behavior that changes for every company once
 `20261201091000_owner_alerts_and_takeover` is applied (prepared, not applied):
 
-* Applying it asks the owner to approve: it lifts the not null rule on
-  `fh_messages.conversation_id` and `fh_messages.client_id`, because owner
-  alert texts belong to no customer thread. That one statement is the only
-  removing word in the file. `fh_messages` had no rows on 2026-12-01.
+* No statement in it removes anything, so it should apply without the owner
+  approval prompt. `fh_messages` keeps its shape.
+* Owner alerts live only in the outbox: one `fh_outbox` row of kind sms with
+  no message, the text and both numbers in its payload (`owner_alert` true),
+  sent by the automation worker straight from the payload. The worker change
+  in `functions/automation-worker/index.ts` must be deployed before any
+  company has an `owner_alert_phone`; until then the old worker would retry
+  such a row and fail it. `fh_outbox_release_holds` cancels an owner alert
+  still queued 12 hours after it was made.
+* Notifications of kind new_lead, escalation, ai_draft, missed_call,
+  voicemail and appointment written by the server (workflows, the worker,
+  scheduled jobs, never a signed in person) queue a text to
+  `fh_org_settings.owner_alert_phone` from the company's active, approved
+  default number. No company has an alert phone set, so nothing is queued
+  until one is.
 * A text opt out is also kept by company and phone in `fh_opt_out_phones`,
   and `fh_message_hold` holds any text to that phone as `opted_out`, even for
   a new client with the same number after a merge or removal. Only the person
   texting START (twilio-sms, service role) lifts it; nothing in the app can.
+  `fh_message_hold` runs for the service role only (it was open to anon and
+  signed in callers; nothing in the app calls it).
 * An outbound text, email or DM a team member sends to a client with an open
   lead tags the client `owner_handling`, ends the client's running workflows,
   turns down waiting agent drafts and runs, and cancels agent and workflow
-  texts still waiting to go out.
-* Notifications of kind new_lead, escalation, ai_draft, missed_call,
-  voicemail and appointment also text `fh_org_settings.owner_alert_phone`.
-  No company has one set, so nothing is texted until one is.
+  texts still waiting to go out. If that fails the text still goes, a
+  `takeover.failed` event is written, and the owner gets an escalation notice
+  and a text. The app button calls `fh_owner_takeover` (signed in owner, admin
+  or manager only); the service role (a reply of 1) calls
+  `fh_owner_takeover_internal`.
 
 ## State on 2026-11-16
 

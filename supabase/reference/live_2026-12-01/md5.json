@@ -7,6 +7,10 @@
     "fh_agents_parker": "One line per Parker agent, ordered by key: to_jsonb(a)::text from fh_agents a where a.org_id = Parker. md5 is of the line without its newline."
   },
   "functions": {
+    "auth_user_org_ids.sql": {
+      "pg_get_functiondef_md5": "1b706fd5efb9000cd3c6445885a499ba",
+      "prosrc_md5": "9d39ecf994fd22f501312dd53675abad"
+    },
     "fh_agent_run_approve.sql": {
       "pg_get_functiondef_md5": "fdc1e3724373a06e9f39333d51e18976",
       "prosrc_md5": "de4a61b91e5140fe5120d71ffe368576"
@@ -59,6 +63,14 @@
       "pg_get_functiondef_md5": "e50f8460a36e73ef75d71cfa8e6bbfe0",
       "prosrc_md5": "29107e2399a21b89c54aa9fdd4b62e6d"
     },
+    "fh_outbox_claim.sql": {
+      "pg_get_functiondef_md5": "eb8edd480df8f3a24e2437a006e0c7f5",
+      "prosrc_md5": "e91210ff681eeefc16de4972a379ea26"
+    },
+    "fh_outbox_complete.sql": {
+      "pg_get_functiondef_md5": "a96357ac0128bc99175121eae6967959",
+      "prosrc_md5": "fc8a22ff4c2e2e8306c08663e9adcfc3"
+    },
     "fh_outbox_release_holds.sql": {
       "pg_get_functiondef_md5": "64fd559435e00df77dd2b6200671c434",
       "prosrc_md5": "540c9972ef58e5d4af44ce53b8ceead5"
@@ -99,7 +111,7 @@
   },
   "task2_capture": {
     "captured_at": "2026-12-01, after 20261201090000 was applied",
-    "note": "The nine files added for Task 2 (fh_consent_set, fh_enqueue_message, fh_in_send_window, fh_is_org_manager, fh_messages_after_insert, fh_outbox_release_holds, fh_pick_phone_number, fh_run_cancel, fh_tag_add) were captured the same way. Production reported the header and trailer of pg_get_functiondef; the body between them is byte for byte the repo body with the prosrc md5 production reported, and each file was checked against the pg_get_functiondef md5.",
+    "note": "The nine files added for Task 2 (fh_consent_set, fh_enqueue_message, fh_in_send_window, fh_is_org_manager, fh_messages_after_insert, fh_outbox_release_holds, fh_pick_phone_number, fh_run_cancel, fh_tag_add, and after review fh_outbox_claim and fh_outbox_complete) were captured the same way. Production reported the header and trailer of pg_get_functiondef; the body between them is byte for byte the repo body with the prosrc md5 production reported, and each file was checked against the pg_get_functiondef md5. auth_user_org_ids (used by the fh_notifications policy) was copied whole from production and checked against both md5s.",
     "fh_client_ctx_after_20261201090000": {
       "pg_get_functiondef_md5": "b6df67518c363eaddf332d816d183ae7",
       "prosrc_md5": "4a079a62393d38cf1b80ef6e7193181c",

@@ -50,7 +50,8 @@ const LIVE_HELPERS = [
 ]
 // Captured whole from production; md5.json holds md5(pg_get_functiondef).
 const LIVE_FILES = ['fh_message_hold.sql', 'fh_client_ctx.sql', 'fh_form_submit.sql', 'fh_lead_capture.sql',
-  'fh_consent_set.sql', 'fh_notify_org.sql', 'fh_run_cancel.sql', 'fh_is_org_manager.sql', 'fh_messages_after_insert.sql', 'fh_outbox_release_holds.sql']
+  'fh_consent_set.sql', 'fh_notify_org.sql', 'fh_run_cancel.sql', 'fh_is_org_manager.sql', 'fh_messages_after_insert.sql', 'fh_outbox_release_holds.sql',
+  'fh_outbox_claim.sql', 'fh_outbox_complete.sql', 'auth_user_org_ids.sql']
 
 /** One `create or replace function` statement whose body has the given md5. */
 function liveFunction(text, name, want) {
@@ -229,9 +230,14 @@ create table public.fh_workflow_runs(id uuid primary key default gen_random_uuid
 create table public.fh_workflow_run_events(id uuid primary key default gen_random_uuid(), org_id uuid not null, run_id uuid, step_type text, status text,
   detail jsonb not null default '{}', created_at timestamptz not null default now());
 `
-// Production triggers on the tables above that these checks rely on.
+// Production triggers and policies on the tables above that these checks rely on.
 const LIVE_TRIGGERS = `
 create trigger fh_messages_after_insert_trg after insert on public.fh_messages for each row execute function public.fh_messages_after_insert();
+alter table public.fh_notifications enable row level security;
+create policy fh_notifications_own on public.fh_notifications as permissive for all to authenticated
+  using ((org_id in (select public.auth_user_org_ids())) and (user_id = (select auth.uid())))
+  with check ((org_id in (select public.auth_user_org_ids())) and (user_id = (select auth.uid())));
+grant select, insert, update on public.fh_notifications to authenticated;
 `
 
 // Execute rights on the functions these checks use, as production reports them.
@@ -243,6 +249,7 @@ grant execute on function public.fh_resolve_client(uuid,text,text,text,text,text
 grant execute on function public.fh_run_cancel(uuid,text), public.fh_tag_add(uuid,uuid,text,text,uuid), public.fh_is_org_manager(uuid),
   public.fh_is_org_member(uuid), public.fh_send_message(uuid,text,text,text,uuid,uuid,jsonb) to authenticated;
 grant execute on function public.fh_message_hold(uuid,uuid,text,text,boolean,uuid) to anon, authenticated;
+grant execute on function public.auth_user_org_ids() to authenticated;
 `
 
 /** The body between the dollar quotes of one function in a migration file. */
@@ -348,7 +355,10 @@ const setAlertPhone = (org = PARKER, phone = JESSE) => db.query('update public.f
 const knownParty = async (phone, org = PARKER) => (await one('select public.fh_known_party($1, $2) as k', [org, phone])).k
 const ownerAlert = async (kind, text, link, { org = PARKER, client = null } = {}) =>
   (await one('select public.fh_owner_alert($1, $2, $3, $4, $5) as id', [org, client, kind, text, link])).id
-const toOwner = (org = PARKER) => rows('select * from public.fh_messages where org_id = $1 and to_address = $2 order by created_at, id', [org, JESSE])
+// Owner alerts live only in the outbox.
+const toOwner = (org = PARKER) => rows("select * from public.fh_outbox where org_id = $1 and payload->>'owner_alert' = 'true' order by created_at, id", [org])
+const box = id => one('select * from public.fh_outbox where id = $1', [id])
+const takeoverInternal = (org, client, source = 'owner_text') => db.query('select public.fh_owner_takeover_internal($1, $2, $3)', [org, client, source])
 const tagsOf = async client => (await rows('select tag from public.fh_client_tags where client_id = $1 order by tag', [client])).map(r => r.tag)
 const takeover = (org, client, source = 'app_button') => db.query('select public.fh_owner_takeover($1, $2, $3)', [org, client, source])
 const notify = (kind, title, body, link, { org = PARKER, users = null } = {}) =>
@@ -774,27 +784,57 @@ try {
     assert.equal(await knownParty('629-401-9356', OTHER), null, 'another company has no alert phone')
   })
 
+
   await test('owner alert throttles', async () => {
     await setAlertPhone()
     const client = await addClient({ phone: '+16155550920' })
-    const link = `/inbox?client=${client}`
-    const first = await ownerAlert('new_lead', 'New lead: Synthetic Customer.', link, { client })
+    const first = await ownerAlert('new_lead', 'New lead: Synthetic Customer.', `/inbox?client=${client}`, { client })
     assert.ok(first)
+    // The worker sent it, and a minute later the same lead comes in again by another link.
+    await db.query("update public.fh_outbox set status = 'done' where id = $1", [first])
     await db.query("update public.fh_owner_alerts set created_at = created_at - interval '1 minute'")
-    assert.equal(await ownerAlert('new_lead', 'New lead: Synthetic Customer.', link, { client }), null, 'a minute later the same alert is held back')
-    assert.equal((await toOwner()).length, 1)
-    assert.ok(await ownerAlert('escalation', 'Lead qualifier: needs you', link, { client }), 'another kind is its own alert')
-    assert.ok(await ownerAlert('new_lead', 'New lead: Someone Else.', '/inbox?client=other', {}), 'another link is its own alert')
+    assert.equal(await ownerAlert('new_lead', 'New lead: Synthetic Customer.', `/leads/${id(77)}`, { client }), null,
+      'the same kind for the same client within 5 minutes, whatever the link')
+    assert.ok(await ownerAlert('escalation', 'Lead qualifier: needs you', `/inbox?client=${client}`, { client }), 'another kind is its own alert')
+    // Without a client: the kind and link.
+    assert.ok(await ownerAlert('missed_call', 'Missed call', '/inbox'))
+    assert.equal(await ownerAlert('missed_call', 'Missed call again', '/inbox'), null)
+    assert.ok(await ownerAlert('missed_call', 'Missed call', '/schedule'))
+    // Without a client or a link: the kind and text.
+    assert.ok(await ownerAlert('voicemail', 'Voicemail from a sub', null))
+    assert.equal(await ownerAlert('voicemail', 'Voicemail from a sub', null), null)
+    assert.ok(await ownerAlert('voicemail', 'Voicemail from a partner', null))
+    // Six minutes later, with nothing waiting, the same lead alerts again.
+    await db.query("update public.fh_outbox set status = 'done'")
     await db.query("update public.fh_owner_alerts set created_at = created_at - interval '5 minutes'")
-    const third = await ownerAlert('new_lead', 'New lead: Synthetic Customer.', link, { client })
-    assert.ok(third)
-    assert.notEqual(third, first)
-    assert.equal((await toOwner()).filter(m => m.body.startsWith('New lead: Synthetic Customer.')).length, 2, 'six minutes later it goes again')
-    // Without a link the text is the key.
-    assert.ok(await ownerAlert('escalation', 'Insurance question', null))
-    assert.equal(await ownerAlert('escalation', 'Insurance question', null), null)
-    assert.ok(await ownerAlert('escalation', 'Lawyer question', null))
-    assert.equal((await rows('select 1 from public.fh_owner_alerts')).length, 6)
+    const again = await ownerAlert('new_lead', 'New lead: Synthetic Customer.', `/inbox?client=${client}`, { client })
+    assert.ok(again)
+    assert.notEqual(again, first)
+    assert.equal((await toOwner()).length, 7)
+    assert.equal((await rows('select 1 from public.fh_owner_alerts')).length, 7)
+  })
+
+  await test('one alert per client whatever the link, and none while one waits', async () => {
+    await setAlertPhone()
+    const r = await submit({ name: 'Ann Lee', phone: '615-555-0921' })
+    const conv = (await one('select public.fh_conversation_for_client($1, $2) as c', [PARKER, r.client_id])).c
+    const users = [OWNER]
+    await notify('new_lead', 'New lead: Ann Lee.', null, `/leads/${r.lead_id}`, { users })
+    await notify('new_lead', 'New lead: Ann Lee.', 'From Meta.', `/inbox?client=${r.client_id}`, { users })
+    await notify('new_lead', 'New lead: Ann Lee.', null, `/clients/${r.client_id}`, { users })
+    await notify('new_lead', 'New lead: Ann Lee.', null, `/inbox/${conv}`, { users })
+    const [waiting, ...more] = await toOwner()
+    assert.equal(more.length, 0, 'four links to one client give one alert')
+    assert.equal((await one('select client_id from public.fh_owner_alerts where outbox_id = $1', [waiting.id])).client_id, r.client_id)
+    // Quiet hours: the alert waits, and more notices for that client do not pile up behind it, even after 5 minutes.
+    await db.query("update public.fh_outbox set next_attempt_at = now() + interval '8 hours' where id = $1", [waiting.id])
+    await db.query("update public.fh_owner_alerts set created_at = created_at - interval '30 minutes'")
+    await notify('new_lead', 'New lead: Ann Lee.', 'Second form.', `/leads/${r.lead_id}`, { users })
+    assert.equal((await toOwner()).length, 1)
+    // Once it has gone, the next notice for that client texts again.
+    await db.query("update public.fh_outbox set status = 'done' where id = $1", [waiting.id])
+    await notify('new_lead', 'New lead: Ann Lee.', 'Third form.', `/leads/${r.lead_id}`, { users })
+    assert.equal((await toOwner()).length, 2)
   })
 
   await test('quiet hours wait', async () => {
@@ -815,26 +855,20 @@ try {
     assert.equal(await until('2026-12-02 14:00 America/Chicago'), null)
     await db.query("update public.fh_org_settings set owner_alert_quiet_start = '00:00', owner_alert_quiet_end = '00:00' where org_id = $1", [PARKER])
     assert.equal(await until('2026-12-02 03:00 America/Chicago'), null, 'the same start and end means no quiet hours')
-    // End to end on the real clock: quiet hours that started an hour ago and end in two hours.
+    // On the real clock: quiet hours that started an hour ago and end in two hours.
     await db.query(`update public.fh_org_settings
        set owner_alert_quiet_start = ((now() at time zone timezone) - interval '1 hour')::time,
            owner_alert_quiet_end = date_trunc('minute', (now() at time zone timezone) + interval '2 hours')::time
      where org_id = $1`, [PARKER])
-    const held = await ownerAlert('new_lead', 'New lead: Late Night.', '/leads/late')
-    assert.deepEqual([(await message(held)).status, await holdOf(held)], ['held', 'owner_quiet_hours'])
-    const box = await outboxFor(held)
-    assert.equal(box.status, 'held')
-    const wait = (await one('select extract(epoch from $1::timestamptz - now()) as s', [box.next_attempt_at])).s
+    const late = await box(await ownerAlert('new_lead', 'New lead: Late Night.', '/leads/late'))
+    assert.equal(late.status, 'queued')
+    const wait = (await one('select extract(epoch from $1::timestamptz - now()) as s', [late.next_attempt_at])).s
     assert.ok(wait > 7080 && wait <= 7200, `waits until quiet hours end (${wait} seconds)`)
-    // Once quiet hours are over, the tick releases it.
-    await db.query(`update public.fh_org_settings
-       set owner_alert_quiet_start = ((now() at time zone timezone) + interval '3 hours')::time,
-           owner_alert_quiet_end = ((now() at time zone timezone) + interval '4 hours')::time
-     where org_id = $1`, [PARKER])
-    await db.query("update public.fh_outbox set next_attempt_at = now() - interval '1 minute' where message_id = $1", [held])
-    await db.query('select public.fh_outbox_release_holds()')
-    assert.equal((await outboxFor(held)).status, 'queued')
-    assert.deepEqual([(await message(held)).status, await holdOf(held)], ['queued', null])
+    assert.ok(!(await rows("select id from public.fh_outbox_claim('fixture', 50)")).some(c => c.id === late.id), 'the worker does not take it yet')
+    // Outside quiet hours it goes now.
+    await db.query("update public.fh_org_settings set owner_alert_quiet_start = '00:00', owner_alert_quiet_end = '00:00' where org_id = $1", [PARKER])
+    const day = await box(await ownerAlert('new_lead', 'New lead: Daytime.', '/leads/day'))
+    assert.ok(new Date(day.next_attempt_at) <= new Date())
   })
 
   await test('two owner notifications, one text', async () => {
@@ -846,13 +880,12 @@ try {
     assert.equal((await rows('select 1 from public.fh_notifications')).length, 2)
     const alerts = await rows('select * from public.fh_owner_alerts')
     assert.equal(alerts.length, 1)
-    assert.equal(alerts[0].client_id, r.client_id)
-    assert.equal(alerts[0].kind, 'new_lead')
-    assert.equal(alerts[0].link, link)
+    assert.deepEqual([alerts[0].client_id, alerts[0].kind, alerts[0].link], [r.client_id, 'new_lead', link])
     const texts = await toOwner()
     assert.equal(texts.length, 1)
-    assert.equal(texts[0].body, `New lead: Mary Smith, Murfreesboro.\nBack deck. From website. Reply 1 and I will stop.\nhttps://fieldhorse.app${link}`)
-    assert.equal(alerts[0].message_id, texts[0].id)
+    assert.equal(texts[0].payload.body, `New lead: Mary Smith, Murfreesboro.\nBack deck. From website. Reply 1 and I will stop.\nhttps://fieldhorse.app${link}`)
+    assert.equal(alerts[0].outbox_id, texts[0].id)
+    assert.equal(await count('select 1 from public.fh_messages'), 0, 'owner alerts never touch fh_messages')
   })
 
   await test('notification kinds and links', async () => {
@@ -864,25 +897,53 @@ try {
     }
     await notify('follow_up_due', 'Follow up', null, `/leads/${r.lead_id}`, { users })
     await notify('task', 'A task', null, `/inbox?client=${r.client_id}`, { users })
-    let alerts = await rows('select * from public.fh_owner_alerts order by created_at, kind')
+    let alerts = await rows('select * from public.fh_owner_alerts')
     assert.deepEqual(alerts.map(a => a.kind).sort(), ['ai_draft', 'appointment', 'escalation', 'missed_call', 'new_lead', 'voicemail'])
     assert.ok(alerts.every(a => a.client_id === r.client_id), 'a lead link names its client')
-    const conv = (await one('select public.fh_conversation_for_client($1, $2) as c', [PARKER, r.client_id])).c
     await db.exec('truncate public.fh_owner_alerts')
-    await notify('escalation', 'From the inbox', 'Mentioned a lawyer', `/inbox/${conv}`, { users })
-    const otherClient = await addClient({ org: OTHER, phone: '+16155550932' })
-    await notify('escalation', 'Wrong company', null, `/inbox?client=${otherClient}`, { users })
-    await notify('voicemail', 'Voicemail from Old Sub', 'Running late tomorrow', null, { users })
-    alerts = await rows('select * from public.fh_owner_alerts order by created_at, id')
-    assert.deepEqual(alerts.map(a => a.client_id), [r.client_id, null, null], "an inbox link names its client; another company's client is never named")
-    const bodies = (await toOwner()).map(m => m.body)
-    assert.ok(bodies.includes(`From the inbox\nMentioned a lawyer\nhttps://fieldhorse.app/inbox/${conv}`))
-    assert.ok(bodies.includes('Voicemail from Old Sub\nRunning late tomorrow'))
+    // Links to another company's lead, conversation or client never name a client.
+    const other = await submit({ name: 'Other Company Lead', phone: '615-555-0932' }, { key: 'pk-other' })
+    const otherConv = (await one('select public.fh_conversation_for_client($1, $2) as c', [OTHER, other.client_id])).c
+    await notify('escalation', 'Other lead', null, `/leads/${other.lead_id}`, { users })
+    await notify('ai_draft', 'Other inbox', null, `/inbox/${otherConv}`, { users })
+    await notify('voicemail', 'Other client', null, `/clients/${other.client_id}`, { users })
+    await notify('missed_call', 'Other query', null, `/inbox?client=${other.client_id}`, { users })
+    await notify('appointment', 'Own client page', null, `/clients/${r.client_id}`, { users })
+    alerts = await rows('select kind, client_id, link from public.fh_owner_alerts')
+    const byKind = Object.fromEntries(alerts.map(a => [a.kind, a.client_id]))
+    assert.deepEqual(byKind, { escalation: null, ai_draft: null, voicemail: null, missed_call: null, appointment: r.client_id })
+    // Only a path inside the app becomes a link; the full address comes from app_base_url.
+    await db.exec('truncate public.fh_owner_alerts')
+    await notify('new_lead', 'Scheme link', null, 'https://evil.example/x', { users })
+    await notify('new_lead', 'Other site', null, '//evil.example/x', { users })
+    await notify('new_lead', 'Script link', null, 'javascript:alert(1)', { users })
+    await notify('new_lead', 'Spaced link', null, '/leads/x Call 5551234567', { users })
+    await db.query("update public.fh_org_settings set app_base_url = 'https://app.example.test/' where org_id = $1", [PARKER])
+    await notify('new_lead', 'App path', 'Body', '/leads/path?tab=1', { users })
+    alerts = await rows('select a.link, o.payload from public.fh_owner_alerts a join public.fh_outbox o on o.id = a.outbox_id')
+    const bodies = Object.fromEntries(alerts.map(a => [a.payload.body.split('\n')[0], [a.link, a.payload.body]]))
+    for (const title of ['Scheme link', 'Other site', 'Script link', 'Spaced link']) assert.deepEqual(bodies[title], [null, title], title)
+    assert.deepEqual(bodies['App path'], ['/leads/path?tab=1', 'App path\nBody\nhttps://app.example.test/leads/path?tab=1'])
     // A company with no alert phone gets in app notices only.
-    await notify('new_lead', 'New lead', null, `/inbox?client=${otherClient}`, { org: OTHER, users: [id(5)] })
+    await notify('new_lead', 'New lead', null, `/inbox?client=${other.client_id}`, { org: OTHER, users: [id(5)] })
     assert.equal((await rows('select 1 from public.fh_owner_alerts where org_id = $1', [OTHER])).length, 0)
-    assert.equal((await rows('select 1 from public.fh_messages where org_id = $1', [OTHER])).length, 0)
+    assert.equal((await toOwner(OTHER)).length, 0)
     assert.equal((await rows('select 1 from public.fh_notifications where org_id = $1', [OTHER])).length, 1)
+  })
+
+  await test('a notice written by a signed in person never texts the owner', async () => {
+    await setAlertPhone()
+    await addMember(PARKER, id(3), 'crew')
+    const r = await submit({ name: 'Fake Alert', phone: '615-555-0933' })
+    const insert = (user, owner) => db.query(`insert into public.fh_notifications(user_id, org_id, kind, title, link)
+      values ($1, $2, 'new_lead', 'New lead: Call this number now.', $3)`, [owner, PARKER, `/leads/${r.lead_id}`])
+    await asUser(id(3), () => insert(id(3), id(3)))
+    await asUser(OWNER, () => insert(OWNER, OWNER))
+    assert.equal(await count('select 1 from public.fh_notifications'), 2, 'the policy lets each write their own')
+    assert.equal((await toOwner()).length, 0, 'but neither queues a text')
+    await assert.rejects(asUser(id(3), () => insert(id(3), OWNER)), e => e.code === '42501', 'the policy keeps a crew member to their own notices')
+    await notify('new_lead', 'New lead: Fake Alert.', null, `/leads/${r.lead_id}`, { users: [OWNER] })
+    assert.equal((await toOwner()).length, 1, 'the same notice from the server texts')
   })
 
   await test('owner alerts never show in a customer thread', async () => {
@@ -892,18 +953,50 @@ try {
     const conv = await one('select * from public.fh_conversations where client_id = $1', [r.client_id])
     const client = await one('select last_activity_at from public.fh_clients where id = $1', [r.client_id])
     const alertId = await ownerAlert('new_lead', 'New lead: Thread Check.', `/inbox?client=${r.client_id}`, { client: r.client_id })
-    const alert = await message(alertId)
-    assert.equal(alert.conversation_id, null)
-    assert.equal(alert.client_id, null)
-    assert.equal(alert.contact_id, null)
-    assert.equal((await outboxFor(alertId)).client_id, null)
-    assert.equal((await rows('select 1 from public.fh_messages where conversation_id = $1', [conv.id])).length, 1)
+    const alert = await box(alertId)
+    assert.deepEqual([alert.kind, alert.message_id, alert.client_id, alert.payload.owner_alert], ['sms', null, null, true])
+    assert.equal(await count('select 1 from public.fh_messages'), 1, 'only the customer text is a message')
+    assert.equal(await count('select 1 from public.fh_messages where to_address = $1', [JESSE]), 0)
     const after = await one('select * from public.fh_conversations where id = $1', [conv.id])
     assert.equal(after.last_preview, conv.last_preview)
     assert.deepEqual(after.last_message_at, conv.last_message_at)
     assert.deepEqual((await one('select last_activity_at from public.fh_clients where id = $1', [r.client_id])).last_activity_at, client.last_activity_at)
-    assert.equal((await one('select client_id from public.fh_owner_alerts where message_id = $1', [alertId])).client_id, r.client_id,
+    assert.equal((await one('select client_id from public.fh_owner_alerts where outbox_id = $1', [alertId])).client_id, r.client_id,
       'the alert still knows its client, so a reply of 1 can take it over')
+  })
+
+  await test('the outbox claims and completes owner alerts with no message', async () => {
+    await setAlertPhone()
+    const sent = await ownerAlert('new_lead', 'New lead: Claim Me.', '/leads/claim')
+    const failed = await ownerAlert('new_lead', 'New lead: Fail Me.', '/leads/fail')
+    const claimed = await rows("select * from public.fh_outbox_claim('fixture', 10)")
+    assert.deepEqual(claimed.map(c => c.id).sort(), [sent, failed].sort())
+    assert.ok(claimed.every(c => c.status === 'processing' && c.message_id === null && c.attempts === 1))
+    await db.query('select public.fh_outbox_complete($1, true, $2::jsonb, null, true)',
+      [sent, JSON.stringify({ provider: 'twilio', provider_message_id: 'SMfixture', status: 'sent' })])
+    await db.query("select public.fh_outbox_complete($1, false, '{}'::jsonb, 'twilio 400: unsubscribed (21610)', false)", [failed])
+    assert.deepEqual([(await box(sent)).status, (await box(failed)).status, (await box(failed)).last_error], ['done', 'failed', 'twilio 400: unsubscribed (21610)'])
+    assert.equal(await count('select 1 from public.fh_messages'), 0)
+    assert.equal(await count("select 1 from public.fh_events where type like 'message.%'"), 0, 'no message events for an alert')
+    // A retryable failure goes back in the queue.
+    const retry = await ownerAlert('new_lead', 'New lead: Retry Me.', '/leads/retry')
+    await db.query("select * from public.fh_outbox_claim('fixture', 10)")
+    await db.query("select public.fh_outbox_complete($1, false, '{}'::jsonb, 'twilio 500', true)", [retry])
+    assert.equal((await box(retry)).status, 'queued')
+  })
+
+  await test('stale owner alerts expire', async () => {
+    await setAlertPhone()
+    const old = await ownerAlert('new_lead', 'New lead: Old.', '/leads/old')
+    const fresh = await ownerAlert('new_lead', 'New lead: Fresh.', '/leads/fresh')
+    const lead = await submit({ name: 'Customer Text', phone: '615-555-0941' })
+    const text = await enqueue(lead.client_id)
+    await db.query("update public.fh_outbox set created_at = now() - interval '13 hours' where id = $1 or message_id = $2", [old, text])
+    await db.query("update public.fh_outbox set created_at = now() - interval '11 hours' where id = $1", [fresh])
+    await db.query('select public.fh_outbox_release_holds()')
+    assert.deepEqual([(await box(old)).status, (await box(old)).last_error], ['canceled', 'owner alert expired'])
+    assert.equal((await box(fresh)).status, 'queued')
+    assert.equal((await outboxFor(text)).status, 'queued', 'a customer text is never expired this way')
   })
 
   await test('takeover stops agents', async () => {
@@ -921,7 +1014,7 @@ try {
       [PARKER, JSON.stringify({ agent_run_id: pending }), client, pending])
     const agentText = await enqueue(client, { kind: 'agent', agentRunId: sent, immediate: false, body: 'What kind of project?' })
     const otherText = await enqueue(other.client_id, { kind: 'agent', agentRunId: otherProposed, immediate: false, body: 'Still going' })
-    await takeover(PARKER, client)
+    await takeoverInternal(PARKER, client, 'owner_text')
     const runRow = await one('select status, ended_reason from public.fh_workflow_runs where id = $1', [run])
     assert.deepEqual(runRow, { status: 'cancelled', ended_reason: 'owner_handling' })
     assert.equal((await one('select status from public.fh_workflow_runs where id = $1', [otherRun])).status, 'waiting')
@@ -935,30 +1028,49 @@ try {
     }
     assert.notEqual((await message(otherText)).status, 'canceled')
     assert.ok((await tagsOf(client)).includes('owner_handling'))
-    assert.equal((await one("select source from public.fh_client_tags where client_id = $1 and tag = 'owner_handling'", [client])).source, 'owner:app_button')
+    assert.equal((await one("select source from public.fh_client_tags where client_id = $1 and tag = 'owner_handling'", [client])).source, 'owner:owner_text')
     assert.ok(!(await tagsOf(other.client_id)).includes('owner_handling'))
-    await takeover(PARKER, client)
+    await takeoverInternal(PARKER, client, 'owner_text')
     assert.equal((await rows("select 1 from public.fh_client_tags where tag = 'owner_handling'")).length, 1, 'a second takeover changes nothing')
   })
 
+
   await test('takeover from the app is for owners and managers only', async () => {
     const { client_id: client } = await submit({ name: 'App Takeover', phone: '615-555-0952' })
+    const otherClient = await addClient({ org: OTHER, phone: '+16155550954' })
     await addMember(PARKER, id(3), 'crew')
-    await assert.rejects(asUser(id(3), () => takeover(PARKER, client)), e => e.code === '42501', 'a crew member')
-    await assert.rejects(asUser(id(5), () => takeover(PARKER, client)), e => e.code === '42501', "another company's owner")
-    await assert.rejects(asUser(OWNER, () => takeover(OTHER, client)), e => e.code === '42501', 'a client named under another company')
-    await db.exec('set role anon')
-    try {
-      await assert.rejects(takeover(PARKER, client), e => e.code === '42501', 'a visitor')
-    } finally {
-      await db.exec('reset role')
+    const refused = e => e.code === '42501' && e.message === 'not allowed'
+    await assert.rejects(asUser(id(3), () => takeover(PARKER, client)), refused, 'a crew member')
+    await assert.rejects(asUser(id(5), () => takeover(PARKER, client)), refused, "another company's owner")
+    await assert.rejects(asUser(OWNER, () => takeover(OTHER, client)), refused, 'a company the caller does not run')
+    await assert.rejects(asUser(OWNER, () => takeover(PARKER, otherClient)), refused, "another company's client, same answer")
+    await assert.rejects(asUser(id(2), () => takeover(PARKER, id(999))), refused, 'no such client, same answer')
+    for (const role of ['anon', 'service_role']) {
+      await db.exec(`set role ${role}`)
+      try {
+        await assert.rejects(takeover(PARKER, client), e => e.code === '42501', role)
+      } finally {
+        await db.exec('reset role')
+      }
     }
     assert.deepEqual(await tagsOf(client), ['website_lead'])
     await asUser(id(2), () => takeover(PARKER, client))
     assert.ok((await tagsOf(client)).includes('owner_handling'), 'a manager')
+    assert.equal((await one("select source from public.fh_client_tags where client_id = $1 and tag = 'owner_handling'", [client])).source, 'owner:app_button')
     const second = await submit({ name: 'Owner Takeover', phone: '615-555-0953' })
     await asUser(OWNER, () => takeover(PARKER, second.client_id, 'app_button'))
     assert.ok((await tagsOf(second.client_id)).includes('owner_handling'), 'the owner')
+    // The internal takeover is the service role's path (a reply of 1) and refuses signed in people.
+    const third = await submit({ name: 'Owner Reply', phone: '615-555-0955' })
+    await assert.rejects(asUser(OWNER, () => takeoverInternal(PARKER, third.client_id)), e => e.code === '42501')
+    await db.exec('set role service_role')
+    try {
+      await takeoverInternal(PARKER, third.client_id, 'owner_text')
+      await assert.rejects(takeoverInternal(PARKER, otherClient), e => e.code === '42501', "another company's client")
+    } finally {
+      await db.exec('reset role')
+    }
+    assert.equal((await one("select source from public.fh_client_tags where client_id = $1 and tag = 'owner_handling'", [third.client_id])).source, 'owner:owner_text')
   })
 
   await test('manual message pauses', async () => {
@@ -1017,23 +1129,55 @@ try {
     assert.equal((await rows('select 1 from public.fh_opt_out_phones')).length, 1)
   })
 
-  await test('no number yet: the alert is saved and held', async () => {
+
+  await test('a failed takeover is visible', async () => {
+    await setAlertPhone()
+    const lead = await submit({ name: 'Broken Takeover', phone: '615-555-0965' })
+    const run = await workflowRun(lead.client_id)
+    const served = await submit({ name: 'Server Text', phone: '615-555-0966' })
+    // Forces the takeover to fail: the owner_handling tag cannot be written.
+    await db.exec("alter table public.fh_client_tags add constraint fh_check_no_takeover check (tag <> 'owner_handling') not valid")
+    try {
+      const sent = (await asUser(OWNER, () => one("select public.fh_send_message($1, 'sms', 'On my way.') as id", [lead.client_id]))).id
+      assert.equal((await message(sent)).status, 'queued', 'the text still goes')
+      assert.ok(!(await tagsOf(lead.client_id)).includes('owner_handling'))
+      assert.equal((await one('select status from public.fh_workflow_runs where id = $1', [run])).status, 'waiting', 'nothing is left half done')
+      const events = await rows("select * from public.fh_events where type = 'takeover.failed'")
+      assert.equal(events.length, 1)
+      assert.equal(events[0].client_id, lead.client_id)
+      assert.equal(events[0].payload.message_id, sent)
+      assert.equal(events[0].payload.source, 'manual_message')
+      assert.match(events[0].payload.error, /fh_check_no_takeover/)
+      const notices = await rows("select user_id, link, title from public.fh_notifications where kind = 'escalation' order by user_id")
+      assert.deepEqual(notices.map(n => n.user_id), [OWNER, id(2)].sort(), 'owners and managers are told in the app')
+      assert.ok(notices.every(n => n.link === `/inbox?client=${lead.client_id}` && n.title === 'Agents may still be running for this lead'))
+      let texts = await toOwner()
+      assert.equal(texts.length, 1, 'and the owner gets a text even though the notice was written in a signed in session')
+      assert.equal(texts[0].payload.alert_kind, 'escalation')
+      assert.ok(texts[0].payload.body.startsWith('Agents may still be running for this lead.'))
+      assert.ok(!/[-–—]/.test(texts[0].payload.body.split('\n')[0]))
+      // On the server path the notice texts once, not twice.
+      await enqueue(served.client_id, { kind: 'user', body: 'Sent by a server path' })
+      texts = (await toOwner()).filter(t => t.payload.body.includes(`client=${served.client_id}`))
+      assert.equal(texts.length, 1)
+    } finally {
+      await db.exec('alter table public.fh_client_tags drop constraint fh_check_no_takeover')
+    }
+  })
+
+  await test('no active default number: nothing is queued', async () => {
     await setAlertPhone()
     await db.query("update public.fh_phone_numbers set status = 'disabled' where org_id = $1", [PARKER])
-    const held = await ownerAlert('new_lead', 'New lead: No Number Yet.', '/leads/none')
-    assert.ok(held)
-    const m = await message(held)
-    assert.deepEqual([m.status, m.hold_reason, m.to_address, m.from_address, m.phone_number_id], ['held', 'no_number', JESSE, null, null])
-    const box = await outboxFor(held)
-    assert.deepEqual([box.kind, box.status, box.hold_reason], ['sms', 'held', 'no_number'])
-    // The tick's hold release keeps it held, for the same reason.
-    await db.query("update public.fh_outbox set next_attempt_at = now() - interval '1 minute'")
-    await db.query('select public.fh_outbox_release_holds()')
-    assert.deepEqual([(await outboxFor(held)).status, await holdOf(held)], ['held', 'no_number'])
-    // A number still waiting on carrier approval holds it too.
+    assert.equal(await ownerAlert('new_lead', 'New lead: No Number Yet.', '/leads/none'), null)
     await db.query("insert into public.fh_phone_numbers(org_id, e164, sms_status, is_default) values ($1, '+16155550198', 'pending', true)", [PARKER])
-    const pending = await ownerAlert('new_lead', 'New lead: Pending Number.', '/leads/pending')
-    assert.deepEqual([(await message(pending)).status, await holdOf(pending)], ['held', 'a2p_pending'])
+    assert.equal(await ownerAlert('new_lead', 'New lead: Pending Number.', '/leads/pending'), null, 'a number still waiting on carrier approval')
+    await db.query("insert into public.fh_phone_numbers(org_id, e164, sms_status, is_default) values ($1, '+16155550196', 'approved', false)", [PARKER])
+    assert.equal(await ownerAlert('new_lead', 'New lead: Not Default.', '/leads/nodefault'), null, 'only the default number sends alerts')
+    assert.equal(await count('select 1 from public.fh_outbox'), 0)
+    assert.equal(await count('select 1 from public.fh_owner_alerts'), 0)
+    await db.query("update public.fh_phone_numbers set sms_status = 'approved' where e164 = '+16155550198'")
+    const sent = await box(await ownerAlert('new_lead', 'New lead: Approved Now.', '/leads/approved'))
+    assert.equal(sent.payload.from, '+16155550198')
   })
 
   await test('alert goes from the default number at any hour outside quiet hours', async () => {
@@ -1047,17 +1191,15 @@ try {
     const link = `/leads/${lead.lead_id}`
     const sent = await ownerAlert('new_lead', 'New lead: Default Number.', link, { client: lead.client_id })
     const number = (await one("select id from public.fh_phone_numbers where e164 = '+16155550199' and org_id = $1", [PARKER])).id
-    const m = await message(sent)
-    assert.deepEqual(
-      [m.status, m.hold_reason, m.channel, m.direction, m.sent_by_kind, m.purpose, m.to_address, m.from_address, m.phone_number_id, m.body],
-      ['queued', null, 'sms', 'outbound', 'system', 'transactional', JESSE, '+16155550199', number, `New lead: Default Number.\nhttps://fieldhorse.app${link}`])
-    const box = await outboxFor(sent)
-    assert.deepEqual([box.kind, box.status, box.client_id, box.phone_number_id, box.org_id], ['sms', 'queued', null, number, PARKER])
-    assert.deepEqual(box.payload, { message_id: sent, to: JESSE, from: '+16155550199', channel: 'sms', purpose: 'owner_alert', immediate: true,
+    const row = await box(sent)
+    assert.deepEqual([row.kind, row.status, row.hold_reason, row.message_id, row.client_id, row.phone_number_id, row.org_id],
+      ['sms', 'queued', null, null, null, number, PARKER])
+    assert.deepEqual(row.payload, { to: JESSE, from: '+16155550199', body: `New lead: Default Number.\nhttps://fieldhorse.app${link}`,
       owner_alert: true, alert_kind: 'new_lead' })
-    assert.ok(new Date(box.next_attempt_at) <= new Date())
-    const alert = await one('select * from public.fh_owner_alerts where message_id = $1', [sent])
+    assert.ok(new Date(row.next_attempt_at) <= new Date())
+    const alert = await one('select * from public.fh_owner_alerts where outbox_id = $1', [sent])
     assert.deepEqual([alert.org_id, alert.client_id, alert.kind, alert.link], [PARKER, lead.client_id, 'new_lead', link])
+    assert.equal(await count('select 1 from public.fh_messages where to_address = $1', [JESSE]), 0)
     // Nothing for a company with no alert phone or with the engine off.
     assert.equal(await ownerAlert('new_lead', 'New lead', '/leads/x', { org: OTHER }), null)
     await db.query('update public.fh_org_settings set engine_enabled = false where org_id = $1', [PARKER])
@@ -1066,11 +1208,11 @@ try {
     // Another company's client is refused.
     const otherClient = await addClient({ org: OTHER, phone: '+16155550981' })
     await assert.rejects(ownerAlert('new_lead', 'x', '/leads/y', { client: otherClient }), e => e.code === '42501')
-    // An alert phone that once texted STOP is never texted.
+    // An alert phone that texted STOP is never texted.
     await db.query('insert into public.fh_opt_out_phones(org_id, phone_e164) values ($1, $2)', [PARKER, JESSE])
-    const stopped = await ownerAlert('new_lead', 'New lead: After Stop.', '/leads/stop')
-    assert.deepEqual([(await message(stopped)).status, await holdOf(stopped), (await outboxFor(stopped)).status], ['canceled', 'opted_out', 'canceled'])
-    assert.equal((await rows('select 1 from public.fh_messages where org_id = $1', [OTHER])).length, 0)
+    assert.equal(await ownerAlert('new_lead', 'New lead: After Stop.', '/leads/stop'), null)
+    assert.equal((await toOwner()).length, 1)
+    assert.equal((await toOwner(OTHER)).length, 0)
   })
 
   await test('client context shows the known party', async () => {
@@ -1104,17 +1246,18 @@ try {
     assert.equal((await toOwner()).length, 1)
   })
 
-  await test('owner alert functions run for the service role; takeover also for signed in people', async () => {
+
+  await test('owner alert functions run for the service role; takeover from the app for signed in people', async () => {
     const grants = await rows(`select p.proname, has_function_privilege('anon', p.oid, 'execute') as anon,
         has_function_privilege('authenticated', p.oid, 'execute') as auth, has_function_privilege('service_role', p.oid, 'execute') as service,
-        p.prosecdef, array_to_string(p.proconfig, ',') as config
+        array_to_string(p.proconfig, ',') as config
       from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public'
        and p.proname in ('fh_known_party','fh_owner_alert','fh_owner_alert_quiet_until','fh_notifications_owner_alert','fh_owner_takeover',
-                         'fh_messages_owner_takeover','fh_client_ctx','fh_consent_set','fh_message_hold') order by 1`)
+                         'fh_owner_takeover_internal','fh_messages_owner_takeover','fh_client_ctx','fh_consent_set','fh_message_hold') order by 1`)
     assert.deepEqual(grants.map(g => `${g.proname}:${g.anon}:${g.auth}:${g.service}`), [
-      'fh_client_ctx:false:false:true', 'fh_consent_set:false:true:true', 'fh_known_party:false:false:true', 'fh_message_hold:true:true:true',
+      'fh_client_ctx:false:false:true', 'fh_consent_set:false:true:true', 'fh_known_party:false:false:true', 'fh_message_hold:false:false:true',
       'fh_messages_owner_takeover:false:false:true', 'fh_notifications_owner_alert:false:false:true', 'fh_owner_alert:false:false:true',
-      'fh_owner_alert_quiet_until:false:false:true', 'fh_owner_takeover:false:true:true'])
+      'fh_owner_alert_quiet_until:false:false:true', 'fh_owner_takeover:false:true:false', 'fh_owner_takeover_internal:false:false:true'])
     for (const g of grants) assert.match(g.config, /search_path=pg_catalog, public/, `${g.proname} sets its search path`)
     const tables = await rows(`select c.relname, c.relrowsecurity as rls,
         has_table_privilege('anon', c.oid, 'select') as anon, has_table_privilege('authenticated', c.oid, 'select') as auth,
@@ -1123,12 +1266,17 @@ try {
       from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname = 'public' and c.relname in ('fh_owner_alerts','fh_opt_out_phones') order by 1`)
     assert.deepEqual(tables.map(t => `${t.relname}:${t.rls}:${t.anon}:${t.auth}:${t.svc_read}:${t.svc_add}:${t.svc_remove}`), [
       'fh_opt_out_phones:true:false:false:true:true:false', 'fh_owner_alerts:true:false:false:true:true:false'])
-    const cols = await rows(`select column_name, data_type, column_default, is_nullable from information_schema.columns
-      where table_schema = 'public' and table_name = 'fh_org_settings' and column_name like 'owner_alert%' order by 1`)
-    assert.deepEqual(cols.map(c => `${c.column_name}:${c.data_type}:${c.column_default}:${c.is_nullable}`), [
-      'owner_alert_phone:text:null:YES',
-      "owner_alert_quiet_end:time without time zone:'07:00:00'::time without time zone:NO",
-      "owner_alert_quiet_start:time without time zone:'21:00:00'::time without time zone:NO"])
+    const cols = await rows(`select table_name || '.' || column_name as col, data_type, column_default, is_nullable from information_schema.columns
+      where table_schema = 'public' and ((table_name = 'fh_org_settings' and column_name like 'owner_alert%')
+        or (table_name = 'fh_messages' and column_name in ('conversation_id', 'client_id'))
+        or (table_name = 'fh_owner_alerts')) order by 1`)
+    assert.deepEqual(cols.map(c => `${c.col}:${c.is_nullable}`), [
+      'fh_messages.client_id:NO', 'fh_messages.conversation_id:NO',
+      'fh_org_settings.owner_alert_phone:YES', 'fh_org_settings.owner_alert_quiet_end:NO', 'fh_org_settings.owner_alert_quiet_start:NO',
+      'fh_owner_alerts.client_id:YES', 'fh_owner_alerts.created_at:NO', 'fh_owner_alerts.id:NO', 'fh_owner_alerts.kind:NO',
+      'fh_owner_alerts.link:YES', 'fh_owner_alerts.org_id:NO', 'fh_owner_alerts.outbox_id:YES'])
+    assert.deepEqual(cols.filter(c => c.col.includes('quiet')).map(c => c.column_default),
+      ["'07:00:00'::time without time zone", "'21:00:00'::time without time zone"])
   })
 
   await test('capture functions run for the service role only', async () => {
@@ -1157,21 +1305,16 @@ try {
     assert.equal(r.lead_id, (await leads())[0].id)
   })
 
-  await test('the owner alerts migration names one removing statement and applies twice', async () => {
+  await test('the owner alerts migration names no removing statement and applies twice', async () => {
     assert.ok(alerts, `${ALERTS} exists`)
-    // The one statement that needs the owner's approval on apply: owner alert texts belong to no customer thread.
-    const relax = 'alter table public.fh_messages\n  alter column conversation_id drop not null,\n  alter column client_id drop not null;'
-    assert.equal(alerts.split(relax).length, 2, 'the nullable message columns statement appears once')
     // voice_drop is a channel name in the live fh_message_hold body (also in 20261101014840, applied without a prompt).
-    assert.ok(!/drop|delet|truncat/i.test(alerts.replace(relax, '').replaceAll('voice_drop', '')), 'nothing else names a removing statement, not even in a comment')
+    assert.ok(!/drop|delet|truncat/i.test(alerts.replaceAll('voice_drop', '')), 'no removing word anywhere, not even in a comment')
+    assert.ok(!/alter\s+table\s+(public\.)?fh_messages\b/i.test(alerts), 'fh_messages keeps its shape')
     await db.exec(alerts)
     await setAlertPhone()
     assert.ok(await ownerAlert('new_lead', 'New lead: Second Apply.', '/leads/again'))
     const r = await submit({ name: 'Second Apply', phone: '615-555-0252' })
     assert.equal((await ctx(r.client_id)).client.known_party, 'client')
-    const cols = await rows(`select column_name, is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'fh_messages'
-      and column_name in ('conversation_id', 'client_id') order by 1`)
-    assert.deepEqual(cols.map(c => `${c.column_name}:${c.is_nullable}`), ['client_id:YES', 'conversation_id:YES'])
   })
 
   if (failed.length) {

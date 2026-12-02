@@ -100,6 +100,66 @@ describe('automation worker guardrails', () => {
     }
   })
 
+  // Owner alerts (fh_owner_alert) live only in the outbox: no message row, the
+  // text and both numbers in the payload.
+  describe('owner alert texts', () => {
+    const alert = { ...row, message_id: null, client_id: null, payload: { to: '+16294019356', from: '+16155550199', body: 'New lead: Mary Smith.\nhttps://fieldhorse.app/leads/1', owner_alert: true, alert_kind: 'new_lead' } }
+    const twilio = { TWILIO_ACCOUNT_SID: 'ACfixture', TWILIO_AUTH_TOKEN: 'fixture' }
+    function smsFixture(response: { status: number; body: Record<string, unknown> }, env: Record<string, string> = twilio) {
+      const fetch = vi.fn(async (_url: string, _init: any) => new Response(JSON.stringify(response.body), { status: response.status }))
+      const runtime = edgeRuntime(env, { fetch })
+      const worker = runtime.load('automation-worker/index.ts', { './lib.ts': runtime.shared }).sandbox
+      const tables: string[] = []
+      const updates: any[] = []
+      const query: any = { update: (value: any) => { updates.push(value); return query }, eq: async () => ({ error: null }) }
+      const db = { from: vi.fn((table: string) => { tables.push(table); return query }) }
+      return { worker, fetch, db, tables, updates }
+    }
+
+    it('sends an owner alert straight from its payload without a message lookup', async () => {
+      const f = smsFixture({ status: 201, body: { sid: 'SMfixture', status: 'queued' } })
+      const result = await f.worker.sendSms(f.db, alert)
+      expect(result.result).toEqual({ provider: 'twilio', provider_message_id: 'SMfixture', provider_status: 'queued', status: 'sent' })
+      expect(f.db.from).not.toHaveBeenCalled()
+      expect(f.fetch).toHaveBeenCalledTimes(1)
+      const [url, init] = f.fetch.mock.calls[0]
+      expect(url).toBe('https://api.twilio.com/2010-04-01/Accounts/ACfixture/Messages.json')
+      const form = new URLSearchParams(init.body)
+      expect(form.get('To')).toBe('+16294019356')
+      expect(form.get('From')).toBe('+16155550199')
+      expect(form.get('Body')).toBe('New lead: Mary Smith.\nhttps://fieldhorse.app/leads/1')
+      expect(form.has('MediaUrl')).toBe(false)
+    })
+
+    it('treats Twilio errors on an owner alert as it does for any text', async () => {
+      const stopped = smsFixture({ status: 400, body: { code: 21610, message: 'Attempt to send to unsubscribed recipient' } })
+      await expect(stopped.worker.sendSms(stopped.db, alert)).rejects.toMatchObject({ retryable: false, message: expect.stringContaining('21610') })
+      const busy = smsFixture({ status: 500, body: { code: 20500, message: 'Internal error' } })
+      const error = await busy.worker.sendSms(busy.db, alert).catch((e: any) => e)
+      expect(error.message).toContain('twilio 500')
+      expect(error.retryable).not.toBe(false)
+      const noNumber = smsFixture({ status: 201, body: { sid: 'SMx' } })
+      await expect(noNumber.worker.sendSms(noNumber.db, { ...alert, payload: { ...alert.payload, to: 'not a phone' } })).rejects.toMatchObject({ retryable: false })
+      expect(noNumber.fetch).not.toHaveBeenCalled()
+    })
+
+    it('waits for Twilio to be configured without touching any message', async () => {
+      const f = smsFixture({ status: 201, body: {} }, {})
+      expect(await f.worker.sendSms(f.db, alert)).toEqual({ deferred: true })
+      expect(f.tables).toEqual(['fh_outbox'])
+      expect(f.fetch).not.toHaveBeenCalled()
+    })
+
+    it('fails a text job with no message that is not an owner alert, before any provider access', async () => {
+      for (const payload of [{ to: '+16155550100', from: '+16155550199', body: 'Hi' }, { ...alert.payload, owner_alert: 'true' }]) {
+        const f = smsFixture({ status: 201, body: { sid: 'SMx' } })
+        await expect(f.worker.sendSms(f.db, { ...alert, payload })).rejects.toMatchObject({ retryable: false, message: 'text job has no message' })
+        expect(f.fetch).not.toHaveBeenCalled()
+        expect(f.db.from).not.toHaveBeenCalled()
+      }
+    })
+  })
+
   it('rejects unsigned worker requests before creating a service client', async () => {
     const runtime = edgeRuntime()
     const response = await runtime.endpoint('automation-worker')(new Request('https://example.test/worker', { method: 'POST' }))

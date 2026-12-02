@@ -100,18 +100,20 @@ async function loadMessage(db: any, row: Outbox) {
 
 // ---------------------------------------------------------------- SMS via Twilio
 async function sendSms(db: any, row: Outbox) {
+  // Owner alerts (fh_owner_alert) have no message row: the text and both numbers are in the payload.
+  const ownerAlert = !row.message_id && row.payload?.owner_alert === true;
+  if (!row.message_id && !ownerAlert) throw fatal("text job has no message");
   if (!twilioConfigured()) { await defer(db, row, "Twilio not configured: set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN"); return { deferred: true }; }
-  const msg = await loadMessage(db, row);
-  if (["canceled", "sent", "delivered"].includes(msg.status)) return { result: { skipped: msg.status } };
-  const to = e164(row.payload.to ?? msg.to_address);
-  const from = row.payload.from ?? msg.from_address;
+  const msg = ownerAlert ? null : await loadMessage(db, row);
+  if (msg && ["canceled", "sent", "delivered"].includes(msg.status)) return { result: { skipped: msg.status } };
+  const to = e164(row.payload.to ?? msg?.to_address);
+  const from = row.payload.from ?? msg?.from_address;
   if (!to) throw fatal("no valid destination number");
   if (!from) throw fatal("no sending number on this org");
-  const form: Record<string, string> = {
-    To: to, From: from, Body: msg.body ?? "",
-    StatusCallback: `${FUNCTIONS_URL}/twilio-sms?event=status`,
-  };
-  const media: string[] = Array.isArray(msg.media) ? msg.media.map((m: any) => (typeof m === "string" ? m : m?.url)).filter(Boolean) : [];
+  const form: Record<string, string> = { To: to, From: from, Body: String((ownerAlert ? row.payload.body : msg?.body) ?? "") };
+  // Delivery reports update a message row, and an owner alert has none.
+  if (!ownerAlert) form.StatusCallback = `${FUNCTIONS_URL}/twilio-sms?event=status`;
+  const media: string[] = Array.isArray(msg?.media) ? msg.media.map((m: any) => (typeof m === "string" ? m : m?.url)).filter(Boolean) : [];
   if (media[0]) form.MediaUrl = media[0];
   const res = await twilioRequest("/Messages.json", form);
   if (!res.ok) {
