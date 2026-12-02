@@ -1078,3 +1078,87 @@ test('in Night the focus ring shows on the classic quote and its approval form t
     await page.keyboard.press('Tab')
   }
 })
+
+/* ---- first-impression-15: a copy to keep, and a printout that is the document ---- */
+
+const KEEP = 'Print or save as PDF'
+
+// Counts the print dialogs a page opens, without opening one.
+async function countPrints(context: BrowserContext) {
+  await context.addInitScript(() => {
+    (window as unknown as { __prints: number }).__prints = 0
+    window.print = () => { (window as unknown as { __prints: number }).__prints += 1 }
+  })
+}
+const prints = (page: Page) => page.evaluate(() => (window as unknown as { __prints: number }).__prints)
+
+const KEEP_PAGES: Array<{ name: string; payload: () => Payload; ready: string }> = [
+  { name: 'classic quote', payload: () => proposalPayload(), ready: '$20,458.00' },
+  { name: 'phone first quote', payload: () => proposalPayload({ company: { estimate_template: 'fieldhorse' } }), ready: '$20,458.00' },
+  { name: 'invoice', payload: () => invoicePayload({ company: { payment_link: PAY_LINK } }), ready: 'Billed to' },
+  { name: 'change order', payload: () => changeOrderPayload(), ready: 'Pergola over dining area' }
+]
+
+for (const doc of KEEP_PAGES) {
+  test(`the ${doc.name} offers a way to keep a copy on its first screen (first-impression-15)`, async ({ page, context }) => {
+    await page.setViewportSize(PHONE)
+    await countPrints(context)
+    await mockPortal(context, doc.payload())
+    await openDoc(page, doc.ready)
+    const keep = page.getByRole('button', { name: KEEP })
+    await expect(keep).toHaveCount(1)
+    const box = (await keep.boundingBox())!
+    expect(box.height).toBeGreaterThanOrEqual(44)
+    expect(box.y + box.height, 'on the first screen').toBeLessThanOrEqual(PHONE.height)
+    await keep.click()
+    await expect.poll(() => prints(page)).toBe(1)
+  })
+}
+
+test('a printed classic quote is the letter alone: no approval form, no page buttons, a white page (first-impression-15)', async ({ page, context }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await mockPortal(context, proposalPayload())
+  await openQuote(page)
+  await page.emulateMedia({ media: 'print' })
+  await expect(page.locator('article')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Approve & notify contractor' })).toBeHidden()
+  await expect(page.getByLabel('Your full name')).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Request changes' })).toBeHidden()
+  await expect(page.getByRole('button', { name: KEEP })).toBeHidden()
+  await expect(page.getByRole('link', { name: 'Review and approve' })).toBeHidden()
+  const ground = await page.locator('main').evaluate((el) => getComputedStyle(el).backgroundColor)
+  expect(ground).toBe('rgb(255, 255, 255)')
+})
+
+test('a printed invoice and change order leave out the pay card and the approval form (first-impression-15)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  const spies = await mockPortal(context, invoicePayload({ company: { payment_link: PAY_LINK } }))
+  await openDoc(page, 'Billed to')
+  await page.emulateMedia({ media: 'print' })
+  await expect(page.getByRole('article')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Pay $10,229.00 now' })).toBeHidden()
+  await expect(page.getByRole('button', { name: KEEP })).toBeHidden()
+
+  spies.setPayload(changeOrderPayload())
+  await page.emulateMedia({ media: 'screen' })
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await expect(page.getByText('Pergola over dining area')).toBeVisible()
+  await page.emulateMedia({ media: 'print' })
+  await expect(page.getByText('Pergola over dining area')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Approve & notify contractor' })).toBeHidden()
+  await expect(page.getByRole('button', { name: KEEP })).toBeHidden()
+})
+
+test('a printed phone first quote leaves out the approval form and keeps a readable page (first-impression-15)', async ({ page, context }) => {
+  await setThemeMode(context, 'night')
+  await page.setViewportSize(PHONE)
+  await mockPortal(context, proposalPayload({ company: { estimate_template: 'fieldhorse' } }))
+  await openQuote(page)
+  await page.emulateMedia({ media: 'print' })
+  await expect(page.getByRole('button', { name: 'Approve this quote' })).toBeHidden()
+  await expect(page.getByRole('button', { name: KEEP })).toBeHidden()
+  await expect(page.getByRole('link', { name: 'Review and approve' })).toBeHidden()
+  // Its dark grounds print as they look, so its light words are never lost on white paper.
+  const adjust = await page.locator('main').evaluate((el) => getComputedStyle(el).printColorAdjust)
+  expect(adjust).toBe('exact')
+})

@@ -644,3 +644,20 @@
 .fhp-foot p {
   margin: 0;
 }
+
+/* A printed copy: the page as it looks, dark grounds included, so its light
+   words are never lost on white paper; without the approval form, the jump
+   to it or the buttons in its header (first-impression-15). */
+@media print {
+  .fhp-ground {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .fhp-dock:has(> form),
+  .fhp-jump,
+  .fhp-call,
+  .fhp-keep {
+    display: none !important;
+  }
+}

@@ -28,7 +28,7 @@
 
 import { useId, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Phone } from 'lucide-react'
+import { Phone, Printer } from 'lucide-react'
 import { DOC_COLORS, DOC_FONTS, THEME_PALETTES } from './tokens.ts'
 import { money, longDate, trustLine, zonedDocumentDate } from './format.ts'
 import { formatPhone } from '../../lib/utils.ts'
@@ -44,6 +44,7 @@ import { cx } from '../fh/cx.ts'
 import { useFitWidth } from '../../lib/useFitWidth.ts'
 import { approvalNote, buildPortalView, depositNote, type PortalView, type PublicDocPayload, type PublicDocPayment } from '../../lib/portalView.ts'
 import type { ApprovalJump } from '../public/useApprovalJump.ts'
+import { KEEP_COPY_LABEL, printCopy } from '../public/KeepCopy.tsx'
 import './fieldhorse-proposal.css'
 
 export type ProposalLineItem = {
@@ -905,6 +906,18 @@ export function FieldhorseProposal({ view }: { view: ProposalView }) {
               >
                 <Icon icon={Phone} size={22} />
               </a>
+            )}
+            {/* On the customer's page only: a copy to keep (first-impression-15). */}
+            {portal && (
+              <button
+                type="button"
+                className="fhc-iconbtn fhc-iconbtn--onyx fhc-iconbtn--round fhc-iconbtn--44 fhp-call fhp-keep"
+                aria-label={KEEP_COPY_LABEL}
+                title={KEEP_COPY_LABEL}
+                onClick={printCopy}
+              >
+                <Icon icon={Printer} size={22} />
+              </button>
             )}
           </div>
           <h1 className="fhp-headline">{pv.headline}</h1>

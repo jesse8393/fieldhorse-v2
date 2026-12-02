@@ -36,6 +36,7 @@ import QuoteSummary, { type SummaryStanding } from '../components/public/QuoteSu
 import ApprovedNext from '../components/public/ApprovedNext.tsx'
 import DocumentLoading from '../components/public/DocumentLoading.tsx'
 import PayCard from '../components/public/PayCard.tsx'
+import KeepCopy from '../components/public/KeepCopy.tsx'
 import { useApprovalJump } from '../components/public/useApprovalJump.ts'
 import type { ProposalPortal } from '../components/documents/proposalThemes.tsx'
 import '../components/documents/fieldhorse-proposal.css'
@@ -366,6 +367,7 @@ export default function PublicDoc() {
       )}
       {!loading && data && data.kind === 'proposal' && (
         <div className="pd-quote">
+          <KeepCopy />
           <QuoteSummary
             pv={buildPortalView(data, new Date())}
             company={data.company}
@@ -454,7 +456,8 @@ function ChangeOrderView({ data, token, onApproved }: any) {
 
   return (
     <>
-      <div style={{
+      <KeepCopy />
+      <div className="pd-sheet" style={{
         maxWidth: 760, margin: '0 auto',
         padding: '32px 24px 24px',
         borderRadius: 10, background: 'white',
@@ -780,6 +783,7 @@ function InvoiceView({ data }: any) {
     : undefined
   return (
     <div className="pd-invoice">
+    <KeepCopy />
     {/* What the page asks for and how to pay it; the button quotes the
         same number as the page's "Amount due". A paid invoice asks for
         nothing. */}
@@ -833,8 +837,9 @@ function StatementView({ data }: any) {
 
   return (
     <>
+      <KeepCopy />
       {rolled.totalDue > 0 && <PayCard company={company} amount={rolled.totalDue} heading="Pay your balance" />}
-      <div style={{
+      <div className="pd-sheet" style={{
         maxWidth: 760, margin: '0 auto',
         padding: '32px 24px 24px',
         borderRadius: 10, background: 'white',

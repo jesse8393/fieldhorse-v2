@@ -399,11 +399,64 @@
   }
 }
 
-/* A printed copy is the letter alone. */
+/* ---- Keep a copy (KeepCopy) ---- */
+
+.pd-keep {
+  box-sizing: border-box;
+  max-width: var(--pd-width, 760px);
+  margin: -12px auto 4px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.pd-keep__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #141414;
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pd-keep__button:hover {
+  background: rgba(20, 20, 20, 0.06);
+}
+
+.pd-keep__button:focus-visible {
+  outline: 2px solid #141414;
+  outline-offset: 2px;
+}
+
+/* A printed copy is the document alone, on white: its approval if it has
+   one, never the form, the pay card, the summary above it or anything to
+   tap. */
 @media print {
+  .pdl-ground {
+    min-height: 0;
+    padding: 0;
+    background: #FFFFFF;
+  }
+
+  .pd-keep,
+  .pd-summary,
+  .pd-pay,
+  form.pd-approve,
   .pd-jump,
-  .pd-approved .pd-button,
-  .pd-next .pd-button {
-    display: none;
+  .pd-button,
+  .pd-action,
+  .pd-link {
+    display: none !important;
+  }
+
+  .pd-sheet {
+    box-shadow: none !important;
   }
 }
