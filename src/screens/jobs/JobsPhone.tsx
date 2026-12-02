@@ -255,8 +255,8 @@ export default function JobsPhone({
   const tabLoading = !fieldView && ((tab === 'all' && salesPending) || (tab === 'leads' && leadsQuery.isPending) || (tab === 'quotes' && quotesQuery.isPending))
   // Nothing yet at all (no job, lost ones included, no lead and no quote,
   // and every read answered): the sort, the filter, the tabs and search
-  // have nothing to work on, so the empty state alone shows, with New job
-  // once (craft-phone-m3).
+  // have nothing to work on, so the empty state alone shows, with the
+  // create button for the tab asked for, once (craft-phone-m3).
   const noRecords = !loading && !salesPending && !loadError && !leadsFailed && !quotesFailed && !query
     && view.counts.all === 0 && !jobs.some((row) => row.stage === 'lost')
 
@@ -287,7 +287,7 @@ export default function JobsPhone({
           action={<Button variant="secondary" size="md" onClick={() => onSearchChange('')}>Clear search</Button>}
         />
       )
-    } else if (tab !== 'all' && !noRecords) {
+    } else if (tab !== 'all') {
       // The action that fills this tab; Show all only when another tab has rows.
       const create = TAB_CREATE[tab]
       body = (
@@ -348,7 +348,7 @@ export default function JobsPhone({
         <h1 className="fhjl-title">Jobs</h1>
         <div className="fhjl-head__actions">
           {canSee('/jobs/new') && !noRecords && <Button variant="primary" size="mini" icon={Plus} to="/jobs/new">New job</Button>}
-          {onNewLead && (
+          {onNewLead && !(noRecords && tab === 'leads') && (
             <Button variant="secondary" size="mini" icon={Plus} onClick={onNewLead}>
               New lead
             </Button>
