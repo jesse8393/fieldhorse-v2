@@ -509,8 +509,9 @@ Behavior that changes once `20261202090000_workflow_ctx_alert_fields` is applied
     in this company (appointment.booked, call.bridge_missed): id, key and
     type (the booking type's key and name), location_mode, start_at, end_at,
     status, location, source, and `start_local`, the start in the company's
-    zone written as the reminder sweep writes it ("Thu Dec 03 at 09:00 AM").
-    Otherwise null.
+    zone as a person writes it ("Thu, Dec 3 at 9:00 AM"). Otherwise null. The
+    reminder sweep is unchanged and still sets its own `appointment` (its
+    `start_local` reads "Thu Dec 03 at 09:00 AM").
   * `town`: the town of the job or client address
     (`fh_town_from_address`, the same rule as `townFromAddress` in
     `src/lib/waiting.ts`), else "town not given".
@@ -532,7 +533,7 @@ Behavior that changes once `20261202090000_workflow_ctx_alert_fields` is applied
   `town`, `summary`, `lead_channel` and `appointment` (null), plus
   `has_function_privilege` for anon, authenticated and service_role on the
   three functions. Record the migration row by hand after applying. Apply it
-  before any of Parker's phase 1 workflows is turned on.
+  before Parker's phase 1 data file, which refuses to run without it.
 
 Parker's phase 1 data, `supabase/manual/20261201_parker_phase1_data.sql`
 (plan Task 10). Not applied yet.
@@ -556,12 +557,15 @@ Parker's phase 1 data, `supabase/manual/20261201_parker_phase1_data.sql`
   * Booking type `phone_call` (new): "Phone call with a Parker
     representative", 15 minutes on the half hour (`slot_interval_min` 30, so
     the 15 minute buffer after is real), by phone, 2 hours notice, up to 7
-    days out, 8 a day, a reminder 60 minutes before, weekdays 08:00 to 18:00
-    Central (last start 17:30; never inside the owner alert quiet hours). An
-    8:00 call's reminder waits for the 8 am send window and goes out at the
-    call time. Hours, length and notice are placeholders until Jesse
-    confirms. `confirmation_sms` is set to the plan copy but nothing reads
-    that column; the confirmation is the appointment_confirmation workflow.
+    days out, 8 a day, a reminder 60 minutes before, weekdays 08:30 to 18:00
+    Central (last start 17:30; never inside the owner alert quiet hours; an
+    8:30 call's reminder goes out at 8:00, when the send window opens). With
+    8 a day, a day lists its first 8 half hours (8:30 to 12:00) until the
+    morning fills, and the agents offer the first 6 open times in 7 days.
+    Hours, length and notice are placeholders until Jesse confirms.
+    `confirmation_sms` is set to the plan copy but nothing reads that column;
+    the confirmation is the appointment_confirmation workflow. The reminder
+    is the sweep's, so it reads "Thu Dec 03 at 09:00 AM".
   * Agents `lead_qualifier`, `follow_up`, `client_comms`: new prompts
     (texting for Parker Construction Co., a Parker representative, the
     services and area from spec section 7, the price line, never the owner
@@ -569,8 +573,11 @@ Parker's phase 1 data, `supabase/manual/20261201_parker_phase1_data.sql`
     agent's own object: `escalate_keywords` joined with lawyer, attorney,
     refund, sue, suing, lawsuit, complaint, bbb, insurance, claim, adjuster;
     `max_messages_per_client_per_day` 3; `max_agent_texts_per_client_per_day`
-    10; `business_hours_only`, `never_promise_price` and `never_name_owner`
-    true. `lead_qualifier` becomes `auto_within_rules` with propose_message,
+    10; `business_hours_only`, `never_promise_price`, `never_name_owner` and
+    `no_dashes` true. With `no_dashes` the worker in this repo turns a hyphen
+    between letters into a space and a dash between words into a comma, then
+    holds a draft that still has a dash ("draft has a dash") or says general
+    contractor ("draft says general contractor"). No other company sets it. `lead_qualifier` becomes `auto_within_rules` with propose_message,
     add_tag, escalate, book_call and book_visit. The other two keep draft and
     their tools. Status stays as it is (all active).
   * Workflows, each through `fh_workflow_validate`, set as the draft, then
@@ -580,24 +587,31 @@ Parker's phase 1 data, `supabase/manual/20261201_parker_phase1_data.sql`
     `existing_client_request` and `call_reschedule` (v1). All six end
     `paused`, including any that was active. The other six Parker workflows
     are not touched.
-  * `speed_to_lead` tags the client `agent_lead` before anything else, and
-    `lead_qualifier_ai` answers only clients with that tag. That keeps the
-    agents off every lead from before go live (the 52 open Thumbtack and 23
-    Jobber leads), and keeps the office line's first text from starting two
-    lead qualifier runs: `message.inbound` is dispatched a moment after the
-    office line lead exists, so an open lead alone would have matched it too.
+  * `speed_to_lead` alerts the owner first, for every new request, even from a
+    client he took over (`owner_handling` stops the run right after the
+    alert). Then it tags the client `agent_lead`; only a new lead
+    (`is_new_lead`) from the website or Meta gets the canned first text, and a
+    repeat request gets the alert only. `lead_qualifier_ai` answers only
+    clients tagged `agent_lead`, after a one minute wait (the waiting run is
+    exclusive, so a burst of texts gets one reply). The tag keeps the agents
+    off every lead from before go live (the 52 open Thumbtack and 23 Jobber
+    leads), and keeps the office line's first text from starting two lead
+    qualifier runs: `message.inbound` is dispatched a moment after the office
+    line lead exists, so an open lead alone would have matched it too.
 * Before it ran (read only, 2026-12-02, saved in
   `supabase/reference/live_2026-12-02` with md5s): all ten Parker workflows
   paused at version 1, none active; all seven agents active and draft with the
   default guardrails; `owner_alert_phone` null and `owner_notify_user_ids`
   empty; one booking type (free_estimate); no phone numbers.
 * Apply order: `20261202090000_workflow_ctx_alert_fields` (the confirmation,
-  the booked call alert and the new lead alert need it; the file itself
-  applies without it), the `automation-worker` in this repo (draft and
-  escalation alerts link to `/waiting/{run}?client={client}`) and the
+  the booked call alert and the new lead alert need it, and the file raises
+  without it), the `automation-worker` in this repo (draft and escalation
+  alerts link to `/waiting/{run}?client={client}`; `no_dashes`) and the
   `twilio-sms` in this repo (a client's text reaches the owner whenever
-  `lead_qualifier_ai` would not answer it: no `agent_lead`, or
-  `owner_handling`, `active_client` or `needs_owner`), then this file. When
+  `lead_qualifier_ai` would not answer it: no `agent_lead`, `owner_handling`,
+  `active_client` or `needs_owner`, or the workflow or the `lead_qualifier`
+  agent not active; a reply of 1 takes over only an `agent_lead` client),
+  then this file. When
   turning things on in Task 12: `appointment_confirmation` before
   `lead_qualifier_ai` (agents never confirm a time themselves).
 * No statement in it removes anything, so the database tool asks for no
@@ -635,10 +649,12 @@ Parker's phase 1 data, `supabase/manual/20261201_parker_phase1_data.sql`
   missed_call_text_back, speed_to_lead) and the two new at version 1
   (existing_client_request, call_reschedule), none with validation errors,
   and the other six untouched at version 1;
-  the phone call type as above; the alert phone and the owner. Then confirm
-  nothing stayed (no phone_call type, the agent row md5s in
-  `live_2026-12-02/md5.json`). `scripts/validate-parker-leads-sql.mjs` runs
-  the same wrapper on PGlite (as the database owner, without RLS).
+  the phone call type as above; `no_dashes` true in each agent's guardrails;
+  the alert phone and the owner. Then confirm nothing stayed (no phone_call
+  type, the agent row md5s in `live_2026-12-02/md5.json`).
+  `scripts/validate-parker-leads-sql.mjs` runs the same wrapper on PGlite, as
+  the database owner and as Parker's owner under the production policies on
+  the five tables it writes.
 * Apply: run the file once (SQL editor, or `execute_sql`). Then run the
   report as a plain select and compare it with the dry run. It is data, so no
   migration row is recorded; note the apply in the table below.
