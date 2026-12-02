@@ -1,4 +1,4 @@
-import { Mic, Plus, Search } from 'lucide-react'
+import { Hand, Mic, Plus, Search } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useProfile } from '../contexts/ProfileContext.tsx'
@@ -7,9 +7,10 @@ import { headerFullName, headerName, profileCompanyIsWorkspace } from '../lib/he
 import Icon from './fh/Icon.tsx'
 import Monogram from './fh/Monogram.tsx'
 import NotificationsBell from './NotificationsBell.tsx'
-import { TODAY, SCHEDULE, JOBS, MONEY, INBOX, isActive } from '../lib/navItems.ts'
+import { TODAY, SCHEDULE, JOBS, MONEY, INBOX, WAITING, isActive } from '../lib/navItems.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
 import { useEngineEnabled } from '../lib/inbox.ts'
+import { useWaiting } from '../lib/waiting.ts'
 import { prefetchRoute } from '../lib/routePrefetch.ts'
 import { openCapture } from '../lib/captureAttach.ts'
 import { browserEnv, desktopShortcut } from '../lib/shortcutKeys.ts'
@@ -36,7 +37,13 @@ export default function AppHeader() {
   const env = useMemo(() => browserEnv(), [])
   const captureKeys = desktopShortcut('J', env)
   const searchKeys = desktopShortcut('K', env)
-  const primary = [TODAY, SCHEDULE, JOBS, MONEY, ...(engineEnabled ? [INBOX] : [])].filter(item => canSee(item.to))
+  // Waits for you shows once the agents can run (the engine is on), for the
+  // roles that can approve (Parker leads phase 1, Task 9). The count is the
+  // list the screen reads, so the badge and the screen agree.
+  const canWaiting = engineEnabled === true && canSee(WAITING.to)
+  const waiting = useWaiting({ enabled: canWaiting })
+  const waitingCount = canWaiting ? waiting.data?.length ?? 0 : 0
+  const primary = [TODAY, SCHEDULE, JOBS, MONEY, ...(engineEnabled ? [INBOX] : []), ...(canWaiting ? [WAITING] : [])].filter(item => canSee(item.to))
   const company = headerName(orgName, profile?.company_name, profile?.full_name)
   const companyFull = headerFullName(orgName, profile?.company_name, profile?.full_name)
   const ownCompany = profileCompanyIsWorkspace({ orgName, companyName: profile?.company_name, ownsWorkspace: isOwner, workspacesOwned: memberships.filter(m => m.role === 'owner').length })
@@ -50,7 +57,15 @@ export default function AppHeader() {
       <Link className="fh-glass-wordmark" to={home} aria-label="Fieldhorse home"><svg className="fh-wordmark-symbol" viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M5 25V4h20M10 25V10h15" stroke="currentColor" strokeWidth="2.5" /></svg><span className="fh-wordmark-text">fieldhorse<span aria-hidden="true">.</span></span></Link>
       <nav className="fh-glass-nav" aria-label="Primary">
         {primary.map(item => <Link key={item.to} to={item.to} aria-current={isActive(item, pathname) ? 'page' : undefined}
-          onPointerEnter={() => prefetchRoute(item.to)} onFocus={() => prefetchRoute(item.to)}>{item.label}</Link>)}
+          onPointerEnter={() => prefetchRoute(item.to)} onFocus={() => prefetchRoute(item.to)}>
+          {item === WAITING && waitingCount > 0 ? (
+            <span className="fhs-nav-label">
+              {item.label}
+              <span className="fhs-nav-count" aria-hidden="true">{waitingCount > 99 ? '99+' : waitingCount}</span>
+              <span className="fhc-vh">, {waitingCount} waiting</span>
+            </span>
+          ) : item.label}
+        </Link>)}
         {canMenu && <Link to="/workspace" aria-current={pathname === '/workspace' ? 'page' : undefined}>More</Link>}
       </nav>
       {canMenu && (
@@ -83,6 +98,13 @@ export default function AppHeader() {
           <button type="button" className="fhs-icon-btn" aria-label="Search everything" aria-keyshortcuts={searchKeys.combo} title={`Search (${searchKeys.keys})`} onClick={openSearch}>
             <Icon icon={Search} size={22} />
           </button>
+        )}
+        {/* On a phone the nav is hidden, so what waits shows here, only when something does. */}
+        {waitingCount > 0 && (
+          <Link to={WAITING.to} className="fhs-icon-btn fhs-header__waiting" aria-label={`Waits for you, ${waitingCount} waiting`} title="Waits for you">
+            <Icon icon={Hand} size={22} />
+            <span aria-hidden="true" className="fhs-icon-btn__badge">{waitingCount > 9 ? '9+' : waitingCount}</span>
+          </Link>
         )}
         {canSee('/notifications') && <NotificationsBell />}
       </div>

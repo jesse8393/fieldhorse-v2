@@ -35,6 +35,19 @@ describe('canViewRoute', () => {
     expect(canViewRoute(null, '/inbox')).toBe(false)
   })
 
+  it('keeps Waits for you with the owners, admins and managers who can approve, one item included', () => {
+    for (const path of ['/waiting', '/waiting/run-1']) {
+      const route = permissionRouteForPath(path)
+      expect(route).toBe('/waiting')
+      expect(canViewRoute('owner', route)).toBe(true)
+      expect(canViewRoute('admin', route)).toBe(true)
+      expect(canViewRoute('manager', route)).toBe(true)
+      expect(canViewRoute('foreman', route)).toBe(false)
+      expect(canViewRoute('crew', route)).toBe(false)
+      expect(canViewRoute(null, route)).toBe(false)
+    }
+  })
+
   it('fails closed for a route with no rule', () => {
     expect(canViewRoute('owner', '/some-new-screen')).toBe(true)
     expect(canViewRoute('admin', '/some-new-screen')).toBe(true)

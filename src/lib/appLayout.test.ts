@@ -19,6 +19,8 @@ describe('layoutForPath', () => {
     '/invoices/invoice-1',
     '/inbox',
     '/inbox/conversation-1',
+    '/waiting',
+    '/waiting/run-1',
   ])('gives %s the responsive workspace', (pathname) => {
     expect(layoutForPath(pathname)).toBe('responsive')
   })

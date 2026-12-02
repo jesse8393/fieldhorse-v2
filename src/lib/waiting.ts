@@ -23,6 +23,7 @@ import { onlineManager, useQuery } from '@tanstack/react-query'
 import { supabase } from './supabase.ts'
 import { draftText } from './inbox.ts'
 import { useOrgScope } from './orgScope.ts'
+import { plainError } from './serviceErrors.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import type { Json } from './database.types.ts'
 
@@ -361,6 +362,14 @@ function outcomeError(error: unknown): WaitingError {
   return new WaitingError('Could not save how the call went. Try again.', { code })
 }
 
+/**
+ * The line a screen shows for a failed write: a WaitingError's own sentence
+ * (written here, never a database's), or plainError's for anything else.
+ */
+export function failureLine(error: unknown, fallback: string): string {
+  return error instanceof WaitingError ? error.message : plainError(error, fallback)
+}
+
 function requireSignal(message: string) {
   if (!onlineManager.isOnline()) throw new WaitingError(message)
 }
@@ -448,12 +457,12 @@ export async function setCallOutcome(appointmentId: string, outcome: CallOutcome
 /** What the lead screen says after an outcome is recorded. */
 export function callOutcomeNote(outcome: CallOutcome, result: Pick<CallOutcomeResult, 'needsOwner' | 'already'>): { title: string; body: string } {
   const label = OUTCOME_LABELS[outcome]
-  if (result.already) return { title: `Already marked ${label}`, body: 'Nothing new was started.' }
-  if (result.needsOwner) return { title: `Marked ${label}`, body: 'No agent will follow up on this one. Text them yourself.' }
+  if (result.already) return { title: `Already marked: ${label}`, body: 'Nothing new was started.' }
+  if (result.needsOwner) return { title: `Marked: ${label}`, body: 'No agent will follow up on this one. Text them yourself.' }
   switch (outcome) {
-    case 'book_visit': return { title: `Marked ${label}`, body: 'The agent will text them visit times.' }
-    case 'not_fit': return { title: `Marked ${label}`, body: 'The agent is writing a short, polite note. It waits for your OK.' }
-    default: return { title: `Marked ${label}`, body: 'Agents stopped on this lead. Quote it when you are ready.' }
+    case 'book_visit': return { title: `Marked: ${label}`, body: 'The agent will text them visit times.' }
+    case 'not_fit': return { title: `Marked: ${label}`, body: 'The agent is writing a short, polite note. It waits for your OK.' }
+    default: return { title: `Marked: ${label}`, body: 'Agents stopped on this lead. Quote it when you are ready.' }
   }
 }
 

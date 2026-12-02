@@ -45,6 +45,7 @@ vi.mock('./supabase.ts', () => ({
 const {
   callNeedingOutcome,
   callOutcomeNote,
+  failureLine,
   holdReasonLine,
   loadWaiting,
   refusedBookingView,
@@ -360,6 +361,14 @@ describe('send', () => {
   })
 })
 
+describe('failureLine', () => {
+  it('shows our own sentence for a WaitingError and a plain one for anything else', () => {
+    expect(failureLine(new WaitingError('Only an owner, admin or manager can send this.'), 'Could not send.')).toBe('Only an owner, admin or manager can send this.')
+    const line = failureLine(new Error('duplicate key value violates unique constraint "fh_x"'), 'Could not send.')
+    expect(line).not.toMatch(/duplicate key|constraint/)
+  })
+})
+
 describe('skip', () => {
   it('rejects the run', async () => {
     await skip('run-esc')
@@ -423,14 +432,14 @@ describe('setCallOutcome', () => {
 describe('callOutcomeNote', () => {
   it('tells the owner to text them himself when no agent will follow up', () => {
     expect(callOutcomeNote('book_visit', { needsOwner: true, already: false })).toEqual({
-      title: 'Marked Book a visit',
+      title: 'Marked: Book a visit',
       body: 'No agent will follow up on this one. Text them yourself.'
     })
   })
 
   it('shows the earlier outcome when it was already recorded', () => {
     expect(callOutcomeNote('not_fit', { needsOwner: false, already: true })).toEqual({
-      title: 'Already marked Not a fit',
+      title: 'Already marked: Not a fit',
       body: 'Nothing new was started.'
     })
   })

@@ -20,7 +20,9 @@ import DeleteAccountRow from '../components/DeleteAccount.tsx'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useProfile } from '../contexts/ProfileContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
-import { MENU_GROUPS, isActive } from '../lib/navItems.ts'
+import { WAITING, isActive, menuGroups } from '../lib/navItems.ts'
+import { useEngineEnabled } from '../lib/inbox.ts'
+import { useWaiting } from '../lib/waiting.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
 import { hapticTap } from '../lib/haptics.ts'
 import { headerFullName, profileCompanyIsWorkspace } from '../lib/headerName.ts'
@@ -37,7 +39,14 @@ export default function Workspace() {
 
   useEffect(() => { titleRef.current?.focus({ preventScroll: true }) }, [])
 
-  const groups = MENU_GROUPS
+  // Waits for you leads the menu once the agents can run (Parker leads
+  // phase 1, Task 9), with how many wait.
+  const engineEnabled = useEngineEnabled()
+  const canWaiting = engineEnabled === true && canSee(WAITING.to)
+  const waiting = useWaiting({ enabled: canWaiting })
+  const waitingCount = canWaiting ? waiting.data?.length ?? 0 : 0
+
+  const groups = menuGroups(engineEnabled)
     .filter((g) => !g.crewOnly || hasCrew)
     .map((g) => ({ ...g, items: g.items.filter((it) => canSee(it.to)) }))
     .filter((g) => g.items.length > 0)
@@ -98,6 +107,12 @@ export default function Workspace() {
                     >
                       <Icon icon={it.icon} size={22} className="fhws-row__icon" />
                       <span className="fhws-row__label">{it.label}</span>
+                      {it === WAITING && waitingCount > 0 && (
+                        <span className="fhws-row__count">
+                          {waitingCount}
+                          <span className="fhc-vh"> waiting</span>
+                        </span>
+                      )}
                       <Icon icon={ChevronRight} size={18} className="fhws-row__chevron" />
                     </button>
                   </li>
