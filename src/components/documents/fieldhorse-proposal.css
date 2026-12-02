@@ -647,13 +647,42 @@
   margin: 0;
 }
 
-/* A printed copy: the page as it looks, dark grounds included, so its light
-   words are never lost on white paper; without the approval form, the jump
-   to it or the buttons on the page, and with the full details (scope,
-   payment terms, warranty) whether they were open or not
-   (first-impression-15). */
+/* A printed copy: the page as it looks in Day, dark grounds included, so
+   the light words on the onyx header are never lost on white paper; without
+   the approval form, the jump to it or the buttons on the page, and with
+   the full details (scope, payment terms, warranty) whether they were open
+   or not (first-impression-15). A phone in Night still prints a white page
+   with dark words, not a page of black ink: the Day values are restated
+   here for the page, and the onyx header and capsules keep their own scope. */
 @media print {
   .fhp-ground {
+    --fh-plaster: #FFFFFF;
+    --fh-paper: #FFFFFF;
+    --fh-tray: #F5F5F5;
+    --fh-hairline: #DEDEDE;
+    --fh-hairline-soft: #EEEEEE;
+    --fh-edge: #D4D4D4;
+    --fh-ink: #202020;
+    --fh-ink-2: #545454;
+    --fh-ink-3: #626262;
+    --fh-ink-4: #858585;
+    --fh-focus: #202020;
+    --fh-gold-ink: #AD4029;
+    --fh-stage: var(--fh-onyx);
+    --fh-stage-edge: transparent;
+    --fh-success: #626262;
+    --fh-success-fill: #EEEEEE;
+    --fh-success-ink: #454545;
+    --fh-info: #626262;
+    --fh-info-fill: #EEEEEE;
+    --fh-info-ink: #454545;
+    --fh-danger: #B3362A;
+    --fh-danger-fill: #F2DCD8;
+    --fh-danger-ink: #7E2419;
+    --fh-wash: rgba(32, 32, 32, 0.05);
+    --fh-wash-2: rgba(32, 32, 32, 0.08);
+    --fh-shadow-soft: none;
+    color-scheme: light;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }

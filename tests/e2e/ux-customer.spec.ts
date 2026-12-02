@@ -1186,6 +1186,17 @@ test('a printed phone first quote leaves out the approval form and keeps a reada
   // Its dark grounds print as they look, so its light words are never lost on white paper.
   const adjust = await page.locator('main').evaluate((el) => getComputedStyle(el).printColorAdjust)
   expect(adjust).toBe('exact')
+  // Even from a phone in Night, the copy is a white page with dark words,
+  // not a page of black ink; only the onyx header keeps its dark ground.
+  const look = await page.evaluate(() => ({
+    ground: getComputedStyle(document.querySelector('main')!).backgroundColor,
+    page: getComputedStyle(document.querySelector('.fhp')!).backgroundColor,
+    head: getComputedStyle(document.querySelector('.fhp-head')!).backgroundColor
+  }))
+  expect(look).toEqual({ ground: 'rgb(255, 255, 255)', page: 'rgb(255, 255, 255)', head: 'rgb(20, 20, 20)' })
+  expect(await contrastOf(page.locator('.fhp-total__amount')), 'the total, dark on white').toBeGreaterThanOrEqual(4.5)
+  expect(await contrastOf(page.locator('.fhp-steps li').first()), 'the steps, dark on white').toBeGreaterThanOrEqual(4.5)
+  expect(await contrastOf(page.locator('.fhp-brand__name')), 'the company name, light on onyx').toBeGreaterThanOrEqual(4.5)
 })
 
 for (const mode of ['day', 'night'] as const) {
