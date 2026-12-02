@@ -11,6 +11,10 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 // A quote that runs out within this many days says so, and needs the owner.
 const SOON_DAYS = 3
+// A quote that ran out within this many days still needs the owner: send it
+// again with a new date, or let it go. Older than that it is history, and
+// it stops leading the list (a real book piles up unanswered quotes).
+const LAPSED_DAYS = 14
 
 function instant(value: string | null | undefined): number | null {
   if (!value) return null
@@ -49,8 +53,10 @@ type Facts = {
   waiting: boolean
   /** Something the owner should act on now. */
   attention: boolean
-  /** The quote runs out within three days, or has. */
+  /** The quote runs out within three days, or ran out within two weeks. */
   soon: boolean
+  /** Ran out more than two weeks ago: history, not something to do today. */
+  stale: boolean
   expires: number | null
   sent: number | null
 }
@@ -59,9 +65,10 @@ function factsOf(row: QuoteWithClient, now: number): Facts {
   const status = quoteStatusView(row, now).label.toLowerCase()
   const waiting = status === 'sent' || status === 'viewed'
   const expires = instant(row.expires_at)
-  const soon = expires != null && (status === 'expired' || (waiting && dayDiff(now, expires) <= SOON_DAYS))
-  const attention = status === 'expired' || status === 'changes requested' || soon || (status === 'approved' && !row.job_id)
-  return { status, waiting, attention, soon, expires, sent: instant(row.sent_at) }
+  const stale = status === 'expired' && expires != null && dayDiff(expires, now) > LAPSED_DAYS
+  const soon = expires != null && !stale && (status === 'expired' || (waiting && dayDiff(now, expires) <= SOON_DAYS))
+  const attention = (status === 'expired' && !stale) || status === 'changes requested' || soon || (status === 'approved' && !row.job_id)
+  return { status, waiting, attention, soon, stale, expires, sent: instant(row.sent_at) }
 }
 
 /**
@@ -91,16 +98,19 @@ export function quoteWaitLine(row: QuoteWithClient, now = Date.now()): { text: s
   return parts.length ? { text: parts.join(' · '), soon: f.soon } : null
 }
 
-// The order of the list: what needs the owner, then what waits on the
-// customer (the soonest expiry and the longest wait first), then drafts and
-// the rest, most recently touched first.
+// The order of the list: what needs the owner and can still be won (a
+// change request, what runs out within three days, soonest first, an
+// approved quote with no job), then what ran out in the last two weeks,
+// most recent first; then what waits on the customer, longest wait first;
+// then drafts and the rest, most recently touched first. A quote that ran
+// out longer ago is in the rest.
 function sortKey(row: QuoteWithClient, f: Facts): [number, number, number] {
   const updated = instant(row.updated_at) ?? 0
   if (f.attention) {
     if (f.status === 'changes requested') return [0, 0, instant(row.change_requested_at) ?? updated]
-    if (f.status === 'expired') return [0, 1, f.expires ?? updated]
-    if (f.soon) return [0, 2, f.expires ?? updated]
-    return [0, 3, updated]
+    if (f.status === 'expired') return [0, 3, -(f.expires ?? updated)]
+    if (f.soon) return [0, 1, f.expires ?? updated]
+    return [0, 2, updated]
   }
   if (f.waiting) return [1, 0, f.sent ?? updated]
   if (f.status === 'draft') return [2, 0, -updated]
