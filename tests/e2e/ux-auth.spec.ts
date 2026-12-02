@@ -635,3 +635,128 @@ test.describe('first-impression-9: the sign up promise and the import keep to wh
     await expect(page.getByRole('link', { name: 'View customers', exact: true })).toHaveAttribute('href', '/clients')
   })
 })
+
+// A brand new owner: signed in, no company yet.
+const NEW_OWNER = { profiles: [{ user_id: 'qa-user-1', full_name: null, company_name: null, onboarded_at: null, logo_url: null, location_lat: null, location_lon: null, services: [], preferences: {} }] }
+
+// Every write and function call the page sends, in order.
+async function writesOf(page: Page) {
+  const names: string[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname.includes('/rest/v1/rpc/')) names.push(url.pathname.split('/rpc/')[1])
+    else if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method()) && url.pathname.startsWith('/rest/v1/')) names.push(`${request.method()} ${url.pathname.split('/rest/v1/')[1]}`)
+  })
+  return names
+}
+
+test.describe('first-impression-12 and nav-copy-m2: onboarding is short and in plain words', () => {
+  for (const size of [{ width: 390, height: 844 }, { width: 820, height: 1180 }, { width: 1440, height: 900 }]) {
+    test(`at ${size.width} by ${size.height} the main button is on the first screen and bigger than the other`, async ({ context, page }) => {
+      await signIn(context, { tables: NEW_OWNER })
+      await page.setViewportSize(size)
+      await page.goto('/onboarding')
+      const main = page.getByRole('button', { name: 'Start with sample data', exact: true })
+      const own = page.getByRole('button', { name: 'Start with my own data', exact: true })
+      await expect(main).toBeVisible()
+      await expect(own).toBeVisible()
+      expect(await page.evaluate(() => window.scrollY)).toBe(0)
+      const box = await boxOf(main)
+      expect(box.y + box.height, 'the main button ends inside the first screen').toBeLessThanOrEqual(size.height)
+      expect(box.height).toBeGreaterThanOrEqual(56)
+      const ownBox = await boxOf(own)
+      expect(ownBox.y + ownBox.height).toBeLessThanOrEqual(size.height)
+      expect(ownBox.height).toBeGreaterThanOrEqual(44)
+      expect(ownBox.height).toBeLessThan(box.height)
+      await expect(page.getByRole('button', { name: /skip/i })).toHaveCount(0)
+    })
+  }
+
+  test('the trades include a general choice, and the words are plain', async ({ context, page }) => {
+    await signIn(context, { tables: NEW_OWNER })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/onboarding')
+    const trades = page.getByRole('group', { name: 'What you do' })
+    for (const name of ['General contracting', 'Remodeling', 'Handyman', 'Other']) {
+      await expect(trades.getByRole('button', { name, exact: true })).toBeVisible()
+    }
+    const text = await page.locator('main').innerText()
+    expect(text).not.toMatch(/Onboarding|three steps|bids|pour condition|rate card|Setup|Skip/i)
+    // Sentence case and no symbol standing in for a word.
+    expect(text).not.toMatch(/ \+ |·/)
+  })
+})
+
+test.describe('a11y-6: the onboarding Start buttons are never dead', () => {
+  test('a tap with something missing says what at the field and moves focus there', async ({ context, page }) => {
+    await signIn(context, { tables: NEW_OWNER })
+    await page.setViewportSize({ width: 390, height: 844 })
+    const writes = await writesOf(page)
+    await page.goto('/onboarding')
+    const main = page.getByRole('button', { name: 'Start with sample data', exact: true })
+    const own = page.getByRole('button', { name: 'Start with my own data', exact: true })
+    await expect(main).toBeEnabled()
+    await expect(own).toBeEnabled()
+
+    await main.click()
+    const name = page.getByLabel('Company name', { exact: true })
+    await expect(name).toBeFocused()
+    await expect(name).toHaveAttribute('aria-invalid', 'true')
+    expect(await describedText(page, name)).toContain('Add your company name')
+
+    await name.fill('Oak and Stone Builders')
+    await own.click()
+    const trades = page.getByRole('group', { name: 'What you do' })
+    expect(await describedText(page, trades)).toContain('Pick what you do')
+    await expect(trades.getByRole('button').first()).toBeFocused()
+    await expect(page.getByLabel('Company name', { exact: true })).not.toHaveAttribute('aria-invalid', 'true')
+    expect(writes, 'nothing was sent while something was missing').toEqual([])
+
+    // The keyboard reaches both buttons.
+    await expect(main).not.toHaveAttribute('aria-disabled', 'true')
+  })
+})
+
+test.describe('a11y-3: the onboarding field edges hold 3 to 1', () => {
+  for (const mode of ['day', 'night'] as const) {
+    test(`Company name has a full edge of 3 to 1 or better and a readable placeholder in ${mode}`, async ({ context, page }) => {
+      await signIn(context, { tables: NEW_OWNER, mode })
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.goto('/onboarding')
+      const name = page.getByLabel('Company name', { exact: true })
+      await expect(name).toBeVisible()
+      const edges = await name.evaluate((el) => {
+        const s = getComputedStyle(el)
+        return ['Top', 'Right', 'Bottom', 'Left'].map((side) => ({
+          style: s.getPropertyValue(`border-${side.toLowerCase()}-style`),
+          width: parseFloat(s.getPropertyValue(`border-${side.toLowerCase()}-width`))
+        }))
+      })
+      for (const edge of edges) {
+        expect(edge.style).toBe('solid')
+        expect(edge.width).toBeGreaterThanOrEqual(1)
+      }
+      expect(await contrastOf(name, 'border')).toBeGreaterThanOrEqual(3)
+      if (await name.getAttribute('placeholder')) expect(await contrastOf(name, 'placeholder')).toBeGreaterThanOrEqual(4.5)
+    })
+  }
+})
+
+test.describe('native-feel-m1: onboarding keeps clear of the status bar', () => {
+  for (const shell of [{ width: 390, height: 844, top: 47 }, { width: 430, height: 932, top: 59 }]) {
+    test(`nothing starts under a ${shell.top} px status bar at ${shell.width} by ${shell.height}`, async ({ context, page }, testInfo) => {
+      test.skip(!testInfo.project.name.startsWith('mobile'), 'The status bar is a phone matter')
+      await signIn(context, { tables: NEW_OWNER })
+      await page.setViewportSize({ width: shell.width, height: shell.height })
+      const cdp = await context.newCDPSession(page)
+      await cdp.send('Emulation.setSafeAreaInsetsOverride' as any, { insets: { top: shell.top, bottom: 34, left: 0, right: 0 } })
+      await page.goto('/onboarding')
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      const under = await page.evaluate((top) => [...document.querySelectorAll('main a, main button, main h1, main h2, main input, main [role="img"], main p, main span')]
+        .map((el) => ({ el, r: el.getBoundingClientRect() }))
+        .filter(({ r }) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < top)
+        .map(({ el, r }) => `${el.tagName.toLowerCase()} "${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 30)}" at ${Math.round(r.top)}`), shell.top)
+      expect(under).toEqual([])
+    })
+  }
+})

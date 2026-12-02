@@ -34,7 +34,7 @@ import { plainError } from '../lib/serviceErrors.ts'
 
 const SettingsSectionContext = createContext<SettingsSection>('business')
 
-const SERVICES = ['Concrete', 'Framing', 'Roofing', 'Electrical', 'Plumbing', 'HVAC', 'Drywall', 'Paint', 'Tile', 'Landscaping', 'Excavation', 'Insulation']
+const SERVICES = ['General contracting', 'Remodeling', 'Handyman', 'Concrete', 'Framing', 'Roofing', 'Electrical', 'Plumbing', 'HVAC', 'Drywall', 'Paint', 'Tile', 'Landscaping', 'Excavation', 'Insulation', 'Other']
 
 function canonicalServices(services: unknown): string[] {
   const canonical = new Set(SERVICES)

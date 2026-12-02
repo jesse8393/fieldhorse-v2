@@ -160,6 +160,18 @@ html:has(.fha) {
   );
 }
 
+/* A taller form (setting up the company) starts near the top, below the
+   status bar, with no photo. Clip instead of hide sideways, so the page
+   stays the scroller and a sticky action bar inside sticks to the
+   screen. */
+.fha--top {
+  overflow-x: clip;
+}
+
+.fha--top .fha__col {
+  --fha-top: 24px;
+}
+
 /* One identity across sign in, invitations, and the workspace. */
 .fha-wordmark {
   display: flex;

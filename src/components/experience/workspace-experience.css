@@ -47,15 +47,6 @@
 .fh-workspace-checklist__mark.is-ready { background: var(--fh-gold); color: var(--fh-on-gold); }
 .fh-workspace-checklist li > :is(a, button) { min-height: 44px; padding: 8px 12px; display: inline-flex; align-items: center; gap: 8px; flex: none; border: 1px solid var(--fh-hairline); border-radius: var(--fh-r-control); text-decoration: none; background: var(--fh-paper); color: var(--fh-ink); font: 600 14px/1.4 var(--fh-font-body); cursor: pointer; }
 .fh-workspace-checklist__note { color: var(--fh-ink-2); font-size: 13px; margin: 16px 0 0; line-height: 1.6; }
-.fh-setup-progress { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--fh-hairline); border-radius: var(--fh-r-card); background: var(--fh-paper); margin: 24px 0; padding: 8px; }
-.fh-setup-progress a { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px; text-decoration: none; color: var(--fh-ink); font: 600 14px/1.4 var(--fh-font-body); }
-.fh-setup-progress a > span:first-child { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 1px solid var(--fh-edge); border-radius: var(--fh-r-control); }
-.fh-setup-progress a > .is-ready { background: var(--fh-gold); border-color: var(--fh-gold); color: var(--fh-on-gold); }
-.fh-setup-progress small { display: block; font-size: 12px; color: var(--fh-ink-2); font-weight: 400; }
-.fh-onb__section[id] { scroll-margin-top: 24px; }
-.fh-onb .fh-onb__section { border: 1px solid var(--fh-hairline); border-radius: var(--fh-r-card); padding: 24px; background: var(--fh-paper); }
-.fh-onb .fh-onb__title { font-family: var(--fh-font-display); font-weight: 600 !important; letter-spacing: var(--fh-tracking-title); }
-.fh-onb .fh-onb__section-title { font-family: var(--fh-font-display); font-weight: 600 !important; }
 .fh-workspace-note { color: var(--fh-ink-2); font-size: 14px; line-height: 1.6; margin: 0 0 20px; }
 .fhjl > .fh-workspace-note, .fhjl > .fh-workspace-help { margin-inline: 20px; }
 .fhjl--desktop > .fh-workspace-note, .fhjl--desktop > .fh-workspace-help { margin-inline: 0; }
@@ -116,17 +107,14 @@
   .fh-workspace-checklist li { gap: 12px; align-items: flex-start; flex-wrap: wrap; }
   .fh-workspace-checklist li > div { flex-basis: calc(100% - 48px); }
   .fh-workspace-checklist li > :is(a,button) { margin-left: 44px; }
-  .fh-setup-progress { padding: 4px; }
-  .fh-setup-progress a { flex-direction: column; align-items: flex-start; gap: 8px; font-size: 13px; }
-  .fh-onb .fh-onb__section { padding: 20px 16px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .fh-workspace-help summary > svg:last-child { transition: transform 160ms ease; }
-  .fh-quote-filters button, .fh-setup-progress a > span:first-child { transition: background 160ms ease, color 160ms ease, border-color 160ms ease; }
+  .fh-quote-filters button { transition: background 160ms ease, color 160ms ease, border-color 160ms ease; }
   .fhc-btn:active:not(:disabled) { transform: translateY(1px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .fh-workspace-help *, .fh-quote-workspace *, .fh-workspace-checklist *, .fh-setup-progress * { animation: none !important; transition: none !important; }
+  .fh-workspace-help *, .fh-quote-workspace *, .fh-workspace-checklist * { animation: none !important; transition: none !important; }
 }
 
 .fhc-photo__detail { margin: 8px 0 0; font-size: 14px; line-height: 1.5; color: inherit; overflow-wrap: anywhere; }
@@ -144,8 +132,6 @@
 .fht .fht-body { gap: 20px; }
 .fht .fh-today-actions { padding-bottom: 0; }
 .fhtd .fh-today-actions { padding-bottom: 0; }
-.fh-onb { background: var(--fh-plaster); }
-.fh-onb .fh-onb__title { font-size: 38px; line-height: 1.1; }
 @media (max-width: 599px) {
   .fh-quote-workspace .fhqt-list-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; margin-bottom: 20px; }
   .fh-quote-workspace .fhqt-list-head > div { display: contents; }
@@ -158,19 +144,6 @@
 @media (min-width: 1100px) {
   .fh-app--glass .fhtd .fht-next .fhc-photo__overlay { grid-template-columns: minmax(0,1fr) auto; align-items: end; }
   .fhtd .fh-next-actions > * { flex: initial; }
-}
-
-/* Onboarding uses the same contrast and spacing as signed in workspaces. */
-.fh-onb .fh-landing-wordmark { display: inline-flex; align-items: center; gap: 8px; color: var(--fh-ink); text-decoration: none; font: 700 22px/1 var(--fh-font-body); letter-spacing: -.04em; }
-.fh-onb .fh-landing-wordmark svg { width: 28px; height: 28px; color: var(--fh-gold-ink); }
-.fh-onb .fh-onb__company-row { gap: 24px; }
-.fh-onb .fh-onb__logo-slot { gap: 12px; }
-.fh-onb .fh-onb__logo-label, .fh-onb .fh-onb__logo-hint { color: var(--fh-ink-2); }
-.fh-onb .fh-spec-code { display: none; }
-@media (max-width: 540px) {
-  .fh-onb .fh-onb__logo-slot { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 16px; row-gap: 4px; align-items: center; }
-  .fh-onb .fh-onb__logo-slot > .fh-logo { grid-column: 1; grid-row: 1 / 3; }
-  .fh-onb .fh-onb__logo-label, .fh-onb .fh-onb__logo-hint { grid-column: 2; }
 }
 
 /* Loading reserves the same space as project context and both actions. */
