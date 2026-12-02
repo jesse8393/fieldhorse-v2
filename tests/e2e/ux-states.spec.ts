@@ -1013,6 +1013,9 @@ async function emptyListFacts(page: Page) {
       filled,
       zeroCounts,
       zeroMoney: /\$0\.00/.test(main.innerText),
+      // Zero totals and counters around the empty state: "$0", "Across 0 subs", "0 total".
+      zeroStats: /(^|\s)\$0(\s|$)|\bAcross 0\b|\b0 total\b/.test(main.innerText),
+      searches: Array.from(main.querySelectorAll('input')).filter((el) => visible(el) && /search/i.test(`${el.getAttribute('placeholder') || ''} ${el.getAttribute('aria-label') || ''}`)).length,
       text: main.innerText
     }
   })
@@ -1021,7 +1024,8 @@ async function emptyListFacts(page: Page) {
 test.describe('an empty list shows one message and one action (craft-phone-m3)', () => {
   for (const [path, action] of [
     ['/jobs', 'New job'], ['/quotes', 'New quote'], ['/leads', 'New lead'],
-    ['/schedule', 'New event'], ['/clients', 'New customer'], ['/tasks', 'New task']
+    ['/schedule', 'New event'], ['/clients', 'New customer'], ['/tasks', 'New task'],
+    ['/subs', 'Add sub'], ['/partners', 'Open Jobs']
   ] as const) {
     test(`${path} with no records`, async ({ context, page }, testInfo) => {
       test.skip(!isPhone(testInfo.project.name), 'the phone lists')
@@ -1037,6 +1041,8 @@ test.describe('an empty list shows one message and one action (craft-phone-m3)',
       expect(facts.zeroCounts).toEqual([])
       expect(facts.sorts).toEqual([])
       expect(facts.zeroMoney).toBe(false)
+      expect(facts.zeroStats, facts.text).toBe(false)
+      expect(facts.searches).toBe(0)
     })
   }
 })

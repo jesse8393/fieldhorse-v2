@@ -143,6 +143,8 @@ export default function SnowPartnersBuild({
         </section>
 
         {error && <DataErrorState title="Couldn't check partner access" onRetry={onRetry} />}
+        {/* Nothing to filter (no partners, or the read failed): no zero chips (states-17). */}
+        {!(error || (!loading && counts.all === 0)) && <>
         <div className="fh-build-filterbar" aria-label="Filter partners">
           {FILTERS.map((item) => (
             <button
@@ -158,6 +160,7 @@ export default function SnowPartnersBuild({
           ))}
         </div>
         <p className="fh-build-rel" style={{ fontSize: 14, lineHeight: 1.5 }}>Each filter counts partners with at least one job share in that status. A partner can appear in more than one filter.</p>
+        </>}
 
         <section className="fh-build-content-grid fh-build-content-grid--partners">
           <section className="fh-build-card fh-partners-table">

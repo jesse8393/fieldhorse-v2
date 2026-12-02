@@ -167,6 +167,10 @@ export default function Subs() {
     }
     return { totalBilled, activeRecent }
   }, [grouped])
+  // Nothing to count, search or filter (no subs, or the read failed): the
+  // screen is its title and one message, with no zero totals around it
+  // and no card inside a card (states-17, craft-phone-m3).
+  const bare = !loading && (failed || grouped.length === 0)
 
   // Highest-billed sub in the filtered set, surfaces a small "TOP"
   // gold rib on its card. Threshold-gated to avoid noise on small
@@ -219,7 +223,7 @@ export default function Subs() {
     >
       {/* COCKPIT, black-glass panel: title eyebrow + state chip + KPI strip */}
       <motion.div variants={item} style={{ padding: '8px 24px 12px' }}>
-        <div style={{
+        <div style={bare ? undefined : {
           padding: '12px 16px',
           borderRadius: 10,
           background: 'var(--v3-surface)',
@@ -227,13 +231,13 @@ export default function Subs() {
           boxShadow: '0 1px 0 rgba(242, 237, 228, 0.04) inset, 0 8px 22px rgba(20, 20, 20, 0.40)'
         }}>
           {/* Header row: section eyebrow + state chip + Add sub action */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: bare ? 0 : 12 }}>
             <Eyebrow as="h1" tone="gold" style={{ margin: 0 }}>
               <Hammer size={11} aria-hidden="true" />
               Sub directory
             </Eyebrow>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              {!loading && (
+              {!loading && !bare && (
                 <SubsStateChip
                   activeRecent={screenStats.activeRecent}
                   tradesCount={allTrades.length}
@@ -272,7 +276,7 @@ export default function Subs() {
           </div>
 
           {/* KPI strip, Total billed | Subs · Trades */}
-          <div style={{
+          {!bare && <div style={{
             display: 'grid',
             gridTemplateColumns: '1fr 1px 1fr',
             alignItems: 'end',
@@ -299,12 +303,12 @@ export default function Subs() {
                   : 'No recent activity'}
               </Eyebrow>
             </div>
-          </div>
+          </div>}
         </div>
       </motion.div>
 
       {/* SEARCH + TRADE FILTER */}
-      <motion.div
+      {!bare && <motion.div
         variants={item}
         style={{ padding: '0 24px 12px' }}
       >
@@ -355,10 +359,26 @@ export default function Subs() {
             ))}
           </div>
         )}
-      </motion.div>
+      </motion.div>}
+
+      {/* Nothing to list: one message, on the page, not in a card. */}
+      {bare && (
+        <motion.div variants={item} style={{ padding: '0 20px 28px' }}>
+          {failed ? (
+            <DataErrorState title="Couldn't load your subs" onRetry={() => { void load() }} />
+          ) : (
+            <EmptyState
+              icon={Hammer}
+              title="No subs yet."
+              sub="Add a sub once, then put them on any job."
+              action={<Button variant="primary" icon={Plus} onClick={() => { hapticTap(); navigate('/subs/new') }}>Add sub</Button>}
+            />
+          )}
+        </motion.div>
+      )}
 
       {/* LIST SECTION */}
-      <motion.div
+      {!bare && <motion.div
         variants={item}
         className="v3-section"
         style={{ margin: '0 20px 28px' }}
@@ -366,17 +386,6 @@ export default function Subs() {
         <SectionHeader label={tradeFilter ? `${tradeFilter} subs` : 'All subs'} />
 
         {loading && <SkeletonList rows={3} />}
-
-        {failed && <DataErrorState title="Couldn't load your subs" onRetry={() => { void load() }} />}
-
-        {!loading && !failed && grouped.length === 0 && (
-          <EmptyState
-            icon={Hammer}
-            title="No subs yet."
-            sub="Add a sub once, then put them on any job."
-            action={<Button variant="primary" icon={Plus} onClick={() => { hapticTap(); navigate('/subs/new') }}>Add sub</Button>}
-          />
-        )}
 
         {!loading && grouped.length > 0 && filtered.length === 0 && (
           <div className="v3-empty">
@@ -398,7 +407,7 @@ export default function Subs() {
             ))}
           </ul>
         )}
-      </motion.div>
+      </motion.div>}
 
     </motion.div>
   )
