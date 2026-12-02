@@ -372,6 +372,26 @@ test.describe('first-impression-8: an invited teammate joins in one pass', () =>
     expect(accepts).toEqual([])
   })
 
+  test('signed in as someone else, Not now leaves without signing out', async ({ context, page }) => {
+    // The owner checking the link they just made, for example.
+    await signIn(context)
+    const accepts = await stubInvite(context)
+    const signOuts: string[] = []
+    page.on('request', (request) => { if (new URL(request.url()).pathname.endsWith('/auth/v1/logout')) signOuts.push(request.url()) })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/invite/tok123')
+    await expect(page.getByRole('heading', { level: 1, name: 'Wrong account' })).toBeVisible()
+    const notNow = page.getByRole('link', { name: 'Not now', exact: true })
+    await expect(notNow).toBeVisible()
+    expect((await boxOf(notNow)).height).toBeGreaterThanOrEqual(44)
+    await notNow.click()
+    await expect(page).toHaveURL((url) => url.pathname === '/')
+    await expect(page.locator('#fh-main')).toBeVisible()
+    expect(await page.evaluate(() => Boolean(localStorage.getItem('sb-qa-mock-auth-token'))), 'still signed in').toBe(true)
+    expect(signOuts).toEqual([])
+    expect(accepts).toEqual([])
+  })
+
   test('the owner is told what the link does', async ({ context, page }) => {
     await signIn(context)
     await page.goto('/team/invite')

@@ -11,7 +11,8 @@
 // * When the project needs the email confirmed first, the link in that
 //   email comes back here with ?join=1, signed in, and accepts by itself.
 // * Signed in already, without ?join=1, it asks once: Accept invite, or
-//   Not now. Signed in as someone else, it says so and offers to switch.
+//   Not now. Signed in as someone else, it says so and offers to switch,
+//   or Not now, which keeps that session.
 //
 // The server keeps every rule (the email must match the invite and be
 // confirmed, single use, expiry); this screen only saves the steps.
@@ -219,6 +220,8 @@ export default function OrgInvite() {
           </p>
           <div className="fha-links">
             <Button variant="primary" size="lg" block data-fha-primary onClick={handleSwitchAccount}>Switch account</Button>
+            {/* Someone checking a link they sent stays signed in. */}
+            <Button variant="quiet" size="md" block to="/">Not now</Button>
           </div>
         </>
       )}
