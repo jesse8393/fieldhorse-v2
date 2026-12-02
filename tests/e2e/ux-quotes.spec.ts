@@ -709,6 +709,11 @@ test.describe('flows-sales-1: a company sets its payment terms and quote expiry 
     await expect(terms).toBeVisible({ timeout: 30_000 })
     const days = page.getByLabel('Quotes expire after (days)')
     await expect(days).toBeVisible()
+    // They reach the quotes of whoever sets them, and the hints say so
+    // rather than promise every quote in the company.
+    await expect(page.getByText(/^Your new quotes start with these/)).toBeVisible()
+    await expect(page.getByText(/^Your new quotes get an expiry date/)).toBeVisible()
+    await expect(page.getByText(/^Every new quote/)).toHaveCount(0)
     await terms.fill('30% deposit, balance due on completion.')
     await days.fill('30')
     await page.getByRole('button', { name: /^Save/ }).first().click()

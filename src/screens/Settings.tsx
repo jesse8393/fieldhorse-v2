@@ -613,7 +613,7 @@ export default function Settings() {
             />
           </BrandField>
 
-          <BrandField label="Default payment terms" optional hint="Every new quote starts with these, and you can still change them on any quote. Left blank, a quote prints the standard schedule: 50% deposit, 40% at delivery or midpoint, 10% at completion.">
+          <BrandField label="Default payment terms" optional hint="Your new quotes start with these, and you can still change them on any quote. Left blank, a quote prints the standard schedule: 50% deposit, 40% at delivery or midpoint, 10% at completion.">
             <textarea
               rows={3}
               value={quoteTermsDefault}
@@ -623,7 +623,7 @@ export default function Settings() {
             />
           </BrandField>
 
-          <BrandField label="Quotes expire after (days)" optional hint="Every new quote gets an expiry date this many days out. Left blank, a quote has no expiry until you set one.">
+          <BrandField label="Quotes expire after (days)" optional hint="Your new quotes get an expiry date this many days out. Left blank, a quote has no expiry until you set one.">
             <input
               type="text"
               inputMode="numeric"
