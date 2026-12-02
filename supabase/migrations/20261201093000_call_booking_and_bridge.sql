@@ -105,6 +105,7 @@ begin
              when 'quiet_hours' then 'the call time falls in your quiet hours'
              when 'too_late' then 'it was more than 10 minutes past the booked time when Fieldhorse got to it'
              when 'call_expired' then 'the call could not go out within 10 minutes of the booked time'
+             when 'error' then 'something went wrong placing the call'
              else 'something went wrong placing the call' end;
   perform public.fh_notify_org(p_org_id, 'escalation',
     'Booked call not placed: ' || coalesce(v_name, 'a customer'),
@@ -145,9 +146,11 @@ grant execute on function public.fh_booked_call_escalate(uuid, uuid, timestamptz
 -- or the booked time or now is in the owner's quiet hours) nothing is
 -- dialed: bridged_at and bridge_skipped are set so it is not tried again,
 -- and the owners get an escalation notice in the app (and a text when an
--- owner alert can go). One appointment failing never stops the others.
--- A company with the engine off is left alone. A client the owner took over
--- (owner_handling) still gets the call: it is the owner's own call.
+-- owner alert can go). Every such reason escalates once: only an appointment
+-- that was marked is escalated. One appointment failing never stops the
+-- others; it is marked error, or, when even that fails, left for the next
+-- tick. A company with the engine off gets no new calls. A client the owner
+-- took over (owner_handling) still gets the call: it is the owner's own call.
 create or replace function public.fh_dispatch_due_calls()
 returns integer
 language plpgsql
@@ -156,7 +159,7 @@ as $function$
 declare
   r record; v_set record; v_num record; v_client record; v_hold record;
   v_owner text; v_to text; v_reason text; v_msg uuid; v_status text; v_name text;
-  v_queued int := 0; v_expires timestamptz; v_cancel text;
+  v_queued int := 0; v_expires timestamptz; v_cancel text; v_marked boolean;
 begin
   begin
     for r in
@@ -209,9 +212,11 @@ begin
      limit 100
      for update of a skip locked
   loop
-    v_reason := null; v_msg := null;
-    select c.id, c.name, c.phone into v_client from public.fh_clients c where c.id = r.client_id and c.org_id = r.org_id;
+    v_reason := null; v_msg := null; v_marked := false; v_client := null;
+    -- Everything for one appointment, marking it included, happens in one block: when any of it fails,
+    -- nothing is half made and the appointment is marked error on its own below.
     begin
+      select c.id, c.name, c.phone into v_client from public.fh_clients c where c.id = r.client_id and c.org_id = r.org_id;
       select * into v_set from public.fh_org_settings s where s.org_id = r.org_id;
       v_owner := public.fh_normalize_phone(v_set.owner_alert_phone);
       select n.id, n.e164 into v_num from public.fh_phone_numbers n
@@ -232,7 +237,7 @@ begin
                                        where n.org_id = r.org_id and public.fh_normalize_phone(n.e164) = v_to) then
         v_reason := 'client_phone_is_company';
       else
-        -- The rules any call to a client follows (fh_message_hold), with no quiet hours: the client chose this time.
+        -- The rules any call to a client follows (fh_message_hold), outside the send window too: the client chose this time.
         select * into v_hold from public.fh_message_hold(r.org_id, r.client_id, 'call', 'transactional', true, v_num.id);
         if v_hold.hold_reason is not null then
           v_reason := case v_hold.hold_reason
@@ -266,16 +271,26 @@ begin
           raise exception 'booked call message is %', coalesce(v_status, 'missing');
         end if;
       end if;
+      update public.fh_appointments set bridged_at = now(), bridge_skipped = v_reason where id = r.id;
+      v_marked := true;
     exception when others then
       raise warning 'fh_dispatch_due_calls: appointment %: %', r.id, sqlerrm;
       v_reason := 'error'; v_msg := null;
     end;
-
-    update public.fh_appointments set bridged_at = now(), bridge_skipped = v_reason where id = r.id;
+    if not v_marked then
+      begin
+        update public.fh_appointments set bridged_at = now(), bridge_skipped = 'error' where id = r.id;
+        v_marked := true;
+      exception when others then
+        -- Not marked: the next tick tries it again (until it is too late), and only a marked one is escalated,
+        -- so the owners never get the same notice every minute.
+        raise warning 'fh_dispatch_due_calls: appointment % could not be marked: %', r.id, sqlerrm;
+      end;
+    end if;
 
     if v_reason is null then
       v_queued := v_queued + 1;
-    else
+    elsif v_marked then
       perform public.fh_booked_call_escalate(r.org_id, r.client_id, r.start_at, v_reason);
     end if;
   end loop;

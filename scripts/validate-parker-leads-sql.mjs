@@ -1920,6 +1920,97 @@ try {
     }
   })
 
+  await test('every reason a booked call does not ring escalates exactly once', async () => {
+    const covered = new Map()
+    const expectOnce = async (name, reason, apptId) => {
+      if (apptId) assert.equal((await appt(apptId)).bridge_skipped, reason, name)
+      const notes = await escalationsFor(name)
+      assert.deepEqual(notes.map(n => n.user_id).sort(), [OWNER, id(2)].sort(), `${name}: one notice, to the owner and the manager`)
+      assert.equal(new Set(notes.map(n => `${n.title}|${n.body}|${n.link}`)).size, 1)
+      for (const n of notes) assert.ok(!DASH.test(`${n.title} ${n.body}`) && !/stop|jesse/i.test(`${n.title} ${n.body}`), `${name}: copy rules`)
+      covered.set(reason, name)
+    }
+    await ready()
+    await db.exec(`create function public.test_fail_call() returns trigger language plpgsql as $$
+      begin if new.channel = 'call' and new.body like '%Reason Broken%' then raise exception 'synthetic failure'; end if; return new; end $$;
+      create trigger test_fail_call before insert on public.fh_messages for each row execute function public.test_fail_call();`)
+    try {
+      const late = await bookedCall({ name: 'Reason Late', phone: '+16155550741', startsIn: '-11 minutes' })
+      const noPhone = await bookedCall({ name: 'Reason Nophone', phone: null })
+      const company = await bookedCall({ name: 'Reason Company', phone: JESSE })
+      const noCalls = await bookedCall({ name: 'Reason Nocalls', phone: '+16155550742' })
+      await db.query("insert into public.fh_consent(client_id, org_id, calls_status) values ($1, $2, 'opted_out')", [noCalls.client, PARKER])
+      const dnd = await bookedCall({ name: 'Reason Dnd', phone: '+16155550743' })
+      await db.query('insert into public.fh_consent(client_id, org_id, dnd_all) values ($1, $2, true)', [dnd.client, PARKER])
+      const noTexts = await bookedCall({ name: 'Reason Notexts', phone: '+16155550744' })
+      await db.query("insert into public.fh_consent(client_id, org_id, sms_status) values ($1, $2, 'opted_out')", [noTexts.client, PARKER])
+      const broken = await bookedCall({ name: 'Reason Broken', phone: '+16155550745' })
+      const expiring = await bookedCall({ name: 'Reason Expired', phone: '+16155550746' })
+      await automationTick()
+      await slide(expiring.appointment, '11 minutes')
+      await automationTick()
+      await automationTick()
+      await expectOnce('Reason Late', 'too_late', late.appointment)
+      await expectOnce('Reason Nophone', 'no_client_phone', noPhone.appointment)
+      await expectOnce('Reason Company', 'client_phone_is_company', company.appointment)
+      await expectOnce('Reason Nocalls', 'client_opted_out', noCalls.appointment)
+      await expectOnce('Reason Dnd', 'client_dnd', dnd.appointment)
+      await expectOnce('Reason Notexts', 'client_opted_out_texts', noTexts.appointment)
+      await expectOnce('Reason Broken', 'error', broken.appointment)
+      await expectOnce('Reason Expired', 'call_expired', null)
+    } finally {
+      await db.exec('drop trigger test_fail_call on public.fh_messages; drop function public.test_fail_call()')
+    }
+    await quietBetween('-1 hour', '1 hour')
+    const quiet = await bookedCall({ name: 'Reason Quiet', phone: '+16155550747' })
+    await automationTick()
+    await automationTick()
+    await expectOnce('Reason Quiet', 'quiet_hours', quiet.appointment)
+    await quietAwayFromNow()
+    await db.query('update public.fh_phone_numbers set is_default = false where org_id = $1', [PARKER])
+    const noNumber = await bookedCall({ name: 'Reason Nonumber', phone: '+16155550748' })
+    await automationTick()
+    await automationTick()
+    await expectOnce('Reason Nonumber', 'no_default_number', noNumber.appointment)
+    await db.query('update public.fh_org_settings set owner_alert_phone = null where org_id = $1', [PARKER])
+    const noOwner = await bookedCall({ name: 'Reason Noowner', phone: '+16155550749' })
+    await automationTick()
+    await automationTick()
+    await expectOnce('Reason Noowner', 'no_owner_phone', noOwner.appointment)
+    assert.equal((await escalations()).length, 2 * covered.size, 'nothing else escalates')
+    // Every reason the notice knows is covered above.
+    const known = [...bodyOf(calls, 'fh_booked_call_escalate').matchAll(/when '([a-z_]+)' then '/g)].map(m => m[1]).sort()
+    assert.deepEqual([...covered.keys()].sort(), known)
+  })
+
+  await test('a booked call that cannot be marked handled is retried, not escalated every minute', async () => {
+    await ready()
+    await db.exec(`create function public.test_fail_mark() returns trigger language plpgsql as $$
+      begin
+        if new.bridged_at is not null and old.bridged_at is null
+           and exists (select 1 from public.fh_clients c where c.id = new.client_id and c.name = 'Cannot Mark') then
+          raise exception 'synthetic mark failure';
+        end if;
+        return new;
+      end $$;
+      create trigger test_fail_mark before update on public.fh_appointments for each row execute function public.test_fail_mark();`)
+    let stuck
+    try {
+      stuck = await bookedCall({ name: 'Cannot Mark', phone: '+16155550751' })
+      const fine = await bookedCall({ name: 'Marks Fine', phone: '+16155550752' })
+      assert.equal((await automationTick()).calls, 1, 'one appointment failing never stops the others')
+      assert.deepEqual((await callRows()).map(c => c.payload.appointment_id), [fine.appointment])
+      await automationTick()
+      assert.equal((await appt(stuck.appointment)).bridged_at, null, 'not marked, so the next tick tries again')
+      assert.equal(await count('select 1 from public.fh_messages where client_id = $1', [stuck.client]), 0, 'nothing half made')
+      assert.equal((await escalations()).length, 0, 'no notice for a call that will still be tried')
+    } finally {
+      await db.exec('drop trigger test_fail_mark on public.fh_appointments; drop function public.test_fail_mark()')
+    }
+    assert.equal((await automationTick()).calls, 1, 'once it can be marked, it rings')
+    assert.ok((await appt(stuck.appointment)).bridged_at)
+  })
+
   await test('outcome book_visit starts an auto agent run', async () => {
     await leadQualifier()
     const { client, appointment: a } = await bookedCall({ startsIn: '-20 minutes' })
