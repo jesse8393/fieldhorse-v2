@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { activeSettingsSection, settingsSectionDirty, settingsSectionPatch } from './settingsSections.ts'
+import { activeSettingsSection, settingsFieldError, settingsSectionDirty, settingsSectionErrors, settingsSectionPatch } from './settingsSections.ts'
 
 const form = {
   displayName: ' Jesse ', companyName: ' Parker ', services: ['Concrete'],
-  companyPhone: ' 555 ', companyEmail: 'office@example.com', companyWebsite: '',
+  companyPhone: ' (615) 555-0100 ', companyEmail: 'office@example.com', companyWebsite: '',
   companyAddress: '', licenseNumber: '', insuredText: '', warrantyDefault: '',
   brandAccentHex: '#C9963A', estimateTemplate: 'mint', paymentLink: 'venmo.com/u/parker',
   paymentInstructions: ' Pay by check ', quoteFollowUpEnabled: true, quoteFollowUpDays: 7,
@@ -23,6 +23,39 @@ describe('independent settings sections', () => {
     expect(() => settingsSectionPatch('business', { ...form, companyName: '   ' }, {})).toThrow('company name')
     expect(() => settingsSectionPatch('documents', { ...form, companyEmail: 'office at example' }, {})).toThrow('email')
     expect(settingsSectionPatch('documents', { ...form, companyEmail: '' }, {})).toMatchObject({ company_email: null })
+  })
+  // forms-13 and a11y-m4: every wrong value in the section at once, keyed
+  // by field in the order the fields appear, so each is marked at its field.
+  it('lists every wrong value in a section at once, in field order', () => {
+    expect(settingsSectionErrors('documents', { ...form, companyPhone: 'abc', companyEmail: 'not an email', companyWebsite: 'my site', brandAccentHex: 'bad' })).toEqual({
+      companyPhone: 'Enter a phone number with at least seven digits, such as (555) 555-0100, or leave it blank.',
+      companyEmail: 'Enter a company email such as office@yourcompany.com, or leave it blank.',
+      companyWebsite: 'Enter a website such as yourcompany.com, or leave it blank.',
+      brandAccentHex: 'Enter a six digit brand color, such as #C9963A.',
+    })
+    expect(Object.keys(settingsSectionErrors('documents', { ...form, brandAccentHex: 'bad', companyEmail: 'x' }))).toEqual(['companyEmail', 'brandAccentHex'])
+    expect(settingsSectionErrors('business', { ...form, companyName: '  ' })).toEqual({ companyName: 'Enter your company name. It shows on quotes and invoices.' })
+    expect(settingsSectionErrors('payments', { ...form, paymentLink: 'not a link' })).toEqual({ paymentLink: 'Use a payment web address, such as venmo.com/u/yourname.' })
+    expect(settingsSectionErrors('documents', form)).toEqual({})
+    expect(settingsSectionErrors('business', { ...form, brandAccentHex: 'bad' })).toEqual({})
+  })
+  // forms-m4: a phone or a website that is not one never reaches documents.
+  it('checks that a company phone and website look like one, and lets them be blank', () => {
+    for (const phone of ['abc', '555', '12-34', 'call me', 'not a phone number', 'my office line', '555 555 0100 555 555 0100']) {
+      expect(settingsFieldError('companyPhone', phone), phone).toMatch(/phone number/)
+    }
+    for (const phone of ['', '  ', '(615) 555-0100', '615.555.0100', '615-555-0100', '+1 615 555 0100', '6155550100', '555-0100', '(615) 555-0100 ext 12', '615 555 0100 x3', '(615) 555-PAVE', '1-800-FLOWERS', '615 555 0100 extension 12']) {
+      expect(settingsFieldError('companyPhone', phone), phone).toBeNull()
+    }
+    for (const site of ['my site', 'mysite', 'http://', 'www.', '.com', 'parker .co', 'https://parker']) {
+      expect(settingsFieldError('companyWebsite', site), site).toMatch(/website/)
+    }
+    for (const site of ['', 'parker.co', 'www.redclay.example', 'https://www.parker.co/about', 'http://parker-concrete.com', 'parker.co/quote?x=1']) {
+      expect(settingsFieldError('companyWebsite', site), site).toBeNull()
+    }
+    expect(() => settingsSectionPatch('documents', { ...form, companyPhone: 'abc' }, {})).toThrow('phone number')
+    expect(() => settingsSectionPatch('documents', { ...form, companyWebsite: 'my site' }, {})).toThrow('website')
+    expect(settingsSectionPatch('documents', form, {})).toMatchObject({ company_phone: '(615) 555-0100', company_website: null })
   })
   it('preserves unrelated preferences when saving quote reminders', () => {
     const patch = settingsSectionPatch('preferences', form, { theme: 'dark', example: true })

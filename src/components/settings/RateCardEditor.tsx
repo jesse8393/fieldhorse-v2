@@ -290,6 +290,7 @@ export default function RateCardEditor() {
                   value={d.unit}
                   onChange={(e) => setField(row.key, 'unit', e.target.value)}
                   disabled={d.saving}
+                  className="fhc-field__control"
                   style={cellSelect}
                 >
                   {RATE_UNITS.includes(d.unit) ? null : <option value={d.unit}>{d.unit}</option>}
@@ -309,6 +310,7 @@ export default function RateCardEditor() {
                   onChange={(e) => setField(row.key, 'rate_low', e.target.value)}
                   disabled={d.saving}
                   placeholder="Low"
+                  className="fhc-field__control"
                   style={cellInput}
                 />
                 </label>
@@ -325,6 +327,7 @@ export default function RateCardEditor() {
                   onChange={(e) => setField(row.key, 'rate_high', e.target.value)}
                   disabled={d.saving}
                   placeholder="High"
+                  className="fhc-field__control"
                   style={cellInput}
                 />
                 </label>
@@ -401,6 +404,7 @@ export default function RateCardEditor() {
             aria-label="New trade name"
             placeholder="e.g. Cabinet install"
             autoFocus
+            className="fhc-field__control"
             style={cellInput}
           />
           <button
@@ -451,19 +455,10 @@ export default function RateCardEditor() {
   )
 }
 
+// The field look is the design system's fhc-field__control class.
 const cellInput: import('react').CSSProperties = {
   padding: '8px 12px',
-  borderRadius: 10,
-  background: 'var(--surface-2)',
-  border: '1px solid var(--rule)',
-  color: 'var(--ink-strong)',
-  fontFamily: 'var(--font-body)',
-  fontSize: 14,
-  outline: 'none',
-  width: '100%',
-  minWidth: 0,
   minHeight: 44,
-  boxSizing: 'border-box',
   fontVariantNumeric: 'tabular-nums'
 }
 
