@@ -11,8 +11,8 @@
 // branch: no lead, no owner alert, no owner command.
 //   owner     never becomes a client, a message or a lead. A reply of 1 from
 //             the owner alert phone takes over the client on the newest new
-//             lead alert of the last day that went out and whose lead is still
-//             open. A text that is only STOP (or another opt out keyword,
+//             lead alert of the last day that went out, whose lead is still
+//             open and whom the agents work (agent_lead). A text that is only STOP (or another opt out keyword,
 //             never a sentence) records the phone in fh_opt_out_phones (owner
 //             alerts then queue nothing instead of failing) and tells the owner
 //             in the app to text START, which lifts it. Any other text is
@@ -160,7 +160,9 @@ async function whoSent(db: any, orgId: string, from: string): Promise<{ party: s
 // The owner texted the office line. Nothing is stored and no client is looked
 // up. A reply of 1, from the owner alert phone only, takes over the client on
 // the newest new lead alert of this company from the last day that went out
-// (its outbox row is done) and whose lead is still open; anything else is dropped.
+// (its outbox row is done), whose lead is still open and whom the agents work
+// (tagged agent_lead by speed_to_lead, Task 10; a current client's request or
+// a lead the owner already has is skipped); anything else is dropped.
 async function ownerText(db: any, orgId: string, from: string, word: string, alertPhone: boolean): Promise<Response> {
   // Only a text that is nothing but an opt out keyword opts 629 out. A
   // sentence such as "stop sending me test alerts" is the owner talking.
@@ -174,20 +176,22 @@ async function ownerText(db: any, orgId: string, from: string, word: string, ale
   if (error) { log("twilio-sms", "owner alert lookup failed", error.message); return twiml(`<Message>${xmlEscape(OWNER_FAILED)}</Message>`); }
   const boxIds = (alerts ?? []).map((a: any) => a.outbox_id).filter(Boolean);
   const clientIds = [...new Set((alerts ?? []).map((a: any) => a.client_id))];
-  let sent = new Set<string>(); let open = new Set<string>();
+  let sent = new Set<string>(); let open = new Set<string>(); let worked = new Set<string>();
   if (boxIds.length) {
-    const [boxes, leads] = await Promise.all([
+    const [boxes, leads, tagged] = await Promise.all([
       db.from("fh_outbox").select("id").eq("org_id", orgId).in("id", boxIds).eq("status", "done"),
       db.from("fh_leads").select("client_id").eq("org_id", orgId).eq("status", "open").in("client_id", clientIds),
+      db.from("fh_client_tags").select("client_id").eq("org_id", orgId).eq("tag", "agent_lead").in("client_id", clientIds),
     ]);
-    if (boxes.error || leads.error) {
-      log("twilio-sms", "owner alert lookup failed", boxes.error?.message ?? leads.error?.message);
+    if (boxes.error || leads.error || tagged.error) {
+      log("twilio-sms", "owner alert lookup failed", boxes.error?.message ?? leads.error?.message ?? tagged.error?.message);
       return twiml(`<Message>${xmlEscape(OWNER_FAILED)}</Message>`);
     }
     sent = new Set((boxes.data ?? []).map((b: any) => b.id));
     open = new Set((leads.data ?? []).map((l: any) => l.client_id));
+    worked = new Set((tagged.data ?? []).map((t: any) => t.client_id));
   }
-  const target = (alerts ?? []).find((a: any) => a.outbox_id && sent.has(a.outbox_id) && open.has(a.client_id));
+  const target = (alerts ?? []).find((a: any) => a.outbox_id && sent.has(a.outbox_id) && open.has(a.client_id) && worked.has(a.client_id));
   if (!target) return twiml(`<Message>${xmlEscape("Nothing to stop. No lead alert has gone out yet.")}</Message>`);
   try {
     await rpc(db, "fh_owner_takeover_internal", { p_org_id: orgId, p_client_id: target.client_id, p_source: "owner_reply" });
@@ -234,7 +238,8 @@ async function ownerOptIn(db: any, orgId: string, from: string): Promise<Respons
 // gets the alert with their name); a client whose lead the owner took over
 // (tag owner_handling), or that lead_qualifier_ai leaves alone (Task 10: no
 // agent_lead tag, as on every lead from before go live, or tagged
-// active_client or needs_owner); or anyone, when the known party lookup
+// active_client or needs_owner, or the workflow or its agent is not on); or
+// anyone, when the known party lookup
 // failed, so nothing slips. When it cannot tell whether the agents have it,
 // the owner gets it. A failure here never loses the text, which is already
 // stored.
@@ -255,19 +260,24 @@ async function knownPartyText(db: any, orgId: string, clientId: string, conversa
 // supabase/manual/20261201_parker_phase1_data.sql).
 const AGENTS_LEAVE_ALONE = ["owner_handling", "active_client", "needs_owner"];
 
-// The client has an open lead that lead_qualifier_ai answers: tagged
-// agent_lead and none of AGENTS_LEAVE_ALONE. Unsure is no.
+// The client has an open lead that lead_qualifier_ai answers: the workflow is
+// on and its lead_qualifier agent active in this company, and the client is
+// tagged agent_lead and none of AGENTS_LEAVE_ALONE. Unsure is no.
 async function agentsHaveIt(db: any, orgId: string, clientId: string): Promise<boolean> {
-  const [leads, tags] = await Promise.all([
+  const [leads, tags, workflow, agent] = await Promise.all([
     db.from("fh_leads").select("id").eq("org_id", orgId).eq("client_id", clientId).eq("status", "open").limit(1),
     db.from("fh_client_tags").select("tag").eq("org_id", orgId).eq("client_id", clientId).in("tag", ["agent_lead", ...AGENTS_LEAVE_ALONE]),
+    db.from("fh_workflows").select("id").eq("org_id", orgId).eq("key", "lead_qualifier_ai").eq("status", "active").limit(1),
+    db.from("fh_agents").select("id").eq("org_id", orgId).eq("key", "lead_qualifier").eq("status", "active").limit(1),
   ]);
-  if (leads.error || tags.error) {
-    log("twilio-sms", "open lead lookup failed", leads.error?.message ?? tags.error?.message);
+  const failed = leads.error ?? tags.error ?? workflow.error ?? agent.error;
+  if (failed) {
+    log("twilio-sms", "open lead lookup failed", failed.message);
     return false;
   }
   const has = new Set((tags.data ?? []).map((t: any) => t.tag));
-  return Boolean(leads.data?.length) && has.has("agent_lead") && !AGENTS_LEAVE_ALONE.some((t) => has.has(t));
+  return Boolean(leads.data?.length) && Boolean(workflow.data?.length) && Boolean(agent.data?.length)
+    && has.has("agent_lead") && !AGENTS_LEAVE_ALONE.some((t) => has.has(t));
 }
 
 // Open an office line lead for a stranger's text. fh_lead_capture resolves the

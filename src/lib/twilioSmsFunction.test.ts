@@ -82,6 +82,9 @@ describe('office line texts from the owner', () => {
       { id: 'lead-new', org_id: ORG, client_id: 'client-new', status: 'open' }, { id: 'lead-old', org_id: ORG, client_id: 'client-old', status: 'open' },
       { id: 'lead-queued', org_id: ORG, client_id: 'client-queued', status: 'open' }, { id: 'lead-foreign', org_id: 'org-other', client_id: 'client-foreign', status: 'open' },
     ],
+    // speed_to_lead tags every lead the agents work (Task 10); a reply of 1 takes over only those.
+    fh_client_tags: ['client-new', 'client-old', 'client-queued'].map((client_id) => ({ client_id, org_id: ORG, tag: 'agent_lead' }))
+      .concat([{ client_id: 'client-foreign', org_id: 'org-other', tag: 'agent_lead' }]),
   }
 
   it('owner reply 1 takes over the latest alerted client', async () => {
@@ -100,6 +103,19 @@ describe('office line texts from the owner', () => {
     expect(twiml).toContain('<Message>Got it. The agents stopped for Mary Smith. That lead is yours.</Message>')
     // Every reply the owner can get, with no dash of any kind.
     expect(spoken(twiml)).not.toMatch(/[-\u2013\u2014]/)
+  })
+
+  it('a reply of 1 takes over only a client the agents work (tagged agent_lead)', async () => {
+    // The newest sent alert is a current client's request (existing_client_request) or a lead the owner already has: no agent_lead.
+    const untagged = { ...alerts, fh_client_tags: alerts.fh_client_tags.filter((t) => t.client_id !== 'client-new') }
+    const { state, send } = office({ party: 'owner', tables: untagged })
+    await send('1', OWNER)
+    expect(rpcCalls(state, 'fh_owner_takeover_internal')).toEqual([{ p_org_id: ORG, p_client_id: 'client-old', p_source: 'owner_reply' }])
+    // Another company's agent_lead tag on the same client id does not count.
+    const foreignTag = office({ party: 'owner', tables: { ...alerts, fh_client_tags: [{ client_id: 'client-new', org_id: 'org-other', tag: 'agent_lead' }] } })
+    const twiml = await (await foreignTag.send('1', OWNER)).text()
+    expect(rpcCalls(foreignTag.state, 'fh_owner_takeover_internal')).toEqual([])
+    expect(twiml).toContain('<Message>Nothing to stop. No lead alert has gone out yet.</Message>')
   })
 
   it('says no name when the client is only a phone number', async () => {
@@ -337,8 +353,15 @@ describe('office line texts from everyone else', () => {
     expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
   })
 
+  // The agents are working a lead only when lead_qualifier_ai is on and the lead_qualifier agent is active.
+  const agentsOn = {
+    fh_workflows: [{ id: 'wf-1', org_id: ORG, key: 'lead_qualifier_ai', status: 'active' }],
+    fh_agents: [{ id: 'agent-1', org_id: ORG, key: 'lead_qualifier', status: 'active' }],
+  }
+
   it('known client text on an open lead the agents are working is not a new lead and does not alert', async () => {
     const { state, send } = office({ party: 'client', tables: {
+      ...agentsOn,
       fh_leads: [{ id: 'lead-1', org_id: ORG, client_id: 'client-1', status: 'open' }],
       // speed_to_lead tags a lead agent_lead (Task 10); lead_qualifier_ai answers only those.
       // A tag on another client, or another tag on this one, changes nothing.
@@ -419,6 +442,35 @@ describe('office line texts from everyone else', () => {
     expect(rpcCalls(state, 'fh_owner_alert').map((c) => [c.p_client_id, c.p_kind, c.p_text]))
       .toEqual([['client-1', 'text', 'Text from Dana Fields: Still interested in that fence']])
     expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
+  })
+
+  it.each([
+    ['lead_qualifier_ai is paused', { ...agentsOn, fh_workflows: [{ id: 'wf-1', org_id: ORG, key: 'lead_qualifier_ai', status: 'paused' }] }],
+    ['the lead_qualifier agent is paused', { ...agentsOn, fh_agents: [{ id: 'agent-1', org_id: ORG, key: 'lead_qualifier', status: 'paused' }] }],
+    ['only another company has them on', {
+      fh_workflows: [{ id: 'wf-2', org_id: 'org-other', key: 'lead_qualifier_ai', status: 'active' }],
+      fh_agents: [{ id: 'agent-2', org_id: 'org-other', key: 'lead_qualifier', status: 'active' }],
+    }],
+  ])('an agent lead texting while %s reaches the owner', async (_why, tables) => {
+    const { state, send } = office({ party: 'client', tables: {
+      ...tables,
+      fh_clients: [{ id: 'client-1', org_id: ORG, name: 'Dana Fields' }],
+      fh_leads: [{ id: 'lead-1', org_id: ORG, client_id: 'client-1', status: 'open' }],
+      fh_client_tags: [{ client_id: 'client-1', org_id: ORG, tag: 'agent_lead' }],
+    } })
+    await send('Is Thursday still good?')
+    expect(rpcCalls(state, 'fh_owner_alert').map((c) => c.p_text)).toEqual(['Text from Dana Fields: Is Thursday still good?'])
+  })
+
+  it('an agent lead texting when the workflow cannot be read reaches the owner', async () => {
+    const { state, send } = office({ party: 'client', tables: {
+      ...agentsOn,
+      fh_leads: [{ id: 'lead-1', org_id: ORG, client_id: 'client-1', status: 'open' }],
+      fh_client_tags: [{ client_id: 'client-1', org_id: ORG, tag: 'agent_lead' }],
+    } })
+    state.failReads = { fh_workflows: 'permission denied' }
+    await send('Did you get my photos?')
+    expect(rpcCalls(state, 'fh_owner_alert')).toHaveLength(1)
   })
 
   it('a client whose open lead the owner took over gets their texts to the owner', async () => {
