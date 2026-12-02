@@ -84,6 +84,7 @@ const prompts = Object.fromEntries(AGENTS.map(key => [key, (blocks.get(`prompt_$
 const agents = Object.fromEntries(AGENTS.map(key => [key, json(`agent_${key}`)]))
 const workflows = Object.fromEntries(WORKFLOWS.map(key => [key, json(`wf_${key}`)]))
 const phoneCall = json('bt_phone_call')
+const freeEstimate = json('bt_free_estimate')
 const settings = json('settings_parker')
 
 /** Every piece of copy, with who reads it. */
@@ -137,7 +138,7 @@ check('the file is one statement scoped to Parker, with no statement that remove
 })
 
 check('every block the data file needs is there, once', () => {
-  for (const tag of [...AGENTS.flatMap(k => [`prompt_${k}`, `agent_${k}`]), ...WORKFLOWS.map(k => `wf_${k}`), 'bt_phone_call', 'settings_parker']) {
+  for (const tag of [...AGENTS.flatMap(k => [`prompt_${k}`, `agent_${k}`]), ...WORKFLOWS.map(k => `wf_${k}`), 'bt_phone_call', 'bt_free_estimate', 'settings_parker']) {
     assert.ok(blocks.has(tag), `$${tag}$`)
   }
   assert.ok(copy.length >= 40, `the copy was read (${copy.length} pieces)`)
@@ -264,6 +265,7 @@ check('speed to lead v2: new leads from the four channels, not current clients; 
   const def = workflows.speed_to_lead.definition
   assert.equal(def.settings.goal.event, 'appointment.booked')
   assert.equal(def.settings.stop_on_reply, true)
+  assert.equal(def.settings.allow_multiple_active, true, 'a repeat request while a run waits still alerts (the route ends it after the alert)')
   for (const [, s] of steps('speed_to_lead')) assert.ok(!['call', 'send_email'].includes(s.type), `no ${s.type} step`)
 })
 check('speed to lead v2: the alert first; a client the owner took over stops there; then the agent_lead tag and the route', () => {
@@ -353,10 +355,20 @@ check('phone call booking type as the plan sets it', () => {
   for (const d of weekdays) assert.deepEqual(phoneCall.availability[d], [['08:30', '18:00']], d)
   assert.deepEqual([phoneCall.availability.sat, phoneCall.availability.sun], [[], []])
 })
-check('no call slot falls in the owner alert quiet hours (9 pm to 7 am)', () => {
-  for (const [day, windows] of Object.entries(phoneCall.availability)) {
-    for (const [from, to] of windows) assert.ok(from >= '07:00' && to <= '21:00', `${day} ${from} to ${to}`)
+check('no call or visit slot falls in the owner alert quiet hours (9 pm to 7 am)', () => {
+  for (const type of [phoneCall, freeEstimate]) {
+    for (const [day, windows] of Object.entries(type.availability)) {
+      for (const [from, to] of windows) assert.ok(from >= '07:00' && to <= '21:00', `${type.key} ${day} ${from} to ${to}`)
+    }
   }
+})
+check('free estimate visits: weekdays 8:30 to 5:30 on the hour from 8:30, 9 a day so the whole day lists; nothing else changes', () => {
+  assert.deepEqual(Object.keys(freeEstimate).sort(), ['availability', 'key', 'max_per_day', 'slot_interval_min'])
+  assert.equal(freeEstimate.key, 'free_estimate')
+  assert.equal(freeEstimate.slot_interval_min, 60)
+  assert.equal(freeEstimate.max_per_day, 9)
+  for (const d of ['mon', 'tue', 'wed', 'thu', 'fri']) assert.deepEqual(freeEstimate.availability[d], [['08:30', '17:30']], d)
+  assert.deepEqual([freeEstimate.availability.sat, freeEstimate.availability.sun], [[], []])
 })
 check('settings: the owner alert phone and the owner notified', () => {
   assert.equal(settings.owner_alert_phone, OWNER_PHONE)

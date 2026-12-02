@@ -8,7 +8,9 @@
 -- What it does, in one do block (all of it or none of it):
 --   1. fh_org_settings: owner_alert_phone +16294019356 and the owner in
 --      owner_notify_user_ids, added to what is there. No other setting moves.
---   2. Booking type phone_call, "Phone call with a Parker representative":
+--   2. Booking type free_estimate keeps everything but its hours: weekdays
+--      08:30 to 17:30, on the hour from 08:30, 9 a day. Booking type phone_call,
+--      "Phone call with a Parker representative":
 --      15 minutes on the half hour, by phone, 2 hours notice, up to 7 days
 --      out, 20 a day, 15 minutes after each, a reminder 60 minutes before,
 --      weekdays 08:30 to 18:00 Central (never inside the owner alert quiet
@@ -79,6 +81,23 @@ $settings_parker$::jsonb;
   "reminder_sms": "Reminder from Parker Construction Co.: a Parker representative will call you {{appointment.start_local}}. Reply here if anything changes."
 }
 $bt_phone_call$::jsonb;
+
+  v_visit jsonb := $bt_free_estimate$
+{
+  "key": "free_estimate",
+  "slot_interval_min": 60,
+  "max_per_day": 9,
+  "availability": {
+    "mon": [["08:30", "17:30"]],
+    "tue": [["08:30", "17:30"]],
+    "wed": [["08:30", "17:30"]],
+    "thu": [["08:30", "17:30"]],
+    "fri": [["08:30", "17:30"]],
+    "sat": [],
+    "sun": []
+  }
+}
+$bt_free_estimate$::jsonb;
 
   v_agents jsonb := jsonb_build_object(
     'lead_qualifier', $agent_lead_qualifier$
@@ -203,7 +222,7 @@ $prompt_client_comms$, E' \n'))
       "goal": { "event": "appointment.booked" },
       "stop_on_reply": true,
       "allow_reenrollment": true,
-      "allow_multiple_active": false
+      "allow_multiple_active": true
     },
     "steps": {
       "notify": {
@@ -579,6 +598,18 @@ begin
             v_bt->>'location_mode', v_bt->'availability', array(select x::int from jsonb_array_elements_text(v_bt->'reminder_offsets_min') x),
             v_bt->>'confirmation_sms', v_bt->>'reminder_sms', 'active');
   end if;
+
+  -- The free estimate visit keeps everything but its hours: weekdays 08:30 to 17:30, on the hour from 08:30,
+  -- and 9 a day, so fh_booking_slots (which stops listing a day at max_per_day) lists the whole day.
+  if not exists (select 1 from public.fh_booking_types b where b.org_id = c_org and b.key = v_visit->>'key') then
+    raise exception 'parker phase 1 data: booking type % is missing', v_visit->>'key';
+  end if;
+  update public.fh_booking_types b
+     set slot_interval_min = (v_visit->>'slot_interval_min')::int, max_per_day = (v_visit->>'max_per_day')::int,
+         availability = v_visit->'availability', updated_at = now()
+   where b.org_id = c_org and b.key = v_visit->>'key'
+     and (b.slot_interval_min, b.max_per_day, b.availability)
+         is distinct from ((v_visit->>'slot_interval_min')::int, (v_visit->>'max_per_day')::int, v_visit->'availability');
 
   -- 3. Agents. Guardrails are added into each agent's own object, never put in its place:
   --    keys already there and not named here stay, and the escalation words are joined to its own.

@@ -3758,7 +3758,10 @@ ${anchor}`)
 
     const types = Object.fromEntries(first.bookingTypes.map(b => [b.key, b]))
     const [freeEstimate] = await liveLines('fh_booking_types_parker.jsonl')
-    assert.deepEqual({ ...types.free_estimate, created_at: null, updated_at: null }, { ...JSON.parse(freeEstimate), created_at: null, updated_at: null }, 'the free estimate visit is untouched')
+    const weekdays = Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri'].map(d => [d, [['08:30', '17:30']]]))
+    assert.deepEqual({ ...types.free_estimate, created_at: null, updated_at: null },
+      { ...JSON.parse(freeEstimate), created_at: null, updated_at: null, slot_interval_min: 60, max_per_day: 9, availability: { ...weekdays, sat: [], sun: [] } },
+      'the free estimate visit changes only its hours, its hourly slots and 9 a day')
     const call = types.phone_call
     assert.deepEqual([call.name, call.duration_min, call.slot_interval_min, call.location_mode, call.min_notice_hours, call.max_days_ahead,
       call.max_per_day, call.buffer_after_min, call.reminder_offsets_min, call.status],
@@ -3841,6 +3844,21 @@ ${anchor}`)
     assert.deepEqual(after[firstDay].at, whole.slice(2))
   })
 
+  await test('the free estimate visit lists every weekday hour from 8:30 am to 4:30 pm Central, 9 a day', async () => {
+    await realParker()
+    await applyData()
+    const slots = (await one("select public.fh_booking_slots($1, 'free_estimate', (now() at time zone 'America/Chicago')::date + 2, 7) as s", [REAL_KEY])).s.slots
+    const local = await rows(`select (s->>'day') as day, extract(isodow from (s->>'start')::timestamptz at time zone 'America/Chicago')::int as dow,
+        to_char((s->>'start')::timestamptz at time zone 'America/Chicago', 'HH24:MI') as at
+       from jsonb_array_elements($1::jsonb) s order by (s->>'start')::timestamptz`, [JSON.stringify(slots)])
+    const days = Object.values(local.reduce((m, s) => ({ ...m, [s.day]: { dow: s.dow, at: [...(m[s.day]?.at ?? []), s.at] } }), {}))
+    assert.ok(days.length >= 4, 'about a week of weekdays')
+    for (const day of days) {
+      assert.ok(day.dow <= 5, 'weekdays only')
+      assert.deepEqual(day.at, ['08:30', '09:30', '10:30', '11:30', '12:30', '13:30', '14:30', '15:30', '16:30'], 'mornings and afternoons, each visit ending by 5:30')
+    }
+  })
+
   await test('a website lead gets one owner alert and one first text, and a double submit adds neither', async () => {
     await realParker()
     await applyData()
@@ -3861,9 +3879,9 @@ ${anchor}`)
     assert.deepEqual((await workflowTexts(client)).map(t => [t.body, t.status]), [[
       'Hi Mary, this is Parker Construction Co. We got your request and are glad you reached out. What kind of project are you planning?', 'queued']])
     assert.ok((await tagsOf(client)).includes('agent_lead'))
-    const [run] = await runsOf('speed_to_lead', client)
+    const [run, again] = await runsOf('speed_to_lead', client)
     assert.deepEqual([run.status, run.waiting_for_event, run.on_timeout_step_id], ['waiting', 'message.inbound', 'nudge_2'])
-    assert.equal((await runsOf('speed_to_lead', client)).length, 1)
+    assert.deepEqual([again.status, again.ended_reason], ['completed', 'end'], 'the double submit ends after its alert, which fh_owner_alert folds into the first')
   })
 
   await test('first texts read naturally for a missing, business or all caps name', async () => {
@@ -4102,6 +4120,25 @@ ${anchor}`)
     await minuteLater()
     await runEngine()
     assert.equal((await agentRunsFor(client)).length, 2)
+  })
+
+  await test('a second request during the four hour wait alerts the owner once more, with no second canned text and no second nudge chain', async () => {
+    await realParker()
+    await applyData()
+    await activate()
+    const form = { name: 'Mary Smith', phone: '615-555-0794', message: 'Back deck is rotting' }
+    const { client_id: client } = await submit(form, { key: REAL_KEY })
+    await runEngine()
+    await alertSentLongAgo(REAL_PARKER)
+    await submit({ ...form, message: 'Also the front steps' }, { key: REAL_KEY })
+    await runEngine()
+    const bodies = await alertBodies()
+    assert.equal(bodies.length, 2)
+    assert.match(bodies[1], /^New lead: Mary Smith, town not given\.\nAlso the front steps\. From the website\./)
+    assert.equal((await workflowTexts(client)).length, 1, 'one canned first text')
+    const [first, second] = await runsOf('speed_to_lead', client)
+    assert.deepEqual([first.status, first.waiting_for_event], ['waiting', 'message.inbound'], 'the first run still waits')
+    assert.deepEqual([second.status, second.ended_reason], ['completed', 'end'], 'the second ends after the alert: no nudges of its own')
   })
 
   await test('a repeat request after the first run ended alerts the owner again but sends no second canned text', async () => {
