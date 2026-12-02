@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { Clock, Play, Square, AlertTriangle } from 'lucide-react'
 import { supabase } from '../lib/supabase.ts'
 import { todayYmd } from '../lib/dates.ts'
@@ -95,6 +96,12 @@ export default function TimeClockCard({ contact, userId, onLogged }: any) {
   // Only the job owner books labor as an expense row; everyone else's
   // punch is priced by lib/labor.ts (see laborBooksAsExpense).
   const bookAsExpense = laborBooksAsExpense(contact?.user_id, userId)
+  // Opened from the header's On the clock (?clock=1): the card comes on
+  // screen with focus on its Clock out, once for each time it is asked.
+  const clockAsked = useSearchParams()[0].get('clock') === '1'
+  const { key: visit } = useLocation()
+  const cardRef = useRef<HTMLDivElement>(null)
+  const shownFor = useRef<string | null>(null)
 
   // Re-read on jobId change (navigation between jobs).
   // We fall back to localStorage immediately for instant UI, then
@@ -140,6 +147,15 @@ export default function TimeClockCard({ contact, userId, onLogged }: any) {
     tickRef.current = setInterval(() => setNow(Date.now()), 1000)
     return () => { if (tickRef.current) clearInterval(tickRef.current) }
   }, [start])
+
+  useEffect(() => {
+    if (!clockAsked || !start || shownFor.current === visit) return
+    shownFor.current = visit
+    const card = cardRef.current
+    if (!card) return
+    card.scrollIntoView({ block: 'center' })
+    card.querySelector<HTMLButtonElement>('[data-clock-out]')?.focus({ preventScroll: true })
+  }, [clockAsked, start, visit])
 
   async function handleClockIn() {
     if (clockingInRef.current) return
@@ -284,6 +300,7 @@ export default function TimeClockCard({ contact, userId, onLogged }: any) {
 
   return (
     <div
+      ref={cardRef}
       style={{
         padding: 12,
         borderRadius: 10,
@@ -324,6 +341,7 @@ export default function TimeClockCard({ contact, userId, onLogged }: any) {
         {start && !confirming && (
           <button
             type="button"
+            data-clock-out
             onClick={handleStopRequest}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '12px 12px', borderRadius: 10, border: 'none', minHeight: 44, background: 'var(--alert-red)', color: '#F2EDE4', fontFamily: 'var(--font-display)', fontSize: 12, letterSpacing: 0, cursor: 'pointer' }}
           >

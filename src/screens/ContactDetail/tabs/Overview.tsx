@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import { Plus, X as XIcon, ShieldCheck, Receipt, RotateCcw, ChevronDown, Camera, ArrowUpRight } from 'lucide-react'
@@ -96,6 +96,9 @@ export default function OverviewTab({
 }: any) {
   const [actionLoading, setActionLoading] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
+  // ?clock=1 (the header's On the clock) opens the details the clock sits in.
+  const clockAsked = useSearchParams()[0].get('clock') === '1'
+  useEffect(() => { if (clockAsked) setMoreOpen(true) }, [clockAsked])
   const [failedCover, setFailedCover] = useState<string | null>(null)
   const cover = photos?.cover
   const showCover = !!cover?.url && cover.url !== failedCover

@@ -2,13 +2,22 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { Clock } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext.tsx'
+import { useMembership } from '../contexts/MembershipContext.tsx'
 import { getActivePunch, knownActivePunch, subscribeActivePunch, workedMinutes } from '../lib/timePunches.ts'
 import Icon from './fh/Icon.tsx'
 
 // On the clock, in the header on every screen while the signed in person
 // has a shift running (flows-ops-m6): the running time, and one tap to the
-// crew home where Clock out is. Nothing shows with no shift running, and
-// nothing shows on the crew home, which has the clock itself.
+// clock that ends it. Nothing shows with no shift running, and nothing
+// shows on the crew home, which has the clock itself.
+//
+// Which clock: an owner, admin or manager on the clock for a job goes to
+// that job's own clock. For the job's owner it books the shift as a Labor
+// expense, which is how job cost counts the owner's hours (lib/labor.ts
+// skips the owner's punches), so ending it on the crew home would drop
+// them from the job's cost; for anyone else it closes the punch at their
+// rate, as the crew home does. Crew and foremen, and a shift with no job,
+// go to the crew home.
 
 /** How long a known answer stands before a screen change reads it again. */
 const FRESH_MS = 5 * 60_000
@@ -29,6 +38,7 @@ export function spokenSpan(minutes: number): string {
 
 export default function OnTheClock() {
   const { user } = useAuth()
+  const { role } = useMembership()
   const { pathname } = useLocation()
   const userId = user?.id
   const onCrew = pathname === '/crew'
@@ -60,8 +70,10 @@ export default function OnTheClock() {
   if (!punch || onCrew) return null
   const minutes = workedMinutes(punch)
   const name = `On the clock for ${spokenSpan(minutes)}. Open your clock.`
+  const office = role === 'owner' || role === 'admin' || role === 'manager'
+  const to = office && punch.contact_id ? `/jobs/${encodeURIComponent(punch.contact_id)}?clock=1` : '/crew'
   return (
-    <Link to="/crew" className="fh-onclock" aria-label={name} title={name}>
+    <Link to={to} className="fh-onclock" aria-label={name} title={name}>
       <Icon icon={Clock} size={18} />
       <span className="fh-onclock__label" aria-hidden="true">On the clock</span>
       <span className="fh-onclock__time" aria-hidden="true">{clockFace(minutes)}</span>

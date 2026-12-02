@@ -1246,6 +1246,40 @@ test.describe('flows-ops-m6: the running shift shows on every screen', () => {
     await expect(chip(page)).toHaveCount(0)
   })
 
+  // Review: for an owner the pill opened the crew home, whose Clock out
+  // closes the punch only. The owner's hours on their own job are booked
+  // by the job's clock as a Labor expense, and job cost skips the owner's
+  // punches, so the shift's labor dropped out of the job's cost.
+  test('for an owner the header opens the job\'s clock, and Clock out there books the labor', async ({ context, page }, testInfo) => {
+    if (isPhone(testInfo.project.name)) await page.setViewportSize({ width: 390, height: 844 })
+    await page.clock.setFixedTime(new Date(crewDay(9, 9)))
+    await signIn(context)
+    const punches = await livePunches(context, [punchRow({ id: 'tp-own', contact_id: 'c-job1', punch_in_at: crewDay(6, 55) })])
+    const labor: Record<string, unknown>[] = []
+    context.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/rest/v1/fh_expenses') labor.push(request.postDataJSON())
+    })
+    await page.goto('/schedule')
+    await expect(chip(page)).toBeVisible({ timeout: 20_000 })
+    await chip(page).click()
+    await expect(page).toHaveURL(/\/jobs\/c-job1\?clock=1$/)
+    // The job's clock is open and on screen, with its Clock out.
+    const clockOut = page.getByRole('button', { name: 'Clock out', exact: true })
+    await expect(clockOut).toBeInViewport({ timeout: 20_000 })
+    await clockOut.click()
+    await page.getByRole('button', { name: 'Log time' }).click()
+    await expect.poll(() => labor.length).toBe(1)
+    expect(labor[0]).toMatchObject({ contact_id: 'c-job1', category: 'Labor' })
+    await expect.poll(() => punches.rows[0].punch_out_at).not.toBeNull()
+  })
+
+  test('for crew the header opens the crew home, as before', async ({ context, page }) => {
+    await crewSignIn(context, page, crewDay(9, 9))
+    await livePunches(context, [punchRow({ id: 'tp-open', contact_id: 'c-avery', punch_in_at: crewDay(6, 55) })])
+    await page.goto('/schedule')
+    await expect(chip(page)).toHaveAttribute('href', '/crew', { timeout: 20_000 })
+  })
+
   test('the header still fits at 320 wide for an owner on the clock', async ({ context, page }, testInfo) => {
     test.skip(!isPhone(testInfo.project.name), 'the phone layout')
     await page.setViewportSize({ width: 320, height: 640 })
