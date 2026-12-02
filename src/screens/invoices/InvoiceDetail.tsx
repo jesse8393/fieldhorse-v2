@@ -32,6 +32,7 @@ import { supabase } from '../../lib/supabase.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
 import { shareOrCopyLink } from '../../lib/shareLink.ts'
+import { isNativeShell } from '../../lib/nativeShell.ts'
 import { parseDateOnly } from '../../lib/dates.ts'
 import type { InvoiceRecord } from '../../lib/queries.ts'
 import { goBackFrom, shortDate, useInvoiceScreen } from './useInvoiceScreen.ts'
@@ -166,7 +167,8 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
       })
       const { downloadPdf } = await loadPdf()
       downloadPdf(result)
-      toastSuccess('Invoice PDF downloaded', result.filename)
+      // Inside the phone app the share sheet is the answer: nothing was downloaded.
+      if (!isNativeShell()) toastSuccess('Invoice PDF downloaded', result.filename)
     } catch (e) {
       toastError("Couldn't generate PDF", plainError(e, 'Try again.'))
     } finally {

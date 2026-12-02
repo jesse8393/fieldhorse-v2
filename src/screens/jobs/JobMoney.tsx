@@ -30,6 +30,7 @@ async function loadPdf(): Promise<any> {
 }
 import { toastSuccess, toastError } from '../../lib/toast.ts'
 import { shareOrCopyLink } from '../../lib/shareLink.ts'
+import { isNativeShell } from '../../lib/nativeShell.ts'
 import { mintPublicLink } from '../../lib/publicLink.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { useArmedId } from '../../lib/secondTap.ts'
@@ -203,8 +204,9 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
   // Each quiet action's name, shown as its text or, icon only, as its
   // aria-label, so the two can never drift apart.
   const emailLabel = sent ? 'Sent' : sending ? 'Sending…' : 'Email'
-  const shareLabel = sharing ? 'Minting…' : 'Share link'
-  const downloadLabel = generating ? 'Generating…' : 'Download'
+  const shareLabel = sharing ? 'Making the link' : 'Share link'
+  // Inside the phone app the PDF goes to the share sheet, not a download.
+  const downloadLabel = generating ? 'Generating…' : isNativeShell() ? 'Share PDF' : 'Download'
 
   // Who this job bills, by the rule every invoice uses (billTo): the email
   // and phone from fh_clients, where the office keeps them current, and the
@@ -322,7 +324,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
       })
       if (!result?.doc) throw new Error('PDF generator returned no document')
       downloadPdf(result)
-      toastSuccess('Invoice PDF downloaded', result.filename)
+      if (!isNativeShell()) toastSuccess('Invoice PDF downloaded', result.filename)
     } catch (e: any) {
       toastError("Couldn't generate PDF", plainError(e, 'Try again.'))
     } finally {

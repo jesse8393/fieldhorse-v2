@@ -15,6 +15,7 @@ import { previewAsName } from '../../lib/quoteView.ts'
 import { recordRoute } from '../../lib/records.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
+import { isNativeShell } from '../../lib/nativeShell.ts'
 import { DocumentPreviewPane, loadPreviewPhotos } from '../ContactDetail/sections/DocumentPreviewPane.tsx'
 import { useQuoteItems } from '../ContactDetail/sections/QuoteItems.tsx'
 import QuoteHeader from './QuoteHeader.tsx'
@@ -85,7 +86,8 @@ function Preview({ quote, home }: { quote: QuoteWithClient; home: string }) {
     try {
       const result = await buildQuotePdf({ quote, company: companyFromProfile(await documentProfile.load()), userId, recipientEmail: email })
       await downloadQuotePdf(result)
-      toastSuccess('Quote downloaded', result.filename)
+      // Inside the phone app the share sheet is the answer: nothing was downloaded.
+      if (!isNativeShell()) toastSuccess('Quote downloaded', result.filename)
     } catch (e) {
       toastError("Couldn't download", e instanceof NoLinesError ? e.message : plainError(e, 'The PDF could not be made. Try again.'))
     } finally {
@@ -112,7 +114,7 @@ function Preview({ quote, home }: { quote: QuoteWithClient; home: string }) {
       </div>
       <div className="fhqt-job">
         <Button variant="secondary" size="lg" block loading={downloading} disabled={items.loading || linesFailed} onClick={() => void download()}>
-          Download the PDF
+          {isNativeShell() ? 'Share the PDF' : 'Download the PDF'}
         </Button>
       </div>
     </div>

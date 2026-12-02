@@ -33,6 +33,7 @@ import { useAuth } from '../../../contexts/AuthContext.tsx'
 // of the service worker precache and of the Financials tab's own chunk.
 const loadPdf = () => import('../../../lib/pdf.js')
 import { toastSuccess, toastError } from '../../../lib/toast.ts'
+import { isNativeShell } from '../../../lib/nativeShell.ts'
 // Cents aware: whole amounts print as "$1,250", amounts with cents keep
 // them, so a generated $1,249.75 draw never reads "$1,250".
 import { money } from '../../../components/documents/format.ts'
@@ -464,7 +465,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
       if (!result?.doc) throw new Error('PDF generator returned no document')
       const { downloadPdf } = await loadPdf()
       downloadPdf(result)
-      toastSuccess('Draw PDF downloaded', result.filename)
+      if (!isNativeShell()) toastSuccess('Draw PDF downloaded', result.filename)
     } catch (e: any) {
       toastError("Couldn't generate PDF", plainError(e, 'Try again.'))
     } finally {

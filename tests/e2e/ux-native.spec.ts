@@ -1014,6 +1014,60 @@ test.describe('words that talk about a browser', () => {
     expect(said).not.toMatch(/mint/i)
     await context.close()
   })
+
+  // Every PDF button inside the app opens the share sheet, and the sheet
+  // speaks for itself: no button says Download and no toast says
+  // downloaded, as on the quote page.
+  for (const [screen, path, button] of [
+    ['an invoice', '/invoices/inv1', /^PDF$/],
+    ['the job money tab', '/jobs/c-job1?tab=financials', /^Share PDF$/],
+    ['the quote preview', '/quotes/q-quote/preview', /^Share the PDF$/],
+  ] as const) {
+    test(`PDF on ${screen} opens the share sheet with no downloaded toast`, async ({ browser }) => {
+      const { context, page } = await phone(browser, true)
+      await open(page, path)
+      const pdf = page.locator('#fh-main').getByRole('button', { name: button }).first()
+      await expect(pdf).toBeEnabled({ timeout: 30_000 })
+      await page.waitForTimeout(500)
+      await pdf.tap()
+      await expect.poll(async () => (await posted(page)).filter((m) => m.type === 'file:save').length, { timeout: 30_000 }).toBe(1)
+      await page.waitForTimeout(800)
+      expect(await toastText(page)).not.toMatch(/download/i)
+      expect(await page.locator('#fh-main').getByRole('button', { name: /download/i }).count()).toBe(0)
+      await context.close()
+    })
+  }
+
+  test('a browser keeps Download on the job money tab and the quote preview', async ({ browser }) => {
+    const { context, page } = await phone(browser, false)
+    await open(page, '/jobs/c-job1?tab=financials')
+    await expect(page.locator('#fh-main').getByRole('button', { name: /^Download$/ })).toBeVisible({ timeout: 30_000 })
+    await open(page, '/quotes/q-quote/preview')
+    await expect(page.locator('#fh-main').getByRole('button', { name: 'Download the PDF' })).toBeVisible({ timeout: 30_000 })
+    await context.close()
+  })
+
+  test('Share link on the job money tab makes a link, it does not mint one', async ({ browser }) => {
+    const { context, page } = await phone(browser, true)
+    // Hold the new link row, so the button is caught while it works.
+    let release = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    await context.route('**/rest/v1/fh_public_links**', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      await held
+      return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'boom' }) })
+    })
+    await open(page, '/jobs/c-job1?tab=financials')
+    const share = page.locator('#fh-main').getByRole('button', { name: 'Share link' })
+    await expect(share).toBeEnabled({ timeout: 30_000 })
+    const button = await share.elementHandle()
+    await share.tap()
+    await expect.poll(() => button!.getAttribute('aria-label'), { timeout: 5_000 }).not.toBe('Share link')
+    const name = await button!.getAttribute('aria-label')
+    release()
+    expect(name).toBe('Making the link')
+    await context.close()
+  })
 })
 
 test.describe('a phone on its side', () => {
