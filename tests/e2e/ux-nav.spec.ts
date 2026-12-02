@@ -727,14 +727,24 @@ test.describe('a short window', () => {
     expect(await hiddenStops(page)).toEqual([])
   })
 
-  test('a phone turned sideways keeps the page clear', async ({ context, page }, testInfo) => {
+  // A phone on its side keeps its tabs in reach, as a phone app's tab bar
+  // does in landscape: the header scrolls away and the dock stays, compact,
+  // with its labels.
+  test('a phone turned sideways keeps a compact dock and the page clear', async ({ context, page }, testInfo) => {
     test.skip(!testInfo.project.name.startsWith('mobile'), 'A phone')
     test.setTimeout(90_000)
     await page.setViewportSize({ width: 844, height: 390 })
     await signIn(context)
+    await open(page, '/jobs')
+    await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    const dock = page.getByRole('navigation', { name: 'Primary' })
+    await expect(dock.getByRole('link', { name: 'Today', exact: true })).toBeInViewport()
+    expect(await dock.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThanOrEqual(56)
+    const labels = await page.locator('.fhs-dock__label').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
+    expect(Math.min(...labels)).toBeGreaterThanOrEqual(12)
     await open(page, '/leads/new')
     await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
-    expect(await pinnedBars(page)).toEqual([])
+    expect(await pinnedBars(page)).toEqual(['fhs-dock'])
     expect(await hiddenStops(page)).toEqual([])
   })
 })
