@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  Bell, ChevronRight, Search, Trash2, UserPlus, X,
+  Bell, ChevronRight, Search, Trash2, UserPlus,
 } from 'lucide-react'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import {
