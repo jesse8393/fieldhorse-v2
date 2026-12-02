@@ -551,7 +551,7 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
         <h2 className="fhqt-share__title" id="fhqt-share-title">Share or download</h2>
         <ul className="fhqt-rows" aria-label="Share or download">
           <Row as="li" title="Copy a share link" subline={needsLines ? linesLine : expired ? expiredLine : 'Makes a customer link. Copying does not change the quote status.'} next={chevron} disabled={waiting || needsLines || expired} onClick={onShare} />
-          {canMarkSent(quote.status) && !quote.job_id && !next.markInCapsule && <Row as="li" title="Mark as sent" subline="Use after you have shared the proposal with the customer." next={chevron} disabled={waiting || needsLines} onClick={next.onMarkSent} />}
+          {canMarkSent(quote.status) && !quote.job_id && <Row as="li" title="Mark as sent" subline="Use after you have shared the proposal with the customer." next={chevron} disabled={waiting || needsLines} onClick={next.onMarkSent} />}
           <Row as="li" title="Open the PDF" subline={needsLines ? linesLine : 'Builds the proposal and opens it in a new tab.'} next={chevron} disabled={waiting || needsLines} onClick={onOpenPdf} />
           <Row as="li" title="Download the PDF" subline={needsLines ? linesLine : 'Saves a copy to this device.'} next={chevron} disabled={waiting || needsLines} onClick={onDownload} />
           <Row as="li" title="Send for electronic signature" subline={esignLine} next={chevron} disabled={waiting || needsLines || expired || !hasEmail} onClick={onEsign} />

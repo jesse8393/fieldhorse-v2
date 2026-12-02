@@ -473,15 +473,15 @@ test.describe('flows-sales-5 and first-impression-7: a client with no email is n
     await expect.poll(() => handoffs(page)).toEqual([href])
     expect(w.sends.length).toBe(0)
 
-    // The app cannot know the text went out, so Mark as sent comes up beside it.
-    await expect(chip(page)).toHaveText('Draft')
-    const mark = next(page).getByRole('button', { name: 'Mark as sent' })
-    await expect(mark).toBeVisible()
-    await page.waitForTimeout(600)
-    await mark.click()
-    await expect.poll(() => writesTo(w, 'fh_quotes', 'PATCH').length, { timeout: 30_000 }).toBe(1)
-    expect(writesTo(w, 'fh_quotes', 'PATCH')[0].body).toMatchObject({ status: 'sent' })
+    // The texted link must open a proposal Dana can approve, and a draft's
+    // cannot be: the quote is marked sent before Messages opens, so nothing
+    // waits on a tap the owner has to come back for.
+    const marks = writesTo(w, 'fh_quotes', 'PATCH')
+    expect(marks.length).toBe(1)
+    expect(marks[0].body).toMatchObject({ status: 'sent' })
     await expect(chip(page)).toHaveText('Sent')
+    await expect(next(page)).toContainText('Sent today. Waiting on Dana.')
+    await expect(page.getByRole('button', { name: 'Mark as sent' })).toHaveCount(0)
   })
 
   test('no phone on file: no Text the link', async ({ context, page }) => {

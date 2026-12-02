@@ -12,7 +12,8 @@
 // for right here, saved to the client and the quote sends in the same tap.
 // With a phone on file, Text the link opens the phone's Messages app with
 // the customer link written out. Fieldhorse sends nothing for that: the
-// person presses send in Messages, then taps Mark as sent.
+// person presses send in Messages. A draft's link opens a proposal nobody
+// can approve, so the quote is marked sent as Messages opens.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
@@ -206,7 +207,6 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
   const phone = String(quote.fh_clients?.phone ?? '').trim()
   const [textToken] = useState(newPublicToken)
   const linkSaved = useRef(false)
-  const [texted, setTexted] = useState(false)
   const textable = step.state === 'draft' || step.state === 'sent' || step.state === 'changed' || step.state === 'changes_requested'
   const textHref = textable
     ? textLinkHref({ phone, url: buildPublicUrl(textToken), who, company: documentProfile.profile?.company_name, title: quote.title })
@@ -219,9 +219,25 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
         linkSaved.current = true
         void queryClient.invalidateQueries({ queryKey: quoteLinksKey(quote.id) })
       }
-      setTexted(true)
+      // The customer can approve only a quote that is out, so a draft or a
+      // revision is marked sent before Messages opens: on a phone this page
+      // may not run again until the person comes back. The write Mark as
+      // sent makes; when it fails nothing opens and the screen says why.
+      const marking = canMarkSent(quote.status) && !quote.job_id
+      if (marking) {
+        try {
+          await markQuoteSent(quote.id, quote.status)
+        } catch (error) {
+          await refresh()
+          throw error
+        }
+      }
       window.location.href = textHref
-    }, "Couldn't make the customer link")
+      if (marking) {
+        await refresh()
+        refreshLists()
+      }
+    }, "Couldn't text the link")
   }
 
   const onMarkSent = () => run('mark', async () => {
@@ -260,9 +276,6 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
     : emailFailed ? "Couldn't check the email" : undefined
   /** What the send button reads, for the sentences that name it. */
   const sendLabel = (step.primary?.action === 'send' ? step.primary : step.quiet)?.label ?? 'Send for approval'
-  // After Text the link the app cannot know the text went out, so Mark as
-  // sent comes up beside it.
-  const markInCapsule = texted && canMarkSent(quote.status) && !quote.job_id
 
   return {
     quote, who, status, step, line,
@@ -276,7 +289,7 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
     again,
     emailField, emailRef, emailDraft, emailError,
     onEmail: (value: string) => { setEmailDraft(value); setEmailError('') },
-    textHref, onText, markInCapsule,
+    textHref, onText,
     onSend,
     onQuietSend,
     onMarkSent: () => { void onMarkSent() },
@@ -353,11 +366,6 @@ export function QuoteNextStepCard({ api }: { api: QuoteNextStepApi }) {
       {api.textHref && (
         <Button variant="secondary" size="md" block icon={MessageSquare} href={api.textHref} disabled={blocked} loading={busy === 'text'} onClick={api.onText}>
           Text the link
-        </Button>
-      )}
-      {api.markInCapsule && (
-        <Button variant="secondary" size="md" block disabled={blocked} loading={busy === 'mark'} onClick={api.onMarkSent}>
-          Mark as sent
         </Button>
       )}
       {api.sendHint && <p className="fhqt-total__hint">{api.sendHint}</p>}
