@@ -287,3 +287,25 @@ test('a change request row says Revise and opens the quote with the customer\'s 
   await expect(page).toHaveURL(/\/quotes\/q-asked$/)
   await expect(page.getByText('Please separate the railing allowance.')).toBeVisible({ timeout: 30_000 })
 })
+
+// craft-phone-23: the Next stop card and the Needs an answer card sit one
+// above the other but started their text at 41 px and 37 px.
+test('the cards on Today start their text at the same inset', async ({ context, page, isMobile }) => {
+  test.skip(!isMobile, 'Phone layout')
+  const asked = { ...DANA_YES, id: 'q-asked', status: 'changes_requested', change_request_note: 'Please separate the railing allowance.', change_requested_at: iso(NINE_AM.getTime() - 2 * HOUR) }
+  await openToday(context, page, { viewport: PHONE, tables: { fh_clients: [DANA], fh_leads: [DANA_LEAD], fh_schedule: [ESTIMATE], fh_quotes: [asked] } })
+  const left = (selector: string) => page.locator(selector).first().evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    return Math.round(range.getBoundingClientRect().left)
+  })
+  await expect(page.locator('.fht-next__link')).toBeVisible()
+  const nextStop = await left('.fht-next .fhc-photo__eyebrow')
+  const nextName = await left('.fht-next__link')
+  const answersHead = await left('#fht-answers')
+  const answersRow = await left('.fht-section--answers .fhc-row__title')
+  expect(nextName).toBe(nextStop)
+  expect(answersHead, `next stop text at ${nextStop}, Needs an answer at ${answersHead}`).toBe(nextStop)
+  // The rows' text hangs after their status dot, as it does on every list.
+  expect(answersRow).toBeGreaterThan(answersHead)
+})

@@ -112,6 +112,14 @@
   background-repeat: no-repeat;
 }
 
+/* The Needs an answer card starts its text at the same inset as the Next
+   stop card above it and the Get started card, 20 px inside its edge
+   (craft-phone-23). The card itself is drawn in workspace-experience.css. */
+:is(.fht, .fhtd) .fht-section.fht-section--answers {
+  padding-left: 20px;
+  padding-right: 20px;
+}
+
 /* Answers read as questions, not names: medium weight, as rendered. */
 .fht .fht-section--answers .fhc-row__title {
   font-weight: 500;
