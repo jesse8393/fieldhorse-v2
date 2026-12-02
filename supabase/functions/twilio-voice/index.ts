@@ -23,6 +23,9 @@
 // call event. The transcript goes to the owner (fh_owner_alert, no client).
 // Voicemail transcripts: a stranger's opens a voicemail lead; someone known
 // (fh_known_party) alerts the owner with their name and the transcript.
+// A booked call that does not happen emits call.bridge_missed once per call:
+// the owner does not answer or press 1, or the customer does not pick up
+// after the owner pressed 1 (reason customer_no_answer).
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { admin, readBody, twiml, twilioSignatureOk, xmlEscape, e164, rpc, log, text, FUNCTIONS_URL, tick } from "./lib.ts";
 
@@ -64,6 +67,7 @@ Deno.serve(async (req: Request) => {
       case "transcription": return noReply && !messageId ? await noReplyTranscript(db, p, noReply) : await transcription(db, p, messageId);
       case "connect": return await connect(db, messageId);
       case "bridge": return await bridge(db, p, messageId);
+      case "bridge_result": return await bridgeResult(db, p, messageId);
       case "drop": return await drop(db, messageId);
       case "status": return await status(db, p, messageId);
       default: return twiml("");
@@ -236,14 +240,14 @@ async function markBounced(db: any, orgId: string, ownNumber: string, forwardedF
 
 // A booked call (an outbox call row with payload.appointment_id) did not reach
 // the owner. One event per call, however many reports say so.
-async function bridgeMissed(db: any, msg: { id: string; org_id: string; client_id: string | null }, callStatus: string) {
+async function bridgeMissed(db: any, msg: { id: string; org_id: string; client_id: string | null }, callStatus: string, reason?: string) {
   const { data: box, error } = await db.from("fh_outbox").select("payload")
     .eq("org_id", msg.org_id).eq("message_id", msg.id).eq("kind", "call").order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (error) { log("twilio-voice", "bridge outbox lookup failed", error.message); return; }
   const appointmentId = box?.payload?.appointment_id;
   if (!appointmentId) return;
   await rpc(db, "fh_emit_event", { p_org_id: msg.org_id, p_type: "call.bridge_missed", p_client_id: msg.client_id, p_contact_id: null,
-    p_payload: { appointment_id: appointmentId, client_id: msg.client_id, message_id: msg.id, call_status: callStatus },
+    p_payload: { appointment_id: appointmentId, client_id: msg.client_id, message_id: msg.id, call_status: callStatus, ...(reason ? { reason } : {}) },
     p_source: "voice", p_dedupe_key: `twilio:bridge_missed:${msg.id}` })
     .catch((e) => log("twilio-voice", "bridge missed event failed", (e as Error).message));
   await tick(db);
@@ -444,7 +448,21 @@ async function bridge(db: any, p: Record<string, unknown>, mid: string | null) {
   const record = number?.voice_record === true
     ? ` record="record-from-answer-dual" recordingStatusCallback="${FUNCTIONS_URL}/twilio-voice?action=recording_done&amp;message_id=${mid}"`
     : "";
-  return twiml(`<Say voice="Polly.Matthew">Connecting you now.</Say><Dial callerId="${xmlEscape(msg.from_address ?? "")}"${record}>${xmlEscape(msg.to_address)}</Dial>`);
+  const action = ` action="${FUNCTIONS_URL}/twilio-voice?action=bridge_result&amp;message_id=${mid}"`;
+  return twiml(`<Say voice="Polly.Matthew">Connecting you now.</Say><Dial callerId="${xmlEscape(msg.from_address ?? "")}"${action}${record}>${xmlEscape(msg.to_address)}</Dial>`);
+}
+
+// The owner pressed 1 and the customer's phone was dialed. If the customer did
+// not pick up, a booked call did not happen: call.bridge_missed, once per call.
+async function bridgeResult(db: any, p: Record<string, unknown>, mid: string | null) {
+  const st = String(p.DialCallStatus ?? "");
+  if (!mid || !CALL_NOT_ANSWERED.includes(st)) return twiml("<Hangup/>");
+  const { data: msg } = await db.from("fh_messages").select("id, org_id, client_id").eq("id", mid).maybeSingle();
+  if (msg) {
+    await db.from("fh_messages").update({ call_status: "customer_no_answer", updated_at: new Date().toISOString() }).eq("id", mid);
+    await bridgeMissed(db, msg, st, "customer_no_answer");
+  }
+  return twiml(`<Say voice="Polly.Matthew">The customer did not answer. Goodbye.</Say><Hangup/>`);
 }
 
 async function drop(db: any, mid: string | null) {

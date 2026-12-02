@@ -394,12 +394,13 @@ describe('office line greeting and recording', () => {
   it('bridge records only when allowed', async () => {
     const off = voice({ tables: { fh_messages: [bridgeCall()] } })
     const quiet = await (await off.post('bridge', { Digits: '1' }, 'bridge-1')).text()
-    expect(quiet).toContain(`<Dial callerId="${OFFICE}">${CLIENT_PHONE}</Dial>`)
+    expect(quiet).toContain(`<Dial callerId="${OFFICE}" action="/functions/v1/twilio-voice?action=bridge_result&amp;message_id=bridge-1">${CLIENT_PHONE}</Dial>`)
     expect(quiet).not.toContain('record=')
     expect(message(off.state, 'bridge-1')?.call_status).toBe('connecting')
 
     const on = voice({ number: { voice_record: true }, tables: { fh_messages: [bridgeCall()] } })
-    expect(await (await on.post('bridge', { Digits: '1' }, 'bridge-1')).text()).toContain(`<Dial callerId="${OFFICE}" record="record-from-answer-dual"`)
+    expect(await (await on.post('bridge', { Digits: '1' }, 'bridge-1')).text())
+      .toContain(`<Dial callerId="${OFFICE}" action="/functions/v1/twilio-voice?action=bridge_result&amp;message_id=bridge-1" record="record-from-answer-dual"`)
 
     // A call with no number on record is not recorded.
     const unknown = voice({ tables: { fh_messages: [bridgeCall({ phone_number_id: null })] } })
@@ -447,6 +448,33 @@ describe('missed booked calls', () => {
     await post('status', { CallStatus: 'completed', CallDuration: '300' }, 'bridge-1')
     expect(events(state, 'call.bridge_missed')).toEqual([])
     expect(message(state, 'bridge-1')).toMatchObject({ call_status: 'connecting', status: 'delivered' })
+  })
+
+  it.each(['no-answer', 'busy', 'failed', 'canceled'])('the owner pressed 1 but the customer did not pick up (%s): call.bridge_missed', async (st) => {
+    const { state, post } = voice({ tables: { fh_messages: [bridgeCall()], fh_outbox: [bridgeBox()] } })
+    await post('bridge', { Digits: '1' }, 'bridge-1')
+    const twiml = await (await post('bridge_result', { DialCallStatus: st, DialCallDuration: '0' }, 'bridge-1')).text()
+    // The owner hears why the call ended, with no dash.
+    expect(said(twiml)).toEqual(['The customer did not answer. Goodbye.'])
+    expect(twiml).toContain('<Hangup/>')
+    expect(message(state, 'bridge-1')?.call_status).toBe('customer_no_answer')
+    expect(events(state, 'call.bridge_missed')).toEqual([{
+      p_org_id: ORG, p_type: 'call.bridge_missed', p_client_id: 'client-9', p_contact_id: null,
+      p_payload: { appointment_id: 'appt-1', client_id: 'client-9', message_id: 'bridge-1', call_status: st, reason: 'customer_no_answer' },
+      p_source: 'voice', p_dedupe_key: 'twilio:bridge_missed:bridge-1',
+    }])
+    // The owner's leg then ends; any report of it keeps the one key.
+    await post('status', { CallStatus: 'completed', CallDuration: '30' }, 'bridge-1')
+    expect(new Set(events(state, 'call.bridge_missed').map((e) => e.p_dedupe_key))).toEqual(new Set(['twilio:bridge_missed:bridge-1']))
+  })
+
+  it('the customer picked up: nothing is emitted, before or after the owner hangs up', async () => {
+    const { state, post } = voice({ tables: { fh_messages: [bridgeCall()], fh_outbox: [bridgeBox()] } })
+    await post('bridge', { Digits: '1' }, 'bridge-1')
+    expect(await (await post('bridge_result', { DialCallStatus: 'completed', DialCallDuration: '240' }, 'bridge-1')).text()).toBe(HANGUP)
+    await post('status', { CallStatus: 'completed', CallDuration: '260' }, 'bridge-1')
+    expect(events(state, 'call.bridge_missed')).toEqual([])
+    expect(message(state, 'bridge-1')?.call_status).toBe('connecting')
   })
 
   it('an owner first call that is not a booked call emits nothing', async () => {
