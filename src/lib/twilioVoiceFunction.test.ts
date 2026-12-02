@@ -1,0 +1,376 @@
+import { createHmac } from 'node:crypto'
+import { describe, expect, it } from 'vitest'
+import { edgeRuntime } from './edgeRuntimeTestUtils'
+import { fakeClient, newState, type FakeState, type Row } from './teamAccountFakeSupabase'
+
+// twilio-voice on the office line (Parker leads phase 1, Task 4).
+// Loop guards: the office line rings the owner's 629, and 629 forwards
+// unanswered calls to the office line. A call from one of the company's own
+// numbers is a bounced bridge or dial and is hung up; a call forwarded from
+// the owner, or from a caller the owner was rung for in the last 90 seconds,
+// goes straight to the greeting. A voicemail from a stranger opens a lead; from
+// someone known it alerts the owner with their name. A booked call that does
+// not connect emits call.bridge_missed.
+
+const TOKEN = 'test-only-twilio-token'
+const HOOK = 'https://example.test/functions/v1/twilio-voice'
+const ORG = 'org-parker'
+const OFFICE = '+16155550199'
+const SECOND = '+16155550198'
+const OWNER = '+16294019356'
+const CALLER = '+16155550101'
+const CLIENT_PHONE = '+16155550177'
+const GREETING = 'Thanks for calling Parker Construction Co. Please leave a short message and we will text you right back.'
+
+const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString()
+
+function twilioRequest(action: string, params: Record<string, string>, messageId?: string) {
+  const url = `${HOOK}?action=${action}${messageId ? `&message_id=${messageId}` : ''}`
+  const signed = url + Object.keys(params).sort().map((k) => k + params[k]).join('')
+  return new Request(url, { method: 'POST', body: new URLSearchParams(params).toString(), headers: {
+    'content-type': 'application/x-www-form-urlencoded', 'x-twilio-signature': createHmac('sha1', TOKEN).update(signed).digest('base64')
+  } })
+}
+
+function voice(options: { party?: string | null | ((args: any) => any); number?: Row; tables?: Record<string, Row[]>; rpc?: FakeState['rpc'] } = {}) {
+  const state = newState({
+    fh_phone_numbers: [
+      { id: 'num-1', org_id: ORG, e164: OFFICE, status: 'active', label: 'Parker Construction Co.', voice_forward_to: OWNER,
+        voice_timeout_sec: 20, voice_record: false, voicemail_greeting: null, source_tag: null, voice_whisper: null, ...options.number },
+      { id: 'num-2', org_id: ORG, e164: SECOND, status: 'active', voice_forward_to: null, voice_record: false },
+      { id: 'num-other', org_id: 'org-other', e164: '+16155550150', status: 'active', voice_forward_to: null, voice_record: false },
+    ],
+    organizations: [{ id: ORG, name: 'Parker Construction Co.' }],
+    fh_clients: [{ id: 'client-1', org_id: ORG, name: '+16155550101' }],
+    fh_messages: [], fh_outbox: [], fh_subs: [], fh_sub_profiles: [],
+    ...options.tables,
+  })
+  const party = options.party === undefined ? null : options.party
+  state.rpc = {
+    fh_known_party: typeof party === 'function' ? party : () => party,
+    fh_resolve_client: () => [{ client_id: 'client-1', is_new: true }],
+    fh_conversation_for_client: () => 'conv-1',
+    fh_emit_event: () => 'event-1',
+    fh_automation_tick: () => null,
+    fh_lead_capture: () => ({ ok: true, client_id: 'client-1', lead_id: 'lead-1' }),
+    fh_notify_org: () => 1,
+    ...options.rpc,
+  }
+  const app = edgeRuntime({ TWILIO_AUTH_TOKEN: TOKEN })
+  app.createClient.mockImplementation(() => fakeClient(state) as any)
+  const handler = app.endpoint('twilio-voice')
+  return { state, post: (action: string, params: Record<string, string>, messageId?: string) => handler(twilioRequest(action, params, messageId)) }
+}
+
+const rpcCalls = (state: FakeState, fn: string) => state.log.filter((l) => l.op === 'rpc' && l.fn === fn).map((l) => l.payload)
+const events = (state: FakeState, type: string) => rpcCalls(state, 'fh_emit_event').filter((e) => e.p_type === type)
+const message = (state: FakeState, id: string) => state.tables.fh_messages.find((m) => m.id === id)
+const said = (twiml: string) => [...twiml.matchAll(/<Say[^>]*>([^<]*)<\/Say>/g)].map((m) => m[1])
+const HANGUP = '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>'
+
+const bridgeCall = (extra: Row = {}) => ({
+  id: 'bridge-1', org_id: ORG, client_id: 'client-9', conversation_id: 'conv-9', channel: 'call', direction: 'outbound', status: 'sent',
+  from_address: OFFICE, to_address: CLIENT_PHONE, call_status: null, phone_number_id: 'num-1', created_at: ago(40), ...extra,
+})
+const bridgeBox = (payload: Row = { appointment_id: 'appt-1' }) => ({
+  id: 'box-1', org_id: ORG, kind: 'call', message_id: 'bridge-1', status: 'done', payload: { owner_to: OWNER, to: CLIENT_PHONE, from: OFFICE, ...payload }, created_at: ago(45),
+})
+const ringing = (extra: Row = {}) => ({
+  id: 'in-1', org_id: ORG, client_id: 'client-1', contact_id: null, conversation_id: 'conv-1', channel: 'call', direction: 'inbound', status: 'received',
+  from_address: CALLER, to_address: OFFICE, call_status: 'ringing', phone_number_id: 'num-1', dedupe_key: 'twilio:CA-original', created_at: ago(15), ...extra,
+})
+
+describe('office line loop guards', () => {
+  it.each([OFFICE, SECOND])('bounced bridge hangs up (from %s)', async (from) => {
+    const { state, post } = voice({ tables: { fh_messages: [bridgeCall({ from_address: from })], fh_outbox: [bridgeBox()] } })
+    const response = await post('inbound', { CallSid: 'CA-bounce', From: from, To: OFFICE, ForwardedFrom: OWNER })
+    expect(await response.text()).toBe(HANGUP)
+    expect(rpcCalls(state, 'fh_resolve_client')).toEqual([])
+    expect(rpcCalls(state, 'fh_known_party')).toEqual([])
+    expect(state.log.filter((l) => l.op === 'insert' && l.table === 'fh_messages')).toEqual([])
+    expect(message(state, 'bridge-1')?.call_status).toBe('missed')
+    expect(events(state, 'call.bridge_missed')).toEqual([{
+      p_org_id: ORG, p_type: 'call.bridge_missed', p_client_id: 'client-9', p_contact_id: null,
+      p_payload: { appointment_id: 'appt-1', client_id: 'client-9', message_id: 'bridge-1', call_status: 'missed' },
+      p_source: 'voice', p_dedupe_key: 'twilio:bridge_missed:bridge-1',
+    }])
+  })
+
+  it('leaves calls that are not in progress, or not ringing the owner, alone', async () => {
+    const { state, post } = voice({ tables: {
+      fh_messages: [
+        bridgeCall({ id: 'bridge-live', call_status: 'connecting' }),
+        bridgeCall({ id: 'bridge-old', created_at: ago(900) }),
+        bridgeCall({ id: 'bridge-done', status: 'delivered', created_at: ago(20) }),
+        bridgeCall({ id: 'bridge-unanswered', status: 'undelivered', call_status: 'no-answer', created_at: ago(10) }),
+        // A caller who hung up during the greeting on a number that never rings the owner.
+        ringing({ id: 'in-stale', to_address: OFFICE, phone_number_id: 'num-2', created_at: ago(5) }),
+      ],
+      fh_outbox: [bridgeBox()],
+    } })
+    expect(await (await post('inbound', { CallSid: 'CA-bounce', From: OFFICE, To: OFFICE })).text()).toBe(HANGUP)
+    expect(state.tables.fh_messages.map((m) => [m.id, m.call_status])).toEqual([
+      ['bridge-live', 'connecting'], ['bridge-old', null], ['bridge-done', null], ['bridge-unanswered', 'no-answer'], ['in-stale', 'ringing'],
+    ])
+    expect(events(state, 'call.bridge_missed')).toEqual([])
+  })
+
+  it('marks the newer of a bridge and a waiting dial', async () => {
+    const { state, post } = voice({ tables: { fh_messages: [bridgeCall({ created_at: ago(60) }), ringing({ created_at: ago(10) })], fh_outbox: [bridgeBox()] } })
+    await post('inbound', { CallSid: 'CA-bounce', From: OFFICE, To: OFFICE })
+    expect(message(state, 'in-1')?.call_status).toBe('missed')
+    expect(message(state, 'bridge-1')?.call_status).toBe(null)
+    expect(events(state, 'call.bridge_missed')).toEqual([])
+  })
+
+  it('a bounced dial to the owner sends the waiting caller to voicemail, not a hang up', async () => {
+    const { state, post } = voice({ tables: { fh_messages: [ringing()] } })
+    expect(await (await post('inbound', { CallSid: 'CA-loop', From: OFFICE, To: OFFICE, ForwardedFrom: OWNER })).text()).toBe(HANGUP)
+    expect(message(state, 'in-1')?.call_status).toBe('missed')
+    // The 629 leg was answered by the bounce and ended at once.
+    const twiml = await (await post('dial_result', { CallSid: 'CA-original', DialCallStatus: 'completed', DialCallDuration: '1' }, 'in-1')).text()
+    expect(twiml).toContain('<Record ')
+    expect(twiml).not.toContain('<Hangup/>')
+    expect(message(state, 'in-1')?.call_status).toBe('missed')
+    expect(events(state, 'call.inbound').map((e) => e.p_payload.call_status)).toEqual(['missed'])
+  })
+
+  it('still hangs up after a dial the owner really answered', async () => {
+    const { state, post } = voice({ tables: { fh_messages: [ringing()] } })
+    expect(await (await post('dial_result', { DialCallStatus: 'completed', DialCallDuration: '42' }, 'in-1')).text()).toBe(HANGUP)
+    expect(message(state, 'in-1')?.call_status).toBe('completed')
+  })
+
+  it('forwarded call skips the dial', async () => {
+    const { state, post } = voice({ party: 'owner', number: { voice_forward_to: '+16155550111' } })
+    const twiml = await (await post('inbound', { CallSid: 'CA-fwd', From: CALLER, To: OFFICE, ForwardedFrom: '(629) 401 9356' })).text()
+    expect(rpcCalls(state, 'fh_known_party')).toEqual([{ p_org_id: ORG, p_phone: OWNER }])
+    expect(twiml).toContain('<Record ')
+    expect(twiml).not.toContain('<Dial')
+    expect(said(twiml)).toEqual([GREETING])
+    // The caller is still a call in the inbox, missed, and the text back still goes.
+    const stored = state.tables.fh_messages.find((m) => m.dedupe_key === 'twilio:CA-fwd')
+    expect(stored).toMatchObject({ client_id: 'client-1', direction: 'inbound', channel: 'call', call_status: 'missed' })
+    expect(events(state, 'call.inbound')).toEqual([{
+      p_org_id: ORG, p_type: 'call.inbound', p_client_id: 'client-1', p_contact_id: null,
+      p_payload: { message_id: stored!.id, channel: 'call', call_status: 'missed', phone_number_id: 'num-1', dial_skipped: 'forwarded_from_owner' },
+      p_source: 'voice', p_dedupe_key: `twilio:call:${stored!.id}:final`,
+    }])
+  })
+
+  it('a call forwarded from the number the office line rings skips the dial even before an alert phone is set', async () => {
+    const { post } = voice({ party: null })
+    const twiml = await (await post('inbound', { CallSid: 'CA-fwd', From: CALLER, To: OFFICE, ForwardedFrom: OWNER })).text()
+    expect(twiml).not.toContain('<Dial')
+    expect(twiml).toContain('<Record ')
+  })
+
+  it('a call forwarded from anyone else rings the owner as usual', async () => {
+    const { state, post } = voice({ party: 'client' })
+    const twiml = await (await post('inbound', { CallSid: 'CA-fwd', From: CALLER, To: OFFICE, ForwardedFrom: '+16155550122' })).text()
+    expect(twiml).toContain(`<Dial timeout="20" callerId="${OFFICE}"`)
+    expect(twiml).toContain(`>${OWNER}</Number></Dial>`)
+    expect(events(state, 'call.inbound')).toEqual([])
+  })
+
+  it('repeat caller within 90 seconds skips the dial', async () => {
+    const earlier = ringing({ id: 'earlier', call_status: 'no-answer', dedupe_key: 'twilio:CA-earlier', created_at: ago(30) })
+    const { state, post } = voice({ tables: { fh_messages: [earlier] } })
+    const twiml = await (await post('inbound', { CallSid: 'CA-again', From: CALLER, To: OFFICE })).text()
+    expect(twiml).not.toContain('<Dial')
+    expect(twiml).toContain('<Record ')
+    expect(events(state, 'call.inbound').map((e) => e.p_payload.dial_skipped)).toEqual(['repeat_caller'])
+  })
+
+  it.each([
+    ['two minutes ago', ringing({ id: 'earlier', dedupe_key: 'twilio:CA-earlier', created_at: ago(120) })],
+    ['on a number that does not ring the owner', ringing({ id: 'earlier', dedupe_key: 'twilio:CA-earlier', to_address: SECOND, phone_number_id: 'num-2', created_at: ago(30) })],
+    ['from someone else', ringing({ id: 'earlier', dedupe_key: 'twilio:CA-earlier', from_address: '+16155550122', created_at: ago(30) })],
+  ])('an earlier call %s still rings the owner', async (_label, earlier) => {
+    const { post } = voice({ tables: { fh_messages: [earlier] } })
+    expect(await (await post('inbound', { CallSid: 'CA-again', From: CALLER, To: OFFICE })).text()).toContain('<Dial ')
+  })
+
+  it('a repeated webhook for the same call is not a repeat caller', async () => {
+    const { post } = voice()
+    await post('inbound', { CallSid: 'CA-same', From: CALLER, To: OFFICE })
+    expect(await (await post('inbound', { CallSid: 'CA-same', From: CALLER, To: OFFICE })).text()).toContain('<Dial ')
+  })
+})
+
+describe('office line greeting and recording', () => {
+  it('greets with the number greeting when one is set, and the company greeting otherwise', async () => {
+    const own = voice({ number: { voice_forward_to: null, voicemail_greeting: 'You reached the office line. Leave a message.' } })
+    expect(said(await (await own.post('inbound', { CallSid: 'CA-1', From: CALLER, To: OFFICE })).text())).toEqual(['You reached the office line. Leave a message.'])
+    const fallback = voice({ number: { voice_forward_to: null } })
+    expect(said(await (await fallback.post('inbound', { CallSid: 'CA-1', From: CALLER, To: OFFICE })).text())).toEqual([GREETING])
+    const blank = voice({ number: { voice_forward_to: null, voicemail_greeting: '   ' } })
+    expect(said(await (await blank.post('inbound', { CallSid: 'CA-1', From: CALLER, To: OFFICE })).text())).toEqual([GREETING])
+    const other = voice({ number: { voice_forward_to: null }, tables: { organizations: [{ id: ORG, name: 'Shyld Roofing' }] } })
+    expect(said(await (await other.post('inbound', { CallSid: 'CA-1', From: CALLER, To: OFFICE })).text()))
+      .toEqual(['Thanks for calling Shyld Roofing. Please leave a short message and we will text you right back.'])
+    const nameless = voice({ number: { voice_forward_to: null }, tables: { organizations: [] } })
+    expect(said(await (await nameless.post('inbound', { CallSid: 'CA-1', From: CALLER, To: OFFICE })).text()))
+      .toEqual(['Thanks for calling. Please leave a short message and we will text you right back.'])
+  })
+
+  it('nothing a caller hears has a dash in it', async () => {
+    const lines: string[] = []
+    const a = voice({ number: { voice_forward_to: null } })
+    lines.push(...said(await (await a.post('inbound', { CallSid: 'CA-1', From: CALLER, To: OFFICE })).text()))
+    const b = voice({ tables: { fh_messages: [ringing()] } })
+    lines.push(...said(await (await b.post('dial_result', { DialCallStatus: 'no-answer' }, 'in-1')).text()))
+    lines.push(...said(await (await b.post('recording_done', { RecordingUrl: 'https://api.twilio.test/rec/RE1', RecordingDuration: '9' }, 'in-1')).text()))
+    const c = voice({ tables: { fh_messages: [bridgeCall()] } })
+    lines.push(...said(await (await c.post('bridge', { Digits: '1' }, 'bridge-1')).text()))
+    lines.push(...said(await (await c.post('bridge', { Digits: '3' }, 'bridge-1')).text()))
+    expect(lines.length).toBeGreaterThan(4)
+    for (const line of lines) expect(line).not.toMatch(/[-\u2013\u2014]/)
+  })
+
+  it('bridge records only when allowed', async () => {
+    const off = voice({ tables: { fh_messages: [bridgeCall()] } })
+    const quiet = await (await off.post('bridge', { Digits: '1' }, 'bridge-1')).text()
+    expect(quiet).toContain(`<Dial callerId="${OFFICE}">${CLIENT_PHONE}</Dial>`)
+    expect(quiet).not.toContain('record=')
+    expect(message(off.state, 'bridge-1')?.call_status).toBe('connecting')
+
+    const on = voice({ number: { voice_record: true }, tables: { fh_messages: [bridgeCall()] } })
+    expect(await (await on.post('bridge', { Digits: '1' }, 'bridge-1')).text()).toContain(`<Dial callerId="${OFFICE}" record="record-from-answer-dual"`)
+
+    // A call with no number on record is not recorded.
+    const unknown = voice({ tables: { fh_messages: [bridgeCall({ phone_number_id: null })] } })
+    expect(await (await unknown.post('bridge', { Digits: '1' }, 'bridge-1')).text()).not.toContain('record=')
+
+    // The forward to the owner follows the same setting, as before.
+    expect(await (await off.post('inbound', { CallSid: 'CA-2', From: CALLER, To: OFFICE })).text()).not.toContain('record=')
+  })
+})
+
+describe('missed booked calls', () => {
+  it('missed bridge emits event when the owner does not answer', async () => {
+    const { state, post } = voice({ tables: { fh_messages: [bridgeCall()], fh_outbox: [bridgeBox()] } })
+    expect((await post('status', { CallStatus: 'no-answer', CallDuration: '0' }, 'bridge-1')).status).toBe(204)
+    expect(message(state, 'bridge-1')).toMatchObject({ call_status: 'no-answer', status: 'undelivered' })
+    expect(events(state, 'call.bridge_missed')).toEqual([{
+      p_org_id: ORG, p_type: 'call.bridge_missed', p_client_id: 'client-9', p_contact_id: null,
+      p_payload: { appointment_id: 'appt-1', client_id: 'client-9', message_id: 'bridge-1', call_status: 'no-answer' },
+      p_source: 'voice', p_dedupe_key: 'twilio:bridge_missed:bridge-1',
+    }])
+  })
+
+  it('missed bridge emits event when the owner declines at the press 1 prompt', async () => {
+    const { state, post } = voice({ tables: { fh_messages: [bridgeCall()], fh_outbox: [bridgeBox()] } })
+    await post('bridge', { Digits: '2' }, 'bridge-1')
+    expect(message(state, 'bridge-1')?.call_status).toBe('declined')
+    expect(events(state, 'call.bridge_missed')).toHaveLength(1)
+    await post('status', { CallStatus: 'completed', CallDuration: '9' }, 'bridge-1')
+    const missed = events(state, 'call.bridge_missed')
+    expect(missed.length).toBeGreaterThan(0)
+    // Every report of this call carries one key, so the event is made once.
+    expect(new Set(missed.map((e) => e.p_dedupe_key))).toEqual(new Set(['twilio:bridge_missed:bridge-1']))
+    expect(missed.every((e) => e.p_payload.appointment_id === 'appt-1')).toBe(true)
+  })
+
+  it('missed bridge emits event when the owner answers but never presses 1', async () => {
+    const { state, post } = voice({ tables: { fh_messages: [bridgeCall()], fh_outbox: [bridgeBox()] } })
+    await post('status', { CallStatus: 'completed', CallDuration: '14' }, 'bridge-1')
+    expect(events(state, 'call.bridge_missed').map((e) => e.p_payload.call_status)).toEqual(['completed'])
+  })
+
+  it('a bridge that connected emits nothing', async () => {
+    const { state, post } = voice({ tables: { fh_messages: [bridgeCall()], fh_outbox: [bridgeBox()] } })
+    await post('bridge', { Digits: '1' }, 'bridge-1')
+    await post('status', { CallStatus: 'completed', CallDuration: '300' }, 'bridge-1')
+    expect(events(state, 'call.bridge_missed')).toEqual([])
+    expect(message(state, 'bridge-1')).toMatchObject({ call_status: 'connecting', status: 'delivered' })
+  })
+
+  it('an owner first call that is not a booked call emits nothing', async () => {
+    const { state, post } = voice({ tables: { fh_messages: [bridgeCall()], fh_outbox: [bridgeBox({ appointment_id: null })] } })
+    await post('status', { CallStatus: 'no-answer' }, 'bridge-1')
+    await post('bridge', { Digits: '2' }, 'bridge-1')
+    expect(events(state, 'call.bridge_missed')).toEqual([])
+  })
+})
+
+describe('missed calls and voicemail', () => {
+  const voicemail = (extra: Row = {}) => ringing({ id: 'vm-1', call_status: 'voicemail', body: 'Voicemail (9s)', transcript: null, ...extra })
+  const transcript = 'Hi this is Dana. I need a new deck out back. Call me at this number.'
+
+  it('hang up without voicemail creates no lead', async () => {
+    const { state, post } = voice({ tables: { fh_messages: [ringing()] } })
+    const twiml = await (await post('dial_result', { DialCallStatus: 'no-answer', DialCallDuration: '0' }, 'in-1')).text()
+    expect(twiml).toContain('<Record ')
+    expect(events(state, 'call.inbound')).toEqual([{
+      p_org_id: ORG, p_type: 'call.inbound', p_client_id: 'client-1', p_contact_id: null,
+      p_payload: { message_id: 'in-1', channel: 'call', call_status: 'no-answer', phone_number_id: 'num-1' },
+      p_source: 'voice', p_dedupe_key: 'twilio:call:in-1:final',
+    }])
+    // The caller hangs up during the greeting: Twilio sends nothing more.
+    expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
+    expect(rpcCalls(state, 'fh_notify_org')).toEqual([])
+    expect(rpcCalls(state, 'fh_known_party')).toEqual([])
+  })
+
+  it('voicemail from unknown caller becomes a lead', async () => {
+    const { state, post } = voice({ party: null, tables: { fh_messages: [voicemail()] } })
+    const response = await post('transcription', { CallSid: 'CA-original', RecordingSid: 'RE1', TranscriptionStatus: 'completed', TranscriptionText: `  ${transcript} ` }, 'vm-1')
+    expect(response.status).toBe(204)
+    expect(message(state, 'vm-1')).toMatchObject({ transcript, body: `Voicemail: ${transcript}` })
+    expect(rpcCalls(state, 'fh_known_party')).toEqual([{ p_org_id: ORG, p_phone: CALLER }])
+    expect(rpcCalls(state, 'fh_lead_capture')).toEqual([{
+      p_org_id: ORG, p_via: 'voicemail', p_name: null, p_phone: CALLER, p_email: null, p_address: null,
+      p_message: transcript, p_attribution: {}, p_dedupe_key: 'twilio:voicemail:vm-1', p_sms_consent: false,
+      p_data: { message_id: 'vm-1' },
+    }])
+    expect(rpcCalls(state, 'fh_notify_org')).toEqual([])
+    const captured = state.log.findIndex((l) => l.op === 'rpc' && l.fn === 'fh_lead_capture')
+    expect(state.log.findIndex((l, i) => i > captured && l.op === 'rpc' && l.fn === 'fh_automation_tick')).toBeGreaterThan(captured)
+  })
+
+  it('a voicemail that could not be transcribed still becomes a lead', async () => {
+    const { state, post } = voice({ party: null, tables: { fh_messages: [voicemail()] } })
+    await post('transcription', { TranscriptionStatus: 'failed', TranscriptionText: '' }, 'vm-1')
+    expect(rpcCalls(state, 'fh_lead_capture').map((c) => c.p_message)).toEqual(['Left a voicemail that could not be transcribed. Listen to it in the inbox.'])
+    expect(message(state, 'vm-1')?.transcript).toBe(null)
+  })
+
+  it('a repeated transcription callback does nothing twice', async () => {
+    const { state, post } = voice({ party: null, tables: { fh_messages: [voicemail({ transcript })] } })
+    await post('transcription', { TranscriptionStatus: 'completed', TranscriptionText: transcript }, 'vm-1')
+    expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
+    expect(rpcCalls(state, 'fh_notify_org')).toEqual([])
+  })
+
+  it('voicemail from a known party alerts with the transcript', async () => {
+    const { state, post } = voice({ party: 'sub', tables: {
+      fh_messages: [voicemail()],
+      fh_subs: [{ id: 'sub-other', org_id: 'org-other', name: 'Not Ours', phone: '615.555.0101' }, { id: 'sub-1', org_id: ORG, name: ' Mike Jones ', phone: '615.555.0101' }],
+    } })
+    await post('transcription', { TranscriptionStatus: 'completed', TranscriptionText: 'Running late to the Smith job, there by ten.' }, 'vm-1')
+    expect(rpcCalls(state, 'fh_notify_org')).toEqual([{
+      p_org_id: ORG, p_kind: 'voicemail', p_title: 'Voicemail from Mike Jones', p_body: 'Running late to the Smith job, there by ten.',
+      p_link: '/inbox/conv-1', p_to: 'owners',
+    }])
+    expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
+  })
+
+  it('names a known client by the client name, and anyone else by the number', async () => {
+    const named = voice({ party: 'client', tables: { fh_messages: [voicemail({ client_id: 'client-2' })], fh_clients: [{ id: 'client-2', org_id: ORG, name: 'Dana Fields' }] } })
+    await named.post('transcription', { TranscriptionStatus: 'completed', TranscriptionText: transcript }, 'vm-1')
+    expect(rpcCalls(named.state, 'fh_notify_org').map((c) => c.p_title)).toEqual(['Voicemail from Dana Fields'])
+
+    const partner = voice({ party: 'partner', tables: { fh_messages: [voicemail({ conversation_id: null })] } })
+    await partner.post('transcription', { TranscriptionStatus: 'completed', TranscriptionText: transcript }, 'vm-1')
+    expect(rpcCalls(partner.state, 'fh_notify_org').map((c) => [c.p_title, c.p_link])).toEqual([['Voicemail from (615) 555 0101', '/inbox?client=client-1']])
+    expect(rpcCalls(partner.state, 'fh_lead_capture')).toEqual([])
+  })
+
+  it('alerts the owner, with no lead, when it cannot tell who called', async () => {
+    const { state, post } = voice({ party: () => { throw new Error('function fh_known_party does not exist') }, tables: { fh_messages: [voicemail()] } })
+    await post('transcription', { TranscriptionStatus: 'completed', TranscriptionText: transcript }, 'vm-1')
+    expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
+    expect(rpcCalls(state, 'fh_notify_org').map((c) => [c.p_kind, c.p_title, c.p_body])).toEqual([['voicemail', 'Voicemail from (615) 555 0101', transcript]])
+  })
+})
