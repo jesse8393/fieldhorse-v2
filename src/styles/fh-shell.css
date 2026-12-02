@@ -73,6 +73,28 @@
   box-shadow: 0 0 0 2px var(--fh-plaster);
 }
 
+/* Waits for you in the desktop nav: its name and how many wait. The phone
+   header shows the same count on a hand icon, only below 900 px, where the
+   nav is hidden. */
+.fhs-nav-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.fhs-nav-count {
+  min-width: 20px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--fh-gold);
+  color: var(--fh-on-gold);
+  font: 650 12px/20px var(--fh-font-body);
+  text-align: center;
+}
+@media (min-width: 900px) {
+  .fhs-header__waiting { display: none; }
+}
+
 /* ---- Header (spec 8.2, decision D4) ---- */
 .fhs-header {
   position: sticky;

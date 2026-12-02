@@ -1,0 +1,125 @@
+{
+  "captured_at": "2026-12-01",
+  "project": "pnmhblvslftdzfcdezbw",
+  "how": {
+    "functions": "select pg_get_functiondef(p.oid), md5(pg_get_functiondef(p.oid)), md5(p.prosrc) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = <name>. Each .sql file is the pg_get_functiondef text byte for byte; md5 of the file equals pg_get_functiondef_md5.",
+    "fh_workflow_versions_parker": "One line per Parker workflow, ordered by key: jsonb_build_object('workflow_key', w.key, 'workflow_status', w.status, 'trigger_types', to_jsonb(w.trigger_types), 'version_id', v.id, 'version', v.version, 'definition', v.definition)::text from fh_workflows w join fh_workflow_versions v on v.id = w.active_version_id where w.org_id = Parker. md5 is of the line without its newline.",
+    "fh_agents_parker": "One line per Parker agent, ordered by key: to_jsonb(a)::text from fh_agents a where a.org_id = Parker. md5 is of the line without its newline."
+  },
+  "functions": {
+    "auth_user_org_ids.sql": {
+      "pg_get_functiondef_md5": "1b706fd5efb9000cd3c6445885a499ba",
+      "prosrc_md5": "9d39ecf994fd22f501312dd53675abad"
+    },
+    "fh_agent_run_approve.sql": {
+      "pg_get_functiondef_md5": "fdc1e3724373a06e9f39333d51e18976",
+      "prosrc_md5": "de4a61b91e5140fe5120d71ffe368576"
+    },
+    "fh_automation_tick.sql": {
+      "pg_get_functiondef_md5": "cb596df3690da08d8ae1748b48852213",
+      "prosrc_md5": "85efb161f4993321f93df0f38cb173eb"
+    },
+    "fh_booking_slots.sql": {
+      "pg_get_functiondef_md5": "74064d1d2bee6d4ca99fd6671b01548a",
+      "prosrc_md5": "20b441eeead443cc888138ab0c47e14b"
+    },
+    "fh_client_ctx.sql": {
+      "pg_get_functiondef_md5": "2d7c796e2d06d6ee6a86ffe599f3f067",
+      "prosrc_md5": "2e7d9ad3701dfa0d9d8b9f2f3d8b81e6"
+    },
+    "fh_consent_set.sql": {
+      "pg_get_functiondef_md5": "907e473fb29483a2ed405b8b180abd2f",
+      "prosrc_md5": "d76c1b4658ebe691a3761798ba48e5fb"
+    },
+    "fh_enqueue_message.sql": {
+      "pg_get_functiondef_md5": "f0f2e0c4f781a96d50e8c0cca1250cd8",
+      "prosrc_md5": "d9296650ee32f608070f69ae58810a3f"
+    },
+    "fh_form_submit.sql": {
+      "pg_get_functiondef_md5": "2292b84dc8fec9b34b061069c96f2855",
+      "prosrc_md5": "f8eac919975edca117ff9392c0defb01"
+    },
+    "fh_in_send_window.sql": {
+      "pg_get_functiondef_md5": "4e472f6bc925f235da0c9086358a3be2",
+      "prosrc_md5": "38aa2d1ba10c193495a8b9a57a295287"
+    },
+    "fh_is_org_manager.sql": {
+      "pg_get_functiondef_md5": "b0fee60c5bd100545b8240f1be0dd466",
+      "prosrc_md5": "8914b38adc1ffa9f79f5d037f6fba239"
+    },
+    "fh_lead_capture.sql": {
+      "pg_get_functiondef_md5": "5994095e831391878c976c35b6ef4312",
+      "prosrc_md5": "b73794d4dbcd759a0a89d5e86826b3cc"
+    },
+    "fh_message_hold.sql": {
+      "pg_get_functiondef_md5": "d09f2b7be5f28ae01219d0c285775d98",
+      "prosrc_md5": "73047cb28d87b0b6e69ceaf06c9c9340"
+    },
+    "fh_messages_after_insert.sql": {
+      "pg_get_functiondef_md5": "9348e5cb2f3c99e6608dafbe919f9320",
+      "prosrc_md5": "be16f851188ff40abe74c0b763e7eeca"
+    },
+    "fh_money_visible.sql": {
+      "pg_get_functiondef_md5": "4053c1dba5e2b273809f5b0b9d329b6f",
+      "prosrc_md5": "7bb1761a04128e8fbc930b122a33e6eb"
+    },
+    "fh_notify_org.sql": {
+      "pg_get_functiondef_md5": "e50f8460a36e73ef75d71cfa8e6bbfe0",
+      "prosrc_md5": "29107e2399a21b89c54aa9fdd4b62e6d"
+    },
+    "fh_outbox_claim.sql": {
+      "pg_get_functiondef_md5": "eb8edd480df8f3a24e2437a006e0c7f5",
+      "prosrc_md5": "e91210ff681eeefc16de4972a379ea26"
+    },
+    "fh_outbox_complete.sql": {
+      "pg_get_functiondef_md5": "a96357ac0128bc99175121eae6967959",
+      "prosrc_md5": "fc8a22ff4c2e2e8306c08663e9adcfc3"
+    },
+    "fh_outbox_release_holds.sql": {
+      "pg_get_functiondef_md5": "64fd559435e00df77dd2b6200671c434",
+      "prosrc_md5": "540c9972ef58e5d4af44ce53b8ceead5"
+    },
+    "fh_pick_phone_number.sql": {
+      "pg_get_functiondef_md5": "8a58815d741c47824b140db53fa704be",
+      "prosrc_md5": "215440fecd0591e8912af40eb0d6b36c"
+    },
+    "fh_run_cancel.sql": {
+      "pg_get_functiondef_md5": "32dbbd12aeaf6cdcba872569ff1cb2a7",
+      "prosrc_md5": "784ef1e81123260a9b8cf6f69bcfae9a"
+    },
+    "fh_tag_add.sql": {
+      "pg_get_functiondef_md5": "9046583f1d2f2c590a7c4e89e6f4e5d8",
+      "prosrc_md5": "44e4532a606726f0f20f09cce8c1cf30"
+    }
+  },
+  "fh_workflow_versions_parker.jsonl": {
+    "appointment_confirmation": "41457a7469f94d55979f4b43dc7ab13a",
+    "appointment_no_show": "ebffd7f43bc581c08b8e597e863e6ef7",
+    "invoice_reminders": "9b518d122d1bb201a4dc82ffe9f43502",
+    "lead_qualifier_ai": "e13ee5a1a9ab3a93f46f0f844ccd0dcf",
+    "missed_call_text_back": "d867ca214d5e735ab34714d99edf6782",
+    "new_job_welcome": "473b0ae43f7c11c3838ce428a6ce3bd2",
+    "quote_follow_up": "18e256d66b43987dbbe078f45f80648a",
+    "reactivation": "4820c52112fd1a4c587e7fd90f12876f",
+    "review_request": "2b09dd5e95d55cca562b9f88c6367915",
+    "speed_to_lead": "e38b90b90f39c982fc71faef22df860f"
+  },
+  "fh_agents_parker.jsonl": {
+    "ar_tracker": "3b2699b184b74d0fed2e4845a49877f8",
+    "claims_correspondence": "7305c0481672704226f5e56821312257",
+    "client_comms": "f6a0437aa65840f5d856ea759431a6e5",
+    "follow_up": "ee792839eee87ff9805df3a5386ad00d",
+    "lead_qualifier": "75107b4d545c17605cce824f42c74501",
+    "proposal_writer": "2efef419f682c2425fe977f53018a3f1",
+    "review_responder": "e6d200b0b11701172039c4bfff626595"
+  },
+  "task2_capture": {
+    "captured_at": "2026-12-01, after 20261201090000 was applied",
+    "note": "The nine files added for Task 2 (fh_consent_set, fh_enqueue_message, fh_in_send_window, fh_is_org_manager, fh_messages_after_insert, fh_outbox_release_holds, fh_pick_phone_number, fh_run_cancel, fh_tag_add, and after review fh_outbox_claim and fh_outbox_complete) were captured the same way. Production reported the header and trailer of pg_get_functiondef; the body between them is byte for byte the repo body with the prosrc md5 production reported, and each file was checked against the pg_get_functiondef md5. auth_user_org_ids (used by the fh_notifications policy) was copied whole from production and checked against both md5s. fh_money_visible was copied whole the same way after the second review, and fh_outbox_policies.json records the fh_outbox policies, grants and row level security read from production.",
+    "fh_client_ctx_after_20261201090000": {
+      "pg_get_functiondef_md5": "b6df67518c363eaddf332d816d183ae7",
+      "prosrc_md5": "4a079a62393d38cf1b80ef6e7193181c",
+      "matches": "the fh_client_ctx body in supabase/migrations/20261201090000_leads_capture_into_fh_leads.sql"
+    }
+  }
+}

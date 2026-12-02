@@ -61,6 +61,8 @@ const InvoicePayment = lazy(() => import('./screens/invoices/InvoicePayment.tsx'
 const InvoiceEdit    = lazy(() => import('./screens/invoices/InvoiceEdit.tsx'))
 const InvoiceRemind  = lazy(() => import('./screens/invoices/InvoiceRemind.tsx'))
 const Inbox          = lazy(() => import('./screens/inbox/Inbox.tsx'))
+// Agent drafts and escalations that wait on the owner (Parker leads phase 1, Task 9).
+const WaitingList    = lazy(() => import('./screens/waiting/WaitingList.tsx'))
 const Notifications  = lazy(() => import('./screens/Notifications.tsx'))
 // Leads have their own list and screen (PHASE9_PLAN Task 9, decision D65).
 const LeadsList      = lazy(() => import('./screens/leads/LeadsList.tsx'))
@@ -355,6 +357,9 @@ export default function App() {
               on; the screen explains itself when it is off (decision D9). */}
           <Route path="/inbox" element={<Inbox />} />
           <Route path="/inbox/:conversationId" element={<Inbox />} />
+          {/* Waits for you: /waiting/:runId is the link an owner alert text opens. */}
+          <Route path="/waiting" element={<WaitingList />} />
+          <Route path="/waiting/:runId" element={<WaitingList />} />
           {/* The bell's list is a screen, not a sheet (decision D64). */}
           <Route path="/notifications" element={<Notifications />} />
           <Route path="/capture" element={<Capture />} />

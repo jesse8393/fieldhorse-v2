@@ -150,6 +150,34 @@ export function e164(raw: unknown): string | null {
   return null;
 }
 
+/** A US number as people say it, "(615) 555 0101", with no dash; any other number as given. */
+export function spokenPhone(phone: string): string {
+  const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(phone);
+  return m ? `(${m[1]}) ${m[2]} ${m[3]}` : phone;
+}
+
+/**
+ * How an owner alert names someone fh_known_party knows: a sub by their sub
+ * record (fh_subs, then fh_sub_profiles), anyone else by their client name,
+ * else their number as people say it. A client made from a bare text or call
+ * is named by its phone number, so that name does not count.
+ */
+export async function knownPartyName(db: SupabaseClient, orgId: string, party: string | null | undefined, phone: string, clientId: string | null): Promise<string> {
+  if (party === "sub") {
+    for (const table of ["fh_subs", "fh_sub_profiles"]) {
+      const { data } = await db.from(table).select("name, phone").eq("org_id", orgId);
+      const hit = (data ?? []).find((r: any) => e164(r.phone) === phone && String(r.name ?? "").trim());
+      if (hit) return String(hit.name).trim();
+    }
+  }
+  if (clientId) {
+    const { data: client } = await db.from("fh_clients").select("name").eq("id", clientId).eq("org_id", orgId).maybeSingle();
+    const name = String(client?.name ?? "").trim();
+    if (name && !e164(name)) return name;
+  }
+  return spokenPhone(phone);
+}
+
 /**
  * The caller's address as the platform saw it, for rate limits. The first
  * x-forwarded-for value is whatever the caller sent, so it is never used:

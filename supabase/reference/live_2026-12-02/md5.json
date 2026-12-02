@@ -1,0 +1,58 @@
+{
+  "captured_at": "2026-12-02",
+  "project": "pnmhblvslftdzfcdezbw",
+  "org": "6aabcb55-c23a-4c11-b7a0-9a7e4493b9a9",
+  "why": "What supabase/manual/20261201_parker_phase1_data.sql changes, as production had it before that file ran, so the change can be compared and undone by hand. Read only SELECTs.",
+  "how": {
+    "fh_org_settings_parker.jsonl": "to_jsonb(s)::text from fh_org_settings s where s.org_id = Parker. md5 is of the line without its newline.",
+    "fh_booking_types_parker.jsonl": "to_jsonb(b)::text from fh_booking_types b where b.org_id = Parker (free_estimate only; there was no phone_call type). md5 is of the line without its newline.",
+    "fh_workflows_parker_replaced.jsonl": "(to_jsonb(w) - 'draft_definition')::text from fh_workflows w where w.org_id = Parker and w.key in (appointment_confirmation, lead_qualifier_ai, missed_call_text_back, speed_to_lead), ordered by key. draft_definition equaled the active version's definition for all four (w.draft_definition = v.definition was true), so it is the definition in the next file.",
+    "fh_workflow_versions_parker_replaced.jsonl": "The same line format as live_2026-12-01/fh_workflow_versions_parker.jsonl, for the four workflows above. Production reported the same md5 for each line on 2026-12-02 (each workflow still had exactly one version), so the lines are copied byte for byte from that capture.",
+    "fh_agents_parker_replaced.jsonl": "to_jsonb(a)::text from fh_agents a where a.org_id = Parker and a.key in (client_comms, follow_up, lead_qualifier), ordered by key. Production reported the same row md5 as live_2026-12-01 on 2026-12-02, so the lines are copied byte for byte from that capture. agent_prompts holds md5(system_prompt) as production reported it."
+  },
+  "state_before": {
+    "workflows": "All ten Parker workflows paused, none active, each at version 1: appointment_confirmation, appointment_no_show, invoice_reminders, lead_qualifier_ai, missed_call_text_back, new_job_welcome, quote_follow_up, reactivation, review_request, speed_to_lead. No existing_client_request or call_reschedule. fh_workflow_runs and fh_agent_runs had no Parker rows.",
+    "agents": "Seven Parker agents, all active, all autonomy draft, model claude-sonnet-5, each with the default guardrails (escalate_keywords lawyer, attorney, refund, sue, complaint, bbb; business_hours_only true; never_promise_price true; max_messages_per_client_per_day 3).",
+    "settings": "engine_enabled true, send window 08:00 to 20:00 America/Chicago, owner_alert_phone null, owner_notify_user_ids empty, quiet hours 21:00 to 07:00.",
+    "members": "One Parker member: the owner (d001cddf-0696-4058-b068-f5da226034f9).",
+    "phone_numbers": "None for Parker."
+  },
+  "rows": {
+    "fh_org_settings_parker.jsonl": { "parker": "d9cf5ac5c32bc9554a813703fa485dbd" },
+    "fh_booking_types_parker.jsonl": { "free_estimate": "086f160e9f33802b074dd1eca83ae07a" },
+    "fh_workflows_parker_replaced.jsonl": {
+      "appointment_confirmation": "9aa3e8a9a2692e9cd213e287a15ebaad",
+      "lead_qualifier_ai": "5b591f75634ac5d5e75a6c6bf800c738",
+      "missed_call_text_back": "c871667cc889a80d723afc70d97afcc0",
+      "speed_to_lead": "f46c26b86fa896733f2fcb0018a49e8b"
+    },
+    "fh_workflow_versions_parker_replaced.jsonl": {
+      "appointment_confirmation": "41457a7469f94d55979f4b43dc7ab13a",
+      "lead_qualifier_ai": "e13ee5a1a9ab3a93f46f0f844ccd0dcf",
+      "missed_call_text_back": "d867ca214d5e735ab34714d99edf6782",
+      "speed_to_lead": "e38b90b90f39c982fc71faef22df860f"
+    },
+    "fh_agents_parker_replaced.jsonl": {
+      "client_comms": "f6a0437aa65840f5d856ea759431a6e5",
+      "follow_up": "ee792839eee87ff9805df3a5386ad00d",
+      "lead_qualifier": "75107b4d545c17605cce824f42c74501"
+    },
+    "agent_prompts": {
+      "client_comms": "d72bff5a1aacfb4192bf9fd67899207c",
+      "follow_up": "55d6b6aa08b2e5bf458057217e915433",
+      "lead_qualifier": "1767544c6ca763083a5fca27359940b9"
+    }
+  },
+  "functions": {
+    "note": "md5(prosrc) production reported on 2026-12-02 for the functions the data file and its checks rely on. Each matches the body of the repo file named, so no copy is kept here.",
+    "fh_workflow_validate": { "prosrc_md5": "f00fa8d74fefe63d1006977e8d107f8b", "file": "supabase/reference/deployed_migrations/20260920201417_071_growth_automation.sql" },
+    "fh_workflow_publish": { "prosrc_md5": "1f800cd2adde5dba4fafa6b147dfd9ed", "file": "supabase/reference/deployed_migrations/20260920201417_071_growth_automation.sql" },
+    "fh_render_template": { "prosrc_md5": "f7e3f78d51cf5e5ce99a23df09f5d6e3", "file": "supabase/reference/deployed_migrations/20260920201417_071_growth_automation.sql" },
+    "fh_get_path": { "prosrc_md5": "b026f52e65c0e435ba43af6a581da98c", "file": "supabase/reference/deployed_migrations/20260920201417_071_growth_automation.sql" },
+    "fh_eval_filter": { "prosrc_md5": "ac188ce628b7e381332f19a6e1571b97", "file": "supabase/reference/deployed_migrations/20260920201417_071_growth_automation.sql" },
+    "fh_client_ctx": { "prosrc_md5": "437181f296a061c3434cd7494c80b946", "file": "supabase/migrations/20261201091000_owner_alerts_and_takeover.sql" },
+    "fh_advance_run": { "prosrc_md5": "01d2a457a73c3c87335c138ac8f42362", "note": "Not changed. Read to learn what a step renders: send_sms body, notify title and body, agent instructions, add_tag tag. A notify step's link is not rendered; with none the link is /inbox?client={client id}." },
+    "fh_appointment_reminders_sweep": { "prosrc_md5": "7800d2572ae44630bc97a1d4199ce631", "note": "Not changed. Renders a booking type's reminder_sms with appointment.type, appointment.start_local (to_char 'Dy Mon DD at HH12:MI AM' in the company zone) and appointment.location." },
+    "fh_booking_windows": { "prosrc_md5": "c2289000a4b82ea74c941a9a61eb29de", "note": "Not changed. Reads availability -> lower(to_char(day, 'dy')), a list of [start, end] pairs, else business_hours." }
+  }
+}

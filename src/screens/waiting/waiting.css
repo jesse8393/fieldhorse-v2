@@ -1,0 +1,510 @@
+/*
+ * Waits for you (Parker leads phase 1, Task 9). Class prefix fhw-. Reads
+ * only --fh- tokens, so Day and Night follow on their own. One column of
+ * cards, phone first; on a desktop the column keeps a reading width.
+ * Each card has one focus: the draft text, or what the agent needs.
+ */
+
+.fhw {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 8px var(--fh-gutter) 32px;
+}
+
+/* ---- Title ---- */
+.fhw-head {
+  padding: 8px 0 20px;
+}
+
+.fhw-title {
+  margin: 0;
+  font-family: var(--fh-font-display);
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 650;
+  letter-spacing: var(--fh-tracking-title);
+  color: var(--fh-ink);
+}
+
+.fhw-title:focus {
+  outline: none;
+}
+
+.fhw-count {
+  margin: 4px 0 0;
+  font-family: var(--fh-font-body);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--fh-ink-2);
+}
+
+/* ---- A note that closes: the item the text linked to is gone ---- */
+.fhw-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 4px 4px 4px 16px;
+  border-radius: 14px;
+  background: var(--fh-tray);
+  box-shadow: inset 0 0 0 1px var(--fh-hairline);
+}
+
+.fhw-notice__icon {
+  flex: none;
+  color: var(--fh-ink-2);
+}
+
+.fhw-notice__text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--fh-font-body);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--fh-ink);
+}
+
+/* ---- The list ---- */
+.fhw-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.fhw-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--fh-hairline);
+  border-radius: 18px;
+  background: var(--fh-paper);
+  box-shadow: var(--fh-shadow-soft);
+  animation: fhw-in 280ms var(--ease-out) backwards;
+  animation-delay: calc(var(--fhw-i, 0) * 40ms);
+  transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out), box-shadow var(--dur) var(--ease);
+}
+
+/* The card a text on the owner's phone opened. */
+.fhw-card.is-target {
+  border-color: transparent;
+  box-shadow: 0 0 0 2px var(--fh-gold), var(--fh-shadow-soft);
+}
+
+.fhw-card.is-leaving {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.98);
+  pointer-events: none;
+}
+
+@keyframes fhw-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+.fhw-card--skeleton {
+  animation: none;
+  box-shadow: none;
+}
+
+/* Who: initials, name, town and agent, and when. */
+.fhw-card__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.fhw-initials {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--fh-tray);
+  box-shadow: inset 0 0 0 1px var(--fh-hairline);
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 650;
+  color: var(--fh-ink-2);
+}
+
+.fhw-card__who {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fhw-card__name:focus {
+  outline: none;
+}
+
+.fhw-card__name {
+  margin: 0;
+  font-family: var(--fh-font-display);
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 650;
+  color: var(--fh-ink);
+  overflow-wrap: anywhere;
+}
+
+.fhw-card__meta {
+  margin: 0;
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--fh-ink-3);
+  overflow-wrap: anywhere;
+}
+
+.fhw-card__time {
+  flex: none;
+  align-self: flex-start;
+  padding-top: 4px;
+  font-family: var(--fh-font-body);
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--fh-ink-3);
+}
+
+/* Why it waits: one line on a tray. */
+.fhw-why {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--fh-tray);
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--fh-ink-2);
+}
+
+.fhw-why__icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--fh-gold-ink);
+}
+
+/* The draft: the card's focus, edited in place. */
+.fhw-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fhw-draft__label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fhw-draft__label {
+  font-family: var(--fh-font-body);
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--fh-ink-2);
+}
+
+/* Kept out of the label, so a screen reader hears only the field's name. */
+.fhw-draft__hint {
+  font-family: var(--fh-font-body);
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--fh-ink-3);
+}
+
+.fhw-draft__text {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 72px;
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--fh-hairline);
+  border-radius: 14px;
+  background: var(--fh-tray);
+  font-family: var(--fh-font-body);
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--fh-ink);
+  resize: none;
+  overflow-y: auto;
+  transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.fhw-draft__text:hover {
+  border-color: var(--fh-edge);
+}
+
+.fhw-draft__text:focus {
+  outline: 2px solid var(--fh-focus);
+  outline-offset: 2px;
+  border-color: var(--fh-edge-strong);
+  background: var(--fh-paper);
+}
+
+.fhw-draft__via {
+  margin: 0;
+  font-family: var(--fh-font-body);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--fh-ink-3);
+}
+
+/* What to change before Send turns on. */
+.fhw-draft__via.is-blocked {
+  font-weight: 600;
+  color: var(--fh-danger-ink);
+}
+
+/* What the agent needs from the owner. */
+.fhw-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--fh-tray);
+}
+
+.fhw-ask__label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-family: var(--fh-font-body);
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 650;
+  color: var(--fh-gold-ink);
+}
+
+.fhw-ask__text {
+  margin: 0;
+  font-family: var(--fh-font-body);
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 500;
+  color: var(--fh-ink);
+  overflow-wrap: anywhere;
+}
+
+/* A booking the worker refused, or one Send makes. */
+.fhw-fact {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.fhw-fact__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--fh-tray);
+  color: var(--fh-ink-2);
+}
+
+.fhw-fact.is-refused .fhw-fact__icon {
+  background: var(--fh-danger-fill);
+  color: var(--fh-danger-ink);
+}
+
+.fhw-fact__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fhw-fact__title {
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--fh-ink);
+}
+
+.fhw-fact__sub {
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fh-ink-2);
+}
+
+.fhw-fact__note {
+  margin-top: 4px;
+  font-family: var(--fh-font-body);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--fh-ink-3);
+}
+
+.fhw-fact.is-refused {
+  align-items: flex-start;
+}
+
+/* The buttons, then Take over and the conversation. One column on a
+   phone; one row on a desktop, the buttons sized to their words. */
+.fhw-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Send or Reply, and Skip. */
+.fhw-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+}
+
+.fhw-actions > :only-child {
+  grid-column: 1 / -1;
+}
+
+/* Take over and the conversation: quiet, under a hairline. */
+.fhw-card__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin: -4px -8px -8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--fh-hairline-soft);
+}
+
+.fhw-card__foot:empty {
+  display: none;
+}
+
+.fhw-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--fh-ink-2);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), transform var(--dur-instant) var(--ease-mechanical);
+}
+
+.fhw-link:hover {
+  background: var(--fh-wash);
+  color: var(--fh-ink);
+}
+
+.fhw-link:active {
+  transform: translateY(1px);
+}
+
+.fhw-link:focus-visible {
+  outline: 2px solid var(--fh-focus);
+  outline-offset: 2px;
+}
+
+.fhw-link.is-armed {
+  background: var(--fh-danger-fill);
+  color: var(--fh-danger-ink);
+}
+
+.fhw-link:disabled {
+  cursor: default;
+  color: var(--fh-ink-3);
+  background: transparent;
+}
+
+/* ---- Nothing waits ---- */
+.fhw-empty {
+  padding: 32px 20px;
+  border: 1px solid var(--fh-hairline);
+  border-radius: 18px;
+  background: var(--fh-paper);
+  box-shadow: var(--fh-shadow-soft);
+}
+
+@media (min-width: 900px) {
+  .fhw {
+    padding: 0 0 48px;
+  }
+
+  .fhw-head {
+    padding: 8px 0 24px;
+  }
+
+  .fhw-card {
+    padding: 24px;
+  }
+
+  .fhw-draft__hint {
+    display: none;
+  }
+
+  .fhw-bar {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 16px;
+  }
+
+  .fhw-actions {
+    grid-template-columns: auto auto;
+  }
+
+  .fhw-actions__main {
+    min-width: 160px;
+  }
+
+  .fhw-card__foot {
+    margin: 0 -8px 0 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fhw-card,
+  .fhw-link,
+  .fhw-draft__text {
+    animation: none;
+    transition: none;
+  }
+
+  .fhw-card.is-leaving {
+    transform: none;
+  }
+}

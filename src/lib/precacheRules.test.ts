@@ -44,3 +44,24 @@ describe('what the service worker precaches', () => {
     expect(statics).toEqual([])
   })
 })
+
+// The service worker answers every page load with the cached app shell
+// (navigateFallback). Function addresses are not pages: the Google Calendar
+// callback is a full page load from Google to /.netlify/functions/..., and
+// a cached index.html in its place means the callback never runs.
+describe('what the service worker answers with the app shell', () => {
+  const list = config.match(/navigateFallbackDenylist:\s*\[([\s\S]*?)\]/)?.[1] ?? ''
+  const patterns = [...list.matchAll(/\/((?:\\\/|[^/\n])+)\/([a-z]*)/g)].map((m) => new RegExp(m[1], m[2]))
+  const denied = (path: string) => patterns.some((re) => re.test(path))
+
+  it('never serves the app shell for a Netlify function or an /api address', () => {
+    for (const path of ['/.netlify/functions/google-calendar-callback', '/.netlify/functions/google-calendar-callback?state=a&code=b', '/api/google-calendar-connect'])
+      expect(denied(path), path).toBe(true)
+  })
+
+  it('still serves the app shell for the screens', () => {
+    for (const path of ['/', '/settings', '/settings?section=preferences&gcal=connected', '/jobs/123', '/apiary', '/netlify'])
+      expect(denied(path), path).toBe(false)
+  })
+})
+

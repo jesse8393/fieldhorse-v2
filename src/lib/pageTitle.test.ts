@@ -10,6 +10,8 @@ describe('page titles', () => {
     expect(pageTitle('/jobs/new')).toBe('New job · Fieldhorse')
     expect(pageTitle('/invoices/i-1/payment')).toBe('Collect payment · Fieldhorse')
     expect(pageTitle('/clients/cl-1/statement')).toBe('Customer statement · Fieldhorse')
+    expect(pageTitle('/waiting')).toBe('Waits for you · Fieldhorse')
+    expect(pageTitle('/waiting/run-1')).toBe('Waits for you · Fieldhorse')
   })
 
   it('keeps list and record screens apart', () => {

@@ -255,3 +255,243 @@
   flex-direction: column;
   gap: 12px;
 }
+
+/* ---- Agent buttons (Parker leads phase 1, Task 9; LeadAgents.tsx) ---- */
+
+/* How did the call go? A card with depth, right under who, because it is
+   the one thing to do after a booked call. */
+.fhla-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--fh-hairline);
+  border-radius: 18px;
+  background: var(--fh-paper);
+  box-shadow: var(--fh-shadow-soft);
+}
+
+.fhla-outcome {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+}
+
+.fhla-outcome__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.fhla-card__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--fh-tray);
+  color: var(--fh-gold-ink);
+}
+
+.fhla-card--done .fhla-card__icon {
+  color: var(--fh-ink);
+}
+
+.fhla-card__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 4px;
+}
+
+.fhla-outcome__head .fhla-card__text {
+  padding-top: 0;
+}
+
+.fhla-card__title {
+  margin: 0;
+  font-family: var(--fh-font-display);
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 650;
+  color: var(--fh-ink);
+}
+
+.fhla-card__sub {
+  margin: 0;
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fh-ink-2);
+  overflow-wrap: anywhere;
+}
+
+/* Three outcomes: each a full button with what it starts under its name. */
+.fhla-choices {
+  display: grid;
+  gap: 8px;
+}
+
+.fhla-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 64px;
+  padding: 12px 16px;
+  border: 1px solid var(--fh-edge);
+  border-radius: 14px;
+  background: var(--fh-paper);
+  color: var(--fh-ink);
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), transform var(--dur-instant) var(--ease-mechanical);
+}
+
+.fhla-choice:hover {
+  border-color: var(--fh-edge-strong);
+  background: var(--fh-tray);
+}
+
+.fhla-choice:active {
+  transform: translateY(1px);
+}
+
+.fhla-choice:focus-visible {
+  outline: 2px solid var(--fh-focus);
+  outline-offset: 2px;
+}
+
+.fhla-choice:disabled {
+  cursor: default;
+}
+
+.fhla-choice:disabled:not(.is-busy) {
+  border-color: var(--fh-hairline);
+}
+
+.fhla-choice.is-busy {
+  border-color: var(--fh-gold);
+  background: var(--fh-tray);
+}
+
+.fhla-choice__label {
+  font-family: var(--fh-font-body);
+  font-size: 16px;
+  line-height: 20px;
+  font-weight: 650;
+}
+
+.fhla-choice__hint {
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--fh-ink-2);
+}
+
+.fhla-later {
+  align-self: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--fh-ink-2);
+  cursor: pointer;
+}
+
+.fhla-later:hover {
+  background: var(--fh-wash);
+  color: var(--fh-ink);
+}
+
+.fhla-later:focus-visible {
+  outline: 2px solid var(--fh-focus);
+  outline-offset: 2px;
+}
+
+@media (min-width: 900px) {
+  .fhla-choices {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Take over: one quiet row, or who has the lead once taken. */
+.fhla-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 16px;
+  border-radius: 14px;
+  background: var(--fh-tray);
+}
+
+.fhla-row__icon {
+  flex: none;
+  color: var(--fh-ink-2);
+}
+
+.fhla-row.is-yours .fhla-row__icon {
+  color: var(--fh-ink);
+}
+
+.fhla-row__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.fhla-row__title {
+  font-family: var(--fh-font-body);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 650;
+  color: var(--fh-ink);
+}
+
+.fhla-row__sub {
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--fh-ink-2);
+}
+
+/* "Not now" can be undone: a small link brings How did the call go? back. */
+.fhla-show {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--fh-ink-2);
+  cursor: pointer;
+}
+
+.fhla-show:hover {
+  background: var(--fh-wash);
+  color: var(--fh-ink);
+}
+
+.fhla-show:focus-visible {
+  outline: 2px solid var(--fh-focus);
+  outline-offset: 2px;
+}

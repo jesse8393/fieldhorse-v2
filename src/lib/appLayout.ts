@@ -11,6 +11,7 @@ const RESPONSIVE_ROUTES = new Set([
   '/schedule',
   '/compose',
   '/inbox',
+  '/waiting',
   '/bid',
   '/invoices',
   '/analytics',
@@ -37,6 +38,7 @@ const RESPONSIVE_PREFIXES = [
   '/subs/',
   '/invoices/',
   '/inbox/',
+  '/waiting/',
 ]
 
 /**
