@@ -421,6 +421,8 @@ test.describe('flows-sales-5 and first-impression-7: a client with no email is n
     const email = next(page).getByLabel('Email for Dana')
     await expect(email).toBeVisible()
     await expect(email).toHaveAttribute('type', 'email')
+    // New words say customer, as the owner chose on 2026-12-02.
+    await expect(next(page).getByText('No email on file for Dana. This one is saved to the customer.')).toBeVisible()
     // The old dead end: a sentence with nothing to tap, and a button that only copied.
     await expect(page.getByRole('button', { name: 'Copy approval link' })).toHaveCount(0)
     const gold = capsule(page).locator('.fhc-btn--primary')

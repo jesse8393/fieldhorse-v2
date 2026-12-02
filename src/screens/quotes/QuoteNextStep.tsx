@@ -181,7 +181,7 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
       try {
         await syncClientContact(quote.client_id, { email: typed })
       } catch {
-        throw new Error('The email could not be saved to the client, so nothing was sent. Check your connection and try again.')
+        throw new Error('The email could not be saved to the customer, so nothing was sent. Check your connection and try again.')
       }
       void queryClient.invalidateQueries({ queryKey: linkedClientEmailKey(quote.client_id) })
       void queryClient.invalidateQueries({ queryKey: ['clientDetail', quote.client_id] })
@@ -330,7 +330,7 @@ export function QuoteNextStepCard({ api }: { api: QuoteNextStepApi }) {
           placeholder="name@example.com"
           value={api.emailDraft}
           error={api.emailError}
-          helper={`No email on file for ${api.who}. This one is saved to the client.`}
+          helper={`No email on file for ${api.who}. This one is saved to the customer.`}
           onChange={(e) => api.onEmail(e.target.value)}
           onKeyDown={(e) => {
             if (e.key !== 'Enter') return
