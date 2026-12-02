@@ -251,7 +251,7 @@
 - Produces: worker kinds `gcal_event` (insert, patch or cancel the Google event; stores the Google event id in `fh_external_refs`) and `gcal_busy` (freebusy for the next 21 days replaces that org's rows).
 - Produces: `fh_booking_slots` skips any slot overlapping `fh_calendar_busy`. Events Fieldhorse itself wrote are not counted as busy twice (match by `fh_external_refs`).
 
-- [ ] **Step 1: Write the failing checks and tests:** a busy block from 10:00 to 11:00 removes the 10:00 and 10:30 call slots; a canceled appointment queues a cancel; worker `gcal_event` posts title `Call: {client name}` or `Visit: {client name}`, the client address for visits, and a link to the lead; `gcal_busy` replaces rows; a 401 from Google marks the integration `needs_reconnect` and alerts the owner once.
+- [ ] **Step 1: Write the failing checks and tests:** a busy block from 10:00 to 11:00 removes the 10:00 and 10:30 call slots; a canceled appointment queues a cancel; worker `gcal_event` posts title `Call: {client name}` or `Visit: {client name}`, the client address for visits, and a link to the lead, and nothing else: no phone number, email, lead notes or summary in the title, description or location (Jesse's Muse from Meta reads this calendar; decided December 1 2026); `gcal_busy` replaces rows; a 401 from Google marks the integration `needs_reconnect` and alerts the owner once.
 - [ ] **Step 2:** Run both test commands. Expected: FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run `node scripts/validate-parker-leads-sql.mjs` and `npx vitest run src/lib/automationWorkerFunction.test.ts`. Expected: PASS.
