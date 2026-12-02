@@ -485,6 +485,9 @@ test('while a customer link loads the page has the shape of a document and says 
     }).observe({ type: 'layout-shift', buffered: true })
   })
   await mockPortal(context, proposalPayload(), { delayMs: 3000 })
+  // The page's own read of the link starts only once its code has mounted,
+  // so from then on the loading sheet is the page's and is not swapped out.
+  const reading = page.waitForRequest((request) => request.url().includes('/api/public-link'))
   await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
 
   // Announced, in words, well before the answer comes.
@@ -493,14 +496,22 @@ test('while a customer link loads the page has the shape of a document and says 
   await expect(status).toContainText('Loading your document')
   await expect(page.getByText('Loading…')).toHaveCount(0)
   expect(await page.title(), 'the tab names no app').not.toMatch(/fieldhorse/i)
+  await reading
 
   // The shape of a letter: a sheet nearly as wide as the phone, with a
-  // letterhead, a total and line rows drawn as placeholders.
-  const sheet = (await status.locator('.pdl__paper').boundingBox())!
-  const ground = (await page.locator('main').boundingBox())!
-  expect(sheet.width, 'the sheet fills the page but for its 12 px margins').toBeGreaterThanOrEqual(ground.width - 25)
-  expect(sheet.height).toBeGreaterThanOrEqual(400)
-  expect(await status.locator('.pdl__bar').count()).toBeGreaterThanOrEqual(8)
+  // letterhead, a total and line rows drawn as placeholders. Measured in one
+  // read, so a sheet React replaces between two reads cannot be half measured.
+  await expect.poll(() => page.evaluate(() => {
+    const sheet = document.querySelector('[role=status] .pdl__paper')?.getBoundingClientRect()
+    const ground = document.querySelector('main')?.getBoundingClientRect()
+    if (!sheet || !ground) return null
+    return {
+      fillsThePage: sheet.width >= ground.width - 25,
+      tallAsALetter: sheet.height >= 400,
+      enoughBars: document.querySelectorAll('[role=status] .pdl__bar').length >= 8
+    }
+  }), { message: 'a sheet that fills the page but for its 12 px margins, at least 400 px tall, with 8 or more placeholder rows' })
+    .toEqual({ fillsThePage: true, tallAsALetter: true, enoughBars: true })
 
   // The document lands without throwing the page about.
   await expect(page.getByText('$20,458.00').first()).toBeVisible()
