@@ -1051,17 +1051,17 @@ for (const size of [PHONE, { width: 1440, height: 900 }]) {
     await openDoc(page, 'Billed to')
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 
-    await page.keyboard.press('Tab')
-    await expect(page.getByRole('link', { name: 'Pay $10,229.00 now' })).toBeFocused()
+    // The first stops: Print or save as PDF, Pay, then the contractor's phone and email.
     const seen: string[] = []
     for (let i = 0; i < 6; i++) {
+      await page.keyboard.press('Tab')
       const ring = await focusRing(page)
       seen.push(ring.name)
       expect(ring.style, `${ring.name} has a ring`).not.toBe('none')
       expect(ring.width, `${ring.name} ring width`).toBeGreaterThanOrEqual(2)
       expect(ring.contrast, `${ring.name} ring against the card it sits on`).toBeGreaterThanOrEqual(3)
-      await page.keyboard.press('Tab')
     }
+    expect(seen).toContain('Pay $10,229.00 now')
     expect(seen).toContain('(615) 555-0100')
   })
 }
