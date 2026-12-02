@@ -146,7 +146,10 @@ describe('the quote email states the quote (first-impression-22)', () => {
 
   it('links only a number a phone can dial, and prints the rest as typed', async () => {
     const { renderQuoteHtml } = await import('../../netlify/functions/send-quote.js')
-    const telOf = (phone: string) => /href="tel:([^"]*)"/.exec(renderQuoteHtml({ greeting: 'Hi Dana,', senderLine: COMPANY, phone }))?.[1] ?? ''
+    const render = (phone: string) => renderQuoteHtml({
+      greeting: 'Hi Dana,', customMessage: '', jobTitle: 'Deck rebuild', approveUrl: '', senderLine: COMPANY, totalLabel: '', validUntil: '', phone
+    })
+    const telOf = (phone: string) => /href="tel:([^"]*)"/.exec(render(phone))?.[1] ?? ''
     expect(telOf('512-555-0142 x12')).toBe('5125550142')
     expect(telOf('512.555.0142 extension 3')).toBe('5125550142')
     expect(telOf('512-555-0142 or 512-555-0199')).toBe('5125550142')
@@ -158,7 +161,7 @@ describe('the quote email states the quote (first-impression-22)', () => {
     // Too short, or two numbers run together: no link, the text stays.
     for (const phone of ['555-0142', '5125550142 5125550199', 'call the office']) {
       expect(telOf(phone), phone).toBe('')
-      expect(renderQuoteHtml({ greeting: 'Hi Dana,', senderLine: COMPANY, phone })).toContain(phone)
+      expect(render(phone)).toContain(phone)
     }
   })
 
