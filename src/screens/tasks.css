@@ -56,8 +56,8 @@
   .fh-tasks-filter { flex-wrap: nowrap; gap: 8px 12px; margin: 8px 0 0; }
   .fh-tasks-filter select { flex: 1; }
   .fh-tasks-filter > span { flex: none; }
-  .fh-tasks-group { margin-top: 12px; }
-  .fh-tasks-group h2 { padding-bottom: 6px; font-size: 16px; }
+  .fh-tasks-group { margin-top: 8px; }
+  .fh-tasks-group h2 { padding-bottom: 8px; font-size: 16px; }
   .fh-tasks .fh-task-row.fh-work-task { padding-block: 8px; }
   .fh-task-row__editor { grid-template-columns: minmax(0, 1fr); }
   .fh-tasks .fh-task-composer { grid-template-columns: minmax(0,1fr); }
