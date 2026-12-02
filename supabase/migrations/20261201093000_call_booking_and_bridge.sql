@@ -10,9 +10,10 @@
 --
 -- Starting points: the live bodies in supabase/reference/live_2026-12-01
 -- (fh_automation_tick.sql, fh_agent_run_approve.sql; md5 in md5.json). Every
--- line of those bodies is kept, except that the last update in
--- fh_agent_run_approve also records booked_appointment_ids in the proposal;
--- the changes are only what is listed below.
+-- line of those bodies is kept, except that in fh_agent_run_approve the role
+-- check names fh_is_org_manager instead of fh_is_org_member, and the last
+-- update also records booked_appointment_ids in the proposal; the changes
+-- are only what is listed below.
 --
 -- Changed for every company
 --   fh_automation_tick     runs fh_dispatch_due_calls after releasing held
@@ -29,7 +30,10 @@
 --                          is not made twice. It refuses (42501) when no one is
 --                          signed in and the client is tagged owner_handling:
 --                          a run already in the worker when the owner takes
---                          over cannot text or book after him.
+--                          over cannot text or book after him. A signed in
+--                          caller must be an owner, admin or manager (42501
+--                          for crew, foremen and anyone else; it was any
+--                          member before).
 --
 -- New
 --   fh_appointments.bridged_at       when the tick handled the booked call
@@ -448,7 +452,8 @@ declare ar record; v_channel text; v_body text; v_subject text; v_msg uuid; a js
 begin
   select * into ar from public.fh_agent_runs where id = p_agent_run_id for update;
   if ar.id is null then raise exception 'agent run not found'; end if;
-  if auth.uid() is not null and not public.fh_is_org_member(ar.org_id) then raise exception 'not allowed'; end if;
+  -- A signed in person must be an owner, admin or manager of the company (was any member).
+  if auth.uid() is not null and not public.fh_is_org_manager(ar.org_id) then raise exception 'not allowed' using errcode = '42501'; end if;
   perform public.fh_assert_growth_context(ar.org_id, ar.client_id, ar.contact_id);
   if ar.status not in ('proposed') then raise exception 'agent run is %', ar.status; end if;
   -- Once the owner takes a client over, nothing the server runs may text or book for it; a signed in person still can.

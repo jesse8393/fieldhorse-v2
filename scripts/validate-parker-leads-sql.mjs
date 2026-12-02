@@ -2203,6 +2203,22 @@ try {
     assert.ok(await approve(auto))
   })
 
+  await test('only an owner, admin or manager can approve a draft; crew and foremen get 42501', async () => {
+    await bookingType('phone_call', 'phone')
+    const client = await addClient({ name: 'Approve Rules', phone: '+16155550761' })
+    const run = await proposedBooking(client, 'phone_call', await tomorrowAt10())
+    await addMember(PARKER, id(3), 'crew')
+    await addMember(PARKER, id(4), 'foreman')
+    for (const user of [id(3), id(4), id(5)]) {
+      await assert.rejects(asUser(user, () => approve(run)), e => e.code === '42501' && /not allowed/.test(e.message), `${user} is refused`)
+    }
+    assert.equal((await one('select status from public.fh_agent_runs where id = $1', [run])).status, 'proposed')
+    assert.equal(await count('select 1 from public.fh_appointments'), 0, 'nothing booked')
+    assert.equal(await count('select 1 from public.fh_messages where client_id = $1', [client]), 0, 'nothing sent')
+    await addMember(PARKER, id(6), 'admin')
+    assert.ok(await asUser(id(6), () => approve(run)), 'an admin can')
+  })
+
   await test('Task 5 functions: grants, search path and security', async () => {
     const procs = await rows(`select p.proname, p.prosecdef, array_to_string(p.proconfig, ',') as config,
         has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as auth,
@@ -2235,9 +2251,14 @@ try {
       .replace("'campaigns', v_campaigns, 'at', now()", "'campaigns', v_campaigns, 'calls', v_calls, 'at', now()")
     assert.notEqual(want, live)
     assert.equal(bodyOf(calls, 'fh_automation_tick'), want)
-    // fh_agent_run_approve keeps every line of its live body.
-    const approveLive = bodyOf(await read(`${LIVE}/fh_agent_run_approve.sql`), 'fh_agent_run_approve').split('\n').filter(l => !/^declare /.test(l) && !/final_body/.test(l))
+    // fh_agent_run_approve keeps every line of its live body but the role check, which only names a stricter helper.
+    const memberCheck = "  if auth.uid() is not null and not public.fh_is_org_member(ar.org_id) then raise exception 'not allowed'; end if;"
+    const approveAll = bodyOf(await read(`${LIVE}/fh_agent_run_approve.sql`), 'fh_agent_run_approve').split('\n')
+    assert.ok(approveAll.includes(memberCheck), 'the live body has the member check')
+    const approveLive = approveAll.filter(l => !/^declare /.test(l) && !/final_body/.test(l) && l !== memberCheck)
     const approveNew = bodyOf(calls, 'fh_agent_run_approve')
+    assert.ok(!approveNew.includes('fh_is_org_member'))
+    assert.ok(approveNew.includes("  if auth.uid() is not null and not public.fh_is_org_manager(ar.org_id) then raise exception 'not allowed' using errcode = '42501'; end if;"))
     let at = 0
     for (const line of approveLive) {
       const found = approveNew.indexOf(line, at)
