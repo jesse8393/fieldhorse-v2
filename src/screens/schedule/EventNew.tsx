@@ -343,6 +343,9 @@ function EventForm({ event }: { event: EventRow | null }) {
   async function saveAddressToCustomer() {
     const address = where.trim()
     if (!addressForCustomer || !linkedCustomer || !address) return
+    // Only a place typed on this screen: an older visit's where line can
+    // hold the customer's name, which is no address.
+    if (address === (event?.description || '').trim() || address === linkedCustomer.name) return
     try {
       await syncClientContact(linkedCustomer.id, { address })
       void queryClient.invalidateQueries({ queryKey: ['leads'] })
