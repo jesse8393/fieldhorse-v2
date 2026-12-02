@@ -50,6 +50,9 @@ describe('connectionMessage', () => {
       .toEqual({ kind: 'failing', text: "Can't reach Fieldhorse. Still trying.", retry: true })
     expect(connectionMessage({ online: true, queued: 0, savedAt: null, now: NOW, health: 'slow' }))
       .toEqual({ kind: 'slow', text: 'Still loading. The signal looks weak.', retry: true })
+    // A screen that already shows its rows is being refreshed, not loaded.
+    expect(connectionMessage({ online: true, queued: 0, savedAt: null, now: NOW, health: 'slow', hasData: true }))
+      .toEqual({ kind: 'slow', text: 'Updating. The signal looks weak.', retry: true })
     expect(connectionMessage({ online: true, queued: 0, savedAt: null, now: NOW, health: 'ok' })).toBeNull()
   })
 

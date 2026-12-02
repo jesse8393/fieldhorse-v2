@@ -1581,8 +1581,15 @@
   padding-top: calc(4px + env(safe-area-inset-top, 0px));
 }
 
-.fhc-connline svg {
-  flex: none;
+.fhc-connline__text {
+  /* A wrapped line splits evenly, never one word alone below. */
+  text-wrap: balance;
+}
+
+.fhc-connline__text svg {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: -4px;
 }
 
 /* ================================================================

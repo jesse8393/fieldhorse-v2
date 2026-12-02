@@ -82,6 +82,11 @@ export type ConnectionInput = {
   now: number
   /** How the reads are doing (lib/readHealth.ts). Left out, they are fine. */
   health?: ReadHealth
+  /**
+   * Every read still on its way already has something on screen, so a
+   * slow one is a refresh, not a screen waiting for its first rows.
+   */
+  hasData?: boolean
 }
 
 export type ConnectionMessage = {
@@ -92,11 +97,11 @@ export type ConnectionMessage = {
 }
 
 /** The line under the header, or null when there is nothing to say. */
-export function connectionMessage({ online, queued, savedAt, now, health = 'ok' }: ConnectionInput): ConnectionMessage | null {
+export function connectionMessage({ online, queued, savedAt, now, health = 'ok', hasData = false }: ConnectionInput): ConnectionMessage | null {
   if (online) {
     // The browser says online, but the reads say otherwise.
     if (health === 'failing') return { kind: 'failing', text: "Can't reach Fieldhorse. Still trying.", retry: true }
-    if (health === 'slow') return { kind: 'slow', text: 'Still loading. The signal looks weak.', retry: true }
+    if (health === 'slow') return { kind: 'slow', text: hasData ? 'Updating. The signal looks weak.' : 'Still loading. The signal looks weak.', retry: true }
     return null
   }
   const n = Number.isFinite(queued) && queued > 0 ? Math.floor(queued) : 0

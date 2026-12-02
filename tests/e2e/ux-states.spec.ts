@@ -540,6 +540,44 @@ test.describe('a dead or weak signal is said in seconds (states-7)', () => {
     await expect(line).toBeHidden({ timeout: 10_000 })
   })
 
+  test('a slow refresh under a list already on screen says it is updating, not loading', async ({ context, page }) => {
+    test.slow()
+    await signIn(context)
+    const slow = await slowReads(context, 9000)
+    await page.goto('/jobs', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.locator('#fh-main').getByText('$45,900.00 in progress').first()).toBeVisible({ timeout: 30_000 })
+    // The saved copy of the lists is written a moment after they load.
+    await page.waitForTimeout(3500)
+
+    slow.on = true
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(page.locator('#fh-main').getByText('$45,900.00 in progress').first()).toBeVisible({ timeout: 30_000 })
+    const line = page.getByTestId('connection-line')
+    await expect(line).toContainText('Updating. The signal looks weak.', { timeout: 8_000 })
+    await expect(line).not.toContainText('Still loading')
+  })
+
+  test('at 320 px the line keeps its icon with its words', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 320, height: 640 })
+    await openToday(page)
+    await cutSignal(context)
+    const line = page.getByTestId('connection-line')
+    await expect(line).toContainText('Offline.')
+    const place = await line.evaluate((el) => {
+      const svg = el.querySelector('svg')!.getBoundingClientRect()
+      const words = Array.from(el.querySelectorAll('*')).flatMap((node) => Array.from(node.childNodes))
+        .find((node) => node.nodeType === Node.TEXT_NODE && /Offline\./.test(node.textContent || ''))!
+      const range = document.createRange()
+      range.selectNodeContents(words)
+      const first = range.getClientRects()[0]
+      return { iconMid: svg.top + svg.height / 2, top: first.top, bottom: first.bottom, wide: document.documentElement.scrollWidth }
+    })
+    expect(place.iconMid, 'the icon sits on the first line of words').toBeGreaterThan(place.top)
+    expect(place.iconMid).toBeLessThan(place.bottom)
+    expect(place.wide).toBeLessThanOrEqual(320)
+  })
+
   test('one dropped request mends without a word', async ({ context, page }, testInfo) => {
     const phone = isPhone(testInfo.project.name)
     await signIn(context)

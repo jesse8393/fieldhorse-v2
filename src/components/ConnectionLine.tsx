@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { WifiLow, WifiOff } from 'lucide-react'
+import { SignalMedium, WifiOff } from 'lucide-react'
+import type { QueryClient } from '@tanstack/react-query'
 import Button from './fh/Button.tsx'
 import Icon from './fh/Icon.tsx'
 import { useSyncInput } from './fh/SyncPill.tsx'
@@ -66,7 +67,15 @@ export default function ConnectionLine() {
 
   // Slow or dying reads, while the browser still says online.
   const health = useSyncExternalStore(readHealth.subscribe, readHealth.get, () => 'ok' as const)
-  const message = connectionMessage({ online, queued, savedAt, now: Date.now(), health })
+  // Slow, but the screen already shows what it had: a refresh, not a load.
+  const [hasData, setHasData] = useState(false)
+  useEffect(() => {
+    if (health !== 'slow') return
+    const read = () => setHasData(refreshingOnly(client))
+    read()
+    return client.getQueryCache().subscribe(read)
+  }, [health, client])
+  const message = connectionMessage({ online, queued, savedAt, now: Date.now(), health, hasData })
 
   // Ask afresh for whatever is still loading or has failed. A read that is
   // stuck on a dead connection often lands when it is simply sent again.
@@ -87,10 +96,18 @@ export default function ConnectionLine() {
       data-testid="connection-line"
     >{message && (
       <>
-        <Icon icon={message.kind === 'slow' ? WifiLow : WifiOff} size={18} />
-        <span className="fhc-connline__text">{message.text}</span>
+        {/* The icon flows with the words, so a narrow line wraps words, never a lone icon. */}
+        <span className="fhc-connline__text">
+          <Icon icon={message.kind === 'slow' ? SignalMedium : WifiOff} size={18} />{message.text}
+        </span>
         {message.retry && <Button variant="quiet" size="mini" onClick={tryAgain}>Try again</Button>}
       </>
     )}</div>
   )
+}
+
+/** Every read on its way on this screen already has rows to show. */
+function refreshingOnly(client: QueryClient): boolean {
+  const loading = client.getQueryCache().findAll({ type: 'active', fetchStatus: 'fetching' })
+  return loading.length > 0 && loading.every((query) => query.state.data !== undefined)
 }
