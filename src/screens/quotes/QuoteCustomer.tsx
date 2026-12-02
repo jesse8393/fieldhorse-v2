@@ -4,7 +4,7 @@
 // customer has the link. The row opens an editor where it stands, with the
 // same customer field the create screens use; nothing opens over the page.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { Button, Icon, Row } from '../../components/fh'
@@ -37,12 +37,20 @@ export default function QuoteCustomer({ quote, userId, orgId, runner, patch, ref
   const name = quote.fh_clients?.name || 'no customer'
   const { busy, run } = runner
 
+  // The row comes back where the editor was and takes the focus again, once
+  // the editor has left the page (a save closes it after its write).
+  const [refocus, setRefocus] = useState(false)
+  useEffect(() => {
+    if (!refocus || open) return
+    setRefocus(false)
+    document.querySelector<HTMLElement>('.fhqt-customer .fhc-row__main')?.focus({ preventScroll: true })
+  }, [refocus, open])
+
   function close() {
     setOpen(false)
     setValue(EMPTY)
     setError('')
-    // The row comes back where the editor was, and takes the focus again.
-    requestAnimationFrame(() => document.querySelector<HTMLElement>('.fhqt-customer .fhc-row__main')?.focus({ preventScroll: true }))
+    setRefocus(true)
   }
 
   function save() {
