@@ -58,6 +58,12 @@ describe('search places (nav-copy-7)', () => {
     expect(placeAllowed('/sub-portal', { ...owner, isPartner: true })).toBe(true)
   })
 
+  // The owner chose Quote, Customer, Visit and Notes (2026-12-02).
+  it('uses the owner\'s words in the lines under the names', () => {
+    const retired = /\b(proposals?|estimates?|clients?|events?|stops?|field reports?)\b/i
+    for (const place of [...COMMANDS, ...SCREENS]) expect(place.hint, place.label).not.toMatch(retired)
+  })
+
   it('gates a create screen by the screen it belongs to', () => {
     expect(placeAllowed('/leads/new', { ...owner, role: 'manager' })).toBe(true)
     expect(placeAllowed('/leads/new', crew)).toBe(false)

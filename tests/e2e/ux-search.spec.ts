@@ -99,6 +99,33 @@ test.describe('search finds the screens and commands of the app (nav-copy-7)', (
   })
 })
 
+// Whether a field's placeholder fits inside it, measured in the field's font.
+async function placeholderFits(field: ReturnType<Page['locator']>) {
+  return field.evaluate((el: HTMLInputElement) => {
+    const cs = getComputedStyle(el)
+    const ph = getComputedStyle(el, '::placeholder')
+    const ctx = document.createElement('canvas').getContext('2d')!
+    ctx.font = `${ph.fontWeight || cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`
+    const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+    return { text: el.placeholder, fits: ctx.measureText(el.placeholder).width <= room }
+  })
+}
+
+// The phone placeholder was cut at 320 px, said clients where the app
+// says customers, and named record types a manager's search does not find.
+test.describe('the phone search placeholder (nav-copy-7)', () => {
+  for (const [role, expected] of [['owner', 'Jobs, customers, screens'], ['manager', 'Jobs, invoices, screens'], ['crew', 'Jobs, notes, screens']] as const) {
+    test(`fits at 320 px and names what ${role} finds`, async ({ context, page }) => {
+      await page.setViewportSize({ width: 320, height: 640 })
+      await signIn(context, { role })
+      await open(page, '/search')
+      const field = page.getByLabel('Search', { exact: true })
+      await expect(field).toHaveAttribute('placeholder', expected)
+      expect(await placeholderFits(field)).toEqual({ text: expected, fits: true })
+    })
+  }
+})
+
 // ---- The text filters the shared mock skips --------------------------------
 // The mock ignores or= and ilike, so every search would return every row.
 // This layer answers those reads the way PostgREST would, for the tables a
@@ -584,6 +611,8 @@ test.describe('the palette on a touch screen (craft-wide-15)', () => {
     await expect(palette).toBeVisible()
     await expect(palette.locator('kbd').filter({ visible: true })).toHaveCount(0)
     await expect(palette.getByText('to move,')).toBeHidden()
+    // The placeholder fits beside Cancel.
+    expect((await placeholderFits(palette.getByRole('combobox'))).fits).toBe(true)
     const cancel = palette.getByRole('button', { name: 'Cancel' })
     await expect(cancel).toBeVisible()
     const box = await cancel.boundingBox()

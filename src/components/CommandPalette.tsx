@@ -416,7 +416,7 @@ export default function CommandPalette() {
               <Command.Input
                 ref={inputRef}
                 className="fhp-input"
-                placeholder="Search jobs, customers, invoices, and screens"
+                placeholder="Search jobs, customers, and screens"
                 value={query}
                 onValueChange={setQuery}
               />

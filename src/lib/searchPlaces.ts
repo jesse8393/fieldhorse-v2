@@ -67,7 +67,7 @@ const SCREEN_HINTS: Record<string, string> = {
   '/import': 'CSV and webhooks',
   '/settings': 'Profile, templates, payments',
   '/leads': 'People who called',
-  '/quotes': 'Proposals out and waiting',
+  '/quotes': 'Quotes out and waiting',
   '/notifications': 'Alerts and updates',
 }
 

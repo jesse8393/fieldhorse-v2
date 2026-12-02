@@ -40,7 +40,7 @@ import { useAuth } from '../contexts/AuthContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import { useOrgScope, type OrgScope } from '../lib/orgScope.ts'
 import { useDocumentCompanyName } from '../lib/companyBranding.ts'
-import type { OrgRole } from '../lib/permissions.ts'
+import { canViewRoute, type OrgRole } from '../lib/permissions.ts'
 import Button from '../components/fh/Button.tsx'
 import Chip from '../components/fh/Chip.tsx'
 import Field from '../components/fh/Field.tsx'
@@ -86,7 +86,7 @@ export default function Search() {
   const orgScope = useOrgScope(user?.id)
   // Invoices are found and shown by their printed number (formats-1).
   const companyName = useDocumentCompanyName(orgScope)
-  const { role, canSeeAllJobs, isPartner, loading: membershipLoading, error: membershipError, refresh: refreshMembership } = useMembership()
+  const { role, isPartner, loading: membershipLoading, error: membershipError, refresh: refreshMembership } = useMembership()
   const engineEnabled = useEngineEnabled()
   const [query, setQueryState] = useState(() => searchParams.get('q') ?? '')
   // null while idle, a result set once a query has been answered.
@@ -192,6 +192,10 @@ export default function Search() {
   const places = placesFor(access)
   const placeHits = q ? matchPlaces(q, [...places.commands, ...places.screens]) : []
   const canAddCustomer = placeAllowed('/clients/new', access)
+  // Short enough for a 320 px phone, and naming only what this role finds.
+  const placeholder = canViewRoute(role, '/clients') ? 'Jobs, customers, screens'
+    : canViewRoute(role, '/invoices') ? 'Jobs, invoices, screens'
+    : 'Jobs, notes, screens'
   // What the status line says. A failed search speaks through its own alert.
   const found = (results?.total ?? 0) + placeHits.length
   const status = !q || searchFailed ? ''
@@ -219,7 +223,7 @@ export default function Search() {
           spellCheck={false}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={canSeeAllJobs ? 'Jobs, clients, invoices, tasks, screens' : 'Jobs, notes, events, files, screens'}
+          placeholder={placeholder}
         />
       </div>
 
