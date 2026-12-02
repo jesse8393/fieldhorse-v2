@@ -244,6 +244,28 @@
   margin-right: 4px;
 }
 
+/* ---------------- Touch ---------------- */
+
+/* Cancel closes the palette by touch; a mouse and keyboard have esc. */
+.fhp-cancel {
+  display: none;
+  flex: none;
+  margin-right: -12px;
+}
+
+/* A finger has no keys: no key caps, no key hints, and Cancel to close. */
+@media (hover: none) and (pointer: coarse) {
+  .fhp-cancel {
+    display: inline-flex;
+  }
+
+  .fhp-search .fhc-keycap,
+  .fhp-keys,
+  .fhp-foot {
+    display: none;
+  }
+}
+
 /* ---------------- Motion ---------------- */
 
 @keyframes fhp-fade-in {

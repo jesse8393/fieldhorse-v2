@@ -12,6 +12,11 @@
 // has already filtered on the server and matchPlaces filters the places,
 // so cmdk's own matcher is off.
 //
+// On a touch screen (an iPad without a keyboard) the key caps and the
+// footer of key hints are hidden and a Cancel button closes the palette,
+// since a finger has no esc key (craft-wide-15). The styles decide by the
+// pointer: command-palette.css, (hover: none) and (pointer: coarse).
+//
 // Keyboard rule for the job actions: plain letters always type into the
 // search field. A shortcut is Alt plus I, M or N, or Control plus Option
 // plus the letter on a Mac (Option alone types accents there, D19). It
@@ -42,7 +47,7 @@ import {
   UsersRound,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { Icon, KeyCap } from './fh/index.ts'
+import { Button, Icon, KeyCap } from './fh/index.ts'
 import { recentRecords, universalSearch } from '../lib/universalSearch.ts'
 import { readRecent } from '../lib/recentRecords.ts'
 import type { SearchResult, SearchResults } from '../lib/universalSearch.ts'
@@ -395,6 +400,9 @@ export default function CommandPalette() {
                 onValueChange={setQuery}
               />
               <KeyCap>esc</KeyCap>
+              <DialogPrimitive.Close asChild>
+                <Button variant="quiet" size="md" className="fhp-cancel">Cancel</Button>
+              </DialogPrimitive.Close>
             </div>
             <Command.List className="fhp-list">
               {hasQuery ? (

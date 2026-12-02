@@ -441,3 +441,39 @@ test.describe('the common desktop shortcuts (craft-wide-9)', () => {
     await expect(page).toHaveURL(/\/shortcuts$/)
   })
 })
+
+// craft-wide-15: on a touch iPad the palette printed keyboard hints (esc,
+// arrows, return) and had no way to close it by touch but a tap outside.
+test.describe('the palette on a touch screen (craft-wide-15)', () => {
+  test.use({ hasTouch: true })
+  test.beforeEach(async ({ page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'The palette opens from 900 px')
+    await page.setViewportSize({ width: 1180, height: 820 })
+  })
+
+  test('hides the key hints and closes with Cancel', async ({ context, page }) => {
+    await signIn(context)
+    await open(page, '/schedule')
+    await page.getByRole('button', { name: 'Search everything', exact: true }).tap()
+    const palette = page.getByRole('dialog', { name: 'Command palette' })
+    await expect(palette).toBeVisible()
+    await expect(palette.locator('kbd').filter({ visible: true })).toHaveCount(0)
+    await expect(palette.getByText('to move,')).toBeHidden()
+    const cancel = palette.getByRole('button', { name: 'Cancel' })
+    await expect(cancel).toBeVisible()
+    const box = await cancel.boundingBox()
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44)
+    await cancel.tap()
+    await expect(palette).toBeHidden()
+  })
+})
+
+test('a mouse and keyboard keep the key hints and need no Cancel', async ({ context, page }, testInfo) => {
+  test.skip(isPhone(testInfo.project.name), 'Desktop palette')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await signIn(context)
+  await open(page, '/schedule')
+  const palette = await openPalette(page)
+  await expect(palette.getByText('to move,')).toBeVisible()
+  await expect(palette.getByRole('button', { name: 'Cancel' })).toBeHidden()
+})
