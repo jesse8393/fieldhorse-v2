@@ -113,7 +113,9 @@ export default function TopbarWeather({ snapshot: given, className, lead = false
   } else {
     const temp = snapshot?.current?.temperature_2m
     if (temp == null) {
-      if (!(screenOwns && snapshot === null)) body = <span style={{ opacity: 0.6 }}>Weather unavailable</span>
+      // In the slot's own color, as the live reading is: dimmed with
+      // opacity it fell to 2.6 to 1 (a11y-16).
+      if (!(screenOwns && snapshot === null)) body = <span>Weather unavailable</span>
     } else {
       const cond = weatherLabel(snapshot?.current?.weather_code)
       body = (

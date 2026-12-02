@@ -3,6 +3,7 @@
 // holds to.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
+import { contrastOf } from './helpers/contrast.ts'
 
 const PHONE = { width: 390, height: 844 }
 const DESKTOP = { width: 1440, height: 900 }
@@ -414,4 +415,22 @@ test('the dock switches tabs in place and its current tab scrolls to the top', a
   expect(await length()).toBeGreaterThan(onRecord)
   await page.goBack()
   await expect(page).toHaveURL(/\/invoices\/inv-1$/)
+})
+
+// a11y-16: "Weather unavailable" meets 4.5 to 1 without opacity.
+test.describe('the weather slot when the forecast cannot load', () => {
+  test.skip(({ isMobile }) => isMobile, 'The desktop topbars')
+  for (const mode of ['day', 'night'] as const) {
+    test(`reads at 4.5 to 1 or more in ${mode}`, async ({ context, page }) => {
+      await page.setViewportSize(DESKTOP)
+      await signIn(context, { mode })
+      await context.route('https://api.open-meteo.com/**', (route) => route.abort())
+      for (const path of ['/schedule', '/clients', '/jobs/c-job1']) {
+        await open(page, path)
+        const text = page.getByText('Weather unavailable', { exact: true }).first()
+        await expect(text, path).toBeVisible({ timeout: 30_000 })
+        expect(await contrastOf(text), `${path} in ${mode}`).toBeGreaterThanOrEqual(4.5)
+      }
+    })
+  }
 })
