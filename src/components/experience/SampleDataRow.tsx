@@ -23,8 +23,10 @@ export default function SampleDataRow() {
   const samples = useQuery({
     queryKey: sampleDataKey(userId),
     queryFn: () => hasDemoData(supabase, userId as string),
+    // Read again on each visit to Today, so samples removed in Settings
+    // do not leave the row behind.
     enabled: Boolean(userId),
-    staleTime: 5 * 60_000
+    staleTime: 0
   })
   const { armed, tap } = useSecondTap()
   const [removing, setRemoving] = useState(false)
