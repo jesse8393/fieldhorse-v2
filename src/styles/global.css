@@ -5133,6 +5133,15 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   gap: 8px;
   margin-top: 12px;
 }
+/* A clock in or out kept on the phone with no signal says so under the
+   shift's times until it has been sent (states-4). */
+.fh-crew-workspace .fh-crew-saved {
+  margin: 8px 0 0;
+  color: var(--fh-ink-2);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
 .fh-crew-workspace .fh-crew-day {
   display: grid;
   min-width: 0;

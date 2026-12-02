@@ -1,0 +1,144 @@
+// The crew clock with no signal (states-4).
+//
+// Clock in and Clock out are kept on the phone when there is no signal,
+// with the time they were tapped, and the offline queue (outbox.ts) sends
+// them when the signal returns: a clock in as an insert with an id made
+// here (replayed as an upsert, so it never lands twice), a clock out as an
+// update of that id. The same times went from the phone before, so the
+// database trusts nothing new. With signal they go straight out as before.
+
+import { isNetworkError, pendingWritesFor, resilientInsert, resilientUpdate, type OutboxEntry } from './outbox.ts'
+import { createUuid } from './uuid.ts'
+import { punchIn, punchOut, rememberActive, type TimePunch } from './timePunches.ts'
+
+const TABLE = 'fh_time_punches'
+
+/** The browser knows there is no signal at all. */
+export function noSignal(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false
+}
+
+/** A punch as the database would hold it, from the columns this phone wrote. */
+export function localPunch(row: Record<string, unknown>): TimePunch {
+  const at = String(row.punch_in_at ?? new Date().toISOString())
+  return {
+    org_id: null,
+    contact_id: null,
+    punch_out_at: null,
+    punch_in_lat: null,
+    punch_in_lon: null,
+    punch_in_accuracy_m: null,
+    punch_out_lat: null,
+    punch_out_lon: null,
+    punch_out_accuracy_m: null,
+    hourly_rate: null,
+    break_minutes: 0,
+    notes: null,
+    flagged: false,
+    flag_reason: null,
+    approved_at: null,
+    approved_by: null,
+    created_at: at,
+    updated_at: at,
+    ...row,
+  } as TimePunch
+}
+
+/** The ids of this person's punches with a write still waiting on the phone. */
+export function queuedIds(entries: OutboxEntry[]): Set<string> {
+  const ids = new Set<string>()
+  for (const e of entries) {
+    if (e.table !== TABLE) continue
+    const id = e.kind === 'insert' ? e.row?.id : e.match?.id
+    if (id) ids.add(String(id))
+  }
+  return ids
+}
+
+/** This person's queued clock writes, oldest first. */
+export function queuedPunchWrites(userId: string): Promise<OutboxEntry[]> {
+  return pendingWritesFor(TABLE, userId).catch(() => [])
+}
+
+/**
+ * The running shift once the clock ins and outs still waiting on this
+ * phone are counted: they are newer than anything the server could say.
+ * `known` is every punch the screen has read, so a queued clock out or
+ * Undo can find the shift it changes.
+ */
+export function withQueuedPunches(active: TimePunch | null, known: TimePunch[], entries: OutboxEntry[]): TimePunch | null {
+  let current = active
+  const byId = new Map(known.map((p) => [p.id, p]))
+  if (active) byId.set(active.id, active)
+  for (const e of entries) {
+    if (e.table !== TABLE) continue
+    if (e.kind === 'insert' && e.row?.id) {
+      const punch = localPunch(e.row)
+      byId.set(punch.id, punch)
+      if (punch.punch_out_at == null) current = punch
+      continue
+    }
+    if (e.kind === 'update' && e.match?.id && e.patch && 'punch_out_at' in e.patch) {
+      const id = String(e.match.id)
+      const base = byId.get(id)
+      if (!base) continue
+      const next = { ...base, ...e.patch } as TimePunch
+      byId.set(id, next)
+      if (next.punch_out_at == null) current = next
+      else if (current?.id === id) current = null
+    }
+  }
+  return current
+}
+
+export type ClockResult = { punch: TimePunch; queued: boolean }
+
+/**
+ * Clock in, or keep the clock in on the phone when there is no signal.
+ * The punch carries the time of the tap either way.
+ */
+export async function clockIn(opts: { userId: string; contactId?: string | null; orgId?: string | null; at?: Date }): Promise<ClockResult> {
+  const at = opts.at ?? new Date()
+  if (!noSignal()) {
+    try {
+      return { punch: await punchIn({ userId: opts.userId, contactId: opts.contactId ?? null, at }), queued: false }
+    } catch (error) {
+      if (!isNetworkError(error)) throw error
+    }
+  }
+  const row = { id: createUuid(), user_id: opts.userId, contact_id: opts.contactId ?? null, punch_in_at: at.toISOString() }
+  const result = await resilientInsert(TABLE, row, { userId: opts.userId })
+  if (result.error) throw result.error
+  rememberActive(result.id)
+  return { punch: localPunch({ ...row, id: result.id, org_id: opts.orgId ?? null }), queued: result.queued }
+}
+
+/**
+ * Clock out, or keep the clock out on the phone when there is no signal or
+ * when the shift's own clock in is still waiting to be sent.
+ */
+export async function clockOut(opts: { punch: TimePunch; hourlyRate?: number | null; at?: Date }): Promise<ClockResult> {
+  const { punch } = opts
+  const at = opts.at ?? new Date()
+  // The rate is stamped once; a shift reopened with Undo keeps the one it has.
+  const rate = punch.hourly_rate == null ? opts.hourlyRate ?? null : null
+  const waiting = queuedIds(await queuedPunchWrites(punch.user_id)).has(punch.id)
+  if (!noSignal() && !waiting) {
+    try {
+      return { punch: await punchOut({ punchId: punch.id, hourlyRate: rate, at }), queued: false }
+    } catch (error) {
+      if (!isNetworkError(error)) throw error
+    }
+  }
+  const patch: Record<string, unknown> = {
+    punch_out_at: at.toISOString(),
+    punch_out_lat: null,
+    punch_out_lon: null,
+    punch_out_accuracy_m: null,
+  }
+  if (rate != null) patch.hourly_rate = rate
+  const result = await resilientUpdate(TABLE, { id: punch.id }, patch, { userId: punch.user_id })
+  if (result.error) throw result.error
+  rememberActive(null)
+  return { punch: { ...punch, ...patch } as TimePunch, queued: result.queued }
+}

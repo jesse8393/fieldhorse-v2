@@ -37,7 +37,7 @@ export type TimePunch = {
 
 const ACTIVE_CACHE_KEY = 'fh:timepunch:activeId'
 
-function rememberActive(id: string | null) {
+export function rememberActive(id: string | null) {
   if (typeof window === 'undefined') return
   try {
     if (id) window.localStorage.setItem(ACTIVE_CACHE_KEY, id)
@@ -136,7 +136,10 @@ export async function getActivePunchForContact(
 export async function punchIn(opts: {
   userId: string
   contactId?: string | null
+  /** When Clock in was tapped. Defaults to now. */
+  at?: Date
 }): Promise<TimePunch> {
+  const at = opts.at ?? new Date()
   const existing = await getActivePunch(opts.userId)
   if (existing && (existing.contact_id ?? null) === (opts.contactId ?? null)) {
     return existing
@@ -147,7 +150,7 @@ export async function punchIn(opts: {
     .insert({
       user_id: opts.userId,
       contact_id: opts.contactId ?? null,
-      punch_in_at: new Date().toISOString(),
+      punch_in_at: at.toISOString(),
       punch_in_lat: lat,
       punch_in_lon: lon,
       punch_in_accuracy_m: acc,
@@ -169,7 +172,10 @@ export async function punchOut(opts: {
   hourlyRate?: number | null
   notes?: string | null
   breakMinutes?: number | null
+  /** When Clock out was tapped. Defaults to now. */
+  at?: Date
 }): Promise<TimePunch> {
+  const at = opts.at ?? new Date()
   const { lat, lon, acc } = await tryGeolocate()
   const patch: {
     punch_out_at: string
@@ -180,7 +186,7 @@ export async function punchOut(opts: {
     notes?: string
     break_minutes?: number
   } = {
-    punch_out_at: new Date().toISOString(),
+    punch_out_at: at.toISOString(),
     punch_out_lat: lat,
     punch_out_lon: lon,
     punch_out_accuracy_m: acc,

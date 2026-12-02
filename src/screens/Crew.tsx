@@ -30,9 +30,11 @@ import { useAuth } from '../contexts/AuthContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import { supabase } from '../lib/supabase.ts'
 import {
-  getActivePunch, punchIn, punchOut, listMyRecentPunches, workedMinutes, fetchMyDefaultRate, ALREADY_CLOCKED_OUT,
+  getActivePunch, listMyRecentPunches, workedMinutes, fetchMyDefaultRate, ALREADY_CLOCKED_OUT,
   type TimePunch,
 } from '../lib/timePunches.ts'
+import { clockIn, clockOut, noSignal, queuedIds, queuedPunchWrites, withQueuedPunches } from '../lib/punchQueue.ts'
+import { subscribeOutbox } from '../lib/outbox.ts'
 import { toastSuccess, toastError } from '../lib/toast.ts'
 import { recalcCost } from '../lib/stages.ts'
 import OrgSwitcher from '../components/OrgSwitcher.tsx'
@@ -101,6 +103,12 @@ export default function Crew() {
   // instead of showing an older "Not clocked in" with Clock in on.
   const [punchStale, setPunchStale] = useState(false)
   const [punching, setPunching] = useState(false)
+  // Punches with a clock in or out still waiting on this phone (states-4).
+  const [queued, setQueued] = useState<ReadonlySet<string>>(() => new Set())
+  // The shift this screen just clocked out, for the line that says when.
+  const [lastOut, setLastOut] = useState<TimePunch | null>(null)
+  // Queued clock outs whose job cost is worked out again once they send.
+  const recalcAfterSync = useRef(new Map<string, string>())
   // Which job the next clock in attaches to. Defaults to today's first
   // scheduled job so a punch is never orphaned when there's an obvious
   // one; '' means "no job" (general shift), which is still valid.
@@ -135,7 +143,7 @@ export default function Crew() {
     // callers keep getting null and an empty list. A failed read must
     // never read as "Not clocked in" with Clock in on. Each read settles
     // on its own, so one that fails does not take the others with it.
-    const [active, recent, sched, todos] = await Promise.allSettled([
+    const [active, recent, sched, todos, waiting] = await Promise.allSettled([
       getActivePunch(user.id, { throwOnError: true }),
       listMyRecentPunches(user.id, 10, { throwOnError: true }),
       supabase
@@ -157,11 +165,16 @@ export default function Crew() {
         .eq('done', false)
         .order('due_at', { ascending: true, nullsFirst: false })
         .limit(8),
+      // Clock ins and outs still on this phone are newer than any read.
+      queuedPunchWrites(user.id),
     ])
     // A newer load (or a clock in or out) has taken over.
     if (seq !== loadSeq.current) return
     if (active.status === 'fulfilled') {
-      setActivePunch(active.value)
+      const entries = waiting.status === 'fulfilled' ? waiting.value : []
+      const known = recent.status === 'fulfilled' ? recent.value : []
+      setActivePunch(withQueuedPunches(active.value, known, entries))
+      setQueued(queuedIds(entries))
       setPunchStale(false)
     } else {
       setPunchStale(true)
@@ -188,6 +201,28 @@ export default function Crew() {
   // elsewhere shows here. The user object itself stays the same across a
   // refresh, so the session is what marks it.
   useEffect(() => { if (!memLoading) load() }, [memLoading, load, session])
+
+  // When the offline queue sends something, the clock is read again, so a
+  // shift kept on this phone shows as the server now has it.
+  useEffect(() => {
+    if (!user) return
+    let last = -1
+    return subscribeOutbox((count) => {
+      const sent = last >= 0 && count < last
+      last = count
+      void queuedPunchWrites(user.id).then((entries) => {
+        const ids = queuedIds(entries)
+        setQueued(ids)
+        if (!sent) return
+        for (const [punchId, contactId] of recalcAfterSync.current) {
+          if (ids.has(punchId)) continue
+          recalcAfterSync.current.delete(punchId)
+          recalcCost(contactId, user.id).catch(() => {})
+        }
+        void load()
+      })
+    })
+  }, [user, load])
 
   // A load where every read worked has brought the lists in.
   const listsLoaded = schedule !== null
@@ -233,10 +268,14 @@ export default function Crew() {
     if (!user || punching || !listsLoaded || !punchKnown || failed || punchStale) return
     setPunching(true)
     try {
-      const p = await punchIn({ userId: user.id, contactId: clockJobId || null })
+      // With no signal the punch is kept on this phone with the time of the
+      // tap and sent when the signal returns (states-4).
+      const { punch: p, queued: kept } = await clockIn({ userId: user.id, contactId: clockJobId || null, orgId })
       // A load still out read the clock before this punch: it no longer counts.
       loadSeq.current += 1
       setActivePunch(p)
+      setLastOut(null)
+      if (kept) setQueued((ids) => new Set(ids).add(p.id))
       toastSuccess('Clocked in')
     } catch (e: any) {
       const msg = String(e?.message || '')
@@ -260,17 +299,23 @@ export default function Crew() {
       // once, NULL→value, by the 054 guard). Without it the shift
       // priced at whatever the rate happens to be when job cost is
       // next computed, a raise retroactively repriced old shifts.
-      const rate = await fetchMyDefaultRate(user.id, activePunch.org_id).catch(() => null)
-      await punchOut({ punchId: activePunch.id, hourlyRate: rate ?? undefined })
+      const rate = noSignal() ? null : await fetchMyDefaultRate(user.id, activePunch.org_id).catch(() => null)
+      const { punch: ended, queued: kept } = await clockOut({ punch: activePunch, hourlyRate: rate })
       // Push the new labor hours into the job's cached cost right away :
       // without this, Home KPIs and margins didn't move until the owner
-      // happened to touch an unrelated expense on the job.
+      // happened to touch an unrelated expense on the job. A clock out kept
+      // on the phone does it once it has been sent.
       if (activePunch.contact_id) {
-        recalcCost(activePunch.contact_id, user.id).catch(() => {})
+        if (kept) recalcAfterSync.current.set(ended.id, activePunch.contact_id)
+        else recalcCost(activePunch.contact_id, user.id).catch(() => {})
       }
+      loadSeq.current += 1
       setActivePunch(null)
+      setLastOut(ended)
+      if (kept) setQueued((ids) => new Set(ids).add(ended.id))
       toastSuccess('Clocked out')
-      await load()
+      // With no signal a read would only fail: the queue reads again once it sends.
+      if (!kept) await load()
     } catch (e: any) {
       if (e?.message === ALREADY_CLOCKED_OUT) {
         // It ended elsewhere, or on an older screen: its time stays as it
@@ -321,6 +366,10 @@ export default function Crew() {
       <Square size={13} /> {punching ? 'Clocking out…' : 'Clock out'}
     </button>
   )
+  // Said under a clock in or out that is still on this phone (states-4).
+  const savedHere = (punch: TimePunch) => queued.has(punch.id) ? (
+    <p role="status" className="fh-crew-saved">Saved on this phone. It will send when the signal is back.</p>
+  ) : null
   const shiftLines = (punch: TimePunch) => (
     <>
       <p style={{ fontSize: 16, fontWeight: 700, color: 'var(--v3-text)', margin: '8px 0 4px' }}>
@@ -329,6 +378,7 @@ export default function Crew() {
       <p style={{ margin: 0, color: 'var(--v3-text-muted)', fontSize: 12 }}>
         {fmtMinutes(workedMinutes(punch))} this shift
       </p>
+      {savedHere(punch)}
     </>
   )
 
@@ -436,7 +486,17 @@ export default function Crew() {
                 <div className="fh-build-eyebrow">
                   {activePunch ? 'On the clock' : 'Not clocked in'}
                 </div>
-                {activePunch ? shiftLines(activePunch) : (
+                {activePunch ? shiftLines(activePunch) : lastOut?.punch_out_at ? (
+                  <>
+                    <p style={{ fontSize: 16, fontWeight: 700, color: 'var(--v3-text)', margin: '8px 0 4px' }}>
+                      {`Clocked out at ${fmtTime(lastOut.punch_out_at)}`}
+                    </p>
+                    <p style={{ margin: 0, color: 'var(--v3-text-muted)', fontSize: 12 }}>
+                      {fmtMinutes(workedMinutes(lastOut))} this shift
+                    </p>
+                    {savedHere(lastOut)}
+                  </>
+                ) : (
                   <p style={{ fontSize: 16, fontWeight: 700, color: 'var(--v3-text)', margin: '8px 0 4px' }}>
                     Ready when you are.
                   </p>

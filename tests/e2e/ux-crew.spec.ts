@@ -6,6 +6,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
 import { nothingRunsOffTheSide } from './helpers/overflow.ts'
 import { contrastOf } from './helpers/contrast.ts'
+import { queryRows } from '../../scripts/qa-mock.mjs'
 
 const isPhone = (project: string) => project.startsWith('mobile')
 
@@ -654,11 +655,20 @@ const CREW_TABLES = {
 }
 const AVERY_ADDRESS = '1408 Willow Bend Dr, Broken Arrow, OK'
 
-async function openCrewHome(context: BrowserContext, page: Page, at: string, tables: Record<string, object[]> = CREW_TABLES) {
+/** Signs in as crew with the clock fixed at `at`. Routes added after this win over the mock. */
+async function crewSignIn(context: BrowserContext, page: Page, at: string, tables: Record<string, object[]> = CREW_TABLES) {
   await page.clock.setFixedTime(new Date(at))
   await signIn(context, { role: 'crew', tables })
+}
+
+async function gotoCrew(page: Page) {
   await page.goto('/crew')
   await expect(page.getByRole('button', { name: /^Clock (in|out)$/ }).first()).toBeEnabled({ timeout: 30_000 })
+}
+
+async function openCrewHome(context: BrowserContext, page: Page, at: string, tables: Record<string, object[]> = CREW_TABLES) {
+  await crewSignIn(context, page, at, tables)
+  await gotoCrew(page)
 }
 
 // flows-ops-6: the crew home opened on a job select, a small Clock in and
@@ -696,5 +706,139 @@ test.describe("flows-ops-6: the crew home leads with today's visits", () => {
     expect((await counter.boundingBox())!.y).toBeGreaterThan((await address.boundingBox())!.y)
     await expect(page.locator('.fh-build-mini').filter({ hasText: 'Your role' })).toHaveCount(0)
     await nothingRunsOffTheSide(page, 'crew home')
+  })
+})
+
+type PunchRow = Record<string, unknown> & { id: string }
+type PunchWrite = { method: string; query: string; body: Record<string, unknown> }
+
+/** A full fh_time_punches row: the columns the database fills in, then `row`. */
+function punchRow(row: Record<string, unknown>): PunchRow {
+  const at = String(row.punch_in_at ?? crewDay(7))
+  return {
+    id: 'tp-x', org_id: 'org-1', user_id: 'qa-user-1', contact_id: null, punch_in_at: at, punch_out_at: null,
+    punch_in_lat: null, punch_in_lon: null, punch_in_accuracy_m: null, punch_out_lat: null, punch_out_lon: null, punch_out_accuracy_m: null,
+    hourly_rate: null, break_minutes: 0, notes: null, flagged: false, flag_reason: null, approved_at: null, approved_by: null,
+    created_at: at, updated_at: at, ...row,
+  } as PunchRow
+}
+
+/**
+ * fh_time_punches as the database keeps it: an insert, an upsert from the
+ * offline queue and an update show in the next read. Every write is kept
+ * in `writes`; `rows` is the table now.
+ */
+async function livePunches(context: BrowserContext, start: PunchRow[] = []) {
+  const state = { rows: start.map((r) => ({ ...r })), writes: [] as PunchWrite[] }
+  await context.route((url) => url.pathname === '/rest/v1/fh_time_punches', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const method = request.method()
+    const one = (request.headers().accept || '').includes('vnd.pgrst.object')
+    const answer = (rows: PunchRow[]) => {
+      if (one && rows.length === 0) return route.fulfill({ status: 406, contentType: 'application/json', body: JSON.stringify({ code: 'PGRST116', details: 'The result contains 0 rows', message: 'no rows' }) })
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(one ? rows[0] : rows) })
+    }
+    if (method === 'GET') return answer(queryRows(state.rows, url.searchParams).rows as PunchRow[])
+    let body: unknown = null
+    try { body = request.postDataJSON() } catch { /* none */ }
+    if (method === 'POST') {
+      const added: PunchRow[] = []
+      for (const raw of (Array.isArray(body) ? body : [body]) as Record<string, unknown>[]) {
+        state.writes.push({ method, query: url.search, body: raw })
+        const row = punchRow({ id: `tp-new-${state.rows.length + 1}`, ...raw })
+        if (state.rows.some((r) => r.id === row.id)) continue
+        state.rows.push(row)
+        added.push(row)
+      }
+      return answer(added)
+    }
+    if (method === 'PATCH') {
+      state.writes.push({ method, query: url.search, body: body as Record<string, unknown> })
+      const rows = queryRows(state.rows, url.searchParams).rows as PunchRow[]
+      for (const row of rows) Object.assign(row, body)
+      return answer(rows)
+    }
+    return route.fallback()
+  })
+  return state
+}
+
+/**
+ * No signal: the browser says it is offline, and every request to the
+ * database or the functions fails as it would in a dead zone (a routed
+ * request would otherwise still be answered). Add it after every other route.
+ */
+async function signal(context: BrowserContext) {
+  const state = { off: false }
+  await context.route((url) => url.hostname === 'qa-mock.supabase.co' || url.pathname.startsWith('/api/'), (route) => (
+    state.off ? route.abort('internetdisconnected') : route.fallback()
+  ))
+  return {
+    async set(on: boolean) {
+      state.off = !on
+      await context.setOffline(!on)
+    },
+  }
+}
+
+// states-4 (the clock part): with no signal Clock in read "Clocking in…"
+// for 7 to 9 seconds, then failed, and nothing was sent once the signal
+// came back.
+test.describe('states-4: the clock works with no signal', () => {
+  test('Clock in with no signal is kept on the phone at once and sent when the signal returns', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'the phone layout')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await crewSignIn(context, page, crewDay(6, 58))
+    const punches = await livePunches(context)
+    const net = await signal(context)
+    await gotoCrew(page)
+    const card = page.getByRole('group', { name: 'Your clock' })
+
+    await net.set(false)
+    const tapped = Date.now()
+    await page.getByRole('button', { name: 'Clock in', exact: true }).click()
+    await expect(card).toContainText('On the clock', { timeout: 1000 })
+    await expect(card.getByRole('status')).toHaveText('Saved on this phone. It will send when the signal is back.', { timeout: 1000 })
+    expect(Date.now() - tapped, 'answered within a second').toBeLessThan(1500)
+    await expect(page.getByRole('button', { name: 'Clock out', exact: true })).toBeEnabled()
+    await expect(page.getByText('Clock in failed')).toHaveCount(0)
+    expect(punches.writes).toHaveLength(0)
+
+    await net.set(true)
+    await expect.poll(() => punches.writes.length, { timeout: 15_000 }).toBe(1)
+    const [write] = punches.writes
+    expect(write.method).toBe('POST')
+    // The time it was tapped, not the time the signal came back.
+    expect(write.body.punch_in_at).toBe(crewDay(6, 58))
+    expect(write.body.contact_id).toBe('c-avery')
+    await expect(card.getByText('Saved on this phone. It will send when the signal is back.')).toHaveCount(0)
+    await expect(card).toContainText('On the clock')
+    expect(punches.rows.filter((r) => r.punch_out_at === null)).toHaveLength(1)
+  })
+
+  test('Clock out with no signal is kept on the phone and sent when the signal returns', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'the phone layout')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await crewSignIn(context, page, crewDay(15, 30))
+    const punches = await livePunches(context, [punchRow({ id: 'tp-open', contact_id: 'c-avery', punch_in_at: crewDay(6, 55) })])
+    const net = await signal(context)
+    await gotoCrew(page)
+    const card = page.getByRole('group', { name: 'Your clock' })
+    await expect(card).toContainText('On the clock')
+
+    await net.set(false)
+    await page.getByRole('button', { name: 'Clock out', exact: true }).click()
+    await expect(card.getByRole('status')).toHaveText('Saved on this phone. It will send when the signal is back.', { timeout: 1500 })
+    await expect(card).toContainText('Clocked out at 3:30 pm')
+    await expect(page.getByText('Clock out failed')).toHaveCount(0)
+    expect(punches.writes).toHaveLength(0)
+
+    await net.set(true)
+    await expect.poll(() => punches.writes.length, { timeout: 15_000 }).toBe(1)
+    expect(punches.writes[0].method).toBe('PATCH')
+    expect(punches.writes[0].body.punch_out_at).toBe(crewDay(15, 30))
+    expect(punches.rows[0].punch_out_at).toBe(crewDay(15, 30))
+    await expect(card.getByText('Saved on this phone. It will send when the signal is back.')).toHaveCount(0)
   })
 })
