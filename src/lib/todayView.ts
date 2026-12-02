@@ -4,7 +4,7 @@
 //
 // Evening is decided by the sun at the company's location, not by the
 // display mode: Night mode at noon still shows the day view, and the
-// evening view shows in Day mode after sunset.
+// evening view shows in Day mode after sunset, once no visit is left.
 
 import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite, PendingTimesheets } from './homeDashboard.ts'
 import { clockTime, dayHeadline, nightHeadline } from './todayHeadline.ts'
@@ -281,7 +281,11 @@ export function buildTodayView({ bundle, now, lat, lon, weather, timesheets }: T
   const answersTotal = Math.max(bundle.nextActionsTotal ?? 0, listed.length) + (hours ? 1 : 0)
   // The bundle's order is by urgency; the shifts waiting take their place in it.
   const actions = hours ? [...listed, hours].sort((a, b) => a.urgency - b.urgency) : listed
-  const evening = isEvening(now, lat, lon)
+  // The evening wrap up waits for the last visit too (flows-ops-7): a
+  // winter sunset at 4:35 pm leaves the day view while a visit is still
+  // ahead or under way, so the headline and the next stop card say so.
+  const visitsLeft = day.some((item) => item.startAt && !isOver(item, nowMs))
+  const evening = isEvening(now, lat, lon) && !visitsLeft
   const title = evening
     ? nightHeadline({ stopsToday: done.length, openAnswers: answersTotal }).title
     : dayHeadline(day.map((item) => ({ startAt: item.startAt ?? '', endAt: item.endAt, title: item.title })), now, { openAnswers: answersTotal }).title

@@ -220,6 +220,36 @@ describe('buildTodayView', () => {
     expect(view.tomorrow.map((row) => row.id)).toEqual(['t1'])
   })
 
+  // flows-ops-7: in December the sun sets in Murfreesboro at about 4:35 pm.
+  // A visit still ahead or under way after that keeps the day view: the
+  // headline says what is next, and the next stop card stays.
+  it('after a winter sunset, stays on the day while a visit is still ahead or under way', () => {
+    const dec = (hours: number, minutes = 0) => new Date(2026, 11, 1, hours, minutes)
+    const today = [
+      visit('w1', 'job-1', dec(7), dec(9), { title: 'Pour driveway, crew A' }),
+      visit('w2', 'job-2', dec(12, 30), dec(14), { title: 'Set forms and rebar' }),
+      visit('w3', 'job-3', dec(17, 30), dec(18, 15), { title: 'Walk the lot' })
+    ]
+    const input = { bundle: bundle({ todayOnSite: today, nextActions: [action(1)] }), lat: 35.84, lon: -86.36 }
+    expect(isEvening(dec(16, 45), input.lat, input.lon)).toBe(true)
+
+    const ahead = buildTodayView({ ...input, now: dec(16, 45) })
+    expect(ahead.evening).toBe(false)
+    expect(ahead.nextStop).toMatchObject({ jobId: 'job-3', startAt: today[2].startAt })
+    expect(ahead.title).toEqual(['Two of three stops done.', 'Next at 5:30 pm.'])
+
+    const under = buildTodayView({ ...input, now: dec(17, 45) })
+    expect(under.evening).toBe(false)
+    expect(under.nextStop?.jobId).toBe('job-3')
+    expect(under.title[0]).toBe('Two of three stops done.')
+
+    // Once the last visit is over, the evening wrap up.
+    const after = buildTodayView({ ...input, now: dec(18, 20) })
+    expect(after.evening).toBe(true)
+    expect(after.nextStop).toBeNull()
+    expect(after.title).toEqual(['Three stops done.', 'One thing before tomorrow.'])
+  })
+
   it('at 5:00 am, before sunrise, is not the evening', () => {
     const view = buildTodayView({ bundle: bundle({ todayOnSite: threeStops() }), now: at(5), lat: LAT, lon: LON })
     expect(view.evening).toBe(false)

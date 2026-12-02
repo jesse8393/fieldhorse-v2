@@ -139,6 +139,23 @@ test('the headline follows the clock: in the afternoon it never names the 7:00 a
   await expect(page.getByRole('region', { name: 'Your day' }).getByText('Done', { exact: true })).toHaveCount(2)
 })
 
+// flows-ops-7 after a winter sunset: at 4:45 pm in December the sun is down
+// in Murfreesboro, and Today wrapped up the day with a visit still to come.
+test('after sunset with a visit still to come, Today stays on the day and shows it next', async ({ context, page, isMobile }) => {
+  const evening = [THREE_VISITS[0], THREE_VISITS[1], visitAt('v3', 'Walk the lot', '2026-12-01T23:30:00Z', '2026-12-02T00:15:00Z')] // 5:30 to 6:15 pm
+  await openToday(context, page, {
+    at: new Date('2026-12-01T22:45:00Z'), // 4:45 pm Central
+    viewport: isMobile ? PHONE : DESKTOP,
+    tables: { fh_clients: [DANA], fh_contacts: [JOB], fh_schedule: evening }
+  })
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Two of three stops done. Next at 5:30 pm.')
+  const next = page.getByRole('region', { name: 'Next stop' })
+  await expect(next).toBeVisible()
+  await expect(next.getByText('Next stop, 5:30 pm')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Your day' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Today, done' })).toHaveCount(0)
+})
+
 // first-impression-21: a brand new owner's empty Today offered "Plan the
 // week" with nothing to plan, and no first steps.
 test('a brand new owner gets the first real steps, each gone once its record exists', async ({ context, page, isMobile }) => {
