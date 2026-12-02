@@ -713,8 +713,11 @@ describe('missed calls and voicemail', () => {
     expect(rpcCalls(state, 'fh_known_party')).toEqual([])
   })
 
+  // speed_to_lead turned on: its new lead alert tells the owner.
+  const speedToLeadOn = { fh_workflows: [{ id: 'wf-stl', org_id: ORG, key: 'speed_to_lead', status: 'active' }] }
+
   it('voicemail from unknown caller becomes a lead', async () => {
-    const { state, post } = voice({ party: null, tables: { fh_messages: [voicemail()] } })
+    const { state, post } = voice({ party: null, tables: { fh_messages: [voicemail()], ...speedToLeadOn } })
     const response = await post('transcription', { CallSid: 'CA-original', RecordingSid: 'RE1', TranscriptionStatus: 'completed', TranscriptionText: `  ${transcript} ` }, 'vm-1')
     expect(response.status).toBe(204)
     expect(message(state, 'vm-1')).toMatchObject({ transcript, body: `Voicemail: ${transcript}` })
@@ -725,8 +728,37 @@ describe('missed calls and voicemail', () => {
       p_data: { message_id: 'vm-1' },
     }])
     expect(rpcCalls(state, 'fh_notify_org')).toEqual([])
+    expect(rpcCalls(state, 'fh_owner_alert')).toEqual([])
     const captured = state.log.findIndex((l) => l.op === 'rpc' && l.fn === 'fh_lead_capture')
     expect(state.log.findIndex((l, i) => i > captured && l.op === 'rpc' && l.fn === 'fh_automation_tick')).toBeGreaterThan(captured)
+  })
+
+  it.each([
+    ['speed_to_lead is not set up', {}],
+    ['speed_to_lead is paused', { fh_workflows: [{ id: 'wf-stl', org_id: ORG, key: 'speed_to_lead', status: 'paused' }] }],
+  ])('while %s, a stranger\'s voicemail that opens a lead alerts the owner directly', async (_why, tables) => {
+    const { state, post } = voice({ party: null, tables: { fh_messages: [voicemail()], ...tables } })
+    await post('transcription', { TranscriptionStatus: 'completed', TranscriptionText: transcript }, 'vm-1')
+    expect(rpcCalls(state, 'fh_lead_capture')).toHaveLength(1)
+    const alerts = rpcCalls(state, 'fh_owner_alert')
+    expect(alerts).toEqual([{
+      p_org_id: ORG, p_client_id: 'client-1', p_kind: 'new_lead', p_text: `New lead: (615) 555 0101. Left a voicemail: ${transcript}`,
+      p_link: alerts[0]?.p_link,
+    }])
+    expect(alerts[0].p_link).toMatch(/^\/inbox(\/|\?client=)/)
+    expect(alerts[0].p_text).not.toMatch(/[-\u2013\u2014]|\bstop\b/i)
+    expect(rpcCalls(state, 'fh_notify_org')).toEqual([])
+  })
+
+  it('a voicemail lead that cannot tell whether speed_to_lead is on alerts the owner; a known caller still gets the voicemail notice only', async () => {
+    const unsure = voice({ party: null, tables: { fh_messages: [voicemail()], ...speedToLeadOn } })
+    unsure.state.failReads = { fh_workflows: 'permission denied' }
+    await unsure.post('transcription', { TranscriptionStatus: 'completed', TranscriptionText: transcript }, 'vm-1')
+    expect(rpcCalls(unsure.state, 'fh_owner_alert')).toHaveLength(1)
+    const known = voice({ party: 'sub', tables: { fh_messages: [voicemail()] } })
+    await known.post('transcription', { TranscriptionStatus: 'completed', TranscriptionText: transcript }, 'vm-1')
+    expect(rpcCalls(known.state, 'fh_owner_alert')).toEqual([])
+    expect(rpcCalls(known.state, 'fh_notify_org').map((n) => n.p_kind)).toEqual(['voicemail'])
   })
 
   it('a voicemail that could not be transcribed still becomes a lead', async () => {

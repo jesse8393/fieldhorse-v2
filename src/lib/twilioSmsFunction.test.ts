@@ -58,6 +58,7 @@ function office(options: { party?: string | null | ((args: any) => any); tables?
 const rpcCalls = (state: FakeState, fn: string) => state.log.filter((l) => l.op === 'rpc' && l.fn === fn).map((l) => l.payload)
 const position = (state: FakeState, match: (l: FakeState['log'][number]) => boolean) => state.log.findIndex(match)
 const inserts = (state: FakeState, table: string) => state.log.filter((l) => l.op === 'insert' && l.table === table)
+const spokenAlert = (state: FakeState) => rpcCalls(state, 'fh_owner_alert').map((c) => c.p_text).join(' ')
 const EMPTY = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>'
 const spoken = (twiml: string) => [...twiml.matchAll(/<Message>([^<]*)<\/Message>/g)].map((m) => m[1]).join(' ')
 
@@ -319,8 +320,11 @@ describe('a company with no owner alert phone', () => {
 })
 
 describe('office line texts from everyone else', () => {
+  // speed_to_lead turned on: its new lead alert tells the owner.
+  const speedToLeadOn = { fh_workflows: [{ id: 'wf-stl', org_id: ORG, key: 'speed_to_lead', status: 'active' }] }
+
   it('unknown sender becomes an office line lead', async () => {
-    const { state, send } = office({ party: null })
+    const { state, send } = office({ party: null, tables: speedToLeadOn })
     const response = await send('Need a quote on a privacy fence', STRANGER, 'SM-fence-1')
     // Looked up under the capture lock, so a call or a capture at the same moment finds the same client.
     expect(rpcCalls(state, 'fh_resolve_client_locked')).toEqual([{
@@ -344,6 +348,31 @@ describe('office line texts from everyone else', () => {
     expect(stored).toBeGreaterThan(-1)
     expect(captured).toBeGreaterThan(stored)
     expect(ticked).toBeGreaterThan(captured)
+  })
+
+  it.each([
+    ['speed_to_lead is not set up', {}],
+    ['speed_to_lead is paused', { fh_workflows: [{ id: 'wf-stl', org_id: ORG, key: 'speed_to_lead', status: 'paused' }] }],
+    ['only another company has speed_to_lead on', { fh_workflows: [{ id: 'wf-x', org_id: 'org-other', key: 'speed_to_lead', status: 'active' }] }],
+  ])('while %s, a stranger whose text opens a lead alerts the owner directly', async (_why, tables) => {
+    const { state, send } = office({ party: null, tables })
+    await send('Need a quote on a privacy fence', STRANGER, 'SM-fence-2')
+    expect(rpcCalls(state, 'fh_owner_alert')).toEqual([{
+      p_org_id: ORG, p_client_id: 'client-1', p_kind: 'new_lead', p_text: 'New lead: (615) 555 0101. Texted the office line: Need a quote on a privacy fence', p_link: '/inbox/conv-1',
+    }])
+    const captured = position(state, (l) => l.op === 'rpc' && l.fn === 'fh_lead_capture')
+    expect(position(state, (l) => l.op === 'rpc' && l.fn === 'fh_owner_alert')).toBeGreaterThan(captured)
+    expect(spokenAlert(state)).not.toMatch(/[-\u2013\u2014]|\bstop\b/i)
+  })
+
+  it('when it cannot tell whether speed_to_lead is on, the owner is alerted; a repeated delivery is not', async () => {
+    const unsure = office({ party: null, tables: speedToLeadOn })
+    unsure.state.failReads = { fh_workflows: 'permission denied' }
+    await unsure.send('Need a quote on a privacy fence', STRANGER, 'SM-fence-3')
+    expect(rpcCalls(unsure.state, 'fh_owner_alert')).toHaveLength(1)
+    const repeat = office({ party: null, rpc: { fh_lead_capture: () => ({ ok: true, duplicate: true }) } })
+    await repeat.send('Need a quote on a privacy fence', STRANGER, 'SM-fence-4')
+    expect(rpcCalls(repeat.state, 'fh_owner_alert')).toEqual([])
   })
 
   it('a stranger whose client already has an open lead is not captured twice', async () => {

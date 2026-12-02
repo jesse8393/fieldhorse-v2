@@ -19,7 +19,8 @@
 //             dropped with no reply.
 //   null      a stranger: the text is stored as before, then it opens an office
 //             line lead (fh_lead_capture) unless it is a keyword or the client
-//             already has an open lead.
+//             already has an open lead. While speed_to_lead is not on (its new
+//             lead alert tells the owner), the owner gets "New lead: ..." here.
 //   sub, partner, client
 //             stored as before, never a lead. The owner gets "Text from
 //             {name}: {text}" (fh_owner_alert, kind text) unless it is a client
@@ -124,7 +125,7 @@ Deno.serve(async (req: Request) => {
   // lead; anyone else's may need the owner.
   // An owner, admin or manager reaching here is at a company with no owner
   // alert phone: their text is only stored, as before.
-  if (party === null && !keyword) await officeLineLead(db, number.org_id, clientId, from, sid, body);
+  if (party === null && !keyword) await officeLineLead(db, number.org_id, clientId, conversationId, from, sid, body);
   else if (!keyword && party !== "owner") await knownPartyText(db, number.org_id, clientId, conversationId, party, from, body);
 
   // react now instead of waiting for the next cron minute
@@ -256,6 +257,15 @@ async function knownPartyText(db: any, orgId: string, clientId: string, conversa
   }
 }
 
+// True while the company's speed_to_lead workflow is on (it sends the new lead
+// alert). Unsure is no, so the owner is told; fh_owner_alert keeps a second
+// alert about the same lead within five minutes from going out.
+async function speedToLeadOn(db: any, orgId: string): Promise<boolean> {
+  const { data, error } = await db.from("fh_workflows").select("id").eq("org_id", orgId).eq("key", "speed_to_lead").eq("status", "active").limit(1);
+  if (error) { log("twilio-sms", "speed_to_lead lookup failed", error.message); return false; }
+  return Boolean(data?.length);
+}
+
 // Tags that keep lead_qualifier_ai off a client (its trigger filter in
 // supabase/manual/20261201_parker_phase1_data.sql).
 const AGENTS_LEAVE_ALONE = ["owner_handling", "active_client", "needs_owner"];
@@ -283,13 +293,15 @@ async function agentsHaveIt(db: any, orgId: string, clientId: string): Promise<b
 // Open an office line lead for a stranger's text. fh_lead_capture resolves the
 // client again under the capture lock and reuses an open lead; the dedupe key
 // keeps a repeated delivery of the same text from capturing twice. A failure
-// here never loses the text, which is already stored.
-async function officeLineLead(db: any, orgId: string, clientId: string, from: string, sid: string, body: string) {
+// here never loses the text, which is already stored. While speed_to_lead is
+// not on for the company (its new lead alert would tell the owner), the
+// owner is texted about the new lead here.
+async function officeLineLead(db: any, orgId: string, clientId: string, conversationId: string, from: string, sid: string, body: string) {
   try {
     const { data: open, error } = await db.from("fh_leads").select("id").eq("org_id", orgId).eq("client_id", clientId).eq("status", "open").limit(1);
     if (error) throw new Error(`open lead lookup failed: ${error.message}`);
     if (open?.length) return;
-    const captured = await rpc<{ client_id?: string } | null>(db, "fh_lead_capture", {
+    const captured = await rpc<{ client_id?: string; duplicate?: boolean } | null>(db, "fh_lead_capture", {
       p_org_id: orgId, p_via: "office_line", p_name: null, p_phone: from, p_email: null, p_address: null,
       p_message: body || null, p_attribution: {}, p_dedupe_key: `twilio:${sid}:lead`, p_sms_consent: false,
       p_data: { message_sid: sid },
@@ -300,6 +312,14 @@ async function officeLineLead(db: any, orgId: string, clientId: string, from: st
     // edit to the client in between), say so.
     if (captured?.client_id && captured.client_id !== clientId) {
       log("twilio-sms", "lead captured on another client", { message_client_id: clientId, lead_client_id: captured.client_id, sid });
+    }
+    if (captured && !captured.duplicate && !await speedToLeadOn(db, orgId)) {
+      const leadClient = captured.client_id ?? clientId;
+      const name = await knownPartyName(db, orgId, null, from, leadClient);
+      const said = Array.from(body).slice(0, ALERT_TEXT_CHARS).join("") || "Sent a picture or an empty text.";
+      await rpc(db, "fh_owner_alert", {
+        p_org_id: orgId, p_client_id: leadClient, p_kind: "new_lead", p_text: `New lead: ${name}. Texted the office line: ${said}`, p_link: `/inbox/${conversationId}`,
+      });
     }
   } catch (e) {
     log("twilio-sms", "office line lead failed", { sid, error: (e as Error).message });

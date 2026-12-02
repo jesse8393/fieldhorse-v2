@@ -28,8 +28,9 @@
 // The owner's own phone counts only at a company that set an owner alert phone
 // (Parker does, plan Task 10); without one an owner, admin or manager call
 // rings through and is stored like any call, as before this branch.
-// Voicemail transcripts: a stranger's opens a voicemail lead; someone known
-// (fh_known_party) alerts the owner with their name and the transcript.
+// Voicemail transcripts: a stranger's opens a voicemail lead (and, while
+// speed_to_lead is not on, texts the owner "New lead: ..." itself); someone
+// known (fh_known_party) alerts the owner with their name and the transcript.
 // A dial to the owner reports back twice: the Dial action (dial_result), which
 // Twilio skips when the caller hangs up first, and the <Number> status
 // callback (dial_status), sent however the leg ends. Either may come first;
@@ -486,6 +487,15 @@ async function transcription(db: any, p: Record<string, unknown>, mid: string | 
   return text("", 204);
 }
 
+// True while the company's speed_to_lead workflow is on (it sends the new lead
+// alert). Unsure is no, so the owner is told; fh_owner_alert keeps a second
+// alert about the same lead within five minutes from going out.
+async function speedToLeadOn(db: any, orgId: string): Promise<boolean> {
+  const { data, error } = await db.from("fh_workflows").select("id").eq("org_id", orgId).eq("key", "speed_to_lead").eq("status", "active").limit(1);
+  if (error) { log("twilio-voice", "speed_to_lead lookup failed", error.message); return false; }
+  return Boolean(data?.length);
+}
+
 // A stranger's voicemail opens a lead (the voicemail channel); someone known
 // gets no lead, and the owner is told who called and what they said. When it
 // cannot tell, the owner is told, with no lead.
@@ -497,11 +507,19 @@ async function voicemailLeadOrAlert(db: any, msg: any, from: string, said: strin
     log("twilio-voice", "known party lookup failed", (e as Error).message);
   }
   if (party === null) {
-    await rpc(db, "fh_lead_capture", {
+    const captured = await rpc<{ client_id?: string; duplicate?: boolean } | null>(db, "fh_lead_capture", {
       p_org_id: msg.org_id, p_via: "voicemail", p_name: null, p_phone: from, p_email: null, p_address: null,
       p_message: said, p_attribution: {}, p_dedupe_key: `twilio:voicemail:${msg.id}`, p_sms_consent: false,
       p_data: { message_id: msg.id },
-    }).catch((e) => log("twilio-voice", "voicemail lead failed", { message_id: msg.id, error: (e as Error).message }));
+    }).catch((e) => { log("twilio-voice", "voicemail lead failed", { message_id: msg.id, error: (e as Error).message }); return null; });
+    // While speed_to_lead is not on (its new lead alert would tell the owner), the owner is texted here.
+    if (captured && !captured.duplicate && !await speedToLeadOn(db, msg.org_id)) {
+      const client = captured.client_id ?? msg.client_id ?? null;
+      const name = await knownPartyName(db, msg.org_id, null, from, client);
+      const link = msg.conversation_id ? `/inbox/${msg.conversation_id}` : `/inbox?client=${client}`;
+      await rpc(db, "fh_owner_alert", { p_org_id: msg.org_id, p_client_id: client, p_kind: "new_lead", p_text: `New lead: ${name}. Left a voicemail: ${said}`, p_link: link })
+        .catch((e) => log("twilio-voice", "voicemail lead alert failed", { message_id: msg.id, error: (e as Error).message }));
+    }
     return;
   }
   const name = await knownPartyName(db, msg.org_id, party, from, msg.client_id ?? null);
