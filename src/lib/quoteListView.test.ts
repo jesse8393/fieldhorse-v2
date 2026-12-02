@@ -34,7 +34,9 @@ describe('quote workspace inventory', () => {
     expect(quoteListView([row], '', 'waiting', now).visible).toHaveLength(1)
     expect(quoteListView([row], '', 'attention', now + 61_000).visible).toHaveLength(1)
   })
-  it('orders the waiting quotes by the soonest expiry, then the longest wait (flows-sales-13)', () => {
+  // What runs out within three days is pulled up with what needs the owner;
+  // the rest of the waiting group reads longest wait first (flows-sales-13).
+  it('puts what runs out within three days first, then the longest wait (flows-sales-13)', () => {
     const at = (days: number) => new Date(now + days * DAY).toISOString()
     const rows = [
       quote('yesterday', 'sent', { sent_at: at(-1), updated_at: at(-1) }),

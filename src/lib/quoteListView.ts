@@ -1,4 +1,6 @@
 import { quoteStatusView, quoteTitle, type QuoteWithClient } from '../screens/quotes/quoteShape.ts'
+import { shortDate } from '../screens/ContactDetail/lib/quoteStatus.ts'
+import { formatDate } from './dates.ts'
 
 export const QUOTE_FILTERS = [
   { id: 'all', label: 'All' }, { id: 'draft', label: 'Drafts' },
@@ -8,7 +10,6 @@ export const QUOTE_FILTERS = [
 export type QuoteFilter = typeof QUOTE_FILTERS[number]['id']
 
 const DAY_MS = 24 * 60 * 60 * 1000
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 // A quote that runs out within this many days says so, and needs the owner.
 const SOON_DAYS = 3
 // A quote that ran out within this many days still needs the owner: send it
@@ -31,11 +32,11 @@ function dayDiff(from: number, to: number): number {
   return Math.round((end - start) / DAY_MS)
 }
 
-// Nov 30, with the year when it is not this one.
+// Nov 30, with the year when it is not this one, through the app's own
+// date helpers, as the quote library writes it (nav-copy-m6).
 function monthDay(ms: number, now: number): string {
   const d = new Date(ms)
-  const base = `${MONTHS[d.getMonth()]} ${d.getDate()}`
-  return d.getFullYear() === new Date(now).getFullYear() ? base : `${base}, ${d.getFullYear()}`
+  return d.getFullYear() === new Date(now).getFullYear() ? shortDate(d) : formatDate(d)
 }
 
 // "today", "yesterday", "9 days ago", then the date.
@@ -101,7 +102,8 @@ export function quoteWaitLine(row: QuoteWithClient, now = Date.now()): { text: s
 // The order of the list: what needs the owner and can still be won (a
 // change request, what runs out within three days, soonest first, an
 // approved quote with no job), then what ran out in the last two weeks,
-// most recent first; then what waits on the customer, longest wait first;
+// most recent first; then what waits on the customer, longest wait first
+// (what runs out soon has already been pulled up with the owner's work);
 // then drafts and the rest, most recently touched first. A quote that ran
 // out longer ago is in the rest.
 function sortKey(row: QuoteWithClient, f: Facts): [number, number, number] {
