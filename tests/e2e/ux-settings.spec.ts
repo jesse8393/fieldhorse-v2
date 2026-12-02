@@ -3,6 +3,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn'
 import { contrastOf } from './helpers/contrast'
+import { USER } from '../../scripts/qa-mock.mjs'
 
 const isPhone = (project: string) => project.startsWith('mobile')
 // The sections of the open Settings tab (Preferences shows three).
@@ -248,17 +249,35 @@ test('forms-14: no example text shows another company, town or payment address',
   }
 })
 
-// a11y-3: field edges of 1.35 to 1 and placeholders of 3.17 to 1.
+// a11y-3: field edges of 1.35 to 1 and placeholders of 3.17 to 1. Account
+// has the Workspace picker (shown with two workspaces) and, after "Delete my
+// account", the field that takes DELETE.
+const TWO_WORKSPACES = {
+  org_members: [
+    { id: 'm1', org_id: 'org-1', user_id: USER.id, role: 'owner', revoked_at: null, joined_at: '2026-09-01T00:00:00Z', default_hourly_rate: null, status: 'active' },
+    { id: 'm9', org_id: 'org-9', user_id: USER.id, role: 'crew', revoked_at: null, joined_at: '2026-03-01T00:00:00Z', default_hourly_rate: null, status: 'active' },
+  ],
+  organizations: [
+    { id: 'org-1', name: 'Parker Construction', slug: null },
+    { id: 'org-9', name: 'Ridgeback Paving', slug: null },
+  ],
+}
 for (const mode of ['day', 'night'] as const) {
   test(`a11y-3: every Settings field edge reads at 3 to 1 and its example text at 4.5 to 1 in ${mode}`, async ({ page, context }, testInfo) => {
     test.setTimeout(120_000)
-    await signIn(context, { mode })
+    await signIn(context, { mode, tables: TWO_WORKSPACES })
     await page.setViewportSize(isPhone(testInfo.project.name) ? { width: 390, height: 844 } : { width: 1440, height: 900 })
     const failures: string[] = []
+    const seen: string[] = []
     let measured = 0
-    for (const section of ['business', 'documents', 'payments', 'rates', 'preferences']) {
+    for (const section of ['business', 'documents', 'payments', 'rates', 'preferences', 'account']) {
       await openSection(page, section)
       await page.waitForTimeout(300)
+      if (section === 'account') {
+        await expect(page.getByRole('combobox', { name: 'Workspace' })).toBeVisible()
+        await page.getByRole('button', { name: 'Delete my account', exact: true }).click()
+        await expect(page.getByRole('textbox', { name: 'Type DELETE to confirm account deletion' })).toBeVisible()
+      }
       const fields = page.locator(`${VISIBLE} :is(input:not([type="color"]):not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), select, textarea)`)
       // Measure once the entrance fade has finished.
       await expect.poll(() => fields.last().evaluate((el) => {
@@ -270,6 +289,7 @@ for (const mode of ['day', 'night'] as const) {
         if (!await field.isVisible()) continue
         measured += 1
         const name = `${section} ${await field.getAttribute('aria-label') || await field.getAttribute('placeholder') || await field.evaluate((el) => (el as HTMLInputElement).labels?.[0]?.textContent || el.tagName)}`
+        seen.push(name)
         const edge = await contrastOf(field, 'border')
         if (edge < 3) failures.push(`${name} edge ${edge.toFixed(2)}`)
         if (await field.getAttribute('placeholder')) {
@@ -279,6 +299,8 @@ for (const mode of ['day', 'night'] as const) {
       }
     }
     expect(measured).toBeGreaterThan(40)
+    expect(seen.filter((name) => name.startsWith('account Workspace'))).toHaveLength(1)
+    expect(seen).toContain('account Type DELETE to confirm account deletion')
     expect(failures).toEqual([])
   })
 }

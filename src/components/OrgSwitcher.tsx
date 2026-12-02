@@ -51,15 +51,10 @@ export default function OrgSwitcher() {
         value={orgId ?? ''}
         onChange={(event) => { void onChange(event.target.value) }}
         disabled={busy}
+        className="fhc-field__control"
         style={{
-          padding: '12px 12px',
-          borderRadius: 10,
-          background: 'var(--surface-2)',
-          border: '1px solid var(--rule)',
-          color: 'var(--ink-strong)',
-          fontFamily: 'var(--font-body)',
-          fontSize: 14,
-          outline: 'none',
+          appearance: 'auto',
+          WebkitAppearance: 'auto',
           width: '100%',
           boxSizing: 'border-box'
         }}
