@@ -130,7 +130,7 @@
 - Test: `src/lib/twilioSmsFunction.test.ts` (new, using `edgeRuntimeTestUtils`)
 
 **Interfaces:**
-- Consumes: `fh_known_party`, `fh_owner_takeover`, `fh_lead_capture`.
+- Consumes: `fh_known_party`, `fh_owner_takeover_internal` (the public `fh_owner_takeover` refuses the service role), `fh_lead_capture`. Reply "1" takes over the client on the newest `fh_owner_alerts` row that has a client and whose outbox row is `done`.
 - Produces: owner reply handling; lead capture for unknown senders with `p_via 'office_line'`.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -179,7 +179,7 @@
 - Produces: columns on `fh_appointments`: `bridged_at timestamptz`, `call_outcome text check (call_outcome in ('book_visit','quote_no_visit','not_fit'))`, `outcome_at timestamptz`.
 - Produces: `fh_dispatch_due_calls() returns integer`, called from `fh_automation_tick`: for `phone` location appointments with status booked, start within the past 2 minutes, `bridged_at` null, it enqueues an outbox `call` row (`owner_to` the org `owner_alert_phone`, `to` the client phone, `from` the org default number, `payload.appointment_id`) and sets `bridged_at`.
 - Produces: `fh_call_outcome(p_appointment_id uuid, p_outcome text) returns jsonb` (org owner or manager only). `book_visit` starts `lead_qualifier` through `fh_agent_request` with mode `auto` and instructions to offer Free Estimate Visit times; `not_fit` starts it with mode `draft` and instructions for a short polite note; `quote_no_visit` returns `{quote_path}` for the app to open a new quote from the lead.
-- Produces: `fh_agent_run_approve` applies proposal action `{type:'book', booking_type_key, start}` through `fh_book_appointment`.
+- Produces: `fh_agent_run_approve` applies proposal action `{type:'book', booking_type_key, start}` through `fh_book_appointment`, and refuses when there is no signed in user and the client is tagged `owner_handling` (closes the race where a run already in the worker texts after Jesse takes over).
 
 - [ ] **Step 1: Write the failing checks:**
   * `due call dispatches once`: phone appointment starting 1 minute ago; two ticks; one outbox `call` row with `owner_to '+16294019356'`.
@@ -212,7 +212,7 @@
   * `owner name blocks auto send`: body contains `Jesse`; held with reason `draft names the owner`.
   * `price line passes`: the exact price line auto sends.
 - [ ] **Step 2:** Run `npx vitest run src/lib/automationWorkerFunction.test.ts`. Expected: FAIL.
-- [ ] **Step 3:** Implement. The owner name check reads first and last name from the org owner's profile; whole word, case insensitive.
+- [ ] **Step 3:** Implement. The owner name check reads first and last name from the org owner's profile; whole word, case insensitive. `saveAgentRun` updates a run only while its status is still the one the worker expects, and the worker skips auto send when the client is tagged `owner_handling`; add a test where the run is rejected mid call and nothing is sent. Pass `lead: ctx.lead` into the agent prompt.
 - [ ] **Step 4:** Run the file and `npm test`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(agents): booking tools, reply aware caps, owner name guard`
 
