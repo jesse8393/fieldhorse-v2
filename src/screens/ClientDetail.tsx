@@ -134,9 +134,14 @@ export default function ClientDetail() {
   const activeCount = rollup.activeCount
   // The word under the name, from the customer's real records: a lead
   // saved a minute ago reads Lead, never Inactive (flows-sales-21).
+  const lastMessageAt = bundle?.lastMessageAt
   const status = useMemo(
-    () => clientStatus({ lastActivityAt: client?.last_activity_at, jobs, leads, quotes, invoices, notes, payments }),
-    [client?.last_activity_at, jobs, leads, quotes, invoices, notes, payments]
+    () => clientStatus({
+      lastActivityAt: client?.last_activity_at, jobs, leads, quotes, invoices, notes, payments,
+      messages: lastMessageAt ? [{ created_at: lastMessageAt }] : [],
+      partial: lastMessageAt === undefined
+    }),
+    [client?.last_activity_at, jobs, leads, quotes, invoices, notes, payments, lastMessageAt]
   )
 
   // Statement rollup, the SAME computation the statement screen and PDF use,

@@ -1109,10 +1109,13 @@ export type ClientDetailBundle = {
   })[]
   payments: Pick<Payment, 'contact_id' | 'invoice_id' | 'amount' | 'paid_on' | 'created_at' | 'method'>[]
   changeOrders: Pick<Database['public']['Tables']['fh_change_orders']['Row'], 'contact_id' | 'amount' | 'status'>[]
+  /** When the latest text, call or email with the customer was: null when
+   *  there is none, undefined when it could not be read. */
+  lastMessageAt?: string | null
 }
 
 const EMPTY_CLIENT_DETAIL: Omit<ClientDetailBundle, 'client'> = {
-  jobs: [], leads: [], quotes: [], invoices: [], notes: [], files: [], payments: [], changeOrders: []
+  jobs: [], leads: [], quotes: [], invoices: [], notes: [], files: [], payments: [], changeOrders: [], lastMessageAt: null
 }
 
 export const clientDetailKey = (id: string | undefined, userId: string | undefined, orgId?: string | null) =>
@@ -1130,7 +1133,7 @@ async function fetchClientDetail(id: string, userId: string, orgId?: string | nu
   const PAYMENT_COLUMNS = 'contact_id, invoice_id, amount, paid_on, created_at, method'
   const onCustomersJobs = <T extends { not: (column: string, operator: string, value: string) => T; eq: (column: string, value: string) => T }>(query: T) =>
     query.eq('fh_contacts.client_id', id).not('fh_contacts.stage', 'in', MOVED_STAGE_FILTER)
-  const [clientRes, jobsRes, leadsRes, quotesRes, invoicesRes, notesRes, filesRes, jobPaymentsRes, directPaymentsRes, coRes] = await Promise.all([
+  const [clientRes, jobsRes, leadsRes, quotesRes, invoicesRes, notesRes, filesRes, jobPaymentsRes, directPaymentsRes, coRes, messagesRes] = await Promise.all([
     scoped(supabase.from('fh_clients').select('*'), userId, orgId)
       .eq('id', id)
       .maybeSingle(),
@@ -1168,7 +1171,15 @@ async function fetchClientDetail(id: string, userId: string, orgId?: string | nu
       .eq('fh_invoices.client_id', id)
       .is('fh_invoices.contact_id', null),
     onCustomersJobs(scoped(supabase.from('fh_change_orders').select('contact_id, amount, status, fh_contacts!fh_change_orders_contact_id_fkey!inner(client_id, stage)'), userId, orgId))
-      .eq('status', 'approved')
+      .eq('status', 'approved'),
+    // The latest text, call or email, so a person who called today is
+    // never read as Inactive (flows-sales-21). Messages belong to a
+    // company, so with no company there are none.
+    orgId
+      ? supabase.from('fh_messages').select('created_at').eq('org_id', orgId).eq('client_id', id)
+        .order('created_at', { ascending: false })
+        .limit(1)
+      : Promise.resolve({ data: [] as { created_at: string }[], error: null })
   ])
   if (clientRes.error) throw clientRes.error
   const client = clientRes.data
@@ -1208,7 +1219,10 @@ async function fetchClientDetail(id: string, userId: string, orgId?: string | nu
     payments: [...jobPayments, ...directPayments],
     changeOrders: ((coRes.data ?? []) as ClientDetailBundle['changeOrders'])
       .filter((co) => onJob(co.contact_id))
-      .map(({ contact_id, amount, status }) => ({ contact_id, amount, status }))
+      .map(({ contact_id, amount, status }) => ({ contact_id, amount, status })),
+    // Only the word under the name rests on it, so a failed read leaves that
+    // word unclaimed instead of failing the customer page.
+    lastMessageAt: messagesRes.error ? undefined : (messagesRes.data ?? [])[0]?.created_at ?? null
   }
 }
 

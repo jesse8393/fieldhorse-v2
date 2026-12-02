@@ -162,7 +162,7 @@ test.describe('craft-wide-6: the customer page figures are whole at every deskto
 
 // What the customer page reads. Anything else (the bell, the header) is not
 // part of opening a customer.
-const CUSTOMER_TABLES = new Set(['fh_clients', 'fh_contacts', 'fh_leads', 'fh_quotes', 'fh_invoices', 'fh_notes', 'fh_job_files', 'fh_payments', 'fh_change_orders', 'fh_schedule'])
+const CUSTOMER_TABLES = new Set(['fh_clients', 'fh_contacts', 'fh_leads', 'fh_quotes', 'fh_invoices', 'fh_notes', 'fh_job_files', 'fh_payments', 'fh_change_orders', 'fh_schedule', 'fh_messages'])
 const ANSWER_MS = 1500
 
 // A bill straight to the customer, with no job, and a payment on it.
@@ -233,6 +233,19 @@ test('flows-sales-21: a person who called today with an open lead is a Lead, not
   await expect(page.getByRole('heading', { level: 1, name: 'Pat Lindqvist' })).toBeVisible({ timeout: 30_000 })
   const header = isPhone(testInfo) ? page.locator('.fh-client-detail__hero') : page.locator('.fh-build-hero-row--detail')
   await expect(header.getByText('Lead', { exact: true })).toBeVisible()
+  await expect(header).not.toContainText(/Inactive|Dormant/)
+})
+
+test('flows-sales-21: a person who called today, with only old work, is not Inactive', async ({ context, page }, testInfo) => {
+  // A customer whose one job closed three months ago rings this morning.
+  const ROSA = { id: 'cl-rosa', user_id: USER.id, name: 'Rosa Delgado', phone: '918-555-0107', email: null, address: null, company_name: null, created_at: iso(NOW - 200 * DAY), last_activity_at: iso(NOW - 90 * DAY) }
+  const OLD_JOB = { ...job('c-rosa', 'cl-avery', 'closed', 'Back porch slab', 6400), client_id: 'cl-rosa', name: 'Rosa Delgado', created_at: iso(NOW - 120 * DAY), updated_at: iso(NOW - 90 * DAY) }
+  const CALL = { id: 'm-rosa', client_id: 'cl-rosa', contact_id: null, conversation_id: 'cv-rosa', channel: 'voice', direction: 'inbound', status: 'completed', purpose: 'conversation', sent_by_kind: 'customer', call_duration_sec: 140, body: null, media: [], created_at: iso(NOW - 2 * 3_600_000), updated_at: iso(NOW - 2 * 3_600_000) }
+  await signIn(context, { tables: { ...BOOK, fh_clients: [ROSA], fh_contacts: [OLD_JOB], fh_invoices: [], fh_payments: [], fh_messages: [CALL] } })
+  await page.goto('/clients/cl-rosa', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await expect(page.getByRole('heading', { level: 1, name: 'Rosa Delgado' })).toBeVisible({ timeout: 30_000 })
+  const header = isPhone(testInfo) ? page.locator('.fh-client-detail__hero') : page.locator('.fh-build-hero-row--detail')
+  await expect(header).toContainText(isPhone(testInfo) ? 'Lifetime' : 'Last touch 2h ago')
   await expect(header).not.toContainText(/Inactive|Dormant/)
 })
 

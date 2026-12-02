@@ -77,6 +77,18 @@ describe('clientStatus', () => {
     expect(status.label).toBe('Inactive')
   })
 
+  it('a person who called or texted today is never Inactive, even with only old work (flows-sales-21)', () => {
+    const status = clientStatus({ jobs: [{ stage: 'closed', created_at: ago(200), updated_at: ago(90) }], messages: [{ created_at: ago(0) }] }, NOW)
+    expect(status.label).toBe(null)
+    expect(status.lastTouch).toBe(NOW)
+  })
+
+  it('claims Inactive only when every read of the customer came back', () => {
+    // A failed read of the messages could hide this morning's call.
+    expect(clientStatus({ jobs: [{ stage: 'closed', updated_at: ago(90) }], partial: true }, NOW).label).toBe(null)
+    expect(clientStatus({ jobs: [{ stage: 'job', updated_at: ago(3) }], partial: true }, NOW).label).toBe('Active')
+  })
+
   it('a closed or lost lead is not an open lead', () => {
     expect(clientStatus({ leads: [{ status: 'lost', updated_at: ago(2) }] }, NOW).label).toBe(null)
   })
