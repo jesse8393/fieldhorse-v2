@@ -238,15 +238,18 @@ describe('automation worker guardrails', () => {
     expect(fixture.rpc.mock.calls.filter(([name]) => name === 'fh_agent_run_approve')).toHaveLength(1)
   })
 
-  // dead-ends-7: the owner's alerts open the client's conversation, not the
-  // whole Inbox. A run with no conversation keeps the client link, which
-  // the Inbox opens as that client's conversation.
-  it('links each alert to the client\'s conversation', async () => {
+  // A draft or escalation notice (texted to the owner) opens that run on
+  // Waits for you (/waiting/:runId, Task 9), so the owner lands on the item.
+  // client= rides along so the owner alert trigger still knows the client:
+  // one text per client and kind in five minutes, as before. A task notice
+  // is about the client, so it keeps the client's conversation (dead-ends-7),
+  // or the client link when the run has none.
+  it('links a draft or an escalation to its waiting item, and a task to the conversation', async () => {
     const links = (f: ReturnType<typeof agentFixture>) => f.rpc.mock.calls
-      .filter((c: any[]) => c[0] === 'fh_notify_org').map((c: any[]) => c[1]?.p_link)
+      .filter((c: any[]) => c[0] === 'fh_notify_org').map((c: any[]) => [c[1]?.p_kind, c[1]?.p_link])
     const draft = agentFixture({ run: { conversation_id: 'conv-1', mode: 'draft' } })
     await draft.worker.runAgent(draft.db, row)
-    expect(links(draft)).toEqual(['/inbox/conv-1'])
+    expect(links(draft)).toEqual([['ai_draft', '/waiting/run?client=client']])
 
     const escalated = agentFixture({
       run: { conversation_id: 'conv-1' },
@@ -256,11 +259,17 @@ describe('automation worker guardrails', () => {
       ]
     })
     expect((await escalated.worker.runAgent(escalated.db, row)).result.status).toBe('escalated')
-    expect(links(escalated)).toEqual(['/inbox/conv-1', '/inbox/conv-1'])
+    expect(links(escalated)).toEqual([['task', '/inbox/conv-1'], ['escalation', '/waiting/run?client=client']])
 
-    const loose = agentFixture({ run: { mode: 'draft' } })
+    const loose = agentFixture({
+      run: { id: 'run 2/x', mode: 'draft' },
+      content: [
+        { type: 'tool_use', name: 'create_task', input: { text: 'Send photos' } },
+        { type: 'tool_use', name: 'propose_message', input: { channel: 'sms', body: 'We can help with that.' } }
+      ]
+    })
     await loose.worker.runAgent(loose.db, row)
-    expect(links(loose)).toEqual(['/inbox?client=client'])
+    expect(links(loose)).toEqual([['task', '/inbox?client=client'], ['ai_draft', '/waiting/run%202%2Fx?client=client']])
   })
 
   it('rejects a message from another company or customer before provider access', async () => {

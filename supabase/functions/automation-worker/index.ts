@@ -1135,12 +1135,16 @@ async function runAgent(db: any, row: Outbox) {
   }
 
   const usage = body.usage ?? {};
-  // The owner's alerts open this client's conversation (dead-ends-7); a run
-  // with none keeps the client link, which the Inbox opens the same way.
+  // A task notice opens this client's conversation (dead-ends-7); a run with
+  // none keeps the client link, which the Inbox opens the same way.
   const inboxLink = ar.conversation_id ? `/inbox/${encodeURIComponent(ar.conversation_id)}` : `/inbox?client=${ar.client_id}`;
+  // A draft or escalation notice, texted to the owner, opens this run on Waits
+  // for you (/waiting/:runId). client= rides along so the owner alert trigger
+  // still knows the client (one text per client and kind in five minutes).
+  const waitingLink = `/waiting/${encodeURIComponent(ar.id)}?client=${encodeURIComponent(ar.client_id)}`;
   const output = { text: textOut, tool_uses: toolUses.map((t) => ({ name: t.name, input: t.input })), model: body.model };
   const base = { output, proposal, tokens_in: usage.input_tokens ?? null, tokens_out: usage.output_tokens ?? null, updated_at: new Date().toISOString() };
-  const draftNotice = () => rpc(db, "fh_notify_org", { p_org_id: row.org_id, p_kind: "ai_draft", p_title: `${agent.name} drafted a reply for ${ctx?.client?.name ?? "a client"}`, p_body: (proposal.body ?? "").slice(0, 140), p_link: inboxLink, p_to: "owners", p_user_ids: null }).catch(() => {});
+  const draftNotice = () => rpc(db, "fh_notify_org", { p_org_id: row.org_id, p_kind: "ai_draft", p_title: `${agent.name} drafted a reply for ${ctx?.client?.name ?? "a client"}`, p_body: (proposal.body ?? "").slice(0, 140), p_link: waitingLink, p_to: "owners", p_user_ids: null }).catch(() => {});
 
   if (proposal.no_action || (!proposal.body && !proposal.escalate && !booking)) {
     if (!await saveAgentRun(db, ar, "running", { ...base, status: "no_action", error: proposal.no_action ?? null })) return RUN_MOVED_ON;
@@ -1150,7 +1154,7 @@ async function runAgent(db: any, row: Outbox) {
   if (proposal.escalate && !proposal.body) {
     if (!await saveAgentRun(db, ar, "running", { ...base, status: "proposed" })) return RUN_MOVED_ON;
     await createOwnerTasks(db, row, agent, proposal, inboxLink);
-    await rpc(db, "fh_notify_org", { p_org_id: row.org_id, p_kind: "escalation", p_title: `${agent.name}: needs you`, p_body: proposal.escalate, p_link: inboxLink, p_to: "owners", p_user_ids: null }).catch(() => {});
+    await rpc(db, "fh_notify_org", { p_org_id: row.org_id, p_kind: "escalation", p_title: `${agent.name}: needs you`, p_body: proposal.escalate, p_link: waitingLink, p_to: "owners", p_user_ids: null }).catch(() => {});
     await rpc(db, "fh_tag_add", { p_org_id: row.org_id, p_client_id: ar.client_id, p_tag: "needs_owner", p_source: "agent", p_user: null }).catch(() => {});
     return { result: { status: "escalated" } };
   }
