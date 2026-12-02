@@ -602,6 +602,79 @@ describe('agent booking tools', () => {
   })
 })
 
+// Spec: the first text goes out any hour; everything after waits for the 8 am to 8 pm window.
+describe('agent send window', () => {
+  const night = { inWindow: false }
+  const ourText = (minutes: number, sent_by_kind = 'workflow') => ({ channel: 'sms', direction: 'outbound', sent_by_kind, created_at: minutesAgo(minutes) })
+  const outboxUpdate = (f: ReturnType<typeof agentFixture>) => f.queries.find((q) => q.table === 'fh_outbox' && q.patch)
+
+  it('the first text to a client, answering their text from the last hour, goes out at any hour', async () => {
+    const f = agentFixture({ ...night, messages: [clientText(5)] })
+    expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
+    expect(f.calls('fh_agent_run_approve')).toHaveLength(1)
+  })
+
+  it('a client who already got anything from us waits for the window, and the model is not called', async () => {
+    for (const messages of [[ourText(3 * 24 * 60), clientText(5)], [ourText(30, 'agent'), clientText(5)], [{ ...ourText(60 * 24 * 40), channel: 'email' }, clientText(5)]]) {
+      const f = agentFixture({ ...night, messages })
+      expect(await f.worker.runAgent(f.db, row)).toEqual({ deferred: true })
+      expect(f.fetch).not.toHaveBeenCalled()
+      expect(f.calls('fh_next_send_window_start')).toEqual([{ p_org_id: 'company', p_at: new Date(NOW).toISOString() }])
+      const update = outboxUpdate(f)
+      expect(update.filters).toMatchObject({ id: 'outbox' })
+      expect(update.patch).toMatchObject({ status: 'queued', locked_at: null, locked_by: null, attempts: 0, next_attempt_at: '2026-12-03T14:00:00.000Z' })
+      // Back to pending, so a takeover before morning rejects it.
+      expect(f.writes.map((w) => w.status)).toEqual(['running', 'pending'])
+      expect(f.calls('fh_notify_org')).toHaveLength(0)
+    }
+  })
+
+  it('a first text answering a client text older than an hour waits too', async () => {
+    const f = agentFixture({ ...night, messages: [clientText(90)] })
+    expect(await f.worker.runAgent(f.db, row)).toEqual({ deferred: true })
+  })
+
+  it('an internal note is not a text from us', async () => {
+    const f = agentFixture({ ...night, messages: [{ ...ourText(10, 'user'), channel: 'note' }, clientText(5)] })
+    expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
+  })
+
+  it('an email draft is never a first text', async () => {
+    const f = agentFixture({ ...night, messages: [clientText(5)], content: [{ type: 'tool_use', name: 'propose_message', input: { channel: 'email', subject: 'Your project', body: 'Thanks for reaching out.' } }] })
+    expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'proposed', reason: 'outside send window' })
+  })
+
+  it('a run that would be a draft anyway runs now for the owner', async () => {
+    const draft = agentFixture({ ...night, run: { mode: 'draft' }, messages: [ourText(600), clientText(5)] })
+    expect((await draft.worker.runAgent(draft.db, row)).result.status).toBe('proposed')
+    const flagged = agentFixture({ ...night, history: [inbound('Talk to my lawyer', 31)], messages: [ourText(600), clientText(5)] })
+    expect((await flagged.worker.runAgent(flagged.db, row)).result).toEqual({ status: 'proposed', reason: 'escalation keyword in a client message' })
+    const manual = agentFixture({ ...night, agent: { autonomy: 'draft' }, messages: [ourText(600), clientText(5)] })
+    expect((await manual.worker.runAgent(manual.db, row)).result.status).toBe('proposed')
+    for (const f of [draft, flagged, manual]) expect(outboxUpdate(f)).toBeUndefined()
+  })
+
+  it('without business_hours_only the window is not checked, as before', async () => {
+    const f = agentFixture({ ...night, guardrails: { business_hours_only: false }, messages: [ourText(600), clientText(5)] })
+    expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
+    expect(f.calls('fh_in_send_window')).toHaveLength(0)
+  })
+
+  it('when the next window start is not usable, it looks again in 30 minutes', async () => {
+    for (const nextWindow of [null, 'soon', '2026-12-02T17:00:00+00:00']) {
+      const f = agentFixture({ ...night, nextWindow, messages: [ourText(600), clientText(5)] })
+      expect(await f.worker.runAgent(f.db, row)).toEqual({ deferred: true })
+      expect(outboxUpdate(f).patch.next_attempt_at).toBe(new Date(NOW + 30 * 60_000).toISOString())
+    }
+  })
+
+  it('a run the owner took back while it waited is left alone', async () => {
+    const f = agentFixture({ ...night, run: { status: 'rejected' }, messages: [ourText(600), clientText(5)] })
+    expect((await f.worker.runAgent(f.db, row)).result).toEqual({ skipped: 'rejected' })
+    expect(f.fetch).not.toHaveBeenCalled()
+  })
+})
+
 describe('agent daily text limits', () => {
   const limits = { guardrails: { max_messages_per_client_per_day: 3, max_agent_texts_per_client_per_day: 10 } }
   const approved = (f: ReturnType<typeof agentFixture>) => f.calls('fh_agent_run_approve').length

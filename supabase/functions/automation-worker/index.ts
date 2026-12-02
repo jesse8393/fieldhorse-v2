@@ -53,12 +53,17 @@ function fatal(msg: string): Error {
   return e;
 }
 
-/** Put a job back in the queue without burning an attempt (provider not configured yet). */
-async function defer(db: any, row: Outbox, reason: string, minutes = 30) {
+/** Put a job back in the queue until a time, without burning an attempt. */
+async function requeue(db: any, row: Outbox, at: string, reason: string) {
   await db.from("fh_outbox").update({
     status: "queued", locked_at: null, locked_by: null, attempts: Math.max(0, row.attempts - 1),
-    next_attempt_at: new Date(Date.now() + minutes * 60_000).toISOString(), last_error: reason, updated_at: new Date().toISOString(),
+    next_attempt_at: at, last_error: reason, updated_at: new Date().toISOString(),
   }).eq("id", row.id);
+}
+
+/** Put a job back in the queue without burning an attempt (provider not configured yet). */
+async function defer(db: any, row: Outbox, reason: string, minutes = 30) {
+  await requeue(db, row, new Date(Date.now() + minutes * 60_000).toISOString(), reason);
   if (row.message_id) {
     await db.from("fh_messages").update({ status: "held", hold_reason: "provider_not_configured", error: reason, updated_at: new Date().toISOString() }).eq("id", row.message_id);
   }
@@ -330,6 +335,8 @@ const SLOT_DAYS = 7;
 const DEFAULT_TIMEZONE = "America/Chicago";
 /** A client message inside this window makes the agent's text a reply, which the daily agent started cap does not count. */
 const REPLY_WINDOW_MS = 60 * 60_000;
+/** Text channels: the first text any hour answers one of these. */
+const TEXT_CHANNELS = ["sms", "mms"];
 /** Channels where a client message means the client is in a live conversation. */
 const CONVERSATION_CHANNELS = ["sms", "mms", "email", "messenger", "instagram", "webchat"];
 const OWNER_HANDLING_TAG = "owner_handling";
@@ -459,6 +466,38 @@ async function agentTextsToday(db: any, orgId: string, clientId: string, tz: str
   }
 }
 
+/**
+ * True when a text now would be the first the client ever gets from us (no
+ * outbound message of any kind but notes, whoever sent it) and answers a
+ * text they sent within the hour. That text may go out at any hour. False
+ * when the messages cannot be read, so the window applies.
+ */
+async function firstTextAnyHour(db: any, orgId: string, clientId: string): Promise<boolean> {
+  try {
+    const { data: ours, error } = await db.from("fh_messages").select("id")
+      .eq("org_id", orgId).eq("client_id", clientId).eq("direction", "outbound").neq("channel", "note").limit(1);
+    if (error || !Array.isArray(ours) || ours.length) return false;
+    const { data: theirs, error: theirError } = await db.from("fh_messages").select("id")
+      .eq("org_id", orgId).eq("client_id", clientId).eq("direction", "inbound").in("channel", TEXT_CHANNELS)
+      .gte("created_at", new Date(Date.now() - REPLY_WINDOW_MS).toISOString()).limit(1);
+    return !theirError && Array.isArray(theirs) && theirs.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** When the company's next send window opens; in 30 minutes when that cannot be read or is not ahead. */
+async function nextWindowStart(db: any, orgId: string): Promise<string> {
+  const retry = new Date(Date.now() + 30 * 60_000).toISOString();
+  try {
+    const at = await rpc<string | null>(db, "fh_next_send_window_start", { p_org_id: orgId, p_at: new Date().toISOString() });
+    const ms = Date.parse(String(at ?? ""));
+    return Number.isFinite(ms) && ms > Date.now() ? new Date(ms).toISOString() : retry;
+  } catch {
+    return retry;
+  }
+}
+
 const NAME_SUFFIXES = new Set(["jr", "sr", "ii", "iii", "iv"]);
 const nameWords = (s: unknown): string[] => (plainText(String(s ?? "")).match(/[\p{L}']+/gu) ?? []).map((w) => w.replace(/^'+|'+$/g, "")).filter(Boolean);
 
@@ -551,6 +590,23 @@ async function runAgent(db: any, row: Outbox) {
   const escalateWords = (Array.isArray(guard.escalate_keywords) ? guard.escalate_keywords : []).map(keywordPattern).filter((p: RegExp | null): p is RegExp => !!p);
   const forcedDraftReason = clientSaidSinceOurLastText(history ?? []).some((text) => escalateWords.some((p: RegExp) => p.test(text)))
     ? "escalation keyword in a client message" : null;
+
+  // Send window. A run that would auto send, held only because the window is
+  // closed, waits for it (back to pending, so a takeover meanwhile rejects
+  // it) instead of becoming a draft no one sends. The first text a client
+  // ever gets, answering their text from the last hour, goes out any hour.
+  const mayAutoSend = ar.mode === "auto" && ["auto", "auto_within_rules"].includes(agent.autonomy);
+  let firstText = false;
+  if (mayAutoSend && guard.business_hours_only && !forcedDraftReason
+      && !await rpc<boolean>(db, "fh_in_send_window", { p_org_id: row.org_id, p_at: new Date().toISOString() })) {
+    firstText = await firstTextAnyHour(db, row.org_id, ar.client_id);
+    if (!firstText) {
+      if (!await saveAgentRun(db, ar, "running", { status: "pending", updated_at: new Date().toISOString() })) return RUN_MOVED_ON;
+      await requeue(db, row, await nextWindowStart(db, row.org_id), "outside send window");
+      log("worker", "agent run waits for the send window", { id: row.id, agent_run_id: ar.id });
+      return { deferred: true };
+    }
+  }
 
   // What the client already has booked, read only for an agent that can book.
   const canBook = Object.keys(BOOKING_TOOLS).some((tool) => agentTools.includes(tool));
@@ -652,7 +708,7 @@ async function runAgent(db: any, row: Outbox) {
   }
 
   // auto send only inside the rules
-  let autoOk = !proposal.escalate && ar.mode === "auto" && ["auto", "auto_within_rules"].includes(agent.autonomy) && !forcedDraftReason && !proposal.refused_booking;
+  let autoOk = !proposal.escalate && mayAutoSend && !forcedDraftReason && !proposal.refused_booking;
   let autoBlock: string | null = forcedDraftReason ?? (proposal.escalate ? "agent requested owner review" : null) ?? (proposal.refused_booking ? "time not offered" : null);
   const hold = (reason: string) => { autoOk = false; autoBlock = reason; };
   if (autoOk && guard.never_promise_price && /\$\s?\d/.test(proposal.body ?? "")) hold("draft mentions a dollar amount");
@@ -666,7 +722,8 @@ async function runAgent(db: any, row: Outbox) {
   }
   if (autoOk && guard.business_hours_only) {
     const inWindow = await rpc<boolean>(db, "fh_in_send_window", { p_org_id: row.org_id, p_at: new Date().toISOString() });
-    if (!inWindow) hold("outside send window");
+    const text = TEXT_CHANNELS.includes(proposal.channel ?? "sms");
+    if (!inWindow && !(text && (firstText || await firstTextAnyHour(db, row.org_id, ar.client_id)))) hold("outside send window");
   }
   // With max_agent_texts_per_client_per_day set, it is a ceiling on every agent
   // text and max_messages_per_client_per_day counts only texts the agent
