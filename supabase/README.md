@@ -384,15 +384,29 @@ Behavior that changes once `20261201093900_outbox_calendar_kinds` and
   right after a first connect or a reconnect. It queues one write for every
   booked or confirmed appointment not over yet, Jobber visits aside, and a job
   still waiting for an appointment takes it instead of a second one, so
-  nothing booked or moved while the calendar was not connected is missed. A
-  failure is logged and never fails the connect.
+  nothing booked or moved while the calendar was not connected is missed. Its
+  new jobs come due one second apart, starting a second from now, so a burst
+  never sits ahead of other companies' texts. A failure is logged and never
+  fails the connect.
 * `fh_calendar_sync_watch` (run by the busy sync step of the tick, under its
   try lock): a connected calendar, at a company with the engine on, whose
-  busy times have not synced for over an hour (since the last sync, or since
-  it connected) sends the owners one escalation notice ("Google Calendar has
-  not synced", link `/settings`), texted by the owner alert path outside quiet
-  hours. Once per stall: `metadata.sync_stale_notified_at` marks it and a sync
-  that works clears it.
+  busy times have not synced for over an hour (since the later of its last
+  sync and its last connect, so a reconnect starts the hour again) sends the
+  owners one escalation notice ("Google Calendar has not synced", link
+  `/settings`), texted by the owner alert path outside quiet hours. Once per
+  stall: `metadata.sync_stale_notified_at` marks it; a sync that works clears
+  it, and so does a reconnect (google-calendar-callback). It picks rows with
+  `for update skip locked`, so it never waits on a row another session holds.
+* `fh_gcal_lease(outbox_id)` (service role): one calendar write per
+  appointment at a time. The worker asks just before it takes a token; while
+  another gcal_event job for the same appointment holds the lease
+  (processing, leased in the last 10 minutes) the job goes back in the queue
+  a minute later without using an attempt. The lease ends with the job.
+* `fh_outbox_org_pending_idx` (new partial index on `fh_outbox (org_id, kind)`
+  for queued, held and processing rows) serves the tick's check for a busy
+  sync in flight and the lease; the tick's "synced in the last 10 minutes"
+  check reads `fh_outbox_gcal_busy_idx` on its own, so neither scans old
+  jobs.
 * `fh_automation_tick` (every company, every minute): after the booked call
   dispatch, `fh_calendar_busy_enqueue` queues one `gcal_busy` per company with
   a connected Google Calendar, at most every 10 minutes and never while one is
@@ -467,6 +481,11 @@ Behavior that changes once `20261201093900_outbox_calendar_kinds` and
   * Busy rows are reused, never removed, so a company keeps as many rows as
     its busiest sync ever needed (inactive ones included). A purge of old
     inactive rows needs a removing statement and the owner's approval.
+  * `fh_outbox` grows with the calendar: one `gcal_busy` row every 10 minutes
+    per connected company (about 144 a day) plus one `gcal_event` per
+    appointment change, all kept once done. The pending index keeps the tick
+    fast, but the table itself needs the same kind of purge, also with the
+    owner's approval.
   * An appointment removed together with its client (a client removal
     cascades) leaves its event on Google: a trigger on removal would name the
     removing command. Cancelling first takes the event off.
