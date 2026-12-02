@@ -270,17 +270,45 @@ async function addClient({ org = PARKER, name = 'Synthetic Customer', phone = '+
 }
 
 let passed = 0
+const failed = []
 async function test(name, fn) {
   await reset()
   try {
     await fn()
   } catch (error) {
+    failed.push(name)
     console.log(`FAIL ${name}`)
-    throw error
+    console.log(error)
+    return
   }
   passed++
   console.log(`PASS ${name}`)
 }
+// Two session checks need a real PostgreSQL server (AUDIT_DATABASE_URL, see audit-database.mjs).
+const TWO_SESSIONS = typeof db.openSession === 'function'
+async function twoSessionTest(name, fn) {
+  if (!TWO_SESSIONS) { console.log(`SKIP ${name} (set AUDIT_DATABASE_URL to a loopback /fieldhorse_audit database to run it)`); return }
+  await test(name, async () => {
+    const a = await db.openSession()
+    const b = await db.openSession()
+    try {
+      await fn(a, b)
+    } finally {
+      await a.query('rollback').catch(() => {})
+      await a.end()
+      await b.end()
+    }
+  })
+}
+/** True once the backend is waiting for an advisory lock; false after five seconds. */
+async function waitsForLock(pid) {
+  for (let i = 0; i < 50; i++) {
+    if (await count("select 1 from pg_locks where pid = $1 and locktype = 'advisory' and not granted", [pid])) return true
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+  return false
+}
+const settle = promise => promise.then(result => ({ result }), error => ({ error }))
 
 try {
   await test('form capture creates one fh_leads row and no fh_contacts row', async () => {
@@ -393,7 +421,10 @@ try {
       ['mary smith', 'Hi Mary'], ['JoAnn Smith', 'Hi JoAnn'], ['  Mary   Smith ', 'Hi Mary'], ['Smith Co.', 'Hi there'],
       ['Summit East Ridge Apartments', 'Hi there'], ['First Baptist Church', 'Hi there'], ['Acme L.L.C.', 'Hi there'],
       ['Mary-Jane Smith', 'Hi there'], ['J Smith', 'Hi there'], ['+16155550100', 'Hi there'], ['mary@example.invalid', 'Hi there'],
-      ['New lead', 'Hi there'], ['Messenger lead', 'Hi there'], ['', 'Hi there'], ['José Diaz', 'Hi there']]) {
+      ['New lead', 'Hi there'], ['Messenger lead', 'Hi there'], ['', 'Hi there'], ['José Diaz', 'Hi there'],
+      ['Mr Smith', 'Hi there'], ['Mrs. Jones', 'Hi there'], ['Dr Lee', 'Hi there'], ['Facebook User', 'Hi there'], ['Test', 'Hi there'],
+      ['test lead', 'Hi there'], ['None', 'Hi there'], ['NULL', 'Hi there'], ['Homeowner', 'Hi there'], ['Client', 'Hi there'],
+      ['Abcdefghijklmnopqrstuvwxyzabcd', 'Hi there'], ['Abcdefghijklmnopqrstu Smith', 'Hi there'], ['Bartholomewalexander Smith', 'Hi Bartholomewalexander']]) {
       assert.equal(await greet(name), want, name)
     }
     // Through the context: a phone only lead is named by its number.
@@ -416,7 +447,26 @@ try {
     await submit({ name: 'Ad Form', phone: '615-555-0172' }, { form: 'meta_lead' })
     await submit({ name: 'Plain Form', phone: '615-555-0173' }, { attribution: { source: 'google' } })
     assert.deepEqual((await captured()).map(e => e.payload.lead_channel),
-      [...cases.map(c => c[2]), 'website', 'meta', 'website'])
+      [...cases.map(c => c[2]), 'meta', 'meta', 'website'])
+  })
+
+  await test('a public form cannot claim another channel through its source', async () => {
+    let n = 400
+    for (const attribution of [{ utm_source: 'office_line' }, { source: 'office_line' }, { utm_source: 'thumbtack' }, { source: 'thumbtack_pro' },
+      { utm_source: 'voicemail' }, { source: 'jobber' }]) {
+      await submit({ name: 'Public Form', phone: `615-555-0${++n}` }, { attribution })
+    }
+    await submit({ name: 'Ad Form', phone: '615-555-0411' }, { form: 'meta_lead', attribution: { utm_source: 'thumbtack' } })
+    await submit({ name: 'Ad Form', phone: '615-555-0412' }, { form: 'meta_lead', attribution: { utm_source: 'office_line' } })
+    assert.deepEqual((await captured()).map(e => e.payload.lead_channel),
+      ['website', 'website', 'website', 'website', 'website', 'website', 'meta', 'meta'])
+    // Server side capture paths: office line and voicemail come from the path itself, never from a source.
+    await capture('webchat', { phone: '+16155550413', attribution: { source: 'office_line' } })
+    await capture('meta_ads', { phone: '+16155550414', attribution: { source: 'voicemail' } })
+    assert.deepEqual((await captured()).slice(-2).map(e => e.payload.lead_channel), ['other', 'meta'])
+    assert.equal((await one("select public.fh_lead_channel('thumbtack', 'website_lead', true) as c")).c, 'website')
+    assert.equal((await one("select public.fh_lead_channel('thumbtack', 'website_lead') as c")).c, 'thumbtack')
+    assert.equal((await one("select public.fh_lead_channel('website', 'thumbtack', true) as c")).c, 'thumbtack')
   })
 
   await test('a lead older than 30 days or closed starts a new lead', async () => {
@@ -491,13 +541,82 @@ try {
     assert.equal((await leads()).length, 2)
   })
 
+  await test('long text is capped', async () => {
+    const note = n => String(n).repeat(2500)
+    const first = await capture('meta_ads', { phone: '+16155550421', message: note(1), data: { service: 'x'.repeat(300) } })
+    let [lead] = await leads()
+    assert.equal(lead.title.length, 200)
+    assert.equal(lead.notes, '1'.repeat(2000))
+    for (let i = 2; i <= 6; i++) await capture('meta_ads', { phone: '+16155550421', message: note(i) })
+    ;[lead] = await leads()
+    assert.equal(lead.id, first.lead_id)
+    // Four notes of 2000 fit (8006 characters); once past 8000, nothing more is added.
+    assert.equal(lead.notes.length, 4 * 2000 + 3 * 2)
+    assert.ok(lead.notes.endsWith('4'.repeat(2000)))
+    assert.ok(!lead.notes.includes('5'))
+    const titled = await capture('meta_ads', { phone: '+16155550422', data: { service: 'New lead' } })
+    await capture('meta_ads', { phone: '+16155550422', data: { service: 'y'.repeat(250) } })
+    assert.equal((await leads('id = $1', [titled.lead_id]))[0].title, 'y'.repeat(200))
+  })
+
+  await test('a capture holds its phone and email locks until it commits', async () => {
+    const held = () => count("select 1 from pg_locks where locktype = 'advisory' and granted and pid = pg_backend_pid()")
+    for (const [run, want] of [
+      [() => submit({ name: 'Both Keys', phone: '615-555-0431', email: 'both@example.invalid' }), 3],
+      [() => capture('meta_ads', { phone: '+16155550432', email: 'both2@example.invalid' }), 3],
+      [() => capture('meta_ads', { email: 'only@example.invalid' }), 2],
+      [() => submit({ name: 'Phone Only', phone: '615-555-0433' }), 2]]) {
+      await db.exec('begin')
+      try {
+        await run()
+        assert.equal(await held(), want, 'phone, email and client locks')
+      } finally {
+        await db.exec('rollback')
+      }
+    }
+  })
+
+  await twoSessionTest('a Meta capture waits for a website submit of the same phone, then reuses its lead', async (a, b) => {
+    await a.query('begin')
+    await a.query("select public.fh_form_submit('pk-parker', 'website_lead', $1::jsonb, '{}'::jsonb)",
+      [JSON.stringify({ name: 'Race One', phone: '615-555-0441', message: 'Deck' })])
+    const pid = (await b.query('select pg_backend_pid() as pid')).rows[0].pid
+    const second = settle(b.query(`select public.fh_lead_capture(p_org_id => $1, p_via => 'meta_ads', p_name => 'Race One',
+      p_phone => '+16155550441', p_email => null, p_message => 'Deck and stairs') as r`, [PARKER]))
+    assert.ok(await waitsForLock(pid), 'the Meta capture waits')
+    assert.equal(await count('select 1 from public.fh_leads'), 0)
+    await a.query('commit')
+    const { result, error } = await second
+    if (error) throw error
+    assert.equal((await leads()).length, 1)
+    assert.equal(result.rows[0].r.lead_id, (await leads())[0].id)
+    assert.deepEqual((await captured()).map(e => [e.payload.lead_channel, e.payload.is_new_lead]), [['website', true], ['meta', false]])
+    assert.equal(await count('select 1 from public.fh_clients'), 1)
+  })
+
+  await twoSessionTest('a phone and email submit and an email only capture for one person give one client', async (a, b) => {
+    await a.query('begin')
+    await a.query("select public.fh_form_submit('pk-parker', 'website_lead', $1::jsonb, '{}'::jsonb)",
+      [JSON.stringify({ name: 'Race Two', phone: '615-555-0451', email: 'race.two@example.invalid' })])
+    const pid = (await b.query('select pg_backend_pid() as pid')).rows[0].pid
+    const second = settle(b.query(`select public.fh_lead_capture(p_org_id => $1, p_via => 'meta_ads', p_name => 'Race Two',
+      p_phone => null, p_email => 'Race.Two@example.invalid') as r`, [PARKER]))
+    assert.ok(await waitsForLock(pid), 'the email only capture waits')
+    await a.query('commit')
+    const { error } = await second
+    if (error) throw error
+    assert.equal(await count('select 1 from public.fh_clients'), 1)
+    assert.equal((await leads()).length, 1)
+    assert.deepEqual((await captured()).map(e => e.payload.is_new_lead), [true, false])
+  })
+
   await test('capture functions run for the service role only', async () => {
     const grants = await rows(`select p.proname, has_function_privilege('anon', p.oid, 'execute') as anon,
         has_function_privilege('authenticated', p.oid, 'execute') as auth, has_function_privilege('service_role', p.oid, 'execute') as service
       from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public'
-       and p.proname in ('fh_capture_lead_row','fh_open_lead_id','fh_lead_channel','fh_greeting','fh_form_submit','fh_lead_capture','fh_client_ctx') order by 1`)
+       and p.proname in ('fh_capture_lead_row','fh_capture_person_lock','fh_open_lead_id','fh_lead_channel','fh_greeting','fh_form_submit','fh_lead_capture','fh_client_ctx') order by 1`)
     assert.deepEqual(grants.map(g => `${g.proname}:${g.anon}:${g.auth}:${g.service}`), [
-      'fh_capture_lead_row:false:false:true', 'fh_client_ctx:false:false:true', 'fh_form_submit:false:false:true',
+      'fh_capture_lead_row:false:false:true', 'fh_capture_person_lock:false:false:true', 'fh_client_ctx:false:false:true', 'fh_form_submit:false:false:true',
       'fh_greeting:false:false:true', 'fh_lead_capture:false:false:true', 'fh_lead_channel:false:false:true', 'fh_open_lead_id:false:false:true'])
     await db.exec('set role service_role')
     try {
@@ -517,7 +636,12 @@ try {
     assert.equal(r.lead_id, (await leads())[0].id)
   })
 
-  console.log(`${passed} Parker leads checks passed.`)
+  if (failed.length) {
+    console.log(`${passed} Parker leads checks passed, ${failed.length} failed: ${failed.join('; ')}`)
+    process.exitCode = 1
+  } else {
+    console.log(`${passed} Parker leads checks passed.`)
+  }
 } finally {
   await db.close()
 }

@@ -125,6 +125,17 @@ set `request.jwt.claims` with `set_config(..., true)`, run
 live function with its file by checksum: `md5(prosrc)` in `pg_proc` against
 the md5 of the text between the dollar quotes.
 
+Behavior that changes for every company, not only Parker, once
+`20261201090000_leads_capture_into_fh_leads` is applied:
+
+* Form capture (`fh_form_submit`) and generic capture (`fh_lead_capture`)
+  open or reuse a row on `fh_leads` instead of inserting an `fh_contacts`
+  row with stage lead. `lead.captured` carries `lead_id` and a null
+  `contact_id`. The Jobber request sync still writes `fh_contacts`.
+* A ticked text consent box on a form, or a consent flag on a capture, no
+  longer turns an SMS opt out back into an opt in. Email consent is set as
+  before.
+
 ## State on 2026-11-16
 
 Six prepared migrations had never reached production, although the live

@@ -15,9 +15,18 @@
 --
 -- New
 --   fh_open_lead_id(org, client)      the client's open lead from the last 30 days, newest first
---   fh_capture_lead_row(...)          reuses that lead, else opens one (status open, owned by the org owner)
---   fh_lead_channel(source, key)      website, meta, office_line, voicemail, jobber, thumbtack or other
---   fh_greeting(name)                 "Hi Mary", or "Hi there" for a business, a number or no name
+--   fh_capture_lead_row(...)          reuses that lead, else opens one (status open, owned by the org owner);
+--                                     title up to 200 characters, each note up to 2000, and no more notes
+--                                     are added once the stored notes pass 8000
+--   fh_capture_person_lock(org, phone, email)
+--                                     waits for any other capture of the same phone, then the same email
+--   fh_lead_channel(source, key, source_is_public)
+--                                     website, meta, office_line, voicemail, jobber, thumbtack or other;
+--                                     office_line and voicemail come only from the key (the capture path
+--                                     or form), and a source typed on a public form may only choose
+--                                     between website and meta
+--   fh_greeting(name)                 "Hi Mary", or "Hi there" for a business, a title, a placeholder,
+--                                     a number or no name
 --
 -- Changed
 --   fh_form_submit, fh_lead_capture   call fh_capture_lead_row in place of the fh_contacts insert.
@@ -25,8 +34,10 @@
 --     gains lead_id, lead_channel, has_open_job and is_new_lead, written last
 --     so attribution keys cannot overwrite them. form.submitted gains lead_id.
 --     The result keeps job_id (now always null) and gains lead_id.
---     Two captures for the same phone or email in one company take turns, so
---     a double submit finds the client and the lead the first one made.
+--     Captures for the same person in one company take turns (phone first,
+--     then email, then the client), so a double submit, or a phone and email
+--     form and an email only capture, find the client and the lead the first
+--     one made.
 --     A ticked consent box no longer turns a text opt out (STOP) back into an
 --     opt in; an opt out stands until the person texts START.
 --   fh_client_ctx                     gains lead (the client's newest open
@@ -58,8 +69,8 @@ set search_path = pg_catalog, public
 as $function$
 declare
   v_id uuid; v_owner uuid;
-  v_title text := nullif(btrim(coalesce(p_title, '')), '');
-  v_notes text := nullif(btrim(coalesce(p_notes, '')), '');
+  v_title text := left(nullif(btrim(coalesce(p_title, '')), ''), 200);
+  v_notes text := left(nullif(btrim(coalesce(p_notes, '')), ''), 2000);
   v_source text := coalesce(nullif(btrim(coalesce(p_source, '')), ''), nullif(btrim(coalesce(p_channel, '')), ''));
 begin
   if p_org_id is null or not exists (select 1 from public.fh_clients c where c.id = p_client_id and c.org_id = p_org_id) then
@@ -69,10 +80,11 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('fh_capture_lead_row:' || p_client_id::text, 0));
   v_id := public.fh_open_lead_id(p_org_id, p_client_id);
   if v_id is not null then
-    -- Keep what is there; a placeholder title gives way to a real one and a new message is added to the notes.
+    -- Keep what is there; a placeholder title gives way to a real one and a new
+    -- message is added to the notes, until the notes pass 8000 characters.
     update public.fh_leads l
        set title = case when (l.title is null or l.title in ('New lead', 'New request')) and v_title is not null then v_title else l.title end,
-           notes = case when v_notes is null or strpos(coalesce(l.notes, ''), v_notes) > 0 then l.notes
+           notes = case when v_notes is null or strpos(coalesce(l.notes, ''), v_notes) > 0 or length(coalesce(l.notes, '')) > 8000 then l.notes
                         else concat_ws(E'\n\n', nullif(l.notes, ''), v_notes) end,
            source = coalesce(nullif(l.source, ''), v_source),
            updated_at = now()
@@ -95,7 +107,25 @@ begin
   return v_id;
 end $function$;
 
-create or replace function public.fh_lead_channel(p_source text, p_key text default null)
+create or replace function public.fh_capture_person_lock(p_org_id uuid, p_phone text, p_email text)
+returns void
+language plpgsql
+set search_path = pg_catalog, public
+as $function$
+declare
+  v_phone text := public.fh_normalize_phone(p_phone);
+  v_email text := public.fh_normalize_email(p_email);
+begin
+  -- Always the phone first, then the email, so two captures never wait on each other in a circle.
+  if v_phone is not null then
+    perform pg_advisory_xact_lock(hashtextextended('fh_capture:' || p_org_id::text || ':phone:' || v_phone, 0));
+  end if;
+  if v_email is not null then
+    perform pg_advisory_xact_lock(hashtextextended('fh_capture:' || p_org_id::text || ':email:' || v_email, 0));
+  end if;
+end $function$;
+
+create or replace function public.fh_lead_channel(p_source text, p_key text default null, p_source_is_public boolean default false)
 returns text
 language plpgsql immutable
 set search_path = pg_catalog, public
@@ -104,16 +134,17 @@ declare
   s text := lower(btrim(coalesce(p_source, '')));
   k text := lower(btrim(coalesce(p_key, '')));
 begin
-  -- Thumbtack and Jobber first: either word anywhere keeps a lead out of agent flows.
-  if s like 'thumbtack%' or k like 'thumbtack%' then return 'thumbtack'; end if;
-  if s like 'jobber%' or k like 'jobber%' then return 'jobber'; end if;
+  -- Thumbtack and Jobber keep a lead out of agent flows: from the key, or from a source the server set.
+  if k like 'thumbtack%' or (not p_source_is_public and s like 'thumbtack%') then return 'thumbtack'; end if;
+  if k like 'jobber%' or (not p_source_is_public and s like 'jobber%') then return 'jobber'; end if;
+  -- The office line and voicemail come only from the capture path itself.
   if k in ('office_line', 'voicemail') then return k; end if;
-  if s in ('office_line', 'voicemail') then return s; end if;
-  -- The form or capture path names the channel before campaign tags do.
-  if k like 'website%' then return 'website'; end if;
-  if k like 'meta%' then return 'meta'; end if;
+  -- A source, even one typed on a public form, may choose between website and meta.
   if s like 'website%' then return 'website'; end if;
   if s like 'meta%' then return 'meta'; end if;
+  -- Otherwise the form or capture path decides.
+  if k like 'website%' then return 'website'; end if;
+  if k like 'meta%' then return 'meta'; end if;
   return 'other';
 end $function$;
 
@@ -127,18 +158,19 @@ declare
   v_first text;
 begin
   if v_name = '' then return 'Hi there'; end if;
-  -- A business or a placeholder, not a person: any one of these words gives it away.
+  -- A business, a title or a placeholder, not a person: any one of these words gives it away.
   if regexp_split_to_array(lower(replace(v_name, '.', '')), '[^a-z]+') && array[
        'llc', 'inc', 'co', 'company', 'properties', 'property', 'construction', 'group', 'management',
        'apartments', 'homes', 'realty', 'church',
        'corp', 'corporation', 'ltd', 'llp', 'pllc', 'lp', 'hoa', 'association', 'holdings', 'investments',
        'enterprises', 'services', 'partners', 'trust', 'rentals', 'builders', 'contracting', 'ministries',
-       'lead', 'unknown'] then
+       'mr', 'mrs', 'ms', 'miss', 'dr', 'rev',
+       'lead', 'unknown', 'test', 'none', 'null', 'customer', 'homeowner', 'owner', 'user', 'facebook', 'client'] then
     return 'Hi there';
   end if;
   v_first := (regexp_split_to_array(v_name, '\s+'))[1];
-  -- One plain word of two letters or more; numbers, emails, initials and hyphenated names read as "Hi there".
-  if v_first !~ '^[A-Za-z]{2,}$' then return 'Hi there'; end if;
+  -- One plain word of 2 to 20 letters; numbers, emails, initials and hyphenated names read as "Hi there".
+  if v_first !~ '^[A-Za-z]{2,20}$' then return 'Hi there'; end if;
   if v_first = upper(v_first) or v_first = lower(v_first) then
     v_first := initcap(v_first);
   else
@@ -175,8 +207,7 @@ begin
   end if;
 
   -- a double submit waits here, then finds the client and lead the first one made
-  perform pg_advisory_xact_lock(hashtextextended('fh_capture:' || v_org::text || ':'
-    || coalesce(public.fh_normalize_phone(v_phone), public.fh_normalize_email(v_email)), 0));
+  perform public.fh_capture_person_lock(v_org, v_phone, v_email);
 
   select * into r from public.fh_resolve_client(v_org, v_phone, v_email, v_name, v_addr, v_source);
 
@@ -201,7 +232,8 @@ begin
     perform public.fh_tag_add(v_org, r.client_id, v_tag, 'form:' || f.key);
   end loop;
 
-  v_channel := public.fh_lead_channel(v_source, f.key);
+  -- a source sent with the submission is public input: it may only choose website or meta
+  v_channel := public.fh_lead_channel(v_source, f.key, coalesce(p_attribution->>'source', p_attribution->>'utm_source') is not null);
   v_open_job := exists (select 1 from public.fh_contacts j
                          where j.client_id = r.client_id and j.org_id = v_org and j.stage = 'job' and j.completed_at is null);
 
@@ -232,15 +264,12 @@ CREATE OR REPLACE FUNCTION public.fh_lead_capture(p_org_id uuid, p_via text, p_n
  SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'public'
 AS $function$
-declare r record; v_source text; v_title text; v_key text;
+declare r record; v_source text; v_title text;
   v_lead uuid; v_channel text; v_is_new_lead boolean; v_open_job boolean;
 begin
   if not public.fh_engine_enabled(p_org_id) then raise exception 'engine disabled for org' using errcode = 'P0002'; end if;
   -- a second delivery of the same person waits here, then finds what the first one made
-  v_key := coalesce(public.fh_normalize_phone(p_phone), public.fh_normalize_email(p_email));
-  if v_key is not null then
-    perform pg_advisory_xact_lock(hashtextextended('fh_capture:' || p_org_id::text || ':' || v_key, 0));
-  end if;
+  perform public.fh_capture_person_lock(p_org_id, p_phone, p_email);
   if p_dedupe_key is not null and exists (select 1 from public.fh_events where dedupe_key = p_dedupe_key) then
     return jsonb_build_object('ok', true, 'duplicate', true);
   end if;
@@ -369,8 +398,10 @@ revoke all on function public.fh_open_lead_id(uuid, uuid) from public, anon, aut
 grant execute on function public.fh_open_lead_id(uuid, uuid) to service_role;
 revoke all on function public.fh_capture_lead_row(uuid, uuid, text, text, text, text) from public, anon, authenticated;
 grant execute on function public.fh_capture_lead_row(uuid, uuid, text, text, text, text) to service_role;
-revoke all on function public.fh_lead_channel(text, text) from public, anon, authenticated;
-grant execute on function public.fh_lead_channel(text, text) to service_role;
+revoke all on function public.fh_capture_person_lock(uuid, text, text) from public, anon, authenticated;
+grant execute on function public.fh_capture_person_lock(uuid, text, text) to service_role;
+revoke all on function public.fh_lead_channel(text, text, boolean) from public, anon, authenticated;
+grant execute on function public.fh_lead_channel(text, text, boolean) to service_role;
 revoke all on function public.fh_greeting(text) from public, anon, authenticated;
 grant execute on function public.fh_greeting(text) to service_role;
 revoke all on function public.fh_form_submit(text, text, jsonb, jsonb, text, text) from public, anon, authenticated;
