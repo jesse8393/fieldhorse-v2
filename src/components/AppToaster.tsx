@@ -66,6 +66,15 @@ export default function AppToaster() {
 // After a toast slides in (Sonner takes 0.4 s) and a ticked row has left.
 const SETTLE_MS = 450
 
+/** Whether the element sits in something fixed or stuck to the screen. */
+function pinned(el: Element | null): boolean {
+  for (let node = el; node && node !== document.body; node = node.parentElement) {
+    const { position } = getComputedStyle(node)
+    if (position === 'fixed' || position === 'sticky') return true
+  }
+  return false
+}
+
 /** On a phone, keeps the place the person was working clear of a toast that appears. */
 function keepWorkClear(root: HTMLElement | null): (() => void) | undefined {
   if (!root || typeof MutationObserver === 'undefined') return
@@ -75,7 +84,11 @@ function keepWorkClear(root: HTMLElement | null): (() => void) | undefined {
   const onDown = (e: PointerEvent) => {
     const target = e.target instanceof Element ? e.target : null
     if (target?.closest('[data-sonner-toaster]')) return
-    tap = { y: e.clientY, list: target?.closest('ul, ol, [role="list"]') ?? null, at: Date.now() }
+    // A bar pinned to the screen (a form's Save bar, the dock) does not
+    // move with the page, and a create form's toasts already sit above its
+    // Save bar (new.css). Moving the page for it only pulls the form's end
+    // up under the toast.
+    tap = pinned(target) ? null : { y: e.clientY, list: target?.closest('ul, ol, [role="list"]') ?? null, at: Date.now() }
   }
   document.addEventListener('pointerdown', onDown, true)
 

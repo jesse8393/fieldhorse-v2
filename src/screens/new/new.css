@@ -350,6 +350,14 @@ body:has(form.fhnew) [data-sonner-toaster] {
   --mobile-offset-bottom: calc(var(--fh-mobile-dock-height) + 104px) !important;
 }
 
+/* So the page keeps no extra room at its end for a toast (AppToaster.css):
+   nothing here needs to move clear of one, and with that room a line that
+   leaves the form (the visit days check) lets Save rise off its spot and
+   into the toast. */
+body:has(form.fhnew) .fh-app__main::after {
+  height: 0;
+}
+
 .fhnew-select { appearance: auto; -webkit-appearance: auto; margin-bottom: 12px; }
 .fhnew :is(input, textarea, select, .fhnew-error) { scroll-margin-block: 96px; }
 
