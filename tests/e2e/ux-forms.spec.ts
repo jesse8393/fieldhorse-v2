@@ -574,13 +574,16 @@ test.describe('Back on a create screen that was opened first', () => {
     expect(await idx(page)).toBe(0)
   })
 
+  // The New chooser hands its place in history to the form it opens
+  // (nav-copy-20, tests/e2e/ux-nav.spec.ts), so this one starts from the
+  // Leads list's own New lead button.
   test('Back from a form reached inside the app still goes back one screen', async ({ context, page }) => {
     await signIn(context)
-    await open(page, '/new', 'New')
-    await page.getByRole('link', { name: /^Lead/ }).click()
+    await open(page, '/leads', 'Leads')
+    await page.getByRole('link', { name: 'New lead' }).first().click()
     await expect(page.getByRole('heading', { level: 1, name: 'New lead' })).toBeVisible({ timeout: 30_000 })
     await page.getByRole('button', { name: 'Back' }).click()
-    await expect(page).toHaveURL(/\/new$/)
+    await expect(page).toHaveURL(/\/leads$/)
     expect(await idx(page)).toBe(0)
     // Forward still leads to the form: nothing was thrown away.
     await page.goForward()
