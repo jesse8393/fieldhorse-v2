@@ -394,6 +394,7 @@ export default function Notes() {
           contacts={contacts}
           contactsReady={contactsReady}
           contactsError={contactsError}
+          onRetryContacts={() => { void retryContacts() }}
           recent={recent}
           historySearch={historySearch}
           historyMore={historyMore}

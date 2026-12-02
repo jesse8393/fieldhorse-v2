@@ -13,6 +13,7 @@ import { Button, Skeleton } from '../../fh'
 import { WEEKDAYS, dayLabel, monthLabel, timeLabel, ymdKey } from '../../../lib/scheduleBoard.ts'
 import { countNoun } from '../../../lib/format.ts'
 import { keepFocusOnRetry } from '../../../lib/retryFocus.ts'
+import DataErrorState from '../../DataErrorState.tsx'
 import type { BoardEvent } from './types.ts'
 
 function addDays(d: Date, n: number) {
@@ -73,18 +74,15 @@ export default function MonthGrid({ cursor, events, loading, failed = false, onR
         </div>
       )}
       {!loading && failed && events.length === 0 && (
-        <div className="fhsch-month__alert" role="alert">
-          <span>Couldn't load this month. Check your connection and try again.</span>
-          <Button
-            variant="quiet"
-            size="mini"
-            onClick={() => {
+        <div className="fhsch-month__alert">
+          <DataErrorState
+            compact
+            title="Couldn't load this month"
+            onRetry={() => {
               keepFocusOnRetry(monthRef.current)
               onRetry?.()
             }}
-          >
-            Try again
-          </Button>
+          />
         </div>
       )}
       <div className="fhsch-month__grid">

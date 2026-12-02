@@ -1068,12 +1068,12 @@ async function errorStates(page: Page) {
 }
 
 test.describe('a failed read is said one way (states-16)', () => {
-  for (const path of ['/jobs', '/jobs/c-job1', '/leads', '/quotes', '/schedule', '/clients', '/notifications', '/tasks', '/team', '/timesheets', '/notes', '/activity']) {
+  for (const path of ['/jobs', '/jobs/c-job1', '/leads', '/quotes', '/schedule', '/clients', '/notifications', '/tasks', '/team', '/timesheets', '/notes', '/activity', '/subs', '/partners']) {
     test(`${path} when the server fails`, async ({ context, page }, testInfo) => {
-      test.skip(!isPhone(testInfo.project.name), 'one sweep, on the phone')
       test.setTimeout(90_000)
       await signIn(context)
-      await page.setViewportSize({ width: 390, height: 844 })
+      // The phone, and the office desktop the finding also names.
+      await page.setViewportSize(isPhone(testInfo.project.name) ? { width: 390, height: 844 } : { width: 1440, height: 900 })
       // The app is open and knows who is signed in; then the server fails
       // and the person moves to the screen, as the audit did.
       await openToday(page)

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import PartnerAccessDetails from '../PartnerAccessDetails.tsx'
 import MiniMetric from '../MiniMetric.tsx'
+import DataErrorState from '../DataErrorState.tsx'
 import { SkeletonList } from '../Skeleton.tsx'
 import type { PartnerCounts } from '../../lib/partnerView.ts'
 
@@ -141,7 +142,7 @@ export default function SnowPartnersBuild({
           </div>
         </section>
 
-        {error && <div role="alert" className="fh-build-banner is-warn">Could not check partner access. <button type="button" onClick={onRetry}>Retry</button></div>}
+        {error && <DataErrorState title="Couldn't check partner access" onRetry={onRetry} />}
         <div className="fh-build-filterbar" aria-label="Filter partners">
           {FILTERS.map((item) => (
             <button
