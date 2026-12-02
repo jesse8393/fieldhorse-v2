@@ -39,17 +39,23 @@ export default function QuotesList() {
     searchRef.current?.focus()
   }
   const known = !quotes.isPending && !quotes.isError
+  // No quote yet at all: the totals, search and filters have nothing to
+  // work on, so the empty state alone shows, with New quote once
+  // (craft-phone-m3).
+  const noQuotes = known && !quotes.data?.length
   // Long lists draw 40 rows at a time.
   const { count, showMore } = useListWindow(`quotes:${user?.id || ''}`)
   const shown = view.visible.slice(0, count)
   return <div className="fhqt-page fhqt-page--list fh-quote-workspace">
     <header className="fhqt-list-head">
       <div><p className="fh-workspace-eyebrow">From scope to approval</p><h1 className="fhqt-list-title" ref={titleRef} tabIndex={-1}>Quotes</h1><p className="fh-workspace-subtitle">Clear proposals. Confident next steps.</p></div>
-      <Button variant="primary" size="mini" icon={Plus} to={newRecordRoute('quote')}>New quote</Button>
+      {!noQuotes && <Button variant="primary" size="mini" icon={Plus} to={newRecordRoute('quote')}>New quote</Button>}
     </header>
+    {!noQuotes && <>
     <div className="fh-quote-metrics" aria-label="Quote summary">{(['draft', 'waiting', 'approved'] as const).map(id => <div key={id}><span>{id === 'draft' ? 'Drafts to finish' : id === 'waiting' ? 'Awaiting reply' : 'Approved'}</span><strong>{known ? view.counts[id] : <span aria-label={quotes.isError ? 'Unavailable' : 'Loading'}>…</span>}</strong></div>)}</div>
     <div className="fh-quote-search"><Search size={18} aria-hidden="true" /><input ref={searchRef} type="search" aria-label="Search quotes" placeholder="Search quotes" value={query} onChange={event => update('q', event.target.value)} />{query && <button type="button" aria-label="Clear quote search" onClick={() => { update('q', ''); searchRef.current?.focus() }}><X size={18} aria-hidden="true" /></button>}</div>
     <div className="fh-quote-filters" role="group" aria-label="Filter quotes">{QUOTE_FILTERS.map(item => <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => update('status', item.id)}>{item.label}{known && <span>{view.counts[item.id]}</span>}</button>)}</div>
+    </>}
     {quotes.isError && <DataErrorState compact={Boolean(quotes.data?.length)} title={quotes.data?.length ? 'Quotes could not refresh' : 'Could not load quotes'} message={quotes.data?.length ? 'Showing saved results. Retry for current records.' : 'Check your connection and try again.'} onRetry={() => { void quotes.refetch() }} />}
     {quotes.isPending ? <div className="fhqt-loading"><SkeletonRows rows={5} label="Loading quotes" /></div> : quotes.isError && !quotes.data?.length ? null : !quotes.data?.length ? <EmptyState icon={FileText} title="No quotes yet." sub="Start with scope, pricing, and your customer." action={<Button variant="primary" icon={Plus} to={newRecordRoute('quote')}>New quote</Button>} /> : <>
       <p className="fh-quote-result-count" role="status">{view.visible.length} {view.visible.length === 1 ? 'quote' : 'quotes'}{query ? ' matching your search' : ''}</p>

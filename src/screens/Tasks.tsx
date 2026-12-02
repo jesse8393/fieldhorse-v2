@@ -27,6 +27,7 @@ import { fetchAllRows, chunkIds, scoped } from '../lib/queries.ts'
 import { orgMembersList, type OrgMember } from '../lib/orgApi.ts'
 import { toastError, toastSuccess, toastUndo } from '../lib/toast.ts'
 import { Button } from '../ui/index.ts'
+import { Button as FhButton, EmptyState } from '../components/fh'
 import './tasks.css'
 import { plainError } from '../lib/serviceErrors.ts'
 import { useRefreshOnReturn } from '../lib/refreshOnReturn.ts'
@@ -290,37 +291,43 @@ export default function Tasks() {
     )
   }
 
+  // No open task at all: the counters and the person picker have nothing
+  // to count or pick, so the shared empty state alone shows, with New task
+  // once (craft-phone-m3, states-17).
+  const noTasks = !loading && !error && tasks.length === 0
+
   return (
     <div className="fh-tasks" data-build-screen="Tasks" data-build-route="/tasks">
       <header className="fh-tasks-heading">
         <div><h1 ref={headingRef} tabIndex={-1}>Tasks</h1><p>Open work across your jobs.</p></div>
-        {!composerOpen && <Button ref={newTaskRef} type="button" leftIcon={Plus} disabled={loading || Boolean(error)} onClick={() => setComposerOpen(true)}>New task</Button>}
+        {!composerOpen && !noTasks && <Button ref={newTaskRef} type="button" leftIcon={Plus} disabled={loading || Boolean(error)} onClick={() => setComposerOpen(true)}>New task</Button>}
       </header>
 
-      <dl className="fh-tasks-summary" aria-label="Task summary">
+      {!noTasks && <dl className="fh-tasks-summary" aria-label="Task summary">
         {[
           ['Total open', kpi.total], ['Overdue', kpi.overdue],
           ['Due today', kpi.today], ['Unassigned', kpi.unassigned]
         ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{loading ? '…' : error ? 'Not available' : value}</dd></div>)}
-      </dl>
+      </dl>}
 
-      <div className="fh-tasks-filter">
+      {!noTasks && <div className="fh-tasks-filter">
         <label htmlFor="task-assignee-filter">Show tasks for</label>
         <select id="task-assignee-filter" value={filterAssignee} onChange={e => setFilterAssignee(e.target.value)}>
           <option value="">Everyone</option><option value="__mine__">Just mine</option><option value="__unassigned__">Unassigned</option>
           {members.map(m => <option key={m.user_id} value={m.user_id}>{m.is_self ? 'You' : (m.name || m.email || 'Teammate')}</option>)}
         </select>
         {!loading && !error && <span role="status">{filteredTasks.length} {filteredTasks.length === 1 ? 'task' : 'tasks'}</span>}
-      </div>
+      </div>}
 
       {error && <div className="fh-tasks-error" role="alert"><AlertTriangle size={20} /><span>{error}</span><Button type="button" variant="outline" onClick={load}>Retry</Button></div>}
       {composerOpen && <TaskComposer jobs={allJobs} members={members} onCancel={closeComposer}
         onCreate={async input => { const ok = await createTask(input); if (ok) closeComposer() }} />}
       {loading && <p role="status">Loading tasks…</p>}
-      {!loading && !error && filteredTasks.length === 0 && <div className="fh-tasks-empty">
+      {noTasks && !composerOpen && <EmptyState icon={ClipboardCheck} title="No open tasks." action={<FhButton variant="primary" icon={Plus} onClick={() => setComposerOpen(true)}>New task</FhButton>} />}
+      {!loading && !error && tasks.length > 0 && filteredTasks.length === 0 && <div className="fh-tasks-empty">
         <ClipboardCheck size={24} aria-hidden="true" />
-        <p>{tasks.length === 0 ? 'No open tasks.' : 'No tasks match this assignee.'}</p>
-        {tasks.length > 0 && <Button type="button" variant="outline" onClick={() => setFilterAssignee('')}>Clear filter</Button>}
+        <p>No tasks match this assignee.</p>
+        <Button type="button" variant="outline" onClick={() => setFilterAssignee('')}>Clear filter</Button>
       </div>}
 
       {!loading && !error && BUCKETS.map(bucket => {

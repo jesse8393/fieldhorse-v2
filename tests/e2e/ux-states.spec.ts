@@ -744,3 +744,80 @@ test.describe('a second tap that confirms (a11y-1)', () => {
   })
 })
 
+/** A company with nothing in it yet. */
+const EMPTY_COMPANY = {
+  fh_contacts: [], fh_leads: [], fh_quotes: [], fh_quote_items: [], fh_clients: [], fh_payments: [], fh_invoices: [],
+  fh_schedule: [], fh_notes: [], fh_job_todos: [], fh_subs: [], fh_expenses: [], fh_stage_transitions: [], fh_partnerships: []
+}
+
+/**
+ * What an empty list shows: the shared empty states, the filled buttons
+ * (a fill that stands out from the page, as a gold or rust button does),
+ * controls that end in a count of 0, and $0.00 totals.
+ */
+async function emptyListFacts(page: Page) {
+  return page.evaluate(() => {
+    const main = document.querySelector('#fh-main') as HTMLElement
+    const visible = (el: Element) => {
+      const r = el.getBoundingClientRect()
+      const cs = getComputedStyle(el)
+      return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none'
+    }
+    const lum = (rgb: number[]) => {
+      const [r, g, b] = rgb.slice(0, 3).map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const parse = (color: string) => (color.match(/[\d.]+/g) || []).map(Number)
+    let pageBg = parse(getComputedStyle(document.body).backgroundColor)
+    for (let el: HTMLElement | null = main; el; el = el.parentElement) {
+      const c = parse(getComputedStyle(el).backgroundColor)
+      if (c.length >= 3 && (c[3] ?? 1) > 0.5) { pageBg = c; break }
+    }
+    // A picked day or a chosen tab is a selection, not an action.
+    const selection = '[aria-pressed="true"], [aria-selected="true"], [aria-checked="true"], [aria-current]'
+    const filled = Array.from(main.querySelectorAll('a, button')).filter((el) => {
+      if (!visible(el) || el.matches(selection)) return false
+      const cs = getComputedStyle(el)
+      if (cs.backgroundImage !== 'none' && cs.backgroundImage.includes('gradient')) return true
+      const c = parse(cs.backgroundColor)
+      if (c.length < 3 || (c[3] ?? 1) < 0.5) return false
+      const [hi, lo] = [lum(c), lum(pageBg)].sort((a, b) => b - a)
+      return (hi + 0.05) / (lo + 0.05) > 1.6
+    }).map((el) => (el as HTMLElement).innerText.trim())
+    const zeroCounts = Array.from(main.querySelectorAll('button, [role="tab"], [role="radio"], [role="switch"]'))
+      .filter(visible).map((el) => (el as HTMLElement).innerText.replace(/\s+/g, ' ').trim()).filter((t) => /\s0$/.test(t))
+    // Sort and filter switches have nothing to sort or filter.
+    const sorts = Array.from(main.querySelectorAll('[role="radio"], [role="switch"]')).filter(visible).map((el) => (el as HTMLElement).innerText.trim())
+    return {
+      sorts,
+      empties: Array.from(main.querySelectorAll('.fhc-empty')).filter(visible).length,
+      filled,
+      zeroCounts,
+      zeroMoney: /\$0\.00/.test(main.innerText),
+      text: main.innerText
+    }
+  })
+}
+
+test.describe('an empty list shows one message and one action (craft-phone-m3)', () => {
+  for (const [path, action] of [
+    ['/jobs', 'New job'], ['/quotes', 'New quote'], ['/leads', 'New lead'],
+    ['/schedule', 'New event'], ['/clients', 'New customer'], ['/tasks', 'New task']
+  ] as const) {
+    test(`${path} with no records`, async ({ context, page }, testInfo) => {
+      test.skip(!isPhone(testInfo.project.name), 'the phone lists')
+      await signIn(context, { tables: EMPTY_COMPANY })
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      await expect(page.locator('#fh-main .fhc-empty').first()).toBeVisible({ timeout: 30_000 })
+      await page.waitForLoadState('networkidle').catch(() => {})
+      await page.waitForTimeout(500)
+      const facts = await emptyListFacts(page)
+      expect(facts.empties, facts.text).toBe(1)
+      expect(facts.filled).toEqual([action])
+      expect(facts.zeroCounts).toEqual([])
+      expect(facts.sorts).toEqual([])
+      expect(facts.zeroMoney).toBe(false)
+    })
+  }
+})
