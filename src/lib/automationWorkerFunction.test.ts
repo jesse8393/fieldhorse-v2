@@ -428,6 +428,48 @@ describe('agent booking tools', () => {
     expect(f.proposed().proposal.actions).toContainEqual({ type: 'book', booking_type_key: 'free_estimate', start: '2026-12-04T14:00:00.000Z' })
   })
 
+  it('booking tools tell the model to call them alone and leave the confirmation to the system', async () => {
+    const f = agentFixture({ agent: { tools: ['propose_message', 'book_call', 'book_visit'] }, slots: { phone_call: callSlots, free_estimate: visitSlots }, appointments: [callSaysVisit] })
+    await f.worker.runAgent(f.db, row)
+    const alone = 'Call this alone when the client picks one of the listed times. The confirmation text goes out automatically, so do not confirm or restate the time in a message.'
+    for (const name of ['book_call', 'book_visit']) expect(f.request().tools.find((t: any) => t.name === name).description).toContain(alone)
+    expect(f.prompt()).not.toMatch(/confirm the time in your message/i)
+    expect(f.prompt()).toMatch(/do not confirm or restate the time/i)
+  })
+
+  // A text telling the client a time is set must come with the booking.
+  describe('a text that confirms a time with nothing booked', () => {
+    const confirming = ['You are all set for Thursday at 9:30.', 'Your call is booked!', 'Confirmed, talk soon.', 'You are scheduled for Thursday.', 'We are locked in for Thursday.', 'See you Thursday!', 'All\u200b set, Mary.']
+
+    it('is held for the owner when the agent can book', async () => {
+      for (const body of confirming) {
+        const f = agentFixture({ ...caller, content: [propose(body)] })
+        expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'proposed', reason: 'message confirms a time that was not booked' })
+        expect(f.calls('fh_agent_run_approve')).toHaveLength(0)
+      }
+    })
+
+    it('is held even when the agent could not book this run, as a booked call already stands', async () => {
+      const f = agentFixture({ ...caller, appointments: [appointment('phone_call', '2026-12-03T15:00:00+00:00')], content: [propose('You are all set for Friday instead.')] })
+      expect((await f.worker.runAgent(f.db, row)).result.reason).toBe('message confirms a time that was not booked')
+    })
+
+    it('goes out with the booking it confirms', async () => {
+      const f = agentFixture({ ...caller, content: [propose('See you Thursday!'), bookCall(offered)] })
+      expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
+    })
+
+    it('goes out for an agent that cannot book, as before', async () => {
+      const f = agentFixture({ content: [propose('See you Thursday!')] })
+      expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
+    })
+
+    it('a plain question about times goes out', async () => {
+      const f = agentFixture({ ...caller, content: [propose('Which of these times works for a quick call: Thursday at 9 or 9:30?')] })
+      expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
+    })
+  })
+
   describe('appointments already booked', () => {
     const upcomingCall = appointment('phone_call', '2026-12-03T15:00:00+00:00', { location: '12 Main St, Murfreesboro', notes: 'Gate code 1234' })
     const toolNames = (f: ReturnType<typeof agentFixture>) => f.request().tools.map((t: any) => t.name)

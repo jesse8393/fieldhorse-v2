@@ -298,6 +298,8 @@ async function callWebhook(db: any, row: Outbox) {
 }
 
 // ---------------------------------------------------------------- AI agent (Claude)
+/** The booking confirmation is a workflow text (appointment.booked), so the agent never writes its own. */
+const BOOK_ALONE = "Call this alone when the client picks one of the listed times. The confirmation text goes out automatically, so do not confirm or restate the time in a message.";
 const AGENT_TOOLS = [
   { name: "propose_message", description: "Propose one message to send to the client. Use the channel that fits the thread.",
     input_schema: { type: "object", properties: { channel: { type: "string", enum: ["sms", "email"] }, body: { type: "string" }, subject: { type: "string" } }, required: ["channel", "body"] } },
@@ -306,9 +308,9 @@ const AGENT_TOOLS = [
   { name: "create_task", description: "Create a task for the owner.", input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
   { name: "escalate", description: "Hand this thread to the owner with a one line summary. Use for pricing, legal, insurance, complaints.", input_schema: { type: "object", properties: { summary: { type: "string" } }, required: ["summary"] } },
   { name: "no_action", description: "Nothing should be sent right now.", input_schema: { type: "object", properties: { reason: { type: "string" } }, required: ["reason"] } },
-  { name: "book_call", description: "Book the phone call at one of the AVAILABLE CALL TIMES once the client has agreed to it. Pass that time's start value exactly as listed, and also call propose_message to confirm the time with the client.",
+  { name: "book_call", description: `Book the phone call at one of the AVAILABLE CALL TIMES. ${BOOK_ALONE} Pass that time's start value exactly as listed.`,
     input_schema: { type: "object", properties: { start: { type: "string", description: "The start value of one listed call time, copied exactly." } }, required: ["start"] } },
-  { name: "book_visit", description: "Book the free estimate visit at one of the AVAILABLE VISIT TIMES once the client has agreed to it. Pass that time's start value exactly as listed, and also call propose_message to confirm the time with the client.",
+  { name: "book_visit", description: `Book the free estimate visit at one of the AVAILABLE VISIT TIMES. ${BOOK_ALONE} Pass that time's start value exactly as listed.`,
     input_schema: { type: "object", properties: { start: { type: "string", description: "The start value of one listed visit time, copied exactly." } }, required: ["start"] } },
 ];
 
@@ -331,6 +333,11 @@ const REPLY_WINDOW_MS = 60 * 60_000;
 /** Channels where a client message means the client is in a live conversation. */
 const CONVERSATION_CHANNELS = ["sms", "mms", "email", "messenger", "instagram", "webchat"];
 const OWNER_HANDLING_TAG = "owner_handling";
+/** Words that tell a client a time is set, which only a booking may say. */
+const CONFIRMS_TIME = /\b(all\s+set|booked|confirmed|scheduled|locked\s+in|see\s+you)\b/i;
+
+/** Text as a reader sees it: compatibility forms folded (NFKC) and invisible format characters (\p{Cf}, such as zero width spaces) removed. */
+const plainText = (text: string) => text.normalize("NFKC").replace(/\p{Cf}/gu, "");
 const RUN_MOVED_ON = { result: { skipped: "run changed while the agent worked" } };
 
 type Slot = { start: string; ms: number; label: string };
@@ -549,7 +556,8 @@ async function runAgent(db: any, row: Outbox) {
     ...timeSections,
     ar.input?.instructions ? `INSTRUCTIONS FROM THE WORKFLOW OR OWNER:\n${ar.input.instructions}` : "",
     `Decide what to do. Call exactly one primary tool (propose_message, escalate, or no_action). You may also call add_tag, set_stage, or create_task as side actions.`
-      + (bookingTools.length ? ` When the client agrees to one of the listed times, also call ${bookingTools.join(" or ")} with that time's start value and confirm the time in your message. Never book a time that is not listed.` : ""),
+      + (bookingTools.length ? ` When the client picks one of the listed times, call ${bookingTools.join(" or ")} alone with that time's start value: the confirmation text goes out automatically, so do not confirm or restate the time in a message.`
+        + " Until a time is booked, never tell the client they are booked, confirmed, scheduled, all set or locked in. Never book a time that is not listed." : ""),
   ].filter(Boolean).join("\n\n");
 
   // A booking tool only when its times are listed; escalate whenever the prompt asks for it.
@@ -625,6 +633,8 @@ async function runAgent(db: any, row: Outbox) {
   let autoBlock: string | null = forcedDraftReason ?? (proposal.escalate ? "agent requested owner review" : null) ?? (proposal.refused_booking ? "time not offered" : null);
   const hold = (reason: string) => { autoOk = false; autoBlock = reason; };
   if (autoOk && guard.never_promise_price && /\$\s?\d/.test(proposal.body ?? "")) hold("draft mentions a dollar amount");
+  // An agent that can book may tell a client a time is set only with that booking.
+  if (autoOk && canBook && !bookAction && CONFIRMS_TIME.test(plainText(`${proposal.subject ?? ""}\n${proposal.body ?? ""}`))) hold("message confirms a time that was not booked");
   if (autoOk) {
     const names = await ownerNames(db, row.org_id, ctx?.company?.name);
     if (names === null) hold("could not verify owner name");
