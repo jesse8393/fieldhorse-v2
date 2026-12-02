@@ -26,6 +26,7 @@ import { supabase } from './supabase.ts'
 import { timeOfDay } from './dates.ts'
 import { useOrgScope, type OrgScope } from './orgScope.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
+import { useMembership } from '../contexts/MembershipContext.tsx'
 import type { Database, Json } from './database.types.ts'
 import type { ChipTone } from '../components/fh/Chip.tsx'
 
@@ -481,13 +482,16 @@ const STALE_MS = 10_000
  * What the Inbox knows about the company's messaging engine
  * (fh_org_settings.engine_enabled): still loading, on, off, or unknown
  * when the read failed and no earlier answer is saved (states-9). A
- * missing settings row or no company means off. An answer read before
- * stays in the saved query cache, so a failed refresh keeps it.
+ * missing settings row or no company means off, but a company that could
+ * not be read because the membership read failed is unknown too, and Try
+ * again reads the membership as well. An answer read before stays in the
+ * saved query cache, so a failed refresh keeps it.
  */
 export type EngineSetting = 'loading' | 'on' | 'off' | 'unknown'
 
 export function useEngineSetting(): { setting: EngineSetting; retry: () => void } {
   const { user } = useAuth()
+  const { error: membershipError, refresh: refreshMembership } = useMembership()
   const orgId = useOrgScope(user?.id)
   const query = useQuery({
     queryKey: inboxKeys.engine(orgId),
@@ -504,10 +508,14 @@ export function useEngineSetting(): { setting: EngineSetting; retry: () => void 
     staleTime: 5 * 60_000
   })
   const { refetch } = query
-  const retry = useCallback(() => { void refetch() }, [refetch])
+  const retry = useCallback(() => {
+    if (membershipError) void refreshMembership()
+    void refetch()
+  }, [membershipError, refreshMembership, refetch])
   let setting: EngineSetting
   if (orgId === undefined) setting = 'loading'
-  else if (orgId === null) setting = 'off'
+  // No company because its read failed is not the same as no company.
+  else if (orgId === null) setting = membershipError ? 'unknown' : 'off'
   else if (query.data !== undefined) setting = query.data ? 'on' : 'off'
   else setting = query.isError ? 'unknown' : 'loading'
   return { setting, retry }

@@ -446,6 +446,26 @@ test.describe('Inbox when the messaging setting cannot be read (states-9)', () =
     await expect(page.getByText('Could not load the inbox')).toHaveCount(0)
   })
 
+  // Review of states-9: in a fresh session where the membership read fails
+  // there is no company to read the setting for, and that too was taken
+  // as messaging off.
+  test('a failed membership read says the inbox could not load, never that messaging is off', async ({ context, page }) => {
+    await signIn(context, { tables: ONE_CONVERSATION })
+    let fail = true
+    await page.route((url) => url.pathname.endsWith('/rest/v1/org_members'), (route) => fail && route.request().method() === 'GET'
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'upstream timeout' }) })
+      : route.fallback())
+    await open(page, '/inbox')
+    await expect(page.getByText('Could not load the inbox')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await expect(page.getByText('Inbox turns on with messaging')).toHaveCount(0)
+    // Try again reads the membership again too, not only the setting.
+    fail = false
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByText('Ana Whitlock')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText('Could not load the inbox')).toHaveCount(0)
+  })
+
   test('the off state points to the Support page, with the brand spelled Fieldhorse', async ({ context, page }) => {
     await signIn(context)
     await open(page, '/inbox')
