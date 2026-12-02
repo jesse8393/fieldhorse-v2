@@ -98,6 +98,7 @@ export default function TeamInvite() {
       <p className="fhnew-lede">Add someone to the field. They get a link that signs them in with the role you pick.</p>
       <Field
         label="Email"
+        required
         type="email"
         inputMode="email"
         autoComplete="off"

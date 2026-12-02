@@ -29,6 +29,12 @@ import { formatPhone, isPhoneNumber } from '../../lib/utils.ts'
 // while it has focus; the value saved is what was typed. Words or too few
 // digits are refused at the field once it is left, or when the form is
 // saved (forms-15). CreateShell will not save past one.
+//
+// A field the form cannot save without (required) says Required at the
+// right of its label and is aria-required; an optional field carries no
+// mark. One rule on every form (forms-16, a11y-7). The word is hidden from
+// screen readers, which hear "required" from aria-required instead, so the
+// field's name stays its label.
 
 export type FieldOwnProps = {
   label: ReactNode
@@ -40,6 +46,8 @@ export type FieldOwnProps = {
   className?: string
   /** A dollar amount: a $ inside the field, and the figure grouped when the field is left. */
   money?: boolean
+  /** The form cannot save without it: Required beside the label, and aria-required. */
+  required?: boolean
 }
 
 export type FieldInputProps = FieldOwnProps & { multiline?: false } &
@@ -64,7 +72,7 @@ function formHasNotes(el: HTMLInputElement | null): boolean {
 }
 
 const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(function Field(props, ref) {
-  const { label, helper, error, id, className, multiline, money: moneyProp, ...control } = props
+  const { label, helper, error, id, className, multiline, money: moneyProp, required, ...control } = props
   const autoId = useId()
   const controlId = id ?? `fhc-field-${autoId}`
   const messageId = `${controlId}-message`
@@ -149,6 +157,8 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
   const shared = {
     id: controlId,
     className: 'fhc-field__control',
+    required: required || undefined,
+    'aria-required': required ? true : undefined,
     'aria-invalid': hasError ? true : undefined,
     'aria-describedby': describedBy
   }
@@ -157,6 +167,7 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
     <div className={cx('fhc-field', hasError && 'is-invalid', control.disabled && 'is-disabled', className)}>
       <label className="fhc-field__label" htmlFor={controlId}>
         {label}
+        {required && <span className="fhc-field__required" aria-hidden="true">Required</span>}
       </label>
       {multiline ? (
         <textarea

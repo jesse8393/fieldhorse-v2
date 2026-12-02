@@ -400,6 +400,15 @@
   color: var(--fh-ink-2);
 }
 
+/* The mark on a field the form cannot save without. */
+.fhc-field__required {
+  float: right;
+  margin-left: 8px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--fh-ink-3);
+}
+
 .fhc-field__control {
   --fhc-radius: 12px;
   display: block;

@@ -973,7 +973,7 @@ test.describe('The quote screen', () => {
     await expect(page).toHaveURL(/\/quotes\/q-quote\/approve$/)
     await expect(page.getByRole('heading', { name: 'Lock the approved quote.' })).toBeVisible()
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await expect(page.getByLabel('Email (optional)')).toHaveValue('jeff@roy.com')
+    await expect(page.getByLabel('Email', { exact: true })).toHaveValue('jeff@roy.com')
     await expect(page.getByText(/^2 base, 1 optional/)).toBeVisible()
     await page.getByRole('button', { name: 'Approve quote' }).click()
     await expect.poll(() => approvals.length).toBe(1)

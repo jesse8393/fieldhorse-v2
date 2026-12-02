@@ -99,7 +99,7 @@ export default function ClientNew() {
 
   return (
     <CreateShell title="New client" saveLabel="Save client" saving={saving} error={errors.save} onSave={() => save()}>
-      <Field label="Name" autoCapitalize="words" autoComplete="off" autoFocus value={form.name} error={errors.name} onChange={(e) => edit('name', e.target.value)} />
+      <Field label="Name" required autoCapitalize="words" autoComplete="off" autoFocus value={form.name} error={errors.name} onChange={(e) => edit('name', e.target.value)} />
       {existing && (
         <div className="fhnew-match" role="status">
           <p className="fhnew-match__text">

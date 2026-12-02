@@ -383,7 +383,7 @@ test.describe('the quote screen', () => {
     await expect(page.getByRole('heading', { name: 'Lock the approved quote.' })).toBeVisible()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     // The approval starts from the client's email and names the quote.
-    await expect(page.getByLabel('Email (optional)')).toHaveValue('jeff@roy.com')
+    await expect(page.getByLabel('Email', { exact: true })).toHaveValue('jeff@roy.com')
     await expect(page.getByLabel('Approved by')).toHaveValue('Jeff Roy')
   })
 
@@ -1215,9 +1215,9 @@ test.describe('typed words on the quote line and approval screens', () => {
     await signIn(context, { tables: { fh_quote_items: ITEMS } })
     await openQuote(page, '/quotes/q-quote/approve')
     await page.getByLabel('Approved by').fill('Dana Roy')
-    await page.getByLabel('Note (optional)').fill(WORDS)
+    await page.getByLabel('Note', { exact: true }).fill(WORDS)
     await page.reload()
     await expect(page.getByLabel('Approved by')).toHaveValue('Dana Roy')
-    await expect(page.getByLabel('Note (optional)')).toHaveValue(WORDS)
+    await expect(page.getByLabel('Note', { exact: true })).toHaveValue(WORDS)
   })
 })

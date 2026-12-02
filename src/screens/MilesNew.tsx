@@ -111,6 +111,7 @@ export default function MilesNew() {
       <Field label="Date" type="date" value={droveOn} onChange={(e) => setDroveOn(e.target.value)} />
       <Field
         label="Miles"
+        required
         type="number"
         inputMode="decimal"
         step="0.1"

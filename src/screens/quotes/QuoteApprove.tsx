@@ -342,7 +342,7 @@ function ApproveForm({ quote, patch, home }: { quote: QuoteWithClient; patch: Re
           onChange={(e) => setName(e.target.value)}
         />
         <Field
-          label="Email (optional)"
+          label="Email"
           type="email"
           inputMode="email"
           value={email}
@@ -351,7 +351,7 @@ function ApproveForm({ quote, patch, home }: { quote: QuoteWithClient; patch: Re
           onChange={(e) => { emailEdited.current = true; setEmail(e.target.value) }}
         />
         <Field
-          label="Note (optional)"
+          label="Note"
           multiline
           rows={2}
           value={note}

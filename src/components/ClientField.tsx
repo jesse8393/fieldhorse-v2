@@ -150,7 +150,7 @@ type Props = {
   placeholder?: string
   error?: string
   autoFocus?: boolean
-  /** The form cannot save without it: the label says Required and the input is marked so. */
+  /** The form cannot save without it: Field says Required beside the label and marks the input. */
   required?: boolean
   /** Called with the picked client, so a screen can fill its own fields from it. */
   onPick?: (client: ClientPick) => void
@@ -251,7 +251,7 @@ export default function ClientField({ userId, value, onChange, label = 'Client',
     <div className="fhnew-client">
       <Field
         ref={inputRef}
-        label={required ? <>{label} <span className="fhnew-optional">Required</span></> : label}
+        label={label}
         required={required}
         value={typed}
         placeholder={placeholder}

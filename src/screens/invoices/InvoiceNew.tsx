@@ -185,7 +185,7 @@ export default function InvoiceNew() {
 
   return (
     <CreateShell title="New invoice" saveLabel="Save invoice" saving={saving} error={errors.save} onSave={save}>
-      <ClientField userId={user?.id} value={client} onChange={onClient} error={errors.client} autoFocus={!clientParam && !jobParam} onPick={applyPick} />
+      <ClientField userId={user?.id} value={client} onChange={onClient} error={errors.client} autoFocus={!clientParam && !jobParam} onPick={applyPick} required />
       {jobs.length > 0 && (
         <fieldset className="fhnew-choices">
           <legend className="fhnew-choices__label">Job</legend>
@@ -205,7 +205,7 @@ export default function InvoiceNew() {
           <p className="fhnew-note">{form.jobId ? 'Bills this job. Prefilled amount excludes existing invoices and reserved drafts.' : 'No job picked: bills the client directly.'}</p>
         </fieldset>
       )}
-      <Field label="Amount" money inputMode="decimal" placeholder="0.00" value={form.amount} error={errors.amount} onChange={(e) => set('amount', moneyInput(e.target.value))} />
+      <Field label="Amount" money required inputMode="decimal" placeholder="0.00" value={form.amount} error={errors.amount} onChange={(e) => set('amount', moneyInput(e.target.value))} />
       <Field label="Description" helper="Prints on the invoice. Name separate installments clearly, such as Draw 2 or Final balance." value={form.description} onChange={(e) => set('description', e.target.value)} />
       <Choices label="Due" options={DUE} value={form.due} onChange={(v) => set('due', v)} />
       <Field label="Payment instructions" multiline placeholder="Check, Zelle, or card by link" value={form.instructions} onChange={(e) => set('instructions', e.target.value)} />

@@ -343,7 +343,6 @@ body:has(form.fhnew) [data-sonner-toaster] {
 }
 
 .fhnew-select { appearance: auto; -webkit-appearance: auto; margin-bottom: 12px; }
-.fhnew-optional { float: right; font-size: 13px; font-weight: 400; color: var(--fh-ink-3); }
 .fhnew :is(input, textarea, select, .fhnew-error) { scroll-margin-block: 96px; }
 
 /* ---- Desktop: one column, like the phone, in the shell ---- */

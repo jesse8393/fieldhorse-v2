@@ -911,3 +911,70 @@ test.describe('Invite teammate', () => {
     expect(await line.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none')
   })
 })
+
+// forms-16 and a11y-7: required and optional were marked four ways, and
+// New job, quote, invoice, customer and event marked none of the fields
+// they cannot save without, while New lead did. One rule now, from Field:
+// a required field says Required beside its label and is aria-required,
+// and an optional field carries no mark.
+test.describe('required fields', () => {
+  const NEEDS = [
+    ['/jobs/new', 'New job', ['Client', 'Title']],
+    ['/quotes/new', 'New quote', ['Client']],
+    ['/invoices/new', 'New invoice', ['Amount', 'Client']],
+    ['/clients/new', 'New client', ['Name']],
+    ['/schedule/new', 'Add event', ['Title']],
+    ['/leads/new', 'New lead', ['Name']],
+    ['/subs/new', 'New sub', ['Name']],
+    ['/miles/new', 'Log miles', ['Miles']],
+    ['/team/invite', 'Invite teammate', ['Email']]
+  ] as const
+
+  /** Every field on the form: its label without the mark, and how it is marked. */
+  function fields(page: Page) {
+    return page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('form.fhnew .fhnew-body :is(input, textarea, select)'))
+      .filter((el) => el.getClientRects().length > 0 && el.id)
+      .map((el) => {
+        const label = document.querySelector(`label[for="${CSS.escape(el.id)}"]`)
+        const bare = label?.cloneNode(true) as HTMLElement | undefined
+        bare?.querySelectorAll('.fhc-field__required').forEach((mark) => mark.remove())
+        const mark = label?.querySelector('.fhc-field__required')
+        return {
+          name: bare?.textContent?.trim() ?? '',
+          label: label?.textContent?.trim() ?? '',
+          marked: !!mark && mark.textContent === 'Required' && mark.getClientRects().length > 0,
+          ariaRequired: el.getAttribute('aria-required') === 'true',
+          invalid: el.getAttribute('aria-invalid') === 'true'
+        }
+      }))
+  }
+
+  for (const [path, heading, needed] of NEEDS) {
+    test(`${heading} marks exactly the fields its save refuses`, async ({ context, page }) => {
+      await signIn(context)
+      await page.setViewportSize({ width: 390, height: 844 })
+      await open(page, path, heading)
+      const before = await fields(page)
+      expect(before.filter((f) => f.marked).map((f) => f.name).sort(), 'marked Required').toEqual([...needed])
+      expect(before.filter((f) => f.ariaRequired).map((f) => f.name).sort(), 'aria-required').toEqual([...needed])
+      expect(before.filter((f) => /optional/i.test(f.label)).map((f) => f.label), 'no Optional marks').toEqual([])
+      // The save, with nothing typed, refuses exactly those fields.
+      await page.locator('form.fhnew button[type=submit]').click()
+      await expect.poll(async () => (await fields(page)).filter((f) => f.invalid).map((f) => f.name).sort()).toEqual([...needed])
+    })
+  }
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`the Required mark is readable, ${mode}`, async ({ context, page }) => {
+      await signIn(context, { mode })
+      await page.setViewportSize({ width: 390, height: 844 })
+      await open(page, '/jobs/new', 'New job')
+      const mark = page.locator('.fhc-field__required').first()
+      await expect(mark).toBeVisible()
+      expect(await contrastOf(mark)).toBeGreaterThanOrEqual(4.5)
+      // The accessible name stays the field's name; aria-required says the rest.
+      await expect(page.getByRole('combobox', { name: 'Client', exact: true })).toHaveAttribute('aria-required', 'true')
+    })
+  }
+})
+

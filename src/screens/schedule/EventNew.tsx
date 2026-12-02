@@ -376,6 +376,7 @@ function EventForm({ event }: { event: EventRow | null }) {
       {form.restored && <DraftRestored onDiscard={form.discard} />}
       <Field
         label="Title"
+        required
         value={title}
         placeholder="Pour foundation, inspection, estimate"
         autoComplete="off"

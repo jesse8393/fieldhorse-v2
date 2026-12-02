@@ -275,7 +275,7 @@ export function Choices({ label, options, value, onChange }: {
   // fields close together. The empty option retains the existing clear action.
   if (options.length > 5) return (
     <div className="fhc-field">
-      <label className="fhc-field__label" htmlFor={id}>{label} <span className="fhnew-optional">Optional</span></label>
+      <label className="fhc-field__label" htmlFor={id}>{label}</label>
       <select id={id} className="fhc-field__control fhnew-select" value={value} onChange={event => onChange(event.target.value)}>
         <option value="">Not selected</option>
         {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}

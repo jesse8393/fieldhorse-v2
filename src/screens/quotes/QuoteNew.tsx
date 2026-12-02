@@ -147,7 +147,7 @@ export default function QuoteNew() {
           onRetry={() => setPrefillAttempt((n) => n + 1)}
         />
       )}
-      <ClientField userId={user?.id} value={client} onChange={onClient} error={clientError} autoFocus={!clientParam && !leadParam} />
+      <ClientField userId={user?.id} value={client} onChange={onClient} error={clientError} autoFocus={!clientParam && !leadParam} required />
       <Field label="Title" placeholder="Driveway replacement" value={form.title} onChange={(e) => set('title', e.target.value)} />
       <Choices label="Job type" options={JOB_TYPES} value={form.jobType} onChange={(v) => set('jobType', v)} />
       <Field label="Scope" multiline placeholder="What the price covers" value={form.scope} onChange={(e) => set('scope', e.target.value)} />

@@ -259,7 +259,7 @@ test('failed job creation returns to the first correction and preserves entered 
   await expect(page.getByRole('combobox', { name: 'Client', exact: true })).toBeFocused()
   await expect(page.getByText('Enter a client.', { exact: true })).toBeInViewport()
   await expect(page.getByLabel('Scope', { exact: true })).toHaveValue('Keep access open during concrete delivery.')
-  const jobType = page.getByRole('combobox', { name: 'Job type Optional' })
+  const jobType = page.getByRole('combobox', { name: 'Job type', exact: true })
   await jobType.selectOption('Concrete')
   await expect(jobType).toHaveValue('Concrete')
   await jobType.selectOption('')
