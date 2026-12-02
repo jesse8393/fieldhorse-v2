@@ -10,12 +10,15 @@ const db = vi.hoisted(() => ({
   sequence: null as number | null,
   members: [] as Record<string, unknown>[],
   rosterCalls: 0,
+  rosterFails: false,
+  rosterReadOnly: false,
 }))
 
 vi.mock('./orgApi.ts', () => ({
   orgMembersList: async () => {
     db.rosterCalls += 1
-    return { ok: true, caller_role: 'owner', org_id: 'org-1', members: db.members, invites: [] }
+    if (db.rosterFails) throw new Error('refused')
+    return { ok: true, caller_role: 'owner', org_id: 'org-1', members: db.members, invites: [], read_only: db.rosterReadOnly }
   },
 }))
 
@@ -44,7 +47,7 @@ vi.mock('./supabase.ts', () => ({ supabase: { from: (table: string) => {
 } } }))
 
 beforeEach(() => {
-  db.reads = []; db.failedTable = ''; db.amount = 12345; db.startAt = null; db.sequence = null; db.members = []; db.rosterCalls = 0
+  db.reads = []; db.failedTable = ''; db.amount = 12345; db.startAt = null; db.sequence = null; db.members = []; db.rosterCalls = 0; db.rosterFails = false; db.rosterReadOnly = false
   clearSearchRosters()
 })
 
@@ -175,6 +178,21 @@ describe('search tasks, teammates and status', () => {
     expect(result.teammates).toEqual([expect.objectContaining({ title: 'Luis Moreno', sub: 'Crew · luis@example.com', to: '/team' })])
     await universalSearch('luis m', 'user-1', 'org-1', 'owner')
     expect(db.rosterCalls).toBe(1)
+  })
+
+  it('keeps a refused roster from failing the search or being asked on every keystroke', async () => {
+    db.rosterFails = true
+    const result = await universalSearch('luis', 'user-1', 'org-1', 'crew')
+    expect(result.teammates).toEqual([])
+    expect(result.jobs).toHaveLength(1)
+    await universalSearch('luis m', 'user-1', 'org-1', 'crew')
+    expect(db.rosterCalls).toBe(1)
+  })
+
+  it('does not search the nameless roster read when the endpoint is down', async () => {
+    db.rosterReadOnly = true
+    db.members = [{ user_id: 'u-2', role: 'crew', is_self: false, name: 'Team member u-2', email: null }]
+    expect((await universalSearch('team', 'user-1', 'org-1', 'owner')).teammates).toEqual([])
   })
 
   it('gives each record its status as a chip', async () => {

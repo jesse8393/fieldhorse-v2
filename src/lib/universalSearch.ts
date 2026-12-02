@@ -232,18 +232,24 @@ function teammateResult(m: OrgMember): SearchResult {
 // search does not call the roster endpoint on every keystroke. A slow or
 // refused roster leaves Team out of the results instead of holding up the
 // rest, or failing the search (the endpoint answers some roles with a
-// refusal by design).
+// refusal by design); a refusal is kept a minute, so it is not asked again
+// on every keystroke either. The limited roster the app falls back to when
+// the endpoint is down has no names, so it is not searched.
 const ROSTER_TTL_MS = 5 * 60_000
+const ROSTER_RETRY_MS = 60_000
 const ROSTER_WAIT_MS = 2_500
-const rosters = new Map<string, { at: number; members: Promise<OrgMember[]> }>()
+const rosters = new Map<string, { until: number; members: Promise<OrgMember[]> }>()
 
 function teamRoster(key: string, orgId: string | null): Promise<OrgMember[]> {
   const kept = rosters.get(key)
-  if (kept && Date.now() - kept.at < ROSTER_TTL_MS) return kept.members
+  if (kept && Date.now() < kept.until) return kept.members
   const members = orgMembersList(orgId ?? undefined)
-    .then((res) => (Array.isArray(res?.members) ? res.members : []))
-    .catch(() => { rosters.delete(key); return [] as OrgMember[] })
-  rosters.set(key, { at: Date.now(), members })
+    .then((res) => (!res?.read_only && Array.isArray(res?.members) ? res.members : []))
+    .catch(() => {
+      rosters.set(key, { until: Date.now() + ROSTER_RETRY_MS, members: Promise.resolve([]) })
+      return [] as OrgMember[]
+    })
+  rosters.set(key, { until: Date.now() + ROSTER_TTL_MS, members })
   return members
 }
 

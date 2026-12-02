@@ -122,6 +122,7 @@ export default function Search() {
     if (urlQuery === written.current) return
     written.current = urlQuery
     setQueryState(urlQuery)
+    if (!urlQuery) inputRef.current?.focus({ preventScroll: true })
   }, [urlQuery])
   function setQuery(value: string) {
     setQueryState(value)
