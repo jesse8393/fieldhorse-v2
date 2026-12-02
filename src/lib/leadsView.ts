@@ -220,6 +220,19 @@ const NOT_A_NAME = new Set([
   'job', 'voicemail', 'message', 'missed', 'referral', 'homeowner', 'neighbor', 'someone', 'guy', 'lady', 'man', 'woman',
   'tenant', 'landlord', 'owner', 'office', 'callback', 'need', 'needs', 'want', 'wants', 'please', 'hi', 'hello', 'hey'
 ])
+// Words that say when or where from, never who: a day, a month, a lead
+// source. Any of them before the number means it is not plainly a name.
+const WHEN_OR_SOURCE = new Set([
+  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+  'mon', 'tue', 'tues', 'wed', 'thu', 'thur', 'thurs', 'fri', 'sat', 'sun', 'today', 'tonight', 'tomorrow', 'yesterday',
+  'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
+  'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec',
+  'facebook', 'google', 'yelp', 'nextdoor', 'website', 'web', 'referral', 'instagram', 'angi', 'thumbtack', 'homeadvisor',
+  'craigslist', 'houzz', 'tiktok', 'bing'
+])
+// Months that are also first names: one of them is a name only with a
+// family name beside it (April Jones, Jan van der Berg), never alone.
+const NAME_MONTHS = new Set(['april', 'may', 'june', 'jan'])
 const NAME_WORD = /^[A-Z][A-Za-z'’.-]*$/
 const EDGE_MARKS = /^[\s,;:.()\-–—]+|[\s,;:.()\-–—]+$/g
 
@@ -227,7 +240,9 @@ const EDGE_MARKS = /^[\s,;:.()\-–—]+|[\s,;:.()\-–—]+$/g
  * The words before a phone number, when they plainly are a name: one to
  * four capitalised words (a small particle may sit between them), once
  * the words that introduce a name or join it to the number are set aside.
- * Empty when it cannot tell.
+ * Empty when it cannot tell, and so when any word is a day, a month, a
+ * lead source or written in capitals (ASAP), which say when, where from
+ * or how urgent rather than who.
  */
 function nameBeforeNumber(before: string): string {
   const words = before.replace(EDGE_MARKS, '').split(/\s+/).filter(Boolean)
@@ -240,7 +255,13 @@ function nameBeforeNumber(before: string): string {
   words[last] = words[last].replace(/[\s,;:()\-–—]+$/, '')
   const named = words.every((w, i) => NAME_WORD.test(w) || (i > 0 && i < last && NAME_PARTICLES.has(w)))
   if (!named || NOT_A_NAME.has(bare(words[0]))) return ''
-  return words.join(' ')
+  const notWho = words.some((w) => {
+    const letters = w.replace(/[^A-Za-z]/g, '')
+    if (letters.length > 2 && letters === letters.toUpperCase()) return true
+    const key = bare(w)
+    return NAME_MONTHS.has(key) ? words.length === 1 : WHEN_OR_SOURCE.has(key)
+  })
+  return notWho ? '' : words.join(' ')
 }
 
 /**

@@ -242,6 +242,43 @@ describe('leadFromText', () => {
     }
   })
 
+  // Review 1: a day, a month, a lead source or a shouted word before the
+  // number was taken as the name, and the words before it were lost.
+  it('does not take a day, a month, a lead source or an all caps word for a name', () => {
+    for (const text of [
+      'Called Monday 615-555-0142 about a slab',
+      'Tuesday 615 555 0142 wants a patio',
+      'Sat 615 555 0142 patio',
+      'Today 615 555 0142 wants a patio',
+      'Called Tomorrow 615 555 0142',
+      'Yesterday 615 555 0142 driveway',
+      'March 615 555 0142 slab',
+      'Oct 615 555 0142 slab',
+      'May 615 555 0142 patio',
+      'Facebook 615 555 0142 patio',
+      'Google 615 555 0142 driveway',
+      'Google Ads lead 615 555 0142 driveway',
+      'Yelp 615 555 0142',
+      'Nextdoor 615 555 0142 fence',
+      'Website 615 555 0142',
+      'Referral 615 555 0142',
+      'Instagram 615 555 0142 patio',
+      'Dana Whitfield Facebook 615 555 0142 patio',
+      'ASAP 6155550142 patio',
+      'DANA WHITFIELD 615 555 0142 patio',
+      'Dana URGENT 615 555 0142'
+    ]) {
+      expect(leadFromText(text)).toEqual({ name: '', phone: PHONE, notes: text })
+    }
+  })
+
+  it('still takes a first name that is also a month when a family name follows, and short initials', () => {
+    expect(leadFromText('April Jones 615 555 0142 patio').name).toBe('April Jones')
+    expect(leadFromText('June Carter 615 555 0142 patio').name).toBe('June Carter')
+    expect(leadFromText('Jan van der Berg 615 555 0142 slab').name).toBe('Jan van der Berg')
+    expect(leadFromText('J.R. Ewing 615 555 0142').name).toBe('J.R. Ewing')
+  })
+
   it('leaves everything in Notes when there is no phone number', () => {
     for (const text of [
       'Dana Whitfield wants her driveway replaced',
