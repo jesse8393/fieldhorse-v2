@@ -5149,6 +5149,24 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
 .fh-crew-workspace .fh-crew-job {
   margin-top: 12px;
 }
+/* The Clock in to picker keeps an arrow that says the job can be changed,
+   in the field's second ink so it reads by Day and by Night, and a long
+   "Customer · visit" ends in an ellipsis clear of it (a11y-3). */
+.fh-crew-workspace .fh-crew-job select.fhc-field__control {
+  padding-right: 48px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--fh-ink-2) 50%),
+    linear-gradient(135deg, var(--fh-ink-2) 50%, transparent 50%);
+  background-position:
+    calc(100% - 24px) 50%,
+    calc(100% - 19px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
 .fh-crew-workspace .fh-crew-clock-row {
   display: grid;
   gap: 8px;

@@ -1202,6 +1202,36 @@ test.describe('a11y-3: the Clock in to picker has an edge you can see', () => {
       expect((await picker.boundingBox())!.height).toBeGreaterThanOrEqual(44)
     })
   }
+
+  // Review: on the design system's field the picker lost its arrow, so it
+  // read as a text box, and a long "Customer · visit" was cut mid-word.
+  for (const width of [320, 390]) {
+    test(`it shows an arrow, and a long label ends in an ellipsis clear of it, at ${width} wide`, async ({ context, page }, testInfo) => {
+      test.skip(!isPhone(testInfo.project.name), 'the phone layout')
+      await page.setViewportSize({ width, height: 844 })
+      await openCrewHome(context, page, crewDay(17))
+      const picker = page.getByLabel('Clock in to')
+      await expect(picker).toHaveValue('c-oak')
+      const look = await picker.evaluate((el) => {
+        const style = getComputedStyle(el)
+        return {
+          arrow: style.backgroundImage,
+          room: Number.parseFloat(style.paddingRight),
+          overflow: style.overflow, wrap: style.whiteSpace, ends: style.textOverflow,
+          // The arrow sits in the right padding, so the label stops before it.
+          textRight: el.getBoundingClientRect().right - Number.parseFloat(style.paddingRight),
+          arrowLeft: el.getBoundingClientRect().right - 24 - 5,
+        }
+      })
+      expect(look.arrow, 'an arrow is drawn').not.toBe('none')
+      expect(look.room, 'room for the arrow').toBeGreaterThanOrEqual(40)
+      expect(look.ends).toBe('ellipsis')
+      expect(look.wrap).toBe('nowrap')
+      // Chrome reports a select's hidden overflow as clip.
+      expect(['hidden', 'clip']).toContain(look.overflow)
+      expect(look.textRight, 'the label ends before the arrow').toBeLessThan(look.arrowLeft)
+    })
+  }
 })
 
 // flows-ops-m6: once clocked in, nothing outside the crew home said so,
