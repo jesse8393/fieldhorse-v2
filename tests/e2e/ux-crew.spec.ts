@@ -137,6 +137,38 @@ test.describe('craft-wide-m2: the row controls on a desktop and an iPad', () => 
       await nothingRunsOffTheSide(page, `timesheets at ${size.width}`)
     })
   }
+
+  // Review: between 720 and 1279 px every shift was a phone card about
+  // 200 px tall, the times at the left and the hours 900 px away, and one
+  // or two shifts fit on an iPad's first screen.
+  const WEEK = ['2026-11-30', '2026-11-29', '2026-11-28', '2026-11-27'].map((day, i) => punch(`tp-w${i}`, 'crew-luis', 'Luis Ortega', `${day}T13:02:00Z`, `${day}T21:34:00Z`, i === 1 ? { flagged: true, flag_reason: 'Over 12 hours' } : {}))
+  for (const size of [{ width: 1180, height: 820, rows: 3 }, { width: 1024, height: 768, rows: 2 }, { width: 820, height: 1180, rows: 4 }, { width: 744, height: 1133, rows: 4 }]) {
+    test(`at ${size.width} wide each shift is two lines, its times beside its actions`, async ({ context, page }, testInfo) => {
+      test.skip(isPhone(testInfo.project.name), 'iPad and small laptop widths')
+      await signIn(context)
+      await serveTimesheets(context, WEEK)
+      await page.setViewportSize(size)
+      await page.goto('/timesheets')
+      await expect(page.locator(SHIFT_ROW)).toHaveCount(4, { timeout: 30_000 })
+      const rows = await page.locator(SHIFT_ROW).evaluateAll((els) => els.map((el) => {
+        const box = (selector: string) => el.querySelector(selector)!.getBoundingClientRect()
+        return { times: box('.fh-ts-times'), cost: box('.fh-ts-cost'), actions: box('.fh-ts-actions'), row: el.getBoundingClientRect() }
+      }))
+      for (const { times, cost, actions } of rows) {
+        const middle = (b: DOMRect) => b.top + b.height / 2
+        expect(Math.abs(middle(actions) - middle(times)), 'the actions are on the times\' line').toBeLessThanOrEqual(14)
+        expect(actions.left, 'the actions come after the cost').toBeGreaterThan(cost.right)
+        expect(actions.right).toBeLessThanOrEqual(size.width)
+      }
+      const onFirstScreen = rows.filter(({ actions }) => actions.top >= 0 && actions.bottom <= size.height).length
+      expect(onFirstScreen, 'shifts whose actions are on the first screen').toBeGreaterThanOrEqual(size.rows)
+      for (const button of await page.locator(ROW_CONTROLS).all()) {
+        const box = (await button.boundingBox())!
+        expect(box.height).toBeGreaterThanOrEqual(44)
+      }
+      await nothingRunsOffTheSide(page, `timesheets at ${size.width}`)
+    })
+  }
 })
 
 // flows-ops-m1: on a Monday morning Timesheets opened on "This week" and

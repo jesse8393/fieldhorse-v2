@@ -5217,13 +5217,23 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
 /* ============================================================
    Timesheets
    ============================================================
-   One shift row, two shapes. From 1280 px it is a table line: Date,
-   Job, In to Out, Hours, Cost, Status, then the actions. Under
-   1280 px there is no room for seven columns and 44 px controls with
-   their words, so each shift is a card: date and status, the job, the
-   times with hours and cost, then the actions on a line of their own.
-   The controls are never past the right edge (flows-ops-1) and never
-   squeezed under 44 px (craft-wide-m2). */
+   One shift row, three shapes. From 1280 px it is a table line: Date,
+   Job, In to Out, Hours, Cost, Status, then the actions. From 720 to
+   1279 px it is two lines: date, job and status, then the times, hours
+   and cost with the actions beside them. Under 720 px each shift is a
+   card: date and status, the job, the times with hours and cost, then
+   the actions on a line of their own. The controls are never past the
+   right edge (flows-ops-1) and never squeezed under 44 px
+   (craft-wide-m2). */
+
+/* The summary line is the last thing over the list, so no empty band of
+   about 70 px sits between it and the first person. */
+.fh-build-page[data-build-screen="Timesheets"] .fh-build-hero-row--page .fh-build-focus {
+  padding-bottom: 0;
+}
+.fh-app--glass .fh-build-page[data-build-screen="Timesheets"] > .fh-build-main > .fh-build-hero-row--page {
+  margin-bottom: 16px;
+}
 
 /* A phone gets the 20 px gutter the rebuilt screens use, not the 48 px
    the older build pages inherit, so a shift card has room for its
@@ -5417,8 +5427,10 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   font-size: 16px;
 }
 
-/* A narrow phone has room for the words or the icons, not both. */
-@media (max-width: 599px) {
+/* Under 900 px a shift has room for the words or the icons, not both:
+   with the words alone the two line shape keeps its actions on one line
+   from 720 px, Clear flag included. */
+@media (max-width: 899px) {
   .fh-ts-actions .fhc-btn__label > svg {
     display: none;
   }
@@ -5527,6 +5539,42 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   .fh-build-table__row.fh-ts-flag {
     width: auto;
     padding-inline: 16px;
+  }
+}
+
+/* From 720 to 1279 px (an iPad, a small laptop, a phone on its side) a
+   shift is two lines, not a phone card: the date, the job and the status,
+   then the times, hours and cost with the actions at the end of the same
+   line. About 120 px a shift instead of 200, and the hours sit beside
+   the times. If the actions ever run out of room they wrap inside their
+   column rather than past the edge. */
+@media (min-width: 720px) and (max-width: 1279px) {
+  .fh-build-table__row.is-timesheet {
+    grid-template-columns: auto auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "date  job   job  job  status"
+      "times hours cost .    actions"
+      "held  held  held held held";
+    gap: 4px 16px;
+    padding-block: 10px;
+  }
+  .fh-ts-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-top: 0;
+  }
+  .fh-ts-actions > .fhc-btn {
+    flex: none;
+  }
+}
+
+/* Under 1200 px the page system stacks the window switch under the title;
+   on Timesheets it is small enough to stay beside it, as it does from
+   1200 px, with room for the summary on one line, so the shifts start
+   higher on an iPad on its side. */
+@media (min-width: 900px) and (max-width: 1199px) {
+  .fh-build-page[data-build-screen="Timesheets"] .fh-build-hero-row--page {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 520px);
   }
 }
 
