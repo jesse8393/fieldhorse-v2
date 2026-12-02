@@ -460,7 +460,7 @@ async function agentTextsToday(db: any, orgId: string, clientId: string, tz: str
 }
 
 const NAME_SUFFIXES = new Set(["jr", "sr", "ii", "iii", "iv"]);
-const nameWords = (s: unknown): string[] => (String(s ?? "").match(/[\p{L}']+/gu) ?? []).map((w) => w.replace(/^'+|'+$/g, "")).filter(Boolean);
+const nameWords = (s: unknown): string[] => (plainText(String(s ?? "")).match(/[\p{L}']+/gu) ?? []).map((w) => w.replace(/^'+|'+$/g, "")).filter(Boolean);
 
 /**
  * The owner's first and last names, which customers must never see. Read from
@@ -491,8 +491,9 @@ async function ownerNames(db: any, orgId: string, companyName: unknown): Promise
   }
 }
 
-/** True when any name stands as a whole word in the text, in any case. */
-function namesAnyone(text: string, names: string[]): boolean {
+/** True when any name stands as a whole word in the text, in any case, once both are plain text. */
+function namesAnyone(raw: string, names: string[]): boolean {
+  const text = plainText(raw);
   return names.some((name) => {
     const literal = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, "iu").test(text);
@@ -635,7 +636,8 @@ async function runAgent(db: any, row: Outbox) {
   if (autoOk && guard.never_promise_price && /\$\s?\d/.test(proposal.body ?? "")) hold("draft mentions a dollar amount");
   // An agent that can book may tell a client a time is set only with that booking.
   if (autoOk && canBook && !bookAction && CONFIRMS_TIME.test(plainText(`${proposal.subject ?? ""}\n${proposal.body ?? ""}`))) hold("message confirms a time that was not booked");
-  if (autoOk) {
+  // Only where the agent's guardrails ask for it, so other companies behave as before.
+  if (autoOk && guard.never_name_owner === true) {
     const names = await ownerNames(db, row.org_id, ctx?.company?.name);
     if (names === null) hold("could not verify owner name");
     else if (namesAnyone(`${proposal.subject ?? ""}\n${proposal.body ?? ""}`, names)) hold("draft names the owner");

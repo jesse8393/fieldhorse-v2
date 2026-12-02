@@ -634,16 +634,18 @@ describe('agent daily text cap without the ceiling key', () => {
 })
 
 describe('agent owner name guard', () => {
+  const guarded = { guardrails: { never_name_owner: true } }
+
   it('a draft that names the owner is held', async () => {
-    for (const body of ['Jesse will call you tomorrow.', 'Thanks! jesse here.', 'Talk soon, JESSE']) {
-      const f = agentFixture({ content: [propose(body)] })
+    for (const body of ['Jesse will call you tomorrow.', 'Thanks! jesse here.', 'Talk soon, JESSE', "Jesse's team will text you.", 'Jesse\u2019s crew starts Monday.', '(Jesse) will call.']) {
+      const f = agentFixture({ ...guarded, content: [propose(body)] })
       expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'proposed', reason: 'draft names the owner' })
       expect(f.calls('fh_agent_run_approve')).toHaveLength(0)
     }
   })
 
   it('reads the owner from org_members and their profile', async () => {
-    const f = agentFixture({ owners: [{ user_id: 'u1', full_name: 'Sam Rivers' }], content: [propose('Mr. Rivers will text you.')] })
+    const f = agentFixture({ ...guarded, owners: [{ user_id: 'u1', full_name: 'Sam Rivers' }], content: [propose('Mr. Rivers will text you.')] })
     expect((await f.worker.runAgent(f.db, row)).result.reason).toBe('draft names the owner')
     const members = f.queries.find((q) => q.table === 'org_members')
     expect(members.filters).toMatchObject({ org_id: 'company', role: 'owner', revoked_at: null })
@@ -651,12 +653,12 @@ describe('agent owner name guard', () => {
   })
 
   it('matches whole words only', async () => {
-    const f = agentFixture({ content: [propose('Jessenia from our team will text you.')] })
+    const f = agentFixture({ ...guarded, content: [propose('Jessenia from our team will text you.')] })
     expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
   })
 
   it('the exact price line auto sends', async () => {
-    const f = agentFixture({ content: [propose(PRICE_LINE)] })
+    const f = agentFixture({ ...guarded, content: [propose(PRICE_LINE)] })
     expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
     expect(f.calls('fh_agent_run_approve')).toHaveLength(1)
   })
@@ -664,15 +666,36 @@ describe('agent owner name guard', () => {
   it('an empty or one letter owner name holds nothing', async () => {
     // An initial must not match the words "I" and "A" in the draft.
     for (const owners of [[{ user_id: 'u1', full_name: '' }], [{ user_id: 'u1', full_name: null }], [{ user_id: 'u1', full_name: 'I' }], [{ user_id: 'u1', full_name: 'A. Smith' }], [{ user_id: 'u1', full_name: ' . ' }]]) {
-      const f = agentFixture({ owners, content: [propose('I can help. A team member will call you.')] })
+      const f = agentFixture({ ...guarded, owners, content: [propose('I can help. A team member will call you.')] })
       expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
     }
   })
 
   it('holds the draft when the owner name cannot be read', async () => {
-    const f = agentFixture({ ownersError: true })
+    const f = agentFixture({ ...guarded, ownersError: true })
     expect((await f.worker.runAgent(f.db, row)).result.reason).toBe('could not verify owner name')
     expect(f.calls('fh_agent_run_approve')).toHaveLength(0)
+  })
+
+  it('a name broken by an invisible character or written in other forms is still held', async () => {
+    for (const body of ['Jes\u200bse will call you.', 'J\u00adesse will call you.', 'Jesse\u2060\u2019s team will text you.', '\uff2a\uff45\uff53\uff53\uff45 will call you.', 'Call PARKER\u200d.']) {
+      const owners = body.includes('PARKER') ? [{ user_id: 'u1', full_name: 'Sam Parker' }] : undefined
+      const f = agentFixture({ ...guarded, owners, ctx: body.includes('PARKER') ? { client: { name: 'Mary Smith' }, job: {}, company: { name: 'Acme Builders', timezone: 'America/Chicago' } } : undefined, content: [propose(body)] })
+      expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'proposed', reason: 'draft names the owner' })
+    }
+  })
+
+  it('reads a profile name through the same folding', async () => {
+    const f = agentFixture({ ...guarded, owners: [{ user_id: 'u1', full_name: 'Sam Ri\u200bvers' }], content: [propose('Mr. Rivers will text you.')] })
+    expect((await f.worker.runAgent(f.db, row)).result.reason).toBe('draft names the owner')
+  })
+
+  it('an org that does not set never_name_owner sends as before and reads no owner', async () => {
+    for (const guardrails of [{}, { never_name_owner: false }, { never_name_owner: 'true' }]) {
+      const f = agentFixture({ guardrails, content: [propose('Jesse will call you tomorrow.')] })
+      expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
+      expect(f.queries.some((q) => q.table === 'org_members' || q.table === 'profiles')).toBe(false)
+    }
   })
 })
 
