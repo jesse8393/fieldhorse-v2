@@ -617,6 +617,37 @@ test.describe('focus on a new screen', () => {
     await expect.poll(() => focusIs(page), { timeout: 15_000 }).toBe('h1 Money')
   })
 
+  // One rule in the shell, with no screen keeping a copy of its own: New
+  // and Workspace take focus on a move like any screen, a fresh load of
+  // either leaves it where the browser puts it as every screen does, and
+  // Back from a Help page, which opens outside the shell, comes to its row.
+  test('New and Workspace follow the shell\'s rule, Help pages included', async ({ context, page }, testInfo) => {
+    test.setTimeout(90_000)
+    await page.setViewportSize(testInfo.project.name.startsWith('mobile') ? PHONE : DESKTOP)
+    await signIn(context)
+    for (const [path, heading] of [['/new', 'New'], ['/workspace', 'Workspace']]) {
+      await open(page, path)
+      await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+      await page.waitForTimeout(500)
+      expect(await focusIs(page), `a fresh load of ${path}`).toBe('body')
+      await open(page, '/jobs')
+      await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+      await page.evaluate((to) => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to } })), path)
+      await expect(page).toHaveURL(new RegExp(`${path}$`))
+      await expect.poll(() => focusIs(page), { timeout: 15_000 }).toBe(`h1 ${heading}`)
+    }
+    const row = page.getByRole('region', { name: 'Help' }).getByRole('link', { name: 'Privacy policy', exact: true })
+    await row.focus()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/\/privacy$/)
+    // The policy is on show, and the shell is gone.
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('#fh-main')).toHaveCount(0)
+    await page.goBack()
+    await expect(page).toHaveURL(/\/workspace$/)
+    await expect.poll(() => focusIs(page), { timeout: 15_000 }).toBe('a /privacy')
+  })
+
   test('a screen that puts focus in its first field keeps it there', async ({ context, page }) => {
     await page.setViewportSize(PHONE)
     await signIn(context)

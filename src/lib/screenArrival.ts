@@ -11,7 +11,9 @@
 //   puts focus somewhere itself (the first field of a form) keeps it. Back
 //   and Forward put it on the row the person came from when the list has a
 //   link to it, and on the heading otherwise. The first screen of a visit
-//   leaves focus where the browser puts it.
+//   leaves focus where the browser puts it. Coming in from a page outside
+//   the shell (a Help page, sign in) is a move like any other, so Back
+//   from Privacy puts focus on Workspace's Privacy row.
 //
 // The main heading is the first h1 on show in the shell's main region.
 import { useEffect, useRef, useState } from 'react'
@@ -50,6 +52,18 @@ function nameIn(heading: HTMLElement, screen: string): string | null {
 }
 
 /**
+ * The page outside the shell on show last, if the shell has not shown a
+ * screen since. Those pages note themselves (PublicPageTitle), as the
+ * shell is not there to see them.
+ */
+let outside: string | null = null
+
+/** Notes a page outside the shell, for the shell's next screen to count the move from it. */
+export function noteOutsideShell(pathname: string) {
+  outside = pathname
+}
+
+/**
  * Sets the tab title and moves focus for the screen at `pathname`, and
  * returns what the route announcer says. `pop` is a Back or Forward.
  */
@@ -62,7 +76,12 @@ export function useScreenArrival(pathname: string, pop: boolean): string {
   popRef.current = pop
 
   useEffect(() => {
-    if (paths.current.now !== pathname) paths.current = { now: pathname, before: paths.current.now }
+    if (paths.current.now !== pathname) {
+      // The shell's first screen after a page outside it comes from that page.
+      const before = paths.current.now ?? (outside !== pathname ? outside : null)
+      paths.current = { now: pathname, before }
+    }
+    outside = null
     const from = paths.current.before
     const back = popRef.current
     document.title = pageTitle(pathname)

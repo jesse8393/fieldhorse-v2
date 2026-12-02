@@ -10,9 +10,12 @@
 // shell resets the scroll on a move: without this, Privacy or Terms
 // opened in the middle of the text with its title and its way back out
 // of view (native-feel-19). Back and Forward keep the browser's own place.
+// And it tells the shell which page it is, so coming back into the app
+// moves focus as any move does (a11y-5).
 import { useEffect, useLayoutEffect } from 'react'
 import { useLocation, useNavigationType } from 'react-router-dom'
 import { APP_NAME, isPublicPage, publicPageName } from '../lib/pageTitle.ts'
+import { noteOutsideShell } from '../lib/screenArrival.ts'
 
 /** The page's main heading: the first h1 on show that is not still loading. */
 function heading(): HTMLElement | null {
@@ -32,6 +35,8 @@ export default function PublicPageTitle() {
   }, [pathname, navigationType])
   useEffect(() => {
     if (!isPublicPage(pathname)) return
+    // So Back from here into the app is a move, and focus finds its row.
+    if (!document.getElementById('fh-main')) noteOutsideShell(pathname)
     let raf = 0
     const name = () => {
       raf = 0

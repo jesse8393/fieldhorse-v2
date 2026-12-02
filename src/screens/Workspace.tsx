@@ -8,7 +8,6 @@
 //
 // Open it from anywhere with: window.dispatchEvent(new CustomEvent('fh:open-menu'))
 
-import { useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { BookOpen, ChevronLeft, ChevronRight, FileText, LifeBuoy, LogOut, ShieldCheck, type LucideIcon } from 'lucide-react'
 import Icon from '../components/fh/Icon.tsx'
@@ -52,9 +51,6 @@ export default function Workspace() {
   const { profile } = useProfile()
   const { memberships, orgName, isOwner } = useMembership()
   const { canSee, offers, hasCrew } = useNavAccess()
-  const titleRef = useRef<HTMLHeadingElement>(null)
-
-  useEffect(() => { titleRef.current?.focus({ preventScroll: true }) }, [])
 
   const groups = MENU_GROUPS
     .filter((g) => !g.crewOnly || hasCrew)
@@ -89,7 +85,7 @@ export default function Workspace() {
     <div className="fhws">
       <header className="fhws-head">
         <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
-        <h1 className="fhws-title" ref={titleRef} tabIndex={-1}>Workspace</h1>
+        <h1 className="fhws-title" tabIndex={-1}>Workspace</h1>
       </header>
 
       <div className="fhws-who">
