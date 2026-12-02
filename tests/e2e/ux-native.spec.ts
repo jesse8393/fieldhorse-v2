@@ -426,6 +426,30 @@ test.describe('pull to refresh', () => {
     await context.close()
   })
 
+  // Signed out there is nothing to read again, and Synced. Everything is
+  // saved means nothing to a person who has not signed in.
+  for (const path of ['/login', '/privacy']) {
+    test(`signed out, a pull on ${path} shows nothing and reads nothing`, async ({ browser }) => {
+      const context = await browser.newContext({ viewport: PHONE, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+      await signedOut(context, 'day')
+      await asTheApp(context)
+      const page = await context.newPage()
+      const reads: string[] = []
+      page.on('request', (request) => {
+        if (request.method() === 'GET' && request.url().includes('/rest/v1/')) reads.push(new URL(request.url()).pathname)
+      })
+      await open(page, path)
+      await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible({ timeout: 30_000 })
+      await page.waitForTimeout(800)
+      const before = reads.length
+      await drag(page, { x: 195, y: 300 }, 320)
+      await page.waitForTimeout(900)
+      expect(reads.length - before).toBe(0)
+      await expect(page.locator('.fhn-pull')).toHaveCount(0)
+      await context.close()
+    })
+  }
+
   test('an older app, which reloads on a pull itself, and a plain browser get no second refresh', async ({ browser }) => {
     for (const app of [{ version: '1.0.0', features: undefined }, false] as const) {
       const { context, page, reads } = await jobsList(browser, app)

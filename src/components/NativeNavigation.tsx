@@ -13,6 +13,7 @@ import {
   postToNative,
 } from '../lib/nativeShell.ts'
 import { statusBarTone, type Tone } from '../lib/nativeChrome.ts'
+import { useAuth } from '../contexts/AuthContext.tsx'
 import NativePullToRefresh from './NativePullToRefresh.tsx'
 
 // The page's half of the phone app (mobile/, a WebView shell). Nothing
@@ -23,7 +24,8 @@ import NativePullToRefresh from './NativePullToRefresh.tsx'
 // * The page tells the app whether the strip under the status bar is dark
 //   or light, so the clock is drawn in the colour that reads on it.
 // * A pull at the top of a screen reads its data again in place
-//   (NativePullToRefresh), once the app no longer reloads on a pull.
+//   (NativePullToRefresh), once the app no longer reloads on a pull. Only
+//   when signed in: Sign in and the legal pages have nothing to read again.
 // * The page says when its first real screen has painted, and the app
 //   keeps its splash up until then: one loading sequence, with no blank
 //   page and no second logo screen in between.
@@ -126,6 +128,7 @@ function watchStatusBar(): () => void {
 
 export default function NativeNavigation() {
   const navigate = useNavigate()
+  const { session } = useAuth()
   useEffect(() => onNativeMessage((message) => {
     if (message.type === 'text:scale') applyTextScale(message.scale)
     if (message.type === 'insets') applyNativeInsets(insetsFrom(message))
@@ -135,5 +138,5 @@ export default function NativeNavigation() {
   }), [navigate])
   useEffect(() => (isNativeShell() ? watchStatusBar() : undefined), [])
   useEffect(() => (isNativeShell() ? sayReadyOnFirstScreen() : undefined), [])
-  return nativeCan('pull') ? <NativePullToRefresh /> : null
+  return session && nativeCan('pull') ? <NativePullToRefresh /> : null
 }
