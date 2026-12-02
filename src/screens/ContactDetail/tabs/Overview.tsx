@@ -16,7 +16,6 @@ import {
   Button,
   Eyebrow
 } from '../../../components/v3'
-import TimeClockCard from '../../../components/TimeClockCard.tsx'
 import DraftRestored from '../../../components/DraftRestored.tsx'
 import { useEditDraft } from '../../../lib/useEditDraft.ts'
 import { computeJobHealth } from '../lib/jobHealth.ts'
@@ -39,7 +38,6 @@ import { plainError } from '../../../lib/serviceErrors.ts'
  *                                              (mobile:    stacked)
  *   ProgressMeter (full width)
  *   Recent Activity feed (notes ∪ payments ∪ scheduleItems)
- *   TimeClockCard (only when stage in {job, invoice}, preserved from legacy)
  *
  * NextActionCard owns the primary action per ruleset ("Max 1 primary action
  * per screen"). Its CTA dispatches by `kind` resolved from jobNextAction.ts:
@@ -376,18 +374,9 @@ export default function OverviewTab({
         />
       )}
 
-      {/* DAILY ACTIONS, the highest-frequency job actions live here, directly
-          under the status/next-action so they're reachable without scrolling
-          past the activity feed. Money actions come first, then time clock,
-          then the lower-frequency schedule/partner actions. */}
-      {(contact?.stage === 'job' || contact?.stage === 'invoice') && (
-        <TimeClockCard
-          contact={contact}
-          userId={userId}
-          onLogged={fetchAll}
-        />
-      )}
-
+      {/* DAILY ACTIONS: money actions first, then the lower frequency
+          schedule and partner actions. The time clock sits near the top of
+          the job page itself (flows-ops-22), not down here. */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         {/* Billing and closeout belong to the money roles; field roles
             cannot read or write invoices, payments or closeouts. */}

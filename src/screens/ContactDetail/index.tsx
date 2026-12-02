@@ -17,6 +17,7 @@ import { SkeletonBlock as SkeletonBlock_, SkeletonList as SkeletonList_ } from '
 const SkeletonBlock = SkeletonBlock_ as any
 const SkeletonList = SkeletonList_ as any
 import DataErrorState from '../../components/DataErrorState.tsx'
+import TimeClockCard from '../../components/TimeClockCard.tsx'
 import { Eyebrow } from '../../components/v3'
 import { useJobData } from './hooks/useJobData.ts'
 import { computeJobHealth } from './lib/jobHealth.ts'
@@ -41,6 +42,8 @@ import { useHideDock } from '../../lib/dockVisibility.ts'
 import { openCapture } from '../../lib/captureAttach.ts'
 import { jobMoney } from './lib/spine.ts'
 import { money } from './lib/format.ts'
+import { moneyCents } from '../../lib/format.ts'
+import type { MoneyLineItem } from './phone/JobMoneyLine.tsx'
 import { assignedCrewIds, railNotes } from './lib/jobDesktop.ts'
 import JobHeaderPhone, { JobSectionTabs } from './phone/JobHeaderPhone.tsx'
 import JobActionCapsule from './phone/JobActionCapsule.tsx'
@@ -581,6 +584,31 @@ export default function ContactDetail() {
     })
   }
 
+  // The time clock (flows-ops-22): near the top of the job, on the phone
+  // under the contact actions and on the desktop under the heading, for
+  // anyone who clocks time on a job in progress.
+  const clock = contact.stage === 'job' || contact.stage === 'invoice'
+    ? <TimeClockCard contact={contact} userId={user?.id} onLogged={fetchAll} />
+    : null
+
+  // The money line under the phone title (flows-ops-10): the figures the
+  // Contract balance section works from, plus what has been invoiced once
+  // the job's invoices are read. Each opens the section that explains it.
+  const invoicedTotal = jobInvoices
+    ? contractTotals({ contact, payments, changeOrders, invoices: jobInvoices }).invoiced
+    : null
+  const moneyLine: MoneyLineItem[] | null = phoneMoney
+    ? ([
+        { label: 'Contract', value: phoneMoney.contract, tab: 'financials' },
+        { label: 'Invoiced', value: invoicedTotal == null ? null : moneyCents(invoicedTotal), tab: 'draws' },
+        { label: 'Paid', value: phoneMoney.paid, tab: 'financials' },
+        { label: 'Balance', value: phoneMoney.balance, tab: 'financials' }
+      ]).map(({ tab: section, ...item }) => ({
+        ...item,
+        onOpen: visibleTabs.some((t) => t.id === section) ? () => openSection(section) : undefined
+      }))
+    : null
+
   // The more button opens the job's More screen, which carries what the
   // old menu did: edit, the client, a follow up, a visit, a partner, delete.
   const isOwnerView = !!user?.id && contact.user_id === user.id
@@ -807,6 +835,7 @@ export default function ContactDetail() {
               paid={canSeeMoney ? paid : null}
               outstanding={canSeeMoney ? balance : null}
               showMoney={canSeeMoney}
+              clock={clock}
             >
               {actionIntentMeta && (
                 <ActionIntentBanner
@@ -825,11 +854,13 @@ export default function ContactDetail() {
           contact={contact}
           photos={jobPhotos}
           money={phoneMoney}
+          moneyLine={moneyLine}
           backLabel={backLabel}
           onBack={goBack}
           onMore={() => navigate(`${home}/more`)}
           onOpenPhotos={() => openSection('files')}
           editHref={canMoveMoney ? `${home}?edit=1` : undefined}
+          clock={clock}
         />
 
         {actionIntentMeta && (

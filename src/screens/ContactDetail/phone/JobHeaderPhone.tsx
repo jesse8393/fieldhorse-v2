@@ -1,4 +1,5 @@
 import { forwardRef } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronDown, ChevronLeft, MoreHorizontal, Image as ImageIcon, Phone, MessageSquare, Navigation, Camera } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -8,6 +9,7 @@ import { hapticTap } from '../../../lib/haptics.ts'
 import { navigateHrefHere } from '../../../lib/todayView.ts'
 import type { JobMoney } from '../lib/spine.ts'
 import type { JobPhotos } from './SpineList.tsx'
+import JobMoneyLine, { type MoneyLineItem } from './JobMoneyLine.tsx'
 import JobStatus from '../../../components/fh/JobStatus.tsx'
 import './job-phone.css'
 
@@ -23,6 +25,8 @@ export type JobHeaderPhoneProps = {
   photos: JobPhotos
   /** Contract, paid, balance and margin; null hides the strip (field roles). */
   money: JobMoney | null
+  /** Contract, invoiced, paid and balance on one line under the title; null for field roles. */
+  moneyLine?: MoneyLineItem[] | null
   /** The list Back goes to when the job was opened first; null when Back returns through history. */
   backLabel: string | null
   onBack: () => void
@@ -31,9 +35,11 @@ export type JobHeaderPhoneProps = {
   onOpenPhotos: () => void
   /** Where the job's phone and address are edited; omit when this person cannot edit the job. */
   editHref?: string
+  /** The time clock, under the contact actions so it is on the first screen. */
+  clock?: ReactNode
 }
 
-export default function JobHeaderPhone({ contact, photos, money, backLabel, onBack, onMore, onOpenPhotos, editHref }: JobHeaderPhoneProps) {
+export default function JobHeaderPhone({ contact, photos, money, moneyLine, backLabel, onBack, onMore, onOpenPhotos, editHref, clock }: JobHeaderPhoneProps) {
 
   const name = String(contact?.name || '').trim()
   const title = String(contact?.job_title || '').trim() || name || 'Untitled job'
@@ -63,6 +69,7 @@ export default function JobHeaderPhone({ contact, photos, money, backLabel, onBa
         </div>
         <h1>{title}</h1>
         {sub && <p>{sub}</p>}
+        {moneyLine && <JobMoneyLine items={moneyLine} />}
       </header>
 
       <div className="fh-job-contact-actions">
@@ -97,6 +104,8 @@ export default function JobHeaderPhone({ contact, photos, money, backLabel, onBa
         </ul>
       </div>
 
+      {clock && <div className="fhj-clock">{clock}</div>}
+
       <details className="fhj-facts fh-job-contact-disclosure">
         <summary>Contact and job details<ChevronDown size={16} aria-hidden="true" /></summary>
         {contact.scope_text?.trim() && <section className="fh-job-scope" aria-label="Project scope"><h2>Scope</h2><p>{contact.scope_text}</p></section>}
@@ -104,25 +113,11 @@ export default function JobHeaderPhone({ contact, photos, money, backLabel, onBa
         <div className="fh-job-finance-disclosure">
           <StageRail record={contact} aria-label="Stage" className="fhj-rail" />
 
-        {money && (
+        {/* Contract, paid and balance are on the money line under the
+            title; the margin stays here with the job's details. */}
+        {money?.marginChip && (
           <div className="fhj-money">
-            <dl className="fhj-money__list">
-              <div className="fhj-money__item">
-                <dt>Contract</dt>
-                <dd>{money.contract}</dd>
-              </div>
-              <div className="fhj-money__item">
-                <dt>Paid</dt>
-                <dd>{money.paid}</dd>
-              </div>
-              <div className="fhj-money__item">
-                <dt>Contract balance</dt>
-                <dd>{money.balance}</dd>
-              </div>
-            </dl>
-            {money.marginChip && (
-              <Chip className="fhj-money__chip" tone={money.marginChip.tone} label={money.marginChip.label} />
-            )}
+            <Chip className="fhj-money__chip" tone={money.marginChip.tone} label={money.marginChip.label} />
           </div>
         )}
 

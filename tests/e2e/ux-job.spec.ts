@@ -137,3 +137,142 @@ test.describe('Back on a job goes back', () => {
     await expect.poll(() => new URL(page.url()).pathname).toBe('/jobs')
   })
 })
+
+/** The part of the phone screen the floating action capsule does not cover. */
+async function openArea(page: Page) {
+  const capsule = await page.locator('.fhj-capsule').boundingBox()
+  return capsule ? capsule.y : page.viewportSize()!.height
+}
+
+// flows-ops-10: the job page showed no money at all until one of two closed
+// sections was opened. Money roles now read contract, invoiced, paid and
+// balance on one line under the title, each opening its section.
+test.describe('the money line at the top of the job', () => {
+  test.beforeEach(async ({ page: _page }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('mobile'), 'phone layout')
+  })
+
+  test('the owner reads contract, invoiced, paid and balance on the first screen, each opening its section', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    await page.goto('/jobs/c-job2', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const line = page.getByRole('list', { name: 'Money on this job' })
+    await expect(line).toBeVisible({ timeout: 30_000 })
+    const bottom = await openArea(page)
+    const expected: Array<[string, string, string]> = [
+      ['Contract', '$12,800.00', 'financials'],
+      ['Invoiced', '$12,800.00', 'draws'],
+      ['Paid', '$6,400.00', 'financials'],
+      ['Balance', '$6,400.00', 'financials']
+    ]
+    for (const [label, amount] of expected) {
+      const cell = line.getByRole('button', { name: `${label} ${amount}` })
+      await expect(cell).toBeVisible()
+      const box = (await cell.boundingBox())!
+      expect(box.y + box.height, `${label} is on the first screen`).toBeLessThanOrEqual(bottom)
+      expect(box.height, `${label} is a 44 px target`).toBeGreaterThanOrEqual(44)
+    }
+    // One line: the four cells share a top.
+    const tops = await line.getByRole('button').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)))
+    expect(new Set(tops).size).toBe(1)
+    const sections = page.getByRole('combobox', { name: 'Job section', exact: true })
+    for (const [label, amount, tab] of expected) {
+      await line.getByRole('button', { name: `${label} ${amount}` }).click()
+      await expect(sections).toHaveValue(tab)
+      await page.evaluate(() => window.scrollTo(0, 0))
+    }
+  })
+
+  test('large amounts stay whole on one line at 320 wide', async ({ context, page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await signIn(context, {
+      tables: {
+        fh_contacts: [{
+          id: 'c-big', stage: 'job', name: 'Whitcomb', job_title: 'Warehouse slab', amount: 128450, user_id: 'qa-user-1', org_id: 'org-1', client_id: null,
+          phone: '615 555 0148', email: 'd@w.com', address: '2210 Ridgecrest Dr', created_at: '2026-09-23T15:00:00.000Z', updated_at: '2026-10-09T15:00:00.000Z',
+          completed_at: null, proposal_status: 'approved', milestones: [], follow_up_on: null, notes: null, scope_text: null
+        }],
+        fh_payments: [{ id: 'p-big', user_id: 'qa-user-1', org_id: 'org-1', contact_id: 'c-big', amount: 5535, method: 'check', reference: '1', paid_on: '2026-09-30', created_at: '2026-09-30T15:00:00.000Z' }],
+        fh_invoices: [{ id: 'i-big', user_id: 'qa-user-1', org_id: 'org-1', client_id: null, contact_id: 'c-big', title: 'Deposit', amount: 38535, status: 'sent', sequence_number: 1, issued_at: '2026-09-25T15:00:00.000Z', due_at: '2026-10-25T15:00:00.000Z', created_at: '2026-09-25T15:00:00.000Z', description: null, notes: null }]
+      }
+    })
+    await page.goto('/jobs/c-big', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const line = page.getByRole('list', { name: 'Money on this job' })
+    await expect(line).toBeVisible({ timeout: 30_000 })
+    await expect(line.getByRole('button', { name: 'Balance $122,915.00' })).toBeVisible()
+    await page.waitForTimeout(300)
+    const figures = await line.locator('.fhj-moneyline__value').evaluateAll((els) => els.map((el) => {
+      const r = el.getBoundingClientRect()
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      const text = range.getBoundingClientRect()
+      return { text: el.textContent, right: text.right, boxRight: r.right, lines: range.getClientRects().length, scroll: el.scrollWidth, client: el.clientWidth }
+    }))
+    expect(figures).toHaveLength(4)
+    for (const f of figures) {
+      expect(f.right, `${f.text} stays inside the screen`).toBeLessThanOrEqual(320)
+      expect(f.scroll, `${f.text} is not cut off`).toBeLessThanOrEqual(f.client + 1)
+      expect(f.lines, `${f.text} is one line`).toBe(1)
+    }
+  })
+
+  for (const role of ['crew', 'foreman']) {
+    test(`${role} see no money on the job`, async ({ context, page }) => {
+      await page.setViewportSize(PHONE)
+      await signIn(context, { role })
+      await page.goto('/jobs/c-job2', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      await openJobPage(page)
+      await page.waitForTimeout(1500)
+      await expect(page.getByRole('list', { name: 'Money on this job' })).toHaveCount(0)
+      expect(await page.locator('#fh-main').innerText()).not.toContain('$')
+    })
+  }
+})
+
+// flows-ops-22: the time clock sat at the bottom of a closed section, two and
+// a half screens down. Whoever clocks time finds it near the top.
+test('the desktop job shows its time clock under the heading', async ({ context, page }, testInfo) => {
+  test.skip(testInfo.project.name.startsWith('mobile'), 'desktop layout')
+  await page.setViewportSize(DESKTOP)
+  await signIn(context, { tables: { fh_time_punches: [] } })
+  await page.goto('/jobs/c-job1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const clockIn = page.getByRole('button', { name: 'Clock in', exact: true })
+  await expect(clockIn).toBeVisible({ timeout: 30_000 })
+  const box = (await clockIn.boundingBox())!
+  const tabs = (await page.getByRole('combobox', { name: 'Job section', exact: true }).boundingBox())!
+  expect(box.y + box.height, 'Clock in is above the section tabs').toBeLessThanOrEqual(tabs.y)
+})
+
+test.describe('the time clock near the top of the job', () => {
+  test.beforeEach(async ({ page: _page }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('mobile'), 'phone layout')
+  })
+
+  for (const role of ['crew', 'owner']) {
+    test(`${role}: Clock in is on the first screen, and the running shift shows in its place`, async ({ context, page }) => {
+      await page.setViewportSize(PHONE)
+      await signIn(context, { role, tables: { fh_time_punches: [] } })
+      // The punch the insert writes, as PostgREST answers a single row.
+      await context.route((url) => url.pathname === '/rest/v1/fh_time_punches', (route) => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        const at = new Date().toISOString()
+        return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({
+          id: 'tp-new', user_id: 'qa-user-1', contact_id: 'c-job1', punch_in_at: at, punch_out_at: null, hourly_rate: null,
+          break_minutes: 0, notes: null, flagged: false, flag_reason: null, approved_at: null, approved_by: null, created_at: at, updated_at: at
+        }) })
+      })
+      await page.goto('/jobs/c-job1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      await openJobPage(page)
+      const clockIn = page.getByRole('button', { name: 'Clock in', exact: true })
+      await expect(clockIn).toBeVisible({ timeout: 15_000 })
+      const box = (await clockIn.boundingBox())!
+      expect(box.y + box.height, 'Clock in is above the capsule on the first screen').toBeLessThanOrEqual(await openArea(page))
+      await clockIn.click()
+      const clockOut = page.getByRole('button', { name: 'Clock out', exact: true })
+      await expect(clockOut).toBeVisible({ timeout: 15_000 })
+      const outBox = (await clockOut.boundingBox())!
+      expect(Math.abs(outBox.y - box.y), 'Clock out takes the same spot').toBeLessThan(24)
+      await expect(page.getByText(/^\d+m \d{2}s$/)).toBeVisible()
+    })
+  }
+})

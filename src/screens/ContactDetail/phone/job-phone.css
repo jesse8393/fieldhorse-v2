@@ -573,3 +573,27 @@
 .fh-job-contact-actions .fhj-quick__action:disabled .fhj-quick__disc { box-shadow: none; }
 .fhj-head > .fh-job-contact-disclosure { padding-top: 0; }
 @media (prefers-reduced-motion: reduce) { .fh-job-contact-actions * { transition: none; } }
+
+/* The money line under the job's title (flows-ops-10): four figures on
+   one line, each a tap into its section. The cells carry no padding or
+   border, so a figure keeps its full size at 375 px and up; one that is
+   still wider than its cell scales down to fit (useFitWidth sets --fh-fit).
+   Under 360 px the four sit two by two, so no figure gets too small to read. */
+.fhj-moneyline { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 8px; margin: 4px 0 8px; padding: 0; list-style: none; }
+.fhj-moneyline > li { display: flex; min-width: 0; }
+.fhj-moneyline__cell { flex: 1; display: grid; align-content: center; gap: 4px; min-width: 0; min-height: 48px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--fh-ink); font: inherit; text-align: left; }
+button.fhj-moneyline__cell { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button.fhj-moneyline__cell:hover .fhj-moneyline__label { color: var(--fh-ink); text-decoration: underline; }
+button.fhj-moneyline__cell:focus-visible { outline: 2px solid var(--fh-focus); outline-offset: 2px; }
+.fhj-moneyline__label { overflow: hidden; font-size: 13px; line-height: 16px; font-weight: 500; color: var(--fh-ink-2); white-space: nowrap; text-overflow: ellipsis; }
+.fhj-moneyline__value { display: block; min-width: 0; font-size: calc(16px * var(--fh-fit, 1)); line-height: 20px; font-weight: 650; color: var(--fh-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fhj-moneyline__value.is-loading { width: 70%; height: 12px; margin: 4px 0; border-radius: 7px; background: var(--fh-tray); }
+@media (max-width: 359px) {
+  .fhj-moneyline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* The time clock sits under the contact actions, on the first screen for
+   whoever clocks time on this job (flows-ops-22). */
+.fhj-clock { padding: 0 20px 8px; }
+/* On the desktop it sits under the job's heading, at a readable width. */
+.fh-job-clock { max-width: 520px; margin-top: 16px; }

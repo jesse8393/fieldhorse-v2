@@ -52,6 +52,8 @@ type Props = {
   // False for crew and foreman: the Balance card, quote, invoices and
   // change orders are hidden rather than rendered blank.
   showMoney?: boolean
+  /** The time clock, under the heading so it is on the first screen. */
+  clock?: ReactNode
   children: ReactNode
 }
 
@@ -61,7 +63,7 @@ export default function SnowJobDetailBuild(props: Props) {
     onBack, backLabel = 'Jobs', onEdit, onDelete, onAddEvent,
     primaryAction, money, railNotes, crewIds = [],
     onInvitePartner, onOpenClient, scheduleStatus, changeOrderTotals,
-    showMoney = true, children,
+    showMoney = true, clock, children,
   } = props
   const title = String(contact?.job_title || contact?.name || 'Untitled job').trim()
   const subtitle = [contact?.job_title ? contact?.name : '', contact?.address || contact?.job_address].filter(Boolean).join(' · ')
@@ -80,6 +82,7 @@ export default function SnowJobDetailBuild(props: Props) {
               {(onEdit || onDelete) && <IconButton variant="paper" icon={MoreHorizontal} aria-label="More actions for this job" to={`/jobs/${encodeURIComponent(contact.id)}/more`} />}
             </div>
           </div>
+          {clock && <div className="fh-job-clock">{clock}</div>}
         </header>
         <div className="fh-job-toolbar">
           <JobSectionTabs tabs={tabs} value={activeTab} onChange={onTabChange} idBase="fh-job-tabs" />
