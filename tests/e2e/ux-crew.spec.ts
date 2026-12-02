@@ -1165,6 +1165,26 @@ test.describe('states-4: Clock in on a weak signal', () => {
   })
 })
 
+// Review of states-4: a clock out kept on the phone never stamped the
+// hourly rate, so the shift was priced at whatever rate applied later.
+test('states-4: a clock out kept on the phone carries the member\'s rate', async ({ context, page }, testInfo) => {
+  test.skip(!isPhone(testInfo.project.name), 'the phone layout')
+  await page.setViewportSize({ width: 390, height: 844 })
+  const member = { id: 'm1', org_id: 'org-1', user_id: 'qa-user-1', role: 'crew', revoked_at: null, joined_at: '2026-09-01T15:00:00Z', default_hourly_rate: 28, status: 'active' }
+  await crewSignIn(context, page, crewDay(15, 30), { ...CREW_TABLES, org_members: [member] })
+  const punches = await livePunches(context, [punchRow({ id: 'tp-open', contact_id: 'c-avery', punch_in_at: crewDay(6, 55) })])
+  const net = await signal(context)
+  await gotoCrew(page)
+  const card = page.getByRole('group', { name: 'Your clock' })
+  await expect(card).toContainText('On the clock')
+  await net.set(false)
+  await page.getByRole('button', { name: 'Clock out', exact: true }).click()
+  await expect(card.getByRole('status')).toHaveText('Saved on this phone. It will send when the signal is back.')
+  await net.set(true)
+  await expect.poll(() => punches.writes.length, { timeout: 15_000 }).toBe(1)
+  expect(punches.writes[0].body).toMatchObject({ punch_out_at: crewDay(15, 30), hourly_rate: 28 })
+})
+
 // flows-ops-16: one tap on a small Clock out ended the shift with no way
 // back; the slip left a "6:30 am to 6:30 am, 0:00" shift behind.
 test.describe('flows-ops-16: a slip on Clock out can be undone', () => {

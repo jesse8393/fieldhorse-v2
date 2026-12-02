@@ -51,6 +51,26 @@ export function rememberedActive(): string | null {
   try { return window.localStorage.getItem(ACTIVE_CACHE_KEY) } catch { return null }
 }
 
+// The member's hourly rate as last read on this phone, so a clock out kept
+// on the phone with no signal still stamps the rate (migration 054's one
+// time stamp) instead of leaving the shift to be priced at a later rate.
+const RATE_KEY = (userId: string, orgId: string | null | undefined) => `fh:timepunch:rate:${userId}:${orgId || ''}`
+
+export function rememberRate(userId: string, orgId: string | null | undefined, rate: number | null) {
+  if (typeof window === 'undefined') return
+  try {
+    if (rate != null && Number.isFinite(rate) && rate > 0) window.localStorage.setItem(RATE_KEY(userId, orgId), String(rate))
+  } catch {}
+}
+
+export function rememberedRate(userId: string, orgId: string | null | undefined): number | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const rate = Number(window.localStorage.getItem(RATE_KEY(userId, orgId)))
+    return Number.isFinite(rate) && rate > 0 ? rate : null
+  } catch { return null }
+}
+
 // ── The running shift, for the screens that show it (flows-ops-m6) ──
 //
 // Every read of the signed in person's active punch, and every clock in

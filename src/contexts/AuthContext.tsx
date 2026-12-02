@@ -36,7 +36,7 @@ function settleWithin<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
 // (fh:timeclock:<job>:start, hourly rate) are tied to their owner and
 // cleared by lib/drafts.ts and lib/timeClockStorage.ts.
 const USER_STORAGE_KEYS = ['fh:leadDraft', 'fh:timepunch:activeId']
-const USER_STORAGE_PREFIXES = ['fh:orgScope:', 'fh:identity:']
+const USER_STORAGE_PREFIXES = ['fh:orgScope:', 'fh:identity:', 'fh:timepunch:rate:']
 
 function clearUserStorage() {
   try {

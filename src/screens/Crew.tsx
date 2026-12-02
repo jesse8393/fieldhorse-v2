@@ -31,7 +31,7 @@ import { useMembership } from '../contexts/MembershipContext.tsx'
 import { supabase } from '../lib/supabase.ts'
 import {
   getActivePunch, listMyRecentPunches, workedMinutes, fetchMyDefaultRate, publishActivePunch, ALREADY_CLOCKED_OUT,
-  rememberedActive,
+  rememberedActive, rememberRate, rememberedRate,
   type TimePunch,
 } from '../lib/timePunches.ts'
 import { clockIn, clockOut, noSignal, queuedClockIns, queuedIds, queuedPunchWrites, reopenPunch, withQueuedPunches } from '../lib/punchQueue.ts'
@@ -207,7 +207,7 @@ export default function Crew() {
     // callers keep getting null and an empty list. A failed read must
     // never read as "Not clocked in" with Clock in on. Each read settles
     // on its own, so one that fails does not take the others with it.
-    const [active, recent, sched, todos, waiting] = await Promise.allSettled([
+    const [active, recent, sched, todos, waiting, rate] = await Promise.allSettled([
       offline ? unreachable() : getActivePunch(user.id, { throwOnError: true }),
       offline ? unreachable() : listMyRecentPunches(user.id, 10, { throwOnError: true }),
       offline ? unreachable() : supabase
@@ -231,9 +231,12 @@ export default function Crew() {
         .limit(8),
       // Clock ins and outs still on this phone are newer than any read.
       queuedPunchWrites(user.id),
+      // The member's rate, kept on the phone for a clock out with no signal.
+      offline ? unreachable() : fetchMyDefaultRate(user.id, orgId),
     ])
     // A newer load (or a clock in or out) has taken over.
     if (seq !== loadSeq.current) return
+    if (rate.status === 'fulfilled') rememberRate(user.id, orgId, rate.value)
     if (waiting.status === 'fulfilled') for (const id of queuedClockIns(waiting.value)) keptIns.current.add(id)
     setDeadZone(active.status === 'rejected' && isNetworkError(active.reason))
     if (active.status === 'fulfilled') {
@@ -401,7 +404,12 @@ export default function Crew() {
       // once, NULL→value, by the 054 guard). Without it the shift
       // priced at whatever the rate happens to be when job cost is
       // next computed, a raise retroactively repriced old shifts.
-      const rate = noSignal() ? null : await fetchMyDefaultRate(user.id, activePunch.org_id).catch(() => null)
+      // With no signal it is the rate last read on this phone.
+      const orgOfShift = activePunch.org_id ?? orgId
+      const lastRead = rememberedRate(user.id, orgOfShift) ?? rememberedRate(user.id, orgId)
+      const fresh = noSignal() ? null : await fetchMyDefaultRate(user.id, activePunch.org_id).catch(() => null)
+      if (fresh != null) rememberRate(user.id, orgOfShift, fresh)
+      const rate = fresh ?? lastRead
       const { punch: ended, queued: kept } = await clockOut({ punch: activePunch, hourlyRate: rate })
       // Push the new labor hours into the job's cached cost right away :
       // without this, Home KPIs and margins didn't move until the owner
