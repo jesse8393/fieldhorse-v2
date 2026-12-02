@@ -496,6 +496,11 @@ test.describe('a lead made in error can be removed (flows-sales-17)', () => {
     await expect(page).toHaveURL(/\/leads$/)
     await expect(page.getByText('No open leads.')).toBeVisible()
     await expect(page.getByText('Lead deleted')).toBeVisible()
+    // The list it came from, not a second Leads stacked on the first
+    // (review 1): one Back from the list leaves it.
+    expect(await page.evaluate(() => (window.history.state as { idx?: number } | null)?.idx ?? 0)).toBe(0)
+    await page.locator('main').getByRole('button', { name: 'Back' }).click()
+    await expect(page).toHaveURL(/\/jobs$/)
   })
 
   test('a lead with a quote is kept: Delete lead is not offered', async ({ context, page }) => {

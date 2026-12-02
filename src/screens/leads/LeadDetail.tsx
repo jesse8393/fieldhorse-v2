@@ -357,10 +357,13 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     }
     for (const kind of [notesDraftKind(lead.id), `edit:lead-details:${lead.id}`, `edit:lead-contact:${lead.id}`]) clearDraft(kind)
     toastInfo('Lead deleted', hadVisit ? 'Its visit is still on the schedule.' : undefined)
-    // Out of the list at once, and replaced, so Back from the list does not
-    // return to a lead that is gone.
+    // Out of the list at once. Back to the screen the lead was opened from,
+    // so no entry for the gone lead is left behind and no second Leads is
+    // stacked on the first; opened first, the Leads list takes its place.
     queryClient.setQueriesData<LeadRow[]>({ queryKey: ['leads'] }, (rows) => rows?.filter((row) => row.id !== lead.id))
-    navigate('/leads', { replace: true })
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
+    if (idx > 0) navigate(-1)
+    else navigate('/leads', { replace: true })
     invalidateLeads()
     invalidateVisitReads(queryClient)
     void queryClient.invalidateQueries({ queryKey: ['clientDetail', lead.client_id] })
