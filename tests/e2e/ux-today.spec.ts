@@ -225,6 +225,18 @@ test('a brand new owner gets the first real steps, each gone once its record exi
   await expect(second.getByRole('link', { name: 'Plan the week' })).toHaveAttribute('href', '/schedule')
 })
 
+// A yes from a customer: the first job is made from that quote, the same
+// place Needs an answer's Make job goes, never a blank job form to retype.
+test('the first job step opens the quote a customer approved', async ({ context, page, isMobile }) => {
+  await openToday(context, page, { viewport: isMobile ? PHONE : DESKTOP, tables: { fh_clients: [DANA], fh_quotes: [DANA_YES] } })
+  const start = page.getByRole('region', { name: 'Get started' })
+  const job = start.getByRole('link', { name: /Add your first job/ })
+  await expect(job).toHaveAttribute('href', '/quotes/q-dana')
+  await expect(start).toContainText('Dana Whitfield said yes. Make it a job.')
+  await expect(start.locator('a[href="/jobs/new"]')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Needs an answer' }).getByRole('link', { name: 'Make job, Dana Whitfield approved the quote' })).toHaveAttribute('href', '/quotes/q-dana')
+})
+
 test('the first steps are gone once a customer, a quote and a job exist', async ({ context, page, isMobile }) => {
   await openToday(context, page, { viewport: isMobile ? PHONE : DESKTOP, tables: { fh_clients: [DANA], fh_quotes: [{ ...DANA_YES, status: 'sent' }], fh_contacts: [JOB] } })
   await expect(page.getByRole('link', { name: 'Plan the week' })).toBeVisible()

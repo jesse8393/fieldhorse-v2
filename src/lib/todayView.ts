@@ -83,7 +83,17 @@ function firstSteps(bundle: HomeDashboardBundle, dayIsEmpty: boolean): GetStarte
   const setup = bundle.setup
   if (!setup || !dayIsEmpty) return []
   const done = { customers: setup.customers, quote: setup.quotes, job: setup.jobs }
-  return FIRST_STEPS.filter((step) => !done[step.key])
+  // A quote the customer approved is the first job, made on its own screen
+  // with the customer and price already there, not typed again on a blank
+  // job form. Make job in Needs an answer goes to the same place.
+  const yes = (bundle.nextActions ?? []).find((action) => action.kind === 'quote-approved' && action.recordId)
+  return FIRST_STEPS.filter((step) => !done[step.key]).map((step) => step.key === 'job' && yes
+    ? {
+        ...step,
+        subline: `${yes.contactName.trim() || 'Your customer'} said yes. Make it a job.`,
+        path: recordRoute('quote', yes.recordId)
+      }
+    : step)
 }
 
 /** Something to put on the schedule: a job, or an open lead or quote. */

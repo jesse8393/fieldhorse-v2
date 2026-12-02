@@ -346,6 +346,30 @@ describe('buildTodayView', () => {
     expect(done.planWeek).toBe(true)
   })
 
+  // A yes from a customer is the first job, made from its quote, not typed
+  // again on a blank job form.
+  it('points the first job step at a quote the customer approved', () => {
+    const yes = action(1, {
+      id: 'quote-approved-q-dana',
+      kind: 'quote-approved',
+      recordKind: 'quote',
+      recordId: 'q-dana',
+      contactName: 'Dana Whitfield',
+      urgency: -1,
+      intent: 'make_job'
+    })
+    const view = buildTodayView({
+      bundle: bundle({ setup: { customers: true, quotes: true, jobs: false }, nextActions: [yes] }),
+      now: at(8)
+    })
+    expect(view.getStarted).toEqual([
+      { key: 'job', title: 'Add your first job', subline: 'Dana Whitfield said yes. Make it a job.', path: '/quotes/q-dana' }
+    ])
+    // Without a yes, the step opens a new job as before.
+    const none = buildTodayView({ bundle: bundle({ setup: { customers: true, quotes: true, jobs: false } }), now: at(8) })
+    expect(none.getStarted[0]).toMatchObject({ key: 'job', path: '/jobs/new' })
+  })
+
   it('keeps the first steps off a day with visits, and off a bundle cached before it knew them', () => {
     const busy = buildTodayView({ bundle: bundle({ setup: { customers: false, quotes: false, jobs: false }, todayOnSite: threeStops() }), now: at(8) })
     expect(busy.getStarted).toEqual([])
