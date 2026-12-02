@@ -490,6 +490,167 @@ Behavior that changes once `20261201093900_outbox_calendar_kinds` and
     cascades) leaves its event on Google: a trigger on removal would name the
     removing command. Cancelling first takes the event off.
 
+Behavior that changes once `20261202090000_workflow_ctx_alert_fields` is applied
+(prepared, not applied):
+
+* Why: Task 10's copy names fields the workflow engine never had.
+  `fh_advance_run` renders every send_sms body, notify title and body and
+  agent instructions against `fh_client_ctx(client, contact, event)`, and
+  `{{appointment.start_local}}`, `{{town}}`, `{{summary}}` and
+  `{{lead_channel}}` were not in it, so each would have rendered as nothing
+  ("A Parker representative will call you  from this number"). Checked read
+  only on 2026-12-02: `fh_advance_run` (prosrc
+  `01d2a457a73c3c87335c138ac8f42362`) passes the event as `event` and adds
+  only `run`; only the reminder sweep sets its own `appointment`.
+* `fh_client_ctx` (every company) gains keys; none is changed or taken away,
+  and no template in production uses the new names, so nothing renders
+  differently until Parker's data file is applied and its workflows are on:
+  * `appointment`: when the event carries an `appointment_id` of this client
+    in this company (appointment.booked, call.bridge_missed): id, key and
+    type (the booking type's key and name), location_mode, start_at, end_at,
+    status, location, source, and `start_local`, the start in the company's
+    zone written as the reminder sweep writes it ("Thu Dec 03 at 09:00 AM").
+    Otherwise null.
+  * `town`: the town of the job or client address
+    (`fh_town_from_address`, the same rule as `townFromAddress` in
+    `src/lib/waiting.ts`), else "town not given".
+  * `summary`: what the person said (the event's message, else the open
+    lead's notes, else a lead title that is not a placeholder), one line of
+    at most 160 characters ending in a stop, else "No message yet."
+  * `lead_channel`: the event's lead_channel in words (the website, a Meta
+    ad, a text to the office line, a voicemail, Jobber, Thumbtack, another
+    source), else null.
+* New `fh_town_from_address` and `fh_address_part_is_state_or_zip`, both
+  immutable, for the service role only (like `fh_client_ctx`).
+* Starting point: the `fh_client_ctx` body in `20261201091000`, which
+  production runs (prosrc `437181f296a061c3434cd7494c80b946` on 2026-12-02).
+  `scripts/validate-parker-leads-sql.mjs` checks that and the new keys.
+* No statement in it removes anything, and it applies twice. Dry run: check
+  the live `fh_client_ctx` prosrc md5 still matches, then inside a `do` block
+  apply the file twice, build the context for one Parker client with the
+  event `{"lead_channel": "website", "message": "Dry run"}` and raise with its
+  `town`, `summary`, `lead_channel` and `appointment` (null), plus
+  `has_function_privilege` for anon, authenticated and service_role on the
+  three functions. Record the migration row by hand after applying. Apply it
+  before any of Parker's phase 1 workflows is turned on.
+
+Parker's phase 1 data, `supabase/manual/20261201_parker_phase1_data.sql`
+(plan Task 10). Not applied yet.
+
+* One `do` block, scoped to Parker (`6aabcb55-c23a-4c11-b7a0-9a7e4493b9a9`)
+  and nothing else. Every word a customer or the owner reads sits in a
+  dollar quoted block that `scripts/validate-parker-copy.mjs` checks (no
+  dash of any kind, never "general contractor", never Jesse or an owner name
+  field, no dollar sign, the exact plan copy and price line, `{{greeting}}`
+  for every greeting, never the word stop in an owner alert, only
+  placeholders the render context gives). `scripts/validate-parker-leads-sql.mjs`
+  applies it twice to a synthetic copy of Parker built from
+  `supabase/reference/live_2026-12-02` and runs the workflows end to end
+  through the live engine bodies.
+* What it changes, for Parker only:
+  * `fh_org_settings`: `owner_alert_phone` `+16294019356`; the owner
+    (`d001cddf-0696-4058-b068-f5da226034f9`) added to
+    `owner_notify_user_ids`. Nothing else moves. From then on every owner
+    alert kind is texted to 629 once an active, carrier approved default
+    number exists (Parker has none yet).
+  * Booking type `phone_call` (new): "Phone call with a Parker
+    representative", 15 minutes on the half hour (`slot_interval_min` 30, so
+    the 15 minute buffer after is real), by phone, 2 hours notice, up to 7
+    days out, 8 a day, a reminder 60 minutes before, weekdays 08:00 to 18:00
+    Central (last start 17:30; never inside the owner alert quiet hours). An
+    8:00 call's reminder waits for the 8 am send window and goes out at the
+    call time. Hours, length and notice are placeholders until Jesse
+    confirms. `confirmation_sms` is set to the plan copy but nothing reads
+    that column; the confirmation is the appointment_confirmation workflow.
+  * Agents `lead_qualifier`, `follow_up`, `client_comms`: new prompts
+    (texting for Parker Construction Co., a Parker representative, the
+    services and area from spec section 7, the price line, never the owner
+    name fields, never the booking page link). Guardrails are added into each
+    agent's own object: `escalate_keywords` joined with lawyer, attorney,
+    refund, sue, suing, lawsuit, complaint, bbb, insurance, claim, adjuster;
+    `max_messages_per_client_per_day` 3; `max_agent_texts_per_client_per_day`
+    10; `business_hours_only`, `never_promise_price` and `never_name_owner`
+    true. `lead_qualifier` becomes `auto_within_rules` with propose_message,
+    add_tag, escalate, book_call and book_visit. The other two keep draft and
+    their tools. Status stays as it is (all active).
+  * Workflows, each through `fh_workflow_validate`, set as the draft, then
+    `fh_workflow_publish(id, false)` only when it differs from the live
+    version: `speed_to_lead` v2, `lead_qualifier_ai` v2,
+    `missed_call_text_back` v2, `appointment_confirmation` v2, and new
+    `existing_client_request` and `call_reschedule` (v1). All six end
+    `paused`, including any that was active. The other six Parker workflows
+    are not touched.
+  * `speed_to_lead` tags the client `agent_lead` before anything else, and
+    `lead_qualifier_ai` answers only clients with that tag. That keeps the
+    agents off every lead from before go live (the 52 open Thumbtack and 23
+    Jobber leads), and keeps the office line's first text from starting two
+    lead qualifier runs: `message.inbound` is dispatched a moment after the
+    office line lead exists, so an open lead alone would have matched it too.
+* Before it ran (read only, 2026-12-02, saved in
+  `supabase/reference/live_2026-12-02` with md5s): all ten Parker workflows
+  paused at version 1, none active; all seven agents active and draft with the
+  default guardrails; `owner_alert_phone` null and `owner_notify_user_ids`
+  empty; one booking type (free_estimate); no phone numbers.
+* Apply order: `20261202090000_workflow_ctx_alert_fields` (the confirmation,
+  the booked call alert and the new lead alert need it; the file itself
+  applies without it), the `automation-worker` in this repo (draft and
+  escalation alerts link to `/waiting/{run}?client={client}`) and the
+  `twilio-sms` in this repo (a client's text reaches the owner whenever
+  `lead_qualifier_ai` would not answer it: no `agent_lead`, or
+  `owner_handling`, `active_client` or `needs_owner`), then this file. When
+  turning things on in Task 12: `appointment_confirmation` before
+  `lead_qualifier_ai` (agents never confirm a time themselves).
+* No statement in it removes anything, so the database tool asks for no
+  approval. It applies twice with the same result (a second run changes no
+  row, not even `updated_at`). It runs as the database owner, or as a signed
+  in owner or manager of Parker under RLS, and refuses anyone else with
+  42501.
+* Dry run, as Parker's owner: one `do` block that sets the claims
+  (`set_config('request.jwt.claims', '{"sub":"d001cddf-0696-4058-b068-f5da226034f9","role":"authenticated"}', true)`),
+  runs `set local role authenticated`, runs the whole file twice with
+  `execute $file$...$file$` (the file holds no `$file$`), runs `reset role`,
+  and raises with this report, which undoes everything:
+
+  ```sql
+  select jsonb_build_object(
+    'prompts', (select jsonb_object_agg(key, md5(system_prompt)) from public.fh_agents
+                 where org_id = '6aabcb55-c23a-4c11-b7a0-9a7e4493b9a9' and key in ('lead_qualifier', 'follow_up', 'client_comms')),
+    'agents', (select jsonb_object_agg(key, jsonb_build_object('autonomy', autonomy, 'tools', tools, 'guardrails', guardrails)) from public.fh_agents
+                where org_id = '6aabcb55-c23a-4c11-b7a0-9a7e4493b9a9' and key in ('lead_qualifier', 'follow_up', 'client_comms')),
+    'workflows', (select jsonb_object_agg(w.key, jsonb_build_object('status', w.status, 'version', v.version,
+                     'errors', to_jsonb(public.fh_workflow_validate(v.definition)), 'trigger_types', to_jsonb(w.trigger_types)))
+                    from public.fh_workflows w join public.fh_workflow_versions v on v.id = w.active_version_id
+                   where w.org_id = '6aabcb55-c23a-4c11-b7a0-9a7e4493b9a9'),
+    'booking_type', (select to_jsonb(b) - 'id' - 'org_id' - 'created_at' - 'updated_at' from public.fh_booking_types b
+                      where b.org_id = '6aabcb55-c23a-4c11-b7a0-9a7e4493b9a9' and b.key = 'phone_call'),
+    'settings', (select jsonb_build_object('owner_alert_phone', owner_alert_phone, 'owner_notify_user_ids', owner_notify_user_ids)
+                  from public.fh_org_settings where org_id = '6aabcb55-c23a-4c11-b7a0-9a7e4493b9a9')) into r;
+  raise exception 'dry run: %', r;
+  ```
+
+  Expected: prompt md5s lead_qualifier `a8dc5145f20b57ff4a7f09915e64bf39`,
+  follow_up `f2833778cb18b76293dcbe93d12b1b1a`, client_comms
+  `dc8a312737ebf78adec1c76f2447d811`; twelve workflows, all paused: the four
+  replaced at version 2 (appointment_confirmation, lead_qualifier_ai,
+  missed_call_text_back, speed_to_lead) and the two new at version 1
+  (existing_client_request, call_reschedule), none with validation errors,
+  and the other six untouched at version 1;
+  the phone call type as above; the alert phone and the owner. Then confirm
+  nothing stayed (no phone_call type, the agent row md5s in
+  `live_2026-12-02/md5.json`). `scripts/validate-parker-leads-sql.mjs` runs
+  the same wrapper on PGlite (as the database owner, without RLS).
+* Apply: run the file once (SQL editor, or `execute_sql`). Then run the
+  report as a plain select and compare it with the dry run. It is data, so no
+  migration row is recorded; note the apply in the table below.
+* Undo by hand, with no removing statement: settings back to
+  `owner_alert_phone` null and `owner_notify_user_ids` '{}'; each agent's
+  `system_prompt`, `description`, `autonomy`, `tools` and `guardrails` back
+  from `live_2026-12-02/fh_agents_parker_replaced.jsonl`; each of the four
+  workflows back to its version 1 (`active_version_id` = the `version_id` in
+  `fh_workflow_versions_parker_replaced.jsonl`, `draft_definition`, `name`,
+  `description` and `trigger_types` from the captured rows); the two new
+  workflows and the phone call type set `archived` and `disabled`.
+
 ## State on 2026-11-16
 
 Six prepared migrations had never reached production, although the live
@@ -528,6 +689,8 @@ writes, unless noted.
 | 20261201093000_call_booking_and_bridge | Applied 2026-12-01 | The three live bodies it replaces (`fh_automation_tick`, `fh_agent_run_approve`, `fh_outbox_complete`) matched their saved copies by checksum first, and no active bookings could break the unique index (there were no appointments). Applied in one transaction with a gate at the end that would have undone everything: all six function bodies match the file by checksum, grants (the dispatch and escalation for the service role only, the outcome for signed in users only, nothing for visitors), both indexes and the four columns. Inside the gate, and undone with it, a synthetic Parker booked call (a 555 owner alert phone, a 555 default number, quiet hours moved away from now, a phone booking type and a booked appointment one minute old) queued exactly one call row with `owner_to` and `expires_at` 10 minutes after the start, marked `bridged_at` with no skip, and a book_visit outcome as Parker's owner came back ok; nothing synthetic stayed. No approval prompt was needed. The cron tick kept succeeding after the apply. Apply before the Task 6 worker is deployed. |
 | 20261201093900_outbox_calendar_kinds | Applied 2026-12-02 with the owner's approval | Replaces `fh_outbox_kind_check` with one that keeps all ten live kinds and adds `gcal_event` and `gcal_busy`. Applied in one transaction with a 5 second lock timeout and a gate that would have undone it: the new check names all twelve kinds and is the only kind check on the table. Its text names a removing statement, so the database tool asked the owner, who approved. |
 | 20261201094000_calendar_busy | Applied 2026-12-02 | The live `fh_automation_tick` (prosrc `aff146f6633d8a5f872dd9e3ccb453f5`) and `fh_booking_slots` (`20b441eeead443cc888138ab0c47e14b`) matched their starting points first. Applied in one transaction with a 5 second lock timeout and a gate at the end that would have undone everything: all eleven function bodies match the file by checksum, none can be run by a visitor or a signed in user and all by the service role, RLS and the read policy on `fh_calendar_busy`, both restrictive manager policies on `fh_integrations`, signed in users with no delete on it, the trigger, all five indexes, and Parker's free estimate slots unchanged by checksum. Inside the gate, and undone with it, a synthetic connected Google Calendar at Parker queued one calendar write for a new appointment, merged a cancel into it, stored one busy block through `fh_calendar_busy_replace` and marked the sync, and resynced; nothing synthetic stayed. A first try stopped at the gate on a wrong `fh_notify_org` signature in the gate itself and changed nothing. No approval prompt was needed. The cron tick kept succeeding on the new body. Apply before the calendar worker is deployed. |
+| 20261202090000_workflow_ctx_alert_fields | Not applied | Prepared 2026-12-02. Adds appointment, town, summary and lead_channel to the render context (above). Apply before any Parker phase 1 workflow is turned on. |
+| manual/20261201_parker_phase1_data.sql | Not applied | Prepared 2026-12-02 (above). Data for Parker only; dry run as Parker's owner, then apply after 20261202090000 and the worker deploy. Workflows stay paused. |
 | 20261117100000_follow_ups_in_step | Waiting on owner approval | Its triggers fire on delete, and the word asks for approval. Then run `supabase/manual/20261117_follow_up_cleanup.sql`, dry run first. |
 | 20261117100100_follow_up_unique_indexes | Waiting | After the cleanup above. |
 | 20261117110200_partner_and_removal_policies | Waiting on owner approval | Names the delete command in a policy. |
