@@ -443,3 +443,38 @@ test.describe('Add task puts focus in the new task field', () => {
   }
 })
 
+// forms-m3: an expense saved with no amount went in as $0.00 with no
+// question asked.
+test('an expense needs an amount, and the field says so', async ({ context, page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith('mobile'), 'phone layout')
+  await page.setViewportSize(PHONE)
+  await signIn(context, { tables: { fh_expenses: [] } })
+  const posts: Array<Record<string, unknown>> = []
+  await context.route((url) => url.pathname === '/rest/v1/fh_expenses', (route) => {
+    if (route.request().method() === 'POST') posts.push(route.request().postDataJSON())
+    return route.fallback()
+  })
+  await page.goto('/jobs/c-job1?tab=expenses', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const open = page.getByRole('button', { name: 'Add expense', exact: true })
+  await expect(open).toBeVisible({ timeout: 30_000 })
+  await open.click()
+  const form = page.getByRole('form', { name: 'New expense' })
+  await expect(form.getByLabel('Description')).toBeFocused()
+  await form.getByLabel('Description').fill('Rebar')
+  await form.getByRole('button', { name: 'Save expense' }).click()
+  const amount = form.getByLabel('Amount')
+  await expect(form.getByText('Enter an amount, such as 84.50.')).toBeVisible()
+  await expect(amount).toBeFocused()
+  await expect(amount).toHaveAttribute('aria-invalid', 'true')
+  await page.waitForTimeout(500)
+  expect(posts, 'nothing was saved').toHaveLength(0)
+  await amount.fill('84.50')
+  await expect(form.getByText('Enter an amount, such as 84.50.')).toHaveCount(0)
+  await form.getByRole('button', { name: 'Save expense' }).click()
+  await expect.poll(() => posts.length).toBe(1)
+  expect(posts[0]).toMatchObject({ description: 'Rebar', amount: 84.5 })
+  await expect(form).toHaveCount(0)
+  // Closing the form gives focus back to the control that opened it.
+  await expect(open).toBeFocused()
+})
+

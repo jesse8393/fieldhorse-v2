@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Plus, Trash2, Receipt } from 'lucide-react'
 import { supabase } from '../../../lib/supabase.ts'
@@ -39,6 +39,17 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
     expense_date: todayYmd()
   })
   const [saving, setSaving] = useState(false)
+  // An expense needs an amount (forms-m3): Save says so under Amount and
+  // puts focus there instead of booking $0.00.
+  const [amountError, setAmountError] = useState('')
+  const amountRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null)
+  // Closing the form gives focus back to the button that opened it (a11y-4).
+  const openButtonRef = useRef<HTMLButtonElement>(null)
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (!open && wasOpen.current) openButtonRef.current?.focus()
+    wasOpen.current = open
+  }, [open])
   const total = expenses.reduce((s: any, e: any) => s + Number(e.amount || 0), 0)
 
   // Crew clock ins for this job (other org members' punches). Computed,
@@ -53,6 +64,7 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
   }, [contact?.id, userId, expenses.length])
 
   useEffect(() => {
+    if (!open) setAmountError('')
     if (!open) setForm({
       description: '',
       amount: '',
@@ -63,12 +75,18 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
 
   async function save() {
     if (!form.description.trim() || saving) return
+    const amount = Number(form.amount)
+    if (!form.amount.trim() || !Number.isFinite(amount) || amount <= 0) {
+      setAmountError('Enter an amount, such as 84.50.')
+      amountRef.current?.focus()
+      return
+    }
     setSaving(true)
     const { error } = await supabase.from('fh_expenses').insert({
       user_id: userId,
       contact_id: contact.id,
       description: form.description,
-      amount: Number(form.amount) || 0,
+      amount,
       category: form.category,
       expense_date: form.expense_date
     })
@@ -159,6 +177,7 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
       )}
 
       <motion.button
+        ref={openButtonRef}
         type="button"
         whileTap={{ scale: 0.98 }}
         aria-expanded={open}
@@ -188,7 +207,15 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
           }}
         >
           <Field label="Description" autoFocus value={form.description} placeholder="What was bought" autoComplete="off" onChange={(e) => setForm({ ...form, description: e.target.value })} />
-          <Field label="Amount" inputMode="decimal" value={form.amount} placeholder="0.00" onChange={(e) => setForm({ ...form, amount: moneyInput(e.target.value) })} />
+          <Field
+            ref={amountRef}
+            label="Amount"
+            inputMode="decimal"
+            value={form.amount}
+            placeholder="84.50"
+            error={amountError || undefined}
+            onChange={(e) => { setForm({ ...form, amount: moneyInput(e.target.value) }); if (amountError) setAmountError('') }}
+          />
           <Choices label="Category" options={EXPENSE_CATEGORIES} value={form.category} onChange={(v) => setForm({ ...form, category: v || form.category })} />
           <Field label="Date" type="date" value={form.expense_date} onChange={(e) => setForm({ ...form, expense_date: e.target.value })} />
           <Button type="submit" variant="secondary" size="lg" block loading={saving} disabled={!form.description.trim()}>Save expense</Button>
