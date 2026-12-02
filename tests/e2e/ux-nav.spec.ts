@@ -698,9 +698,14 @@ test.describe('a short window', () => {
     // The dock waits at the end of the page, with its labels.
     await open(page, '/jobs')
     await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
-    await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }))
+    // Jobs grows while its lists load, so wait for them, and scroll again
+    // if the page grew after the scroll.
+    await expect(page.locator('#fh-main [aria-busy="true"]')).toHaveCount(0, { timeout: 30_000 })
     const dock = page.getByRole('navigation', { name: 'Primary' })
-    await expect(dock.getByRole('link', { name: 'Jobs', exact: true })).toBeInViewport()
+    await expect(async () => {
+      await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }))
+      await expect(dock.getByRole('link', { name: 'Jobs', exact: true })).toBeInViewport({ timeout: 1000 })
+    }).toPass({ timeout: 15_000 })
     const labels = await page.locator('.fhs-dock__label').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
     expect(Math.min(...labels)).toBeGreaterThanOrEqual(12)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
