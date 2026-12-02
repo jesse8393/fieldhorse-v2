@@ -36,6 +36,10 @@ const CALLS = 'supabase/migrations/20261201093000_call_booking_and_bridge.sql'
 const KINDS = 'supabase/migrations/20261201093900_outbox_calendar_kinds.sql'
 const BUSY = 'supabase/migrations/20261201094000_calendar_busy.sql'
 const CTX = 'supabase/migrations/20261202090000_workflow_ctx_alert_fields.sql'
+const RESYNC = 'supabase/migrations/20261202091000_gcal_resync_cancelled.sql'
+// Live bodies 20261202091000 starts from (md5(prosrc) production reported on 2026-12-02).
+const GCAL_RESYNC_LIVE = '936eee87a19da233a9f1cff2cb052793'
+const APPROVE_LIVE_2 = '78778c7ceefca6620ec46da0028d2325'
 const DATA = 'supabase/manual/20261201_parker_phase1_data.sql'
 const LIVE2 = 'supabase/reference/live_2026-12-02'
 // fh_automation_tick as production runs it since 20261201093000 was applied (md5(prosrc) production reported).
@@ -486,10 +490,17 @@ async function makeDb() {
     assert.equal(md5(bodyOf(alerts, 'fh_client_ctx')), CLIENT_CTX_LIVE_2, 'fh_client_ctx in 20261201091000 is the body production runs')
     await db.exec(ctxFields)
   } else console.log(`NOTE ${CTX} not found; checking without it`)
-  return { db, migration, alerts, fixes, calls, kinds, busy, ctxFields }
+  const resyncFix = await readOptional(RESYNC)
+  if (resyncFix) {
+    // Starts from the bodies production runs.
+    assert.equal(md5(bodyOf(busy, 'fh_gcal_resync')), GCAL_RESYNC_LIVE, 'fh_gcal_resync in 20261201094000 is the body production runs')
+    assert.equal(md5(bodyOf(calls, 'fh_agent_run_approve')), APPROVE_LIVE_2, 'fh_agent_run_approve in 20261201093000 is the body production runs')
+    await db.exec(resyncFix)
+  } else console.log(`NOTE ${RESYNC} not found; checking without it`)
+  return { db, migration, alerts, fixes, calls, kinds, busy, ctxFields, resyncFix }
 }
 
-const { db, migration, alerts, fixes, calls, kinds, busy, ctxFields } = await makeDb()
+const { db, migration, alerts, fixes, calls, kinds, busy, ctxFields, resyncFix } = await makeDb()
 const rows = async (sql, args = []) => (await db.query(sql, args)).rows
 const one = async (sql, args = []) => (await db.query(sql, args)).rows[0]
 const count = async (sql, args = []) => Number((await one(`select count(*)::int as n from (${sql}) x`, args)).n)
@@ -4173,6 +4184,78 @@ ${anchor}`)
     await runEngine()
     assert.equal((await alertBodies()).length, 1)
     assert.deepEqual((await workflowTexts(client)).map(t => [t.status, t.hold_reason]), [['held', 'opted_out']])
+  })
+
+  // ------------------------------------------------------------------ 20261202091000: resync and agent bookings
+  // Each check applies the file again: checks above apply 20261201093000 and 20261201094000 again, which put their own bodies back.
+  await test('the resync and booking migration names no removing statement, applies twice, and keeps its grants', async () => {
+    assert.ok(resyncFix, `${RESYNC} exists`)
+    assert.ok(!/drop|delet|truncat/i.test(resyncFix), 'no removing word anywhere, not even in a comment')
+    await db.exec(resyncFix)
+    await db.exec(resyncFix)
+    const grants = async fn => one(`select has_function_privilege('anon', 'public.${fn}', 'execute') as anon,
+      has_function_privilege('authenticated', 'public.${fn}', 'execute') as authed, has_function_privilege('service_role', 'public.${fn}', 'execute') as service`)
+    assert.deepEqual(await grants('fh_gcal_resync(uuid)'), { anon: false, authed: false, service: true })
+    assert.deepEqual(await grants('fh_agent_run_approve(uuid, text, text)'), { anon: false, authed: true, service: true })
+  })
+
+  await test('a reconnect also queues every appointment whose event is still on Google, so one cancelled while disconnected comes off', async () => {
+    await db.exec(resyncFix)
+    const integ = await connectCalendar()
+    const call = await bookingType('phone_call', 'phone')
+    const ref = (apptId, status = 'confirmed', integration = integ) => db.query(`insert into public.fh_external_refs(integration_id, org_id, entity, external_id, local_table, local_id, raw)
+      values ($1, $2, 'gcal_event', $3, 'fh_appointments', $4, $5::jsonb)`, [integration, PARKER, `fh${String(apptId).replaceAll('-', '')}`, apptId, JSON.stringify({ status })])
+    const at = async (name, phone, startsIn, status = 'booked') => {
+      const appt = await appointment(await addClient({ name, phone }), call, { startsIn })
+      if (status !== 'booked') await db.query('update public.fh_appointments set status = $2 where id = $1', [appt, status])
+      return appt
+    }
+    const future = await at('Future One', '+16155550941', '1 day')
+    const cancelledLive = await at('Cancelled Live', '+16155550942', '2 days', 'cancelled')
+    await ref(cancelledLive)
+    const cancelledGone = await at('Cancelled Gone', '+16155550943', '3 days', 'cancelled')
+    await ref(cancelledGone, 'cancelled')
+    const pastLive = await at('Past Live', '+16155550944', '-2 days', 'completed')
+    await ref(pastLive)
+    const noRef = await at('Cancelled No Event', '+16155550945', '4 days', 'cancelled')
+    // A reference from another connection (an old one) is not this calendar's.
+    const oldCalendar = (await one(`insert into public.fh_integrations(user_id, org_id, provider, status) values ($1, $2, 'google_calendar', 'disconnected') returning id`,
+      [OWNER, OTHER])).id
+    const otherRef = await at('Old Calendar', '+16155550946', '5 days', 'cancelled')
+    await ref(otherRef, 'confirmed', oldCalendar)
+    // Every write so far went to Google or was lost while disconnected: start clean.
+    await db.query("update public.fh_outbox set status = 'done' where kind = 'gcal_event'")
+    const resync = async () => (await one('select public.fh_gcal_resync($1) as n', [PARKER])).n
+    assert.equal(await resync(), 3)
+    const queued = (await gcalJobs()).filter(j => j.status === 'queued')
+    assert.deepEqual(queued.map(j => j.payload.appointment_id).sort(), [future, cancelledLive, pastLive].sort())
+    assert.ok(!queued.some(j => [cancelledGone, noRef, otherRef].includes(j.payload.appointment_id)))
+    // Their delays keep a second apart, after the live ones.
+    const due = queued.map(j => Date.parse(j.next_attempt_at)).sort((a, b) => a - b)
+    assert.ok(due[1] - due[0] >= 900 && due[2] - due[1] >= 900, 'a second apart')
+    assert.equal(await resync(), 0, 'twice queues nothing more')
+  })
+
+  await test("an agent booking retires the pipeline row fh_book_appointment opened for it; a client's own lead or quote row stays", async () => {
+    await db.exec(resyncFix)
+    await bookingType('phone_call', 'phone')
+    const fresh = await addClient({ name: 'Fresh Lead', phone: '+16155550951' })
+    const run = await proposedBooking(fresh, 'phone_call', await tomorrowAt('10:00'))
+    await approve(run)
+    const appt = await one("select a.contact_id from public.fh_appointments a where a.client_id = $1", [fresh])
+    const made = await one('select id, stage, source from public.fh_contacts where client_id = $1', [fresh])
+    assert.deepEqual([made.id, made.stage, made.source], [appt.contact_id, 'moved_lead', 'booking_page'], 'kept, linked, and left out of every list')
+    assert.equal(await count('select 1 from public.fh_contacts where client_id = $1', [fresh]), 1)
+
+    const quoted = await addClient({ name: 'Quoted Client', phone: '+16155550952' })
+    const quote = (await one("insert into public.fh_contacts(org_id, client_id, stage, source) values ($1, $2, 'quote', 'website') returning id", [PARKER, quoted])).id
+    await approve(await proposedBooking(quoted, 'phone_call', await tomorrowAt('11:00')))
+    assert.equal((await one('select stage from public.fh_contacts where id = $1', [quote])).stage, 'quote', 'a row the client already had is untouched')
+    assert.equal((await one('select contact_id from public.fh_appointments where client_id = $1', [quoted])).contact_id, quote)
+
+    // The booking page itself is unchanged: its first booking still opens a lead row.
+    const page = (await one("select public.fh_book_appointment('pk-parker', 'phone_call', $1, 'Page Person', '+16155550953') as r", [await tomorrowAt('12:00')])).r
+    assert.equal((await one('select stage from public.fh_contacts where client_id = $1', [page.client_id])).stage, 'lead')
   })
 
   if (failed.length) {
