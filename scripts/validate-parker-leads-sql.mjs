@@ -1620,7 +1620,7 @@ try {
   })
 
   await test('the call message is the one the worker and twilio-voice read', async () => {
-    await setAlertPhone()
+    await ready()
     const { client, appointment: a } = await bookedCall()
     await automationTick()
     const [call] = await callRows()
@@ -1728,7 +1728,7 @@ try {
   })
 
   await test('visit appointments never dispatch', async () => {
-    await setAlertPhone()
+    await ready()
     const client = await addClient({ phone: '+16155550601' })
     const visit = await bookingType('free_estimate', 'at_client_address', { minutes: 60 })
     const a = await appointment(client, visit)
@@ -1786,7 +1786,7 @@ try {
   })
 
   await test('no default number or no client phone: no dial, one escalation each, and the owner is texted when he can be', async () => {
-    await setAlertPhone()
+    await ready()
     await quietAwayFromNow()
     const noPhone = await bookedCall({ phone: null, name: 'No Phone' })
     await automationTick()
@@ -1802,7 +1802,7 @@ try {
   })
 
   await test('a customer who opted out of calls or whose phone is ours is not dialed', async () => {
-    await setAlertPhone()
+    await ready()
     const out = await bookedCall({ phone: '+16155550631', name: 'Opted Out' })
     await db.query("insert into public.fh_consent(client_id, org_id, calls_status) values ($1, $2, 'opted_out')", [out.client, PARKER])
     const dnd = await bookedCall({ phone: '+16155550632', name: 'Do Not Disturb' })
@@ -1814,8 +1814,63 @@ try {
       ['client_opted_out', 'client_dnd', 'client_phone_is_company'])
   })
 
-  await test('a client the owner took over still gets the booked call', async () => {
+  /** Owner quiet hours from `from` to `to` (intervals from now) on the company's clock, to the minute. */
+  const quietBetween = (from, to, org = PARKER) => db.query(`update public.fh_org_settings
+       set owner_alert_quiet_start = date_trunc('minute', (now() at time zone timezone) + $2::interval)::time,
+           owner_alert_quiet_end = date_trunc('minute', (now() at time zone timezone) + $3::interval)::time
+     where org_id = $1`, [org, from, to])
+
+  await test('quiet hours: a booked call is never dialed at night, and the owner hears about it once', async () => {
     await setAlertPhone()
+    await quietBetween('-1 hour', '1 hour')
+    const { appointment: a } = await bookedCall({ name: 'Night Call', phone: '+16155550721' })
+    assert.equal((await automationTick()).calls, 0)
+    await automationTick()
+    assert.equal((await callRows()).length, 0)
+    assert.equal((await appt(a)).bridge_skipped, 'quiet_hours')
+    const notes = await escalationsFor('Night Call')
+    assert.equal(notes.length, 2, 'one notice, to the owner and the manager')
+    assert.match(notes[0].body, /quiet hours/)
+    // Booked inside quiet hours that just ended: still not dialed.
+    await quietBetween('-2 hours', '-3 minutes')
+    const ended = await bookedCall({ name: 'Ended Quiet', phone: '+16155550722', startsIn: '-5 minutes' })
+    await automationTick()
+    assert.equal((await appt(ended.appointment)).bridge_skipped, 'quiet_hours', 'the booked time was in quiet hours')
+    // Booked just before quiet hours began, reached after they began: not dialed either.
+    await quietBetween('-2 minutes', '1 hour')
+    const began = await bookedCall({ name: 'Began Quiet', phone: '+16155550723', startsIn: '-5 minutes' })
+    await automationTick()
+    assert.equal((await appt(began.appointment)).bridge_skipped, 'quiet_hours', 'it is quiet hours now')
+    assert.equal((await callRows()).length, 0)
+  })
+
+  await test('a client who opted out of texts is not dialed; the owner decides', async () => {
+    await ready()
+    const stopped = await bookedCall({ name: 'Texted Out', phone: '+16155550731' })
+    await db.query("select public.fh_consent_set($1, $2, 'sms', 'opted_out', 'keyword:STOP')", [PARKER, stopped.client])
+    // Opted out under an earlier record for the same phone: the phone list still holds it.
+    const byPhone = await bookedCall({ name: 'Phone Listed', phone: '+16155550732' })
+    await db.query("insert into public.fh_opt_out_phones(org_id, phone_e164) values ($1, '+16155550732')", [PARKER])
+    // Texted START since: rings.
+    const restarted = await bookedCall({ name: 'Came Back', phone: '+16155550733' })
+    await db.query("insert into public.fh_opt_out_phones(org_id, phone_e164, restarted_at) values ($1, '+16155550733', now())", [PARKER])
+    assert.equal((await automationTick()).calls, 1)
+    await automationTick()
+    assert.deepEqual((await callRows()).map(c => c.payload.appointment_id), [restarted.appointment])
+    for (const [c, name] of [[stopped, 'Texted Out'], [byPhone, 'Phone Listed']]) {
+      assert.equal((await appt(c.appointment)).bridge_skipped, 'client_opted_out_texts')
+      const notes = await escalationsFor(name)
+      assert.equal(notes.length, 2, `${name}: one notice, to the owner and the manager`)
+      assert.match(notes[0].body, /opted out of texts/)
+      assert.match(notes[0].body, /You decide/)
+      // An owner alert that says stop invites a reply that opts 629 out of every alert.
+      for (const n of notes) assert.ok(!/stop/i.test(`${n.title} ${n.body}`) && !DASH.test(`${n.title} ${n.body}`))
+    }
+    assert.equal((await escalationsFor('Came Back')).length, 0)
+  })
+
+  await test('a client the owner took over still gets the booked call', async () => {
+    await ready()
     const { client } = await bookedCall()
     await takeoverInternal(PARKER, client)
     await automationTick()
@@ -1823,7 +1878,7 @@ try {
   })
 
   await test('engine off: nothing dispatched and nothing marked', async () => {
-    await setAlertPhone()
+    await ready()
     const { appointment: a } = await bookedCall()
     await db.query('update public.fh_org_settings set engine_enabled = false where org_id = $1', [PARKER])
     await db.query('select public.fh_dispatch_due_calls()')
@@ -1833,8 +1888,8 @@ try {
   })
 
   await test('another company dispatches with its own settings', async () => {
-    await setAlertPhone()
-    await setAlertPhone(OTHER, '+16155550699')
+    await ready()
+    await ready(OTHER, '+16155550699')
     await bookedCall()
     const other = await bookedCall({ org: OTHER, phone: '+16155550600' })
     await automationTick()
@@ -1847,7 +1902,7 @@ try {
   })
 
   await test('one failing call does not stop the others or the tick', async () => {
-    await setAlertPhone()
+    await ready()
     await db.exec(`create function public.test_fail_call() returns trigger language plpgsql as $$
       begin if new.channel = 'call' and new.body like '%Broken%' then raise exception 'synthetic failure'; end if; return new; end $$;
       create trigger test_fail_call before insert on public.fh_messages for each row execute function public.test_fail_call();`)
@@ -2106,13 +2161,13 @@ try {
     await db.exec(calls)
     assert.equal(await count(`select 1 from pg_constraint where conrelid = 'public.fh_appointments'::regclass and contype = 'c'
       and pg_get_constraintdef(oid) like '%call_outcome%'`), 1, 'one outcome check, not two')
-    await setAlertPhone()
+    await ready()
     await bookedCall()
     assert.equal((await automationTick()).calls, 1)
   })
 
   await twoSessionTest('two ticks at the same moment dispatch a booked call once', async (a, b) => {
-    await setAlertPhone()
+    await ready()
     await bookedCall()
     await a.query('begin')
     assert.equal((await a.query('select public.fh_automation_tick() as t')).rows[0].t.calls, 1)

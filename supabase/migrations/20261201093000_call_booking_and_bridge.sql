@@ -37,7 +37,8 @@
 --                                    was queued: no_owner_phone,
 --                                    no_default_number, no_client_phone,
 --                                    client_phone_is_company, client_opted_out,
---                                    client_dnd, too_late, error
+--                                    client_dnd, client_opted_out_texts,
+--                                    quiet_hours, too_late, error
 --   fh_appointments.call_outcome     book_visit, quote_no_visit or not_fit
 --   fh_appointments.outcome_at       when the outcome was recorded
 --   fh_dispatch_due_calls()          returns how many calls it queued; the
@@ -100,12 +101,15 @@ begin
              when 'client_phone_is_company' then 'the customer phone is one of the company numbers'
              when 'client_opted_out' then 'the customer opted out of calls'
              when 'client_dnd' then 'the customer is marked do not disturb'
+             when 'client_opted_out_texts' then 'the customer opted out of texts from the company'
+             when 'quiet_hours' then 'the call time falls in your quiet hours'
              when 'too_late' then 'it was more than 10 minutes past the booked time when Fieldhorse got to it'
              when 'call_expired' then 'the call could not go out within 10 minutes of the booked time'
              else 'something went wrong placing the call' end;
   perform public.fh_notify_org(p_org_id, 'escalation',
     'Booked call not placed: ' || coalesce(v_name, 'a customer'),
-    'Fieldhorse did not ring you for the ' || v_when || ' call because ' || v_why || '. Follow up with them yourself.',
+    'Fieldhorse did not ring you for the ' || v_when || ' call because ' || v_why || '. '
+      || case when p_reason = 'client_opted_out_texts' then 'You decide whether to call them.' else 'Follow up with them yourself.' end,
     v_link, 'owners');
 exception when others then
   raise warning 'fh_booked_call_escalate: client %: %', p_client_id, sqlerrm;
@@ -137,8 +141,9 @@ grant execute on function public.fh_booked_call_escalate(uuid, uuid, timestamptz
 -- holds is skipped, not waited for.
 -- When the call cannot be placed (no owner alert phone, no active default
 -- number, no valid client phone, the client phone is one of the company's
--- own, or the client opted out of calls or asked not to be disturbed) nothing
--- is dialed: bridged_at and bridge_skipped are set so it is not tried again,
+-- own, the client opted out of calls or texts or asked not to be disturbed,
+-- or the booked time or now is in the owner's quiet hours) nothing is
+-- dialed: bridged_at and bridge_skipped are set so it is not tried again,
 -- and the owners get an escalation notice in the app (and a text when an
 -- owner alert can go). One appointment failing never stops the others.
 -- A company with the engine off is left alone. A client the owner took over
@@ -235,6 +240,19 @@ begin
                         when 'dnd' then 'client_dnd'
                         when 'no_phone' then 'no_client_phone'
                         else 'error' end;
+        end if;
+        -- A client who opted out of texts (fh_consent, or the phone on fh_opt_out_phones and not restarted)
+        -- is not rung by the office line on the server's own; the owner decides.
+        if v_reason is null and (
+             exists (select 1 from public.fh_consent k where k.client_id = r.client_id and k.sms_status = 'opted_out')
+             or exists (select 1 from public.fh_opt_out_phones o
+                         where o.org_id = r.org_id and o.phone_e164 = v_to and o.restarted_at is null)) then
+          v_reason := 'client_opted_out_texts';
+        end if;
+        -- Never at night: not when the booked time, or now, is in the owner's quiet hours.
+        if v_reason is null and (public.fh_owner_alert_quiet_until(r.org_id, r.start_at) is not null
+                                 or public.fh_owner_alert_quiet_until(r.org_id, now()) is not null) then
+          v_reason := 'quiet_hours';
         end if;
       end if;
       if v_reason is null then
