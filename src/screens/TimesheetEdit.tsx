@@ -107,7 +107,7 @@ export default function TimesheetEdit() {
   if (found.state === 'missing') {
     return (
       <CreateShell title="Edit times" saveLabel="Back to Timesheets" backTo="/timesheets" onSave={goBack}>
-        <p className="fhnew-lede">This shift is not waiting for approval any more, so its times cannot be changed here. To change an approved shift, flag it first.</p>
+        <p className="fhnew-lede">This shift is not waiting for approval any more, so its times cannot be changed here.</p>
       </CreateShell>
     )
   }

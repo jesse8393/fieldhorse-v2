@@ -1,5 +1,5 @@
 import { supabaseServiceConfig } from './lib/serviceConfig.js'
-// Netlify Function — Correct the clock times of one pending time punch.
+// Netlify Function: correct the clock times of one pending time punch.
 // POST /api/org-punch-edit
 //   { punch_id, punch_in_at, punch_out_at, break_minutes?, note?, tz?, org_id? }
 // Authorization: Bearer <supabase access token>
@@ -11,8 +11,7 @@ import { supabaseServiceConfig } from './lib/serviceConfig.js'
 //
 // Rules:
 //   * Only a punch in the caller's org that is clocked out and not yet
-//     approved. An approved punch is frozen: flag it first, which clears
-//     the approval, then correct it.
+//     approved. An approved punch is frozen.
 //   * A manager or admin cannot correct their own punch (403 own_punch),
 //     the rule approve and flag apply. An owner can.
 //   * Clock out is after clock in, the shift is at most 24 hours, it does
@@ -99,7 +98,7 @@ export default async (request) => {
     return json({ error: 'still_open', message: 'This shift is still on the clock. Clock out first, then fix the times.' }, 409)
   }
   if (punch.approved_at) {
-    return json({ error: 'already_approved', message: 'This shift is approved. Flag it first, then change the times.' }, 409)
+    return json({ error: 'already_approved', message: 'This shift is approved, so its times cannot be changed.' }, 409)
   }
 
   const oldBreak = Number(punch.break_minutes) || 0
@@ -148,7 +147,7 @@ export default async (request) => {
     return json({ error: 'edit_failed', message: 'Could not save the times. Try again.' }, 500)
   }
   if (!updated || updated.length === 0) {
-    return json({ error: 'already_approved', message: 'This shift was approved a moment ago. Flag it first, then change the times.' }, 409)
+    return json({ error: 'already_approved', message: 'This shift was approved a moment ago, so its times cannot be changed.' }, 409)
   }
   return json({ ok: true, changed: true, punch: shaped(updated[0]) })
 }

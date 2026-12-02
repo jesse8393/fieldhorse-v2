@@ -408,6 +408,9 @@ test.describe('flows-ops-m2: a shift with the wrong hours can be corrected', () 
     await serveStatefulTimesheets(context, [PENDING])
     await page.goto('/timesheets/tp-gone/edit')
     await expect(page.getByText(/not waiting for approval any more/)).toBeVisible({ timeout: 30_000 })
+    // Nothing in the app lists an approved shift, so the screen asks for
+    // nothing that cannot be done.
+    await expect(page.getByText(/flag it first/i)).toHaveCount(0)
     await page.getByRole('button', { name: 'Back to Timesheets' }).click()
     await expect(page).toHaveURL(/\/timesheets$/)
   })
