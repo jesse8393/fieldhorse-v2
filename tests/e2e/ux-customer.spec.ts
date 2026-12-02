@@ -1251,3 +1251,48 @@ test('a statement lists each open invoice with its number and due date, and mark
   // The total due is unchanged.
   await expect(page.getByTestId('statement-total-due')).toHaveText('$12,079.50')
 })
+
+/* ---- a11y-19: the company's initials on the phone first quote ---- */
+
+for (const mode of ['day', 'night'] as const) {
+  test(`in ${mode} the company's initials on the phone first quote read at 4.5 to 1 on their tile (a11y-19)`, async ({ page, context }) => {
+    await setThemeMode(context, mode)
+    await page.setViewportSize(PHONE)
+    await mockPortal(context, proposalPayload({ company: { estimate_template: 'fieldhorse', logo_url: null } }))
+    await openQuote(page)
+    const tile = page.locator('.fhp-brand .fhc-monogram')
+    await expect(tile).toHaveText('OA')
+    const png = (await tile.screenshot()).toString('base64')
+    // The colour of the glyphs as painted: the commonest colour inside the
+    // tile (away from its edge) that is not the tile itself. Computed styles
+    // cannot say it when the text is clipped to a background.
+    const ratio = await page.evaluate(async (b64) => {
+      const img = new Image()
+      img.src = `data:image/png;base64,${b64}`
+      await img.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = img.width
+      canvas.height = img.height
+      const ctx = canvas.getContext('2d')!
+      ctx.drawImage(img, 0, 0)
+      const { data, width, height } = ctx.getImageData(0, 0, img.width, img.height)
+      const counts = new Map<string, number>()
+      const inset = Math.ceil(width * 0.15)
+      for (let y = inset; y < height - inset; y++) {
+        for (let x = inset; x < width - inset; x++) {
+          const i = (y * width + x) * 4
+          const key = `${data[i]},${data[i + 1]},${data[i + 2]}`
+          counts.set(key, (counts.get(key) || 0) + 1)
+        }
+      }
+      const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k.split(',').map(Number))
+      const lum = (c: number[]) => c.map((v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 })
+        .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
+      const contrast = (a: number[], b: number[]) => { const [x, y] = [lum(a), lum(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
+      const ground = ranked[0]
+      const glyph = ranked.find((c) => contrast(c, ground) > 1.5)!
+      return contrast(glyph, ground)
+    }, png)
+    expect(ratio).toBeGreaterThanOrEqual(4.5)
+  })
+}

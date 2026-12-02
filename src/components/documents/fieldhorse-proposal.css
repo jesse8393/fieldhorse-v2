@@ -125,13 +125,9 @@
   overflow-wrap: anywhere;
 }
 
-/* The company's initials in brushed gold on onyx. */
-.fhp .fhp-brand .fhc-monogram__initials {
-  background: var(--fh-gold-brushed);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
+/* The company's initials keep the Monogram's own light copper, the copper
+   made for onyx (fh-shell.css): the brushed gold clipped to the letters
+   here read 3.1 to 1 on the tile (a11y-19). */
 
 .fhp-call {
   flex: none;
