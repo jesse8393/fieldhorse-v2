@@ -291,7 +291,12 @@ export default function Tasks() {
     today: tasks.filter((t) => bucketFor(t.due_at) === 'today').length,
     unassigned: tasks.filter((t) => !t.assigned_to).length,
     total: tasks.length,
-  }), [tasks])
+    mine: tasks.filter((t) => t.assigned_to === user?.id).length,
+    byPerson: tasks.reduce<Record<string, number>>((n, t) => { if (t.assigned_to) n[t.assigned_to] = (n[t.assigned_to] || 0) + 1; return n }, {}),
+  }), [tasks, user?.id])
+  // The filter carries its counts, so a phone needs no counter block above
+  // the list (craft-phone-3).
+  const counted = (label: string, n: number) => loading || error ? label : `${label} (${n})`
 
   // Role gate. Backend RLS already enforces; this is a UX rail.
   if (!memLoading && !canSeeAllJobs) {
@@ -329,8 +334,8 @@ export default function Tasks() {
       <div className="fh-tasks-filter">
         <label htmlFor="task-assignee-filter">Show tasks for</label>
         <select id="task-assignee-filter" value={filterAssignee} onChange={e => setFilterAssignee(e.target.value)}>
-          <option value="">Everyone</option><option value="__mine__">Just mine</option><option value="__unassigned__">Unassigned</option>
-          {members.map(m => <option key={m.user_id} value={m.user_id}>{m.is_self ? 'You' : (m.name || m.email || 'Teammate')}</option>)}
+          <option value="">{counted('Everyone', kpi.total)}</option><option value="__mine__">{counted('Just mine', kpi.mine)}</option><option value="__unassigned__">{counted('Unassigned', kpi.unassigned)}</option>
+          {members.map(m => <option key={m.user_id} value={m.user_id}>{counted(memberName(m), kpi.byPerson[m.user_id] || 0)}</option>)}
         </select>
         {!loading && !error && <span role="status">{filteredTasks.length} {filteredTasks.length === 1 ? 'task' : 'tasks'}</span>}
       </div>

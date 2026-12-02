@@ -519,3 +519,21 @@ test.describe('A task is a checkbox row (craft-phone-11)', () => {
     await expect(page.locator('.fh-task-row')).toHaveCount(2)
   })
 })
+
+// craft-phone-3 (Tasks): the four counters, the filter and a 266 to 335 px
+// row left one task on the first screen at 390 by 844.
+test.describe('Tasks start near the top (craft-phone-3)', () => {
+  test.beforeEach(async ({}, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('mobile'), 'Phone list')
+  })
+
+  test('at 390 by 844 and 375 by 667 the first screen shows three tasks', async ({ context, page }) => {
+    await tasksScreen(context, page, PHONE)
+    expect((await rowsOnScreen(page)).above).toBe(3)
+    await page.setViewportSize({ width: 375, height: 667 })
+    const place = await rowsOnScreen(page)
+    expect(place.above).toBeGreaterThanOrEqual(3)
+    const usable = place.dockTop - place.headerBottom
+    expect((place.tops[0] - place.headerBottom) / usable).toBeLessThanOrEqual(0.35)
+  })
+})

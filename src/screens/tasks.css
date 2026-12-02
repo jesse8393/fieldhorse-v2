@@ -41,15 +41,21 @@
 .fh-tasks .fh-task-composer label { display: grid; gap: 8px; min-width: 0; color: var(--fh-ink-2); font-size: 14px; }
 .fh-tasks .fh-task-composer label:first-of-type, .fh-tasks .fh-task-composer p { grid-column: 1/-1; }
 .fh-tasks .fh-task-composer__actions { grid-column: 1/-1; display: flex; justify-content: flex-end; gap: 12px; }
+/* A phone starts the list near the top (craft-phone-3): the title and New
+   task on one line, the filter on the next with its counts in it, quieter
+   group labels and tighter rows. The counter block stays on a desktop. */
 @media (max-width: 899px) {
-  .fh-tasks { padding: 24px 20px 48px; }
+  .fh-tasks { padding: 12px 20px 48px; }
+  .fh-tasks-heading { flex-wrap: nowrap; }
   .fh-tasks-heading h1 { font-size: 30px; }
-  .fh-tasks-summary { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; margin-block: 24px; }
-  .fh-tasks-summary > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 12px; }
-  .fh-tasks-summary dt { font-size: 13px; }
-  .fh-tasks-summary dd { margin: 0; font-size: 24px; }
-  .fh-task-row__editor { grid-template-columns: minmax(0, 1fr); }
-  .fh-tasks-filter > label { width: 100%; }
+  .fh-tasks-heading p { display: none; }
+  .fh-tasks-summary { display: none; }
+  .fh-tasks-filter { flex-wrap: nowrap; gap: 8px 12px; margin: 8px 0 0; }
   .fh-tasks-filter select { flex: 1; }
+  .fh-tasks-filter > span { flex: none; }
+  .fh-tasks-group { margin-top: 12px; }
+  .fh-tasks-group h2 { padding-bottom: 6px; font-size: 16px; }
+  .fh-tasks .fh-task-row.fh-work-task { padding-block: 8px; }
+  .fh-task-row__editor { grid-template-columns: minmax(0, 1fr); }
   .fh-tasks .fh-task-composer { grid-template-columns: minmax(0,1fr); }
 }
