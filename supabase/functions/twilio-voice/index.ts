@@ -11,15 +11,16 @@
 //     it came from is marked missed and emits call.bridge_missed; a caller
 //     waiting on a dial is left to that dial's own result.
 //   * A call forwarded from the owner (ForwardedFrom is the number the office
-//     line rings, or fh_known_party says owner), or from a caller the owner was
-//     rung for in the last 90 seconds, skips the dial: greeting and voicemail,
-//     marked missed so the text back still goes.
+//     line rings, or fh_known_party says owner), or from a caller the owner is
+//     still being rung for (an earlier call in the last 90 seconds, never
+//     answered), skips the dial: greeting and voicemail, marked missed so the
+//     text back still goes.
 // Voicemail transcripts: a stranger's opens a voicemail lead; someone known
 // (fh_known_party) alerts the owner with their name and the transcript.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { admin, readBody, twiml, twilioSignatureOk, xmlEscape, e164, rpc, log, text, FUNCTIONS_URL, tick } from "./lib.ts";
 
-// A caller the owner was rung for this recently is not rung for again.
+// A caller the owner is still being rung for, from a call this recent, is not rung for again.
 const REPEAT_CALLER_SECONDS = 90;
 // How far back a bounced call looks for the bridge or dial it came from.
 const BOUNCE_LOOKBACK_SECONDS = 300;
@@ -120,7 +121,8 @@ async function inbound(db: any, p: Record<string, unknown>) {
 
 // Why the owner is not rung for this call, or null to ring them.
 //   forwarded_from_owner  the owner's phone forwarded it here unanswered
-//   repeat_caller         the owner was rung for this caller in the last 90 seconds
+//   repeat_caller         the owner is still being rung for an earlier call from
+//                         this caller, made in the last 90 seconds
 async function skipDial(db: any, number: any, orgNumbers: any[], forward: string, from: string | null, forwardedFrom: string | null, sid: string): Promise<string | null> {
   if (forwardedFrom) {
     if (forwardedFrom === forward) return "forwarded_from_owner";
@@ -131,12 +133,14 @@ async function skipDial(db: any, number: any, orgNumbers: any[], forward: string
     }
   }
   if (!from) return null;
-  // Calls to a number that rings the owner, from this caller, other than this one.
+  // Calls to a number that rings the owner, from this caller, other than this
+  // one, still ringing (never answered, no result yet). A call the owner
+  // answered, or one that already rang out, does not stop a redial ringing them.
   const ringing = ringsOwner(orgNumbers);
   if (!ringing.length) return null;
   const since = new Date(Date.now() - REPEAT_CALLER_SECONDS * 1000).toISOString();
   const { data: recent, error } = await db.from("fh_messages").select("id")
-    .eq("org_id", number.org_id).eq("channel", "call").eq("direction", "inbound").eq("from_address", from)
+    .eq("org_id", number.org_id).eq("channel", "call").eq("direction", "inbound").eq("from_address", from).eq("call_status", "ringing")
     .in("phone_number_id", ringing).neq("dedupe_key", `twilio:${sid}`).gte("created_at", since).limit(1);
   if (error) { log("twilio-voice", "repeat caller lookup failed", error.message); return null; }
   return recent?.length ? "repeat_caller" : null;

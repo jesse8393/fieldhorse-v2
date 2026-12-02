@@ -193,8 +193,8 @@ describe('office line loop guards', () => {
     expect(events(state, 'call.inbound')).toEqual([])
   })
 
-  it('repeat caller within 90 seconds skips the dial', async () => {
-    const earlier = ringing({ id: 'earlier', call_status: 'no-answer', dedupe_key: 'twilio:CA-earlier', created_at: ago(30) })
+  it('repeat caller within 90 seconds, while the owner is still being rung for them, skips the dial', async () => {
+    const earlier = ringing({ id: 'earlier', dedupe_key: 'twilio:CA-earlier', created_at: ago(30) })
     const { state, post } = voice({ tables: { fh_messages: [earlier] } })
     const twiml = await (await post('inbound', { CallSid: 'CA-again', From: CALLER, To: OFFICE })).text()
     expect(twiml).not.toContain('<Dial')
@@ -206,6 +206,10 @@ describe('office line loop guards', () => {
     ['two minutes ago', ringing({ id: 'earlier', dedupe_key: 'twilio:CA-earlier', created_at: ago(120) })],
     ['on a number that does not ring the owner', ringing({ id: 'earlier', dedupe_key: 'twilio:CA-earlier', to_address: SECOND, phone_number_id: 'num-2', created_at: ago(30) })],
     ['from someone else', ringing({ id: 'earlier', dedupe_key: 'twilio:CA-earlier', from_address: '+16155550122', created_at: ago(30) })],
+    // The owner talked to them; they call back with one more thing.
+    ['that the owner answered', ringing({ id: 'earlier', dedupe_key: 'twilio:CA-earlier', call_status: 'completed', created_at: ago(40) })],
+    ['that already rang out', ringing({ id: 'earlier', dedupe_key: 'twilio:CA-earlier', call_status: 'no-answer', created_at: ago(40) })],
+    ['that went to voicemail', ringing({ id: 'earlier', dedupe_key: 'twilio:CA-earlier', call_status: 'voicemail', created_at: ago(40) })],
   ])('an earlier call %s still rings the owner', async (_label, earlier) => {
     const { post } = voice({ tables: { fh_messages: [earlier] } })
     expect(await (await post('inbound', { CallSid: 'CA-again', From: CALLER, To: OFFICE })).text()).toContain('<Dial ')
