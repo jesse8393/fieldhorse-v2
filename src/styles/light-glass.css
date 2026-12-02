@@ -42,7 +42,7 @@ body:has(.fh-app--glass) .fh-app-header.fh-glass-header {
 .fh-glass-nav a:hover { background: var(--fh-wash); }
 .fh-glass-nav a[aria-current] { color: var(--fh-ink); font-weight: 650; }
 .fh-glass-nav a[aria-current]::after { content: ''; height: 3px; position: absolute; bottom: -10px; left: 18px; right: 18px; background: var(--fh-gold); border-radius: var(--fh-r-hairline); }
-.fh-glass-header .fhs-header__menu { display: inline-grid; order: 5; }
+.fh-glass-header .fhs-header__menu { display: inline-grid; }
 .fh-glass-header .fhs-header__company { display: none; }
 .fh-glass-header .fhs-header__actions { margin: 0; gap: 4px; }
 .fh-glass-capture { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--fh-hairline); border-radius: var(--fh-r-control); background: var(--fh-paper); color: var(--fh-ink); font: 500 13px/1.4 var(--fh-font-body); cursor: pointer; }

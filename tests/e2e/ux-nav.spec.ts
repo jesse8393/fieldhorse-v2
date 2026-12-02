@@ -352,3 +352,29 @@ test.describe('a field role\'s dock', () => {
     })
   }
 })
+
+// craft-wide-17: keyboard focus in the top bar runs left to right.
+test('focus in the top bar runs left to right', async ({ context, page }, testInfo) => {
+  const phone = testInfo.project.name.startsWith('mobile')
+  await page.setViewportSize(phone ? PHONE : DESKTOP)
+  await signIn(context)
+  await open(page, '/jobs')
+  await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+  await page.locator('body').focus()
+  const stops: { name: string; x: number }[] = []
+  for (let i = 0; i < 20; i++) {
+    await page.keyboard.press('Tab')
+    const stop = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null
+      if (!el || !el.closest('header.fh-app-header')) return null
+      const r = el.getBoundingClientRect()
+      return { name: el.getAttribute('aria-label') || (el.textContent || '').trim(), x: Math.round(r.left) }
+    })
+    if (stop) stops.push(stop)
+    else if (stops.length) break
+  }
+  expect(stops.map((s) => s.name)).toContain('Open workspace menu')
+  for (let i = 1; i < stops.length; i++) {
+    expect(stops[i].x, JSON.stringify(stops)).toBeGreaterThan(stops[i - 1].x)
+  }
+})

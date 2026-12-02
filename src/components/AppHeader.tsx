@@ -72,21 +72,6 @@ export default function AppHeader() {
           </Link>
         )}
       </nav>
-      {canMenu && (
-        <button
-          type="button"
-          className="fhs-header__menu"
-          aria-label="Open workspace menu"
-          aria-current={inMenu && !isDesktop ? 'page' : undefined}
-          title={companyFull}
-          onClick={openWorkspaceMenu}
-        >
-          <Monogram name={company} logoUrl={ownCompany ? profile?.logo_url : null} size={40} />
-          {/* The word under the mark says what it opens (nav-copy-3); the
-              desktop bar says More instead. */}
-          <span className="fhs-header__menu-label" aria-hidden="true">Menu</span>
-        </button>
-      )}
       <div className="fhs-header__actions">
         {canSee('/capture') && (
           <button type="button" className="fh-glass-capture" aria-label={`Capture (${captureKeys.spoken})`} aria-keyshortcuts={captureKeys.combo} onClick={() => openCapture()} title={`Capture a note, photo, or update (${captureKeys.keys})`}>
@@ -109,6 +94,23 @@ export default function AppHeader() {
         )}
         {canSee('/notifications') && <NotificationsBell />}
       </div>
+      {/* Last in the markup as on screen, so focus runs left to right
+          (craft-wide-17). */}
+      {canMenu && (
+        <button
+          type="button"
+          className="fhs-header__menu"
+          aria-label="Open workspace menu"
+          aria-current={inMenu && !isDesktop ? 'page' : undefined}
+          title={companyFull}
+          onClick={openWorkspaceMenu}
+        >
+          <Monogram name={company} logoUrl={ownCompany ? profile?.logo_url : null} size={40} />
+          {/* The word under the mark says what it opens (nav-copy-3); the
+              desktop bar says More instead. */}
+          <span className="fhs-header__menu-label" aria-hidden="true">Menu</span>
+        </button>
+      )}
     </header>
   )
 }
