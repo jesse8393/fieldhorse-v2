@@ -1292,6 +1292,35 @@ async function loadTemplate(page: Page) {
 }
 
 test.describe('flows-sales-m4: the Estimates result card holds all of its controls on a phone', () => {
+  test('its line rows never run into each other, down to 320 wide', async ({ context, page }, info) => {
+    test.skip(!isPhone(info), 'Phone layout')
+    await world(context, { fh_quotes: [], fh_clients: [client()], fh_quote_items: [], fh_estimate_templates: [TEMPLATE] })
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      const card = await loadTemplate(page)
+      await page.waitForTimeout(1200)
+      const rows = card.locator('.fh-bid-line')
+      await expect(rows).toHaveCount(2)
+      const clashes = await rows.evaluateAll((list) => list.flatMap((row) => {
+        const parts = ['.fh-bid-line__name', '.fh-bid-line__qty', '.fh-bid-line__range'].map((s) => row.querySelector(s)!.getBoundingClientRect())
+        const box = row.getBoundingClientRect()
+        const out: string[] = []
+        for (let i = 0; i < parts.length; i += 1) {
+          if (parts[i].right > box.right + 0.5) out.push(`${i} past the row`)
+          for (let j = i + 1; j < parts.length; j += 1) {
+            const a = parts[i]
+            const b = parts[j]
+            if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) out.push(`${i} over ${j}`)
+          }
+        }
+        return out
+      }))
+      expect(clashes, `${width} wide`).toEqual([])
+      // The description reads in lines of words, not a word a line.
+      const name = rows.first().locator('.fh-bid-line__name')
+      expect((await name.boundingBox())!.width, `${width} wide`).toBeGreaterThan(150)
+    }
+  })
 
   test('nothing in the card is wider than the card, and typing a customer does not slide it', async ({ context, page }, info) => {
     await phone(page, info)

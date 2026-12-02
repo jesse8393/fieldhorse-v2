@@ -1018,15 +1018,21 @@ export default function Bid() {
               <SectionHeader label="Line items" />
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
                 {bid.line_items?.map((li: any, i: any) => (
+                  // The row wraps: where the description, the quantity and the
+                  // range do not fit on one line (a phone), the quantity and
+                  // the range go under the description together, so nothing
+                  // runs into anything down to 320 wide.
                   <motion.div
                     key={i}
+                    className="fh-bid-line"
                     initial={{ opacity: 0, x: -8 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ delay: 0.15 + i * 0.04 }}
                     style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'minmax(0, 1fr) auto auto',
-                      gap: 12,
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      columnGap: 12,
+                      rowGap: 4,
                       alignItems: 'center',
                       padding: '12px 12px',
                       borderRadius: 10,
@@ -1034,7 +1040,7 @@ export default function Bid() {
                       border: '1px solid var(--v3-border)'
                     }}
                   >
-                    <div style={{ minWidth: 0 }}>
+                    <div className="fh-bid-line__name" style={{ flex: '1 1 200px', minWidth: 0, overflowWrap: 'anywhere' }}>
                       <div style={{
                         fontFamily: 'var(--font-body)',
                         fontSize: 14,
@@ -1049,24 +1055,26 @@ export default function Bid() {
                         </div>
                       )}
                     </div>
-                    <span style={{
-                      flexShrink: 0,
-                      fontFamily: 'var(--font-body)',
-                      fontSize: 12,
-                      color: 'var(--v3-text-muted)',
-                      fontVariantNumeric: 'tabular-nums'
-                    }}>
-                      {li.qty || 1} {li.unit}
-                    </span>
-                    <span style={{
-                      flexShrink: 0,
-                      fontFamily: 'var(--font-display)',
-                      fontSize: 14,
-                      color: 'var(--v3-text)',
-                      fontVariantNumeric: 'tabular-nums'
-                    }}>
-                      {money((li.rate_low || 0) * (li.qty || 1))} to {money((li.rate_high || 0) * (li.qty || 1))}
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginLeft: 'auto' }}>
+                      <span className="fh-bid-line__qty" style={{
+                        flexShrink: 0,
+                        fontFamily: 'var(--font-body)',
+                        fontSize: 12,
+                        color: 'var(--v3-text-muted)',
+                        fontVariantNumeric: 'tabular-nums'
+                      }}>
+                        {li.qty || 1} {li.unit}
+                      </span>
+                      <span className="fh-bid-line__range" style={{
+                        flexShrink: 0,
+                        fontFamily: 'var(--font-display)',
+                        fontSize: 14,
+                        color: 'var(--v3-text)',
+                        fontVariantNumeric: 'tabular-nums'
+                      }}>
+                        {money((li.rate_low || 0) * (li.qty || 1))} to {money((li.rate_high || 0) * (li.qty || 1))}
+                      </span>
+                    </div>
                   </motion.div>
                 ))}
               </div>
