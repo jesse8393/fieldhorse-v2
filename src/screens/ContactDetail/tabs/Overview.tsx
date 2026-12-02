@@ -19,7 +19,7 @@ import {
 import TimeClockCard from '../../../components/TimeClockCard.tsx'
 import DraftRestored from '../../../components/DraftRestored.tsx'
 import { useEditDraft } from '../../../lib/useEditDraft.ts'
-import { computeJobHealth } from '../lib/jobHealth.ts'
+import { computeJobHealth, showsJobHealth } from '../lib/jobHealth.ts'
 import ActivityLog from '../sections/ActivityLog.tsx'
 import { resolvePrimaryAction, resolveNextAction, type JobNextAction } from '../lib/jobNextAction.ts'
 import ClientPicker from '../../../components/ClientPicker.tsx'
@@ -109,6 +109,8 @@ export default function OverviewTab({
     () => computeJobHealth({ contact, payments, scheduleItems, changeOrders }),
     [contact, payments, scheduleItems, changeOrders]
   )
+  // No score until the job has milestones (owner call 10).
+  const showHealth = showsJobHealth(health)
 
   const nextAction = useMemo(() => {
     if (canMoveMoney) return resolvePrimaryAction({ contact, scheduleItems, todos })
@@ -314,15 +316,17 @@ export default function OverviewTab({
                     : `${Math.round(billedPct * 100)}% collected`}
               </div>
             </div>
-            <div className="cockpit-headline__r">
-              <div className="cockpit-headline__lbl">Health</div>
-              <div className="cockpit-headline__margin" style={{
-                color: health.score >= 75 ? 'var(--v3-success-text)'
-                  : health.score >= 50 ? 'var(--v3-primary-text)'
-                  : 'var(--v3-danger-text)'
-              }}>{health.score}%</div>
-              <div className="cockpit-headline__sub">{health.label}</div>
-            </div>
+            {showHealth && (
+              <div className="cockpit-headline__r">
+                <div className="cockpit-headline__lbl">Health</div>
+                <div className="cockpit-headline__margin" style={{
+                  color: health.score >= 75 ? 'var(--v3-success-text)'
+                    : health.score >= 50 ? 'var(--v3-primary-text)'
+                    : 'var(--v3-danger-text)'
+                }}>{health.score}%</div>
+                <div className="cockpit-headline__sub">{health.label}</div>
+              </div>
+            )}
           </div>
           <div className="cockpit-headline__bar">
             <div className="cockpit-headline__bar-fill" style={{ width: `${billedPct * 100}%` }} />
@@ -350,7 +354,7 @@ export default function OverviewTab({
             onSchedule={handleNextActionSchedule}
             loading={actionLoading}
           />
-          <HealthDonut value={health.score} label={health.label} />
+          {showHealth && <HealthDonut value={health.score} label={health.label} />}
         </div>
       ) : (
         <NextActionCard

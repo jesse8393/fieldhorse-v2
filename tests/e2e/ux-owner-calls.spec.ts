@@ -1,0 +1,51 @@
+// The owner's calls of 2026-12-02 (scratchpad mockup, calls 7 to 11) that
+// change what a screen shows. Each test fails on the code before the call.
+import { expect, test, type Page } from '@playwright/test'
+import { signIn } from './helpers/signIn.ts'
+import { restResponse } from '../../scripts/qa-mock.mjs'
+
+const isPhone = (name: string) => name.startsWith('mobile')
+
+// The mock's own fh_contacts rows, read the way the app reads them.
+function mockContacts(): Array<Record<string, unknown>> {
+  const res = restResponse('https://qa-mock.supabase.co/rest/v1/fh_contacts?select=*')
+  return JSON.parse(res.body)
+}
+
+async function openJobMore(page: Page, path: string) {
+  await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await expect(page.locator('.fhj-page')).toBeVisible({ timeout: 30_000 })
+  await page.getByRole('button', { name: 'More about this job' }).click()
+  await expect(page.locator('#fhj-more-body')).toBeVisible()
+}
+
+// Call 10 (finding flows-ops-21): half the score is milestones, so a job in
+// progress with none read "Behind" in red even when on schedule and paid on
+// time. Until a job has milestones there is no score, on the contract card
+// or as the ring.
+test.describe('job score (owner call 10)', () => {
+  test('a job with no milestones shows no score', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'Phone job page')
+    await signIn(context)
+    await openJobMore(page, '/jobs/c-job1')
+    const more = page.locator('#fhj-more-body')
+    await expect(more.getByText('Contract value')).toBeVisible()
+    await expect(more.getByText('Job progress')).toBeVisible()
+    await expect(more.getByRole('img', { name: /^Job health/ })).toHaveCount(0)
+    await expect(more.getByText('Job health', { exact: true })).toHaveCount(0)
+    await expect(more.locator('.cockpit-headline__r')).toHaveCount(0)
+    await expect(more.getByText(/^(Behind|At risk)$/)).toHaveCount(0)
+  })
+
+  test('the score comes back once the job has a milestone', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'Phone job page')
+    const contacts = mockContacts().map((c) => c.id === 'c-job1'
+      ? { ...c, milestones: [{ id: 'm1', label: 'Forms set', done: true }, { id: 'm2', label: 'Pour', done: false }] }
+      : c)
+    await signIn(context, { tables: { fh_contacts: contacts } })
+    await openJobMore(page, '/jobs/c-job1')
+    const more = page.locator('#fhj-more-body')
+    await expect(more.getByRole('img', { name: /^Job health \d+ out of 100/ })).toBeVisible()
+    await expect(more.locator('.cockpit-headline__r')).toContainText('Health')
+  })
+})
