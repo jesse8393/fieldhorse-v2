@@ -69,10 +69,12 @@ type Props = {
   onReviewDuplicates: () => void
 }
 
+// A cell with nothing in it says so, to the eye and to a screen reader,
+// instead of holding a blank (a11y-11).
 function relTime(iso: any) {
-  if (!iso) return '\u2003'
+  if (!iso) return 'None yet'
   const t = new Date(iso).getTime()
-  if (!Number.isFinite(t)) return '\u2003'
+  if (!Number.isFinite(t)) return 'None yet'
   const diff = Date.now() - t
   if (diff < 60_000) return 'just now'
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m ago`
@@ -354,10 +356,12 @@ export default function SnowClientsBuild(props: Props) {
                   <span role="cell" className="fh-build-truncate">
                     <Link to={`/clients/${encodeURIComponent(r.id)}`} className="fh-build-row-link" title={r.name}><strong>{r.name || 'Unnamed'}</strong></Link>
                   </span>
-                  <span role="cell" className={status.label ? `fh-build-dot is-${status.tone}` : undefined}>{status.label}</span>
+                  {/* No word is claimed, as on the customer page: the cell
+                      stays empty to the eye and says so to a screen reader. */}
+                  <span role="cell" className={status.label ? `fh-build-dot is-${status.tone}` : undefined}>{status.label ?? <span className="fhc-vh">No status</span>}</span>
                   <span role="cell" className="fh-build-rel">{relTime(lastTouch)}</span>
-                  <span role="cell" className="fh-build-num" style={{ color: outstanding > 0 ? 'var(--v3-primary-text)' : undefined, fontWeight: outstanding > 0 ? 700 : 500 }}>
-                    {outstanding > 0 ? moneyFull(outstanding) : '\u2003'}
+                  <span role="cell" className="fh-build-num" style={{ color: outstanding > 0 ? 'var(--v3-primary-text)' : 'var(--v3-text-muted)', fontWeight: outstanding > 0 ? 700 : 400 }}>
+                    {outstanding > 0 ? moneyFull(outstanding) : 'None'}
                   </span>
                   <span role="cell" className="fh-build-num">{activeCount}</span>
                   <span role="cell" className="fh-build-truncate fh-build-rel">{nextAction}</span>

@@ -345,3 +345,31 @@ test('a11y-11: the desktop Customers table is a table to a screen reader', async
   await cells.nth(4).click()
   await expect(page).toHaveURL(/\/clients\/cl-tuttle$/)
 })
+
+test('a11y-11: no cell in the desktop Customers table is blank to a screen reader', async ({ context, page }, testInfo) => {
+  test.skip(isPhone(testInfo), 'The desktop Customers table')
+  // A customer added yesterday with nothing on file yet: no work, no date.
+  const WREN = { id: 'cl-wren', user_id: USER.id, name: 'Wren Ashby', phone: null, email: null, address: null, company_name: null, created_at: iso(NOW - DAY), last_activity_at: null }
+  await signIn(context, { tables: { ...BOOK, fh_clients: [...CLIENTS, WREN] } })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/clients', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const table = page.getByRole('table', { name: 'Customers' })
+  await expect(table.getByRole('row')).toHaveCount(CLIENTS.length + 2, { timeout: 30_000 })
+  const cells = await table.getByRole('row').evaluateAll((rows) => rows.slice(1).map((row) =>
+    [...row.querySelectorAll('[role="cell"]')].map((cell) => (cell.textContent || '').trim())))
+  for (const row of cells) for (const [i, text] of row.entries()) expect(text, `${row[0]}, cell ${i + 1}`).not.toBe('')
+  // Nothing owed reads None, and no date yet says so, in the muted ink.
+  const hill = table.getByRole('row', { name: /^Hillside Dental Group/ }).getByRole('cell')
+  await expect(hill.nth(3)).toHaveText('None')
+  const wren = table.getByRole('row', { name: /^Wren Ashby/ }).getByRole('cell')
+  await expect(wren.nth(2)).toHaveText('None yet')
+  await expect(wren.nth(1)).toHaveText('No status')
+  // The word No status is for a screen reader; to the eye the cell stays empty.
+  const hidden = await wren.nth(1).getByText('No status').evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    return { width: r.width, height: r.height, clip: getComputedStyle(el).clipPath }
+  })
+  expect(hidden.width).toBeLessThanOrEqual(1)
+  expect(hidden.height).toBeLessThanOrEqual(1)
+  expect(hidden.clip).toBe('inset(50%)')
+})
