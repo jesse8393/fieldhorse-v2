@@ -186,8 +186,8 @@
    for it on every side, so its scrolling edge does not cut the ring, and
    reaches out by the same amount, so the tabs stay where they were. */
 .fh-app--glass .fh-settings .fh-settings-nav {
-  padding: 6px 8px;
-  margin: -6px -8px;
+  padding: 8px;
+  margin: -8px;
   scroll-padding-inline: 8px;
 }
 .fh-settings .fh-settings-nav a:focus-visible { outline-offset: 4px; }
