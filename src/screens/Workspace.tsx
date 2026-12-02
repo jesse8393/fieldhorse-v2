@@ -51,14 +51,14 @@ export default function Workspace() {
   const { signOut, user } = useAuth()
   const { profile } = useProfile()
   const { memberships, orgName, isOwner } = useMembership()
-  const { canSee, hasCrew } = useNavAccess()
+  const { canSee, offers, hasCrew } = useNavAccess()
   const titleRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => { titleRef.current?.focus({ preventScroll: true }) }, [])
 
   const groups = MENU_GROUPS
     .filter((g) => !g.crewOnly || hasCrew)
-    .map((g) => ({ ...g, items: g.items.filter((it) => canSee(it.to)) }))
+    .map((g) => ({ ...g, items: g.items.filter(offers) }))
     .filter((g) => g.items.length > 0)
 
   const company = headerFullName(orgName, profile?.company_name, profile?.full_name)

@@ -43,4 +43,12 @@ describe('the dock', () => {
     const { left, right } = dockItems({ canSee: as('manager'), engineEnabled: false, wide: true })
     expect([labels(left), labels(right)]).toEqual([['Today', 'Schedule'], ['Jobs', 'Money']])
   })
+  // nav-copy-8: crew and foremen land on Crew home, so the dock opens it.
+  it('opens Crew home for crew and foremen', () => {
+    for (const role of ['crew', 'foreman']) {
+      const { left } = dockItems({ canSee: as(role), engineEnabled: true, fieldRole: true })
+      expect(left[0].to).toBe('/crew')
+      expect(labels(left)).not.toContain('Today')
+    }
+  })
 })

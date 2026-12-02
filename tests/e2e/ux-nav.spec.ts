@@ -208,3 +208,53 @@ test.describe('the phone menu control', () => {
     await expect(page).toHaveURL(/\/settings$/)
   })
 })
+
+// nav-copy-8 (our part: New, the dock and the menu): a role is never shown
+// a control that bounces them home.
+test.describe('every control a role sees opens', () => {
+  test('a manager\'s New rows all open their screen', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context, { role: 'manager' })
+    await open(page, '/new')
+    const rows = page.getByRole('list', { name: 'What to create' }).getByRole('link')
+    await expect(rows.first()).toBeVisible({ timeout: 30_000 })
+    const hrefs = await rows.evaluateAll((links) => links.map((a) => a.getAttribute('href') || ''))
+    expect(hrefs).not.toContain('/clients/new')
+    for (const href of hrefs) {
+      await open(page, '/new')
+      await page.locator(`a[href="${href}"]`).click()
+      await page.waitForTimeout(400)
+      expect(new URL(page.url()).pathname, href).toBe(href.split('?')[0])
+    }
+  })
+
+  for (const role of ['crew', 'foreman']) {
+    test(`a ${role}'s dock opens their home and lights it`, async ({ context, page }) => {
+      await page.setViewportSize(PHONE)
+      await signIn(context, { role })
+      await open(page, '/jobs')
+      const dock = page.getByRole('navigation', { name: 'Primary' })
+      const home = dock.getByRole('link', { name: 'Crew home', exact: true })
+      await expect(home).toHaveAttribute('href', '/crew')
+      await expect(dock.getByRole('link', { name: 'Today', exact: true })).toHaveCount(0)
+      await home.click()
+      await expect(page).toHaveURL(/\/crew$/)
+      await expect(dock.locator('[aria-current="page"]')).toHaveCount(1)
+      await expect(home).toHaveAttribute('aria-current', 'page')
+    })
+
+    test(`Workspace does not offer a ${role} the company's Activity`, async ({ context, page }) => {
+      await signIn(context, { role })
+      await open(page, '/workspace')
+      const menu = page.getByRole('navigation', { name: 'Workspace' })
+      await expect(menu.getByRole('button', { name: 'Team', exact: true })).toBeVisible({ timeout: 30_000 })
+      await expect(menu.getByRole('button', { name: 'Activity', exact: true })).toHaveCount(0)
+    })
+  }
+
+  test('a manager is still offered Activity', async ({ context, page }) => {
+    await signIn(context, { role: 'manager' })
+    await open(page, '/workspace')
+    await expect(page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Activity', exact: true })).toBeVisible({ timeout: 30_000 })
+  })
+})

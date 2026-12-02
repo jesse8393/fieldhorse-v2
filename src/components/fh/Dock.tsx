@@ -84,11 +84,11 @@ function useIconsOnly(tabs: string) {
 
 /** The dock's tabs either side of the coin, for this person and width. */
 export function useDockItems() {
-  const { canSee } = useNavAccess()
+  const { canSee, fieldRole } = useNavAccess()
   const engineEnabled = useEngineEnabled()
   const wide = useMediaQuery(DOCK_WIDE_QUERY)
   // A role that cannot open the Inbox keeps Schedule in the fifth slot.
-  return dockItems({ canSee, engineEnabled, wide })
+  return dockItems({ canSee, engineEnabled, wide, fieldRole })
 }
 
 export default function Dock() {
