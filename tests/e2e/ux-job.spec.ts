@@ -595,6 +595,22 @@ test.describe('a job that is not here any more', () => {
   }
 })
 
+// A read that failed is not proof the job is gone: the job page and its More
+// screen both offer Try again, in the same words.
+test('a job that could not be read offers Try again, on the job and its More screen', async ({ context, page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith('mobile'), 'phone layout')
+  await page.setViewportSize(PHONE)
+  await signIn(context)
+  await context.route((url) => url.pathname === '/rest/v1/fh_contacts', (route) => route.request().method() === 'GET'
+    ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'unavailable' }) })
+    : route.fallback())
+  for (const path of ['/jobs/c-job1', '/jobs/c-job1/more']) {
+    await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.getByText("Couldn't load this job", { exact: true }), path).toBeVisible({ timeout: 45_000 })
+    await expect(page.getByRole('button', { name: 'Try again', exact: true }), path).toBeVisible()
+  }
+})
+
 /** Every link inside the page's main area that stays in the app, as paths. */
 async function internalLinks(page: Page) {
   return page.locator('#fh-main a[href^="/"]').evaluateAll((els) => Array.from(new Set(els.map((a) => (a as HTMLAnchorElement).getAttribute('href') || ''))))

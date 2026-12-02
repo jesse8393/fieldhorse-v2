@@ -29,6 +29,7 @@ export default function RecordGone({ noun, listName, listPath, onBack, failed = 
         <DataErrorState
           title={`Couldn't load this ${noun}`}
           message="Check your connection and try again. Nothing was changed."
+          actionLabel="Try again"
           onRetry={onRetry}
         />
       ) : (
