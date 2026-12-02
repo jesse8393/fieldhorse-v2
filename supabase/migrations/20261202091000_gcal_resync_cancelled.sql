@@ -1,16 +1,19 @@
--- Two fixes to functions production runs
--- (docs/superpowers/plans/2026-11-30-parker-leads-phase-1.md, final review).
+-- Three fixes from the final review
+-- (docs/superpowers/plans/2026-11-30-parker-leads-phase-1.md).
 --
 -- 1. fh_gcal_resync (google-calendar-callback calls it right after a connect or
 --    reconnect) queued a write only for booked or confirmed appointments not
 --    over yet. An appointment cancelled while the calendar was not connected
 --    kept its event on Google. It now also queues one write for every
---    appointment whose event this calendar still shows (an fh_external_refs
---    row of entity gcal_event for the connected integration whose raw status
---    is not cancelled). The worker takes the event off Google for an
---    appointment that is cancelled or rescheduled and writes it again for the
---    rest. Jobber visits stay out. The jobs still come due one second apart,
---    at most 2000 per pass, and a job already waiting is not doubled.
+--    cancelled or rescheduled appointment, and every one not over yet, whose
+--    event this calendar still shows (an fh_external_refs row of entity
+--    gcal_event for the connected integration whose raw status is not
+--    cancelled). The worker takes the event off Google for a cancelled or
+--    rescheduled appointment and writes the rest again. A past appointment
+--    that still stands is never written again, so its event is never
+--    rewritten or brought back. Jobber visits stay out. The jobs still come
+--    due one second apart, at most 2000 per pass, and a job already waiting
+--    is not doubled.
 --    Starting point: the body in 20261201094000_calendar_busy.sql, which
 --    production runs (prosrc md5 936eee87a19da233a9f1cff2cb052793 on
 --    2026-12-02).
@@ -31,10 +34,22 @@
 --    2026-12-02). Every line of both bodies is kept; the changed and new
 --    lines are marked by the comments above them.
 --
--- No statement here removes anything, and the file applies twice. Grants are
--- restated as they were: fh_gcal_resync for the service role only,
--- fh_agent_run_approve for signed in people (it checks the role) and the
--- service role. Not applied yet.
+-- 3. New: a lead that closes ends the nudges about it. A trigger on fh_leads
+--    (fh_leads_end_nudges, after its status leaves open) cancels the client's
+--    active or waiting runs of any workflow whose version sets
+--    settings.stop_when_lead_closes true, through fh_run_cancel (reason
+--    "lead closed"), which also cancels their queued texts. Only runs started
+--    by that lead (the run's event lead_id), or every such run when the
+--    client has no other open lead. No workflow in production sets it today;
+--    Parker's speed_to_lead v2 does once its data file is applied, so a lead
+--    Jesse marks quoted or lost gets no more "just checking in" texts. Any
+--    error is only a warning: a lead always saves.
+--
+-- No statement here removes anything, and the file applies twice (the
+-- trigger is created with create or replace). Grants are restated as they
+-- were: fh_gcal_resync for the service role only, fh_agent_run_approve for
+-- signed in people (it checks the role) and the service role; the trigger
+-- function for nobody (a trigger needs no grant to run). Not applied yet.
 
 set lock_timeout = '5s';
 
@@ -66,14 +81,16 @@ begin
       v_n := v_n + 1;
     end if;
   end loop;
-  -- New: every appointment whose event this calendar still shows (a reference
-  -- not marked cancelled), past or future, cancelled or not. One cancelled or
-  -- moved while the calendar was not connected comes off Google; the rest are
-  -- written again as they are. An appointment the first pass queued is not
-  -- queued twice (fh_gcal_queue keeps the waiting job).
+  -- New: every cancelled or rescheduled appointment, and every one not over
+  -- yet, whose event this calendar still shows (a reference not marked
+  -- cancelled). One cancelled or moved while the calendar was not connected
+  -- comes off Google. A past appointment that still stands is left alone, so
+  -- its event is never rewritten or brought back. An appointment the first
+  -- pass queued is not queued twice (fh_gcal_queue keeps the waiting job).
   for r in
     select a.id, a.client_id from public.fh_appointments a
      where a.org_id = p_org_id and a.source is distinct from 'jobber'
+       and (a.status in ('cancelled', 'rescheduled') or a.end_at > now())
        and exists (select 1 from public.fh_external_refs x
                     where x.org_id = p_org_id and x.integration_id = v_integration
                       and x.entity = 'gcal_event' and x.local_table = 'fh_appointments' and x.local_id = a.id
@@ -217,3 +234,41 @@ end $function$;
 
 revoke all on function public.fh_agent_run_approve(uuid, text, text) from public, anon;
 grant execute on function public.fh_agent_run_approve(uuid, text, text) to authenticated, service_role;
+
+-- New: a lead that closes ends the client's waiting runs that nudge about it
+-- (workflows whose version sets settings.stop_when_lead_closes).
+create or replace function public.fh_leads_end_nudges()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $function$
+declare r record;
+begin
+  if new.client_id is null or old.status is distinct from 'open' or new.status is not distinct from 'open' then
+    return null;
+  end if;
+  for r in
+    select x.id from public.fh_workflow_runs x
+      join public.fh_workflow_versions v on v.id = x.version_id
+     where x.org_id = new.org_id and x.client_id = new.client_id and x.status in ('active', 'waiting')
+       and coalesce((v.definition->'settings'->>'stop_when_lead_closes')::boolean, false)
+       and (x.context->'event'->>'lead_id' = new.id::text
+            or not exists (select 1 from public.fh_leads l
+                            where l.org_id = new.org_id and l.client_id = new.client_id and l.status = 'open' and l.id <> new.id))
+     order by x.started_at, x.id
+  loop
+    perform public.fh_run_cancel(r.id, 'lead closed');
+  end loop;
+  return null;
+exception when others then
+  raise warning 'fh_leads_end_nudges: %', sqlerrm;
+  return null;
+end $function$;
+
+revoke all on function public.fh_leads_end_nudges() from public, anon, authenticated;
+
+create or replace trigger fh_leads_end_nudges
+  after update of status on public.fh_leads
+  for each row when (old.status = 'open' and new.status is distinct from 'open')
+  execute function public.fh_leads_end_nudges();

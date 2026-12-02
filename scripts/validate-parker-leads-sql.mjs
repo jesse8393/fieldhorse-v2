@@ -4197,9 +4197,11 @@ ${anchor}`)
       has_function_privilege('authenticated', 'public.${fn}', 'execute') as authed, has_function_privilege('service_role', 'public.${fn}', 'execute') as service`)
     assert.deepEqual(await grants('fh_gcal_resync(uuid)'), { anon: false, authed: false, service: true })
     assert.deepEqual(await grants('fh_agent_run_approve(uuid, text, text)'), { anon: false, authed: true, service: true })
+    assert.deepEqual(await grants('fh_leads_end_nudges()'), { anon: false, authed: false, service: true })
+    assert.equal(await count("select 1 from pg_trigger where tgrelid = 'public.fh_leads'::regclass and tgname = 'fh_leads_end_nudges'"), 1, 'one trigger after two applies')
   })
 
-  await test('a reconnect also queues every appointment whose event is still on Google, so one cancelled while disconnected comes off', async () => {
+  await test('a reconnect also queues every cancelled or moved appointment whose event is still on Google, so it comes off; past events stay as they are', async () => {
     await db.exec(resyncFix)
     const integ = await connectCalendar()
     const call = await bookingType('phone_call', 'phone')
@@ -4226,13 +4228,19 @@ ${anchor}`)
     // Every write so far went to Google or was lost while disconnected: start clean.
     await db.query("update public.fh_outbox set status = 'done' where kind = 'gcal_event'")
     const resync = async () => (await one('select public.fh_gcal_resync($1) as n', [PARKER])).n
-    assert.equal(await resync(), 3)
+    const pastCancelled = await at('Past Cancelled', '+16155550947', '-3 days', 'cancelled')
+    await ref(pastCancelled)
+    const movedLive = await at('Moved Live', '+16155550948', '-1 day', 'rescheduled')
+    await ref(movedLive)
+    await db.query("update public.fh_outbox set status = 'done' where kind = 'gcal_event'")
+    assert.equal(await resync(), 4)
     const queued = (await gcalJobs()).filter(j => j.status === 'queued')
-    assert.deepEqual(queued.map(j => j.payload.appointment_id).sort(), [future, cancelledLive, pastLive].sort())
-    assert.ok(!queued.some(j => [cancelledGone, noRef, otherRef].includes(j.payload.appointment_id)))
+    assert.deepEqual(queued.map(j => j.payload.appointment_id).sort(), [future, cancelledLive, pastCancelled, movedLive].sort())
+    assert.ok(!queued.some(j => [cancelledGone, noRef, otherRef, pastLive].includes(j.payload.appointment_id)),
+      'a past event that still stands is never written again or brought back')
     // Their delays keep a second apart, after the live ones.
     const due = queued.map(j => Date.parse(j.next_attempt_at)).sort((a, b) => a - b)
-    assert.ok(due[1] - due[0] >= 900 && due[2] - due[1] >= 900, 'a second apart')
+    assert.ok(due.slice(1).every((d, k) => d - due[k] >= 900), 'a second apart')
     assert.equal(await resync(), 0, 'twice queues nothing more')
   })
 
@@ -4256,6 +4264,64 @@ ${anchor}`)
     // The booking page itself is unchanged: its first booking still opens a lead row.
     const page = (await one("select public.fh_book_appointment('pk-parker', 'phone_call', $1, 'Page Person', '+16155550953') as r", [await tomorrowAt('12:00')])).r
     assert.equal((await one('select stage from public.fh_contacts where client_id = $1', [page.client_id])).stage, 'lead')
+  })
+
+  await test("a lead that closes ends that client's waiting speed_to_lead runs, so no nudge follows it", async () => {
+    await db.exec(resyncFix)
+    await realParker()
+    await applyData()
+    await activate()
+    const { client_id: client, lead_id: lead } = await submit({ name: 'Mary Smith', phone: '615-555-0796', message: 'Back deck is rotting' }, { key: REAL_KEY })
+    await runEngine()
+    const [run] = await runsOf('speed_to_lead', client)
+    assert.deepEqual([run.status, run.waiting_for_event, run.context.event.lead_id], ['waiting', 'message.inbound', lead])
+    // Another open lead of the same client closing is not this run's lead: the run keeps waiting.
+    const other = (await one("insert into public.fh_leads(org_id, user_id, client_id, title, source) values ($1, $2, $3, 'Fence', 'thumbtack') returning id",
+      [REAL_PARKER, REAL_OWNER, client])).id
+    await db.query("update public.fh_leads set status = 'lost' where id = $1", [other])
+    assert.equal((await runsOf('speed_to_lead', client))[0].status, 'waiting')
+    await db.query("update public.fh_leads set status = 'quoted' where id = $1", [lead])
+    const [after] = await runsOf('speed_to_lead', client)
+    assert.deepEqual([after.status, after.ended_reason], ['cancelled', 'lead closed'])
+    // The four hours pass: no nudge goes out.
+    await db.query("update public.fh_workflow_runs set wait_until = now() - interval '1 second' where client_id = $1 and status = 'waiting'", [client])
+    await runEngine()
+    assert.equal((await workflowTexts(client)).length, 1, 'only the first text')
+    assert.equal((await rows("select 1 from public.fh_workflow_run_events where run_id = $1 and step_type = 'cancel'", [run.id])).length, 1)
+  })
+
+  await test('a closing lead ends nothing for a workflow that did not ask for it, and a lead that was not open ends nothing', async () => {
+    await db.exec(resyncFix)
+    await realParker()
+    await applyData()
+    await activate()
+    // Without stop_when_lead_closes in its version, nothing changes.
+    await db.query(`update public.fh_workflow_versions v set definition = jsonb_set(v.definition, '{settings,stop_when_lead_closes}', 'false')
+      from public.fh_workflows w where w.id = v.workflow_id and w.key = 'speed_to_lead' and w.org_id = $1`, [REAL_PARKER])
+    const { client_id: client, lead_id: lead } = await submit({ name: 'Mary Smith', phone: '615-555-0797', message: 'Fence' }, { key: REAL_KEY })
+    await runEngine()
+    await db.query("update public.fh_leads set status = 'lost' where id = $1", [lead])
+    assert.equal((await runsOf('speed_to_lead', client))[0].status, 'waiting')
+    // A lead that was not open, or that stays open, ends nothing either.
+    await db.query(`update public.fh_workflow_versions v set definition = jsonb_set(v.definition, '{settings,stop_when_lead_closes}', 'true')
+      from public.fh_workflows w where w.id = v.workflow_id and w.key = 'speed_to_lead' and w.org_id = $1`, [REAL_PARKER])
+    await db.query("update public.fh_leads set status = 'quoted' where id = $1", [lead])
+    await db.query("update public.fh_leads set title = 'Fence, 200 feet' where id = $1", [lead])
+    assert.equal((await runsOf('speed_to_lead', client))[0].status, 'waiting')
+  })
+
+  await test('a client first booked on the booking page keeps that lead row when an agent books them another type', async () => {
+    await db.exec(resyncFix)
+    await bookingType('phone_call', 'phone')
+    await bookingType('free_estimate', 'at_client_address', { minutes: 60 })
+    const page = (await one("select public.fh_book_appointment('pk-parker', 'free_estimate', $1, 'Page First', '+16155550954') as r", [await tomorrowAt('09:00')])).r
+    const pageRow = await one('select id, stage, source from public.fh_contacts where client_id = $1', [page.client_id])
+    assert.deepEqual([pageRow.stage, pageRow.source], ['lead', 'booking_page'])
+    await approve(await proposedBooking(page.client_id, 'phone_call', await tomorrowAt('13:00')))
+    assert.equal((await one('select stage from public.fh_contacts where id = $1', [pageRow.id])).stage, 'lead', 'the booking page row is not the one the agent booking opened')
+    assert.equal(await count('select 1 from public.fh_contacts where client_id = $1', [page.client_id]), 1)
+    const call = await one("select a.contact_id from public.fh_appointments a join public.fh_booking_types t on t.id = a.booking_type_id where a.client_id = $1 and t.key = 'phone_call'", [page.client_id])
+    assert.equal(call.contact_id, pageRow.id)
   })
 
   if (failed.length) {
