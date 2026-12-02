@@ -159,6 +159,17 @@ const QUOTE_ITEMS = [
   quoteItem('qi3', 'Stamped ashlar, charcoal release', { qty: 1, rate: 4950, amount: 4950, is_optional: true, sort_order: 2 })
 ]
 
+// The mock's quote as a draft, whose gold button is Send for approval. The
+// mock's own q-quote is already sent, and a sent quote waits on the customer
+// with a quieter Send again (flows-sales-3).
+const DRAFT_QUOTE = {
+  id: 'q-quote', user_id: 'qa-user-1', client_id: 'cl-1', origin_contact_id: 'c-quote', lead_id: null, job_id: null,
+  title: 'Parking lot repour', amount: 46200, status: 'draft', sent_at: null, expires_at: null, scope_text: null, terms_text: null,
+  exclusions_text: null, job_type: null, change_request_note: null, change_requested_at: null, approved_version_id: null,
+  created_at: iso(NOW - 28 * DAY), updated_at: iso(NOW - 2 * DAY),
+  fh_clients: { id: 'cl-1', name: 'Jeff Roy', phone: '555-0101', email: 'jeff@roy.com', address: '412 Burkitt Station Rd' }
+}
+
 // The rows of the quote screen's Share or download list.
 const SHARE_ROWS = ['Open the PDF', 'Download the PDF', 'Copy a share link', 'Send for electronic signature']
 const shareRows = (page: Page) => page.getByRole('list', { name: 'Share or download' })
@@ -875,7 +886,7 @@ test.describe('The quote screen', () => {
   })
 
   test('finds the customer email on the linked client, as Money does', async ({ context, page }) => {
-    await signIn(context, { tables: { fh_quote_items: QUOTE_ITEMS } })
+    await signIn(context, { tables: { fh_quote_items: QUOTE_ITEMS, fh_quotes: [DRAFT_QUOTE] } })
     const sends = await recordSends(context)
     await openQuote(page)
     await expect(page.getByText('Excavate and grade')).toBeVisible()
@@ -897,7 +908,8 @@ test.describe('The quote screen', () => {
     await signIn(context, {
       tables: {
         fh_clients: [{ id: 'cl-1', user_id: 'qa-user-1', name: 'Jeff Roy', phone: '555-0101', email: null }],
-        fh_quote_items: QUOTE_ITEMS
+        fh_quote_items: QUOTE_ITEMS,
+        fh_quotes: [DRAFT_QUOTE]
       }
     })
     let clientEmail: string | null = null
@@ -922,7 +934,8 @@ test.describe('The quote screen', () => {
     await signIn(context, {
       tables: {
         fh_clients: [{ id: 'cl-1', user_id: 'qa-user-1', name: 'Jeff Roy', phone: '555-0101', email: null }],
-        fh_quote_items: QUOTE_ITEMS
+        fh_quote_items: QUOTE_ITEMS,
+        fh_quotes: [DRAFT_QUOTE]
       }
     })
     await openQuote(page)
@@ -933,7 +946,7 @@ test.describe('The quote screen', () => {
   // to read as "no email", and Send for approval then copied a share link
   // and marked the quote sent instead of emailing a client who has one.
   test('a failed read of the client email says it could not check, and Send waits for a read that works', async ({ context, page }) => {
-    await signIn(context, { tables: { fh_quote_items: QUOTE_ITEMS } })
+    await signIn(context, { tables: { fh_quote_items: QUOTE_ITEMS, fh_quotes: [DRAFT_QUOTE] } })
     const sends = await recordSends(context)
     const quotePatches = watchPatches(page, 'fh_quotes')
     let failing = true
@@ -988,7 +1001,7 @@ test.describe('The quote screen', () => {
   })
 
   test('the optional switch and Send for approval wait while a switch saves', async ({ context, page }) => {
-    await signIn(context, { tables: { fh_quote_items: QUOTE_ITEMS } })
+    await signIn(context, { tables: { fh_quote_items: QUOTE_ITEMS, fh_quotes: [DRAFT_QUOTE] } })
     let release: () => void = () => {}
     const held = new Promise<void>((resolve) => { release = resolve })
     const patches: string[] = []
@@ -1111,7 +1124,7 @@ test.describe('The quote screen', () => {
   })
 
   test('a failed read of the client email does not say there is none', async ({ context, page }) => {
-    await signIn(context, { tables: { fh_quote_items: QUOTE_ITEMS } })
+    await signIn(context, { tables: { fh_quote_items: QUOTE_ITEMS, fh_quotes: [DRAFT_QUOTE] } })
     await failEmailReads(context, () => true)
     await openQuote(page)
     await expect(page.getByText("Couldn't check the email for Jeff.", { exact: false })).toBeVisible({ timeout: 15_000 })

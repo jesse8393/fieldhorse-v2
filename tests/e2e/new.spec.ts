@@ -229,7 +229,9 @@ test('a saved job leaves no draft behind', async ({ context, page }) => {
 
 // Most leads carry no job type, because New lead has no such field. Quote
 // this on one of them kept the remembered job type only when the lead
-// named none of its own.
+// named none of its own. The form only opens for a lead with nothing
+// written down: one with a title goes straight to its new quote
+// (flows-sales-15, tests/e2e/ux-quotes.spec.ts).
 function lead(partial: Record<string, unknown>) {
   return {
     user_id: 'qa-user-1', client_id: 'cl-1', status: 'open', notes: null, last_contact: null, quote_id: null, follow_up_on: null,
@@ -238,19 +240,19 @@ function lead(partial: Record<string, unknown>) {
     ...partial
   }
 }
-const LEAD_PLAIN = lead({ id: 'l-plain', title: 'Backyard patio', job_type: null })
-const LEAD_ROOF = lead({ id: 'l-roof', title: 'Garage roof', job_type: 'Roofing' })
+const LEAD_PLAIN = lead({ id: 'l-plain', title: null, job_type: null })
+const LEAD_ROOF = lead({ id: 'l-roof', title: null, job_type: 'Roofing' })
 
 test('Quote this on a lead with no job type keeps the remembered job type', async ({ context, page }) => {
   await signIn(context, { tables: { fh_leads: [LEAD_PLAIN, LEAD_ROOF] } })
   await context.addInitScript(() => { localStorage.setItem('fh:last-job-type', 'Concrete') })
   await open(page, '/quotes/new?lead=l-plain')
-  await expect(page.getByLabel('Title')).toHaveValue('Backyard patio', { timeout: 30_000 })
-  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy')
+  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy', { timeout: 30_000 })
+  await expect(page.getByLabel('Title')).toHaveValue('')
   await expect(page.getByLabel(/Job type/)).toHaveValue('Concrete')
   // A lead that names its own job type still starts the quote with it.
   await open(page, '/quotes/new?lead=l-roof')
-  await expect(page.getByLabel('Title')).toHaveValue('Garage roof', { timeout: 30_000 })
+  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy', { timeout: 30_000 })
   await expect(page.getByLabel(/Job type/)).toHaveValue('Roofing')
 })
 
@@ -321,18 +323,29 @@ const LEAD_WITH_NOTES = {
 // the scope of work the customer reads.
 test('Quote this keeps the lead notes off the scope of work', async ({ context, page }) => {
   await signIn(context, { tables: { fh_leads: [LEAD_WITH_NOTES] } })
+  // The lead says who and what, so Quote this makes the quote without a
+  // form (flows-sales-15). What it saves carries the title and no scope.
+  const inserts: Record<string, unknown>[] = []
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/rest/v1/fh_quotes')) inserts.push(r.postDataJSON()) })
   await open(page, '/quotes/new?lead=l-notes')
-  await expect(page.getByLabel('Title')).toHaveValue('Backyard drainage', { timeout: 30_000 })
-  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy')
+  await expect.poll(() => inserts.length, { timeout: 30_000 }).toBe(1)
+  expect(inserts[0]).toMatchObject({ lead_id: 'l-notes', title: 'Backyard drainage', scope_text: null })
+  expect(JSON.stringify(inserts[0])).not.toContain('Gate code')
+  // A lead with nothing written down opens the form, and its scope is empty too.
+  await signIn(context, { tables: { fh_leads: [{ ...LEAD_WITH_NOTES, title: null }] } })
+  await open(page, '/quotes/new?lead=l-notes')
+  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy', { timeout: 30_000 })
   await expect(page.getByLabel('Scope')).toHaveValue('')
 })
 
 // Phone sales audit finding S21: a Quote this visit never becomes the next
 // New quote's draft.
 test('backing out of Quote this leaves the next New quote blank', async ({ context, page }) => {
-  await signIn(context, { tables: { fh_leads: [LEAD_WITH_NOTES] } })
+  // A lead with nothing written down, so Quote this opens the form.
+  await signIn(context, { tables: { fh_leads: [{ ...LEAD_WITH_NOTES, title: null }] } })
   await open(page, '/quotes/new?lead=l-notes')
-  await expect(page.getByLabel('Title')).toHaveValue('Backyard drainage', { timeout: 30_000 })
+  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy', { timeout: 30_000 })
+  await page.getByLabel('Title').fill('Backyard drainage')
   await page.waitForTimeout(800)
   await open(page, '/quotes/new')
   await expect(page.getByRole('heading', { level: 1, name: 'New quote' })).toBeVisible({ timeout: 30_000 })

@@ -13,9 +13,6 @@ const srcDir = join(process.cwd(), 'src')
 // Places where the value read is already a plain sentence we wrote. Each
 // entry is a file and a piece of the call's argument.
 const ALLOWED: { file: string; arg: string; why: string }[] = [
-  // NoLinesError carries our own "Add at least one line" sentence.
-  { file: 'screens/quotes/QuoteDetail.tsx', arg: 'title, message', why: 'message is NoLinesError or plainQuoteError' },
-  { file: 'screens/quotes/QuotePreview.tsx', arg: 'e instanceof NoLinesError ? e.message', why: 'our own sentence' },
   // `ours` is true only for the approval sentences this screen throws.
   { file: 'screens/quotes/QuoteApprove.tsx', arg: 'ours ? e.message', why: 'our own sentence' },
   // sendStatementEmail words its failure with plainError (statement.ts).

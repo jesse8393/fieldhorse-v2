@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { changeTemplatePreferences, filterQuoteLibrary, quoteBucket, templatePreferences } from './estimateLibrary.ts'
+import { changeTemplatePreferences, filterQuoteLibrary, quoteBucket, templatePreferences, updatedLabel } from './estimateLibrary.ts'
 import type { QuoteWithClient } from '../quotes/quoteShape.ts'
 
 const quote = (patch: Partial<QuoteWithClient>): QuoteWithClient => ({ id: 'q-1', status: 'draft', title: 'Roof replacement', amount: 2500, updated_at: '2026-10-27T12:00:00Z', job_id: null, fh_clients: { id: 'client', name: 'Sam Lane' }, ...patch } as QuoteWithClient)
@@ -34,5 +34,13 @@ describe('personal template library', () => {
     expect(templatePreferences(changed, 'first')).toEqual({ favorite: true, category: 'imported' })
     expect(templatePreferences(changed, 'second')).toEqual({ favorite: true, category: 'reusable' })
     expect(initial.estimate_library).not.toHaveProperty('second')
+  })
+  // nav-copy-m6: the library wrote 11/30/2026 where every other screen writes Nov 30.
+  it('writes when a quote was updated the way the rest of the app does', () => {
+    const now = new Date(2026, 11, 2, 12)
+    expect(updatedLabel(new Date(2026, 10, 30, 12).toISOString(), now)).toBe('Nov 30')
+    expect(updatedLabel(new Date(2025, 10, 30, 12).toISOString(), now)).toBe('Nov 30, 2025')
+    expect(updatedLabel(null, now)).toBe('')
+    expect(updatedLabel('not a date', now)).toBe('')
   })
 })

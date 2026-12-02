@@ -10,6 +10,11 @@ import { supabase } from './supabase.ts'
 const TOKEN_ALPHABET = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789' // skip lookalikes
 const TOKEN_LEN = 24
 
+/** A new share token. Made ahead of the row only by a caller that then mints with it. */
+export function newPublicToken() {
+  return randomToken()
+}
+
 function randomToken() {
   // crypto.getRandomValues for a real-random byte stream; map each
   // byte to the alphabet by modulo. Slight modulo bias on a 56-char
@@ -32,7 +37,7 @@ export type PublicLinkKind = 'proposal' | 'invoice' | 'change_order' | 'statemen
  * invoice with no job (D62): it shows the client's job less invoices.
  * Returns the full row including the token + the public URL to share.
  */
-export async function mintPublicLink({ contactId = null, quoteId = null, clientId = null, userId, kind, expiresAt = null, changeOrderId = null }: {
+export async function mintPublicLink({ contactId = null, quoteId = null, clientId = null, userId, kind, expiresAt = null, changeOrderId = null, token: givenToken }: {
   contactId?: string | null
   quoteId?: string | null
   clientId?: string | null
@@ -40,6 +45,8 @@ export async function mintPublicLink({ contactId = null, quoteId = null, clientI
   kind: PublicLinkKind
   expiresAt?: Date | null
   changeOrderId?: string | null
+  /** A token from newPublicToken, when the link was shown before it was saved. */
+  token?: string
 }) {
   if (!userId || !kind) throw new Error('userId, kind required')
   if (!['proposal', 'invoice', 'change_order', 'statement'].includes(kind)) throw new Error(`unknown kind: ${kind}`)
@@ -53,7 +60,7 @@ export async function mintPublicLink({ contactId = null, quoteId = null, clientI
     throw new Error('contactId required')
   }
   if (kind === 'change_order' && !changeOrderId) throw new Error('changeOrderId required for change_order links')
-  const token = randomToken()
+  const token = givenToken || randomToken()
   const { data, error } = await supabase
     .from('fh_public_links')
     .insert({

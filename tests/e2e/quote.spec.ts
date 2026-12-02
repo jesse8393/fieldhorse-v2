@@ -118,7 +118,9 @@ const lines = (page: Page) => page.getByRole('list', { name: 'Line items' })
 test.describe('the quote screen', () => {
   test('a quote opens with its lines and no sheet', async ({ context, page }) => {
     const noErrors = failOnPageErrors(page)
-    await signIn(context, { tables: { fh_quote_items: ITEMS } })
+    // The quote written out, so its send and its lines share one clock:
+    // lines saved after the send would read as changed since it was sent.
+    await signIn(context, { tables: { fh_quote_items: ITEMS, fh_quotes: [quoteRow()] } })
     await openQuote(page)
 
     // The client, the title and the status.
@@ -136,12 +138,14 @@ test.describe('the quote screen', () => {
     await expect(page.locator('.fhqt-optional').getByText('Stamped ashlar, charcoal release')).toBeVisible()
     await expect(page.locator('.fhqt-optional').getByText('Adds $4,950.00')).toBeVisible()
 
-    // The total and the deposit sentence, and the one gold Send.
+    // The total and the deposit sentence. The mock's quote is already sent,
+    // so nothing is gold: it waits on the customer, and Send again is the
+    // quieter button (flows-sales-3).
     await expect(total(page).getByText('Total', { exact: true })).toBeVisible()
     await expect(total(page).getByText('$3,150.00', { exact: true })).toBeVisible()
     await expect(total(page).getByText('Deposit $1,575.00 at approval')).toBeVisible()
-    await expect(total(page).getByRole('button', { name: 'Send for approval' })).toBeEnabled()
-    await expect(page.locator('.fhc-btn--primary')).toHaveCount(1)
+    await expect(total(page).getByRole('button', { name: 'Send again' })).toBeEnabled()
+    await expect(page.locator('.fhc-btn--primary')).toHaveCount(0)
 
     // The rows that lead on: scope and terms, the preview, approving by hand.
     await expect(page.getByRole('link', { name: /Scope and terms/ })).toBeVisible()
@@ -233,7 +237,7 @@ test.describe('the quote screen', () => {
   test('empty quote', async ({ context, page }) => {
     await signIn(context)
     await openQuote(page)
-    await expect(total(page).getByRole('button', { name: 'Send for approval' })).toBeDisabled()
+    await expect(total(page).getByRole('button', { name: 'Send again' })).toBeDisabled()
     await expect(total(page).getByText('Add at least one line')).toBeVisible()
     // No line has a price, so the quote's own amount ($46,200 in the mock)
     // stands in, as it does on the customer page (decision D31).
@@ -270,14 +274,14 @@ test.describe('the quote screen', () => {
   test('only optional lines cannot be sent', async ({ context, page }) => {
     await signIn(context, { tables: { fh_quote_items: [ITEMS[2]] } })
     await openQuote(page)
-    await expect(total(page).getByRole('button', { name: 'Send for approval' })).toBeDisabled()
+    await expect(total(page).getByRole('button', { name: 'Send again' })).toBeDisabled()
     await expect(total(page).getByText('Add at least one line')).toBeVisible()
     await expect(total(page).getByText('$0.00', { exact: true })).toBeVisible()
     await expect(page.locator('.fhqt-optional').getByText('Stamped ashlar, charcoal release')).toBeVisible()
   })
 
   test('send for approval emails the proposal when the client has an email', async ({ context, page }) => {
-    await signIn(context, { tables: { fh_quote_items: ITEMS } })
+    await signIn(context, { tables: { fh_quote_items: ITEMS, fh_quotes: [quoteRow({ status: 'draft', sent_at: null })] } })
     const calls = await watchSends(context)
     // The proposal PDF uploads to storage before the send; the mock answers 404.
     await context.route('**/storage/v1/object/**', (route) =>
@@ -324,11 +328,13 @@ test.describe('the quote screen', () => {
     })
     await openQuote(page)
 
-    await expect(total(page).getByText('Copies a link')).toBeVisible()
+    // No email on file: the capsule asks for one (flows-sales-5), and the
+    // link is copied from Share or download.
+    await expect(total(page).getByLabel('Email for Jeff')).toBeVisible()
     await expect(page.locator('.fhqt-page').getByText(/No email on file/)).toBeVisible()
     const patches: object[] = []
     page.on('request', (r) => { if (r.method() === 'PATCH' && r.url().includes('/rest/v1/fh_quotes')) patches.push(r.postDataJSON()) })
-    await total(page).getByRole('button', { name: 'Copy approval link' }).click()
+    await page.getByRole('list', { name: 'Share or download' }).getByRole('button', { name: /^Copy a share link/ }).click()
     await expect.poll(() => calls.publicLinks, { timeout: 30_000 }).toBe(1)
     await expect(page.getByText(/Share link (copied|ready)/).first()).toBeVisible()
     expect(patches).toEqual([])
@@ -347,7 +353,8 @@ test.describe('the quote screen', () => {
     const client = { ...CLIENT, name: 'Elite pools', email: null }
     await signIn(context, {
       tables: {
-        fh_quotes: [quoteRow({ fh_clients: client })],
+        // A draft, whose capsule asks for the email that is not on file.
+        fh_quotes: [quoteRow({ status: 'draft', sent_at: null, fh_clients: client })],
         fh_clients: [clientRow({ name: 'Elite pools', email: null })],
         fh_quote_items: ITEMS
       }
@@ -702,7 +709,7 @@ test.describe('the quote screen', () => {
 
   // Audit finding DATA-04: nothing may go out while a line is still saving.
   test('send, approve, the PDF and Make this a job wait for a line that is still saving', async ({ context, page }) => {
-    await signIn(context, { tables: { fh_quote_items: ITEMS } })
+    await signIn(context, { tables: { fh_quote_items: ITEMS, fh_quotes: [quoteRow({ status: 'draft', sent_at: null })] } })
     let release: (() => void) | undefined
     const held = new Promise<void>((resolve) => { release = resolve })
     await context.route((url) => url.pathname.includes('/rest/v1/fh_quote_items'), async (route) => {
@@ -1067,7 +1074,7 @@ test('an older record id still opens through the quote address', async ({ contex
 // retry built and uploaded a new PDF, so the provider key was new and the
 // customer got a second email. A retry now repeats the same send.
 test('Send again after "the customer will not get a second email" repeats the same send', async ({ context, page }) => {
-  await signIn(context, { tables: { fh_quote_items: ITEMS } })
+  await signIn(context, { tables: { fh_quote_items: ITEMS, fh_quotes: [quoteRow({ status: 'draft', sent_at: null })] } })
   await context.route('**/storage/v1/object/**', (route) => route.fulfill({ status: 200, json: { Key: 'job-files/q.pdf' } }))
   const sends = postsTo(context, '/api/send-quote')
   const notSaved = 'The proposal was sent, but it could not be marked as sent. Try again to record it. The customer will not get a second email.'
@@ -1097,7 +1104,7 @@ test('Send again after "the customer will not get a second email" repeats the sa
 // and Send was free again: one more tap emailed a second proposal. The
 // send is now kept app wide, so the quote is busy until it lands.
 test('leaving the quote while it sends and coming back does not send it twice', async ({ context, page }) => {
-  await signIn(context, { tables: { fh_quote_items: ITEMS } })
+  await signIn(context, { tables: { fh_quote_items: ITEMS, fh_quotes: [quoteRow({ status: 'draft', sent_at: null })] } })
   await context.route('**/storage/v1/object/**', (route) => route.fulfill({ status: 200, json: { Key: 'job-files/q.pdf' } }))
   const sends = postsTo(context, '/api/send-quote')
   await holdPosts(context, '**/api/send-quote', 6000, () => ({ status: 200, json: { ok: true } }))

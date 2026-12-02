@@ -32,6 +32,7 @@ import {
 } from '../lib/quoteFollowUp.ts'
 
 import { preferenceObject, updateProfilePreferences } from '../lib/profilePreferences.ts'
+import { mergeQuoteDefaults, quoteDefaultsFromForm, readQuoteDefaults } from '../lib/quoteDefaults.ts'
 import { activeSettingsSection, SETTINGS_SECTIONS, SETTINGS_SECTION_FIELDS, settingsFieldError, settingsSectionDirty, settingsSectionErrors, settingsSectionFor, settingsSectionPatch, type SettingsFieldErrors, type SettingsSection } from '../lib/settingsSections.ts'
 import { plainError } from '../lib/serviceErrors.ts'
 
@@ -50,6 +51,7 @@ function canonicalServices(services: unknown): string[] {
 // The editable fields as seeded from a profile row.
 function formFromProfile(profile: any) {
   const quoteFollowUp = readQuoteFollowUpPreferences(profile?.preferences)
+  const quoteDefaults = readQuoteDefaults(profile?.preferences)
   return {
     displayName: profile?.full_name || '',
     companyName: profile?.company_name || '',
@@ -60,6 +62,8 @@ function formFromProfile(profile: any) {
     licenseNumber: profile?.license_number || '',
     insuredText: profile?.insured_text || '',
     warrantyDefault: profile?.warranty_default || '',
+    quoteTermsDefault: quoteDefaults.paymentTerms,
+    quoteExpiresDays: quoteDefaults.expiresDays ? String(quoteDefaults.expiresDays) : '',
     paymentLink: profile?.payment_link || '',
     paymentInstructions: profile?.payment_instructions || '',
     brandAccentHex: profile?.brand_accent_hex || '',
@@ -98,6 +102,9 @@ export default function Settings() {
   const [licenseNumber, setLicenseNumber] = useState(profile?.license_number || '')
   const [insuredText, setInsuredText] = useState(profile?.insured_text || '')
   const [warrantyDefault, setWarrantyDefault] = useState(profile?.warranty_default || '')
+  // What every new quote starts with (lib/quoteDefaults.ts), kept in preferences.
+  const [quoteTermsDefault, setQuoteTermsDefault] = useState(() => formFromProfile(profile).quoteTermsDefault)
+  const [quoteExpiresDays, setQuoteExpiresDays] = useState(() => formFromProfile(profile).quoteExpiresDays)
   // Bring-your-own pay link (Venmo / Zelle / Square / a Stripe Payment
   // Link the contractor created themselves), renders as a "Pay now"
   // button on invoices, statements, and the customer facing pages.
@@ -201,6 +208,8 @@ export default function Settings() {
     setLicenseNumber(pick('licenseNumber'))
     setInsuredText(pick('insuredText'))
     setWarrantyDefault(pick('warrantyDefault'))
+    setQuoteTermsDefault(pick('quoteTermsDefault'))
+    setQuoteExpiresDays(pick('quoteExpiresDays'))
     setPaymentLink(pick('paymentLink'))
     setPaymentInstructions(pick('paymentInstructions'))
     setBrandAccentHex(pick('brandAccentHex'))
@@ -224,6 +233,7 @@ export default function Settings() {
       displayName: setDisplayName, companyName: setCompanyName, companyPhone: setCompanyPhone,
       companyEmail: setCompanyEmail, companyWebsite: setCompanyWebsite, companyAddress: setCompanyAddress,
       licenseNumber: setLicenseNumber, insuredText: setInsuredText, warrantyDefault: setWarrantyDefault,
+      quoteTermsDefault: setQuoteTermsDefault, quoteExpiresDays: setQuoteExpiresDays,
       paymentLink: setPaymentLink, paymentInstructions: setPaymentInstructions, brandAccentHex: setBrandAccentHex,
       estimateTemplate: setEstimateTemplate, quoteFollowUpEnabled: setQuoteFollowUpEnabled,
       quoteFollowUpDays: setQuoteFollowUpDays, services: setServices,
@@ -246,6 +256,7 @@ export default function Settings() {
     displayName, companyName, companyPhone, companyEmail, companyWebsite, companyAddress,
     licenseNumber, insuredText, warrantyDefault, paymentLink, paymentInstructions,
     brandAccentHex, estimateTemplate, quoteFollowUpEnabled, quoteFollowUpDays, services,
+    quoteTermsDefault, quoteExpiresDays,
   }
   const storedForm = formFromProfile(profile)
   const dirtySections = SETTINGS_SECTIONS.filter((section) => Boolean(profile) && settingsSectionDirty(section.id, currentForm, storedForm))
@@ -318,6 +329,11 @@ export default function Settings() {
         await updateProfilePreferences(user.id, (current) => preferenceObject(settingsSectionPatch(section, currentForm, current).preferences))
       } else {
         const patch = settingsSectionPatch(section, currentForm, profile?.preferences)
+        // The quote defaults live in preferences, beside the quote reminders,
+        // and are merged into what is stored now, not what this screen read.
+        if (section === 'documents' && user && (quoteTermsDefault !== storedForm.quoteTermsDefault || quoteExpiresDays !== storedForm.quoteExpiresDays)) {
+          await updateProfilePreferences(user.id, (current) => preferenceObject(mergeQuoteDefaults(current, quoteDefaultsFromForm(currentForm))))
+        }
         const { data: savedProfile, error } = await upsertProfile(patch)
         if (error) throw error
         // Preserve drafts in other sections while normalizing saved fields.
@@ -685,6 +701,27 @@ export default function Settings() {
               onChange={(e) => setWarrantyDefault(e.target.value)}
               placeholder="One year workmanship warranty on all installed labor. Manufacturer warranties pass through to the customer."
               style={{ ...brandInputStyle, resize: 'vertical', lineHeight: 1.45 }}
+            />
+          </BrandField>
+
+          <BrandField label="Default payment terms" optional hint="Your new quotes start with these, and you can still change them on any quote. Left blank, a quote prints the standard schedule: 50% deposit, 40% at delivery or midpoint, 10% at completion.">
+            <textarea
+              rows={3}
+              value={quoteTermsDefault}
+              onChange={(e) => setQuoteTermsDefault(e.target.value)}
+              placeholder="30% deposit, balance due on completion."
+              style={{ ...brandInputStyle, resize: 'vertical', lineHeight: 1.45 }}
+            />
+          </BrandField>
+
+          <BrandField label="Quotes expire after (days)" optional error={fieldErrors.quoteExpiresDays} hint="Your new quotes get an expiry date this many days out. Left blank, a quote has no expiry until you set one.">
+            <input
+              type="text"
+              inputMode="numeric"
+              value={quoteExpiresDays}
+              onChange={(e) => setQuoteExpiresDays(e.target.value)}
+              placeholder="30"
+              style={brandInputStyle}
             />
           </BrandField>
 

@@ -19,6 +19,7 @@
 .fhqt-opt__main:focus-visible,
 .fhqt-seg__option:focus-visible,
 .fhqt-suggest__item:focus-visible,
+.fhqt-more__toggle:focus-visible,
 .fhqt-switch:focus-visible,
 .fhqt-client__link:focus-visible {
   outline: 2px solid var(--fh-focus) !important;
@@ -187,7 +188,9 @@
 }
 
 .fhqt-list > .fhqt-edit + .fhc-row,
-.fhqt-list > .fhc-row + .fhqt-edit {
+.fhqt-list > .fhc-row + .fhqt-edit,
+.fhqt-rows > .fhqt-edit + .fhc-row,
+.fhqt-rows > .fhc-row + .fhqt-edit {
   border-top: 1px solid var(--fh-hairline-soft);
 }
 
@@ -219,6 +222,81 @@
   display: grid;
   gap: 12px;
   padding-top: 4px;
+}
+
+/* The line editor comes into view whole when it opens: under the header,
+   and with its Add buttons clear of the phone's dock. */
+.fhqt-edit .fhqt-form {
+  scroll-margin-top: calc(88px + env(safe-area-inset-top, 0px));
+  scroll-margin-bottom: 16px;
+}
+
+body:has(.fhs-dock:not(.is-hidden)) .fhqt-edit .fhqt-form {
+  scroll-margin-bottom: calc(var(--fh-mobile-dock-height) + 12px);
+}
+
+/* Where it counts, Section and Notes: one row that opens in place. */
+.fhqt-more {
+  display: grid;
+  gap: 16px;
+}
+
+.fhqt-more__toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  margin: 0;
+  padding: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--fh-hairline-soft);
+  border-bottom: 1px solid var(--fh-hairline-soft);
+  background: transparent;
+  color: var(--fh-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fhqt-more__body {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+}
+
+.fhqt-more__title {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--fh-ink);
+}
+
+.fhqt-more__sub {
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--fh-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.fhqt-more__chevron {
+  flex: none;
+  color: var(--fh-ink-2);
+  transition: transform 160ms ease;
+}
+
+.fhqt-more__chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.fhqt-more__panel {
+  display: grid;
+  gap: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fhqt-more__chevron { transition: none; }
 }
 
 .fhqt-suggest {
@@ -538,6 +616,40 @@
   color: var(--fh-ink-3);
 }
 
+/* The next step (QuoteNextStep.tsx): what the quote is waiting on, the one
+   gold button for its status, then the quieter action. The same block ends
+   the proposal preview. */
+.fhqt-next {
+  display: grid;
+  gap: 12px;
+}
+
+.fhqt-next__line {
+  margin: 0;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--fh-ink);
+  overflow-wrap: anywhere;
+}
+
+.fhqt-next__line--clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+
+.fhqt-next__note,
+.fhqt-next .fhqt-total__hint {
+  margin: -4px 0 0;
+  text-align: center;
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--fh-ink-3);
+}
+
 /* ================================================================
    The rows that keep the rest of the quote reachable
    ================================================================ */
@@ -556,6 +668,13 @@
 
 .fhqt-chevron {
   color: var(--fh-ink-4);
+}
+
+/* Scope and terms: what is set on one line, the standard payment terms the
+   customer will read on the next. */
+.fhqt-terms,
+.fhqt-terms > span {
+  display: block;
 }
 
 .fhqt-share {
@@ -599,6 +718,13 @@
   margin-top: 16px;
   overflow-x: auto;
   border-radius: 12px;
+}
+
+/* The foot of the preview: the quote's next step, then Download. */
+.fhqt-foot {
+  display: grid;
+  gap: 12px;
+  margin-top: 24px;
 }
 
 .fhqt-card {
@@ -706,3 +832,23 @@
     padding: 24px var(--fh-gutter-desktop) 48px;
   }
 }
+
+/* The Quotes list: how long a quote has waited, under its title. One that
+   runs out within three days, or has, reads in the danger tone. */
+.fhqt-wait__what,
+.fhqt-wait {
+  display: block;
+}
+
+.fhqt-wait {
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--fh-ink-2);
+}
+
+.fhqt-wait.is-soon {
+  color: var(--fh-danger-ink);
+  font-weight: 600;
+}
+

@@ -614,7 +614,8 @@ test.describe('large text and zoom', () => {
       const widths = percent === 100 ? [412, 360, 280, 240, 206, 180] : [412, 360]
       const screens = [
         { path: '/jobs/c-big', label: 'Mark complete' },
-        { path: '/quotes/q-big', label: 'Send for approval' },
+        // q-big is already sent: its capsule button is Send again (flows-sales-3).
+        { path: '/quotes/q-big', label: 'Send again' },
         { path: '/invoices/i-big', label: 'Collect payment' },
         { path: '/', label: 'Open job' }
       ]

@@ -1,4 +1,5 @@
 import { mergeQuoteFollowUpPreferences } from './quoteFollowUp.ts'
+import { quoteDefaultsFromForm } from './quoteDefaults.ts'
 import { safePayUrl } from './payLink.ts'
 
 export const SETTINGS_SECTIONS = [
@@ -13,7 +14,7 @@ export type SettingsSection = typeof SETTINGS_SECTIONS[number]['id']
 
 export const SETTINGS_SECTION_FIELDS = {
   business: ['displayName', 'companyName', 'services'],
-  documents: ['companyPhone', 'companyEmail', 'companyWebsite', 'companyAddress', 'licenseNumber', 'insuredText', 'warrantyDefault', 'brandAccentHex', 'estimateTemplate'],
+  documents: ['companyPhone', 'companyEmail', 'companyWebsite', 'companyAddress', 'licenseNumber', 'insuredText', 'warrantyDefault', 'quoteTermsDefault', 'quoteExpiresDays', 'brandAccentHex', 'estimateTemplate'],
   payments: ['paymentLink', 'paymentInstructions'],
   rates: [],
   preferences: ['quoteFollowUpEnabled', 'quoteFollowUpDays'],
@@ -76,6 +77,10 @@ const FIELD_CHECKS: Record<string, (value: string) => string | null> = {
   companyWebsite: (value) => !value || looksLikeWebsite(value) ? null : 'Enter a website such as yourcompany.com, or leave it blank.',
   brandAccentHex: (value) => !value || /^#[0-9a-fA-F]{6}$/.test(value) ? null : 'Enter a six digit brand color, such as #C9963A.',
   paymentLink: (value) => !value || safePayUrl(value) ? null : 'Use a payment web address, such as venmo.com/u/yourname.',
+  // A quote's default open days, said at the field like the others.
+  quoteExpiresDays: (value) => {
+    try { quoteDefaultsFromForm({ quoteExpiresDays: value }); return null } catch (e) { return (e as Error).message }
+  },
 }
 
 /** What is wrong with one field's value, or null when it can be saved. */
