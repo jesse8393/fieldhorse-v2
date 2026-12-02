@@ -655,6 +655,8 @@ async function runAgent(db: any, row: Outbox) {
   const booked = new Set(upcoming.map((a) => a.key));
   // Call before visit: a visit only after a phone call the owner marked "book a visit".
   const callSaysVisit = appointments.some((a) => a.key === "phone_call" && a.callOutcome === "book_visit" && a.status !== "cancelled");
+  // Once a call has an outcome the call is done; a missed bridge records none, so a reschedule still offers call times.
+  const callDone = appointments.some((a) => a.key === "phone_call" && a.callOutcome);
 
   // Open times for each booking tool this agent has. Only a time listed here can be booked.
   const offered: Record<string, Slot[]> = {};
@@ -662,6 +664,7 @@ async function runAgent(db: any, row: Outbox) {
   for (const [tool, booking] of Object.entries(BOOKING_TOOLS)) {
     if (!agentTools.includes(tool) || booked.has(booking.typeKey)) continue;
     if (tool === "book_visit" && !callSaysVisit) continue;
+    if (tool === "book_call" && callDone) continue;
     const { slots, tz: slotTz } = await loadSlots(db, ctx?.company?.public_key, booking.typeKey, tz);
     offered[tool] = slots;
     timeSections.push(timesSection(booking.heading, slots, slotTz));
