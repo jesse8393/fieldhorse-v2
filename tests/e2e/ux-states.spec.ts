@@ -417,7 +417,9 @@ test.describe('a record opens with its name and Back while it loads (states-14)'
       await spaGo(page, record)
       await expect(page).toHaveURL(new RegExp(`${record}$`))
       // At once: the name, a way back, and the loading shape under them.
-      await expect(main.getByText(name).first(), `${record} shows its name while it loads`).toBeVisible({ timeout: 2_000 })
+      // The name is read off the record's own screen, not the list just left.
+      await expect(page.getByRole('heading', { level: 1, name: heading, exact: true }), `${list} has gone`).toHaveCount(0, { timeout: 2_000 })
+      await expect(main.locator('.fhc-recload').first(), `${record} shows its name while it loads`).toContainText(name, { timeout: 2_000 })
       await expect(main.getByRole('button', { name: /^Back/ }).first()).toBeVisible()
       await expect(main.locator('[aria-busy="true"]').first()).toBeVisible()
       await expect(main.locator('[aria-busy="true"] .fhc-skel').first()).toBeVisible()
