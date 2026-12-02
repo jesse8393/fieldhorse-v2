@@ -22,7 +22,7 @@ import { leadKeys, markRepeats } from '../lib/importDedupe.ts'
 import { fetchAllRows } from '../lib/queries.ts'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import {
-  TARGET_FIELDS, PRESETS, buildHeaderMap, mapRows, markFileRepeats, looksLikeCsv, hasNameSource,
+  TARGET_FIELDS, PRESETS, aiMapInstructions, buildHeaderMap, mapRows, markFileRepeats, looksLikeCsv, hasNameSource,
   type HeaderMap, type ImportField, type ImportRecord
 } from '../lib/importMapping.ts'
 import { runImport } from '../lib/importRun.ts'
@@ -216,7 +216,7 @@ export default function Importer() {
     hapticMedium()
     try {
       const sample = rows.slice(0, 3)
-      const system = `You map spreadsheet columns to a fixed set of CRM fields for a contractor's job/lead import. The target fields are: ${TARGET_FIELDS.map((f) => f.key).join(', ')}. Given the CSV headers and a few sample rows, return ONLY a JSON object whose keys are the target field names and whose values are the EXACT matching CSV header string (or null if no column fits). Map "name" to a column holding the customer's full name. When names are split, map "first_name" and "last_name" instead and leave "name" null. Map "company" to the company or business name column. Map "amount" to the column holding the dollar value of the job/deal. Never invent headers, values must be exact strings from the provided header list or null. Return ONLY the JSON object, no prose.`
+      const system = aiMapInstructions()
       const userContent = `CSV headers: ${JSON.stringify(csvHeaders)}\n\nSample rows:\n${JSON.stringify(sample, null, 2)}`
       const res = await claudeMessage({
         system,

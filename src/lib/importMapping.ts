@@ -57,6 +57,22 @@ export const TARGET_FIELDS: { key: ImportField; label: string; required?: boolea
   { key: 'status',     label: 'Lead status' }
 ]
 
+// The instructions for Smart map with AI in the importer. The model sees
+// only the field keys, so the ones that are easy to confuse are spelled
+// out: the street line apart from city, state and zip, and a lead status
+// apart from any job, invoice or payment status.
+export function aiMapInstructions(): string {
+  return [
+    `You map spreadsheet columns to a fixed set of CRM fields for a contractor's customer import. The target fields are: ${TARGET_FIELDS.map((f) => f.key).join(', ')}.`,
+    'Given the CSV headers and a few sample rows, return ONLY a JSON object whose keys are the target field names and whose values are the EXACT matching CSV header string (or null if no column fits).',
+    'Map "name" to a column holding the customer\'s full name. When names are split, map "first_name" and "last_name" instead and leave "name" null.',
+    'Map "company" to the company or business name column. Map "amount" to the column holding the dollar value of the job or deal.',
+    '"address" is the street line only; "city", "state" and "zip" are separate columns. Do not map a whole address column to "address" when city, state or zip have their own columns.',
+    '"status" is only a column that says whether the person is a lead or a customer (lifecycle stage, lead status, is lead), never a job, invoice or payment status.',
+    'Never invent headers, values must be exact strings from the provided header list or null. Return ONLY the JSON object, no prose.'
+  ].join(' ')
+}
+
 export const PRESETS: Record<string, { label: string }> = {
   jobber:  { label: 'Jobber' },
   hubspot: { label: 'HubSpot' },
