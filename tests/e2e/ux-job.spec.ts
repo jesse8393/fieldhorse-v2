@@ -325,6 +325,23 @@ test.describe('the money line at the top of the job', () => {
     })
   }
 
+  // flows-ops-10 (review): on the phone nothing showed that a figure opens
+  // its section. Each one carries a small chevron that reads at 3 to 1.
+  test('each figure shows it opens something', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    await page.goto('/jobs/c-job2', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const line = page.getByRole('list', { name: 'Money on this job' })
+    await expect(line).toBeVisible({ timeout: 30_000 })
+    const cells = line.getByRole('button')
+    await expect(cells).toHaveCount(4)
+    for (let i = 0; i < 4; i++) {
+      const chevron = cells.nth(i).locator('.fhj-moneyline__label svg')
+      await expect(chevron).toBeVisible()
+      expect(await contrastOf(chevron), `chevron ${i + 1}`).toBeGreaterThanOrEqual(3)
+    }
+  })
+
   for (const mode of ['day', 'night'] as const) {
     test(`the money line reads at 4.5 to 1 in ${mode}`, async ({ context, page }) => {
       await page.setViewportSize(PHONE)

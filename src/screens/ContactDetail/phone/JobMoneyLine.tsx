@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
+import { ChevronRight } from 'lucide-react'
 import { fitScale } from '../../../lib/useFitWidth.ts'
 import { hapticTap } from '../../../lib/haptics.ts'
 import './job-phone.css'
@@ -88,7 +89,11 @@ export default function JobMoneyLine({ items }: { items: MoneyLineItem[] }) {
 function MoneyCell({ item }: { item: MoneyLineItem }) {
   const body = (
     <>
-      <span className="fhj-moneyline__label">{item.label}</span>
+      <span className="fhj-moneyline__label">
+        <span className="fhj-moneyline__name">{item.label}</span>
+        {/* Says the figure opens its section, as a row's chevron does. */}
+        {item.onOpen && <ChevronRight size={12} strokeWidth={2.25} aria-hidden="true" />}
+      </span>
       {item.value == null
         ? <span className="fhj-moneyline__value is-loading" aria-label="Loading" />
         : <span className="fhj-moneyline__value">{item.value}</span>}

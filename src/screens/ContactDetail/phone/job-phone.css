@@ -584,9 +584,14 @@
 .fhj-moneyline > li { display: flex; min-width: 0; }
 .fhj-moneyline__cell { flex: 1; display: grid; align-content: center; gap: 4px; min-width: 0; min-height: 48px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--fh-ink); font: inherit; text-align: left; }
 button.fhj-moneyline__cell { cursor: pointer; -webkit-tap-highlight-color: transparent; }
-button.fhj-moneyline__cell:hover .fhj-moneyline__label { color: var(--fh-ink); text-decoration: underline; }
+button.fhj-moneyline__cell:hover .fhj-moneyline__name { color: var(--fh-ink); text-decoration: underline; }
+/* A press shows on the figure, a tray a little wider than the text. */
+button.fhj-moneyline__cell:active { background: var(--fh-tray); box-shadow: 0 0 0 4px var(--fh-tray); }
 button.fhj-moneyline__cell:focus-visible { outline: 2px solid var(--fh-focus); outline-offset: 2px; }
-.fhj-moneyline__label { overflow: hidden; font-size: 13px; line-height: 16px; font-weight: 500; color: var(--fh-ink-2); white-space: nowrap; text-overflow: ellipsis; }
+/* The label, with a small chevron saying the figure opens its section. */
+.fhj-moneyline__label { display: flex; align-items: center; gap: 2px; min-width: 0; font-size: 13px; line-height: 16px; font-weight: 500; color: var(--fh-ink-2); }
+.fhj-moneyline__name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fhj-moneyline__label > svg { flex: none; }
 .fhj-moneyline__value { display: block; min-width: 0; font-size: calc(16px * var(--fh-fit, 1)); line-height: 20px; font-weight: 650; color: var(--fh-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fhj-moneyline__value.is-loading { width: 70%; height: 12px; margin: 4px 0; border-radius: 7px; background: var(--fh-tray); }
 .fhj-moneyline[data-wrap] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
