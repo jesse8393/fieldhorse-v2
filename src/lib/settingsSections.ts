@@ -6,7 +6,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'documents', label: 'Documents', description: 'Customer details, branding and proposal design.' },
   { id: 'payments', label: 'Payments', description: 'Payment link and instructions for customers.' },
   { id: 'rates', label: 'Rates', description: 'Trade pricing. Each rate saves independently.' },
-  { id: 'preferences', label: 'Preferences', description: 'Quote reminders, appearance and notifications.' },
+  { id: 'preferences', label: 'Preferences', description: 'Quote reminders, calendar, appearance and notifications.' },
   { id: 'account', label: 'Account', description: 'Workspace, sign out and account controls.' },
 ] as const
 export type SettingsSection = typeof SETTINGS_SECTIONS[number]['id']
@@ -22,7 +22,7 @@ export const SETTINGS_SECTION_FIELDS = {
 
 const SECTION_ALIASES: Record<string, SettingsSection> = {
   services: 'business', location: 'business', 'work-location': 'business',
-  templates: 'documents', 'quote-reminders': 'preferences', appearance: 'preferences',
+  templates: 'documents', 'quote-reminders': 'preferences', calendar: 'preferences', appearance: 'preferences',
   notifications: 'preferences', 'sample-data': 'account',
 }
 

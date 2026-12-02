@@ -1,0 +1,98 @@
+import { describe, expect, it, vi } from 'vitest'
+import { renderToStaticMarkup } from 'react-dom/server'
+
+vi.mock('../../lib/supabase.ts', () => ({ supabase: {} }))
+vi.mock('../../contexts/MembershipContext.tsx', () => ({ useMembership: () => ({ orgId: null, isOwnerOrAdmin: false }) }))
+
+import { GoogleCalendarCard, type GoogleCalendarCardProps } from './GoogleCalendarConnect.tsx'
+import { calendarConnectionFromRow, calendarReturnNotice } from '../../lib/googleCalendar.ts'
+
+// The words a person reads on the card, without markup.
+const text = (props: GoogleCalendarCardProps) => renderToStaticMarkup(<GoogleCalendarCard {...props} />)
+  .replace(/<!-- -->/g, '')
+  .replace(/<[^>]+>/g, ' ')
+  .replace(/&#x27;/g, "'")
+  .replace(/\s+/g, ' ')
+  .trim()
+const DASHES = /[-‐-―−]/
+const EMAIL = 'office@parker.example'
+
+describe('Google Calendar card', () => {
+  it('offers Connect when nothing is connected', () => {
+    const out = text({ state: 'not_connected', email: null })
+    expect(out).toContain('Google Calendar')
+    expect(out).toContain('Not connected')
+    expect(out).toContain('Connect Google Calendar')
+    expect(out).not.toContain('Disconnect')
+  })
+
+  it('shows Connected as the account email with a Disconnect action', () => {
+    const out = text({ state: 'connected', email: EMAIL })
+    expect(out).toContain(`Connected as ${EMAIL}`)
+    expect(out).toContain('Disconnect')
+    expect(out).not.toContain('Connect Google Calendar')
+  })
+
+  it('says Connected when the email could not be read', () => {
+    const out = text({ state: 'connected', email: null })
+    expect(out).toContain('Connected')
+    expect(out).not.toContain('Connected as')
+  })
+
+  it('asks for a reconnect when Google stopped accepting the link', () => {
+    const out = text({ state: 'needs_reconnect', email: EMAIL })
+    expect(out).toContain('Reconnect needed')
+    expect(out).toContain(EMAIL)
+    expect(out).toContain('Reconnect')
+    expect(out).toContain('Disconnect')
+  })
+
+  it('confirms a disconnect inline before doing it', () => {
+    const out = text({ state: 'connected', email: EMAIL, confirming: true })
+    expect(out).toContain('Disconnect Google Calendar?')
+    expect(out).toContain('Keep it')
+  })
+
+  it('points to a browser inside the phone app, where Google sign in cannot finish', () => {
+    const out = text({ state: 'not_connected', email: null, native: true })
+    expect(out).toContain('Safari or Chrome')
+    expect(out).not.toContain('Connect Google Calendar')
+  })
+
+  it('uses no dash of any kind in what a person reads', () => {
+    const states: GoogleCalendarCardProps[] = [
+      { state: 'loading', email: null },
+      { state: 'not_connected', email: null },
+      { state: 'not_connected', email: null, native: true },
+      { state: 'connected', email: EMAIL },
+      { state: 'connected', email: null },
+      { state: 'connected', email: EMAIL, confirming: true },
+      { state: 'needs_reconnect', email: EMAIL },
+      { state: 'needs_reconnect', email: null, native: true },
+      { state: 'not_connected', email: null, failed: true },
+    ]
+    for (const props of states) expect(text(props)).not.toMatch(DASHES)
+    for (const flag of ['connected', 'denied', 'missing_access', 'failed']) {
+      const notice = calendarReturnNotice(flag)!
+      expect(`${notice.title} ${notice.detail}`).not.toMatch(DASHES)
+    }
+  })
+})
+
+describe('calendarConnectionFromRow', () => {
+  it('reads the live statuses', () => {
+    expect(calendarConnectionFromRow(null)).toEqual({ state: 'not_connected', email: null })
+    expect(calendarConnectionFromRow({ status: 'disconnected', metadata: { email: EMAIL } })).toEqual({ state: 'not_connected', email: null })
+    expect(calendarConnectionFromRow({ status: 'connected', metadata: { calendar_id: 'primary', email: EMAIL } })).toEqual({ state: 'connected', email: EMAIL })
+    for (const status of ['expired', 'error', 'needs_reconnect']) {
+      expect(calendarConnectionFromRow({ status, metadata: { email: EMAIL } })).toEqual({ state: 'needs_reconnect', email: EMAIL })
+    }
+  })
+
+  it('turns the callback flag into a notice, and ignores anything else', () => {
+    expect(calendarReturnNotice('connected')).toMatchObject({ tone: 'success' })
+    expect(calendarReturnNotice('denied')).toMatchObject({ tone: 'error' })
+    expect(calendarReturnNotice('something')).toBeNull()
+    expect(calendarReturnNotice(null)).toBeNull()
+  })
+})

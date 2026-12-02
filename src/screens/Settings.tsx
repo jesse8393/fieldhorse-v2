@@ -5,6 +5,7 @@ import { MapPin, Trash2, LogOut, Upload as UploadIcon, Bell, CalendarClock } fro
 import BrandLogoPicker from '../components/BrandLogoPicker.tsx'
 import OrgSwitcher from '../components/OrgSwitcher.tsx'
 import RateCardEditor from '../components/settings/RateCardEditor.tsx'
+import GoogleCalendarConnect from '../components/settings/GoogleCalendarConnect.tsx'
 import '../styles/settings.css'
 const SnowSettingsBuild = lazy(() => import('../components/desktop/SnowSettingsBuild.tsx'))
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
@@ -12,6 +13,7 @@ import { isEnterToSave, useKeyboardInset } from '../lib/useKeyboardOpen.ts'
 import { supabase } from '../lib/supabase.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useProfile } from '../contexts/ProfileContext.tsx'
+import { useMembership } from '../contexts/MembershipContext.tsx'
 import { reverseGeocode } from '../lib/weather.ts'
 import ThemeModeControl from '../components/fh/ThemeModeControl.tsx'
 import { toastSuccess, toastError } from '../lib/toast.ts'
@@ -77,6 +79,8 @@ function sameFormValue(a: unknown, b: unknown) {
 export default function Settings() {
   const { user, signOut } = useAuth()
   const { profile, upsertProfile, refresh } = useProfile()
+  // Owners and admins connect the company's Google Calendar.
+  const { isOwnerOrAdmin } = useMembership()
   const navigate = useNavigate()
   // Every route change, a same page hash link included (see the hash jump).
   const { key: routeKey, search, hash } = useLocation()
@@ -803,6 +807,15 @@ export default function Settings() {
           </motion.button>
         </div>
       </Section>
+
+      {/* GOOGLE CALENDAR: booked calls and visits go to the company's
+          calendar and its busy times close booking slots (plan Task 7).
+          The Google callback returns to #calendar. */}
+      {isOwnerOrAdmin && (
+        <Section id="calendar" variants={item} title={<>Your <em>calendar.</em></>}>
+          <GoogleCalendarConnect />
+        </Section>
+      )}
 
       {/* APPEARANCE: Auto, Day and Night (spec section 10). Auto turns to
           Night at sunset where the company works. */}
