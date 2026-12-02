@@ -31,7 +31,14 @@
 // the header; a voice panel on the tray (microphone, text, File it, then
 // Heard, Filed as chips, the job line with Change, Save and Edit); and the
 // "Or start with" rows into flows that already exist. The Lead and Quote
-// rows carry the dictated text along as ?text=.
+// rows carry the dictated text along as ?text=; the Note and Miles rows
+// carry the job Capture was opened on.
+//
+// Photo opens the camera from the tap (flows-ops-18). A photo belongs to
+// a job, so opened on one it files there at once; opened anywhere else
+// the picture stays on this screen, filed on the visit under way today
+// when there is one (a guess, so it waits for Save), or on the job the
+// person picks.
 
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -68,6 +75,8 @@ import { seedJob, withAttachedJob } from '../lib/captureAttach.ts'
 import { commitCapture, refreshAfterCapture, type CaptureContact } from '../lib/captureActions.ts'
 import { pushOutbox } from '../lib/captureOutbox.ts'
 import { compressImageToDataUrl, parseExpenseFromImage } from '../lib/docIntelligence.ts'
+import { fileJobPhotos } from '../lib/capturePhotos.ts'
+import { jobPhotosKey } from './ContactDetail/lib/jobPhotos.ts'
 import { speechErrorFeedback } from '../lib/speech.ts'
 import { createUuid } from '../lib/uuid.ts'
 import './capture.css'
@@ -82,6 +91,9 @@ const ROSTER_COLUMNS = 'id,user_id,name,job_title,stage,amount'
 // Jobs in the roster: the work stages, never a lead or quote contact row
 // (those come from their own tables below).
 const JOB_STAGES = ACTIVE_STAGES.filter((s) => s !== 'lead' && s !== 'quote')
+
+// Where a photo's job came from, for the line that says where it files.
+type PhotoJobFrom = 'attached' | 'schedule' | 'chosen'
 
 type LeadRosterRow = { id: string; user_id: string; origin_contact_id: string | null; title: string | null; fh_clients: { name: string | null } | null }
 type QuoteRosterRow = LeadRosterRow & { amount: number | null }
@@ -132,6 +144,12 @@ export default function Capture() {
   const recRef = useRef<any>(null)
   const voiceStartRef = useRef(0)
   const fileRef = useRef<HTMLInputElement>(null)
+  const photoRef = useRef<HTMLInputElement>(null)
+  // Photos taken here that are not filed yet, and the job they file on.
+  const [photos, setPhotos] = useState<File[]>([])
+  const [photoJob, setPhotoJob] = useState<{ id: string; from: PhotoJobFrom } | null>(null)
+  // The job of the visit under way or next today, from the schedule.
+  const [visitJobId, setVisitJobId] = useState<string | null>(null)
   // Bumped on every reset, so a parse that returns after the screen was
   // left or started over does not bring its card back.
   const runRef = useRef(0)
@@ -155,7 +173,7 @@ export default function Capture() {
       ? supabase.from('fh_contacts').select(ROSTER_COLUMNS)
       : supabase.from('fh_contacts').select('id,user_id,name,job_title,stage')
     ;(async () => {
-      const [jobsRes, leadsRes, quotesRes] = await Promise.all([
+      const [jobsRes, leadsRes, quotesRes, visitJobIds] = await Promise.all([
         contactRows()
           .in('stage', JOB_STAGES)
           .order('updated_at', { ascending: false })
@@ -171,9 +189,13 @@ export default function Capture() {
           .select('id,user_id,origin_contact_id,title,amount,fh_clients!fh_quotes_client_id_fkey(name)')
           .not('status', 'in', '("approved","rejected","expired","lost")')
           .order('updated_at', { ascending: false })
-          .limit(100) : Promise.resolve({ data: [] })
+          .limit(100) : Promise.resolve({ data: [] }),
+        attachedJobId ? Promise.resolve([] as string[]) : todayVisitJobIds()
       ])
       const jobs: CaptureContact[] = (jobsRes.data ?? []).map((row) => ({ ...row, amount: 'amount' in row && typeof row.amount === 'number' ? row.amount : null }))
+      // A photo taken with no job files on today's visit that is under
+      // way or next, when that visit is on a job in the roster.
+      const visitJob = visitJobIds.find((id) => jobs.some((j) => j.id === id)) ?? null
       const leads = rosterFromRecords((leadsRes.data ?? []) as unknown as LeadRosterRow[], 'lead')
       const quotes = rosterFromRecords((quotesRes.data ?? []) as unknown as QuoteRosterRow[], 'quote')
       const list = [...jobs, ...leads, ...quotes]
@@ -190,6 +212,7 @@ export default function Capture() {
       if (!alive) return
       setContacts(list)
       setAttachedJob(job)
+      setVisitJobId(visitJob)
     })()
     return () => { alive = false }
   }, [user, attachedJobId, canCreateFinancialDocs, membershipLoading])
@@ -208,8 +231,14 @@ export default function Capture() {
   const meta = intent ? CAPTURE_KIND_META[intent.kind] : null
   const busy = phase === 'parsing' || phase === 'saving'
   const saving = phase === 'saving'
+  // Photos waiting to be filed take the panel's place.
+  const inPhoto = photos.length > 0
   // The confirm card stays mounted while the save is in flight.
-  const inConfirm = phase === 'confirm' || phase === 'saving'
+  const inConfirm = !inPhoto && (phase === 'confirm' || phase === 'saving')
+  // The jobs a photo can file on: work rows, never a lead or a quote.
+  const photoJobs = withAttachedJob(contacts.filter((c) => isJobStage(c.stage)), attachedJob)
+  const photoJobRow = photoJob ? photoJobs.find((c) => c.id === photoJob.id) ?? null : null
+  const previews = usePreviews(photos)
 
   function reset() {
     runRef.current += 1
@@ -223,6 +252,8 @@ export default function Capture() {
     setEditing(false)
     setChoosingJob(false)
     setAmountDraft(null)
+    setPhotos([])
+    setPhotoJob(null)
   }
 
   // Back to the screen this was opened from (the job page, Today), or
@@ -347,6 +378,53 @@ export default function Capture() {
     }
   }
 
+  /* ── photo: the camera first, then the job ──────────────────── */
+  function onPhotosPicked(files: File[]) {
+    if (files.length === 0 || !user) return
+    hapticTap()
+    stopVoice()
+    setPhotos(files)
+    if (attachedId) {
+      // Opened on a job: it files there at once, as the job's camera does.
+      setPhotoJob({ id: attachedId, from: 'attached' })
+      void savePhotos(files, attachedId)
+      return
+    }
+    const guess = visitJobId && photoJobs.some((j) => j.id === visitJobId) ? visitJobId : null
+    setPhotoJob(guess ? { id: guess, from: 'schedule' } : null)
+    setChoosingJob(!guess)
+  }
+
+  async function savePhotos(files = photos, jobId = photoJob?.id ?? null) {
+    if (!user || !jobId || files.length === 0 || phase === 'saving') return
+    setPhase('saving')
+    const run = runRef.current
+    const job = roster.find((c) => c.id === jobId) ?? (attachedJob?.id === jobId ? attachedJob : null)
+    const where = job ? `On ${jobLabel(job)}` : undefined
+    const result = await fileJobPhotos(files, { jobId, userId: user.id })
+    if (run !== runRef.current) return
+    if (result.saved > 0 || result.queued > 0) {
+      void queryClient.invalidateQueries({ queryKey: jobPhotosKey(jobId) })
+      void refreshAfterCapture(queryClient, user.id, jobId)
+    }
+    if (result.saved > 0) {
+      hapticSuccess()
+      toastSuccess(result.saved === 1 ? 'Photo saved' : `${result.saved} photos saved`, where)
+    }
+    if (result.queued > 0) {
+      toastSuccess('Saved offline', `${result.queued === 1 ? 'The photo uploads' : `${result.queued} photos upload`} when signal returns.`)
+    }
+    if (result.failed.length > 0) {
+      // The ones that did not file stay here, so the person can try again.
+      hapticError()
+      toastError(result.failed.length === 1 ? "Couldn't save the photo" : `Couldn't save ${result.failed.length} photos`, 'Check the signal and tap Save to try again.')
+      setPhotos(result.failed)
+      setPhase('input')
+      return
+    }
+    finish()
+  }
+
   /* ── parse ─────────────────────────────────────────────────── */
   async function submit(raw?: string, from: Source = 'text') {
     const input = (raw ?? text).trim()
@@ -405,7 +483,8 @@ export default function Capture() {
       const result = await commitCapture({ intent: it, userId: user.id, contacts: roster, paymentId: paymentIdRef.current })
       void refreshAfterCapture(queryClient, user.id, it.job_id ?? null)
       hapticSuccess()
-      toastSuccess(result.toast, it.summary)
+      // Where it went, never the model's instruction ("Save a note").
+      toastSuccess(result.toast, savedWhere(it, roster.find((c) => c.id === it.job_id) ?? null))
       // Back to where the capture was started; the refresh above makes
       // the note, task or payment show there at once.
       finish()
@@ -429,12 +508,13 @@ export default function Capture() {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
-    if (inConfirm) save()
+    if (inPhoto) void savePhotos()
+    else if (inConfirm) save()
     else submit()
   }
 
-  // Words that are not saved yet: Back asks first.
-  const dirty = !saving && (inConfirm || text.trim() !== '')
+  // Words or photos that are not saved yet: Back asks first.
+  const dirty = !saving && (inConfirm || inPhoto || text.trim() !== '')
 
   const intentJob = intent?.job_id ? roster.find((c) => c.id === intent.job_id) ?? null : null
   const chips = intent ? filedAs(intent, intentJob) : []
@@ -445,6 +525,7 @@ export default function Capture() {
     jobId: attachedJobId,
     canSee,
     text: text.trim(),
+    onPhoto: () => photoRef.current?.click(),
     onExpense: () => fileRef.current?.click()
   })
 
@@ -472,7 +553,73 @@ export default function Capture() {
         <p className="fh-capture__leave" role="status">What you said or typed is not saved yet.</p>
       )}
       <form className="fh-capture__form" onSubmit={onSubmit}>
-        {!inConfirm && (
+        {inPhoto && (
+          <div className="fh-capture__panel">
+            <div className="fh-capture__heard">
+              <div className="fh-capture__heard-head">
+                <Icon icon={Camera} size={22} />
+                <span className="fh-capture__heard-label">{photos.length === 1 ? 'Photo taken' : `${photos.length} photos taken`}</span>
+              </div>
+              <ul className="fh-capture__thumbs" aria-label="Photos to file">
+                {previews.map((url, i) => (
+                  <li key={url}><img src={url} alt={`Photo ${i + 1}`} /></li>
+                ))}
+              </ul>
+            </div>
+
+            <hr className="fh-capture__rule" />
+
+            <div className="fh-capture__attach">
+              <span>{photoAttachLine(photoJob, photoJobRow, photos.length)}</span>
+              {photoJob && photoJob.from !== 'attached' && (
+                <button
+                  type="button"
+                  className="fh-capture__change"
+                  aria-label="Change job"
+                  aria-expanded={choosingJob}
+                  aria-controls={choosingJob ? `${ids}-photo-job` : undefined}
+                  onClick={() => setChoosingJob((v) => !v)}
+                  disabled={saving}
+                >
+                  Change
+                </button>
+              )}
+            </div>
+
+            {choosingJob && photoJob?.from !== 'attached' && (
+              <SelectField
+                id={`${ids}-photo-job`}
+                label="Job"
+                value={photoJob?.id || ''}
+                onChange={(v) => setPhotoJob(v ? { id: v, from: 'chosen' } : null)}
+                options={[
+                  { value: '', label: 'Choose a job' },
+                  ...photoJobs.map((c) => ({
+                    value: c.id,
+                    label: `${c.name || 'Unnamed'}${c.job_title ? `, ${c.job_title}` : ''}`
+                  }))
+                ]}
+              />
+            )}
+
+            <div className="fh-capture__actions">
+              <Button type="submit" variant="primary" size="md" block loading={saving} disabled={!photoJob}>
+                Save
+              </Button>
+              <Button variant="secondary" size="md" block onClick={() => photoRef.current?.click()} disabled={saving}>
+                Retake
+              </Button>
+            </div>
+
+            <div className="fh-capture__quiet">
+              <Button variant="quiet" onClick={reset} disabled={saving}>
+                Start over
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {!inConfirm && !inPhoto && (
           <div className="fh-capture__panel">
             <div className="fh-capture__voice">
               <button
@@ -546,8 +693,8 @@ export default function Capture() {
             </div>
 
             {intent.kind !== 'lead' && (
-              <p className="fh-capture__attach">
-                {attachLine(intent, intentJob, attachedId)}{' '}
+              <div className="fh-capture__attach">
+                <span>{attachLine(intent, intentJob, attachedId)}</span>
                 <button
                   type="button"
                   className="fh-capture__change"
@@ -559,7 +706,7 @@ export default function Capture() {
                 >
                   Change
                 </button>
-              </p>
+              </div>
             )}
 
             {choosingJob && intent.kind !== 'lead' && (
@@ -746,6 +893,21 @@ export default function Capture() {
       )}
 
       <input
+        ref={photoRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        multiple
+        onChange={(e) => {
+          const picked = Array.from(e.target.files || [])
+          e.target.value = ''
+          onPhotosPicked(picked)
+        }}
+        hidden
+        tabIndex={-1}
+        aria-hidden="true"
+      />
+      <input
         ref={fileRef}
         type="file"
         accept="image/*"
@@ -792,21 +954,23 @@ type StartRow = {
   onClick?: () => void
 }
 
-function startRows({ job, jobId, canSee, text, onExpense }: {
+function startRows({ job, jobId, canSee, text, onPhoto, onExpense }: {
   job: CaptureContact | null
   /** The job Capture was opened on (?job=), known before its row loads. */
   jobId: string | null
   canSee: (to: string) => boolean
   /** What was dictated or typed so far, carried into the create screens. */
   text: string
+  onPhoto: () => void
   onExpense: () => void
 }): StartRow[] {
   const carried = text ? `?text=${encodeURIComponent(text)}` : ''
+  const onJob = jobId ? `?${new URLSearchParams({ job: jobId })}` : ''
   const rows: (StartRow | false)[] = [
-    // Photos live on a job (its Files tab, Photos first), so the row
-    // needs one.
-    job ? { key: 'photo', icon: Camera, title: 'Photo', hint: 'Opens this job’s photos.', to: `/jobs/${job.id}?tab=files` } : false,
-    { key: 'note', icon: NotepadText, title: 'Note', hint: 'Type or talk.', to: '/notes' },
+    // The camera opens from the tap; the photo files on the job Capture
+    // was opened on, or waits here for one.
+    { key: 'photo', icon: Camera, title: 'Photo', hint: job ? 'Files on this job.' : 'Take it, then pick the job.', onClick: onPhoto },
+    { key: 'note', icon: NotepadText, title: 'Note', hint: 'Type or talk.', to: jobId ? `/notes?${new URLSearchParams({ link: jobId })}` : '/notes' },
     canSee('/leads') && { key: 'lead', icon: Users, title: 'Lead', hint: 'New customer or request.', to: `/leads/new${carried}` },
     canSee('/quotes') && { key: 'quote', icon: FileText, title: 'Quote', hint: 'From your rate card.', to: `/quotes/new${carried}` },
     // Invoices are sent from a job in progress.
@@ -816,10 +980,14 @@ function startRows({ job, jobId, canSee, text, onExpense }: {
     // The receipt snap lands on this card as an expense to confirm.
     { key: 'expense', icon: ReceiptText, title: 'Expense', hint: 'Snap the receipt.', onClick: onExpense },
     // Mileage sits beside expenses; opened on a job, the drive files there.
-    canSee('/miles/new') && { key: 'miles', icon: Car, title: 'Miles', hint: 'Log a drive.', to: jobId ? `/miles/new?job=${encodeURIComponent(jobId)}` : '/miles/new' },
+    canSee('/miles/new') && { key: 'miles', icon: Car, title: 'Miles', hint: 'Log a drive.', to: `/miles/new${onJob}` },
     canSee('/crew') && { key: 'time', icon: Clock, title: 'Time', hint: 'Clock in to a job.', to: '/crew' }
   ]
   return rows.filter((r): r is StartRow => !!r)
+}
+
+function isJobStage(stage: string | null | undefined) {
+  return (JOB_STAGES as readonly string[]).includes(stage ?? '')
 }
 
 function isWorkStage(stage: string | null | undefined) {
@@ -899,6 +1067,49 @@ function attachLine(intent: CaptureIntent, job: CaptureContact | null, attachedI
   if (intent.kind === 'payment') return 'Choose the job this payment is for.'
   if (intent.kind === 'todo') return 'Not on a job, so it saves as a note.'
   return 'Not on a job.'
+}
+
+// The saved toast's second line: where it went.
+function savedWhere(intent: CaptureIntent, job: CaptureContact | null): string | undefined {
+  if (intent.kind === 'lead') return intent.name?.trim() || undefined
+  return job ? `On ${jobLabel(job)}` : undefined
+}
+
+function photoAttachLine(photoJob: { id: string; from: PhotoJobFrom } | null, job: CaptureContact | null, count: number) {
+  if (!photoJob) return count === 1 ? 'Choose the job this photo is for.' : 'Choose the job these photos are for.'
+  const label = job ? jobLabel(job) : 'the job you chose'
+  if (photoJob.from === 'attached') return `Opened from ${label}, so it files there.`
+  if (photoJob.from === 'schedule') return `Files on ${label}, from today’s schedule.`
+  return `Files on ${label}.`
+}
+
+// The jobs of today's visits that are under way or still to come (not
+// ended yet, starting before midnight), soonest first.
+async function todayVisitJobIds(): Promise<string[]> {
+  const now = new Date()
+  const midnight = new Date(now)
+  midnight.setHours(23, 59, 59, 999)
+  const { data, error } = await supabase
+    .from('fh_schedule')
+    .select('contact_id, start_at')
+    .not('contact_id', 'is', null)
+    .gte('end_at', now.toISOString())
+    .lte('start_at', midnight.toISOString())
+    .order('start_at', { ascending: true })
+    .limit(10)
+  if (error || !data) return []
+  return data.map((v) => v.contact_id).filter((id): id is string => !!id)
+}
+
+// Object URLs for the photos on screen, let go when they change.
+function usePreviews(files: File[]): string[] {
+  const [urls, setUrls] = useState<string[]>([])
+  useEffect(() => {
+    const next = files.map((f) => URL.createObjectURL(f))
+    setUrls(next)
+    return () => { for (const u of next) URL.revokeObjectURL(u) }
+  }, [files])
+  return urls
 }
 
 function simplify(s: string) {

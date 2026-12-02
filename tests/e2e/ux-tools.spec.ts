@@ -4,8 +4,17 @@
 // ever really sent or saved.
 import { expect, test, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
+import { USER } from '../../scripts/qa-mock.mjs'
 
 const PHONE = { width: 390, height: 844 }
+const HOUR = 3_600_000
+const iso = (ms: number) => new Date(ms).toISOString()
+
+// A real 2 by 2 PNG, so the photo can be decoded and compressed.
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDK+mmyAAAAABJRU5ErkJggg==',
+  'base64'
+)
 
 async function open(page: Page, path: string) {
   await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
@@ -46,5 +55,134 @@ test.describe('Log miles from Capture (flows-ops-17)', () => {
     await miles.click()
     await expect(page).toHaveURL(/\/miles\/new\?job=c-job1$/)
     await expect(page.getByRole('combobox', { name: 'Job' })).toHaveValue('c-job1')
+  })
+})
+
+// The capture model's reply, as the /api/claude proxy returns it.
+async function mockModel(page: Page, reply: object) {
+  await page.route('**/api/claude', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(reply) }] })
+  }))
+}
+
+// The mock has no storage: an upload to job-photos lands, and each photo
+// row posted to fh_job_files is kept here.
+async function keepPhotos(page: Page) {
+  const rows: Record<string, unknown>[] = []
+  const uploads: string[] = []
+  await page.route('**/storage/v1/object/job-photos/**', (route) => {
+    uploads.push(route.request().url())
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ Key: 'job-photos/x' }) })
+  })
+  await page.route((url) => url.pathname.endsWith('/rest/v1/fh_job_files'), (route) => {
+    const req = route.request()
+    if (req.method() === 'POST') {
+      const body = req.postDataJSON()
+      rows.push(...(Array.isArray(body) ? body : [body]))
+      return route.fulfill({ status: 201, contentType: 'application/json', body: '' })
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
+  })
+  return { rows, uploads }
+}
+
+async function takePhoto(page: Page) {
+  const row = startRows(page).getByRole('button', { name: /^Photo/ })
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), row.click()])
+  // The camera, not the photo library: capture is set on the input.
+  expect(await chooser.element().getAttribute('capture')).toBe('environment')
+  await chooser.setFiles({ name: 'slab.png', mimeType: 'image/png', buffer: PNG })
+}
+
+function visitNow(contactId = 'c-job1') {
+  const now = Date.now()
+  return { id: 's-now', user_id: USER.id, contact_id: contactId, title: 'Pour slab', start_at: iso(now - HOUR), end_at: iso(now + HOUR), created_at: iso(now - 24 * HOUR) }
+}
+
+// flows-ops-18: the dock button promises a photo, but Capture with no job
+// had no Photo row, with a job the row was a link to the Files tab, the
+// Note row dropped the job, the saved toast read "Save a note" and Change
+// was 18 px tall.
+test.describe('Capture keeps its promises (flows-ops-18)', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('mobile'), 'Phone capture screen')
+    await page.setViewportSize(PHONE)
+  })
+
+  test('with no job, Photo opens the camera and files the photo on the visit under way', async ({ context, page }) => {
+    await signIn(context, { tables: { fh_schedule: [visitNow()] } })
+    const kept = await keepPhotos(page)
+    await open(page, '/capture')
+    await takePhoto(page)
+    await expect(page.getByText('Photo taken', { exact: true })).toBeVisible()
+    await expect(page.getByText('Files on Slab + trench, from today’s schedule.')).toBeVisible()
+    // Nothing is written until Save: the filing was a guess.
+    expect(kept.rows).toHaveLength(0)
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect.poll(() => kept.rows.length).toBe(1)
+    expect(kept.rows[0]).toMatchObject({ job_id: 'c-job1', kind: 'photo' })
+    expect(kept.uploads).toHaveLength(1)
+    const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Photo saved' })
+    await expect(toast).toContainText('On Slab + trench')
+    await expect(page).not.toHaveURL(/\/capture/)
+  })
+
+  test('with no job and no visit, the photo is kept until a job is chosen', async ({ context, page }) => {
+    await signIn(context, { tables: { fh_schedule: [] } })
+    const kept = await keepPhotos(page)
+    await open(page, '/capture')
+    await takePhoto(page)
+    await expect(page.getByText('Choose the job this photo is for.')).toBeVisible()
+    const save = page.getByRole('button', { name: 'Save', exact: true })
+    await expect(save).toBeDisabled()
+    await page.getByRole('combobox', { name: 'Job' }).selectOption('c-job1')
+    await expect(page.getByText('Files on Slab + trench.')).toBeVisible()
+    await save.click()
+    await expect.poll(() => kept.rows.length).toBe(1)
+    expect(kept.rows[0]).toMatchObject({ job_id: 'c-job1', kind: 'photo' })
+  })
+
+  test('opened on a job, Photo opens the camera and files there at once', async ({ context, page }) => {
+    await signIn(context)
+    const kept = await keepPhotos(page)
+    await open(page, '/capture?job=c-job1')
+    await expect(page.getByText('Attached to Slab + trench.')).toBeVisible()
+    await expect(startRows(page).getByRole('link', { name: /^Photo/ })).toHaveCount(0)
+    await takePhoto(page)
+    await expect.poll(() => kept.rows.length).toBe(1)
+    expect(kept.rows[0]).toMatchObject({ job_id: 'c-job1', kind: 'photo' })
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Photo saved' })).toContainText('On Slab + trench')
+    await expect(page).not.toHaveURL(/\/capture/)
+  })
+
+  test('the Note row keeps the job Capture was opened on', async ({ context, page }) => {
+    await signIn(context)
+    await open(page, '/capture?job=c-job1')
+    const note = startRows(page).getByRole('link', { name: /^Note/ })
+    await expect(note).toHaveAttribute('href', '/notes?link=c-job1')
+    await note.click()
+    await expect(page).toHaveURL(/\/notes/)
+    const link = page.getByRole('combobox', { name: 'Link this note to a job' })
+    await expect(link).toHaveValue(/Slab \+ trench/)
+  })
+
+  test('a saved note says where it went, and Change is a 44 px control', async ({ context, page }) => {
+    await signIn(context)
+    await mockModel(page, { kind: 'note', summary: 'Save a note', job_id: null, confidence: 0.8, text: 'Laser level is in the truck' })
+    await open(page, '/capture?job=c-job1')
+    await expect(page.getByText('Attached to Slab + trench.')).toBeVisible()
+    await page.getByRole('textbox', { name: 'Or type it' }).fill('Laser level is in the truck')
+    await page.getByRole('button', { name: 'File it' }).click()
+    const change = page.getByRole('button', { name: 'Change job' })
+    await expect(change).toBeVisible()
+    const box = await change.boundingBox()
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44)
+    expect(box?.width ?? 0).toBeGreaterThanOrEqual(44)
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Note saved' })
+    await expect(toast).toContainText('On Slab + trench')
+    await expect(toast).not.toContainText('Save a note')
   })
 })

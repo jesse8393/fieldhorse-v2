@@ -147,15 +147,16 @@ test.describe('capture screen', () => {
 
     const starts = page.getByRole('list', { name: 'Or start with' })
     await expect(starts).toBeVisible()
-    await expect(starts.getByRole('listitem')).toHaveCount(6)
+    await expect(starts.getByRole('listitem')).toHaveCount(7)
     await expect(starts.getByRole('link', { name: /^Note/ })).toHaveAttribute('href', '/notes')
     await expect(starts.getByRole('link', { name: /^Lead/ })).toHaveAttribute('href', '/leads/new')
     await expect(starts.getByRole('link', { name: /^Quote/ })).toHaveAttribute('href', '/quotes/new')
     await expect(starts.getByRole('button', { name: /^Expense/ })).toBeVisible()
     await expect(starts.getByRole('link', { name: /^Miles/ })).toHaveAttribute('href', '/miles/new')
     await expect(starts.getByRole('link', { name: /^Time/ })).toHaveAttribute('href', '/crew')
-    // Photos and invoices always belong to a job, so they wait for one.
-    await expect(starts.getByRole('link', { name: /^Photo/ })).toHaveCount(0)
+    // Photo opens the camera and the job is picked after (flows-ops-18).
+    // Invoices are sent from a job, so that row waits for one.
+    await expect(starts.getByRole('button', { name: /^Photo/ })).toBeVisible()
     await expect(starts.getByRole('link', { name: /^Invoice/ })).toHaveCount(0)
 
     // Words typed so far go with the Lead and Quote rows as ?text=.
@@ -227,7 +228,8 @@ test.describe('capture screen', () => {
     await expect(screen.getByText('Attached to Slab + trench.')).toBeVisible()
 
     const starts = page.getByRole('list', { name: 'Or start with' })
-    await expect(starts.getByRole('link', { name: /^Photo/ })).toHaveAttribute('href', '/jobs/c-job1?tab=files')
+    await expect(starts.getByRole('button', { name: /^Photo/ })).toBeVisible()
+    await expect(starts.getByRole('link', { name: /^Note/ })).toHaveAttribute('href', '/notes?link=c-job1')
     await expect(starts.getByRole('link', { name: /^Invoice/ })).toHaveAttribute('href', '/jobs/c-job1?action=send_invoice')
 
     await screen.getByRole('textbox', { name: 'Or type it' }).fill('Laser level is in the truck')

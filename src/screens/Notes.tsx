@@ -88,11 +88,19 @@ export default function Notes() {
       prev ? { ...prev, notes: fn(prev.notes) } : prev)
 
   useEffect(() => {
-    if (searchParams.get('voice') === '1') {
+    // Capture's Note row passes the job it was opened on (?link=), so the
+    // note starts linked to that job. Taken off the address once used.
+    const link = searchParams.get('link')
+    const voice = searchParams.get('voice') === '1'
+    if (link) {
+      setContactId(link)
+      searchParams.delete('link')
+    }
+    if (voice) {
       startVoice()
       searchParams.delete('voice')
-      setSearchParams(searchParams, { replace: true })
     }
+    if (link || voice) setSearchParams(searchParams, { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
