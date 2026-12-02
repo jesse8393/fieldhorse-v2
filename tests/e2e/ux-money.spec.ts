@@ -156,6 +156,29 @@ test.describe('who owes you agrees with each statement', () => {
   })
 })
 
+test.describe('who owes you and the statement read the same invoices', () => {
+  // A deposit bill was voided after it was paid and the work billed again:
+  // the money paid on the voided bill pays the new one, on Money and on the
+  // customer's statement alike.
+  test('money paid on a voided bill counts the same on both', async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize({ width: 390, height: 844 })
+    const t = auditTables()
+    t.fh_invoices = [
+      ...t.fh_invoices,
+      invoice({ id: 'inv-north-2', client_id: 'cl-north', contact_id: 'c-north', title: 'Deposit, building D', amount: 4000, status: 'void', sequence_number: 1060, issued_at: at(-10), due_at: dateOnly(-3) }),
+      invoice({ id: 'inv-north-3', client_id: 'cl-north', contact_id: 'c-north', title: 'Deposit, building D, again', amount: 4000, status: 'sent', sequence_number: 1061, issued_at: at(-2), due_at: dateOnly(5) })
+    ]
+    t.fh_contacts = (t.fh_contacts as Array<Record<string, unknown>>).map((j) => j.id === 'c-north' ? { ...j, amount: 40000 } : j)
+    t.fh_payments = [...t.fh_payments, { id: 'p-north-2', user_id: 'qa-user-1', kind: null, contact_id: 'c-north', invoice_id: 'inv-north-2', amount: 4000, method: 'check', reference: null, paid_on: dateOnly(-4), created_at: at(-4) }]
+    await open(context, page, '/invoices?panel=statements', t)
+    await expect(page.getByRole('heading', { level: 1, name: 'Who owes you' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('button', { name: /^Statement for / })).toHaveCount(3)
+    await expect(page.getByText('Northgate Self Storage', { exact: true })).toHaveCount(0)
+    await go(page, '/clients/cl-north/statement')
+    await expect(page.getByText(/^Nothing outstanding for this client right now/)).toBeVisible({ timeout: 30_000 })
+  })
+})
+
 /* ---------------- flows-ops-5, craft-phone-m1 ---------------- */
 
 // Seven figure money: the widest a contractor's figures get.

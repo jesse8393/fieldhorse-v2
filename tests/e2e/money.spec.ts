@@ -1589,7 +1589,8 @@ test.describe('money on a desktop', () => {
     release()
     const aging = page.getByRole('region', { name: 'Contract balances by reference age' })
     await expect(aging.getByText('Remaining contract value', { exact: true })).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByRole('link', { name: /^All invoices/ })).toContainText('5 open')
+    // Four sent and unpaid, and the draft under its own word (nav-copy-m4).
+    await expect(page.getByRole('link', { name: /^All invoices/ })).toContainText('4 open, 1 draft')
     await expect(page.getByRole('link', { name: /^Statements/ })).toContainText('1 customer owes you')
   })
 })

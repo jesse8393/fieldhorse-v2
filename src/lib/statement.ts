@@ -283,17 +283,21 @@ function gatherFromInvoices(
 
 /**
  * The invoices and payments a statement needs, for the in app screen: every
- * live invoice on the client's jobs and every invoice billed to the client
- * directly, and the payments on those jobs and invoices with the invoice
+ * invoice on the client's jobs and every invoice billed to the client
+ * directly, void ones included, and the payments on those jobs and invoices with the invoice
  * each one paid. Row level security keeps it to the signed in company.
  */
 export async function fetchStatementMoney(clientId: string, jobIds: string[]): Promise<{ invoices: StatementInvoice[]; payments: StatementPayment[] }> {
   const { supabase } = await import('./supabase.ts')
   const invoiceColumns = 'id, contact_id, client_id, title, amount, status, due_at, sequence_number, issued_at, created_at'
+  // Void invoices too: money paid on a bill that was voided goes to the
+  // job's other bills, as Money's allocator reads it, so this statement and
+  // Who owes you agree to the cent (flows-ops-2). gatherStatement never
+  // lists a void invoice.
   const [byClient, byJob] = await Promise.all([
-    supabase.from('fh_invoices').select(invoiceColumns).eq('client_id', clientId).neq('status', 'void'),
+    supabase.from('fh_invoices').select(invoiceColumns).eq('client_id', clientId),
     jobIds.length > 0
-      ? supabase.from('fh_invoices').select(invoiceColumns).in('contact_id', jobIds).neq('status', 'void')
+      ? supabase.from('fh_invoices').select(invoiceColumns).in('contact_id', jobIds)
       : Promise.resolve({ data: [], error: null })
   ])
   if (byClient.error) throw byClient.error
