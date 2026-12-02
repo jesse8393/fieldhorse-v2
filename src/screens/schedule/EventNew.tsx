@@ -206,8 +206,12 @@ function EventForm({ event }: { event: EventRow | null }) {
   const salesVisit = !event && (presetLink?.kind === 'lead' || presetLink?.kind === 'quote')
   // The form is kept on the device until it is saved (D23), like every
   // other create screen: a new visit per record it was opened for, an edit
-  // per event, dropped when the event was saved differently since.
-  const form = useEditDraft<EventDraft>(event ? `edit:event:${event.id}` : `event:${linkValue(presetLink) || 'new'}`, {
+  // per event, dropped when the event was saved differently since. An hour
+  // clicked on the desktop board is a visit of its own, so a visit left
+  // unsaved at another hour never brings its time to this one, and comes
+  // back when its own hour is clicked again (craft-wide-11).
+  const slot = !event && params.get('time') ? `@${initialWhen.date}T${initialWhen.time}` : ''
+  const form = useEditDraft<EventDraft>(event ? `edit:event:${event.id}` : `event:${linkValue(presetLink) || 'new'}${slot}`, {
     title: event?.title || params.get('title') || (presetLink?.kind === 'lead' ? 'Estimate' : ''),
     // A title the person typed, or one that came with the event or the
     // link, is never replaced by the linked job's name.

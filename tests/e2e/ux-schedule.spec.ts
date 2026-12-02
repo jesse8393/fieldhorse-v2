@@ -1035,16 +1035,59 @@ test.describe('craft-wide-11: a click on an empty hour adds a visit there', () =
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/schedule', { waitUntil: 'domcontentloaded', timeout: 60_000 })
     await expect(page.locator('.fh-build-weekplan')).toBeVisible({ timeout: 30_000 })
-    const slot = page.locator('[data-slot="2026-12-05T14"]')
+    // A week other than this one, so coming back to it says something.
+    await main(page).getByRole('button', { name: 'Next week', exact: true }).click()
+    await expect(page.getByText('Dec 6 to 12, 2026', { exact: true })).toBeVisible()
+    const slot = page.locator('[data-slot="2026-12-09T14"]')
     expect(await slot.evaluate((el) => getComputedStyle(el).cursor)).toBe('pointer')
     await slot.click()
-    await expect(page).toHaveURL(/\/schedule\/new\?date=2026-12-05&time=14%3A00$/)
-    await expect(page.getByLabel('Date', { exact: true })).toHaveValue('2026-12-05')
+    await expect(page).toHaveURL(/\/schedule\/new\?date=2026-12-09&time=14%3A00$/)
+    await expect(page.getByLabel('Date', { exact: true })).toHaveValue('2026-12-09')
     await expect(page.getByLabel('Time', { exact: true })).toHaveValue('14:00')
-    // Back returns to the same week.
+    // Back returns to the same week, not to this week.
     await page.getByRole('button', { name: 'Back', exact: true }).click()
     await expect(page.locator('.fh-build-weekplan')).toBeVisible()
+    await expect(page.getByText('Dec 6 to 12, 2026', { exact: true })).toBeVisible()
+    await expect(page.locator('[data-slot="2026-12-09T14"]')).toBeVisible()
   })
+
+  test('an hour clicked after an unsaved visit was left opens at that hour, and the left one waits at its own', async ({ context, page }) => {
+    await signIn(context, { tables: { fh_schedule: VISITS } })
+    await feedSchedule(context)
+    await page.clock.setFixedTime(NOW)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/schedule', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.locator('.fh-build-weekplan')).toBeVisible({ timeout: 30_000 })
+    const title = page.getByLabel('Title', { exact: true })
+    const date = page.getByLabel('Date', { exact: true })
+    const time = page.getByLabel('Time', { exact: true })
+    const back = page.getByRole('button', { name: 'Back', exact: true })
+
+    // Friday at 10, a title and a later time typed, then left unsaved.
+    await page.locator('[data-slot="2026-12-04T10"]').click()
+    await expect(time).toHaveValue('10:00')
+    await title.fill('Pour pad')
+    await time.fill('11:00')
+    await back.click()
+    await expect(page.locator('.fh-build-weekplan')).toBeVisible()
+
+    // Saturday at 2: the form is at the hour clicked, and empty.
+    await page.locator('[data-slot="2026-12-05T14"]').click()
+    await expect(page).toHaveURL(/\/schedule\/new\?date=2026-12-05&time=14%3A00$/)
+    await expect(date).toHaveValue('2026-12-05')
+    await expect(time).toHaveValue('14:00')
+    await expect(title).toHaveValue('')
+    await back.click()
+    await expect(page.locator('.fh-build-weekplan')).toBeVisible()
+
+    // Friday at 10 again: what was typed there is still there.
+    await page.locator('[data-slot="2026-12-04T10"]').click()
+    await expect(title).toHaveValue('Pour pad')
+    await expect(date).toHaveValue('2026-12-04')
+    await expect(time).toHaveValue('11:00')
+  })
+
 
   test.describe('on an iPad in landscape', () => {
     test.use({ hasTouch: true })
