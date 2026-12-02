@@ -632,9 +632,10 @@ test('an expense delete that removes nothing says it failed', async ({ page, con
   await expect(page.getByText('Expense removed')).toHaveCount(0)
 })
 
-// M-12: a paid draw keeps its amount and status. The Draws tab still lets
-// its title, dates and words change, but the amount is read only, Draft is
-// not offered, and the save sends neither, nor a new owner.
+// M-12: a paid draw keeps its amount and status. Edit on a job's invoice
+// opens the invoice's own edit screen (flows-ops-9), which edits no paid
+// invoice, so a paid row offers no Edit, as the invoice's own screen does,
+// and the edit screen itself saves nothing for one.
 test('a paid draw cannot be edited to a new amount or set back to draft', async ({ page, context }) => {
   const draw = { ...shedDeposit('paid'), org_id: 'org-1', amount: 5000 }
   const payment = { id: 'pay-1', user_id: 'qa-user-1', contact_id: 'c-job1', invoice_id: 'inv-1', amount: 5000, method: 'check', kind: 'deposit', paid_on: '2026-10-12', created_at: '2026-10-12T15:00:00.000Z' }
@@ -642,25 +643,20 @@ test('a paid draw cannot be edited to a new amount or set back to draft', async 
   const patches: any[] = []
   page.on('request', (r) => { if (r.method() === 'PATCH' && r.url().includes('/fh_invoices')) patches.push(r.postDataJSON()) })
   await page.goto('/jobs/c-job1?tab=draws', { waitUntil: 'domcontentloaded', timeout: 20_000 })
-  const edit = page.locator('.fh-draws-row').getByRole('button', { name: /^Edit / }).first()
-  await expect(edit).toBeVisible({ timeout: 30_000 })
-  await edit.click()
-  const editor = page.locator('.fh-draws-editor')
-  const amount = editor.getByLabel('Amount')
-  await expect(amount).toHaveAttribute('readonly', '')
-  await amount.focus()
-  await page.keyboard.press('End')
-  await page.keyboard.type('8')
-  await expect(amount).toHaveValue('5000')
-  await expect(editor.getByRole('button', { name: 'Draft', exact: true })).toHaveCount(0)
-  await expect(editor.getByRole('button', { name: 'Sent', exact: true })).toHaveCount(0)
-  await editor.getByLabel('Title').fill('Deposit paid')
-  await editor.getByRole('button', { name: 'Save changes' }).click()
-  await expect.poll(() => patches.length).toBe(1)
-  expect(patches[0].title).toBe('Deposit paid')
-  expect(patches[0]).not.toHaveProperty('amount')
-  expect(patches[0]).not.toHaveProperty('status')
-  expect(patches[0]).not.toHaveProperty('user_id')
+  const row = page.locator('.fh-draws-row').first()
+  await expect(row.getByRole('link', { name: /open invoice/i })).toBeVisible({ timeout: 30_000 })
+  await expect(row.getByRole('link', { name: /^Edit / })).toHaveCount(0)
+  await expect(row.getByRole('button', { name: /^Edit / })).toHaveCount(0)
+  await expect(page.locator('.fh-draws input, .fh-draws textarea')).toHaveCount(0)
+
+  await page.goto('/invoices/inv-1/edit', { waitUntil: 'domcontentloaded' })
+  const amount = page.getByLabel('Amount')
+  await expect(amount).toHaveValue('5000', { timeout: 30_000 })
+  await amount.fill('8000')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText('Paid and void invoices cannot be edited.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Draft', exact: true })).toHaveCount(0)
+  expect(patches).toHaveLength(0)
 })
 
 // M-20: the Expenses list keeps cents on each row and the total.
@@ -721,13 +717,16 @@ test.describe('money editors keep two decimals', () => {
     await expect(amount).toHaveValue('1.00')
   })
 
+  // Edit on a job's invoice opens the invoice's own edit screen (flows-ops-9).
   test('draw editor', async ({ page, context }) => {
     await installShedInvoice(context)
     await page.goto('/jobs/c-job1?tab=draws', { waitUntil: 'domcontentloaded' })
-    const edit = page.locator('.fh-draws-row').getByRole('button', { name: /^Edit / }).first()
+    const edit = page.locator('.fh-draws-row').getByRole('link', { name: /^Edit / }).first()
     await expect(edit).toBeVisible({ timeout: 30_000 })
     await edit.click()
-    const amount = page.locator('.fh-draws-editor').getByLabel('Amount')
+    await expect(page).toHaveURL(/\/invoices\/inv-1\/edit$/)
+    const amount = page.getByLabel('Amount')
+    await expect(amount).toHaveValue('3000', { timeout: 30_000 })
     await amount.fill('')
     await amount.pressSequentially('1.005')
     await expect(amount).toHaveValue('1.00')
@@ -869,7 +868,7 @@ for (const width of [320, 390, 412]) {
     const title = row.getByText('Deposit', { exact: true })
     const titleBox = (await title.boundingBox())!
     for (const name of [/^Email /, /^PDF /, /^Edit /]) {
-      const b = (await row.getByRole('button', { name }).boundingBox())!
+      const b = (await row.getByRole('button', { name }).or(row.getByRole('link', { name })).boundingBox())!
       const overlaps = b.x < titleBox.x + titleBox.width && b.x + b.width > titleBox.x && b.y < titleBox.y + titleBox.height && b.y + b.height > titleBox.y
       expect(overlaps, `${name} covers the title`).toBe(false)
     }

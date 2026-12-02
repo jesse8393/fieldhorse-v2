@@ -6,8 +6,12 @@ import { createUuid } from '../../../lib/uuid.ts'
 // paid, or void each one. A new invoice is made on the New invoice screen
 // (/invoices/new?job=), the one Invoice this opens, so a job has one way
 // to make an invoice with one set of words, fields and defaults
-// (flows-ops-9). The record is called an invoice here, as on every other
-// screen; "draw" lives on in the code's names and in titles people type.
+// (flows-ops-9). Edit opens the invoice's own edit screen
+// (/invoices/:id/edit) for the same reason: the form that used to open
+// inside this tab had other fields, and status chips that could mark an
+// invoice sent without sending it. The record is called an invoice here,
+// as on every other screen; "draw" lives on in the code's names and in
+// titles people type.
 //
 // Schema: fh_invoices (migration 021). Each row shows:
 //   number · title · amount · status · issued/due dates
@@ -29,7 +33,7 @@ import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, FileText } from 'lucide-react'
 import { supabase, authHeaders } from '../../../lib/supabase.ts'
-import { parseDateOnly, toYmd } from '../../../lib/dates.ts'
+import { parseDateOnly } from '../../../lib/dates.ts'
 import { useDocumentProfile } from '../../../lib/companyBranding.ts'
 import { endSendIntent, sendIntent, sendKey, startInvoiceSend, useInvoicesSending } from '../../../lib/invoiceSends.ts'
 import { useAuth } from '../../../contexts/AuthContext.tsx'
@@ -44,18 +48,15 @@ import { useArmedId } from '../../../lib/secondTap.ts'
 import { invoiceReference } from '../../../lib/invoiceReference.ts'
 import { Eyebrow } from '../../../components/v3'
 import { countNoun } from '../../../lib/format.ts'
-import { fetchInvoiceReviewContext } from '../../../lib/invoiceReviewContext.ts'
 import { reviewInvoice } from '../../../lib/invoiceReview.js'
 import { billTo, invoiceAmountDue, invoiceDescription, jobInvoicesKey, readJobInvoices, retryOnce } from '../../../lib/invoices.ts'
 import { invoicesPaidInFull } from '../../../lib/invoiceSettlement.ts'
 import { drawsFromTerms } from '../../../lib/paymentSchedule.ts'
 import { asIfSentNow } from '../../../lib/invoiceTerms.ts'
 import { quoteMoney } from '../../../lib/quoteMoney.ts'
-import { toCents } from '../../../lib/cents.ts'
 import { useMembership } from '../../../contexts/MembershipContext.tsx'
 import { canEditJobMoney } from '../lib/jobAccess.ts'
 import { useMediaQuery } from '../../../lib/useMediaQuery.ts'
-import { moneyInput } from '../../new/CreateShell.tsx'
 import { plainError } from '../../../lib/serviceErrors.ts'
 
 
@@ -65,24 +66,6 @@ function shortDate(iso: any) {
   const d = parseDateOnly(iso)
   if (!d) return ''
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-}
-
-// Store the due date at LOCAL end-of-day so an invoice only reads
-// "past due" AFTER the due date has fully passed, not for the entire
-// due day (which a midnight timestamp compared with `< now` would do).
-function isoFromDateInput(s: any) {
-  if (!s) return null
-  const parts = String(s).split('-').map(Number)
-  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return null
-  const [y, m, d] = parts
-  return new Date(y, m - 1, d, 23, 59, 59, 999).toISOString()
-}
-
-// Read the stored timestamp back as a LOCAL calendar date for the
-// <input type="date">, using UTC (toISOString) shifts the day in
-// UTC+ timezones and walks the due date back on every re-edit.
-function dateInputFromIso(iso: any) {
-  return toYmd(iso)
 }
 
 export default function InvoiceDrawsSection({ contact, payments = [], changeOrders = [], insurance = null, userId }: any) {
@@ -110,7 +93,6 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
   useEffect(() => {
     if (drawsError) toastError("Couldn't load invoices", plainError(drawsError, 'Try again.'))
   }, [drawsError])
-  const [editingId, setEditingId] = useState<any>(null)
   const [busyId, setBusyId] = useState<any>(null)
   // Who an armed Email will go to: read on the first tap and shown on the
   // button, so the second tap sends to the address the person just read.
@@ -153,58 +135,6 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
   // Paid to date and the PDF's previously paid come from the job detail
   // query, so a payment recorded here refreshes it.
   const refreshJob = () => queryClient.invalidateQueries({ queryKey: ['jobDetail', contactId] })
-
-  // Saves an edit to one invoice. New invoices are made on the New invoice
-  // screen (flows-ops-9), so this only ever updates.
-  async function handleSave(payload: any) {
-    if (!contact?.id || !userId || !payload.id) return false
-    try {
-      const amount = Number(payload.amount)
-      if (!Number.isFinite(amount) || amount <= 0) {
-        toastError('Amount required', 'Enter a positive amount for this invoice.')
-        return false
-      }
-      const row = {
-        contact_id: contact.id,
-        title: payload.title?.trim() || 'Invoice',
-        amount,
-        status: payload.status || 'draft',
-        issued_at: payload.issued_at || null,
-        due_at: payload.due_at || null,
-        notes: payload.notes?.trim() || null,
-        description: payload.description?.trim() || null
-      }
-      const context = await fetchInvoiceReviewContext(contact.id, contact.client_id)
-      const review = reviewInvoice({ invoice: { ...row, id: payload.id }, ...context })
-      const prior = context.invoices.find(invoice => invoice.id === payload.id)
-      if (review.excess > 0 && (!prior || amount > Number(prior.amount))) {
-        throw new Error('This invoice exceeds approved contract value. Reduce or void unused drafts, or approve added scope first.')
-      }
-      // A paid invoice keeps its amount and status (M-12), as the invoice's
-      // own edit screen does: changing them would leave the payment that
-      // paid it describing a different bill. An update never re-owns the
-      // row either: it stays with whoever made it.
-      const stored = draws.find((d: any) => d.id === payload.id)
-      const paid = String(stored?.status || prior?.status || '').toLowerCase() === 'paid'
-      if (paid && (toCents(amount) !== toCents(stored?.amount ?? prior?.amount) || row.status !== 'paid')) {
-        throw new Error('A paid invoice keeps its amount and status. Delete or change its payment first.')
-      }
-      const { amount: _amount, status: _status, ...paidEditable } = row
-      const res = await supabase
-        .from('fh_invoices')
-        .update(paid ? paidEditable : row)
-        .eq('id', payload.id)
-        .select('*')
-        .single()
-      if (res.error) throw res.error
-      toastSuccess('Invoice updated', res.data?.sequence_number ? drawNumber(res.data) : '')
-      await fetchDraws()
-      return true
-    } catch (e: any) {
-      toastError("Couldn't save invoice", plainError(e, 'Try again.'))
-      return false
-    }
-  }
 
   // Auto-create draws from the job's payment terms (M-16), read the way
   // the customer's link reads them: a named deposit, then the balance.
@@ -655,7 +585,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
       <Header
         count={draws.length}
         newInvoiceHref={`/invoices/new?job=${contact.id}`}
-        canGenerate={!loading && !drawsQuery.isFetching && !loadFailed && liveDraws.length === 0 && contractTotal > 0 && editingId == null}
+        canGenerate={!loading && !drawsQuery.isFetching && !loadFailed && liveDraws.length === 0 && contractTotal > 0}
         onGenerate={handleGenerateFromTerms}
         generating={busyId === '__generate__'}
       />
@@ -673,12 +603,8 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
         <List
           draws={draws}
           drawNumber={drawNumber}
-          editingId={editingId}
           busyId={busyId}
           sendingIds={sendingIds}
-          onEdit={(id: any) => setEditingId(id)}
-          onCancelEdit={() => setEditingId(null)}
-          onSave={async (payload: any) => { const ok = await handleSave(payload); if (ok) setEditingId(null) }}
           onMarkPaid={handleMarkPaid}
           onVoid={handleVoid}
           onDelete={handleDelete}
@@ -809,7 +735,7 @@ function Summary({ contractTotal, drawsIssued, previouslyPaid, unbilled }: any) 
   )
 }
 
-function List({ draws, drawNumber, editingId, busyId, sendingIds, readOnly, armedKey, sendTo, onEdit, onCancelEdit, onSave, onMarkPaid, onVoid, onDelete, onDownload, onSend }: any) {
+function List({ draws, drawNumber, busyId, sendingIds, readOnly, armedKey, sendTo, onMarkPaid, onVoid, onDelete, onDownload, onSend }: any) {
   if (draws.length === 0) {
     return (
       <div style={{
@@ -825,32 +751,27 @@ function List({ draws, drawNumber, editingId, busyId, sendingIds, readOnly, arme
     <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
       {draws.map((d: any, i: any) => (
         <li key={d.id} style={{ borderTop: i > 0 ? '1px solid var(--v3-border)' : 'none' }}>
-          {editingId === d.id ? (
-            <Editor initial={d} onSave={onSave} onCancel={onCancelEdit} />
-          ) : (
-            <Row
-              draw={d}
-              number={drawNumber(d)}
-              busy={busyId === d.id || !!sendingIds?.has(d.id)}
-              readOnly={readOnly}
-              onEdit={() => onEdit?.(d.id)}
-              onDownload={() => onDownload?.(d)}
-              onSend={() => onSend?.(d)}
-              onMarkPaid={() => onMarkPaid?.(d)}
-              onVoid={() => onVoid?.(d)}
-              onDelete={() => onDelete?.(d)}
-              voidArmed={armedKey === `void:${d.id}`}
-              deleteArmed={armedKey === `delete:${d.id}`}
-              sendArmedTo={armedKey === `send:${d.id}` && sendTo?.id === d.id ? sendTo.to.email : ''}
-            />
-          )}
+          <Row
+            draw={d}
+            number={drawNumber(d)}
+            busy={busyId === d.id || !!sendingIds?.has(d.id)}
+            readOnly={readOnly}
+            onDownload={() => onDownload?.(d)}
+            onSend={() => onSend?.(d)}
+            onMarkPaid={() => onMarkPaid?.(d)}
+            onVoid={() => onVoid?.(d)}
+            onDelete={() => onDelete?.(d)}
+            voidArmed={armedKey === `void:${d.id}`}
+            deleteArmed={armedKey === `delete:${d.id}`}
+            sendArmedTo={armedKey === `send:${d.id}` && sendTo?.id === d.id ? sendTo.to.email : ''}
+          />
         </li>
       ))}
     </ul>
   )
 }
 
-function Row({ draw, number, busy, readOnly, onEdit, onDownload, onSend, onMarkPaid, onVoid, onDelete, voidArmed = false, deleteArmed = false, sendArmedTo = '' }: any) {
+function Row({ draw, number, busy, readOnly, onDownload, onSend, onMarkPaid, onVoid, onDelete, voidArmed = false, deleteArmed = false, sendArmedTo = '' }: any) {
   const isPaid = draw.status === 'paid'
   const isVoid = draw.status === 'void'
   const isOverdue = draw.status === 'overdue'
@@ -881,10 +802,13 @@ function Row({ draw, number, busy, readOnly, onEdit, onDownload, onSend, onMarkP
           Mark paid
         </RowBtn>
       )}
-      {!isVoid && (
-        <RowBtn onClick={onEdit} disabled={busy} title="Edit" aria-label={`Edit ${name}`}>
+      {/* The invoice's own edit screen (flows-ops-9). A paid invoice keeps
+          its amount and status (M-12), so it offers no Edit, as on its own
+          screen. */}
+      {!isPaid && !isVoid && (
+        <RowLink to={`/invoices/${draw.id}/edit`} disabled={busy} title="Edit" aria-label={`Edit ${name}`}>
           Edit
-        </RowBtn>
+        </RowLink>
       )}
       {!isVoid && (
         <RowBtn onClick={onVoid} disabled={busy} title={voidArmed ? 'Tap again to void. It stops counting toward the unbilled total.' : 'Void'} aria-label={voidArmed ? 'Tap again to void' : `Void ${name}`}>
@@ -961,146 +885,6 @@ function Row({ draw, number, busy, readOnly, onEdit, onDownload, onSend, onMarkP
   )
 }
 
-// Edits one invoice in place. A new one is made on the New invoice screen.
-function Editor({ initial, onSave, onCancel }: any) {
-  // A paid invoice keeps its amount and status (M-12).
-  const locked = String(initial?.status || '').toLowerCase() === 'paid'
-  const [form, setForm] = useState({
-    id: initial.id || null,
-    title: initial.title || '',
-    amount: initial.amount != null ? String(initial.amount) : '',
-    status: initial.status || 'draft',
-    issued_at: initial.issued_at || null,
-    due_at: initial.due_at || null,
-    notes: initial.notes || '',
-    description: initial.description || ''
-  })
-  const [saving, setSaving] = useState(false)
-
-  function set(k: any, v: any) { setForm((prev) => ({ ...prev, [k]: v })) }
-
-  async function submit() {
-    // NaN fails BOTH `<= 0` and `> 0`, check the valid case, not the
-    // invalid one, so garbage input can't slip through as $0.
-    const amt = Number(form.amount)
-    if (!Number.isFinite(amt) || amt <= 0) {
-      toastError('Amount required', 'Enter a positive amount for this invoice.')
-      return
-    }
-    setSaving(true)
-    await onSave?.(form)
-    setSaving(false)
-  }
-
-  return (
-    <div className="fh-draws-editor" style={{ padding: 16, background: 'var(--v3-surface-2)', borderTop: '1px solid var(--v3-border)' }}>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 160px', gap: 12 }}>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span style={labelStyle}>Title</span>
-          <input
-            type="text"
-            value={form.title}
-            onChange={(e) => set('title', e.target.value)}
-            placeholder="50% deposit"
-            style={inputStyle}
-          />
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span style={labelStyle}>Amount</span>
-          <div style={{ position: 'relative' }}>
-            <span style={{ position: 'absolute', left: 10, top: 9, color: 'var(--v3-text-muted)', fontSize: 14 }}>$</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={form.amount}
-              // Strip everything but digits/decimal, same rule as
-              // the payment and invoice screens. Without it, typing
-              // "1,500" (or pasting "$1,500") passed validation as NaN
-              // and persisted a $0 draw.
-              onChange={(e) => { if (!locked) set('amount', moneyInput(e.target.value)) }}
-              readOnly={locked}
-              aria-readonly={locked || undefined}
-              placeholder="0"
-              style={{ ...inputStyle, paddingLeft: 24 }}
-            />
-          </div>
-        </label>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 10 }}>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span style={labelStyle}>Issued</span>
-          <input
-            type="date"
-            value={dateInputFromIso(form.issued_at)}
-            onChange={(e) => set('issued_at', isoFromDateInput(e.target.value))}
-            style={inputStyle}
-          />
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span style={labelStyle}>Due</span>
-          <input
-            type="date"
-            value={dateInputFromIso(form.due_at)}
-            onChange={(e) => set('due_at', isoFromDateInput(e.target.value))}
-            style={inputStyle}
-          />
-        </label>
-      </div>
-      <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 10 }}>
-        <span style={labelStyle}>Description, shows on the invoice</span>
-        <input
-          type="text"
-          value={form.description}
-          onChange={(e) => set('description', e.target.value)}
-          placeholder="Deposit for the shed slab"
-          style={inputStyle}
-        />
-      </label>
-      <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 10 }}>
-        <span style={labelStyle}>Notes (optional)</span>
-        <textarea
-          rows={2}
-          value={form.notes}
-          onChange={(e) => set('notes', e.target.value)}
-          placeholder="Remittance / ACH instructions"
-          style={{ ...inputStyle, resize: 'vertical' }}
-        />
-      </label>
-      <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-        {/* Paid is only shown for a draw that already is. A draw becomes
-            paid by recording its payment (the check button), so the
-            balance moves with the status. */}
-        {locked && (
-          <span style={{ ...labelStyle, textTransform: 'none' }}>
-            Paid. The amount and status stay as they are while its payment stands.
-          </span>
-        )}
-        {(locked ? [] : ['draft', 'sent', 'overdue']).map((s) => (
-          <button
-            key={s}
-            type="button"
-            onClick={() => set('status', s)}
-            style={{
-              ...chipStyle,
-              ...(form.status === s ? chipActiveStyle : null)
-            }}
-          >
-            {s.charAt(0).toUpperCase() + s.slice(1)}
-          </button>
-        ))}
-      </div>
-      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14 }}>
-        <button type="button" onClick={onCancel} disabled={saving} style={ghostBtnStyle}>
-          Cancel
-        </button>
-        <button type="button" onClick={submit} disabled={saving} style={primaryBtnStyle}>
-          {saving ? 'Saving…' : 'Save changes'}
-        </button>
-      </div>
-    </div>
-  )
-}
-
 function Tag({ tone, children }: any) {
   const palette = ({
     muted: { bg: 'var(--v3-glass-tint)', fg: 'var(--v3-text-muted)', br: 'var(--v3-border-mid)' },
@@ -1117,8 +901,21 @@ function Tag({ tone, children }: any) {
 
 // One action on a row: its word on a 44 px target. The words may wrap,
 // so an armed Email can carry a long address on a narrow phone.
+function rowActionStyle({ danger = false, disabled = false }: { danger?: boolean; disabled?: boolean }): import('react').CSSProperties {
+  return {
+    minWidth: 44, maxWidth: '100%', minHeight: 44, padding: '8px 12px', borderRadius: 10, boxSizing: 'border-box',
+    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+    background: 'transparent',
+    border: `1px solid ${danger ? 'rgba(192, 57, 43, 0.35)' : 'var(--v3-border-strong)'}`,
+    color: danger ? 'var(--v3-danger-text)' : 'var(--v3-text)',
+    fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, lineHeight: '16px',
+    textAlign: 'left', overflowWrap: 'anywhere', textDecoration: 'none',
+    cursor: disabled ? 'wait' : 'pointer',
+    opacity: disabled ? 0.6 : 1
+  }
+}
+
 function RowBtn({ children, onClick, disabled, tone, title, ...rest }: any) {
-  const danger = tone === 'danger'
   return (
     <button
       type="button"
@@ -1126,58 +923,25 @@ function RowBtn({ children, onClick, disabled, tone, title, ...rest }: any) {
       disabled={disabled}
       title={title}
       {...rest}
-      style={{
-        minWidth: 44, maxWidth: '100%', minHeight: 44, padding: '8px 12px', borderRadius: 10,
-        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-        background: 'transparent',
-        border: `1px solid ${danger ? 'rgba(192, 57, 43, 0.35)' : 'var(--v3-border-strong)'}`,
-        color: danger ? 'var(--v3-danger-text)' : 'var(--v3-text)',
-        fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, lineHeight: '16px',
-        textAlign: 'left', overflowWrap: 'anywhere',
-        cursor: disabled ? 'wait' : 'pointer',
-        opacity: disabled ? 0.6 : 1
-      }}
+      style={rowActionStyle({ danger: tone === 'danger', disabled })}
     >
       {children}
     </button>
   )
 }
 
-const labelStyle = {
-  fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 700,
-  letterSpacing: 0, color: 'var(--v3-text-muted)'
-}
-const inputStyle: import('react').CSSProperties = {
-  width: '100%', boxSizing: 'border-box',
-  padding: '8px 12px', borderRadius: 10,
-  background: 'var(--v3-surface)', border: '1px solid var(--v3-border-strong)',
-  color: 'var(--v3-text)', fontFamily: 'var(--font-body)', fontSize: 14, outline: 'none'
-}
-const chipStyle = {
-  padding: '8px 12px', borderRadius: 10,
-  background: 'transparent', border: '1px solid var(--v3-border-strong)',
-  color: 'var(--v3-text-muted)', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600,
-  cursor: 'pointer'
-}
-const chipActiveStyle = {
-  background: 'rgba(201, 150, 58, 0.15)',
-  borderColor: 'var(--v3-primary)',
-  color: 'var(--v3-primary-text)'
-}
-const primaryBtnStyle = {
-  display: 'inline-flex', alignItems: 'center', gap: 8,
-  padding: '8px 12px', borderRadius: 10,
-  border: '1px solid color-mix(in srgb, var(--v3-primary) 55%, transparent)',
-  background: 'var(--v3-primary)',
-    minHeight: 44,
-  color: 'var(--v3-on-primary)',
-  fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 700,
-  letterSpacing: 0, cursor: 'pointer'
-}
-const ghostBtnStyle = {
-  display: 'inline-flex', alignItems: 'center', gap: 8,
-  padding: '8px 12px', borderRadius: 10,
-  background: 'transparent', border: '1px solid var(--v3-border-strong)',
-  color: 'var(--v3-text)',
-  fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, cursor: 'pointer'
+// An action that opens a screen of its own, in the same look.
+function RowLink({ children, to, disabled, title, ...rest }: any) {
+  return (
+    <Link
+      to={to}
+      title={title}
+      aria-disabled={disabled || undefined}
+      onClick={(e) => { if (disabled) e.preventDefault() }}
+      {...rest}
+      style={rowActionStyle({ disabled })}
+    >
+      {children}
+    </Link>
+  )
 }

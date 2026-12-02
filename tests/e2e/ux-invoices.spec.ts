@@ -502,6 +502,40 @@ test.describe('flows-ops-9: a job has one way to make an invoice', () => {
     await expect(page.getByRole('group', { name: 'Due' }).locator('button[aria-pressed="true"]')).toHaveCount(1)
   })
 
+  // After review: only the create half was one screen. Edit on a row still
+  // opened a second form inside the tab, with 42 px inputs, a Due field cut
+  // off at the card's edge on a phone, and Draft, Sent and Overdue chips
+  // that marked an invoice sent without sending it. Edit now opens the
+  // invoice's own edit screen, and a paid invoice offers no Edit, as on its
+  // own screen.
+  test('Edit on a row opens the invoice edit screen, and the tab never holds a form', async ({ context, page }, testInfo) => {
+    await signIn(context, { tables: tables() })
+    if (onPhone(testInfo.project.name)) await phone(page)
+    else await page.clock.setFixedTime(NOW)
+    await page.goto('/jobs/c-tuttle?tab=draws', { waitUntil: 'domcontentloaded' })
+    const tab = page.locator('.fh-draws')
+    await expect(tab.locator('.fh-draws-row')).toHaveCount(2, { timeout: 30_000 })
+    // The paid deposit keeps its amount and status: nothing to edit here.
+    const paid = tab.locator('.fh-draws-row').filter({ hasText: 'Deposit' })
+    await expect(paid.getByRole('link', { name: /^Edit/ })).toHaveCount(0)
+    await expect(paid.getByRole('button', { name: /^Edit/ })).toHaveCount(0)
+
+    const edit = tab.locator('.fh-draws-row').filter({ hasText: 'Final balance' }).getByRole('link', { name: 'Edit Final balance' })
+    await expect(edit).toHaveAttribute('href', '/invoices/inv-tuttle-2/edit')
+    expect((await edit.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await edit.click()
+    await expect(page).toHaveURL(/\/invoices\/inv-tuttle-2\/edit$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Edit invoice' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByLabel('Amount')).toHaveValue('9030', { timeout: 30_000 })
+    // No status picker: an invoice becomes sent only by being sent.
+    for (const name of ['Draft', 'Sent', 'Overdue']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
+    await nothingRunsOffTheSide(page, '/invoices/inv-tuttle-2/edit')
+
+    await page.goBack()
+    await expect(tab.locator('.fh-draws-row')).toHaveCount(2, { timeout: 30_000 })
+    await expect(tab.locator('input, textarea, select')).toHaveCount(0)
+  })
+
   test('Invoice this on the job opens the very same screen', async ({ context, page }, testInfo) => {
     test.skip(!onPhone(testInfo.project.name), 'the phone job page carries Invoice this in its action bar')
     await signIn(context, { tables: tables() })
