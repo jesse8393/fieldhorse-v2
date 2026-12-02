@@ -29,7 +29,8 @@
 .fhev-quick { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
 /* The length chips, and the line that says when the visit ends. */
 .fhev-length .fhev-length__end { margin-top: 12px; }
-.fhev-length__ends { margin-top: 8px; font-variant-numeric: tabular-nums; }
+/* Scoped to the group, so the helper's own margin: 0 below never wins. */
+.fhev-length .fhev-length__ends { margin-top: 8px; font-variant-numeric: tabular-nums; }
 
 .fhev-pick {
   display: grid;

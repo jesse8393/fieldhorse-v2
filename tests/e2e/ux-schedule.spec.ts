@@ -926,6 +926,18 @@ test.describe('forms-12 and flows-ops-20: length is picked and the date has quic
     const lines = await note.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))
     expect(lines).toBe(1)
   })
+
+  test('the Ends line has room under the length chips', async ({ context, page }) => {
+    await openForm(context, page, '/schedule/new?date=2026-12-03')
+    await expect(lengthGroup(page).getByText(/^Ends \S/)).toHaveText('Ends 9:00 am')
+    // "Ends 9:00 am" sits 8 px under the chips, not against them.
+    const gap = await lengthGroup(page).evaluate((group) => {
+      const row = group.querySelector('.fhnew-choices__row')!.getBoundingClientRect()
+      const ends = Array.from(group.querySelectorAll('p')).find((p) => /^Ends \S/.test(p.textContent || ''))!.getBoundingClientRect()
+      return Math.round(ends.top - row.bottom)
+    })
+    expect(gap).toBeGreaterThanOrEqual(8)
+  })
 })
 
 test.describe('flows-sales-11: Schedule estimate is short', () => {
