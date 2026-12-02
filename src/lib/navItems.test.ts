@@ -27,7 +27,7 @@ describe('the Team menu', () => {
 })
 
 describe('Waits for you in the workspace menu', () => {
-  it('leads the Work group once the messaging engine is on, and only then', () => {
+  it('leads the Work group for a company with agents on, and only then', () => {
     expect(menuGroups(true)[0].items[0]).toBe(WAITING)
     expect(menuGroups(false)).toBe(MENU_GROUPS)
     expect(menuGroups(undefined)).toBe(MENU_GROUPS)

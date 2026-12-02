@@ -101,12 +101,12 @@ export const MENU_GROUPS: NavGroup[] = [
 ]
 
 /**
- * The workspace menu's groups. Once the messaging engine is on (the agents
- * can run), Waits for you leads the Work group, as the Inbox joins the dock
- * (decision D9). Each item still follows its own role rule.
+ * The workspace menu's groups. For a company with agents on (waiting.ts,
+ * agentsOn: the engine on and an owner alert phone set), Waits for you
+ * leads the Work group. Each item still follows its own role rule.
  */
-export function menuGroups(engineEnabled: boolean | undefined): NavGroup[] {
-  if (engineEnabled !== true) return MENU_GROUPS
+export function menuGroups(agentsOn: boolean | undefined): NavGroup[] {
+  if (agentsOn !== true) return MENU_GROUPS
   return MENU_GROUPS.map((g, i) => (i === 0 ? { ...g, items: [WAITING, ...g.items] } : g))
 }
 

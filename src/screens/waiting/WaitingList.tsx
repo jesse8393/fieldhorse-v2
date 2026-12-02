@@ -3,25 +3,32 @@
 // escalation that waits on the owner, newest first, one card each.
 //
 // A card is who (name, town, which agent), why it waits in one plain line,
-// and its one focus: the draft text, editable before it goes, or what the
-// agent needs from the owner. A booking the agent tried and the worker
-// refused shows the type, the Central time and why, so the owner never
-// sends a text that promises a time nobody booked; a booking Send will make
-// shows too. Every card can be skipped.
+// what the agent needs from the owner when it said, and its one focus: the
+// draft text, editable before it goes. A booking the agent tried and the
+// worker refused shows the type, the Central time and why, so the owner
+// never sends a text that promises a time nobody booked; a booking Send
+// will make shows too. Every card can be skipped.
 //
 // Trust rules, as in the Inbox thread:
 //   * Nothing goes without a tap. Send approves the run with the text as it
 //     stands (fh_agent_run_approve, p_body), Skip turns it down, Take over
 //     stops the agents on that client for good and asks for a second tap.
+//   * Send stays off while the text names the owner, carries a dollar
+//     amount, or still promises a time the worker said nobody booked.
+//   * When the time a draft would book is gone (passed, or taken since),
+//     Send becomes "Send text only": the words go as the owner's own text
+//     once the time in them is changed, and nothing is booked. A booking
+//     with no words can only be skipped then.
 //   * Send and Take over show only for owners, admins and managers (the
 //     functions refuse everyone else with 42501, which reads as a plain line).
 //   * With no signal nothing is sent and nothing waits to go out later.
 //   * A text link opens /waiting/:runId: that card comes first and is
 //     marked; one already handled says so, and the note can be closed.
+//   * When a card leaves, focus moves to the next card, or the title.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   CalendarCheck,
   CalendarX,
@@ -30,6 +37,7 @@ import {
   Hand,
   MessageSquare,
   ShieldAlert,
+  UserCheck,
   X
 } from 'lucide-react'
 import { Button, EmptyState, Icon, IconButton, Skeleton } from '../../components/fh'
@@ -37,14 +45,22 @@ import { initialsFor } from '../../components/fh/Monogram.tsx'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import DraftRestored from '../../components/DraftRestored.tsx'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
+import { useProfile } from '../../contexts/ProfileContext.tsx'
 import { canSeeFinancials } from '../../lib/permissions.ts'
 import { draftChannel, draftSendsLine, inboxKeys, listTimeLabel } from '../../lib/inbox.ts'
+import { companyBrandingKey, fetchCompanyBranding } from '../../lib/companyBranding.ts'
 import {
+  bookingPassed,
   bookingView,
+  callName,
   failureLine,
   holdReasonLine,
+  ownerNameWords,
   refusedBookingView,
   send,
+  sendBlock,
+  sendBlockLine,
+  sendTextOnly,
   skip,
   takeOver,
   useWaiting,
@@ -54,6 +70,7 @@ import {
 } from '../../lib/waiting.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
 import { useSecondTap } from '../../lib/secondTap.ts'
+import { useNow } from '../../lib/useNow.ts'
 import { hapticSuccess, hapticTap } from '../../lib/haptics.ts'
 import { toastError, toastInfo, toastSuccess } from '../../lib/toast.ts'
 import './waiting.css'
@@ -61,14 +78,14 @@ import './waiting.css'
 /** How long a handled card takes to leave (waiting.css, .fhw-card.is-leaving). */
 const LEAVE_MS = 220
 
+/** The hold reasons another part of the card already says. */
+const SAID_BY_SUMMARY = 'agent requested owner review'
+const SAID_BY_REFUSED = 'time not offered'
+
 /** "a phone call", "an estimate visit" */
 function aBooking(what: string): string {
   const lower = what.toLowerCase()
   return `${/^[aeiou]/.test(lower) ? 'an' : 'a'} ${lower}`
-}
-
-function firstName(name: string): string {
-  return name.trim().split(/\s+/)[0] || name
 }
 
 function threadLink(item: WaitingItem): string {
@@ -99,13 +116,35 @@ function useAutosize(ref: RefObject<HTMLTextAreaElement | null>, value: string, 
   }, [ref, value, maxRows])
 }
 
+/**
+ * The owner's names, which Send never lets through: from the company's
+ * branding (its earliest owner's profile), and from the person's own profile
+ * when they are the owner.
+ */
+function useOwnerNames(orgId: string | null | undefined): string[] {
+  const { role, orgName } = useMembership()
+  const { profile } = useProfile()
+  const branding = useQuery({
+    queryKey: companyBrandingKey(orgId),
+    queryFn: () => fetchCompanyBranding(orgId as string),
+    enabled: !!orgId
+  })
+  return useMemo(() => {
+    const names = new Set(ownerNameWords(branding.data?.full_name, branding.data?.company_name ?? orgName))
+    if (role === 'owner') ownerNameWords(profile?.full_name, profile?.company_name ?? orgName).forEach((n) => names.add(n))
+    return [...names]
+  }, [branding.data, role, orgName, profile?.full_name, profile?.company_name])
+}
+
 // ---------------------------------------------------------------------------
 // Pieces
 // ---------------------------------------------------------------------------
 
 function WhyLine({ item }: { item: WaitingItem }) {
-  // An escalation the agent explained says why in its own block.
-  if (item.kind === 'escalation' && item.summary && !item.holdReason) return null
+  const reason = item.holdReason?.trim().toLowerCase() ?? ''
+  // Said already: by the agent's own note, or by the refused booking.
+  if (item.summary && (!reason || reason === SAID_BY_SUMMARY)) return null
+  if (item.refusedBooking && reason === SAID_BY_REFUSED) return null
   return (
     <p className="fhw-why">
       <Icon icon={ShieldAlert} size={18} className="fhw-why__icon" />
@@ -114,7 +153,21 @@ function WhyLine({ item }: { item: WaitingItem }) {
   )
 }
 
-/** The booking the agent tried and the worker refused: right under why, since it is why. */
+/** What the agent needs from the owner, in its own words: on drafts and escalations alike. */
+function AskBlock({ item }: { item: WaitingItem }) {
+  if (!item.summary) return null
+  return (
+    <div className="fhw-ask">
+      <p className="fhw-ask__label">
+        <Icon icon={Hand} size={18} />
+        <span>Needs you</span>
+      </p>
+      <p className="fhw-ask__text">{item.summary}</p>
+    </div>
+  )
+}
+
+/** The booking the agent tried and the worker refused: the type, the time, and why, once each. */
 function RefusedFact({ item }: { item: WaitingItem }) {
   if (!item.refusedBooking) return null
   const r = refusedBookingView(item.refusedBooking)
@@ -130,10 +183,22 @@ function RefusedFact({ item }: { item: WaitingItem }) {
   )
 }
 
-/** What Send books: right above Send, so the tap is never a surprise. */
-function BookingFact({ item }: { item: WaitingItem }) {
+/** What Send books, right above Send so the tap is never a surprise; or that its time is gone. */
+function BookingFact({ item, gone, passed }: { item: WaitingItem; gone: boolean; passed: boolean }) {
   if (!item.booking) return null
   const b = bookingView(item.booking)
+  if (gone) {
+    return (
+      <div className="fhw-fact is-refused">
+        <span className="fhw-fact__icon" aria-hidden="true"><Icon icon={CalendarX} size={18} /></span>
+        <span className="fhw-fact__text">
+          <span className="fhw-fact__title">{passed ? `The ${b.what.toLowerCase()} time has passed` : 'That time is no longer open'}</span>
+          <span className="fhw-fact__sub">{b.when}</span>
+          <span className="fhw-fact__note">{item.body ? 'Nothing will be booked. Send the text alone, or skip it.' : 'Nothing can be booked now. Skip it.'}</span>
+        </span>
+      </div>
+    )
+  }
   return (
     <div className="fhw-fact">
       <span className="fhw-fact__icon" aria-hidden="true"><Icon icon={CalendarCheck} size={18} /></span>
@@ -145,29 +210,47 @@ function BookingFact({ item }: { item: WaitingItem }) {
   )
 }
 
+type How = 'sent' | 'skipped' | 'took' | 'gone'
+
 type CardProps = {
   item: WaitingItem
   index: number
   orgId: string
   canAct: boolean
+  viewerIsOwner: boolean
+  ownerNames: string[]
+  now: number
+  /** Another escalation for this client still waits: Skip leaves the agents paused. */
+  moreAsksForClient: boolean
   target: boolean
   leaving: boolean
-  onHandled: (item: WaitingItem, how: 'sent' | 'skipped' | 'took' | 'gone') => void
+  onHandled: (item: WaitingItem, how: How) => void
 }
 
-function WaitingCard({ item, index, orgId, canAct, target, leaving, onHandled }: CardProps) {
+function WaitingCard({ item, index, orgId, canAct, viewerIsOwner, ownerNames, now, moreAsksForClient, target, leaving, onHandled }: CardProps) {
   const draft = useEditDraft(item.body !== null ? `waiting-draft:${item.runId}` : null, { text: item.body ?? '' }, { from: item.body ?? '' })
   const text = draft.form.text
   const areaRef = useRef<HTMLTextAreaElement>(null)
   useAutosize(areaRef, text)
   const [busy, setBusy] = useState<null | 'send' | 'skip' | 'take'>(null)
+  const [slotGone, setSlotGone] = useState(false)
   const take = useSecondTap()
 
   const hasText = item.body !== null
-  const empty = hasText && text.trim() === ''
-  const sendLabel = hasText ? (item.booking ? 'Send and book' : 'Send') : 'Book it'
-  const sendsLine = draftSendsLine({ channel: draftChannel(item.channel) ?? 'sms', subject: item.subject, name: item.clientName })
-  const who = firstName(item.clientName)
+  const passed = !!item.booking && bookingPassed(item.booking, now)
+  const bookingGone = !!item.booking && (passed || slotGone)
+  const textOnly = hasText && bookingGone
+  const block = hasText
+    ? sendBlock({ text, original: item.body, holdReason: item.holdReason, ownerNames, needsTimeEdit: textOnly })
+    : null
+  const sendOff = block !== null || (!hasText && bookingGone)
+  const sendLabel = !hasText ? 'Book it' : textOnly ? 'Send text only' : item.booking ? 'Send and book' : 'Send'
+  const via = block
+    ? sendBlockLine(block, { viewerIsOwner })
+    : textOnly
+      ? 'Sends as your own text, without the booking.'
+      : draftSendsLine({ channel: draftChannel(item.channel) ?? 'sms', subject: item.subject, name: item.clientName })
+  const who = callName(item.clientName)
 
   async function run(kind: 'send' | 'skip' | 'take', action: () => Promise<unknown>, how: 'sent' | 'skipped' | 'took') {
     if (busy) return
@@ -181,6 +264,7 @@ function WaitingCard({ item, index, orgId, canAct, target, leaving, onHandled }:
         draft.discard()
         onHandled(item, 'gone')
       } else {
+        if (e instanceof WaitingError && e.slotGone) setSlotGone(true)
         toastError(failureLine(e, 'Something went wrong. Try again.'))
       }
     } finally {
@@ -189,13 +273,15 @@ function WaitingCard({ item, index, orgId, canAct, target, leaving, onHandled }:
   }
 
   const onSend = () => {
-    if (empty) return
+    if (sendOff) return
     hapticTap()
-    void run('send', () => send(item.runId, hasText ? text : null), 'sent')
+    if (textOnly) void run('send', () => sendTextOnly(item, text), 'sent')
+    else void run('send', () => send(item.runId, hasText ? text : null), 'sent')
   }
   const onSkip = () => {
     hapticTap()
-    void run('skip', () => skip(item.runId), 'skipped')
+    const resume = item.kind === 'escalation' && !moreAsksForClient ? { orgId, clientId: item.clientId } : undefined
+    void run('skip', () => skip(item.runId, { resume }), 'skipped')
   }
   const onTake = () => {
     hapticTap()
@@ -211,7 +297,7 @@ function WaitingCard({ item, index, orgId, canAct, target, leaving, onHandled }:
       <header className="fhw-card__head">
         <span className="fhw-initials" aria-hidden="true">{initialsFor(item.clientName)}</span>
         <div className="fhw-card__who">
-          <h2 className="fhw-card__name" id={`fhw-name-${item.runId}`}>{item.clientName}</h2>
+          <h2 className="fhw-card__name" id={`fhw-name-${item.runId}`} tabIndex={-1}>{item.clientName}</h2>
           <p className="fhw-card__meta">
             {[item.town, item.agentName].filter(Boolean).join(' · ')}
           </p>
@@ -221,14 +307,15 @@ function WaitingCard({ item, index, orgId, canAct, target, leaving, onHandled }:
 
       <WhyLine item={item} />
       <RefusedFact item={item} />
+      <AskBlock item={item} />
 
       {item.kind === 'draft' && hasText && (
         <div className="fhw-draft">
           {draft.restored && <DraftRestored onDiscard={draft.discard} discardLabel="Discard changes" />}
-          <label className="fhw-draft__label" htmlFor={`fhw-text-${item.runId}`}>
-            {item.agentName}&rsquo;s draft
-            <span className="fhw-draft__hint">Tap to edit</span>
-          </label>
+          <div className="fhw-draft__label-row">
+            <label className="fhw-draft__label" htmlFor={`fhw-text-${item.runId}`}>{item.agentName}&rsquo;s draft</label>
+            <span className="fhw-draft__hint" aria-hidden="true">Tap to edit</span>
+          </div>
           <textarea
             ref={areaRef}
             id={`fhw-text-${item.runId}`}
@@ -236,23 +323,14 @@ function WaitingCard({ item, index, orgId, canAct, target, leaving, onHandled }:
             rows={2}
             value={text}
             readOnly={!canAct || busy !== null}
+            aria-describedby={`fhw-via-${item.runId}`}
             onChange={(e) => draft.set('text', e.target.value)}
           />
-          <p className="fhw-draft__via">{empty ? 'Write the text before sending.' : sendsLine}</p>
+          <p className={`fhw-draft__via${block ? ' is-blocked' : ''}`} id={`fhw-via-${item.runId}`}>{via}</p>
         </div>
       )}
 
-      {item.kind === 'escalation' && item.summary && (
-        <div className="fhw-ask">
-          <p className="fhw-ask__label">
-            <Icon icon={Hand} size={18} />
-            <span>Needs you</span>
-          </p>
-          <p className="fhw-ask__text">{item.summary}</p>
-        </div>
-      )}
-
-      <BookingFact item={item} />
+      <BookingFact item={item} gone={bookingGone} passed={passed} />
 
       <div className="fhw-bar">
         <div className="fhw-actions">
@@ -262,7 +340,7 @@ function WaitingCard({ item, index, orgId, canAct, target, leaving, onHandled }:
               size="md"
               className="fhw-actions__main"
               loading={busy === 'send'}
-              disabled={empty || (busy !== null && busy !== 'send')}
+              disabled={sendOff || (busy !== null && busy !== 'send')}
               onClick={onSend}
             >
               {sendLabel}
@@ -287,7 +365,7 @@ function WaitingCard({ item, index, orgId, canAct, target, leaving, onHandled }:
               aria-live="polite"
               onClick={onTake}
             >
-              <Icon icon={Hand} size={18} />
+              <Icon icon={UserCheck} size={18} />
               <span>{busy === 'take' ? 'Taking over' : take.armed ? `Tap again: agents stop texting ${who}` : 'Take over'}</span>
             </button>
           )}
@@ -335,6 +413,8 @@ export default function WaitingList() {
   const canAct = canSeeFinancials(role)
   const waiting = useWaiting()
   const orgId = waiting.orgId
+  const ownerNames = useOwnerNames(orgId)
+  const now = useNow().getTime()
   const [leaving, setLeaving] = useState<Set<string>>(() => new Set())
   const titleRef = useRef<HTMLHeadingElement>(null)
 
@@ -353,21 +433,30 @@ export default function WaitingList() {
     navigate('/waiting', { replace: true })
   }
 
-  function onHandled(item: WaitingItem, how: 'sent' | 'skipped' | 'took' | 'gone') {
-    if (how === 'sent') { hapticSuccess(); toastSuccess(item.body ? `Sent to ${firstName(item.clientName)}` : 'Booked') }
-    else if (how === 'skipped') toastInfo('Skipped. Nothing was sent.')
-    else if (how === 'took') { hapticSuccess(); toastSuccess(`${firstName(item.clientName)} is yours`, 'Agents stopped texting them for good.') }
+  function onHandled(item: WaitingItem, how: How) {
+    const who = callName(item.clientName)
+    if (how === 'sent') { hapticSuccess(); toastSuccess(item.body ? `Sent to ${who}` : 'Booked') }
+    else if (how === 'skipped') toastInfo('Skipped.')
+    else if (how === 'took') { hapticSuccess(); toastSuccess(`${who} is yours`, 'Agents stopped texting them for good.') }
     else toastInfo('This one was already handled.')
     // A take over turns down every waiting run for that client.
     const gone = (i: WaitingItem) => (how === 'took' ? i.clientId === item.clientId : i.runId === item.runId)
-    const ids = (waiting.data ?? []).filter(gone).map((i) => i.runId)
+    const ids = items.filter(gone).map((i) => i.runId)
+    // Focus goes to the card that takes this one's place, or the title.
+    const at = items.findIndex((i) => i.runId === item.runId)
+    const rest = items.filter((i) => !gone(i))
+    const next = rest.find((i) => items.indexOf(i) > at) ?? rest[rest.length - 1] ?? null
     setLeaving((s) => new Set([...s, ...ids]))
     window.setTimeout(() => {
       queryClient.setQueryData<WaitingItem[]>(waitingKeys.list(orgId), (old) => old?.filter((i) => !gone(i)))
-      setLeaving((s) => { const next = new Set(s); ids.forEach((id) => next.delete(id)); return next })
+      setLeaving((s) => { const nextSet = new Set(s); ids.forEach((id) => nextSet.delete(id)); return nextSet })
       void queryClient.invalidateQueries({ queryKey: waitingKeys.all })
       void queryClient.invalidateQueries({ queryKey: inboxKeys.all })
       if (runId && ids.includes(runId)) navigate('/waiting', { replace: true })
+      window.requestAnimationFrame(() => {
+        const heading = next ? document.getElementById(`fhw-name-${next.runId}`) : null
+        ;(heading ?? titleRef.current)?.focus({ preventScroll: true })
+      })
     }, LEAVE_MS)
   }
 
@@ -408,6 +497,10 @@ export default function WaitingList() {
             index={index}
             orgId={orgId as string}
             canAct={canAct}
+            viewerIsOwner={role === 'owner'}
+            ownerNames={ownerNames}
+            now={now}
+            moreAsksForClient={items.some((i) => i !== item && i.kind === 'escalation' && i.clientId === item.clientId)}
             target={item.runId === runId}
             leaving={leaving.has(item.runId)}
             onHandled={onHandled}

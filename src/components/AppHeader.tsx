@@ -10,7 +10,7 @@ import NotificationsBell from './NotificationsBell.tsx'
 import { TODAY, SCHEDULE, JOBS, MONEY, INBOX, WAITING, isActive } from '../lib/navItems.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
 import { useEngineEnabled } from '../lib/inbox.ts'
-import { useWaiting } from '../lib/waiting.ts'
+import { useAgentsOn, useWaiting } from '../lib/waiting.ts'
 import { prefetchRoute } from '../lib/routePrefetch.ts'
 import { openCapture } from '../lib/captureAttach.ts'
 import { browserEnv, desktopShortcut } from '../lib/shortcutKeys.ts'
@@ -37,10 +37,12 @@ export default function AppHeader() {
   const env = useMemo(() => browserEnv(), [])
   const captureKeys = desktopShortcut('J', env)
   const searchKeys = desktopShortcut('K', env)
-  // Waits for you shows once the agents can run (the engine is on), for the
-  // roles that can approve (Parker leads phase 1, Task 9). The count is the
-  // list the screen reads, so the badge and the screen agree.
-  const canWaiting = engineEnabled === true && canSee(WAITING.to)
+  // Waits for you shows only for a company with agents on (the engine on and
+  // an owner alert phone set, Parker leads phase 1, Tasks 9 and 10), for the
+  // roles that can approve. The count is the list the screen reads, so the
+  // badge and the screen agree. Every other company keeps its nav as it was.
+  const agentsOn = useAgentsOn()
+  const canWaiting = agentsOn === true && canSee(WAITING.to)
   const waiting = useWaiting({ enabled: canWaiting })
   const waitingCount = canWaiting ? waiting.data?.length ?? 0 : 0
   const primary = [TODAY, SCHEDULE, JOBS, MONEY, ...(engineEnabled ? [INBOX] : []), ...(canWaiting ? [WAITING] : [])].filter(item => canSee(item.to))

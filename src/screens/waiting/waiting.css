@@ -146,6 +146,10 @@
   min-width: 0;
 }
 
+.fhw-card__name:focus {
+  outline: none;
+}
+
 .fhw-card__name {
   margin: 0;
   font-family: var(--fh-font-display);
@@ -205,11 +209,14 @@
   gap: 8px;
 }
 
-.fhw-draft__label {
+.fhw-draft__label-row {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
+}
+
+.fhw-draft__label {
   font-family: var(--fh-font-body);
   font-size: 13px;
   line-height: 16px;
@@ -217,7 +224,11 @@
   color: var(--fh-ink-2);
 }
 
+/* Kept out of the label, so a screen reader hears only the field's name. */
 .fhw-draft__hint {
+  font-family: var(--fh-font-body);
+  font-size: 13px;
+  line-height: 16px;
   font-weight: 500;
   color: var(--fh-ink-3);
 }
@@ -258,6 +269,12 @@
   font-size: 13px;
   line-height: 18px;
   color: var(--fh-ink-3);
+}
+
+/* What to change before Send turns on. */
+.fhw-draft__via.is-blocked {
+  font-weight: 600;
+  color: var(--fh-danger-ink);
 }
 
 /* What the agent needs from the owner. */
@@ -450,6 +467,10 @@
 
   .fhw-card {
     padding: 24px;
+  }
+
+  .fhw-draft__hint {
+    display: none;
   }
 
   .fhw-bar {

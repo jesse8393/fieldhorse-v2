@@ -3277,6 +3277,9 @@ export type Database = {
           engine_enabled: boolean
           hold_all_outside_window: boolean
           org_id: string
+          owner_alert_phone: string | null
+          owner_alert_quiet_end: string
+          owner_alert_quiet_start: string
           owner_notify_user_ids: string[]
           public_key: string
           reply_domain: string | null
@@ -3298,6 +3301,9 @@ export type Database = {
           engine_enabled?: boolean
           hold_all_outside_window?: boolean
           org_id: string
+          owner_alert_phone?: string | null
+          owner_alert_quiet_end?: string
+          owner_alert_quiet_start?: string
           owner_notify_user_ids?: string[]
           public_key?: string
           reply_domain?: string | null
@@ -3319,6 +3325,9 @@ export type Database = {
           engine_enabled?: boolean
           hold_all_outside_window?: boolean
           org_id?: string
+          owner_alert_phone?: string | null
+          owner_alert_quiet_end?: string
+          owner_alert_quiet_start?: string
           owner_notify_user_ids?: string[]
           public_key?: string
           reply_domain?: string | null

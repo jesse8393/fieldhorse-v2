@@ -21,8 +21,7 @@ import { useAuth } from '../contexts/AuthContext.tsx'
 import { useProfile } from '../contexts/ProfileContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import { WAITING, isActive, menuGroups } from '../lib/navItems.ts'
-import { useEngineEnabled } from '../lib/inbox.ts'
-import { useWaiting } from '../lib/waiting.ts'
+import { useAgentsOn, useWaiting } from '../lib/waiting.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
 import { hapticTap } from '../lib/haptics.ts'
 import { headerFullName, profileCompanyIsWorkspace } from '../lib/headerName.ts'
@@ -39,14 +38,14 @@ export default function Workspace() {
 
   useEffect(() => { titleRef.current?.focus({ preventScroll: true }) }, [])
 
-  // Waits for you leads the menu once the agents can run (Parker leads
-  // phase 1, Task 9), with how many wait.
-  const engineEnabled = useEngineEnabled()
-  const canWaiting = engineEnabled === true && canSee(WAITING.to)
+  // Waits for you leads the menu for a company with agents on (Parker leads
+  // phase 1, Tasks 9 and 10), with how many wait.
+  const agentsOn = useAgentsOn()
+  const canWaiting = agentsOn === true && canSee(WAITING.to)
   const waiting = useWaiting({ enabled: canWaiting })
   const waitingCount = canWaiting ? waiting.data?.length ?? 0 : 0
 
-  const groups = menuGroups(engineEnabled)
+  const groups = menuGroups(agentsOn)
     .filter((g) => !g.crewOnly || hasCrew)
     .map((g) => ({ ...g, items: g.items.filter((it) => canSee(it.to)) }))
     .filter((g) => g.items.length > 0)
