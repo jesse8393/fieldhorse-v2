@@ -1,0 +1,187 @@
+import { createUuid } from '../../lib/uuid.ts'
+// The one payment form (forms-20). A job's Log payment (/jobs/:id/payment)
+// and an invoice's Collect payment (/invoices/:id/payment) open it, so it
+// has one title, the same fields in the same order and the same rules
+// wherever it is opened from. Each route says who paid, for what, how much
+// is owed, and how the payment is saved and where to go after; this form
+// does the rest.
+//
+// A receipt log, not a card processor. The amount starts at what is owed;
+// Method and Kind are chips; a reference shows only for a method that has
+// one; the date is today. The gold button stays live: tapping it with no
+// amount, or on an invoice that cannot take money, says why on the Amount
+// field and moves there (forms-8), where a grey button used to say nothing.
+
+import { useState } from 'react'
+import { Field } from '../../components/fh'
+import CreateShell, { moneyInput } from '../new/CreateShell.tsx'
+import { PAYMENT_KINDS, PAYMENT_METHODS, PaymentChoices } from '../../components/PaymentClassification.tsx'
+import { todayYmd } from '../../lib/dates.ts'
+import { moneyExact } from '../../lib/format.ts'
+import { toCents } from '../../lib/cents.ts'
+import { toastError } from '../../lib/toast.ts'
+import { plainError } from '../../lib/serviceErrors.ts'
+import './invoices.css'
+
+/** The form's one title, whichever door opened it. */
+export const PAYMENT_TITLE = 'Collect payment'
+
+/** What one payment is for: an invoice, or the job as a whole. */
+export type PaymentFor = {
+  key: string
+  /** The invoice the payment is saved against; null for the job as a whole. */
+  invoiceId: string | null
+  /** What is still owed on it, or null when nothing is known (a job with no price). */
+  owed: number | null
+  /** "invoice" or "job", for the line under Amount. */
+  noun: 'invoice' | 'job'
+}
+
+export type PaymentInput = {
+  id: string
+  amount: number
+  method: string
+  kind: string
+  reference: string
+  paid_on: string
+  invoiceId: string | null
+}
+
+export type PaymentResult = { error?: unknown; statusError?: unknown } | null | undefined
+
+/** A dollar amount for the input without stranding cents: 4999.50, and 5000 for a whole amount. */
+export function amountInput(n: unknown): string {
+  const v = Number(n || 0)
+  if (!(v > 0)) return ''
+  return Number.isInteger(v) ? String(v) : v.toFixed(2)
+}
+
+export default function PaymentForm({ who, what, backTo, options, blocked, record, onDone }: {
+  /** Who paid, such as the customer's name. */
+  who: string
+  /** What they paid on, such as the invoice's or the job's title. */
+  what: string
+  /** Where Back goes when there is no history. */
+  backTo: string
+  /** What the payment can be for; the first is where the form starts. */
+  options: PaymentFor[]
+  /** Why this form cannot take a payment at all, such as a void invoice. */
+  blocked?: string
+  /** Saves the payment; answers with the database's error, if any. */
+  record: (input: PaymentInput) => Promise<PaymentResult>
+  /** After a save lands: refresh and leave. */
+  onDone: () => void | Promise<void>
+}) {
+  const target = options[0] ?? null
+  const [amount, setAmount] = useState(() => amountInput(target?.owed))
+  const [method, setMethod] = useState('check')
+  const [kind, setKind] = useState('other')
+  const [reference, setReference] = useState('')
+  const [paidOn, setPaidOn] = useState(() => todayYmd())
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | undefined>()
+  // A missing amount is the amount field's error, so the field says it (A11Y-08).
+  const [amountError, setAmountError] = useState<string | undefined>()
+  // One id for the life of this form (DATA-15): a retry after a lost
+  // answer, even with a field changed, updates that payment instead of
+  // recording a second one. Leaving the screen ends the form.
+  const [paymentId] = useState(createUuid)
+
+  const numeric = Number(amount) || 0
+  // A reference only counts while its field shows (OPS-15): a check number
+  // typed before switching to cash is not sent.
+  const referenceShown = method !== 'cash' && method !== 'other'
+  const owed = target?.owed ?? null
+  const noun = target?.noun ?? 'job'
+  const over = owed != null && numeric > 0 && toCents(numeric) > toCents(owed)
+
+  const helper = blocked
+    ? blocked
+    : owed == null
+      ? undefined
+      : owed <= 0
+        ? `Nothing is owed on this ${noun}.`
+        : over
+          ? `This is more than the ${moneyExact(owed)} still owed on this ${noun}.`
+          : `${moneyExact(owed)} still owed on this ${noun}.`
+
+  async function save() {
+    if (saving) return
+    if (blocked) {
+      setAmountError(blocked)
+      return
+    }
+    if (!Number.isFinite(numeric) || numeric <= 0) {
+      setAmountError('Enter an amount above zero.')
+      return
+    }
+    setSaving(true)
+    setError(undefined)
+    try {
+      const res = await record({
+        id: paymentId,
+        amount: numeric,
+        method,
+        kind,
+        reference: referenceShown ? reference : '',
+        paid_on: paidOn,
+        invoiceId: target?.invoiceId ?? null
+      })
+      // The database's answer is thrown as it is, so its code still sorts it.
+      if (res && res.error) throw res.error
+      if (res && res.statusError) toastError('Invoice status not updated', 'The payment is saved, but the invoice status did not update. Open the invoice to check it.')
+      await onDone()
+    } catch (e) {
+      // Once, on the line above Record, in plain words (raw-errors-4).
+      setError(plainError(e, 'The payment was not recorded. Check the amount and kind, then try again.', { kept: true, lead: true }))
+      setSaving(false)
+    }
+  }
+
+  return (
+    <CreateShell
+      title={PAYMENT_TITLE}
+      saveLabel={numeric > 0 ? `Record ${moneyExact(numeric)}` : 'Record payment'}
+      saving={saving}
+      error={error}
+      backTo={backTo}
+      onSave={save}
+    >
+      <p className="fhpay-lede">
+        {`Log what ${who || 'the customer'} paid on ${what}. This records the receipt; it does not charge a card.`}
+      </p>
+      <Field
+        id="fhinv-pay-amount"
+        label="Amount"
+        inputMode="decimal"
+        autoComplete="off"
+        placeholder="0.00"
+        value={amount}
+        disabled={saving}
+        helper={helper}
+        error={amountError}
+        onChange={(e) => { setAmount(moneyInput(e.target.value)); setError(undefined); setAmountError(undefined) }}
+      />
+      <PaymentChoices label="Method" options={PAYMENT_METHODS} value={method} onChange={setMethod} disabled={saving} />
+      {referenceShown && (
+        <Field
+          label={method === 'check' ? 'Check number' : method === 'card' ? 'Last 4 or receipt' : 'Reference'}
+          value={reference}
+          disabled={saving}
+          placeholder="Optional"
+          autoComplete="off"
+          onChange={(e) => setReference(e.target.value)}
+        />
+      )}
+      <PaymentChoices label="Kind" options={PAYMENT_KINDS} value={kind} onChange={setKind} disabled={saving} />
+      <Field
+        label="Paid on"
+        type="date"
+        value={paidOn}
+        disabled={saving}
+        helper={paidOn > todayYmd() ? 'This date is in the future.' : undefined}
+        onChange={(e) => setPaidOn(e.target.value)}
+      />
+    </CreateShell>
+  )
+}

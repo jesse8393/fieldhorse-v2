@@ -244,7 +244,21 @@ a.fhinv-hero__job:focus-visible {
   padding-top: 12px;
 }
 
-/* A set of choices (payment method, kind): chips that act as radios. */
+/* ---- The one payment form (PaymentForm.tsx, forms-20) ----
+   The frame, fields and chips come from the create shell; this is the line
+   under the title and the note under a row of chips. */
+.fhpay-lede {
+  margin: 0 0 12px;
+  font-family: var(--fh-font-body);
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--fh-ink-2);
+}
+
+.fhpay-note {
+  margin: 8px 0 0;
+}
+
 /* ---- Facts: To, Invoice, Amount on the remind screen ---- */
 .fhinv-facts {
   display: flex;

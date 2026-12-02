@@ -1,4 +1,8 @@
-import { useId } from 'react'
+// How a payment came in (Method) and what it pays for (Kind), on the one
+// payment form (forms-20, src/screens/invoices/PaymentForm.tsx). Five
+// choices or fewer show as chips, the app's Choices rule, so Cash or Check
+// is one tap where a system picker took two. One chip is always chosen:
+// tapping the chosen one again keeps it.
 
 export const PAYMENT_METHODS = [
   { value: 'cash', label: 'Cash' },
@@ -8,7 +12,7 @@ export const PAYMENT_METHODS = [
   { value: 'other', label: 'Other' }
 ]
 
-const PAYMENT_KINDS = [
+export const PAYMENT_KINDS = [
   { value: 'deposit', label: 'Deposit' },
   { value: 'progress', label: 'Progress' },
   { value: 'final', label: 'Final' },
@@ -16,23 +20,36 @@ const PAYMENT_KINDS = [
   { value: 'other', label: 'Other' }
 ]
 
-export default function PaymentClassification({ method, kind, onMethodChange, onKindChange, disabled }: {
-  method: string
-  kind: string
-  onMethodChange: (value: string) => void
-  onKindChange: (value: string) => void
+/** One row of chips that act as radios, in the create forms' look. */
+export function PaymentChoices({ label, options, value, onChange, disabled, note }: {
+  label: string
+  options: { value: string; label: string }[]
+  value: string
+  onChange: (value: string) => void
   disabled: boolean
+  /** A line under the chips, such as where the default came from. */
+  note?: string
 }) {
-  const id = useId()
-  return <div className="fh-payment-classification">
-    {[
-      { label: 'Method', options: PAYMENT_METHODS, value: method, change: onMethodChange },
-      { label: 'Kind', options: PAYMENT_KINDS, value: kind, change: onKindChange }
-    ].map(({ label, options, value, change }) => <div className="fhc-field" key={label}>
-      <label className="fhc-field__label" htmlFor={`${id}-${label}`}>{label}</label>
-      <select className="fhc-field__control" id={`${id}-${label}`} value={value} disabled={disabled} onChange={event => change(event.target.value)}>
-        {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-      </select>
-    </div>)}
-  </div>
+  return (
+    <fieldset className="fhnew-choices" disabled={disabled}>
+      <legend className="fhnew-choices__label">{label}</legend>
+      <div className="fhnew-choices__row">
+        {options.map((option) => {
+          const on = option.value === value
+          return (
+            <button
+              key={option.value}
+              type="button"
+              className={`fhnew-choice${on ? ' is-on' : ''}`}
+              aria-pressed={on}
+              onClick={() => { if (!on) onChange(option.value) }}
+            >
+              {option.label}
+            </button>
+          )
+        })}
+      </div>
+      {note && <p className="fhnew-note fhpay-note">{note}</p>}
+    </fieldset>
+  )
 }

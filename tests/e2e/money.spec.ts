@@ -1001,7 +1001,8 @@ test.describe('money on a phone', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1, name: 'Collect payment' })).toBeVisible()
     await expect(page.locator('#fhinv-pay-amount')).toHaveValue('2960')
-    await expect(page.getByRole('combobox', { name: 'Method', exact: true })).toHaveValue('check')
+    // Method is a row of chips, Check chosen (forms-20).
+    await expect(page.getByRole('group', { name: 'Method' }).getByRole('button', { name: 'Check', exact: true })).toHaveAttribute('aria-pressed', 'true')
     // The one gold button records it.
     await expect(page.locator('.fhc-btn--primary')).toHaveCount(1)
     await expect(page.getByRole('button', { name: 'Record $2,960.00' })).toBeEnabled()
@@ -1018,7 +1019,7 @@ test.describe('money on a phone', () => {
       if (req.method() !== 'GET' && /\/rest\/v1\/fh_(payments|invoices)/.test(url)) writes.push({ method: req.method(), url, body: req.postDataJSON() })
     })
     await expectInvoiceWithoutAJob(page)
-    await page.getByRole('combobox', { name: 'Method', exact: true }).selectOption('card')
+    await page.getByRole('group', { name: 'Method' }).getByRole('button', { name: 'Card', exact: true }).click()
     await page.getByRole('button', { name: 'Record $1,000.00' }).click()
     await expect(page).toHaveURL(/\/invoices\/i-solo$/)
 
@@ -1474,9 +1475,10 @@ test.describe('money on a desktop', () => {
     await expect(page.getByRole('link', { name: 'Rosa Delgado', exact: true })).toHaveAttribute('href', '/jobs/c-rosa?tab=financials')
     await page.getByRole('button', { name: 'Sort by Balance' }).click()
     await page.getByRole('button', { name: 'Log payment for Rosa Delgado' }).click()
-    // Log payment is the job's payment screen (Task 14, D57).
+    // Log payment is the job's payment screen (Task 14, D57), the one
+    // payment form, titled Collect payment from every door (forms-20).
     await expect(page).toHaveURL(/\/jobs\/[^/]+\/payment$/)
-    await expect(page.getByRole('heading', { level: 1, name: 'Log payment' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('heading', { level: 1, name: 'Collect payment' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 

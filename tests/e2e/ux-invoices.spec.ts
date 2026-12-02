@@ -697,3 +697,121 @@ test.describe('flows-ops-11: a reminder leaves a mark', () => {
     await expect(page.locator('.fhinv-hero')).not.toContainText(/reminded/i)
   })
 })
+
+// ---- Part 2: recording a payment ----
+
+type Write = { table: string; verb: string; query: URLSearchParams; body: unknown }
+
+/**
+ * A backend that keeps what it is told, as the real one does: every REST
+ * table answers from rows this test holds, so a payment saved on one
+ * screen shows on the next, and Undo can take it back. Registered after
+ * signIn, so it answers before the plain mock.
+ */
+async function keepTables(context: BrowserContext, seed: Record<string, object[]>) {
+  const state: Record<string, Array<Record<string, unknown>>> = {}
+  for (const [name, rows] of Object.entries(seed)) state[name] = rows.map((row) => ({ org_id: 'org-1', ...row }))
+  const writes: Write[] = []
+  await context.route((u) => u.hostname === 'qa-mock.supabase.co' && u.pathname.startsWith('/rest/v1/') && !u.pathname.includes('/rpc/'), async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const table = url.pathname.split('/rest/v1/')[1]
+    if (!(table in state)) return route.fallback()
+    const verb = request.method().toUpperCase()
+    const headers = request.headers()
+    if (verb === 'GET' || verb === 'HEAD') {
+      const response = restResponse(request.url(), { method: verb, headers, tables: state })
+      return route.fulfill({ status: response.status, body: response.body, contentType: 'application/json', headers: response.headers })
+    }
+    let body: unknown = null
+    try { body = request.postDataJSON() } catch { /* a delete has none */ }
+    writes.push({ table, verb, query: url.searchParams, body })
+    const filters = new URLSearchParams(url.search)
+    for (const key of ['select', 'order', 'limit', 'offset', 'on_conflict', 'columns']) filters.delete(key)
+    // Rows the filters pick, through the plain mock's own reading of them.
+    const picked = () => {
+      const response = restResponse(`${url.origin}${url.pathname}?${filters}`, { method: 'GET', headers: {}, tables: state })
+      const ids = new Set((JSON.parse(response.body) as Array<{ id: string }>).map((row) => row.id))
+      return state[table].filter((row) => ids.has(String(row.id)))
+    }
+    let out: Array<Record<string, unknown>> = []
+    if (verb === 'POST') {
+      for (const row of (Array.isArray(body) ? body : [body]) as Array<Record<string, unknown>>) {
+        const existing = state[table].find((r) => r.id === row.id)
+        if (existing) Object.assign(existing, row)
+        else state[table].push({ org_id: 'org-1', created_at: NOW.toISOString(), ...row })
+        out.push(existing ?? state[table][state[table].length - 1])
+      }
+    } else if (verb === 'PATCH') {
+      out = picked()
+      for (const row of out) Object.assign(row, body)
+    } else if (verb === 'DELETE') {
+      out = picked()
+      state[table] = state[table].filter((row) => !out.includes(row))
+    }
+    if ((headers.accept || '').includes('vnd.pgrst.object')) {
+      if (out.length !== 1) return route.fulfill({ status: 406, json: { code: 'PGRST116', message: 'no rows' } })
+      return route.fulfill({ status: 200, json: out[0] })
+    }
+    return route.fulfill({ status: 200, json: out })
+  })
+  return { state, writes, of: (table: string, verb: string) => writes.filter((w) => w.table === table && w.verb === verb) }
+}
+
+const payingTables = () => tables({ fh_notifications: [] })
+
+// forms-20 and forms-8: the payment form had two names and two rules. From
+// a job it was Log payment, its check number hint was 1234 and an empty
+// amount said "Enter an amount above zero."; from an invoice it was
+// Collect payment, the hint was Optional and an empty amount just greyed
+// the button with no word why. Both doors now open one form.
+test.describe('forms-20 and forms-8: one payment form with one set of rules', () => {
+  test('from a job and from an invoice it has the same title, fields and empty amount rule', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: payingTables() })
+    const live = await keepTables(context, payingTables())
+    await phone(page)
+    const seen: Array<{ fields: string[]; placeholder: string | null }> = []
+    for (const path of ['/jobs/c-kessler/payment', '/invoices/inv-kessler-1/payment']) {
+      await page.goto(path, { waitUntil: 'domcontentloaded' })
+      await expect(page.getByRole('heading', { level: 1, name: 'Collect payment' }), path).toBeVisible({ timeout: 30_000 })
+      const amount = page.getByLabel('Amount', { exact: true })
+      await expect(amount).not.toHaveValue('')
+      const fields = await page.locator('form').first().evaluate((form) =>
+        Array.from(form.querySelectorAll('label.fhc-field__label, legend')).map((el) => (el.textContent || '').trim()))
+      seen.push({ fields: fields.filter((f) => ['Amount', 'Method', 'Check number', 'Kind', 'Paid on'].includes(f)), placeholder: await page.getByLabel('Check number').getAttribute('placeholder') })
+
+      // Method is five chips, so Cash or Check is one tap.
+      const method = page.getByRole('group', { name: 'Method' })
+      await expect(method.getByRole('button')).toHaveText(['Cash', 'Check', 'Card', 'ACH', 'Other'])
+
+      // An empty amount keeps the button live and says what to do, on the field.
+      await amount.fill('')
+      const record = page.getByRole('button', { name: 'Record payment', exact: true })
+      await expect(record, `${path}: the button stays live`).toBeEnabled()
+      await record.click()
+      await expect(amount).toHaveAttribute('aria-invalid', 'true')
+      await expect(amount).toHaveAccessibleDescription('Enter an amount above zero.')
+      await expect(amount).toBeFocused()
+      await expect(page.getByText('Enter an amount above zero.', { exact: true })).toBeVisible()
+    }
+    expect(seen[0].fields, 'the same fields from both doors').toEqual(['Amount', 'Method', 'Check number', 'Kind', 'Paid on'])
+    expect(seen[1]).toEqual(seen[0])
+    expect(live.of('fh_payments', 'POST'), 'nothing was saved').toHaveLength(0)
+  })
+
+  test('a void invoice says why it takes no payment instead of greying the button', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    const voided = INVOICES.map((i) => i.id === 'inv-oak-1' ? { ...i, status: 'void' } : i)
+    await signIn(context, { tables: tables({ fh_invoices: voided }) })
+    const live = await keepTables(context, tables({ fh_invoices: voided, fh_notifications: [] }))
+    await phone(page)
+    await page.goto('/invoices/inv-oak-1/payment', { waitUntil: 'domcontentloaded' })
+    const record = page.getByRole('button', { name: /^Record/ })
+    await expect(record).toBeEnabled({ timeout: 30_000 })
+    await page.getByLabel('Amount', { exact: true }).fill('100')
+    await record.click()
+    await expect(page.getByLabel('Amount', { exact: true })).toHaveAccessibleDescription('This invoice is void, so it cannot take a payment.')
+    expect(live.of('fh_payments', 'POST')).toHaveLength(0)
+  })
+})

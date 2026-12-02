@@ -511,12 +511,14 @@ test('a payment on the invoice with no signal or a lapsed sign in says so in pla
   const amount = page.getByLabel('Amount')
   await expect(amount).toBeVisible({ timeout: 30_000 })
   await amount.fill('500')
-  const toasts = page.locator('[data-sonner-toaster]')
+  // The one payment form says it once, on the line above Record, as the
+  // job's form always did (forms-20).
+  const line = page.locator('.fhnew-error')
   await page.getByRole('button', { name: /^record/i }).click()
-  await expectPlain(toasts, 'No signal right now. Your work is still here, so try again when the signal is back.')
+  await expectPlain(line, 'The payment was not recorded. No signal right now. Your work is still here, so try again when the signal is back.')
   answer = 'jwt'
   await page.getByRole('button', { name: /^record/i }).click()
-  await expectPlain(toasts, 'Your sign in ran out. Sign in again, then try again.')
+  await expectPlain(line, 'The payment was not recorded. Your sign in ran out. Sign in again, then try again.')
 })
 
 test("emailing a draw from the job's invoices goes to the client's current email", async ({ page, context }) => {
@@ -829,7 +831,8 @@ test('the invoice payment form warns and drops a hidden check number', async ({ 
   await amount.fill('100')
   await page.getByLabel('Paid on').fill('2026-11-10')
   await page.getByLabel('Check number').fill('1042')
-  await page.getByLabel('Method').selectOption('cash')
+  // Method is a row of chips (forms-20).
+  await page.getByRole('group', { name: 'Method' }).getByRole('button', { name: 'Cash', exact: true }).click()
   await page.getByRole('button', { name: /^record/i }).click()
   await expect.poll(() => posts.length).toBe(1)
   expect(posts[0].reference ?? null).toBeNull()
