@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { desktopShortcut, isMacLike, isTypingTarget } from './shortcutKeys.ts'
+import { describe, expect, it, vi } from 'vitest'
+import { desktopShortcut, isFlowPath, isMacLike, isTypingTarget, setSingleKeyShortcuts, shellKeyAction, shortcutList, singleKeyShortcutsOn } from './shortcutKeys.ts'
 
 const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15'
 const LINUX = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0'
@@ -60,5 +60,81 @@ describe('isTypingTarget', () => {
     expect(isTypingTarget(el('BODY', { isContentEditable: false }))).toBe(false)
     expect(isTypingTarget(null)).toBe(false)
     expect(isTypingTarget({} as EventTarget)).toBe(false)
+  })
+})
+
+// craft-wide-9: slash, question mark and Escape, never while typing.
+describe('shellKeyAction', () => {
+  const key = (k: string, extra: Partial<Parameters<typeof shellKeyAction>[0]> = {}) => ({ key: k, altKey: false, ctrlKey: false, metaKey: false, ...extra })
+  const on = { pathname: '/jobs', typing: false, dialogOpen: false, singleKeys: true }
+
+  it('opens search on slash and the shortcuts list on question mark', () => {
+    expect(shellKeyAction(key('/'), on)).toBe('search')
+    expect(shellKeyAction(key('?'), on)).toBe('shortcuts')
+    expect(shellKeyAction(key('k'), on)).toBeNull()
+    expect(shellKeyAction(key('n'), on)).toBeNull()
+  })
+
+  it('leaves the keys alone while typing, with a modifier, in a dialog, mid composition or held down', () => {
+    expect(shellKeyAction(key('/'), { ...on, typing: true })).toBeNull()
+    expect(shellKeyAction(key('?'), { ...on, typing: true })).toBeNull()
+    expect(shellKeyAction(key('/', { ctrlKey: true }), on)).toBeNull()
+    expect(shellKeyAction(key('/', { metaKey: true }), on)).toBeNull()
+    expect(shellKeyAction(key('/', { altKey: true }), on)).toBeNull()
+    expect(shellKeyAction(key('/'), { ...on, dialogOpen: true })).toBeNull()
+    expect(shellKeyAction(key('/', { isComposing: true }), on)).toBeNull()
+    expect(shellKeyAction(key('/', { repeat: true }), on)).toBeNull()
+    expect(shellKeyAction(key('/', { defaultPrevented: true }), on)).toBeNull()
+  })
+
+  it('honours single key shortcuts turned off, but keeps Escape', () => {
+    expect(shellKeyAction(key('/'), { ...on, singleKeys: false })).toBeNull()
+    expect(shellKeyAction(key('?'), { ...on, singleKeys: false })).toBeNull()
+    expect(shellKeyAction(key('Escape'), { ...on, pathname: '/leads/new', singleKeys: false })).toBe('back')
+  })
+
+  it('makes Escape act as Back on a flow, after leaving the field', () => {
+    for (const pathname of ['/new', '/leads/new', '/quotes/q-1/preview', '/invoices/i-1/payment', '/jobs/c-1/payment', '/search', '/workspace', '/notifications', '/capture', '/schedule/new', '/quotes/q-1/terms', '/shortcuts', '/clients/cl-1/statement']) {
+      expect(shellKeyAction(key('Escape'), { ...on, pathname }), pathname).toBe('back')
+      expect(shellKeyAction(key('Escape'), { ...on, pathname, typing: true })).toBe('leave-field')
+    }
+    expect(shellKeyAction(key('Escape'), { ...on, pathname: '/leads/new', typing: true, expanded: true })).toBeNull()
+    expect(shellKeyAction(key('Escape', { defaultPrevented: true }), { ...on, pathname: '/leads/new' })).toBeNull()
+    expect(shellKeyAction(key('Escape'), { ...on, pathname: '/leads/new', dialogOpen: true })).toBeNull()
+  })
+
+  it('leaves Escape alone on a list or a record', () => {
+    for (const pathname of ['/', '/jobs', '/jobs/c-1', '/quotes/q-1', '/invoices/i-1', '/clients', '/schedule', '/settings']) {
+      expect(isFlowPath(pathname), pathname).toBe(false)
+      expect(shellKeyAction(key('Escape'), { ...on, pathname })).toBeNull()
+    }
+  })
+})
+
+describe('shortcutList', () => {
+  it('prints the keys for the keyboard in front of the person', () => {
+    const mac = shortcutList({ userAgent: MAC }).flatMap((g) => g.rows)
+    expect(mac.find((r) => r.what === 'Search everything')?.keys[0].text).toBe('⌘K')
+    expect(mac.find((r) => r.what === 'Capture')?.keys[0].text).toBe('⌘J')
+    expect(mac.find((r) => r.what.startsWith('Create an invoice'))?.keys[0].text).toBe('⌃⌥')
+    const pc = shortcutList({ userAgent: WINDOWS }).flatMap((g) => g.rows)
+    expect(pc.find((r) => r.what === 'Search everything')?.keys[0].text).toBe('Ctrl K')
+    expect(pc.find((r) => r.what.startsWith('Create an invoice'))?.keys[0].text).toBe('Alt')
+  })
+})
+
+describe('single key shortcuts setting', () => {
+  it('is on by default, turns off and on, and survives blocked storage', () => {
+    const items = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => { items.set(k, v) }, removeItem: (k: string) => { items.delete(k) } })
+    expect(singleKeyShortcutsOn()).toBe(true)
+    setSingleKeyShortcuts(false)
+    expect(singleKeyShortcutsOn()).toBe(false)
+    setSingleKeyShortcuts(true)
+    expect(singleKeyShortcutsOn()).toBe(true)
+    vi.stubGlobal('localStorage', { getItem() { throw new Error('blocked') }, setItem() { throw new Error('blocked') }, removeItem() { throw new Error('blocked') } })
+    expect(singleKeyShortcutsOn()).toBe(true)
+    expect(() => setSingleKeyShortcuts(false)).not.toThrow()
+    vi.unstubAllGlobals()
   })
 })

@@ -85,6 +85,7 @@ const JobPayment     = lazy(() => import('./screens/jobs/JobPayment.tsx'))
 const Capture        = lazy(() => import('./screens/Capture.tsx'))
 const Workspace      = lazy(() => import('./screens/Workspace.tsx'))
 const SearchScreen   = lazy(() => import('./screens/Search.tsx'))
+const Shortcuts      = lazy(() => import('./screens/Shortcuts.tsx'))
 const ClientStatement = lazy(() => import('./screens/clients/ClientStatement.tsx'))
 const ClientsMerge   = lazy(() => import('./screens/clients/ClientsMerge.tsx'))
 const MilesNew       = lazy(() => import('./screens/MilesNew.tsx'))
@@ -360,6 +361,7 @@ export default function App() {
           <Route path="/capture" element={<Capture />} />
           <Route path="/workspace" element={<Workspace />} />
           <Route path="/search" element={<SearchScreen />} />
+          <Route path="/shortcuts" element={<Shortcuts />} />
           {/* Alias routes, these URLs exist in muscle memory / older
               links but the screens live elsewhere. Explicit redirects
               beat the silent catch-all bounce to Home. (/leads is a

@@ -14,7 +14,7 @@ import { useCaptureOutboxSync } from '../lib/captureOutbox.ts'
 import { permissionRouteForPath } from '../lib/permissions.ts'
 import { lazyWithRetry } from '../lib/lazyWithRetry.ts'
 import { APP_NAME, pageTitle, screenName } from '../lib/pageTitle.ts'
-import { isTypingTarget } from '../lib/shortcutKeys.ts'
+import { isTypingTarget, shellKeyAction, singleKeyShortcutsOn } from '../lib/shortcutKeys.ts'
 import { useRememberRecentRecord } from '../lib/recentRecords.ts'
 
 // The command palette is the desktop keyboard overlay, so it (and cmdk
@@ -254,7 +254,34 @@ export default function AppShell() {
     function onCapture(e: Event) {
       go(captureRoute((e as CustomEvent<OpenCaptureDetail | null | undefined>).detail ?? {}))
     }
+    // Escape on a flow presses the screen's own Back control, so it leaves
+    // exactly as Back does (each screen knows where Back goes).
+    function pressBack() {
+      const back = Array.from(document.querySelectorAll<HTMLElement>('#fh-main button[aria-label="Back"]'))
+        .find((el) => el.getClientRects().length > 0)
+      if (back) back.click()
+      else if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) navigate(-1)
+    }
     function onKey(e: KeyboardEvent) {
+      // Slash opens search, question mark the shortcuts screen, and Escape
+      // leaves a flow like Back (craft-wide-9). The rule, including never
+      // while typing, is shellKeyAction in lib/shortcutKeys.ts.
+      const target = e.target instanceof HTMLElement ? e.target : null
+      const action = shellKeyAction(e, {
+        pathname: window.location.pathname,
+        typing: isTypingTarget(e.target),
+        expanded: target?.getAttribute('aria-expanded') === 'true',
+        dialogOpen: document.querySelector('[role="dialog"], [role="alertdialog"]') !== null,
+        singleKeys: singleKeyShortcutsOn(),
+      })
+      if (action) {
+        e.preventDefault()
+        if (action === 'search') window.dispatchEvent(new CustomEvent('fh:open-palette'))
+        else if (action === 'shortcuts') go('/shortcuts')
+        else if (action === 'leave-field') target?.blur()
+        else pressBack()
+        return
+      }
       if (isTypingTarget(e.target)) return
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
         e.preventDefault()

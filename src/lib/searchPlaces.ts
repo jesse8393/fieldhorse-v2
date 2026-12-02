@@ -9,7 +9,7 @@
 // (searchPlaces.test.ts).
 
 import type { LucideIcon } from 'lucide-react'
-import { Bell, Briefcase, FileText, MessageSquare, Mic, Plus, Receipt, Target, UserPlus } from 'lucide-react'
+import { Bell, Briefcase, FileText, Keyboard, MessageSquare, Mic, Plus, Receipt, Target, UserPlus } from 'lucide-react'
 import { INBOX, MENU_GROUPS, SIDEBAR_MORE, sidebarPrimary, type NavItem } from './navItems.ts'
 import { canViewRoute, permissionRouteForPath, type OrgRole } from './permissions.ts'
 
@@ -38,6 +38,8 @@ export const COMMANDS: SearchPlace[] = [
   { id: 'followups', label: 'Work follow ups', hint: 'Deals due for a touch, up top', icon: Target, to: '/leads', kind: 'command' },
   { id: 'collect', label: 'Collect money', hint: 'Invoices and balances', icon: Receipt, to: '/invoices', kind: 'command', words: 'payments' },
   { id: 'compose', label: 'Draft message', hint: 'AI compose for customers', icon: MessageSquare, to: '/compose', kind: 'command', words: 'text email write' },
+  // The list of keys the app answers (craft-wide-9).
+  { id: 'shortcuts', label: 'Keyboard shortcuts', hint: 'Every key the app answers', icon: Keyboard, to: '/shortcuts', kind: 'command', words: 'keys help' },
 ]
 
 // The short line under each screen, by route. A screen without one shows

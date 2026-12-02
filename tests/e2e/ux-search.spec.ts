@@ -328,3 +328,116 @@ test.describe('Back from a result (states-m3)', () => {
     await expect(page).toHaveURL(/\/$/)
   })
 })
+
+// craft-wide-9: a desktop keyboard had Control K and Control J and nothing
+// else: no slash, no question mark, and Escape did not leave the full
+// screen flows that took the place of pop ups.
+test.describe('the common desktop shortcuts (craft-wide-9)', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'Desktop keyboard')
+    await page.setViewportSize({ width: 1440, height: 900 })
+  })
+
+  test('slash opens search with the field ready to type', async ({ context, page }) => {
+    await signIn(context)
+    await open(page, '/jobs')
+    await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible()
+    await page.locator('body').click({ position: { x: 5, y: 300 } })
+    await page.keyboard.press('/')
+    const palette = page.getByRole('dialog', { name: 'Command palette' })
+    await expect(palette).toBeVisible()
+    await expect(palette.getByRole('combobox')).toBeFocused()
+    await expect(palette.getByRole('combobox')).toHaveValue('')
+  })
+
+  test('question mark opens the list of shortcuts as a screen, and Escape leaves it', async ({ context, page }) => {
+    await signIn(context)
+    await open(page, '/jobs')
+    await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible()
+    await page.keyboard.press('Shift+Slash')
+    await expect(page).toHaveURL(/\/shortcuts$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Keyboard shortcuts' })).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    for (const what of ['Search', 'This list of shortcuts', 'Capture', 'Leave this screen, like Back']) {
+      await expect(page.getByText(what, { exact: true }).first()).toBeVisible()
+    }
+    await page.keyboard.press('Escape')
+    await expect(page).toHaveURL(/\/jobs$/)
+  })
+
+  test('Escape leaves a create form like Back, first the field, and the draft is kept', async ({ context, page }) => {
+    await signIn(context)
+    await open(page, '/jobs')
+    await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible()
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: '/leads/new' } })))
+    await expect(page).toHaveURL(/\/leads\/new$/)
+    const need = page.getByLabel('What they need')
+    await need.fill('Shed slab')
+    // The first Escape only leaves the field.
+    await page.keyboard.press('Escape')
+    await expect(page).toHaveURL(/\/leads\/new$/)
+    await expect(need).not.toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page).toHaveURL(/\/jobs$/)
+    await page.goForward()
+    await expect(page.getByLabel('What they need')).toHaveValue('Shed slab')
+  })
+
+  test('Escape leaves Search, the workspace menu and a payment screen', async ({ context, page }) => {
+    await signIn(context)
+    for (const path of ['/search', '/workspace', '/notifications', '/invoices/inv1/payment']) {
+      await open(page, '/jobs')
+      await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible()
+      await page.evaluate((to) => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to } })), path)
+      await expect(page).toHaveURL(new RegExp(`${path.replace(/\//g, '\\/')}$`))
+      await page.locator('h1').first().click()
+      await page.keyboard.press('Escape')
+      await expect(page, path).toHaveURL(/\/jobs$/)
+    }
+  })
+
+  test('the keys never fire while typing, and Escape on a list does nothing', async ({ context, page }) => {
+    await signIn(context)
+    await open(page, '/jobs/new')
+    const title = page.getByLabel('Title')
+    await title.fill('Slab ')
+    await page.keyboard.type('1/2 ? done')
+    await expect(title).toHaveValue('Slab 1/2 ? done')
+    await expect(page).toHaveURL(/\/jobs\/new$/)
+    await expect(page.getByRole('dialog', { name: 'Command palette' })).toHaveCount(0)
+
+    await open(page, '/jobs')
+    await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(300)
+    await expect(page).toHaveURL(/\/jobs$/)
+  })
+
+  test('the single key shortcuts can be turned off', async ({ context, page }) => {
+    await signIn(context)
+    await open(page, '/shortcuts')
+    const toggle = page.getByRole('switch', { name: 'Single key shortcuts' })
+    await expect(toggle).toBeChecked()
+    await toggle.click()
+    await expect(toggle).not.toBeChecked()
+    await open(page, '/jobs')
+    await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible()
+    await page.keyboard.press('/')
+    await page.keyboard.press('Shift+Slash')
+    await page.waitForTimeout(300)
+    await expect(page.getByRole('dialog', { name: 'Command palette' })).toHaveCount(0)
+    await expect(page).toHaveURL(/\/jobs$/)
+    // The shortcuts with a modifier still work.
+    await page.keyboard.press('Control+k')
+    await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible()
+  })
+
+  test('the palette lists the shortcuts screen', async ({ context, page }) => {
+    await signIn(context)
+    await open(page, '/schedule')
+    const palette = await openPalette(page)
+    await palette.getByRole('combobox').fill('shortcuts')
+    await palette.getByRole('option', { name: /^Keyboard shortcuts/ }).click()
+    await expect(page).toHaveURL(/\/shortcuts$/)
+  })
+})

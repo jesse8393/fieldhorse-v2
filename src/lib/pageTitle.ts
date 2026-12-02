@@ -42,6 +42,7 @@ const SCREENS: Array<[RegExp, string]> = [
   [/^\/new$/, 'New'],
   [/^\/capture$/, 'Capture'],
   [/^\/search$/, 'Search'],
+  [/^\/shortcuts$/, 'Keyboard shortcuts'],
   [/^\/workspace$/, 'Workspace'],
   [/^\/notifications$/, 'Notifications'],
   [/^\/inbox(\/.*)?$/, 'Inbox'],
