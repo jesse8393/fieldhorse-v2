@@ -1,7 +1,7 @@
-import { cloneElement, createContext, lazy, Suspense, useContext, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { cloneElement, createContext, lazy, Suspense, useContext, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { MapPin, Trash2, LogOut, Upload as UploadIcon, Bell, CalendarClock, ChevronLeft } from 'lucide-react'
+import { MapPin, Trash2, LogOut, Upload as UploadIcon, Bell, CalendarClock, ChevronLeft, CircleAlert } from 'lucide-react'
 import BrandLogoPicker from '../components/BrandLogoPicker.tsx'
 import OrgSwitcher from '../components/OrgSwitcher.tsx'
 import RateCardEditor from '../components/settings/RateCardEditor.tsx'
@@ -17,7 +17,7 @@ import ThemeModeControl from '../components/fh/ThemeModeControl.tsx'
 import { toastSuccess, toastError } from '../lib/toast.ts'
 import { pushSupport, pushEnabled, enablePush, disablePush } from '../lib/push.ts'
 import DeleteAccountRow from '../components/DeleteAccount.tsx'
-import { hapticMedium, hapticSuccess, hapticTap } from '../lib/haptics.ts'
+import { hapticError, hapticMedium, hapticSuccess, hapticTap } from '../lib/haptics.ts'
 import { useFhMotion } from '../lib/motion.ts'
 import { countNoun } from '../lib/format.ts'
 import { removeDemoData } from '../lib/demoSeed.ts'
@@ -25,13 +25,14 @@ import { Switch } from '@/components/ui/switch'
 import { Eyebrow } from '../components/v3'
 import { cx } from '../components/fh/cx.ts'
 import IconButton from '../components/fh/IconButton.tsx'
+import Icon from '../components/fh/Icon.tsx'
 import {
   QUOTE_FOLLOW_UP_DAY_OPTIONS,
   readQuoteFollowUpPreferences,
 } from '../lib/quoteFollowUp.ts'
 
 import { preferenceObject, updateProfilePreferences } from '../lib/profilePreferences.ts'
-import { activeSettingsSection, SETTINGS_SECTIONS, SETTINGS_SECTION_FIELDS, settingsSectionDirty, settingsSectionFor, settingsSectionPatch, type SettingsSection } from '../lib/settingsSections.ts'
+import { activeSettingsSection, SETTINGS_SECTIONS, SETTINGS_SECTION_FIELDS, settingsFieldError, settingsSectionDirty, settingsSectionErrors, settingsSectionFor, settingsSectionPatch, type SettingsFieldErrors, type SettingsSection } from '../lib/settingsSections.ts'
 import { plainError } from '../lib/serviceErrors.ts'
 
 const SettingsSectionContext = createContext<SettingsSection>('business')
@@ -135,6 +136,12 @@ export default function Settings() {
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const reminderSwitchId = useId()
+  // Fields a refused save marked. Each shows its message under it, worked
+  // out from the value as it is now, so the mark goes as soon as the value
+  // is right (forms-13). A failed write says so beside the status line.
+  const [flagged, setFlagged] = useState<string[]>([])
+  const [refusedSave, setRefusedSave] = useState(0)
+  const [saveError, setSaveError] = useState<{ section: SettingsSection; message: string } | null>(null)
   const [wiping, setWiping] = useState(false)
   const [confirmWipe, setConfirmWipe] = useState(false)
   const [wipeResult, setWipeResult] = useState('')
@@ -244,6 +251,20 @@ export default function Settings() {
   const hasUnsavedChanges = dirtySections.length > 0
   const sectionHasChanges = dirtySections.some((section) => section.id === activeSection)
   const sectionHasProfileFields = !['rates', 'account'].includes(activeSection)
+  const fieldErrors: SettingsFieldErrors = {}
+  for (const key of flagged) {
+    const message = settingsFieldError(key, (currentForm as Record<string, unknown>)[key])
+    if (message) fieldErrors[key] = message
+  }
+
+  // After a refused save, the first marked field takes focus, in view.
+  useLayoutEffect(() => {
+    if (!refusedSave) return
+    const target = document.querySelector<HTMLElement>('.fh-settings-section:not([hidden]) [aria-invalid="true"]')
+    if (!target) return
+    target.focus({ preventScroll: true })
+    target.scrollIntoView({ block: 'center', behavior: 'instant' })
+  }, [refusedSave])
 
   const draftJson = JSON.stringify(Object.fromEntries(
     Object.entries(currentForm).filter(([key, value]) => !sameFormValue(value, (storedForm as Record<string, unknown>)[key]))
@@ -270,6 +291,18 @@ export default function Settings() {
   async function save() {
     if (saving || !sectionHasChanges) return
     const section = activeSection
+    const sectionFields = SETTINGS_SECTION_FIELDS[section] as readonly string[]
+    // Every wrong value is marked at its own field at once; nothing is
+    // saved or called saved until they are right.
+    const wrong = Object.keys(settingsSectionErrors(section, currentForm))
+    setFlagged((keys) => [...keys.filter((key) => !sectionFields.includes(key)), ...wrong])
+    setSaveError(null)
+    if (wrong.length) {
+      hapticError()
+      setSaved(false)
+      setRefusedSave((n) => n + 1)
+      return
+    }
     setSaving(true)
     setSaved(false)
     try {
@@ -289,7 +322,7 @@ export default function Settings() {
       hapticSuccess()
       toastSuccess(`${sectionDetails.label} saved`, 'Your changes are saved')
     } catch (error: any) {
-      toastError(`Couldn't save ${sectionDetails.label.toLowerCase()}`, plainError(error, 'Try again in a moment.'))
+      setSaveError({ section, message: `Couldn't save ${sectionDetails.label.toLowerCase()}. ${plainError(error, 'Try again in a moment.')}` })
     } finally {
       setSaving(false)
     }
@@ -504,6 +537,7 @@ export default function Settings() {
           <div>
             <p className="fh-settings-section-description">{sectionDetails.description}</p>
             <p role="status">{saving ? 'Saving your changes' : sectionHasChanges ? `Unsaved ${sectionDetails.label.toLowerCase()} changes` : saved && savedSection === activeSection ? 'Your changes are saved' : sectionHasProfileFields ? 'No unsaved changes in this section' : 'Changes save with each action'}</p>
+            {saveError?.section === activeSection && <p className="fh-settings-save-error" role="alert">{saveError.message}</p>}
             {dirtySections.some((section) => section.id !== activeSection) && <p className="fh-settings-retained-drafts">Drafts kept in {dirtySections.filter((section) => section.id !== activeSection).map((section) => section.label).join(', ')}.</p>}
           </div>
           {isDesktop && sectionHasProfileFields && saveAction}
@@ -522,7 +556,7 @@ export default function Settings() {
             />
           </BrandField>
 
-          <BrandField label="Company name">
+          <BrandField label="Company name" error={fieldErrors.companyName}>
             <input
               type="text"
               value={companyName}
@@ -561,7 +595,7 @@ export default function Settings() {
         sub="These details appear on your proposals, invoices and approvals. Only the company name is needed to get started. Everything else is optional and can be added anytime."
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <BrandField label="Company phone" optional>
+          <BrandField label="Company phone" optional error={fieldErrors.companyPhone}>
             <input
               type="tel"
               inputMode="tel"
@@ -573,7 +607,7 @@ export default function Settings() {
             />
           </BrandField>
 
-          <BrandField label="Company email" optional>
+          <BrandField label="Company email" optional error={fieldErrors.companyEmail}>
             <input
               type="email"
               inputMode="email"
@@ -585,7 +619,7 @@ export default function Settings() {
             />
           </BrandField>
 
-          <BrandField label="Company website" optional>
+          <BrandField label="Company website" optional error={fieldErrors.companyWebsite}>
             <input
               type="url"
               inputMode="url"
@@ -643,6 +677,7 @@ export default function Settings() {
             hint="The accent color on your customer documents: proposals, invoices and statements. Leave blank to use the default."
           >
             <BrandColorEditor
+              error={fieldErrors.brandAccentHex}
               value={brandAccentHex}
               onChange={setBrandAccentHex}
               companyName={companyName}
@@ -727,7 +762,7 @@ export default function Settings() {
         sub="Paste a payment link you already use, such as Venmo, Zelle, Square, PayPal or a Stripe Payment Link. It becomes a “Pay now” button on every invoice and statement you send. Leave blank to keep collecting the way you do now."
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <BrandField label="Payment link" optional hint="The page customers land on to pay you. We don't touch the money. It goes straight to your account.">
+          <BrandField label="Payment link" optional error={fieldErrors.paymentLink} hint="The page customers land on to pay you. We don't touch the money. It goes straight to your account.">
             <input
               type="url"
               inputMode="url"
@@ -1170,16 +1205,21 @@ function Meta({ label, value }: any) {
 // the label above, a paper field with the strong edge, the help below. A
 // single input, textarea or select child becomes the labelled control and
 // takes the field class, so a field added here needs no styles of its own.
-function BrandField({ label, hint, optional, children }: any) {
+function BrandField({ label, hint, optional, error, children }: any) {
   const autoId = useId()
   const isDirectField = ['input', 'textarea', 'select'].includes(children?.type)
   const labelId = `${autoId}label`
   const controlId = children?.props?.id ?? `${autoId}field`
   const messageId = `${autoId}message`
+  const hasError = Boolean(error) && isDirectField
   const labelText = <><span>{label}</span>{optional && <> <span className="fh-settings-optional">Optional</span></>}</>
+  // An error replaces the help, as in the design system Field, and is read
+  // out politely when it appears after a save.
   const message = (
     <div className="fhc-field__message" aria-live="polite">
-      {hint ? <p id={messageId} className="fhc-field__helper">{hint}</p> : null}
+      {hasError ? (
+        <p id={messageId} className="fhc-field__error"><Icon icon={CircleAlert} size={18} /><span>{error}</span></p>
+      ) : hint ? <p id={messageId} className="fhc-field__helper">{hint}</p> : null}
     </div>
   )
   if (!isDirectField) {
@@ -1194,10 +1234,11 @@ function BrandField({ label, hint, optional, children }: any) {
   const control = cloneElement(children, {
     id: controlId,
     className: cx('fhc-field__control', children.type === 'textarea' && 'fhc-field__control--multiline', children.props.className),
-    'aria-describedby': cx(children.props['aria-describedby'], hint ? messageId : undefined) || undefined,
+    'aria-invalid': hasError || undefined,
+    'aria-describedby': cx(children.props['aria-describedby'], hint || hasError ? messageId : undefined) || undefined,
   })
   return (
-    <div className="fhc-field">
+    <div className={cx('fhc-field', hasError && 'is-invalid')}>
       <label className="fhc-field__label" htmlFor={controlId}>{labelText}</label>
       {control}
       {message}
@@ -1284,7 +1325,8 @@ function EstimateTemplatePicker({ value, onChange }: any) {
   )
 }
 
-function BrandColorEditor({ value, onChange, companyName }: any) {
+function BrandColorEditor({ value, onChange, companyName, error }: any) {
+  const errorId = useId()
   const v = (value || '').trim()
   const isHex = /^#[0-9a-fA-F]{6}$/.test(v)
   const previewColor = isHex ? v : '#C9963A'
@@ -1318,6 +1360,8 @@ function BrandColorEditor({ value, onChange, companyName }: any) {
           type="text"
           value={v}
           aria-label="Brand color hex code"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           onChange={(e) => onChange(e.target.value)}
           placeholder="#C9963A"
           spellCheck={false}
@@ -1329,7 +1373,8 @@ function BrandColorEditor({ value, onChange, companyName }: any) {
             flex: 1,
             fontFamily: 'var(--font-mono, var(--font-body))',
             fontVariantNumeric: 'tabular-nums',
-            textTransform: 'lowercase'
+            textTransform: 'lowercase',
+            ...(error ? { borderColor: 'var(--fh-danger)' } : null)
           }}
         />
         {v && (
@@ -1347,6 +1392,10 @@ function BrandColorEditor({ value, onChange, companyName }: any) {
           </button>
         )}
       </div>
+
+      {error && (
+        <p id={errorId} className="fhc-field__error"><Icon icon={CircleAlert} size={18} /><span>{error}</span></p>
+      )}
 
       {/* Preset palette, common contractor brand colors */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

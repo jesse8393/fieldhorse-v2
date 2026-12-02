@@ -179,6 +179,21 @@ test('a11y-m4: an empty company name is marked at the field, described, and focu
   expect(writes).toEqual([])
 })
 
+// The same save path: a write the server refuses is said in the page, by
+// the status line, and the toast is kept for a save that worked.
+test('forms-13: a save the server refuses says so beside the status, not in a toast', async ({ page, context }) => {
+  await signIn(context)
+  await context.route('**/rest/v1/profiles?*', (route) => route.request().method() === 'GET'
+    ? route.fallback()
+    : route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'boom' }) }))
+  await openSection(page, 'business')
+  await page.getByRole('textbox', { name: 'Company name', exact: true }).fill('Red Clay Concrete')
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click()
+  await expect(page.getByRole('alert').filter({ hasText: "Couldn't save business." })).toBeVisible()
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
+  await expect(page.getByRole('status').filter({ hasText: 'Unsaved business changes' })).toBeVisible()
+})
+
 // forms-14: example text named another company, its town and its Zelle
 // address, and used a middle dot as punctuation.
 test('forms-14: no example text shows another company, town or payment address', async ({ page, context }) => {
@@ -207,6 +222,12 @@ for (const mode of ['day', 'night'] as const) {
       await openSection(page, section)
       await page.waitForTimeout(300)
       const fields = page.locator(`${VISIBLE} :is(input:not([type="color"]):not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), select, textarea)`)
+      // Measure once the entrance fade has finished.
+      await expect.poll(() => fields.last().evaluate((el) => {
+        let opacity = 1
+        for (let node: Element | null = el; node; node = node.parentElement) opacity *= Number(getComputedStyle(node).opacity)
+        return opacity
+      })).toBe(1)
       for (const field of await fields.all()) {
         if (!await field.isVisible()) continue
         measured += 1

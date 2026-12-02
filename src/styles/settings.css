@@ -202,3 +202,10 @@
   gap: 4px;
   margin-left: -12px;
 }
+
+/* A save that could not be written says so beside the status line. */
+.fh-settings-tools__save .fh-settings-save-error {
+  margin-top: 4px;
+  color: var(--fh-danger-ink);
+  font-weight: 500;
+}
