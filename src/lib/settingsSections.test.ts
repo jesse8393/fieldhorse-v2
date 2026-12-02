@@ -41,10 +41,10 @@ describe('independent settings sections', () => {
   })
   // forms-m4: a phone or a website that is not one never reaches documents.
   it('checks that a company phone and website look like one, and lets them be blank', () => {
-    for (const phone of ['abc', '555', '12-34', 'call me', '555 555 0100 555 555 0100']) {
+    for (const phone of ['abc', '555', '12-34', 'call me', 'not a phone number', 'my office line', '555 555 0100 555 555 0100']) {
       expect(settingsFieldError('companyPhone', phone), phone).toMatch(/phone number/)
     }
-    for (const phone of ['', '  ', '(615) 555-0100', '615.555.0100', '615-555-0100', '+1 615 555 0100', '6155550100', '555-0100', '(615) 555-0100 ext 12', '615 555 0100 x3']) {
+    for (const phone of ['', '  ', '(615) 555-0100', '615.555.0100', '615-555-0100', '+1 615 555 0100', '6155550100', '555-0100', '(615) 555-0100 ext 12', '615 555 0100 x3', '(615) 555-PAVE', '1-800-FLOWERS', '615 555 0100 extension 12']) {
       expect(settingsFieldError('companyPhone', phone), phone).toBeNull()
     }
     for (const site of ['my site', 'mysite', 'http://', 'www.', '.com', 'parker .co', 'https://parker']) {

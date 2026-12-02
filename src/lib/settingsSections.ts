@@ -47,11 +47,18 @@ export function settingsSectionDirty(section: SettingsSection, form: Record<stri
 
 const nullIfBlank = (value: unknown) => String(value ?? '').trim() || null
 
-/** A phone number: seven to fifteen digits in the usual marks, with an optional extension. */
+/**
+ * A phone number: seven to fifteen keys in the usual marks, with an optional
+ * extension. Letters count as their keypad keys, so a number such as
+ * (615) 555-PAVE is one, but it starts with a digit and has at least three,
+ * so a sentence is not.
+ */
 function looksLikePhone(value: string) {
-  const match = value.match(/^(\+?[\d\s().-]+?)(?:\s*(?:ext\.?|x)\s*\d{1,6})?$/i)
-  const digits = match ? match[1].replace(/\D/g, '').length : 0
-  return digits >= 7 && digits <= 15
+  const match = value.match(/^(\+?[\s(]*\d[\da-z\s().-]*?)(?:\s*(?:extension|ext\.?|x)\s*\d{1,6})?$/i)
+  if (!match) return false
+  const keys = match[1].replace(/[^\da-z]/gi, '').length
+  const digits = match[1].replace(/\D/g, '').length
+  return digits >= 3 && keys >= 7 && keys <= 15
 }
 
 /** A web address: no spaces, a name with a dot and an ending, http(s) optional. */
