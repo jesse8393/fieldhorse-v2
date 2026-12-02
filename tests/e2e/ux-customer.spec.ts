@@ -1117,11 +1117,14 @@ async function countPrints(context: BrowserContext) {
 }
 const prints = (page: Page) => page.evaluate(() => (window as unknown as { __prints: number }).__prints)
 
-const KEEP_PAGES: Array<{ name: string; payload: () => Payload; ready: string }> = [
-  { name: 'classic quote', payload: () => proposalPayload(), ready: '$20,458.00' },
-  { name: 'phone first quote', payload: () => proposalPayload({ company: { estimate_template: 'fieldhorse' } }), ready: '$20,458.00' },
-  { name: 'invoice', payload: () => invoicePayload({ company: { payment_link: PAY_LINK } }), ready: 'Billed to' },
-  { name: 'change order', payload: () => changeOrderPayload(), ready: 'Pergola over dining area' }
+// `title` is what Save as PDF names the file: the document's kind and
+// number first, so a quote, an invoice and a change order for one job
+// never share a name.
+const KEEP_PAGES: Array<{ name: string; payload: () => Payload; ready: string; title: RegExp }> = [
+  { name: 'classic quote', payload: () => proposalPayload(), ready: '$20,458.00', title: /^Quote OSB-2026-[A-Z0-9]{4}, Deck rebuild, Oak and Stone Builders$/ },
+  { name: 'phone first quote', payload: () => proposalPayload({ company: { estimate_template: 'fieldhorse' } }), ready: '$20,458.00', title: /^Quote OSB-2026-[A-Z0-9]{4}, Deck rebuild, Oak and Stone Builders$/ },
+  { name: 'invoice', payload: () => invoicePayload({ company: { payment_link: PAY_LINK } }), ready: 'Billed to', title: /^Invoice OSB-JOB1-01, Oak and Stone Builders$/ },
+  { name: 'change order', payload: () => changeOrderPayload(), ready: 'Pergola over dining area', title: /^Change order 1, Deck rebuild, Oak and Stone Builders$/ }
 ]
 
 for (const doc of KEEP_PAGES) {
@@ -1137,8 +1140,16 @@ for (const doc of KEEP_PAGES) {
     expect(box.y + box.height, 'on the first screen').toBeLessThanOrEqual(PHONE.height)
     await keep.click()
     await expect.poll(() => prints(page)).toBe(1)
+    await expect(page).toHaveTitle(doc.title)
   })
 }
+
+test('a saved statement is named for the statement and the contractor (first-impression-15)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  await mockPortal(context, statementPayload())
+  await openDoc(page, 'Statement for')
+  await expect(page).toHaveTitle(/^Statement, Oak and Stone Builders, [A-Z][a-z]+ \d{1,2}, \d{4}$/)
+})
 
 test('a printed classic quote is the letter alone: no approval form, no page buttons, a white page (first-impression-15)', async ({ page, context }) => {
   await page.setViewportSize({ width: 1440, height: 900 })

@@ -40,6 +40,7 @@ import ApprovedNext from '../components/public/ApprovedNext.tsx'
 import DocumentLoading from '../components/public/DocumentLoading.tsx'
 import PayCard from '../components/public/PayCard.tsx'
 import KeepCopy from '../components/public/KeepCopy.tsx'
+import { documentTitle } from '../components/public/documentTitle.ts'
 import { useApprovalJump } from '../components/public/useApprovalJump.ts'
 import type { ProposalPortal } from '../components/documents/proposalThemes.tsx'
 import '../components/documents/fieldhorse-proposal.css'
@@ -229,10 +230,9 @@ export default function PublicDoc() {
       }
       setLinkRefused(false)
       setState({ loading: false, data: body, error: null })
-      // Brand the browser tab as the contractor's, not ours.
-      const co = body.company?.name || 'Document'
-      const proj = body.contact?.job_title || body.contact?.name || ''
-      document.title = `${co}${proj ? `, ${proj}` : ''}`
+      // Brand the browser tab as the contractor's, not ours, and name the
+      // document and its number first: Save as PDF names the file after it.
+      document.title = documentTitle(body as PublicDocPayload)
       return { ok: true, payload: body as PublicDocPayload }
     } catch {
       keepOrFail(READ_FAILED, { retry: true })
