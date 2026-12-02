@@ -550,26 +550,23 @@ export default function Crew() {
                   </p>
                 )}
                 {!activePunch && todayJobs.length > 0 && (
-                  <label style={{ display: 'block', marginTop: 12 }}>
-                    <span style={{ display: 'block', fontSize: 12, letterSpacing: 0, color: 'var(--v3-text-muted)', marginBottom: 4 }}>
-                      Clock in to
-                    </span>
+                  // The design system's field: its edge reads 3 to 1 or more
+                  // in Day and Night (a11y-3), where #DEDEDE read 1.35.
+                  <div className="fhc-field fh-crew-job">
+                    <label className="fhc-field__label" htmlFor="fh-crew-clock-job">Clock in to</label>
                     <select
+                      id="fh-crew-clock-job"
+                      className="fhc-field__control"
                       value={clockJobId}
                       onChange={(e) => { jobChosen.current = true; setClockJobId(e.target.value) }}
                       disabled={punching}
-                      style={{
-                        width: '100%', minHeight: 48, background: 'var(--fh-paper)', color: 'var(--v3-text)',
-                        border: '1px solid var(--v3-border-mid)', borderRadius: 10,
-                        padding: '8px 12px', fontSize: 16, fontWeight: 500,
-                      }}
                     >
                       {todayJobs.map((j) => (
                         <option key={j.id} value={j.id}>{j.label}</option>
                       ))}
                       <option value="">No specific job</option>
                     </select>
-                  </label>
+                  </div>
                 )}
                 <div style={{ marginTop: 12 }}>
                   {activePunch ? clockOutButton : (

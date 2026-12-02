@@ -933,3 +933,20 @@ test.describe('flows-ops-m4: Clock in starts on the visit that is on now or next
     await expect(picker).toHaveValue('c-avery')
   })
 })
+
+// a11y-3 (the Crew part): the Clock in to picker's edge was #DEDEDE on
+// white, 1.35 to 1 by Day and 1.53 by Night, so in sun it vanished.
+test.describe('a11y-3: the Clock in to picker has an edge you can see', () => {
+  for (const mode of ['day', 'night'] as const) {
+    test(`its edge is 3 to 1 or more in ${mode === 'day' ? 'Day' : 'Night'}`, async ({ context, page }) => {
+      await page.clock.setFixedTime(new Date(crewDay(9)))
+      await signIn(context, { role: 'crew', mode, tables: CREW_TABLES })
+      await gotoCrew(page)
+      const picker = page.getByLabel('Clock in to')
+      await expect(picker).toBeVisible()
+      expect(await contrastOf(picker, 'border')).toBeGreaterThanOrEqual(3)
+      expect(await contrastOf(picker)).toBeGreaterThanOrEqual(4.5)
+      expect((await picker.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    })
+  }
+})

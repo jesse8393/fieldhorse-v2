@@ -5128,6 +5128,9 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
     align-self: stretch;
   }
 }
+.fh-crew-workspace .fh-crew-job {
+  margin-top: 12px;
+}
 .fh-crew-workspace .fh-crew-clock-row {
   display: grid;
   gap: 8px;
