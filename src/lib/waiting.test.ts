@@ -43,10 +43,18 @@ vi.mock('./supabase.ts', () => ({
 }))
 
 const {
+  agentsOn,
+  bookingPassed,
+  callName,
   callNeedingOutcome,
   callOutcomeNote,
   failureLine,
   holdReasonLine,
+  outcomeHint,
+  ownerNameWords,
+  sendBlock,
+  sendBlockLine,
+  sendTextOnly,
   loadWaiting,
   refusedBookingView,
   bookingView,
@@ -255,6 +263,9 @@ describe('holdReasonLine', () => {
     expect(holdReasonLine('not sent: the client already has an upcoming phone_call booked for Wednesday December 2 at 10:00 AM', 'draft'))
       .toBe('It could not send. They already have a phone call booked for Wednesday December 2 at 10:00 am.')
     expect(holdReasonLine('not sent: the owner is handling this client', 'draft')).toBe('It could not send. You took this client over.')
+    expect(holdReasonLine('not sent: slot no longer available', 'draft')).toBe('It could not send. That time is no longer open.')
+    expect(holdReasonLine('not sent: Customer context is not available.', 'draft')).toBe('It could not send. This client is no longer on file in this company.')
+    expect(holdReasonLine('not sent: agents can book only phone_call or free_estimate, not site_walk', 'draft')).toBe('It could not send. Agents can book only a phone call or an estimate visit.')
     // A detail it does not know is never shown raw.
     expect(holdReasonLine('not sent: duplicate key value violates unique constraint "x_idx"', 'draft')).toBe('It could not send.')
     expect(holdReasonLine('booking failed: something odd', 'draft')).toBe('The booking did not go through.')
@@ -353,11 +364,60 @@ describe('send', () => {
     expect((await failure(send('run-book', null))).message).toBe('Nothing was sent. This client has no phone number.')
   })
 
-  it('says it could not confirm when the request fails some other way', async () => {
-    answers.push({ data: null, error: { message: 'Failed to fetch' } })
-    expect((await failure(send('run-draft', 'Hello'))).message).toBe('No signal. Nothing was sent.')
+  it('says a time that is gone is no longer open, and marks it so the screen can offer the text alone', async () => {
+    answers.push({ data: null, error: pgError('23505', 'slot no longer available') })
+    const f = await failure(send('run-book', 'Thursday at 2:30 works.'))
+    expect(f.message).toBe('Nothing was sent. That time is no longer open.')
+    answers.push({ data: null, error: pgError('23505', 'slot no longer available') })
+    try { await send('run-book', 'x') } catch (e) { expect((e as InstanceType<typeof WaitingError>).slotGone).toBe(true) }
+  })
+
+  it('names the owner, admin or manager rule only for the bare not allowed', async () => {
+    answers.push({ data: null, error: pgError('42501', 'Customer context is not available.') })
+    expect((await failure(send('run-draft', 'Hello'))).message).toBe('Nothing was sent. This client is no longer on file in this company.')
+    answers.push({ data: null, error: pgError('42501', 'something else entirely') })
+    expect((await failure(send('run-draft', 'Hello'))).message).toBe('Nothing was sent. Try again, or skip it.')
+  })
+
+  it('says plainly when the draft books a kind of visit agents cannot book', async () => {
+    answers.push({ data: null, error: pgError('22023', 'agents can book only phone_call or free_estimate, not site_walk') })
+    expect((await failure(send('run-book', null))).message).toBe('Nothing was sent. Agents can book only a phone call or an estimate visit.')
+    answers.push({ data: null, error: pgError('22023', 'booking start 2026-12-02T10:00:00 has no time zone offset') })
+    expect((await failure(send('run-book', null))).message).toBe('Nothing was sent. The booking time in it was not valid.')
+  })
+
+  it('says nothing was sent for any error with a code, and could not confirm only without one', async () => {
     answers.push({ data: null, error: pgError('XX000', 'boom') })
+    expect((await failure(send('run-draft', 'Hello'))).message).toBe('Nothing was sent. Try again, or skip it.')
+    answers.push({ data: null, error: pgError('57014', 'canceling statement due to statement timeout') })
+    expect((await failure(send('run-draft', 'Hello'))).message).toBe('Nothing was sent. Try again, or skip it.')
+    answers.push({ data: null, error: { message: 'Failed to fetch' } })
     expect((await failure(send('run-draft', 'Hello'))).message).toBe("We couldn't confirm this went out. Check the conversation before sending again.")
+  })
+})
+
+describe('sendTextOnly', () => {
+  const item = { runId: 'run-book', clientId: 'cl-oak', channel: 'sms', subject: null }
+
+  it('sends the edited text as the owner, then turns the run down, so nothing is booked', async () => {
+    answers.push({ data: 'msg-9', error: null })
+    answers.push({ data: null, error: null })
+    await expect(sendTextOnly(item, ' Friday works better? ')).resolves.toBe('msg-9')
+    expect(rpcs).toEqual([
+      { name: 'fh_send_message', args: { p_body: 'Friday works better?', p_channel: 'sms', p_client_id: 'cl-oak' } },
+      { name: 'fh_agent_run_reject', args: { p_agent_run_id: 'run-book', p_reason: 'sent_without_booking' } }
+    ])
+  })
+
+  it('never sends an empty text', async () => {
+    expect((await failure(sendTextOnly(item, '  '))).message).toBe('Write the text before sending.')
+    expect(rpcs).toEqual([])
+  })
+
+  it('leaves the run alone when the text did not go', async () => {
+    answers.push({ data: null, error: pgError('42501', 'not allowed') })
+    expect((await failure(sendTextOnly(item, 'Hi'))).message).toBe('Only an owner, admin or manager can send this.')
+    expect(rpcs.map((r) => r.name)).toEqual(['fh_send_message'])
   })
 })
 
@@ -378,6 +438,22 @@ describe('skip', () => {
   it('words a failure plainly', async () => {
     answers.push({ data: null, error: pgError('XX000', 'boom') })
     expect((await failure(skip('run-esc'))).message).toBe('Could not skip this. Try again.')
+  })
+
+  it('lifts needs_owner after skipping an escalation, so the agents carry on', async () => {
+    answers.push({ data: null, error: null })
+    answers.push({ data: true, error: null })
+    await expect(skip('run-esc', { resume: { orgId: 'org-parker', clientId: 'cl-reyes' } })).resolves.toEqual({ resumed: true })
+    expect(rpcs).toEqual([
+      { name: 'fh_agent_run_reject', args: { p_agent_run_id: 'run-esc', p_reason: 'skipped' } },
+      { name: 'fh_tag_remove', args: { p_org_id: 'org-parker', p_client_id: 'cl-reyes', p_tag: 'needs_owner' } }
+    ])
+  })
+
+  it('still counts as skipped when the tag could not be lifted', async () => {
+    answers.push({ data: null, error: null })
+    answers.push({ data: null, error: pgError('XX000', 'boom') })
+    await expect(skip('run-esc', { resume: { orgId: 'org-parker', clientId: 'cl-reyes' } })).resolves.toEqual({ resumed: false })
   })
 })
 
@@ -429,7 +505,20 @@ describe('setCallOutcome', () => {
   })
 })
 
+describe('outcomeHint', () => {
+  it('says the agent drafts visit times for your OK when you took the client over', () => {
+    expect(outcomeHint('book_visit', false)).toBe('The agent texts visit times and books one.')
+    expect(outcomeHint('book_visit', true)).toBe('The agent drafts visit times for your OK.')
+    expect(outcomeHint('not_fit', true)).toBe('The agent writes a polite note for your OK.')
+  })
+})
+
 describe('callOutcomeNote', () => {
+  it('says the agent drafts visit times for your OK when you took the client over', () => {
+    expect(callOutcomeNote('book_visit', { needsOwner: false, already: false }, { handling: true }).body)
+      .toBe('The agent will draft visit times for your OK.')
+  })
+
   it('tells the owner to text them himself when no agent will follow up', () => {
     expect(callOutcomeNote('book_visit', { needsOwner: true, already: false })).toEqual({
       title: 'Marked: Book a visit',
@@ -477,6 +566,25 @@ describe('callNeedingOutcome', () => {
     expect(callNeedingOutcome([call({ status: 'cancelled' })], at('2026-12-01T19:00:00Z'))).toBeNull()
   })
 
+  it('never brings back an older unmarked call after a newer call is marked', () => {
+    const list = [
+      call({ id: 'old', start_at: '2026-11-28T16:00:00Z' }),
+      call({ id: 'latest', start_at: '2026-12-01T16:00:00Z', call_outcome: 'not_fit' })
+    ]
+    expect(callNeedingOutcome(list, at('2026-12-01T19:00:00Z'))).toBeNull()
+  })
+
+  it('looks only at booked, confirmed or completed calls', () => {
+    expect(callNeedingOutcome([call({ status: 'completed' })], at('2026-12-01T19:00:00Z'))?.id).toBe('appt-1')
+    expect(callNeedingOutcome([call({ status: 'confirmed' })], at('2026-12-01T19:00:00Z'))?.id).toBe('appt-1')
+    for (const status of ['cancelled', 'rescheduled', 'no_show']) {
+      expect(callNeedingOutcome([call({ status })], at('2026-12-01T19:00:00Z'))).toBeNull()
+    }
+    // A newer rescheduled call does not hide the older one that happened.
+    const list = [call({ id: 'held', start_at: '2026-12-01T15:00:00Z' }), call({ id: 'moved', start_at: '2026-12-01T16:00:00Z', status: 'rescheduled' })]
+    expect(callNeedingOutcome(list, at('2026-12-01T19:00:00Z'))?.id).toBe('held')
+  })
+
   it('picks the latest call that has passed', () => {
     const list = [
       call({ id: 'old', start_at: '2026-11-28T16:00:00Z' }),
@@ -484,5 +592,83 @@ describe('callNeedingOutcome', () => {
       call({ id: 'future', start_at: '2026-12-03T16:00:00Z' })
     ]
     expect(callNeedingOutcome(list, at('2026-12-01T19:00:00Z'))?.id).toBe('latest')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Review fixes: who sees it, what blocks Send, names
+// ---------------------------------------------------------------------------
+
+describe('agentsOn', () => {
+  it('is on only with the engine on and an owner alert phone set, so every other company is unchanged', () => {
+    expect(agentsOn({ engine_enabled: true, owner_alert_phone: '+16294019356' })).toBe(true)
+    expect(agentsOn({ engine_enabled: true, owner_alert_phone: null })).toBe(false)
+    expect(agentsOn({ engine_enabled: true, owner_alert_phone: '  ' })).toBe(false)
+    expect(agentsOn({ engine_enabled: false, owner_alert_phone: '+16294019356' })).toBe(false)
+    expect(agentsOn(null)).toBe(false)
+  })
+})
+
+describe('ownerNameWords', () => {
+  it('takes the first and last name as the worker does, leaving out company words, suffixes and initials', () => {
+    expect(ownerNameWords('Jesse Parker', 'Parker Construction Company')).toEqual(['Jesse'])
+    expect(ownerNameWords('Jesse L. Parker Jr.', 'Shyld Roofing Co.')).toEqual(['Jesse', 'Parker'])
+    expect(ownerNameWords(null, 'Parker')).toEqual([])
+  })
+})
+
+describe('sendBlock', () => {
+  const base = { text: 'See you then.', original: 'See you then.', holdReason: null, ownerNames: ['Jesse'], needsTimeEdit: false }
+
+  it('blocks a text that names the owner, as a whole word in any case, after NFKC and format characters are cleaned', () => {
+    expect(sendBlock({ ...base, text: 'Jesse will call you.' })).toBe('name')
+    expect(sendBlock({ ...base, text: 'JESSE will call you.' })).toBe('name')
+    expect(sendBlock({ ...base, text: 'Je\u200Bsse will call you.' })).toBe('name')
+    expect(sendBlock({ ...base, text: '\uFF2Aesse will call you.' })).toBe('name')
+    expect(sendBlock({ ...base, text: 'Jessenia will call you.' })).toBeNull()
+  })
+
+  it('blocks a price', () => {
+    expect(sendBlock({ ...base, text: 'It runs about $ 4,000.' })).toBe('price')
+    expect(sendBlock({ ...base, text: 'It runs about $4,000.' })).toBe('price')
+    expect(sendBlock({ ...base, text: 'Pricing comes on the call.' })).toBeNull()
+  })
+
+  it('blocks a text that promises an unbooked time until it is edited', () => {
+    const held = { ...base, holdReason: 'message confirms a time that was not booked' }
+    expect(sendBlock(held)).toBe('time')
+    expect(sendBlock({ ...held, text: 'What time works for a call?' })).toBeNull()
+    expect(sendBlock({ ...base, needsTimeEdit: true })).toBe('time')
+  })
+
+  it('blocks an empty text first', () => {
+    expect(sendBlock({ ...base, text: '  ' })).toBe('empty')
+  })
+
+  it('says what to change, in plain words', () => {
+    expect(sendBlockLine('name', { viewerIsOwner: true })).toBe('Take your name out to send. Customers only hear "our team."')
+    expect(sendBlockLine('name', { viewerIsOwner: false })).toBe("Take the owner's name out to send.")
+    expect(sendBlockLine('price', { viewerIsOwner: true })).toBe('Take the price out to send.')
+    expect(sendBlockLine('time', { viewerIsOwner: true })).toBe('Change the time in the text to send it.')
+    expect(sendBlockLine('empty', { viewerIsOwner: true })).toBe('Write the text before sending.')
+  })
+})
+
+describe('callName', () => {
+  it('uses a person first name and a company whole', () => {
+    expect(callName('Dana Whitfield')).toBe('Dana')
+    expect(callName('Oak Hollow Properties')).toBe('Oak Hollow Properties')
+    expect(callName('ABC Construction LLC')).toBe('ABC Construction LLC')
+    expect(callName('Grace Church')).toBe('Grace Church')
+    expect(callName('Marisol')).toBe('Marisol')
+  })
+})
+
+describe('bookingPassed', () => {
+  it('is true once the booking time is behind us', () => {
+    const now = Date.parse('2026-12-01T16:00:00Z')
+    expect(bookingPassed({ bookingTypeKey: 'phone_call', start: '2026-12-01T15:30:00Z' }, now)).toBe(true)
+    expect(bookingPassed({ bookingTypeKey: 'phone_call', start: '2026-12-01T16:30:00Z' }, now)).toBe(false)
+    expect(bookingPassed({ bookingTypeKey: 'phone_call', start: 'soon' }, now)).toBe(false)
   })
 })
