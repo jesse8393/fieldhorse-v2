@@ -4,7 +4,7 @@
 // Signed out pages here never reach a real server: every Supabase auth call
 // and every invite function is answered by a stub below, which records it.
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
-import { installMock, session, USER } from '../../scripts/qa-mock.mjs'
+import { installMock, queryRows, restResponse, rpcResponse, session, USER } from '../../scripts/qa-mock.mjs'
 import { signIn } from './helpers/signIn'
 import { contrastOf } from './helpers/contrast'
 
@@ -423,5 +423,166 @@ test.describe('native-feel-17: pages with no app header keep clear of the status
     }
     await page.goto('/learn')
     await expect(page.getByRole('link', { name: 'Back to Fieldhorse', exact: true })).toBeVisible()
+  })
+})
+
+// ---------------------------------------------------------------------
+// Part 2: onboarding, sample data, import and the landing page.
+// ---------------------------------------------------------------------
+
+type Rows = Record<string, any>[]
+type StatefulOptions = {
+  /** Called before a write is answered; await something here to hold it. */
+  beforeWrite?: (method: string, table: string) => Promise<void> | void
+}
+
+// What each foreign key column points at, for the embedded selects.
+const TO_ONE: Record<string, string> = { client_id: 'fh_clients', contact_id: 'fh_contacts', quote_id: 'fh_quotes', lead_id: 'fh_leads', job_id: 'fh_contacts', invoice_id: 'fh_invoices' }
+const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'on_conflict', 'columns'])
+
+// A brand new account on the mock where writes stay written: inserts,
+// upserts, updates and deletes persist for this browser context, so the
+// first run can be walked from onboarding to Today. Every REST request is
+// logged in order as "METHOD table", with "done" once it is answered.
+async function newAccount(context: BrowserContext, mode: 'day' | 'night' = 'day', options: StatefulOptions = {}) {
+  const tables: Record<string, Rows> = {
+    profiles: [{ user_id: USER.id, full_name: null, company_name: null, onboarded_at: null, logo_url: null, location_lat: null, location_lon: null, services: [], preferences: {} }],
+    org_members: [], organizations: [], fh_contacts: [], fh_leads: [], fh_quotes: [], fh_quote_items: [], fh_clients: [], fh_payments: [],
+    fh_invoices: [], fh_change_orders: [], fh_schedule: [], fh_notes: [], fh_expenses: [], fh_job_todos: [], fh_notifications: [],
+    fh_v_inbox: [], fh_messages: [], fh_agent_runs: [], fh_org_settings: []
+  }
+  const log: string[] = []
+  let seq = 0
+  await installMock(context, { supabaseHosts: ['qa-mock.supabase.co'], tables: {} })
+  const embed = (table: string, select: string | null) => {
+    if (!select) return
+    const names = [...select.matchAll(/(?:^|,)\s*(?:[A-Za-z_]+:)?([A-Za-z_]+)(?:![A-Za-z_]+)?\(/g)].map((m) => m[1])
+    for (const name of names) {
+      if (!tables[name]) continue
+      const fk = Object.keys(TO_ONE).find((k) => TO_ONE[k] === name && (tables[table] ?? []).some((r) => k in r))
+      for (const row of tables[table] ?? []) {
+        if (fk) row[name] = tables[name].find((x) => x.id === row[fk]) ?? null
+        else {
+          const back = Object.keys(TO_ONE).find((k) => TO_ONE[k] === table && tables[name].some((x) => k in x))
+          row[name] = back ? tables[name].filter((x) => x[back] === row.id) : []
+        }
+      }
+    }
+  }
+  await context.route((u) => u.hostname === 'qa-mock.supabase.co' && u.pathname.startsWith('/rest/v1/'), async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const method = request.method()
+    const json = (status: number, data: unknown) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data) })
+    if (url.pathname.includes('/rpc/')) {
+      const name = url.pathname.split('/rpc/')[1]
+      let body: any = {}
+      try { body = request.postDataJSON() ?? {} } catch { /* no body */ }
+      if (name === 'create_own_org') {
+        if (!tables.organizations.length) {
+          const at = new Date().toISOString()
+          tables.organizations.push({ id: 'org-1', name: body.p_name, slug: 'org-1', created_at: at })
+          tables.org_members.push({ id: 'm1', org_id: 'org-1', user_id: USER.id, role: 'owner', revoked_at: null, joined_at: at, status: 'active' })
+        }
+        return json(200, 'org-1')
+      }
+      const r = rpcResponse(name, body, tables as any)
+      return route.fulfill({ status: r.status, contentType: 'application/json', body: r.body })
+    }
+    const table = url.pathname.split('/rest/v1/')[1]
+    tables[table] ??= []
+    const headers = request.headers()
+    const prefer = headers.prefer || ''
+    const wantsObject = (headers.accept || '').includes('vnd.pgrst.object')
+    const entry = `${method} ${table}`
+    log.push(entry)
+    if (method === 'GET' || method === 'HEAD') {
+      embed(table, url.searchParams.get('select'))
+      const r = restResponse(request.url(), { method, headers, tables })
+      await route.fulfill({ status: r.status, contentType: 'application/json', body: r.body, headers: r.headers })
+      log.push(`done ${entry}`)
+      return
+    }
+    await options.beforeWrite?.(method, table)
+    let body: any = null
+    try { body = request.postDataJSON() } catch { /* no body */ }
+    const check = restResponse(request.url(), { method, headers, tables, body })
+    if (check.status >= 400 && check.status !== 406 && check.status !== 501) {
+      await route.fulfill({ status: check.status, contentType: 'application/json', body: check.body })
+      log.push(`done ${entry} ${check.status}`)
+      return
+    }
+    const at = new Date().toISOString()
+    const filters = new URLSearchParams([...url.searchParams].filter(([k]) => !RESERVED.has(k)))
+    let out: Rows = []
+    if (method === 'POST') {
+      const keys = (url.searchParams.get('on_conflict') || 'id').split(',')
+      for (const row of Array.isArray(body) ? body : [body]) {
+        const existing = prefer.includes('resolution=merge-duplicates') ? tables[table].find((x) => keys.every((k) => x[k] === row[k])) : null
+        if (existing) { Object.assign(existing, row, { updated_at: at }); out.push(existing) }
+        else {
+          const made = { id: `${table.replace(/^fh_/, '')}-${++seq}`, org_id: 'org-1', user_id: USER.id, created_at: at, updated_at: at, ...row }
+          tables[table].push(made)
+          out.push(made)
+        }
+      }
+    } else if (method === 'PATCH') {
+      out = queryRows(tables[table], filters).rows
+      for (const row of out) Object.assign(row, body, { updated_at: at })
+    } else if (method === 'DELETE') {
+      out = queryRows(tables[table], filters).rows
+      tables[table] = tables[table].filter((r) => !out.includes(r))
+    }
+    embed(table, url.searchParams.get('select'))
+    if (!prefer.includes('return=representation')) await route.fulfill({ status: method === 'POST' ? 201 : 204, body: '' })
+    else if (wantsObject) await (out.length ? json(200, out[0]) : json(406, { code: 'PGRST116', message: 'no rows' }))
+    else await route.fulfill({ status: method === 'POST' ? 201 : 200, contentType: 'application/json', body: JSON.stringify(out), headers: { 'content-range': `0-${Math.max(0, out.length - 1)}/${out.length}` } })
+    log.push(`done ${entry}`)
+  })
+  await context.addInitScript(([saved, theme]) => {
+    localStorage.setItem('sb-qa-mock-auth-token', JSON.stringify(saved))
+    localStorage.setItem('fh:theme-mode', theme)
+    localStorage.setItem('fh-onboarding-seen', '1')
+  }, [session, mode] as const)
+  return { tables, log }
+}
+
+// Eight in the morning in Murfreesboro: the day's visits are still ahead.
+const MORNING = new Date('2026-12-01T14:00:00Z')
+
+test.describe('first-impression-1: Start with sample data lands on a Today that shows the samples', () => {
+  test('the visits, the quote waiting and the invoice past due are there on arrival', async ({ context, page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    // The seed's visits take a moment to answer, as on a phone signal.
+    const { tables, log } = await newAccount(context, 'day', {
+      beforeWrite: (method, table) => (method === 'POST' && table === 'fh_schedule' ? new Promise((r) => setTimeout(r, 800)) : undefined)
+    })
+    await page.clock.setFixedTime(MORNING)
+    await page.goto('/onboarding')
+    await page.getByLabel('Company name', { exact: true }).fill('Oak and Stone Builders')
+    await page.getByRole('button', { name: 'Framing', exact: true }).click()
+    await page.getByRole('button', { name: 'Start with sample data', exact: true }).click()
+    await page.waitForURL((url) => url.pathname === '/')
+
+    const hero = page.locator('#fht-title')
+    await expect(hero).toContainText(/stops?\./)
+    await expect(hero).not.toContainText('Clear day')
+    const main = page.locator('#fh-main')
+    await expect(main).toContainText('Site visit for counter template')
+    await expect(main).toContainText(/invoice is \d+ days overdue/)
+    await expect(main).toContainText(/quiet for \d+ days/)
+
+    // Today read the schedule only after the seed's visits were saved.
+    const saved = log.indexOf('done POST fh_schedule')
+    const firstRead = log.findIndex((entry) => entry === 'GET fh_schedule')
+    expect(saved, 'the seed saved its visits').toBeGreaterThan(-1)
+    expect(firstRead, 'Today read the schedule after the visits were saved').toBeGreaterThan(saved)
+    expect(tables.profiles[0].onboarded_at).toBeTruthy()
+
+    // The note says what happened in plain words.
+    const toast = page.locator('[data-sonner-toast]').first()
+    await expect(toast).toBeVisible()
+    await expect(toast).not.toContainText(/Seeded/i)
+    await expect(toast).toContainText(/sample/i)
   })
 })

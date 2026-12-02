@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useProfile } from '../contexts/ProfileContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
@@ -12,7 +13,6 @@ import BrandMark from '../components/experience/BrandMark.tsx'
 import LogoUploader from '../components/LogoUploader.tsx'
 import AuthShell from './auth/AuthShell.tsx'
 import { Button } from '../components/fh'
-import { countNoun } from '../lib/format.ts'
 import { plainError } from '../lib/serviceErrors.ts'
 
 const SERVICES = [
@@ -177,6 +177,10 @@ export default function Onboarding() {
   const { profile, loading, isOnboarded, upsertProfile } = useProfile()
   const { memberships, loading: membershipLoading, refresh: refreshMembership } = useMembership()
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  // The org the samples went into, so a retry after a failed profile save
+  // never adds a second set.
+  const seededOrgRef = useRef<string | null>(null)
 
   // Onboarding is for fresh signups. Never read from an existing profile :
   // those values belong to a different session/user and leak if prefilled.
@@ -226,10 +230,12 @@ export default function Onboarding() {
     )
   }
 
-  // First-run seed flag, true means "after profile saves, also seed
-  // demo data so the user lands on a stocked Home instead of em-dashes."
-  // Settings → Reset everything is the explicit undo path. Default true
-  // because the empty-state churn rate is brutal; user can opt out.
+  // Start with sample data adds the samples BEFORE the profile is marked
+  // onboarded. Marking it onboarded swaps this screen for Today at once,
+  // and Today reads the day the moment it mounts: seeded after that, the
+  // person landed on "Clear day. Nothing on the schedule." under a note
+  // that said the samples were in (first-impression-1). Settings, Remove
+  // sample data is the undo.
   async function finish({ withSeed }: any) {
     if (!canSubmit || busy || isInvitee) return
     setBusy(true)
@@ -251,6 +257,22 @@ export default function Onboarding() {
     // Membership context fetched before the org existed, refresh it so
     // Home sees the new owner role instead of bouncing to /sub-portal.
     await refreshMembership()
+    let seeded = false
+    if (withSeed && user?.id && seededOrgRef.current !== ownOrgId) {
+      try {
+        await seedDemoData(supabase, user.id, ownOrgId)
+        seededOrgRef.current = ownOrgId
+        seeded = true
+      } catch (ex: any) {
+        // Don't block the user, they still have a clean account, just no demo
+        toastError("Couldn't add the sample data", plainError(ex, 'Your workspace is ready without the samples.'))
+      }
+    } else if (withSeed && seededOrgRef.current === ownOrgId) {
+      seeded = true
+    }
+    // Nothing read before the samples went in may be served from the
+    // cache on Today.
+    await queryClient.invalidateQueries()
     // Persist trade LABELS ('Concrete'), not the picker's internal keys
     // ('concrete'), Settings and every other reader canonicalize
     // against the label vocabulary, so key-cased values were silently
@@ -270,20 +292,11 @@ export default function Onboarding() {
       setError(plainError(profErr, 'Your company details did not save. Try again.', { kept: true, lead: true }))
       return
     }
-    if (withSeed && user?.id) {
-      try {
-        const counts = await seedDemoData(supabase, user.id, ownOrgId)
-        hapticSuccess()
-        toastSuccess(
-          'Workspace ready',
-          `Seeded ${counts.clients} ${countNoun(counts.clients, 'client')}, ${counts.jobs} ${countNoun(counts.jobs, 'job')}, ${counts.events} ${countNoun(counts.events, 'event')}`
-        )
-      } catch (ex: any) {
-        // Don't block the user, they still have a clean account, just no demo
-        toastError("Couldn't load sample data", plainError(ex, 'Your workspace is ready without the samples.'))
-      }
-    } else {
-      toastSuccess('Welcome aboard', 'Your workspace is ready')
+    if (seeded) {
+      hapticSuccess()
+      toastSuccess('Sample data added', 'Look around with it. Remove it from Settings when you are ready.')
+    } else if (!withSeed) {
+      toastSuccess('Your workspace is ready')
     }
     setBusy(false)
     navigate('/', { replace: true })
@@ -541,7 +554,7 @@ export default function Onboarding() {
               disabled={!canSubmit || busy}
               title="Recommended. Adds demo clients, jobs and a schedule so you can see the whole app working."
             >
-              {busy ? 'Saving…' : 'Start with sample data'}
+              {busy ? 'Setting up your workspace' : 'Start with sample data'}
             </button>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 8, flexWrap: 'wrap' }}>

@@ -1,7 +1,9 @@
 import fs from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseDatabaseTypes } from '../../scripts/lib/schemaRefs.mjs'
 import { removeDemoData, seedDemoData } from './demoSeed.ts'
+import { buildHomeDashboardBundle } from './homeDashboard.ts'
+import { buildTodayView } from './todayView.ts'
 
 // What Start with sample data writes, held against the screens that read
 // it: leads on fh_leads, quotes on fh_quotes with their lines, jobs on
@@ -113,6 +115,80 @@ describe('seedDemoData', () => {
       if (table === 'org_members') continue
       const columns = new Set(schema.tables[table]?.columns ?? [])
       for (const row of rows) for (const key of Object.keys(row)) expect(columns.has(key), `${table}.${key}`).toBe(true)
+    }
+  })
+})
+
+// Today, built the way the dashboard builds it, from what the seed wrote:
+// the day's visits with their job, the quotes and leads with their
+// customer, and the invoices still open.
+function todayFrom(tables: Record<string, Row[]>, now: Date) {
+  const jobs = new Map((tables.fh_contacts ?? []).map((c) => [c.id, c]))
+  const customers = new Map((tables.fh_clients ?? []).map((c) => [c.id, c]))
+  const dayStart = new Date(now)
+  dayStart.setHours(0, 0, 0, 0)
+  const dayAfter = (days: number) => {
+    const d = new Date(dayStart)
+    d.setDate(d.getDate() + days)
+    return d.getTime()
+  }
+  const visits = (from: number, to: number) => (tables.fh_schedule ?? [])
+    .filter((s) => Date.parse(s.start_at) >= from && Date.parse(s.start_at) < to)
+    .sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at))
+    .map((s) => ({ end_at: null, ...s, fh_contacts: s.contact_id ? jobs.get(s.contact_id) ?? null : null }))
+  const withCustomer = (rows: Row[] = []) => rows.map((r) => ({ ...r, fh_clients: customers.get(r.client_id) ?? null }))
+  const bundle = buildHomeDashboardBundle({
+    now,
+    contacts: (tables.fh_contacts ?? []) as any,
+    overdueSchedules: [],
+    laterVisitContactIds: [],
+    payments: [],
+    todaySchedules: visits(dayStart.getTime(), dayAfter(1)) as any,
+    tomorrowSchedules: visits(dayAfter(1), dayAfter(2)) as any,
+    photoUrlByJob: {},
+    leads: withCustomer(tables.fh_leads) as any,
+    quotes: withCustomer(tables.fh_quotes) as any,
+    sentChangeOrders: [],
+    openInvoices: withCustomer((tables.fh_invoices ?? []).filter((i) => ['sent', 'viewed', 'overdue'].includes(i.status))) as any,
+    settledInvoices: [],
+    approvedChangeOrders: []
+  })
+  return buildTodayView({ bundle, now })
+}
+
+describe('first-impression-1: Today right after Start with sample data', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  // A morning, an afternoon, and an evening sign up.
+  for (const hour of [8, 15, 21]) {
+    it(`shows a visit today, a quote waiting and an invoice past due at ${hour}:00`, async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      const now = new Date(2026, 11, 1, hour, 10)
+      vi.setSystemTime(now)
+      const db = owner()
+      await seedDemoData(db.client, USER, ORG)
+      const view = todayFrom(db.tables, now)
+
+      expect(view.day.length, 'visits today').toBeGreaterThan(0)
+      expect(view.title.join(' ')).not.toMatch(/Clear day/)
+      // Before the evening view there is still a visit ahead of the person.
+      if (!view.evening) expect(view.nextStop, 'a visit still ahead today').not.toBeNull()
+      const kinds = view.seeAll.map((a) => a.id)
+      expect(kinds.some((id) => id.startsWith('followup-')), 'a quote waiting on the customer').toBe(true)
+      expect(view.seeAll.some((a) => a.kind === 'inv-overdue'), 'an invoice past due').toBe(true)
+    })
+  }
+
+  it('bills the past due invoice within its sample job', async () => {
+    const db = owner()
+    await seedDemoData(db.client, USER, ORG)
+    const invoices = db.tables.fh_invoices ?? []
+    expect(invoices.length).toBeGreaterThan(0)
+    for (const invoice of invoices) {
+      const job = db.tables.fh_contacts.find((c) => c.id === invoice.contact_id)
+      expect(job?.source).toBe('demo')
+      expect(invoice.amount).toBeGreaterThan(0)
+      expect(invoice.amount).toBeLessThanOrEqual(job?.amount)
     }
   })
 })

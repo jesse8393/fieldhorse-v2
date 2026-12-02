@@ -2,8 +2,13 @@
 //
 // Inserts a realistic-looking starter dataset for a brand-new account so
 // the user immediately sees the app's full surface (clients, a lead, a
-// quote with its lines, jobs, today's schedule, AI-parsed notes, todos,
-// expenses) instead of an empty Home with em-dashes.
+// quote with its lines, jobs, today's schedule, an invoice, AI-parsed
+// notes, todos, expenses) instead of an empty Home with em-dashes.
+//
+// Dates are set against the moment of the seed, so Today has something
+// to show at any hour (first-impression-1): a visit this morning and one
+// still ahead today, a quote that has waited on the customer for over a
+// week, and an invoice past its due day.
 //
 // Each sample lands where its screen reads it: the lead on fh_leads, the
 // quote on fh_quotes with its lines on fh_quote_items, and jobs on
@@ -22,7 +27,7 @@
 // Usage:
 //   import { seedDemoData } from '../lib/demoSeed.ts'
 //   const counts = await seedDemoData(supabase, user.id, orgId)
-//   // counts: { clients, leads, quotes, jobs, events, notes, todos, expenses }
+//   // counts: { clients, leads, quotes, jobs, events, invoices, notes, todos, expenses }
 //
 // Returns counts; throws on any insert error.
 
@@ -38,6 +43,11 @@ function dayAt(daysOffset: number, hour: number, minute = 0) {
   d.setDate(d.getDate() + daysOffset)
   d.setHours(hour, minute, 0, 0)
   return d.toISOString()
+}
+// The hour of the visit still ahead today: early afternoon, or two hours
+// from now when that is later, and never past 11 pm.
+function laterHourToday() {
+  return Math.min(23, Math.max(13, new Date().getHours() + 2))
 }
 function daysAgo(n: number) {
   const d = new Date()
@@ -66,7 +76,7 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
     throw new Error('Sample data can only be added to a workspace you own.')
   }
 
-  const counts = { clients: 0, leads: 0, quotes: 0, jobs: 0, events: 0, notes: 0, todos: 0, expenses: 0 }
+  const counts = { clients: 0, leads: 0, quotes: 0, jobs: 0, events: 0, invoices: 0, notes: 0, todos: 0, expenses: 0 }
 
   // ============================================================
   // 1. CLIENTS, 3 distinct
@@ -157,7 +167,11 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
         scope_text: 'Tear out and retile the primary shower and floor. New vanity, faucet and fixtures.',
         amount: bathLines.reduce((sum, line) => sum + line.amount, 0),
         status: 'sent',
-        sent_at: daysAgo(3)
+        // Out with the customer for over a week, so Today asks for a
+        // follow up (quotes go quiet after seven days).
+        created_at: daysAgo(12),
+        updated_at: daysAgo(9),
+        sent_at: daysAgo(9)
       }
     ])
     .select('id, title, amount')
@@ -214,7 +228,7 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
         cost: 54200,
         stage: 'job',
         completed_at: new Date().toISOString(),
-        notes: 'Final walkthrough complete. Invoice sent. Net 15 expected by 5/9.'
+        notes: 'Final walkthrough complete. Final draw invoiced on Net 15.'
       },
       {
         user_id: userId,
@@ -263,13 +277,36 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
     .from('fh_schedule')
     .insert([
       { user_id: userId, org_id: orgId, contact_id: henKitchen.id, title: 'Site visit for counter template', start_at: todayAt(9, 0) },
-      { user_id: userId, org_id: orgId, contact_id: murray.id,    title: 'Concrete pour, slab',           start_at: todayAt(13, 0) },
+      { user_id: userId, org_id: orgId, contact_id: murray.id,    title: 'Concrete pour, slab',           start_at: todayAt(laterHourToday(), 0) },
       { user_id: userId, org_id: orgId, contact_id: mccOffice.id, title: 'Final walkthrough w/ client',    start_at: dayAt(1, 8, 30) },
       { user_id: userId, org_id: orgId, lead_id: patelYard.id,    title: 'Quote review on site',           start_at: dayAt(3, 10, 0) }
     ])
     .select('id')
   if (eventsErr) throw eventsErr
   counts.events = events.length
+
+  // ============================================================
+  // 4b. INVOICE, the McCarthy final draw, six days past due
+  // ============================================================
+  const { data: invoices, error: invoicesErr } = await supabase
+    .from('fh_invoices')
+    .insert([
+      {
+        user_id: userId,
+        org_id: orgId,
+        contact_id: mccOffice.id,
+        client_id: mccarthy.id,
+        sequence_number: 0, // BEFORE INSERT trigger assigns the next number
+        title: 'Final draw',
+        amount: 21750,
+        status: 'sent',
+        issued_at: daysAgo(21),
+        due_at: dateIn(-6)
+      }
+    ])
+    .select('id')
+  if (invoicesErr) throw invoicesErr
+  counts.invoices = invoices.length
 
   // ============================================================
   // 5. NOTES, 3, one with parsed AI structure
@@ -369,8 +406,11 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
 
 // Child tables the seed writes against a sample job, with the column that
 // points back at it. fh_job_todos keys on job_id (migration 006); the
-// others on contact_id. The wrong column would delete nothing.
+// others on contact_id. The wrong column would delete nothing. Invoices
+// would go with their job anyway (on delete cascade); naming them here
+// counts them and keeps the order plain.
 const DEMO_JOB_CHILDREN: { table: string; fk: string }[] = [
+  { table: 'fh_invoices',  fk: 'contact_id' },
   { table: 'fh_expenses',  fk: 'contact_id' },
   { table: 'fh_schedule',  fk: 'contact_id' },
   { table: 'fh_notes',     fk: 'contact_id' },
