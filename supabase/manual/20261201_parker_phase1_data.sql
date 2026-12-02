@@ -29,6 +29,9 @@
 --      becomes the draft, and fh_workflow_publish makes it the next version
 --      (only when it differs from the live one). All six end paused,
 --      whatever they were before.
+--      speed_to_lead sets allow_multiple_active (a repeat request during the
+--      wait still alerts) and stop_when_lead_closes (a lead marked quoted or
+--      lost ends its nudges; needs 20261202091000, inert without it).
 --
 -- Copy lives in the dollar quoted blocks below, one per piece, so
 -- scripts/validate-parker-copy.mjs can read every word a customer or the owner
@@ -222,7 +225,8 @@ $prompt_client_comms$, E' \n'))
       "goal": { "event": "appointment.booked" },
       "stop_on_reply": true,
       "allow_reenrollment": true,
-      "allow_multiple_active": true
+      "allow_multiple_active": true,
+      "stop_when_lead_closes": true
     },
     "steps": {
       "notify": {

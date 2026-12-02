@@ -266,6 +266,7 @@ check('speed to lead v2: new leads from the four channels, not current clients; 
   assert.equal(def.settings.goal.event, 'appointment.booked')
   assert.equal(def.settings.stop_on_reply, true)
   assert.equal(def.settings.allow_multiple_active, true, 'a repeat request while a run waits still alerts (the route ends it after the alert)')
+  assert.equal(def.settings.stop_when_lead_closes, true, 'a lead that closes ends its nudges (fh_leads_end_nudges, 20261202091000)')
   for (const [, s] of steps('speed_to_lead')) assert.ok(!['call', 'send_email'].includes(s.type), `no ${s.type} step`)
 })
 check('speed to lead v2: the alert first; a client the owner took over stops there; then the agent_lead tag and the route', () => {
