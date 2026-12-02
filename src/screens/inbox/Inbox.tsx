@@ -9,7 +9,9 @@
 // The Inbox only exists when the company's messaging engine is on
 // (fh_org_settings.engine_enabled). While it is off the screen says
 // "Inbox turns on with messaging" and who turns it on; while the
-// setting is still loading it shows a skeleton, never the message.
+// setting is still loading it shows a skeleton, never the message; when
+// the setting could not be read it says so with Try again, never that
+// messaging is off (states-9).
 //
 // There is no gold action here. The one brushed gold button lives in the
 // thread, on the agent's draft.
@@ -25,7 +27,7 @@ import { hapticTap } from '../../lib/haptics.ts'
 import {
   listTimeLabel,
   recordChip,
-  useEngineEnabled,
+  useEngineSetting,
   useInbox,
   type InboxRow
 } from '../../lib/inbox.ts'
@@ -116,6 +118,7 @@ function InboxList({ rows, loading, error, onRetry, selectedId }: ListProps) {
 
 // Settings has no switch for messaging and nothing in the app turns it on
 // (dead-ends-5), so every role reads who does, with no button to a dead end.
+// It points to the Support page, not an email address (states-9).
 function EngineOff() {
   return (
     <div className="fhi-off">
@@ -124,7 +127,7 @@ function EngineOff() {
         title="Inbox turns on with messaging"
         action={
           <p className="fhi-off__note">
-            The Fieldhorse team turns messaging on for your company. Email <a href="mailto:support@fieldhorse.com">support@fieldhorse.com</a> to ask. Recorded communications remain available under Communication history.
+            The Fieldhorse team turns messaging on for your company. Ask on the <Link to="/support">Support page</Link>. Recorded communications remain available under Communication history.
           </p>
         }
       />
@@ -137,7 +140,8 @@ export default function Inbox() {
   const [params] = useSearchParams()
   const historyView = params.get('view') === 'history' && !conversationId
   const isDesktop = useIsDesktop()
-  const engine = useEngineEnabled()
+  const { setting, retry: retryEngine } = useEngineSetting()
+  const engine = setting === 'on' ? true : setting === 'off' ? false : undefined
   const inbox = useInbox({ enabled: engine === true })
 
   // The heading takes focus when the list opens, so a screen reader
@@ -149,7 +153,7 @@ export default function Inbox() {
   }, [listOnly])
 
   const rows = inbox.data ?? []
-  const loading = engine === undefined || (engine === true && inbox.isLoading)
+  const loading = setting === 'loading' || (engine === true && inbox.isLoading)
 
   // An agent alert sent before the worker named the conversation links to
   // /inbox?client=:id: open that client's conversation (dead-ends-7).
@@ -178,14 +182,25 @@ export default function Inbox() {
     )
   }
 
-  const openRow = conversationId ? rows.find((r) => r.conversation_id === conversationId) : undefined
-
-  // A phone shows one thing at a time: the thread when one is open. Keyed
-  // by conversation, as on a desktop, so typed words, a draft's edits and
-  // dictation never carry over to another customer.
-  if (!isDesktop && conversationId && engine === true) {
-    return <Thread key={conversationId} conversationId={conversationId} row={openRow} />
+  // The setting could not be read: say so, never that messaging is off.
+  if (setting === 'unknown') {
+    return (
+      <div className="fhi">
+        {header}{navigation}
+        <div className="fhi-body">
+          <DataErrorState
+            title="Could not load the inbox"
+            message="Check your connection and try again."
+            actionLabel="Try again"
+            onRetry={retryEngine}
+          />
+        </div>
+      </div>
+    )
   }
+
+  const openRow = conversationId ? rows.find((r) => r.conversation_id === conversationId) : undefined
+  const threadOpen = Boolean(conversationId) && engine === true
 
   const list = (
     <InboxList
@@ -197,16 +212,24 @@ export default function Inbox() {
     />
   )
 
-  if (isDesktop) {
+  // With a thread open, a phone and a desktop draw the same tree, and the
+  // phone leaves the list out of it. Turning an iPad between 820 and 1180
+  // px wide then keeps the one thread on the page, with the reply being
+  // typed, its caret and the keyboard (craft-wide-13). The thread is keyed
+  // by conversation, so typed words, a draft's edits and dictation never
+  // carry over to another customer.
+  if (isDesktop || threadOpen) {
     return (
-      <div className="fhi fhi--split">
-        <aside className="fhi-split__list" aria-label="Conversations">
-          {header}{navigation}
-          {list}
-        </aside>
+      <div className={isDesktop ? 'fhi fhi--split' : undefined}>
+        {isDesktop && (
+          <aside className="fhi-split__list" aria-label="Conversations">
+            {header}{navigation}
+            {list}
+          </aside>
+        )}
         <section className="fhi-split__detail" aria-label="Conversation">
-          {conversationId && engine === true ? (
-            <Thread key={conversationId} conversationId={conversationId} row={openRow} embedded />
+          {threadOpen && conversationId ? (
+            <Thread key={conversationId} conversationId={conversationId} row={openRow} embedded={isDesktop} />
           ) : (
             <div className="fhi-split__empty">
               <EmptyState

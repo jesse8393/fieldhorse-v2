@@ -230,6 +230,7 @@ export default function SnowClientsBuild(props: Props) {
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search clients..."
             aria-label="Search clients"
+            data-focus-key="customer-search"
           />
         </div>
         <div className="fh-build-topbar__meta">

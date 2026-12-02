@@ -1,10 +1,11 @@
-import { useId, useRef } from 'react'
+import { useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Camera, Mic } from 'lucide-react'
+import { Camera, Keyboard, Mic } from 'lucide-react'
 import { Button, IconButton } from '../../../components/fh'
 import { cx } from '../../../components/fh/cx.ts'
 import { hapticTap } from '../../../lib/haptics.ts'
 import { useKeyboardOpen } from '../../../lib/useKeyboardOpen.ts'
+import { canRecognizeSpeech } from '../../../lib/speech.ts'
 import './job-phone.css'
 
 // The Job page's own bottom bar (spec 8.1 and 9.4): a floating onyx
@@ -50,6 +51,9 @@ export default function JobActionCapsule(props: JobActionCapsuleProps) {
   const inputRef = useRef<HTMLInputElement | null>(null)
   const keyboardOpen = useKeyboardOpen()
   const hintId = useId()
+  // With no speech recognition the second round button offers typing, not
+  // a voice note the device cannot take (native-feel-m3).
+  const [canTalk] = useState(canRecognizeSpeech)
 
   if (typeof document === 'undefined') return null
 
@@ -112,9 +116,9 @@ export default function JobActionCapsule(props: JobActionCapsuleProps) {
       />
       <IconButton
         variant="paper"
-        icon={Mic}
+        icon={canTalk ? Mic : Keyboard}
         className="fhj-capsule__round"
-        aria-label="Capture a voice note for this job"
+        aria-label={canTalk ? 'Capture a voice note for this job' : 'Type a note for this job'}
         onClick={() => { hapticTap(); onVoice() }}
       />
       {action && (

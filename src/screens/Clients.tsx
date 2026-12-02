@@ -287,6 +287,7 @@ export default function Clients() {
           <Search size={14} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--v3-text-muted)', pointerEvents: 'none' }} />
           <input
             aria-label="Search customers"
+            data-focus-key="customer-search"
             className="fh-clients__search"
             value={q}
             onChange={(e) => setQ(e.target.value)}

@@ -16,10 +16,9 @@
 // open tasks on /crew, which is the right surface for those roles.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import {
-  AlertTriangle, Calendar, Check, ChevronRight, ClipboardCheck, Trash2, Plus,
-} from 'lucide-react'
+import { AlertTriangle, ChevronDown, ChevronRight, ClipboardCheck, Trash2, Plus } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import { supabase } from '../lib/supabase.ts'
@@ -32,6 +31,10 @@ import DataErrorState from '../components/DataErrorState.tsx'
 import './tasks.css'
 import { plainError } from '../lib/serviceErrors.ts'
 import { useRefreshOnReturn } from '../lib/refreshOnReturn.ts'
+import { useListWindow } from '../lib/useListWindow.ts'
+import ListMore from '../components/ListMore.tsx'
+import { useArmedId } from '../lib/secondTap.ts'
+import { dateInputToTimestamp, timestampToDateInput } from '../lib/dueDate.ts'
 
 type TaskRow = {
   id: string
@@ -68,28 +71,30 @@ function bucketFor(dueAt: string | null): Bucket {
   return 'upcoming'
 }
 
-function fmtDue(iso: string | null): string {
-  if (!iso) return '\u2003'
-  const t = new Date(iso).getTime()
-  if (!Number.isFinite(t)) return '\u2003'
-  const sod = startOfToday().getTime()
-  const eod = endOfToday().getTime()
-  if (t < sod) {
-    const days = Math.floor((sod - t) / 86_400_000)
-    return days === 0 ? 'today' : `${days}d overdue`
-  }
-  if (t <= eod) return 'today'
-  const ahead = Math.ceil((t - eod) / 86_400_000)
-  if (ahead <= 1) return 'tomorrow'
-  if (ahead <= 14) return `in ${ahead}d`
-  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+/** When a task is due, in the words of its row: "2 days overdue", "Due today". */
+function dueWords(iso: string | null, now = new Date()): string {
+  if (!iso) return 'No due date'
+  const due = new Date(iso)
+  if (!Number.isFinite(due.getTime())) return 'No due date'
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const days = Math.round((day(due) - day(now)) / 86_400_000)
+  if (days < 0) return `${-days} ${days === -1 ? 'day' : 'days'} overdue`
+  if (days === 0) return 'Due today'
+  if (days === 1) return 'Due tomorrow'
+  if (days < 7) return `Due ${due.toLocaleDateString(undefined, { weekday: 'long' })}`
+  return `Due ${due.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
 }
 
-const BUCKETS: { key: Bucket; label: string; tone: 'bad' | 'warn' | 'good' | 'neutral' }[] = [
-  { key: 'overdue',  label: 'Overdue',     tone: 'bad' },
-  { key: 'today',    label: 'Due today',   tone: 'warn' },
-  { key: 'upcoming', label: 'Upcoming',    tone: 'good' },
-  { key: 'none',     label: 'No due date', tone: 'neutral' },
+function memberName(member: OrgMember): string {
+  return member.is_self ? 'You' : (member.name || member.email || 'Teammate')
+}
+
+// noun names the group's rows at its foot: "Showing 40 of 50 overdue tasks."
+const BUCKETS: { key: Bucket; label: string; noun: string; tone: 'bad' | 'warn' | 'good' | 'neutral' }[] = [
+  { key: 'overdue',  label: 'Overdue',     noun: 'overdue tasks',          tone: 'bad' },
+  { key: 'today',    label: 'Due today',   noun: 'tasks due today',        tone: 'warn' },
+  { key: 'upcoming', label: 'Upcoming',    noun: 'upcoming tasks',         tone: 'good' },
+  { key: 'none',     label: 'No due date', noun: 'tasks with no due date', tone: 'neutral' },
 ]
 
 export default function Tasks() {
@@ -105,6 +110,13 @@ export default function Tasks() {
   const [filterAssignee, setFilterAssignee] = useState<string>('') // '' = all
   const [allJobs, setAllJobs] = useState<{ id: string; name: string }[]>([])
   const [composerOpen, setComposerOpen] = useState(false)
+  // The one task open in the page, and its Delete waiting for a second tap.
+  const [openId, setOpenId] = useState<string | null>(null)
+  // The group the open task was in when it opened. It stays there while it
+  // is open, so a new due date never moves the row out from under the
+  // person; it moves when the task closes.
+  const [openBucket, setOpenBucket] = useState<Bucket | null>(null)
+  const deleteTap = useArmedId()
   const headingRef = useRef<HTMLHeadingElement>(null)
   const newTaskRef = useRef<HTMLButtonElement>(null)
   const restoreComposerFocus = useRef(false)
@@ -189,9 +201,9 @@ export default function Tasks() {
   // Bucket the filtered list.
   const grouped = useMemo(() => {
     const buckets: Record<Bucket, TaskRow[]> = { overdue: [], today: [], upcoming: [], none: [] }
-    for (const t of filteredTasks) buckets[bucketFor(t.due_at)].push(t)
+    for (const t of filteredTasks) buckets[t.id === openId && openBucket ? openBucket : bucketFor(t.due_at)].push(t)
     return buckets
-  }, [filteredTasks])
+  }, [filteredTasks, openId, openBucket])
 
   async function completeTask(rowId: string) {
     const snapshot = tasks.find(task => task.id === rowId)
@@ -227,6 +239,18 @@ export default function Tasks() {
     setTasks((cur) => cur.map((t) => t.id === rowId ? { ...t, assigned_to: assignee } : t))
     const { data, error } = await supabase.from('fh_job_todos').update({ assigned_to: assignee }).eq('id', rowId).select('id')
     if (error || !data?.length) { toastError("Couldn't reassign", plainError(error, 'This task could not be updated. Refresh and try again.')); void load() }
+  }
+
+  // A new due date from the open task. Optimistic, as the assignee is.
+  async function changeDue(rowId: string, dueAt: string | null) {
+    setTasks((cur) => cur.map((t) => t.id === rowId ? { ...t, due_at: dueAt } : t))
+    const { data, error } = await supabase.from('fh_job_todos').update({ due_at: dueAt }).eq('id', rowId).select('id')
+    if (error || !data?.length) { toastError("Couldn't change the due date", plainError(error, 'This task could not be updated. Refresh and try again.')); void load() }
+  }
+
+  /** Back to a task's row, when its editor closes with Escape. */
+  function focusRow(rowId: string) {
+    document.querySelector<HTMLElement>(`[aria-controls="task-edit-${rowId}"]`)?.focus()
   }
 
   // Delete a task with Undo.
@@ -271,7 +295,12 @@ export default function Tasks() {
     today: tasks.filter((t) => bucketFor(t.due_at) === 'today').length,
     unassigned: tasks.filter((t) => !t.assigned_to).length,
     total: tasks.length,
-  }), [tasks])
+    mine: tasks.filter((t) => t.assigned_to === user?.id).length,
+    byPerson: tasks.reduce<Record<string, number>>((n, t) => { if (t.assigned_to) n[t.assigned_to] = (n[t.assigned_to] || 0) + 1; return n }, {}),
+  }), [tasks, user?.id])
+  // The filter carries its counts, so a phone needs no counter block above
+  // the list (craft-phone-3).
+  const counted = (label: string, n: number) => loading || error ? label : `${label} (${n})`
 
   // Role gate. Backend RLS already enforces; this is a UX rail.
   if (!memLoading && !canSeeAllJobs) {
@@ -314,8 +343,8 @@ export default function Tasks() {
       {!noTasks && !error && <div className="fh-tasks-filter">
         <label htmlFor="task-assignee-filter">Show tasks for</label>
         <select id="task-assignee-filter" value={filterAssignee} onChange={e => setFilterAssignee(e.target.value)}>
-          <option value="">Everyone</option><option value="__mine__">Just mine</option><option value="__unassigned__">Unassigned</option>
-          {members.map(m => <option key={m.user_id} value={m.user_id}>{m.is_self ? 'You' : (m.name || m.email || 'Teammate')}</option>)}
+          <option value="">{counted('Everyone', kpi.total)}</option><option value="__mine__">{counted('Just mine', kpi.mine)}</option><option value="__unassigned__">{counted('Unassigned', kpi.unassigned)}</option>
+          {members.map(m => <option key={m.user_id} value={m.user_id}>{counted(memberName(m), kpi.byPerson[m.user_id] || 0)}</option>)}
         </select>
         {!loading && !error && <span role="status">{filteredTasks.length} {filteredTasks.length === 1 ? 'task' : 'tasks'}</span>}
       </div>}
@@ -331,40 +360,115 @@ export default function Tasks() {
         <Button type="button" variant="outline" onClick={() => setFilterAssignee('')}>Clear filter</Button>
       </div>}
 
-      {!loading && !error && BUCKETS.map(bucket => {
-        const rows = grouped[bucket.key]
-        if (!rows.length) return null
-        return <section key={bucket.key} className="fh-tasks-group" aria-labelledby={`tasks-${bucket.key}`}>
-          <h2 id={`tasks-${bucket.key}`}>{bucket.label} <span>{rows.length}</span></h2>
-          <ul className="fh-tasks-list">
-            {rows.map(task => {
-              const member = task.assigned_to ? memberById[task.assigned_to] : null
-              return <li key={task.id} className="fh-task-row">
-                <strong className="fh-task-row__title">{task.text}</strong>
-                <Link className="fh-task-row__job" to={`/jobs/${task.job_id}`}>
-                  {jobNames[task.job_id] || 'Open job'}<ChevronRight size={16} aria-hidden="true" />
-                </Link>
-                <label className="fh-task-row__assignee"><span>Assigned to</span>
-                  <select value={task.assigned_to || ''} onChange={e => reassignTask(task.id, e.target.value || null)} aria-label={`Assign ${task.text}`}>
+      {!loading && !error && BUCKETS.map(bucket => grouped[bucket.key].length > 0 &&
+        <TaskGroup key={bucket.key} bucket={bucket} rows={grouped[bucket.key]} windowName={`tasks:${user?.id || ''}:${bucket.key}`}>
+          {rows => rows.map(task => {
+            const member = task.assigned_to ? memberById[task.assigned_to] : null
+            const who = !task.assigned_to ? 'Unassigned' : member ? memberName(member) : task.assigned_to === user?.id ? 'You' : 'Teammate'
+            const isOpen = openId === task.id
+            // The same row as a task on its job: the box completes it, the
+            // rest opens it in the page (craft-phone-11).
+            return <li key={task.id} className={`fh-task-row fh-work-task${isOpen ? ' is-open' : ''}`}>
+              <button type="button" className="fh-work-check" role="checkbox" aria-checked={false} aria-label={`Complete ${task.text}`} onClick={() => completeTask(task.id)}><span aria-hidden="true" /></button>
+              <button type="button" className="fh-work-task-open fh-task-row__open" aria-expanded={isOpen} aria-controls={`task-edit-${task.id}`}
+                onClick={() => { deleteTap.disarm(); setOpenId(isOpen ? null : task.id); setOpenBucket(isOpen ? null : bucketFor(task.due_at)) }}>
+                <span>
+                  <strong className="fh-task-row__title">{task.text}</strong>
+                  {/* Who, when, then the job: the job's name gives way first,
+                      then the person's, and when it is due always shows. */}
+                  <small className="fh-task-row__meta">
+                    <span className="fh-task-row__who">{who}</span>
+                    <span className="fh-task-row__sep"> · </span>
+                    <span className={`fh-task-row__due${bucketFor(task.due_at) === 'overdue' ? ' is-overdue' : ''}`}>{dueWords(task.due_at)}</span>
+                    <span className="fh-task-row__where"> · {jobNames[task.job_id] || 'Job'}</span>
+                  </small>
+                </span>
+                <ChevronDown size={18} aria-hidden="true" />
+              </button>
+              {isOpen && <div className="fh-task-row__editor" id={`task-edit-${task.id}`}
+                onKeyDown={(event) => { if (event.key === 'Escape') { setOpenId(null); focusRow(task.id) } }}>
+                <label>Assigned to
+                  <select value={task.assigned_to || ''} onChange={e => reassignTask(task.id, e.target.value || null)}>
                     <option value="">Unassigned</option>
-                    {task.assigned_to && !member && <option value={task.assigned_to}>{task.assigned_to === user?.id ? 'You' : 'Teammate'}</option>}
-                    {members.map(m => <option key={m.user_id} value={m.user_id}>{m.is_self ? 'You' : (m.name || m.email || 'Teammate')}</option>)}
+                    {task.assigned_to && !member && <option value={task.assigned_to}>{who}</option>}
+                    {members.map(m => <option key={m.user_id} value={m.user_id}>{memberName(m)}</option>)}
                   </select>
                 </label>
-                <span className={`fh-task-row__due${bucket.key === 'overdue' ? ' is-overdue' : ''}`}>
-                  <Calendar size={16} aria-hidden="true" />{task.due_at ? fmtDue(task.due_at) : 'No due date'}
-                </span>
+                <label>Due date
+                  <DueDateInput dueAt={task.due_at} onCommit={dueAt => changeDue(task.id, dueAt)} />
+                </label>
                 <div className="fh-task-row__actions">
-                  <Button type="button" variant="outline" leftIcon={Check} onClick={() => completeTask(task.id)} aria-label={`Complete ${task.text}`}>Complete</Button>
-                  <button type="button" className="fh-task-row__delete" onClick={() => deleteTask(task.id)} aria-label={`Delete ${task.text}`} title="Delete task"><Trash2 size={18} aria-hidden="true" /></button>
+                  <Link className="fh-task-row__job" to={`/jobs/${task.job_id}`}>Open job<ChevronRight size={16} aria-hidden="true" /></Link>
+                  <button type="button" className={`fh-task-row__delete${deleteTap.armedId === task.id ? ' is-armed' : ''}`}
+                    onClick={() => deleteTap.tap(task.id, () => { setOpenId(null); void deleteTask(task.id) })}>
+                    <Trash2 size={16} aria-hidden="true" />{deleteTap.armedId === task.id ? 'Tap again to delete' : 'Delete task'}
+                  </button>
                 </div>
-              </li>
-            })}
-          </ul>
-        </section>
-      })}
+              </div>}
+            </li>
+          })}
+        </TaskGroup>)}
     </div>
   )
+}
+
+/* The open task's due date. What is typed is a draft until it is done:
+   Enter, leaving the field, or closing the task saves it once, and only
+   when it differs from what is saved. A half typed date (a year still
+   being typed reads as a whole date at every key) never saves, and Escape
+   puts the saved date back. Saving on every input event wiped the date at
+   the first key (craft-phone-11). An empty field, cleared on purpose,
+   saves no date. */
+function DueDateInput({ dueAt, onCommit }: { dueAt: string | null; onCommit: (dueAt: string | null) => void }) {
+  const saved = timestampToDateInput(dueAt)
+  const [draft, setDraft] = useState(saved)
+  const latest = useRef({ draft: saved, saved, partial: false, onCommit })
+  latest.current.onCommit = onCommit
+  useEffect(() => {
+    latest.current = { ...latest.current, draft: saved, saved, partial: false }
+    setDraft(saved)
+  }, [saved])
+  const commit = useCallback(() => {
+    const now = latest.current
+    if (now.partial || now.draft === now.saved) return
+    now.saved = now.draft
+    now.onCommit(dateInputToTimestamp(now.draft))
+  }, [])
+  // Closing the task, ticking it or opening its job keeps a picked date.
+  useEffect(() => () => commit(), [commit])
+  return <input type="date" value={draft}
+    onChange={e => {
+      latest.current.draft = e.target.value
+      latest.current.partial = e.target.validity.badInput
+      setDraft(e.target.value)
+    }}
+    onBlur={commit}
+    onKeyDown={e => {
+      if (e.key === 'Enter') { e.preventDefault(); commit() }
+      if (e.key === 'Escape') {
+        latest.current.draft = latest.current.saved
+        latest.current.partial = false
+        setDraft(latest.current.saved)
+      }
+    }} />
+}
+
+/* One urgency group: its label with the full count, then 40 rows at a time
+   with its own Load more (lib/useListWindow.ts), so a long Overdue never
+   hides Due today behind a button (states-5). */
+function TaskGroup({ bucket, rows, windowName, children }: {
+  bucket: (typeof BUCKETS)[number]
+  rows: TaskRow[]
+  windowName: string
+  children: (shown: TaskRow[]) => ReactNode
+}) {
+  const win = useListWindow(windowName)
+  const shown = rows.slice(0, win.count)
+  return <section className="fh-tasks-group" aria-labelledby={`tasks-${bucket.key}`}>
+    <h2 id={`tasks-${bucket.key}`}>{bucket.label} <span>{rows.length}</span></h2>
+    <ul className="fh-tasks-list">{children(shown)}</ul>
+    <ListMore shown={shown.length} total={rows.length} noun={bucket.noun} onMore={win.showMore} />
+  </section>
 }
 
 /* Inline new-task composer, text + job (required) + optional assignee
@@ -382,11 +486,19 @@ function TaskComposer({ jobs, members, onCancel, onCreate }: {
   const [assignedTo, setAssignedTo] = useState('')
   const [due, setDue] = useState('')
   const [busy, setBusy] = useState(false)
-  const canSave = Boolean(text.trim() && jobId && !busy)
+  // Add task stays live and a tap with something missing says what, on
+  // the field, and moves there (forms-8). It was grey with no reason.
+  const [missing, setMissing] = useState<'text' | 'job' | null>(null)
+  const textRef = useRef<HTMLInputElement>(null)
+  const jobRef = useRef<HTMLSelectElement>(null)
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
-    if (!canSave) return
+    if (busy) return
+    const gap = !text.trim() ? 'text' : !jobId ? 'job' : null
+    setMissing(gap)
+    if (gap === 'text') { textRef.current?.focus(); return }
+    if (gap === 'job') { jobRef.current?.focus(); return }
     setBusy(true)
     try {
       await onCreate({ text, jobId, assignedTo: assignedTo || null, dueAt: due ? new Date(`${due}T12:00:00`).toISOString() : null })
@@ -394,22 +506,32 @@ function TaskComposer({ jobs, members, onCancel, onCreate }: {
   }
 
   return (
-    <form className="fh-task-composer" onSubmit={submit} aria-label="New task">
+    <form className="fh-task-composer" onSubmit={submit} aria-label="New task" noValidate>
       <h2>New task</h2>
-      <label>Task<input type="text" value={text} onChange={e => setText(e.target.value)} placeholder="What needs doing?" required autoFocus /></label>
-      <label>Job<select value={jobId} onChange={e => setJobId(e.target.value)} required>
-        <option value="">Choose a job</option>
-        {jobs.map(job => <option key={job.id} value={job.id}>{job.name}</option>)}
-      </select></label>
+      <div className="fh-task-composer__field fh-task-composer__field--task">
+        <label htmlFor="task-new-text">Task</label>
+        <input ref={textRef} id="task-new-text" type="text" value={text} onChange={e => { setText(e.target.value); if (missing === 'text') setMissing(null) }} placeholder="What needs doing?" required autoFocus
+          aria-invalid={missing === 'text' || undefined} aria-describedby={missing === 'text' ? 'task-new-text-missing' : undefined} />
+        {missing === 'text' && <p className="fh-task-composer__missing" id="task-new-text-missing">Type the task.</p>}
+      </div>
+      <div className="fh-task-composer__field">
+        <label htmlFor="task-new-job">Job <small className="fh-task-composer__required" aria-hidden="true">Required</small></label>
+        <select ref={jobRef} id="task-new-job" value={jobId} onChange={e => { setJobId(e.target.value); if (missing === 'job') setMissing(null) }} required
+          aria-invalid={missing === 'job' || undefined} aria-describedby={missing === 'job' ? 'task-new-job-missing' : undefined}>
+          <option value="">Choose a job</option>
+          {jobs.map(job => <option key={job.id} value={job.id}>{job.name}</option>)}
+        </select>
+        {missing === 'job' && <p className="fh-task-composer__missing" id="task-new-job-missing">Choose a job.</p>}
+      </div>
       <label>Assigned to<select value={assignedTo} onChange={e => setAssignedTo(e.target.value)}>
         <option value="">Unassigned</option>
-        {members.map(member => <option key={member.user_id} value={member.user_id}>{member.is_self ? 'You' : (member.name || member.email || 'Teammate')}</option>)}
+        {members.map(member => <option key={member.user_id} value={member.user_id}>{memberName(member)}</option>)}
       </select></label>
       <label>Due date<input type="date" value={due} onChange={e => setDue(e.target.value)} /></label>
       {!jobs.length && <p>Add a job before creating tasks. <Link to="/jobs/new">New job</Link></p>}
       <div className="fh-task-composer__actions">
         <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
-        <Button type="submit" disabled={!canSave}>{busy ? 'Adding…' : 'Add task'}</Button>
+        <Button type="submit" disabled={busy}>{busy ? 'Adding…' : 'Add task'}</Button>
       </div>
     </form>
   )
