@@ -78,7 +78,7 @@ export function dockRight(engineEnabled: boolean | undefined): NavItem[] {
 }
 
 const ESTIMATES: NavItem = { to: '/bid', label: 'Estimates', icon: Calculator, match: under('/bid') }
-const FORECAST: NavItem = { to: '/pour-window', label: 'Forecast', icon: CloudSun, match: under('/pour-window') }
+export const FORECAST: NavItem = { to: '/pour-window', label: 'Forecast', icon: CloudSun, match: under('/pour-window') }
 const FIELD_REPORTS: NavItem = { to: '/notes', label: 'Field reports', icon: FileText, match: under('/notes') }
 export const CREW_HOME: NavItem = { to: '/crew', label: 'Crew home', icon: PlayCircle, match: under('/crew') }
 const TASKS: NavItem = { to: '/tasks', label: 'Tasks', icon: ClipboardCheck, match: under('/tasks') }
@@ -157,14 +157,16 @@ export function dockItems({ canSee, engineEnabled, wide = false, fieldRole = fal
   fieldRole?: boolean
 }): { left: NavItem[]; right: NavItem[] } {
   const inbox = engineEnabled === true && canSee(INBOX.to)
-  const home = (it: NavItem) => (fieldRole && it === TODAY ? CREW_HOME : it)
+  // A role that cannot open Money gets Forecast in its slot, so the coin
+  // keeps two tabs on each side (craft-phone-m5).
+  const slot = (it: NavItem) => (fieldRole && it === TODAY ? CREW_HOME : it === MONEY && !canSee(MONEY.to) ? FORECAST : it)
   if (!wide) {
     return {
-      left: DOCK_LEFT.map(home).filter((it) => canSee(it.to)),
-      right: dockRight(inbox).filter((it) => canSee(it.to))
+      left: DOCK_LEFT.map(slot).filter((it) => canSee(it.to)),
+      right: dockRight(inbox).map(slot).filter((it) => canSee(it.to))
     }
   }
-  let tabs = sidebarPrimary(inbox).map(home).filter((it) => canSee(it.to)).slice(0, 6)
+  let tabs = sidebarPrimary(inbox).map(slot).filter((it) => canSee(it.to)).slice(0, 6)
   // An even count, so both sides of the coin carry as many tabs.
   if (tabs.length === 5) tabs = tabs.slice(0, 4)
   const half = Math.ceil(tabs.length / 2)

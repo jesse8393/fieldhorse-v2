@@ -51,4 +51,14 @@ describe('the dock', () => {
       expect(labels(left)).not.toContain('Today')
     }
   })
+  // craft-phone-m5: two tabs each side of the coin for crew and foremen.
+  it('keeps a field role\'s dock even', () => {
+    for (const role of ['crew', 'foreman']) {
+      for (const wide of [false, true]) {
+        const { left, right } = dockItems({ canSee: as(role), engineEnabled: true, wide, fieldRole: true })
+        expect([left.length, right.length]).toEqual([2, 2])
+        expect([...labels(left), ...labels(right)]).toEqual(expect.arrayContaining(['Crew home', 'Jobs', 'Schedule', 'Forecast']))
+      }
+    }
+  })
 })

@@ -328,3 +328,27 @@ test.describe('a first tap on a tab', () => {
     await expect(page.locator('.fh-route-fallback')).toHaveCount(0, { timeout: 30_000 })
   })
 })
+
+// craft-phone-m5: the crew and foreman dock is balanced around Capture.
+test.describe('a field role\'s dock', () => {
+  for (const role of ['crew', 'foreman']) {
+    test(`is balanced around Capture for a ${role}`, async ({ context, page }) => {
+      await page.setViewportSize(PHONE)
+      await signIn(context, { role })
+      await open(page, '/crew')
+      await expect.poll(() => dockLabels(page).then((sides) => sides.map((side) => side.length))).toEqual([2, 2])
+      const centers = await page.evaluate(() => {
+        const mid = (el: Element) => { const r = el.getBoundingClientRect(); return r.left + r.width / 2 }
+        return {
+          tabs: [...document.querySelectorAll('.fhs-dock__item')].map(mid),
+          coin: mid(document.querySelector('.fhs-dock__coin')!)
+        }
+      })
+      const [a, b, c, d] = centers.tabs
+      expect(Math.abs((centers.coin - b) - (c - centers.coin))).toBeLessThanOrEqual(1)
+      expect(Math.abs((b - a) - (d - c))).toBeLessThanOrEqual(1)
+      // Every label shows: none gives way to icons alone at 390 px.
+      await expect(page.locator('.fhs-dock.is-icons-only')).toHaveCount(0)
+    })
+  }
+})
