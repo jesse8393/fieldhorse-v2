@@ -172,7 +172,7 @@ describe('office line loop guards', () => {
   })
 
   it('forwarded call skips the dial', async () => {
-    const { state, post } = voice({ party: ownerOnly, number: { voice_forward_to: '+16155550111' } })
+    const { state, post } = voice({ party: ownerOnly, number: { voice_forward_to: '+16155550111' }, tables: { fh_org_settings: [{ org_id: ORG, owner_alert_phone: OWNER }] } })
     const twiml = await (await post('inbound', { CallSid: 'CA-fwd', From: CALLER, To: OFFICE, ForwardedFrom: '(629) 401 9356' })).text()
     // Is the caller the owner? No. Was it forwarded from the owner? Yes.
     expect(rpcCalls(state, 'fh_known_party')).toEqual([{ p_org_id: ORG, p_phone: CALLER }, { p_org_id: ORG, p_phone: OWNER }])
@@ -376,18 +376,37 @@ describe('calls nobody can text back', () => {
 
   it.each([
     ['the owner alert phone', { tables: settings() }, OWNER],
-    // Before an alert phone is set, the phone the office line rings is still the owner.
-    ['the number the office line rings', { tables: settings(null) }, OWNER],
+    // The phone the office line rings is the owner even when the alert phone is another phone.
+    ['the number the office line rings', { tables: settings('+16155550133') }, OWNER],
+    // A failed settings lookup still knows the phone the office line rings.
+    ['the number the office line rings, when the settings lookup fails', { tables: settings(), failReads: { fh_org_settings: 'permission denied' } }, OWNER],
     ['the alert phone, even when the known party lookup fails', { tables: settings(), party: () => { throw new Error('function fh_known_party does not exist') } }, OWNER],
     ['a manager phone fh_known_party knows', { tables: settings(), party: (a: any) => (a.p_phone === '+16155550144' ? 'owner' : null) }, '+16155550144'],
   ])('the owner calling the office line from %s gets the greeting and voicemail, and nothing else', async (_label, options, from) => {
     const { state, post } = voice(options as any)
+    if ((options as any).failReads) state.failReads = (options as any).failReads
     const twiml = await (await post('inbound', { CallSid: 'CA-own', From: from, To: OFFICE })).text()
     expect(said(twiml)).toEqual([GREETING])
     expect(twiml).not.toContain('<Dial')
     expect(twiml).toContain(`<Record maxLength="120" playBeep="true" action="/functions/v1/twilio-voice?${noReply('owner', from)}"`)
     expect(twiml).toContain(transcribed('owner', from))
     nothingStored(state)
+  })
+
+  // The owner rules are for a company that set an owner alert phone (Parker,
+  // Task 10). Without one, an owner, admin or manager call rings through and
+  // is stored like any call, as before.
+  it.each([
+    ['a manager phone fh_known_party calls owner', '+16155550144', [{ org_id: ORG, owner_alert_phone: null }]],
+    ['the phone the office line rings', OWNER, [{ org_id: ORG, owner_alert_phone: null }]],
+    ['the phone the office line rings, with no settings row', OWNER, []],
+  ])('with no owner alert phone, a call from %s rings through as before', async (_label, from, rows) => {
+    const { state, post } = voice({ party: (a: any) => (a.p_phone === '+16155550144' || a.p_phone === OWNER ? 'owner' : null), tables: { fh_org_settings: rows } })
+    const twiml = await (await post('inbound', { CallSid: 'CA-staff', From: from, To: OFFICE })).text()
+    expect(twiml).toContain(`<Dial timeout="20" callerId="${OFFICE}"`)
+    expect(twiml).toContain(`>${OWNER}</Number></Dial>`)
+    expect(rpcCalls(state, 'fh_resolve_client_locked').map((c) => c.p_phone)).toEqual([from])
+    expect(state.tables.fh_messages).toEqual([expect.objectContaining({ from_address: from, call_status: 'ringing', client_id: 'client-1' })])
   })
 
   it('the owner hears the closing line, and the transcript reaches the owner with no client', async () => {

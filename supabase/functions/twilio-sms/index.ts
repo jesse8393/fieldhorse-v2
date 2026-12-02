@@ -5,7 +5,10 @@
 //
 // Who sent it is checked first, before anyone is looked up as a client: the
 // owner alert phone and the numbers the office line rings are compared
-// directly, then fh_known_party:
+// directly, then fh_known_party. The owner rules below are for a company that
+// set an owner alert phone (Parker does, plan Task 10). Without one, an owner,
+// admin or manager text is stored as a normal inbound text, as before this
+// branch: no lead, no owner alert, no owner command.
 //   owner     never becomes a client, a message or a lead. A reply of 1 from
 //             the owner alert phone takes over the client on the newest new
 //             lead alert of the last day that went out and whose lead is still
@@ -81,7 +84,7 @@ Deno.serve(async (req: Request) => {
   // Who sent it, before anyone is looked up as a client. undefined: the lookup failed.
   const sender = await whoSent(db, number.org_id, from);
   const party = sender.party;
-  if (party === "owner") return ownerText(db, number.org_id, from, word, sender.alertPhone);
+  if (party === "owner" && sender.ownerRules) return ownerText(db, number.org_id, from, word, sender.alertPhone);
 
   const resolved = await rpc<{ client_id: string; is_new: boolean }[] | { client_id: string; is_new: boolean }>(db, "fh_resolve_client_locked", {
     p_org_id: number.org_id, p_phone: from, p_email: null, p_name: null, p_address: null, p_source: "inbound_sms",
@@ -118,8 +121,10 @@ Deno.serve(async (req: Request) => {
 
   // After the text itself is stored: a stranger's text opens an office line
   // lead; anyone else's may need the owner.
+  // An owner, admin or manager reaching here is at a company with no owner
+  // alert phone: their text is only stored, as before.
   if (party === null && !keyword) await officeLineLead(db, number.org_id, clientId, from, sid, body);
-  else if (!keyword) await knownPartyText(db, number.org_id, clientId, conversationId, party, from, body);
+  else if (!keyword && party !== "owner") await knownPartyText(db, number.org_id, clientId, conversationId, party, from, body);
 
   // react now instead of waiting for the next cron minute
   await tick(db);
@@ -129,21 +134,25 @@ Deno.serve(async (req: Request) => {
 
 // Who texted. The owner's phones are compared directly first (the owner alert
 // phone, and the numbers the office line rings), so a failed fh_known_party
-// still knows 629; then fh_known_party. alertPhone: it is the owner alert phone.
-async function whoSent(db: any, orgId: string, from: string): Promise<{ party: string | null | undefined; alertPhone: boolean }> {
+// still knows 629; then fh_known_party. alertPhone: it is the owner alert
+// phone. ownerRules: the company has an owner alert phone, so the owner rules
+// apply; a failed settings lookup counts as yes, so 629 is still known.
+async function whoSent(db: any, orgId: string, from: string): Promise<{ party: string | null | undefined; alertPhone: boolean; ownerRules: boolean }> {
   const [settings, numbers] = await Promise.all([
     db.from("fh_org_settings").select("owner_alert_phone").eq("org_id", orgId).maybeSingle(),
     db.from("fh_phone_numbers").select("voice_forward_to").eq("org_id", orgId),
   ]);
   if (settings.error) log("twilio-sms", "owner alert phone lookup failed", settings.error.message);
   if (numbers.error) log("twilio-sms", "office line numbers lookup failed", numbers.error.message);
-  const alertPhone = e164(settings.data?.owner_alert_phone) === from;
-  if (alertPhone || (numbers.data ?? []).some((n: any) => e164(n.voice_forward_to) === from)) return { party: "owner", alertPhone };
+  const alert = e164(settings.data?.owner_alert_phone);
+  const ownerRules = Boolean(settings.error) || Boolean(alert);
+  const alertPhone = alert === from;
+  if (ownerRules && (alertPhone || (numbers.data ?? []).some((n: any) => e164(n.voice_forward_to) === from))) return { party: "owner", alertPhone, ownerRules };
   try {
-    return { party: await rpc<string | null>(db, "fh_known_party", { p_org_id: orgId, p_phone: from }), alertPhone: false };
+    return { party: await rpc<string | null>(db, "fh_known_party", { p_org_id: orgId, p_phone: from }), alertPhone: false, ownerRules };
   } catch (e) {
     log("twilio-sms", "known party lookup failed", (e as Error).message);
-    return { party: undefined, alertPhone: false };
+    return { party: undefined, alertPhone: false, ownerRules };
   }
 }
 

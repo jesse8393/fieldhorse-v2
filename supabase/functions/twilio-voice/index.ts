@@ -22,6 +22,9 @@
 // owner alert phone, a number the office line rings, or fh_known_party says
 // owner). The greeting and voicemail only: no client, no message, no dial, no
 // call event. The transcript goes to the owner (fh_owner_alert, no client).
+// The owner's own phone counts only at a company that set an owner alert phone
+// (Parker does, plan Task 10); without one an owner, admin or manager call
+// rings through and is stored like any call, as before this branch.
 // Voicemail transcripts: a stranger's opens a voicemail lead; someone known
 // (fh_known_party) alerts the owner with their name and the transcript.
 // A dial to the owner reports back twice: the Dial action (dial_result), which
@@ -206,12 +209,15 @@ function ringingSince(numbers: any[]): string {
 
 // The owner's own phone: the owner alert phone, a number the office line
 // rings, or fh_known_party says owner (an owner, admin or manager profile
-// phone). Compared directly first, so a failed lookup still knows 629.
+// phone). Only at a company with an owner alert phone; a failed settings
+// lookup counts as one, and the phones are compared directly before
+// fh_known_party, so a failed lookup still knows 629.
 async function isOwnerPhone(db: any, orgId: string, orgNumbers: any[], from: string): Promise<boolean> {
-  if (orgNumbers.some((n: any) => e164(n.voice_forward_to) === from)) return true;
   const { data: settings, error } = await db.from("fh_org_settings").select("owner_alert_phone").eq("org_id", orgId).maybeSingle();
   if (error) log("twilio-voice", "owner alert phone lookup failed", error.message);
-  if (e164(settings?.owner_alert_phone) === from) return true;
+  const alert = e164(settings?.owner_alert_phone);
+  if (!error && !alert) return false;
+  if (alert === from || orgNumbers.some((n: any) => e164(n.voice_forward_to) === from)) return true;
   try {
     return await rpc<string | null>(db, "fh_known_party", { p_org_id: orgId, p_phone: from }) === "owner";
   } catch (e) {

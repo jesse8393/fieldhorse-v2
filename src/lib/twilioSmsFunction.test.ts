@@ -168,7 +168,7 @@ describe('office line texts from the owner', () => {
 
   it.each([
     ['a manager phone fh_known_party calls owner', (a: any) => (a.p_phone === '+16155550144' ? 'owner' : null), '+16155550144', undefined],
-    ['the phone the office line rings, with no alert phone set', () => null, OWNER, [{ org_id: ORG, owner_alert_phone: null }]],
+    ['the phone the office line rings, when the alert phone is another phone', () => null, OWNER, [{ org_id: ORG, owner_alert_phone: '+16155550144' }]],
   ])('reply 1 from %s takes nothing over and stores nothing', async (_label, party, from, settings) => {
     const { state, send } = office({ party, tables: { ...alerts, ...(settings ? { fh_org_settings: settings } : {}) } })
     const response = await send('1', from)
@@ -180,7 +180,7 @@ describe('office line texts from the owner', () => {
   })
 
   it('the phone the office line rings is the owner without asking fh_known_party', async () => {
-    const { state, send } = office({ party: null, tables: { ...alerts, fh_org_settings: [] } })
+    const { state, send } = office({ party: null, tables: { ...alerts, fh_org_settings: [{ org_id: ORG, owner_alert_phone: '+16155550144' }] } })
     expect(await (await send('hello', OWNER)).text()).toBe(EMPTY)
     expect(rpcCalls(state, 'fh_known_party')).toEqual([])
     expect(rpcCalls(state, 'fh_resolve_client_locked')).toEqual([])
@@ -239,6 +239,56 @@ describe('office line texts from the owner', () => {
     expect(inserts(state, 'fh_messages')).toEqual([])
     expect(state.tables.fh_opt_out_phones).toEqual([])
     expect(rpcCalls(state, 'fh_notify_org')).toEqual([])
+  })
+})
+
+// The owner rules (owner texts never stored, reply 1, owner STOP) are for a
+// company that set an owner alert phone, as Parker does in Task 10. Without
+// one, an owner, admin or manager text is a normal inbound text, as before.
+describe('a company with no owner alert phone', () => {
+  const MANAGER = '+16155550144'
+  // fh_known_party knows both as owner, admin or manager profile phones.
+  const managerIsOwner = (a: any) => (a.p_phone === MANAGER || a.p_phone === OWNER ? 'owner' : null)
+  const noAlertPhone = [
+    ['no settings row', []],
+    ['no alert phone', [{ org_id: ORG, owner_alert_phone: null }, { org_id: 'org-other', owner_alert_phone: OWNER }]],
+  ] as const
+
+  describe.each(noAlertPhone)('(%s)', (_label, settings) => {
+    it.each([
+      ['a manager phone fh_known_party calls owner', MANAGER, 'hello'],
+      ['a manager phone fh_known_party calls owner', MANAGER, '1'],
+      ['the phone the office line rings, an owner profile phone', OWNER, 'hello'],
+      ['the phone the office line rings, an owner profile phone', OWNER, '1'],
+    ])('a text from %s at %s saying %j is stored as a normal inbound text', async (_who, from, body) => {
+      const { state, send } = office({ party: managerIsOwner, tables: { fh_org_settings: [...settings] } })
+      expect(await (await send(body, from)).text()).toBe(EMPTY)
+      expect(rpcCalls(state, 'fh_resolve_client_locked').map((c) => c.p_phone)).toEqual([from])
+      expect(state.tables.fh_messages).toHaveLength(1)
+      expect(state.tables.fh_messages[0]).toMatchObject({ client_id: 'client-1', direction: 'inbound', body, from_address: from })
+      // Not a lead, not an owner alert, not an owner command.
+      expect(rpcCalls(state, 'fh_lead_capture')).toEqual([])
+      expect(rpcCalls(state, 'fh_owner_alert')).toEqual([])
+      expect(rpcCalls(state, 'fh_owner_takeover_internal')).toEqual([])
+      expect(rpcCalls(state, 'fh_automation_tick')).toHaveLength(1)
+    })
+
+    it('their STOP opts their client out as before, with no owner opt out', async () => {
+      const { state, send } = office({ party: managerIsOwner, tables: { fh_org_settings: [...settings] } })
+      await send('STOP', MANAGER)
+      expect(rpcCalls(state, 'fh_consent_set')).toEqual([{ p_org_id: ORG, p_client_id: 'client-1', p_channel: 'sms', p_status: 'opted_out', p_source: 'keyword:STOP' }])
+      expect(state.tables.fh_messages).toHaveLength(1)
+      expect(state.tables.fh_opt_out_phones).toEqual([])
+      expect(rpcCalls(state, 'fh_notify_org')).toEqual([])
+    })
+  })
+
+  it('when the settings lookup fails, the phone the office line rings is still the owner', async () => {
+    const { state, send } = office({ party: null })
+    state.failReads = { fh_org_settings: 'permission denied' }
+    expect(await (await send('hello', OWNER)).text()).toBe(EMPTY)
+    expect(rpcCalls(state, 'fh_resolve_client_locked')).toEqual([])
+    expect(inserts(state, 'fh_messages')).toEqual([])
   })
 })
 
