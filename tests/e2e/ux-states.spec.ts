@@ -324,6 +324,25 @@ test.describe('no signal is said on every screen (states-3)', () => {
     expect(moving).toBe(0)
   })
 
+  test('a task ticked with no signal keeps the job\'s tasks on screen and never says they were not saved (states-3, states-4)', async ({ context, page }) => {
+    await signIn(context, { tables: { fh_job_todos: ['Photos of the finished drive', 'Saw cut joints within 12 hours', 'Apply cure and seal'].map((text, i) => ({ id: `td-${i}`, user_id: 'qa-user-1', job_id: 'c-job1', text, done: false, completed_at: null, due_at: null, created_at: new Date(Date.now() - (i + 1) * 3600e3).toISOString() })) } })
+    await page.goto('/jobs/c-job1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const first = page.getByRole('checkbox', { name: 'Complete Photos of the finished drive' })
+    await expect(first).toBeVisible({ timeout: 30_000 })
+    await page.waitForLoadState('networkidle').catch(() => {})
+
+    await cutSignal(context)
+    await first.click()
+    const main = page.locator('#fh-main')
+    for (const wait of [1_000, 10_000]) {
+      await page.waitForTimeout(wait === 1_000 ? 1_000 : 9_000)
+      await expect(main.getByRole('checkbox', { name: 'Complete Saw cut joints within 12 hours' }), `the other tasks after ${wait} ms`).toBeVisible()
+      await expect(main.getByRole('checkbox', { name: 'Complete Apply cure and seal' })).toBeVisible()
+      await expect(main.getByText(/not (been )?saved on this (phone|computer)/)).toHaveCount(0)
+      await expect(main.getByText('Tasks could not load.')).toHaveCount(0)
+    }
+  })
+
   test('opening the app with no signal reads nothing, keeps the saved list and shows no error cards', async ({ context, page }, testInfo) => {
     test.slow()
     const phone = isPhone(testInfo.project.name)

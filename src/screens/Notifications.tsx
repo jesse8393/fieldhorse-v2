@@ -297,7 +297,7 @@ export default function Notifications() {
 
       <div className="fhn-body">
         {status === 'loading' ? (
-          <SkeletonRows rows={6} label="Loading notifications" />
+          <SkeletonRows rows={6} label="Loading notifications" away />
         ) : status === 'failed' ? (
           <DataErrorState
             title="Couldn't load your notifications"

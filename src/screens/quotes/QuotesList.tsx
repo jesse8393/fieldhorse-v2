@@ -57,7 +57,7 @@ export default function QuotesList() {
     <div className="fh-quote-filters" role="group" aria-label="Filter quotes">{QUOTE_FILTERS.map(item => <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => update('status', item.id)}>{item.label}{known && <span>{view.counts[item.id]}</span>}</button>)}</div>
     </>}
     {quotes.isError && <DataErrorState compact={Boolean(quotes.data?.length)} title={quotes.data?.length ? 'Quotes could not refresh' : 'Could not load quotes'} message={quotes.data?.length ? 'Showing saved results. Retry for current records.' : 'Check your connection and try again.'} onRetry={() => { void quotes.refetch() }} />}
-    {quotes.isPending ? <div className="fhqt-loading"><SkeletonRows rows={5} label="Loading quotes" /></div> : quotes.isError && !quotes.data?.length ? null : !quotes.data?.length ? <EmptyState icon={FileText} title="No quotes yet." sub="Start with scope, pricing, and your customer." action={<Button variant="primary" icon={Plus} to={newRecordRoute('quote')}>New quote</Button>} /> : <>
+    {quotes.isPending ? <div className="fhqt-loading"><SkeletonRows rows={5} label="Loading quotes" away /></div> : quotes.isError && !quotes.data?.length ? null : !quotes.data?.length ? <EmptyState icon={FileText} title="No quotes yet." sub="Start with scope, pricing, and your customer." action={<Button variant="primary" icon={Plus} to={newRecordRoute('quote')}>New quote</Button>} /> : <>
       <p className="fh-quote-result-count" role="status">{view.visible.length} {view.visible.length === 1 ? 'quote' : 'quotes'}{query ? ' matching your search' : ''}</p>
       {view.visible.length ? <><ul className="fhqt-rows" aria-label="Quotes">{shown.map(q => {
         const chip = statusChip(quoteStatusView(q))

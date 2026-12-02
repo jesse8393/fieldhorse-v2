@@ -42,10 +42,12 @@ export function SkeletonCard({ avatar = true, amount = true }: any) {
   )
 }
 
-export function SkeletonList({ rows = 4, card = true }: any) {
-  // With no signal the read is paused: say so instead of shimmering for good.
+export function SkeletonList({ rows = 4, card = true, away = false }: any) {
+  // With no signal the read is paused. A list with no copy on the device
+  // (the caller passes away) says so instead of standing still; any other
+  // placeholder holds still (fh/Skeleton.tsx).
   const online = useOnline()
-  if (!online) return <NotSaved />
+  if (away && !online) return <NotSaved />
   return (
     <div className="fh-skel-list" aria-busy="true" role="status" aria-label="Loading">
       {Array.from({ length: rows }, (_, i) =>

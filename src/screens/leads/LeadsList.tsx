@@ -48,7 +48,7 @@ export default function LeadsList() {
 
   let body
   if (leadsQuery.isPending) {
-    body = <SkeletonRows rows={6} label="Loading leads" />
+    body = <SkeletonRows rows={6} label="Loading leads" away />
   } else if (leadsQuery.isError) {
     body = (
       <DataErrorState
