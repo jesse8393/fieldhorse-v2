@@ -82,6 +82,44 @@ for (const mode of ['day', 'night'] as const) {
   }
 }
 
+// The keyboard focus ring on a section tab keeps clear of its words and is
+// not cut by the edge of the scrolling row.
+test('craft-phone-22: a focused section tab has room around its words at 320 in night', async ({ page, context }, testInfo) => {
+  test.skip(!isPhone(testInfo.project.name), 'Phone layout')
+  await signIn(context, { mode: 'night' })
+  await page.setViewportSize({ width: 320, height: 568 })
+  await openSection(page, 'account')
+  const nav = page.getByRole('navigation', { name: 'Settings sections' })
+  for (const name of ['Business', 'Account']) {
+    const tab = nav.getByRole('link', { name, exact: true })
+    await tab.focus()
+    await page.waitForTimeout(200)
+    const ring = await tab.evaluate((link) => {
+      const style = getComputedStyle(link)
+      const offset = parseFloat(style.outlineOffset) || 0
+      const width = parseFloat(style.outlineWidth) || 0
+      const box = link.getBoundingClientRect()
+      const range = document.createRange()
+      range.selectNodeContents(link.firstChild!)
+      const words = range.getBoundingClientRect()
+      const row = link.parentElement!.getBoundingClientRect()
+      return {
+        visible: link.matches(':focus-visible') && style.outlineStyle !== 'none' && width > 0,
+        // The ring's inner edge to the words, each side.
+        left: words.left - (box.left - offset),
+        right: (box.right + offset) - words.right,
+        // The ring's outer edge inside the row that clips it.
+        clipped: box.left - offset - width < row.left - 0.5 || box.right + offset + width > row.right + 0.5
+          || box.top - offset - width < row.top - 0.5 || box.bottom + offset + width > row.bottom + 0.5,
+      }
+    })
+    expect(ring.visible, name).toBe(true)
+    expect(ring.left, `${name} ring to words, left`).toBeGreaterThanOrEqual(4)
+    expect(ring.right, `${name} ring to words, right`).toBeGreaterThanOrEqual(4)
+    expect(ring.clipped, `${name} ring cut by the row`).toBe(false)
+  }
+})
+
 test('craft-phone-22: Back leaves Settings for the screen the menu was opened on, after any section', async ({ page, context }, testInfo) => {
   test.skip(!isPhone(testInfo.project.name), 'Phone layout')
   await signIn(context)
