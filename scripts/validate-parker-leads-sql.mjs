@@ -2262,7 +2262,15 @@ try {
     await add('rescheduled')
     assert.equal(await count('select 1 from public.fh_appointments where client_id = $1', [client]), 3, 'a cancelled or moved one sits beside it')
     const idx = await one("select indexdef from pg_indexes where schemaname = 'public' and indexname = 'fh_appointments_one_active_booking_idx'")
-    assert.match(idx.indexdef, /UNIQUE INDEX .* \(booking_type_id, client_id, start_at\) WHERE \(status = ANY \(ARRAY\['booked'::text, 'confirmed'::text\]\)\)/)
+    assert.match(idx.indexdef,
+      /UNIQUE INDEX .* \(booking_type_id, client_id, start_at\) WHERE \(\(status = ANY \(ARRAY\['booked'::text, 'confirmed'::text\]\)\) AND \(source <> 'jobber'::text\)\)/)
+    // Jobber mirrors its own visits (fh_jobber_upsert_appointment writes source jobber): two at one start for one client are its to keep.
+    const visit = await bookingType('jobber_visit', 'at_client_address', { minutes: 60 })
+    const jobber = () => db.query(`insert into public.fh_appointments(org_id, booking_type_id, client_id, start_at, end_at, status, source)
+      values ($1, $2, $3, $4, $4::timestamptz + interval '1 hour', 'booked', 'jobber')`, [PARKER, visit, client, start])
+    await jobber()
+    await jobber()
+    assert.equal(await count("select 1 from public.fh_appointments where client_id = $1 and source = 'jobber' and status = 'booked'", [client]), 2)
   })
 
   await test('a client with an upcoming booking of that type at another time is not booked again', async () => {

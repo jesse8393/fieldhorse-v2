@@ -51,7 +51,8 @@
 --                          It marked every such message sent before. A booked
 --                          call the worker found expired escalates once.
 --   fh_appointments        a unique index: one booked or confirmed appointment
---                          per booking type, client and start. A second one
+--                          per booking type, client and start, Jobber's own
+--                          mirrored visits (source jobber) aside. A second one
 --                          from any path, the booking page included, is
 --                          refused (23505); a client merge that would bring
 --                          two together is refused too.
@@ -100,10 +101,12 @@ create index if not exists fh_appointments_due_calls_idx on public.fh_appointmen
 
 -- One active booking per booking type, client and time, whichever path books
 -- it (the booking page, an approval, the worker). Production had no rows that
--- break it on 2026-12-01 (it had no appointments at all).
+-- break it on 2026-12-01 (it had no appointments at all). Jobber's own visit
+-- mirror (fh_jobber_upsert_appointment, source jobber) is left out: it keeps
+-- whatever Jobber has.
 create unique index if not exists fh_appointments_one_active_booking_idx
   on public.fh_appointments (booking_type_id, client_id, start_at)
-  where status in ('booked', 'confirmed');
+  where status in ('booked', 'confirmed') and source <> 'jobber';
 
 -- One escalation notice to the owners (and a text when an owner alert can go)
 -- that a booked call did not ring them, and why. The link opens the client's
