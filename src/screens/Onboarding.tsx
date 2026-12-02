@@ -77,8 +77,8 @@ export default function Onboarding() {
   // onboarded. Marking it onboarded swaps this screen for Today at once,
   // and Today reads the day the moment it mounts: seeded after that, the
   // person landed on "Clear day. Nothing on the schedule." under a note
-  // that said the samples were in (first-impression-1). Settings, Remove
-  // sample data is the undo.
+  // that said the samples were in (first-impression-1). Remove sample
+  // data, on Today and in Settings, is the undo.
   async function finish(withSeed: boolean) {
     if (busy || isInvitee) return
     // Never a dead button: a press with something missing says what, at
@@ -139,7 +139,7 @@ export default function Onboarding() {
     }
     if (seeded) {
       hapticSuccess()
-      toastSuccess('Sample data added', 'Look around with it. Remove it in Settings when you are ready.')
+      toastSuccess('Sample data added', 'Look around with it. Remove it from Today when you are ready.')
     } else if (!withSeed) {
       toastSuccess('Your workspace is ready')
     }
@@ -275,7 +275,7 @@ export default function Onboarding() {
           </Button>
         </div>
         <p className="fho-note">
-          Sample data adds a few made up customers, jobs and visits so you can see how a week runs. Your own data starts empty.
+          Sample data adds a few made up customers, jobs and visits, each marked (sample), so you can see how a week runs. Remove them from Today when you are ready. Your own data starts empty.
         </p>
         {signedInAs}
       </form>

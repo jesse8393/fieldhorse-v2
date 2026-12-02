@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseDatabaseTypes } from '../../scripts/lib/schemaRefs.mjs'
-import { removeDemoData, seedDemoData } from './demoSeed.ts'
+import { removeDemoData, sampleName, seedDemoData } from './demoSeed.ts'
 import { buildHomeDashboardBundle } from './homeDashboard.ts'
 import { buildTodayView } from './todayView.ts'
 
@@ -68,8 +68,8 @@ describe('seedDemoData', () => {
     const db = owner()
     await seedDemoData(db.client, USER, ORG)
     const clients = db.tables.fh_clients
-    const patel = clients.find((c) => c.name === 'Jane Patel')
-    const henderson = clients.find((c) => c.name === 'Henderson Family')
+    const patel = clients.find((c) => c.name === sampleName('Jane Patel'))
+    const henderson = clients.find((c) => c.name === sampleName('Henderson Family'))
 
     const lead = (db.tables.fh_leads ?? []).find((l) => l.title === 'Front yard redesign')
     expect(lead).toMatchObject({ client_id: patel?.id, status: 'open', user_id: USER, org_id: ORG })
@@ -105,6 +105,16 @@ describe('seedDemoData', () => {
     }
     for (const r of db.tables.fh_job_todos) expect(jobs.has(r.job_id)).toBe(true)
     for (const r of db.tables.fh_expenses) expect(jobs.has(r.contact_id)).toBe(true)
+  })
+
+  // first-impression-m3: the word travels with the record to every screen.
+  it('names every sample customer and job as a sample', async () => {
+    const db = owner()
+    await seedDemoData(db.client, USER, ORG)
+    for (const row of [...db.tables.fh_clients, ...db.tables.fh_contacts]) {
+      expect(row.name).toMatch(/ \(sample\)$/)
+      expect(row.source).toBe('demo')
+    }
   })
 
   it('writes only columns the database has', async () => {

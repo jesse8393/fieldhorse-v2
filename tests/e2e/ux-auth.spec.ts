@@ -760,3 +760,48 @@ test.describe('native-feel-m1: onboarding keeps clear of the status bar', () => 
     })
   }
 })
+
+test.describe('first-impression-m3: samples say they are samples, and come out from Today', () => {
+  test('sample records are marked where they show, and two taps on Today remove only them', async ({ context, page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const { tables } = await newAccount(context)
+    await page.clock.setFixedTime(MORNING)
+    await page.goto('/onboarding')
+    await page.getByLabel('Company name', { exact: true }).fill('Oak and Stone Builders')
+    await page.getByRole('button', { name: 'Remodeling', exact: true }).click()
+    await page.getByRole('button', { name: 'Start with sample data', exact: true }).click()
+    await page.waitForURL((url) => url.pathname === '/')
+
+    const main = page.locator('#fh-main')
+    await expect(main).toContainText('Site visit for counter template')
+    // Every sample customer and job carries the word, so it shows wherever
+    // the record does.
+    for (const row of [...tables.fh_clients, ...tables.fh_contacts]) expect(row.name, row.name).toMatch(/\(sample\)$/)
+    await expect(page.locator('#fht-title + *, .fht-card, .fht-body').getByText(/\(sample\)/).first()).toBeVisible()
+
+    // A real customer added beside the samples.
+    tables.fh_clients.push({ id: 'real-1', org_id: 'org-1', user_id: USER.id, name: 'Rivera Homes', source: null, created_at: new Date().toISOString() })
+
+    const remove = page.getByRole('button', { name: 'Remove sample data', exact: true })
+    await expect(remove).toBeVisible()
+    expect((await boxOf(remove)).height).toBeGreaterThanOrEqual(44)
+    await remove.click()
+    const confirm = page.getByRole('button', { name: 'Tap again to remove', exact: true })
+    await expect(confirm).toBeVisible()
+    await page.waitForTimeout(600)
+    await confirm.click()
+    await expect(page.getByRole('button', { name: /Remove sample data|Tap again to remove/ })).toHaveCount(0)
+    await expect(main).not.toContainText('Site visit for counter template')
+    expect(tables.fh_clients.map((c) => c.name)).toEqual(['Rivera Homes'])
+    for (const table of ['fh_contacts', 'fh_leads', 'fh_quotes', 'fh_schedule', 'fh_invoices']) expect(tables[table], table).toEqual([])
+  })
+
+  test('an account with no samples sees no remove row', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/')
+    await expect(page.locator('#fht-title')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'New job' }).or(page.getByRole('link', { name: 'New job' })).first()).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Remove sample data', exact: true })).toHaveCount(0)
+  })
+})

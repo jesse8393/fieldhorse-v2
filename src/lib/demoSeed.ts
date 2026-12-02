@@ -20,9 +20,14 @@
 // an invited teammate must never drop fake clients and jobs (with
 // contract amounts that feed the pipeline) into the employer's book.
 // Sample clients and jobs carry source 'demo'. The lead and the quote
-// belong to sample clients, which is how removeDemoData (Settings,
-// Remove sample data) finds them: fh_leads.source is the referral source
-// and fh_quotes has no source.
+// belong to sample clients, which is how removeDemoData (Today and
+// Settings, Remove sample data) finds them: fh_leads.source is the
+// referral source and fh_quotes has no source.
+//
+// Every sample customer and job name ends in "(sample)", so the word
+// shows wherever the record does (lists, Today, Money, search, a PDF)
+// and nobody mistakes a made up customer for a real one
+// (first-impression-m3).
 //
 // Usage:
 //   import { seedDemoData } from '../lib/demoSeed.ts'
@@ -32,6 +37,15 @@
 // Returns counts; throws on any insert error.
 
 import { hapticSuccess } from './haptics.ts'
+
+/** "Henderson Family (sample)". */
+export function sampleName(name: string): string {
+  return `${name} (sample)`
+}
+
+const HENDERSON = sampleName('Henderson Family')
+const MCCARTHY = sampleName('McCarthy Construction LLC')
+const PATEL = sampleName('Jane Patel')
 
 function todayAt(hour: number, minute = 0) {
   const d = new Date()
@@ -88,7 +102,7 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
         user_id: userId,
         org_id: orgId,
         source: 'demo',
-        name: 'Henderson Family',
+        name: HENDERSON,
         company_name: null,
         phone: '615-555-0142',
         email: 'henderson.family@example.com',
@@ -99,7 +113,7 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
         user_id: userId,
         org_id: orgId,
         source: 'demo',
-        name: 'McCarthy Construction LLC',
+        name: MCCARTHY,
         company_name: 'McCarthy Construction',
         phone: '615-555-0288',
         email: 'ops@mccarthyconstruction.example',
@@ -110,7 +124,7 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
         user_id: userId,
         org_id: orgId,
         source: 'demo',
-        name: 'Jane Patel',
+        name: PATEL,
         company_name: null,
         phone: '615-555-0334',
         email: 'jane.patel@example.com',
@@ -121,9 +135,9 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
     .select('id, name')
   if (clientsErr) throw clientsErr
   counts.clients = clients.length
-  const henderson = clients.find((c: any) => c.name === 'Henderson Family')
-  const mccarthy = clients.find((c: any) => c.name === 'McCarthy Construction LLC')
-  const patel = clients.find((c: any) => c.name === 'Jane Patel')
+  const henderson = clients.find((c: any) => c.name === HENDERSON)
+  const mccarthy = clients.find((c: any) => c.name === MCCARTHY)
+  const patel = clients.find((c: any) => c.name === PATEL)
 
   // ============================================================
   // 2. LEAD (fh_leads) and QUOTE (fh_quotes with its lines)
@@ -202,7 +216,7 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
         org_id: orgId,
         source: 'demo',
         client_id: henderson.id,
-        name: 'Henderson Family',
+        name: HENDERSON,
         phone: '615-555-0142',
         email: 'henderson.family@example.com',
         address: '142 Maple Ridge Dr',
@@ -218,7 +232,7 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
         org_id: orgId,
         source: 'demo',
         client_id: mccarthy.id,
-        name: 'McCarthy office build out',
+        name: sampleName('McCarthy office build out'),
         phone: '615-555-0288',
         email: 'ops@mccarthyconstruction.example',
         address: '8800 Industrial Pkwy, Suite 4',
@@ -235,7 +249,7 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
         org_id: orgId,
         source: 'demo',
         client_id: null,
-        name: 'Davis driveway',
+        name: sampleName('Davis driveway'),
         phone: '615-555-0871',
         email: null,
         address: '24 Hillcrest Rd',
@@ -251,7 +265,7 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
         org_id: orgId,
         source: 'demo',
         client_id: null,
-        name: 'Murray garage addition',
+        name: sampleName('Murray garage addition'),
         phone: '615-555-0617',
         email: 'rmurray@example.com',
         address: '901 Westbrook Ave',
@@ -402,6 +416,23 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
 
   hapticSuccess()
   return counts
+}
+
+/**
+ * Whether this person's sample data is still in: any sample customer or
+ * sample job they added. Today shows Remove sample data while it is.
+ */
+export async function hasDemoData(supabase: any, userId: string): Promise<boolean> {
+  for (const table of ['fh_clients', 'fh_contacts']) {
+    const { count, error } = await supabase
+      .from(table)
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .eq('source', 'demo')
+    if (error) throw new Error(error.message)
+    if ((count ?? 0) > 0) return true
+  }
+  return false
 }
 
 // Child tables the seed writes against a sample job, with the column that
