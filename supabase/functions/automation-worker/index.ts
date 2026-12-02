@@ -491,13 +491,36 @@ async function ownerNames(db: any, orgId: string, companyName: unknown): Promise
   }
 }
 
+const regexLiteral = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /** True when any name stands as a whole word in the text, in any case, once both are plain text. */
 function namesAnyone(raw: string, names: string[]): boolean {
   const text = plainText(raw);
-  return names.some((name) => {
-    const literal = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, "iu").test(text);
-  });
+  return names.some((name) => new RegExp(`(?<![\\p{L}\\p{N}])${regexLiteral(name)}(?![\\p{L}\\p{N}])`, "iu").test(text));
+}
+
+/**
+ * An escalation keyword as a whole word (or words) in any case, with a plain
+ * plural or past tense ("lawyers", "claims", "sued"), so "roof issue" never
+ * matches "sue". Null for an empty keyword.
+ */
+function keywordPattern(keyword: unknown): RegExp | null {
+  const words = plainText(String(keyword ?? "")).trim().split(/\s+/).filter(Boolean).map(regexLiteral);
+  if (!words.length) return null;
+  return new RegExp(`(?<![\\p{L}\\p{N}])${words.join("\\s+")}(?:s|es|d|ed|ing)?(?![\\p{L}\\p{N}])`, "iu");
+}
+
+/** Our texts that never reached the client, which do not end what the client said since our last text. */
+const NEVER_REACHED = ["held", "canceled", "failed", "undelivered"];
+
+/** Everything the client wrote since our last text that reached them, as plain text; history is newest first. */
+function clientSaidSinceOurLastText(history: any[]): string[] {
+  const said: string[] = [];
+  for (const m of history) {
+    if (m.direction === "outbound" && !NEVER_REACHED.includes(m.status)) break;
+    if (m.direction === "inbound") said.push(plainText(`${m.subject ?? ""}\n${m.body ?? ""}`));
+  }
+  return said;
 }
 
 async function runAgent(db: any, row: Outbox) {
@@ -524,11 +547,10 @@ async function runAgent(db: any, row: Outbox) {
   const thread = [...(history ?? [])].reverse().map((m: any) =>
     `[${m.created_at.slice(0, 16)} ${m.direction === "inbound" ? "CLIENT" : "US"} via ${m.channel}${m.status === "held" ? " (not sent, held)" : ""}] ${m.subject ? m.subject + " :: " : ""}${m.body ?? ""}`).join("\n");
 
-  const lastInbound = (history ?? []).find((m: any) => m.direction === "inbound");
   const guard = agent.guardrails ?? {};
-  const escalateWords: string[] = guard.escalate_keywords ?? [];
-  const forcedDraftReason = lastInbound && escalateWords.some((w) => (lastInbound.body ?? "").toLowerCase().includes(String(w).toLowerCase()))
-    ? "escalation keyword in last client message" : null;
+  const escalateWords = (Array.isArray(guard.escalate_keywords) ? guard.escalate_keywords : []).map(keywordPattern).filter((p: RegExp | null): p is RegExp => !!p);
+  const forcedDraftReason = clientSaidSinceOurLastText(history ?? []).some((text) => escalateWords.some((p: RegExp) => p.test(text)))
+    ? "escalation keyword in a client message" : null;
 
   // What the client already has booked, read only for an agent that can book.
   const canBook = Object.keys(BOOKING_TOOLS).some((tool) => agentTools.includes(tool));

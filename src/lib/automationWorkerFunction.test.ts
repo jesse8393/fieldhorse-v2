@@ -156,9 +156,42 @@ describe('automation worker guardrails', () => {
     const history = [inbound('Please speak to my lawyer', 31), inbound('Hello', 30)]
     const fixture = agentFixture({ history })
     const result = await fixture.worker.runAgent(fixture.db, row)
-    expect(result.result).toEqual({ status: 'proposed', reason: 'escalation keyword in last client message' })
+    expect(result.result).toEqual({ status: 'proposed', reason: 'escalation keyword in a client message' })
     expect(history[0].body).toContain('lawyer')
     expect(fixture.rpc.mock.calls.some(([name]) => name === 'fh_agent_run_approve')).toBe(false)
+  })
+
+  describe('escalation keywords', () => {
+    const keywords = { guardrails: { escalate_keywords: ['lawyer', 'attorney', 'refund', 'sue', 'complaint', 'bbb', 'insurance', 'claim', 'adjuster'] } }
+    const ours = (day: number, status = 'sent') => ({ channel: 'sms', direction: 'outbound', body: 'Thanks for the details.', status, created_at: `2026-10-${day}T12:00:00Z` })
+    const escalated = { status: 'proposed', reason: 'escalation keyword in a client message' }
+
+    it('match whole words, so "roof issue" is not "sue"', async () => {
+      for (const body of ['I have a roof issue by the chimney.', 'Pursue whatever fits the budget.', 'The claimant next door recommended you.', 'Is the tissue box fence a thing?']) {
+        const f = agentFixture({ ...keywords, history: [inbound(body, 31)] })
+        expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
+      }
+    })
+
+    it('match in any case, plural or past tense, and through invisible characters', async () => {
+      for (const body of ['Talk to my LAWYER.', 'My lawyers will call.', 'We filed claims last year.', 'They sued the last guy.', 'Is this an insurance job?', 'I will call the BBB.', 'law\u200byer']) {
+        const f = agentFixture({ ...keywords, history: [inbound(body, 31)] })
+        expect((await f.worker.runAgent(f.db, row)).result).toEqual(escalated)
+      }
+    })
+
+    it('"talk to my lawyer" followed by "hello?" still escalates', async () => {
+      const f = agentFixture({ ...keywords, history: [inbound('hello?', 31), inbound('I need to talk to my lawyer', 30)] })
+      expect((await f.worker.runAgent(f.db, row)).result).toEqual(escalated)
+      expect(f.calls('fh_agent_run_approve')).toHaveLength(0)
+    })
+
+    it('reads every client message back to our last text, and a held text of ours is not one', async () => {
+      const held = agentFixture({ ...keywords, history: [inbound('hello?', 31), ours(30, 'held'), inbound('I want a refund', 29)] })
+      expect((await held.worker.runAgent(held.db, row)).result).toEqual(escalated)
+      const answered = agentFixture({ ...keywords, history: [inbound('hello?', 31), ours(30), inbound('I want a refund', 29)] })
+      expect((await answered.worker.runAgent(answered.db, row)).result.status).toBe('auto_executed')
+    })
   })
 
   it('keeps a reply as a draft when the daily limit cannot be verified', async () => {
