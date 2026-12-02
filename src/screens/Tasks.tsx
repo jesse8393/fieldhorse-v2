@@ -109,6 +109,10 @@ export default function Tasks() {
   const [composerOpen, setComposerOpen] = useState(false)
   // The one task open in the page, and its Delete waiting for a second tap.
   const [openId, setOpenId] = useState<string | null>(null)
+  // The group the open task was in when it opened. It stays there while it
+  // is open, so a new due date never moves the row out from under the
+  // person; it moves when the task closes.
+  const [openBucket, setOpenBucket] = useState<Bucket | null>(null)
   const deleteTap = useArmedId()
   const headingRef = useRef<HTMLHeadingElement>(null)
   const newTaskRef = useRef<HTMLButtonElement>(null)
@@ -185,9 +189,9 @@ export default function Tasks() {
   // Bucket the filtered list.
   const grouped = useMemo(() => {
     const buckets: Record<Bucket, TaskRow[]> = { overdue: [], today: [], upcoming: [], none: [] }
-    for (const t of filteredTasks) buckets[bucketFor(t.due_at)].push(t)
+    for (const t of filteredTasks) buckets[t.id === openId && openBucket ? openBucket : bucketFor(t.due_at)].push(t)
     return buckets
-  }, [filteredTasks])
+  }, [filteredTasks, openId, openBucket])
 
   async function completeTask(rowId: string) {
     const snapshot = tasks.find(task => task.id === rowId)
@@ -349,11 +353,11 @@ export default function Tasks() {
             return <li key={task.id} className={`fh-task-row fh-work-task${isOpen ? ' is-open' : ''}`}>
               <button type="button" className="fh-work-check" role="checkbox" aria-checked={false} aria-label={`Complete ${task.text}`} onClick={() => completeTask(task.id)}><span aria-hidden="true" /></button>
               <button type="button" className="fh-work-task-open fh-task-row__open" aria-expanded={isOpen} aria-controls={`task-edit-${task.id}`}
-                onClick={() => { deleteTap.disarm(); setOpenId(isOpen ? null : task.id) }}>
+                onClick={() => { deleteTap.disarm(); setOpenId(isOpen ? null : task.id); setOpenBucket(isOpen ? null : bucketFor(task.due_at)) }}>
                 <span>
                   <strong className="fh-task-row__title">{task.text}</strong>
                   <small className="fh-task-row__meta">
-                    {who} · <span className={bucket.key === 'overdue' ? 'is-overdue' : undefined}>{dueWords(task.due_at)}</span>
+                    {who} · <span className={bucketFor(task.due_at) === 'overdue' ? 'is-overdue' : undefined}>{dueWords(task.due_at)}</span>
                     {' · '}{jobNames[task.job_id] || 'Job'}
                   </small>
                 </span>
@@ -369,7 +373,7 @@ export default function Tasks() {
                   </select>
                 </label>
                 <label>Due date
-                  <input type="date" value={timestampToDateInput(task.due_at)} onChange={e => changeDue(task.id, dateInputToTimestamp(e.target.value))} />
+                  <DueDateInput dueAt={task.due_at} onCommit={dueAt => changeDue(task.id, dueAt)} />
                 </label>
                 <div className="fh-task-row__actions">
                   <Link className="fh-task-row__job" to={`/jobs/${task.job_id}`}>Open job<ChevronRight size={16} aria-hidden="true" /></Link>
@@ -384,6 +388,47 @@ export default function Tasks() {
         </TaskGroup>)}
     </div>
   )
+}
+
+/* The open task's due date. What is typed is a draft until it is done:
+   Enter, leaving the field, or closing the task saves it once, and only
+   when it differs from what is saved. A half typed date (a year still
+   being typed reads as a whole date at every key) never saves, and Escape
+   puts the saved date back. Saving on every input event wiped the date at
+   the first key (craft-phone-11). An empty field, cleared on purpose,
+   saves no date. */
+function DueDateInput({ dueAt, onCommit }: { dueAt: string | null; onCommit: (dueAt: string | null) => void }) {
+  const saved = timestampToDateInput(dueAt)
+  const [draft, setDraft] = useState(saved)
+  const latest = useRef({ draft: saved, saved, partial: false, onCommit })
+  latest.current.onCommit = onCommit
+  useEffect(() => {
+    latest.current = { ...latest.current, draft: saved, saved, partial: false }
+    setDraft(saved)
+  }, [saved])
+  const commit = useCallback(() => {
+    const now = latest.current
+    if (now.partial || now.draft === now.saved) return
+    now.saved = now.draft
+    now.onCommit(dateInputToTimestamp(now.draft))
+  }, [])
+  // Closing the task, ticking it or opening its job keeps a picked date.
+  useEffect(() => () => commit(), [commit])
+  return <input type="date" value={draft}
+    onChange={e => {
+      latest.current.draft = e.target.value
+      latest.current.partial = e.target.validity.badInput
+      setDraft(e.target.value)
+    }}
+    onBlur={commit}
+    onKeyDown={e => {
+      if (e.key === 'Enter') { e.preventDefault(); commit() }
+      if (e.key === 'Escape') {
+        latest.current.draft = latest.current.saved
+        latest.current.partial = false
+        setDraft(latest.current.saved)
+      }
+    }} />
 }
 
 /* One urgency group: its label with the full count, then 40 rows at a time

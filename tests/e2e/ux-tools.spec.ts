@@ -642,12 +642,58 @@ test.describe('A task is a checkbox row (craft-phone-11)', () => {
     await expect(page.locator('.fh-task-row')).toHaveCount(2)
   })
 
+  test('a date picked on a phone saves when the task closes', async ({ context, page }) => {
+    const writes = await tasksScreen(context, page, PHONE)
+    const toggle = page.getByRole('button', { name: new RegExp(`^${TASK_TEXT[1]}`) })
+    await toggle.click()
+    // The phone's picker hands over a whole date at once.
+    await page.locator('.fh-task-row__editor').getByLabel('Due date').fill('2026-12-24')
+    await toggle.click()
+    const endOfDay = await page.evaluate(() => new Date(2026, 11, 24, 23, 59, 59, 999).toISOString())
+    await expect.poll(() => writes.filter((w) => w.method === 'PATCH').map((w) => w.body)).toEqual([{ due_at: endOfDay }])
+  })
+
   test('ticking the box completes the task', async ({ context, page }) => {
     const writes = await tasksScreen(context, page, PHONE)
     await page.getByRole('checkbox', { name: `Complete ${TASK_TEXT[1]}`, exact: true }).click()
     await expect.poll(() => writes.find((w) => w.method === 'PATCH')?.body).toMatchObject({ done: true })
     await expect(page.getByText('Task completed', { exact: true })).toBeVisible()
     await expect(page.locator('.fh-task-row')).toHaveCount(2)
+  })
+})
+
+// Review of craft-phone-11: the open task's Due date saved on every input
+// event, so the first key typed saved no date, the row jumped to No due
+// date, the field lost focus and the rest of the date went nowhere.
+test.describe('Typing a due date on an open task (craft-phone-11)', () => {
+  test.skip(({ isMobile }) => isMobile, 'A keyboard on a desktop or an iPad')
+
+  test('the date saves once, when it is done, and the row stays put until it closes', async ({ context, page }) => {
+    const writes = await tasksScreen(context, page, { width: 1440, height: 900 })
+    const upcoming = page.getByRole('region', { name: /^Upcoming/ })
+    const row = upcoming.locator('.fh-task-row').filter({ hasText: TASK_TEXT[2] })
+    await row.getByRole('button', { name: new RegExp(`^${TASK_TEXT[2]}`) }).click()
+    const due = row.getByLabel('Due date')
+    await due.click({ position: { x: 22, y: 24 } })
+    await page.keyboard.type('01', { delay: 60 })
+    await expect(due).toBeFocused()
+    await page.keyboard.type('15', { delay: 60 })
+    await page.keyboard.type('2026', { delay: 60 })
+    await expect(due).toBeFocused()
+    await expect(due).toHaveValue('2026-01-15')
+    expect(writes.filter((w) => w.method === 'PATCH')).toHaveLength(0)
+    await page.keyboard.press('Enter')
+    const endOfDay = await page.evaluate(() => new Date(2026, 0, 15, 23, 59, 59, 999).toISOString())
+    await expect.poll(() => writes.filter((w) => w.method === 'PATCH').map((w) => w.body)).toEqual([{ due_at: endOfDay }])
+    // Now overdue, but it stays where the person is working until it closes.
+    await expect(row).toContainText('overdue')
+    await expect(upcoming.locator('.fh-task-row').filter({ hasText: TASK_TEXT[2] })).toHaveCount(1)
+    await due.press('Tab')
+    await page.waitForTimeout(300)
+    expect(writes.filter((w) => w.method === 'PATCH')).toHaveLength(1)
+    await row.getByRole('button', { name: new RegExp(`^${TASK_TEXT[2]}`) }).click()
+    await expect(page.getByRole('region', { name: /^Overdue/ }).locator('.fh-task-row').filter({ hasText: TASK_TEXT[2] })).toHaveCount(1)
+    expect(writes.some((w) => w.body && 'due_at' in w.body && w.body.due_at === null)).toBe(false)
   })
 })
 
