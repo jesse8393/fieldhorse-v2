@@ -31,6 +31,7 @@ import {
   mapItemsToScope,
   resolveBrandGold
 } from '../components/documents'
+import { ContactLinks } from '../components/documents/DocumentShell.tsx'
 import ApproveProposalBar, { type ApproveCheck } from '../components/public/ApproveProposalBar.tsx'
 import QuoteSummary, { type SummaryStanding } from '../components/public/QuoteSummary.tsx'
 import ApprovedNext from '../components/public/ApprovedNext.tsx'
@@ -44,7 +45,6 @@ import { buildPortalView, portalStatus, quoteFingerprint, type PublicDocPayload 
 import { gatherStatement } from '../lib/statement.ts'
 import { publicInvoiceView } from '../components/public/invoiceView.ts'
 import { money } from '../components/documents/format.ts'
-import { formatPhone } from '../lib/utils.ts'
 
 // `error` is what the customer reads when there is no document to show;
 // `retry` is set when the read failed (no answer, a server error) rather
@@ -474,8 +474,9 @@ function ChangeOrderView({ data, token, onApproved }: any) {
               {company?.name || 'Contractor'}
             </div>
             {(company?.phone || company?.email) && (
-              <div style={{ fontSize: 12, color: '#5C5C5C', marginTop: 2 }}>
-                {[formatPhone(company.phone), company.email].filter(Boolean).join(' · ')}
+              // The phone and the email are links a customer can tap.
+              <div style={{ fontSize: 12, color: '#5C5C5C' }}>
+                <ContactLinks company={{ phone: company.phone, email: company.email }} />
               </div>
             )}
           </div>
@@ -856,8 +857,9 @@ function StatementView({ data }: any) {
               {company?.name || 'Contractor'}
             </div>
             {(company?.phone || company?.email) && (
-              <div style={{ fontSize: 12, color: '#5C5C5C', marginTop: 2 }}>
-                {[formatPhone(company.phone), company.email].filter(Boolean).join(' · ')}
+              // The phone and the email are links a customer can tap.
+              <div style={{ fontSize: 12, color: '#5C5C5C' }}>
+                <ContactLinks company={{ phone: company.phone, email: company.email }} />
               </div>
             )}
           </div>

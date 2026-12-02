@@ -4,6 +4,12 @@
 // The public token identifies the tenant and quote. The endpoint updates
 // the quote lifecycle, preserves the request in job activity, and alerts
 // the contractor through the inbox and web push.
+//
+// A change order link carries a question the same way (first-impression-23):
+// the customer asks about the change, or says no to it, and the words land
+// as an activity note on the job with an alert to the contractor. The
+// change order itself is left as it was, so the customer can still approve
+// it and the contractor decides what to do.
 
 import { createClient } from '@supabase/supabase-js'
 import { supabaseServiceConfig } from './lib/serviceConfig.js'
@@ -96,16 +102,21 @@ export default async function handler(request) {
 
   const { data: link, error: linkError } = await supabase
     .from('fh_public_links')
-    .select('id, user_id, org_id, contact_id, quote_id, kind, revoked_at, expires_at')
+    .select('id, user_id, org_id, contact_id, quote_id, change_order_id, kind, revoked_at, expires_at')
     .eq('token', token)
     .maybeSingle()
   if (linkError) return json({ error: 'link_lookup_failed' }, 500)
-  if (!link || link.kind !== 'proposal' || (!link.contact_id && !link.quote_id)) {
+  const isChangeOrder = link?.kind === 'change_order' && Boolean(link.change_order_id)
+  if (!link || (!isChangeOrder && (link.kind !== 'proposal' || (!link.contact_id && !link.quote_id)))) {
     return json({ error: 'not_found' }, 404)
   }
   if (link.revoked_at) return json({ error: 'revoked' }, 404)
   if (link.expires_at && new Date(link.expires_at) < new Date()) {
     return json({ error: 'expired' }, 404)
+  }
+
+  if (isChangeOrder) {
+    return askAboutChangeOrder(supabase, link, { requesterName, requestText })
   }
 
   // A link minted for a quote record writes the request on the quote
@@ -275,6 +286,61 @@ async function requestQuoteChanges(supabase, link, { requesterName, requestText 
     ok: true,
     requested_by: requesterName,
     requested_at: requestedAt
+  })
+}
+
+// The change order path. Only a change order that is out for the
+// customer's answer (sent) takes a question: once it is approved the answer
+// is given (409), and a declined, void or draft one is not open (410). The
+// question is kept as an activity note on the job, and the contractor is
+// alerted; the change order is not changed.
+async function askAboutChangeOrder(supabase, link, { requesterName, requestText }) {
+  const { data: co, error: coError } = await supabase
+    .from('fh_change_orders')
+    .select('id, contact_id, org_id, sequence_number, title, status')
+    .eq('id', link.change_order_id)
+    .match(linkScope(link))
+    .maybeSingle()
+  if (coError) return json({ error: 'change_order_lookup_failed' }, 500)
+  if (!co) return json({ error: 'gone' }, 410)
+  const status = String(co.status || '').toLowerCase()
+  if (status === 'approved') return json({ error: 'already_approved' }, 409)
+  if (status !== 'sent') return json({ error: 'gone' }, 410)
+
+  const label = `change order #${co.sequence_number}${co.title ? `, ${co.title}` : ''}`
+  const orgId = co.org_id || link.org_id || null
+  const { error: noteError } = await supabase.from('fh_notes').insert({
+    user_id: link.user_id,
+    org_id: orgId,
+    contact_id: co.contact_id,
+    text: `Question about ${label}, from ${requesterName}: ${requestText}`,
+    category: 'activity'
+  })
+  if (noteError) return json({ error: 'activity_write_failed' }, 500)
+
+  const jobLink = `/jobs/${co.contact_id}?tab=change_orders`
+  // Best effort: the activity note is the durable record.
+  await alertLinkRecipients(supabase, {
+    orgId,
+    creatorId: link.user_id,
+    notification: {
+      kind: 'change_order_question',
+      title: 'Question about a change order',
+      body: `${requesterName} asked about ${label}: ${requestText}`,
+      link: jobLink
+    },
+    push: {
+      title: 'Question about a change order',
+      body: `${requesterName} asked about ${label}.`,
+      link: jobLink,
+      tag: `co-question-${co.id}`
+    }
+  })
+
+  return json({
+    ok: true,
+    requested_by: requesterName,
+    requested_at: new Date().toISOString()
   })
 }
 

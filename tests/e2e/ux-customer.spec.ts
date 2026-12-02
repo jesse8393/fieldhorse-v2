@@ -1162,3 +1162,40 @@ test('a printed phone first quote leaves out the approval form and keeps a reada
   const adjust = await page.locator('main').evaluate((el) => getComputedStyle(el).printColorAdjust)
   expect(adjust).toBe('exact')
 })
+
+/* ---- first-impression-23: a change order can be asked about, or turned down ---- */
+
+test('a change order lets the customer ask a question or say no, and call the contractor (first-impression-23)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  const spies = await mockPortal(context, changeOrderPayload())
+  await openDoc(page, 'Pergola over dining area')
+
+  // The contractor's number is a link to call.
+  const call = page.getByRole('link', { name: '(615) 555-0100' }).first()
+  await expect(call).toHaveAttribute('href', 'tel:6155550100')
+  expect((await call.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+
+  const ask = page.getByRole('button', { name: 'Ask a question or say no' })
+  await expect(ask).toBeVisible()
+  expect((await ask.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  await ask.click()
+  await expect(page.getByRole('heading', { name: 'Ask a question or say no' })).toBeVisible()
+
+  // Nothing typed: it says what is missing and sends nothing.
+  const send = page.getByRole('button', { name: 'Send message' })
+  await send.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Type your question or answer.' })).toBeVisible()
+  expect(spies.requestChanges).toHaveLength(0)
+
+  await page.getByLabel('Your message').fill('No thanks, we would rather leave the dining end open.')
+  await send.click()
+  await expect.poll(() => spies.requestChanges.length).toBe(1)
+  expect(spies.requestChanges[0]).toMatchObject({ token: 't1', requester_name: 'Dana Whitfield', request_text: 'No thanks, we would rather leave the dining end open.' })
+  expect(spies.coApprove).toHaveLength(0)
+  await expect(page.getByRole('heading', { name: 'Your message is with Oak and Stone Builders.' })).toBeVisible()
+
+  // The change is still the customer's to approve.
+  await page.getByRole('button', { name: 'Back to the change order' }).click()
+  await expect(page.getByRole('button', { name: 'Approve & notify contractor' })).toBeVisible()
+  expect(spies.stray).toEqual([])
+})

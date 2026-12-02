@@ -68,6 +68,7 @@ type Missing = { name?: boolean; consent?: boolean; request?: boolean }
 const MISSING_NAME = 'Type your full name.'
 const MISSING_CONSENT = 'Tick the box to confirm you agree.'
 const MISSING_REQUEST = 'Say what you would like changed.'
+const MISSING_QUESTION = 'Type your question or answer.'
 
 export default function ApproveProposalBar({
   token,
@@ -254,7 +255,7 @@ export default function ApproveProposalBar({
 
   async function submitChangeRequest(e: any) {
     e?.preventDefault?.()
-    if (busy || isCO) return
+    if (busy) return
     if (!nameGiven || !requestGiven) {
       setError('')
       setMissing({ name: !nameGiven, request: !requestGiven })
@@ -277,10 +278,10 @@ export default function ApproveProposalBar({
       const body = await res.json().catch(() => ({}))
       if (!res.ok || !body?.ok) {
         const friendly =
-          body?.error === 'already_approved' ? 'This proposal has already been approved.'
+          body?.error === 'already_approved' ? `This ${docLabel} has already been approved.`
           : body?.error === 'expired' ? 'This link has expired. Please ask the contractor for a fresh one.'
           : body?.error === 'revoked' ? 'This link has been revoked.'
-          : body?.error === 'gone' ? 'This proposal is no longer open for changes.'
+          : body?.error === 'gone' ? (isCO ? 'This change order is no longer open.' : 'This proposal is no longer open for changes.')
           : body?.error === 'rate_limited' ? 'Too many requests. Please wait a minute and try again.'
           : body?.message || 'We could not send your request. Please try again.'
         // Revoked or expired (404), already approved (409), declined, a job
@@ -296,7 +297,7 @@ export default function ApproveProposalBar({
       onRequested?.()
     } catch (err: any) {
       setError(errorKind(err) === 'offline'
-        ? unreachableText(companyName, 'Send request', 'Your request was not sent yet.')
+        ? unreachableText(companyName, isCO ? 'Send message' : 'Send request', isCO ? 'Your message was not sent yet.' : 'Your request was not sent yet.')
         : plainError(err, 'We could not send your request. Please try again.'))
     } finally {
       setBusy(false)
@@ -340,6 +341,33 @@ export default function ApproveProposalBar({
     )
   }
 
+  if (requestDone && isCO) {
+    // A question about a change order leaves it open: the customer can
+    // still approve it here.
+    return (
+      <div style={panelStyle} aria-live="polite">
+        <div style={eyebrowStyle}>Message sent</div>
+        <h2 style={headlineStyle}>Your message is with {companyName || 'the contractor'}.</h2>
+        <p style={bodyStyle}>
+          They will be in touch. This change is not approved unless you approve it.
+        </p>
+        <button
+          type="button"
+          onClick={() => { setRequestDone(null); setRequestText(''); setRequestMode(false) }}
+          style={{ ...secondaryButtonStyle, width: '100%' }}
+        >
+          Back to the change order
+        </button>
+        <div style={metaRowStyle}>
+          <span>Sent by</span>
+          <strong style={{ color: '#141414' }}>{requestDone.name}</strong>
+          <span style={dotStyle} aria-hidden="true" />
+          <span>{formatStamp(requestDone.at)}</span>
+        </div>
+      </div>
+    )
+  }
+
   if (requestDone) {
     return (
       <div style={panelStyle} aria-live="polite">
@@ -379,14 +407,19 @@ export default function ApproveProposalBar({
     )
   }
 
-  if (requestMode && !isCO) {
+  if (requestMode) {
+    // A change order takes a question, or a no, in the same form; a quote
+    // takes a request for changes.
+    const missingText = isCO ? MISSING_QUESTION : MISSING_REQUEST
     return (
       <form style={panelStyle} className="pd-approve" onSubmit={submitChangeRequest} noValidate>
         <div className="pd-approve__lead">
-          <div style={eyebrowStyle}>Request changes</div>
-          <h2 style={headlineStyle}>What should be revised?</h2>
+          <div style={eyebrowStyle}>{isCO ? 'Not ready to approve?' : 'Request changes'}</div>
+          <h2 style={headlineStyle}>{isCO ? 'Ask a question or say no' : 'What should be revised?'}</h2>
           <p style={bodyStyle}>
-            Tell {companyName || 'the contractor'} what needs attention. Approval will pause until a revised proposal is sent.
+            {isCO
+              ? `Tell ${companyName || 'the contractor'} what you would like to know, or that you do not want this change. Nothing is approved until you approve it.`
+              : `Tell ${companyName || 'the contractor'} what needs attention. Approval will pause until a revised proposal is sent.`}
           </p>
         </div>
 
@@ -409,7 +442,7 @@ export default function ApproveProposalBar({
         </label>
 
         <label style={fieldStackStyle}>
-          <span style={labelStyle}>Changes needed</span>
+          <span style={labelStyle}>{isCO ? 'Your message' : 'Changes needed'}</span>
           <textarea
             ref={requestRef}
             rows={4}
@@ -420,10 +453,10 @@ export default function ApproveProposalBar({
             disabled={busy}
             value={requestText}
             onChange={(e) => typeRequest(e.target.value)}
-            placeholder="Describe the scope, price, timing, or terms you want updated"
+            placeholder={isCO ? 'Your question about the change, or why it is not for you' : 'Describe the scope, price, timing, or terms you want updated'}
             style={{ ...(missing.request ? invalidInputStyle : inputStyle), resize: 'vertical', minHeight: 96 }}
           />
-          {missing.request && <span id={requestErrorId} role="alert" style={fieldErrorStyle}>{MISSING_REQUEST}</span>}
+          {missing.request && <span id={requestErrorId} role="alert" style={fieldErrorStyle}>{missingText}</span>}
         </label>
 
         {error && <div role="alert" style={errorStyle}>{error}</div>}
@@ -448,7 +481,7 @@ export default function ApproveProposalBar({
               cursor: busy ? 'progress' : 'pointer'
             }}
           >
-            {busy ? 'Sending request...' : 'Send request'}
+            {busy ? 'Sending...' : isCO ? 'Send message' : 'Send request'}
           </button>
         </div>
         </div>
@@ -549,16 +582,14 @@ export default function ApproveProposalBar({
       >
         {busy ? 'Recording approval…' : 'Approve & notify contractor'}
       </button>
-      {!isCO && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => { setError(''); setMissing({}); setRequestMode(true) }}
-          style={{ ...secondaryButtonStyle, width: '100%', marginTop: 8 }}
-        >
-          Request changes
-        </button>
-      )}
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => { setError(''); setMissing({}); setRequestMode(true) }}
+        style={{ ...secondaryButtonStyle, width: '100%', marginTop: 8 }}
+      >
+        {isCO ? 'Ask a question or say no' : 'Request changes'}
+      </button>
       </div>
     </form>
   )

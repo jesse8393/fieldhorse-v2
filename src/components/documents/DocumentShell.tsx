@@ -168,11 +168,8 @@ export function ContactLinks({ company }: any) {
       ? <a key="site" className="fh-doc-contact__link" href={siteUrl} target="_blank" rel="noopener noreferrer">{site}</a>
       : <span key="site">{site}</span>)
   ].filter(Boolean)
-  return (
-    <span className="fh-doc-contact">
-      {parts.map((part, i) => <span key={i} className="fh-doc-contact__part">{i > 0 && <span aria-hidden="true">{'\u00b7'}</span>}{part}</span>)}
-    </span>
-  )
+  // Spaced apart, not dotted, so a line that wraps never starts with a dot.
+  return <span className="fh-doc-contact">{parts}</span>
 }
 
 function CompanyIdentity({ company, trustLine }: any) {

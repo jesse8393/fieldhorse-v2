@@ -19,15 +19,9 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  column-gap: 8px;
+  column-gap: 16px;
   max-width: 100%;
   vertical-align: middle;
-}
-.fh-doc-contact__part {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
 }
 .fh-doc-contact__link {
   display: inline-flex;
