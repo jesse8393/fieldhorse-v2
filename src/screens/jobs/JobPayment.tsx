@@ -36,7 +36,7 @@ export default function JobPayment() {
       who={contact.name || ''}
       what={contact.job_title?.trim() || 'this job'}
       backTo={home}
-      options={[{ key: 'job', invoiceId: null, owed: contract == null ? null : Number(data.balance || 0), noun: 'job' }]}
+      options={[{ key: 'job', invoiceId: null, owed: contract == null ? null : Number(data.balance || 0), name: null, noun: 'job' }]}
       record={save}
       onDone={async () => {
         invalidateAfterPayment(queryClient, contact.id)

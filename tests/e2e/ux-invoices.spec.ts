@@ -815,3 +815,50 @@ test.describe('forms-20 and forms-8: one payment form with one set of rules', ()
     expect(live.of('fh_payments', 'POST')).toHaveLength(0)
   })
 })
+
+// flows-ops-13: every payment started on Check and Other. A cash or card
+// payment cost two extra taps each time, and left alone every payment was
+// filed as Other, even on an invoice named Deposit or Final balance. The
+// form now starts on the method used last on this phone, and Kind follows
+// the invoice's name.
+test.describe('flows-ops-13: the payment form remembers the method and follows the invoice', () => {
+  const pressed = (page: Page, group: string) => page.getByRole('group', { name: group }).locator('button[aria-pressed="true"]')
+
+  test('Kind follows the invoice, and the method used last starts the next payment', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: payingTables() })
+    const live = await keepTables(context, payingTables())
+    await phone(page)
+
+    // A deposit invoice starts on Deposit, a final balance on Final.
+    await page.goto('/invoices/inv-tuttle-2/payment', { waitUntil: 'domcontentloaded' })
+    await expect(pressed(page, 'Kind')).toHaveText('Final', { timeout: 30_000 })
+    await expect(pressed(page, 'Method')).toHaveText('Check')
+    await page.goto('/invoices/inv-kessler-1/payment', { waitUntil: 'domcontentloaded' })
+    await expect(pressed(page, 'Kind')).toHaveText('Deposit', { timeout: 30_000 })
+    await expect(page.getByRole('group', { name: 'Kind' })).toContainText('Set from the invoice name.')
+
+    // Cash is one tap, and it is what the next payment starts on.
+    await page.getByRole('group', { name: 'Method' }).getByRole('button', { name: 'Cash', exact: true }).click()
+    await page.getByRole('button', { name: 'Record $9,540.00', exact: true }).click()
+    await expect.poll(() => live.of('fh_payments', 'POST').length, { timeout: 30_000 }).toBe(1)
+    expect(live.of('fh_payments', 'POST')[0].body).toMatchObject({ method: 'cash', kind: 'deposit', invoice_id: 'inv-kessler-1' })
+    await expect(page).toHaveURL(/\/invoices\/inv-kessler-1$/, { timeout: 30_000 })
+
+    await page.goto('/invoices/inv-tuttle-2/payment', { waitUntil: 'domcontentloaded' })
+    await expect(pressed(page, 'Method')).toHaveText('Cash', { timeout: 30_000 })
+    await expect(pressed(page, 'Kind')).toHaveText('Final')
+    // From a job too: the method is the phone's, not the screen's.
+    await page.goto('/jobs/c-oak/payment', { waitUntil: 'domcontentloaded' })
+    await expect(pressed(page, 'Method')).toHaveText('Cash', { timeout: 30_000 })
+  })
+
+  test('an invoice whose name says nothing about its kind starts on Other', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    await signIn(context, { tables: payingTables() })
+    await phone(page)
+    await page.goto('/invoices/inv-oak-1/payment', { waitUntil: 'domcontentloaded' })
+    await expect(pressed(page, 'Kind')).toHaveText('Other', { timeout: 30_000 })
+    await expect(page.getByRole('group', { name: 'Kind' })).not.toContainText('Set from')
+  })
+})

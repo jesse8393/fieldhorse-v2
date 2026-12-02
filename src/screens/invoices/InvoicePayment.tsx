@@ -66,7 +66,7 @@ export default function InvoicePayment() {
       who={figures.to.name}
       what={figures.title}
       backTo={home}
-      options={[{ key: invoice.id, invoiceId: invoice.id, owed: figures.due, noun: 'invoice' }]}
+      options={[{ key: invoice.id, invoiceId: invoice.id, owed: figures.due, name: invoice.title, noun: 'invoice' }]}
       // A void invoice takes no money (M-23).
       blocked={isVoid ? 'This invoice is void, so it cannot take a payment.' : undefined}
       record={save}

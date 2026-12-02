@@ -7,8 +7,9 @@ import { createUuid } from '../../lib/uuid.ts'
 // does the rest.
 //
 // A receipt log, not a card processor. The amount starts at what is owed;
-// Method and Kind are chips; a reference shows only for a method that has
-// one; the date is today. The gold button stays live: tapping it with no
+// Method and Kind are chips, Method on the one this phone used last and
+// Kind on what the invoice's name says it is (flows-ops-13); a reference
+// shows only for a method that has one; the date is today. The gold button stays live: tapping it with no
 // amount, or on an invoice that cannot take money, says why on the Amount
 // field and moves there (forms-8), where a grey button used to say nothing.
 
@@ -21,6 +22,7 @@ import { moneyExact } from '../../lib/format.ts'
 import { toCents } from '../../lib/cents.ts'
 import { toastError } from '../../lib/toast.ts'
 import { plainError } from '../../lib/serviceErrors.ts'
+import { kindFromTitle, rememberMethod, rememberedMethod } from './paymentDefaults.ts'
 import './invoices.css'
 
 /** The form's one title, whichever door opened it. */
@@ -33,6 +35,8 @@ export type PaymentFor = {
   invoiceId: string | null
   /** What is still owed on it, or null when nothing is known (a job with no price). */
   owed: number | null
+  /** The invoice's name, which sets where Kind starts (flows-ops-13); null for the job. */
+  name: string | null
   /** "invoice" or "job", for the line under Amount. */
   noun: 'invoice' | 'job'
 }
@@ -74,8 +78,9 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
 }) {
   const target = options[0] ?? null
   const [amount, setAmount] = useState(() => amountInput(target?.owed))
-  const [method, setMethod] = useState('check')
-  const [kind, setKind] = useState('other')
+  const [method, setMethod] = useState(rememberedMethod)
+  const startKind = kindFromTitle(target?.name)
+  const [kind, setKind] = useState(startKind)
   const [reference, setReference] = useState('')
   const [paidOn, setPaidOn] = useState(() => todayYmd())
   const [saving, setSaving] = useState(false)
@@ -129,6 +134,7 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
       })
       // The database's answer is thrown as it is, so its code still sorts it.
       if (res && res.error) throw res.error
+      rememberMethod(method)
       if (res && res.statusError) toastError('Invoice status not updated', 'The payment is saved, but the invoice status did not update. Open the invoice to check it.')
       await onDone()
     } catch (e) {
@@ -173,7 +179,14 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
           onChange={(e) => setReference(e.target.value)}
         />
       )}
-      <PaymentChoices label="Kind" options={PAYMENT_KINDS} value={kind} onChange={setKind} disabled={saving} />
+      <PaymentChoices
+        label="Kind"
+        options={PAYMENT_KINDS}
+        value={kind}
+        onChange={setKind}
+        disabled={saving}
+        note={startKind !== 'other' && kind === startKind ? 'Set from the invoice name.' : undefined}
+      />
       <Field
         label="Paid on"
         type="date"
