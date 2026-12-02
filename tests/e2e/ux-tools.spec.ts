@@ -346,11 +346,17 @@ test.describe('No speech recognition (native-feel-m3)', () => {
     await expect(page.getByRole('button', { name: 'File it' })).toHaveAccessibleDescription('Type something to file it.')
   })
 
-  test('the job page microphone opens Capture ready to type, with no dead end', async ({ context, page }) => {
+  // Review of native-feel-m3: the job's action bar still offered a
+  // microphone named for a voice note the device cannot take.
+  test('the job page offers typing, not a microphone, and opens Capture ready to type', async ({ context, page }) => {
     await noSpeech(page)
     await signIn(context)
     await open(page, '/jobs/c-job1')
-    await page.getByRole('button', { name: 'Capture a voice note for this job' }).click()
+    const bar = page.getByRole('group', { name: 'Job actions' })
+    await expect(bar.getByRole('button', { name: 'Type a note for this job' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Capture a voice note for this job' })).toHaveCount(0)
+    await expect(bar.locator('svg.lucide-mic')).toHaveCount(0)
+    await bar.getByRole('button', { name: 'Type a note for this job' }).click()
     await expect(page).toHaveURL(/\/capture\?job=c-job1$/)
     await expect(page.getByRole('textbox', { name: 'Type a payment, task, lead or note' })).toBeFocused()
     await expect(page.getByText('To talk, tap the microphone on your keyboard.')).toBeVisible()
@@ -377,6 +383,8 @@ test.describe('No speech recognition (native-feel-m3)', () => {
     await expect(page.getByRole('button', { name: 'Start voice capture' })).toBeVisible()
     await open(page, '/inbox/conv-ana')
     await expect(page.getByRole('button', { name: 'Dictate a reply' })).toBeVisible()
+    await open(page, '/jobs/c-job1')
+    await expect(page.getByRole('group', { name: 'Job actions' }).getByRole('button', { name: 'Capture a voice note for this job' })).toBeVisible()
   })
 })
 
