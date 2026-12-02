@@ -22,7 +22,7 @@ function GuidePlayer({ id, title }: { id: string; title: string }) {
       <source src={`/media/guide-${id}.mp4`} type="video/mp4" onError={() => setFailed(true)} />
       <track kind="captions" src={`/media/guide-${id}.vtt`} srcLang="en" label="English" default />
     </video> : <button ref={retryRef} type="button" onClick={() => { setFailed(false); setStarted(true) }} aria-label={`${failed ? 'Retry' : 'Play'} ${title}`}>
-      <img src={`/media/guide-${id}.webp`} alt="Recorded FieldHorse sample workspace" width="720" height="1280" />
+      <img src={`/media/guide-${id}.webp`} alt="Recorded Fieldhorse sample workspace" width="720" height="1280" />
       <span className="fh-guide-player__play"><Play size={20} fill="currentColor" aria-hidden="true" />{failed ? 'Retry guide' : 'Play guide'}</span>
     </button>}
     {failed && <p role="status">Video unavailable. Follow written steps alongside.</p>}
@@ -43,7 +43,7 @@ export default function Learn() {
   }, [guide.id, requested, membershipLoading])
   return <main className="fh-landing fh-learn">
     <a className="fh-experience-skip" href="#guide-title">Skip to guide</a>
-    <header className="fh-landing-header"><BrandMark /><Link className="fh-landing-secondary" to="/"><ArrowLeft size={16} aria-hidden="true" />Back to FieldHorse</Link></header>
+    <header className="fh-landing-header"><BrandMark /><Link className="fh-landing-secondary" to="/"><ArrowLeft size={16} aria-hidden="true" />Back to Fieldhorse</Link></header>
     <div className="fh-learn-intro"><p className="fh-landing-eyebrow">Make yourself at home</p><h1>Small steps.<br /><span>A confident start.</span></h1><p>Practical guides for everyday work. Follow at your own pace.</p></div>
     <WorkspaceChecklist />
     <nav className="fh-guide-nav" aria-label="Quick guides">{QUICK_GUIDES.map((item, index) => <button key={item.id} type="button" aria-current={item.id === guide.id ? 'page' : undefined} onClick={() => setParams({ guide: item.id })}><span>0{index + 1}</span>{item.title}<ArrowRight size={18} aria-hidden="true" /></button>)}</nav>

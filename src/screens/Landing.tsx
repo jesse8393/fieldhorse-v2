@@ -35,7 +35,7 @@ export default function Landing() {
         </div>
         <div className="fh-landing-hero__visual">
           <WelcomeFilm />
-          <div className="fh-landing-image-caption"><span>A FieldHorse welcome film</span><span>01 / Fieldwork</span></div>
+          <div className="fh-landing-image-caption"><span>A Fieldhorse welcome film</span><span>01 / Fieldwork</span></div>
         </div>
       </section>
       <section className="fh-landing-workspace" aria-labelledby="landing-workspace-title">
@@ -47,7 +47,7 @@ export default function Landing() {
         </div>
         <div className="fh-landing-product-frame">
           <div className="fh-landing-product-frame__bar"><span>fieldhorse.</span><span>Sample workspace</span></div>
-          <img src="/media/fieldhorse-today.webp" alt="FieldHorse Today showing upcoming visits and work needing attention in a sample workspace" width="1280" height="960" loading="lazy" decoding="async" />
+          <img src="/media/fieldhorse-today.webp" alt="Fieldhorse Today showing upcoming visits and work needing attention in a sample workspace" width="1280" height="960" loading="lazy" decoding="async" />
         </div>
       </section>
       <section className="fh-landing-features" aria-label="What you can do">
