@@ -782,7 +782,7 @@ export default function Settings() {
               rows={3}
               value={paymentInstructions}
               onChange={(e) => setPaymentInstructions(e.target.value)}
-              placeholder="Checks payable to your company name, or Zelle to name@example.com"
+              placeholder="Checks payable to your business name, or Zelle to name@example.com"
               style={{ ...brandInputStyle, resize: 'vertical', lineHeight: 1.45 }}
             />
           </BrandField>
