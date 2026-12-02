@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { animate, motion, useMotionValue, useReducedMotion, useTransform } from 'framer-motion'
 import { hapticSwipe, hapticTap } from '../lib/haptics.ts'
+import './swipeable-row.css'
 
 // Generic swipe-to-reveal wrapper. Pass `actions` (array of {icon, label, color, onClick})
 // and the wrapped children. Swipe-left reveals the actions; a tap anywhere outside the
@@ -35,6 +36,11 @@ const SNAP_SPRING = { type: 'spring' as const, stiffness: 400, damping: 30 }
 export default function SwipeableRow({ children, actions = [], openOffset = -120, disabled = false }: SwipeableRowProps) {
   const x = useMotionValue(0)
   const [open, setOpen] = useState(false)
+  // A swipe in progress. framer-motion turns text selection off on a
+  // draggable element for good; the row's words (a note, an address) stay
+  // selectable at rest, and only a swipe turns selection off
+  // (swipeable-row.css).
+  const [swiping, setSwiping] = useState(false)
   const lastFiredOpen = useRef(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const reduceMotion = useReducedMotion()
@@ -143,12 +149,21 @@ export default function SwipeableRow({ children, actions = [], openOffset = -120
 
       {/* Draggable content layer */}
       <motion.div
+        data-swipe-row=""
+        data-swiping={swiping ? '' : undefined}
         drag="x"
         dragConstraints={{ left: openOffset, right: 0 }}
         dragElastic={{ left: 0.05, right: 0.05 }}
         dragTransition={{ bounceStiffness: 400, bounceDamping: 28 }}
         style={{ x, position: 'relative', zIndex: 1 }}
-        onDragEnd={handleDragEnd}
+        onDragStart={() => {
+          setSwiping(true)
+          window.getSelection()?.removeAllRanges()
+        }}
+        onDragEnd={(event, info) => {
+          setSwiping(false)
+          handleDragEnd(event, info)
+        }}
         onClick={(e) => {
           if (open) {
             e.stopPropagation()

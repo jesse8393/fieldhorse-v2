@@ -1071,6 +1071,30 @@ test.describe('a long press', () => {
     await context.close()
   })
 
+  // A note's words: the row can be swiped, and the swipe turned selection
+  // off on the whole row, at rest too. What a selection picks up is the
+  // truest measure: text that cannot be selected is left out of it.
+  test('the words of a note stay selectable at rest', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: PHONE, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+    await signIn(context)
+    await asTheApp(context)
+    const page = await context.newPage()
+    await open(page, '/notes')
+    const note = page.locator('#fh-main article').filter({ hasText: 'Inspector confirmed Friday.' }).first()
+    await expect(note).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(800)
+    const picked = await note.evaluate((el) => {
+      const selection = getSelection()!
+      selection.removeAllRanges()
+      selection.selectAllChildren(el)
+      const text = selection.toString()
+      selection.removeAllRanges()
+      return text
+    })
+    expect(picked).toContain('Inspector confirmed Friday.')
+    await context.close()
+  })
+
   test('a desktop keeps its mouse selection as it was', async ({ browser }) => {
     // This project plays a phone: say plainly that this is a mouse.
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, hasTouch: false, isMobile: false, userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' })
