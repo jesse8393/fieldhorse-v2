@@ -2,7 +2,7 @@
 // customer link print (PCC-2D3E-01), so a customer who calls about that
 // number can be found.
 import { describe, expect, it } from 'vitest'
-import { invoiceReference } from './invoiceReference.ts'
+import { invoiceNumberMatches, invoiceNumberQuery, invoiceReference } from './invoiceReference.ts'
 import { invoiceNumberFromSequence } from '../components/documents/numbers.ts'
 
 const JOB = '1c8d2e3f-4051-4b6c-9d7e-8f9a0b1c2d3e'
@@ -30,5 +30,36 @@ describe('invoiceReference', () => {
     const b = invoiceReference({ id: 'bbbbbbbb-0002', contact_id: JOB, issued_at: '2026-11-10T12:00:00Z' }, 'Parker Construction Company')
     expect(a).not.toBe(b)
     expect(a).toMatch(/^PCC-/)
+  })
+})
+
+// nav-copy-13: a customer reads out part of a number, or reads it with
+// spaces, and the invoice is still found.
+describe('invoiceNumberQuery', () => {
+  it('reads the sequence from a whole or a partial number', () => {
+    for (const typed of ['RCC-TTLE-02', 'rcc-ttle-02', 'TTLE-02', 'RCC TTLE 02', 'RCCTTLE02', 'ttle 2']) {
+      const query = invoiceNumberQuery(typed)
+      expect(query?.sequences).toContain(2)
+      expect(invoiceNumberMatches('RCC-TTLE-02', query!.needle)).toBe(typed !== 'ttle 2')
+    }
+  })
+
+  it('tries the last one, two and three digits when the job tag ends in digits', () => {
+    expect(invoiceNumberQuery('PCC-2D31-01')?.sequences).toEqual([1, 101])
+    expect(invoiceNumberMatches('PCC-2D31-01', invoiceNumberQuery('2D31 01')!.needle)).toBe(true)
+  })
+
+  it('leaves a name, a bare number or an address alone', () => {
+    expect(invoiceNumberQuery('Kessler')).toBeNull()
+    expect(invoiceNumberQuery('1042')).toBeNull()
+    expect(invoiceNumberQuery('02')).toBeNull()
+    expect(invoiceNumberQuery('412 Burkitt Station Rd')).toBeNull()
+    expect(invoiceNumberQuery('Smith, John 2')).toBeNull()
+    expect(invoiceNumberQuery('Slab-00')).toBeNull()
+  })
+
+  it('does not match a reference that lacks the typed characters', () => {
+    expect(invoiceNumberMatches('RCC-TTLE-02', 'TTLE03')).toBe(false)
+    expect(invoiceNumberMatches('RCC-TTLE-02', '')).toBe(false)
   })
 })

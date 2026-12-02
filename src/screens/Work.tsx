@@ -132,6 +132,7 @@ export default function Work() {
       search={search}
       onSearchChange={setSearch}
       searchDegraded={searchDegraded}
+      searchSettled={searchCurrent}
       showMoney={showMoney}
       fieldView={!isMoneyRole}
       onNewLead={isMoneyRole ? () => navigate('/leads/new') : undefined}

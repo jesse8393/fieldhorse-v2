@@ -36,3 +36,33 @@ export function parseInvoiceReference(text: string): { tail: string; sequence: n
   const sequence = Number(m[2])
   return sequence > 0 ? { tail: m[1].toUpperCase(), sequence } : null
 }
+
+/**
+ * What a typed invoice number asks for, whole or in part: the sequences it
+ * may end in and its letters and digits run together, or null when the
+ * text cannot be one. "TTLE-02", "rcc ttle 02" and "RCCTTLE02" all end in
+ * sequence 2 and are found in RCC-TTLE-02 (nav-copy-13). A bare number
+ * ("1042") is too thin to name an invoice, so it needs a letter or a
+ * second part.
+ */
+export function invoiceNumberQuery(text: string): { sequences: number[]; needle: string } | null {
+  const t = String(text || '').trim()
+  if (!/^[A-Za-z0-9][A-Za-z0-9\s#.-]*$/.test(t)) return null
+  const needle = t.replace(/[^A-Za-z0-9]/g, '').toUpperCase()
+  const digits = /(\d+)$/.exec(needle)?.[1]
+  if (!digits || needle.length < 3) return null
+  if (!/[A-Z]/.test(needle) && t.split(/[\s#.-]+/).filter(Boolean).length < 2) return null
+  // The printed sequence is two digits or more (01, 12, 104), and the job
+  // tag before it may end in digits too, so try the last one, two and three.
+  const sequences = new Set<number>()
+  for (let n = 1; n <= Math.min(3, digits.length); n += 1) {
+    const sequence = Number(digits.slice(-n))
+    if (sequence > 0) sequences.add(sequence)
+  }
+  return sequences.size ? { sequences: [...sequences], needle } : null
+}
+
+/** True when `reference` holds the letters and digits of a typed number, ignoring dashes and spaces. */
+export function invoiceNumberMatches(reference: string, needle: string): boolean {
+  return Boolean(needle) && reference.replace(/[^A-Za-z0-9]/g, '').toUpperCase().includes(needle)
+}

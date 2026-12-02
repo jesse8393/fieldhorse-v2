@@ -259,7 +259,7 @@ test('Activity and Search keep the cents', async ({ context, page }) => {
   await expect(page.getByText('$1,000.50 received').first()).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText('$1,001 received')).toHaveCount(0)
   await page.goto('/search', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-  await page.getByPlaceholder(/Jobs, clients/).fill('Harold')
+  await page.getByPlaceholder(/Jobs, customers/).fill('Harold')
   await expect(page.getByText(/\$12,345\.50/).first()).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText(/\$4,115\.17/).first()).toBeVisible()
   await expect(page.getByText(/\$12,346\b/)).toHaveCount(0)
