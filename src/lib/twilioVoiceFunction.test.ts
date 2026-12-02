@@ -204,7 +204,7 @@ describe('office line loop guards', () => {
     expect(events(state, 'call.inbound')).toEqual([])
   })
 
-  it('repeat caller within 90 seconds, while the owner is still being rung for them, skips the dial', async () => {
+  it('a repeat caller while the owner is still being rung for them skips the dial', async () => {
     const earlier = ringing({ id: 'earlier', dedupe_key: 'twilio:CA-earlier', created_at: ago(30) })
     const { state, post } = voice({ tables: { fh_messages: [earlier] } })
     const twiml = await (await post('inbound', { CallSid: 'CA-again', From: CALLER, To: OFFICE })).text()
@@ -215,6 +215,8 @@ describe('office line loop guards', () => {
 
   it.each([
     ['two minutes ago', ringing({ id: 'earlier', dedupe_key: 'twilio:CA-earlier', created_at: ago(120) })],
+    // Still marked ringing, but older than the 20 second ring time plus 15: no report came, and 629 is not ringing now.
+    ['made 40 seconds ago, past the ring time', ringing({ id: 'earlier', dedupe_key: 'twilio:CA-earlier', created_at: ago(40) })],
     ['on a number that does not ring the owner', ringing({ id: 'earlier', dedupe_key: 'twilio:CA-earlier', to_address: SECOND, phone_number_id: 'num-2', created_at: ago(30) })],
     ['from someone else', ringing({ id: 'earlier', dedupe_key: 'twilio:CA-earlier', from_address: '+16155550122', created_at: ago(30) })],
     // The owner talked to them; they call back with one more thing.
@@ -224,6 +226,19 @@ describe('office line loop guards', () => {
   ])('an earlier call %s still rings the owner', async (_label, earlier) => {
     const { post } = voice({ tables: { fh_messages: [earlier] } })
     expect(await (await post('inbound', { CallSid: 'CA-again', From: CALLER, To: OFFICE })).text()).toContain('<Dial ')
+  })
+
+  it.each([
+    [45, 55, true], [45, 65, false],
+    // Parker's number starts at 15 seconds (plan Task 11).
+    [15, 25, true], [15, 33, false],
+    // No ring time set: Twilio's default of 20 seconds, as the dial uses.
+    [null, 30, true], [null, 40, false],
+  ])('with a ring time of %s seconds, a call still ringing from %s seconds ago skips the redial: %s', async (timeout, seconds, skipped) => {
+    const earlier = ringing({ id: 'earlier', dedupe_key: 'twilio:CA-earlier', created_at: ago(seconds as number) })
+    const { post } = voice({ number: { voice_timeout_sec: timeout }, tables: { fh_messages: [earlier] } })
+    const twiml = await (await post('inbound', { CallSid: 'CA-again', From: CALLER, To: OFFICE })).text()
+    expect(twiml.includes('<Dial ')).toBe(!skipped)
   })
 
   it('a caller is looked up under the capture lock and the dial reports back on their message', async () => {
@@ -446,6 +461,11 @@ describe('calls nobody can text back', () => {
     // With nothing ringing the owner, it is the owner (or a caller forwarded under the owner's caller id).
     const idle = voice({ tables: { ...settings(), fh_messages: [ringing({ call_status: 'no-answer' })] } })
     expect(await (await idle.post('inbound', { CallSid: 'CA-own', From: OWNER, To: OFFICE, ForwardedFrom: OWNER })).text()).toContain('<Record ')
+    // A call still marked ringing but older than the ring time (20 seconds plus 15) rings nobody now: the owner calling is the owner.
+    const stale = voice({ tables: { ...settings(), fh_messages: [ringing({ created_at: ago(40) })] } })
+    const own = await (await stale.post('inbound', { CallSid: 'CA-own', From: OWNER, To: OFFICE })).text()
+    expect(own).toContain('<Record ')
+    expect(own).toContain('caller=owner')
     // A real caller forwarded from the owner's phone while another dial rings is not a bounce.
     const real = voice({ tables: { ...settings(), fh_messages: [ringing({ from_address: '+16155550122', dedupe_key: 'twilio:CA-other' })] } })
     const twiml = await (await real.post('inbound', { CallSid: 'CA-fwd', From: CALLER, To: OFFICE, ForwardedFrom: OWNER })).text()

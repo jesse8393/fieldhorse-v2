@@ -12,11 +12,12 @@
 //     waiting on a dial is left to that dial's own result.
 //   * A call forwarded from the owner (ForwardedFrom is the number the office
 //     line rings, or fh_known_party says owner), or from a caller the owner is
-//     still being rung for (an earlier call in the last 90 seconds, never
-//     answered), skips the dial: greeting and voicemail, marked missed so the
-//     text back still goes.
+//     still being rung for (an earlier call still ringing, made within the
+//     number's ring time plus 15 seconds), skips the dial: greeting and
+//     voicemail, marked missed so the text back still goes.
 //   * The same leg shown under the owner's caller id (some carriers do that on
-//     forwarded calls) while a dial still rings the owner is rejected too.
+//     forwarded calls) while a dial still rings the owner (same window) is
+//     rejected too.
 // Nobody to text back: a blocked caller id, or the owner's own phone (the
 // owner alert phone, a number the office line rings, or fh_known_party says
 // owner). The greeting and voicemail only: no client, no message, no dial, no
@@ -34,9 +35,14 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { admin, readBody, twiml, twilioSignatureOk, xmlEscape, e164, spokenPhone, knownPartyName, rpc, log, text, FUNCTIONS_URL, tick } from "./lib.ts";
 
-// A caller the owner is still being rung for, from a call this recent, is not rung for again.
-const REPEAT_CALLER_SECONDS = 90;
-// How far back a bounced call looks for the bridge or dial it came from.
+// How long a dial to the owner rings when the number sets no voice_timeout_sec
+// (Twilio's own default for <Dial timeout>).
+const DEFAULT_RING_SECONDS = 20;
+// A call still marked ringing counts as ringing the owner for the number's ring
+// time plus this much (for Twilio to start the dial and report back). Past that
+// it rang out, or was answered, whether or not a report came.
+const RING_GRACE_SECONDS = 15;
+// How far back a call from one of our own numbers looks for the booked call bridge it came from.
 const BOUNCE_LOOKBACK_SECONDS = 300;
 // Twilio outbound call statuses that mean the owner's phone never connected.
 const CALL_NOT_ANSWERED = ["busy", "no-answer", "failed", "canceled"];
@@ -99,7 +105,7 @@ async function inbound(db: any, p: Record<string, unknown>) {
 
   // One of our own numbers calling in is a bridge or dial the owner's phone
   // forwarded back: never a caller, never rung again.
-  const { data: found, error: numbersError } = await db.from("fh_phone_numbers").select("id, e164, voice_forward_to").eq("org_id", number.org_id);
+  const { data: found, error: numbersError } = await db.from("fh_phone_numbers").select("id, e164, voice_forward_to, voice_timeout_sec").eq("org_id", number.org_id);
   // Without the list, the number called is still known to be ours.
   if (numbersError) log("twilio-voice", "org numbers lookup failed", numbersError.message);
   const orgNumbers: any[] = numbersError ? [number] : (found ?? []);
@@ -153,7 +159,7 @@ async function inbound(db: any, p: Record<string, unknown>) {
   const whisper = number.voice_whisper ?? `Call from ${number.label ?? "your business line"}${number.source_tag ? ", " + number.source_tag : ""}.`;
   const record = number.voice_record ? ` record="record-from-answer-dual" recordingStatusCallback="${FUNCTIONS_URL}/twilio-voice?action=recording_done&amp;message_id=${mid}"` : "";
   return twiml(
-    `<Dial timeout="${number.voice_timeout_sec ?? 20}" callerId="${xmlEscape(to)}" action="${FUNCTIONS_URL}/twilio-voice?action=dial_result&amp;message_id=${mid}"${record}>` +
+    `<Dial timeout="${number.voice_timeout_sec ?? DEFAULT_RING_SECONDS}" callerId="${xmlEscape(to)}" action="${FUNCTIONS_URL}/twilio-voice?action=dial_result&amp;message_id=${mid}"${record}>` +
     `<Number url="${FUNCTIONS_URL}/twilio-voice?action=whisper&amp;text=${encodeURIComponent(whisper)}"` +
     ` statusCallback="${FUNCTIONS_URL}/twilio-voice?action=dial_status&amp;message_id=${mid}" statusCallbackEvent="completed">${xmlEscape(forward)}</Number></Dial>`,
   );
@@ -162,7 +168,7 @@ async function inbound(db: any, p: Record<string, unknown>) {
 // Why the owner is not rung for this call, or null to ring them.
 //   forwarded_from_owner  the owner's phone forwarded it here unanswered
 //   repeat_caller         the owner is still being rung for an earlier call from
-//                         this caller, made in the last 90 seconds
+//                         this caller (ringing, made within the ring time)
 async function skipDial(db: any, number: any, orgNumbers: any[], forward: string, from: string | null, forwardedFrom: string | null, sid: string): Promise<string | null> {
   if (forwardedFrom) {
     if (forwardedFrom === forward) return "forwarded_from_owner";
@@ -178,7 +184,7 @@ async function skipDial(db: any, number: any, orgNumbers: any[], forward: string
   // answered, or one that already rang out, does not stop a redial ringing them.
   const ringing = ringsOwner(orgNumbers);
   if (!ringing.length) return null;
-  const since = new Date(Date.now() - REPEAT_CALLER_SECONDS * 1000).toISOString();
+  const since = ringingSince(orgNumbers.filter((n: any) => ringing.includes(n.id)));
   const { data: recent, error } = await db.from("fh_messages").select("id")
     .eq("org_id", number.org_id).eq("channel", "call").eq("direction", "inbound").eq("from_address", from).eq("call_status", "ringing")
     .in("phone_number_id", ringing).neq("dedupe_key", `twilio:${sid}`).gte("created_at", since).limit(1);
@@ -189,6 +195,13 @@ async function skipDial(db: any, number: any, orgNumbers: any[], forward: string
 // The ids of the numbers that ring the owner (voice_forward_to set).
 function ringsOwner(orgNumbers: any[]): string[] {
   return orgNumbers.filter((n: any) => e164(n.voice_forward_to)).map((n: any) => n.id);
+}
+
+// The oldest a call on these numbers can be and still be ringing the owner:
+// the longest ring time among them plus the grace.
+function ringingSince(numbers: any[]): string {
+  const ring = Math.max(...numbers.map((n: any) => Number(n.voice_timeout_sec ?? DEFAULT_RING_SECONDS) || DEFAULT_RING_SECONDS));
+  return new Date(Date.now() - (ring + RING_GRACE_SECONDS) * 1000).toISOString();
 }
 
 // The owner's own phone: the owner alert phone, a number the office line
@@ -211,9 +224,10 @@ async function isOwnerPhone(db: any, orgId: string, orgNumbers: any[], from: str
 // is still ringing: the owner's carrier forwarded that dial back under the
 // owner's caller id. A call from the owner's phone at any other time is the owner.
 async function ownerLegBounced(db: any, orgId: string, orgNumbers: any[], from: string): Promise<boolean> {
-  const ringing = orgNumbers.filter((n: any) => e164(n.voice_forward_to) === from).map((n: any) => n.id);
-  if (!ringing.length) return false;
-  const since = new Date(Date.now() - BOUNCE_LOOKBACK_SECONDS * 1000).toISOString();
+  const rings = orgNumbers.filter((n: any) => e164(n.voice_forward_to) === from);
+  if (!rings.length) return false;
+  const ringing = rings.map((n: any) => n.id);
+  const since = ringingSince(rings);
   const { data, error } = await db.from("fh_messages").select("id")
     .eq("org_id", orgId).eq("channel", "call").eq("direction", "inbound").eq("call_status", "ringing")
     .in("phone_number_id", ringing).gte("created_at", since).limit(1);
