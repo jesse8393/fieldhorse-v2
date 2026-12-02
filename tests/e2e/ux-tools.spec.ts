@@ -183,6 +183,24 @@ test.describe('Capture keeps its promises (flows-ops-18)', () => {
     expect(kept.rows[0]).toMatchObject({ job_id: 'c-job1', kind: 'photo' })
   })
 
+  // Review of flows-ops-18: at 320 px "Expense" broke mid word, right above
+  // the new Miles row. Each title stays whole and its hint stays beside it.
+  test('at 320 px every Or start with title stays one whole word', async ({ context, page }) => {
+    await page.setViewportSize({ width: 320, height: 844 })
+    await signIn(context)
+    await open(page, '/capture?job=c-job1')
+    await expect(startRows(page).getByRole('link', { name: /^Miles/ })).toBeVisible()
+    const rows = await startRows(page).locator('.fh-capture__start-label').evaluateAll((labels) => labels.map((label) => {
+      const title = label.lastElementChild as HTMLElement
+      const range = document.createRange()
+      range.selectNodeContents(title)
+      const hint = label.closest('.fhc-row__main')!.querySelector('.fh-capture__hint')!.getBoundingClientRect()
+      return { title: title.textContent, lines: range.getClientRects().length, beside: hint.left >= title.getBoundingClientRect().right }
+    }))
+    expect(rows.map((r) => r.title)).toContain('Expense')
+    for (const row of rows) expect(row, row.title ?? '').toMatchObject({ lines: 1, beside: true })
+  })
+
   test('opened on a job, Photo opens the camera and files there at once', async ({ context, page }) => {
     await signIn(context)
     const kept = await keepPhotos(page)

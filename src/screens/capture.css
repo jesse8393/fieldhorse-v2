@@ -411,14 +411,15 @@
   align-items: center;
 }
 
-/* The label may break to keep the hint in its column; it never moves the
-   hint under the label as a list row does. */
+/* A one word title stays whole: the hint's column gives way first, down to
+   the room the tile and the longest title need (9.5rem), so at 320 px
+   "Expense" no longer breaks mid word. */
 .fh-capture__starts .fhc-row__title {
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
 }
 
 .fh-capture__starts .fhc-row__end {
-  width: 55%;
+  width: min(55%, calc(100% - 9.5rem));
   max-width: none;
   justify-items: stretch;
   text-align: left;
