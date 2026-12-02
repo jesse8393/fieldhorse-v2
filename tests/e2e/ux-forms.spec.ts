@@ -977,6 +977,81 @@ test.describe('required fields', () => {
   }
 })
 
+// forms-18: the Client field showed nobody until a name was typed, and a
+// tap on a match dropped the focus, so on a phone the keyboard closed and
+// Title needed another tap. It lists the most recent clients the moment it
+// has focus, and a pick moves straight on to the next field.
+test.describe('the client field', () => {
+  const PEOPLE = ['Avery Lane', 'Brooke Hale', 'Carmen Diaz', 'Dmitri Volk', 'Elena Park', 'Farid Nasser', 'Gwen Ito']
+  const recentTables = { fh_clients: PEOPLE.map((name, i) => ({
+    id: `cl-r${i}`, name, phone: `61555501${10 + i}`, address: `${100 + i} Main St`, user_id: 'qa-user-1', org_id: 'org-1',
+    last_activity_at: new Date(Date.UTC(2026, 10, 30 - i)).toISOString(), created_at: new Date(Date.UTC(2026, 5, 1)).toISOString()
+  })) }
+
+  async function press(field: ReturnType<Page['locator']>, isMobile: boolean) {
+    if (isMobile) await field.tap()
+    else await field.click()
+  }
+
+  test('lists the five most recent clients before anything is typed, and a pick moves on to Title', async ({ context, page, isMobile }) => {
+    await signIn(context, { tables: recentTables })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, '/jobs/new', 'New job')
+    const client = page.getByRole('combobox', { name: 'Client', exact: true })
+    await press(client, isMobile)
+    const recent = page.getByRole('listbox', { name: 'Recent clients' }).getByRole('option')
+    await expect(recent).toHaveCount(5)
+    await expect(recent.first()).toContainText('Avery Lane')
+    await expect(recent.first()).toContainText('(615) 555-0110')
+    await expect(client).toHaveAttribute('aria-expanded', 'true')
+    await press(recent.nth(1), isMobile)
+    await expect(client).toHaveValue('Brooke Hale')
+    await expect(page.getByText('Saves to Brooke Hale.')).toBeVisible()
+    await expect(page.getByLabel('Title', { exact: true })).toBeFocused()
+    await expect(page.getByLabel('Address', { exact: true })).toHaveValue('101 Main St')
+    await expect(page.getByRole('listbox')).toHaveCount(0)
+  })
+
+  test('a match picked after typing also moves on, on New quote', async ({ context, page, isMobile }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, '/quotes/new', 'New quote')
+    const client = page.getByRole('combobox', { name: 'Client', exact: true })
+    await client.fill('Je')
+    await press(page.getByRole('listbox', { name: 'Matching clients' }).getByRole('option', { name: /Jeff Roy/ }), isMobile)
+    await expect(page.getByText('Saves to Jeff Roy.')).toBeVisible()
+    await expect(page.getByLabel('Title', { exact: true })).toBeFocused()
+  })
+
+  test('typing a new name puts the recent list away, and moving on to another field does too', async ({ context, page, isMobile }) => {
+    await signIn(context, { tables: recentTables })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, '/invoices/new', 'New invoice')
+    const client = page.getByRole('combobox', { name: 'Client', exact: true })
+    await press(client, isMobile)
+    await expect(page.getByRole('listbox', { name: 'Recent clients' })).toBeVisible()
+    await client.fill('Zora Quill')
+    await expect(page.getByRole('listbox')).toHaveCount(0)
+    await client.fill('')
+    await expect(page.getByRole('listbox', { name: 'Recent clients' })).toBeVisible()
+    await press(page.getByLabel('Description', { exact: true }), isMobile)
+    await expect(page.getByRole('listbox')).toHaveCount(0)
+  })
+
+  test('Return in an empty client field moves on without picking anyone', async ({ context, page, isMobile }) => {
+    test.skip(!isMobile, 'Phone keyboard')
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, '/quotes/new', 'New quote')
+    const client = page.getByRole('combobox', { name: 'Client', exact: true })
+    await client.tap()
+    await expect(page.getByRole('listbox', { name: 'Recent clients' }).getByRole('option')).toHaveCount(1)
+    await client.press('Enter')
+    await expect(page.getByLabel('Title', { exact: true })).toBeFocused()
+    await expect(client).toHaveValue('')
+  })
+})
+
 // forms-21: company, address and several name fields did not ask the
 // keyboard for capitals, so "Parker construction" and "412 burkitt station
 // rd" each needed a Shift tap per word. Field asks for capitals on name,

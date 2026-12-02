@@ -28,6 +28,12 @@ export function typingFields(form: HTMLFormElement): TypingField[] {
   })
 }
 
+/** The next field to type in after this one, filled or not. */
+export function fieldAfter(target: HTMLInputElement): TypingField | null {
+  if (!target.form) return null
+  return typingFields(target.form).find((field) => target.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING) ?? null
+}
+
 /**
  * The field Return moves to from this one, or null when Return does what
  * it always did: save from the last field or from a form with nothing left
@@ -35,9 +41,8 @@ export function typingFields(form: HTMLFormElement): TypingField[] {
  */
 export function fieldAfterReturn(target: EventTarget | null): TypingField | null {
   if (!oneLine(target) || !target.form) return null
-  const fields = typingFields(target.form)
-  if (fields.every((field) => field.value.trim() !== '')) return null
-  return fields.find((field) => target.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING) ?? null
+  if (typingFields(target.form).every((field) => field.value.trim() !== '')) return null
+  return fieldAfter(target)
 }
 
 // The fields this file labelled, so a field that names its own key (a
