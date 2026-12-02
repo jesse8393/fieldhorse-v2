@@ -114,12 +114,17 @@ export default function Search() {
   const startedEmpty = useRef(query === '')
   useEffect(() => { if (startedEmpty.current) inputRef.current?.focus({ preventScroll: true }) }, [])
 
-  // The query in the address, replaced as it is typed. A change made
-  // elsewhere (the header's Search pressed again) is taken into the box.
+  // The query in the address, replaced as it is typed. The router hears
+  // the address in a transition, so an older ?q= can reach this screen
+  // after newer keystrokes; taking it into the box would drop the letters
+  // typed since. So the box takes the router's query only when it is the
+  // address as it stands now and this screen did not write it: a change
+  // made elsewhere, such as the header's Search pressed again.
   const urlQuery = searchParams.get('q') ?? ''
   const written = useRef(urlQuery)
   useEffect(() => {
-    if (urlQuery === written.current) return
+    const addressNow = new URLSearchParams(window.location.search).get('q') ?? ''
+    if (urlQuery !== addressNow || urlQuery === written.current) return
     written.current = urlQuery
     setQueryState(urlQuery)
     if (!urlQuery) inputRef.current?.focus({ preventScroll: true })

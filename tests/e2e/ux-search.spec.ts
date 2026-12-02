@@ -327,6 +327,68 @@ test.describe('Back from a result (states-m3)', () => {
     await page.goBack()
     await expect(page).toHaveURL(/\/$/)
   })
+
+  // The address follows the box in a transition, so it can land after
+  // newer keystrokes. It once wrote the older text back into the box, and
+  // fast typing on a slow phone lost letters. This test makes that late
+  // address happen on purpose: the router hears an older ?q= while the
+  // address already holds the newer one.
+  test('an older address that lands late never takes letters out of the box', async ({ context, page }) => {
+    await searchSetUp(context, page)
+    await open(page, '/')
+    await page.getByRole('button', { name: 'Search everything' }).click()
+    const field = await searchFor(page, 'Kessler')
+    await expect(page).toHaveURL(/\/search\?q=Kessler$/)
+    await page.evaluate(() => {
+      const state = window.history.state
+      window.history.replaceState(state, '', '/search?q=Kess')
+      window.dispatchEvent(new PopStateEvent('popstate', { state }))
+      window.history.replaceState(state, '', '/search?q=Kessler')
+    })
+    await page.waitForTimeout(500)
+    await expect(field).toHaveValue('Kessler')
+    await expect(page).toHaveURL(/\/search\?q=Kessler$/)
+  })
+
+  test('the header Search pressed again starts a fresh search', async ({ context, page }) => {
+    await searchSetUp(context, page)
+    await open(page, '/')
+    const header = page.getByRole('button', { name: 'Search everything' })
+    await header.click()
+    const field = await searchFor(page, 'Kessler')
+    await expect(page).toHaveURL(/\/search\?q=Kessler$/)
+    await header.click()
+    await expect(page).toHaveURL(/\/search$/)
+    await expect(field).toHaveValue('')
+    await expect(field).toBeFocused()
+  })
+
+  test('fast typing on a slow phone keeps every letter', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'One project is enough: the race is the same')
+    test.setTimeout(150_000)
+    await searchSetUp(context, page)
+    await open(page, '/')
+    await page.getByRole('button', { name: 'Search everything' }).click()
+    const field = page.getByLabel('Search', { exact: true })
+    await expect(field).toBeFocused()
+    const cdp = await context.newCDPSession(page)
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 })
+    const text = 'Driveway replacement 2026 Kessler'
+    const typed: string[] = []
+    try {
+      for (let run = 0; run < 6; run += 1) {
+        await field.fill('')
+        await page.waitForTimeout(300)
+        await field.focus()
+        await page.keyboard.type(text, { delay: 10 })
+        await page.waitForTimeout(1200)
+        typed.push(`${await field.inputValue()} | ${decodeURIComponent(new URL(page.url()).search).replace(/\+/g, ' ')}`)
+      }
+    } finally {
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+    }
+    expect(typed).toEqual(Array(6).fill(`${text} | ?q=${text}`))
+  })
 })
 
 // craft-wide-9: a desktop keyboard had Control K and Control J and nothing
