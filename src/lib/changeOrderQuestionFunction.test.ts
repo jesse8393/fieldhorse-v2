@@ -62,6 +62,14 @@ describe('a question about a change order', () => {
     expect(t.fh_notifications[0].body).toContain('Can the pergola be 10 by 10 instead?')
   })
 
+  it('takes a plain No as an answer', async () => {
+    currentFake = fakeSupabase(tables())
+    const res = await ask({ token: 'co1', requester_name: 'Dana Whitfield', request_text: 'No' })
+    expect(res.status).toBe(200)
+    expect(currentFake.tables.fh_notes[0].text).toBe('Question about change order #2, Pergola over dining area, from Dana Whitfield: No')
+    expect(currentFake.tables.fh_change_orders[0].status).toBe('sent')
+  })
+
   it('is refused once the change order is approved, declined, void or back in draft', async () => {
     for (const [status, code] of [['approved', 409], ['rejected', 410], ['void', 410], ['draft', 410]] as const) {
       currentFake = fakeSupabase(tables({ status }))

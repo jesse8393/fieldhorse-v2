@@ -50,7 +50,8 @@ export function parseQuoteChangeRequest(body) {
   if (token.length > MAX_TOKEN_LENGTH) return { error: 'invalid_token' }
   if (!requesterName) return { error: 'missing_requester_name' }
   if (requesterName.length > MAX_NAME_LENGTH) return { error: 'name_too_long' }
-  if (requestText.length < 3) return { error: 'request_too_short' }
+  // Two letters at least: a customer's "No" to a change order is an answer.
+  if (requestText.length < 2) return { error: 'request_too_short' }
   if (requestText.length > MAX_REQUEST_LENGTH) return { error: 'request_too_long' }
 
   return {

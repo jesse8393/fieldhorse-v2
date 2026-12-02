@@ -1340,6 +1340,15 @@ test('a change order lets the customer ask a question or say no, and call the co
   await expect(page.getByRole('alert').filter({ hasText: 'Type your question or answer.' })).toBeVisible()
   expect(spies.requestChanges).toHaveLength(0)
 
+  // A two letter No is an answer too.
+  await page.getByLabel('Your message').fill('No')
+  await send.click()
+  await expect.poll(() => spies.requestChanges.length).toBe(1)
+  expect(spies.requestChanges[0]).toMatchObject({ request_text: 'No' })
+  await page.getByRole('button', { name: 'Back to the change order' }).click()
+  await page.getByRole('button', { name: 'Ask a question or say no' }).click()
+  spies.requestChanges.length = 0
+
   await page.getByLabel('Your message').fill('No thanks, we would rather leave the dining end open.')
   await send.click()
   await expect.poll(() => spies.requestChanges.length).toBe(1)

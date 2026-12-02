@@ -156,7 +156,9 @@ export default function ApproveProposalBar({
   // A seeded question that is still only its prefilled lead in has nothing
   // to send yet: sending it would pause approval with an empty request.
   const seedText = String(requestSeed?.text || '').trim()
-  const requestGiven = requestText.trim().length >= 3
+  // A change order takes a plain "No" as an answer; a change to a quote
+  // needs a few words to say what.
+  const requestGiven = requestText.trim().length >= (isCO ? 2 : 3)
     && !(seedText && requestText.trim() === seedText)
 
   // A new "Ask about this" opens the request changes form with the item's
