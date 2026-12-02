@@ -777,6 +777,9 @@ test('an expense needs an amount, and the field says so', async ({ context, page
   await expect(form.getByText('Enter an amount, such as 84.50.')).toBeVisible()
   await expect(amount).toBeFocused()
   await expect(amount).toHaveAttribute('aria-invalid', 'true')
+  // The empty box must not show the figure the message quotes, or it reads
+  // as if 84.50 were typed and refused (review).
+  expect(await amount.getAttribute('placeholder') ?? '').not.toContain('84.50')
   await page.waitForTimeout(500)
   expect(posts, 'nothing was saved').toHaveLength(0)
   await amount.fill('84.50')

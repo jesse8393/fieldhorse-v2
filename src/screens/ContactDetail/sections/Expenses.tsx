@@ -212,7 +212,7 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
             label="Amount"
             inputMode="decimal"
             value={form.amount}
-            placeholder="84.50"
+            placeholder="0.00"
             error={amountError || undefined}
             onChange={(e) => { setForm({ ...form, amount: moneyInput(e.target.value) }); if (amountError) setAmountError('') }}
           />
