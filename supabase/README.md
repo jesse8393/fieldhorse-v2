@@ -329,6 +329,109 @@ Behavior that changes once `20261201093000_call_booking_and_bridge` is applied
   booking page booking racing an approval (book once), and two approvals for
   one client at once (one call).
 
+Behavior that changes once `20261201093900_outbox_calendar_kinds` and
+`20261201094000_calendar_busy` are applied (prepared, not applied):
+
+* `20261201093900` holds the one statement Task 8 needs that removes
+  something: `fh_outbox_kind_check` is replaced, in one statement, by a check
+  that also allows `gcal_event` and `gcal_busy` (every existing kind stays).
+  A check constraint cannot be widened in place, so its text names a removing
+  statement and the database tool asks the owner to approve it. Apply it with
+  the owner at the screen, or from the SQL editor. Production had no
+  `fh_outbox` rows on 2026-12-01, so it validates at once. It applies twice.
+* `20261201094000` names no removing statement anywhere and applies twice. It
+  refuses to run (with a message naming 093900) until `fh_outbox` allows the
+  two calendar kinds.
+* `fh_calendar_busy` (new): busy times read from a company's Google Calendar,
+  times only. Members read their own company's rows; only the service role
+  writes. Rows are reused, never removed: `fh_calendar_busy_replace` (service
+  role) updates the company's rows in place, adds any more it needs and marks
+  the rest inactive, in one transaction under a per company advisory lock, so
+  a reader sees the old set or the new one, never none. A sync older than the
+  one stored changes nothing. Blocks are merged and trimmed to a day back and
+  22 days ahead, and the events Fieldhorse wrote itself (`fh_external_refs`,
+  entity `gcal_event`, not cancelled, at the times the worker wrote) are taken
+  out, because Fieldhorse's own appointments already block their slots by its
+  own rules. A value that does not read as a time is skipped
+  (`fh_calendar_time`). Known limit: where an owner's own event overlaps one
+  Fieldhorse wrote, the overlap is taken out with it; it matters only once
+  that appointment is cancelled, until the next sync.
+* `fh_booking_slots` (every company, the booking page and the worker's offered
+  times): a slot overlapping an active busy row synced in the last 30 minutes
+  is skipped, with the booking type's buffers. After 30 minutes without a sync
+  (reconnect needed, Google down) busy rows stop blocking, so the calendar
+  never closes for good; slots then follow Fieldhorse's appointments only. A
+  company with no Google Calendar has no busy rows, so its slots are as
+  before. Busy rows block every booking type of the company, whoever is
+  assigned to it.
+* `fh_appointments` (every company): a trigger after insert, or an update of
+  `start_at`, `end_at` or `status`, queues one `fh_outbox` row of kind
+  `gcal_event` (payload `appointment_id` and `op`: insert, patch or cancel;
+  nothing about the customer) for a company whose Google Calendar is
+  connected. Jobber's mirrored visits (`source 'jobber'`) are left out. A job
+  still queued for the same appointment takes the change instead of a second
+  job. Changes the calendar does not show (booked to confirmed, completed or
+  no_show; notes; location) queue nothing, and nothing is queued for an
+  appointment already cancelled or rescheduled. A failure is logged and never
+  stops the appointment from saving. An appointment removed with its client
+  leaves its event on Google (a trigger on removal would name the removing
+  command).
+* `fh_automation_tick` (every company, every minute): after the booked call
+  dispatch, `fh_calendar_busy_enqueue` queues one `gcal_busy` per company with
+  a connected Google Calendar, at most every 10 minutes and never while one is
+  queued, held or processing; two ticks at once queue one (a try lock). A
+  failure is caught and the rest of the tick runs. The result gains
+  `calendar`. Calendar jobs are claimed only while the company's engine is
+  on, like every job with no user message.
+* `fh_calendar_needs_reconnect` (service role, called by the worker on
+  invalid_grant, a 401 from Google, or no refresh token): the
+  `fh_integrations` row goes from `connected` to `expired` with `last_error`
+  `needs_reconnect: {reason}` (the live check allows disconnected, connected,
+  error and expired only; Settings reads expired as reconnect needed). Only
+  the call that moves it off connected sends the escalation notice to the
+  owners ("Google Calendar needs to be reconnected", link `/settings`), which
+  the owner alert path also texts. Later jobs for that company are skipped
+  (done, not retried) and nothing new is queued until it reconnects.
+  Metadata is left alone.
+* The worker uses a stored refresh token only when its `fh_integration_secrets`
+  row and the `fh_integrations` row both carry the job's company; otherwise
+  the job is skipped and logged ("calendar token belongs to another company")
+  and nobody is asked to reconnect. Access tokens live in memory for one
+  worker invocation and are never written back.
+* `fh_integrations` (every company, every provider): two restrictive policies
+  let a signed in person insert or update a row only as an owner, admin or
+  manager of the row's company (`fh_is_org_manager(org_id)` in both USING and
+  WITH CHECK, so a member cannot move a row into a company they do not
+  manage); reads are as before. Signed in users keep select, insert and update
+  on the table and lose every other privilege, so no signed in person removes
+  a connection row (no app path does; a restrictive policy for removing would
+  name that command and need the approval prompt). The service role keeps
+  everything.
+* Apply order: 093900 (owner approval), then 094000, then deploy the
+  `automation-worker` in this repo with `GOOGLE_CLIENT_ID` and
+  `GOOGLE_CLIENT_SECRET` set as edge secrets, and only then connect a calendar
+  (Task 11 Step 7). Nothing is queued before a company is connected; the
+  worker deployed today would fail a calendar job for good (unknown kind).
+  Without the secrets the worker defers calendar jobs 30 minutes at a time.
+* Dry run: check that the live `fh_automation_tick` (prosrc md5
+  `aff146f6633d8a5f872dd9e3ccb453f5`) and `fh_booking_slots`
+  (`20b441eeead443cc888138ab0c47e14b`) still match their saved copies, and
+  that `fh_calendar_busy` does not exist yet. After 093900 is applied, inside
+  a `do` block apply 094000 twice; as the service role insert a synthetic
+  `fh_integrations` row for Parker (provider google_calendar, status
+  connected, metadata `{"calendar_id": "primary"}`), add a synthetic 555
+  client and a booked appointment (one `gcal_event` row, op insert, payload
+  holding only `appointment_id` and `op`), run `fh_automation_tick()` (one
+  `gcal_busy` row, `calendar` 1), call `fh_calendar_busy_replace` with one
+  block and read Parker's phone call slots through `fh_booking_slots` when a
+  phone booking type exists (none does on 2026-12-01; skip that part or add a
+  synthetic one), call `fh_calendar_needs_reconnect` twice (true, then false;
+  status expired), and raise with what came back. Record the migration rows
+  by hand after applying. `scripts/validate-parker-leads-sql.mjs` checks both
+  files on PGlite and, with `AUDIT_DATABASE_URL`, two ticks at once (one busy
+  sync), a reader during the swap (old set or new, never none), and two swaps
+  at once (the newest sync stands).
+
 ## State on 2026-11-16
 
 Six prepared migrations had never reached production, although the live
@@ -365,6 +468,8 @@ writes, unless noted.
 | 20261201090000_leads_capture_into_fh_leads | Applied 2026-12-01 | The three live bodies it replaces matched the saved copies by checksum, and no active workflow in any company reads job fields on lead or job events. A gate sent a website form and then a Meta capture for one phone in Parker: one client, one lead, no fh_contacts row, the website event new and the Meta event reusing the lead, greeting "Hi Dryrun"; then it was undone. All eight live bodies match the file by checksum, and none can be run by a visitor or a signed in user. |
 | 20261201092000_office_line_fixes | Applied 2026-12-01 | `scripts/validate-parker-leads-sql.mjs` checks it on PGlite and, with `AUDIT_DATABASE_URL`, that two lookups for one new phone at the same moment give one client. A dry run applied it twice, resolved a new Parker phone through the locked lookup, confirmed only the service role can run it, and was undone. Applied in one transaction with a gate at the end that would have undone everything: grants, the column and its check, and the version row. No approval prompt was needed. The live body matches the file by checksum. Apply before the twilio functions from this repo are deployed. |
 | 20261201093000_call_booking_and_bridge | Applied 2026-12-01 | The three live bodies it replaces (`fh_automation_tick`, `fh_agent_run_approve`, `fh_outbox_complete`) matched their saved copies by checksum first, and no active bookings could break the unique index (there were no appointments). Applied in one transaction with a gate at the end that would have undone everything: all six function bodies match the file by checksum, grants (the dispatch and escalation for the service role only, the outcome for signed in users only, nothing for visitors), both indexes and the four columns. Inside the gate, and undone with it, a synthetic Parker booked call (a 555 owner alert phone, a 555 default number, quiet hours moved away from now, a phone booking type and a booked appointment one minute old) queued exactly one call row with `owner_to` and `expires_at` 10 minutes after the start, marked `bridged_at` with no skip, and a book_visit outcome as Parker's owner came back ok; nothing synthetic stayed. No approval prompt was needed. The cron tick kept succeeding after the apply. Apply before the Task 6 worker is deployed. |
+| 20261201093900_outbox_calendar_kinds | Not applied yet, needs owner approval | Replaces `fh_outbox_kind_check` with one that also allows `gcal_event` and `gcal_busy`; its text names a removing statement, so the database tool asks the owner. Apply before 094000. |
+| 20261201094000_calendar_busy | Not applied yet | Starts from the live `fh_automation_tick` (prosrc `aff146f6633d8a5f872dd9e3ccb453f5`, the 093000 body) and `fh_booking_slots` (prosrc `20b441eeead443cc888138ab0c47e14b`), both checked read only on 2026-12-01. Names no removing statement and applies twice; refuses to run before 093900. `scripts/validate-parker-leads-sql.mjs` checks it on PGlite and on PostgreSQL 16 in two sessions. Deploy the worker from this repo, with the Google edge secrets, before any company connects a calendar. |
 | 20261117100000_follow_ups_in_step | Waiting on owner approval | Its triggers fire on delete, and the word asks for approval. Then run `supabase/manual/20261117_follow_up_cleanup.sql`, dry run first. |
 | 20261117100100_follow_up_unique_indexes | Waiting | After the cleanup above. |
 | 20261117110200_partner_and_removal_policies | Waiting on owner approval | Names the delete command in a policy. |
