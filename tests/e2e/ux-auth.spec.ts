@@ -379,6 +379,19 @@ test.describe('first-impression-8: an invited teammate joins in one pass', () =>
     const signup = posts(calls, '/signup')[0]
     expect(decodeURIComponent(signup.url)).toContain('/invite/tok123?join=1')
     expect(accepts).toEqual([])
+
+    // Someone who already had an account and tapped Create by mistake has
+    // a way on: sign in and join, on the same screen, with the same email.
+    const back = page.getByRole('button', { name: 'I have an account', exact: true })
+    await expect(back).toBeVisible()
+    expect((await boxOf(back)).height).toBeGreaterThanOrEqual(44)
+    await back.click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Join Oak and Stone Builders as crew' })).toBeVisible()
+    await expect(page.getByLabel('Email')).toHaveValue('riley@example.com')
+    const password = page.getByLabel('Password', { exact: true })
+    await expect(password).toHaveAttribute('autocomplete', 'current-password')
+    await expect(password).toBeFocused()
+    await expect(page.getByRole('button', { name: 'Sign in and join', exact: true })).toBeVisible()
   })
 
   test('back from that link, signed in, the invite is accepted without another tap', async ({ context, page }) => {

@@ -205,7 +205,12 @@ export default function AuthForm({
   function leaveSent() {
     const wasSignup = sent?.kind === 'signup'
     setSent(null)
-    if (wasSignup) {
+    if (wasSignup && fixedEmail) {
+      // An invite's address is fixed: the way on is to sign in with it,
+      // for someone who already had an account.
+      onModeChange('signin')
+      pendingFocus.current = 'password'
+    } else if (wasSignup) {
       setEmail('')
       pendingFocus.current = 'email'
     } else {
@@ -214,8 +219,7 @@ export default function AuthForm({
   }
 
   if (sent) {
-    // An invite's address is fixed, so there is no other email to use.
-    const back = sent.kind === 'reset' ? 'Back to sign in' : fixedEmail ? null : 'Use a different email'
+    const back = sent.kind === 'reset' ? 'Back to sign in' : fixedEmail ? switchLabel.signup : 'Use a different email'
     return (
       <>
         <h1 id={titleId} ref={titleRef} tabIndex={-1} className="fha-line">Check your email</h1>
@@ -229,11 +233,9 @@ export default function AuthForm({
           <Button variant="secondary" size="lg" block loading={resend.state === 'sending'} onClick={sendAgain}>
             Send it again
           </Button>
-          {back && (
-            <Button variant="quiet" size="md" block onClick={leaveSent}>
-              {back}
-            </Button>
-          )}
+          <Button variant="quiet" size="md" block onClick={leaveSent}>
+            {back}
+          </Button>
         </div>
         {/* Mounted empty with the state, so the line that lands in it is read out. */}
         <p role="status" className="fha-notice fha-sent-status">
