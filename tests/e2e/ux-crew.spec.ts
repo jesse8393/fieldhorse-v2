@@ -1116,6 +1116,25 @@ test.describe('flows-ops-16: a slip on Clock out can be undone', () => {
     await expect(card).toContainText('On the clock')
   })
 
+  // Review: after Clock out by keyboard, focus fell to the page and the
+  // next Tab skipped Undo clock out.
+  test('focus goes to Undo clock out after Clock out, and back to Clock out after Undo', async ({ context, page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'keyboard on a desktop')
+    await crewSignIn(context, page, crewDay(15, 30))
+    await livePunches(context, [punchRow({ id: 'tp-open', contact_id: 'c-avery', punch_in_at: crewDay(6, 55) })])
+    await gotoCrew(page)
+    const card = page.getByRole('group', { name: 'Your clock' })
+    await page.getByRole('button', { name: 'Clock out', exact: true }).focus()
+    await page.keyboard.press('Enter')
+    await expect(card).toContainText('Clocked out at 3:30 pm')
+    const undo = card.getByRole('button', { name: 'Undo clock out' })
+    await expect(undo).toBeFocused()
+    await expect(undo).not.toHaveAttribute('aria-disabled', 'true')
+    await page.keyboard.press('Enter')
+    await expect(card).toContainText('On the clock')
+    await expect(page.getByRole('button', { name: 'Clock out', exact: true })).toBeFocused()
+  })
+
   test('Clock out reads on its ground at night', async ({ context, page }, testInfo) => {
     test.skip(!isPhone(testInfo.project.name), 'the phone layout')
     await page.clock.setFixedTime(new Date(crewDay(9)))

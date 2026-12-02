@@ -132,6 +132,12 @@ export default function Crew() {
     settleTimer.current = window.setTimeout(() => { settlingRef.current = false; setSettling(false) }, SETTLE_MS)
   }
   useEffect(() => () => window.clearTimeout(settleTimer.current), [])
+  // Where focus goes once the control it was on has been swapped for
+  // another, so a keyboard or screen reader user lands on Undo after Clock
+  // out, and on Clock out after Undo.
+  const focusNext = useRef<'undo' | 'out' | null>(null)
+  const undoRef = useRef<HTMLButtonElement>(null)
+  const clockOutRef = useRef<HTMLButtonElement>(null)
   // Queued clock outs whose job cost is worked out again once they send.
   const recalcAfterSync = useRef(new Map<string, string>())
   // Which job the next clock in attaches to. Defaults to the visit on now
@@ -161,6 +167,16 @@ export default function Crew() {
     const t = window.setTimeout(() => setUndoable(false), UNDO_MS)
     return () => window.clearTimeout(t)
   }, [undoable, lastOut])
+
+  // Focus follows the control that took the place of the one it was on,
+  // once the write is done and that control can take it.
+  useEffect(() => {
+    if (punching) return
+    if (focusNext.current === 'undo' && undoRef.current) undoRef.current.focus()
+    else if (focusNext.current === 'out' && clockOutRef.current) clockOutRef.current.focus()
+    else return
+    focusNext.current = null
+  }, [undoable, activePunch, punching])
 
   const load = useCallback(async () => {
     if (!user) return
@@ -334,6 +350,8 @@ export default function Crew() {
 
   async function doClockOut() {
     if (!user || punching || settlingRef.current || !activePunch) return
+    // Read before the button is turned off for the write, which drops focus.
+    const hadFocus = document.activeElement === clockOutRef.current
     setPunching(true)
     try {
       // Snapshot the member's current rate onto the punch (allowed
@@ -355,6 +373,7 @@ export default function Crew() {
       setLastOut(ended)
       setUndoable(true)
       settle()
+      if (hadFocus) focusNext.current = 'undo'
       if (kept) setQueued((ids) => new Set(ids).add(ended.id))
       toastSuccess('Clocked out')
       // With no signal a read would only fail: the queue reads again once it sends.
@@ -379,6 +398,7 @@ export default function Crew() {
   // its end time cleared, so no second shift and no 0:00 shift is left.
   async function doUndo() {
     if (!user || punching || settlingRef.current || !lastOut) return
+    const hadFocus = document.activeElement === undoRef.current
     setPunching(true)
     try {
       const { punch: back, queued: kept } = await reopenPunch(lastOut)
@@ -387,6 +407,7 @@ export default function Crew() {
       setLastOut(null)
       setUndoable(false)
       settle()
+      if (hadFocus) focusNext.current = 'out'
       if (kept) setQueued((ids) => new Set(ids).add(back.id))
       else if (back.contact_id) recalcCost(back.contact_id, user.id).catch(() => {})
       toastSuccess('Back on the clock', `Since ${fmtTime(back.punch_in_at)}`)
@@ -434,6 +455,7 @@ export default function Crew() {
   // error card, which keeps a shift a read found.
   const clockOutButton = (
     <button
+      ref={clockOutRef}
       type="button"
       className="fh-build-primary-btn fh-crew-clock-btn fh-crew-clock-out"
       onClick={doClockOut}
@@ -574,7 +596,7 @@ export default function Crew() {
                     {savedHere(lastOut)}
                     {undoable && (
                       <div className="fh-crew-clock-row">
-                        <button type="button" className="fh-build-secondary-btn fh-crew-clock-btn" onClick={doUndo} disabled={punching} aria-disabled={settling || undefined}>
+                        <button ref={undoRef} type="button" className="fh-build-secondary-btn fh-crew-clock-btn" onClick={doUndo} disabled={punching} aria-disabled={settling || undefined}>
                           <RotateCcw size={16} /> Undo clock out
                         </button>
                       </div>
