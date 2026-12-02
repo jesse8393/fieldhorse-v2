@@ -129,6 +129,19 @@ test.describe('Capture keeps its promises (flows-ops-18)', () => {
     await expect(page).not.toHaveURL(/\/capture/)
   })
 
+  // Review of flows-ops-18: a visit with a start and no end time was never
+  // the guess, so the photo asked for a job. One left open since yesterday
+  // is not today's.
+  test('a visit today with no end time is still the guess', async ({ context, page }) => {
+    const now = Date.now()
+    const openEnded = (id: string, contactId: string, start: number) => ({ id, user_id: USER.id, contact_id: contactId, title: 'Visit', start_at: iso(start), end_at: null, created_at: iso(now - 48 * HOUR) })
+    await signIn(context, { tables: { fh_schedule: [openEnded('s-old', 'c-job2', now - 30 * HOUR), openEnded('s-today', 'c-job1', now - 60_000)] } })
+    await keepPhotos(page)
+    await open(page, '/capture')
+    await takePhoto(page)
+    await expect(page.getByText('Files on Slab + trench, from today’s schedule.')).toBeVisible()
+  })
+
   test('with no job and no visit, the photo is kept until a job is chosen', async ({ context, page }) => {
     await signIn(context, { tables: { fh_schedule: [] } })
     const kept = await keepPhotos(page)

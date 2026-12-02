@@ -1112,21 +1112,30 @@ function photoAttachLine(photoJob: { id: string; from: PhotoJobFrom } | null, jo
 }
 
 // The jobs of today's visits that are under way or still to come (not
-// ended yet, starting before midnight), soonest first.
+// ended yet, starting before midnight), soonest first. A visit with no end
+// time counts when it starts today; one left open since an earlier day
+// does not.
 async function todayVisitJobIds(): Promise<string[]> {
   const now = new Date()
+  const startOfDay = new Date(now)
+  startOfDay.setHours(0, 0, 0, 0)
   const midnight = new Date(now)
   midnight.setHours(23, 59, 59, 999)
+  const nowIso = now.toISOString()
+  const startIso = startOfDay.toISOString()
   const { data, error } = await supabase
     .from('fh_schedule')
-    .select('contact_id, start_at')
+    .select('contact_id, start_at, end_at')
     .not('contact_id', 'is', null)
-    .gte('end_at', now.toISOString())
+    .or(`end_at.gte.${nowIso},and(end_at.is.null,start_at.gte.${startIso})`)
     .lte('start_at', midnight.toISOString())
     .order('start_at', { ascending: true })
     .limit(10)
   if (error || !data) return []
-  return data.map((v) => v.contact_id).filter((id): id is string => !!id)
+  return data
+    .filter((v) => (v.end_at ? Date.parse(v.end_at) >= now.getTime() : !!v.start_at && Date.parse(v.start_at) >= startOfDay.getTime()))
+    .map((v) => v.contact_id)
+    .filter((id): id is string => !!id)
 }
 
 // Object URLs for the photos on screen, let go when they change.
