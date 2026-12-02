@@ -233,7 +233,7 @@ function WaitingCard({ item, index, orgId, canAct, target, leaving, onHandled }:
             ref={areaRef}
             id={`fhw-text-${item.runId}`}
             className="fhw-draft__text"
-            rows={3}
+            rows={2}
             value={text}
             readOnly={!canAct || busy !== null}
             onChange={(e) => draft.set('text', e.target.value)}
