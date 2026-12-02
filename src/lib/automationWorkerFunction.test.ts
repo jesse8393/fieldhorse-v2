@@ -597,11 +597,39 @@ describe('agent daily text limits', () => {
     expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
   })
 
+  it('a booking with no text is not held by the text caps', async () => {
+    const f = agentFixture({ ...limits, agent: { tools: ['propose_message', 'book_call'] }, slots: { phone_call: callSlots },
+      messages: Array.from({ length: 10 }, (_, i) => agentText(200 - i * 4)), content: [{ type: 'tool_use', name: 'book_call', input: { start: '2026-12-03T15:00:00Z' } }] })
+    expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
+  })
+
   it('a ceiling of 10 holds even a reply', async () => {
     const today = [...Array.from({ length: 10 }, (_, i) => agentText(50 - i * 4)), clientText(2)]
     const f = agentFixture({ ...limits, messages: today })
     expect((await f.worker.runAgent(f.db, row)).result.reason).toBe('daily agent text ceiling reached')
     expect(approved(f)).toBe(0)
+  })
+})
+
+// Orgs that never set max_agent_texts_per_client_per_day keep the cap they had:
+// every agent text today counts toward max_messages_per_client_per_day.
+describe('agent daily text cap without the ceiling key', () => {
+  const capOnly = { guardrails: { max_messages_per_client_per_day: 3 } }
+
+  it('a reply inside an hour still counts toward the cap', async () => {
+    const f = agentFixture({ ...capOnly, messages: [agentText(200), agentText(150), agentText(100), clientText(10)] })
+    expect((await f.worker.runAgent(f.db, row)).result).toEqual({ status: 'proposed', reason: 'daily agent message cap reached' })
+    expect(f.calls('fh_agent_run_approve')).toHaveLength(0)
+  })
+
+  it('replies sent earlier today count too', async () => {
+    const f = agentFixture({ ...capOnly, messages: [clientText(300), agentText(298), clientText(250), agentText(249), clientText(200), agentText(199)] })
+    expect((await f.worker.runAgent(f.db, row)).result.reason).toBe('daily agent message cap reached')
+  })
+
+  it('under the cap the text goes out', async () => {
+    const f = agentFixture({ ...capOnly, messages: [agentText(200), agentText(150), clientText(10)] })
+    expect((await f.worker.runAgent(f.db, row)).result.status).toBe('auto_executed')
   })
 })
 

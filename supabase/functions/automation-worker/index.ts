@@ -644,13 +644,17 @@ async function runAgent(db: any, row: Outbox) {
     const inWindow = await rpc<boolean>(db, "fh_in_send_window", { p_org_id: row.org_id, p_at: new Date().toISOString() });
     if (!inWindow) hold("outside send window");
   }
-  // max_messages_per_client_per_day counts only texts the agent started;
-  // max_agent_texts_per_client_per_day is a ceiling on every agent text.
+  // With max_agent_texts_per_client_per_day set, it is a ceiling on every agent
+  // text and max_messages_per_client_per_day counts only texts the agent
+  // started. Without it, max_messages_per_client_per_day counts every agent
+  // text, replies too, as it always has. A run that sends no text is not capped.
   const startedCap = Number(guard.max_messages_per_client_per_day) || 0;
-  const ceiling = Number(guard.max_agent_texts_per_client_per_day) || 0;
-  if (autoOk && (startedCap > 0 || ceiling > 0)) {
+  const replyAware = guard.max_agent_texts_per_client_per_day != null;
+  const ceiling = replyAware ? Number(guard.max_agent_texts_per_client_per_day) || 0 : startedCap;
+  if (autoOk && proposal.body && (startedCap > 0 || ceiling > 0)) {
     const sent = await agentTextsToday(db, row.org_id, ar.client_id, tz);
     if (!sent) hold("could not verify daily agent message cap");
+    else if (!replyAware) { if (sent.all >= ceiling) hold("daily agent message cap reached"); }
     else if (ceiling > 0 && sent.all >= ceiling) hold("daily agent text ceiling reached");
     else if (startedCap > 0 && !sent.isReply && sent.started >= startedCap) hold("daily agent message cap reached");
   }
