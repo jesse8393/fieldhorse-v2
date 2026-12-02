@@ -12,6 +12,8 @@
 //   20261201091000_owner_alerts_and_takeover.sql    known parties, owner alert texts, takeover, opt outs by phone
 //   20261201092000_office_line_fixes.sql            client lookup under the capture lock, closing line column
 //   20261201093000_call_booking_and_bridge.sql      booked calls ring the owner, call outcomes, booking on approval
+//   20261201093900_outbox_calendar_kinds.sql        fh_outbox takes the kinds gcal_event and gcal_busy
+//   20261201094000_calendar_busy.sql                busy times from Google Calendar, calendar writes queued
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -25,6 +27,10 @@ const CAPTURE = 'supabase/migrations/20261201090000_leads_capture_into_fh_leads.
 const ALERTS = 'supabase/migrations/20261201091000_owner_alerts_and_takeover.sql'
 const FIXES = 'supabase/migrations/20261201092000_office_line_fixes.sql'
 const CALLS = 'supabase/migrations/20261201093000_call_booking_and_bridge.sql'
+const KINDS = 'supabase/migrations/20261201093900_outbox_calendar_kinds.sql'
+const BUSY = 'supabase/migrations/20261201094000_calendar_busy.sql'
+// fh_automation_tick as production runs it since 20261201093000 was applied (md5(prosrc) production reported).
+const TICK_LIVE = 'aff146f6633d8a5f872dd9e3ccb453f5'
 const DEPLOYED = 'supabase/reference/deployed_migrations'
 // fh_client_ctx as production runs it since 20261201090000 was applied (md5(prosrc) production reported).
 const CLIENT_CTX_LIVE = '4a079a62393d38cf1b80ef6e7193181c'
@@ -259,6 +265,24 @@ create table public.fh_booking_types(id uuid primary key default gen_random_uuid
   reminder_sms text, block_on_schedule boolean not null default false, tags jsonb not null default '["booked_appointment"]'::jsonb,
   status text not null default 'active' check (status in ('active','disabled')),
   created_at timestamptz not null default now(), updated_at timestamptz not null default now(), unique (org_id, key));
+
+-- Task 8: integrations as production has them on 2026-12-01 (read only check), less the reference to auth.users.
+create table public.fh_integrations(id uuid primary key default gen_random_uuid(), user_id uuid not null,
+  provider text not null check (provider in ('quickbooks','stripe','jobber','google_calendar','gohighlevel')),
+  status text not null default 'disconnected' check (status in ('disconnected','connected','error','expired')),
+  external_account_id text, display_name text, scopes text, last_synced_at timestamptz, last_error text,
+  metadata jsonb not null default '{}', connected_at timestamptz, created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(), org_id uuid references public.organizations(id) on delete cascade);
+create unique index fh_integrations_org_provider_key on public.fh_integrations (org_id, provider) where org_id is not null;
+create table public.fh_integration_secrets(integration_id uuid primary key references public.fh_integrations(id) on delete cascade,
+  access_token text, refresh_token text, realm_id text, expires_at timestamptz, created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(), org_id uuid references public.organizations(id) on delete cascade);
+create table public.fh_external_refs(integration_id uuid not null references public.fh_integrations(id) on delete cascade,
+  org_id uuid not null references public.organizations(id) on delete cascade, entity text not null, external_id text not null,
+  local_table text not null, local_id uuid not null, external_number text, raw jsonb not null default '{}',
+  synced_at timestamptz not null default now(), created_at timestamptz not null default now(), primary key (integration_id, entity, external_id));
+create index fh_external_refs_local_idx on public.fh_external_refs (local_table, local_id);
+create index fh_external_refs_org_idx on public.fh_external_refs (org_id, entity);
 `
 // fh_appointments and its triggers as production has them (needs fh_random_key and the trigger functions).
 // The tick's campaign, event and workflow steps are stand ins returning 0: their live bodies read tables
@@ -296,6 +320,17 @@ alter table public.fh_outbox enable row level security;
 create policy fh_outbox_read on public.fh_outbox as permissive for select to authenticated
   using (org_id in (select public.auth_user_org_ids()));
 grant all on public.fh_outbox to authenticated, service_role;
+-- Integrations as production has them on 2026-12-01 (pg_policy and role_table_grants, read only).
+alter table public.fh_integrations enable row level security;
+create policy fh_integrations_own on public.fh_integrations for all
+  using (org_id in (select public.auth_user_org_ids())) with check (org_id in (select public.auth_user_org_ids()));
+grant all on public.fh_integrations to authenticated, service_role;
+alter table public.fh_integration_secrets enable row level security;
+grant all on public.fh_integration_secrets to service_role;
+alter table public.fh_external_refs enable row level security;
+create policy fh_external_refs_read on public.fh_external_refs for select using (org_id in (select public.auth_user_org_ids()));
+grant select, references, trigger on public.fh_external_refs to authenticated;
+grant all on public.fh_external_refs to service_role;
 `
 
 // Execute rights on the functions these checks use, as production reports them.
@@ -355,12 +390,21 @@ async function makeDb() {
   if (fixes) await db.exec(fixes)
   else console.log(`NOTE ${FIXES} not found; checking without it`)
   const calls = await readOptional(CALLS)
-  if (calls) await db.exec(calls)
-  else console.log(`NOTE ${CALLS} not found; checking what production runs today`)
-  return { db, migration, alerts, fixes, calls }
+  if (calls) {
+    await db.exec(calls)
+    // Applied to production on 2026-12-01: its tick is the one production runs now, and Task 8 starts from it.
+    assert.equal(md5(bodyOf(calls, 'fh_automation_tick')), TICK_LIVE, 'fh_automation_tick in 20261201093000 is the body production runs')
+  } else console.log(`NOTE ${CALLS} not found; checking what production runs today`)
+  const kinds = await readOptional(KINDS)
+  if (kinds) await db.exec(kinds)
+  else console.log(`NOTE ${KINDS} not found; checking without it`)
+  const busy = await readOptional(BUSY)
+  if (busy) await db.exec(busy)
+  else console.log(`NOTE ${BUSY} not found; checking without it`)
+  return { db, migration, alerts, fixes, calls, kinds, busy }
 }
 
-const { db, migration, alerts, fixes, calls } = await makeDb()
+const { db, migration, alerts, fixes, calls, kinds, busy } = await makeDb()
 const rows = async (sql, args = []) => (await db.query(sql, args)).rows
 const one = async (sql, args = []) => (await db.query(sql, args)).rows[0]
 const count = async (sql, args = []) => Number((await one(`select count(*)::int as n from (${sql}) x`, args)).n)
@@ -391,13 +435,14 @@ async function seed() {
 async function reset() {
   await db.exec('reset role')
   await db.query("select set_config('request.jwt.claim.sub', '', false)")
-  const added = (await rows("select t from unnest(array['fh_owner_alerts','fh_opt_out_phones']) t where to_regclass('public.' || t) is not null")).map(r => `public.${r.t}, `).join('')
+  const added = (await rows("select t from unnest(array['fh_owner_alerts','fh_opt_out_phones','fh_calendar_busy']) t where to_regclass('public.' || t) is not null")).map(r => `public.${r.t}, `).join('')
   await db.exec(`truncate ${added}public.fh_outbox, public.fh_messages, public.fh_conversations, public.fh_events, public.fh_client_fields, public.fh_tag_defs,
     public.fh_client_tags, public.fh_consent, public.fh_client_attribution, public.fh_form_submissions, public.fh_forms, public.fh_public_links,
     public.fh_leads, public.fh_quotes, public.fh_contacts, public.fh_clients, public.fh_channels, public.fh_phone_numbers, public.fh_org_settings,
     public.fh_notifications, public.fh_subs, public.fh_sub_profiles, public.fh_job_partners, public.fh_agent_runs, public.fh_agents,
     public.fh_workflow_run_events, public.fh_workflow_runs, public.fh_workflows,
     public.fh_appointments, public.fh_booking_types, public.fh_schedule, public.fh_app_config,
+    public.fh_external_refs, public.fh_integration_secrets, public.fh_integrations,
     public.profiles, public.org_members, public.organizations cascade; truncate auth.users;`)
   await seed()
 }
@@ -2536,6 +2581,9 @@ try {
     assert.ok(calls, `${CALLS} exists`)
     assert.ok(!/drop|delet|truncat/i.test(calls), 'no removing word anywhere, not even in a comment')
     await db.exec(calls)
+    // The files after it run again too, so the checks after this one see what production will run.
+    if (kinds) await db.exec(kinds)
+    if (busy) await db.exec(busy)
     assert.equal(await count(`select 1 from pg_constraint where conrelid = 'public.fh_appointments'::regclass and contype = 'c'
       and pg_get_constraintdef(oid) like '%call_outcome%'`), 1, 'one outcome check, not two')
     await ready()
@@ -2646,6 +2694,533 @@ try {
     assert.match(error?.message ?? '', /already has an upcoming phone_call/)
     assert.equal(await count('select 1 from public.fh_appointments where client_id = $1', [client]), 1)
     assert.equal((await one('select status from public.fh_agent_runs where id = $1', [second])).status, 'proposed')
+  })
+
+  // ------------------------------------------------------------------ Task 8
+  /** A Google Calendar connection as Task 7 stores it: the fh_integrations row and its refresh token in fh_integration_secrets. */
+  async function connectCalendar(org = PARKER, { status = 'connected' } = {}) {
+    const integ = (await one(`insert into public.fh_integrations(user_id, org_id, provider, status, display_name, scopes, metadata, connected_at)
+      values ($1, $2, 'google_calendar', $3, 'owner@example.invalid', 'calendar.events calendar.freebusy', $4::jsonb, now()) returning id`,
+    [org === PARKER ? OWNER : id(5), org, status, JSON.stringify({ calendar_id: 'primary', email: 'owner@example.invalid' })])).id
+    await db.query("insert into public.fh_integration_secrets(integration_id, org_id, refresh_token) values ($1, $2, 'synthetic refresh token')", [integ, org])
+    return integ
+  }
+  const gcalJobs = (org = PARKER) => rows("select * from public.fh_outbox where org_id = $1 and kind = 'gcal_event' order by created_at, id", [org])
+  const busyJobs = (org = PARKER) => rows("select * from public.fh_outbox where org_id = $1 and kind = 'gcal_busy' order by created_at, id", [org])
+  const busyRows = (org = PARKER, where = 'true') => rows(`select * from public.fh_calendar_busy where org_id = $1 and ${where} order by starts_at, id`, [org])
+  const replaceBusy = async (blocks, { org = PARKER, at = null, session = db } = {}) =>
+    (await session.query('select public.fh_calendar_busy_replace($1, $2::jsonb, $3) as n', [org, JSON.stringify(blocks), at])).rows[0].n
+  const needsReconnect = async (org, integ, reason) =>
+    (await one('select public.fh_calendar_needs_reconnect($1, $2, $3) as r', [org, integ, reason])).r
+  const isoOf = value => new Date(value).toISOString()
+  /** Open slot starts for the next three days, as ISO strings. */
+  const openSlots = async (key = 'phone_call') =>
+    (await one("select public.fh_booking_slots('pk-parker', $1, null, 3) as r", [key])).r.slots.map(s => isoOf(s.start))
+  async function times(...clock) {
+    const out = []
+    for (const t of clock) out.push(isoOf(await tomorrowAt(t)))
+    return out
+  }
+  /** The worker finished a job (as fh_outbox_complete would). */
+  const finish = boxId => db.query("update public.fh_outbox set status = 'done', done_at = now() where id = $1", [boxId])
+  async function ourEvent(integ, apptId, start, end, status = 'confirmed') {
+    await db.query(`insert into public.fh_external_refs(integration_id, org_id, entity, external_id, local_table, local_id, raw)
+      values ($1, $2, 'gcal_event', 'fh' || replace($3::text, '-', ''), 'fh_appointments', $3::uuid, $4::jsonb)
+      on conflict (integration_id, entity, external_id) do update set raw = excluded.raw`,
+    [integ, PARKER, apptId, JSON.stringify({ calendar_id: 'primary', start, end, status })])
+  }
+
+  await test('a busy block from 10:00 to 11:00 removes the 10:00 and 10:30 call slots', async () => {
+    await bookingType('phone_call', 'phone', { minutes: 30 })
+    await connectCalendar()
+    const [t930, t10, t1030, t11] = await times('09:30', '10:00', '10:30', '11:00')
+    const before = await openSlots()
+    for (const t of [t930, t10, t1030, t11]) assert.ok(before.includes(t), `open before: ${t}`)
+    assert.equal(await replaceBusy([{ start: t10, end: t11 }]), 1)
+    const after = await openSlots()
+    assert.ok(!after.includes(t10) && !after.includes(t1030), 'the busy hour is not offered')
+    assert.ok(after.includes(t930) && after.includes(t11), 'the slots that end or start at its edges stay open')
+    assert.equal(after.length, before.length - 2)
+    // Another company's busy times never touch Parker's slots.
+    await replaceBusy([{ start: t930, end: t11 }], { org: OTHER })
+    assert.deepEqual(await openSlots(), after)
+  })
+
+  await test('busy times keep the booking type buffers', async () => {
+    await one(`insert into public.fh_booking_types(org_id, key, name, duration_min, slot_interval_min, buffer_before_min, buffer_after_min, min_notice_hours,
+        max_days_ahead, max_per_day, availability, location_mode)
+      values ($1, 'phone_call', 'Synthetic call', 30, 30, 0, 15, 1, 7, 50, $2::jsonb, 'phone') returning id`, [PARKER, JSON.stringify(ALL_DAY)])
+    await connectCalendar()
+    const [t930, t10, t11, t1130] = await times('09:30', '10:00', '11:00', '11:30')
+    await replaceBusy([{ start: t10, end: t11 }])
+    const open = await openSlots()
+    assert.ok(!open.includes(t930), 'a call ending at 10:00 has no 15 minutes after it before the busy time')
+    assert.ok(open.includes(t11) && open.includes(t1130), 'a call starting as the busy time ends is fine')
+  })
+
+  await test('busy times not synced in the last 30 minutes stop blocking', async () => {
+    await bookingType('phone_call', 'phone', { minutes: 30 })
+    await connectCalendar()
+    const [t10, t11] = await times('10:00', '11:00')
+    await replaceBusy([{ start: t10, end: t11 }])
+    assert.ok(!(await openSlots()).includes(t10))
+    await db.query("update public.fh_calendar_busy set synced_at = now() - interval '29 minutes'")
+    assert.ok(!(await openSlots()).includes(t10), 'still fresh at 29 minutes')
+    await db.query("update public.fh_calendar_busy set synced_at = now() - interval '31 minutes'")
+    assert.ok((await openSlots()).includes(t10), 'a sync that stopped never closes the calendar for good')
+  })
+
+  await test('events Fieldhorse wrote are not counted as busy twice', async () => {
+    const type = await bookingType('phone_call', 'phone', { minutes: 30 })
+    const integ = await connectCalendar()
+    const client = await addClient({ name: 'Own Event', phone: '+16155550901' })
+    const [t10, t1030, t11, t1130] = await times('10:00', '10:30', '11:00', '11:30')
+    const a = (await one(`insert into public.fh_appointments(org_id, booking_type_id, client_id, start_at, end_at, source)
+      values ($1, $2, $3, $4, $5, 'agent') returning id`, [PARKER, type, client, t10, t1030])).id
+    await ourEvent(integ, a, t10, t1030)
+    // Google merges our call with the owner's own event right after it.
+    assert.equal(await replaceBusy([{ start: t10, end: t11 }]), 1)
+    assert.deepEqual((await busyRows(PARKER, 'active')).map(r => [isoOf(r.starts_at), isoOf(r.ends_at)]), [[t1030, t11]], 'only the owner\'s own time is busy')
+    let open = await openSlots()
+    assert.ok(!open.includes(t10), 'the appointment itself still blocks its slot')
+    assert.ok(!open.includes(t1030), 'the owner\'s own event blocks')
+    assert.ok(open.includes(t11))
+    // Cancelled in Fieldhorse before Google heard: the slot opens on Fieldhorse's word.
+    await db.query("update public.fh_appointments set status = 'cancelled' where id = $1", [a])
+    open = await openSlots()
+    assert.ok(open.includes(t10), 'a cancelled call frees its time at once')
+    assert.ok(!open.includes(t1030))
+    // An event the worker already cancelled is not ours any more: what Google reports there is the owner's.
+    await ourEvent(integ, a, t10, t1030, 'cancelled')
+    await replaceBusy([{ start: t10, end: t11 }])
+    assert.deepEqual((await busyRows(PARKER, 'active')).map(r => [isoOf(r.starts_at), isoOf(r.ends_at)]), [[t10, t11]])
+    // Another company's events are never subtracted from Parker's.
+    await ourEvent(integ, a, t10, t1130)
+    await db.query("update public.fh_external_refs set org_id = $1", [OTHER])
+    await replaceBusy([{ start: t10, end: t11 }])
+    assert.deepEqual((await busyRows(PARKER, 'active')).map(r => [isoOf(r.starts_at), isoOf(r.ends_at)]), [[t10, t11]])
+  })
+
+  await test('a reference whose times do not read as times never stops a busy sync', async () => {
+    const integ = await connectCalendar()
+    const [t10, t11] = await times('10:00', '11:00')
+    for (const [n, raw] of [[901, { start: 'soon', end: 'later', status: 'confirmed' }], [902, { start: '2026-13-45T99:00:00Z', end: t11 }], [903, { start: null, end: 5 }], [904, {}]]) {
+      await db.query(`insert into public.fh_external_refs(integration_id, org_id, entity, external_id, local_table, local_id, raw)
+        values ($1, $2, 'gcal_event', $3, 'fh_appointments', $4, $5::jsonb)`, [integ, PARKER, `fhbad${n}`, id(n), JSON.stringify(raw)])
+    }
+    assert.equal(await replaceBusy([{ start: t10, end: t11 }]), 1)
+    assert.deepEqual((await busyRows(PARKER, 'active')).map(r => [isoOf(r.starts_at), isoOf(r.ends_at)]), [[t10, t11]])
+    // The same for a block from Google: the bad one is skipped, the good one kept.
+    assert.equal(await replaceBusy([{ start: 'soon', end: t11 }, { start: '2026-02-31T10:00:00Z', end: t11 }, { start: t10, end: t11 }]), 1)
+  })
+
+  await test('the busy swap updates and inserts in place, never removing a row', async () => {
+    await connectCalendar()
+    const [t8, t9, t10, t11, t12, t13, t14, t15] = await times('08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00')
+    assert.equal(await replaceBusy([{ start: t8, end: t9 }, { start: t10, end: t11 }, { start: t12, end: t13 }]), 3)
+    const first = await busyRows()
+    assert.equal(first.length, 3)
+    const ids = first.map(r => r.id).sort()
+    assert.equal(await replaceBusy([{ start: t14, end: t15 }]), 1)
+    let all = await busyRows()
+    assert.deepEqual(all.map(r => r.id).sort(), ids, 'the same rows, reused')
+    assert.deepEqual(all.filter(r => r.active).map(r => [isoOf(r.starts_at), isoOf(r.ends_at)]), [[t14, t15]])
+    assert.equal(new Set(all.map(r => isoOf(r.synced_at))).size, 1, 'every row carries the newest sync, so the set is one sync')
+    assert.equal(await replaceBusy([]), 0)
+    all = await busyRows()
+    assert.equal(all.length, 3)
+    assert.equal(all.filter(r => r.active).length, 0, 'a free calendar blocks nothing')
+    assert.equal(await replaceBusy([{ start: t8, end: t9 }, { start: t10, end: t11 }, { start: t12, end: t13 }, { start: t14, end: t15 }]), 4)
+    all = await busyRows()
+    assert.equal(all.length, 4, 'one row added, three reused')
+    assert.ok(ids.every(i => all.some(r => r.id === i)))
+    // Overlapping and touching blocks merge; a block with no length is skipped.
+    assert.equal(await replaceBusy([{ start: t8, end: t10 }, { start: t9, end: t11 }, { start: t11, end: t12 }, { start: t14, end: t14 }]), 1)
+    assert.deepEqual((await busyRows(PARKER, 'active')).map(r => [isoOf(r.starts_at), isoOf(r.ends_at)]), [[t8, t12]])
+    // A sync older than the one stored (a slow worker finishing late) changes nothing.
+    const stored = await busyRows()
+    assert.equal(await replaceBusy([{ start: t13, end: t15 }], { at: new Date(Date.now() - 3600_000).toISOString() }), null)
+    assert.deepEqual(await busyRows(), stored)
+    assert.equal((await busyRows(OTHER)).length, 0)
+    assert.ok(!/delet|truncat|drop/i.test(bodyOf(busy, 'fh_calendar_busy_replace')), 'the swap names no removing statement')
+    // The sync time is recorded on the connection.
+    assert.ok((await one("select last_synced_at from public.fh_integrations where org_id = $1", [PARKER])).last_synced_at)
+  })
+
+  await test('busy blocks far outside the next three weeks are left out or trimmed', async () => {
+    await connectCalendar()
+    const sync = new Date()
+    const at = d => new Date(sync.getTime() + d * 86_400_000).toISOString()
+    assert.equal(await replaceBusy([{ start: at(-5), end: at(-4) }, { start: at(20), end: at(40) }, { start: at(30), end: at(31) }], { at: sync.toISOString() }), 1)
+    const [row] = await busyRows(PARKER, 'active')
+    assert.ok(new Date(row.ends_at).getTime() <= sync.getTime() + 22 * 86_400_000, 'trimmed to 22 days')
+  })
+
+  await test('only the service role writes busy times; members read their own company\'s', async () => {
+    await connectCalendar()
+    await connectCalendar(OTHER)
+    const [t10, t11] = await times('10:00', '11:00')
+    await replaceBusy([{ start: t10, end: t11 }])
+    await replaceBusy([{ start: t10, end: t11 }], { org: OTHER })
+    await addMember(PARKER, id(3), 'crew')
+    for (const user of [OWNER, id(3)]) {
+      await asUser(user, async () => {
+        assert.deepEqual((await rows('select org_id from public.fh_calendar_busy')).map(r => r.org_id), [PARKER], 'own company only')
+        await assert.rejects(db.query('insert into public.fh_calendar_busy(org_id, starts_at, ends_at) values ($1, now(), now() + interval \'1 hour\')', [PARKER]), { code: '42501' })
+        await assert.rejects(db.query('update public.fh_calendar_busy set active = false'), { code: '42501' })
+        await assert.rejects(replaceBusy([]), { code: '42501' })
+        await assert.rejects(needsReconnect(PARKER, id(99), 'x'), { code: '42501' })
+      })
+    }
+    await db.exec('set role anon')
+    try {
+      await assert.rejects(db.query('select 1 from public.fh_calendar_busy'), { code: '42501' })
+    } finally {
+      await db.exec('reset role')
+    }
+    const rls = await one("select relrowsecurity from pg_class where oid = 'public.fh_calendar_busy'::regclass")
+    assert.equal(rls.relrowsecurity, true)
+    assert.ok(await count("select 1 from pg_indexes where tablename = 'fh_calendar_busy' and indexdef ~ '\\(org_id, starts_at\\)' and indexdef ~ 'WHERE active'"),
+      'a partial index on the company and start serves the slot lookup')
+  })
+
+  await test('a booked appointment queues one calendar write; rapid changes coalesce', async () => {
+    await connectCalendar()
+    const type = await bookingType('phone_call', 'phone')
+    const client = await addClient()
+    const a = await appointment(client, type, { startsIn: '1 day' })
+    let jobs = await gcalJobs()
+    assert.equal(jobs.length, 1)
+    assert.deepEqual([jobs[0].status, jobs[0].payload.appointment_id, jobs[0].payload.op, jobs[0].client_id], ['queued', a, 'insert', client])
+    for (let i = 0; i < 4; i++) {
+      await db.query("update public.fh_appointments set start_at = start_at + interval '30 minutes', end_at = end_at + interval '30 minutes' where id = $1", [a])
+    }
+    await db.query("update public.fh_appointments set status = 'confirmed' where id = $1", [a])
+    jobs = await gcalJobs()
+    assert.equal(jobs.length, 1, 'one queued job, never a pile')
+    assert.equal(jobs[0].payload.op, 'insert', 'still a first write: nothing reached Google yet')
+    // A worker holds the first job; a change now needs one more job, and only one.
+    await db.query("update public.fh_outbox set status = 'processing', locked_at = now(), locked_by = 'synthetic' where id = $1", [jobs[0].id])
+    for (let i = 0; i < 3; i++) await db.query("update public.fh_appointments set end_at = end_at + interval '5 minutes' where id = $1", [a])
+    jobs = await gcalJobs()
+    assert.deepEqual(jobs.map(j => [j.status, j.payload.op]), [['processing', 'insert'], ['queued', 'patch']])
+    await db.query("update public.fh_appointments set status = 'cancelled' where id = $1", [a])
+    jobs = await gcalJobs()
+    assert.deepEqual(jobs.map(j => [j.status, j.payload.op]), [['processing', 'insert'], ['queued', 'cancel']])
+  })
+
+  await test('a canceled appointment queues a cancel', async () => {
+    await connectCalendar()
+    const type = await bookingType('phone_call', 'phone')
+    for (const status of ['cancelled', 'rescheduled']) {
+      const a = await appointment(await addClient({ name: `Gone ${status}`, phone: status === 'cancelled' ? '+16155550911' : '+16155550912' }), type, { startsIn: '1 day' })
+      const [first] = (await gcalJobs()).filter(j => j.payload.appointment_id === a)
+      await finish(first.id)
+      await db.query('update public.fh_appointments set status = $2 where id = $1', [a, status])
+      const queued = (await gcalJobs()).filter(j => j.payload.appointment_id === a && j.status === 'queued')
+      assert.deepEqual(queued.map(j => j.payload.op), ['cancel'], status)
+      // Anything after that changes nothing on the calendar.
+      await finish(queued[0].id)
+      await db.query("update public.fh_appointments set start_at = start_at + interval '1 hour', end_at = end_at + interval '1 hour' where id = $1", [a])
+      assert.equal((await gcalJobs()).filter(j => j.payload.appointment_id === a && j.status === 'queued').length, 0)
+    }
+    // An appointment made already cancelled has nothing to write.
+    await one(`insert into public.fh_appointments(org_id, booking_type_id, client_id, start_at, end_at, status, source)
+      values ($1, $2, $3, now() + interval '2 days', now() + interval '2 days 15 minutes', 'cancelled', 'agent') returning id`, [PARKER, type, await addClient({ name: 'Never On', phone: '+16155550913' })])
+    assert.equal((await gcalJobs()).filter(j => j.status === 'queued').length, 0)
+  })
+
+  await test('only a change the calendar shows queues a write', async () => {
+    await connectCalendar()
+    const type = await bookingType('phone_call', 'phone')
+    const a = await appointment(await addClient(), type, { startsIn: '1 day' })
+    await finish((await gcalJobs())[0].id)
+    for (const status of ['confirmed', 'completed', 'no_show']) await db.query('update public.fh_appointments set status = $2 where id = $1', [a, status])
+    await db.query("update public.fh_appointments set notes = 'Call me at 615 555 0100', location = 'Somewhere' where id = $1", [a])
+    assert.equal((await gcalJobs()).filter(j => j.status === 'queued').length, 0)
+    await db.query("update public.fh_appointments set status = 'cancelled' where id = $1", [a])
+    await finish((await gcalJobs()).find(j => j.status === 'queued').id)
+    // Booked again after a cancel: the event goes back up.
+    await db.query("update public.fh_appointments set status = 'booked' where id = $1", [a])
+    assert.deepEqual((await gcalJobs()).filter(j => j.status === 'queued').map(j => j.payload.op), ['patch'])
+    for (const j of await gcalJobs()) assert.deepEqual(Object.keys(j.payload).sort(), ['appointment_id', 'op'], 'the job carries no customer detail')
+  })
+
+  await test('a Jobber visit queues nothing; a company without the connection queues nothing', async () => {
+    const type = await bookingType('phone_call', 'phone')
+    // Not connected, or connected and then needing a reconnect.
+    await connectCalendar(OTHER)
+    await appointment(await addClient({ name: 'No Calendar', phone: '+16155550921' }), type, { startsIn: '1 day' })
+    assert.equal((await gcalJobs()).length, 0)
+    const integ = await connectCalendar(PARKER, { status: 'expired' })
+    await appointment(await addClient({ name: 'Expired Calendar', phone: '+16155550922' }), type, { startsIn: '1 day' })
+    assert.equal((await gcalJobs()).length, 0)
+    await db.query("update public.fh_integrations set status = 'connected' where id = $1", [integ])
+    const jobber = (await one(`insert into public.fh_appointments(org_id, booking_type_id, client_id, start_at, end_at, source)
+      values ($1, $2, $3, now() + interval '1 day', now() + interval '1 day 15 minutes', 'jobber') returning id`,
+    [PARKER, type, await addClient({ name: 'Jobber Visit', phone: '+16155550923' })])).id
+    await db.query("update public.fh_appointments set start_at = start_at + interval '1 hour', end_at = end_at + interval '1 hour' where id = $1", [jobber])
+    await db.query("update public.fh_appointments set status = 'cancelled' where id = $1", [jobber])
+    assert.equal((await gcalJobs()).length, 0, 'Jobber keeps its own visits')
+    assert.equal((await gcalJobs(OTHER)).length, 0)
+  })
+
+  await test('a calendar write that cannot be queued never stops the appointment', async () => {
+    await connectCalendar()
+    const type = await bookingType('phone_call', 'phone')
+    const client = await addClient()
+    await db.exec('begin')
+    try {
+      // fh_outbox as production has it before 20261201093900: no calendar kinds.
+      await db.exec(`alter table public.fh_outbox drop constraint fh_outbox_kind_check;
+        alter table public.fh_outbox add constraint fh_outbox_kind_check check (kind in ('sms','mms','email','call','voice_drop','webhook','agent','push','messenger','instagram'));`)
+      const a = await appointment(client, type, { startsIn: '1 day' })
+      assert.ok(a, 'the appointment is saved')
+      await db.query("update public.fh_appointments set status = 'cancelled' where id = $1", [a])
+      assert.equal((await gcalJobs()).length, 0)
+    } finally {
+      await db.exec('rollback')
+    }
+  })
+
+  await test('the tick queues one busy sync per connected company every 10 minutes', async () => {
+    await connectCalendar()
+    await connectCalendar(OTHER, { status: 'expired' })
+    const first = await automationTick()
+    assert.equal(first.calendar, 1, 'the tick reports the syncs it queued')
+    let jobs = await busyJobs()
+    assert.equal(jobs.length, 1)
+    assert.deepEqual([jobs[0].status, jobs[0].client_id, jobs[0].message_id], ['queued', null, null])
+    assert.equal(jobs[0].payload.integration_id, (await one("select id from public.fh_integrations where org_id = $1", [PARKER])).id)
+    assert.equal((await busyJobs(OTHER)).length, 0, 'a connection that needs a reconnect is not synced')
+    assert.equal((await automationTick()).calendar, 0)
+    // Done, but made under 10 minutes ago: no new one yet.
+    await finish(jobs[0].id)
+    await automationTick()
+    assert.equal((await busyJobs()).length, 1)
+    await db.query("update public.fh_outbox set created_at = created_at - interval '11 minutes' where id = $1", [jobs[0].id])
+    assert.equal((await automationTick()).calendar, 1)
+    jobs = await busyJobs()
+    assert.equal(jobs.length, 2)
+    // Still queued 11 minutes later (the engine was off, or the worker was slow): never a second one beside it.
+    await db.query("update public.fh_outbox set created_at = created_at - interval '11 minutes' where id = $1", [jobs[1].id])
+    await automationTick()
+    assert.equal((await busyJobs()).length, 2)
+    // A failed one does not stop the next.
+    await db.query("update public.fh_outbox set status = 'failed' where id = $1", [jobs[1].id])
+    await automationTick()
+    assert.equal((await busyJobs()).length, 3)
+  })
+
+  await test('the tick changes only by the busy sync', async () => {
+    assert.ok(busy, `${BUSY} exists`)
+    const live = bodyOf(calls, 'fh_automation_tick')
+    assert.equal(md5(live), TICK_LIVE)
+    const want = live
+      .replace('v_calls int := 0; v_url text;', 'v_calls int := 0; v_calendar int := 0; v_url text;')
+      .replace("    raise warning 'fh_dispatch_due_calls: %', sqlerrm;\n  end;\n", `    raise warning 'fh_dispatch_due_calls: %', sqlerrm;
+  end;
+  -- Busy times from each connected Google Calendar, every 10 minutes. A failure here never stops the rest of the tick.
+  begin
+    v_calendar := public.fh_calendar_busy_enqueue();
+  exception when others then
+    raise warning 'fh_calendar_busy_enqueue: %', sqlerrm;
+  end;
+`)
+      .replace("'calls', v_calls, 'at', now()", "'calls', v_calls, 'calendar', v_calendar, 'at', now()")
+    assert.notEqual(want, live)
+    assert.equal(bodyOf(busy, 'fh_automation_tick'), want)
+  })
+
+  await test('fh_booking_slots changes only by the busy check', async () => {
+    assert.ok(busy, `${BUSY} exists`)
+    const live = await read(`${LIVE}/fh_booking_slots.sql`)
+    assert.equal(md5(live), JSON.parse(await read(`${LIVE}/md5.json`)).functions['fh_booking_slots.sql'].pg_get_functiondef_md5)
+    const liveBody = bodyOf(live, 'fh_booking_slots')
+    const anchor = "          ) and (not t.block_on_schedule or not exists ("
+    assert.equal(liveBody.split(anchor).length, 2, 'the live body has the schedule check once')
+    const want = liveBody.replace(anchor, `          ) and not exists (
+            -- Busy times from the company's Google Calendar, while fresh (synced in the last 30 minutes),
+            -- less the events Fieldhorse wrote there itself (fh_calendar_busy_replace leaves those out).
+            select 1 from public.fh_calendar_busy b
+             where b.org_id = v_org and b.active and b.synced_at > now() - interval '30 minutes'
+               and b.starts_at < v_slot_end + v_after and b.ends_at > v_start - v_before
+${anchor}`)
+    assert.equal(bodyOf(busy, 'fh_booking_slots'), want)
+    // Same header: language, volatility, security and search path.
+    const header = text => text.slice(text.search(/create\s+or\s+replace\s+function\s+public\.fh_booking_slots/i)).split('$function$')[0]
+    assert.equal(header(busy), header(live))
+  })
+
+  await test('Google Calendar needing a reconnect: status expired, the owners hear once, sync stops', async () => {
+    await ready()
+    const integ = await connectCalendar()
+    const type = await bookingType('phone_call', 'phone')
+    assert.equal(await needsReconnect(PARKER, integ, 'invalid_grant'), true)
+    assert.equal(await needsReconnect(PARKER, integ, 'google 401'), false, 'once')
+    const row = await one('select * from public.fh_integrations where id = $1', [integ])
+    assert.equal(row.status, 'expired', 'the live check allows no needs_reconnect status; expired is what Settings reads as reconnect needed')
+    // Metadata is left alone: Task 7's reconnect merges it, so a flag here would outlive the reconnect.
+    assert.deepEqual(row.metadata, { calendar_id: 'primary', email: 'owner@example.invalid' })
+    assert.equal(row.last_error, 'needs_reconnect: invalid_grant')
+    const notes = (await escalations()).filter(n => /Google Calendar/.test(n.title))
+    assert.deepEqual(notes.map(n => n.user_id).sort(), [OWNER, id(2)].sort(), 'one notice, to the owner and the manager')
+    assert.equal(notes[0].link, '/settings')
+    const texts = await toOwner()
+    assert.equal(texts.length, 1, 'one text to the owner')
+    for (const text of [notes[0].title, notes[0].body, texts[0].payload.body]) {
+      assert.ok(!DASH.test(text) && !/\bstop\b|jesse|general contractor/i.test(text), text)
+    }
+    // Later: nothing is queued for this company until it reconnects.
+    await automationTick()
+    assert.equal((await busyJobs()).length, 0)
+    await appointment(await addClient(), type, { startsIn: '1 day' })
+    assert.equal((await gcalJobs()).length, 0)
+    // Another company's call, or a connection already flagged, changes nothing.
+    const other = await connectCalendar(OTHER)
+    assert.equal(await needsReconnect(PARKER, other, 'invalid_grant'), false)
+    assert.equal((await one('select status from public.fh_integrations where id = $1', [other])).status, 'connected')
+  })
+
+  await test('only owners, admins and managers change the calendar connection; every member still reads it', async () => {
+    const integ = await connectCalendar()
+    await addMember(PARKER, id(3), 'crew')
+    await addMember(PARKER, id(4), 'foreman')
+    await addMember(OTHER, id(6), 'manager')
+    for (const user of [id(3), id(4)]) {
+      await asUser(user, async () => {
+        assert.deepEqual((await rows('select id from public.fh_integrations')).map(r => r.id), [integ], 'reads stay as they were')
+        const changed = await db.query("update public.fh_integrations set status = 'disconnected', metadata = '{\"calendar_id\":\"someone@example.invalid\"}' where id = $1", [integ])
+        assert.equal(changed.affectedRows ?? changed.rowCount, 0, 'crew and foremen change nothing')
+        await assert.rejects(db.query("insert into public.fh_integrations(user_id, org_id, provider, status) values ($1, $2, 'stripe', 'connected')", [user, PARKER]), { code: '42501' })
+        await assert.rejects(db.query('delete from public.fh_integrations where id = $1', [integ]), { code: '42501' })
+      })
+    }
+    assert.equal((await one('select status from public.fh_integrations where id = $1', [integ])).status, 'connected')
+    // A manager of another company changes nothing here either.
+    await asUser(id(6), async () => {
+      const changed = await db.query("update public.fh_integrations set status = 'disconnected' where id = $1", [integ])
+      assert.equal(changed.affectedRows ?? changed.rowCount, 0)
+    })
+    for (const user of [id(2), OWNER]) {
+      await asUser(user, async () => {
+        const changed = await db.query("update public.fh_integrations set status = 'disconnected' where id = $1", [integ])
+        assert.equal(changed.affectedRows ?? changed.rowCount, 1, 'a manager or owner can disconnect, as the mobile hub does')
+        await db.query("update public.fh_integrations set status = 'connected' where id = $1", [integ])
+        await assert.rejects(db.query("update public.fh_integrations set org_id = $2 where id = $1", [integ, OTHER]), { code: '42501' })
+      })
+    }
+    await asUser(id(2), async () => {
+      await db.query("insert into public.fh_integrations(user_id, org_id, provider, status) values ($1, $2, 'stripe', 'disconnected')", [id(2), PARKER])
+      // No signed in person removes a connection row; the Netlify functions disconnect with the service role.
+      await assert.rejects(db.query("delete from public.fh_integrations where provider = 'stripe'"), { code: '42501' })
+    })
+    const policies = await rows("select policyname, permissive, cmd from pg_policies where tablename = 'fh_integrations' order by policyname")
+    assert.deepEqual(policies.map(p => `${p.policyname}:${p.permissive}:${p.cmd}`), [
+      'fh_integrations_managers_insert:RESTRICTIVE:INSERT', 'fh_integrations_managers_update:RESTRICTIVE:UPDATE', 'fh_integrations_own:PERMISSIVE:ALL'])
+    const grants = (await rows(`select privilege_type from information_schema.role_table_grants
+      where table_schema = 'public' and table_name = 'fh_integrations' and grantee = 'authenticated' order by 1`)).map(r => r.privilege_type)
+    assert.deepEqual(grants, ['INSERT', 'SELECT', 'UPDATE'])
+    // The service role keeps everything (the Task 7 functions and the worker use it).
+    assert.ok(await one("select has_table_privilege('service_role', 'public.fh_integrations', 'update') as u"))
+  })
+
+  await test('Task 8 functions: grants, search path and security', async () => {
+    const procs = await rows(`select p.proname, p.prosecdef, array_to_string(p.proconfig, ',') as config,
+        has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as auth,
+        has_function_privilege('service_role', p.oid, 'execute') as service, has_function_privilege('public', p.oid, 'execute') as everyone
+      from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public'
+       and p.proname in ('fh_calendar_busy_replace', 'fh_calendar_busy_enqueue', 'fh_calendar_needs_reconnect', 'fh_appointments_gcal_enqueue',
+         'fh_automation_tick', 'fh_booking_slots', 'fh_calendar_time') order by 1`)
+    // fh_booking_slots keeps what production reports (2026-12-01, read only): the service role only.
+    assert.deepEqual(procs.map(p => `${p.proname}:${p.prosecdef}:${p.anon}:${p.auth}:${p.service}:${p.everyone}`), [
+      'fh_appointments_gcal_enqueue:true:false:false:true:false', 'fh_automation_tick:true:false:false:true:false',
+      'fh_booking_slots:true:false:false:true:false',
+      'fh_calendar_busy_enqueue:false:false:false:true:false', 'fh_calendar_busy_replace:false:false:false:true:false',
+      'fh_calendar_needs_reconnect:false:false:false:true:false', 'fh_calendar_time:false:false:false:true:false'])
+    for (const p of procs) assert.match(p.config, /search_path=pg_catalog, public/, `${p.proname} sets its search path`)
+    const trigger = await one(`select pg_get_triggerdef(t.oid) as d from pg_trigger t where t.tgrelid = 'public.fh_appointments'::regclass and t.tgname = 'fh_appointments_gcal_trg'`)
+    assert.match(trigger.d, /AFTER INSERT OR UPDATE OF start_at, end_at, status ON public\.fh_appointments FOR EACH ROW/)
+    const cols = await rows(`select column_name, data_type, is_nullable from information_schema.columns
+      where table_schema = 'public' and table_name = 'fh_calendar_busy' order by ordinal_position`)
+    assert.deepEqual(cols.map(c => `${c.column_name}:${c.data_type}:${c.is_nullable}`), [
+      'id:uuid:NO', 'org_id:uuid:NO', 'starts_at:timestamp with time zone:NO', 'ends_at:timestamp with time zone:NO',
+      'source:text:NO', 'synced_at:timestamp with time zone:NO', 'active:boolean:NO'])
+  })
+
+  await test('the calendar kinds file keeps every kind, and both calendar files apply twice with no removing word in 094000', async () => {
+    assert.ok(kinds, `${KINDS} exists`)
+    assert.ok(busy, `${BUSY} exists`)
+    assert.ok(!/drop|delet|truncat/i.test(busy), `${BUSY}: no removing word anywhere, not even in a comment`)
+    await db.exec(kinds)
+    await db.exec(kinds)
+    const checks = await rows(`select pg_get_constraintdef(oid) as d from pg_constraint where conrelid = 'public.fh_outbox'::regclass and contype = 'c' and pg_get_constraintdef(oid) ~ '\\mkind\\M'`)
+    assert.equal(checks.length, 1, 'one kind check, not two')
+    for (const k of ['sms', 'mms', 'email', 'call', 'voice_drop', 'webhook', 'agent', 'push', 'messenger', 'instagram', 'gcal_event', 'gcal_busy']) {
+      assert.ok(checks[0].d.includes(`'${k}'`), `kind ${k} allowed`)
+    }
+    await db.exec(busy)
+    await db.exec(busy)
+    assert.equal(await count("select 1 from pg_trigger where tgrelid = 'public.fh_appointments'::regclass and tgname = 'fh_appointments_gcal_trg'"), 1)
+    assert.equal(await count("select 1 from pg_policies where tablename = 'fh_calendar_busy'"), 1)
+    await connectCalendar()
+    await appointment(await addClient(), await bookingType('phone_call', 'phone'), { startsIn: '1 day' })
+    assert.equal((await gcalJobs()).length, 1, 'one job, not one per trigger')
+    assert.equal((await automationTick()).calendar, 1)
+  })
+
+  await test('094000 refuses to run before the calendar kinds are allowed', async () => {
+    await db.exec('begin')
+    try {
+      await db.exec(`alter table public.fh_outbox drop constraint fh_outbox_kind_check;
+        alter table public.fh_outbox add constraint fh_outbox_kind_check check (kind in ('sms','mms','email','call','voice_drop','webhook','agent','push','messenger','instagram'));`)
+      await assert.rejects(db.exec(busy), /20261201093900/)
+    } finally {
+      await db.exec('rollback')
+    }
+  })
+
+  await twoSessionTest('two ticks at the same moment queue one busy sync', async (a, b) => {
+    await connectCalendar()
+    await a.query('begin')
+    assert.equal((await a.query('select public.fh_automation_tick() as t')).rows[0].t.calendar, 1)
+    assert.equal((await b.query('select public.fh_automation_tick() as t')).rows[0].t.calendar, 0, 'the second tick skips, never waits')
+    await a.query('commit')
+    assert.equal((await b.query('select public.fh_automation_tick() as t')).rows[0].t.calendar, 0)
+    assert.equal((await busyJobs()).length, 1)
+  })
+
+  await twoSessionTest('a reader during the busy swap sees the old busy times or the new ones, never none', async (a, b) => {
+    await bookingType('phone_call', 'phone', { minutes: 30 })
+    await connectCalendar()
+    const [t9, t10, t11, t14, t15] = await times('09:00', '10:00', '11:00', '14:00', '15:00')
+    await replaceBusy([{ start: t9, end: t10 }, { start: t10, end: t11 }])
+    await a.query('begin')
+    await replaceBusy([{ start: t14, end: t15 }], { session: a })
+    const mid = (await b.query('select count(*)::int as n from public.fh_calendar_busy where active')).rows[0].n
+    assert.equal(mid, 1, 'the old set, whole, while the swap is open')
+    const slots = (await b.query("select public.fh_booking_slots('pk-parker', 'phone_call', null, 3) as r")).rows[0].r.slots.map(s => isoOf(s.start))
+    assert.ok(!slots.includes(t10) && slots.includes(t14))
+    await a.query('commit')
+    const after = (await b.query('select starts_at from public.fh_calendar_busy where active')).rows.map(r => isoOf(r.starts_at))
+    assert.deepEqual(after, [t14])
+  })
+
+  await twoSessionTest('two busy swaps for one company at once: the later one waits and the newest sync stands', async (a, b) => {
+    await connectCalendar()
+    const [t9, t10, t14, t15] = await times('09:00', '10:00', '14:00', '15:00')
+    const older = new Date(Date.now() - 60_000).toISOString()
+    const newer = new Date().toISOString()
+    await a.query('begin')
+    await replaceBusy([{ start: t14, end: t15 }], { session: a, at: newer })
+    const pid = (await b.query('select pg_backend_pid() as pid')).rows[0].pid
+    const late = settle(replaceBusy([{ start: t9, end: t10 }], { session: b, at: older }))
+    assert.ok(await waitsForLock(pid), 'one swap per company at a time')
+    await a.query('commit')
+    const { result, error } = await late
+    if (error) throw error
+    assert.equal(result, null, 'an older sync that arrives late changes nothing')
+    assert.deepEqual((await busyRows(PARKER, 'active')).map(r => isoOf(r.starts_at)), [t14])
   })
 
   if (failed.length) {
