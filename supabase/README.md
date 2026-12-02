@@ -193,6 +193,66 @@ Behavior that changes once `20261201092000_office_line_fixes` is applied
   `fh_resolve_client_locked`, set and read back `voice_closing`, then raise
   with what came back. Record the migration row by hand after applying.
 
+Behavior that changes once `20261201093000_call_booking_and_bridge` is applied
+(prepared, not applied):
+
+* `fh_appointments` gains `bridged_at`, `bridge_skipped`, `call_outcome`
+  (book_visit, quote_no_visit or not_fit) and `outcome_at`, plus a partial
+  index on `start_at` for appointments not handled yet. Production has no
+  appointments and no phone booking type today, so nothing is dialed until a
+  company has a booking type with `location_mode 'phone'` (Parker's comes in
+  Task 10) and an `owner_alert_phone`.
+* `fh_automation_tick` (every company, every minute) runs
+  `fh_dispatch_due_calls` after releasing held messages and before counting
+  the queue; the result gains `calls`. A failure there is caught and logged,
+  and the rest of the tick runs as before. For each booked or confirmed phone
+  appointment that started in the last 2 minutes, at a company with the engine
+  on, it queues one owner first call: an outbound `call` message (from the
+  default number to the client, body is the whisper "Booked call with {name}.
+  Press 1 to connect.") and an `fh_outbox` call row pointing at it, with
+  `owner_to`, `to`, `from` and `appointment_id` in the payload, then sets
+  `bridged_at`. Two ticks at once never dial twice (each appointment is locked
+  and skipped by the other tick). With no owner alert phone, no active default
+  number, no valid client phone, a client phone that is the company's own, or a
+  client who opted out of calls or is marked do not disturb, nothing is dialed:
+  `bridged_at` and `bridge_skipped` are set and owners get one escalation
+  notice (and a text, when an owner alert can go).
+* `fh_call_outcome(appointment, outcome)` for a signed in owner, admin or
+  manager only (42501 for anyone else and for another company's appointment).
+  book_visit starts `lead_qualifier` through `fh_agent_request` in auto mode
+  (a draft when the client is tagged owner_handling), not_fit starts it as a
+  draft, quote_no_visit returns `quote_path` (`/quotes/new?lead=...`, or
+  `?client=...` with no open lead). The outcome is recorded once; the same tap
+  again starts nothing, a different one is refused (55000). It fails when the
+  company has no active `lead_qualifier` agent.
+* `fh_agent_run_approve` (every company; production has never had an agent
+  run) applies proposal actions `{type: 'book', booking_type_key, start}`
+  through `fh_book_appointment` before the text is queued, for phone_call and
+  free_estimate only, by the client's phone (never the email, which
+  `fh_book_appointment` would opt in), skipping a booking already made for
+  that client, type and start. It refuses with 42501 when no one is signed in
+  and the client is tagged owner_handling. Success still sets the run
+  `executed`.
+* Apply order: any time after `20261201091000`. The worker and twilio-voice
+  already deployed handle the call row (owner first call, press 1); the
+  twilio-voice in this repo (Task 4) adds `call.bridge_missed` for booked calls.
+  Task 8 replaces `fh_automation_tick` again: start that change from the body
+  in this file (the live body once this is applied), not from
+  `live_2026-12-01/fh_automation_tick.sql`.
+* No statement in it removes anything, so it should apply without the owner
+  approval prompt. Dry run first per the steps above: check that the live
+  `fh_automation_tick` (prosrc md5 `85efb161f4993321f93df0f38cb173eb`) and
+  `fh_agent_run_approve` (`de4a61b91e5140fe5120d71ffe368576`) still match
+  their saved copies; inside a `do` block apply the file twice, run
+  `fh_automation_tick()` and confirm `calls` is 0 and no call row was queued,
+  then as Parker's owner (claims set, `set local role authenticated`) add a
+  synthetic phone booking type and an appointment that started a minute ago,
+  reset role, tick and read the call row, record a book_visit outcome as the
+  owner, and raise with what came back. Record the migration row by hand after
+  applying. `scripts/validate-parker-leads-sql.mjs` checks it on PGlite and,
+  with `AUDIT_DATABASE_URL`, that two ticks at once dial once and two outcome
+  taps at once start one run.
+
 ## State on 2026-11-16
 
 Six prepared migrations had never reached production, although the live
@@ -228,6 +288,7 @@ writes, unless noted.
 | 20261201091000_owner_alerts_and_takeover | Applied 2026-12-01 | The four live bodies it replaces matched their saved copies by checksum first. Applied in one transaction with a 5 second lock timeout and a gate at the end that would have undone everything: the office only outbox policy exists once, 629 reads as the owner for Parker, an alert with no alert phone queues nothing, client context carries known_party, no owner alert rows exist, and the hold release runs. No approval prompt was needed. All eleven live bodies match the file by checksum; only fh_owner_takeover (and fh_consent_set, as before) can be run by a signed in user. |
 | 20261201090000_leads_capture_into_fh_leads | Applied 2026-12-01 | The three live bodies it replaces matched the saved copies by checksum, and no active workflow in any company reads job fields on lead or job events. A gate sent a website form and then a Meta capture for one phone in Parker: one client, one lead, no fh_contacts row, the website event new and the Meta event reusing the lead, greeting "Hi Dryrun"; then it was undone. All eight live bodies match the file by checksum, and none can be run by a visitor or a signed in user. |
 | 20261201092000_office_line_fixes | Applied 2026-12-01 | `scripts/validate-parker-leads-sql.mjs` checks it on PGlite and, with `AUDIT_DATABASE_URL`, that two lookups for one new phone at the same moment give one client. A dry run applied it twice, resolved a new Parker phone through the locked lookup, confirmed only the service role can run it, and was undone. Applied in one transaction with a gate at the end that would have undone everything: grants, the column and its check, and the version row. No approval prompt was needed. The live body matches the file by checksum. Apply before the twilio functions from this repo are deployed. |
+| 20261201093000_call_booking_and_bridge | Not applied yet | Prepared for Task 5. Replaces `fh_automation_tick` and `fh_agent_run_approve` (both matched their saved live copies by checksum on 2026-12-01) and adds `fh_dispatch_due_calls`, `fh_call_outcome` and four `fh_appointments` columns. `scripts/validate-parker-leads-sql.mjs` checks it on PGlite and, with `AUDIT_DATABASE_URL`, two ticks and two outcome taps at the same moment. Dry run and apply steps are in the section above. |
 | 20261117100000_follow_ups_in_step | Waiting on owner approval | Its triggers fire on delete, and the word asks for approval. Then run `supabase/manual/20261117_follow_up_cleanup.sql`, dry run first. |
 | 20261117100100_follow_up_unique_indexes | Waiting | After the cleanup above. |
 | 20261117110200_partner_and_removal_policies | Waiting on owner approval | Names the delete command in a policy. |
