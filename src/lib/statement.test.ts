@@ -146,6 +146,12 @@ describe('statementMoneyQuery', () => {
     expect(statementMoneyQuery('cl-h', ['c-h']).queryKey).toEqual(statementMoneyQuery('cl-h', ['c-h']).queryKey)
   })
 
+  it('names one read whichever order the jobs come in (states-13)', () => {
+    // The customer page and the statement screen hold the jobs in different
+    // orders; opening the statement from the page must not read it again.
+    expect(statementMoneyQuery('cl-h', ['c-b', 'c-a']).queryKey).toEqual(statementMoneyQuery('cl-h', ['c-a', 'c-b']).queryKey)
+  })
+
   it('totals the sent invoice, not the contract less what was paid', () => {
     const jobs = [{ id: 'c-h', stage: 'job', job_title: 'Driveway replacement', amount: 12345.5 }]
     const payments = [{ contact_id: 'c-h', invoice_id: 'inv-h1', amount: 1000.5 }]

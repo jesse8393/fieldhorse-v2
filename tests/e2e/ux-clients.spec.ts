@@ -165,11 +165,19 @@ test.describe('craft-wide-6: the customer page figures are whole at every deskto
 const CUSTOMER_TABLES = new Set(['fh_clients', 'fh_contacts', 'fh_leads', 'fh_quotes', 'fh_invoices', 'fh_notes', 'fh_job_files', 'fh_payments', 'fh_change_orders', 'fh_schedule'])
 const ANSWER_MS = 1500
 
-test('states-13: a customer opened from the list shows at once and reads everything in one round', async ({ context, page }, testInfo) => {
+// A bill straight to the customer, with no job, and a payment on it.
+const DIRECT_INVOICE = { id: 'inv-tuttle-gate', user_id: USER.id, client_id: 'cl-tuttle', contact_id: null, title: 'Gate post repair', amount: 1250, status: 'sent', sequence_number: 1060, issued_at: iso(NOW - 3 * DAY), due_at: day(NOW + 11 * DAY), created_at: iso(NOW - 3 * DAY), updated_at: iso(NOW - 3 * DAY) }
+const DIRECT_PAYMENT = { id: 'p-gate', user_id: USER.id, contact_id: null, invoice_id: 'inv-tuttle-gate', amount: 500, method: 'check', paid_on: day(NOW - DAY), created_at: iso(NOW - DAY) }
+
+for (const [label, extra, lifetime] of [
+  ['work on jobs', {}, '$12,900.00'],
+  ['a bill with no job as well', { fh_invoices: [...INVOICES, DIRECT_INVOICE], fh_payments: [...PAYMENTS, DIRECT_PAYMENT] }, '$14,150.00']
+] as const) test(`states-13: a customer opened from the list shows at once and reads everything in one round, ${label}`, async ({ context, page }, testInfo) => {
   test.skip(!isPhone(testInfo), 'The phone customer page')
   await signIn(context, {
     tables: {
       ...BOOK,
+      ...extra,
       fh_notes: [{ id: 'n-1', user_id: USER.id, contact_id: 'c-tuttle', text: 'Sealer goes on after the walkthrough.', category: 'note', created_at: iso(NOW - 2 * DAY) }],
       fh_schedule: [{ id: 's-1', user_id: USER.id, contact_id: 'c-tuttle', title: 'Final walkthrough', start_at: iso(NOW + DAY), end_at: iso(NOW + DAY + 3_600_000), created_at: iso(NOW - 5 * DAY) }]
     }
@@ -200,7 +208,7 @@ test('states-13: a customer opened from the list shows at once and reads everyth
   expect(shown, 'name and Call before the first answer').toBeLessThan(ANSWER_MS - 300)
 
   // The figures arrive after one wait, not one wait per round.
-  await expect(page.getByText('$12,900.00', { exact: true }).first()).toBeVisible({ timeout: 4 * ANSWER_MS })
+  await expect(page.getByText(lifetime, { exact: true }).first()).toBeVisible({ timeout: 4 * ANSWER_MS })
   const content = Date.now() - tapped
   await page.waitForTimeout(2 * ANSWER_MS + 500)
   const reads = starts.filter((s) => CUSTOMER_TABLES.has(s.table)).map((s) => ({ table: s.table, after: s.at - tapped }))
