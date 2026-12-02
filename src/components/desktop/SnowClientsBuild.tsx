@@ -31,7 +31,7 @@ import {
 } from '@tanstack/react-table'
 import type { SortingState } from '@tanstack/react-table'
 import { countNoun, moneyCents, moneyFull } from '../../lib/format.ts'
-import { clientActivity } from '../../lib/clientActivity.ts'
+import { touchedRecently, type ClientStatus } from '../../lib/clientStatus.ts'
 import { buildCsv, downloadCsv } from '../../lib/csv.ts'
 import { toYmd } from '../../lib/dates.ts'
 import MiniMetric from '../MiniMetric.tsx'
@@ -55,6 +55,9 @@ type Props = {
   setFilter: (s: any) => void
   filterCounts: { all: number; active: number; recent: number }
   rollupFor: (id: string) => Rollup
+  /** The word beside the customer and their last touch, by the customer
+   *  page's own rule (lib/clientStatus.ts, flows-sales-21). */
+  statusFor: (id: string) => ClientStatus
   jobs?: any[]
   screenStats: { outstanding: number; activeAccounts: number; owesAccounts: number }
   topClientId?: string | null
@@ -98,12 +101,15 @@ const BOOK_NOUN: Record<string, string> = {
 // sort accessors and the render read the same values.
 type ClientRow = {
   client: any
-  status: { label: string; tone: string; rank: number }
+  status: { label: string | null; tone: string; rank: number }
   lastTouch: number
   outstanding: number
   activeCount: number
   nextAction: string
 }
+
+// The Status column sorts from no word, through gone quiet, to work under way.
+const STATUS_RANK: Record<string, number> = { Inactive: 1, Cooling: 2, Lead: 3, 'Quote out': 4, Active: 5 }
 
 const columnHelper = createColumnHelper<ClientRow>()
 
@@ -123,7 +129,7 @@ function toCsv(rows: ClientRow[]): string {
     ['Client', 'Status', 'Last activity', 'Contract balance', 'Active work', 'Next action', 'Phone', 'Email'],
     rows.map((r) => [
       r.client.name || 'Unnamed',
-      r.status.label,
+      r.status.label ?? '',
       // The local day the app shows, not the UTC day (formats-14).
       r.lastTouch ? toYmd(new Date(r.lastTouch)) : '',
       r.outstanding.toFixed(2),
@@ -145,7 +151,7 @@ const validWindow = (value: unknown): value is { key: string; count: number } =>
 export default function SnowClientsBuild(props: Props) {
   const {
     rows, filtered, loading, q, setQ, filter, setFilter, filterCounts,
-    rollupFor, screenStats, totalLifetime,
+    rollupFor, statusFor, screenStats, totalLifetime,
     duplicateCount, onOpenClient, onNewClient, onReviewDuplicates,
   } = props
 
@@ -159,28 +165,29 @@ export default function SnowClientsBuild(props: Props) {
     for (const r of rows) {
       const created = new Date(r.created_at || 0).getTime()
       if (Number.isFinite(created) && created >= cutoff30) fresh += 1
-      if (clientActivity(r.last_activity_at, now).state === 'stale' && rollupFor(r.id).activeCount > 0) cooling += 1
+      // Open work whose last touch is known and over 30 days old. A
+      // customer with no date at all is not counted.
+      const { lastTouch } = statusFor(r.id)
+      if (lastTouch !== null && !touchedRecently(lastTouch, now) && rollupFor(r.id).activeCount > 0) cooling += 1
     }
     return { newThisMonth: fresh, needsFollowUp: cooling }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, rollupFor])
+  }, [rows, rollupFor, statusFor])
 
   // Enrich once per (filtered|rollup) change; TanStack sorts over this.
   const enriched: ClientRow[] = useMemo(() => filtered.map((r: any) => {
     const ro = rollupFor(r.id)
-    const activity = clientActivity(r.last_activity_at)
-    const lastTouch = activity.lastTouch ?? 0
-    const stale = activity.state === 'stale'
+    // The same word and date as the customer's own page, never Dormant
+    // for a person who called today (flows-sales-21).
+    const known = statusFor(r.id)
+    const lastTouch = known.lastTouch ?? 0
+    const stale = known.lastTouch !== null && !touchedRecently(known.lastTouch)
     const isActive = ro.activeCount > 0
-    const status = !isActive
-      ? { label: 'Dormant', tone: 'neutral', rank: 0 }
-      : stale
-        ? { label: 'Cooling', tone: 'warn', rank: 1 }
-        : { label: 'Active', tone: 'good', rank: 2 }
+    const status = { label: known.label, tone: known.tone, rank: known.label ? STATUS_RANK[known.label] ?? 0 : 0 }
     const nextAction = ro.outstanding > 0 ? 'Review balance' : stale && isActive ? 'Follow up' : isActive ? 'Active work' : 'Contact again'
     return { client: r, status, lastTouch, outstanding: ro.outstanding, activeCount: ro.activeCount, nextAction }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [filtered, rollupFor])
+  }), [filtered, rollupFor, statusFor])
 
   // Kept by page, not by search: typing in the search must not drop the sort.
   const [sorting, setSorting] = useHistoryEntryState('clients:sorting', DEFAULT_SORT, validSort, 'path')
@@ -347,7 +354,7 @@ export default function SnowClientsBuild(props: Props) {
                   <span role="cell" className="fh-build-truncate">
                     <Link to={`/clients/${encodeURIComponent(r.id)}`} className="fh-build-row-link" title={r.name}><strong>{r.name || 'Unnamed'}</strong></Link>
                   </span>
-                  <span role="cell" className={`fh-build-dot is-${status.tone}`}>{status.label}</span>
+                  <span role="cell" className={status.label ? `fh-build-dot is-${status.tone}` : undefined}>{status.label}</span>
                   <span role="cell" className="fh-build-rel">{relTime(lastTouch)}</span>
                   <span role="cell" className="fh-build-num" style={{ color: outstanding > 0 ? 'var(--v3-primary-text)' : undefined, fontWeight: outstanding > 0 ? 700 : 500 }}>
                     {outstanding > 0 ? moneyFull(outstanding) : '\u2003'}

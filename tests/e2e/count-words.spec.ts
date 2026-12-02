@@ -53,8 +53,10 @@ test.describe('Customers on a desktop', () => {
     // Each filter names its clients, in the singular for one.
     await filter(page, 'Active').click()
     await expect(book(page)).toHaveText('1 active client · 1 with active work')
+    // Jeff's jobs and leads were changed today, so he is a recent client
+    // (the list reads activity from his records, flows-sales-21).
     await filter(page, 'Recent').click()
-    await expect(book(page)).toHaveText('0 recent clients · 0 with active work')
+    await expect(book(page)).toHaveText('1 recent client · 1 with active work')
   })
 
   test('two clients read in the plural, and a search counts only the clients it finds', async ({ context, page }) => {

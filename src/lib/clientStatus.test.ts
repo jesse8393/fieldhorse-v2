@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clientStatus } from './clientStatus.ts'
+import { clientStatus, rosterStatus, touchedRecently } from './clientStatus.ts'
 
 const NOW = Date.parse('2026-12-02T15:00:00Z')
 const DAY = 86_400_000
@@ -91,5 +91,59 @@ describe('clientStatus', () => {
 
   it('a closed or lost lead is not an open lead', () => {
     expect(clientStatus({ leads: [{ status: 'lost', updated_at: ago(2) }] }, NOW).label).toBe(null)
+  })
+})
+
+describe('rosterStatus, the Customers list', () => {
+  const touches = (over: Partial<{ messages: Record<string, string>; invoices: Record<string, string>; notes: Record<string, string>; complete: boolean }> = {}) =>
+    ({ messages: {}, invoices: {}, notes: {}, complete: true, ...over })
+  // Rosa's one job closed three months ago; she rang two hours ago.
+  const rosa = { id: 'cl-rosa', last_activity_at: ago(90) }
+  const rosaJob = { id: 'c-rosa', client_id: 'cl-rosa', stage: 'closed', created_at: ago(120), updated_at: ago(90) }
+
+  it('reads a person who called today the way their page does: no word, and the call as the last touch', () => {
+    const status = rosterStatus({
+      clients: [rosa], jobs: [rosaJob], leads: [], quotes: [], payments: [],
+      recent: touches({ messages: { 'cl-rosa': new Date(NOW - 2 * 3_600_000).toISOString() } })
+    }, NOW).get('cl-rosa')!
+    expect(status.label).toBeNull()
+    expect(status.lastTouch).toBe(NOW - 2 * 3_600_000)
+    // The same records on the customer page give the same answer.
+    expect(clientStatus({ lastActivityAt: rosa.last_activity_at, jobs: [rosaJob], messages: [{ created_at: new Date(NOW - 2 * 3_600_000).toISOString() }] }, NOW)).toEqual(status)
+  })
+
+  it('calls a person Inactive only when every read came back and nothing happened in 30 days', () => {
+    const input = { clients: [rosa], jobs: [rosaJob], leads: [], quotes: [], payments: [] }
+    expect(rosterStatus({ ...input, recent: touches() }, NOW).get('cl-rosa')!.label).toBe('Inactive')
+    expect(rosterStatus({ ...input, recent: touches({ complete: false }) }, NOW).get('cl-rosa')!.label).toBeNull()
+    expect(rosterStatus({ ...input, recent: null }, NOW).get('cl-rosa')!.label).toBeNull()
+  })
+
+  it('counts a recent invoice, note or payment on their work as activity', () => {
+    const input = { clients: [rosa], jobs: [rosaJob], leads: [], quotes: [] }
+    expect(rosterStatus({ ...input, payments: [], recent: touches({ invoices: { 'cl-rosa': ago(3) } }) }, NOW).get('cl-rosa')!.label).toBeNull()
+    expect(rosterStatus({ ...input, payments: [], recent: touches({ notes: { 'cl-rosa': ago(4) } }) }, NOW).get('cl-rosa')!.lastTouch).toBe(NOW - 4 * DAY)
+    // A payment counts through the job it was paid on, and no one else's.
+    const paid = rosterStatus({ ...input, clients: [rosa, { id: 'cl-other', last_activity_at: ago(90) }], payments: [{ contact_id: 'c-rosa', created_at: ago(1), paid_on: ago(1).slice(0, 10) }], recent: touches() }, NOW)
+    expect(paid.get('cl-rosa')!.label).toBeNull()
+    expect(paid.get('cl-other')!.label).toBe('Inactive')
+  })
+
+  it('keeps each customer to their own work: a lead, a quote out and a job under way', () => {
+    const statuses = rosterStatus({
+      clients: [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }],
+      jobs: [{ id: 'j-a', client_id: 'a', stage: 'job', updated_at: ago(2) }, { id: 'j-d', client_id: 'd', stage: 'job', updated_at: ago(45) }],
+      leads: [{ client_id: 'c', status: 'open', created_at: ago(1) }],
+      quotes: [{ client_id: 'b', status: 'sent', job_id: null, sent_at: ago(5) }],
+      payments: [],
+      recent: touches()
+    }, NOW)
+    expect([...statuses.values()].map((s) => s.label)).toEqual(['Active', 'Quote out', 'Lead', 'Cooling'])
+  })
+
+  it('tells whether a last touch is within the last 30 days', () => {
+    expect(touchedRecently(NOW - 2 * DAY, NOW)).toBe(true)
+    expect(touchedRecently(NOW - 31 * DAY, NOW)).toBe(false)
+    expect(touchedRecently(null, NOW)).toBe(false)
   })
 })

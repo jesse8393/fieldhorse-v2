@@ -250,6 +250,53 @@ test('flows-sales-21: a person who called today, with only old work, is not Inac
   await expect(header).not.toContainText(/Inactive|Dormant/)
 })
 
+test('flows-sales-21: the Customers list and the customer page agree on a person who called today', async ({ context, page }, testInfo) => {
+  // Rosa's one job closed three months ago and she rang this morning; Owen's
+  // one job closed four months ago and nothing has happened since.
+  const ROSA = { id: 'cl-rosa', user_id: USER.id, name: 'Rosa Delgado', phone: '918-555-0107', email: null, address: null, company_name: null, created_at: iso(NOW - 200 * DAY), last_activity_at: iso(NOW - 90 * DAY) }
+  const ROSA_JOB = { ...job('c-rosa', 'cl-avery', 'closed', 'Back porch slab', 6400), client_id: 'cl-rosa', name: 'Rosa Delgado', created_at: iso(NOW - 120 * DAY), updated_at: iso(NOW - 90 * DAY) }
+  const OWEN = { id: 'cl-owen', user_id: USER.id, name: 'Owen Pratt', phone: '918-555-0112', email: null, address: null, company_name: null, created_at: iso(NOW - 300 * DAY), last_activity_at: iso(NOW - 120 * DAY) }
+  const OWEN_JOB = { ...job('c-owen', 'cl-avery', 'closed', 'Garage apron', 4200), client_id: 'cl-owen', name: 'Owen Pratt', created_at: iso(NOW - 150 * DAY), updated_at: iso(NOW - 120 * DAY) }
+  const OWEN_PAID = { id: 'p-owen', user_id: USER.id, contact_id: 'c-owen', invoice_id: null, amount: 4200, method: 'check', paid_on: day(NOW - 121 * DAY), created_at: iso(NOW - 121 * DAY) }
+  const CALL = { id: 'm-rosa', client_id: 'cl-rosa', contact_id: null, conversation_id: 'cv-rosa', channel: 'voice', direction: 'inbound', status: 'completed', purpose: 'conversation', sent_by_kind: 'customer', call_duration_sec: 140, body: null, media: [], created_at: iso(NOW - 2 * 3_600_000), updated_at: iso(NOW - 2 * 3_600_000) }
+  await signIn(context, { tables: { ...BOOK, fh_clients: [...CLIENTS, ROSA, OWEN], fh_contacts: [...JOBS, ROSA_JOB, OWEN_JOB], fh_payments: [...PAYMENTS, OWEN_PAID], fh_messages: [CALL] } })
+
+  if (isPhone(testInfo)) {
+    await openList(page)
+    const rosa = page.getByRole('list').getByRole('button', { name: /^Rosa Delgado/ })
+    await expect(rosa).toContainText('Last activity Today')
+    await expect(page.getByRole('list').getByRole('button', { name: /^Owen Pratt/ })).toContainText('Last activity 4mo ago')
+    // Recent holds the person who called today, and not the one gone quiet.
+    await page.getByRole('button', { name: /^Recent/ }).click()
+    await expect(rosa).toBeVisible()
+    await expect(page.getByRole('list').getByRole('button', { name: /^Owen Pratt/ })).toHaveCount(0)
+    await rosa.click()
+    await expect(page.getByRole('heading', { level: 1, name: 'Rosa Delgado' })).toBeVisible()
+    await expect(page.locator('.fh-client-detail__hero')).not.toContainText(/Inactive|Dormant/)
+    return
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/clients', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const table = page.getByRole('table', { name: 'Customers' })
+  const rosa = table.getByRole('row', { name: /^Rosa Delgado/ })
+  await expect(rosa).toBeVisible({ timeout: 30_000 })
+  // No word is claimed for her, and her last touch is the call.
+  await expect(rosa.getByRole('cell').nth(1)).not.toHaveText(/Dormant|Inactive|Cooling/)
+  await expect(rosa.getByRole('cell').nth(2)).toHaveText('2h ago')
+  // A person with nothing in the last 30 days still reads Inactive.
+  const owen = table.getByRole('row', { name: /^Owen Pratt/ })
+  await expect(owen.getByRole('cell').nth(1)).toHaveText('Inactive')
+  await page.locator('.fh-build-filterbar').getByRole('button', { name: /^Recent/ }).click()
+  await expect(rosa).toBeVisible()
+  await expect(owen).toHaveCount(0)
+  // Her page says the same.
+  await rosa.getByRole('link', { name: 'Rosa Delgado' }).click()
+  const header = page.locator('.fh-build-hero-row--detail')
+  await expect(header).toContainText('Last touch 2h ago')
+  await expect(header).not.toContainText(/Inactive|Dormant/)
+})
+
 test('a11y-11: the desktop Customers table is a table to a screen reader', async ({ context, page }, testInfo) => {
   test.skip(isPhone(testInfo), 'The desktop Customers table')
   await signIn(context, { tables: BOOK })

@@ -14,7 +14,7 @@ import { useAuth } from '../contexts/AuthContext.tsx'
 import { useClientsBundle, useInvalidateClients } from '../lib/queries.ts'
 import { rollupByClient } from '../lib/rollups.ts'
 import { findDuplicateClusters, loadNotDuplicates } from '../lib/clientMerge.ts'
-import { clientActivity } from '../lib/clientActivity.ts'
+import { rosterStatus, touchedRecently, type ClientStatus } from '../lib/clientStatus.ts'
 import { FilterPill, Eyebrow } from '../components/v3'
 import { Button } from '../components/fh'
 const SnowClients = lazy(() => import('../components/desktop/SnowClientsBuild.tsx'))
@@ -25,6 +25,9 @@ import { useFitWidth } from '../lib/useFitWidth.ts'
 
 // A customer's money to the cent, never "$12K" (formats-4).
 const money = moneyCents
+
+// A customer the list has no records for yet: no word, no date.
+const NO_STATUS: ClientStatus = { label: null, tone: 'neutral', lastTouch: null }
 
 const validWindow = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 40 && Number(value) <= 100_000
 
@@ -91,6 +94,18 @@ export default function Clients() {
     return map
   }, [jobs, leads, quotes, payments, changeOrders])
 
+  // The word beside each customer and their last touch, by the same rule as
+  // the customer page, from every record the list holds: their work, and
+  // texts, calls, emails, invoices and notes in the last 30 days. Recent,
+  // the follow up count, each row's date and the desktop Status column all
+  // read it, so a person who called today is never Dormant or Inactive here
+  // while their page says otherwise (flows-sales-21).
+  const statuses = useMemo(
+    () => rosterStatus({ clients: rows, jobs, leads, quotes, payments, recent: bundle?.recent }),
+    [rows, jobs, leads, quotes, payments, bundle?.recent]
+  )
+  const statusFor = useCallback((clientId: string) => statuses.get(clientId) ?? NO_STATUS, [statuses])
+
   // Duplicate detection, runs every time the client roster changes.
   // Match policy lives in lib/clientMerge.ts (phone or email normalized).
   // Pairs the operator marked as different clients on the merge screen
@@ -114,7 +129,7 @@ export default function Clients() {
     if (filter === 'active') base = base.filter((r) => rollupFor(r.id).activeCount > 0)
     if (filter === 'recent') {
       const now = Date.now()
-      base = base.filter((r) => clientActivity(r.last_activity_at, now).state === 'recent')
+      base = base.filter((r) => touchedRecently(statusFor(r.id).lastTouch, now))
     }
     if (!needle) return base
     return base.filter((r) =>
@@ -126,7 +141,7 @@ export default function Clients() {
       || phoneMatches(r.phone, needle)
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, q, filter, rollupMap])
+  }, [rows, q, filter, rollupMap, statuses])
 
   const [visibleCount, setVisibleCount] = useHistoryEntryState(`clients:${user?.id || ''}`, 40, validWindow)
   const visibleClients = filtered.slice(0, visibleCount)
@@ -160,12 +175,10 @@ export default function Clients() {
     const now = Date.now()
     const all = rows.length
     const active = rows.filter((r) => rollupFor(r.id).activeCount > 0).length
-    const recent = rows.filter(
-      (r) => clientActivity(r.last_activity_at, now).state === 'recent'
-    ).length
+    const recent = rows.filter((r) => touchedRecently(statusFor(r.id).lastTouch, now)).length
     return { all, active, recent }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, rollupMap])
+  }, [rows, rollupMap, statuses])
 
   // The single highest-lifetime client in the filtered set, surfaces
   // a small "TOP" gold rib when the list has enough scale to warrant it
@@ -224,6 +237,7 @@ export default function Clients() {
             setFilter={setFilter}
             filterCounts={filterCounts}
             rollupFor={rollupFor}
+            statusFor={statusFor}
             jobs={jobs}
             screenStats={screenStats}
             topClientId={topClientId}
@@ -409,7 +423,7 @@ export default function Clients() {
           >
             {visibleClients.map((c) => {
               const r = rollupFor(c.id)
-              const lastActivity = clientActivity(c.last_activity_at).lastTouch
+              const lastActivity = statusFor(c.id).lastTouch
               const lastActivityRel = lastActivity ? formatRelative(new Date(lastActivity)) : null
               return (
                 <ClientRow

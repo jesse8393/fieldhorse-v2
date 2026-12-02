@@ -108,8 +108,17 @@ test('customer context stays factual and its actions open working destinations',
 
 test('follow up counts exclude customers without a usable activity date', async ({ context, page }, testInfo) => {
   test.skip(testInfo.project.name.startsWith('mobile'), 'Desktop customer summary')
+  // A customer's last touch is the latest of their records (flows-sales-21),
+  // so the one gone quiet has had nothing, the job included, since
+  // September 1, and the one with no usable date has no date on the job
+  // either. Rosa Ledger's job changed on October 1.
   const stale = { ...client, id: 'client-stale', name: 'Dated activity', last_activity_at: '2026-09-01T12:00:00Z' }
-  await signIn(context, { tables: { ...tables, fh_clients: [client, stale], fh_contacts: [job, { ...job, id: 'job-stale', client_id: stale.id, fh_clients: stale }] } })
+  const undated = { ...client, id: 'client-undated', name: 'Undated work', last_activity_at: null }
+  await signIn(context, { tables: { ...tables, fh_clients: [client, stale, undated], fh_contacts: [
+    job,
+    { ...job, id: 'job-stale', client_id: stale.id, updated_at: '2026-09-01T12:00:00Z', fh_clients: stale },
+    { ...job, id: 'job-undated', client_id: undated.id, created_at: null, updated_at: null, fh_clients: undated }
+  ] } })
   await page.goto('/clients')
   const followUps = page.locator('.fh-build-rail-card').filter({ hasText: 'Needs follow up' })
   await expect(followUps.locator('strong')).toHaveText('1')
@@ -138,8 +147,15 @@ test('phone customer summaries remain separate and filters stay usable at 320 pi
   const create = page.getByRole('button', { name: 'New customer', exact: true })
   expect((await create.boundingBox())?.height).toBeGreaterThanOrEqual(44)
   await nothingRunsOffTheSide(page, 'phone customer directory')
+  // Rosa's job changed on October 1, within 30 days, so she is recent: her
+  // last touch is the latest of her records, not a blank (flows-sales-21).
   await page.getByRole('button', { name: /^Recent/ }).click()
-  await expect(row).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Recent/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page).toHaveURL(/[?&]filter=recent\b/)
+  await expect(row).toBeVisible()
+  await page.getByRole('button', { name: /^Active/ }).click()
+  await expect(page).toHaveURL(/[?&]filter=active\b/)
+  await expect(row).toBeVisible()
   await page.getByRole('button', { name: /^All/ }).click()
   await expect(row).toBeVisible()
   await create.click()
