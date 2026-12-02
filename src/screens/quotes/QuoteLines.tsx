@@ -206,22 +206,29 @@ export default function QuoteLines({ items, quoteId, userId, who, money, focusRe
     editKey.current += 1
     setEditing({ key: editKey.current, id })
   }
+  // The row or the plus row that opened the editor leaves while it is open,
+  // so when it comes back the new one takes the focus: the line that was
+  // edited, else Add a line (a11y-4). It is looked for once the closed
+  // editor has left the page: a save closes it after its write, outside the
+  // tap, when the rows are drawn a moment later.
+  const refocus = useRef<{ lineId: string | null; back: HTMLElement | null } | null>(null)
+  const [closings, setClosings] = useState(0)
+  useEffect(() => {
+    const wanted = refocus.current
+    if (!wanted) return
+    refocus.current = null
+    const scope = root.current
+    const line = wanted.lineId ? scope?.querySelector<HTMLElement>(`.${lineClass(wanted.lineId)} :is(.fhc-row__main, .fhqt-opt__main)`) : null
+    const target = wanted.back && wanted.back.isConnected ? wanted.back : line ?? scope?.querySelector<HTMLElement>('.fhqt-add, .fhqt-add-first')
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView?.({ block: 'nearest' })
+  }, [closings])
   const close = () => {
-    const lineId = editing?.id ?? null
-    setEditing(null)
-    onEditorClosed?.()
-    const back = opener.current
+    refocus.current = { lineId: editing?.id ?? null, back: opener.current }
     opener.current = null
-    // The row or the plus row that opened the editor leaves while it is
-    // open, so when it comes back the new one takes the focus: the line that
-    // was edited, else Add a line (a11y-4).
-    requestAnimationFrame(() => {
-      const scope = root.current
-      const line = lineId ? scope?.querySelector<HTMLElement>(`.${lineClass(lineId)} :is(.fhc-row__main, .fhqt-opt__main)`) : null
-      const target = back && back.isConnected ? back : line ?? scope?.querySelector<HTMLElement>('.fhqt-add, .fhqt-add-first')
-      target?.focus({ preventScroll: true })
-      target?.scrollIntoView?.({ block: 'nearest' })
-    })
+    setEditing(null)
+    setClosings((n) => n + 1)
+    onEditorClosed?.()
   }
   // A line left open with typing in it opens again once the lines are in.
   const reopenChecked = useRef(false)
