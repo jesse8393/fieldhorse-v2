@@ -521,6 +521,25 @@ test.describe('Add task puts focus in the new task field', () => {
   }
 })
 
+// a11y-4, the other inline Add on the job: Add sub opened its form with
+// focus in Name, but saving closed the form and dropped focus on nothing.
+test('Add sub puts focus in the form and a save gives it back to Add sub', async ({ context, page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith('mobile'), 'phone layout')
+  await page.setViewportSize(PHONE)
+  await signIn(context, { tables: { fh_subs: [] } })
+  await page.goto('/jobs/c-job1?tab=subs', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const open = page.getByRole('button', { name: 'Add sub', exact: true })
+  await expect(open).toBeVisible({ timeout: 30_000 })
+  await open.focus()
+  await page.keyboard.press('Enter')
+  const form = page.getByRole('form', { name: 'New sub' })
+  await expect(form.getByLabel('Name')).toBeFocused()
+  await form.getByLabel('Name').fill('Ridge Framing')
+  await form.getByRole('button', { name: 'Save sub' }).click()
+  await expect(form).toHaveCount(0)
+  await expect(open).toBeFocused()
+})
+
 // forms-m3: an expense saved with no amount went in as $0.00 with no
 // question asked.
 test('an expense needs an amount, and the field says so', async ({ context, page }, testInfo) => {

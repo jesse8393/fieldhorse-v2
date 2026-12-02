@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Plus, Trash2, Wrench } from 'lucide-react'
 import { supabase } from '../../../lib/supabase.ts'
@@ -37,6 +37,15 @@ export default function SubsSection({ contact, subs = [], userId, fetchAll }: an
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState({ name: '', trade: '', phone: '', rate: '', status: 'scheduled' })
   const [saving, setSaving] = useState(false)
+  // Closing the form, by a save or by Close, gives focus back to the
+  // button that opened it, so the keyboard and a screen reader stay in
+  // place (a11y-4). Opening puts it in Name.
+  const openButtonRef = useRef<HTMLButtonElement>(null)
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (!open && wasOpen.current) openButtonRef.current?.focus()
+    wasOpen.current = open
+  }, [open])
 
   useEffect(() => {
     if (!open) setForm({ name: '', trade: '', phone: '', rate: '', status: 'scheduled' })
@@ -112,6 +121,7 @@ export default function SubsSection({ contact, subs = [], userId, fetchAll }: an
       </div>
 
       <motion.button
+        ref={openButtonRef}
         type="button"
         whileTap={{ scale: 0.98 }}
         aria-expanded={open}
