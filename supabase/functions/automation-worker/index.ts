@@ -306,11 +306,159 @@ const AGENT_TOOLS = [
   { name: "create_task", description: "Create a task for the owner.", input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
   { name: "escalate", description: "Hand this thread to the owner with a one line summary. Use for pricing, legal, insurance, complaints.", input_schema: { type: "object", properties: { summary: { type: "string" } }, required: ["summary"] } },
   { name: "no_action", description: "Nothing should be sent right now.", input_schema: { type: "object", properties: { reason: { type: "string" } }, required: ["reason"] } },
+  { name: "book_call", description: "Book the phone call at one of the AVAILABLE CALL TIMES once the client has agreed to it. Pass that time's start value exactly as listed, and also call propose_message to confirm the time with the client.",
+    input_schema: { type: "object", properties: { start: { type: "string", description: "The start value of one listed call time, copied exactly." } }, required: ["start"] } },
+  { name: "book_visit", description: "Book the free estimate visit at one of the AVAILABLE VISIT TIMES once the client has agreed to it. Pass that time's start value exactly as listed, and also call propose_message to confirm the time with the client.",
+    input_schema: { type: "object", properties: { start: { type: "string", description: "The start value of one listed visit time, copied exactly." } }, required: ["start"] } },
 ];
 
-async function saveAgentRun(db: any, run: any, patch: Record<string, unknown>) {
-  const { data, error } = await db.from("fh_agent_runs").update(patch).eq("id", run.id).eq("org_id", run.org_id).select("id").maybeSingle();
-  if (error || !data) throw new Error(`agent run save failed: ${error?.message ?? "row not found"}`);
+/** Booking tools, each offered only to an agent whose tools list it, and the booking type it books. */
+const BOOKING_TOOLS: Record<string, { typeKey: string; heading: string }> = {
+  book_call: { typeKey: "phone_call", heading: "AVAILABLE CALL TIMES" },
+  book_visit: { typeKey: "free_estimate", heading: "AVAILABLE VISIT TIMES" },
+};
+const SLOTS_OFFERED = 6;
+const SLOT_DAYS = 7;
+const DEFAULT_TIMEZONE = "America/Chicago";
+/** A client message inside this window makes the agent's text a reply, which the daily agent started cap does not count. */
+const REPLY_WINDOW_MS = 60 * 60_000;
+/** Channels where a client message means the client is in a live conversation. */
+const CONVERSATION_CHANNELS = ["sms", "mms", "email", "messenger", "instagram", "webchat"];
+const OWNER_HANDLING_TAG = "owner_handling";
+const RUN_MOVED_ON = { result: { skipped: "run changed while the agent worked" } };
+
+type Slot = { start: string; ms: number; label: string };
+type BookAction = { type: "book"; booking_type_key: string; start: string };
+
+/**
+ * Save a run only while it still has the status this worker expects. False when
+ * it moved on meanwhile (an owner rejected it or took the client over), so the
+ * caller stops without sending or booking anything.
+ */
+async function saveAgentRun(db: any, run: any, expected: string, patch: Record<string, unknown>): Promise<boolean> {
+  const { data, error } = await db.from("fh_agent_runs").update(patch).eq("id", run.id).eq("org_id", run.org_id).eq("status", expected).select("id").maybeSingle();
+  if (error) throw new Error(`agent run save failed: ${error.message}`);
+  return !!data;
+}
+
+function validTimezone(tz: unknown): string | null {
+  if (typeof tz !== "string" || !tz) return null;
+  try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return tz; } catch { return null; }
+}
+
+/** "Thu, Dec 3, 9:00 AM" in the given zone, with plain spaces (some ICU builds put a narrow space before AM). */
+function slotLabel(ms: number, tz: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+    .format(new Date(ms)).replace(/[\u00a0\u2007\u202f]/g, " ");
+}
+
+/** Milliseconds the zone's wall clock is ahead of UTC at a moment. */
+function zoneOffset(ms: number, tz: string): number {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    .formatToParts(new Date(ms)).map((part) => [part.type, Number(part.value)]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ms / 1000) * 1000;
+}
+
+/** Midnight today in the zone, so a day of texts is the company's day. */
+function startOfDay(ms: number, tz: string): number {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" })
+    .formatToParts(new Date(ms)).map((part) => [part.type, Number(part.value)]));
+  const midnight = Date.UTC(p.year, p.month - 1, p.day);
+  const guess = midnight - zoneOffset(ms, tz);
+  return midnight - zoneOffset(guess, tz);
+}
+
+/** The first six open times in the next seven days for one booking type, labeled in the company's zone. */
+async function loadSlots(db: any, publicKey: unknown, typeKey: string, fallbackTz: string): Promise<{ slots: Slot[]; tz: string }> {
+  if (typeof publicKey !== "string" || !publicKey) return { slots: [], tz: fallbackTz };
+  let found: any;
+  try {
+    found = await rpc<any>(db, "fh_booking_slots", { p_org_public_key: publicKey, p_type_key: typeKey, p_days: SLOT_DAYS });
+  } catch (err) {
+    log("worker", "booking slots unavailable", { typeKey, error: (err as Error).message });
+    return { slots: [], tz: fallbackTz };
+  }
+  const tz = validTimezone(found?.timezone) ?? fallbackTz;
+  const now = Date.now();
+  const until = now + SLOT_DAYS * 86_400_000;
+  const slots = (Array.isArray(found?.slots) ? found.slots : [])
+    .map((s: any) => Date.parse(String(s?.start ?? "")))
+    .filter((ms: number) => Number.isFinite(ms) && ms > now && ms <= until)
+    .slice(0, SLOTS_OFFERED)
+    .map((ms: number) => ({ start: new Date(ms).toISOString(), ms, label: slotLabel(ms, tz) }));
+  return { slots, tz };
+}
+
+function timesSection(heading: string, slots: Slot[], tz: string): string {
+  const zone = tz === DEFAULT_TIMEZONE ? "Central time" : tz;
+  if (!slots.length) return `${heading} (${zone}):\nNone open in the next ${SLOT_DAYS} days. Do not book a time; say our team will follow up with times.`;
+  return `${heading} (${zone}; to book one, pass its start value exactly as written):\n${slots.map((s, i) => `${i + 1}. ${s.label}, start ${s.start}`).join("\n")}`;
+}
+
+/**
+ * The agent texts sent to a client today (the company's day), how many of
+ * them the agent started, and whether a text now would be a reply. A text is a
+ * reply when the client wrote within the hour before it. Null when the
+ * messages cannot be read, so the caller holds the draft.
+ */
+async function agentTextsToday(db: any, orgId: string, clientId: string, tz: string): Promise<{ all: number; started: number; isReply: boolean } | null> {
+  const now = Date.now();
+  const dayStart = startOfDay(now, tz);
+  try {
+    const { data, error } = await db.from("fh_messages").select("direction, sent_by_kind, channel, created_at")
+      .eq("org_id", orgId).eq("client_id", clientId).neq("channel", "note")
+      .gte("created_at", new Date(dayStart - REPLY_WINDOW_MS).toISOString())
+      .order("created_at", { ascending: true }).limit(1000);
+    if (error || !Array.isArray(data)) return null;
+    const clientWrote = data.filter((m: any) => m.direction === "inbound" && CONVERSATION_CHANNELS.includes(m.channel))
+      .map((m: any) => Date.parse(m.created_at)).filter(Number.isFinite);
+    const replies = (at: number) => clientWrote.some((t: number) => t <= at && at - t <= REPLY_WINDOW_MS);
+    const sent = data.filter((m: any) => m.direction === "outbound" && m.sent_by_kind === "agent")
+      .map((m: any) => Date.parse(m.created_at)).filter((t: number) => Number.isFinite(t) && t >= dayStart);
+    return { all: sent.length, started: sent.filter((t: number) => !replies(t)).length, isReply: replies(now) };
+  } catch {
+    return null;
+  }
+}
+
+const NAME_SUFFIXES = new Set(["jr", "sr", "ii", "iii", "iv"]);
+const nameWords = (s: unknown): string[] => (String(s ?? "").match(/[\p{L}']+/gu) ?? []).map((w) => w.replace(/^'+|'+$/g, "")).filter(Boolean);
+
+/**
+ * The owner's first and last names, which customers must never see. Read from
+ * each active owner's profile. A word under two letters is skipped (an initial
+ * would match "a" or "I"), and so is a word of the company name: Parker
+ * Construction Co. texts say "Parker" all day without naming Jesse. Null when
+ * the names cannot be read, so the caller holds the draft.
+ */
+async function ownerNames(db: any, orgId: string, companyName: unknown): Promise<string[] | null> {
+  try {
+    const { data: members, error } = await db.from("org_members").select("user_id").eq("org_id", orgId).eq("role", "owner").is("revoked_at", null);
+    if (error || !Array.isArray(members)) return null;
+    const ids = members.map((m: any) => m.user_id).filter(Boolean);
+    if (!ids.length) return [];
+    const { data: profiles, error: profileError } = await db.from("profiles").select("user_id, full_name").in("user_id", ids);
+    if (profileError || !Array.isArray(profiles)) return null;
+    const company = new Set(nameWords(companyName).map((w) => w.toLowerCase()));
+    const names = new Set<string>();
+    for (const profile of profiles) {
+      const parts = nameWords(profile?.full_name).filter((w) => !NAME_SUFFIXES.has(w.toLowerCase()));
+      for (const word of [parts[0], parts.length > 1 ? parts[parts.length - 1] : undefined]) {
+        if (word && word.length >= 2 && !company.has(word.toLowerCase())) names.add(word);
+      }
+    }
+    return [...names];
+  } catch {
+    return null;
+  }
+}
+
+/** True when any name stands as a whole word in the text, in any case. */
+function namesAnyone(text: string, names: string[]): boolean {
+  return names.some((name) => {
+    const literal = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, "iu").test(text);
+  });
 }
 
 async function runAgent(db: any, row: Outbox) {
@@ -319,13 +467,15 @@ async function runAgent(db: any, row: Outbox) {
   if (runError) throw new Error(`agent run lookup failed: ${runError.message}`);
   if (!ar || ar.org_id !== row.org_id || ar.client_id !== row.client_id) throw fatal("agent run does not belong to this outbox context");
   if (!["pending", "running"].includes(ar.status)) return { result: { skipped: ar.status } };
-  await saveAgentRun(db, ar, { status: "running", updated_at: new Date().toISOString() });
+  if (!await saveAgentRun(db, ar, ar.status, { status: "running", updated_at: new Date().toISOString() })) return RUN_MOVED_ON;
   const { data: agent, error: agentError } = await db.from("fh_agents").select("*").eq("id", ar.agent_id).eq("org_id", row.org_id).single();
   if (agentError) throw new Error(`agent lookup failed: ${agentError.message}`);
   if (!agent || agent.status !== "active") throw fatal("agent missing or paused");
+  const agentTools: string[] = Array.isArray(agent.tools) ? agent.tools : [];
 
   const ctx = await rpc<any>(db, "fh_client_ctx", { p_client_id: ar.client_id, p_contact_id: ar.contact_id, p_event: ar.input ?? {} });
   const system = await rpc<string>(db, "fh_render_template", { p_text: agent.system_prompt, p_ctx: ctx });
+  const tz = validTimezone(ctx?.company?.timezone) ?? DEFAULT_TIMEZONE;
 
   const { data: history, error: historyError } = await db.from("fh_messages")
     .select("channel, direction, body, subject, created_at, sent_by_kind, status")
@@ -341,11 +491,24 @@ async function runAgent(db: any, row: Outbox) {
   const forcedDraftReason = lastInbound && escalateWords.some((w) => (lastInbound.body ?? "").toLowerCase().includes(String(w).toLowerCase()))
     ? "escalation keyword in last client message" : null;
 
+  // Open times for each booking tool this agent has. Only a time listed here can be booked.
+  const offered: Record<string, Slot[]> = {};
+  const timeSections: string[] = [];
+  for (const [tool, booking] of Object.entries(BOOKING_TOOLS)) {
+    if (!agentTools.includes(tool)) continue;
+    const { slots, tz: slotTz } = await loadSlots(db, ctx?.company?.public_key, booking.typeKey, tz);
+    offered[tool] = slots;
+    timeSections.push(timesSection(booking.heading, slots, slotTz));
+  }
+  const bookingTools = Object.keys(offered);
+
   const userPrompt = [
-    `CLIENT RECORD:\n${JSON.stringify({ client: ctx.client, job: ctx.job }, null, 0)}`,
+    `CLIENT RECORD:\n${JSON.stringify({ client: ctx.client, job: ctx.job, lead: ctx.lead ?? null }, null, 0)}`,
     `CONVERSATION (oldest first):\n${thread || "(no messages yet)"}`,
+    ...timeSections,
     ar.input?.instructions ? `INSTRUCTIONS FROM THE WORKFLOW OR OWNER:\n${ar.input.instructions}` : "",
-    `Decide what to do. Call exactly one primary tool (propose_message, escalate, or no_action). You may also call add_tag, set_stage, or create_task as side actions.`,
+    `Decide what to do. Call exactly one primary tool (propose_message, escalate, or no_action). You may also call add_tag, set_stage, or create_task as side actions.`
+      + (bookingTools.length ? ` When the client agrees to one of the listed times, also call ${bookingTools.join(" or ")} with that time's start value and confirm the time in your message. Never book a time that is not listed.` : ""),
   ].filter(Boolean).join("\n\n");
 
   const res = await fetch("https://api.anthropic.com/v1/messages", {
@@ -355,7 +518,7 @@ async function runAgent(db: any, row: Outbox) {
       model: agent.model || "claude-sonnet-5",
       max_tokens: 1024,
       system,
-      tools: AGENT_TOOLS.filter((t) => (agent.tools ?? []).includes(t.name) || t.name === "no_action" || t.name === "propose_message"),
+      tools: AGENT_TOOLS.filter((t) => agentTools.includes(t.name) || t.name === "no_action" || t.name === "propose_message"),
       messages: [{ role: "user", content: userPrompt }],
     }),
   });
@@ -370,6 +533,7 @@ async function runAgent(db: any, row: Outbox) {
   const toolUses = blocks.filter((b) => b.type === "tool_use");
   const textOut = blocks.filter((b) => b.type === "text").map((b) => b.text).join("\n");
   const proposal: Record<string, any> = { actions: [] as any[] };
+  let booking: { tool: string; start: string } | null = null;
   for (const t of toolUses) {
     if (t.name === "propose_message") { proposal.channel = t.input.channel; proposal.body = t.input.body; if (t.input.subject) proposal.subject = t.input.subject; }
     else if (t.name === "escalate") { proposal.escalate = t.input.summary; proposal.actions.push({ type: "add_tag", tag: "needs_owner" }); }
@@ -377,53 +541,116 @@ async function runAgent(db: any, row: Outbox) {
     else if (t.name === "add_tag") proposal.actions.push({ type: "add_tag", tag: t.input.tag });
     else if (t.name === "set_stage") proposal.actions.push({ type: "set_stage", stage: t.input.stage });
     else if (t.name === "create_task") proposal.actions.push({ type: "create_task", text: t.input.text });
+    else if (t.name in BOOKING_TOOLS && t.name in offered && !booking) booking = { tool: t.name, start: String(t.input?.start ?? "") };
   }
+
+  // A booking stands only at a time this run offered. Any other time is
+  // refused: it is recorded for the owner but never becomes an action.
+  let bookAction: BookAction | null = null;
+  if (booking) {
+    const ms = Date.parse(booking.start);
+    const slot = offered[booking.tool].find((s) => s.ms === ms);
+    const typeKey = BOOKING_TOOLS[booking.tool].typeKey;
+    if (slot) { bookAction = { type: "book", booking_type_key: typeKey, start: slot.start }; proposal.actions.push(bookAction); }
+    else proposal.refused_booking = { booking_type_key: typeKey, start: booking.start, reason: "time not offered" };
+  }
+
   const usage = body.usage ?? {};
   // The owner's alerts open this client's conversation (dead-ends-7); a run
   // with none keeps the client link, which the Inbox opens the same way.
   const inboxLink = ar.conversation_id ? `/inbox/${encodeURIComponent(ar.conversation_id)}` : `/inbox?client=${ar.client_id}`;
-  const base = { output: { text: textOut, tool_uses: toolUses.map((t) => ({ name: t.name, input: t.input })), model: body.model }, proposal, tokens_in: usage.input_tokens ?? null, tokens_out: usage.output_tokens ?? null, updated_at: new Date().toISOString() };
+  const output = { text: textOut, tool_uses: toolUses.map((t) => ({ name: t.name, input: t.input })), model: body.model };
+  const base = { output, proposal, tokens_in: usage.input_tokens ?? null, tokens_out: usage.output_tokens ?? null, updated_at: new Date().toISOString() };
+  const draftNotice = () => rpc(db, "fh_notify_org", { p_org_id: row.org_id, p_kind: "ai_draft", p_title: `${agent.name} drafted a reply for ${ctx?.client?.name ?? "a client"}`, p_body: (proposal.body ?? "").slice(0, 140), p_link: inboxLink, p_to: "owners", p_user_ids: null }).catch(() => {});
 
-  // side actions that never need approval: tasks for the owner
-  for (const a of proposal.actions) {
-    if (a.type === "create_task") {
-      await rpc(db, "fh_notify_org", { p_org_id: row.org_id, p_kind: "task", p_title: a.text, p_body: `From ${agent.name}`, p_link: inboxLink, p_to: "owners", p_user_ids: null }).catch(() => {});
-    }
-  }
-
-  if (proposal.no_action || (!proposal.body && !proposal.escalate)) {
-    await saveAgentRun(db, ar, { ...base, status: "no_action", error: proposal.no_action ?? null });
+  if (proposal.no_action || (!proposal.body && !proposal.escalate && !booking)) {
+    if (!await saveAgentRun(db, ar, "running", { ...base, status: "no_action", error: proposal.no_action ?? null })) return RUN_MOVED_ON;
+    await createOwnerTasks(db, row, agent, proposal, inboxLink);
     return { result: { status: "no_action" } };
   }
   if (proposal.escalate && !proposal.body) {
-    await saveAgentRun(db, ar, { ...base, status: "proposed" });
+    if (!await saveAgentRun(db, ar, "running", { ...base, status: "proposed" })) return RUN_MOVED_ON;
+    await createOwnerTasks(db, row, agent, proposal, inboxLink);
     await rpc(db, "fh_notify_org", { p_org_id: row.org_id, p_kind: "escalation", p_title: `${agent.name}: needs you`, p_body: proposal.escalate, p_link: inboxLink, p_to: "owners", p_user_ids: null }).catch(() => {});
     await rpc(db, "fh_tag_add", { p_org_id: row.org_id, p_client_id: ar.client_id, p_tag: "needs_owner", p_source: "agent", p_user: null }).catch(() => {});
     return { result: { status: "escalated" } };
   }
 
   // auto send only inside the rules
-  let autoOk = !proposal.escalate && ar.mode === "auto" && ["auto", "auto_within_rules"].includes(agent.autonomy) && !forcedDraftReason;
-  let autoBlock: string | null = forcedDraftReason ?? (proposal.escalate ? "agent requested owner review" : null);
+  let autoOk = !proposal.escalate && ar.mode === "auto" && ["auto", "auto_within_rules"].includes(agent.autonomy) && !forcedDraftReason && !proposal.refused_booking;
+  let autoBlock: string | null = forcedDraftReason ?? (proposal.escalate ? "agent requested owner review" : null) ?? (proposal.refused_booking ? "time not offered" : null);
+  const hold = (reason: string) => { autoOk = false; autoBlock = reason; };
+  if (autoOk && guard.never_promise_price && /\$\s?\d/.test(proposal.body ?? "")) hold("draft mentions a dollar amount");
+  if (autoOk) {
+    const names = await ownerNames(db, row.org_id, ctx?.company?.name);
+    if (names === null) hold("could not verify owner name");
+    else if (namesAnyone(`${proposal.subject ?? ""}\n${proposal.body ?? ""}`, names)) hold("draft names the owner");
+  }
   if (autoOk && guard.business_hours_only) {
     const inWindow = await rpc<boolean>(db, "fh_in_send_window", { p_org_id: row.org_id, p_at: new Date().toISOString() });
-    if (!inWindow) { autoOk = false; autoBlock = "outside send window"; }
+    if (!inWindow) hold("outside send window");
   }
-  if (autoOk && guard.max_messages_per_client_per_day) {
-    const since = new Date(); since.setHours(0, 0, 0, 0);
-    const { count, error: countError } = await db.from("fh_messages").select("id", { count: "exact", head: true })
-      .eq("client_id", ar.client_id).eq("org_id", row.org_id).eq("direction", "outbound").eq("sent_by_kind", "agent").gte("created_at", since.toISOString());
-    if (countError || count === null) { autoOk = false; autoBlock = "could not verify daily agent message cap"; }
-    else if (count >= Number(guard.max_messages_per_client_per_day)) { autoOk = false; autoBlock = "daily agent message cap reached"; }
+  // max_messages_per_client_per_day counts only texts the agent started;
+  // max_agent_texts_per_client_per_day is a ceiling on every agent text.
+  const startedCap = Number(guard.max_messages_per_client_per_day) || 0;
+  const ceiling = Number(guard.max_agent_texts_per_client_per_day) || 0;
+  if (autoOk && (startedCap > 0 || ceiling > 0)) {
+    const sent = await agentTextsToday(db, row.org_id, ar.client_id, tz);
+    if (!sent) hold("could not verify daily agent message cap");
+    else if (ceiling > 0 && sent.all >= ceiling) hold("daily agent text ceiling reached");
+    else if (startedCap > 0 && !sent.isReply && sent.started >= startedCap) hold("daily agent message cap reached");
   }
-  if (autoOk && guard.never_promise_price && /\$\s?\d/.test(proposal.body ?? "")) { autoOk = false; autoBlock = "draft mentions a dollar amount"; }
-
-  await saveAgentRun(db, ar, { ...base, status: "proposed", error: autoBlock });
+  // Last, so a takeover during the model call is seen as late as possible.
   if (autoOk) {
-    const msgId = await rpc<string>(db, "fh_agent_run_approve", { p_agent_run_id: ar.id, p_body: null, p_channel: null });
-    await saveAgentRun(db, ar, { status: "auto_executed", updated_at: new Date().toISOString() });
-    return { result: { status: "auto_executed", message_id: msgId } };
+    const { data: handling, error: tagError } = await db.from("fh_client_tags").select("tag")
+      .eq("org_id", row.org_id).eq("client_id", ar.client_id).eq("tag", OWNER_HANDLING_TAG).limit(1);
+    if (tagError || !Array.isArray(handling)) hold("could not verify owner handling");
+    else if (handling.length) hold("owner is handling this client");
   }
-  await rpc(db, "fh_notify_org", { p_org_id: row.org_id, p_kind: "ai_draft", p_title: `${agent.name} drafted a reply for ${ctx?.client?.name ?? "a client"}`, p_body: (proposal.body ?? "").slice(0, 140), p_link: inboxLink, p_to: "owners", p_user_ids: null }).catch(() => {});
-  return { result: { status: "proposed", reason: autoBlock } };
+
+  if (!autoOk) {
+    if (!await saveAgentRun(db, ar, "running", { ...base, status: "proposed", error: autoBlock })) return RUN_MOVED_ON;
+    await createOwnerTasks(db, row, agent, proposal, inboxLink);
+    await draftNotice();
+    return { result: { status: "proposed", reason: autoBlock } };
+  }
+
+  // fh_agent_run_approve applies book actions itself, so the run it approves
+  // here leaves this one out: the worker books first, and a message about a
+  // time never goes out unless that time was booked.
+  const approvable = bookAction ? { ...proposal, actions: proposal.actions.filter((a: any) => a !== bookAction) } : proposal;
+  if (!await saveAgentRun(db, ar, "running", { ...base, proposal: approvable, status: "proposed", error: null })) return RUN_MOVED_ON;
+  await createOwnerTasks(db, row, agent, proposal, inboxLink);
+  let booked: Record<string, unknown> | null = null;
+  if (bookAction) {
+    try {
+      const made = await rpc<any>(db, "fh_book_appointment", {
+        p_org_public_key: ctx?.company?.public_key, p_type_key: bookAction.booking_type_key, p_start: bookAction.start,
+        p_name: ctx?.client?.name ?? null, p_phone: ctx?.client?.phone ?? null,
+        // Never the email: fh_book_appointment opts a given email into email.
+        p_email: null,
+        p_address: bookAction.booking_type_key === "free_estimate" ? (ctx?.address ?? ctx?.client?.address ?? null) : null,
+        p_notes: `Booked by ${agent.name}`, p_attribution: { source: "agent" }, p_sms_consent: false,
+      });
+      booked = { appointment_id: made?.appointment_id ?? null, booking_type_key: bookAction.booking_type_key, start: bookAction.start };
+    } catch (err) {
+      // Keep the draft, with its booking, for the owner to approve or edit.
+      const reason = `booking failed: ${(err as Error).message.replace(/^fh_book_appointment: /, "")}`.slice(0, 300);
+      if (!await saveAgentRun(db, ar, "proposed", { proposal, error: reason, updated_at: new Date().toISOString() })) return RUN_MOVED_ON;
+      await draftNotice();
+      return { result: { status: "proposed", reason } };
+    }
+  }
+  const msgId = await rpc<string>(db, "fh_agent_run_approve", { p_agent_run_id: ar.id, p_body: null, p_channel: null });
+  await saveAgentRun(db, ar, "executed", { status: "auto_executed", ...(booked ? { output: { ...output, booking: booked } } : {}), updated_at: new Date().toISOString() });
+  return { result: { status: "auto_executed", message_id: msgId, ...(booked ? { appointment_id: booked.appointment_id } : {}) } };
+}
+
+/** Side actions that never need approval: tasks for the owner. */
+async function createOwnerTasks(db: any, row: Outbox, agent: any, proposal: Record<string, any>, inboxLink: string) {
+  for (const a of proposal.actions) {
+    if (a.type === "create_task") {
+      await rpc(db, "fh_notify_org", { p_org_id: row.org_id, p_kind: "task", p_title: a.text, p_body: `From ${agent.name}`, p_link: inboxLink, p_to: "owners", p_user_ids: null }).catch(() => {});
+    }
+  }
 }
