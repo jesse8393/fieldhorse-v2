@@ -631,15 +631,18 @@ test.describe('the mouse wheel over a number field', () => {
     expect(await low.inputValue()).toBe(before)
   })
 
-  test('leaves the length of a visit as it was', async ({ context, page }) => {
+  // A visit's length is picked from chips now (forms-12), so the visit
+  // form's number field is the count of visits in a series.
+  test('leaves the number of visits in a series as it was', async ({ context, page }) => {
     await signIn(context)
     await page.setViewportSize({ width: 1440, height: 900 })
     await open(page, '/schedule/new', 'Add event')
-    const length = page.getByLabel('Duration in minutes')
-    await length.click()
-    const before = await length.inputValue()
-    await rollOver(page, length, 2)
-    expect(await length.inputValue()).toBe(before)
+    await page.getByRole('button', { name: 'Recurring series', exact: true }).click()
+    const visits = page.getByLabel('Total visits', { exact: true })
+    await visits.click()
+    const before = await visits.inputValue()
+    await rollOver(page, visits, 2)
+    expect(await visits.inputValue()).toBe(before)
   })
 })
 
@@ -681,32 +684,44 @@ test.describe('typing over a number that is already there', () => {
     await expect(page.getByRole('button', { name: 'Record $2,000.00' })).toBeVisible()
   })
 
-  test('a visit length typed over the default replaces it', async ({ context, page, isMobile }) => {
+  // The minutes box that read 60240 is gone: a length is a chip, or an
+  // end time under Other (forms-12). The visit form's number fields still
+  // take a typed number in place of the default.
+  test('a visit count typed over the default replaces it', async ({ context, page, isMobile }) => {
     await signIn(context)
     await page.setViewportSize({ width: 390, height: 844 })
     await open(page, '/schedule/new', 'Add event')
-    const length = page.getByLabel('Duration in minutes')
-    await typeOver(page, length, '240', isMobile)
-    await expect(length).toHaveValue('240')
+    await expect(page.getByLabel('Duration in minutes')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Recurring series', exact: true }).click()
+    const visits = page.getByLabel('Total visits', { exact: true })
+    await typeOver(page, visits, '12', isMobile)
+    await expect(visits).toHaveValue('12')
   })
 
+  // A new visit cannot run past a day now (its end is a time of day), but
+  // one already saved that long, from an import or an older build, still
+  // opens. It is questioned before it saves again.
   test('a visit longer than a day is questioned before it saves', async ({ context, page }) => {
-    await signIn(context)
+    const start = new Date()
+    start.setDate(start.getDate() + 1)
+    start.setHours(8, 0, 0, 0)
+    await signIn(context, { tables: { fh_schedule: [{
+      id: 's-long', user_id: 'qa-user-1', org_id: 'org-1', contact_id: null, title: 'Pour footings', description: null,
+      start_at: start.toISOString(), end_at: new Date(start.getTime() + 2 * 86_400_000).toISOString(), created_at: start.toISOString()
+    }] } })
     const sent = writes(page)
     await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, '/schedule/new', 'Add event')
-    await page.getByLabel('Title', { exact: true }).fill('Pour footings')
-    const length = page.getByLabel('Duration in minutes')
-    await length.fill('60240')
+    await open(page, '/schedule/s-long/edit', 'Edit event')
+    const ends = page.getByLabel('Ends', { exact: true })
     await page.locator('form.fhnew button[type=submit]').click()
-    await expect(length).toHaveAttribute('aria-invalid', 'true')
-    await expect(page.locator('.fhc-field', { has: length }).locator('.fhc-field__error')).toHaveText('A visit can be up to 1440 minutes, a full day. For more days, use Repeat.')
+    await expect(ends).toHaveAttribute('aria-invalid', 'true')
+    await expect(page.locator('.fhc-field', { has: ends }).locator('.fhc-field__error')).toHaveText('A visit can be up to one full day.')
     await page.waitForTimeout(500)
     expect(sent).toEqual([])
-    // A full day is still fine.
-    await length.fill('1440')
+    // A day or less is fine.
+    await page.getByRole('button', { name: 'All day', exact: true }).click()
     await page.locator('form.fhnew button[type=submit]').click()
-    await expect.poll(() => sent).toContain('POST fh_schedule')
+    await expect.poll(() => sent).toContain('PATCH fh_schedule')
   })
 })
 
