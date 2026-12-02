@@ -815,6 +815,27 @@ test.describe('phone fields', () => {
     await expect(phone).not.toHaveAttribute('aria-invalid', 'true')
   })
 
+  // Review of forms-15: putting the plain digits back on focus dropped the
+  // selection a Tab gives, so a new number typed over an old one was added
+  // to its end (61555501426155550199) and saved that way outside a create
+  // form.
+  test('a filled phone field reached with Tab is all selected, so a new number replaces the old one', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, '/clients/new', 'New client')
+    const phone = page.getByLabel('Phone', { exact: true })
+    await phone.click()
+    await page.keyboard.type('6155550142')
+    await page.keyboard.press('Tab')
+    await expect(phone).toHaveValue('(615) 555-0142')
+    await page.keyboard.press('Shift+Tab')
+    await expect(phone).toBeFocused()
+    await expect(phone).toHaveValue('6155550142')
+    expect(await phone.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd])).toEqual([0, 10])
+    await page.keyboard.type('6155550199')
+    await expect(phone).toHaveValue('6155550199')
+  })
+
   test('words in Phone are refused with a plain sentence, and nothing saves', async ({ context, page }) => {
     await signIn(context)
     const sent = writes(page)

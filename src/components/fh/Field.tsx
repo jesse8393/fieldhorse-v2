@@ -141,7 +141,14 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
         setFocused(true)
         // The plain figure goes in before it is selected, so the render
         // that follows finds it there and leaves the selection alone.
-        if (controlled && el.value !== plain) el.value = plain
+        // Putting it in moves the caret to the end, so a field the keyboard
+        // reached all selected (Tab) is selected again: what is typed next
+        // replaces the old number instead of joining it.
+        if (controlled && el.value !== plain) {
+          const whole = el.value !== '' && el.selectionStart === 0 && el.selectionEnd === el.value.length
+          el.value = plain
+          if (whole) selectAll(el)
+        }
       }
       if (selects && el.value !== '' && !el.readOnly) {
         selectAll(el)
