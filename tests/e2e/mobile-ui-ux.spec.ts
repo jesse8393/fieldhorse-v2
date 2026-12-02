@@ -34,7 +34,7 @@ test('failed subcontractor profile loading recovers through a named keyboard ret
   await expect(save).not.toHaveAttribute('aria-busy', 'true')
   refuse = false
   await page.getByRole('button', { name: 'Try again', exact: true }).press('Enter')
-  await expect(page.getByLabel('Phone', { exact: true })).toHaveValue('6155550182')
+  await expect(page.getByLabel('Phone', { exact: true })).toHaveValue('(615) 555-0182')
   await expect(save).toBeEnabled()
   await expect(page.getByRole('main')).toBeFocused()
 })
