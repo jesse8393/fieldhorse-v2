@@ -50,6 +50,13 @@ In production each folder holds its own copy of that file; the small
 identical to the live source and the CLI can still deploy it. Nothing
 checks that the deployed code matches these folders.
 
+On 2026-12-02 `automation-worker`, `twilio-sms` and `twilio-voice` were
+deployed from this repo (version 2 of each, `verify_jwt` off as before)
+with the Supabase MCP tool: each upload is the folder's `index.ts` plus
+the full `_shared/lib.ts` saved as `lib.ts`. Read back afterwards, the
+worker's and twilio-voice's two files matched the repo byte for byte;
+twilio-sms was read back and checked by eye.
+
 ## Changes applied on 2026-10-09 during the audit
 
 Applied directly to production, written without any statement that removes
@@ -600,7 +607,7 @@ Behavior that changes once `20261202091000_gcal_resync_cancelled` is applied
   best, so the first connect and the first speed_to_lead run already use it.
 
 Parker's phase 1 data, `supabase/manual/20261201_parker_phase1_data.sql`
-(plan Task 10). Not applied yet.
+(plan Task 10). Applied 2026-12-02; see the table at the end.
 
 * One `do` block, scoped to Parker (`6aabcb55-c23a-4c11-b7a0-9a7e4493b9a9`)
   and nothing else. Every word a customer or the owner reads sits in a
@@ -831,7 +838,7 @@ writes, unless noted.
 | 20261201094000_calendar_busy | Applied 2026-12-02 | The live `fh_automation_tick` (prosrc `aff146f6633d8a5f872dd9e3ccb453f5`) and `fh_booking_slots` (`20b441eeead443cc888138ab0c47e14b`) matched their starting points first. Applied in one transaction with a 5 second lock timeout and a gate at the end that would have undone everything: all eleven function bodies match the file by checksum, none can be run by a visitor or a signed in user and all by the service role, RLS and the read policy on `fh_calendar_busy`, both restrictive manager policies on `fh_integrations`, signed in users with no delete on it, the trigger, all five indexes, and Parker's free estimate slots unchanged by checksum. Inside the gate, and undone with it, a synthetic connected Google Calendar at Parker queued one calendar write for a new appointment, merged a cancel into it, stored one busy block through `fh_calendar_busy_replace` and marked the sync, and resynced; nothing synthetic stayed. A first try stopped at the gate on a wrong `fh_notify_org` signature in the gate itself and changed nothing. No approval prompt was needed. The cron tick kept succeeding on the new body. Apply before the calendar worker is deployed. |
 | 20261202090000_workflow_ctx_alert_fields | Applied 2026-12-02 | The live `fh_client_ctx` (prosrc `437181f296a061c3434cd7494c80b946`) matched its starting point first. Applied in one transaction with a gate at the end that would have undone everything: all three bodies match the file by checksum, all three run for the service role only, a real Parker client's context is unchanged in every old key (checksum taken before and after in the same transaction) and gains town and summary, and the town of "418 Kingwood Dr, Murfreesboro, TN 37130" reads Murfreesboro. A first try got a gateway error from the database tool and changed nothing (checked). No approval prompt was needed. Apply before any Parker phase 1 workflow is turned on. |
 | 20261202091000_gcal_resync_cancelled | Applied 2026-12-02 | The live `fh_gcal_resync` (prosrc `936eee87a19da233a9f1cff2cb052793`) and `fh_agent_run_approve` (`78778c7ceefca6620ec46da0028d2325`) matched their starting points first. Applied in one transaction with a 5 second lock timeout and a gate at the end that would have undone everything: all three bodies match the file by checksum, grants as stated (resync for the service role only, approve for signed in people and the service role, the trigger function for nobody, nothing for visitors), and one trigger on `fh_leads`. Inside the gate, and undone with it, a real open Parker lead was closed as lost through the new trigger and saved; it is open again. No approval prompt was needed. |
-| manual/20261201_parker_phase1_data.sql | Not applied | Prepared 2026-12-02 (above). Data for Parker only; dry run as Parker's owner, then apply after 20261202090000, the merge of `parker-leads-phase-1` to main (Netlify), and the worker and twilio deploys. Workflows stay paused. |
+| manual/20261201_parker_phase1_data.sql | Applied 2026-12-02 | After 20261202090000 and 20261202091000, the worker and twilio deploys and the merge of PR 252 (Netlify deploy of `01d9088` ready). Parker's settings, free estimate row and the three agent rows matched `live_2026-12-02/md5.json` first. The file was sent inside a `do` block that checked its md5 (`65f9066598dda7dd6251d2fd40884405`, the repo file) before running it. Dry run as Parker's owner, twice, undone: every expected value above. Applied once as Parker's owner with a gate at the end that would have undone it: the three prompt md5s, twelve workflows all paused at the expected versions, free estimate at 60 and 9 with its other columns unchanged by checksum, the alert phone, and one active phone_call type. The report afterwards matched the dry run; Parker has no workflow runs, no queued outbox rows and no phone numbers. Data only, so no migration row. No approval prompt was needed. |
 | 20261117100000_follow_ups_in_step | Waiting on owner approval | Its triggers fire on delete, and the word asks for approval. Then run `supabase/manual/20261117_follow_up_cleanup.sql`, dry run first. |
 | 20261117100100_follow_up_unique_indexes | Waiting | After the cleanup above. |
 | 20261117110200_partner_and_removal_policies | Waiting on owner approval | Names the delete command in a policy. |
