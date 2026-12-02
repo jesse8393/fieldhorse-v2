@@ -12,7 +12,7 @@ import { supabaseServiceConfig } from './lib/serviceConfig.js'
 import { createClient } from '@supabase/supabase-js'
 import crypto from 'node:crypto'
 import { resolveCallerMembership } from './lib/membership.js'
-import { idempotencyKey, sendViaResend, formatFromHeader } from './lib/email.js'
+import { idempotencyKey, sendViaResend, formatFromHeader, EMAIL_HEAD } from './lib/email.js'
 import { hashIdentifier, checkRateLimit, checkDailySendCap, DAILY_SEND_LIMIT_MESSAGE } from './lib/rateLimit.js'
 
 const INVITE_NOT_SENT = 'The invite email did not go out. Copy the invite link and send it yourself.'
@@ -130,12 +130,6 @@ export default async (request) => {
         .eq('id', myMember.org_id)
         .maybeSingle()
       const orgName = orgRow?.name || 'their team'
-      // orgName is tenant-controlled free text, so escape it before it lands
-      // in the invite email's HTML to prevent markup/script injection.
-      const safe = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({
-        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-      }[c]))
-      const safeOrgName = safe(orgName)
 
       const subject = `You're invited to join ${orgName} on Fieldhorse`
       // "an admin", "a manager": the article follows the role.
@@ -150,20 +144,7 @@ export default async (request) => {
         '',
         'This link expires in 14 days.',
       ].join('\n')
-      const html = `
-        <div style="font-family:system-ui,-apple-system,sans-serif;max-width:520px;padding:24px;color:#141414">
-          <p style="font-size:14px;color:#5C5C5C;letter-spacing:0;margin:0 0 8px">Fieldhorse</p>
-          <h1 style="font-size:24px;margin:0 0 16px">Join ${safeOrgName}</h1>
-          <p style="font-size:16px;line-height:1.5;margin:0 0 24px">
-            You've been invited to join <strong>${safeOrgName}</strong> as ${article} <strong>${role}</strong>.
-          </p>
-          <p style="margin:0 0 24px">
-            <a href="${acceptUrl}" style="display:inline-block;padding:12px 24px;background:#C9963A;color:#141414;text-decoration:none;font-weight:700;border-radius:10px">Accept invite</a>
-          </p>
-          <p style="font-size:12px;color:#5C5C5C;margin:0">This link expires in 14 days.</p>
-          <p style="font-size:12px;color:#5C5C5C;margin:24px 0 0;word-break:break-all">${acceptUrl}</p>
-        </div>
-      `.trim()
+      const html = renderTeamInviteHtml({ orgName, role, acceptUrl })
 
       const res = await sendViaResend({
         apiKey: RESEND_API_KEY,
@@ -197,6 +178,37 @@ export default async (request) => {
     expires_at: inviteRow.expires_at,
     email: emailResult,
   })
+}
+
+export function renderTeamInviteHtml({ orgName, role, acceptUrl }) {
+  // orgName is tenant-controlled free text, so escape it before it lands
+  // in the invite email's HTML to prevent markup/script injection.
+  const safe = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]))
+  const safeOrgName = safe(orgName)
+  // "an admin", "a manager": the article follows the role.
+  const article = /^[aeiou]/i.test(role) ? 'an' : 'a'
+  // A whole document with the shared head, so a phone renders it at its own
+  // width instead of zooming out a desktop layout.
+  return `<!doctype html>
+<html lang="en">
+${EMAIL_HEAD}
+<body style="margin:0;padding:0;">
+        <div style="font-family:system-ui,-apple-system,sans-serif;max-width:520px;padding:24px;color:#141414">
+          <p style="font-size:14px;color:#5C5C5C;letter-spacing:0;margin:0 0 8px">Fieldhorse</p>
+          <h1 style="font-size:24px;margin:0 0 16px">Join ${safeOrgName}</h1>
+          <p style="font-size:16px;line-height:1.5;margin:0 0 24px">
+            You've been invited to join <strong>${safeOrgName}</strong> as ${article} <strong>${role}</strong>.
+          </p>
+          <p style="margin:0 0 24px">
+            <a href="${acceptUrl}" style="display:inline-block;padding:12px 24px;background:#C9963A;color:#141414;text-decoration:none;font-weight:700;border-radius:10px">Accept invite</a>
+          </p>
+          <p style="font-size:12px;color:#5C5C5C;margin:0">This link expires in 14 days.</p>
+          <p style="font-size:12px;color:#5C5C5C;margin:24px 0 0;word-break:break-all">${acceptUrl}</p>
+        </div>
+</body>
+</html>`
 }
 
 function corsHeaders() {

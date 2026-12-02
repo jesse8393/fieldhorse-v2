@@ -439,7 +439,7 @@ function describesMore(text, names) {
   return Boolean(t) && !names.some((n) => norm(n) === t)
 }
 
-function renderInvoiceHtml({ greeting, customMessage, jobTitle, descriptionText, amountLabel, senderLine, companyName, payLink, payInstructions }) {
+export function renderInvoiceHtml({ greeting, customMessage, jobTitle, descriptionText, amountLabel, senderLine, companyName, payLink, payInstructions }) {
   const safe = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]))

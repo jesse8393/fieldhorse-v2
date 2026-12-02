@@ -30,7 +30,7 @@ import { supabaseServiceConfig } from './lib/serviceConfig.js'
 import crypto from 'node:crypto'
 import { loadAccessibleRow, brandingUserIdFor } from './lib/orgAccess.js'
 import { hashIdentifier, checkRateLimit } from './lib/rateLimit.js'
-import { formatFromHeader } from './lib/email.js'
+import { formatFromHeader, EMAIL_HEAD } from './lib/email.js'
 
 // Mirrors PARTNER_ROLES in src/lib/partners.ts. Anything else is dropped so
 // a crafted request cannot put arbitrary text into a platform sent email.
@@ -365,7 +365,7 @@ async function sendInviteEmail({ request, supabase, ownerUserId, senderUserId, j
   }
 }
 
-function renderInviteHtml({ senderLine, jobName, inviteUrl, companyName, partnerName, partnerRole }) {
+export function renderInviteHtml({ senderLine, jobName, inviteUrl, companyName, partnerName, partnerRole }) {
   const safe = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]))
@@ -378,10 +378,11 @@ function renderInviteHtml({ senderLine, jobName, inviteUrl, companyName, partner
     : 'as a partner'
   return `<!doctype html>
 <html lang="en">
+${EMAIL_HEAD}
 <body style="margin:0;padding:0;background:#F2EDE4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#141414;line-height:1.55;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F2EDE4;padding:32px 16px;">
     <tr><td align="center">
-      <table role="presentation" width="560" cellspacing="0" cellpadding="0" style="max-width:560px;background:#F2EDE4;border-radius:10px;border:1px solid #5C5C5C;overflow:hidden;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;max-width:560px;background:#F2EDE4;border-radius:10px;border:1px solid #5C5C5C;overflow:hidden;">
         <tr><td style="padding:32px 32px 8px;">
           <p style="margin:0;font-size:12px;letter-spacing:0;color:#5C5C5C;">Partner invite</p>
           <h1 style="margin:8px 0 0;font-size:24px;font-weight:600;color:#141414;letter-spacing:0;">You've been invited to help manage <em style="color:#C9963A;">${safe(jobName)}</em>.</h1>

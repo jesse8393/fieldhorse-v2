@@ -255,7 +255,7 @@ export default async (request) => {
   return json({ ok: true, email_id: emailId, sent_at: sentAtIso, history_saved: historySaved })
 }
 
-function renderMessageHtml({ body, senderLine, companyName }) {
+export function renderMessageHtml({ body, senderLine, companyName }) {
   const safe = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]))

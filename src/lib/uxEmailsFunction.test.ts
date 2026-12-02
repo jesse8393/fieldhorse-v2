@@ -155,6 +155,20 @@ describe('every email signs off once (first-impression-22, first-impression-24)'
   }
 })
 
+describe('the partner invite fits a phone (first-impression-24)', () => {
+  it('carries the viewport head and no fixed width', async () => {
+    const mail = await mailFrom('partner-invite', { job_id: 'job-1', partner_email: 'sam@example.test', invited_by_user_id: OWNER, send_email: true, partner_name: 'Sam', partner_role: 'Estimator' })
+    expect(mail.html).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">')
+    expect(mail.html).not.toMatch(/width="\d+"/)
+  })
+
+  it('the team invite carries the viewport head too', async () => {
+    const mail = await mailFrom('org-invite-create', { email: 'new@example.test', role: 'foreman', org_id: ORG })
+    expect(mail.html).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">')
+    expect(mail.html).not.toMatch(/width="\d+"/)
+  })
+})
+
 describe('the brand is spelled Fieldhorse (first-impression-19)', () => {
   it('in the team invite subject, body, button and From name', async () => {
     const mail = await mailFrom('org-invite-create', { email: 'new@example.test', role: 'foreman', org_id: ORG })

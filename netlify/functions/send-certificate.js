@@ -247,7 +247,7 @@ export default async (request) => {
   })
 }
 
-function renderCertificateHtml({ greeting, customMessage, jobLabel, senderLine, companyName }) {
+export function renderCertificateHtml({ greeting, customMessage, jobLabel, senderLine, companyName }) {
   const safe = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]))
