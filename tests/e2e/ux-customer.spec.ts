@@ -1188,6 +1188,51 @@ test('a printed phone first quote leaves out the approval form and keeps a reada
   expect(adjust).toBe('exact')
 })
 
+for (const mode of ['day', 'night'] as const) {
+  test(`a printed phone first quote in ${mode} carries the scope, the payment terms and the warranty, with Full details closed (first-impression-15)`, async ({ page, context }) => {
+    await setThemeMode(context, mode)
+    await page.setViewportSize(PHONE)
+    await mockPortal(context, proposalPayload({
+      contact: { terms_text: 'Half down, half at the walkthrough.' },
+      company: { estimate_template: 'fieldhorse', warranty_default: 'One year on workmanship.' }
+    }))
+    await openQuote(page)
+    // Closed on screen, as the page opens.
+    await expect(page.getByText('Half down, half at the walkthrough.')).toBeHidden()
+
+    await page.emulateMedia({ media: 'print' })
+    for (const title of ['Scope of work', 'Payment terms', 'Warranty']) {
+      await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
+    }
+    await expect(page.getByText('Remove the existing deck and build a new 14 by 20 ft composite deck', { exact: false })).toBeVisible()
+    await expect(page.getByText('Half down, half at the walkthrough.')).toBeVisible()
+    await expect(page.getByText('One year on workmanship.')).toBeVisible()
+    // Nothing to tap on paper.
+    await expect(page.getByRole('button', { name: /Full details|Hide details/ })).toBeHidden()
+    await expect(page.getByRole('button', { name: /Ask about this/ })).toBeHidden()
+
+    // Back on screen it is closed again until the customer opens it.
+    await page.emulateMedia({ media: 'screen' })
+    await expect(page.getByText('Half down, half at the walkthrough.')).toBeHidden()
+    await page.getByRole('button', { name: 'Full details' }).click()
+    await expect(page.getByText('Half down, half at the walkthrough.')).toBeVisible()
+  })
+}
+
+test('a printed phone first quote with no lines still carries its terms (first-impression-15)', async ({ page, context }) => {
+  await page.setViewportSize(PHONE)
+  await mockPortal(context, proposalPayload({
+    items: [],
+    contact: { amount: 20458, terms_text: 'Half down, half at the walkthrough.' },
+    company: { estimate_template: 'fieldhorse' }
+  }))
+  await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByRole('button', { name: 'Full details' })).toBeVisible()
+  await page.emulateMedia({ media: 'print' })
+  await expect(page.getByText('Half down, half at the walkthrough.')).toBeVisible()
+  await expect(page.getByRole('button', { name: /Full details|Hide details/ })).toBeHidden()
+})
+
 /* ---- first-impression-23: a change order can be asked about, or turned down ---- */
 
 test('a change order lets the customer ask a question or say no, and call the contractor (first-impression-23)', async ({ page, context }) => {

@@ -680,7 +680,10 @@ function DetailPhoto({ url, caption }: { url: string; caption?: string | null })
 
 // Everything the letter paper themes print that the portal's main column
 // leaves out, so a customer can still read the terms they are agreeing to.
-function FullDetails({ id, view, coverUrl }: { id: string; view: ProposalView; coverUrl: string | null }) {
+// Closed on screen until the customer opens it, but always on the page, so
+// a printed or saved copy carries the terms whether it was open or not
+// (`printOnly`: hidden on screen, shown on paper; first-impression-15).
+function FullDetails({ id, view, coverUrl, printOnly = false }: { id: string; view: ProposalView; coverUrl: string | null; printOnly?: boolean }) {
   const scope = (view.scopeText || '').trim()
   const warranty = (view.warrantyText || '').trim()
   const exclusions = view.exclusions || []
@@ -694,7 +697,7 @@ function FullDetails({ id, view, coverUrl }: { id: string; view: ProposalView; c
   // The other photos, the cover (the newest one) left out.
   const morePhotos = (view.photos || []).filter((p: any) => p?.url && p.url !== coverUrl).slice(0, 6)
   return (
-    <div className="fhp-details" id={id}>
+    <div className={cx('fhp-details', printOnly && 'fhp-details--print')} id={id}>
       {scope && (
         <section>
           <h3 className="fhp-details__title">Scope of work</h3>
@@ -959,6 +962,7 @@ export function FieldhorseProposal({ view }: { view: ProposalView }) {
               <Button
                 variant="quiet"
                 size="mini"
+                className="fhp-details-toggle"
                 aria-expanded={detailsOpen}
                 aria-controls={detailsId}
                 onClick={() => setDetailsOpen((open) => !open)}
@@ -971,7 +975,7 @@ export function FieldhorseProposal({ view }: { view: ProposalView }) {
                 <Row key={i} as="li" title={line.title} subline={line.detail} money={line.amount} />
               ))}
             </ul>
-            {detailsOpen && <FullDetails id={detailsId} view={view} coverUrl={pv.coverUrl} />}
+            <FullDetails id={detailsId} view={view} coverUrl={pv.coverUrl} printOnly={!detailsOpen} />
           </section>
         )}
         {pv.included.length === 0 && (
@@ -981,6 +985,7 @@ export function FieldhorseProposal({ view }: { view: ProposalView }) {
               <Button
                 variant="quiet"
                 size="mini"
+                className="fhp-details-toggle"
                 aria-expanded={detailsOpen}
                 aria-controls={detailsId}
                 onClick={() => setDetailsOpen((open) => !open)}
@@ -988,7 +993,7 @@ export function FieldhorseProposal({ view }: { view: ProposalView }) {
                 {detailsOpen ? 'Hide details' : 'Full details'}
               </Button>
             </div>
-            {detailsOpen && <FullDetails id={detailsId} view={view} coverUrl={pv.coverUrl} />}
+            <FullDetails id={detailsId} view={view} coverUrl={pv.coverUrl} printOnly={!detailsOpen} />
           </section>
         )}
 

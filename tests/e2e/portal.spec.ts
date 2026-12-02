@@ -272,7 +272,10 @@ test('shows the headline, the address and the total with cents', async ({ page, 
   // Included rows are priced, optional and excluded items are not in them.
   await expect(page.getByRole('heading', { name: "What's included" })).toBeVisible()
   await expect(page.getByText('$2,200.00', { exact: true })).toBeVisible()
-  await expect(page.getByText('Fence removal', { exact: true })).toHaveCount(0)
+  // The excluded item is listed only under Not included in the full
+  // details, which stay closed on screen until opened (they always print).
+  await expect(page.locator('.fhp-lines').getByText('Fence removal', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('Fence removal', { exact: true })).toBeHidden()
   await expect(page.getByText('Powered by Fieldhorse')).toBeVisible()
 
   expect(spies.stray).toEqual([])

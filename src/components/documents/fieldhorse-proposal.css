@@ -305,6 +305,12 @@
   padding: 20px 0 4px;
 }
 
+/* Closed on screen until the customer opens it; on paper it always shows
+   (the print rules at the end of this file). */
+.fhp-details--print {
+  display: none;
+}
+
 .fhp-details__title {
   margin: 0 0 4px;
   font-size: 14px;
@@ -643,17 +649,25 @@
 
 /* A printed copy: the page as it looks, dark grounds included, so its light
    words are never lost on white paper; without the approval form, the jump
-   to it or the buttons in its header (first-impression-15). */
+   to it or the buttons on the page, and with the full details (scope,
+   payment terms, warranty) whether they were open or not
+   (first-impression-15). */
 @media print {
   .fhp-ground {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
 
+  .fhp-details--print {
+    display: grid;
+  }
+
   .fhp-dock:has(> form),
   .fhp-jump,
   .fhp-call,
-  .fhp-keep {
+  .fhp-keep,
+  .fhp-ask,
+  .fhp-details-toggle {
     display: none !important;
   }
 }
