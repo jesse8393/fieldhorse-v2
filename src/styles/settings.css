@@ -221,6 +221,11 @@
   font-size: 14px;
   line-height: 1.4;
 }
+.fh-gcal__status {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
 .fh-gcal__skel {
   display: grid;
   gap: 8px;

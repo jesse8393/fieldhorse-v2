@@ -5,7 +5,7 @@ vi.mock('../../lib/supabase.ts', () => ({ supabase: {} }))
 vi.mock('../../contexts/MembershipContext.tsx', () => ({ useMembership: () => ({ orgId: null, isOwnerOrAdmin: false }) }))
 
 import { GoogleCalendarCard, type GoogleCalendarCardProps } from './GoogleCalendarConnect.tsx'
-import { calendarConnectionFromRow, calendarReturnNotice } from '../../lib/googleCalendar.ts'
+import { calendarConnectionFromRow, calendarReturnNotice, lastSyncedLabel } from '../../lib/googleCalendar.ts'
 
 // The words a person reads on the card, without markup.
 const text = (props: GoogleCalendarCardProps) => renderToStaticMarkup(<GoogleCalendarCard {...props} />)
@@ -47,6 +47,14 @@ describe('Google Calendar card', () => {
     expect(out).toContain('Disconnect')
   })
 
+  it('says when busy times last synced, or that they have not yet', () => {
+    const now = new Date('2026-12-02T18:00:00Z')
+    expect(text({ state: 'connected', email: EMAIL, lastSyncedAt: '2026-12-02T17:55:00Z', now })).toContain('Last synced 5 minutes ago')
+    expect(text({ state: 'connected', email: EMAIL, lastSyncedAt: null, now })).toContain('Not synced yet')
+    expect(text({ state: 'needs_reconnect', email: EMAIL, lastSyncedAt: '2026-12-02T15:00:00Z', now })).toContain('Last synced 3 hours ago')
+    expect(text({ state: 'not_connected', email: null, lastSyncedAt: '2026-12-02T17:55:00Z', now })).not.toMatch(/synced/i)
+  })
+
   it('confirms a disconnect inline before doing it', () => {
     const out = text({ state: 'connected', email: EMAIL, confirming: true })
     expect(out).toContain('Disconnect Google Calendar?')
@@ -70,6 +78,8 @@ describe('Google Calendar card', () => {
       { state: 'needs_reconnect', email: EMAIL },
       { state: 'needs_reconnect', email: null, native: true },
       { state: 'not_connected', email: null, failed: true },
+      { state: 'connected', email: EMAIL, lastSyncedAt: null },
+      { state: 'connected', email: EMAIL, lastSyncedAt: '2026-12-01T18:00:00Z', now: new Date('2026-12-02T18:00:00Z') },
     ]
     for (const props of states) expect(text(props)).not.toMatch(DASHES)
     for (const flag of ['connected', 'denied', 'missing_access', 'failed']) {
@@ -79,13 +89,37 @@ describe('Google Calendar card', () => {
   })
 })
 
+describe('lastSyncedLabel', () => {
+  const now = new Date('2026-12-02T18:00:00Z')
+  const ago = (ms: number) => new Date(now.getTime() - ms).toISOString()
+  it('reads in plain words', () => {
+    expect(lastSyncedLabel(null, now)).toBe('Not synced yet')
+    expect(lastSyncedLabel('not a time', now)).toBe('Not synced yet')
+    expect(lastSyncedLabel(ago(20_000), now)).toBe('Last synced just now')
+    expect(lastSyncedLabel(ago(10_000 + 0), new Date(now.getTime() - 60_000))).toBe('Last synced just now')
+    expect(lastSyncedLabel(ago(60_000), now)).toBe('Last synced 1 minute ago')
+    expect(lastSyncedLabel(ago(9 * 60_000), now)).toBe('Last synced 9 minutes ago')
+    expect(lastSyncedLabel(ago(60 * 60_000), now)).toBe('Last synced 1 hour ago')
+    expect(lastSyncedLabel(ago(5 * 3600_000), now)).toBe('Last synced 5 hours ago')
+    expect(lastSyncedLabel(ago(26 * 3600_000), now)).toBe('Last synced 1 day ago')
+    expect(lastSyncedLabel(ago(3 * 86_400_000), now)).toBe('Last synced 3 days ago')
+    for (const ms of [0, 60_000, 3600_000, 86_400_000, 7 * 86_400_000]) expect(lastSyncedLabel(ago(ms), now)).not.toMatch(DASHES)
+  })
+})
+
 describe('calendarConnectionFromRow', () => {
+  it('carries the last sync time', () => {
+    expect(calendarConnectionFromRow({ status: 'connected', metadata: { email: EMAIL }, last_synced_at: '2026-12-02T17:55:00Z' }))
+      .toEqual({ state: 'connected', email: EMAIL, lastSyncedAt: '2026-12-02T17:55:00Z' })
+    expect(calendarConnectionFromRow({ status: 'connected', metadata: {} }).lastSyncedAt).toBeNull()
+  })
+
   it('reads the live statuses', () => {
-    expect(calendarConnectionFromRow(null)).toEqual({ state: 'not_connected', email: null })
-    expect(calendarConnectionFromRow({ status: 'disconnected', metadata: { email: EMAIL } })).toEqual({ state: 'not_connected', email: null })
-    expect(calendarConnectionFromRow({ status: 'connected', metadata: { calendar_id: 'primary', email: EMAIL } })).toEqual({ state: 'connected', email: EMAIL })
+    expect(calendarConnectionFromRow(null)).toEqual({ state: 'not_connected', email: null, lastSyncedAt: null })
+    expect(calendarConnectionFromRow({ status: 'disconnected', metadata: { email: EMAIL } })).toEqual({ state: 'not_connected', email: null, lastSyncedAt: null })
+    expect(calendarConnectionFromRow({ status: 'connected', metadata: { calendar_id: 'primary', email: EMAIL } })).toEqual({ state: 'connected', email: EMAIL, lastSyncedAt: null })
     for (const status of ['expired', 'error', 'needs_reconnect']) {
-      expect(calendarConnectionFromRow({ status, metadata: { email: EMAIL } })).toEqual({ state: 'needs_reconnect', email: EMAIL })
+      expect(calendarConnectionFromRow({ status, metadata: { email: EMAIL } })).toEqual({ state: 'needs_reconnect', email: EMAIL, lastSyncedAt: null })
     }
   })
 

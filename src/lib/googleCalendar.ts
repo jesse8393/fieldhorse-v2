@@ -19,9 +19,11 @@ export type CalendarState = 'loading' | 'not_connected' | 'connected' | 'needs_r
 export type CalendarConnection = {
   state: Exclude<CalendarState, 'loading'>
   email: string | null
+  /** When busy times last reached Fieldhorse (fh_integrations.last_synced_at, written by the Task 8 busy sync). */
+  lastSyncedAt: string | null
 }
 
-export type CalendarRow = { status?: string | null; metadata?: unknown } | null | undefined
+export type CalendarRow = { status?: string | null; metadata?: unknown; last_synced_at?: string | null } | null | undefined
 
 const RECONNECT_STATUSES = new Set(['expired', 'error', 'needs_reconnect'])
 
@@ -29,15 +31,29 @@ export function calendarConnectionFromRow(row: CalendarRow): CalendarConnection 
   const meta = row?.metadata && typeof row.metadata === 'object' ? row.metadata as Record<string, unknown> : {}
   const email = typeof meta.email === 'string' && meta.email.trim() ? meta.email.trim() : null
   const status = String(row?.status || '')
-  if (status === 'connected' || status === 'active') return { state: 'connected', email }
-  if (RECONNECT_STATUSES.has(status)) return { state: 'needs_reconnect', email }
-  return { state: 'not_connected', email: null }
+  const lastSyncedAt = typeof row?.last_synced_at === 'string' && row.last_synced_at ? row.last_synced_at : null
+  if (status === 'connected' || status === 'active') return { state: 'connected', email, lastSyncedAt }
+  if (RECONNECT_STATUSES.has(status)) return { state: 'needs_reconnect', email, lastSyncedAt }
+  return { state: 'not_connected', email: null, lastSyncedAt: null }
+}
+
+/** "Last synced 5 minutes ago", or "Not synced yet". A time a little ahead of this clock reads as just now. */
+export function lastSyncedLabel(at: string | null | undefined, now = new Date()): string {
+  const ms = at ? Date.parse(at) : NaN
+  if (!Number.isFinite(ms)) return 'Not synced yet'
+  const minutes = Math.floor((now.getTime() - ms) / 60_000)
+  const count = (n: number, unit: string) => `Last synced ${n} ${unit}${n === 1 ? '' : 's'} ago`
+  if (minutes < 1) return 'Last synced just now'
+  if (minutes < 60) return count(minutes, 'minute')
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return count(hours, 'hour')
+  return count(Math.floor(hours / 24), 'day')
 }
 
 export async function loadCalendarConnection(orgId: string): Promise<CalendarConnection> {
   const { data, error } = await supabase
     .from('fh_integrations')
-    .select('status, metadata')
+    .select('status, metadata, last_synced_at')
     .eq('org_id', orgId)
     .eq('provider', 'google_calendar')
     .maybeSingle()

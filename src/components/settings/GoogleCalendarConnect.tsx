@@ -12,6 +12,7 @@ import {
   calendarReturnNotice,
   disconnectCalendar,
   googleSignInBlocked,
+  lastSyncedLabel,
   loadCalendarConnection,
   startCalendarConnect,
   type CalendarConnection,
@@ -31,6 +32,10 @@ import {
 export type GoogleCalendarCardProps = {
   state: CalendarState
   email: string | null
+  /** When busy times last synced (fh_integrations.last_synced_at). */
+  lastSyncedAt?: string | null
+  /** The clock the sync time is read against; tests pass a fixed one. */
+  now?: Date
   /** Could not read the connection. */
   failed?: boolean
   busy?: 'connect' | 'disconnect' | null
@@ -51,7 +56,7 @@ const CHIP: Record<Exclude<CalendarState, 'loading'>, { label: string; tone: 'su
 }
 
 export function GoogleCalendarCard({
-  state, email, failed = false, busy = null, confirming = false, native = false,
+  state, email, lastSyncedAt = null, now, failed = false, busy = null, confirming = false, native = false,
   onConnect, onAskDisconnect, onCancelDisconnect, onDisconnect, onRetry,
 }: GoogleCalendarCardProps) {
   const chip = state === 'loading' || failed ? null : CHIP[state]
@@ -97,7 +102,12 @@ export function GoogleCalendarCard({
         </div>
       </div>
 
-      {body}
+      <div className="fh-gcal__status">
+        {body}
+        {!failed && (state === 'connected' || state === 'needs_reconnect') && (
+          <p className="fh-gcal__note">{lastSyncedLabel(lastSyncedAt, now)}</p>
+        )}
+      </div>
 
       {failed ? (
         <div className="fh-gcal__actions">
@@ -189,7 +199,7 @@ export default function GoogleCalendarConnect() {
     setBusy('disconnect')
     try {
       await disconnectCalendar(orgId)
-      setConnection({ state: 'not_connected', email: null })
+      setConnection({ state: 'not_connected', email: null, lastSyncedAt: null })
       setConfirming(false)
       toastSuccess('Google Calendar disconnected', 'New bookings no longer go to your calendar.')
     } catch (error) {
@@ -204,6 +214,7 @@ export default function GoogleCalendarConnect() {
     <GoogleCalendarCard
       state={connection?.state ?? 'loading'}
       email={connection?.email ?? null}
+      lastSyncedAt={connection?.lastSyncedAt ?? null}
       failed={failed}
       busy={busy}
       confirming={confirming}
