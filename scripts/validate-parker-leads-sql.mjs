@@ -10,6 +10,7 @@
 // So every check also proves the migration applies on top of what is deployed.
 //   20261201090000_leads_capture_into_fh_leads.sql  capture writes fh_leads; lead.captured carries lead_id
 //   20261201091000_owner_alerts_and_takeover.sql    known parties, owner alert texts, takeover, opt outs by phone
+//   20261201092000_office_line_fixes.sql            client lookup under the capture lock, closing line column
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -21,6 +22,7 @@ const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const LIVE = 'supabase/reference/live_2026-12-01'
 const CAPTURE = 'supabase/migrations/20261201090000_leads_capture_into_fh_leads.sql'
 const ALERTS = 'supabase/migrations/20261201091000_owner_alerts_and_takeover.sql'
+const FIXES = 'supabase/migrations/20261201092000_office_line_fixes.sql'
 const DEPLOYED = 'supabase/reference/deployed_migrations'
 // fh_client_ctx as production runs it since 20261201090000 was applied (md5(prosrc) production reported).
 const CLIENT_CTX_LIVE = '4a079a62393d38cf1b80ef6e7193181c'
@@ -296,10 +298,13 @@ async function makeDb() {
   const alerts = await readOptional(ALERTS)
   if (alerts) await db.exec(alerts)
   else console.log(`NOTE ${ALERTS} not found; checking what production runs today`)
-  return { db, migration, alerts }
+  const fixes = await readOptional(FIXES)
+  if (fixes) await db.exec(fixes)
+  else console.log(`NOTE ${FIXES} not found; checking without it`)
+  return { db, migration, alerts, fixes }
 }
 
-const { db, migration, alerts } = await makeDb()
+const { db, migration, alerts, fixes } = await makeDb()
 const rows = async (sql, args = []) => (await db.query(sql, args)).rows
 const one = async (sql, args = []) => (await db.query(sql, args)).rows[0]
 const count = async (sql, args = []) => Number((await one(`select count(*)::int as n from (${sql}) x`, args)).n)
@@ -1404,6 +1409,81 @@ try {
     assert.ok(await ownerAlert('new_lead', 'New lead: Second Apply.', '/leads/again'))
     const r = await submit({ name: 'Second Apply', phone: '615-555-0252' })
     assert.equal((await ctx(r.client_id)).client.known_party, 'client')
+  })
+
+  // ------------------------------------------------- office line fixes (092000)
+  const resolveLocked = async (phone, { org = PARKER, email = null, source = 'inbound_sms', session = db } = {}) =>
+    (await session.query('select client_id, is_new from public.fh_resolve_client_locked($1, $2, $3, null, null, $4)', [org, phone, email, source])).rows[0]
+
+  await test('the locked client lookup finds or makes a client just like fh_resolve_client', async () => {
+    const made = await resolveLocked('(615) 555-0461')
+    assert.equal(made.is_new, true)
+    const client = await one('select * from public.fh_clients where id = $1', [made.client_id])
+    assert.deepEqual([client.org_id, client.phone, client.name, client.source], [PARKER, '+16155550461', '+16155550461', 'inbound_sms'])
+    const again = await resolveLocked('615.555.0461', { source: 'inbound_call' })
+    assert.deepEqual(again, { client_id: made.client_id, is_new: false })
+    // Another company with the same phone gets its own client.
+    const other = await resolveLocked('+16155550461', { org: OTHER })
+    assert.notEqual(other.client_id, made.client_id)
+    assert.equal(await count('select 1 from public.fh_clients'), 2)
+  })
+
+  await test('the locked client lookup runs for the service role only, with the security of fh_resolve_client', async () => {
+    const procs = await rows(`select p.proname, p.prosecdef, array_to_string(p.proconfig, ',') as config,
+        pg_get_function_arguments(p.oid) as args, pg_get_function_result(p.oid) as result,
+        has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as auth,
+        has_function_privilege('service_role', p.oid, 'execute') as service, has_function_privilege('public', p.oid, 'execute') as everyone
+      from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+     where s.nspname = 'public' and p.proname in ('fh_resolve_client', 'fh_resolve_client_locked') order by 1`)
+    assert.equal(procs.length, 2, 'fh_resolve_client_locked exists')
+    const [plain, locked] = procs
+    assert.equal(locked.args, plain.args, 'same parameters')
+    assert.equal(locked.result, plain.result, 'same return type')
+    assert.equal(locked.prosecdef, plain.prosecdef, 'same security definer setting')
+    assert.equal(locked.config, plain.config, 'same search path')
+    assert.deepEqual([locked.anon, locked.auth, locked.service, locked.everyone], [false, false, true, false])
+    await db.exec('set role service_role')
+    try {
+      assert.equal((await resolveLocked('+16155550462')).is_new, true)
+    } finally {
+      await db.exec('reset role')
+    }
+    await addMember(PARKER, id(6), 'owner')
+    await assert.rejects(asUser(id(6), () => resolveLocked('+16155550463')), /permission denied/)
+  })
+
+  await test('fh_phone_numbers gains voice_closing, up to 300 characters', async () => {
+    const col = await one(`select data_type, is_nullable from information_schema.columns
+      where table_schema = 'public' and table_name = 'fh_phone_numbers' and column_name = 'voice_closing'`)
+    assert.deepEqual(col, { data_type: 'text', is_nullable: 'YES' })
+    const closing = 'Thanks. We got your message and will text you right back.'
+    await db.query("update public.fh_phone_numbers set voice_closing = $1 where org_id = $2", [closing, PARKER])
+    assert.equal((await one('select voice_closing from public.fh_phone_numbers where org_id = $1', [PARKER])).voice_closing, closing)
+    await db.query("update public.fh_phone_numbers set voice_closing = $1 where org_id = $2", ['x'.repeat(300), PARKER])
+    await assert.rejects(db.query("update public.fh_phone_numbers set voice_closing = $1 where org_id = $2", ['x'.repeat(301), PARKER]), /check/)
+  })
+
+  await test('the office line fixes migration names no removing statement and applies twice', async () => {
+    assert.ok(fixes, `${FIXES} exists`)
+    assert.ok(!/drop|delet|truncat/i.test(fixes), 'no removing word anywhere, not even in a comment')
+    await db.exec(fixes)
+    assert.equal(await count(`select 1 from pg_constraint where conrelid = 'public.fh_phone_numbers'::regclass and contype = 'c'
+      and pg_get_constraintdef(oid) like '%voice_closing%'`), 1, 'one length check, not two')
+    assert.equal((await resolveLocked('+16155550464')).is_new, true)
+  })
+
+  await twoSessionTest('two office line lookups for one new phone at the same moment give one client', async (a, b) => {
+    await a.query('begin')
+    const first = await resolveLocked('+16155550471', { session: a })
+    assert.equal(first.is_new, true)
+    const pid = (await b.query('select pg_backend_pid() as pid')).rows[0].pid
+    const second = settle(resolveLocked('615-555-0471', { session: b, source: 'inbound_call' }))
+    assert.ok(await waitsForLock(pid), 'the second lookup waits for the first')
+    await a.query('commit')
+    const { result, error } = await second
+    if (error) throw error
+    assert.deepEqual(result, { client_id: first.client_id, is_new: false })
+    assert.equal(await count("select 1 from public.fh_clients where phone = '+16155550471'"), 1)
   })
 
   if (failed.length) {

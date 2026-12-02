@@ -175,6 +175,24 @@ Behavior that changes for every company once
   or manager only); the service role (a reply of 1) calls
   `fh_owner_takeover_internal`.
 
+Behavior that changes once `20261201092000_office_line_fixes` is applied
+(prepared, not applied):
+
+* Nothing changes for any company by itself. It adds
+  `fh_resolve_client_locked` (the service role only, same parameters, result
+  and security settings as `fh_resolve_client`), which takes
+  `fh_capture_person_lock` for the phone and email and then runs
+  `fh_resolve_client` in the same transaction, and the nullable
+  `fh_phone_numbers.voice_closing` (300 characters at most).
+* Apply it before deploying `twilio-sms` and `twilio-voice` from this repo.
+  Both call `fh_resolve_client_locked`; without it every inbound text and
+  every inbound call from an unknown phone fails.
+* No statement in it removes anything, so it should apply without the owner
+  approval prompt. Dry run first per the steps above: inside a `do` block,
+  resolve one synthetic phone for Parker twice through
+  `fh_resolve_client_locked`, set and read back `voice_closing`, then raise
+  with what came back. Record the migration row by hand after applying.
+
 ## State on 2026-11-16
 
 Six prepared migrations had never reached production, although the live
@@ -209,6 +227,7 @@ writes, unless noted.
 | 20261130120000_native_push_tokens | Applied 2026-11-30 | A gate as a real member registered a phone token, read it, released it, and confirmed a visitor can release but not register; then it was undone. |
 | 20261201091000_owner_alerts_and_takeover | Applied 2026-12-01 | The four live bodies it replaces matched their saved copies by checksum first. Applied in one transaction with a 5 second lock timeout and a gate at the end that would have undone everything: the office only outbox policy exists once, 629 reads as the owner for Parker, an alert with no alert phone queues nothing, client context carries known_party, no owner alert rows exist, and the hold release runs. No approval prompt was needed. All eleven live bodies match the file by checksum; only fh_owner_takeover (and fh_consent_set, as before) can be run by a signed in user. |
 | 20261201090000_leads_capture_into_fh_leads | Applied 2026-12-01 | The three live bodies it replaces matched the saved copies by checksum, and no active workflow in any company reads job fields on lead or job events. A gate sent a website form and then a Meta capture for one phone in Parker: one client, one lead, no fh_contacts row, the website event new and the Meta event reusing the lead, greeting "Hi Dryrun"; then it was undone. All eight live bodies match the file by checksum, and none can be run by a visitor or a signed in user. |
+| 20261201092000_office_line_fixes | Not applied yet | Prepared after the Tasks 3 and 4 review. `scripts/validate-parker-leads-sql.mjs` checks it on PGlite and, with `AUDIT_DATABASE_URL`, that two lookups for one new phone at the same moment give one client. Apply before the twilio functions from this repo are deployed. |
 | 20261117100000_follow_ups_in_step | Waiting on owner approval | Its triggers fire on delete, and the word asks for approval. Then run `supabase/manual/20261117_follow_up_cleanup.sql`, dry run first. |
 | 20261117100100_follow_up_unique_indexes | Waiting | After the cleanup above. |
 | 20261117110200_partner_and_removal_policies | Waiting on owner approval | Names the delete command in a policy. |

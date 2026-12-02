@@ -44,10 +44,11 @@
 | `supabase/reference/live_2026-12-01/` | Live bodies of every function this plan replaces, with md5s, captured before editing |
 | `supabase/migrations/20261201090000_leads_capture_into_fh_leads.sql` | Form and generic capture write `fh_leads`; `lead.captured` payload; client context gains `lead` |
 | `supabase/migrations/20261201091000_owner_alerts_and_takeover.sql` | Known party lookup, owner alert texts, takeover, manual message pause |
-| `supabase/migrations/20261201092000_call_booking_and_bridge.sql` | Appointment call fields, due call dispatch in the tick, call outcomes, booking action on approval |
-| `supabase/migrations/20261201093000_calendar_busy.sql` | `fh_calendar_busy`, slots skip busy times, appointment changes queue calendar writes |
+| `supabase/migrations/20261201092000_office_line_fixes.sql` | `fh_resolve_client_locked` for the twilio functions, `fh_phone_numbers.voice_closing` (from the Tasks 3 and 4 review) |
+| `supabase/migrations/20261201093000_call_booking_and_bridge.sql` | Appointment call fields, due call dispatch in the tick, call outcomes, booking action on approval |
+| `supabase/migrations/20261201094000_calendar_busy.sql` | `fh_calendar_busy`, slots skip busy times, appointment changes queue calendar writes |
 | `supabase/manual/20261201_parker_phase1_data.sql` | Parker agents, workflow versions, phone call booking type, org settings |
-| `scripts/validate-parker-leads-sql.mjs` | PGlite checks for the four migrations |
+| `scripts/validate-parker-leads-sql.mjs` | PGlite checks for the five migrations |
 | `scripts/validate-parker-copy.mjs` | Copy rule checks over every customer facing string in the data file |
 | `supabase/functions/twilio-sms/index.ts` | Owner commands, office line lead capture |
 | `supabase/functions/twilio-voice/index.ts` | Loop guards, voicemail leads, bridge recording setting, missed bridge event |
@@ -171,7 +172,7 @@
 ### Task 5: Booked calls ring 629 and record an outcome
 
 **Files:**
-- Create: `supabase/migrations/20261201092000_call_booking_and_bridge.sql`
+- Create: `supabase/migrations/20261201093000_call_booking_and_bridge.sql`
 - Modify: `scripts/validate-parker-leads-sql.mjs`
 
 **Interfaces:**
@@ -238,7 +239,7 @@
 ### Task 8: Calendar writes and busy times
 
 **Files:**
-- Create: `supabase/migrations/20261201093000_calendar_busy.sql`
+- Create: `supabase/migrations/20261201094000_calendar_busy.sql`
 - Modify: `supabase/functions/automation-worker/index.ts`, `src/lib/automationWorkerFunction.test.ts`, `scripts/validate-parker-leads-sql.mjs`
 
 **Interfaces:**
