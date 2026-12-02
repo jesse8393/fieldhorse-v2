@@ -42,6 +42,25 @@ test.describe('Help in Workspace', () => {
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     })
   }
+
+  // Help sits at the end of Workspace, so on a phone the row is tapped
+  // with the page scrolled. Its page opens at its title.
+  test('each Help page opens at its top', async ({ context, page }, testInfo) => {
+    test.setTimeout(90_000)
+    await page.setViewportSize(testInfo.project.name.startsWith('mobile') ? PHONE : DESKTOP)
+    await signIn(context)
+    await open(page, '/jobs')
+    for (const [name, path] of [['Privacy policy', '/privacy'], ['Terms of service', '/terms'], ['Quick guides', '/learn'], ['Support', '/support']]) {
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: '/workspace' } })))
+      await expect(page).toHaveURL(/\/workspace$/)
+      const row = page.getByRole('region', { name: 'Help' }).getByRole('link', { name, exact: true })
+      await row.scrollIntoViewIfNeeded()
+      await row.click()
+      await expect(page).toHaveURL(new RegExp(`${path}$`))
+      await expect(page.locator('h1:visible').first(), name).toBeInViewport()
+      expect(await page.evaluate(() => window.scrollY), name).toBe(0)
+    }
+  })
 })
 
 // craft-phone-7: a plus means New and nothing else; Capture has one glyph

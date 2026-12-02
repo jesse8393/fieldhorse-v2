@@ -4,8 +4,14 @@
 // from their own heading, "Sign in · Fieldhorse", and follow it when it
 // changes (Sign in and Create a workspace share a page). The shell titles
 // the signed in screens itself (lib/screenArrival.ts).
-import { useEffect } from 'react'
-import { useLocation } from 'react-router-dom'
+//
+// It also opens each of those pages at its top. Help sits at the end of
+// Workspace, so a phone taps it with the page scrolled, and only the
+// shell resets the scroll on a move: without this, Privacy or Terms
+// opened in the middle of the text with its title and its way back out
+// of view (native-feel-19). Back and Forward keep the browser's own place.
+import { useEffect, useLayoutEffect } from 'react'
+import { useLocation, useNavigationType } from 'react-router-dom'
 import { APP_NAME, isPublicPage, publicPageName } from '../lib/pageTitle.ts'
 
 /** The page's main heading: the first h1 on show that is not still loading. */
@@ -18,6 +24,12 @@ function heading(): HTMLElement | null {
 
 export default function PublicPageTitle() {
   const { pathname } = useLocation()
+  const navigationType = useNavigationType()
+  // Before the first paint, so the page never shows mid text. The shell's
+  // own rule for a new screen (signed in, the root is Today) is the same.
+  useLayoutEffect(() => {
+    if (navigationType !== 'POP' && isPublicPage(pathname)) window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [pathname, navigationType])
   useEffect(() => {
     if (!isPublicPage(pathname)) return
     let raf = 0
