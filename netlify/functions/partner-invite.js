@@ -11,7 +11,7 @@
 //   3. If send_email=true AND email env is configured, send the invite
 //      via Resend with the contractor's company display name + Reply-To
 //      set to the contractor's company/profile email. Phase 1 sender
-//      domain is FieldHorse's verified domain (notifications@fieldhorse.io);
+//      domain is Fieldhorse's verified domain (notifications@fieldhorse.io);
 //      tenant-custom domains are deferred to Phase 2.
 //   4. Return the invite URL so the client can fall back to copy/share
 //      whether or not the email send was attempted.
@@ -23,14 +23,14 @@
 // Env vars optional (enable direct email send):
 //   RESEND_API_KEY              — required if send_email=true is honored
 //   SEND_EMAIL_FROM             — required, e.g. notifications@fieldhorse.io
-//   SEND_EMAIL_FROM_NAME        — optional, default 'FieldHorse'
+//   SEND_EMAIL_FROM_NAME: optional, default 'Fieldhorse'
 
 import { createClient } from '@supabase/supabase-js'
 import { supabaseServiceConfig } from './lib/serviceConfig.js'
 import crypto from 'node:crypto'
 import { loadAccessibleRow, brandingUserIdFor } from './lib/orgAccess.js'
 import { hashIdentifier, checkRateLimit } from './lib/rateLimit.js'
-import { formatFromHeader } from './lib/email.js'
+import { formatFromHeader, EMAIL_HEAD } from './lib/email.js'
 
 // Mirrors PARTNER_ROLES in src/lib/partners.ts. Anything else is dropped so
 // a crafted request cannot put arbitrary text into a platform sent email.
@@ -270,7 +270,7 @@ const INVITE_NOT_SENT = 'The invite email did not go out. Copy the invite link a
 async function sendInviteEmail({ request, supabase, ownerUserId, senderUserId, jobId, recipientEmail, inviteUrl, jobName, partnerName, partnerRole }) {
   const RESEND_API_KEY = process.env.RESEND_API_KEY
   const SEND_EMAIL_FROM = process.env.SEND_EMAIL_FROM
-  const SEND_EMAIL_FROM_NAME = process.env.SEND_EMAIL_FROM_NAME || 'FieldHorse'
+  const SEND_EMAIL_FROM_NAME = process.env.SEND_EMAIL_FROM_NAME || 'Fieldhorse'
 
   if (!RESEND_API_KEY || !SEND_EMAIL_FROM) {
     return { sent: false, sender_not_configured: true }
@@ -278,7 +278,7 @@ async function sendInviteEmail({ request, supabase, ownerUserId, senderUserId, j
 
   // Pull contractor branding so the From line and Reply-To carry the
   // owner's identity even though the verified sending domain is
-  // FieldHorse's (Phase-1 sender policy).
+  // Fieldhorse's (Phase-1 sender policy).
   let profile = null
   try {
     const { data } = await supabase
@@ -292,7 +292,7 @@ async function sendInviteEmail({ request, supabase, ownerUserId, senderUserId, j
   const companyName = (profile?.company_name || profile?.full_name || '').trim()
   const replyTo = (profile?.company_email || '').trim()
   // White-label sender policy: the From name is the contractor's brand,
-  // never "Contractor via FieldHorse". Falls back to the platform default
+  // never "Contractor via Fieldhorse". Falls back to the platform default
   // only when the contractor hasn't filled in their company name yet.
   const fromName = companyName || SEND_EMAIL_FROM_NAME
   const fromHeader = formatFromHeader(fromName, SEND_EMAIL_FROM)
@@ -365,7 +365,7 @@ async function sendInviteEmail({ request, supabase, ownerUserId, senderUserId, j
   }
 }
 
-function renderInviteHtml({ senderLine, jobName, inviteUrl, companyName, partnerName, partnerRole }) {
+export function renderInviteHtml({ senderLine, jobName, inviteUrl, companyName, partnerName, partnerRole }) {
   const safe = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]))
@@ -374,17 +374,18 @@ function renderInviteHtml({ senderLine, jobName, inviteUrl, companyName, partner
   // which used to print the role twice ("as an Estimator Estimator").
   const article = /^[aeiou]/i.test(String(partnerRole || '').trim()) ? 'an' : 'a'
   const roleClause = partnerRole
-    ? `as ${article} <strong style="color:#C9963A;">${safe(partnerRole)}</strong>`
+    ? `as ${article} <strong style="color:#141414;">${safe(partnerRole)}</strong>`
     : 'as a partner'
   return `<!doctype html>
 <html lang="en">
+${EMAIL_HEAD}
 <body style="margin:0;padding:0;background:#F2EDE4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#141414;line-height:1.55;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F2EDE4;padding:32px 16px;">
     <tr><td align="center">
-      <table role="presentation" width="560" cellspacing="0" cellpadding="0" style="max-width:560px;background:#F2EDE4;border-radius:10px;border:1px solid #5C5C5C;overflow:hidden;">
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;max-width:560px;background:#F2EDE4;border-radius:10px;border:1px solid #5C5C5C;overflow:hidden;">
         <tr><td style="padding:32px 32px 8px;">
           <p style="margin:0;font-size:12px;letter-spacing:0;color:#5C5C5C;">Partner invite</p>
-          <h1 style="margin:8px 0 0;font-size:24px;font-weight:600;color:#141414;letter-spacing:0;">You've been invited to help manage <em style="color:#C9963A;">${safe(jobName)}</em>.</h1>
+          <h1 style="margin:8px 0 0;font-size:24px;font-weight:600;color:#141414;letter-spacing:0;">You've been invited to help manage <em style="color:#141414;">${safe(jobName)}</em>.</h1>
         </td></tr>
         <tr><td style="padding:16px 32px;">
           <p style="margin:0 0 12px;font-size:16px;color:#141414;">${greeting}</p>
@@ -401,7 +402,6 @@ function renderInviteHtml({ senderLine, jobName, inviteUrl, companyName, partner
           <p style="margin:0;font-size:14px;color:#141414;">From ${safe(senderLine)}</p>
         </td></tr>
       </table>
-      ${companyName ? `<p style="margin:16px 0 0;font-size:12px;color:#5C5C5C;letter-spacing:0;">Sent on behalf of ${safe(companyName)}</p>` : ''}
     </td></tr>
   </table>
 </body>
