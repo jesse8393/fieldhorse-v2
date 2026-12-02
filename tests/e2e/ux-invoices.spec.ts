@@ -1271,6 +1271,40 @@ test.describe('flows-ops-m3: an extra zero is caught, and a payment can be taken
     await expect.poll(() => live.state.fh_invoices.find((r) => r.id === 'inv-solo')!.status).toBe('sent')
     await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Payment taken back' })).toContainText('The invoice is owed again.')
   })
+
+  // After review: on an invoice with no job, Undo in the toast was the
+  // only way back. Once the toast was closed, no control anywhere removed
+  // the payment. Each row of the invoice's Payments list now has Delete,
+  // which asks for a second tap on itself.
+  test('a payment on an invoice with no job can be deleted from its Payments list', async ({ context, page }, testInfo) => {
+    test.skip(!onPhone(testInfo.project.name), 'phone layout')
+    const solo = invoice({ id: 'inv-solo', client_id: 'cl-brennan', contact_id: null, title: 'Gutter guards', amount: 1200, sequence_number: 1060 })
+    const seed = tables({ fh_invoices: [...INVOICES, solo], fh_notifications: [] })
+    await signIn(context, { tables: seed })
+    const live = await keepTables(context, seed)
+    await phone(page)
+    await page.goto('/invoices/inv-solo/payment', { waitUntil: 'domcontentloaded' })
+    await page.getByRole('button', { name: 'Record $1,200.00', exact: true }).click()
+    await expect(page).toHaveURL(/\/invoices\/inv-solo$/, { timeout: 30_000 })
+    await expect.poll(() => live.state.fh_invoices.find((r) => r.id === 'inv-solo')!.status).toBe('paid')
+    // The toast is closed, so its Undo is gone.
+    await page.locator('[data-sonner-toast]').filter({ hasText: 'Payment recorded' }).getByRole('button', { name: 'Close toast' }).click()
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Payment recorded' })).toHaveCount(0)
+
+    const payments = page.getByRole('region', { name: 'Payments' })
+    const del = payments.getByRole('button', { name: 'Delete the $1,200.00 payment' })
+    await expect(del).toBeVisible({ timeout: 30_000 })
+    await del.click()
+    await page.waitForTimeout(700)
+    expect(live.of('fh_payments', 'DELETE'), 'one tap deletes nothing').toHaveLength(0)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await payments.getByRole('button', { name: 'Tap again to delete the $1,200.00 payment' }).click()
+    await expect.poll(() => live.state.fh_payments.filter((p) => p.invoice_id === 'inv-solo').length, { timeout: 30_000 }).toBe(0)
+    await expect.poll(() => live.state.fh_invoices.find((r) => r.id === 'inv-solo')!.status).toBe('sent')
+    await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Payment deleted' })).toContainText('The invoice is owed again.')
+    await expect(page.locator('.fhinv-hero__amount')).toHaveText('$1,200.00', { timeout: 30_000 })
+    await expect(payments).toContainText('No payments on this invoice yet')
+  })
 })
 
 // states-18 (the invoice's part): Void confirms with a second tap, and on

@@ -27,6 +27,12 @@ import { invoiceReference } from '../../lib/invoiceReference.ts'
 //
 // The Description field edits in place: it saves when it loses focus and
 // prints in the PDF Description column and the email (D62).
+//
+// Each payment in the Payments list has Delete, which asks for a second
+// tap on itself (flows-ops-m3, review): on an invoice with no job the
+// toast's Undo was the only way back, and once it was closed a mistaken
+// payment could not be removed anywhere. Delete reopens the invoice, and
+// the job, when what is left no longer covers them.
 
 import { useEffect, useId, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -43,6 +49,10 @@ import { supabase } from '../../lib/supabase.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
 import { toastVoided } from './voidUndo.ts'
+import { takeBackPayment } from './paymentUndo.ts'
+import { invalidateAfterPayment } from '../jobs/jobScreen.tsx'
+import { useArmedId } from '../../lib/secondTap.ts'
+import { sumCents, toCents } from '../../lib/cents.ts'
 import { parseDateOnly } from '../../lib/dates.ts'
 import type { InvoiceRecord } from '../../lib/queries.ts'
 import { goBackFrom, shortDate, useInvoiceScreen } from './useInvoiceScreen.ts'
@@ -101,6 +111,9 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
   // is the same double tap, not a decision, so it is ignored (OPS-02).
   const voidArmedAt = useRef(0)
   useEffect(() => () => { if (voidTimer.current) clearTimeout(voidTimer.current) }, [])
+  // Delete on a payment row takes a second tap on the same button.
+  const paymentTap = useArmedId()
+  const [removingId, setRemovingId] = useState<string | null>(null)
 
   // The description as typed; saved when the field loses focus.
   const [description, setDescription] = useState<string | null>(null)
@@ -253,6 +266,32 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
       }
     })
     refresh()
+  }
+
+  async function deletePaymentNow(payment: { id: string; amount: number | string | null }) {
+    if (!record || !invoice || removingId) return
+    setRemovingId(payment.id)
+    // A job's payment goes through deletePayment, which reopens what it had
+    // settled. An invoice with no job is owed again once the payments left
+    // on it no longer cover it.
+    const left = record.payments.filter((p) => p.invoice_id === invoice.id && p.id !== payment.id)
+    const stillCovered = sumCents(left, (p) => p.amount) >= toCents(invoice.amount)
+    const res = await takeBackPayment({
+      job: (record.job ?? null) as never,
+      invoice: record.job ? null : { id: invoice.id, status: invoice.status === 'paid' && !stillCovered ? 'sent' : 'paid' },
+      paymentId: payment.id
+    })
+    setRemovingId(null)
+    refresh()
+    invalidateAfterPayment(queryClient, record.job?.id ?? null)
+    const amountWords = formatMoney(Number(payment.amount) || 0)
+    if (res.error) {
+      toastError("Couldn't delete the payment", plainError(res.error, `${amountWords} is still recorded. Try again.`))
+      return
+    }
+    const parts = [res.reopenedInvoice ? 'The invoice is owed again.' : '', res.reopenedJob ? 'The job is open again.' : ''].filter(Boolean)
+    if (res.statusError) toastError('Payment deleted', `${amountWords} removed, but a status did not update. Refresh and check it.`)
+    else toastSuccess('Payment deleted', [`${amountWords} removed.`, ...parts].join(' '))
   }
 
   const back = () => goBackFrom(navigate, '/invoices')
@@ -452,15 +491,31 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
           </p>
         ) : (
           <ul className="fhinv-rows">
-            {linkedPayments.map((p) => (
-              <Row
-                key={p.id}
-                as="li"
-                title={`${methodLabel(p.method)}${p.reference ? `, ${p.reference}` : ''}`}
-                subline={shortDate(p.paid_on || (parseDateOnly(p.created_at) ? p.created_at : null), now) || undefined}
-                money={Number(p.amount) || 0}
-              />
-            ))}
+            {linkedPayments.map((p) => {
+              const armed = paymentTap.armedId === `pay:${p.id}`
+              const amountWords = formatMoney(Number(p.amount) || 0)
+              return (
+                <Row
+                  key={p.id}
+                  as="li"
+                  title={`${methodLabel(p.method)}${p.reference ? `, ${p.reference}` : ''}`}
+                  subline={shortDate(p.paid_on || (parseDateOnly(p.created_at) ? p.created_at : null), now) || undefined}
+                  money={Number(p.amount) || 0}
+                  action={
+                    <Button
+                      variant="destructive"
+                      size="mini"
+                      loading={removingId === p.id}
+                      disabled={!!removingId && removingId !== p.id}
+                      aria-label={armed ? `Tap again to delete the ${amountWords} payment` : `Delete the ${amountWords} payment`}
+                      onClick={() => { paymentTap.tap(`pay:${p.id}`, () => { void deletePaymentNow(p) }) }}
+                    >
+                      {armed ? 'Tap again to delete' : 'Delete'}
+                    </Button>
+                  }
+                />
+              )
+            })}
           </ul>
         )}
       </section>
