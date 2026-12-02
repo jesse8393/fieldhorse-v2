@@ -4869,6 +4869,24 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   .fh-app--glass .fh-build-page[data-build-screen="Team"] .fh-build-card {
     background: transparent;
   }
+  /* Stacked under the list, the side panel sits on the page: no rule down
+     its left and no indent, as on the crew home. */
+  .fh-app--glass .fh-build-page[data-build-screen="Team"] .fh-build-main .fh-build-content-grid > .fh-build-rail--page {
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+
+/* Open subs reads as one link, its chevron after the words, at the
+   panel's left edge. */
+.fh-build-page[data-build-screen="Team"] .fh-build-rail-card__action {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  justify-self: start;
+  gap: 8px;
+  width: fit-content;
+  min-height: 44px;
 }
 
 .fh-build-table__head.is-team {

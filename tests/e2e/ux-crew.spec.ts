@@ -612,6 +612,36 @@ test.describe('craft-phone-2: Team on a phone says who each row is', () => {
   }
 })
 
+// Review of craft-phone-2: stacked under the list on a phone, Team's rail
+// kept its left rule and indent, and Open subs sat centred with its
+// chevron dropped to a line of its own at the left.
+test('craft-phone-2: Team\'s side panel sits on the page on a phone, Open subs on one line', async ({ context, page }, testInfo) => {
+  test.skip(!isPhone(testInfo.project.name), 'the phone layout')
+  await signIn(context)
+  await serveTeam(context)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/team')
+  await expect(page.locator(MEMBER_ROW)).toHaveCount(3, { timeout: 30_000 })
+  const rail = page.locator('aside.fh-build-rail--page')
+  const list = page.locator(MEMBER_ROW).first()
+  const railStyle = await rail.evaluate((el) => ({ border: getComputedStyle(el).borderLeftWidth, left: el.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(el).paddingLeft) }))
+  expect(railStyle.border, 'no rule down the left of the panel').toBe('0px')
+  expect(Math.abs(railStyle.left - (await list.boundingBox())!.x), 'the panel lines up with the list').toBeLessThanOrEqual(1)
+  const subs = page.getByRole('button', { name: 'Open subs' })
+  await subs.scrollIntoViewIfNeeded()
+  const parts = await subs.evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el.firstChild!)
+    const words = range.getBoundingClientRect()
+    const chevron = el.querySelector('svg')!.getBoundingClientRect()
+    return { words: { left: words.left, middle: words.top + words.height / 2 }, chevron: { left: chevron.left, middle: chevron.top + chevron.height / 2 }, card: el.parentElement!.getBoundingClientRect().left, height: el.getBoundingClientRect().height }
+  })
+  expect(Math.abs(parts.chevron.middle - parts.words.middle), 'the chevron is on the words\' line').toBeLessThanOrEqual(4)
+  expect(parts.chevron.left, 'the chevron follows the words').toBeGreaterThan(parts.words.left)
+  expect(Math.abs(parts.words.left - parts.card), 'Open subs starts at the panel\'s left edge').toBeLessThanOrEqual(1)
+  expect(parts.height).toBeGreaterThanOrEqual(44)
+})
+
 // craft-wide-7: on a desktop each member's rate, role and remove controls
 // fell out of the table: the role menu was 991 px wide on a line of its own.
 test.describe('craft-wide-7: Team keeps each member\'s controls in the member\'s row', () => {
