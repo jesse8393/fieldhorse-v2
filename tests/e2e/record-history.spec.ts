@@ -164,13 +164,15 @@ test('Estimates exposes quotes and finds a saved template by search plus job typ
 test('Import explains its destination and keeps developer setup collapsed', async ({ context, page }) => {
   await signIn(context, { tables: { fh_leads: [] } })
   await page.goto('/import')
-  await expect(page.getByRole('link', { name: 'Open lead workspace', exact: true }).first()).toHaveAttribute('href', '/jobs?stage=leads')
+  // Each row lands as a customer, and as a lead too when it names a job (first-impression-9).
+  await expect(page.getByRole('link', { name: 'Open customers', exact: true }).first()).toHaveAttribute('href', '/clients')
   const setup = page.locator('details').filter({ hasText: 'Automation and developer setup' })
   await expect(setup).not.toHaveAttribute('open')
   await expect(setup.getByText('Example lead details')).not.toBeVisible()
   await page.locator('input[type="file"]').setInputFiles({ name: 'leads.csv', mimeType: 'text/csv', buffer: Buffer.from('Name,Phone,Job Title\nJeff Roy,555-0101,New drainage\n') })
-  await page.getByRole('button', { name: 'Import 1 contact', exact: true }).click()
-  await expect(page.getByRole('link', { name: 'View imported leads', exact: true })).toHaveAttribute('href', '/jobs?stage=leads')
+  await page.getByRole('button', { name: 'Import 1 customer', exact: true }).click()
+  await expect(page.getByRole('link', { name: 'View leads', exact: true })).toHaveAttribute('href', '/jobs?stage=leads')
+  await expect(page.getByRole('link', { name: 'View customers', exact: true })).toHaveAttribute('href', '/clients')
 })
 
 

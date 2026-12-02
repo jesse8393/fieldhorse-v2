@@ -524,7 +524,8 @@ test('imports a dropped CSV and explains files it cannot use', async ({ page }) 
   await expect(page.getByText('John Carter', { exact: true })).toBeVisible()
   await expect(page.getByText('John Baker', { exact: true })).toBeVisible()
   await expect(page.getByText(/1 row has no name and will be skipped/)).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Import 2 contacts' })).toBeVisible()
+  // Each row is a customer; the Deal Name also makes it a lead (first-impression-9).
+  await expect(page.getByRole('button', { name: 'Import 2 customers' })).toBeVisible()
 
   await dropFile(page, 'empty.csv', 'text/csv', 'Name,Phone,Email\n')
   await expect(page.getByRole('alert')).toContainText('column names but no rows')
