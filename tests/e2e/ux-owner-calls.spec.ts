@@ -49,3 +49,24 @@ test.describe('job score (owner call 10)', () => {
     await expect(more.locator('.cockpit-headline__r')).toContainText('Health')
   })
 })
+
+// Call 11 (finding flows-ops-25): recording a payment rang the recorder's
+// own bell. The person who records it already knows; their bell stays
+// quiet. The payment itself is saved as before.
+test('recording your own payment sends you no notification (owner call 11)', async ({ context, page }) => {
+  await signIn(context)
+  const posts: string[] = []
+  page.on('request', (request) => {
+    if (request.method() !== 'POST') return
+    const table = new URL(request.url()).pathname.split('/rest/v1/')[1]
+    if (table) posts.push(table)
+  })
+  await page.goto('/jobs/c-job1/payment', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const amount = page.getByRole('textbox', { name: /^Amount/ }).first()
+  await expect(amount).toBeVisible({ timeout: 30_000 })
+  await amount.fill('2000')
+  await page.getByRole('button', { name: 'Record $2,000.00', exact: true }).click()
+  await expect.poll(() => posts.includes('fh_payments'), { timeout: 15_000 }).toBe(true)
+  await page.waitForLoadState('networkidle')
+  expect(posts).not.toContain('fh_notifications')
+})

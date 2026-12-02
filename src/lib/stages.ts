@@ -125,6 +125,16 @@ type LogPaymentOpts = {
   id?: string | null
 }
 
+/** The signed in person's id, or null when it cannot be read. */
+async function signedInUserId(): Promise<string | null> {
+  try {
+    const { data } = await supabase.auth.getSession()
+    return data?.session?.user?.id ?? null
+  } catch {
+    return null
+  }
+}
+
 export async function logPayment(contact: Contact, { id, amount, method, kind, reference, paid_on, invoice_id }: LogPaymentOpts) {
   const normalizedAmount = Number(amount) || 0
   const normalizedKind = ['deposit','progress','final','retainage','other'].includes(kind ?? '') ? (kind as string) : 'other'
@@ -157,27 +167,32 @@ export async function logPayment(contact: Contact, { id, amount, method, kind, r
     .upsert(payload as any, { onConflict: 'id' })
   if (insErr) return { error: insErr }
 
-  // Write a notification for the contractor's own inbox so the bell
-  // badge pings when a payment is recorded (even if they recorded it
-  // themselves, confirms the entry landed and surfaces on Activity).
-  // Best-effort; never blocks the main return path.
+  // Tell the job's owner a payment came in, so their bell pings. Not when
+  // they recorded it themselves: they already know, and the owner chose on
+  // 2026-12-02 that your own payment never rings your own bell (owner call
+  // 11, finding flows-ops-25). When the signed in person cannot be read,
+  // the owner is told as before. Best-effort; never blocks the main return
+  // path.
   try {
-    // Exact to the cent: a $1,234.50 payment must not read "$1,235".
-    const money = moneyExact(normalizedAmount)
-    const kindTag = normalizedKind !== 'other' ? ` · ${normalizedKind}` : ''
-    const { error: notifErr } = await supabase.from('fh_notifications').insert({
-      user_id: contact.user_id,
-      kind: 'payment_received',
-      title: `Payment received · ${money}`,
-      body: `${contact.name || 'Client'}${kindTag}`,
-      link: `/jobs/${contact.id}?tab=financials`
-    })
-    // Best-effort: the payment row above is the source of truth, so a
-    // missing bell-badge entry doesn't break anything. But log it
-    // instead of swallowing, recurring failures here would signal an
-    // RLS regression on fh_notifications that we should investigate.
-    if (notifErr) {
-      console.error('[fieldhorse] logPayment notification insert failed', notifErr)
+    const recorder = await signedInUserId()
+    if (recorder !== contact.user_id) {
+      // Exact to the cent: a $1,234.50 payment must not read "$1,235".
+      const money = moneyExact(normalizedAmount)
+      const kindTag = normalizedKind !== 'other' ? ` · ${normalizedKind}` : ''
+      const { error: notifErr } = await supabase.from('fh_notifications').insert({
+        user_id: contact.user_id,
+        kind: 'payment_received',
+        title: `Payment received · ${money}`,
+        body: `${contact.name || 'Client'}${kindTag}`,
+        link: `/jobs/${contact.id}?tab=financials`
+      })
+      // Best-effort: the payment row above is the source of truth, so a
+      // missing bell-badge entry doesn't break anything. But log it
+      // instead of swallowing, recurring failures here would signal an
+      // RLS regression on fh_notifications that we should investigate.
+      if (notifErr) {
+        console.error('[fieldhorse] logPayment notification insert failed', notifErr)
+      }
     }
   } catch (e) {
     console.error('[fieldhorse] logPayment notification threw', e)
