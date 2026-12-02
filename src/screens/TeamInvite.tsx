@@ -16,6 +16,7 @@ import { ORG_ROLES } from '../lib/permissions.ts'
 import { toastError, toastSuccess } from '../lib/toast.ts'
 import { hapticMedium, hapticTap } from '../lib/haptics.ts'
 import { plainError } from '../lib/serviceErrors.ts'
+import { isEmail } from '../lib/clients.ts'
 
 const ROLE_TIER: Record<string, number> = { crew: 0, foreman: 1, manager: 2, admin: 3, owner: 4 }
 
@@ -32,6 +33,8 @@ export default function TeamInvite() {
   const [role, setRole] = useState<OrgRole>('crew')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | undefined>()
+  // What is wrong with the email is the email field's error (forms-19).
+  const [emailError, setEmailError] = useState<string | undefined>()
   const [acceptUrl, setAcceptUrl] = useState<string | null>(null)
 
   function goBack() {
@@ -44,8 +47,8 @@ export default function TeamInvite() {
   async function create() {
     if (sending) return
     const trimmed = email.trim().toLowerCase()
-    if (!trimmed || !trimmed.includes('@')) {
-      setError('Enter the teammate’s email.')
+    if (!trimmed || !isEmail(trimmed)) {
+      setEmailError(trimmed ? 'Enter an email like name@example.com.' : 'Enter the teammate’s email.')
       return
     }
     setSending(true)
@@ -100,7 +103,8 @@ export default function TeamInvite() {
         autoComplete="off"
         value={email}
         placeholder="teammate@company.com"
-        onChange={(e) => { setEmail(e.target.value); setError(undefined) }}
+        error={emailError}
+        onChange={(e) => { setEmail(e.target.value); setError(undefined); setEmailError(undefined) }}
       />
       <Choices
         label="Role"

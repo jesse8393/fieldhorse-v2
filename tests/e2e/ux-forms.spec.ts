@@ -787,3 +787,52 @@ test.describe('money fields', () => {
     await dollarInside(page, amount)
   })
 })
+
+// forms-19: on Invite teammate a mistyped email got "Enter the teammate's
+// email." on a line under Role, away from the field, with the field not
+// marked; with the keyboard that line took focus inside a 2 px box; and
+// "zed@" went through. The field says what is wrong now, and keeps focus.
+test.describe('Invite teammate', () => {
+  test('a mistyped or missing email is marked at the field and says how to fix it', async ({ context, page }) => {
+    await signIn(context)
+    const sent: string[] = []
+    page.on('request', (request) => { if (request.url().includes('/api/org-invite-create')) sent.push(request.url()) })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, '/team/invite', 'Invite teammate')
+    const email = page.getByLabel('Email', { exact: true })
+    const message = page.locator('.fhc-field', { has: email }).locator('.fhc-field__error')
+    for (const [typed, says] of [
+      ['Zed Test', 'Enter an email like name@example.com.'],
+      ['zed@', 'Enter an email like name@example.com.'],
+      ['', 'Enter the teammate’s email.']
+    ] as const) {
+      await email.fill(typed)
+      await email.press('Enter')
+      await expect(email, typed).toHaveAttribute('aria-invalid', 'true')
+      await expect(email, typed).toBeFocused()
+      await expect(message, typed).toHaveText(says)
+      expect(await email.getAttribute('aria-describedby'), typed).toContain(await message.getAttribute('id'))
+      await expect(page.locator('.fhnew-error'), typed).toHaveCount(0)
+    }
+    // Typing again clears the mark.
+    await email.fill('zed@example.com')
+    await expect(email).not.toHaveAttribute('aria-invalid', 'true')
+    expect(sent).toEqual([])
+  })
+
+  test('the lede lines up with the fields, and a failed invite line takes focus without a box', async ({ context, page }) => {
+    await signIn(context)
+    await context.route('**/api/org-invite-create', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Something went wrong' }) }))
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, '/team/invite', 'Invite teammate')
+    const lede = await page.locator('.fhnew-lede').evaluate((el) => Math.round(el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft)))
+    const field = await page.getByLabel('Email', { exact: true }).evaluate((el) => Math.round(el.getBoundingClientRect().left))
+    expect(lede).toBe(field)
+    await page.getByLabel('Email', { exact: true }).fill('zed@example.com')
+    await page.getByLabel('Email', { exact: true }).press('Enter')
+    const line = page.locator('.fhnew-error')
+    await expect(line).toBeVisible()
+    await expect(line).toBeFocused()
+    expect(await line.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none')
+  })
+})

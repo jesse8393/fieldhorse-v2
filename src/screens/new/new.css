@@ -71,6 +71,12 @@ form.fhnew {
   color: var(--fh-ink-2);
 }
 
+/* Inside a form's column the body already holds the side gutter, so the
+   line starts where the fields do. */
+.fhnew-body > .fhnew-lede {
+  padding-inline: 0;
+}
+
 /* ---- The New screen's rows ---- */
 .fhnew-rows {
   margin: 0;
@@ -269,6 +275,12 @@ form.fhnew {
   font-size: 15px;
   line-height: 20px;
   color: var(--fh-danger-ink);
+}
+
+/* The line takes focus only so it is read out after a failed save; it is
+   not a control, so it draws no focus box (forms-19). */
+.fhnew-error:focus {
+  outline: none;
 }
 
 /* ---- The one gold button, in a bar that stays in view ----
