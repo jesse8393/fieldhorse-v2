@@ -1,5 +1,5 @@
 import React from 'react'
-import { isChunkLoadError, isScreenNotLoaded, recoverFromChunkError } from '../lib/lazyWithRetry.ts'
+import { isChunkLoadError, isScreenNotLoaded, isStaleNotLoaded, recoverFromChunkError } from '../lib/lazyWithRetry.ts'
 import { reportClientError } from '../lib/reportClientError.ts'
 import { warmFieldScreens } from '../lib/routePrefetch.ts'
 import { deviceWord } from '../lib/connection.ts'
@@ -51,7 +51,11 @@ export default class RouteErrorBoundary extends React.Component<{ children?: Rea
   static getDerivedStateFromError(error: any): Partial<State> {
     // Decided here, before anything paints, so a missing chunk never
     // flashes the crash card.
-    const phase: Phase = isScreenNotLoaded(error) ? 'offline' : isChunkLoadError(error) ? 'checking' : 'crash'
+    // A not-loaded screen from an earlier visit, met again with a signal,
+    // is asked for again at once (componentDidCatch): nothing meanwhile.
+    const phase: Phase = isScreenNotLoaded(error)
+      ? (isStaleNotLoaded(error) ? 'checking' : 'offline')
+      : isChunkLoadError(error) ? 'checking' : 'crash'
     return { error, phase, retrying: false }
   }
 
@@ -79,8 +83,15 @@ export default class RouteErrorBoundary extends React.Component<{ children?: Rea
 
   componentDidCatch(error: any, info: any) {
     if (isScreenNotLoaded(error)) {
-      if (this.tried) this.setState({ note: STILL_NO_SIGNAL })
-      this.tried = false
+      if (this.tried) {
+        this.setState({ note: STILL_NO_SIGNAL })
+        this.tried = false
+        return
+      }
+      // The same failure from an earlier visit, met again now that the
+      // browser reports a signal: an old answer, so ask again at once
+      // rather than say there is no signal.
+      if (isStaleNotLoaded(error)) void this.handleTryAgain()
       return
     }
     if (isChunkLoadError(error)) {

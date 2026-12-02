@@ -69,6 +69,8 @@ export function reloadOnceForStaleChunk(): boolean {
  */
 export class ScreenNotLoadedError extends Error {
   retry: () => void
+  /** When the code was found missing. */
+  at = Date.now()
   constructor(cause: unknown, retry: () => void) {
     super('This screen is not on the phone yet')
     this.name = 'ScreenNotLoadedError'
@@ -79,6 +81,19 @@ export class ScreenNotLoadedError extends Error {
 
 export function isScreenNotLoaded(err: unknown): err is ScreenNotLoadedError {
   return !!err && (err as { name?: unknown }).name === 'ScreenNotLoadedError' && typeof (err as { retry?: unknown }).retry === 'function'
+}
+
+// React.lazy throws the same failure again on every later visit. One met
+// a while after it was found, while the browser reports a signal, is an
+// old answer from an earlier visit (the signal came back without the
+// browser ever saying it was gone), so a boundary asks again at once
+// instead of saying there is no signal.
+const STALE_AFTER_MS = 5000
+
+export function isStaleNotLoaded(err: unknown, now: number = Date.now()): err is ScreenNotLoadedError {
+  if (!isScreenNotLoaded(err) || !browserOnline()) return false
+  const at = (err as { at?: unknown }).at
+  return typeof at === 'number' && now - at > STALE_AFTER_MS
 }
 
 // The failed file, when the browser names it (Chrome and Firefox do, and
@@ -163,10 +178,19 @@ function untilReload<T>(): Promise<T> {
  * changed, and with no signal throws ScreenNotLoadedError to the nearest
  * boundary. React.lazy keeps a failure for good, so each retry gets a new
  * lazy component behind the same wrapper.
+ *
+ * An attempt that failed for want of a signal is stale once the browser
+ * reports the signal back, whether or not the screen is on show then (the
+ * person may have gone Back to another screen): the 'online' event swaps
+ * in a fresh attempt, so the next visit asks for the code again instead
+ * of saying there is still no signal.
  */
 export function lazyWithRetry<T extends ComponentType<any>>(factory: () => Promise<{ default: T }>): ComponentType<ComponentProps<T>> {
   const listeners = new Set<() => void>()
   let asked = false
+  // Counts attempts, so a stale attempt's 'online' wait knows whether a
+  // newer one has already replaced it.
+  let generation = 0
 
   function retry() {
     asked = true
@@ -175,6 +199,7 @@ export function lazyWithRetry<T extends ComponentType<any>>(factory: () => Promi
   }
 
   function attempt() {
+    const mine = ++generation
     return lazy(() =>
       factory().then(
         // Empty result: nothing to render yet, wait for the reload.
@@ -185,11 +210,20 @@ export function lazyWithRetry<T extends ComponentType<any>>(factory: () => Promi
           asked = false
           const outcome = await recoverFromChunkError(err, { asked: wasAsked })
           if (outcome === 'reloading') return untilReload<{ default: T }>()
-          if (outcome === 'offline') throw new ScreenNotLoadedError(err, retry)
+          if (outcome === 'offline') {
+            retryWhenOnline(mine)
+            throw new ScreenNotLoadedError(err, retry)
+          }
           throw err
         }
       )
     )
+  }
+
+  // Once per failed attempt; a later attempt has its own.
+  function retryWhenOnline(failed: number) {
+    if (typeof window === 'undefined') return
+    window.addEventListener('online', () => { if (generation === failed) retry() }, { once: true })
   }
 
   let current = attempt()

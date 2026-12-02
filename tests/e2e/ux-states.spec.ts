@@ -108,6 +108,27 @@ test.describe('a screen whose code is not on the phone yet (states-2)', () => {
     await state.getByRole('button', { name: 'Try again' }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible({ timeout: 30_000 })
   })
+
+  test('after Back, the signal coming back while on another screen opens the screen on the next tap', async ({ context, page }, testInfo) => {
+    const phone = isPhone(testInfo.project.name)
+    await signIn(context)
+    await openToday(page)
+
+    const restore = await cutSignal(context)
+    await tapJobs(page, phone)
+    const state = page.getByTestId('screen-not-loaded')
+    await expect(state).toBeVisible({ timeout: 8_000 })
+    await state.getByRole('button', { name: 'Back' }).click()
+    await expect(page).toHaveURL(/\/$/)
+    await expect(page.getByTestId('screen-not-loaded')).toHaveCount(0)
+
+    // The signal comes back while the person is on Today.
+    await restore()
+    await page.waitForTimeout(3_000)
+    await tapJobs(page, phone)
+    await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('screen-not-loaded')).toHaveCount(0)
+  })
 })
 
 // A 1 px PNG: enough for the browser to decode and re-encode as a photo.

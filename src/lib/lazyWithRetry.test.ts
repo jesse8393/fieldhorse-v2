@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { chunkUrl, isChunkLoadError, isScreenNotLoaded, recoverFromChunkError, reloadOnceForStaleChunk, ScreenNotLoadedError } from './lazyWithRetry.ts'
+import { chunkUrl, isChunkLoadError, isScreenNotLoaded, isStaleNotLoaded, recoverFromChunkError, reloadOnceForStaleChunk, ScreenNotLoadedError } from './lazyWithRetry.ts'
 
 describe('isChunkLoadError', () => {
   it('recognizes a stale chunk in every browser', () => {
@@ -186,5 +186,25 @@ describe('ScreenNotLoadedError', () => {
     expect(isScreenNotLoaded(null)).toBe(false)
     err.retry()
     expect(retry).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('isStaleNotLoaded (states-2)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('treats an old no-signal answer met with a signal as one to ask again', () => {
+    vi.stubGlobal('navigator', { onLine: true })
+    const err = new ScreenNotLoadedError(new TypeError('Importing a module script failed.'), () => {})
+    expect(isStaleNotLoaded(err, err.at + 1000)).toBe(false)
+    expect(isStaleNotLoaded(err, err.at + 6000)).toBe(true)
+    expect(isStaleNotLoaded(new TypeError('Importing a module script failed.'))).toBe(false)
+  })
+
+  it('never while the browser still reports no connection', () => {
+    vi.stubGlobal('navigator', { onLine: false })
+    const err = new ScreenNotLoadedError(new TypeError('Importing a module script failed.'), () => {})
+    expect(isStaleNotLoaded(err, err.at + 60_000)).toBe(false)
   })
 })
