@@ -37,7 +37,7 @@
 --                                    was queued: no_owner_phone,
 --                                    no_default_number, no_client_phone,
 --                                    client_phone_is_company, client_opted_out,
---                                    client_dnd, error
+--                                    client_dnd, too_late, error
 --   fh_appointments.call_outcome     book_visit, quote_no_visit or not_fit
 --   fh_appointments.outcome_at       when the outcome was recorded
 --   fh_dispatch_due_calls()          returns how many calls it queued; the
@@ -89,7 +89,10 @@ begin
    order by l.created_at desc
    limit 1;
   v_link := case when v_lead is not null then '/leads/' || v_lead::text else '/inbox?client=' || p_client_id::text end;
-  v_when := to_char(p_start_at at time zone public.fh_org_tz(p_org_id), 'FMHH12:MI AM');
+  -- A call from an earlier day (too_late reaches back a day) names its day.
+  v_when := to_char(p_start_at at time zone public.fh_org_tz(p_org_id),
+              case when (p_start_at at time zone public.fh_org_tz(p_org_id))::date = (now() at time zone public.fh_org_tz(p_org_id))::date
+                   then 'FMHH12:MI AM' else 'FMDay FMHH12:MI AM' end);
   v_why := case p_reason
              when 'no_owner_phone' then 'no owner alert phone is set in Settings'
              when 'no_default_number' then 'the company has no active default phone number'
@@ -97,6 +100,7 @@ begin
              when 'client_phone_is_company' then 'the customer phone is one of the company numbers'
              when 'client_opted_out' then 'the customer opted out of calls'
              when 'client_dnd' then 'the customer is marked do not disturb'
+             when 'too_late' then 'it was more than 10 minutes past the booked time when Fieldhorse got to it'
              when 'call_expired' then 'the call could not go out within 10 minutes of the booked time'
              else 'something went wrong placing the call' end;
   perform public.fh_notify_org(p_org_id, 'escalation',
@@ -121,8 +125,11 @@ grant execute on function public.fh_booked_call_escalate(uuid, uuid, timestamptz
 -- This runs for every company, the engine on or off, so a call can never ring
 -- late. A row the worker is dialing (processing) is the worker's to finish.
 --
--- Then booked phone calls that started in the last 2 minutes and were not
--- handled yet. Each one queues an owner first call: an outbound call message
+-- Then booked phone calls that started in the last day and were not handled
+-- yet (the partial index on start_at finds them). One that started more than
+-- 10 minutes ago is never dialed: it is marked too_late and escalated, so a
+-- tick that missed the time never loses the call silently. Each other one
+-- queues an owner first call: an outbound call message
 -- (the whisper the owner hears is its body) and an fh_outbox call row with
 -- owner_to (the owner alert phone), to (the client), from (the default
 -- number), appointment_id and expires_at, then sets bridged_at. Two ticks at
@@ -191,7 +198,7 @@ begin
        and a.status in ('booked', 'confirmed')
        and a.bridged_at is null
        and a.start_at <= now()
-       and a.start_at > now() - interval '2 minutes'
+       and a.start_at > now() - interval '1 day'
        and public.fh_engine_enabled(a.org_id)
      order by a.start_at, a.id
      limit 100
@@ -207,7 +214,10 @@ begin
        order by n.created_at
        limit 1;
       v_to := public.fh_normalize_phone(v_client.phone);
-      if v_owner is null then
+      -- A tick that comes more than 10 minutes late never dials: the customer stopped waiting.
+      if r.start_at < now() - interval '10 minutes' then
+        v_reason := 'too_late';
+      elsif v_owner is null then
         v_reason := 'no_owner_phone';
       elsif v_num.id is null then
         v_reason := 'no_default_number';
