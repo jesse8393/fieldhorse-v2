@@ -586,3 +586,58 @@ test.describe('Back on a create screen that was opened first', () => {
     await expect(page).toHaveURL(/\/leads\/new$/)
   })
 })
+
+// forms-4: on a desktop, rolling the mouse wheel over a number field that
+// had focus changed the number instead of scrolling the page: a job's
+// Amount went from 33100 to 33097 and a rate's low price from 8 to 7.5.
+// One handler for the whole app now lets the wheel scroll the page.
+test.describe('the mouse wheel over a number field', () => {
+  test.skip(({ isMobile }) => isMobile, 'A mouse wheel')
+
+  async function rollOver(page: Page, field: ReturnType<Page['locator']>, notches: number) {
+    const box = (await field.boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    for (let notch = 0; notch < notches; notch += 1) {
+      await page.mouse.wheel(0, 100)
+      await page.waitForTimeout(120)
+    }
+  }
+
+  test('scrolls the job edit form and leaves Amount as it was', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/jobs/c-job1?edit=1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const amount = page.getByRole('form', { name: 'Edit job details' }).getByLabel('Amount', { exact: true })
+    await expect(amount).toBeVisible({ timeout: 30_000 })
+    await amount.click()
+    await expect(amount).toBeFocused()
+    const before = await amount.inputValue()
+    const scrolled = await page.evaluate(() => window.scrollY)
+    await rollOver(page, amount, 3)
+    expect(await amount.inputValue()).toBe(before)
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(scrolled)
+  })
+
+  test('leaves a rate in Settings at the price that was typed', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/settings#rates', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const low = page.getByRole('region', { name: 'Your rates.' }).getByRole('spinbutton', { name: 'Concrete low price ($)', exact: true })
+    await expect(low).toBeVisible({ timeout: 30_000 })
+    await low.click()
+    const before = await low.inputValue()
+    await rollOver(page, low, 1)
+    expect(await low.inputValue()).toBe(before)
+  })
+
+  test('leaves the length of a visit as it was', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await open(page, '/schedule/new', 'Add event')
+    const length = page.getByLabel('Duration in minutes')
+    await length.click()
+    const before = await length.inputValue()
+    await rollOver(page, length, 2)
+    expect(await length.inputValue()).toBe(before)
+  })
+})
