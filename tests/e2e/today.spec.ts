@@ -262,7 +262,7 @@ test.describe('today on a phone', () => {
   test('today shows the headline and the next stop', async ({ context, page }) => {
     await setUp(context, page, { at: MORNING })
     const headline = page.getByRole('heading', { level: 1 })
-    await expect(headline).toHaveText(/stops?\.|Clear day\./)
+    await expect(headline).toHaveText(/visits?\.|Clear day\./)
     await expect(headline).toHaveText('Three visits. First pour at 7:30 am.')
     await expect(page.getByText('Thursday, October 8')).toBeVisible()
     await expect(page.getByText('71° and partly cloudy. Clear to work until 3 pm.')).toBeVisible()
@@ -293,7 +293,7 @@ test.describe('today on a phone', () => {
 
   test('today has one brushed gold action', async ({ context, page }) => {
     await setUp(context, page, { at: MORNING })
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/stops?\./)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/visits?\./)
     expect(await page.locator('main .fhc-btn--primary').count()).toBeLessThanOrEqual(1)
   })
 
@@ -471,7 +471,7 @@ test.describe('today on a desktop', () => {
 
   test('the old dashboard tiles and the revenue layer are gone', async ({ context, page }) => {
     await setUp(context, page, { at: MORNING })
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/stops?\./)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/visits?\./)
     for (const text of [
       'On site today',
       'Open deals',
@@ -494,7 +494,7 @@ test.describe('today on a desktop', () => {
 
   test('the quick actions stay reachable with one primary next job action', async ({ context, page }) => {
     await setUp(context, page, { at: MORNING })
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/stops?\./)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/visits?\./)
     await expect(page.getByRole('link', { name: 'New lead' })).toHaveAttribute('href', '/leads/new')
     await expect(page.getByRole('link', { name: 'New job' })).toHaveAttribute('href', '/jobs/new')
     await expect(page.locator('main .fhc-btn--primary')).toHaveCount(1)

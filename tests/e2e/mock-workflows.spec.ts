@@ -102,7 +102,7 @@ test('keeps money, schedule, settings, and missing routes usable', async ({ page
   }
   // Both layouts show Today (tests/e2e/today.spec.ts) and neither keeps the
   // old dashboard tiles; collected this week lives on Money.
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/stops?( done)?\.|Clear day\.|Quiet day\./)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/visits?( done)?\.|Clear day\.|Quiet day\./)
   await expect(page.getByText(/collected this week/i)).toHaveCount(0)
   await expect(page.getByText(/\+?0(?:\.0)?%\s*[·•]\s*7d/i)).toHaveCount(0)
   if (testInfo.project.name.startsWith('mobile')) {
