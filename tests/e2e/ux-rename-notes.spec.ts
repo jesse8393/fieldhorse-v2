@@ -135,6 +135,8 @@ test.describe('the Notes screen says notes', () => {
     await open(page, '/notes', '[data-build-screen="SnowNotesBuild"]')
     const list = page.getByRole('region', { name: 'Latest notes' })
     await expect(list).toContainText('Note history · 2 notes', { timeout: 30_000 })
+    // The list is the note history; the summary above it has a name of its own.
+    await expect(page.getByText(/^Note history\b/)).toHaveCount(1)
     await expect(page.getByText('New note', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Save note', exact: true })).toBeVisible()
     // The header's count line (hidden below 1440 px, read all the same).

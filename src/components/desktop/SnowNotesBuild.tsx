@@ -166,7 +166,7 @@ export default function SnowNotesBuild(props: Props) {
           {!failed && (
             <>
               <div className="fh-build-focus">
-                <div className="fh-build-eyebrow">Note history</div>
+                <div className="fh-build-eyebrow">At a glance</div>
                 <p>
                   {loading ? (
                     <LoadingValue label="Loading today's pulse" width={200} height={14} />
