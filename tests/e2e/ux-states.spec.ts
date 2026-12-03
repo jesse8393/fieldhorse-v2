@@ -25,6 +25,17 @@ async function cutSignal(context: BrowserContext) {
   }
 }
 
+/**
+ * Jobs' code has not reached the phone. The dock's screens load in the
+ * background once the app is idle (states-6), so by the time Today is up
+ * Jobs is normally in hand; here that load died, as it does when the
+ * signal goes before it is done. Lift it once the signal is back.
+ */
+async function keepJobsCodeAway(context: BrowserContext, away = { on: true }) {
+  await context.route((url) => url.pathname.endsWith('/src/screens/Work.tsx'), (route) => (away.on ? route.abort('internetdisconnected') : route.fallback()))
+  return () => { away.on = false }
+}
+
 async function openToday(page: Page) {
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   await expect(page.locator('.fh-app')).toBeVisible({ timeout: 30_000 })
@@ -42,6 +53,7 @@ test.describe('a screen whose code is not on the phone yet (states-2)', () => {
   test('with no signal the app stays up and says so, then opens the screen when the signal is back', async ({ context, page }, testInfo) => {
     const phone = isPhone(testInfo.project.name)
     await signIn(context)
+    const jobsCodeBack = await keepJobsCodeAway(context)
     await openToday(page)
 
     let loads = 0
@@ -74,17 +86,19 @@ test.describe('a screen whose code is not on the phone yet (states-2)', () => {
     // Signal back: the screen opens by itself, nobody has to ask.
     await tapJobs(page, phone)
     await expect(page.getByTestId('screen-not-loaded')).toBeVisible({ timeout: 8_000 })
+    jobsCodeBack()
     await restore()
     await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible({ timeout: 30_000 })
   })
 
   test('a dead signal the browser has not noticed gets the same screen, and Try again opens it once the signal is back', async ({ context, page }, testInfo) => {
     const phone = isPhone(testInfo.project.name)
+    const dead = { on: true }
     await signIn(context)
+    await keepJobsCodeAway(context, dead)
     await openToday(page)
 
     // The browser still says online, but nothing answers: app code, data and functions all die.
-    const dead = { on: true }
     await context.route((url) => url.hostname.endsWith('supabase.co') || url.pathname.startsWith('/api/')
       || /^\/(src|node_modules|@fs|@id|@vite|assets)\//.test(url.pathname), (route) => {
       if (dead.on) return route.abort('internetdisconnected')
@@ -112,6 +126,7 @@ test.describe('a screen whose code is not on the phone yet (states-2)', () => {
   test('after Back, the signal coming back while on another screen opens the screen on the next tap', async ({ context, page }, testInfo) => {
     const phone = isPhone(testInfo.project.name)
     await signIn(context)
+    const jobsCodeBack = await keepJobsCodeAway(context)
     await openToday(page)
 
     const restore = await cutSignal(context)
@@ -123,6 +138,7 @@ test.describe('a screen whose code is not on the phone yet (states-2)', () => {
     await expect(page.getByTestId('screen-not-loaded')).toHaveCount(0)
 
     // The signal comes back while the person is on Today.
+    jobsCodeBack()
     await restore()
     await page.waitForTimeout(3_000)
     await tapJobs(page, phone)
@@ -428,7 +444,8 @@ async function slowReads(context: BrowserContext, ms: number) {
 }
 
 test.describe('a record opens with its name and Back while it loads (states-14)', () => {
-  test('a job, a client, a lead and an invoice opened from their lists', async ({ context, page }) => {
+  test('a job, a client, a lead and an invoice opened from their lists', async ({ context, page }, testInfo) => {
+    const phone = isPhone(testInfo.project.name)
     await signIn(context, { tables: { fh_clients: [FIRST_CLIENT, SECOND_CLIENT] } })
     const slow = await slowReads(context, 5000)
     await openToday(page)
@@ -449,6 +466,17 @@ test.describe('a record opens with its name and Back while it loads (states-14)'
       // At once: the name, a way back, and the loading shape under them.
       // The name is read off the record's own screen, not the list just left.
       await expect(page.getByRole('heading', { level: 1, name: heading, exact: true }), `${list} has gone`).toHaveCount(0, { timeout: 2_000 })
+      if (phone && record.startsWith('/clients/')) {
+        // On a phone the customer's own page opens at once from the list's
+        // row (states-13): the name is its title, with Back and Call, and
+        // the part still being read says so. Nothing else on it waits for
+        // the read, so it has no gray shapes.
+        await expect(main.getByRole('heading', { level: 1, name, exact: true }), `${record} shows its name while it loads`).toBeVisible({ timeout: 2_000 })
+        await expect(main.getByRole('button', { name: /^Back/ }).first()).toBeVisible()
+        await expect(main.getByRole('link', { name: 'Call', exact: true })).toHaveAttribute('href', `tel:${SECOND_CLIENT.phone}`)
+        await expect(main.getByRole('region', { name: 'Delivery and billing review' }).getByRole('status')).toContainText('Checking linked records')
+        continue
+      }
       await expect(main.locator('.fhc-recload').first(), `${record} shows its name while it loads`).toContainText(name, { timeout: 2_000 })
       await expect(main.getByRole('button', { name: /^Back/ }).first()).toBeVisible()
       await expect(main.locator('[aria-busy="true"]').first()).toBeVisible()
@@ -464,20 +492,23 @@ test.describe('loading shapes look like the screen that follows (craft-phone-m4)
     await signIn(context)
     const slow = await slowReads(context, 6000)
     slow.on = true
+    // A list row, or on the Schedule a visit row with its time column (craft-phone-3).
+    const rowShapes = '.fhc-skel-row, .fhev-skel__row'
     for (const path of ['/schedule', '/jobs/c-job1', '/clients']) {
       await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
       const main = page.locator('#fh-main')
       await expect(main.locator('[aria-busy="true"]').first(), `${path} is loading`).toBeVisible({ timeout: 30_000 })
-      await expect(main.locator('.fhc-skel-row').first(), `${path} loads as rows`).toBeVisible()
-      const shapes = await main.evaluate((root) => {
+      await expect(main.locator(rowShapes).first(), `${path} loads as rows`).toBeVisible()
+      const shapes = await main.evaluate((root, rowShapes) => {
         const px = (el: Element) => parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0
         return {
-          rows: root.querySelectorAll('.fhc-skel-row').length,
+          // The most rows in one loading list, so a short list further down cannot add to it.
+          rows: Math.max(0, ...Array.from(root.querySelectorAll('[aria-busy="true"]'), (list) => list.querySelectorAll(rowShapes).length)),
           // The old slabs: square blocks from the first design.
           slabs: root.querySelectorAll('.fh-skel, .v3-skeleton').length,
           sharpest: Math.min(...Array.from(root.querySelectorAll('.fhc-skel'), px))
         }
-      })
+      }, rowShapes)
       expect(shapes.rows, `${path} rows`).toBeGreaterThanOrEqual(3)
       expect(shapes.slabs, `${path} square slabs`).toBe(0)
       expect(shapes.sharpest, `${path} smallest corner radius`).toBeGreaterThanOrEqual(10)
