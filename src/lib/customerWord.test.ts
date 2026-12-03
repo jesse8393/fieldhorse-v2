@@ -136,25 +136,29 @@ function moreStrings(file: string): VisibleString[] {
 const files = sourceFiles(srcDir)
 const where = (s: VisibleString) => `${s.file.slice(srcDir.length + 1)}:${s.line} ${JSON.stringify(s.text.trim())}`
 const oldWords = (strings: VisibleString[]) => strings.filter((s) => OLD.test(s.text) && !KEEP.test(s.text)).map(where)
+// Each source file is read once, when the file loads, and the tests share
+// what was read. Reading every file again in each test made the first one
+// slow enough to time out while the whole suite ran.
+const shown = files.flatMap((file) => visibleStrings(file))
+const errors = files.flatMap((file) => errorStrings(file))
+const more = files.flatMap((file) => moreStrings(file))
 
 describe('the customer word', () => {
   it('reads the screens it is meant to read', () => {
-    const shown = files.flatMap((file) => visibleStrings(file))
     expect(shown.some((s) => s.file.endsWith('Clients.tsx'))).toBe(true)
     expect(shown.some((s) => s.file.endsWith('SnowClientsBuild.tsx'))).toBe(true)
     expect(shown.length).toBeGreaterThan(3000)
   })
 
   it('no label, placeholder, empty state or toast calls a customer a client or a relationship', () => {
-    expect(oldWords(files.flatMap((file) => visibleStrings(file)))).toEqual([])
+    expect(oldWords(shown)).toEqual([])
   })
 
   it('no error a screen shows calls a customer a client', () => {
-    expect(oldWords(files.flatMap((file) => errorStrings(file)))).toEqual([])
+    expect(oldWords(errors)).toEqual([])
   })
 
   it('reads the words the first scan misses', () => {
-    const more = files.flatMap((file) => moreStrings(file))
     const at = (end: string, text: string) => more.some((s) => s.file.endsWith(end) && s.text === text)
     // A default prop, a record label, a fallback name, a returned sentence,
     // a count with its number back, and a CSV header, each read here.
@@ -167,6 +171,6 @@ describe('the customer word', () => {
   })
 
   it('no prop, fallback name, returned sentence, count or CSV header calls a customer something else', () => {
-    expect(oldWords(files.flatMap((file) => moreStrings(file)))).toEqual([])
+    expect(oldWords(more)).toEqual([])
   })
 })
