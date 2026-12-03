@@ -880,7 +880,8 @@ test.describe('flows-sales-6: a line is description, quantity, unit and rate, th
     await page.keyboard.type('900')
     await expect(qty).toHaveValue('900')
     await expect(form.getByLabel('Unit')).toHaveValue('sq ft')
-    await expect(form.getByLabel('Amount')).toHaveValue('1800')
+    // A money field at rest reads as money (forms-6).
+    await expect(form.getByLabel('Amount')).toHaveValue('1,800.00')
   })
 })
 
@@ -895,7 +896,9 @@ test.describe('forms-3: typing in a number that starts filled replaces it', () =
     const qty = form.getByLabel('Quantity')
     const rate = form.getByLabel('Rate')
     await expect(qty).toHaveValue('1')
-    await expect(rate).toHaveValue('0')
+    // A money field at rest reads as money (forms-6), and as the plain
+    // figure while it is typed in.
+    await expect(rate).toHaveValue('0.00')
     // A tap lands the caret in the middle of the field, as a finger does.
     await qty.click()
     await page.keyboard.type('12')
@@ -903,7 +906,7 @@ test.describe('forms-3: typing in a number that starts filled replaces it', () =
     await rate.click()
     await page.keyboard.type('850')
     await expect(rate).toHaveValue('850')
-    await expect(form.getByLabel('Amount')).toHaveValue('10200')
+    await expect(form.getByLabel('Amount')).toHaveValue('10,200.00')
     // Tab in selects as well.
     await form.getByLabel('Amount').focus()
     await page.keyboard.press('Shift+Tab')
