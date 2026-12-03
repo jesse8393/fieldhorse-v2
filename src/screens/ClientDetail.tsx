@@ -271,11 +271,12 @@ export default function ClientDetail() {
 
   // The customer's name and Back at once, then its shape; with no signal and
   // nothing saved it says so (components/RecordLoading.tsx). On a phone a
-  // customer already in the list opens from it while the rest loads.
+  // customer already in the list opens from it while the rest loads. Back
+  // here goes where the loaded page's Back goes (S19).
   if (loading && (!listed || isDesktop)) {
     return (
       <div className="v3-screen" style={{ background: 'var(--v3-bg)' }}>
-        <RecordLoading noun="client" id={id} backLabel="Customers" onBack={() => navigate('/clients')} onRetry={() => { void refetch() }} />
+        <RecordLoading noun="client" id={id} backLabel="Customers" onBack={goBack} onRetry={() => { void refetch() }} />
       </div>
     )
   }

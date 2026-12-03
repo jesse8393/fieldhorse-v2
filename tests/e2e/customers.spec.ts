@@ -166,7 +166,7 @@ test.describe('phone search (S14)', () => {
   test('Customers finds a phone typed in any format', async ({ context, page }) => {
     await signIn(context, { tables: { fh_clients: [JEFF, MMC] } })
     await open(page, '/clients')
-    // Phone layout: "Search customers"; desktop table: "Search clients".
+    // The phone layout and the desktop table both say "Search customers".
     const search = page.getByLabel(/^Search customers$/)
     await expect(search).toBeVisible({ timeout: 30_000 })
     for (const typed of ['6155550199', '615-555-0199', '(615) 555-0199']) {
@@ -352,6 +352,9 @@ test.describe('the customer page', () => {
     await open(page, '/leads/l-lead1')
     await page.getByRole('link', { name: 'Open the customer' }).click({ timeout: 30_000 })
     await expect(page).toHaveURL(/\/clients\/cl-1/)
+    // The loading page has a Back with the same name: wait for the loaded page.
+    await expect(page.getByRole('button', { name: 'Back to customers' }).first()).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('.fhc-recload')).toHaveCount(0, { timeout: 30_000 })
     await page.getByRole('button', { name: 'Back to customers' }).click()
     await expect(page).toHaveURL(/\/leads\/l-lead1$/)
   })
@@ -703,6 +706,8 @@ test('a customer edit left with changes opens again, and a stale one does not', 
   })
   await open(page, '/clients/cl-1')
   await expect(page.getByRole('button', { name: 'Back to customers' }).first()).toBeVisible({ timeout: 30_000 })
+  // The loading page has a Back with the same name: check the loaded page.
+  await expect(page.locator('.fhc-recload')).toHaveCount(0, { timeout: 30_000 })
   await page.waitForTimeout(500)
   await expect(page.getByRole('button', { name: 'Save changes' })).toHaveCount(0)
   await expect(notes()).toHaveCount(0)

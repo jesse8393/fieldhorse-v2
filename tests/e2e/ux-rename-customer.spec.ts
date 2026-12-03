@@ -183,6 +183,30 @@ test.describe('the Customers screens say customer', () => {
     await expect(page.getByText(/move to the kept customer\./)).toBeVisible()
   })
 
+  // The page still loading and the page loaded both say "Back to customers"
+  // now, so both must go to the same place: where the person came from.
+  test('Back on a customer page that is still loading returns where the person came from (S19)', async ({ context, page }) => {
+    const lead = {
+      id: 'l-avery', user_id: USER.id, client_id: 'cl-avery', status: 'open', title: 'Back patio', notes: null, job_type: null, source: null,
+      referred_by: null, follow_up_on: null, last_contact: null, quote_id: null, origin_contact_id: null,
+      created_at: iso(NOW - DAY), updated_at: iso(NOW - DAY), fh_clients: customer('cl-avery')
+    }
+    await signedIn(context, { ...BOOK, fh_leads: [lead] })
+    let slow = false
+    await context.route('**/rest/v1/**', async (route) => {
+      if (slow) await new Promise((resolve) => setTimeout(resolve, 5000))
+      await route.fallback()
+    })
+    await open(page, '/leads/l-avery', (p) => p.getByRole('link', { name: 'Open the customer' }))
+    slow = true
+    await page.getByRole('link', { name: 'Open the customer' }).click()
+    await expect(page).toHaveURL(/\/clients\/cl-avery$/)
+    const loading = page.locator('.fhc-recload')
+    await expect(loading).toBeVisible()
+    await loading.getByRole('button', { name: 'Back to customers' }).click()
+    await expect(page).toHaveURL(/\/leads\/l-avery$/)
+  })
+
   test('a statement with nothing owed, and one for a customer with no email', async ({ context, page }) => {
     await signedIn(context)
     await open(page, '/clients/cl-raman/statement', (p) => p.getByText(/^Nothing outstanding for this/))
