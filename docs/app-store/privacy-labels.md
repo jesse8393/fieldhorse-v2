@@ -78,7 +78,7 @@ Not collected. The app never reads the phone's address book. Customer lists come
 | Audio Data | No, see note | | | | Voice dictation uses the speech recognition built into the web view (`src/lib/speech.ts`); Fieldhorse receives only the typed text. **Unconfirmed:** whether Apple treats on device dictation inside a web view as collection. Call recordings and voicemail on a company's Twilio tracking number (`supabase/functions/twilio-voice/index.ts`) come from phone calls to that number, not from the app, and are left out here |
 | Gameplay Content | No | | | | |
 | Customer Support | No | | | | Support is by email outside the app |
-| Other User Content | Yes | Yes | No | App Functionality | Notes, field reports, tasks, quotes and their line items, documents and files the user adds (`fh_notes`, `fh_daily_logs`, `fh_job_todos`, `fh_quote_items`, `fh_job_files`) |
+| Other User Content | Yes | Yes | No | App Functionality | Notes, daily logs, tasks, quotes and their line items, documents and files the user adds (`fh_notes`, `fh_daily_logs`, `fh_job_todos`, `fh_quote_items`, `fh_job_files`) |
 
 ### Browsing History
 
