@@ -80,8 +80,12 @@ async function fetchLeadVisits(leadId: string): Promise<Visit[]> {
 }
 
 /** The visit block's title, by where the visit is in time. */
+// The title a lead's visit starts with says nothing the heading does not:
+// Quote visit now, Estimate on visits booked before the rename.
+const DEFAULT_VISIT_TITLES = new Set(['Quote visit', 'Estimate'])
+
 const VISIT_HEADING: Record<LeadVisitWhen, string> = {
-  ahead: 'Next estimate visit',
+  ahead: 'Next visit',
   now: 'Visit under way',
   past: 'Last visit'
 }
@@ -724,7 +728,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
               <span className="fhl-visit__day">{visitDay(visit.at)}</span>
               <span className="fhl-visit__time">{visitTime(visit.at)}</span>
             </p>
-            {visit.visit.title && visit.visit.title !== 'Estimate' && (
+            {visit.visit.title && !DEFAULT_VISIT_TITLES.has(visit.visit.title) && (
               <p className="fhl-muted">{visit.visit.title}</p>
             )}
             <span className="fhl-line__actions">
@@ -766,7 +770,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
                 </Button>
                 {!picked && (
                   <Button variant="secondary" size="lg" block icon={CalendarPlus} to={scheduleEstimateRoute(lead.id)}>
-                    Schedule estimate
+                    Schedule visit
                   </Button>
                 )}
               </>
@@ -777,7 +781,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
             ) : (
               <>
                 <Button variant="primary" size="lg" block icon={CalendarPlus} to={scheduleEstimateRoute(lead.id)}>
-                  Schedule estimate
+                  Schedule visit
                 </Button>
                 <Button variant="secondary" size="lg" block icon={FileText} to={newRecordRoute('quote', { lead: lead.id })}>
                   Quote this

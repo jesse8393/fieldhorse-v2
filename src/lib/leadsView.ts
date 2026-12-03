@@ -163,7 +163,7 @@ export function followUpLine(lead: Pick<LeadRow, 'follow_up_on'>, now: Date): st
 export function leadChip(lead: Pick<LeadRow, 'status'>, visit: Date | undefined): LeadChip | null {
   if (lead.status === 'lost') return { label: 'Lost', tone: 'neutral' }
   if (lead.status === 'quoted') return { label: 'Quoted', tone: 'success' }
-  if (visit) return { label: 'Estimate booked', tone: 'info' }
+  if (visit) return { label: 'Visit booked', tone: 'info' }
   return null
 }
 

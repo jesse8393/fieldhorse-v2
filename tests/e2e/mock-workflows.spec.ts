@@ -53,7 +53,7 @@ test('keeps the work lifecycle action ready', async ({ page }, testInfo) => {
   await expect(page.getByText('Parking lot repour', { exact: true }).first()).toBeVisible()
 
   await openRoute(page, '/leads/l-lead1')
-  await expect(page.getByRole('link', { name: 'Schedule estimate' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Schedule visit' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Quote this' })).toBeVisible()
   await capture(page, testInfo, 'lead')
 

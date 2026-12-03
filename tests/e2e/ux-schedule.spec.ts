@@ -1074,9 +1074,9 @@ test.describe('flows-sales-11: Schedule estimate is short', () => {
   for (const mode of ['day', 'night'] as const) {
     test(`after noon it opens on tomorrow, filled from the lead, crew and repeat folded, in ${mode} mode`, async ({ context, page }) => {
       await openForm(context, page, `/leads/${DANA_LEAD}`, { mode, now: AFTERNOON, heading: /Dana Whitfield/, tables: { fh_clients: [{ ...DANA, user_id: USER.id }], fh_leads: [danaLead(null)] } })
-      await page.getByRole('link', { name: 'Schedule estimate' }).click()
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Schedule estimate')
-      await expect(form(page).getByLabel('Title', { exact: true })).toHaveValue('Estimate')
+      await page.getByRole('link', { name: 'Schedule visit' }).click()
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Schedule visit')
+      await expect(form(page).getByLabel('Title', { exact: true })).toHaveValue('Quote visit')
       await expect(form(page).getByRole('combobox', { name: 'Link to', exact: true })).toHaveValue('Dana Whitfield')
       // 2:10 pm: not today, the next morning.
       await expect(form(page).getByLabel('Date', { exact: true })).toHaveValue('2026-12-02')
@@ -1105,7 +1105,7 @@ test.describe('flows-sales-11: Schedule estimate is short', () => {
     await expect(form(page).getByLabel('Time', { exact: true })).toHaveValue('15:00')
     // A lead's estimate with no day picked: tomorrow at 8:00.
     await page.goto('/schedule/new?lead=l-lead1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Schedule estimate', { timeout: 30_000 })
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Schedule visit', { timeout: 30_000 })
     await expect(form(page).getByLabel('Date', { exact: true })).toHaveValue('2026-12-02')
     await expect(form(page).getByLabel('Time', { exact: true })).toHaveValue('08:00')
   })
@@ -1134,8 +1134,8 @@ test.describe('flows-sales-10: an address typed for a customer who has none is s
       return route.fallback()
     })
     await expect(page.getByText('No address yet.')).toBeVisible()
-    await page.getByRole('link', { name: 'Schedule estimate' }).click()
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Schedule estimate')
+    await page.getByRole('link', { name: 'Schedule visit' }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Schedule visit')
     // A place field, never the person's name, saying where it saves.
     const field = form(page).getByLabel('Address', { exact: true })
     await expect(field).toHaveValue('')

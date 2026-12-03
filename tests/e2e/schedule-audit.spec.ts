@@ -232,15 +232,15 @@ test("saving a lead's estimate refreshes the lead's next visit", async ({ contex
   })
   await page.goto('/leads/l-lead1')
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Next estimate visit' })).toHaveCount(0)
-  await page.getByRole('link', { name: 'Schedule estimate' }).click()
+  await expect(page.getByRole('region', { name: 'Next visit' })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Schedule visit' }).click()
   await expect(page).toHaveURL(/\/schedule\/new\?lead=l-lead1/)
   const tomorrow = new Date(Date.now() + 86400e3)
   const ymd = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`
   await page.getByLabel('Date', { exact: true }).fill(ymd)
   await page.getByRole('button', { name: 'Save event', exact: true }).click()
   await expect(page).toHaveURL(/\/leads\/l-lead1$/)
-  await expect(page.getByRole('region', { name: 'Next estimate visit' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Next visit' })).toBeVisible()
 })
 
 // DATA-12: a save whose answer is lost is retried on the same ids.

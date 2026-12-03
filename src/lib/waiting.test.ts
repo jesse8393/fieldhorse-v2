@@ -268,7 +268,7 @@ describe('holdReasonLine', () => {
     expect(holdReasonLine('not sent: the owner is handling this client', 'draft')).toBe('It could not send. You took this client over.')
     expect(holdReasonLine('not sent: slot no longer available', 'draft')).toBe('It could not send. That time is no longer open.')
     expect(holdReasonLine('not sent: Customer context is not available.', 'draft')).toBe('It could not send. This client is no longer on file in this company.')
-    expect(holdReasonLine('not sent: agents can book only phone_call or free_estimate, not site_walk', 'draft')).toBe('It could not send. Agents can book only a phone call or an estimate visit.')
+    expect(holdReasonLine('not sent: agents can book only phone_call or free_estimate, not site_walk', 'draft')).toBe('It could not send. Agents can book only a phone call or a quote visit.')
     // A detail it does not know is never shown raw.
     expect(holdReasonLine('not sent: duplicate key value violates unique constraint "x_idx"', 'draft')).toBe('It could not send.')
     expect(holdReasonLine('booking failed: something odd', 'draft')).toBe('The booking did not go through.')
@@ -299,7 +299,7 @@ describe('refused and proposed bookings', () => {
       why: 'That time was never offered, so nothing was booked.'
     })
     expect(refusedBookingView({ bookingTypeKey: 'free_estimate', start: '2026-12-04T09:30:00-06:00', reason: 'time not offered' })).toMatchObject({
-      what: 'Estimate visit',
+      what: 'Quote visit',
       when: 'Fri, Dec 4 at 9:30 am'
     })
   })
@@ -384,7 +384,7 @@ describe('send', () => {
 
   it('says plainly when the draft books a kind of visit agents cannot book', async () => {
     answers.push({ data: null, error: pgError('22023', 'agents can book only phone_call or free_estimate, not site_walk') })
-    expect((await failure(send('run-book', null))).message).toBe('Nothing was sent. Agents can book only a phone call or an estimate visit.')
+    expect((await failure(send('run-book', null))).message).toBe('Nothing was sent. Agents can book only a phone call or a quote visit.')
     answers.push({ data: null, error: pgError('22023', 'booking start 2026-12-02T10:00:00 has no time zone offset') })
     expect((await failure(send('run-book', null))).message).toBe('Nothing was sent. The booking time in it was not valid.')
   })

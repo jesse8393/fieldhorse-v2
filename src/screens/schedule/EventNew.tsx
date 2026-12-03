@@ -220,7 +220,7 @@ function EventForm({ event }: { event: EventRow | null }) {
   // back when its own hour is clicked again (craft-wide-11).
   const slot = !event && params.get('time') ? `@${initialWhen.date}T${initialWhen.time}` : ''
   const form = useEditDraft<EventDraft>(event ? `edit:event:${event.id}` : `event:${linkValue(presetLink) || 'new'}${slot}`, {
-    title: event?.title || params.get('title') || (presetLink?.kind === 'lead' ? 'Estimate' : ''),
+    title: event?.title || params.get('title') || (presetLink?.kind === 'lead' ? 'Quote visit' : ''),
     // A title the person typed, or one that came with the event or the
     // link, is never replaced by the linked job's name.
     titleTyped: !!(event?.title || params.get('title')),
@@ -499,7 +499,7 @@ function EventForm({ event }: { event: EventRow | null }) {
   return (
     <>
     <CreateShell
-      title={editing ? 'Edit event' : estimate ? 'Schedule estimate' : 'Add event'}
+      title={editing ? 'Edit event' : estimate ? 'Schedule visit' : 'Add event'}
       saveLabel={editing ? 'Save changes' : 'Save event'}
       saving={saving}
       saveDisabled={!!deleting}
@@ -522,7 +522,7 @@ function EventForm({ event }: { event: EventRow | null }) {
         label="Title"
         required
         value={title}
-        placeholder="Pour foundation, inspection, estimate"
+        placeholder="Pour foundation, inspection, quote visit"
         autoComplete="off"
         error={errors.title}
         onChange={(e) => { form.patch({ title: e.target.value, titleTyped: true }); if (errors.title) setErrors({ ...errors, title: undefined }) }}

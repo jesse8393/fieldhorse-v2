@@ -212,7 +212,7 @@ const HOLD_LINES: Record<string, string> = {
 /** automation-worker's reason for a draft that uses the one trade label Parker never uses (no_dashes). */
 const TRADE_LABEL_REASON = /^draft says general\s+contractor$/i
 
-const TYPE_LABELS: Record<string, string> = { phone_call: 'Phone call', free_estimate: 'Estimate visit' }
+const TYPE_LABELS: Record<string, string> = { phone_call: 'Phone call', free_estimate: 'Quote visit' }
 
 /** "Phone call", "Estimate visit", or the key in words. */
 export function bookingTypeLabel(key: string | null | undefined): string {
@@ -240,7 +240,7 @@ function plainDetail(detail: string): string {
   if (/owner is handling this client/i.test(d)) return 'You took this client over.'
   if (/no phone number/i.test(d)) return 'This client has no phone number.'
   if (/visit is booked only after a call/i.test(d)) return 'A visit can be booked only after you mark the call Book a visit.'
-  if (/can book only/i.test(d)) return 'Agents can book only a phone call or an estimate visit.'
+  if (/can book only/i.test(d)) return 'Agents can book only a phone call or a quote visit.'
   if (/no time zone offset|not a time/i.test(d)) return 'The booking time in it was not valid.'
   if (/matched another client/i.test(d)) return 'The booking matched another client with this phone number.'
   if (/agent run (is \w+|not found)/i.test(d)) return 'It was already handled.'

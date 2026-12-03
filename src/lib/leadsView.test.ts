@@ -56,7 +56,7 @@ describe('nextVisitByLead and leadChip', () => {
       { lead_id: null, start_at: '2026-10-09T14:00:00.000Z' }
     ], NOW)
     expect(visits.get('a')?.toISOString()).toBe('2026-10-10T14:00:00.000Z')
-    expect(leadChip({ status: 'open' }, visits.get('a'))).toEqual({ label: 'Estimate booked', tone: 'info' })
+    expect(leadChip({ status: 'open' }, visits.get('a'))).toEqual({ label: 'Visit booked', tone: 'info' })
     expect(leadChip({ status: 'open' }, undefined)).toBeNull()
     expect(leadChip({ status: 'quoted' }, undefined)).toEqual({ label: 'Quoted', tone: 'success' })
     expect(leadChip({ status: 'lost' }, visits.get('a'))).toEqual({ label: 'Lost', tone: 'neutral' })
