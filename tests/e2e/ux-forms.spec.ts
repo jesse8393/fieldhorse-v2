@@ -405,10 +405,9 @@ test.describe('Save stays in view on a phone', () => {
     await page.evaluate(() => window.dispatchEvent(new Event('beforeinstallprompt')))
     await page.waitForTimeout(400)
     expect((await saveInView(page)).clear).toBe(true)
-    // The banner is still offered on the screens that are not forms.
-    await open(page, '/new', 'New')
-    await page.evaluate(() => window.dispatchEvent(new Event('beforeinstallprompt')))
-    await expect(page.getByRole('region', { name: 'Install Fieldhorse' })).toBeVisible()
+    // The install offer is a row at the end of Today only (first-impression-18),
+    // so a form never shows it.
+    await expect(page.getByRole('region', { name: 'Install Fieldhorse' })).toHaveCount(0)
   })
 
   test('Save in the bar saves the lead', async ({ context, page }) => {
@@ -1488,6 +1487,11 @@ test('name, company and address fields ask for capitals, and email and phone fie
   ] as const
   for (const [path, labels] of WORDS) {
     await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    // Mark complete asks who approved once a way of approving is picked
+    // (flows-ops-24): none is pressed when it opens.
+    if (path.endsWith('/complete')) {
+      await page.getByRole('group', { name: 'Customer approval' }).getByRole('button', { name: 'Verbal', exact: true }).click({ timeout: 30_000 })
+    }
     for (const label of labels) {
       const field = page.getByLabel(label, { exact: true })
       await expect(field, `${path} ${label}`).toBeVisible({ timeout: 30_000 })

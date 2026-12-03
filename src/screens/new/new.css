@@ -338,12 +338,6 @@ form.fhnew ~ * {
   z-index: 3;
 }
 
-/* The mobile site's install banner floats at the height of the Save bar.
-   It waits while a form is open and comes back on the next screen. */
-body:has(form.fhnew) [role="region"][aria-label="Install Fieldhorse"] {
-  display: none !important;
-}
-
 /* A toast floats at the same height, and an error toast stays until it is
    closed, while after a failed save the next thing to do is tap Save
    again. On a create form the toasts sit above the bar instead: 8 px above
