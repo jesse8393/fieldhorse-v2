@@ -47,7 +47,7 @@ export default function ScheduledSection({ scheduleItems = [], onOpenAddEvent }:
           }}
         >
           <Plus size={11} aria-hidden="true" />
-          Schedule event
+          Schedule visit
         </motion.button>}
       </div>
 
@@ -58,7 +58,7 @@ export default function ScheduledSection({ scheduleItems = [], onOpenAddEvent }:
           color: 'var(--v3-text-muted)', fontFamily: 'var(--font-body)',
           fontSize: 14, textAlign: 'center', lineHeight: 1.5
         }}>
-          Nothing scheduled for this job. Tap <strong>Schedule event</strong> above to add the first one.
+          Nothing scheduled for this job. Tap <strong>Schedule visit</strong> above to add the first one.
         </div>
       ) : (
         <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
