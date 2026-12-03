@@ -5,7 +5,10 @@
 // test opens one of those screens, on a phone and on a desktop where the
 // screen has both, reads what a person reads there (the text on the page,
 // every aria label, title, placeholder and alt text, and the tab title) and
-// fails on any of the old words.
+// fails on any of the old words. A picture of the app is read by what it is:
+// each one that showed the old words is pinned by its fingerprint, and the
+// welcome page fails if one of those comes back.
+import { createHash } from 'node:crypto'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { installMock } from '../../scripts/qa-mock.mjs'
 import { signIn, type SignInOptions } from './helpers/signIn.ts'
@@ -35,6 +38,14 @@ const OLD = /\b(events?|stops?|schedule items?)\b/gi
 const KEEP: RegExp[] = [
   /\bstops them\b/g
 ]
+
+// Pictures of the app that showed the old words, by the SHA-256 of the
+// file, with what they read. The scan cannot read the words in a picture,
+// so it knows these by their bytes instead.
+const OLD_PICTURES: Record<string, string> = {
+  dd34f20200bd5bcbbb04f5a139da19c7e0e9d50dd8ac1df6526a4cbca7a4778b: 'Today on a phone: "Three stops." and "Next stop, 7:00 am"',
+  '36699b40f034b01c1d4873f4fe4550d4fc248a3dafbc9407a2682b016f35389a': 'Today on a desktop: "Two stops." and "Next stop, 9:30 am"'
+}
 
 type Read = { where: string; text: string }
 
@@ -72,6 +83,30 @@ function oldWords(reads: Read[]): string[] {
 
 async function expectVisitWords(page: Page) {
   expect(oldWords(await readable(page)), `old words on ${page.url()}`).toEqual([])
+}
+
+// Every picture the page shows at this size, loaded as a person scrolls to
+// it, and any of them that is one of the old pictures.
+async function expectNoOldPictures(page: Page) {
+  const shown: string[] = []
+  for (const img of await page.locator('img').all()) {
+    if (!(await img.isVisible())) continue
+    await img.scrollIntoViewIfNeeded()
+    const src = await img.evaluate(async (el: HTMLImageElement) => {
+      if (!el.complete) await new Promise((done) => { el.addEventListener('load', done, { once: true }); el.addEventListener('error', done, { once: true }) })
+      return el.currentSrc || el.src
+    })
+    if (src) shown.push(src)
+  }
+  expect(shown.length, `pictures on ${page.url()}`).toBeGreaterThan(0)
+  const old: string[] = []
+  for (const src of shown) {
+    const response = await page.request.get(src)
+    expect(response.ok(), src).toBe(true)
+    const reads = OLD_PICTURES[createHash('sha256').update(await response.body()).digest('hex')]
+    if (reads) old.push(`${new URL(src).pathname} shows ${reads}`)
+  }
+  expect(old, `old pictures on ${page.url()}`).toEqual([])
 }
 
 const sizeFor = (isMobile: boolean) => isMobile ? PHONE : DESKTOP
@@ -337,6 +372,17 @@ test.describe('Pages about the app', () => {
     await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
     await expect(page.locator('img[src="/media/app-today-phone.webp"]')).toHaveCount(1, { timeout: 30_000 })
     await expectVisitWords(page)
+    await expectNoOldPictures(page)
+  })
+
+  test('the welcome page on an iPad', async ({ context, page, isMobile }) => {
+    test.skip(isMobile, 'One iPad size is enough; the phone runs the welcome page above')
+    await installMock(context, { supabaseHosts: ['qa-mock.supabase.co', 'pnmhblvslftdzfcdezbw.supabase.co'] })
+    await page.setViewportSize({ width: 820, height: 1180 })
+    await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.locator('img[src="/media/app-today-phone.webp"]')).toHaveCount(1, { timeout: 30_000 })
+    await expectVisitWords(page)
+    await expectNoOldPictures(page)
   })
 
   test('the design sheet', async ({ context, page, isMobile }) => {
