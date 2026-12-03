@@ -27,8 +27,10 @@ import { loadPartnerDirectory } from './partners.ts'
 import { useOrgScope } from './orgScope.ts'
 import { activeCompanyFrom, onlyActiveCompany, type ActiveCompany } from './activeCompany.ts'
 import { OPEN_INVOICE_STATUSES } from './invoiceSettlement.ts'
+import { RECENT_DAYS, type RecentTouches } from './clientStatus.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import type { Database } from './database.types.ts'
+import { knownRangeRows, type RangeRead } from './scheduleRange.ts'
 
 export type Contact = Database['public']['Tables']['fh_contacts']['Row']
 export type Client = Database['public']['Tables']['fh_clients']['Row']
@@ -265,24 +267,35 @@ export function useInvalidateJobs() {
 // every payment (for outstanding). Bundled into one hook so the
 // screen gets a single loading flag, matching its prior behavior.
 
-export type ClientLeadRow = Pick<Database['public']['Tables']['fh_leads']['Row'], 'id' | 'client_id' | 'status'>
-export type ClientQuoteRow = Pick<Database['public']['Tables']['fh_quotes']['Row'], 'id' | 'client_id' | 'status' | 'amount' | 'job_id'>
+export type ClientLeadRow = Pick<Database['public']['Tables']['fh_leads']['Row'], 'id' | 'client_id' | 'status' | 'created_at' | 'updated_at'>
+export type ClientQuoteRow = Pick<Database['public']['Tables']['fh_quotes']['Row'], 'id' | 'client_id' | 'status' | 'amount' | 'job_id' | 'sent_at' | 'created_at' | 'updated_at'>
 
 export type ClientsBundle = {
   clients: Client[]
-  jobs: Pick<Contact, 'id' | 'client_id' | 'amount' | 'stage'>[]
+  jobs: Pick<Contact, 'id' | 'client_id' | 'amount' | 'stage' | 'created_at' | 'updated_at'>[]
   /** Leads and quotes by client (D53), for the active count. */
   leads: ClientLeadRow[]
   quotes: ClientQuoteRow[]
-  payments: Pick<Payment, 'contact_id' | 'amount'>[]
+  payments: Pick<Payment, 'contact_id' | 'amount' | 'created_at' | 'paid_on'>[]
   changeOrders: Pick<Database['public']['Tables']['fh_change_orders']['Row'], 'contact_id' | 'amount' | 'status'>[]
+  /** The latest text, call, email, invoice and note per customer in the
+   *  last RECENT_DAYS days (lib/clientStatus.ts). Optional, so a list
+   *  cached before it existed still reads; then no one is called Inactive. */
+  recent?: RecentTouches
 }
 
 export const clientsKey = (userId: string | undefined, orgId?: string | null) =>
   ['clients', userId, orgId ?? null] as const
 
 async function fetchClientsBundle(userId: string, orgId?: string | null): Promise<ClientsBundle> {
-  const [clients, jobs, payments, changeOrders, leads, quotes] = await Promise.all([
+  // Besides each customer's work, the list reads what happened with them in
+  // the last RECENT_DAYS days, in the same round: texts, calls and emails,
+  // invoices and notes. The word beside each name and its last touch then
+  // rest on the same records as the customer page (flows-sales-21). Such a
+  // read that fails leaves the list showing, and no one is called Inactive.
+  const since = new Date(Date.now() - RECENT_DAYS * 86_400_000).toISOString()
+  const settled = <T,>(rows: Promise<T[]>) => rows.then((data) => ({ data, ok: true }), () => ({ data: [] as T[], ok: false }))
+  const [clients, jobs, payments, changeOrders, leads, quotes, messages, invoices, notes] = await Promise.all([
     // Paged too: the org wide roster can pass max-rows (1000).
     fetchAllRows<Client>((from, to) =>
       scoped(supabase.from('fh_clients').select('*'), userId, orgId)
@@ -292,13 +305,13 @@ async function fetchClientsBundle(userId: string, orgId?: string | null): Promis
         .range(from, to)
     ),
     fetchAllRows<ClientsBundle['jobs'][number]>((from, to) =>
-      scoped(supabase.from('fh_contacts').select('id, client_id, amount, stage'), userId, orgId)
+      scoped(supabase.from('fh_contacts').select('id, client_id, amount, stage, created_at, updated_at'), userId, orgId)
         .not('stage', 'in', MOVED_STAGE_FILTER)
         .order('id', { ascending: true })
         .range(from, to)
     ),
     fetchAllRows<ClientsBundle['payments'][number]>((from, to) =>
-      scoped(supabase.from('fh_payments').select('contact_id, amount'), userId, orgId)
+      scoped(supabase.from('fh_payments').select('contact_id, amount, created_at, paid_on'), userId, orgId)
         .order('id', { ascending: true })
         .range(from, to)
     ),
@@ -312,17 +325,61 @@ async function fetchClientsBundle(userId: string, orgId?: string | null): Promis
         .range(from, to)
     ),
     fetchAllRows<ClientLeadRow>((from, to) =>
-      scoped(supabase.from('fh_leads').select('id, client_id, status'), userId, orgId)
+      scoped(supabase.from('fh_leads').select('id, client_id, status, created_at, updated_at'), userId, orgId)
         .order('id', { ascending: true })
         .range(from, to)
     ),
     fetchAllRows<ClientQuoteRow>((from, to) =>
-      scoped(supabase.from('fh_quotes').select('id, client_id, status, amount, job_id'), userId, orgId)
+      scoped(supabase.from('fh_quotes').select('id, client_id, status, amount, job_id, sent_at, created_at, updated_at'), userId, orgId)
         .order('id', { ascending: true })
         .range(from, to)
-    )
+    ),
+    // Messages belong to a company, so with no company there are none.
+    settled(orgId
+      ? fetchAllRows<{ client_id: string | null; created_at: string | null }>((from, to) =>
+        supabase.from('fh_messages').select('client_id, created_at').eq('org_id', orgId)
+          .not('client_id', 'is', null)
+          .gte('created_at', since)
+          .order('id', { ascending: true })
+          .range(from, to))
+      : Promise.resolve([])),
+    // An invoice's updated_at moves with every change to it, a payment
+    // marking it paid included, and is never before it was made.
+    settled(fetchAllRows<{ client_id: string | null; created_at: string | null; updated_at: string | null; issued_at: string | null }>((from, to) =>
+      scoped(supabase.from('fh_invoices').select('client_id, created_at, updated_at, issued_at'), userId, orgId)
+        .gte('updated_at', since)
+        .order('id', { ascending: true })
+        .range(from, to))),
+    settled(fetchAllRows<{ contact_id: string | null; created_at: string | null }>((from, to) =>
+      scoped(supabase.from('fh_notes').select('contact_id, created_at'), userId, orgId)
+        .gte('created_at', since)
+        .order('id', { ascending: true })
+        .range(from, to)))
   ])
-  return { clients, jobs, leads, quotes, payments, changeOrders }
+  // The latest of each per customer. A note is on a job, and counts for the
+  // customer the job belongs to.
+  const jobClient = new Map(jobs.map((j) => [j.id, j.client_id]))
+  const readAt = Date.now()
+  const latest = (rows: { clientId: string | null | undefined; at: (string | null | undefined)[] }[]) => {
+    const out: Record<string, string> = {}
+    for (const { clientId, at } of rows) {
+      if (!clientId) continue
+      for (const value of at) {
+        // A date in the future is a mistake, not activity (clientStatus).
+        const t = value ? Date.parse(value) : NaN
+        if (!Number.isFinite(t) || t > readAt) continue
+        if (!out[clientId] || t > Date.parse(out[clientId])) out[clientId] = value as string
+      }
+    }
+    return out
+  }
+  const recent: RecentTouches = {
+    messages: latest(messages.data.map((m) => ({ clientId: m.client_id, at: [m.created_at] }))),
+    invoices: latest(invoices.data.map((i) => ({ clientId: i.client_id, at: [i.created_at, i.updated_at, i.issued_at] }))),
+    notes: latest(notes.data.map((n) => ({ clientId: n.contact_id ? jobClient.get(n.contact_id) : null, at: [n.created_at] }))),
+    complete: messages.ok && invoices.ok && notes.ok
+  }
+  return { clients, jobs, leads, quotes, payments, changeOrders, recent }
 }
 
 export function useClientsBundle(userId: string | undefined) {
@@ -346,7 +403,8 @@ export function useInvalidateClients() {
 
 export type ScheduleEvent =
   Database['public']['Tables']['fh_schedule']['Row'] & {
-    fh_contacts: Pick<Contact, 'name' | 'stage'> | null
+    // The job's address is the where line of a visit row on a phone.
+    fh_contacts: Pick<Contact, 'name' | 'stage' | 'address'> | null
   }
 
 export const scheduleKey = (
@@ -381,7 +439,7 @@ async function fetchScheduleRange(
   orgId?: string | null
 ): Promise<ScheduleEvent[]> {
   const { data, error } = await inScheduleRange(
-    scoped(supabase.from('fh_schedule').select('*, fh_contacts(name, stage)'), userId, orgId),
+    scoped(supabase.from('fh_schedule').select('*, fh_contacts(name, stage, address)'), userId, orgId),
     startIso,
     endIso
   )
@@ -390,15 +448,44 @@ async function fetchScheduleRange(
   return (data ?? []) as ScheduleEvent[]
 }
 
+/**
+ * What earlier reads already hold for a range: the visits of the latest
+ * read of a wider range that covers it (the week or month around a day),
+ * cut down to the range. Undefined when no read covers it.
+ */
+export function knownScheduleRows(
+  client: QueryClient,
+  userId: string | undefined,
+  orgId: string | null | undefined,
+  startIso: string,
+  endIso: string
+): ScheduleEvent[] | undefined {
+  const reads: RangeRead<ScheduleEvent>[] = []
+  for (const query of client.getQueryCache().findAll({ queryKey: ['schedule', userId, orgId ?? null] })) {
+    const [, , , start, end] = query.queryKey
+    const rows = query.state.data
+    if (typeof start !== 'string' || typeof end !== 'string' || !Array.isArray(rows)) continue
+    reads.push({ start, end, rows: rows as ScheduleEvent[], readAt: query.state.dataUpdatedAt })
+  }
+  return knownRangeRows(reads, startIso, endIso)
+}
+
 export function useScheduleEvents(userId: string | undefined, startIso: string, endIso: string) {
   const orgId = useOrgScope(userId)
+  const client = useQueryClient()
+  // While a range's own read is out, show only what an earlier read
+  // already holds for that range, never the last range's rows: those
+  // belong to other days (a day once listed the day before's visits under
+  // its own date). With nothing known the caller shows its loading shape.
+  const known = useCallback(
+    () => knownScheduleRows(client, userId, orgId, startIso, endIso),
+    [client, userId, orgId, startIso, endIso]
+  )
   return useQuery({
     queryKey: scheduleKey(userId, orgId, startIso, endIso),
     queryFn: () => fetchScheduleRange(userId as string, startIso, endIso, orgId),
     enabled: !!userId && orgId !== undefined,
-    // Keep the prior range's events on screen while a view switch
-    // (day→week→month) refetches, matching the old setLoading guard.
-    placeholderData: keepPreviousData
+    placeholderData: known
   })
 }
 
@@ -407,7 +494,7 @@ async function fetchUpcoming(userId: string, orgId?: string | null): Promise<Sch
   const in7 = new Date(now)
   in7.setDate(in7.getDate() + 7)
   in7.setHours(0, 0, 0, 0)
-  const { data, error } = await scoped(supabase.from('fh_schedule').select('*, fh_contacts(name, stage)'), userId, orgId)
+  const { data, error } = await scoped(supabase.from('fh_schedule').select('*, fh_contacts(name, stage, address)'), userId, orgId)
     .gte('start_at', now.toISOString())
     .lt('start_at', in7.toISOString())
     .order('start_at', { ascending: true })
@@ -584,10 +671,11 @@ export function useInvalidateSchedule() {
 // scheduled" until its fetch lands). The booked list and the Jobs list
 // visits hold no visit ids, so they are refetched instead: the deleted
 // visit may have been its job's only one from today on, or the one its
-// chip read.
+// chip read. Entries under the schedule key that are not lists of visits
+// (a series count) are left as they are.
 export function dropScheduleEvent(client: QueryClient, evtId: string) {
-  const drop = (rows: ScheduleEvent[] | undefined) =>
-    rows?.filter((e) => e.id !== evtId)
+  const drop = <T,>(rows: T) =>
+    (Array.isArray(rows) ? rows.filter((e: { id?: string }) => e.id !== evtId) : rows) as T
   client.setQueriesData({ queryKey: ['schedule'] }, drop)
   client.setQueriesData({ queryKey: ['scheduleUpcoming'] }, drop)
   client.invalidateQueries({ queryKey: ['scheduleBooked'] })
@@ -921,6 +1009,9 @@ export function useInvalidateInvoiceRecord() {
   return (id: string | undefined) => {
     client.invalidateQueries({ queryKey: invoiceRecordKey(id) })
     client.invalidateQueries({ queryKey: ['invoices'] })
+    // Today lists past due invoices and when each was reminded
+    // (flows-ops-11); its own live update is off while another screen is open.
+    client.invalidateQueries({ queryKey: ['homeDashboard'] })
   }
 }
 
@@ -1109,106 +1200,120 @@ export type ClientDetailBundle = {
   })[]
   payments: Pick<Payment, 'contact_id' | 'invoice_id' | 'amount' | 'paid_on' | 'created_at' | 'method'>[]
   changeOrders: Pick<Database['public']['Tables']['fh_change_orders']['Row'], 'contact_id' | 'amount' | 'status'>[]
+  /** When the latest text, call or email with the customer was: null when
+   *  there is none, undefined when it could not be read. */
+  lastMessageAt?: string | null
 }
 
 const EMPTY_CLIENT_DETAIL: Omit<ClientDetailBundle, 'client'> = {
-  jobs: [], leads: [], quotes: [], invoices: [], notes: [], files: [], payments: [], changeOrders: []
+  jobs: [], leads: [], quotes: [], invoices: [], notes: [], files: [], payments: [], changeOrders: [], lastMessageAt: null
 }
 
 export const clientDetailKey = (id: string | undefined, userId: string | undefined, orgId?: string | null) =>
   ['clientDetail', id, userId, orgId ?? null] as const
 
 async function fetchClientDetail(id: string, userId: string, orgId?: string | null): Promise<ClientDetailBundle> {
+  // Every read needs only the customer's id, so they all start together
+  // and a slow signal costs one wait, not one per round (states-13). The
+  // notes, files, payments and change orders on the customer's jobs are
+  // read through the job (an inner join on fh_contacts.client_id), then
+  // kept to the jobs read here, so a moved or another customer's row can
+  // never count.
   // Org scoped: a client a teammate created must open for the owner
   // (it used to read "Client not found" because of a user_id filter).
-  const { data: client, error: clientErr } = await scoped(supabase.from('fh_clients').select('*'), userId, orgId)
-    .eq('id', id)
-    .maybeSingle()
-  if (clientErr) throw clientErr
-
-  if (!client) return { client: null, ...EMPTY_CLIENT_DETAIL }
-
-  const [jobsRes, leadsRes, quotesRes, invoicesRes] = await Promise.all([
+  const PAYMENT_COLUMNS = 'contact_id, invoice_id, amount, paid_on, created_at, method'
+  const onCustomersJobs = <T extends { not: (column: string, operator: string, value: string) => T; eq: (column: string, value: string) => T }>(query: T) =>
+    query.eq('fh_contacts.client_id', id).not('fh_contacts.stage', 'in', MOVED_STAGE_FILTER)
+  const [clientRes, jobsRes, leadsRes, quotesRes, invoicesRes, notesRes, filesRes, jobPaymentsRes, directPaymentsRes, coRes, messagesRes] = await Promise.all([
+    scoped(supabase.from('fh_clients').select('*'), userId, orgId)
+      .eq('id', id)
+      .maybeSingle(),
     scoped(supabase
       .from('fh_contacts')
       .select('id, name, stage, job_title, job_type, amount, updated_at, created_at'), userId, orgId)
-      .eq('client_id', client.id)
+      .eq('client_id', id)
       .not('stage', 'in', MOVED_STAGE_FILTER)
       .order('updated_at', { ascending: false }),
     scoped(supabase
       .from('fh_leads')
       .select('id, title, status, job_type, follow_up_on, updated_at, created_at'), userId, orgId)
-      .eq('client_id', client.id)
+      .eq('client_id', id)
       .order('updated_at', { ascending: false }),
     scoped(supabase
       .from('fh_quotes')
       .select('id, title, status, amount, job_id, sent_at, updated_at, created_at'), userId, orgId)
-      .eq('client_id', client.id)
+      .eq('client_id', id)
       .order('updated_at', { ascending: false }),
     scoped(supabase
       .from('fh_invoices')
       .select('id, contact_id, title, amount, status, due_at, sequence_number, issued_at, updated_at, created_at'), userId, orgId)
-      .eq('client_id', client.id)
-      .order('updated_at', { ascending: false })
+      .eq('client_id', id)
+      .order('updated_at', { ascending: false }),
+    onCustomersJobs(scoped(supabase.from('fh_notes').select('*, fh_contacts!fh_notes_contact_id_fkey!inner(name, client_id, stage)'), userId, orgId))
+      .order('created_at', { ascending: false })
+      .limit(40),
+    onCustomersJobs(scoped(supabase.from('fh_job_files').select('*, fh_contacts!fh_job_files_job_id_fkey!inner(name, client_id, stage)'), userId, orgId))
+      .order('uploaded_at', { ascending: false })
+      .limit(60),
+    onCustomersJobs(scoped(supabase.from('fh_payments').select(`${PAYMENT_COLUMNS}, fh_contacts!fh_payments_contact_id_fkey!inner(client_id, stage)`), userId, orgId)),
+    // Payments on invoices billed straight to the client (no job), so the
+    // client's totals count them (M-13).
+    scoped(supabase.from('fh_payments').select(`${PAYMENT_COLUMNS}, fh_invoices!fh_payments_invoice_id_fkey!inner(client_id, contact_id)`), userId, orgId)
+      .eq('fh_invoices.client_id', id)
+      .is('fh_invoices.contact_id', null),
+    onCustomersJobs(scoped(supabase.from('fh_change_orders').select('contact_id, amount, status, fh_contacts!fh_change_orders_contact_id_fkey!inner(client_id, stage)'), userId, orgId))
+      .eq('status', 'approved'),
+    // The latest text, call or email, so a person who called today is
+    // never read as Inactive (flows-sales-21). Messages belong to a
+    // company, so with no company there are none.
+    orgId
+      ? supabase.from('fh_messages').select('created_at').eq('org_id', orgId).eq('client_id', id)
+        .order('created_at', { ascending: false })
+        .limit(1)
+      : Promise.resolve({ data: [] as { created_at: string }[], error: null })
   ])
+  if (clientRes.error) throw clientRes.error
+  const client = clientRes.data
+  if (!client) return { client: null, ...EMPTY_CLIENT_DETAIL }
   if (jobsRes.error) throw jobsRes.error
   if (leadsRes.error) throw leadsRes.error
   if (quotesRes.error) throw quotesRes.error
   if (invoicesRes.error) throw invoicesRes.error
-
-  const jobs = (jobsRes.data ?? []) as ClientJob[]
-  const records = {
-    leads: (leadsRes.data ?? []) as ClientLead[],
-    quotes: (quotesRes.data ?? []) as ClientQuote[],
-    invoices: (invoicesRes.data ?? []) as ClientInvoice[]
-  }
-  const jobIds = jobs.map((r) => r.id)
-  // Payments on invoices billed straight to the client (no job), so the
-  // client's totals count them (M-13).
-  const directInvoiceIds = records.invoices.filter((inv) => !inv.contact_id).map((inv) => inv.id)
-  const PAYMENT_COLUMNS = 'contact_id, invoice_id, amount, paid_on, created_at, method'
-  const directPayments = async () => {
-    if (directInvoiceIds.length === 0) return [] as ClientDetailBundle['payments']
-    const res = await scoped(supabase.from('fh_payments').select(PAYMENT_COLUMNS), userId, orgId)
-      .in('invoice_id', directInvoiceIds)
-    if (res.error) throw res.error
-    return (res.data ?? []) as ClientDetailBundle['payments']
-  }
-  if (jobIds.length === 0) {
-    return { client: client as Client, ...EMPTY_CLIENT_DETAIL, ...records, payments: await directPayments() }
-  }
-
-  const [notesRes, filesRes, paymentsRes, coRes, invoicePayments] = await Promise.all([
-    scoped(supabase.from('fh_notes').select('*, fh_contacts(name)'), userId, orgId)
-      .in('contact_id', jobIds)
-      .order('created_at', { ascending: false })
-      .limit(40),
-    scoped(supabase.from('fh_job_files').select('*, fh_contacts(name)'), userId, orgId)
-      .in('job_id', jobIds)
-      .order('uploaded_at', { ascending: false })
-      .limit(60),
-    scoped(supabase.from('fh_payments').select(PAYMENT_COLUMNS), userId, orgId)
-      .in('contact_id', jobIds),
-    scoped(supabase.from('fh_change_orders').select('contact_id, amount, status'), userId, orgId)
-      .in('contact_id', jobIds)
-      .eq('status', 'approved'),
-    directPayments()
-  ])
   if (notesRes.error) throw notesRes.error
   if (filesRes.error) throw filesRes.error
-  if (paymentsRes.error) throw paymentsRes.error
+  if (jobPaymentsRes.error) throw jobPaymentsRes.error
+  if (directPaymentsRes.error) throw directPaymentsRes.error
   // A failed change order read must fail the bundle: resolving with no
   // COs would understate every contract and cache that as a success.
   if (coRes.error) throw coRes.error
 
+  const jobs = (jobsRes.data ?? []) as ClientJob[]
+  const invoices = (invoicesRes.data ?? []) as ClientInvoice[]
+  const jobIds = new Set(jobs.map((r) => r.id))
+  const directInvoiceIds = new Set(invoices.filter((inv) => !inv.contact_id).map((inv) => inv.id))
+  const onJob = (contactId: string | null | undefined) => !!contactId && jobIds.has(contactId)
+  // The join is how the rows were found, not part of what they hold.
+  const paymentRow = ({ contact_id, invoice_id, amount, paid_on, created_at, method }: ClientDetailBundle['payments'][number]) =>
+    ({ contact_id, invoice_id, amount, paid_on, created_at, method })
+  const jobPayments = ((jobPaymentsRes.data ?? []) as ClientDetailBundle['payments']).filter((p) => onJob(p.contact_id)).map(paymentRow)
+  const directPayments = ((directPaymentsRes.data ?? []) as ClientDetailBundle['payments'])
+    .filter((p) => !!p.invoice_id && directInvoiceIds.has(p.invoice_id)).map(paymentRow)
+
   return {
     client: client as Client,
     jobs,
-    ...records,
-    notes: (notesRes.data ?? []) as ClientDetailBundle['notes'],
-    files: (filesRes.data ?? []) as ClientDetailBundle['files'],
-    payments: [...(paymentsRes.data ?? []) as ClientDetailBundle['payments'], ...invoicePayments],
-    changeOrders: (coRes.data ?? []) as ClientDetailBundle['changeOrders']
+    leads: (leadsRes.data ?? []) as ClientLead[],
+    quotes: (quotesRes.data ?? []) as ClientQuote[],
+    invoices,
+    notes: ((notesRes.data ?? []) as ClientDetailBundle['notes']).filter((n) => onJob(n.contact_id)),
+    files: ((filesRes.data ?? []) as ClientDetailBundle['files']).filter((f) => onJob(f.job_id)),
+    payments: [...jobPayments, ...directPayments],
+    changeOrders: ((coRes.data ?? []) as ClientDetailBundle['changeOrders'])
+      .filter((co) => onJob(co.contact_id))
+      .map(({ contact_id, amount, status }) => ({ contact_id, amount, status })),
+    // Only the word under the name rests on it, so a failed read leaves that
+    // word unclaimed instead of failing the customer page.
+    lastMessageAt: messagesRes.error ? undefined : (messagesRes.data ?? [])[0]?.created_at ?? null
   }
 }
 

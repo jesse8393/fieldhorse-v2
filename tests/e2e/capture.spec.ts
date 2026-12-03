@@ -147,14 +147,16 @@ test.describe('capture screen', () => {
 
     const starts = page.getByRole('list', { name: 'Or start with' })
     await expect(starts).toBeVisible()
-    await expect(starts.getByRole('listitem')).toHaveCount(5)
+    await expect(starts.getByRole('listitem')).toHaveCount(7)
     await expect(starts.getByRole('link', { name: /^Note/ })).toHaveAttribute('href', '/notes')
     await expect(starts.getByRole('link', { name: /^Lead/ })).toHaveAttribute('href', '/leads/new')
     await expect(starts.getByRole('link', { name: /^Quote/ })).toHaveAttribute('href', '/quotes/new')
     await expect(starts.getByRole('button', { name: /^Expense/ })).toBeVisible()
+    await expect(starts.getByRole('link', { name: /^Miles/ })).toHaveAttribute('href', '/miles/new')
     await expect(starts.getByRole('link', { name: /^Time/ })).toHaveAttribute('href', '/crew')
-    // Photos and invoices always belong to a job, so they wait for one.
-    await expect(starts.getByRole('link', { name: /^Photo/ })).toHaveCount(0)
+    // Photo opens the camera and the job is picked after (flows-ops-18).
+    // Invoices are sent from a job, so that row waits for one.
+    await expect(starts.getByRole('button', { name: /^Photo/ })).toBeVisible()
     await expect(starts.getByRole('link', { name: /^Invoice/ })).toHaveCount(0)
 
     // Words typed so far go with the Lead and Quote rows as ?text=.
@@ -178,6 +180,7 @@ test.describe('capture screen', () => {
     await expect(starts.getByRole('link', { name: /^Time/ })).toBeVisible()
     await expect(starts.getByRole('link', { name: /^Lead/ })).toHaveCount(0)
     await expect(starts.getByRole('link', { name: /^Quote/ })).toHaveCount(0)
+    await expect(starts.getByRole('link', { name: /^Miles/ })).toHaveCount(0)
     await expect(page.getByText('A task, expense, visit or note.', { exact: true })).toBeVisible()
   })
 
@@ -209,6 +212,39 @@ test.describe('capture screen', () => {
     }
   }
 
+  // A crew member who taps the coin while a cold open is still reading
+  // who they are stays on Capture: the late answer does not send them to
+  // Crew from the screen they already left.
+  test('crew who tap Capture before their role is read stay on Capture', async ({ context, page }) => {
+    await signIn(context, { role: 'crew' })
+    let releaseMembership = () => {}
+    const membershipGate = new Promise<void>((resolve) => { releaseMembership = resolve })
+    let heldMembership = 0
+    await context.route(/\/rest\/v1\/org_members(\?|$)/, async (route) => {
+      heldMembership += 1
+      await membershipGate
+      await route.fallback()
+    })
+    let releaseScreen = () => {}
+    const screenGate = new Promise<void>((resolve) => { releaseScreen = resolve })
+    await context.route(/\/src\/screens\/Capture\.tsx/, async (route) => {
+      await screenGate
+      await route.continue()
+    })
+    await open(page, '/')
+    await expect.poll(() => heldMembership).toBeGreaterThan(0)
+    await openFromCoin(page)
+    await expect(page).toHaveURL(/\/capture$/)
+    // The role comes back while Capture's code is still on its way.
+    const answered = page.waitForResponse(/\/rest\/v1\/org_members(\?|$)/)
+    releaseMembership()
+    await answered
+    await page.waitForTimeout(500)
+    releaseScreen()
+    await expectCaptureOpen(page)
+    await expect(page).toHaveURL(/\/capture$/)
+  })
+
   test('opened on a job, it files there and nothing writes before Save', async ({ context, page }) => {
     await signIn(context)
     // The model leaves the job empty; the attached job fills it.
@@ -225,7 +261,8 @@ test.describe('capture screen', () => {
     await expect(screen.getByText('Attached to Slab + trench.')).toBeVisible()
 
     const starts = page.getByRole('list', { name: 'Or start with' })
-    await expect(starts.getByRole('link', { name: /^Photo/ })).toHaveAttribute('href', '/jobs/c-job1?tab=files')
+    await expect(starts.getByRole('button', { name: /^Photo/ })).toBeVisible()
+    await expect(starts.getByRole('link', { name: /^Note/ })).toHaveAttribute('href', '/notes?link=c-job1')
     await expect(starts.getByRole('link', { name: /^Invoice/ })).toHaveAttribute('href', '/jobs/c-job1?action=send_invoice')
 
     await screen.getByRole('textbox', { name: 'Or type it' }).fill('Laser level is in the truck')

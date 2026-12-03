@@ -1,0 +1,145 @@
+/*
+ * Set up your company, on the onyx stage (src/screens/auth/auth.css).
+ * Class prefix fho-. Reads only --fh- tokens; the stage carries
+ * .fh-onyx-scope, so the ink tokens hold their onyx values here in Day
+ * and Night alike.
+ */
+
+/* What you do: one tap chips, 44 px tall, in rows that wrap. */
+.fho-trades {
+  display: grid;
+  gap: 8px;
+}
+
+.fho-trades .fhc-field__label {
+  margin: 0;
+  color: var(--fh-linen);
+}
+
+.fho-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fho-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--fh-edge-strong);
+  border-radius: var(--fh-r-control);
+  background: var(--fh-onyx-2);
+  color: var(--fh-linen);
+  font-family: var(--fh-font-body);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--dur-fast, 120ms) var(--ease), border-color var(--dur-fast, 120ms) var(--ease);
+}
+
+.fho-chip[aria-pressed='true'] {
+  background: var(--fh-linen);
+  border-color: var(--fh-linen);
+  color: var(--fh-onyx);
+}
+
+.fho-chip:focus-visible {
+  outline: 2px solid var(--fh-focus-on-onyx);
+  outline-offset: 2px;
+}
+
+.fho-chip:disabled {
+  cursor: not-allowed;
+}
+
+.fho-trades__message .fhc-field__helper {
+  color: var(--fh-ink-2);
+}
+
+.fho-trades__message .fhc-field__error {
+  color: var(--fha-danger);
+}
+
+/* The two ways to start stay on the screen: pinned to the bottom while
+   the form runs past it, in place once it fits. Pinned (is-pinned, set by
+   Onboarding), the bar is onyx, so the form scrolls under it, not
+   through it, and fades in above it instead of ending on a hard line. In
+   its place it is clear, with no fade, so nothing lies over the form and
+   no box shows on the grain. It sticks 1 px past the bottom so Onboarding
+   can tell when it is pinned. */
+.fho-cta {
+  position: sticky;
+  bottom: -1px;
+  z-index: 1;
+  display: grid;
+  gap: 12px;
+  margin: 0 -8px;
+  padding: 4px 8px calc(12px + env(safe-area-inset-bottom));
+}
+
+.fho-cta.is-pinned {
+  background: var(--fh-onyx);
+}
+
+.fho-cta.is-pinned::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: 16px;
+  pointer-events: none;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--fh-onyx) 0%, transparent), var(--fh-onyx));
+}
+
+/* Keyboard focus never lands behind the pinned bar: focus scrolling keeps
+   a focused chip above the bar (4 + 56 + 12 + 48 + 12 px) and its 16 px
+   fade, with 8 px of air, instead of counting it as on screen. That is
+   156 px, three 48 px steps and a 12 px one. */
+html:has(.fho-cta) {
+  scroll-padding-bottom: calc(var(--space-7) * 3 + var(--space-3) + env(safe-area-inset-bottom));
+}
+
+.fho-cta .fhc-btn:focus-visible {
+  outline-color: var(--fh-focus-on-onyx) !important;
+}
+
+.fho-note,
+.fho-who {
+  margin: 0 8px;
+  font-family: var(--fh-font-body);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 400;
+  color: var(--fh-ink-2);
+}
+
+.fho-who strong {
+  font-weight: 600;
+  color: var(--fh-linen);
+  overflow-wrap: anywhere;
+}
+
+/* Sign out reads as a link inside the sentence and reaches 44 px tall to
+   the touch, as the agreement links on sign up do. */
+.fho-link {
+  display: inline-block;
+  padding: 12px 0;
+  margin: -12px 0;
+  border: 0;
+  background: none;
+  color: var(--fh-linen);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.fho-link:focus-visible {
+  outline: 2px solid var(--fh-focus-on-onyx);
+  outline-offset: 2px;
+}

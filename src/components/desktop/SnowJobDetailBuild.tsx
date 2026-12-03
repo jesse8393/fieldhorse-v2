@@ -7,6 +7,8 @@ import { cx } from '../fh/cx.ts'
 import { openCapture } from '../../lib/captureAttach.ts'
 import { JobSectionTabs } from '../../screens/ContactDetail/phone/JobHeaderPhone.tsx'
 import type { JobMoney } from '../../screens/ContactDetail/lib/spine.ts'
+import JobMoneyLine, { type MoneyLineItem } from '../../screens/ContactDetail/phone/JobMoneyLine.tsx'
+import { FROM_JOB } from '../../screens/ContactDetail/lib/jobReturn.ts'
 import JobFactsPanel from './JobFactsPanel.tsx'
 import JobStatus from '../fh/JobStatus.tsx'
 import TopbarWeather from './TopbarWeather.tsx'
@@ -21,7 +23,8 @@ type Props = {
   activeTab: string
   onTabChange: (id: string) => void
   onBack: () => void
-  backLabel?: string
+  /** The list Back goes to when the job was opened first; null when Back returns through history. */
+  backLabel?: string | null
   onEdit?: () => void
   /** Whether this viewer may delete the job; Delete lives on the More screen. */
   onDelete?: () => void
@@ -51,6 +54,12 @@ type Props = {
   // False for crew and foreman: the Balance card, quote, invoices and
   // change orders are hidden rather than rendered blank.
   showMoney?: boolean
+  /** Contract, invoiced, paid and balance under the heading, so they are on the first screen; null for field roles. */
+  moneyLine?: MoneyLineItem[] | null
+  /** The time clock, under the heading so it is on the first screen. */
+  clock?: ReactNode
+  /** False for a role that may not message the customer: Message is left out. */
+  canMessage?: boolean
   children: ReactNode
 }
 
@@ -60,7 +69,7 @@ export default function SnowJobDetailBuild(props: Props) {
     onBack, backLabel = 'Jobs', onEdit, onDelete, onAddEvent,
     primaryAction, money, railNotes, crewIds = [],
     onInvitePartner, onOpenClient, scheduleStatus, changeOrderTotals,
-    showMoney = true, children,
+    showMoney = true, moneyLine, clock, canMessage = true, children,
   } = props
   const title = String(contact?.job_title || contact?.name || 'Untitled job').trim()
   const subtitle = [contact?.job_title ? contact?.name : '', contact?.address || contact?.job_address].filter(Boolean).join(' · ')
@@ -69,16 +78,18 @@ export default function SnowJobDetailBuild(props: Props) {
     <div className="fh-build-page fh-build-detail fhd-page fh-job-workspace" data-build-screen="SnowJobDetailBuild">
       <div className="fh-build-main">
         <header className="fh-job-heading">
-          <button type="button" className="fh-job-back" onClick={onBack} aria-label={`Back to ${backLabel.toLowerCase()}`}><ChevronLeft size={16} aria-hidden="true" />{backLabel}</button>
+          <button type="button" className="fh-job-back" onClick={onBack} aria-label={backLabel ? `Back to ${backLabel.toLowerCase()}` : 'Back'}><ChevronLeft size={16} aria-hidden="true" />{backLabel ?? 'Back'}</button>
           <div className="fh-job-heading__row">
             <div className="fh-job-heading__identity"><div className="fh-job-heading__title"><h1>{title}</h1><JobStatus record={contact} /></div>{subtitle && <p>{subtitle}</p>}<TopbarWeather className="fh-job-weather" /></div>
             <div className="fh-job-heading__actions">
               <Button variant="primary" icon={Plus} onClick={() => openCapture({ jobId: contact.id })}>Add update</Button>
               {/* The job's More screen holds Edit, follow up and Delete (with
                   its second tap), the same route the phone uses (D57). */}
-              {(onEdit || onDelete) && <IconButton variant="paper" icon={MoreHorizontal} aria-label="More actions for this job" to={`/jobs/${encodeURIComponent(contact.id)}/more`} />}
+              {(onEdit || onDelete) && <IconButton variant="paper" icon={MoreHorizontal} aria-label="More actions for this job" to={`/jobs/${encodeURIComponent(contact.id)}/more`} state={FROM_JOB} />}
             </div>
           </div>
+          {moneyLine && <div className="fh-job-moneyline"><JobMoneyLine items={moneyLine} /></div>}
+          {clock && <div className="fh-job-clock">{clock}</div>}
         </header>
         <div className="fh-job-toolbar">
           <JobSectionTabs tabs={tabs} value={activeTab} onChange={onTabChange} idBase="fh-job-tabs" />
@@ -89,7 +100,7 @@ export default function SnowJobDetailBuild(props: Props) {
           </div>
           <div className="fh-job-sidebar">
             <div className="fh-job-secondary-actions">
-              <Button variant="secondary" icon={MessageSquare} to={`/compose?contact=${encodeURIComponent(contact.id)}&channel=${contact?.email || !contact?.phone ? 'email' : 'sms'}`}>Message</Button>
+              {canMessage && <Button variant="secondary" icon={MessageSquare} to={`/compose?contact=${encodeURIComponent(contact.id)}&channel=${contact?.email || !contact?.phone ? 'email' : 'sms'}`}>Message</Button>}
               {/* Not "Schedule": that is the section tab, which does something else. */}
               {onAddEvent && <Button variant="secondary" onClick={onAddEvent}>Add a visit</Button>}
               {primaryAction && <Button variant="secondary" onClick={primaryAction.onClick}>{primaryAction.label}</Button>}

@@ -109,15 +109,16 @@ type DocTypeScale = {
   color?: string
 }
 
-// Type scale, sizes in px so they map cleanly to HTML preview AND
-// jsPDF (which works in pt; convert via 1pt ≈ 1.333px when rendering).
+// Type scale for the HTML documents, in px. Nothing on a customer's
+// document is smaller than 12 px (a11y-9): the labels, stamps and sub
+// lines were 9 to 11 px.
 export const DOC_TYPE: Record<string, DocTypeScale> = {
-  eyebrow:  { size: 10, weight: 700, letterSpacing: 0, textTransform: 'uppercase', family: 'body' },
-  label:    { size: 9,  weight: 700, letterSpacing: 0, textTransform: 'uppercase', family: 'body' },
-  stamp:    { size: 11, weight: 600, letterSpacing: 0, family: 'body' },
+  eyebrow:  { size: 12, weight: 700, letterSpacing: 0, textTransform: 'uppercase', family: 'body' },
+  label:    { size: 12, weight: 700, letterSpacing: 0, textTransform: 'uppercase', family: 'body' },
+  stamp:    { size: 12, weight: 600, letterSpacing: 0, family: 'body' },
   body:     { size: 13, weight: 400, family: 'body', lineHeight: 1.5 },
   bodyBold: { size: 13, weight: 600, family: 'body', lineHeight: 1.5 },
-  sub:      { size: 11, weight: 400, family: 'body', lineHeight: 1.45, color: 'inkMuted' },
+  sub:      { size: 12, weight: 400, family: 'body', lineHeight: 1.45, color: 'inkMuted' },
   h3:       { size: 16, weight: 600, letterSpacing: 0, family: 'body' },
   h2:       { size: 22, weight: 600, letterSpacing: 0, family: 'serif' },
   h1:       { size: 32, weight: 500, letterSpacing: 0, family: 'serif' },

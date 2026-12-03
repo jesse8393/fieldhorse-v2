@@ -47,6 +47,7 @@ const toastError = vi.fn()
 vi.mock('./toast.ts', () => ({
   toastSuccess: (...args: unknown[]) => toastSuccess(...args),
   toastError: (...args: unknown[]) => toastError(...args),
+  settleOfflineUndo: () => {},
 }))
 vi.mock('./stages.ts', () => ({ recalcCost: async () => {} }))
 

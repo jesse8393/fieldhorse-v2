@@ -47,8 +47,15 @@ vi.mock('./queryClient.ts', () => ({ queryClient: { invalidateQueries: () => Pro
 
 const { runImport, amountNote } = await import('./importRun.ts')
 
-function rec(name: string, phone: string | null = null, email: string | null = null, job_title: string | null = null) {
-  return { name, phone, email, address: null, job_title, job_type: null, amount: 0 }
+// A lead row: the chunking and matching tests below are about rows that
+// make a customer and a lead. A row with no job title, amount or lead
+// status makes a customer only (first-impression-9).
+function rec(name: string, phone: string | null = null, email: string | null = null, job_title: string | null = 'Driveway') {
+  return { name, company: null, phone, email, address: null, job_title, job_type: null, amount: 0, lead: true }
+}
+
+function customer(name: string, over: Record<string, unknown> = {}) {
+  return { name, company: null, phone: null, email: null, address: null, job_title: null, job_type: null, amount: 0, lead: false, ...over }
 }
 
 function inserts(table: string) {
@@ -105,6 +112,38 @@ describe('runImport (D12)', () => {
     expect(res.landed).toBe(2)
     expect(res.error?.message).toBe('boom')
     expect(requests.map((r) => r.table)).toEqual(['fh_clients', 'fh_clients', 'fh_leads', 'fh_clients', 'fh_leads'])
+  })
+})
+
+describe('customers first (first-impression-9)', () => {
+  it('saves the company and the whole address on the customer, and makes no lead for a plain contact', async () => {
+    const res = await runImport({
+      userId: 'u1', orgId: 'o1', newId,
+      records: [customer('Marcus Lee', { company: 'Lee Rentals LLC', phone: '(615) 555-0102', address: '88 Poplar Ave, Smyrna, TN 37167' })],
+    })
+    expect(res.error).toBeNull()
+    expect(inserts('fh_clients')[0]).toEqual([expect.objectContaining({
+      name: 'Marcus Lee', company_name: 'Lee Rentals LLC', address: '88 Poplar Ave, Smyrna, TN 37167'
+    })])
+    expect(inserts('fh_leads')).toEqual([])
+    expect(res).toMatchObject({ landed: 1, made: 1, leads: 0 })
+  })
+
+  it('makes a lead only for the rows that are leads, each on its customer', async () => {
+    const res = await runImport({
+      userId: 'u1', orgId: 'o1', newId,
+      records: [customer('Ada Stone'), rec('Ben Ortiz', null, null, 'Deck'), customer('Cy Moss')],
+    })
+    expect((inserts('fh_clients')[0] as unknown[]).length).toBe(3)
+    expect(inserts('fh_leads')).toEqual([[expect.objectContaining({ client_id: 'new-2', title: 'Deck', status: 'open' })]])
+    expect(res).toMatchObject({ landed: 3, made: 3, leads: 1 })
+  })
+
+  it('counts a person already on file as imported, without a second customer', async () => {
+    existingClients = [{ id: 'c-ada', name: 'Ada Stone', phone: null, email: null }]
+    const res = await runImport({ userId: 'u1', orgId: 'o1', newId, records: [customer('Ada Stone'), customer('Ben Ortiz')] })
+    expect((inserts('fh_clients')[0] as unknown[]).length).toBe(1)
+    expect(res).toMatchObject({ landed: 2, made: 1, leads: 0 })
   })
 })
 

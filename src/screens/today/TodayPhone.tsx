@@ -19,6 +19,7 @@ import type { TodayScreenProps } from './todayParts.tsx'
 import {
   AnswerList,
   AnswersMore,
+  GetStarted,
   NextStopCard,
   SectionHead,
   StageHero,
@@ -98,7 +99,8 @@ export default function TodayPhone({
   forecastError,
   hasLocation,
   onPinLocation,
-  actionPath
+  actionPath,
+  timesheets
 }: TodayPhoneProps) {
   const stageRef = useRef<HTMLDivElement>(null)
   const headerMode = useHeaderOverStage(stageRef)
@@ -106,7 +108,7 @@ export default function TodayPhone({
   const showAllAnswers = params.get('answers') === 'all'
 
   const weather = hasLocation ? todayWeather(forecast, services) : null
-  const view = bundle ? buildTodayView({ bundle, now, lat, lon, weather }) : null
+  const view = bundle ? buildTodayView({ bundle, now, lat, lon, weather, timesheets }) : null
   const evening = view?.evening ?? false
 
   const maps = deviceMaps()
@@ -154,7 +156,7 @@ export default function TodayPhone({
         ) : (
           <div className="fht-body fht-body--flush">
             <DataErrorState
-              title="Today could not load"
+              title="Couldn't load Today"
               message={error || 'Check your connection and try again.'}
               onRetry={onRetry}
             />
@@ -216,7 +218,7 @@ export default function TodayPhone({
         </ul>
       </section>
     )
-  } else {
+  } else if (view.planWeek) {
     daySections = (
       <EmptyState
         className="fht-empty"
@@ -233,10 +235,11 @@ export default function TodayPhone({
       {nextCard}
       <div className="fht-body">
         {error && (
-          <DataErrorState compact title="Today could not refresh" message={error} onRetry={onRetry} />
+          <DataErrorState compact title="Couldn't refresh Today" message={error} onRetry={onRetry} />
         )}
         <TodayQuickActions />
         {answersSection}
+        <GetStarted steps={view.getStarted} />
         {daySections}
         <WorkspaceHelp topic="today" />
       </div>

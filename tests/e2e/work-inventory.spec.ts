@@ -38,14 +38,18 @@ test.describe('one work inventory across layouts', () => {
         ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Unavailable' }) })
         : route.fallback())
       await page.goto(`/jobs?stage=${stage}`)
-      await expect(page.getByText('Could not load sales records', { exact: true })).toBeVisible({ timeout: 30000 })
+      await expect(page.getByText(`Couldn't load your ${stage}`, { exact: true })).toBeVisible({ timeout: 30000 })
       const affected = page.getByRole('tab', { name: new RegExp(`^${stage}`, 'i') })
       const all = page.getByRole('tab', { name: /^All/ })
       const unaffected = page.getByRole('tab', { name: stage === 'leads' ? /^Quotes/ : /^Leads/ })
       await expect(affected).toHaveAccessibleName(new RegExp('count unavailable$'))
       await expect(affected.locator('.fhjl-tab__count')).toHaveCount(0)
       await expect(all.locator('.fhjl-tab__count')).toHaveCount(0)
-      await expect(unaffected.locator('.fhjl-tab__count')).toHaveText(/^[1-9]\d*$/)
+      // Which leads are open rests on the quotes too (a lead whose quote
+      // became a job counts as the job), so a quotes failure leaves the
+      // Leads total unknown as well; a leads failure leaves Quotes known.
+      if (stage === 'leads') await expect(unaffected.locator('.fhjl-tab__count')).toHaveText(/^[1-9]\d*$/)
+      else await expect(unaffected).toHaveAccessibleName(/count unavailable$/)
       await expect(page.getByText(stage === 'leads' ? 'No open leads.' : 'No quotes waiting.', { exact: true })).toHaveCount(0)
       // Keyboard tab activation and the error panel remain usable together.
       await affected.focus()
@@ -54,9 +58,9 @@ test.describe('one work inventory across layouts', () => {
       await page.keyboard.press('Enter')
       await expect(all).toHaveAttribute('aria-selected', 'true')
       await expect(page.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', await all.getAttribute('id') as string)
-      await expect(page.getByText('Some sales records could not load', { exact: true })).toBeVisible()
+      await expect(page.getByText(`Couldn't load your ${stage}`, { exact: true })).toBeVisible()
       failing = false
-      await page.getByRole('tabpanel').getByRole('button', { name: 'Retry', exact: true }).click()
+      await page.getByRole('tabpanel').getByRole('button', { name: 'Try again', exact: true }).click()
       await expect(affected.locator('.fhjl-tab__count')).toHaveText(/^[1-9]\d*$/)
       await expect(all.locator('.fhjl-tab__count')).toHaveText(/^[1-9]\d*$/)
       await expect(affected).not.toHaveAccessibleName(/count unavailable/)
@@ -72,7 +76,7 @@ test.describe('one work inventory across layouts', () => {
     await page.route(/\/rest\/v1\/fh_leads\?/, (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Unavailable' }) }))
     await page.clock.setFixedTime(new Date(Date.now() + 60_000))
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })))
-    await expect(page.getByText('Some sales records could not load', { exact: true })).toBeVisible({ timeout: 30000 })
+    await expect(page.getByText("Couldn't load your leads", { exact: true })).toBeVisible({ timeout: 30000 })
     expect(await rows.evaluateAll((links) => links.map((link) => link.getAttribute('href')))).toEqual(before)
     await expect(page.getByRole('tab', { name: /^Leads/ }).locator('.fhjl-tab__count')).toHaveCount(0)
     await expect(page.getByRole('tab', { name: /^All/ }).locator('.fhjl-tab__count')).toHaveCount(0)

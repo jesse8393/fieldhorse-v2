@@ -2,7 +2,8 @@ import { eventAssignees } from '../../../lib/scheduleAllocation.ts'
 // The Day and Week board (spec 9.10): hourly slots on a paper panel, the
 // today column tinted with a gold dot and a 2 px gold now line, and visit
 // blocks laid out side by side with packDay. Every slot is a drop target
-// for the Unscheduled tray's cards (@dnd-kit/core).
+// for the Unscheduled tray's cards (@dnd-kit/core), and a click or a tap
+// on one adds a visit at that day and hour (craft-wide-11).
 
 import { useMemo, useRef, type CSSProperties } from 'react'
 import { useDroppable } from '@dnd-kit/core'
@@ -22,6 +23,7 @@ import {
   ymdKey
 } from '../../../lib/scheduleBoard.ts'
 import { keepFocusOnRetry } from '../../../lib/retryFocus.ts'
+import DataErrorState from '../../DataErrorState.tsx'
 import { HOUR_PX, type BoardEvent } from './types.ts'
 
 const FULL_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -31,13 +33,18 @@ function sameDay(a: Date, b: Date) {
   return ymdKey(a) === ymdKey(b)
 }
 
-function Slot({ day, hour, past }: { day: Date; hour: number; past: boolean }) {
+function Slot({ day, hour, past, onAdd }: { day: Date; hour: number; past: boolean; onAdd?: () => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: slotId(day, hour), data: { day, hour } })
+  // An empty hour takes a click or a tap, as a calendar's grid does, and
+  // is not a button of its own: eighty empty hours would be eighty stops
+  // for a screen reader on the way to the visits. A keyboard or a screen
+  // reader adds a visit with New event.
   return (
     <div
       ref={setNodeRef}
-      className={`fhsch-slot${past ? ' is-past' : ''}${isOver ? ' is-over' : ''}`}
+      className={`fhsch-slot${past ? ' is-past' : ''}${isOver ? ' is-over' : ''}${onAdd ? ' is-addable' : ''}`}
       data-slot={`${ymdKey(day)}T${String(hour).padStart(2, '0')}`}
+      onClick={onAdd}
     />
   )
 }
@@ -50,13 +57,17 @@ type BoardGridProps = {
   loading: boolean
   /** No read of the range has worked and the last one failed: an error line with Try again stands where the empty hint would. A failed refresh is not this: what the range read stays. */
   failed?: boolean
+  /** No signal and no read of the range saved on this device: a line that says so, with Try again, where a loading shape would never end (states-1). */
+  offline?: boolean
   onRetry?: () => void
   now: Date
   onOpenEvent?: (event: BoardEvent) => void
   onOpenDay: (day: Date) => void
+  /** A click or a tap on an empty hour: add a visit then. */
+  onAddAt?: (day: Date, hour: number) => void
 }
 
-export default function BoardGrid({ days, view, events, loading, failed = false, onRetry, now, onOpenEvent, onOpenDay }: BoardGridProps) {
+export default function BoardGrid({ days, view, events, loading, failed = false, offline = false, onRetry, now, onOpenEvent, onOpenDay, onAddAt }: BoardGridProps) {
   const { first, last } = useMemo(() => boardHours(days, events), [days, events])
   const hours = useMemo(() => Array.from({ length: last - first }, (_, i) => first + i), [first, last])
 
@@ -134,7 +145,8 @@ export default function BoardGrid({ days, view, events, loading, failed = false,
               </button>
               <div className="fhsch-day__body" style={{ height: bodyHeight }}>
                 {hours.map((h) => (
-                  <Slot key={h} day={day} hour={h} past={new Date(day.getFullYear(), day.getMonth(), day.getDate(), h).getTime() < now.getTime()} />
+                  <Slot key={h} day={day} hour={h} past={new Date(day.getFullYear(), day.getMonth(), day.getDate(), h).getTime() < now.getTime()}
+                    onAdd={onAddAt ? () => onAddAt(day, h) : undefined} />
                 ))}
                 {isToday && nowInRange && (
                   <div className="fhsch-now" style={{ top: nowTop }} aria-hidden="true">
@@ -207,10 +219,9 @@ export default function BoardGrid({ days, view, events, loading, failed = false,
           <Skeleton shape="block" width="12%" height={120} />
         </div>
       )}
-      {empty && (failed ? (
+      {empty && offline && (
         <div className="fhsch-hint" role="alert">
-          {view === 'day' ? "Couldn't load this day." : "Couldn't load this week."} Check your connection and try again.{' '}
-          {/* The hint lets clicks fall through to the slots; Try again takes them. */}
+          {view === 'day' ? 'No signal. This day is not saved on this device yet.' : 'No signal. This week is not saved on this device yet.'}{' '}
           <span style={{ pointerEvents: 'auto' }}>
             <Button
               variant="quiet"
@@ -224,9 +235,24 @@ export default function BoardGrid({ days, view, events, loading, failed = false,
             </Button>
           </span>
         </div>
+      )}
+      {empty && !offline && (failed ? (
+        <div className="fhsch-hint">
+          {/* The hint lets clicks fall through to the slots; the error takes them. */}
+          <div className="fhsch-hint__error">
+            <DataErrorState
+              compact
+              title={view === 'day' ? "Couldn't load this day" : "Couldn't load this week"}
+              onRetry={() => {
+                keepFocusOnRetry(boardRef.current)
+                onRetry?.()
+              }}
+            />
+          </div>
+        </div>
       ) : (
         <p className="fhsch-hint">
-          {view === 'day' ? 'Nothing scheduled this day.' : 'Nothing scheduled this week.'} Drag a job in from the tray, or choose New event.
+          {view === 'day' ? 'Nothing scheduled this day.' : 'Nothing scheduled this week.'}{onAddAt ? ' Drag a job in from the tray, or choose New event.' : ''}
         </p>
       ))}
     </div>

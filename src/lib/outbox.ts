@@ -3,10 +3,17 @@
 // Offline write queue, dead-zone insurance for every field write.
 //
 // The app's writes go straight to Supabase; on a jobsite with no signal
-// they failed and the data was simply lost. This module gives the app
-// one rule instead: A WRITE NEVER FAILS FOR LACK OF SIGNAL. It either
-// lands now, or it's queued in IndexedDB (Blobs included, so photos
-// survive) and drained automatically when the network returns.
+// they failed and the data was simply lost. This module gives the writes
+// that go through it one rule instead: A WRITE NEVER FAILS FOR LACK OF
+// SIGNAL. It either lands now, or it's queued in IndexedDB (Blobs
+// included, so photos survive) and drained automatically when the
+// network returns.
+//
+// Not every save goes through here. Today it is notes (the Notes screen,
+// a job's notes, a lead's notes, captures), a job's photos and a job's
+// tasks. Everything else still needs a signal, and the words the app
+// shows offline (components/fh/syncPillState.ts) say so: when a new kind
+// of save starts using the outbox, add it there.
 //
 // Idempotency: every queued insert carries a client-generated uuid `id`
 // and is drained with upsert(onConflict id, ignoreDuplicates), so a
@@ -34,7 +41,7 @@
 //     access to, a 413 photo): drop it and say what was not saved.
 
 import { getActiveOrgId, supabase } from './supabase.ts'
-import { toastError, toastSuccess } from './toast.ts'
+import { settleOfflineUndo, toastError, toastSuccess } from './toast.ts'
 import { createUuid } from './uuid.ts'
 import { queryClient } from './queryClient.ts'
 
@@ -71,7 +78,12 @@ export type OutboxEntry = {
 
 // Optional on every enqueue call. Without it the owner is read from the
 // current session, then from the row's user_id.
-export type OutboxWriteOptions = { userId?: string | null }
+export type OutboxWriteOptions = {
+  userId?: string | null
+  /** Keep the insert for later without trying it first: the caller already
+   *  tried it and got no answer in time (the crew clock on a weak signal). */
+  queueOnly?: boolean
+}
 
 // ------------------------------------------------------------ storage
 
@@ -301,7 +313,7 @@ export async function resilientInsert(
 ): Promise<WriteResult> {
   const id = row.id || newId()
   const withId = { ...withWorkspace(row), id }
-  if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+  if (!opts.queueOnly && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
     const { error } = await db.from(table).insert(withId)
     if (!error) return { queued: false, error: null, id }
     if (!isNetworkError(error)) return { queued: false, error, id }
@@ -574,6 +586,15 @@ function itemLabel(e: OutboxEntry): [string, string] {
 
 /** Error toast copy for entries the server rejected for good. */
 export function describeDropped(dropped: OutboxEntry[]): { title: string; description: string } {
+  // A clock in or out the server would not take, most often because a
+  // shift was already running: retyping it would not help, and the crew
+  // home reads the clock again and says what the server has.
+  if (dropped.length > 0 && dropped.every((e) => e.table === 'fh_time_punches')) {
+    return {
+      title: dropped.length === 1 ? "A clock in or out didn't sync" : `${dropped.length} clock ins or outs didn't sync`,
+      description: 'Your clock shows the shift the server has. Open Crew to check it.',
+    }
+  }
   const counts = new Map<string, { n: number; many: string }>()
   for (const e of dropped) {
     const [one, many] = itemLabel(e)
@@ -656,6 +677,8 @@ export async function flushOutbox(opts: { ignoreBackoff?: boolean } = {}): Promi
   }
   if (synced.length > 0) {
     const n = synced.length
+    // An Undo still saying "waiting to sync" is no longer true.
+    settleOfflineUndo()
     toastSuccess('Back online', `${n} offline ${n === 1 ? 'item' : 'items'} synced`)
   }
   if (dropped.length > 0) {

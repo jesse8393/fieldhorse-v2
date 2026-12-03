@@ -252,14 +252,14 @@ export default async function handler(req) {
     // draft/void rows (amounts for bills that were never issued) and
     // internal notes to anyone with the link — the UI filtered them,
     // but the JSON payload is one View-Source away.
-    // Every invoice on the job, drafts included, so what each issued one
-    // still owes is worked out as Money does; customerInvoices() keeps
-    // only the issued ones for the payload.
+    // Every invoice on the job, drafts and void ones included, so what each
+    // issued one still owes is worked out as Money does: money paid on a
+    // voided bill pays the job's other bills (flows-ops-2).
+    // customerInvoices() keeps only the issued ones for the payload.
     supabase
       .from('fh_invoices')
       .select(PUBLIC_INVOICE_COLUMNS)
       .eq('contact_id', link.contact_id)
-      .neq('status', 'void')
       .order('sequence_number', { ascending: true }),
     supabase
       .from('fh_job_files')
@@ -283,6 +283,8 @@ export default async function handler(req) {
   // 3. Build the company branding payload (matches what the in-app
   //    surfaces pass to ProposalTemplate / InvoiceTemplate).
   const company = { ...buildCompany(profile), timezone: await companyTimeZone(supabase, link.org_id || contact.org_id) }
+  // Who approved an approved proposal, and when, as the quote path sends.
+  const approved = link.kind === 'proposal' ? await approvedJobProposal(supabase, contact) : null
 
   // 4. Bump view counter + maybe write a contractor notification —
   //    both best-effort, neither blocks the response.
@@ -353,7 +355,9 @@ export default async function handler(req) {
       terms_text: contact.terms_text,
       scope_text: contact.scope_text,
       exclusions_text: contact.exclusions_text,
-      amount: contact.amount
+      amount: contact.amount,
+      approved_by_name: approved?.approved_by_name || null,
+      approved_at: approved?.approved_at || approved?.created_at || null
     },
     company,
     items: items || [],
@@ -439,6 +443,25 @@ async function handleClientInvoice(supabase, req, link) {
     invoices: rows,
     photos: []
   })
+}
+
+// Who approved a job's proposal, and when: the name typed at approval and
+// its time, from the approved version the job points at, and nothing else
+// from that row. The customer's page prints both beside what is due and on
+// the signature line. Null while the proposal is not approved; never throws.
+async function approvedJobProposal(supabase, contact) {
+  if (String(contact.proposal_status || '').toLowerCase() !== 'approved' || !contact.approved_quote_version_id) return null
+  try {
+    const { data } = await supabase
+      .from('fh_quote_versions')
+      .select('approved_by_name, approved_at, created_at')
+      .eq('id', contact.approved_quote_version_id)
+      .eq('contact_id', contact.id)
+      .maybeSingle()
+    return data || null
+  } catch {
+    return null
+  }
 }
 
 // Who to ask about a link that was revoked or has expired: the company's
@@ -528,11 +551,11 @@ async function handleQuote(supabase, req, link) {
       supabase.from('fh_contacts').select('id, stage, amount').eq('id', quote.job_id).match(linkScope(link)).maybeSingle(),
       supabase.from('fh_payments').select(PUBLIC_PAYMENT_COLUMNS).eq('contact_id', quote.job_id).order('paid_on', { ascending: false }),
       supabase.from('fh_change_orders').select(PUBLIC_CHANGE_ORDER_COLUMNS).eq('contact_id', quote.job_id).in('status', ['sent', 'approved']).order('sequence_number', { ascending: true }),
+      // Void ones too, for the allocation only (see the invoice link).
       supabase
         .from('fh_invoices')
         .select(PUBLIC_INVOICE_COLUMNS)
         .eq('contact_id', quote.job_id)
-        .neq('status', 'void')
         .order('sequence_number', { ascending: true }),
       supabase
         .from('fh_job_files')
@@ -700,14 +723,14 @@ async function handleStatement(supabase, req, link) {
       .match(linkScope(link))
       .in('stage', ['job', 'invoice', 'closed'])
       .order('created_at', { ascending: true }),
-    // Invoices billed to the client directly, with no job (D62).
+    // Invoices billed to the client directly, with no job (D62). Void ones
+    // too, as the in app statement reads them; customerRows() never sends one.
     supabase
       .from('fh_invoices')
       .select(PUBLIC_INVOICE_COLUMNS)
       .eq('client_id', link.client_id)
       .is('contact_id', null)
       .match(linkScope(link))
-      .neq('status', 'void')
   ])
 
   if (!client) {
@@ -726,7 +749,9 @@ async function handleStatement(supabase, req, link) {
     const [{ data: pay }, { data: cos }, { data: inv }] = await Promise.all([
       supabase.from('fh_payments').select(PUBLIC_PAYMENT_COLUMNS).in('contact_id', jobIds).order('paid_on', { ascending: false }),
       supabase.from('fh_change_orders').select(PUBLIC_CHANGE_ORDER_COLUMNS).in('contact_id', jobIds).eq('status', 'approved'),
-      supabase.from('fh_invoices').select(PUBLIC_INVOICE_COLUMNS).in('contact_id', jobIds).neq('status', 'void')
+      // Void ones too: money paid on a voided bill pays the job's other
+      // bills, as Money and the in app statement allocate it (flows-ops-2).
+      supabase.from('fh_invoices').select(PUBLIC_INVOICE_COLUMNS).in('contact_id', jobIds)
     ])
     payments = pay || []
     changeOrders = cos || []

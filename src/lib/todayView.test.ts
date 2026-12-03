@@ -3,8 +3,10 @@ import { fetchHomeDashboard } from './homeDashboard.ts'
 import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite } from './homeDashboard.ts'
 import { dayHeadline, nightHeadline } from './todayHeadline.ts'
 import {
+  answerButtonPath,
   answerCopy,
   answerRemindPath,
+  answerTimesheetsPath,
   answerRepairPath,
   buildTodayView,
   currentForecast,
@@ -15,6 +17,7 @@ import {
   stopTime,
   todayWeather,
   tomorrowLine,
+  visitRoute,
   weatherLine,
   weekBounds,
   weekStrip
@@ -179,7 +182,9 @@ describe('buildTodayView', () => {
     expect(view.title).toEqual(dayHeadline(headlineStops(today)).title)
     expect(view.title).toEqual(['Three stops.', 'First pour at 7:30 am.'])
     expect(view.nextStop).toEqual({
+      kind: 'job',
       jobId: 'job-1',
+      path: '/jobs/job-1',
       title: 'Whitcomb garage slab',
       startAt: today[0].startAt,
       address: '2210 Ridgecrest Dr',
@@ -213,6 +218,36 @@ describe('buildTodayView', () => {
     expect(view.done).toHaveLength(3)
     expect(view.nextStop).toBeNull()
     expect(view.tomorrow.map((row) => row.id)).toEqual(['t1'])
+  })
+
+  // flows-ops-7: in December the sun sets in Murfreesboro at about 4:35 pm.
+  // A visit still ahead or under way after that keeps the day view: the
+  // headline says what is next, and the next stop card stays.
+  it('after a winter sunset, stays on the day while a visit is still ahead or under way', () => {
+    const dec = (hours: number, minutes = 0) => new Date(2026, 11, 1, hours, minutes)
+    const today = [
+      visit('w1', 'job-1', dec(7), dec(9), { title: 'Pour driveway, crew A' }),
+      visit('w2', 'job-2', dec(12, 30), dec(14), { title: 'Set forms and rebar' }),
+      visit('w3', 'job-3', dec(17, 30), dec(18, 15), { title: 'Walk the lot' })
+    ]
+    const input = { bundle: bundle({ todayOnSite: today, nextActions: [action(1)] }), lat: 35.84, lon: -86.36 }
+    expect(isEvening(dec(16, 45), input.lat, input.lon)).toBe(true)
+
+    const ahead = buildTodayView({ ...input, now: dec(16, 45) })
+    expect(ahead.evening).toBe(false)
+    expect(ahead.nextStop).toMatchObject({ jobId: 'job-3', startAt: today[2].startAt })
+    expect(ahead.title).toEqual(['Two of three stops done.', 'Next at 5:30 pm.'])
+
+    const under = buildTodayView({ ...input, now: dec(17, 45) })
+    expect(under.evening).toBe(false)
+    expect(under.nextStop?.jobId).toBe('job-3')
+    expect(under.title).toEqual(['Two of three stops done.', 'On site since 5:30 pm.'])
+
+    // Once the last visit is over, the evening wrap up.
+    const after = buildTodayView({ ...input, now: dec(18, 20) })
+    expect(after.evening).toBe(true)
+    expect(after.nextStop).toBeNull()
+    expect(after.title).toEqual(['Three stops done.', 'One thing before tomorrow.'])
   })
 
   it('at 5:00 am, before sunrise, is not the evening', () => {
@@ -251,6 +286,116 @@ describe('buildTodayView', () => {
     const view = buildTodayView({ bundle: bundle({ todayOnSite: today }), now: at(6, 40) })
     expect(view.nextStop?.jobId).toBe('job-1')
     expect(view.day).toHaveLength(2)
+  })
+
+  // flows-sales-2: an estimate on a lead is a stop like any other. It can be
+  // the next stop, and its card opens the lead.
+  it('makes an estimate booked on a lead the next stop, opening the lead', () => {
+    const estimate = visit('est', null, at(9), at(10), {
+      leadId: 'lead-dana',
+      title: 'Estimate',
+      clientName: 'Dana Whitfield',
+      stage: 'lead',
+      address: '88 Mill Creek Rd, Smyrna',
+      jobTitle: 'Driveway replacement'
+    })
+    const view = buildTodayView({ bundle: bundle({ todayOnSite: [estimate] }), now: at(6, 40) })
+    expect(view.nextStop).toEqual({
+      kind: 'lead',
+      jobId: null,
+      path: '/leads/lead-dana',
+      title: 'Dana Whitfield',
+      jobTitle: 'Estimate, Driveway replacement',
+      startAt: estimate.startAt,
+      address: '88 Mill Creek Rd, Smyrna',
+      photoUrl: null
+    })
+  })
+
+  it('opens the quote from a visit booked on a quote', () => {
+    const walk = visit('walk', null, at(9), at(10), { quoteId: 'quote-deck', title: 'Quote walk', clientName: 'Pat Lindqvist', stage: 'quote' })
+    expect(buildTodayView({ bundle: bundle({ todayOnSite: [walk] }), now: at(6, 40) }).nextStop).toMatchObject({ kind: 'quote', path: '/quotes/quote-deck' })
+    expect(visitRoute(walk)).toBe('/quotes/quote-deck')
+  })
+
+  it('routes each visit row to its job, lead or quote, and a visit for nothing nowhere', () => {
+    expect(visitRoute(visit('j', 'job-1', at(9), at(10)))).toBe('/jobs/job-1')
+    expect(visitRoute(visit('l', null, at(9), at(10), { leadId: 'lead-1', stage: 'lead' }))).toBe('/leads/lead-1')
+    expect(visitRoute(visit('n', null, at(9), at(10), { stage: null }))).toBeNull()
+  })
+
+  // first-impression-21: the first real steps, not "Plan the week" with
+  // nothing to plan.
+  it('offers the first steps not yet done on an empty day, and Plan the week only with work to plan', () => {
+    const fresh = buildTodayView({ bundle: bundle({ setup: { customers: false, quotes: false, jobs: false } }), now: at(8) })
+    expect(fresh.getStarted.map((step) => step.key)).toEqual(['customers', 'quote', 'job'])
+    expect(fresh.getStarted[0]).toMatchObject({ path: '/clients/new', action: { label: 'Import', path: '/import' } })
+    expect(fresh.getStarted[1]).toMatchObject({ path: '/quotes/new' })
+    expect(fresh.getStarted[2]).toMatchObject({ path: '/jobs/new' })
+    expect(fresh.planWeek).toBe(false)
+
+    const quoted = buildTodayView({
+      bundle: bundle({ setup: { customers: true, quotes: true, jobs: false }, stageRail: [{ key: 'quote', count: 1, total: 900 }] }),
+      now: at(8)
+    })
+    expect(quoted.getStarted.map((step) => step.key)).toEqual(['job'])
+    expect(quoted.planWeek).toBe(true)
+
+    const done = buildTodayView({ bundle: bundle({ setup: { customers: true, quotes: true, jobs: true } }), now: at(8) })
+    expect(done.getStarted).toEqual([])
+    expect(done.planWeek).toBe(true)
+  })
+
+  // A yes from a customer is the first job, made from its quote, not typed
+  // again on a blank job form.
+  it('points the first job step at a quote the customer approved', () => {
+    const yes = action(1, {
+      id: 'quote-approved-q-dana',
+      kind: 'quote-approved',
+      recordKind: 'quote',
+      recordId: 'q-dana',
+      contactName: 'Dana Whitfield',
+      urgency: -1,
+      intent: 'make_job'
+    })
+    const view = buildTodayView({
+      bundle: bundle({ setup: { customers: true, quotes: true, jobs: false }, nextActions: [yes] }),
+      now: at(8)
+    })
+    expect(view.getStarted).toEqual([
+      { key: 'job', title: 'Add your first job', subline: 'Dana Whitfield said yes. Make it a job.', path: '/quotes/q-dana' }
+    ])
+    // Without a yes, the step opens a new job as before.
+    const none = buildTodayView({ bundle: bundle({ setup: { customers: true, quotes: true, jobs: false } }), now: at(8) })
+    expect(none.getStarted[0]).toMatchObject({ key: 'job', path: '/jobs/new' })
+  })
+
+  it('keeps the first steps off a day with visits, and off a bundle cached before it knew them', () => {
+    const busy = buildTodayView({ bundle: bundle({ setup: { customers: false, quotes: false, jobs: false }, todayOnSite: threeStops() }), now: at(8) })
+    expect(busy.getStarted).toEqual([])
+    const cached = buildTodayView({ bundle: bundle(), now: at(8) })
+    expect(cached.getStarted).toEqual([])
+    expect(cached.planWeek).toBe(true)
+  })
+
+  // nav-copy-17: crew hours waiting for approval are something waiting on
+  // the owner, with the count, and they open Timesheets on what is waiting.
+  it('lists the shifts waiting for approval among what needs an answer, and counts them', () => {
+    const actions = [action(1, { urgency: -1, id: 'yes' }), action(2, { urgency: 3 })]
+    const view = buildTodayView({ bundle: bundle({ nextActions: actions, nextActionsTotal: 2 }), now: at(8), timesheets: { count: 3, minutes: 1470 } })
+    expect(view.answersTotal).toBe(3)
+    expect(view.answers.map((a) => a.id)).toEqual(['yes', 'timesheets', 'a-2'])
+    const row = view.answers[1]
+    expect(answerCopy(row, at(8))).toMatchObject({ title: '3 shifts waiting for approval', subline: '24 h 30 min of crew time', actionLabel: 'Review' })
+    expect(answerTimesheetsPath(row)).toBe('/timesheets?window=all')
+    expect(answerTimesheetsPath(actions[0])).toBeNull()
+  })
+
+  it('says nothing about timesheets when none wait, or they were not read', () => {
+    expect(buildTodayView({ bundle: bundle(), now: at(8), timesheets: { count: 0, minutes: 0 } }).answersTotal).toBe(0)
+    expect(buildTodayView({ bundle: bundle(), now: at(8), timesheets: null }).answersTotal).toBe(0)
+    const one = buildTodayView({ bundle: bundle(), now: at(8), timesheets: { count: 1, minutes: 45 } }).answers[0]
+    expect(answerCopy(one, at(8))).toMatchObject({ title: '1 shift waiting for approval', subline: '45 min of crew time' })
   })
 
   it('treats a visit with no end as over once it starts', () => {
@@ -366,15 +511,17 @@ describe('Today past six, read through the dashboard queries', () => {
     expect(reads.length).toBeGreaterThan(0)
     for (const read of reads) {
       expect(read.calls).toContainEqual(['eq', [column, value]])
-      expect(read.calls.some(([method, args]) => method === 'select' && String(args[0]).includes('fh_clients!fh_leads_client_id_fkey(name, phone)'))).toBe(true)
+      expect(read.calls.some(([method, args]) => method === 'select' && String(args[0]).includes('fh_clients!fh_leads_client_id_fkey(name, phone, address)'))).toBe(true)
     }
   })
 
-  it('with eight visits reads "Eight stops." and the seventh can be the next stop', async () => {
+  it('with eight visits counts all eight, and at 2 pm the seventh is next in the headline and the card', async () => {
     fakeDb.tables.fh_schedule = [...eightVisits(0), ...eightVisits(1)]
+    expect((await todayAt(at(6, 40))).title).toEqual(['Eight stops.', 'First pour at 7:30 am.'])
     const view = await todayAt(at(14))
     expect(view.evening).toBe(false)
-    expect(view.title).toEqual(['Eight stops.', 'First pour at 7:30 am.'])
+    // flows-ops-7: not "First pour at 7:30 am." at 2 pm.
+    expect(view.title).toEqual(['Six of eight stops done.', 'Next at 2:30 pm.'])
     expect(view.day).toHaveLength(8)
     expect(view.done).toHaveLength(6)
     expect(view.nextStop).toMatchObject({ jobId: 'job-7', title: 'Job 7', address: '7 Main St' })
@@ -401,6 +548,25 @@ describe('Today past six, read through the dashboard queries', () => {
     expect(view.nextStop).toMatchObject({ jobId: 'job-1', startAt: at(7, 30, 1).toISOString(), address: '1 Main St' })
     // The bundle never read the day after, so tomorrow waits for a refresh.
     expect(view.tomorrow).toEqual([])
+  })
+
+  // flows-sales-2: an estimate on a lead whose customer has no address on
+  // file still says where it is, from the Where line typed on the visit.
+  it('reads the Where line of an estimate whose customer has no address, for its Navigate', async () => {
+    fakeDb.tables.fh_leads = [{ ...quietLeads(1)[0], id: 'lead-pat', follow_up_on: null, fh_clients: { name: 'Pat Lindqvist', phone: null, address: null } }]
+    fakeDb.tables.fh_schedule = [{
+      id: 'est', contact_id: null, lead_id: 'lead-pat', quote_id: null, title: 'Estimate', description: 'Pat Lindqvist, 12 Oak St',
+      start_at: at(10).toISOString(), end_at: at(11).toISOString(), fh_contacts: null
+    }]
+    const view = await todayAt(at(8))
+    expect(view.day[0]).toMatchObject({ leadId: 'lead-pat', clientName: 'Pat Lindqvist', address: '12 Oak St' })
+    expect(view.nextStop).toMatchObject({ kind: 'lead', path: '/leads/lead-pat', address: '12 Oak St' })
+    const reads = fakeDb.requests.filter((request) => request.table === 'fh_schedule')
+    const selects = reads.flatMap((read) => read.calls.filter(([method]) => method === 'select').map(([, args]) => String(args[0])))
+    // The reads of today's and tomorrow's visits, the ones that carry a title.
+    const dayReads = selects.filter((columns) => /\btitle\b/.test(columns))
+    expect(dayReads).toHaveLength(2)
+    for (const columns of dayReads) expect(columns).toMatch(/\bdescription\b/)
   })
 
   it('with 14 actions the Needs an answer count reads 14', async () => {
@@ -604,20 +770,50 @@ describe('answerCopy', () => {
     expect(copy).toEqual({ title: 'Okafor opened the quote, no reply', subline: '$3,180.00, viewed 4 days ago', actionLabel: 'Nudge', dot: 'neutral' })
   })
 
-  it('replies to quote changes with the customer note', () => {
+  // flows-sales-m7: the button opens the quote to revise, so it says Revise.
+  it('asks to revise the quote on a change request, with the customer note', () => {
     const copy = answerCopy(action(3, {
       kind: 'quote-changes',
       contactName: 'Taylor Reed',
       detail: 'Please separate the cabinet allowance.',
       urgencyTone: 'danger'
     }), now)
-    expect(copy).toMatchObject({ title: 'Taylor Reed asked for quote changes', subline: 'Please separate the cabinet allowance.', actionLabel: 'Reply' })
+    expect(copy).toMatchObject({ title: 'Taylor Reed asked for quote changes', subline: 'Please separate the cabinet allowance.', actionLabel: 'Revise' })
+  })
+
+  // flows-sales-4: a yes from the customer, and a lead with nothing planned.
+  it('asks to make a job of an approved quote, with its money and what it is for', () => {
+    const approved = action(11, {
+      kind: 'quote-approved',
+      recordKind: 'quote',
+      recordId: 'quote-yes',
+      contactName: 'Dana Whitfield',
+      contactAmount: 11925,
+      detail: 'Deck rebuild',
+      urgencyTone: 'success'
+    })
+    expect(answerCopy(approved, now)).toEqual({
+      title: 'Dana Whitfield approved the quote',
+      subline: '$11,925.00, Deck rebuild, no job yet',
+      actionLabel: 'Make job',
+      dot: 'info'
+    })
+    expect(answerButtonPath(approved)).toBeNull()
+  })
+
+  it('offers to schedule the estimate for a lead with no next step', () => {
+    const fresh = action(12, { kind: 'lead-new', recordKind: 'lead', recordId: 'lead-pat', contactName: 'Pat Lindqvist', detail: 'Patio', dueIso: at(7, 0, -2).toISOString() })
+    expect(answerCopy(fresh, now)).toMatchObject({ title: 'Pat Lindqvist has no next step', subline: 'Patio, added 2 days ago', actionLabel: 'Schedule' })
+    expect(answerCopy({ ...fresh, dueIso: at(7).toISOString() }, now).subline).toBe('Patio, added today')
+    // Yesterday evening is yesterday, though fewer than 24 hours have passed.
+    expect(answerCopy({ ...fresh, dueIso: at(17, 0, -1).toISOString() }, now).subline).toBe('Patio, added yesterday')
+    expect(answerButtonPath(fresh)).toBe('/schedule/new?lead=lead-pat')
   })
 
   it('maps every kind to one of the mini actions and every tone to a dot', () => {
     const labels = (['followup', 'followup-due', 'viewed-quiet', 'quote-changes', 'co-unsigned', 'reschedule', 'invoice', 'inv-overdue'] as const)
       .map((kind) => answerCopy(action(4, { kind }), now).actionLabel)
-    expect(labels).toEqual(['Nudge', 'Nudge', 'Nudge', 'Reply', 'Nudge', 'Schedule', 'Invoice', 'Remind'])
+    expect(labels).toEqual(['Nudge', 'Nudge', 'Nudge', 'Revise', 'Nudge', 'Schedule', 'Invoice', 'Remind'])
     expect(answerCopy(action(5, { urgencyTone: 'success' }), now).dot).toBe('info')
     expect(answerCopy(action(5, { urgencyTone: 'danger' }), now).dot).toBe('danger')
     expect(answerCopy(action(5, { urgencyTone: 'warn' }), now).dot).toBe('neutral')

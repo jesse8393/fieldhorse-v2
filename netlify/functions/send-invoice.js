@@ -36,6 +36,7 @@
 
 import { reviewInvoice } from '../../src/lib/invoiceReview.js'
 import { knownContractTotal } from '../../src/lib/invoiceSettlement.ts'
+import { dueOnSend } from '../../src/lib/invoiceTerms.ts'
 import { createClient } from '@supabase/supabase-js'
 import { supabaseServiceConfig } from './lib/serviceConfig.js'
 import { renderPayBlock as payBlock, formatFromHeader, renderParagraphs, textField, documentSendKey, sendViaResend, sendFailure, greetingFor, EMAIL_HEAD } from './lib/email.js'
@@ -43,6 +44,7 @@ import { loadAccessibleRow, brandingUserIdFor } from './lib/orgAccess.js'
 import { hashIdentifier, checkRateLimit, checkDailySendCap, DAILY_SEND_LIMIT_MESSAGE } from './lib/rateLimit.js'
 import { isOwnedStoragePath } from './lib/storagePath.js'
 import { moneyCents } from './lib/money.js'
+import { howToPay } from '../../src/components/documents/howToPay.ts'
 
 export default async (request) => {
   if (request.method === 'OPTIONS') {
@@ -157,7 +159,7 @@ export default async (request) => {
   if (invoice_id) {
     const access = await loadAccessibleRow(supabase, {
       table: 'fh_invoices', id: invoice_id, callerId: sender_user_id,
-      select: 'contact_id, client_id, title, description, amount, status, due_at, updated_at, sequence_number, issued_at'
+      select: 'contact_id, client_id, title, description, amount, status, due_at, updated_at, sequence_number, issued_at, created_at'
     })
     if (access.error === 'lookup_failed') return json({ error: 'billing_review_unavailable', message: 'Could not verify current billing. Try again.' }, 503)
     const invoice = access.row
@@ -203,7 +205,7 @@ export default async (request) => {
   const brandingUserId = (await brandingUserIdFor(supabase, contact)) || sender_user_id
   const { data: profile } = await supabase
     .from('profiles')
-    .select('full_name, company_name, company_email, payment_link, payment_instructions')
+    .select('full_name, company_name, company_email, company_phone, payment_link, payment_instructions')
     .eq('user_id', brandingUserId)
     .maybeSingle()
 
@@ -266,6 +268,12 @@ export default async (request) => {
   // Bring-your-own pay link — rendered as a button when present.
   const payLink = (profile?.payment_link || '').trim()
   const payInstructions = (profile?.payment_instructions || '').trim()
+  // With no payment link and no payment details, still say how to pay:
+  // call or text the company, else email it (howToPay, first-impression-5).
+  // Said as us: the email already signs off with the company's name
+  // (first-impression-22).
+  const how = howToPay({ name: companyName, phone: profile?.company_phone, email: profile?.company_email, payment_link: payLink, payment_instructions: payInstructions })
+  const payNote = payInstructions || (how.tel || how.email ? how.askFromUs : '')
 
   const text = [
     greeting,
@@ -273,7 +281,7 @@ export default async (request) => {
     customMessage || `Your invoice for ${jobTitle} is attached.${amountLabel ? ` Amount due: ${amountLabel}.` : ''}`,
     ...(descriptionText ? ['', descriptionText] : []),
     ...(payLink ? ['', `Pay online: ${payLink}`] : []),
-    ...(payInstructions ? ['', payInstructions] : []),
+    ...(payNote ? ['', payNote] : []),
     '',
     'Reply directly to this email with any questions about the invoice or to confirm payment.',
     '',
@@ -289,7 +297,7 @@ export default async (request) => {
     senderLine,
     companyName,
     payLink,
-    payInstructions
+    payInstructions: payNote
   })
 
   const safeFilename = (textField(filename) || `invoice-${contact.id}.pdf`).replace(/[^a-z0-9._-]/gi, '_')
@@ -325,10 +333,15 @@ export default async (request) => {
   // email went out stays, and a paid invoice is never demoted. A failed
   // write answers an error; trying again is safe, the idempotency key
   // keeps the provider from mailing the customer twice.
+  //
+  // A draft going out for the first time keeps its term and counts it
+  // from now (flows-ops-3): a draft saved On receipt two days ago is due
+  // today, not two days overdue on arrival (lib/invoiceTerms dueOnSend).
   if (invoiceRow && invoiceRow.status !== 'paid') {
+    const dueAt = invoiceRow.status === 'draft' ? dueOnSend(invoiceRow, sentAtIso) : null
     const { error: statusErr } = await supabase
       .from('fh_invoices')
-      .update({ status: 'sent', issued_at: invoiceRow.issued_at || sentAtIso })
+      .update({ status: 'sent', issued_at: invoiceRow.issued_at || sentAtIso, ...(dueAt ? { due_at: dueAt } : {}) })
       .eq('id', invoice_id)
       .eq('status', invoiceRow.status)
     if (statusErr) {
@@ -342,6 +355,22 @@ export default async (request) => {
     }
   }
 
+  // 6b. An invoice that was already out has just been emailed again: a
+  // reminder, whichever button sent it. Record when, so the invoice can
+  // say "reminded Nov 28" and nobody is chased twice by accident
+  // (flows-ops-11). A write of its own, and best effort: the email has
+  // gone, and a database that does not have the column yet (migration
+  // 20261201130000) must not turn that into an error. A paid invoice sent
+  // again is a copy for the customer's records, not a reminder.
+  const reminder = Boolean(invoiceRow && ['sent', 'overdue', 'viewed'].includes(invoiceRow.status))
+  if (reminder) {
+    const { error: remindErr } = await supabase
+      .from('fh_invoices')
+      .update({ last_reminded_at: sentAtIso })
+      .eq('id', invoice_id)
+    if (remindErr) console.warn('[send-invoice] reminder time not saved', remindErr)
+  }
+
   // 7. Log activity on the job. Best-effort, never blocks the success
   // response. fh_contacts has no invoice_sent_at column today, so the
   // activity log is the source of truth for "did we email this invoice".
@@ -352,7 +381,7 @@ export default async (request) => {
       await supabase.from('fh_notes').insert({
         user_id: sender_user_id,
         contact_id,
-        text: `Invoice sent to ${normalizedEmail}${amountLabel ? ` (${amountLabel})` : ''}`,
+        text: `${reminder ? 'Reminder' : 'Invoice'} sent to ${normalizedEmail}${amountLabel ? ` (${amountLabel})` : ''}`,
         category: 'activity'
       })
     } catch (e) {
@@ -363,7 +392,8 @@ export default async (request) => {
   return json({
     ok: true,
     email_id: emailId,
-    sent_at: sentAtIso
+    sent_at: sentAtIso,
+    reminder
   })
 }
 
@@ -439,7 +469,7 @@ function describesMore(text, names) {
   return Boolean(t) && !names.some((n) => norm(n) === t)
 }
 
-function renderInvoiceHtml({ greeting, customMessage, jobTitle, descriptionText, amountLabel, senderLine, companyName, payLink, payInstructions }) {
+export function renderInvoiceHtml({ greeting, customMessage, jobTitle, descriptionText, amountLabel, senderLine, companyName, payLink, payInstructions }) {
   const safe = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]))
@@ -473,7 +503,6 @@ ${EMAIL_HEAD}
           <p style="margin:0;font-size:14px;color:#141414;">From ${safe(senderLine)}</p>
         </td></tr>
       </table>
-      ${companyName ? `<p style="margin:16px 0 0;font-size:12px;color:#5C5C5C;letter-spacing:0;">Sent on behalf of ${safe(companyName)}</p>` : ''}
     </td></tr>
   </table>
 </body>

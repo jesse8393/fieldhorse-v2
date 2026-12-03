@@ -12,12 +12,14 @@
 // summary, the math lives in InvoiceTemplate; this surface only
 // captures + manages the data.
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Plus, FileEdit, Check, X, Trash2, FileText, Share2 } from 'lucide-react'
 import { supabase } from '../../../lib/supabase.ts'
 import { mintPublicLink } from '../../../lib/publicLink.ts'
 import { sendKey, startSend, useSendsInFlight } from '../../../lib/invoiceSends.ts'
 import { toastSuccess, toastError } from '../../../lib/toast.ts'
+import { shareNatively } from '../../../lib/nativeShell.ts'
+import { copyLink } from '../../../lib/shareLink.ts'
 import { useArmedId } from '../../../lib/secondTap.ts'
 import { Eyebrow } from '../../../components/v3'
 // Cents aware, so a $1,249.50 change order never reads "$1,250".
@@ -57,6 +59,21 @@ export default function ChangeOrdersSection({ contact, userId, changeOrders = []
   const sends = useSendsInFlight()
   const [approvingId, setApprovingId] = useState<string | null>(null)
   const approvingRef = useRef<string | null>(null)
+  // An editor takes focus in its first field as it opens, and closing it
+  // (Cancel or a save) gives focus back to the control that opened it: Add
+  // for a new change order, the row's Edit for an edit (a11y-4).
+  const addRef = useRef<HTMLButtonElement>(null)
+  const lastOpened = useRef<string | null>(null)
+  useEffect(() => {
+    const opened = creating ? 'new' : editingId != null ? String(editingId) : null
+    if (opened == null && lastOpened.current != null) {
+      const target = lastOpened.current === 'new'
+        ? addRef.current
+        : document.querySelector<HTMLButtonElement>(`[data-co-edit="${CSS.escape(lastOpened.current)}"]`)
+      target?.focus()
+    }
+    lastOpened.current = opened
+  }, [creating, editingId])
 
   if (!isOwner) {
     // Read only for everyone but the job's creator. RLS decides what is
@@ -191,7 +208,10 @@ export default function ChangeOrdersSection({ contact, userId, changeOrders = []
         }
       }
       const sign = Number(co.amount) >= 0 ? '+' : '−'
-      const shareText = `Change order #${co.sequence_number}: ${co.title} (${sign}${money(Math.abs(Number(co.amount) || 0))}). Review and sign here: ${link.url}`
+      const shareLine = `Change order #${co.sequence_number}: ${co.title} (${sign}${money(Math.abs(Number(co.amount) || 0))}). Review and sign here:`
+      const shareText = `${shareLine} ${link.url}`
+      // Inside the phone app its own share sheet takes the link.
+      if (shareNatively({ url: link.url, title: `Change order #${co.sequence_number}`, text: shareLine })) return
       if (navigator.share) {
         try {
           await navigator.share({ title: `Change order #${co.sequence_number}`, text: shareText })
@@ -200,8 +220,9 @@ export default function ChangeOrdersSection({ contact, userId, changeOrders = []
           if (ex?.name === 'AbortError') return // user closed the sheet
         }
       }
-      await navigator.clipboard.writeText(link.url)
-      toastSuccess('Approval link copied', 'Text it to the customer. They sign right on the page.')
+      // A refused copy (Safari's usual answer once the link is made) offers
+      // a Copy link button instead of an error: the link is made and sent.
+      await copyLink(link.url, { copied: 'Approval link copied', hint: 'Text it to the customer. They sign right on the page.', ready: 'Approval link ready' })
     } catch (e: any) {
       toastError("Couldn't create approval link", plainError(e, 'Try again.'))
     } finally {
@@ -246,6 +267,7 @@ export default function ChangeOrdersSection({ contact, userId, changeOrders = []
         count={changeOrders.length}
         canAdd={!creating && editingId == null}
         onAdd={() => setCreating(true)}
+        addRef={addRef}
       />
       {creating && (
         <Editor
@@ -287,7 +309,7 @@ function SectionShell({ children }: any) {
   )
 }
 
-function SectionHeader({ count, canAdd, onAdd }: any) {
+function SectionHeader({ count, canAdd, onAdd, addRef }: any) {
   return (
     <div style={{
       display: 'flex', alignItems: 'center', gap: 8,
@@ -306,6 +328,7 @@ function SectionHeader({ count, canAdd, onAdd }: any) {
       </Eyebrow>
       {canAdd && (
         <button
+          ref={addRef}
           type="button"
           onClick={onAdd}
           style={{
@@ -428,6 +451,7 @@ function Row({ co, readOnly, busy = false, onEdit, onApprove, onGetSignature, on
             )}
             <IconBtn
               onClick={onEdit}
+              data-co-edit={co.id}
               aria-label={isApproved ? 'Edit change order description' : 'Edit change order'}
               title={isApproved ? 'Edit description' : 'Edit'}
             >
@@ -503,6 +527,7 @@ function Editor({ initial, isNew, onSave, onCancel }: any) {
             value={form.title}
             onChange={(e) => set('title', e.target.value)}
             disabled={locked}
+            autoFocus={!locked}
             placeholder="Rot at SW corner. Replace ~8' bottom plate"
             style={{ ...inputStyle, ...(locked ? lockedInputStyle : null) }}
           />
@@ -537,6 +562,8 @@ function Editor({ initial, isNew, onSave, onCancel }: any) {
         <span style={labelStyle}>Description (optional)</span>
         <textarea
           rows={2}
+          // An approved change order only takes a new description.
+          autoFocus={locked}
           value={form.description}
           onChange={(e) => set('description', e.target.value)}
           placeholder="Brief scope + reason"

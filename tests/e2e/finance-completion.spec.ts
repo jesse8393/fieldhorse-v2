@@ -21,8 +21,10 @@ test('payment entry creates a secure intent ID when native randomUUID is unavail
   await page.goto('/invoices/issued-finance/payment')
   await expect(page.getByRole('heading', { level: 1, name: 'Collect payment' })).toBeVisible()
   await page.getByLabel('Amount', { exact: true }).fill('50')
-  await page.getByRole('combobox', { name: 'Method', exact: true }).selectOption('cash')
-  await page.getByRole('combobox', { name: 'Kind', exact: true }).selectOption('deposit')
+  // Method and Kind are rows of chips (forms-20); Kind opens with Change.
+  await page.getByRole('group', { name: 'Method' }).getByRole('button', { name: 'Cash', exact: true }).click()
+  await page.getByRole('button', { name: /^Change kind/ }).click()
+  await page.getByRole('group', { name: 'Kind' }).getByRole('button', { name: 'Deposit', exact: true }).click()
   await expect(page.getByLabel('Check number', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Record $50.00', exact: true }).click()
   await expect.poll(() => ids.length).toBe(1)
@@ -51,7 +53,7 @@ test('billing categories open exact contributing records', async ({ page }, test
 
 test('new job invoice prefills unreserved scope instead of unpaid contract', async ({ page }) => {
   await page.goto(`/invoices/new?job=${job.id}`)
-  await expect(page.getByRole('textbox', { name: 'Amount', exact: true })).toHaveValue('5000')
+  await expect(page.getByRole('textbox', { name: 'Amount', exact: true })).toHaveValue('5,000.00')
 })
 
 test('customer overview reconciles schedule and invoice blockers', async ({ page }) => {
@@ -73,7 +75,14 @@ test('the customer review reads only this customer\'s billing', async ({ page })
     const table = url.pathname.split('/rest/v1/')[1]
     if (!['fh_invoices', 'fh_payments', 'fh_change_orders'].includes(table)) return
     const scopedToRecords = ['client_id', 'contact_id', 'invoice_id', 'id'].some(key => url.searchParams.has(key))
-    if (!scopedToRecords) companyWide.push(`${table}${url.search}`)
+    // A read through this customer's jobs or invoices counts as theirs when
+    // the job or invoice is an inner join filtered by the customer, so a row
+    // on anyone else's work never comes back. The mock ignores embedded
+    // filters, so this checks the shape of the query.
+    const select = url.searchParams.get('select') || ''
+    const throughTheirRecords = ['fh_contacts', 'fh_invoices'].some(joined =>
+      url.searchParams.has(`${joined}.client_id`) && new RegExp(`\\b${joined}(?:![a-z_]+)*!inner\\(`).test(select))
+    if (!scopedToRecords && !throughTheirRecords) companyWide.push(`${table}${url.search}`)
   })
   await page.goto(`/clients/${client.id}`)
   const review = page.getByRole('region', { name: 'Delivery and billing review' })
@@ -84,7 +93,9 @@ test('the customer review reads only this customer\'s billing', async ({ page })
 test('customer context stays factual and its actions open working destinations', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name.startsWith('mobile'), 'Desktop customer context')
   await page.goto(`/clients/${client.id}`)
-  await expect(page.getByText('Activity date unavailable', { exact: true })).toBeVisible()
+  // The latest activity is the job's own last change (flows-sales-21), not
+  // a blank: Rosa's job was last updated on October 1.
+  await expect(page.getByText('Last touch Oct 1', { exact: true })).toBeVisible()
   await expect(page.getByText('Cooling', { exact: true })).toHaveCount(0)
   await expect(page.getByText('Remaining contract value', { exact: true })).toHaveCount(1)
 
@@ -99,13 +110,23 @@ test('customer context stays factual and its actions open working destinations',
 
 test('follow up counts exclude customers without a usable activity date', async ({ context, page }, testInfo) => {
   test.skip(testInfo.project.name.startsWith('mobile'), 'Desktop customer summary')
+  // A customer's last touch is the latest of their records (flows-sales-21),
+  // so the one gone quiet has had nothing, the job included, since
+  // September 1, and the one with no usable date has no date on the job
+  // either. Rosa Ledger's job changed on October 1.
   const stale = { ...client, id: 'client-stale', name: 'Dated activity', last_activity_at: '2026-09-01T12:00:00Z' }
-  await signIn(context, { tables: { ...tables, fh_clients: [client, stale], fh_contacts: [job, { ...job, id: 'job-stale', client_id: stale.id, fh_clients: stale }] } })
+  const undated = { ...client, id: 'client-undated', name: 'Undated work', last_activity_at: null }
+  await signIn(context, { tables: { ...tables, fh_clients: [client, stale, undated], fh_contacts: [
+    job,
+    { ...job, id: 'job-stale', client_id: stale.id, updated_at: '2026-09-01T12:00:00Z', fh_clients: stale },
+    { ...job, id: 'job-undated', client_id: undated.id, created_at: null, updated_at: null, fh_clients: undated }
+  ] } })
   await page.goto('/clients')
   const followUps = page.locator('.fh-build-rail-card').filter({ hasText: 'Needs follow up' })
   await expect(followUps.locator('strong')).toHaveText('1')
-  await expect(page.getByRole('button', { name: /^Rosa Ledger Active/ })).toBeVisible()
-  await expect(page.getByRole('button', { name: /^Dated activity Cooling/ })).toBeVisible()
+  // Each customer is a table row whose name is its link (a11y-11).
+  await expect(page.getByRole('row', { name: /^Rosa Ledger Active/ })).toBeVisible()
+  await expect(page.getByRole('row', { name: /^Dated activity Cooling/ })).toBeVisible()
 })
 
 test('phone customer summaries remain separate and filters stay usable at 320 pixels', async ({ page }, testInfo) => {
@@ -126,10 +147,19 @@ test('phone customer summaries remain separate and filters stay usable at 320 pi
   // A customer's balance reads to the cent (formats-4).
   await expect(row.getByText('Contract balance $10,000.00', { exact: true })).toBeVisible()
   const create = page.getByRole('button', { name: 'New customer', exact: true })
-  expect((await create.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+  // The header slides in for 0.22 s. Mid slide a transformed box reads a
+  // hair under its size (43.99999 for 44), so read it once it settles.
+  await expect.poll(async () => (await create.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44)
   await nothingRunsOffTheSide(page, 'phone customer directory')
+  // Rosa's job changed on October 1, within 30 days, so she is recent: her
+  // last touch is the latest of her records, not a blank (flows-sales-21).
   await page.getByRole('button', { name: /^Recent/ }).click()
-  await expect(row).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Recent/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page).toHaveURL(/[?&]filter=recent\b/)
+  await expect(row).toBeVisible()
+  await page.getByRole('button', { name: /^Active/ }).click()
+  await expect(page).toHaveURL(/[?&]filter=active\b/)
+  await expect(row).toBeVisible()
   await page.getByRole('button', { name: /^All/ }).click()
   await expect(row).toBeVisible()
   await create.click()
@@ -143,7 +173,7 @@ test('similar drafts require review before a send begins', async ({ context, pag
   await page.goto('/invoices/draft-finance')
   const review = page.getByRole('region', { name: 'Billing review' })
   await expect(review.locator('a[href="/invoices/similar-finance"]')).toBeVisible()
-  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await page.getByRole('button', { name: 'Send invoice', exact: true }).click()
   await expect(page.getByText('Review similar invoices', { exact: true })).toBeVisible()
   expect(sends).toBe(0)
   await expect(review.getByRole('checkbox')).not.toBeChecked()

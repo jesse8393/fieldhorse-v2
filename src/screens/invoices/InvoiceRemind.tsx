@@ -4,8 +4,10 @@
 // the phone until Send reminder is tapped; opening this screen sends
 // nothing.
 //
-// The screen shows who it goes to, which invoice and how much. Without an
-// email on the customer, the button stays disabled and a line says why.
+// The screen shows who it goes to, which invoice and how much, and when the
+// last reminder went, so nobody is chased twice by accident (flows-ops-11).
+// Without an email on the customer, the button stays disabled and a line
+// says why.
 // Send reminder is the one gold button here. It shows busy while any
 // email of this invoice is going out, from whichever screen started it,
 // and once the email is out this screen leaves (back to where it came
@@ -89,6 +91,12 @@ export default function InvoiceRemind() {
           <dt>Amount</dt>
           <dd className="fhinv-fact__amount">{formatMoney(figures.due)}</dd>
         </div>
+        {figures.reminded && (
+          <div className="fhinv-fact">
+            <dt>Last reminded</dt>
+            <dd>{figures.reminded === 'today' ? 'Today' : figures.reminded}</dd>
+          </div>
+        )}
       </dl>
       <div className="fhinv-actions">
         {!canRemind && (

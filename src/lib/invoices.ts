@@ -13,6 +13,7 @@ import { todayYmd } from './dates.ts'
 import type { Database } from './database.types.ts'
 import { plainError } from './serviceErrors.ts'
 import { endSendIntent, sendIntent, sendKey } from './invoiceSends.ts'
+import { asIfSentNow } from './invoiceTerms.ts'
 
 // pdf.js pulls in jspdf (~390KB). Load it lazily at call time so merely
 // importing this module (Invoices, ClientDetail, PublicDoc route graphs)
@@ -256,7 +257,7 @@ export function billTo(
  * Records a payment against an invoice that bills the client directly (no
  * job, D62): an fh_payments row linked to the invoice with no contact, and
  * the invoice flips to paid once its payments cover it. A job's invoice is
- * paid through logPayment (lib/pipeline.ts), which settles the job too.
+ * paid through logPayment (lib/stages.ts), which settles the job too.
  */
 export async function logInvoicePayment(invoice: Pick<InvoiceRow, 'id' | 'user_id' | 'amount' | 'status'>, input: {
   id?: string | null
@@ -352,6 +353,22 @@ export async function setInvoiceStatus(invoice: Pick<InvoiceRow, 'id'>, status: 
 }
 
 /**
+ * Undo of Void (states-18): puts a voided invoice back to the status it had
+ * before, but only while it is still void, so a change made since stands.
+ * `restored` is false when nothing was void to put back.
+ */
+export async function restoreVoidedInvoice(invoiceId: string, status: string): Promise<{ error: unknown; restored: boolean }> {
+  const { data, error } = await supabase
+    .from('fh_invoices')
+    .update({ status })
+    .eq('id', invoiceId)
+    .eq('status', 'void')
+    .select('id')
+  if (error) return { error, restored: false }
+  return { error: null, restored: (data?.length ?? 0) > 0 }
+}
+
+/**
  * What an invoice is for, in the customer's words: the invoice's own
  * description, else the job title, else a generic line. Every PDF, email
  * and screen path that prints the Description column goes through this so
@@ -378,6 +395,8 @@ export type InvoicePdfArgs = {
   invoices?: DueInvoice[] | null
   /** What this invoice still owes, when the caller has it; else it is worked out here. */
   amountDue?: number | null
+  /** When the PDF is made; a draft's due date counts from it (flows-ops-3). */
+  now?: Date
 }
 
 /**
@@ -388,7 +407,10 @@ export type InvoicePdfArgs = {
  * contract: the PDF skips the Contract position block and the hero asks
  * for the invoice less its payments.
  */
-export function invoicePdfInput({ invoice, contact, client = null, company, payments = [], changeOrders = [], insurance = null, invoices = null, amountDue = null }: InvoicePdfArgs) {
+export function invoicePdfInput({ invoice: stored, contact, client = null, company, payments = [], changeOrders = [], insurance = null, invoices = null, amountDue = null, now = new Date() }: InvoicePdfArgs) {
+  // A draft's PDF goes to the customer now, so its due date is its term
+  // counted from today, the date the send function gives it (flows-ops-3).
+  const invoice = asIfSentNow(stored, now)
   const job = contact || null
   const recipient = billTo(job, client)
   // generateInvoice folds approved COs into the balance summary itself

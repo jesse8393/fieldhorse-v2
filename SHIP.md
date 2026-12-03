@@ -43,7 +43,7 @@ Without `netlify dev`, anything that calls `/api` (email, customer links, AI, in
 | `ANTHROPIC_MODEL` | Optional | Server model. Defaults to `claude-fable-5`. |
 | `RESEND_API_KEY` | Required for email | Sends quotes, invoices, invites and messages through Resend. |
 | `SEND_EMAIL_FROM` | Required for email | Sender address on a domain verified in Resend. |
-| `SEND_EMAIL_FROM_NAME` | Optional | Display name. Defaults to FieldHorse or Notifications depending on the email. |
+| `SEND_EMAIL_FROM_NAME` | Optional | Display name. Defaults to Fieldhorse or Notifications depending on the email. |
 | `PUBLIC_LINK_AUDIT_SALT` | Recommended | Salt for hashing visitor IP addresses on customer links. Falls back to the service role key. |
 | `WEBHOOK_LEAD_RATE_LIMIT_PER_MINUTE` | Optional | Lead webhook limit per key. Defaults to 60, capped at 1000. |
 | `SITE_URL` | Optional | Base URL for team invite links. Falls back to Netlify's `URL`. |

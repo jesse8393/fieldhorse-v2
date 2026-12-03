@@ -6,43 +6,67 @@ import { invoiceReference } from '../../lib/invoiceReference.ts'
 // screen; nothing opens a sheet. Collect payment, Remind and Edit are
 // screens of their own under this route.
 //
-// Collect payment is the one gold button. Send (Resend once it has gone
-// out) emails the invoice with its PDF; Remind sends the same email again
-// from its own screen (decision D6); PDF downloads it; Share link mints a
-// customer link. Void confirms with a second tap on the same button within
-// 4 seconds (D57). While an email of this invoice is going out, Collect
-// payment and Void wait, and a line above the buttons says why: the email
-// landing marks the invoice sent, so a payment or a void recorded meanwhile
-// would read as sent again (review of Phase 8, task 6). The line sits under
-// the buttons so none of them moves when it comes and goes.
+// One gold button follows the invoice's status, as the quote screen's does
+// (flows-ops-12, craft-phone-18): Send invoice on a draft, Collect payment
+// once it has gone out, none once it is paid or void. Everything else is a
+// row in the list under it. Send (Resend once it has gone out) emails the
+// invoice with its PDF, and the address it goes to is printed under the
+// customer's name before any tap; with no email on file that line says so
+// and links to the client. Remind sends the same email again from its own
+// screen (decision D6); PDF downloads it; Share link mints a customer
+// link. Void sits last on the screen and confirms with a second tap on
+// the same button while it waits (D57, a11y-1); the confirming tap shows it is
+// working at once, and the toast offers Undo, which puts the status back
+// (states-18): voiding changes nothing else, so it can be undone
+// honestly. While an email of this invoice
+// is going out, Collect payment and Void wait, and a line under the list
+// says why: the email landing marks the invoice sent, so a payment or a
+// void recorded meanwhile would read as sent again (review of Phase 8,
+// task 6). The line sits under the list so no row moves when it comes and
+// goes.
 //
 // The Description field edits in place: it saves when it loses focus and
 // prints in the PDF Description column and the email (D62).
+//
+// Each payment in the Payments list has Delete, which asks for a second
+// tap on itself (flows-ops-m3, review): on an invoice with no job the
+// toast's Undo was the only way back, and once it was closed a mistaken
+// payment could not be removed anywhere. Delete reopens the invoice, and
+// the job, when what is left no longer covers them.
 
 import { useEffect, useId, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { BellRing, ChevronLeft, DollarSign, FileDown, Link as LinkIcon, Send } from 'lucide-react'
+import { ChevronLeft, DollarSign, Send } from 'lucide-react'
 import { Button, Chip, Field, IconButton, Row, SkeletonRows, formatMoney } from '../../components/fh'
 import type { ChipTone } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
+import RecordLoading from '../../components/RecordLoading.tsx'
 import InvoiceBillingReview from '../../components/InvoiceBillingReview.tsx'
+import ActionRow from './ActionRow.tsx'
 import { buildInvoicePdf, setInvoiceStatus } from '../../lib/invoices.ts'
 import { mintPublicLink } from '../../lib/publicLink.ts'
 import { supabase } from '../../lib/supabase.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
+import { shareOrCopyLink } from '../../lib/shareLink.ts'
+import { isNativeShell } from '../../lib/nativeShell.ts'
+import { toastVoided } from './voidUndo.ts'
+import { takeBackPayment } from './paymentUndo.ts'
+import { invalidateAfterPayment } from '../jobs/jobScreen.tsx'
+import { useArmedId } from '../../lib/secondTap.ts'
+import { sumCents, toCents } from '../../lib/cents.ts'
 import { parseDateOnly } from '../../lib/dates.ts'
 import type { InvoiceRecord } from '../../lib/queries.ts'
 import { goBackFrom, shortDate, useInvoiceScreen } from './useInvoiceScreen.ts'
 import { useFitWidth } from '../../lib/useFitWidth.ts'
 import './invoices.css'
 import { plainError } from '../../lib/serviceErrors.ts'
+import { useSecondTap } from '../../lib/secondTap.ts'
 
 // pdf.js pulls in jspdf. Load it on the first PDF tap only.
 const loadPdf = () => import('../../lib/pdf.js')
 
-const VOID_ARMED_MS = 4000
-const VOID_SETTLE_MS = 500
 
 function methodLabel(m: string | null | undefined): string {
   const lower = String(m || '').toLowerCase()
@@ -68,8 +92,10 @@ export default function InvoiceDetail() {
 
 function InvoiceDetailScreen({ id }: { id: string | undefined }) {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const { user, query, record, figures, billingReview, loadCompany, companyName, now, sending, refresh, patchInvoice, send } = useInvoiceScreen(id)
   const waitId = useId()
+  const noEmailId = useId()
   const titleRef = useRef<HTMLHeadingElement>(null)
   useEffect(() => { titleRef.current?.focus({ preventScroll: true }) }, [])
 
@@ -80,13 +106,14 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
   const [preparingSend, setPreparingSend] = useState(false)
   const preparingSendRef = useRef(false)
   const sendingBusy = sending || preparingSend
-  const [voidArmed, setVoidArmed] = useState(false)
+  // Void's second tap: the shared one waits while focus stays on it, says
+  // when it arms and goes back, and ignores a double tap (OPS-02, a11y-1).
+  const voidTap = useSecondTap()
+  const voidArmed = voidTap.armed
   const [voiding, setVoiding] = useState(false)
-  const voidTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // When Void was armed. A second tap sooner than VOID_SETTLE_MS after it
-  // is the same double tap, not a decision, so it is ignored (OPS-02).
-  const voidArmedAt = useRef(0)
-  useEffect(() => () => { if (voidTimer.current) clearTimeout(voidTimer.current) }, [])
+  // Delete on a payment row takes a second tap on the same button.
+  const paymentTap = useArmedId()
+  const [removingId, setRemovingId] = useState<string | null>(null)
 
   // The description as typed; saved when the field loses focus.
   const [description, setDescription] = useState<string | null>(null)
@@ -165,7 +192,8 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
       })
       const { downloadPdf } = await loadPdf()
       downloadPdf(result)
-      toastSuccess('Invoice PDF downloaded', result.filename)
+      // Inside the phone app the share sheet is the answer: nothing was downloaded.
+      if (!isNativeShell()) toastSuccess('Invoice PDF downloaded', result.filename)
     } catch (e) {
       toastError("Couldn't generate PDF", plainError(e, 'Try again.'))
     } finally {
@@ -191,34 +219,27 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
         userId: user.id,
         kind: 'invoice'
       })
-      try {
-        await navigator.clipboard.writeText(link.url)
-        toastSuccess('Share link copied', 'Send it however you want, text, email, anything.')
-      } catch {
-        toastSuccess('Share link ready', link.url)
-      }
+      await shareOrCopyLink(
+        { url: link.url, title: `Invoice for ${figures?.to.name || 'your project'}` },
+        { copied: 'Share link copied', hint: 'Send it however you want, text, email, anything.', ready: 'Share link ready' }
+      )
     } catch (e) {
-      toastError("Couldn't mint share link", plainError(e, 'Try again.'))
+      toastError("Couldn't make the share link", plainError(e, 'Try again.'))
     } finally {
       setSharing(false)
     }
   }
 
   // Void asks with a second tap on the same button (D57): the first arms
-  // it for 4 seconds, the second voids.
+  // it, the second voids.
   async function handleVoid() {
     if (!invoice || voiding || sendingBusy) return
     hapticTap()
-    if (!voidArmed) {
-      voidArmedAt.current = Date.now()
-      setVoidArmed(true)
-      voidTimer.current = setTimeout(() => setVoidArmed(false), VOID_ARMED_MS)
-      return
-    }
-    if (Date.now() - voidArmedAt.current < VOID_SETTLE_MS) return
-    if (voidTimer.current) clearTimeout(voidTimer.current)
-    setVoidArmed(false)
+    if (!voidTap.tap(() => {})) return
     setVoiding(true)
+    // The status before, which Undo puts back.
+    const before = invoice.status
+    const jobId = record?.job?.id ?? null
     const { error } = await setInvoiceStatus(invoice, 'void')
     setVoiding(false)
     if (error) {
@@ -226,8 +247,42 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
       return
     }
     patchInvoice({ status: 'void' })
-    toastSuccess('Invoice voided', '')
+    // Undo, from the toast, after this screen may have gone (voidUndo.ts).
+    toastVoided({
+      invoiceId: invoice.id,
+      before,
+      onRestored: () => {
+        refresh()
+        if (jobId) void queryClient.invalidateQueries({ queryKey: ['jobDetail', jobId] })
+      }
+    })
     refresh()
+  }
+
+  async function deletePaymentNow(payment: { id: string; amount: number | string | null }) {
+    if (!record || !invoice || removingId) return
+    setRemovingId(payment.id)
+    // A job's payment goes through deletePayment, which reopens what it had
+    // settled. An invoice with no job is owed again once the payments left
+    // on it no longer cover it.
+    const left = record.payments.filter((p) => p.invoice_id === invoice.id && p.id !== payment.id)
+    const stillCovered = sumCents(left, (p) => p.amount) >= toCents(invoice.amount)
+    const res = await takeBackPayment({
+      job: (record.job ?? null) as never,
+      invoice: record.job ? null : { id: invoice.id, status: invoice.status === 'paid' && !stillCovered ? 'sent' : 'paid' },
+      paymentId: payment.id
+    })
+    setRemovingId(null)
+    refresh()
+    invalidateAfterPayment(queryClient, record.job?.id ?? null)
+    const amountWords = formatMoney(Number(payment.amount) || 0)
+    if (res.error) {
+      toastError("Couldn't delete the payment", plainError(res.error, `${amountWords} is still recorded. Try again.`))
+      return
+    }
+    const parts = [res.reopenedInvoice ? 'The invoice is owed again.' : '', res.reopenedJob ? 'The job is open again.' : ''].filter(Boolean)
+    if (res.statusError) toastError('Payment deleted', `${amountWords} removed, but a status did not update. Refresh and check it.`)
+    else toastSuccess('Payment deleted', [`${amountWords} removed.`, ...parts].join(' '))
   }
 
   const back = () => goBackFrom(navigate, '/invoices')
@@ -264,7 +319,7 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
           <h1 className="fhinv-title" ref={titleRef} tabIndex={-1}>Invoice</h1>
         </header>
         <div className="fhinv-state">
-          <SkeletonRows rows={5} label="Loading invoice" />
+          <RecordLoading noun="invoice" id={id} nameAs="p" onRetry={() => { void query.refetch() }} />
         </div>
       </div>
     )
@@ -276,6 +331,10 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
   const canRemind = standing.issued && !settled
   const jobTitle = record.job?.job_title?.trim() || ''
   const voidLabel = voidArmed ? 'Tap again to void' : 'Void'
+  // The client's own screen, where an email is added.
+  const clientId = record.client?.id || invoice.client_id || record.job?.client_id || ''
+  const clientHref = clientId ? `/clients/${clientId}` : ''
+  const waitDescribedBy = sendingBusy ? waitId : undefined
 
   return (
     <div className="v3-screen fhinv" data-build-screen="InvoiceDetail">
@@ -288,6 +347,16 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
       <section className="fhinv-hero" aria-label="Invoice summary">
         <p className="fhinv-hero__facts" title={invoice.id}>{invoiceReference(invoice, companyName)}</p>
         <p className="fhinv-hero__who">{to.name || 'Customer'}</p>
+        {/* Where Send, Resend and Remind go, on the screen before any of
+            them is tapped. */}
+        {!settled && (to.email ? (
+          <p className="fhinv-hero__to">{`Sends to ${to.email}`}</p>
+        ) : (
+          <p className="fhinv-hero__to" id={noEmailId}>
+            No email on file.{' '}
+            {clientHref && <Link className="fhinv-hero__add" to={clientHref}>Add an email</Link>}
+          </p>
+        ))}
         {record.job ? (
           <Link className="fhinv-hero__job" to={`/jobs/${record.job.id}?tab=financials`}>{jobTitle || 'Open job'}</Link>
         ) : record.client?.company_name ? (
@@ -307,6 +376,86 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
       </section>
 
       {isDraft && billingReview && <InvoiceBillingReview review={billingReview} companyName={companyName} acknowledged={duplicateReviewed} onAcknowledge={setDuplicateReviewed} />}
+
+      <div className="fhinv-actions">
+        {/* The one gold button: the likely next step for this status. */}
+        {isDraft && (
+          <Button
+            variant="primary"
+            size="lg"
+            block
+            icon={Send}
+            loading={sendingBusy}
+            disabled={!to.email}
+            aria-describedby={to.email ? undefined : noEmailId}
+            onClick={() => void handleSend()}
+          >
+            Send invoice
+          </Button>
+        )}
+        {!settled && !isDraft && (
+          <Button
+            variant="primary"
+            size="lg"
+            block
+            icon={DollarSign}
+            to={`/invoices/${invoice.id}/payment`}
+            disabled={sendingBusy}
+            aria-describedby={waitDescribedBy}
+          >
+            Collect payment
+          </Button>
+        )}
+        <ul className="fhinv-list" aria-label="More with this invoice">
+          {isDraft && (
+            <ActionRow
+              title="Collect payment"
+              sub="Log cash, a check or a transfer."
+              to={`/invoices/${invoice.id}/payment`}
+              disabled={sendingBusy}
+              describedBy={waitDescribedBy}
+            />
+          )}
+          {!settled && !isDraft && (
+            <ActionRow
+              title="Resend"
+              sub={sendingBusy ? 'Sending' : to.email ? `Emails it again to ${to.email}.` : 'Add an email first.'}
+              busy={sendingBusy}
+              onClick={() => void handleSend()}
+            />
+          )}
+          {canRemind && (
+            <ActionRow
+              title="Remind"
+              sub={figures.reminded ? `Last reminded ${figures.reminded}.` : 'Opens a reminder to check before it goes.'}
+              to={`/invoices/${invoice.id}/remind`}
+            />
+          )}
+          <ActionRow
+            title="PDF"
+            sub={downloading ? 'Building the PDF' : 'Saves a copy to this device.'}
+            tooltip="Download the invoice as a PDF"
+            busy={downloading}
+            onClick={() => void handleDownload()}
+          />
+          <ActionRow
+            title="Share link"
+            sub={sharing ? 'Making the link' : 'Copies a link the customer can open.'}
+            tooltip="Makes a link the customer can open on any phone or computer"
+            busy={sharing}
+            onClick={() => void handleShare()}
+          />
+          {figures.recordHref && (
+            <ActionRow title={figures.recordLabel} sub={record.job ? jobTitle || undefined : to.name || undefined} to={figures.recordHref} />
+          )}
+        </ul>
+        {/* Under the list, so no row moves when it comes and goes under a
+            finger that is still tapping. */}
+        {!settled && sendingBusy && (
+          <p className="fhinv-helper" id={waitId}>{sending ? 'Collect payment and Void are paused while the email goes out.' : 'Saving description before sending.'}</p>
+        )}
+      </div>
+
       <section className="fhinv-section" aria-label="Description">
         <Field
           multiline
@@ -325,57 +474,6 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
         {descriptionError && <Button variant="quiet" size="mini" loading={savingDescription} onClick={() => void saveDescription()}>Try again</Button>}
       </section>
 
-      <div className="fhinv-actions">
-        {!settled && (
-          <Button
-            variant="primary"
-            size="lg"
-            block
-            icon={DollarSign}
-            to={`/invoices/${invoice.id}/payment`}
-            disabled={sendingBusy}
-            aria-describedby={sendingBusy ? waitId : undefined}
-          >
-            Collect payment
-          </Button>
-        )}
-        {!settled && (
-          <Button variant="secondary" size="md" block icon={Send} loading={sendingBusy} onClick={() => void handleSend()}>
-            {isDraft ? 'Send' : 'Resend'}
-          </Button>
-        )}
-        {canRemind && (
-          <Button variant="secondary" size="md" block icon={BellRing} to={`/invoices/${invoice.id}/remind`}>Remind</Button>
-        )}
-        <Button variant="secondary" size="md" block icon={FileDown} loading={downloading} title="Download the invoice as a PDF" onClick={() => void handleDownload()}>
-          PDF
-        </Button>
-        <Button variant="secondary" size="md" block icon={LinkIcon} loading={sharing} title="Mint a public share link the customer can open in any browser" onClick={() => void handleShare()}>
-          Share link
-        </Button>
-        {figures.recordHref && (
-          <Button variant="quiet" size="md" block to={figures.recordHref}>{figures.recordLabel}</Button>
-        )}
-        {!settled && (
-          <Button
-            variant="destructive"
-            size="md"
-            block
-            loading={voiding}
-            disabled={sendingBusy}
-            aria-describedby={sendingBusy ? waitId : undefined}
-            onClick={() => void handleVoid()}
-          >
-            {voidLabel}
-          </Button>
-        )}
-        {/* Under the buttons, so none of them moves when it comes and goes
-            under a finger that is still tapping. */}
-        {!settled && sendingBusy && (
-          <p className="fhinv-helper" id={waitId}>{sending ? 'Collect payment and Void are paused while the email goes out.' : 'Saving description before sending.'}</p>
-        )}
-      </div>
-
       <section className="fhinv-section" aria-labelledby="fhinv-payments-title">
         <h2 className="fhinv-section__title" id="fhinv-payments-title">Payments</h2>
         {linkedPayments.length === 0 ? (
@@ -384,18 +482,52 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
           </p>
         ) : (
           <ul className="fhinv-rows">
-            {linkedPayments.map((p) => (
-              <Row
-                key={p.id}
-                as="li"
-                title={`${methodLabel(p.method)}${p.reference ? `, ${p.reference}` : ''}`}
-                subline={shortDate(p.paid_on || (parseDateOnly(p.created_at) ? p.created_at : null), now) || undefined}
-                money={Number(p.amount) || 0}
-              />
-            ))}
+            {linkedPayments.map((p) => {
+              const armed = paymentTap.armedId === `pay:${p.id}`
+              const amountWords = formatMoney(Number(p.amount) || 0)
+              return (
+                <Row
+                  key={p.id}
+                  as="li"
+                  title={`${methodLabel(p.method)}${p.reference ? `, ${p.reference}` : ''}`}
+                  subline={shortDate(p.paid_on || (parseDateOnly(p.created_at) ? p.created_at : null), now) || undefined}
+                  money={Number(p.amount) || 0}
+                  action={
+                    <Button
+                      variant="destructive"
+                      size="mini"
+                      loading={removingId === p.id}
+                      disabled={!!removingId && removingId !== p.id}
+                      aria-label={armed ? `Tap again to delete the ${amountWords} payment` : `Delete the ${amountWords} payment`}
+                      onClick={() => { paymentTap.tap(`pay:${p.id}`, () => { void deletePaymentNow(p) }) }}
+                    >
+                      {armed ? 'Tap again to delete' : 'Delete'}
+                    </Button>
+                  }
+                />
+              )
+            })}
           </ul>
         )}
       </section>
+
+      {/* Last on the screen and apart from everything else, as Delete is on
+          the quote screen. */}
+      {!settled && (
+        <div className="fhinv-danger">
+          <Button
+            variant="destructive"
+            size="md"
+            block
+            loading={voiding}
+            disabled={sendingBusy}
+            aria-describedby={waitDescribedBy}
+            onClick={() => void handleVoid()}
+          >
+            {voidLabel}
+          </Button>
+        </div>
+      )}
     </div>
   )
 }

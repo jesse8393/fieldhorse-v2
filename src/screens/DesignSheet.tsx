@@ -784,7 +784,7 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
       </Group>
 
       {/* ---------------- Screens, not sheets ---------------- */}
-      <Group id={id('screens')} title="Screens, not sheets" note="Every create, edit, choose and confirm is a full screen with its own route (SPEC D57): Back and the title in the header, the fields, one gold button at the end (screens/new/CreateShell.tsx). A destructive action confirms with a second tap on the same button, which reads Tap again to delete for four seconds (lib/secondTap.ts). The desktop command palette is the one keyboard overlay that stays.">
+      <Group id={id('screens')} title="Screens, not sheets" note="Every create, edit, choose and confirm is a full screen with its own route (SPEC D57): Back and the title in the header, the fields, one gold button at the end (screens/new/CreateShell.tsx). A destructive action confirms with a second tap on the same button, which reads Tap again to delete until the person taps elsewhere or moves on (lib/secondTap.ts). The desktop command palette is the one keyboard overlay that stays.">
         <Spec label="A create screen" wide>
           <div className="fhc-ds__row">
             <Button to="/leads/new">Open New lead</Button>

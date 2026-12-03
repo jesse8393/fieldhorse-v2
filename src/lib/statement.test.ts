@@ -141,9 +141,20 @@ describe('gatherStatement with what the server worked out', () => {
 // read one query and total it one way, so the button names the statement's
 // Total due: what is owed on sent invoices, not the contract less payments.
 describe('statementMoneyQuery', () => {
-  it('gives both screens the same cache key for the same customer and jobs', () => {
-    expect(statementMoneyQuery('cl-h', ['c-h']).queryKey).toEqual(['clientStatementMoney', 'cl-h', ['c-h']])
-    expect(statementMoneyQuery('cl-h', ['c-h']).queryKey).toEqual(statementMoneyQuery('cl-h', ['c-h']).queryKey)
+  it('gives both screens the same cache key for the same customer', () => {
+    // The read finds the customer's jobs itself, so the key is the customer
+    // alone and the customer page can start it before its jobs are in
+    // (states-13).
+    expect(statementMoneyQuery('cl-h').queryKey).toEqual(['clientStatementMoney', 'cl-h'])
+    expect(statementMoneyQuery('cl-h', ['c-h']).queryKey).toEqual(statementMoneyQuery('cl-h').queryKey)
+  })
+
+  it('names one read whatever jobs a caller holds, in any order (states-13)', () => {
+    // The customer page and the statement screen hold the jobs in different
+    // orders, or none yet; opening the statement from the page must not
+    // read it again.
+    expect(statementMoneyQuery('cl-h', ['c-b', 'c-a']).queryKey).toEqual(statementMoneyQuery('cl-h', ['c-a', 'c-b']).queryKey)
+    expect(statementMoneyQuery('cl-h', []).queryKey).toEqual(statementMoneyQuery('cl-h', ['c-a']).queryKey)
   })
 
   it('totals the sent invoice, not the contract less what was paid', () => {

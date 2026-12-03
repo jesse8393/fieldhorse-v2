@@ -160,8 +160,10 @@ test('an invoice from a job prefills only unbilled contract value', async ({ con
   await open(page, '/invoices/new?job=c-job2')
   await expect(page.getByRole('heading', { level: 1, name: 'New invoice' })).toBeVisible({ timeout: 30_000 })
   // Harold's $12,800 contract less the $6,400 already invoiced.
-  await expect(page.getByLabel('Amount')).toHaveValue('6400', { timeout: 30_000 })
-  await expect(page.getByLabel('Description')).toHaveValue('Driveway replacement')
+  await expect(page.getByLabel('Amount')).toHaveValue('6,400.00', { timeout: 30_000 })
+  // The rest of a job that already has an invoice is its final balance
+  // (flows-ops-9, flows-ops-14), no longer a second invoice named for the job.
+  await expect(page.getByLabel('Description')).toHaveValue('Final balance')
   await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy')
   await page.getByRole('button', { name: 'Save invoice' }).click()
   await expect(page).toHaveURL(/\/invoices\/inv0$/, { timeout: 30_000 })
@@ -229,7 +231,9 @@ test('a saved job leaves no draft behind', async ({ context, page }) => {
 
 // Most leads carry no job type, because New lead has no such field. Quote
 // this on one of them kept the remembered job type only when the lead
-// named none of its own.
+// named none of its own. The form only opens for a lead with nothing
+// written down: one with a title goes straight to its new quote
+// (flows-sales-15, tests/e2e/ux-quotes.spec.ts).
 function lead(partial: Record<string, unknown>) {
   return {
     user_id: 'qa-user-1', client_id: 'cl-1', status: 'open', notes: null, last_contact: null, quote_id: null, follow_up_on: null,
@@ -238,19 +242,19 @@ function lead(partial: Record<string, unknown>) {
     ...partial
   }
 }
-const LEAD_PLAIN = lead({ id: 'l-plain', title: 'Backyard patio', job_type: null })
-const LEAD_ROOF = lead({ id: 'l-roof', title: 'Garage roof', job_type: 'Roofing' })
+const LEAD_PLAIN = lead({ id: 'l-plain', title: null, job_type: null })
+const LEAD_ROOF = lead({ id: 'l-roof', title: null, job_type: 'Roofing' })
 
 test('Quote this on a lead with no job type keeps the remembered job type', async ({ context, page }) => {
   await signIn(context, { tables: { fh_leads: [LEAD_PLAIN, LEAD_ROOF] } })
   await context.addInitScript(() => { localStorage.setItem('fh:last-job-type', 'Concrete') })
   await open(page, '/quotes/new?lead=l-plain')
-  await expect(page.getByLabel('Title')).toHaveValue('Backyard patio', { timeout: 30_000 })
-  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy')
+  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy', { timeout: 30_000 })
+  await expect(page.getByLabel('Title')).toHaveValue('')
   await expect(page.getByLabel(/Job type/)).toHaveValue('Concrete')
   // A lead that names its own job type still starts the quote with it.
   await open(page, '/quotes/new?lead=l-roof')
-  await expect(page.getByLabel('Title')).toHaveValue('Garage roof', { timeout: 30_000 })
+  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy', { timeout: 30_000 })
   await expect(page.getByLabel(/Job type/)).toHaveValue('Roofing')
 })
 
@@ -321,18 +325,29 @@ const LEAD_WITH_NOTES = {
 // the scope of work the customer reads.
 test('Quote this keeps the lead notes off the scope of work', async ({ context, page }) => {
   await signIn(context, { tables: { fh_leads: [LEAD_WITH_NOTES] } })
+  // The lead says who and what, so Quote this makes the quote without a
+  // form (flows-sales-15). What it saves carries the title and no scope.
+  const inserts: Record<string, unknown>[] = []
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/rest/v1/fh_quotes')) inserts.push(r.postDataJSON()) })
   await open(page, '/quotes/new?lead=l-notes')
-  await expect(page.getByLabel('Title')).toHaveValue('Backyard drainage', { timeout: 30_000 })
-  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy')
+  await expect.poll(() => inserts.length, { timeout: 30_000 }).toBe(1)
+  expect(inserts[0]).toMatchObject({ lead_id: 'l-notes', title: 'Backyard drainage', scope_text: null })
+  expect(JSON.stringify(inserts[0])).not.toContain('Gate code')
+  // A lead with nothing written down opens the form, and its scope is empty too.
+  await signIn(context, { tables: { fh_leads: [{ ...LEAD_WITH_NOTES, title: null }] } })
+  await open(page, '/quotes/new?lead=l-notes')
+  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy', { timeout: 30_000 })
   await expect(page.getByLabel('Scope')).toHaveValue('')
 })
 
 // Phone sales audit finding S21: a Quote this visit never becomes the next
 // New quote's draft.
 test('backing out of Quote this leaves the next New quote blank', async ({ context, page }) => {
-  await signIn(context, { tables: { fh_leads: [LEAD_WITH_NOTES] } })
+  // A lead with nothing written down, so Quote this opens the form.
+  await signIn(context, { tables: { fh_leads: [{ ...LEAD_WITH_NOTES, title: null }] } })
   await open(page, '/quotes/new?lead=l-notes')
-  await expect(page.getByLabel('Title')).toHaveValue('Backyard drainage', { timeout: 30_000 })
+  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy', { timeout: 30_000 })
+  await page.getByLabel('Title').fill('Backyard drainage')
   await page.waitForTimeout(800)
   await open(page, '/quotes/new')
   await expect(page.getByRole('heading', { level: 1, name: 'New quote' })).toBeVisible({ timeout: 30_000 })
@@ -350,11 +365,11 @@ test('Quote this says when the lead could not be read, and fills it on Retry', a
     return route.abort('internetdisconnected')
   })
   await open(page, '/quotes/new?lead=l-notes')
-  const notice = page.getByRole('alert').filter({ hasText: 'Could not fill this quote from the lead' })
+  const notice = page.getByRole('alert').filter({ hasText: "Couldn't fill this quote from the lead" })
   await expect(notice).toBeVisible({ timeout: 30_000 })
   await expect(page.getByLabel('Title')).toHaveValue('')
   signal = true
-  await notice.getByRole('button', { name: 'Retry', exact: true }).click()
+  await notice.getByRole('button', { name: 'Try again', exact: true }).click()
   await expect(page.getByLabel('Title')).toHaveValue('Backyard drainage')
   await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy')
   await expect(notice).toHaveCount(0)
@@ -655,7 +670,8 @@ test('New lead marks its name as required', async ({ context, page }) => {
   await expect(name).toBeVisible()
   const required = (field: typeof name) => field.evaluate(el => (el as HTMLInputElement).required || el.getAttribute('aria-required') === 'true')
   expect(await required(name)).toBe(true)
-  await expect(page.locator('label', { has: page.getByText('Required', { exact: true }) })).toHaveText(/^Name\s*Required$/)
+  await expect(page.locator('.fhc-field__head', { has: page.getByText('Required', { exact: true }) })).toHaveText(/^Name\s*Required$/)
+  await expect(page.getByLabel('Name', { exact: true })).toHaveAttribute('aria-required', 'true')
   // The optional fields stay optional.
   expect(await required(page.getByRole('textbox', { name: /^Phone/ }))).toBe(false)
 })

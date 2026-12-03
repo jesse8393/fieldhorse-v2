@@ -5,9 +5,9 @@ import { useMembership } from '../contexts/MembershipContext.tsx'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useProfile } from '../contexts/ProfileContext.tsx'
 import { weatherQuery } from '../lib/weather.ts'
-import { answerRemindPath, answerRepairPath, currentForecast } from '../lib/todayView.ts'
+import { answerRemindPath, answerRepairPath, answerTimesheetsPath, currentForecast } from '../lib/todayView.ts'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
-import { useHomeDashboard, useHomeDashboardRealtime } from '../lib/homeDashboard.ts'
+import { useHomeDashboard, useHomeDashboardRealtime, usePendingTimesheets } from '../lib/homeDashboard.ts'
 import type { HomeNextAction } from '../lib/homeDashboard.ts'
 import { lazyWithRetry } from '../lib/lazyWithRetry.ts'
 import { recordRoute } from '../lib/records.ts'
@@ -51,6 +51,8 @@ export default function Home() {
   const membership = useMembership()
   const dashboard = useHomeDashboard(user?.id, membership.orgId)
   useHomeDashboardRealtime(user?.id, membership.orgId)
+  // Shifts waiting for approval, for those who approve them (nav-copy-17).
+  const pendingTimesheets = usePendingTimesheets(membership.orgId, !membership.loading && membership.canApproveTimesheets).data ?? null
   const dashboardData = dashboard.data
   // The thrown message names the query for the logs; the card says what
   // to do in plain words (raw-errors-5).
@@ -76,8 +78,14 @@ export default function Home() {
   // which surfaces their own schedule + own punches + own tasks.
   // We wait for membership to resolve so the redirect doesn't fire
   // mid-fetch and flap the URL.
+  //
+  // The answer moves only a person still on this screen. One who tapped on
+  // while it was read (the Capture coin on a cold open) has left already,
+  // and the screen they chose is on its way: replacing it with Crew would
+  // undo their tap. Nothing of the owner's shows here meanwhile.
+  const leftAlready = typeof window !== 'undefined' && window.location.pathname !== '/'
   if (!membership.loading && (membership.role === 'crew' || membership.role === 'foreman')) {
-    return <Navigate to="/crew" replace />
+    return leftAlready ? null : <Navigate to="/crew" replace />
   }
 
   // Sub-only redirect: an authenticated user with NO org membership
@@ -87,7 +95,7 @@ export default function Home() {
   // answer: a failed membership fetch (offline cold open) also leaves
   // no role, and the cached dashboard is what that owner needs.
   if (!membership.loading && !membership.error && !membership.role && !membership.orgId) {
-    return <Navigate to="/sub-portal" replace />
+    return leftAlready ? null : <Navigate to="/sub-portal" replace />
   }
 
   // Desktop, 900 px and wider: Today as a two column page (Phase 4, Task
@@ -109,6 +117,7 @@ export default function Home() {
           hasLocation={hasCoords}
           onPinLocation={pinLocation}
           actionPath={nextActionPath}
+          timesheets={pendingTimesheets}
         />
       </Suspense>
     )
@@ -132,6 +141,7 @@ export default function Home() {
       hasLocation={hasCoords}
       onPinLocation={pinLocation}
       actionPath={nextActionPath}
+      timesheets={pendingTimesheets}
     />
   )
 }
@@ -150,6 +160,8 @@ function jobActionPath(contactId: any, tab?: any, intent?: any) {
 // A lead or a quote opens its own screen (D53); a job row keeps the tab
 // and the action it asks for.
 function nextActionPath(action: HomeNextAction) {
+  const timesheets = answerTimesheetsPath(action)
+  if (timesheets) return timesheets
   const repair = answerRepairPath(action)
   if (repair) return repair
   const remind = answerRemindPath(action)

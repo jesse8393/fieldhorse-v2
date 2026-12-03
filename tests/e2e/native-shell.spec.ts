@@ -68,7 +68,7 @@ test.describe('inside the phone app', () => {
     expect(rpcCalls(context, 'fh_claim_native_push_token')).toEqual([])
   })
 
-  test('Download the PDF hands the PDF to the share sheet instead of a download', async ({ context, page }) => {
+  test('Share the PDF hands the PDF to the share sheet instead of a download', async ({ context, page }) => {
     await signIn(context, { tables: { fh_quote_items: [{
       id: 'qi1', user_id: 'qa-user-1', quote_id: 'q-quote', contact_id: null, section: null, description: 'Excavate and grade',
       qty: 1100, unit: 'sq ft', rate: 2, amount: 2200, notes: null, is_optional: false, is_excluded: false, sort_order: 0,
@@ -78,7 +78,7 @@ test.describe('inside the phone app', () => {
     let downloads = 0
     page.on('download', () => { downloads += 1 })
     await page.goto('/quotes/q-quote', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const pdf = page.getByRole('list', { name: 'Share or download' }).getByRole('button', { name: /Download the PDF/ })
+    const pdf = page.getByRole('list', { name: 'Share or download' }).getByRole('button', { name: /Share the PDF/ })
     await expect(pdf).toBeEnabled({ timeout: 30_000 })
     await pdf.click()
     await expect.poll(async () => (await posted(page)).filter((m) => m.type === 'file:save').length, { timeout: 30_000 }).toBe(1)

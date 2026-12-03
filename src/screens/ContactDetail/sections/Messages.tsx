@@ -12,6 +12,7 @@ import { plainError } from '../../../lib/serviceErrors.ts'
 import { dateAndTime } from '../../../lib/dates.ts'
 import { useEditDraft } from '../../../lib/useEditDraft.ts'
 import DraftRestored from '../../../components/DraftRestored.tsx'
+import { Field } from '../../../components/fh'
 
 /**
  * Messages section, communication log (fh_notes) tied to this job.
@@ -100,20 +101,19 @@ export default function MessagesSection({ contactId, userId, notes = [], fetchAl
       </div>
 
       {note.restored && <DraftRestored onDiscard={note.discard} />}
-      <div style={{ display: 'flex', gap: 8 }}>
-        <input
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') add() }}
-          placeholder="Log a note, call, touchpoint…"
-          style={{
-            flex: 1, minWidth: 0,
-            padding: '12px 12px', borderRadius: 10,
-            background: 'var(--v3-surface)', border: '1px solid var(--v3-border)',
-            color: 'var(--v3-text)', fontFamily: 'var(--font-body)',
-            fontSize: 14, outline: 'none'
-          }}
-        />
+      {/* A labelled field (forms-m2), so the box still says what it is for
+          once the hint is gone. */}
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <Field
+            label="Log a note or call"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') add() }}
+            placeholder="Called about the pour"
+            autoComplete="off"
+          />
+        </div>
         <motion.button
           type="button"
           whileTap={{ scale: 0.96 }}
@@ -121,6 +121,10 @@ export default function MessagesSection({ contactId, userId, notes = [], fetchAl
           disabled={!draft.trim() || saving}
           aria-label="Log note"
           style={{
+            // Level with the box: a Field keeps an 8 px row under its box
+            // for a message.
+            minHeight: 48,
+            marginBottom: 8,
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8,
             padding: '0 16px', borderRadius: 10, border: 'none',
             background: 'var(--v3-primary)', color: 'var(--v3-on-primary)',

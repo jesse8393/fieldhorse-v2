@@ -5,12 +5,12 @@
 // ?client= in the query string (from a client's own page) rides along to
 // every row.
 
-import { useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
 import { IconButton, Row } from '../components/fh'
 import { newRecordRoute, type RecordKind } from '../lib/records.ts'
 import { hapticTap } from '../lib/haptics.ts'
+import { useNavAccess } from '../lib/useNavAccess.ts'
 import './new/new.css'
 
 const ROWS: { kind: RecordKind; title: string; subline: string }[] = [
@@ -25,8 +25,10 @@ export default function New() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const clientId = params.get('client')
-  const titleRef = useRef<HTMLHeadingElement>(null)
-  useEffect(() => { titleRef.current?.focus({ preventScroll: true }) }, [])
+  // Only what this role may create: a manager has no Client row, since the
+  // client screens are not theirs (nav-copy-8).
+  const { canSee } = useNavAccess()
+  const rows = ROWS.filter((r) => canSee(newRecordRoute(r.kind)))
 
   function goBack() {
     hapticTap()
@@ -39,17 +41,21 @@ export default function New() {
     <div className="fhnew">
       <header className="fhnew-head">
         <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
-        <h1 className="fhnew-title" ref={titleRef} tabIndex={-1}>New</h1>
+        <h1 className="fhnew-title" tabIndex={-1}>New</h1>
       </header>
       <p className="fhnew-lede">Any of these can start on its own.</p>
       <ul className="fhnew-rows" aria-label="What to create">
-        {ROWS.map((r) => (
+        {rows.map((r) => (
           <Row
             key={r.kind}
             as="li"
             title={r.title}
             subline={r.subline}
             to={newRecordRoute(r.kind, clientId ? { client: clientId } : undefined)}
+            // The form takes this menu's place in history, so Back from it,
+            // or from what it makes, returns to where New was opened
+            // (nav-copy-20), as Workspace's rows do.
+            replace
           />
         ))}
       </ul>

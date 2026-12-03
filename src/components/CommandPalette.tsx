@@ -3,11 +3,27 @@
 // Desktop only: it opens at 900 px and up, from Control or Cmd+K or the
 // `fh:open-palette` event. Below 900 px the /search screen takes over.
 //
-// Search groups: Jobs, Actions (for the highlighted job), Customers,
-// Documents (only when files match), then Notes and Schedule when they
-// match. With nothing typed it lists the quick actions and the places to
-// go. universalSearch has already filtered on the server, so cmdk's own
-// matcher is off.
+// Search groups: Go to (the app's screens and commands whose name, hint
+// or other words match, nav-copy-7), Jobs, Actions (for the highlighted
+// job), Customers, Documents (only when files match), then Notes and
+// Schedule when they match. A record's amount and status sit whole at the
+// end of its row, as on the phone search; only the line under its name
+// gives way to a long title, and Nothing matched offers a new customer by
+// the typed name (nav-copy-13). With nothing typed it lists the quick actions
+// and every screen. The screens carry the names the menus print
+// (lib/searchPlaces.ts reads them from lib/navItems.ts). universalSearch
+// has already filtered on the server and matchPlaces filters the places,
+// so cmdk's own matcher is off.
+//
+// A polite status line, visually hidden and mounted while the palette is
+// open, says what came back: Searching, 4 results or Nothing matched
+// (a11y-8, WCAG 4.1.3). It sits outside the listbox, which may only hold
+// options.
+//
+// On a touch screen (an iPad without a keyboard) the key caps and the
+// footer of key hints are hidden and a Cancel button closes the palette,
+// since a finger has no esc key (craft-wide-15). The styles decide by the
+// pointer: command-palette.css, (hover: none) and (pointer: coarse).
 //
 // Keyboard rule for the job actions: plain letters always type into the
 // search field. A shortcut is Alt plus I, M or N, or Control plus Option
@@ -23,34 +39,27 @@ import { useNavigate } from 'react-router-dom'
 import { Command } from 'cmdk'
 import { Dialog as DialogPrimitive } from 'radix-ui'
 import {
-  BarChart3,
-  Briefcase,
   Calendar,
-  Calculator,
   ChevronRight,
   ClipboardCheck,
   FileText,
   HardHat,
-  Home,
   Image as ImageIcon,
-  LineChart,
   MapPin,
   MessageSquare,
-  Mic,
   NotepadText,
-  Plus,
   Receipt,
   Search,
-  Settings,
   Target,
-  Upload,
+  UserPlus,
   Users,
   UsersRound,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { Icon, KeyCap } from './fh/index.ts'
-import { universalSearch } from '../lib/universalSearch.ts'
-import type { SearchResult, SearchResults } from '../lib/universalSearch.ts'
+import { Button, Chip, Icon, KeyCap } from './fh/index.ts'
+import { recentRecords, universalSearch } from '../lib/universalSearch.ts'
+import { readRecent } from '../lib/recentRecords.ts'
+import type { SearchResult, SearchResults, SearchStatus } from '../lib/universalSearch.ts'
 import {
   actionForShortcut,
   paletteActions,
@@ -59,58 +68,16 @@ import {
 } from '../lib/paletteActions.ts'
 import type { PaletteAction, PaletteActionId, PaletteJob } from '../lib/paletteActions.ts'
 import { openCapture } from '../lib/captureAttach.ts'
-import { stageLabel } from '../lib/stages.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import { useOrgScope, type OrgScope } from '../lib/orgScope.ts'
 import { useDocumentCompanyName } from '../lib/companyBranding.ts'
 import type { OrgRole } from '../lib/permissions.ts'
+import { matchPlaces, placeAllowed, placesFor, type SearchPlace } from '../lib/searchPlaces.ts'
+import { useEngineEnabled } from '../lib/inbox.ts'
 import DataErrorState from './DataErrorState.tsx'
 import '../styles/command-palette.css'
 import { plainError } from '../lib/serviceErrors.ts'
-
-type NavEntry = {
-  id: string
-  label: string
-  hint: string
-  icon: LucideIcon
-  to?: string
-  event?: string
-}
-
-// The three New items open the create screens (SPEC D58): a lead, a
-// quote or a job starts on its own, with no chooser first.
-const QUICK_ACTIONS: NavEntry[] = [
-  { id: 'capture', label: 'Capture anything', hint: 'Voice, text, receipt, or photo', icon: Mic, to: '/capture' },
-  { id: 'newLead', label: 'New lead', hint: 'Someone who called', icon: Plus, to: '/leads/new' },
-  { id: 'newQuote', label: 'New quote', hint: 'Scope and a price to send', icon: FileText, to: '/quotes/new' },
-  { id: 'newJob', label: 'New job', hint: 'Work that is on', icon: Briefcase, to: '/jobs/new' },
-  { id: 'followups', label: 'Work follow ups', hint: 'Deals due for a touch, up top', icon: Target, to: '/leads' },
-  { id: 'collect', label: 'Collect money', hint: 'Invoices and balances', icon: Receipt, to: '/invoices' },
-  { id: 'compose', label: 'Draft message', hint: 'AI compose for customers', icon: MessageSquare, to: '/compose' },
-]
-
-const NAV_ITEMS: NavEntry[] = [
-  { id: 'home', label: 'Today', hint: 'What needs you today', icon: Home, to: '/' },
-  { id: 'work', label: 'Jobs', hint: 'Every deal, lead to done, one list', icon: Briefcase, to: '/jobs' },
-  { id: 'clients', label: 'Customers', hint: 'Customer profiles', icon: Users, to: '/clients' },
-  { id: 'schedule', label: 'Schedule', hint: 'Day, week, and month planning', icon: Calendar, to: '/schedule' },
-]
-
-const REVENUE_ITEMS: NavEntry[] = [
-  { id: 'bid', label: 'Estimates', hint: 'Scope to number', icon: Calculator, to: '/bid' },
-  { id: 'invoices', label: 'Money', hint: 'Collect and reconcile', icon: Receipt, to: '/invoices' },
-  { id: 'analytics', label: 'Reports', hint: 'Pipeline and margin', icon: BarChart3, to: '/analytics' },
-  { id: 'forecast', label: 'Forecast', hint: 'Pour window and capacity', icon: LineChart, to: '/pour-window' },
-]
-
-const SYSTEM_ITEMS: NavEntry[] = [
-  { id: 'notes', label: 'Field reports', hint: 'Notes and field intelligence', icon: FileText, to: '/notes' },
-  { id: 'tasks', label: 'Tasks', hint: 'Owner queue', icon: ClipboardCheck, to: '/tasks' },
-  { id: 'team', label: 'Team', hint: 'Roles and operators', icon: UsersRound, to: '/team' },
-  { id: 'import', label: 'Import data', hint: 'CSV and webhooks', icon: Upload, to: '/import' },
-  { id: 'settings', label: 'Settings', hint: 'Profile, templates, payments', icon: Settings, to: '/settings' },
-]
 
 const ICON_FOR_KIND: Record<string, LucideIcon> = {
   lead: Target,
@@ -118,6 +85,8 @@ const ICON_FOR_KIND: Record<string, LucideIcon> = {
   job: HardHat,
   invoice: Receipt,
   client: Users,
+  task: ClipboardCheck,
+  teammate: UsersRound,
   note: NotepadText,
   event: Calendar,
   file: FileText,
@@ -131,7 +100,7 @@ const ICON_FOR_ACTION: Record<PaletteActionId, LucideIcon> = {
   navigate: MapPin,
 }
 
-const EMPTY_RESULTS: SearchResults = { leads: [], quotes: [], jobs: [], invoices: [], clients: [], notes: [], events: [], files: [], total: 0 }
+const EMPTY_RESULTS: SearchResults = { leads: [], quotes: [], jobs: [], invoices: [], clients: [], tasks: [], teammates: [], notes: [], events: [], files: [], total: 0 }
 
 // Row values. cmdk tracks the highlighted row by value, so these say what
 // a highlight means: a job row, or an action row of a job.
@@ -144,9 +113,10 @@ function jobIdOfValue(value: string, jobs: SearchResult[]): string | null {
   return null
 }
 
+// A job's line under its title. Its stage is the chip at the row's end.
 function jobLine(job: PaletteJob) {
   const title = job.job_title?.trim()
-  return [stageLabel(job.stage), title ? job.name : null, job.address?.trim() || null].filter(Boolean).join(', ')
+  return [title ? job.name : null, job.address?.trim() || null].filter(Boolean).join(', ')
 }
 
 type PaletteRowProps = {
@@ -154,13 +124,16 @@ type PaletteRowProps = {
   icon: LucideIcon
   title: string
   sub?: string
+  /** A record's status and amount, kept whole at the row's end. */
+  status?: SearchStatus
+  amount?: string
   chevron?: boolean
   keys?: { modifier: string; key: string }
   shortcut?: string
   onSelect: () => void
 }
 
-function PaletteRow({ value, icon, title, sub, chevron, keys, shortcut, onSelect }: PaletteRowProps) {
+function PaletteRow({ value, icon, title, sub, status, amount, chevron, keys, shortcut, onSelect }: PaletteRowProps) {
   return (
     <Command.Item
       value={value}
@@ -173,6 +146,12 @@ function PaletteRow({ value, icon, title, sub, chevron, keys, shortcut, onSelect
         <span className="fhp-item__title">{title}</span>
         {sub ? <span className="fhp-item__sub">{sub}</span> : null}
       </span>
+      {amount || status ? (
+        <span className="fhp-item__end">
+          {amount ? <span className="fhp-item__money">{amount}</span> : null}
+          {status ? <Chip label={status.label} tone={status.tone} /> : null}
+        </span>
+      ) : null}
       {keys ? (
         <span className="fhp-keys" aria-hidden="true">
           <KeyCap>{keys.modifier}</KeyCap>
@@ -193,6 +172,8 @@ export default function CommandPalette() {
   const [retryTick, setRetryTick] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const returnFocusRef = useRef<HTMLElement | null>(null)
+  // The records opened last, offered before anything is typed (nav-copy-13).
+  const [recent, setRecent] = useState<SearchResult[]>([])
   // The highlighted row's cmdk value, and the job the Actions group is for.
   const [highlight, setHighlight] = useState('')
   const [activeJobId, setActiveJobId] = useState<string | null>(null)
@@ -201,7 +182,8 @@ export default function CommandPalette() {
   const orgScope = useOrgScope(user?.id)
   // Invoices are found and shown by their printed number (formats-1).
   const companyName = useDocumentCompanyName(orgScope)
-  const { canViewRoute, canCreateFinancialDocs, role, loading: membershipLoading, error: membershipError, refresh: refreshMembership } = useMembership()
+  const { canCreateFinancialDocs, role, isPartner, loading: membershipLoading, error: membershipError, refresh: refreshMembership } = useMembership()
+  const engineEnabled = useEngineEnabled()
   // Old-company rows disappear in the render that changes workspace, before
   // the next request starts. Late answers are also rejected by effect cleanup.
   const results = !membershipLoading && !membershipError && resultSnapshot && resultSnapshot.userId === user?.id && resultSnapshot.scope === orgScope && resultSnapshot.role === role && resultSnapshot.query === query.trim()
@@ -253,8 +235,18 @@ export default function CommandPalette() {
       setSearchError('')
       setHighlight('')
       setActiveJobId(null)
+      setRecent([])
     }
   }, [open])
+
+  useEffect(() => {
+    if (!open || !user?.id || membershipLoading || membershipError || !role || orgScope === undefined) return
+    let cancelled = false
+    void recentRecords(readRecent(user.id), user.id, orgScope, role, companyName).then((rows) => {
+      if (!cancelled) setRecent(rows)
+    })
+    return () => { cancelled = true }
+  }, [open, user?.id, orgScope, role, companyName, membershipLoading, membershipError])
 
   useEffect(() => {
     if (!open) return
@@ -315,15 +307,6 @@ export default function CommandPalette() {
     }
   }
 
-  function itemAllowed(it: NavEntry) {
-    if (it.event) return true
-    if (!it.to) return true
-    const path = it.to.split('?')[0].split('#')[0]
-    if (membershipLoading || membershipError) return false
-    if (role) return path === '/sub-portal' || canViewRoute(path)
-    return path === '/sub-portal'
-  }
-
   const jobs = results.jobs
   const activeJob =
     jobs.find((j) => j.job?.id === activeJobId)?.job ?? jobs.find((j) => j.job)?.job ?? null
@@ -357,6 +340,8 @@ export default function CommandPalette() {
             icon={ICON_FOR_KIND[item.kind] || FileText}
             title={item.title}
             sub={item.sub || undefined}
+            status={item.status}
+            amount={item.amount}
             chevron
             onSelect={() => go(item.to)}
           />
@@ -365,7 +350,7 @@ export default function CommandPalette() {
     )
   }
 
-  function renderNavGroup(heading: string, items: NavEntry[]) {
+  function renderNavGroup(heading: string, items: SearchPlace[]) {
     if (!items.length) return null
     return (
       <Command.Group heading={heading} className="fhp-group">
@@ -375,15 +360,8 @@ export default function CommandPalette() {
             value={`nav:${it.id}`}
             icon={it.icon}
             title={it.label}
-            sub={it.hint}
-            onSelect={() => {
-              if (it.event) {
-                setOpen(false)
-                window.dispatchEvent(new CustomEvent(it.event))
-              } else if (it.to) {
-                go(it.to)
-              }
-            }}
+            sub={it.hint || undefined}
+            onSelect={() => go(it.to)}
           />
         ))}
       </Command.Group>
@@ -391,11 +369,19 @@ export default function CommandPalette() {
   }
 
   const hasQuery = query.trim().length > 0
-  const hasResults = results.total > 0
-  const quickActions = QUICK_ACTIONS.filter(itemAllowed)
-  const navItems = NAV_ITEMS.filter(itemAllowed)
-  const revenueItems = REVENUE_ITEMS.filter(itemAllowed)
-  const systemItems = SYSTEM_ITEMS.filter(itemAllowed)
+  // The commands and screens this person may open (the same rule the shell
+  // applies before it draws a screen), and those the typed text matches.
+  const access = { role, pending: membershipLoading || Boolean(membershipError), isPartner, engineEnabled }
+  const places = placesFor(access)
+  const placeHits = hasQuery ? matchPlaces(query, [...places.commands, ...places.screens]) : []
+  const found = results.total + placeHits.length
+  const hasResults = found > 0
+  const trimmed = query.trim()
+  // What the status line says. A failed search speaks through its own alert.
+  const status = !hasQuery || (!searching && searchError) ? ''
+    : hasResults ? `${found} ${found === 1 ? 'result' : 'results'}`
+    : searching ? 'Searching'
+    : `Nothing matched "${trimmed}".`
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
@@ -433,17 +419,21 @@ export default function CommandPalette() {
               <Command.Input
                 ref={inputRef}
                 className="fhp-input"
-                placeholder="Search jobs, customers, notes and files"
+                placeholder="Search jobs, customers, and screens"
                 value={query}
                 onValueChange={setQuery}
               />
               <KeyCap>esc</KeyCap>
+              <DialogPrimitive.Close asChild>
+                <Button variant="quiet" size="md" className="fhp-cancel">Cancel</Button>
+              </DialogPrimitive.Close>
             </div>
+            <p className="fhc-vh" role="status">{status}</p>
             <Command.List className="fhp-list">
               {hasQuery ? (
                 <>
                   {searching && !hasResults && (
-                    <div className="fhp-note" role="status">Searching...</div>
+                    <div className="fhp-note">Searching</div>
                   )}
                   {!searching && searchError && (
                     <div onKeyDown={(e) => {
@@ -459,8 +449,20 @@ export default function CommandPalette() {
                     </div>
                   )}
                   {!searching && !searchError && !hasResults && (
-                    <Command.Empty className="fhp-note">Nothing matched.</Command.Empty>
+                    <>
+                      <div className="fhp-note">Nothing matched "{trimmed}".</div>
+                      {/* The next step, as on the phone search: a new customer by that name. */}
+                      {placeAllowed('/clients/new', access) && (
+                        <PaletteRow
+                          value="next:new-customer"
+                          icon={UserPlus}
+                          title={`New customer named ${trimmed}`}
+                          onSelect={() => go(`/clients/new?text=${encodeURIComponent(trimmed)}`)}
+                        />
+                      )}
+                    </>
                   )}
+                  {renderNavGroup('Go to', placeHits)}
                   {jobs.length > 0 && (
                     <Command.Group heading="Jobs" className="fhp-group">
                       {jobs.map((item) => (
@@ -469,7 +471,9 @@ export default function CommandPalette() {
                           value={jobValue(item)}
                           icon={ICON_FOR_KIND.job}
                           title={item.job ? item.job.job_title?.trim() || item.job.name : item.title}
-                          sub={item.job ? jobLine(item.job) : item.sub}
+                          sub={(item.job ? jobLine(item.job) : item.sub) || undefined}
+                          status={item.status}
+                          amount={item.amount}
                           chevron
                           onSelect={() => go(item.to)}
                         />
@@ -495,6 +499,8 @@ export default function CommandPalette() {
                   {renderEntityGroup('Quotes', results.quotes)}
                   {renderEntityGroup('Invoices', results.invoices)}
                   {renderEntityGroup('Customers', results.clients)}
+                  {renderEntityGroup('Tasks', results.tasks)}
+                  {renderEntityGroup('Team', results.teammates)}
                   {renderEntityGroup('Documents', results.files)}
                   {renderEntityGroup('Notes', results.notes)}
                   {renderEntityGroup('Schedule', results.events)}
@@ -502,10 +508,9 @@ export default function CommandPalette() {
               ) : (
                 <>
                   <Command.Empty className="fhp-note">Type to search across everything.</Command.Empty>
-                  {renderNavGroup('Quick actions', quickActions)}
-                  {renderNavGroup('CRM workspace', navItems)}
-                  {renderNavGroup('Revenue tools', revenueItems)}
-                  {renderNavGroup('System', systemItems)}
+                  {renderEntityGroup('Recent', recent)}
+                  {renderNavGroup('Quick actions', places.commands)}
+                  {renderNavGroup('Go to', places.screens)}
                 </>
               )}
             </Command.List>

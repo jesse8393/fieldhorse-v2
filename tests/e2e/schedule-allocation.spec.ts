@@ -98,7 +98,8 @@ test('a new conflict found while saving prevents all writes', async ({ context, 
     return route.fulfill({ json: [{ id: 'other-visit', org_id: 'org-1', title: 'Other site', assigned_to: 'crew-alice', assigned_user_ids: ['crew-alice'], start_at: '2026-10-28T13:00:00Z', end_at: '2026-10-28T14:00:00Z' }] })
   })
   await page.getByRole('button', { name: 'Save event', exact: true }).click()
-  await expect(page.getByText('A selected crew member has a scheduling conflict. Choose another time or crew.').first()).toBeVisible()
+  // The refusal names the visit in the way (flows-ops-19).
+  await expect(page.getByText('Someone on this visit is already booked on Other site at this time. Change the time or take them off this visit.').first()).toBeVisible()
   expect(posts).toBe(0)
   await expect(page).toHaveURL(/\/schedule\/new$/)
 })
@@ -118,7 +119,7 @@ test('a company of one sees no crew picker and still saves a visit', async ({ co
   await page.goto('/schedule/new')
   await rosterRead
   await page.getByLabel('Title', { exact: true }).fill('Solo inspection')
-  await expect(page.getByLabel('Duration in minutes')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Length' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Crew allocation' })).toHaveCount(0)
   await expect(page.getByText(/Crew scheduling unavailable|Availability could not be verified/)).toHaveCount(0)
   await page.getByRole('button', { name: 'Save event', exact: true }).click()

@@ -103,7 +103,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px 12px;
+  padding: calc(8px + var(--fh-safe-top)) 12px 8px 12px;
   background: linear-gradient(180deg, var(--fh-veil-1) 0%, var(--fh-veil-2) 82%, var(--fh-veil-0) 100%);
   -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
@@ -122,6 +122,21 @@
   transition: transform var(--dur-mechanical) var(--ease-mechanical);
 }
 .fhs-header__menu:active { transform: scale(0.96); }
+/* Below 900 px the menu reads Menu under the company mark and shows as
+   current on every screen it leads to (nav-copy-3). */
+.fhs-header__menu-label { display: none; }
+@media (max-width: 899px) {
+  .fhs-header.fh-glass-header .fhs-header__menu { align-content: center; row-gap: 4px; min-width: 44px; height: 48px; }
+  .fh-glass-header .fhs-header__menu .fhc-monogram { width: 28px; height: 28px; }
+  .fhs-header__menu-label {
+    display: block;
+    font: 500 12px/14px var(--fh-font-body);
+    color: var(--fh-ink-2);
+    white-space: nowrap;
+  }
+  .fhs-header__menu[aria-current='page'] .fhs-header__menu-label { color: var(--fh-ink); font-weight: 600; }
+  .fh-glass-header .fhs-header__menu[aria-current='page'] .fhc-monogram { box-shadow: 0 0 0 2px var(--fh-gold-line); }
+}
 .fhs-header__company {
   flex: 1;
   min-width: 0;
@@ -145,6 +160,39 @@
 @media (min-width: 900px) {
   .fhs-header__menu,
   .fhs-header__company { display: none; }
+}
+/* More names the screen it has open where the bar has the room
+   (nav-copy-14): "More > Customers". The name sits beside the link, out
+   of the flow, so the tabs never shift when it shows. */
+.fh-glass-nav__here { display: none; }
+@media (min-width: 1280px) {
+  .fh-glass-nav__here {
+    position: absolute;
+    top: 50%;
+    left: calc(100% - 8px);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    transform: translateY(-50%);
+  }
+}
+/* New and the bell sit outside the bar, so each marks its own screen the
+   way the bar marks its tabs: brighter, with the copper line under it
+   (nav-copy-14). */
+.fh-glass-header .fhs-icon-btn[aria-current='page'] { color: var(--fh-ink); }
+.fh-glass-header .fhs-icon-btn[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -11px;
+  height: 3px;
+  border-radius: var(--fh-r-hairline);
+  background: var(--fh-gold-line);
+}
+@media (max-width: 899px) {
+  .fh-glass-header .fhs-icon-btn[aria-current='page']::after { bottom: -7px; }
 }
 
 /* ---- Screen title row (Phase 2): the title on the left and, on a
@@ -180,6 +228,8 @@
     opacity var(--dur-sheet-out) var(--ease),
     visibility 0s;
 }
+/* Six tabs on a tablet (navItems DOCK_WIDE_QUERY) take a wider capsule. */
+.fhs-dock.is-wide { width: min(calc(100% - 32px), 600px); }
 .fhs-dock.is-hidden {
   transform: translate(-50%, calc(100% + 32px));
   opacity: 0;
@@ -567,3 +617,98 @@
 .fhs-side__person-email { font: 500 13px/16px var(--fh-font-body); color: var(--fh-smoke); }
 .fhs-side .fhs-icon-btn { color: var(--fh-smoke); }
 .fhs-side .fhs-icon-btn:hover { color: var(--fh-linen); }
+
+/* ---- The route's loading shape (AppShell RouteFallback): the screen's
+   name in the title's place, so a tab's first tap reads as answered at
+   once (states-6). ---- */
+.fh-route-fallback__title {
+  margin: 0 0 6px;
+  font: 600 30px/36px var(--fh-font-display);
+  color: var(--fh-ink);
+}
+
+/* ---- The screen's main heading takes focus on arrival (lib/screenArrival.ts,
+   a11y-5). It is not a control, so it draws no ring; the next Tab starts
+   on the screen from there. ---- */
+#fh-main h1[tabindex='-1']:focus { outline: none; }
+
+/* ---- A short window (a11y-10). Zoomed to 400 percent a 1280x1024 window
+   is 320x256, and a phone on its side is 390 tall: a pinned header and
+   dock would keep half of it. There the header scrolls with the page.
+   Taller, the page keeps a focused control clear of the pinned dock: the
+   dock's own height is held back at the bottom when the browser brings
+   it into view (a padding on the focused control alone did not move the
+   page). ---- */
+@media (max-width: 899px) and (min-height: 481px) {
+  html:has(:is(.fhs-dock:not(.is-hidden), .fhj-capsule)) {
+    scroll-padding-bottom: calc(var(--fh-mobile-dock-height) + 12px);
+  }
+}
+@media (max-height: 480px) {
+  body:has(.fh-app--glass) .fh-app-header.fh-glass-header.fhs-header { position: relative; }
+}
+/* A window zoomed in at a desk: the dock (or a job's action capsule)
+   scrolls with the page too, at its end, labels and all. Nothing is
+   pinned at the bottom then, so what floats above the dock (Settings'
+   Save bar, a sub's Save, the toasts) drops to the bottom edge instead of
+   hanging where the dock would be. */
+@media (max-height: 480px) and (pointer: fine), (max-height: 480px) and (pointer: none) {
+  html:has(.fh-app--glass) { --fh-mobile-dock-height: 0px; }
+  /* A focused text box brings only its caret into view, which left most
+     of Notes below the edge: the page holds back a little at the bottom. */
+  html:has(.fh-app--glass) { scroll-padding-bottom: 48px; }
+  .fh-app .fh-app__main { padding-bottom: 0; }
+  .fhs-dock {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    width: calc(100% - 16px);
+    margin: 32px auto max(12px, env(safe-area-inset-bottom, 0px));
+    transform: none;
+    transition: none;
+  }
+  .fhs-dock.is-hidden { display: none; }
+  body:has(.fhs-dock:not(.is-hidden))::after { content: none; }
+  /* The job's action capsule takes the dock's place on a job, and its
+     place at the end of the page here. Its own sheet loads later, so
+     this rule names the shell to come first. */
+  body:has(.fh-app--glass) .fhj-capsule {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    margin: 24px auto max(12px, env(safe-area-inset-bottom, 0px));
+    transform: none;
+    transition: none;
+  }
+  body:has(.fh-app--glass) .fhj-capsule.is-hidden { display: none; }
+}
+/* A phone on its side keeps its tabs in reach, as a phone app's tab bar
+   does in landscape: the dock stays pinned, 48 px tall instead of 68,
+   with its labels, and the page keeps a focused control clear of it. The
+   Capture button keeps its 44 px and takes its word beside it. The glass
+   dock's own rules (light-glass.css) come later, hence html body. A job's
+   action capsule stays as it is on a phone, so its page keeps the full
+   height. */
+@media (max-height: 480px) and (pointer: coarse) {
+  html:has(.fh-app--glass):not(:has(.fhj-capsule)) { --fh-mobile-dock-height: calc(56px + var(--fh-dock-gap)); }
+  html body:has(.fh-app--glass) .fhs-dock { height: 48px; }
+  .fhs-dock__item { gap: 0; }
+  .fhs-dock__item svg { width: 20px; height: 20px; }
+  html body:has(.fh-app--glass) .fhs-dock__center {
+    flex: 0 0 auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 0 8px;
+  }
+  html body:has(.fh-app--glass) .fhs-dock__coin { position: static; transform: none; }
+  html body:has(.fh-app--glass) .fhs-dock__coin:active { transform: scale(0.96); }
+  body:has(.fhs-dock:not(.is-hidden))::after { height: calc(var(--fh-dock-gap) + 48px + 24px); }
+  html:has(:is(.fhs-dock:not(.is-hidden), .fhj-capsule)) { scroll-padding-bottom: calc(var(--fh-mobile-dock-height) + 12px); }
+}
+/* Settings' Save bar floats at a phone width: a field the browser brings
+   into view stops above it (a11y-10): the bar's 16 px lift, its 44 px
+   button (the 48 step) and 12 px clear. */
+@media (max-width: 899px) and (max-height: 480px) {
+  html:has(.fh-settings-save-bar) { scroll-padding-bottom: calc(var(--fh-mobile-dock-height) + 16px + 48px + 12px); }
+}

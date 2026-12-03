@@ -24,10 +24,33 @@
 //   the terms.
 //
 // Every sentence this module writes avoids dashes of any kind.
+//
+// The standard terms: a quote with no payment terms of its own still tells
+// the customer how it is paid, because the proposal, the PDF and the
+// customer page print one standard sentence (STANDARD_PAYMENT_TERMS). The
+// quote screen shows that sentence and Scope and terms opens with it, so
+// the owner sees, and can change, exactly what the customer will read.
 
 import { DEFAULT_PAYMENT_SCHEDULE } from '../components/documents/PaymentTermsBlock.tsx'
 import { JOINS_WHAT_FOLLOWS, OPENS_A_PHRASE } from './headerName.ts'
 import { splitByPercents } from './paymentSchedule.ts'
+
+/**
+ * What a proposal prints under Payment terms when the quote has none of its
+ * own (ProposalTemplate.tsx, proposalThemes.tsx and pdf.js each write the
+ * same words; quoteMoney.test.ts keeps them in step).
+ */
+export const STANDARD_PAYMENT_TERMS = '50% deposit due upon approval · 40% due at material delivery or midpoint · 10% due upon substantial completion.'
+
+/**
+ * The payment terms the customer reads: the quote's own, or the standard
+ * sentence when it has none. `standard` is true for the standard sentence,
+ * whether nothing was saved or those very words were.
+ */
+export function termsOrStandard(termsText: string | null | undefined): { text: string; standard: boolean } {
+  const own = String(termsText ?? '').trim()
+  return own && own !== STANDARD_PAYMENT_TERMS ? { text: own, standard: false } : { text: STANDARD_PAYMENT_TERMS, standard: true }
+}
 
 /** The fields of a quote line this reads (fh_quote_items, or a payload item). */
 export type MoneyItem = {
@@ -196,7 +219,8 @@ const NO_DEPOSIT = /\bno\s+deposit\b|\bdeposit\s*(?:is\s*|:\s*)?(?:none|waived|n
 
 function readDeposit(termsText: string | null | undefined): DepositTerm {
   const text = String(termsText ?? '').trim()
-  if (!text) return { kind: 'default' }
+  // The standard sentence, kept as it is, is the default schedule.
+  if (!text || text === STANDARD_PAYMENT_TERMS) return { kind: 'default' }
 
   // The first deposit the terms name wins.
   const hits: Array<{ index: number; term: DepositTerm | null }> = []

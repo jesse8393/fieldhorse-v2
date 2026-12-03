@@ -17,7 +17,9 @@ export default function DetailsTab({
   onOpenAddEvent,
   onOpenInvitePartner,
   insurance,
-  canSeeMoney = false
+  canSeeMoney = false,
+  focusTaskComposer = false,
+  onTaskComposerFocused
 }: any) {
   const sub = ({ details: 'milestones', tasks: 'todos', schedule: 'scheduled' } as Record<string, string>)[section] || section
   if (sub === 'insurance' && !canSeeMoney) return null
@@ -28,7 +30,7 @@ export default function DetailsTab({
           <MilestonesSection contact={contact} patch={patch} />
         )}
         {sub === 'todos' && (
-          <TodosSection jobId={contact?.id} userId={userId} onChanged={fetchAll} initialRows={todos} />
+          <TodosSection jobId={contact?.id} userId={userId} onChanged={fetchAll} initialRows={todos} focusComposer={focusTaskComposer} onComposerFocused={onTaskComposerFocused} />
         )}
         {sub === 'scheduled' && (
           <ScheduledSection

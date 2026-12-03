@@ -1,5 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import type { Database } from './database.types.ts'
+import { readHealth } from './readHealth.ts'
+import { noteReadDied, noteReadStatus } from './readProblem.ts'
 
 const env = (import.meta as any).env
 const url = env.VITE_SUPABASE_URL as string
@@ -79,7 +81,24 @@ export function fetchWithActiveOrg(input: RequestInfo | URL, init?: RequestInit)
   const method = init?.method ?? (isRequest ? (input as Request).method : 'GET')
   if (!isRestRead(url, method)) return sendWithActiveOrg(input, init, url, isRequest)
   const outer = init?.signal ?? (isRequest ? (input as Request).signal : null)
-  return withReadTimeout(outer, (signal) => sendWithActiveOrg(input, { ...init, signal }, url, isRequest))
+  // Each read reports how it went, so the line under the header can say
+  // when reads are slow or dying (lib/readHealth.ts). The app's own cancel
+  // and a browser that already says offline are no news about the signal.
+  const read = readHealth.started()
+  return withReadTimeout(outer, (signal) => sendWithActiveOrg(input, { ...init, signal }, url, isRequest)).then(
+    (response) => {
+      readHealth.answered(read)
+      // An error state says which kind of failure it was (lib/readProblem.ts).
+      noteReadStatus(response.status)
+      return response
+    },
+    (error) => {
+      const offline = typeof navigator !== 'undefined' && navigator.onLine === false
+      readHealth.failed(read, Boolean(outer?.aborted) || offline)
+      if (!outer?.aborted) noteReadDied()
+      throw error
+    }
+  )
 }
 
 // Password reset and email confirmation links use the implicit flow, so

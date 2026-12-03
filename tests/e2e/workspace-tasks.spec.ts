@@ -1,6 +1,15 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
 import { nothingRunsOffTheSide } from './helpers/overflow.ts'
+
+// Delete sits behind a task's row on /tasks and takes a second tap on the
+// same button (craft-phone-11).
+async function deleteFromRow(page: Page, text: string) {
+  await page.getByRole('button', { name: new RegExp(`^${text}`) }).click()
+  await page.getByRole('button', { name: 'Delete task', exact: true }).click()
+  await page.waitForTimeout(600)
+  await page.getByRole('button', { name: 'Tap again to delete', exact: true }).click()
+}
 
 test('task deletion does not report success when the server changed no rows', async ({ context, page }) => {
   await signIn(context)
@@ -10,7 +19,7 @@ test('task deletion does not report success when the server changed no rows', as
     status: 200, contentType: 'application/json', body: JSON.stringify(route.request().method() === 'DELETE' ? [] : [task])
   }))
   await page.goto('/tasks')
-  await page.getByRole('button', { name: `Delete ${task.text}`, exact: true }).click()
+  await deleteFromRow(page, task.text)
   await expect(page.getByText("Couldn't delete", { exact: true })).toBeVisible()
   await expect(page.getByText(task.text, { exact: true })).toBeVisible()
   await expect(page.getByText('Task deleted', { exact: true })).toHaveCount(0)
@@ -31,7 +40,9 @@ test('task dashboard reads every page for the selected company', async ({ contex
   await page.goto('/tasks')
   await expect(page.getByRole('status').filter({ hasText: '1001 tasks' })).toBeVisible()
   expect(pages).toContain(1000)
-  await expect(page.getByText('Paged task 1000', { exact: true })).toHaveCount(1)
+  // Every page was read; each group draws 40 rows at a time (states-5).
+  await expect(page.getByText('Showing 40 of 1001 tasks with no due date.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Paged task 0', { exact: true })).toHaveCount(1)
 })
 
 test('job tasks can be completed, undone, and created on a narrow phone', async ({ context, page }) => {
@@ -125,7 +136,7 @@ test('the material composer and existing materials fit a narrow phone', async ({
   }] } })
   await page.setViewportSize({ width: 320, height: 844 })
   await page.goto('/jobs/c-job1?tab=materials')
-  await expect(page.getByRole('textbox', { name: 'Material name', exact: true })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Material', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Add material', exact: true })).toBeVisible()
   await expect(page.getByText('Pressure treated timber', { exact: true })).toBeVisible()
   await nothingRunsOffTheSide(page, 'Material composer and rows at 320 pixels')
@@ -142,7 +153,7 @@ test('an error toast stays until its close button is tapped', async ({ context, 
   }))
   await page.clock.install()
   await page.goto('/tasks')
-  await page.getByRole('button', { name: `Delete ${task.text}`, exact: true }).click()
+  await deleteFromRow(page, task.text)
   const toast = page.locator('[data-sonner-toast]').filter({ hasText: "Couldn't delete" })
   await expect(toast).toBeVisible()
   await page.mouse.move(0, 0)

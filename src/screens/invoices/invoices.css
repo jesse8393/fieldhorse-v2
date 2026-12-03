@@ -4,8 +4,8 @@
  * prefix fhinv- (decision D41). Reads only --fh- tokens, so Day and Night
  * follow on their own. Back, the buttons, the chips, the fields and the
  * skeleton come from the fh components; this file lays out the title row,
- * the summary, the description, the stacked actions, the facts and the
- * payment rows. Phone first; on a desktop the same screen sits in a 640 px
+ * the summary, the one gold button and the list of actions under it, the
+ * description, the facts and the payment rows. Phone first; on a desktop the same screen sits in a 640 px
  * column inside the shell.
  */
 
@@ -95,6 +95,29 @@ a.fhinv-hero__job:focus-visible {
   text-underline-offset: 2px;
 }
 
+/* Where the email goes, or that there is no address yet. */
+.fhinv-hero__to {
+  margin: 0;
+  font-family: var(--fh-font-body);
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--fh-ink-2);
+  overflow-wrap: anywhere;
+}
+
+/* Add an email: a 44 px target that leaves the line where it was, as the
+   job link above does. */
+.fhinv-hero__add {
+  display: inline-flex;
+  align-items: center;
+  padding-block: 12px;
+  margin-block: -12px;
+  font-weight: 600;
+  color: var(--fh-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .fhinv-hero__amount {
   margin: 8px 0 0;
   font-family: var(--fh-font-display);
@@ -155,7 +178,7 @@ a.fhinv-hero__job:focus-visible {
   color: var(--fh-ink-2);
 }
 
-/* ---- Actions: stacked, one gold ---- */
+/* ---- Actions: one gold button, then a list of rows ---- */
 .fhinv-actions {
   display: flex;
   flex-direction: column;
@@ -163,8 +186,42 @@ a.fhinv-hero__job:focus-visible {
   padding: 20px var(--fh-gutter) 8px;
 }
 
-.fhinv-actions > .fhc-btn--destructive {
-  margin-top: 8px;
+/* The rows, between two hairlines, as on the quote screen. */
+.fhinv-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--fh-hairline);
+  border-bottom: 1px solid var(--fh-hairline);
+}
+
+/* With no gold button above it (a paid or void invoice) the list starts
+   the block, under the summary's own hairline. */
+.fhinv-list:first-child {
+  margin-top: 0;
+  border-top: 0;
+}
+
+.fhinv-list .fhc-row__end {
+  align-self: center;
+}
+
+.fhinv-list .fhc-row__main[aria-busy='true'],
+.fhinv-list .fhc-row__main[aria-disabled='true'] {
+  cursor: default;
+}
+
+.fhinv-list a.fhc-row__main[aria-disabled='true'] {
+  opacity: 0.55;
+}
+
+.fhinv-chevron {
+  color: var(--fh-ink-3);
+}
+
+/* Void: last on the screen, apart from the rest. */
+.fhinv-danger {
+  padding: 32px var(--fh-gutter) 0;
 }
 
 .fhinv-helper {
@@ -187,7 +244,111 @@ a.fhinv-hero__job:focus-visible {
   padding-top: 12px;
 }
 
-/* A set of choices (payment method, kind): chips that act as radios. */
+/* ---- The one payment form (PaymentForm.tsx, forms-20) ----
+   The frame, fields and chips come from the create shell; this is the line
+   under the title, the Payment for mark, one row of Method chips, the
+   reference beside the date, Kind on one line, and the note under a row of
+   chips. Together they keep Record on the first screen at 390 by 844 and
+   1440 by 900 from both doors. */
+.fhpay-lede {
+  margin: 0 0 8px;
+  font-family: var(--fh-font-body);
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--fh-ink-2);
+}
+
+.fhpay-note {
+  margin: 8px 0 0;
+}
+
+/* Payment for: no gap of its own under the list, and the chosen row
+   carries a check in ink (3 to 1 and more in Day and Night), where a 5 per
+   cent tint alone was too faint to read. */
+.fhpay-for {
+  margin-bottom: 8px;
+}
+
+.fhpay-for .fhnew-jobs {
+  margin-bottom: 0;
+}
+
+.fhpay-for__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fhpay-for__check {
+  flex: none;
+  color: var(--fh-ink);
+}
+
+.fhpay-for__space {
+  flex: none;
+  width: 18px;
+}
+
+/* Method: the five chips share one row wherever they fit. */
+@media (min-width: 360px) {
+  .fhpay-fill .fhnew-choices__row {
+    flex-wrap: nowrap;
+  }
+
+  .fhpay-fill .fhnew-choice {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 44px;
+    padding-inline: 4px;
+  }
+}
+
+/* The check number (or reference) and the date, side by side. */
+.fhpay-pair {
+  display: flex;
+  gap: 12px;
+}
+
+.fhpay-pair > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* Kind on one line, with Change to open its chips. */
+.fhpay-kind {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0 0;
+}
+
+.fhpay-kind__text {
+  margin: 0;
+  min-width: 0;
+  font-family: var(--fh-font-body);
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--fh-ink-2);
+}
+
+.fhpay-kind__label {
+  font-weight: 500;
+}
+
+.fhpay-kind__value {
+  font-weight: 600;
+  color: var(--fh-ink);
+}
+
+/* More than is owed (flows-ops-m3): the line under Amount turns to the
+   warning colour, which keeps 4.5 to 1 on paper in Day and Night. */
+.fhpay-warn {
+  color: var(--fh-danger-ink);
+  font-weight: 600;
+}
+
 /* ---- Facts: To, Invoice, Amount on the remind screen ---- */
 .fhinv-facts {
   display: flex;

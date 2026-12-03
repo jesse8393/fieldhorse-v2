@@ -31,6 +31,7 @@
 import { proposalIssuedAt } from './proposalDate.ts'
 import { initialsFor } from '../components/fh/Monogram.tsx'
 import { proposalNumber } from '../components/documents/numbers.ts'
+import { trustLine } from '../components/documents/format.ts'
 import { quoteNumber as quoteRecordNumber } from './quotes.ts'
 import { parseDateOnly } from './dates.ts'
 import { moneyCents } from './format.ts'
@@ -347,13 +348,9 @@ function coverPhoto(photos: PublicDocPhoto[] | null | undefined): PublicDocPhoto
   return withUrl[withUrl.length - 1]
 }
 
+// The one sentence every quote template prints (documents/format.ts).
 function trustLineFor(company: PublicDocCompany): string | null {
-  const insured = text(company.insured_text)
-  const license = text(company.license_number)
-  if (insured && license) return `${insured}, license ${license}`
-  if (insured) return insured
-  if (license) return `License ${license}`
-  return null
+  return trustLine(company) || null
 }
 
 /**
@@ -412,6 +409,21 @@ export type ApprovalNote = {
  * terms that name no deposit, none once the payments reach the total,
  * since paying in full is what closes such a job (logPayment, stages.ts).
  */
+// What a payment button reads after approval, whether or not the company
+// has a payment link to put behind it; null when nothing is asked for.
+function paymentAsk(pv: PortalView): string | null {
+  const due = (pv.deposit.kind === 'percent' || pv.deposit.kind === 'amount') && pv.deposit.amount > 0
+  const received = due && pv.paid.depositReceived
+  if (pv.jobFinished) {
+    const paidInFull = pv.total > 0 && cents(pv.paid.total) >= cents(pv.total)
+    return !received && !paidInFull ? 'Make a payment' : null
+  }
+  if (received) return null
+  if (!due) return 'Make a payment'
+  const partial = pv.paid.total > 0 && pv.paid.depositRemaining > 0
+  return partial ? `Pay remaining deposit ${moneyCents(pv.paid.depositRemaining)}` : `Pay deposit ${moneyCents(pv.deposit.amount)}`
+}
+
 export function approvalNote(pv: PortalView): ApprovalNote | null {
   if (!pv.approved) return null
   const { name, date } = pv.approved
@@ -422,25 +434,61 @@ export function approvalNote(pv: PortalView): ApprovalNote | null {
     : name ? `Approved by ${name}.`
     : date ? `Approved on ${date}.`
     : 'Thank you.'
+  const payLabel = pv.payUrl ? paymentAsk(pv) : null
   if (pv.jobFinished) {
-    const paidInFull = pv.total > 0 && cents(pv.paid.total) >= cents(pv.total)
-    return {
-      title,
-      text: `${pv.companyName} has your approval.`,
-      depositReceived: received,
-      payLabel: pv.payUrl && !received && !paidInFull ? 'Make a payment' : null
-    }
+    return { title, text: `${pv.companyName} has your approval.`, depositReceived: received, payLabel }
   }
   const text = received
     ? `${pv.companyName} has your approval and your ${moneyCents(pv.deposit.amount)} deposit, and will be in touch with your start date.`
     : partial
       ? `${pv.companyName} has your approval and ${moneyCents(pv.paid.total)} toward the deposit, and will be in touch with next steps.`
       : `${pv.companyName} has your approval and will be in touch with next steps.`
-  const payLabel = !pv.payUrl || received ? null
-    : !due ? 'Make a payment'
-    : partial ? `Pay remaining deposit ${moneyCents(pv.paid.depositRemaining)}`
-    : `Pay deposit ${moneyCents(pv.deposit.amount)}`
   return { title, text, depositReceived: received, payLabel }
+}
+
+/**
+ * What a letter paper quote (Classic, Slate, Mint, Editorial) says once it
+ * is approved, on top of the approval itself: what is due, how to pay it
+ * and what comes next. The Fieldhorse theme says the same through its
+ * total tray, its steps and its capsule.
+ */
+export type AfterApproval = ApprovalNote & {
+  /**
+   * The deposit in dollars while it is owed ("Deposit due now: $10,229.00."),
+   * what is left of it after a partial payment, or where payment is set out
+   * when the terms name no deposit. Never a figure the terms do not state.
+   * '' once the deposit is in or the job is finished. It is read under the
+   * letter, so the terms it points at are above it.
+   */
+  due: string
+  /** The company's own payment details from Settings, while a payment is still asked for. */
+  instructions: string
+  /** Who will say how to pay, when the company set no payment link and no details. */
+  ask: string
+  /** What happens next (PortalView.steps). */
+  steps: string[]
+}
+
+export function afterApproval(pv: PortalView, company: PublicDocCompany | null | undefined): AfterApproval | null {
+  const note = approvalNote(pv)
+  if (!note) return null
+  const wanted = paymentAsk(pv) !== null
+  const owed = (pv.deposit.kind === 'percent' || pv.deposit.kind === 'amount') && pv.deposit.amount > 0 && !pv.paid.depositReceived
+  const partial = owed && pv.paid.total > 0 && pv.paid.depositRemaining > 0
+  const due = pv.jobFinished ? ''
+    : partial ? `Deposit still due: ${moneyCents(pv.paid.depositRemaining)}.`
+    : owed ? `Deposit due now: ${moneyCents(pv.deposit.amount)}.`
+    : pv.deposit.kind === 'none' ? 'No deposit is due. Payment follows the payment terms above.'
+    : pv.deposit.kind === 'per_terms' ? 'Payment follows the payment terms above.'
+    : ''
+  const instructions = wanted ? text(company?.payment_instructions) : ''
+  return {
+    ...note,
+    due,
+    instructions,
+    ask: wanted && !pv.payUrl && !instructions ? `${pv.companyName} will send payment details.` : '',
+    steps: pv.steps
+  }
 }
 
 // The lines in the order the quote editor shows them.

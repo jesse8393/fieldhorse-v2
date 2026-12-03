@@ -1,4 +1,5 @@
 import RecordPicker from '../RecordPicker.tsx'
+import DataErrorState from '../DataErrorState.tsx'
 // SnowNotesBuild, desktop /notes in the Build direction.
 //
 // Drop-in for SnowNotes at >=900px. Treats notes as field intelligence
@@ -67,6 +68,8 @@ type Props = {
   contacts: Contact[]
   contactsReady: boolean
   contactsError: boolean
+  /** Read the job names again, from the shared error state under the picker. */
+  onRetryContacts?: () => void
   recent: Note[]
   historySearch: ReactNode
   historyMore: ReactNode
@@ -86,6 +89,8 @@ type Props = {
   parsed: any
   parseError: string | null
   voiceState?: any
+  /** False where the browser has no speech recognition: no Voice button. */
+  canTalk?: boolean
   onStartVoice: () => void
   onStopVoice: () => void
   onParse: () => void
@@ -109,10 +114,10 @@ function relTime(iso: any) {
 
 export default function SnowNotesBuild(props: Props) {
   const {
-    loading, readError = null, reportsRef, contacts, contactsReady, contactsError, recent, historySearch, historyMore, historyQuery, onShowUnlinked, actionItems, cockpitStats,
+    loading, readError = null, reportsRef, contacts, contactsReady, contactsError, onRetryContacts, recent, historySearch, historyMore, historyQuery, onShowUnlinked, actionItems, cockpitStats,
     draft, setDraft, contactId, setContactId,
     saving, parsing, parsed, parseError,
-    voiceState, onStartVoice, onStopVoice, onParse, onSave,
+    voiceState, canTalk = true, onStartVoice, onStopVoice, onParse, onSave,
     onMarkDone, onDelete, onOpenJob,
   } = props
 
@@ -196,14 +201,16 @@ export default function SnowNotesBuild(props: Props) {
             <section className="fh-build-card fh-build-capture">
               <header className="fh-build-card-head">
                 <div className="fh-build-eyebrow">Capture report</div>
-                <button
-                  type="button"
-                  className={`fh-build-mic-btn${listening ? ' is-on' : ''}`}
-                  onClick={listening ? onStopVoice : onStartVoice}
-                  aria-label={listening ? 'Stop voice capture' : 'Start voice capture'}
-                >
-                  <Mic size={14} /> {listening ? 'Stop' : 'Voice'}
-                </button>
+                {canTalk && (
+                  <button
+                    type="button"
+                    className={`fh-build-mic-btn${listening ? ' is-on' : ''}`}
+                    onClick={listening ? onStopVoice : onStartVoice}
+                    aria-label={listening ? 'Stop voice capture' : 'Start voice capture'}
+                  >
+                    <Mic size={14} /> {listening ? 'Stop' : 'Voice'}
+                  </button>
+                )}
               </header>
 
               <div className="fh-build-capture__body">
@@ -219,10 +226,11 @@ export default function SnowNotesBuild(props: Props) {
 
                 <div className="fh-build-capture__row">
                   <RecordPicker id="report-job" label="Link to job" disabled={!contactsReady} loading={!contactsReady && !contactsError}
-                    error={contactsError ? 'Job names unavailable. Retry job lookup below.' : undefined} value={contactId || ''} onChange={setContactId}
+                    value={contactId || ''} onChange={setContactId}
                     options={contacts.map((c) => ({ value: c.id, label: reportJobLabel(c) }))}
                     clearLabel="No job link" placeholder="Search customer, job, address or reference" />
                 </div>
+                {contactsError && <DataErrorState compact title="Couldn't load job names" message="The note saves without a job link." onRetry={onRetryContacts} />}
 
                 {parseError && (
                   <div className="fh-build-capture__error">{parseError}</div>

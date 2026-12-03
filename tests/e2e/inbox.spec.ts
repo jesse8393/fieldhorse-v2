@@ -182,8 +182,9 @@ test.describe('the Inbox list', () => {
     await expect(page.getByText('Inbox turns on with messaging', { exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Open settings' })).toHaveCount(0)
     await expect(page.locator('#fh-main a[href="/settings"]')).toHaveCount(0)
-    await expect(page.getByText('The FieldHorse team turns messaging on for your company.')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'support@fieldhorse.com' })).toHaveAttribute('href', 'mailto:support@fieldhorse.com')
+    await expect(page.getByText('The Fieldhorse team turns messaging on for your company.')).toBeVisible()
+    // No email address that does not exist: the Support page (states-9).
+    await expect(page.getByRole('link', { name: 'Support page' })).toHaveAttribute('href', '/support')
     await expect(page.locator('.fhi-rows')).toHaveCount(0)
     if (testInfo.project.name.startsWith('mobile')) {
       // And the dock still has Schedule, not Inbox.
@@ -199,7 +200,7 @@ test.describe('the Inbox list', () => {
     await start(context, page, '/inbox', { role: 'manager' })
     await expect(page.getByText('Inbox turns on with messaging', { exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Open settings' })).toHaveCount(0)
-    await expect(page.getByText('The FieldHorse team turns messaging on for your company.')).toBeVisible()
+    await expect(page.getByText('The Fieldhorse team turns messaging on for your company.')).toBeVisible()
     await expect(page.getByText('Ask an owner or an admin to turn it on.')).toHaveCount(0)
   })
 

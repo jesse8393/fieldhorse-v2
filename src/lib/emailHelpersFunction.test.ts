@@ -20,7 +20,7 @@ describe('From header', () => {
 
   it('falls back to a neutral name when nothing printable is left', () => {
     expect(formatFromHeader('""', addr)).toBe('"Notifications" <notifications@fieldhorse.io>')
-    expect(formatFromHeader('', addr, 'FieldHorse')).toBe('"FieldHorse" <notifications@fieldhorse.io>')
+    expect(formatFromHeader('', addr, 'Fieldhorse')).toBe('"Fieldhorse" <notifications@fieldhorse.io>')
   })
 })
 

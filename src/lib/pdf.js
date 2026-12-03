@@ -21,6 +21,7 @@ import { safePayUrl } from './payLink.ts'
 import { installWinAnsiText } from './pdfText.ts'
 import { isNativeShell, saveFileNatively } from './nativeShell.ts'
 import { toCents, fromCents, sumCents } from './cents.ts'
+import { signoffOnRecord } from './closeoutSignoff.ts'
 import {
   invoiceNumber as docInvoiceNumber,
   invoiceNumberFromSequence as docInvoiceNumberFromSequence,
@@ -30,6 +31,7 @@ import {
 import { mapItemsToScope } from '../components/documents/mapItems.ts'
 import { DOC_COLORS, THEME_PALETTES, hexToRgb } from '../components/documents/tokens.ts'
 import { groupPhotosByTag } from '../components/documents/photoGroups.ts'
+import { trustLine as companyTrustLine } from '../components/documents/format.ts'
 
 // Palette colors from tokens.ts, the same values the HTML documents use, so
 // the PDF matches the preview the contractor approved.
@@ -545,11 +547,13 @@ function moneyCompact(n) {
 // billboard), small-caps doc type + full number + Issued/Due meta on
 // the right, and the brand accent reduced to a thin top keyline. Used
 // by all customer facing PDFs (invoice, quote, statement) so they read
-// like the on-screen premium documents. No license/insured lines.
+// like the on-screen premium documents. The license and insured line
+// prints only when the caller passes it: the quote does, as its page does
+// (first-impression-16); the invoice and the statement do not.
 // ============================================================
 function drawModernLetterhead(doc, {
   pageWidth, margin, docType, number, company, logo, brandRGB,
-  metaRows = []
+  metaRows = [], trustLine = ''
 }) {
   const topY = 15
   const rightCol = pageWidth - margin
@@ -596,6 +600,11 @@ function drawModernLetterhead(doc, {
   const contactLine = [formatPhone(company?.phone), company?.email, company?.website].filter(Boolean).join('  ·  ')
   if (contactLine) {
     const lines = doc.splitTextToSize(contactLine, Math.max(60, identityW))
+    doc.text(lines, nameX, ly)
+    ly += lines.length * 4.2
+  }
+  if (trustLine) {
+    const lines = doc.splitTextToSize(String(trustLine), Math.max(60, identityW))
     doc.text(lines, nameX, ly)
     ly += lines.length * 4.2
   }
@@ -1231,6 +1240,10 @@ export async function generateStatement({
   company = {},
   client = {},
   lines = [],
+  // One row per open invoice ({ number, title, due, amount, paid, balance }),
+  // the rows the statement screen lists (flows-ops-23). Without them the
+  // table lists each property's balance, as before.
+  invoices = [],
   statementId
 } = {}) {
   const doc = createPdfDoc()
@@ -1273,12 +1286,24 @@ export async function generateStatement({
     company
   })
 
-  // 3. Per-property balance table, Property | Contract | Paid | Balance.
+  // 3. The open invoices, Invoice | Due | Amount | Paid | Balance, or per
+  //    property, Property | Contract | Paid | Balance.
   const totalDue = lines.reduce((s, l) => s + Number(l.balance || 0), 0)
+  const byInvoice = Array.isArray(invoices) && invoices.length > 0
   autoTable(doc, {
     startY: cursor + 4,
-    head: [['Property or project', 'Contract', 'Paid', 'Balance due']],
-    body: lines.length > 0
+    head: byInvoice
+      ? [['Invoice', 'Due', 'Amount', 'Paid', 'Balance due']]
+      : [['Property or project', 'Contract', 'Paid', 'Balance due']],
+    body: byInvoice
+      ? invoices.map((inv) => [
+          [inv.number, inv.title].filter(Boolean).join('\n'),
+          inv.due || '',
+          money(Number(inv.amount || 0)),
+          money(Number(inv.paid || 0)),
+          money(Number(inv.balance || 0))
+        ])
+      : lines.length > 0
       ? lines.map((l) => [
           l.property || '',
           money(Number(l.contract || 0)),
@@ -1300,23 +1325,34 @@ export async function generateStatement({
       cellPadding: { top: 4, right: 3, bottom: 4, left: 3 }
     },
     didDrawCell: rowRule([232, 228, 216]),
-    columnStyles: {
-      0: { cellWidth: 'auto', fontStyle: 'bold' },
-      1: { halign: 'right', cellWidth: 32 },
-      2: { halign: 'right', cellWidth: 32 },
-      3: { halign: 'right', cellWidth: 32, fontStyle: 'bold' }
-    },
+    columnStyles: byInvoice
+      ? {
+          0: { cellWidth: 'auto', fontStyle: 'bold' },
+          1: { cellWidth: 34 },
+          2: { halign: 'right', cellWidth: 28 },
+          3: { halign: 'right', cellWidth: 28 },
+          4: { halign: 'right', cellWidth: 30, fontStyle: 'bold' }
+        }
+      : {
+          0: { cellWidth: 'auto', fontStyle: 'bold' },
+          1: { halign: 'right', cellWidth: 32 },
+          2: { halign: 'right', cellWidth: 32 },
+          3: { halign: 'right', cellWidth: 32, fontStyle: 'bold' }
+        },
     margin: tableMargin({ margin, pageHeight, bottom })
   })
   cursor = doc.lastAutoTable.finalY
 
   // 4. Total due block
+  const counted = byInvoice
+    ? `${invoices.length} ${invoices.length === 1 ? 'invoice' : 'invoices'}`
+    : `${lines.length} ${lines.length === 1 ? 'property' : 'properties'}`
   cursor = drawDocTotalsBlock(doc, {
     startY: cursor + 2,
     pageWidth, margin, bottom,
     label: 'TOTAL DUE',
     total: totalDue,
-    rows: [{ label: `${lines.length} ${lines.length === 1 ? 'property' : 'properties'}`, value: money(totalDue), muted: true }]
+    rows: [{ label: counted, value: money(totalDue), muted: true }]
   })
 
   // 4b. How to pay, bring-your-own pay link.
@@ -1632,6 +1668,9 @@ function themedAddressLines(party) {
   const c = [formatPhone(party.phone), party.email].filter(Boolean).join(' · ')
   if (c) out.push(c)
   if (party.website) out.push(String(party.website))
+  // The contractor's license and insured line; a customer has neither.
+  const trust = companyTrustLine(party)
+  if (trust) out.push(trust)
   return out
 }
 
@@ -1646,8 +1685,10 @@ function drawThemedParties(doc, { pageWidth, margin, y, company, recipient, t, l
   doc.text(company?.name || 'My Company', leftX, y + 12); doc.text(recipient?.name || '', rightX, y + 12)
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...t.mid)
   let ly = y + 17.5, ry = y + 17.5
-  for (const l of themedAddressLines(company)) { doc.text(doc.splitTextToSize(l, colW), leftX, ly); ly += 4.4 }
-  for (const l of themedAddressLines(recipient)) { doc.text(doc.splitTextToSize(l, colW), rightX, ry); ry += 4.4 }
+  // A line that wraps (a long address, the license and insured line) moves
+  // the next one down by as many lines as it took.
+  for (const l of themedAddressLines(company)) { const w = doc.splitTextToSize(l, colW); doc.text(w, leftX, ly); ly += w.length * 4.4 }
+  for (const l of themedAddressLines(recipient)) { const w = doc.splitTextToSize(l, colW); doc.text(w, rightX, ry); ry += w.length * 4.4 }
   return Math.max(ly, ry) + 4
 }
 
@@ -1848,7 +1889,7 @@ export async function generateQuote({
   if (expiresAt) estMetaRows.push({ label: 'Valid until', value: formatDocDate(expiresAt), strong: true })
   let cursor = drawModernLetterhead(doc, {
     pageWidth, margin, docType: 'Estimate', number, company, logo, brandRGB,
-    metaRows: estMetaRows
+    metaRows: estMetaRows, trustLine: companyTrustLine(company)
   })
 
   // Parties
@@ -2174,14 +2215,20 @@ export async function generateCertificate({
     in_person: 'In person walkthrough',
     signature_typed: 'Typed signature'
   })[closeout.signoff_method] || 'Verbal confirmation'
+  // A closeout with no sign off says so instead of naming the customer; a
+  // method recorded without a name is printed without one (flows-ops-24).
+  const signoff = signoffOnRecord(closeout)
+  const signedOn = { k: 'Signed on', v: closeout.signoff_at ? formatDocDate(closeout.signoff_at) : formatDocDate(closedAt) }
   cursor = drawCertSection(doc, {
     margin, pageWidth, pageHeight, paintPage, y: cursor,
     label: 'Customer approval',
-    rows: [
-      { k: 'Signed by', v: closeout.signoff_name || contact.name || '' },
-      { k: 'Method', v: methodLabel },
-      { k: 'Signed on', v: closeout.signoff_at ? formatDocDate(closeout.signoff_at) : formatDocDate(closedAt) }
-    ]
+    rows: !signoff.method
+      ? [{ k: 'Sign off', v: 'Not recorded' }]
+      : [
+          ...(signoff.name ? [{ k: 'Signed by', v: signoff.name }] : []),
+          { k: 'Method', v: methodLabel },
+          signedOn
+        ]
   })
 
   if (closeout.notes && String(closeout.notes).trim()) {

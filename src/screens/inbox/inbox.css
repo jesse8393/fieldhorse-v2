@@ -113,6 +113,15 @@
   color: var(--fh-ink-2);
 }
 
+/* The Support page link reads as a link, inside the sentence. */
+.fhi-off__note a {
+  color: var(--fh-ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--fh-ink-4);
+  text-underline-offset: 3px;
+}
+
 /* ---- Desktop: the list on the left, the open conversation on the right ---- */
 @media (min-width: 900px) {
   .fhi--split {
@@ -195,7 +204,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px 8px;
+  padding: calc(8px + var(--fh-safe-top)) 12px 8px 8px;
   background: var(--fh-plaster);
   box-shadow: inset 0 -1px 0 var(--fh-hairline);
 }
@@ -519,7 +528,7 @@
   position: sticky;
   bottom: 0;
   z-index: 5;
-  padding: 4px var(--fh-gutter) calc(12px + env(safe-area-inset-bottom, 0px));
+  padding: 4px var(--fh-gutter) calc(12px + var(--fh-safe-bottom));
   background: var(--fh-plaster);
 }
 
@@ -601,6 +610,11 @@
   outline: none;
 }
 
+/* No microphone beside the words: the right side gets the same room. */
+.fhi-composer__field.is-typed .fhi-composer__input {
+  padding-right: 16px;
+}
+
 .fhi-composer__input::placeholder {
   color: var(--fh-ink-3);
   opacity: 1;
@@ -662,7 +676,10 @@
     padding: 12px var(--fh-gutter-desktop);
   }
 
+  /* Positioned, so the visually hidden labels inside stay in the scroller
+     instead of stretching the page below the split view. */
   .fhi-thread.is-embedded .fhi-thread__scroll {
+    position: relative;
     overflow-y: auto;
   }
 

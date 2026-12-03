@@ -142,7 +142,7 @@ async function coldOpen(context: BrowserContext, page: Page) {
   // The installed PostgREST SDK retries network reads after 1s, 2s and 4s;
   // TanStack retries that whole read once after 1s. Allow its 15s minimum
   // plus request and render overhead before expecting the final error.
-  await expect(page.getByText('Today could not refresh')).toBeVisible({ timeout: 25_000 })
+  await expect(page.getByText("Couldn't refresh Today")).toBeVisible({ timeout: 25_000 })
 }
 
 // Open Meteo as getWeather asks for it: 71 and partly cloudy now, rain
@@ -340,7 +340,8 @@ test.describe('today on a phone', () => {
 
   test('with eight visits the seventh is the next stop in the afternoon', async ({ context, page }) => {
     await setUp(context, page, { at: AFTERNOON, tables: { fh_schedule: EIGHT_VISITS } })
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Eight stops. First pour at 7:30 am.')
+    // At 2:00 pm the headline follows the clock (flows-ops-7).
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Six of eight stops done. Next at 2:30 pm.')
     const nextStop = page.getByRole('region', { name: 'Next stop' })
     await expect(nextStop.getByText('Next stop, 2:30 pm')).toBeVisible()
     await expect(nextStop.getByText('Harold Wickham')).toBeVisible()
@@ -429,7 +430,8 @@ test.describe('today on a desktop', () => {
 
   test('eight visits all count, and the seventh is the next stop in the afternoon', async ({ context, page }) => {
     await setUp(context, page, { at: AFTERNOON, tables: { fh_schedule: EIGHT_VISITS } })
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Eight stops. First pour at 7:30 am.')
+    // At 2:00 pm the headline follows the clock (flows-ops-7).
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Six of eight stops done. Next at 2:30 pm.')
     const day = page.getByRole('region', { name: 'Your day' })
     await expect(day.getByRole('listitem')).toHaveCount(8)
     await expect(day.getByText('Done', { exact: true })).toHaveCount(6)
@@ -557,9 +559,9 @@ test("Today's error card says what to do in plain words", async ({ context, page
   await failRest(context, 'fh_contacts', 'GET', 'abort')
   await page.clock.setFixedTime(MORNING)
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-  const card = page.getByRole('alert').filter({ hasText: 'Today could not load' })
+  const card = page.getByRole('alert').filter({ hasText: "Couldn't load Today" })
   await expectPlain(card, 'No signal right now. Try again when the signal is back.')
-  await expect(card.getByRole('button', { name: /Retry/ })).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Try again' })).toBeVisible()
 })
 
 // formats-12: one visit time reads the same way on Today, Schedule and the

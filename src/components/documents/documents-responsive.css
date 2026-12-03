@@ -13,6 +13,43 @@
   overflow-wrap: anywhere;
 }
 .fh-doc-letterhead > *, .fh-doc-columns > * { min-width: 0; }
+/* The contractor's phone, email and website in the letterhead and the
+   footer: each a 44 px tall link, on one line where they fit. */
+.fh-doc-contact {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 16px;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.fh-doc-contact__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+/* A phone number, an email or a pay link inside the letter's words. The
+   padding makes a 44 px tall target without moving the line it sits on. */
+.fh-doc-link {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  padding-block: 14px;
+  overflow-wrap: anywhere;
+}
+/* A phone number is never broken in the middle ("(615) 555-" then "0100"):
+   the words around it wrap instead. */
+.fh-doc-link[href^="tel:"],
+.fh-doc-contact__link[href^="tel:"] {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
 .fh-doc-mark { flex: 0 0 auto; }
 .fhp-lines .fhc-row__sub { white-space: pre-wrap; overflow: visible; text-overflow: clip; }
 

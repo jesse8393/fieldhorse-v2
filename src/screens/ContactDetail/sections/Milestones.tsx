@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Check, Plus, Trash2 } from 'lucide-react'
 import { hapticTap } from '../../../lib/haptics.ts'
 import { Eyebrow } from '../../../components/v3'
+import { Field } from '../../../components/fh'
 
 /**
  * Milestones section, operator-defined checklist persisted as JSONB on
@@ -73,33 +74,19 @@ export default function MilestonesSection({ contact, patch }: any) {
         )}
       </div>
 
-      {/* Inline add row */}
-      <div style={{ display: 'flex', gap: 8 }}>
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <input
+      {/* Inline add row: a labelled field (forms-m2) with Add beside it. The
+          field marks itself and says what is missing on an empty Enter. */}
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <Field
+            label="New milestone"
             value={draft}
-            aria-invalid={draftError || undefined}
+            error={draftError ? 'Type the milestone first.' : undefined}
             onChange={(e) => { setDraft(e.target.value); if (draftError && e.target.value.trim()) setDraftError(false) }}
             onKeyDown={(e) => { if (e.key === 'Enter') add() }}
-            placeholder="Add milestone…"
-            style={{
-              width: '100%',
-              boxSizing: 'border-box',
-              padding: '12px 12px',
-              borderRadius: 10,
-              background: 'var(--v3-surface)',
-              border: draftError ? '1px solid var(--v3-danger-bright)' : '1px solid var(--v3-border)',
-              color: 'var(--v3-text)',
-              fontFamily: 'var(--font-body)',
-              fontSize: 14,
-              outline: 'none'
-            }}
+            placeholder="Forms inspected"
+            autoComplete="off"
           />
-          {draftError && (
-            <span role="alert" style={{ fontSize: 12, color: 'var(--v3-danger-text)', fontFamily: 'var(--font-body)' }}>
-              Type the milestone first.
-            </span>
-          )}
         </div>
         <motion.button
           type="button"
@@ -108,6 +95,10 @@ export default function MilestonesSection({ contact, patch }: any) {
           disabled={!draft.trim()}
           aria-label="Add milestone"
           style={{
+            // Level with the box, under the field's 18 px label and 8 px gap,
+            // whether or not a message shows under the box.
+            minHeight: 48,
+            marginTop: 26,
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',

@@ -1,0 +1,11 @@
+/*
+ * A swipeable row (SwipeableRow.tsx). framer-motion turns text selection
+ * off on a draggable element with an inline style, at rest too, so the
+ * words of a note or an address in the row could not be selected. At rest
+ * they can; only a swipe in progress turns selection off. Controls inside
+ * the row keep their own rule (fh-components.css, long press).
+ */
+[data-swipe-row]:not([data-swiping]) {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}

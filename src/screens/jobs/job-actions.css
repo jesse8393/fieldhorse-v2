@@ -17,26 +17,38 @@
   color: var(--fh-ink-2);
 }
 
-/* ---- Contract, paid and balance on the closeout ---- */
+/* ---- Contract, paid and balance on the closeout ----
+ * On a phone, one card of rows: the label on the left, the figure on the
+ * right, each on one line. Three tiles of 85 px broke $18,450.00 after its
+ * last zero (flows-ops-5, craft-phone-m1). From 600 px there is room for
+ * three tiles that hold $9,999,999.00; a figure still too wide for its box
+ * (a large text size) is scaled down by useFitWidth, never broken. */
 .fhja-facts {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0 0 16px;
   padding: 0;
+  border: 1px solid var(--fh-edge);
+  border-radius: 12px;
+  background: var(--fh-paper);
   list-style: none;
 }
 
 .fhja-fact {
-  display: grid;
-  gap: 4px;
-  padding: 12px;
-  border: 1px solid var(--fh-edge);
-  border-radius: 12px;
-  background: var(--fh-paper);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 12px 16px;
+}
+
+.fhja-fact + .fhja-fact {
+  border-top: 1px solid var(--fh-edge);
 }
 
 .fhja-fact dt {
+  flex: none;
   font-family: var(--fh-font-body);
   font-size: 13px;
   line-height: 16px;
@@ -45,18 +57,64 @@
 }
 
 .fhja-fact dd {
+  flex: 1 1 auto;
+  min-width: 0;
   margin: 0;
+  text-align: right;
+  white-space: nowrap;
   font-family: var(--fh-font-body);
-  font-size: 17px;
+  font-size: calc(17px * var(--fh-fit, 1));
   line-height: 22px;
   font-weight: 600;
   color: var(--fh-ink);
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
 }
 
 .fhja-fact--owed dd {
   color: var(--fh-danger-ink);
+}
+
+@media (min-width: 600px) {
+  .fhja-facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+
+  .fhja-fact,
+  .fhja-fact + .fhja-fact {
+    display: grid;
+    gap: 4px;
+    min-height: 0;
+    padding: 12px;
+    border: 1px solid var(--fh-edge);
+    border-radius: 12px;
+    background: var(--fh-paper);
+  }
+
+  .fhja-fact dd {
+    text-align: left;
+  }
+}
+
+/* Money still owed when the job closes, under the facts. */
+.fhja-owed {
+  margin: -8px 0 16px;
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--fh-danger-ink);
+}
+
+/* No customer sign off chosen yet, under the approval choices. */
+.fhja-hint {
+  margin: 0 0 12px;
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--fh-ink-2);
 }
 
 /* ---- Recent partners: one tap fills the form ---- */

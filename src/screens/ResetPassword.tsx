@@ -1,19 +1,34 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { supabase } from '../lib/supabase.ts'
-import { Button, Chip, Field } from '../components/fh'
+import { Button, Chip } from '../components/fh'
 import AuthShell from './auth/AuthShell.tsx'
+import PasswordField from './auth/PasswordField.tsx'
+import { PASSWORD_MIN_LENGTH, PASSWORD_RULE, PASSWORD_TOO_SHORT } from './auth/authRules.ts'
 import { plainError } from '../lib/serviceErrors.ts'
+import { safeNextPath } from '../lib/nextPath.ts'
 
-// Reset password, on the same onyx stage as Login (spec 9.1).
+type Problem = { field: 'password' | 'confirm'; message: string } | null
+
+// Reset password, on the same onyx stage as Login (spec 9.1). Each password
+// has a Show button, the rule shows under the new one before anything is
+// typed, and a message sits under the field it is about, with focus there.
 export default function ResetPassword() {
   const { updatePassword } = useAuth()
   const navigate = useNavigate()
+  // Where the link was sent from wants the person back (an invite, which
+  // then joins by itself). Only a path on this site is followed.
+  const [params] = useSearchParams()
+  const next = safeNextPath(params.get('next')) ?? '/'
   const [ready, setReady] = useState(false)
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
+  const [problem, setProblem] = useState<Problem>(null)
   const [error, setError] = useState('')
+  const passwordRef = useRef<HTMLInputElement>(null)
+  const confirmRef = useRef<HTMLInputElement>(null)
+  const pendingFocus = useRef<'password' | 'confirm' | null>(null)
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -27,26 +42,37 @@ export default function ResetPassword() {
     return () => sub.subscription.unsubscribe()
   }, [])
 
+  // Focus after the render that marks the field, so it is read with its message.
+  useEffect(() => {
+    const target = pendingFocus.current
+    if (!target) return
+    pendingFocus.current = null
+    ;(target === 'password' ? passwordRef : confirmRef).current?.focus()
+  })
+
+  function mark(next: Problem) {
+    setProblem(next)
+    if (next) pendingFocus.current = next.field
+  }
+
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     setError('')
     setNotice('')
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters.')
-      return
-    }
-    if (password !== confirm) {
-      setError('Passwords do not match.')
-      return
-    }
+    if (password.length < PASSWORD_MIN_LENGTH) return mark({ field: 'password', message: PASSWORD_TOO_SHORT })
+    if (password !== confirm) return mark({ field: 'confirm', message: 'The two passwords do not match.' })
+    mark(null)
     setBusy(true)
     try {
       const { error } = await updatePassword(password)
       if (error) throw error
       setNotice('Password updated. Redirecting…')
-      setTimeout(() => navigate('/', { replace: true }), 1200)
+      setTimeout(() => navigate(next, { replace: true }), 1200)
     } catch (err: any) {
-      setError(plainError(err, 'Could not update your password. Try again.'))
+      const message = plainError(err, 'Could not update your password. Try again.')
+      // A password the server turns down is about the new password field.
+      if (['weak_password', 'same_password'].includes(String(err?.code || ''))) mark({ field: 'password', message })
+      else setError(message)
     } finally {
       setBusy(false)
     }
@@ -61,28 +87,35 @@ export default function ResetPassword() {
 
       {ready ? (
         <form className="fha-form" onSubmit={onSubmit} noValidate>
-          <Field
+          <PasswordField
+            ref={passwordRef}
             label="New password"
-            type="password"
             required
-            minLength={6}
+            minLength={PASSWORD_MIN_LENGTH}
             autoComplete="new-password"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => {
+              setPassword(e.target.value)
+              if (problem?.field === 'password') setProblem(null)
+            }}
             disabled={busy}
-            placeholder="••••••••"
+            helper={PASSWORD_RULE}
+            error={problem?.field === 'password' ? problem.message : undefined}
           />
 
-          <Field
+          <PasswordField
+            ref={confirmRef}
             label="Confirm password"
-            type="password"
             required
-            minLength={6}
+            minLength={PASSWORD_MIN_LENGTH}
             autoComplete="new-password"
             value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
+            onChange={(e) => {
+              setConfirm(e.target.value)
+              if (problem?.field === 'confirm') setProblem(null)
+            }}
             disabled={busy}
-            placeholder="••••••••"
+            error={problem?.field === 'confirm' ? problem.message : undefined}
           />
 
           {error && <p role="alert" className="fha-alert">{error}</p>}

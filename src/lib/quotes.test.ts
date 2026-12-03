@@ -26,7 +26,7 @@ function builder(): unknown {
 
 vi.mock('./supabase.ts', () => ({ supabase: { rpc, from: (table: string) => { const b = builder(); builders[builders.length - 1].push(['from', table]); return b } } }))
 
-const { createQuote, invalidateAfterQuoteWrite, makeJobFromQuote, plainQuoteError, quoteNumber } = await import('./quotes.ts')
+const { createQuote, duplicateQuote, invalidateAfterQuoteWrite, makeJobFromQuote, plainQuoteError, quoteNumber } = await import('./quotes.ts')
 
 function callsOf(index: number, method: string) {
   return builders[index].filter((c) => c[0] === method)
@@ -77,6 +77,21 @@ describe('createQuote', () => {
     expect(callsOf(0, 'insert')[0][1]).toMatchObject({ user_id: 'user-1', org_id: 'org-1', client_id: 'client-1', lead_id: 'lead-1', title: 'Deck rebuild', status: 'draft' })
   })
 
+  // flows-sales-1: the company's default terms and expiry start every new quote.
+  it('carries the default payment terms and the expiry date into the new quote', async () => {
+    responses.push({ data: { ...quote, status: 'draft' }, error: null })
+    await createQuote({ userId: 'user-1', orgId: 'org-1', clientId: 'client-1', termsText: ' 30% deposit, balance due on completion. ', expiresAt: '2026-12-31T23:59:59.999Z' })
+    expect(callsOf(0, 'insert')[0][1]).toMatchObject({ terms_text: '30% deposit, balance due on completion.', expires_at: '2026-12-31T23:59:59.999Z' })
+  })
+
+  it('a quote made with no defaults has no terms and no expiry of its own', async () => {
+    responses.push({ data: { ...quote, status: 'draft' }, error: null })
+    await createQuote({ userId: 'user-1', orgId: 'org-1', clientId: 'client-1' })
+    const row = callsOf(0, 'insert')[0][1] as Record<string, unknown>
+    expect(row.terms_text).toBeNull()
+    expect('expires_at' in row).toBe(false)
+  })
+
   // Audit finding DATA-12: a save whose answer was lost must not make a second quote.
   it('sends the id the form minted, so a retry addresses the same quote', async () => {
     responses.push({ data: { ...quote, id: 'minted-1', status: 'draft' }, error: null })
@@ -97,6 +112,89 @@ describe('createQuote', () => {
   it('throws when the insert fails', async () => {
     responses.push({ data: null, error: { message: 'boom' } })
     await expect(createQuote({ userId: 'u', orgId: 'o', clientId: 'c' })).rejects.toThrow('boom')
+  })
+})
+
+// flows-sales-14: Duplicate on a quote.
+describe('duplicateQuote', () => {
+  const line = (id: string, sort: number, over: Record<string, unknown> = {}) => ({
+    id, quote_id: 'quote-1', contact_id: null, user_id: 'user-1', org_id: 'org-1', section: null, description: id, qty: 2, unit: 'ea',
+    rate: 10, amount: 20, notes: null, is_optional: false, is_excluded: false, sort_order: sort, created_at: '', updated_at: '', ...over
+  })
+  const defaults = { termsText: 'Company terms.', expiresAt: '2026-12-31T23:59:59.999Z' }
+
+  it('makes a draft for the same client with the terms and every saved line', async () => {
+    responses.push({ data: [line('a', 4, { section: 'Labor', notes: 'Broom finish' }), line('b', 7, { is_optional: true })], error: null })
+    responses.push({ data: { ...quote, id: 'copy-1', status: 'draft' }, error: null })
+    responses.push({ data: null, error: null })
+    const copy = await duplicateQuote({ source: quote as any, userId: 'user-2', orgId: 'org-1', defaults, id: 'copy-1' })
+    expect(copy.id).toBe('copy-1')
+    expect(callsOf(0, 'eq')[0]).toEqual(['eq', 'quote_id', 'quote-1'])
+    expect(callsOf(1, 'insert')[0][1]).toMatchObject({
+      id: 'copy-1', user_id: 'user-2', org_id: 'org-1', client_id: 'client-1', lead_id: null, status: 'draft', title: 'Deck rebuild',
+      scope_text: 'Tear out and rebuild', exclusions_text: 'No permits', terms_text: 'Half up front', job_type: 'deck',
+      expires_at: '2026-12-31T23:59:59.999Z'
+    })
+    expect(callsOf(2, 'from')[0][1]).toBe('fh_quote_items')
+    expect(callsOf(2, 'insert')[0][1]).toEqual([
+      { user_id: 'user-2', quote_id: 'copy-1', contact_id: null, section: 'Labor', description: 'a', qty: 2, unit: 'ea', rate: 10, amount: 20, notes: 'Broom finish', is_optional: false, is_excluded: false, sort_order: 0 },
+      { user_id: 'user-2', quote_id: 'copy-1', contact_id: null, section: null, description: 'b', qty: 2, unit: 'ea', rate: 10, amount: 20, notes: null, is_optional: true, is_excluded: false, sort_order: 1 }
+    ])
+  })
+
+  it('takes the company terms when the quote had none of its own', async () => {
+    responses.push({ data: [], error: null })
+    responses.push({ data: { ...quote, id: 'copy-1', status: 'draft' }, error: null })
+    await duplicateQuote({ source: { ...quote, terms_text: null } as any, userId: 'user-1', orgId: 'org-1', defaults })
+    expect(callsOf(1, 'insert')[0][1]).toMatchObject({ terms_text: 'Company terms.' })
+    expect(builders).toHaveLength(2)
+  })
+
+  // A quote priced by its own amount, with no lines yet, keeps that price on
+  // the copy instead of coming out at $0.00.
+  it('carries the amount of a quote priced without lines', async () => {
+    responses.push({ data: [], error: null })
+    responses.push({ data: { ...quote, id: 'copy-1', status: 'draft', amount: 46200 }, error: null })
+    await duplicateQuote({ source: { ...quote, amount: 46200 } as any, userId: 'user-1', orgId: 'org-1', defaults })
+    expect(callsOf(1, 'insert')[0][1]).toMatchObject({ amount: 46200 })
+  })
+
+  it('leaves the amount to the lines when the quote has them, or has only optional ones', async () => {
+    responses.push({ data: [line('a', 0)], error: null })
+    responses.push({ data: { ...quote, id: 'copy-1', status: 'draft' }, error: null })
+    responses.push({ data: null, error: null })
+    await duplicateQuote({ source: { ...quote, amount: 20 } as any, userId: 'user-1', orgId: 'org-1', defaults })
+    expect('amount' in (callsOf(1, 'insert')[0][1] as Record<string, unknown>)).toBe(false)
+
+    // Only optional lines: the database sets the amount to the priced lines
+    // as they are written, so the copy's amount goes back on after them.
+    builders.length = 0
+    responses.push({ data: [line('b', 0, { is_optional: true })], error: null })
+    responses.push({ data: { ...quote, id: 'copy-2', status: 'draft' }, error: null })
+    responses.push({ data: null, error: null })
+    responses.push({ data: { ...quote, id: 'copy-2', status: 'draft', amount: 9000 }, error: null })
+    const copy = await duplicateQuote({ source: { ...quote, amount: 9000 } as any, userId: 'user-1', orgId: 'org-1', defaults })
+    expect(callsOf(1, 'insert')[0][1]).toMatchObject({ amount: 9000 })
+    expect(callsOf(3, 'update')[0][1]).toEqual({ amount: 9000 })
+    expect(callsOf(3, 'eq')[0]).toEqual(['eq', 'id', 'copy-2'])
+    expect(copy.amount).toBe(9000)
+  })
+
+  it('makes nothing when the lines cannot be read', async () => {
+    responses.push({ data: null, error: { message: 'offline' } })
+    await expect(duplicateQuote({ source: quote as any, userId: 'user-1', orgId: 'org-1', defaults })).rejects.toThrow('offline')
+    expect(builders).toHaveLength(1)
+  })
+
+  it('takes the new draft away again when its lines fail, so there is no half copy', async () => {
+    responses.push({ data: [line('a', 0)], error: null })
+    responses.push({ data: { ...quote, id: 'copy-1', status: 'draft' }, error: null })
+    responses.push({ data: null, error: { message: 'insert failed' } })
+    responses.push({ data: null, error: null })
+    await expect(duplicateQuote({ source: quote as any, userId: 'user-1', orgId: 'org-1', defaults })).rejects.toThrow('insert failed')
+    expect(callsOf(3, 'from')[0][1]).toBe('fh_quotes')
+    expect(callsOf(3, 'delete')).toHaveLength(1)
+    expect(callsOf(3, 'eq')[0]).toEqual(['eq', 'id', 'copy-1'])
   })
 })
 

@@ -120,3 +120,18 @@ export function computeJobHealth({ contact, payments = [], scheduleItems = [], c
     }
   }
 }
+
+/**
+ * Whether the score means anything yet (owner call 10, 2026-12-02,
+ * finding flows-ops-21). Half the score is milestones, so a job in progress
+ * with none added tops out at 50 and reads Behind even when it is on
+ * schedule and paid on time. Until a job has milestones the page shows no
+ * score at all. A closed, lost or overpaid job keeps its word (Complete,
+ * Lost, Overpaid), which does not lean on milestones.
+ */
+export function showsJobHealth(health: ReturnType<typeof computeJobHealth>): boolean {
+  const milestones = health.breakdown?.milestones
+  if (milestones === undefined) return false
+  return milestones === null || milestones.total > 0
+}
+

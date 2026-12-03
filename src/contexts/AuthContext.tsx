@@ -36,7 +36,7 @@ function settleWithin<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
 // (fh:timeclock:<job>:start, hourly rate) are tied to their owner and
 // cleared by lib/drafts.ts and lib/timeClockStorage.ts.
 const USER_STORAGE_KEYS = ['fh:leadDraft', 'fh:timepunch:activeId']
-const USER_STORAGE_PREFIXES = ['fh:orgScope:', 'fh:identity:']
+const USER_STORAGE_PREFIXES = ['fh:orgScope:', 'fh:identity:', 'fh:timepunch:rate:']
 
 function clearUserStorage() {
   try {
@@ -114,7 +114,8 @@ type AuthContextValue = {
   // invite page, say). Must be a same origin path.
   signUp: (email: string, password: string, redirectPath?: string) => Promise<any>
   signOut: () => Promise<any>
-  sendPasswordReset: (email: string) => Promise<any>
+  /** nextPath: where Reset password goes once the new password is saved. */
+  sendPasswordReset: (email: string, nextPath?: string) => Promise<any>
   updatePassword: (password: string) => Promise<any>
 }
 
@@ -222,9 +223,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await boundaryRef.current?.flush()
       return res
     },
-    sendPasswordReset: (email) =>
+    sendPasswordReset: (email, nextPath) =>
       supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/reset-password`
+        redirectTo: `${window.location.origin}/reset-password${nextPath ? `?next=${encodeURIComponent(nextPath)}` : ''}`
       }),
     updatePassword: (password) => supabase.auth.updateUser({ password })
   }), [session, user, loading])

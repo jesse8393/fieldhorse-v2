@@ -26,6 +26,7 @@ import { supabase } from './supabase.ts'
 import { timeOfDay } from './dates.ts'
 import { useOrgScope, type OrgScope } from './orgScope.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
+import { useMembership } from '../contexts/MembershipContext.tsx'
 import type { Database, Json } from './database.types.ts'
 import type { ChipTone } from '../components/fh/Chip.tsx'
 
@@ -478,13 +479,19 @@ const STALE_MS = 10_000
 // ---------------------------------------------------------------------------
 
 /**
- * Whether the company has turned the messaging engine on
- * (fh_org_settings.engine_enabled). undefined while it is still loading.
- * A missing settings row, no company, or a failed read all mean off, so
- * the Inbox never shows up by accident.
+ * What the Inbox knows about the company's messaging engine
+ * (fh_org_settings.engine_enabled): still loading, on, off, or unknown
+ * when the read failed and no earlier answer is saved (states-9). A
+ * missing settings row or no company means off, but a company that could
+ * not be read because the membership read failed is unknown too, and Try
+ * again reads the membership as well. An answer read before stays in the
+ * saved query cache, so a failed refresh keeps it.
  */
-export function useEngineEnabled(): boolean | undefined {
+export type EngineSetting = 'loading' | 'on' | 'off' | 'unknown'
+
+export function useEngineSetting(): { setting: EngineSetting; retry: () => void } {
   const { user } = useAuth()
+  const { error: membershipError, refresh: refreshMembership } = useMembership()
   const orgId = useOrgScope(user?.id)
   const query = useQuery({
     queryKey: inboxKeys.engine(orgId),
@@ -500,10 +507,29 @@ export function useEngineEnabled(): boolean | undefined {
     enabled: typeof orgId === 'string',
     staleTime: 5 * 60_000
   })
-  if (orgId === undefined) return undefined
-  if (orgId === null) return false
-  if (query.data !== undefined) return query.data
-  return query.isError ? false : undefined
+  const { refetch } = query
+  const retry = useCallback(() => {
+    if (membershipError) void refreshMembership()
+    void refetch()
+  }, [membershipError, refreshMembership, refetch])
+  let setting: EngineSetting
+  if (orgId === undefined) setting = 'loading'
+  // No company because its read failed is not the same as no company.
+  else if (orgId === null) setting = membershipError ? 'unknown' : 'off'
+  else if (query.data !== undefined) setting = query.data ? 'on' : 'off'
+  else setting = query.isError ? 'unknown' : 'loading'
+  return { setting, retry }
+}
+
+/**
+ * Whether the dock and the header show the Inbox: undefined while the
+ * setting loads, and off when it could not be read, so the Inbox never
+ * shows up by accident. The Inbox screen itself reads useEngineSetting,
+ * which tells a failed read apart from off.
+ */
+export function useEngineEnabled(): boolean | undefined {
+  const { setting } = useEngineSetting()
+  return setting === 'loading' ? undefined : setting === 'on'
 }
 
 const INBOX_COLUMNS =

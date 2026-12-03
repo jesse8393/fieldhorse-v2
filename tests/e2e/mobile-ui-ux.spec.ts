@@ -34,7 +34,7 @@ test('failed subcontractor profile loading recovers through a named keyboard ret
   await expect(save).not.toHaveAttribute('aria-busy', 'true')
   refuse = false
   await page.getByRole('button', { name: 'Try again', exact: true }).press('Enter')
-  await expect(page.getByLabel('Phone', { exact: true })).toHaveValue('6155550182')
+  await expect(page.getByLabel('Phone', { exact: true })).toHaveValue('(615) 555-0182')
   await expect(save).toBeEnabled()
   await expect(page.getByRole('main')).toBeFocused()
 })
@@ -44,7 +44,7 @@ test('missing records have no unnamed retry controls or endless saving indicator
   await page.setViewportSize({ width: 320, height: 844 })
   for (const [path, message] of [
     ['/jobs/missing-job/payment', 'This job is gone'],
-    ['/jobs/missing-job/more', 'This job is gone'],
+    ['/jobs/missing-job/more', 'This job is not here any more'],
     ['/schedule/missing-event/edit', 'This event is gone.'],
     ['/clients/missing-client/statement', 'This customer is gone'],
     ['/quotes/missing-quote/terms', 'This quote is gone.'],
@@ -96,7 +96,7 @@ for (const surface of ['phone', 'desktop'] as const) {
     const search = surface === 'phone' ? page.locator('.fhsr') : page.getByRole('dialog', { name: 'Command palette' })
     const input = surface === 'phone' ? search.getByLabel('Search', { exact: true }) : search.getByRole('combobox')
     await input.fill('Slab')
-    await search.getByRole('button', { name: 'Retry', exact: true }).press('Enter')
+    await search.getByRole('button', { name: 'Try again', exact: true }).press('Enter')
     await expect(input).toBeFocused()
     await expect(input).toHaveValue('Slab')
     const invoices = surface === 'phone' ? search.getByRole('heading', { name: 'Invoices', exact: true }) : search.getByRole('group', { name: 'Invoices', exact: true })
@@ -126,7 +126,14 @@ for (const surface of ['phone', 'desktop'] as const) {
 }
 
 test('estimate choices and communication filters stay accessible on narrow phones', async ({ context, page }) => {
-  await signIn(context)
+  // One partner, so Partners has filters at all: with none it shows only
+  // its empty state (states-17).
+  await signIn(context, { tables: { fh_job_partners: [{
+    id: 'share-1', job_id: 'c-job1', invited_by_user_id: 'qa-user-1', partner_user_id: null,
+    partner_name: 'Trusted partner', partner_email: 'partner@example.com', partner_role: 'Foreman',
+    status: 'pending', invited_at: '2026-10-01T00:00:00Z', deleted_by_partner_at: null,
+    fh_contacts: { id: 'c-job1', name: 'Shared project', job_title: 'Scope', stage: 'job' }
+  }] } })
   await page.setViewportSize({ width: 320, height: 844 })
   await page.goto('/bid')
   const jobType = page.getByRole('combobox', { name: 'Job type Optional' })
@@ -166,7 +173,7 @@ test('expanded job forms keep labels, controls and cancellation within phone rea
   await page.getByRole('button', { name: 'Add option', exact: true }).click()
   const option = page.getByRole('group', { name: 'Option 2', exact: true })
   await option.getByLabel('Option label', { exact: true }).fill('Slate finish')
-  await option.getByLabel('Price ($)', { exact: true }).fill('12.75')
+  await option.getByLabel('Price', { exact: true }).fill('12.75')
   await expect(option.getByLabel('Option label', { exact: true })).toHaveValue('Slate finish')
   await nothingRunsOffTheSide(page)
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -176,7 +183,7 @@ test('expanded job forms keep labels, controls and cancellation within phone rea
   await page.goto('/jobs/c-job1?tab=logs')
   await page.getByRole('button', { name: '+ New log', exact: true }).click()
   await page.getByLabel('Site summary', { exact: true }).fill('Site access prepared for tomorrow.')
-  await page.getByLabel('Hours worked (optional)', { exact: true }).fill('7.5')
+  await page.getByLabel('Hours worked', { exact: true }).fill('7.5')
   await expect(page.getByLabel('Site summary', { exact: true })).toHaveValue('Site access prepared for tomorrow.')
   await nothingRunsOffTheSide(page)
   await page.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -210,7 +217,7 @@ test('selection edits preserve entered work on refusal and report success only a
   await page.goto('/jobs/c-job1?tab=selections')
   await page.getByRole('button', { name: 'Edit selection', exact: true }).click()
   await page.getByLabel('Selection title', { exact: true }).fill('Updated bathroom finish')
-  await page.getByRole('group', { name: 'Option 1', exact: true }).getByLabel('Price ($)', { exact: true }).fill('9.50')
+  await page.getByRole('group', { name: 'Option 1', exact: true }).getByLabel('Price', { exact: true }).fill('9.50')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText("Couldn't update", { exact: true })).toBeVisible()
   await expect(page.getByRole('alert').filter({ hasText: 'Changes could not be saved.' })).toBeFocused()
@@ -259,7 +266,7 @@ test('failed job creation returns to the first correction and preserves entered 
   await expect(page.getByRole('combobox', { name: 'Client', exact: true })).toBeFocused()
   await expect(page.getByText('Enter a client.', { exact: true })).toBeInViewport()
   await expect(page.getByLabel('Scope', { exact: true })).toHaveValue('Keep access open during concrete delivery.')
-  const jobType = page.getByRole('combobox', { name: 'Job type Optional' })
+  const jobType = page.getByRole('combobox', { name: 'Job type', exact: true })
   await jobType.selectOption('Concrete')
   await expect(jobType).toHaveValue('Concrete')
   await jobType.selectOption('')
@@ -362,13 +369,13 @@ test('public entry has clear hierarchy, reachable actions and no founder story',
       body: Number.parseFloat(getComputedStyle(el.querySelector('.fh-landing-intro')!).fontSize)
     }))
     expect(sizes.title).toBeGreaterThan(sizes.body * 1.8)
-    const signup = page.getByRole('link', { name: 'Create a free account' })
+    const signup = page.getByRole('link', { name: 'Create account' })
     expect((await signup.boundingBox())!.height).toBeGreaterThanOrEqual(44)
     await expect(signup).toHaveAttribute('href', '/login?mode=signup')
     await expect(page.getByText(/I run Parker Construction|Jesse Parker|Built by a contractor/)).toHaveCount(0)
     await nothingRunsOffTheSide(page)
   }
-  await page.getByRole('link', { name: 'Create a free account' }).click()
+  await page.getByRole('link', { name: 'Create account' }).click()
   await expect(page).toHaveURL(/\/login\?mode=signup$/)
 })
 
@@ -399,21 +406,26 @@ test('task completion and deletion keep focus and Undo restores the same task', 
   })
   await page.setViewportSize({ width: 320, height: 844 })
   await page.goto('/tasks')
-  await page.getByRole('button', { name: 'Complete Confirm site access' }).click()
+  // A task is a checkbox row (craft-phone-11): the box completes it, and
+  // Delete sits behind the row, confirmed by a second tap.
+  await page.getByRole('checkbox', { name: 'Complete Confirm site access' }).click()
   await expect(page.getByText('Task completed', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeFocused()
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Complete Confirm site access' })).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: 'Complete Confirm site access' })).toBeVisible()
   expect(changes).toHaveLength(2)
   expect(changes[0]).toMatchObject({ done: true })
   expect(changes[1]).toEqual({ done: false, completed_at: null })
   await expect(page.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeFocused()
-  await page.getByRole('button', { name: 'Delete Confirm site access', exact: true }).click()
+  await page.getByRole('button', { name: /^Confirm site access/ }).click()
+  await page.getByRole('button', { name: 'Delete task', exact: true }).click()
+  await page.waitForTimeout(600)
+  await page.getByRole('button', { name: 'Tap again to delete', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeFocused()
   await expect(page.getByText('Task deleted', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Complete Confirm site access' })).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: 'Complete Confirm site access' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Tasks', exact: true })).toBeFocused()
   expect(task).toMatchObject({ id: 'task-undo', text: 'Confirm site access', done: false })
@@ -428,9 +440,9 @@ test('refused task completion restores the row without a success message', async
     else await route.fallback()
   })
   await page.goto('/tasks')
-  await page.getByRole('button', { name: 'Complete Check delivery access' }).click()
+  await page.getByRole('checkbox', { name: 'Complete Check delivery access' }).click()
   await expect(page.getByText("Couldn't complete", { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Complete Check delivery access' })).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: 'Complete Check delivery access' })).toBeVisible()
   await expect(page.getByText('Task completed', { exact: true })).toHaveCount(0)
 })
 
@@ -602,7 +614,8 @@ test.describe('large text and zoom', () => {
       const widths = percent === 100 ? [412, 360, 280, 240, 206, 180] : [412, 360]
       const screens = [
         { path: '/jobs/c-big', label: 'Mark complete' },
-        { path: '/quotes/q-big', label: 'Send for approval' },
+        // q-big is already sent: its capsule button is Send again (flows-sales-3).
+        { path: '/quotes/q-big', label: 'Send again' },
         { path: '/invoices/i-big', label: 'Collect payment' },
         { path: '/', label: 'Open job' }
       ]

@@ -11,6 +11,7 @@ import { capTray, hoursLabel, jobLabel, jobSubline, timeLabel, TRAY_LIMIT, WEEKD
 import type { JobRow } from '../../../lib/queries.ts'
 import type { BoardEvent } from './types.ts'
 import { keepFocusOnRetry } from '../../../lib/retryFocus.ts'
+import DataErrorState from '../../DataErrorState.tsx'
 
 export const TRAY_HINT_ID = 'fhsch-tray-hint'
 
@@ -125,13 +126,13 @@ export function UnscheduledTray({ jobs, loading, failed, hasAnyJob, canDrag, sav
       ) : (
         <>
           {failed && (
-            <div className={`fhsch-rail__empty${jobs ? ' is-above' : ''}`} role="alert">
-              <p>
-                {jobs
-                  ? "Couldn't refresh this list, so it may be out of date. Check your connection and try again."
-                  : "Couldn't load unscheduled jobs. Check your connection and try again."}
-              </p>
-              <Button variant="quiet" size="mini" onClick={onRetry}>Try again</Button>
+            <div className={`fhsch-rail__empty${jobs ? ' is-above' : ''}`}>
+              <DataErrorState
+                compact
+                title={jobs ? "Couldn't refresh unscheduled jobs" : "Couldn't load unscheduled jobs"}
+                message={jobs ? 'The list may be out of date.' : undefined}
+                onRetry={onRetry}
+              />
             </div>
           )}
           {jobs && jobs.length === 0 && (
@@ -222,22 +223,16 @@ export function UpNext({
       ) : (
         <>
           {failed && (
-            <div className={`fhsch-rail__empty${events ? ' is-above' : ''}`} role="alert">
-              <p>
-                {events
-                  ? "Couldn't refresh this list, so it may be out of date. Check your connection and try again."
-                  : "Couldn't load the next 7 days. Check your connection and try again."}
-              </p>
-              <Button
-                variant="quiet"
-                size="mini"
-                onClick={() => {
+            <div className={`fhsch-rail__empty${events ? ' is-above' : ''}`}>
+              <DataErrorState
+                compact
+                title={events ? "Couldn't refresh the next 7 days" : "Couldn't load the next 7 days"}
+                message={events ? 'The list may be out of date.' : undefined}
+                onRetry={() => {
                   keepFocusOnRetry(sectionRef.current)
                   onRetry()
                 }}
-              >
-                Try again
-              </Button>
+              />
             </div>
           )}
           {events && events.length === 0 && (

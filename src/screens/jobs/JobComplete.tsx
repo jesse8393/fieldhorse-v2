@@ -16,11 +16,13 @@ import {
   SIGNOFF_METHODS, WARRANTY_PRESETS,
   loadCloseout, saveCloseout, clearCloseout, snapshotJobTotals, closeoutBalance
 } from '../../lib/closeout.ts'
+import { keptWithoutName, signoffOnRecord } from '../../lib/closeoutSignoff.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
 import DraftRestored from '../../components/DraftRestored.tsx'
 import { hapticError, hapticSuccess } from '../../lib/haptics.ts'
 import { todayYmd } from '../../lib/dates.ts'
+import { useFitWidth } from '../../lib/useFitWidth.ts'
 import { useSecondTap } from '../../lib/secondTap.ts'
 import { endSendIntent, sendIntent, sendKey, startSend, useSendInFlight } from '../../lib/invoiceSends.ts'
 import { JobScreenFallback, money, useJobScreen } from './jobScreen.tsx'
@@ -32,6 +34,19 @@ async function loadPdf(): Promise<any> {
 }
 
 const WARRANTIES = WARRANTY_PRESETS.map((w) => ({ value: String(w.id), label: w.label }))
+
+// One fact on one line: a label and a figure that never breaks inside
+// itself. On a phone the facts are rows; from 600 px they are three tiles,
+// and a figure still too wide for its tile is scaled down to fit (flows-ops-5).
+function Fact({ label, value, owed = false }: { label: string; value: string; owed?: boolean }) {
+  const ref = useFitWidth<HTMLElement>(value)
+  return (
+    <div className={`fhja-fact${owed ? ' fhja-fact--owed' : ''}`}>
+      <dt>{label}</dt>
+      <dd ref={ref}>{value}</dd>
+    </div>
+  )
+}
 const SIGNOFFS = SIGNOFF_METHODS.map((m) => ({ value: m.id, label: m.label }))
 
 export default function JobComplete() {
@@ -51,8 +66,10 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
   const [totals, setTotals] = useState({ paid: 0, photoCount: 0, approvedCO: 0 })
   const [warrantyStart, setWarrantyStart] = useState(todayYmd())
   const [warrantyMonths, setWarrantyMonths] = useState('12')
-  const [signoffMethod, setSignoffMethod] = useState('verbal')
-  const [signoffName, setSignoffName] = useState(contact.name || '')
+  // No sign off until the owner says how the customer approved: a default
+  // recorded "signed off (verbal)" for jobs nobody approved (flows-ops-24).
+  const [signoffMethod, setSignoffMethod] = useState('')
+  const [signoffName, setSignoffName] = useState('')
   // The closing note stays on the device until the closeout is saved, so a
   // reload keeps it (D23). It starts from the closeout on file, once read.
   // When the closeout could not be read, the note on file is not known, so
@@ -87,8 +104,11 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
       if (row) {
         setWarrantyStart(row.warranty_start_date || todayYmd())
         setWarrantyMonths(String(row.warranty_months ?? 12))
-        setSignoffMethod(row.signoff_method || 'verbal')
-        setSignoffName(row.signoff_name || '')
+        // Verbal with no name was closed without a sign off; any other
+        // method stays, with or without a name.
+        const signoff = signoffOnRecord(row)
+        setSignoffMethod(signoff.method)
+        setSignoffName(signoff.name)
       }
       setLoading(false)
     }).catch(() => { if (alive) setLoading(false) })
@@ -102,9 +122,13 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
 
   async function save() {
     if (saving || loading) return
-    if (signoffMethod === 'signature_typed' && !signoffName.trim()) {
+    // A method on file with no name, from before a name was asked for, can
+    // be saved again as it is.
+    if (signoffMethod && !signoffName.trim() && !keptWithoutName(existing, signoffMethod, signoffName)) {
       hapticError()
-      setError('A typed signature needs the customer name.')
+      setError(signoffMethod === 'signature_typed'
+        ? 'A typed signature needs the customer name.'
+        : 'Add who approved it, or tap the method again if nobody signed off.')
       return
     }
     setSaving(true)
@@ -117,13 +141,18 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
           warranty_start_date: warrantyStart || null,
           warranty_months: Number(warrantyMonths) || 0,
           signoff_method: signoffMethod,
-          signoff_name: signoffName,
+          signoff_name: signoffMethod ? signoffName : '',
           notes
         }
       })
       hapticSuccess()
       closing.done()
-      toastSuccess(onFile ? 'Closeout updated' : 'Job marked complete', signoffName ? `Signed off by ${signoffName.trim()}` : 'Closeout recorded')
+      toastSuccess(
+        onFile ? 'Closeout updated' : 'Job marked complete',
+        !signoffMethod ? 'No customer sign off recorded'
+          : signoffName.trim() ? `Signed off by ${signoffName.trim()}`
+          : `Customer signed off (${signoffMethod.replace('_', ' ')})`
+      )
       await data.fetchAll()
       goBack()
     } catch (e) {
@@ -277,28 +306,52 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
       <p className="fhja-lede">
         {onFile
           ? `The record for ${contact.name || 'this job'}. Correct it here, or reopen the job to put it back on the board.`
-          : `Closes ${contact.name || 'this job'} with the warranty and the customer's approval on record.`}
+          : `Closes ${contact.name || 'this job'} and records the warranty and any customer approval.`}
       </p>
       <dl className="fhja-facts">
-        <div className="fhja-fact"><dt>Contract</dt><dd>{money(contractTotal)}</dd></div>
-        <div className="fhja-fact"><dt>Paid</dt><dd>{money(totals.paid)}</dd></div>
+        <Fact label="Contract" value={money(contractTotal)} />
+        <Fact label="Paid" value={money(totals.paid)} />
         {balance > 0
-          ? <div className="fhja-fact fhja-fact--owed"><dt>Balance</dt><dd>{money(balance)}</dd></div>
-          : <div className="fhja-fact"><dt>Photos</dt><dd>{totals.photoCount}</dd></div>}
+          ? <Fact label="Balance" value={money(balance)} owed />
+          : <Fact label="Photos" value={String(totals.photoCount)} />}
       </dl>
+      {balance > 0 && (
+        <p className="fhja-owed">
+          {onFile
+            ? `${money(balance)} is still owed. Closing the job did not mark it paid.`
+            : `${money(balance)} is still owed. Marking the job complete does not mark it paid.`}
+        </p>
+      )}
       <Choices label="Warranty" options={WARRANTIES} value={warrantyMonths} onChange={(v) => setWarrantyMonths(v || warrantyMonths)} />
       {Number(warrantyMonths) > 0 && (
         <Field label="Warranty starts" type="date" value={warrantyStart} onChange={(e) => setWarrantyStart(e.target.value)} />
       )}
-      <Choices label="Customer approval" options={SIGNOFFS} value={signoffMethod} onChange={(v) => setSignoffMethod(v || signoffMethod)} />
-      <Field
-        label={signoffMethod === 'signature_typed' ? 'Customer name, as signed' : 'Approved by'}
-        value={signoffName}
-        autoComplete="off"
-        placeholder={contact.name || 'Customer name'}
-        error={error && signoffMethod === 'signature_typed' && !signoffName.trim() ? error : undefined}
-        onChange={(e) => { setSignoffName(e.target.value); setError(undefined) }}
+      {/* None pressed means no sign off. A tap on how the customer
+          approved fills in the customer, a tap on it again clears it. */}
+      <Choices
+        label="Customer approval"
+        options={SIGNOFFS}
+        value={signoffMethod}
+        onChange={(v) => {
+          setSignoffMethod(v)
+          setError(undefined)
+          if (v && !signoffName.trim()) setSignoffName(contact.name || '')
+        }}
       />
+      {signoffMethod ? (
+        <Field
+          label={signoffMethod === 'signature_typed' ? 'Customer name, as signed' : 'Approved by'}
+          value={signoffName}
+          autoComplete="off"
+          // A method kept from a record that names nobody does not suggest
+          // the customer, so the screen says what the certificate says.
+          placeholder={keptWithoutName(existing, signoffMethod, signoffName) ? 'Not recorded' : contact.name || 'Customer name'}
+          error={error && !signoffName.trim() ? error : undefined}
+          onChange={(e) => { setSignoffName(e.target.value); setError(undefined) }}
+        />
+      ) : (
+        <p className="fhja-hint">No customer sign off recorded. Tap how they approved, if they did.</p>
+      )}
       {closing.restored && <DraftRestored onDiscard={closing.discard} />}
       <Field label="Closing note" multiline rows={3} value={notes} placeholder="Punch list done, keys handed over" onChange={(e) => closing.set('notes', e.target.value)} />
       {onFile && (

@@ -99,19 +99,81 @@
   gap: 4px;
 }
 
+/* The name and the line under it wrap to two lines each rather than cut
+   off at the edge; a long email or address breaks where it must. */
+.fhsr-row__title,
+.fhsr-row__sub {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 .fhsr-row__title {
   font: 600 15px/20px var(--fh-font-body);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .fhsr-row__sub {
   font: 400 13px/16px var(--fh-font-body);
   color: var(--fh-ink-3);
+}
+
+/* The amount and the status chip stay whole at the end of the row. */
+.fhsr-row__end {
+  flex: none;
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+}
+
+.fhsr-row__money {
+  font: 600 14px/18px var(--fh-font-body);
+  font-variant-numeric: tabular-nums;
+  color: var(--fh-ink);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.fhsr-row__end .fhc-chip {
+  white-space: nowrap;
+}
+
+/* On the narrowest phones the amount and the chip move to their own line
+   under the text, so the name and the line under it get the full width. */
+@media (max-width: 359px) {
+  .fhsr-row {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .fhsr-row__end {
+    order: 1;
+    display: flex;
+    flex: 0 0 calc(100% - 48px);
+    align-items: center;
+    gap: 8px;
+    margin-left: 48px;
+  }
+}
+
+/* The status line: empty and out of the way before typing, a small count
+   over the results, or the centered note (Searching, Nothing matched). */
+.fhsr-status {
+  margin: 0;
+}
+
+.fhsr-status--count {
+  padding-top: 8px;
+  font: 400 13px/16px var(--fh-font-body);
+  color: var(--fh-ink-2);
+}
+
+.fhsr-empty {
+  display: grid;
+  justify-items: center;
+  margin-top: -16px;
+  padding-bottom: 24px;
 }
 
 .fhsr-row__chevron {

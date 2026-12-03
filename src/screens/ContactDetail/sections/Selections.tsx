@@ -508,22 +508,23 @@ function SelectionComposer({
     }}>
       <Field
         label="Selection title"
+        required
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        placeholder="Selection title (e.g. Master Bath Floor Tile)"
+        placeholder="Master bath floor tile"
         autoFocus
       />
       <div className="fh-selection-fields">
-        <Field label="Room (optional)" value={room} onChange={(e) => setRoom(e.target.value)} placeholder="Master bath" />
-        <Field label="Category (optional)" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Tile, paint, fixture…" />
-        <Field label="Decision deadline (optional)" type="date" value={due_at} onChange={(e) => setDueAt(e.target.value)} />
+        <Field label="Room" value={room} onChange={(e) => setRoom(e.target.value)} placeholder="Master bath" />
+        <Field label="Category" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Tile, paint, fixture…" />
+        <Field label="Decision deadline" type="date" value={due_at} onChange={(e) => setDueAt(e.target.value)} />
       </div>
       <Field
-        label="Notes for client (optional)"
+        label="Notes for client"
         multiline
         value={description}
         onChange={(e) => setDescription(e.target.value)}
-        placeholder="Notes for the client (optional)"
+        placeholder="Such as samples are at the showroom"
         rows={2}
       />
 
@@ -594,10 +595,10 @@ function OptionsEditor({
       marginTop: 4, padding: 12, borderRadius: 10,
       background: 'rgba(20, 20, 20,.20)', border: '1px solid var(--v3-border)',
     }}>
-      <Field label="Selection title" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} />
+      <Field label="Selection title" required autoFocus value={title} onChange={(e) => setTitle(e.target.value)} />
       <div className="fh-selection-fields">
-        <Field label="Room (optional)" value={room} onChange={(e) => setRoom(e.target.value)} />
-        <Field label="Category (optional)" value={category} onChange={(e) => setCategory(e.target.value)} />
+        <Field label="Room" value={room} onChange={(e) => setRoom(e.target.value)} />
+        <Field label="Category" value={category} onChange={(e) => setCategory(e.target.value)} />
       </div>
       <div className="fh-build-eyebrow" style={{ color: 'var(--v3-primary-text)' }}>Options</div>
       {opts.map((o, idx) => (
@@ -620,6 +621,8 @@ function SelectionOptionFields({ option, index, onChange, onRemove, canRemove }:
   onRemove: () => void
   canRemove: boolean
 }) {
+  // The price as typed, so 12. keeps its point until the next digit.
+  const [priceDraft, setPriceDraft] = useState<string | null>(null)
   return (
     <fieldset className="fh-selection-option">
       <legend>Option {index + 1}</legend>
@@ -627,7 +630,18 @@ function SelectionOptionFields({ option, index, onChange, onRemove, canRemove }:
         <Field label="Option label" value={option.label} onChange={(e) => onChange({ label: e.target.value })} placeholder="Porcelain tile" />
         <Field label="Brand" value={option.brand || ''} onChange={(e) => onChange({ brand: e.target.value })} />
         <Field label="SKU / model" value={option.sku || ''} onChange={(e) => onChange({ sku: e.target.value })} />
-        <Field label="Price ($)" type="number" inputMode="decimal" step="0.01" value={option.price ?? ''} onChange={(e) => onChange({ price: e.target.value === '' ? null : Number(e.target.value) })} />
+        <Field
+          label="Price"
+          money
+          value={priceDraft ?? (option.price == null ? '' : String(option.price))}
+          onChange={(e) => {
+            const typed = e.target.value
+            const n = Number(typed)
+            setPriceDraft(typed)
+            onChange({ price: typed === '' || !Number.isFinite(n) ? null : n })
+          }}
+          onBlur={() => setPriceDraft(null)}
+        />
       </div>
       <button type="button" onClick={onRemove} disabled={!canRemove} aria-label={`Remove option ${index + 1}`} style={{ ...chipBtnGhost, color: canRemove ? 'var(--v3-danger-text)' : 'var(--v3-text-muted)' }}><X size={16} aria-hidden="true" />Remove option</button>
     </fieldset>

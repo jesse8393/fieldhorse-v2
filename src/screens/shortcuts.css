@@ -1,0 +1,110 @@
+/*
+ * The keyboard shortcuts screen, /shortcuts (craft-wide-9): Back and the
+ * title, then the keys in groups as hairline rows, what each does on the
+ * left and its key caps on the right. Reads only --fh- tokens, so Day and
+ * Night follow the theme.
+ */
+
+.fhks {
+  padding-bottom: 24px;
+}
+
+.fhks-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 8px 8px;
+}
+
+.fhks-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--fh-font-display);
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--fh-ink);
+}
+
+.fhks-title:focus {
+  outline: none;
+}
+
+.fhks-body {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 720px;
+  padding: 8px var(--fh-gutter) 0;
+}
+
+.fhks-group__title {
+  margin: 0 0 4px;
+  font: 600 13px/16px var(--fh-font-body);
+  color: var(--fh-ink-3);
+}
+
+.fhks-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.fhks-row,
+.fhks-setting {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 56px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--fh-hairline);
+}
+
+.fhks-row__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fhks-setting .fhks-row__text {
+  cursor: pointer;
+}
+
+.fhks-row__what {
+  font: 500 15px/20px var(--fh-font-body);
+  color: var(--fh-ink);
+}
+
+.fhks-row__detail {
+  font: 400 13px/18px var(--fh-font-body);
+  color: var(--fh-ink-2);
+}
+
+.fhks-row__keys {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.fhks-row__keys .fhc-keycap {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 14px;
+}
+
+@media (min-width: 900px) {
+  .fhks-head {
+    padding: 12px var(--fh-gutter-desktop) 8px 20px;
+  }
+
+  .fhks-body {
+    padding-left: var(--fh-gutter-desktop);
+    padding-right: var(--fh-gutter-desktop);
+  }
+}

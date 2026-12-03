@@ -209,6 +209,14 @@ async function setThemeMode(context: BrowserContext, mode: 'day' | 'night') {
   }, mode)
 }
 
+// The card that replaces the page when the link itself is dead. It is
+// headed by a sentence ("This link is no longer available.") since the UI
+// and UX audit (nav-copy-m5); it used to carry the one word label
+// "Unavailable", which these checks looked for.
+function deadLinkCard(page: Page) {
+  return page.getByRole('heading', { level: 1, name: /^This link/ })
+}
+
 async function openPortal(page: Page) {
   await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
@@ -264,7 +272,10 @@ test('shows the headline, the address and the total with cents', async ({ page, 
   // Included rows are priced, optional and excluded items are not in them.
   await expect(page.getByRole('heading', { name: "What's included" })).toBeVisible()
   await expect(page.getByText('$2,200.00', { exact: true })).toBeVisible()
-  await expect(page.getByText('Fence removal', { exact: true })).toHaveCount(0)
+  // The excluded item is listed only under Not included in the full
+  // details, which stay closed on screen until opened (they always print).
+  await expect(page.locator('.fhp-lines').getByText('Fence removal', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('Fence removal', { exact: true })).toBeHidden()
   await expect(page.getByText('Powered by Fieldhorse')).toBeVisible()
 
   expect(spies.stray).toEqual([])
@@ -279,9 +290,18 @@ test('the approve bar is on the page and posts only when approving is tapped', a
   // Name and authority are still required. The signature starts empty: the
   // customer types it, nothing types it for them.
   await expect(page.getByLabel('Your full name')).toHaveValue('')
-  await expect(approve).toBeDisabled()
+  // The button is never switched off for a missing answer: a press says
+  // what is missing on the field and posts nothing (UI and UX audit,
+  // first-impression-13, forms-8 and a11y-6; this used to expect a
+  // disabled button).
+  await expect(approve).toBeEnabled()
+  await approve.click()
+  await expect(page.getByText('Type your full name.')).toBeVisible()
+  await expect(page.getByText('Tick the box to confirm you agree.')).toBeVisible()
   await page.getByRole('checkbox', { name: /I have the authority to approve this proposal/ }).check()
-  await expect(approve).toBeDisabled()
+  await approve.click()
+  await expect(page.getByLabel('Your full name')).toBeFocused()
+  expect(spies.approve).toHaveLength(0)
   await page.getByLabel('Your full name').fill('Marco Castellanos')
   await expect(approve).toBeEnabled()
   // Filling everything in sends nothing.
@@ -415,7 +435,12 @@ test('optional items are read only rows, and Ask about this opens request change
   await expect(note).toHaveValue('About “Stamped ashlar pattern”: ')
   // Nothing is sent until the customer writes something and taps Send.
   expect(spies.requestChanges).toHaveLength(0)
-  await expect(page.getByRole('button', { name: 'Send request' })).toBeDisabled()
+  // Send request is never switched off either: a press with only the lead
+  // in typed says what is missing and sends nothing (this used to expect a
+  // disabled button).
+  await page.getByRole('button', { name: 'Send request' }).click()
+  await expect(page.getByText('Say what you would like changed.')).toBeVisible()
+  expect(spies.requestChanges).toHaveLength(0)
 
   await page.getByLabel('Your full name').fill('Marco Castellanos')
   await note.fill('About “Stamped ashlar pattern”: Can you show me a photo?')
@@ -872,7 +897,7 @@ test('a 409 from the approve endpoint shows the quote as it is now', async ({ pa
   await expect.poll(() => spies.approve.length).toBe(1)
   await expect(page.getByText('Approved', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Approve this quote' })).toHaveCount(0)
-  await expect(page.getByText('Unavailable')).toHaveCount(0)
+  await expect(deadLinkCard(page)).toHaveCount(0)
   expect(spies.stray).toEqual([])
 })
 
@@ -884,11 +909,11 @@ test('a 410 from the approve endpoint shows the reason and keeps the page', asyn
   spies.setApproveReply({ status: 410, body: { ok: false, error: 'revoked' }, after: 'down' })
   await page.getByRole('button', { name: 'Approve this quote' }).click()
 
-  await expect(page.getByRole('alert')).toHaveText('This link has been revoked.')
+  await expect(page.getByRole('alert')).toHaveText('This link is no longer available.')
   expect(spies.approve).toHaveLength(1)
   // The quote stays on the page; no error card replaces it.
   await expect(page.getByRole('heading', { level: 1, name: 'Hi Marco, your quote is ready.' })).toBeVisible()
-  await expect(page.getByText('Unavailable')).toHaveCount(0)
+  await expect(deadLinkCard(page)).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Total' }).getByText('$18,458.00', { exact: true })).toBeVisible()
 })
 
@@ -934,7 +959,7 @@ test('a failed read before approving posts nothing and keeps the quote on the pa
   expect(spies.approve).toHaveLength(0)
   await expect(page.getByRole('heading', { level: 1, name: 'Hi Marco, your quote is ready.' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Total' }).getByText('$18,458.00', { exact: true })).toBeVisible()
-  await expect(page.getByText('Unavailable')).toHaveCount(0)
+  await expect(deadLinkCard(page)).toHaveCount(0)
 
   // Back up: the next tap checks again and approves.
   spies.setLinkFailure(null)
@@ -954,7 +979,7 @@ test('a link revoked, expired or removed while the page is open says why when Ap
   // and what the customer reads: the same words the approve endpoint's
   // answer gets, never a retry that cannot work.
   const refusals: Array<[Record<string, unknown>, string]> = [
-    [{ ok: false, error: 'revoked', message: 'This link has been revoked by the sender.' }, 'This link has been revoked.'],
+    [{ ok: false, error: 'revoked', message: 'This link has been revoked by the sender.' }, 'This link is no longer available.'],
     [{ ok: false, error: 'expired', message: 'This link has expired.' }, 'This link has expired. Please ask the contractor for a fresh one.'],
     [{ ok: false, error: 'gone', message: 'This document is no longer available.' }, 'This proposal is no longer open for approval.'],
     [{ ok: false, error: 'not_found', message: 'This link is no longer available.' }, 'This link is no longer available.']
@@ -971,7 +996,7 @@ test('a link revoked, expired or removed while the page is open says why when Ap
   expect(spies.approve).toHaveLength(0)
   await expect(page.getByRole('heading', { level: 1, name: 'Hi Marco, your quote is ready.' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Total' }).getByText('$18,458.00', { exact: true })).toBeVisible()
-  await expect(page.getByText('Unavailable')).toHaveCount(0)
+  await expect(deadLinkCard(page)).toHaveCount(0)
   // A refused link takes no question either, so none is offered.
   await expect(page.getByText('Stamped ashlar pattern', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /Ask about this/ })).toHaveCount(0)
@@ -1070,7 +1095,7 @@ test('after a question is sent, Ask about this stays gone even when the page can
   await expect(page.getByText('Your feedback is with the contractor.')).toBeVisible()
   await expect(page.getByRole('button', { name: /Ask about this/ })).toHaveCount(0)
   await expect(page.getByText('Stamped ashlar pattern', { exact: true })).toBeVisible()
-  await expect(page.getByText('Unavailable')).toHaveCount(0)
+  await expect(deadLinkCard(page)).toHaveCount(0)
   await expect(page.getByRole('heading', { level: 1, name: 'Hi Marco, your quote is ready.' })).toBeVisible()
   expect(spies.requestChanges).toHaveLength(1)
   expect(spies.stray).toEqual([])
@@ -1151,14 +1176,14 @@ test('a question sent after the link was revoked says so and leaves no Ask butto
 
   await expect.poll(() => spies.requestChanges.length).toBe(1)
   await expect.poll(() => spies.reads).toBeGreaterThan(reads)
-  await expect(page.getByRole('alert')).toHaveText('This link has been revoked.')
+  await expect(page.getByRole('alert')).toHaveText('This link is no longer available.')
   await expect(page.getByRole('button', { name: 'Send request' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Ask about this/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /question first/ })).toHaveCount(0)
   // The quote stays on the page to read.
   await expect(page.getByRole('heading', { level: 1, name: 'Hi Marco, your quote is ready.' })).toBeVisible()
   await expect(page.getByText('Stamped ashlar pattern', { exact: true })).toBeVisible()
-  await expect(page.getByText('Unavailable')).toHaveCount(0)
+  await expect(deadLinkCard(page)).toHaveCount(0)
   expect(spies.requestChanges).toHaveLength(1)
   expect(spies.approve).toHaveLength(0)
   expect(spies.stray).toEqual([])
@@ -1301,7 +1326,7 @@ test('a failed reload after approval keeps the thank you, not an error', async (
 
   await expect.poll(() => spies.approve.length).toBe(1)
   await expect(page.getByText('Thanks, Marco.')).toBeVisible()
-  await expect(page.getByText('Unavailable')).toHaveCount(0)
+  await expect(deadLinkCard(page)).toHaveCount(0)
   await expect(page.getByRole('heading', { level: 1, name: 'Hi Marco, your quote is ready.' })).toBeVisible()
   // The quote is approved, so the optional row offers no question, even
   // though the page could not read the link again to learn it.
@@ -1800,7 +1825,7 @@ test('a revoked link names the contractor and offers to call them', async ({ pag
   const spies = await mockPortal(context, proposalPayload())
   spies.setLinkFailure({ status: 404, body: { ok: false, error: 'revoked', message: 'This link has been revoked by the sender.', company: { name: 'Parker Construction', phone: '615 555 0100' } } })
   await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
-  await expect(page.getByText('This link has been revoked by the sender.')).toBeVisible()
+  await expect(page.getByText('This link is no longer available.')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Call Parker Construction' })).toHaveAttribute('href', 'tel:6155550100')
   await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
 })
@@ -1897,7 +1922,7 @@ test('whole amounts keep .00 on the invoice link, the way the PDF prints them (f
   }))
   await openInvoice(page)
   await expect(page.getByTestId('invoice-amount-due')).toHaveText('$6,400.00')
-  await expect(page.getByText('$6,400.00 of $12,800.00 collected')).toBeVisible()
+  await expect(page.getByText('$6,400.00 of $12,800.00 paid')).toBeVisible()
   const text = await page.locator('body').innerText()
   expect(text).not.toMatch(/\$[\d,]+(?![\d,]*\.\d\d)\b/)
 })

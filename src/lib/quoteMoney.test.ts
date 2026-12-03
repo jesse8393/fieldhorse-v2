@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { amountFollowsRate, companyShortName, lineTotal, quoteMoney, roundCents, stepsAfterApproval, type MoneyChangeOrder, type MoneyItem, type QuoteMoneyInput } from './quoteMoney.ts'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { amountFollowsRate, companyShortName, lineTotal, quoteMoney, roundCents, STANDARD_PAYMENT_TERMS, stepsAfterApproval, termsOrStandard, type MoneyChangeOrder, type MoneyItem, type QuoteMoneyInput } from './quoteMoney.ts'
 
 // One quote total and one deposit for the Quote tab capsule, the in app
 // preview and the customer page (PHASE8_PLAN.md Task 9, decision D31).
@@ -335,5 +337,29 @@ describe('a saved line whose amount follows its quantity and rate (M-09)', () =>
   it('a lump sum typed by hand does not', () => {
     expect(amountFollowsRate({ qty: 1, rate: 2000, amount: 12500 })).toBe(false)
     expect(amountFollowsRate({ qty: 3, rate: 125, amount: 300 })).toBe(false)
+  })
+})
+
+// A quote with no payment terms of its own prints a standard schedule on
+// the proposal, the PDF and the customer page. The quote screen shows that
+// sentence and Scope and terms opens with it, so the owner reads exactly
+// what the customer will (flows-sales-1, first-impression-17).
+describe('the standard payment terms', () => {
+  it('is the sentence every document prints when a quote has none', () => {
+    for (const file of ['components/documents/ProposalTemplate.tsx', 'components/documents/proposalThemes.tsx', 'lib/pdf.js']) {
+      expect(readFileSync(join(process.cwd(), 'src', file), 'utf8'), file).toContain(`'${STANDARD_PAYMENT_TERMS}'`)
+    }
+  })
+
+  it('stands in for empty terms, and the terms an owner wrote stand as written', () => {
+    expect(termsOrStandard(null)).toEqual({ text: STANDARD_PAYMENT_TERMS, standard: true })
+    expect(termsOrStandard('  ')).toEqual({ text: STANDARD_PAYMENT_TERMS, standard: true })
+    expect(termsOrStandard(STANDARD_PAYMENT_TERMS)).toEqual({ text: STANDARD_PAYMENT_TERMS, standard: true })
+    expect(termsOrStandard(' 30% deposit, balance due on completion. ')).toEqual({ text: '30% deposit, balance due on completion.', standard: false })
+  })
+
+  it('reads the same as no terms at all, so keeping it changes no deposit and no step', () => {
+    expect(money({ termsText: STANDARD_PAYMENT_TERMS })).toEqual(money({ termsText: '' }))
+    expect(money({ termsText: STANDARD_PAYMENT_TERMS }).deposit).toEqual({ kind: 'percent', pct: 50, amount: 5000 })
   })
 })

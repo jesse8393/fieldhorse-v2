@@ -137,7 +137,7 @@ test.describe('duplicates are reviewed on a screen', () => {
       ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'upstream connect error' }) })
       : route.fallback())
     await open(page, '/clients/merge')
-    await expect(page.getByText('Could not load your clients', { exact: false })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText("Couldn't load your clients", { exact: false })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText('All clean.')).toHaveCount(0)
     await expect(page.getByText(/Nice cleanup/)).toHaveCount(0)
     await expect(page.getByRole('button', { name: /Try again|Retry/ })).toBeVisible()
@@ -196,7 +196,8 @@ test('a customer row on the phone has Call (S20)', async ({ context, page, isMob
 })
 
 test.describe('the customer page', () => {
-  test('the statement is a screen with the per property balances', async ({ context, page }) => {
+  // flows-ops-23: the statement lists each open invoice, not a balance per property.
+  test('the statement is a screen with the open invoices', async ({ context, page }) => {
     await signIn(context)
     await open(page, '/clients/cl-1')
     await page.getByRole('button', { name: /^Statement/ }).first().click()
@@ -204,7 +205,7 @@ test.describe('the customer page', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1, name: /^Statement for/ })).toBeVisible()
     await expect(page.getByText('Total due')).toBeVisible()
-    await expect(page.getByRole('list', { name: 'Open balances by property' }).getByRole('listitem').first()).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Open invoices' }).getByRole('listitem').first()).toBeVisible()
     // One gold button: Email statement.
     const gold = page.locator('.fhc-btn--primary')
     await expect(gold).toHaveCount(1)
@@ -243,12 +244,14 @@ test.describe('the customer page', () => {
     })
     await open(page, '/clients/cl-1/statement')
 
-    const owed = page.getByRole('list', { name: 'Open balances by property' })
+    // One row per sent invoice still owed on (flows-ops-23): the driveway's
+    // Draw 2 and the Sealing bill to the client directly.
+    const owed = page.getByRole('list', { name: 'Open invoices' })
     await expect(owed.getByRole('listitem')).toHaveCount(2)
     await expect(owed.getByText('Driveway')).toBeVisible()
     await expect(owed.getByText('Sealing')).toBeVisible()
     await expect(page.locator('.fhcs-total__amount')).toHaveText('$6,900.25')
-    const apart = page.getByRole('list', { name: 'Not yet invoiced' })
+    const apart = page.getByRole('region', { name: 'Not invoiced yet' })
     await expect(apart.getByText('Garage slab')).toBeVisible()
     await expect(apart.getByText('$33,100.00', { exact: true })).toBeVisible()
 
@@ -332,7 +335,9 @@ test.describe('the customer page', () => {
   })
 
   test('Back on the client page returns where the person came from (S19)', async ({ context, page }) => {
-    // A lead whose client has no phone shows "Add phone", which opens the client page.
+    // From a lead on to its client's page. Add phone on the lead used to go
+    // there; it now opens the phone field on the lead itself
+    // (flows-sales-7), and Open the customer makes the step.
     const noPhone = { ...JEFF, phone: null }
     await signIn(context, {
       tables: {
@@ -345,7 +350,7 @@ test.describe('the customer page', () => {
       }
     })
     await open(page, '/leads/l-lead1')
-    await page.getByRole('link', { name: 'Add phone' }).click()
+    await page.getByRole('link', { name: 'Open the customer' }).click({ timeout: 30_000 })
     await expect(page).toHaveURL(/\/clients\/cl-1/)
     await page.getByRole('button', { name: 'Back to clients' }).click()
     await expect(page).toHaveURL(/\/leads\/l-lead1$/)
@@ -398,8 +403,10 @@ test.describe('the customer page', () => {
     await page.waitForTimeout(300)
     expect(writes).toEqual([])
 
-    // Left alone, the button goes back to resting and nothing is written.
-    await expect(del).toBeVisible({ timeout: 6000 })
+    // A tap anywhere else puts the button back and nothing is written. It
+    // no longer goes back on a clock (a11y-1).
+    await page.locator('#fh-main h1').first().click()
+    await expect(del).toBeVisible()
     expect(writes).toEqual([])
 
     await del.click()
@@ -459,12 +466,13 @@ test.describe('the desktop Customers table', () => {
     await open(page, '/clients')
     const names = page.locator('.fh-build-table__row.is-clients strong')
     await expect(names).toHaveCount(3)
-    await page.getByRole('button', { name: 'Sort by Client' }).click()
+    await page.getByRole('button', { name: 'Client', exact: true }).click()
     await expect(names).toHaveText(['alpha Concrete', 'Bravo Paving', 'Zed Builders'])
 
     await page.getByRole('textbox', { name: 'Search clients' }).fill('r')
     await expect(page).toHaveURL(/[?&]q=r\b/)
-    await expect(page.getByRole('button', { name: 'Sort by Client' })).toContainText('Sorted ascending')
+    // The column header says how it is sorted (a11y-11).
+    await expect(page.getByRole('columnheader', { name: 'Client', exact: true })).toHaveAttribute('aria-sort', 'ascending')
     await expect(names).toHaveText(['alpha Concrete', 'Bravo Paving', 'Zed Builders'])
 
     const old = page.locator('.fh-build-table__row.is-clients').filter({ hasText: 'Bravo Paving' }).locator('.fh-build-rel').first()

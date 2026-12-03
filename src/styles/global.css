@@ -24,25 +24,33 @@ select:focus-visible,
   border-radius: 10px;
 }
 
+/* Skip to content (a11y-m3): white on the copper, 5.9 to 1, at 16 px. It
+   waits above the page and, with focus, takes a row of its own at the
+   top, so it covers neither the logo nor anything else. */
 .fh-skip-link {
   position: absolute;
   top: 8px;
   left: 8px;
   z-index: var(--z-overlay);
-  padding: 8px 12px;
+  padding: 8px 16px;
   border-radius: 10px;
-  background: var(--field-gold-bright, #C9963A);
-  color: var(--onyx, #141414);
-  font-family: var(--font-display, inherit);
-  font-size: 12px;
+  background: var(--fh-gold);
+  color: var(--fh-on-gold);
+  font: 600 16px/28px var(--fh-font-body);
   letter-spacing: 0;
   text-decoration: none;
   transform: translateY(-200%);
-  transition: transform 160ms ease;
 }
 .fh-skip-link:focus {
-  transform: translateY(0);
-  outline: 2px solid var(--ink-strong, #F2EDE4);
+  position: relative;
+  top: auto;
+  left: auto;
+  align-self: flex-start;
+  margin: 8px;
+  /* Below the status bar in the app, as the header's own padding is. */
+  margin-top: max(8px, env(safe-area-inset-top, 0px));
+  transform: none;
+  outline: 2px solid var(--fh-focus);
   outline-offset: 2px;
 }
 
@@ -127,150 +135,6 @@ select:focus-visible,
    no clipped-fill effect (UI audit #38). */
 
 .fh-font-serif { font-family: var(--font-serif); }
-
-/* ============================================================
-   DISPATCH CARD — ported from v3 design handoff (5/17).
-   Source: styles-refine.css lines 145-249, paired with
-   screens-schedule-estimate.jsx::ScheduleScreen. Replaces the old
-   fh-timeline row pattern on Schedule's Day view. Design's
-   --surface/--ink/--good tokens map to FieldHorse's v3-* equivalents.
-   ============================================================ */
-.dispatch-card {
-  margin: 0 0 10px;
-  background: var(--v3-surface);
-  border: 1px solid var(--v3-border);
-  border-radius: 10px;
-  overflow: hidden;
-  list-style: none;
-  transition: border-color 200ms ease, background 200ms ease;
-}
-.dispatch-card.is-live {
-  border-color: color-mix(in srgb, var(--v3-success) 35%, transparent);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--v3-success) 6%, transparent), var(--v3-surface));
-}
-.dispatch-card__top {
-  padding: 12px 16px 12px;
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-.dispatch-card__time {
-  flex-shrink: 0;
-  text-align: center;
-  min-width: 56px;
-  padding: 4px 0;
-}
-.dispatch-card__hr {
-  font-family: var(--font-display);
-  font-size: 24px;
-  line-height: 1;
-  letter-spacing: 0;
-  color: var(--v3-text);
-  font-variant-numeric: tabular-nums;
-}
-.dispatch-card__ap {
-  font-family: var(--font-body);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0;
-  color: var(--v3-text-muted);
-  margin-top: 3px;
-}
-.dispatch-card.is-live .dispatch-card__hr { color: var(--v3-success-text); }
-.dispatch-card__body { flex: 1; min-width: 0; }
-.dispatch-card__head-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 4px;
-}
-.dispatch-card__title {
-  font-family: var(--font-body);
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--v3-text);
-  letter-spacing: 0;
-  line-height: 1.3;
-}
-.dispatch-card__sub {
-  font-family: var(--font-body);
-  font-size: 12px;
-  color: var(--v3-text-muted);
-  margin-top: 2px;
-  line-height: 1.4;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.dispatch-card__addr {
-  font-family: var(--font-body);
-  font-size: 12px;
-  color: var(--v3-text-muted);
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 6px;
-}
-.dispatch-state-pill {
-  font-family: var(--font-display);
-  font-size: 12px;
-  letter-spacing: 0;
-  padding: 4px 8px;
-  border-radius: 10px;
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-}
-.dispatch-state-pill--live {
-  background: color-mix(in srgb, var(--v3-success) 20%, transparent);
-  color: var(--v3-success-text);
-  border: 1px solid color-mix(in srgb, var(--v3-success) 35%, transparent);
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.dispatch-state-pill--live::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 10px;
-  background: var(--v3-success-bright);
-  box-shadow: 0 0 6px var(--v3-success-bright);
-  animation: fhLivePulse 1.4s ease-in-out infinite;
-}
-@keyframes fhLivePulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
-.dispatch-state-pill--up {
-  background: var(--v3-surface-2);
-  color: var(--v3-text-muted);
-  border: 1px solid var(--v3-border);
-}
-.dispatch-state-pill--done {
-  background: var(--v3-primary-soft);
-  color: var(--v3-primary-text);
-  border: 1px solid color-mix(in srgb, var(--v3-primary) 28%, transparent);
-}
-.dispatch-state-pill--default {
-  background: var(--v3-surface-2);
-  color: var(--v3-text-muted);
-  border: 1px solid var(--v3-border);
-}
-.dispatch-card__tap {
-  appearance: none;
-  background: transparent;
-  border: 0;
-  width: 100%;
-  padding: 0;
-  text-align: left;
-  cursor: pointer;
-  color: inherit;
-  font: inherit;
-  -webkit-tap-highlight-color: transparent;
-}
-.dispatch-card__tap:focus-visible {
-  outline: 2px solid var(--v3-primary);
-  outline-offset: 2px;
-}
 
 /* SCHEDULE — slim day strip + state toggle (5/17 design alignment).
    Ports dispatch-strip + dispatch-day + dispatch-state from
@@ -716,7 +580,10 @@ select:focus-visible,
 button, input, select, textarea {
   font-family: inherit;
 }
-kbd {
+/* No monospace type anywhere (the owner, 2026-12-02). Browsers and the
+   Tailwind base layer give these a monospace face; this rule sits outside
+   any layer so it wins. npm run audit:design checks it is here. */
+code, kbd, samp, pre {
   font-family: var(--font-body);
 }
 
@@ -2537,13 +2404,13 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
 .fh-weatherbar--poor { border-left-color: var(--alert-red); }
 .fh-weatherbar--poor .fh-weatherbar__dot { background: var(--alert-red); color: var(--alert-red); }
 
+/* The day list. Its timeline line runs down the gap between the time
+   column (72 px, schedule-event.css) and the text, 12 px clear of both,
+   so it never crosses a letter (craft-phone-12). */
 .fh-timeline {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
   position: relative;
 }
 .fh-timeline::before {
@@ -2551,9 +2418,9 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   position: absolute;
   top: 12px;
   bottom: 12px;
-  left: 78px;
+  left: 84px;
   width: 1px;
-  background: var(--rule);
+  background: var(--fh-hairline);
 }
 
 /* Schedule Week view — v3-aligned grid + event card. Was using the
@@ -2659,50 +2526,49 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   color: var(--v3-text);
 }
 
+/* Month view on a phone (craft-phone-m2): the month sits straight under
+   the controls with no frame around it, so seven columns of 44 px or
+   more fit a 360 px screen and all six weeks end above the dock at
+   375 by 667. */
 .fh-month {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-md);
-  padding: var(--space-2);
-  background: var(--surface-1);
 }
 .fh-month__dow {
-  padding: 8px 0;
+  padding: 4px 0;
   text-align: center;
   font-family: var(--font-display);
   font-size: 12px;
+  line-height: 16px;
   letter-spacing: 0;
-  color: var(--ink-muted);
+  color: var(--fh-ink-3);
 }
 .fh-month__cell {
-  aspect-ratio: 1 / 1;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: space-between;
-  padding: 8px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 4px;
   background: var(--surface-2);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   color: var(--ink-strong);
   cursor: pointer;
   transition: border-color 140ms var(--ease), background 140ms var(--ease);
-  min-height: 52px;
 }
 .fh-month__cell:hover { border-color: var(--field-gold); background: color-mix(in srgb, var(--field-gold) 8%, var(--surface-2)); }
 .fh-month__cell.has-events {
   background: color-mix(in srgb, var(--field-gold) 10%, var(--surface-2));
   border-color: color-mix(in srgb, var(--field-gold) 25%, transparent);
 }
-/* Days from the previous/next month — rendered dimmed instead of as
-   blank slots, so the calendar grid always reads as a continuous flow
-   even when the month doesn't start on Sunday. */
-.fh-month__cell.is-out {
-  opacity: 0.32;
-}
-.fh-month__cell.is-out .fh-month__num { color: var(--ink-muted); }
+/* Days of the months either side stay in the grid, so it reads as one
+   run of days. They are quieter, never faded: the number keeps a
+   readable contrast. */
+.fh-month__cell.is-out:not(.has-events) { background: transparent; }
+.fh-month__cell.is-out .fh-month__num { color: var(--fh-ink-3); }
 /* Today gets a clear gold ring so the user can find "now" at a glance. */
 .fh-month__cell.is-today {
   border-color: var(--field-gold-bright);
@@ -2710,12 +2576,12 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
 }
 .fh-month__num {
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: 14px;
   line-height: 1;
 }
 .fh-month__count {
   font-size: 12px;
-  padding: 4px 8px;
+  padding: 4px 4px;
   background: var(--field-gold);
   color: var(--v3-on-primary);
   border-radius: 10px;
@@ -2746,14 +2612,6 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   .fh-week__evt span { font-size: 12px; }
   .fh-week__evt strong { font-size: 12px; }
 
-  /* Month view: same clip-to-viewport guarantee; cells stay readable
-     because the content already scales. */
-  .fh-month { grid-template-columns: repeat(7, minmax(0, 1fr)); padding: 4px; }
-  .fh-month__cell { padding: 4px; min-height: 44px; }
-  .fh-month__num { font-size: 14px; }
-  .fh-month__count { font-size: 12px; padding: 4px 4px; }
-  .fh-month__dow { font-size: 12px; padding: 4px 0; }
-  .fh-timeline::before { left: 72px; }
 }
 
 /* Fixed-viewport corner brackets for AppShell. Respect notch + home indicator. */
@@ -3237,7 +3095,7 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
     gap: 8px;
     padding: 0 16px;
     background: var(--v3-primary, #C9963A);
-    color: var(--v3-surface);
+    color: var(--v3-on-primary);
     font-size: 12px;
     font-weight: 800;
   }
@@ -3638,7 +3496,7 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
 
   .fh-build-view-toggle button.is-active {
     background: var(--v3-primary, #C9963A);
-    color: var(--v3-surface);
+    color: var(--v3-on-primary);
   }
 
   /* Filter pills row */
@@ -3673,7 +3531,7 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   .fh-build-pill.is-active {
     background: var(--v3-primary, #C9963A);
     border-color: var(--v3-primary, #C9963A);
-    color: var(--v3-surface);
+    color: var(--v3-on-primary);
   }
 
   /* Counts read as text (4.5 to 1): a quieter ink, never opacity. */
@@ -3923,7 +3781,7 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   }
   .fh-build-primary-btn {
     background: var(--v3-primary, #C9963A);
-    color: var(--v3-surface);
+    color: var(--v3-on-primary);
     border: 0;
   }
   .fh-build-primary-btn:hover:not(:disabled) {
@@ -3953,6 +3811,16 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   .fh-build-table__head.is-clients,
   .fh-build-table__row.is-clients {
     grid-template-columns: 1.4fr 100px 90px 110px 80px 1.1fr 14px;
+  }
+  /* The name is the row's one link (a11y-11). Its cell cuts off a long
+     name, which would cut its focus ring too, so the ring goes round the
+     whole row. */
+  .fh-build-row-link { color: inherit; text-decoration: none; }
+  /* The forced ring on every link (below) wins without the importance. */
+  .fh-build-table__row.is-clients .fh-build-row-link:focus-visible { outline: none !important; }
+  .fh-build-table__row.is-clients:has(.fh-build-row-link:focus-visible) {
+    outline: 2px solid var(--fh-focus);
+    outline-offset: -2px;
   }
 
   /* ---------- SUBS / TEAMS ---------- */
@@ -4063,7 +3931,7 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   }
   .fh-build-mic-btn.is-on {
     background: var(--v3-primary, #C9963A);
-    color: var(--v3-surface);
+    color: var(--v3-on-primary);
     border-color: var(--v3-primary, #C9963A);
   }
 
@@ -4421,7 +4289,7 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
 
   .fh-build-icon-btn.is-on {
     background: var(--v3-primary, #C9963A);
-    color: var(--v3-surface);
+    color: var(--v3-on-primary);
     border-color: var(--v3-primary, #C9963A);
   }
 
@@ -4853,13 +4721,246 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
    ============================================================
    Team roster + pending invites. All gated >=900px. */
 
+/* Team members. One row, two shapes. From 1280 px a table line: Name,
+   Email, Role, Rate, Joined and remove, each control in its member's row
+   and its own column (craft-wide-7). Under 1280 px a card: the name and
+   the email on full lines, then the role picker and the hourly rate on
+   one line with remove at the end, so a phone always says whose row it
+   is (craft-phone-2). */
+@media (max-width: 899px) {
+  .fh-app--glass .fh-build-page[data-build-screen="Team"] .fh-build-main {
+    padding-inline: 4px;
+  }
+  .fh-build-page[data-build-screen="Team"] :is(.fh-build-card, .fh-build-focus) {
+    padding-inline: 0;
+  }
+  .fh-app--glass .fh-build-page[data-build-screen="Team"] .fh-build-card {
+    background: transparent;
+  }
+  /* Stacked under the list, the side panel sits on the page: no rule down
+     its left and no indent, as on the crew home. */
+  .fh-app--glass .fh-build-page[data-build-screen="Team"] .fh-build-main .fh-build-content-grid > .fh-build-rail--page {
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+
+/* Open subs reads as one link, its chevron after the words, at the
+   panel's left edge. */
+.fh-build-page[data-build-screen="Team"] .fh-build-rail-card__action {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  justify-self: start;
+  gap: 8px;
+  width: fit-content;
+  min-height: 44px;
+}
+
+.fh-build-table__head.is-team {
+  display: none;
+}
+
+.fh-build-table__row.is-team {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  width: auto;
+  min-width: 0;
+  padding: 16px 0;
+  border-top: 1px solid var(--fh-hairline);
+  border-bottom: 0;
+  color: var(--fh-ink-2);
+  font-size: 14px;
+  cursor: default;
+}
+
+.fh-build-table__row.is-team:hover {
+  background: transparent;
+}
+
+.fh-team-name {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.fh-build-table__row.is-team .fh-team-name > strong {
+  min-width: 0;
+  color: var(--fh-ink);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.fh-team-email {
+  flex: 1 1 100%;
+  min-width: 0;
+  color: var(--fh-ink-2);
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.fh-team-email:empty,
+.fh-team-rate:empty,
+.fh-team-joined:empty,
+.fh-team-remove:empty {
+  display: none;
+}
+
+/* The card's order: who, then when they joined, then what can be changed. */
+.fh-team-role { order: 2; }
+.fh-team-rate { order: 3; }
+.fh-team-joined { order: 4; }
+.fh-team-remove { order: 5; margin-left: auto; }
+
+.fh-build-table__row.is-team.is-manageable > .fh-team-joined {
+  flex: 1 1 100%;
+  order: 1;
+  margin-bottom: 8px;
+}
+
+.fh-build-table__row.is-team.is-manageable > .fh-team-role {
+  flex: 1 1 120px;
+  max-width: 200px;
+  min-width: 0;
+}
+
+.fh-team-role > select.fh-build-select {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px;
+  font-size: 16px;
+}
+
+.fh-team-rate {
+  color: var(--fh-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.fh-team-rate > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--fh-ink-3);
+  font-size: 14px;
+}
+
+.fh-team-rate input.fh-build-select {
+  width: 88px;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px;
+  font-size: 16px;
+}
+
+.fh-team-remove > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--v3-danger-text);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fh-team-remove > button:hover {
+  background: var(--v3-danger-soft);
+}
+
+/* Loading: each placeholder is as tall as a member card. */
+.fh-team-loading > .fhc-skel-row {
+  min-height: 114px;
+  padding: 16px 0;
+}
+
 @media (min-width: 900px) {
-  /* Team table — name / email / role / joined / chev */
+  .fh-build-table__row.is-team {
+    padding-inline: 16px;
+  }
+}
+
+@media (min-width: 1280px) {
   .fh-build-table__head.is-team,
   .fh-build-table__row.is-team {
-    grid-template-columns: 1.2fr 1.4fr 110px 110px 14px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) 150px 130px 110px 44px;
+    align-items: center;
+    gap: 12px;
   }
+  .fh-build-table__head.is-team {
+    padding-inline: 16px;
+  }
+  .fh-build-table__row.is-team {
+    padding-block: 8px;
+    min-height: 60px;
+  }
+  .fh-build-table__row.is-team > *,
+  .fh-build-table__row.is-team.is-manageable > .fh-team-joined {
+    flex: none;
+    order: 0;
+  }
+  .fh-build-table__row.is-team .fh-team-name > strong {
+    font-size: 14px;
+  }
+  .fh-build-table__row.is-team.is-manageable > .fh-team-joined {
+    margin-bottom: 0;
+  }
+  .fh-build-table__row.is-team.is-manageable > .fh-team-role {
+    max-width: none;
+  }
+  /* The empty cells keep their columns in a table line. */
+  .fh-team-email:empty,
+  .fh-team-rate:empty,
+  .fh-team-joined:empty,
+  .fh-team-remove:empty {
+    display: block;
+  }
+  .fh-team-joined__label {
+    display: none;
+  }
+  .fh-team-remove {
+    justify-self: end;
+    margin-left: 0;
+  }
+  .fh-team-remove > button {
+    padding: 0;
+  }
+  /* Armed, "Tap again to remove" takes the Joined column too. */
+  .fh-build-table__row.is-team.is-removing > .fh-team-joined {
+    display: none;
+  }
+  .fh-build-table__row.is-team.is-removing > .fh-team-remove {
+    grid-column: span 2;
+  }
+  .fh-build-table__row.is-team.is-removing > .fh-team-remove > button {
+    padding: 0 8px;
+  }
+  .fh-team-loading {
+    padding-inline: 16px;
+  }
+  .fh-team-loading > .fhc-skel-row {
+    min-height: 60px;
+    padding: 12px 0;
+  }
+}
 
+@media (min-width: 900px) {
   /* Pending-invite row inside the rail card */
   .fh-build-invite-row {
     display: flex;
@@ -4892,14 +4993,549 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
 }
 
 /* ============================================================
-   BUILD DIRECTION — Phase B pass 3 (Timesheets)
+   Crew home (/crew)
    ============================================================
-   Date / Job / In→Out / Hours / Cost / Status / approve-btn. */
+   The clock, then today's visits drawn with Today's own visit rows
+   (customer, what happens there, the address and Navigate), then the
+   counters (flows-ops-6). The clock is one control as wide as the
+   column and 56 px tall, for a gloved thumb. The second selector
+   outweighs the glass theme's 44 px for every enabled build button. */
+.fh-crew-workspace .fh-crew-clock-btn,
+.fh-app--glass .fh-crew-workspace .fh-crew-clock-btn:not(:disabled) {
+  width: 100%;
+  height: auto;
+  min-height: 56px;
+  justify-content: center;
+  font-size: 16px;
+}
+/* On a phone the clock card takes the column's width, not its words'. */
+@media (max-width: 899px) {
+  .fh-crew-workspace .fh-build-window-card {
+    align-self: stretch;
+  }
+}
+.fh-crew-workspace .fh-crew-job {
+  margin-top: 12px;
+}
+/* The Clock in to picker keeps an arrow that says the job can be changed,
+   in the field's second ink so it reads by Day and by Night, and a long
+   "Customer · visit" ends in an ellipsis clear of it (a11y-3). */
+.fh-crew-workspace .fh-crew-job select.fhc-field__control {
+  padding-right: 48px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--fh-ink-2) 50%),
+    linear-gradient(135deg, var(--fh-ink-2) 50%, transparent 50%);
+  background-position:
+    calc(100% - 24px) 50%,
+    calc(100% - 19px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.fh-crew-workspace .fh-crew-clock-row {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+/* Clock out is the danger tint with its ink, 4.5 to 1 or more in Day and
+   in Night; the white on the bright danger it had read 2.8 at night. */
+.fh-crew-workspace .fh-crew-clock-out,
+.fh-app--glass .fh-crew-workspace .fh-crew-clock-out:not(:disabled) {
+  background: var(--fh-danger-fill);
+  color: var(--fh-danger-ink);
+  border: 1px solid color-mix(in srgb, var(--fh-danger) 42%, transparent);
+}
+/* A clock in or out kept on the phone with no signal says so under the
+   shift's times until it has been sent (states-4). */
+.fh-crew-workspace .fh-crew-saved {
+  margin: 8px 0 0;
+  color: var(--fh-ink-2);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+.fh-crew-workspace .fh-crew-clock-row > .fh-crew-saved {
+  margin: 0;
+}
+.fh-crew-workspace .fh-crew-day {
+  display: grid;
+  min-width: 0;
+  margin-bottom: 24px;
+}
+.fh-crew-workspace .fh-crew-counters {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0 0 24px;
+}
 
+/* On the clock, in the header on every screen while a shift runs
+   (flows-ops-m6): the clock in the copper line colour, then the running
+   time, 44 px tall. The header's own palette is light on dark in both
+   themes. Under 1150 px, where Capture drops its word too, the words
+   give way to the time; on a phone the name of the app beside it already
+   gives way before any control. */
+.fh-onclock {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border: 1px solid var(--fh-hairline);
+  border-radius: 999px;
+  background: var(--fh-tray);
+  color: var(--fh-ink);
+  font: 600 15px/20px var(--fh-font-body);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+.fh-onclock svg {
+  color: var(--fh-gold-line);
+}
+.fh-onclock__label {
+  font-weight: 500;
+  color: var(--fh-ink-2);
+}
+.fh-onclock:hover {
+  background: var(--fh-wash);
+}
+.fh-onclock:focus-visible {
+  outline: 2px solid var(--fh-focus);
+  outline-offset: 2px;
+}
+@media (max-width: 1150px) {
+  .fh-onclock__label {
+    display: none;
+  }
+}
+@media (max-width: 899px) {
+  .fh-onclock {
+    gap: 4px;
+    margin-right: 4px;
+    padding: 0 8px;
+  }
+}
+
+/* ============================================================
+   Timesheets
+   ============================================================
+   One shift row, three shapes. From 1280 px it is a table line: Date,
+   Job, In to Out, Hours, Cost, Status, then the actions. From 720 to
+   1279 px it is two lines: date, job and status, then the times, hours
+   and cost with the actions beside them. Under 720 px each shift is a
+   card: date and status, the job, the times with hours and cost, then
+   the actions on a line of their own. The controls are never past the
+   right edge (flows-ops-1) and never squeezed under 44 px
+   (craft-wide-m2). */
+
+/* The summary line is the last thing over the list, so no empty band of
+   about 70 px sits between it and the first person. */
+.fh-build-page[data-build-screen="Timesheets"] .fh-build-hero-row--page .fh-build-focus {
+  padding-bottom: 0;
+}
+.fh-app--glass .fh-build-page[data-build-screen="Timesheets"] > .fh-build-main > .fh-build-hero-row--page {
+  margin-bottom: 16px;
+}
+
+/* A phone gets the 20 px gutter the rebuilt screens use, not the 48 px
+   the older build pages inherit, so a shift card has room for its
+   actions at 320 px. */
+@media (max-width: 899px) {
+  .fh-app--glass .fh-build-page[data-build-screen="Timesheets"] .fh-build-main {
+    padding-inline: 4px;
+  }
+  .fh-build-page[data-build-screen="Timesheets"] :is(.fh-build-card, .fh-build-focus) {
+    padding-inline: 0;
+  }
+  /* With no side padding the list sits on the page, not on a paper card
+     whose edge the text would touch. */
+  .fh-app--glass .fh-build-page[data-build-screen="Timesheets"] .fh-build-card {
+    background: transparent;
+  }
+}
+
+.fh-ts-group {
+  margin-bottom: 16px;
+}
+
+.fh-ts-group__head {
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.fh-ts-group__who {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.fh-ts-group__email {
+  margin-top: 4px;
+  color: var(--fh-ink-3);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.fh-ts-group__sum {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--fh-ink-2);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fh-ts-summary {
+  font-variant-numeric: tabular-nums;
+}
+
+.fh-ts-group__all {
+  flex: none;
+  min-height: 44px;
+}
+
+.fh-build-table__head.is-timesheet {
+  display: none;
+}
+
+.fh-build-table__row.is-timesheet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "date    status  status"
+    "job     job     job"
+    "times   hours   cost"
+    "held    held    held"
+    "actions actions actions";
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+  padding: 16px 0;
+  border-top: 1px solid var(--fh-hairline);
+  border-bottom: 0;
+  color: var(--fh-ink-2);
+  font-size: 14px;
+  cursor: default;
+}
+
+.fh-build-table__row.is-timesheet:hover {
+  background: transparent;
+}
+
+.fh-build-page .fh-build-table__row.is-timesheet > .fh-ts-date { grid-area: date; }
+.fh-build-table__row.is-timesheet > .fh-ts-times { grid-area: times; }
+.fh-build-table__row.is-timesheet > .fh-ts-status { grid-area: status; justify-self: end; }
+.fh-build-table__row.is-timesheet > .fh-ts-held { grid-area: held; }
+.fh-build-table__row.is-timesheet > .fh-ts-actions { grid-area: actions; }
+
+.fh-build-table__row.is-timesheet > .fh-ts-job {
+  grid-area: job;
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fh-ink);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+}
+
+.fh-build-table__row.is-timesheet > button.fh-ts-job {
+  cursor: pointer;
+}
+
+.fh-ts-job > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fh-ts-job > svg {
+  flex: none;
+  color: var(--fh-ink-3);
+}
+
+.fh-build-page .fh-build-table__row.is-timesheet > .fh-ts-times {
+  color: var(--fh-ink);
+  font-size: 15px;
+}
+
+.fh-build-table__row.is-timesheet > .fh-ts-hours {
+  grid-area: hours;
+  color: var(--fh-ink);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.fh-build-table__row.is-timesheet > .fh-ts-cost {
+  grid-area: cost;
+  color: var(--fh-ink-2);
+  font-size: 15px;
+}
+
+/* The flagged word keeps its colour at every width, not only from 900 px. */
+.fh-ts-status > .fh-build-dot.is-warn {
+  color: var(--v3-primary-text);
+}
+
+.fh-ts-held {
+  display: grid;
+  gap: 4px;
+  color: var(--fh-ink-2);
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* Two controls a finger can tell apart: each 44 px or taller with its
+   word, 8 px between them. On a phone they share the card's width. */
+.fh-ts-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.fh-ts-actions > .fhc-btn {
+  flex: 1 1 0;
+  min-width: 44px;
+  padding-inline: 8px;
+}
+
+/* Approve is the action an owner takes most, so it carries the copper
+   edge and ink (5.9 to 1 on paper by Day, more by Night) where Edit times
+   and Flag keep the plain edge. Approve all stays the one filled copper
+   control for each person. Off, it looks like any button that is off. */
+.fh-ts-actions > .fh-ts-approve:not(:disabled) {
+  box-shadow: inset 0 0 0 2px var(--fh-gold-ink);
+  color: var(--fh-gold-ink);
+}
+
+.fh-build-table__row.fh-ts-flag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 16px;
+  border: 0;
+  cursor: default;
+}
+
+.fh-ts-flag > input {
+  flex: 1 1 240px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--fh-edge-strong);
+  border-radius: 12px;
+  background: var(--fh-paper);
+  color: var(--fh-ink);
+  font-family: inherit;
+  font-size: 16px;
+}
+
+/* Under 900 px a shift has room for the words or the icons, not both:
+   with the words alone the two line shape keeps its actions on one line
+   from 720 px, Clear flag included. */
+@media (max-width: 899px) {
+  .fh-ts-actions .fhc-btn__label > svg {
+    display: none;
+  }
+}
+
+/* Three words side by side on the narrowest phones: each keeps one line. */
+@media (max-width: 359px) {
+  .fh-ts-actions > .fhc-btn {
+    padding-inline: 4px;
+    font-size: 15px;
+  }
+}
+
+@media (min-width: 600px) {
+  .fh-ts-group__who {
+    flex: 1 1 200px;
+  }
+  .fh-ts-group__sum {
+    flex: none;
+  }
+  .fh-ts-actions {
+    justify-content: flex-end;
+  }
+  .fh-ts-actions > .fhc-btn {
+    flex: none;
+    padding-inline: 16px;
+  }
+}
+
+/* Edit times, /timesheets/:id/edit: what the times were beside what they
+   will be, each with its hours and cost. */
+.fh-tsedit-compare {
+  display: grid;
+  gap: 0;
+  margin: 0 0 16px;
+  border: 1px solid var(--fh-edge);
+  border-radius: 14px;
+  background: var(--fh-paper);
+}
+
+.fh-tsedit-compare > div {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+.fh-tsedit-compare > div + div {
+  border-top: 1px solid var(--fh-hairline);
+}
+
+.fh-tsedit-compare dt {
+  color: var(--fh-ink-3);
+  font-size: 14px;
+  line-height: 24px;
+}
+
+.fh-tsedit-compare dd {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0;
+  color: var(--fh-ink-2);
+  font-size: 16px;
+  line-height: 24px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fh-tsedit-compare dd > strong {
+  color: var(--fh-ink);
+  font-weight: 600;
+}
+
+.fh-tsedit-compare > .is-new dd {
+  color: var(--fh-ink);
+}
+
+.fh-tsedit-loading {
+  display: grid;
+  gap: 16px;
+}
+
+.fh-tsedit-notes {
+  margin-top: 8px;
+  color: var(--fh-ink-2);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.fh-tsedit-notes > h2 {
+  margin: 0 0 4px;
+  color: var(--fh-ink-3);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.fh-tsedit-notes > p {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+
+/* The card's head is inset 16 px from 900 px; the rows line up with it. */
 @media (min-width: 900px) {
+  .fh-build-table__row.is-timesheet,
+  .fh-build-table__row.fh-ts-flag {
+    width: auto;
+    padding-inline: 16px;
+  }
+}
+
+/* From 720 to 1279 px (an iPad, a small laptop, a phone on its side) a
+   shift is two lines, not a phone card: the date, the job and the status,
+   then the times, hours and cost with the actions at the end of the same
+   line. About 120 px a shift instead of 200, and the hours sit beside
+   the times. If the actions ever run out of room they wrap inside their
+   column rather than past the edge. */
+@media (min-width: 720px) and (max-width: 1279px) {
+  .fh-build-table__row.is-timesheet {
+    grid-template-columns: auto auto auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "date  job   job  job  status"
+      "times hours cost .    actions"
+      "held  held  held held held";
+    gap: 4px 16px;
+    padding-block: 10px;
+  }
+  .fh-ts-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-top: 0;
+  }
+  .fh-ts-actions > .fhc-btn {
+    flex: none;
+  }
+}
+
+/* Under 1200 px the page system stacks the window switch under the title;
+   on Timesheets it is small enough to stay beside it, as it does from
+   1200 px, with room for the summary on one line, so the shifts start
+   higher on an iPad on its side. */
+@media (min-width: 900px) and (max-width: 1199px) {
+  .fh-build-page[data-build-screen="Timesheets"] .fh-build-hero-row--page {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 520px);
+  }
+}
+
+@media (min-width: 1280px) {
+  .fh-build-table__head.is-timesheet {
+    display: grid;
+  }
   .fh-build-table__head.is-timesheet,
   .fh-build-table__row.is-timesheet {
-    grid-template-columns: 110px minmax(0, 1.2fr) 140px 70px 80px 110px 36px;
+    grid-template-columns: 110px minmax(0, 1.2fr) 150px 64px 72px 100px 372px;
+  }
+  .fh-build-table__head.is-timesheet {
+    padding-inline: 16px;
+  }
+  .fh-build-table__row.is-timesheet {
+    grid-template-areas:
+      "date job times hours cost status actions"
+      "held held held  held  held held   held";
+    gap: 0 12px;
+    padding-block: 8px;
+  }
+  .fh-build-table__row.is-timesheet > .fh-ts-status {
+    justify-self: start;
+  }
+  .fh-build-table__row.is-timesheet > .fh-ts-job {
+    font-size: 14px;
+  }
+  .fh-build-table__row.is-timesheet > :is(.fh-ts-hours, .fh-ts-cost) {
+    font-size: 14px;
+    font-weight: 400;
+  }
+  .fh-build-page .fh-build-table__row.is-timesheet > .fh-ts-times {
+    font-size: 14px;
+  }
+  .fh-ts-held {
+    padding-bottom: 8px;
+  }
+  .fh-ts-actions {
+    margin-top: 0;
+  }
+  .fh-ts-actions > .fhc-btn {
+    padding-inline: 12px;
+  }
+  .fh-build-table__row.fh-ts-flag {
+    padding-bottom: 12px;
   }
 }
 
@@ -5171,7 +5807,7 @@ select[style*="outline"]:focus-visible,
 
 .fh-build-primary-btn {
   background: var(--v3-primary, #C9963A);
-  color: var(--v3-surface);
+  color: var(--v3-on-primary);
   border: 0;
   border-radius: 10px;
   height: 40px;
@@ -5321,8 +5957,6 @@ select[style*="outline"]:focus-visible,
   .fh-build-table__head.is-invoices,  .fh-build-table__row.is-invoices,
   .fh-build-table__head.is-clients,   .fh-build-table__row.is-clients,
   .fh-build-table__head.is-subs,      .fh-build-table__row.is-subs,
-  .fh-build-table__head.is-team,      .fh-build-table__row.is-team,
-  .fh-build-table__head.is-timesheet, .fh-build-table__row.is-timesheet,
   .fh-build-table__head.is-tasks,     .fh-build-table__row.is-tasks {
     min-width: 640px;
   }
@@ -6215,12 +6849,3 @@ select[style*="outline"]:focus-visible,
   color: var(--v3-primary-text) !important;
 }
 
-/* Reduce Motion: stop the decorative loops. They sit at the end of the
-   file so they follow every rule that starts them. The logo upload
-   spinner keeps turning because it is the only sign the upload is
-   still running. */
-@media (prefers-reduced-motion: reduce) {
-  .dispatch-state-pill--live::before {
-    animation: none;
-  }
-}

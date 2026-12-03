@@ -144,11 +144,109 @@
 @media (max-width: 899px) {
   .fh-settings-tools { margin-inline: var(--v3-gutter); }
   .fh-settings-save-bar { right: var(--v3-gutter); }
+  /* A field brought into view stops clear of the 64 px sticky header. */
+  .fh-settings .fhc-field { scroll-margin-top: 88px; }
 }
 
 /* Section navigation announces the destination without drawing a border
    around the entire form. Keyboard focus on controls remains visible. */
 .fh-settings-section:focus-visible { outline: none !important; }
+
+/* Fields take the design system Field look (fhc-field__control). Its
+   selects keep the phone's own picker arrow, as on the create forms, and
+   "Optional" sits at the end of the label the same way. */
+.fh-settings select.fhc-field__control {
+  appearance: auto;
+  -webkit-appearance: auto;
+}
+.fh-settings-optional {
+  float: right;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--fh-ink-3);
+}
+
+/* The section tabs stay on one line (craft-phone-22). When they do not
+   fit, the row scrolls sideways with the open tab in view, and the side
+   with more tabs behind it fades. The mask reads only opacity; the ink
+   token is just an opaque colour. */
+.fh-settings .fh-settings-nav,
+.fh-app--glass .fh-settings .fh-settings-nav {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.fh-settings .fh-settings-nav::-webkit-scrollbar { display: none; }
+.fh-settings .fh-settings-nav a {
+  flex: none;
+  white-space: nowrap;
+}
+/* A tab's focus ring stands 4 px clear of its words. The row has room
+   for it on every side, so its scrolling edge does not cut the ring, and
+   reaches out by the same amount, so the tabs stay where they were. */
+.fh-app--glass .fh-settings .fh-settings-nav {
+  padding: 8px;
+  margin: -8px;
+  scroll-padding-inline: 8px;
+}
+.fh-settings .fh-settings-nav a:focus-visible { outline-offset: 4px; }
+.fh-settings .fh-settings-nav[data-more='end'] {
+  -webkit-mask-image: linear-gradient(to right, var(--fh-ink) calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to right, var(--fh-ink) calc(100% - 40px), transparent);
+}
+.fh-settings .fh-settings-nav[data-more='start'] {
+  -webkit-mask-image: linear-gradient(to left, var(--fh-ink) calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to left, var(--fh-ink) calc(100% - 40px), transparent);
+}
+.fh-settings .fh-settings-nav[data-more='both'] {
+  -webkit-mask-image: linear-gradient(to right, transparent, var(--fh-ink) 40px, var(--fh-ink) calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to right, transparent, var(--fh-ink) 40px, var(--fh-ink) calc(100% - 40px), transparent);
+}
+
+/* Phone header: Back and the small word on one row, the title below, as on
+   the quote page. The chevron lines up with the page edge. */
+.fh-settings-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: -12px;
+}
+
+/* A save that could not be written says so beside the status line on a
+   desktop, and above the floating Save on a phone, as a field's message
+   reads. */
+.fh-settings-save-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+.fh-settings-save-error svg { flex: none; margin-top: 1px; }
+.fh-settings-tools__save .fh-settings-save-error {
+  margin-top: 4px;
+  color: var(--fh-danger-ink);
+  font-weight: 500;
+}
+.fh-settings-save-bar {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+.fh-settings-save-bar .fh-settings-save-error {
+  box-sizing: border-box;
+  max-width: calc(100vw - 2 * var(--v3-gutter));
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--fh-danger);
+  border-radius: 12px;
+  background: var(--fh-paper);
+  box-shadow: var(--fh-shadow-soft);
+  color: var(--fh-danger-ink);
+  font-family: var(--fh-font-body);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
 
 /* Google Calendar card (components/settings/GoogleCalendarConnect.tsx).
    One surface with a soft lift, the calendar mark in a tray tile, the

@@ -35,6 +35,7 @@ import { useNow } from '../../lib/useNow.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { parseDateOnly } from '../../lib/dates.ts'
+import { draftDueWords, termDays } from '../../lib/invoiceTerms.ts'
 import { plainError } from '../../lib/serviceErrors.ts'
 
 // How long after an email lands a tap on its button is taken as aimed at the busy button.
@@ -48,6 +49,18 @@ export function shortDate(value: string | null | undefined, now: Date): string {
   if (!d) return ''
   const base = `${MONTHS[d.getMonth()]} ${d.getDate()}`
   return d.getFullYear() === now.getFullYear() ? base : `${base}, ${d.getFullYear()}`
+}
+
+/**
+ * When an invoice was last reminded, in words: "today" on the day, else
+ * the date ("Nov 28"). Empty when no reminder is recorded, which is also
+ * what a database that does not have the column yet gives.
+ */
+export function remindedWords(value: string | null | undefined, now: Date): string {
+  const d = parseDateOnly(value ?? null)
+  if (!d) return ''
+  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()
+  return sameDay ? 'today' : shortDate(value, now)
 }
 
 export function invoiceTitle(invoice: Pick<InvoiceRecord, 'title' | 'sequence_number'> | null | undefined): string {
@@ -69,8 +82,14 @@ export type InvoiceFigures = {
   linkedPayments: InvoiceRecordBundle['payments']
   /** The Description column's words: the invoice's own, else the job title. */
   description: string
-  /** "Sent Oct 1, due Oct 15" or just one of them. */
+  /**
+   * "Sent Oct 1, due Oct 15" or just one of them; "due on receipt" when
+   * sent with no due date; ", reminded Nov 28" once a reminder has gone.
+   * A draft says its term: "Due on receipt", "Due 14 days after it is sent".
+   */
   dates: string
+  /** "today" or "Nov 28": when the last reminder went (flows-ops-11). Empty when none has. */
+  reminded: string
   /** Where the record the invoice hangs off lives: the job's money tab, else the client. */
   recordHref: string | null
   recordLabel: string
@@ -86,7 +105,19 @@ export function describeInvoice(record: InvoiceRecordBundle, now: Date): Invoice
   const status = standing.status
   const sent = invoice.status !== 'draft' ? shortDate(invoice.issued_at, now) : ''
   const dueDay = shortDate(invoice.due_at, now)
-  const dates = [sent && `Sent ${sent}`, dueDay && `${sent ? 'due' : 'Due'} ${dueDay}`].filter(Boolean).join(', ')
+  // Sent with no due date: due the day it went out, as classifyInvoice
+  // counts it (flows-ops-3), and the line says so.
+  // A draft's due date moves to its term counted from the send
+  // (lib/invoiceTerms), so a draft says the term, never a day that may pass
+  // before it goes out.
+  const term = invoice.status === 'draft' ? termDays(invoice.created_at, invoice.due_at) : null
+  const dueWords = term != null
+    ? draftDueWords(term)
+    : dueDay ? `${sent ? 'due' : 'Due'} ${dueDay}` : sent && standing.issued ? 'due on receipt' : ''
+  // The send function records each email of an invoice that was already
+  // out (flows-ops-11); the mark is part of the invoice's status line.
+  const reminded = sent ? remindedWords(invoice.last_reminded_at, now) : ''
+  const dates = [sent && `Sent ${sent}`, dueWords, reminded && `reminded ${reminded}`].filter(Boolean).join(', ')
   return {
     title: invoiceTitle(invoice),
     to,
@@ -97,6 +128,7 @@ export function describeInvoice(record: InvoiceRecordBundle, now: Date): Invoice
     linkedPayments: payments.filter((p) => p.invoice_id === invoice.id),
     description: invoiceDescription(invoice, job),
     dates,
+    reminded,
     recordHref: job ? `/jobs/${job.id}?tab=financials` : client ? `/clients/${client.id}` : null,
     recordLabel: job ? 'Open job' : 'Open client'
   }

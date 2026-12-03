@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeAll, afterAll } from 'vitest'
-import { buildHomeDashboardBundle, coverPhotoJobIds, homeCoversKey, type HomeDashboardSource } from './homeDashboard.ts'
+import { buildHomeDashboardBundle, coverPhotoJobIds, homeCoversKey, pendingTimesheetsSummary, type HomeDashboardSource } from './homeDashboard.ts'
 
 // These checks read the local hour, day or week. Pin Central time, where
 // Jesse works, so the result is the same on every machine and in CI (UTC).
@@ -380,6 +380,93 @@ describe('buildHomeDashboardBundle', () => {
   })
 })
 
+// flows-sales-4: when a customer says yes, Today said nothing, and a new
+// lead with no next step was nowhere on it.
+describe('what waits on the owner after a yes, and a lead with no next step', () => {
+  it('asks to make a job of an approved quote that has none, first of all', () => {
+    const bundle = buildHomeDashboardBundle(baseSource({
+      leads: [lead({ id: 'lead-late', follow_up_on: '2026-06-10' })],
+      quotes: [
+        quote({ id: 'quote-yes', status: 'approved', amount: 11925, title: 'Deck rebuild', updated_at: '2026-06-17T15:00:00.000Z', fh_clients: { name: 'Dana Whitfield' } }),
+        quote({ id: 'quote-made', status: 'approved', amount: 5000, job_id: 'job-9' }),
+        quote({ id: 'quote-changes', status: 'changes_requested', change_requested_at: '2026-06-17T12:00:00.000Z' }),
+      ],
+    }))
+    const approved = bundle.nextActions.filter((a) => a.kind === 'quote-approved')
+    expect(approved).toHaveLength(1)
+    expect(approved[0]).toMatchObject({
+      id: 'quote-approved-quote-yes',
+      recordKind: 'quote',
+      recordId: 'quote-yes',
+      contactName: 'Dana Whitfield',
+      contactAmount: 11925,
+      detail: 'Deck rebuild',
+      verb: 'Make job',
+      urgencyTone: 'success',
+    })
+    expect(bundle.nextActions[0].id).toBe('quote-approved-quote-yes')
+    expect(bundle.nextActionsTotal).toBe(3)
+  })
+
+  it('lists a lead with no visit, no quote and no follow up date, oldest first, at most three', () => {
+    const leads = [
+      lead({ id: 'lead-new', created_at: '2026-06-18T10:00:00.000Z', fh_clients: { name: 'Pat Lindqvist' } }),
+      lead({ id: 'lead-old', created_at: '2026-06-01T10:00:00.000Z', fh_clients: { name: 'Old lead' } }),
+      lead({ id: 'lead-mid', created_at: '2026-06-10T10:00:00.000Z' }),
+      lead({ id: 'lead-mid2', created_at: '2026-06-12T10:00:00.000Z' }),
+      lead({ id: 'lead-visit', created_at: '2026-05-01T10:00:00.000Z' }),
+      lead({ id: 'lead-quoted', created_at: '2026-05-01T10:00:00.000Z', quote_id: 'quote-1' }),
+      lead({ id: 'lead-quote-points', created_at: '2026-05-01T10:00:00.000Z' }),
+      lead({ id: 'lead-follow', created_at: '2026-05-01T10:00:00.000Z', follow_up_on: '2026-07-01' }),
+      lead({ id: 'lead-lost', created_at: '2026-05-01T10:00:00.000Z', status: 'lost' }),
+    ]
+    const bundle = buildHomeDashboardBundle(baseSource({
+      leads,
+      quotes: [quote({ id: 'quote-2', lead_id: 'lead-quote-points' })],
+      leadIdsWithVisit: ['lead-visit'],
+    }))
+    const rows = bundle.nextActions.filter((a) => a.kind === 'lead-new')
+    expect(rows.map((a) => a.recordId)).toEqual(['lead-old', 'lead-mid', 'lead-mid2'])
+    expect(rows[0]).toMatchObject({ recordKind: 'lead', contactName: 'Old lead', verb: 'Schedule', detail: 'Driveway' })
+  })
+
+  it('lists no lead as without a next step when the visits were not read', () => {
+    const bundle = buildHomeDashboardBundle(baseSource({ leads: [lead({ id: 'lead-new' })] }))
+    expect(bundle.nextActions.filter((a) => a.kind === 'lead-new')).toEqual([])
+  })
+})
+
+// first-impression-21: a brand new owner's empty Today offered "Plan the
+// week" with nothing to plan. The bundle says which first steps are done.
+describe('first steps', () => {
+  it('says which first steps are done once the customer read came back', () => {
+    expect(buildHomeDashboardBundle(baseSource({ hasCustomer: false })).setup).toEqual({ customers: false, quotes: false, jobs: false })
+    expect(buildHomeDashboardBundle(baseSource({ hasCustomer: true, quotes: [quote({ id: 'q-1' })] })).setup).toEqual({ customers: true, quotes: true, jobs: false })
+    // A lead has a client, so customers are in even before the read says so.
+    expect(buildHomeDashboardBundle(baseSource({ hasCustomer: false, leads: [lead({ id: 'l-1' })] })).setup?.customers).toBe(true)
+    const job = { id: 'job-1', name: 'Deck', amount: 0, stage: 'job', created_at: null, updated_at: null, completed_at: null, follow_up_on: null, proposal_status: null }
+    expect(buildHomeDashboardBundle(baseSource({ hasCustomer: true, contacts: [job] })).setup?.jobs).toBe(true)
+  })
+
+  it('leaves the first steps unknown when the customers were not read', () => {
+    expect(buildHomeDashboardBundle(baseSource()).setup).toBeUndefined()
+  })
+})
+
+// nav-copy-17: crew hours waiting for approval showed nowhere until the
+// owner opened Timesheets.
+describe('pendingTimesheetsSummary', () => {
+  it('counts every shift waiting, and the hours of the ones that count, as Timesheets does', () => {
+    expect(pendingTimesheetsSummary([
+      { minutes: 480, flagged: false, invalid: false },
+      { minutes: 510, flagged: false },
+      { minutes: 120, flagged: true },
+      { minutes: 0, flagged: false, invalid: true },
+    ])).toEqual({ count: 4, minutes: 990 })
+    expect(pendingTimesheetsSummary([])).toEqual({ count: 0, minutes: 0 })
+  })
+})
+
 describe('today and tomorrow on site', () => {
   it('carries the address, the job title and tomorrow from the source', () => {
     const bundle = buildHomeDashboardBundle(baseSource({
@@ -457,6 +544,114 @@ describe('today and tomorrow on site', () => {
       jobTitle: 'Slab and trench',
     })
     expect(bundle.tomorrowOnSite).toEqual([])
+  })
+
+  // flows-sales-2: an estimate booked on a lead has no job. Today read it
+  // as the single word Estimate, with no customer, no address and nothing
+  // to open. It names the lead's client, where they are and what they want.
+  it('names the client, the address and the lead of an estimate visit with no job', () => {
+    const bundle = buildHomeDashboardBundle(baseSource({
+      leads: [lead({
+        id: 'lead-dana',
+        client_id: 'cl-dana',
+        title: 'Driveway replacement',
+        fh_clients: { name: 'Dana Whitfield', phone: '6155550142', address: '88 Mill Creek Rd, Smyrna' },
+      })],
+      todaySchedules: [{
+        id: 'visit-est',
+        contact_id: null,
+        lead_id: 'lead-dana',
+        quote_id: null,
+        start_at: '2026-06-18T15:00:00.000Z',
+        end_at: '2026-06-18T16:00:00.000Z',
+        title: 'Estimate',
+        fh_contacts: null,
+      }],
+    }))
+
+    expect(bundle.todayOnSite).toEqual([{
+      id: 'visit-est',
+      contactId: null,
+      leadId: 'lead-dana',
+      title: 'Estimate',
+      clientName: 'Dana Whitfield',
+      stage: 'lead',
+      startAt: '2026-06-18T15:00:00.000Z',
+      endAt: '2026-06-18T16:00:00.000Z',
+      address: '88 Mill Creek Rd, Smyrna',
+      jobTitle: 'Driveway replacement',
+    }])
+  })
+
+  // With no address on the customer, the visit's own Where line says where
+  // it is, so the row and the next stop card still have Navigate.
+  it('takes the address from the visit\'s Where line when the customer has none', () => {
+    const estimate = (id: string, description: string | null) => ({
+      id,
+      contact_id: null,
+      lead_id: 'lead-pat',
+      quote_id: null,
+      start_at: '2026-06-18T15:00:00.000Z',
+      end_at: '2026-06-18T16:00:00.000Z',
+      title: 'Estimate',
+      description,
+      fh_contacts: null,
+    })
+    const bundle = buildHomeDashboardBundle(baseSource({
+      leads: [lead({ id: 'lead-pat', title: 'Patio', fh_clients: { name: 'Pat Lindqvist', phone: null, address: null } })],
+      todaySchedules: [
+        estimate('named', 'Pat Lindqvist, 12 Oak St'),
+        estimate('plain', ' 40 Lake Dr, Smyrna '),
+        estimate('name-only', 'Pat Lindqvist'),
+        estimate('blank', '  '),
+        estimate('none', null),
+      ],
+    }))
+    expect(bundle.todayOnSite.map((visit) => [visit.id, visit.address])).toEqual([
+      ['named', '12 Oak St'],
+      ['plain', '40 Lake Dr, Smyrna'],
+      ['name-only', null],
+      ['blank', null],
+      ['none', null],
+    ])
+
+    // The customer's address on file comes first.
+    const filed = buildHomeDashboardBundle(baseSource({
+      leads: [lead({ id: 'lead-pat', title: 'Patio', fh_clients: { name: 'Pat Lindqvist', phone: null, address: '9 Elm St' } })],
+      todaySchedules: [estimate('named', 'Pat Lindqvist, 12 Oak St')],
+    }))
+    expect(filed.todayOnSite[0].address).toBe('9 Elm St')
+  })
+
+  it('names the client and the quote of a visit booked on a quote', () => {
+    const bundle = buildHomeDashboardBundle(baseSource({
+      quotes: [quote({
+        id: 'quote-deck',
+        title: 'Deck rebuild',
+        status: 'sent',
+        fh_clients: { name: 'Pat Lindqvist', phone: null, address: '9 Elm St' },
+      })],
+      tomorrowSchedules: [{
+        id: 'visit-walk',
+        contact_id: null,
+        lead_id: null,
+        quote_id: 'quote-deck',
+        start_at: '2026-06-19T15:00:00.000Z',
+        end_at: null,
+        title: 'Quote walk',
+        fh_contacts: null,
+      }],
+    }))
+
+    expect(bundle.tomorrowOnSite[0]).toMatchObject({
+      contactId: null,
+      quoteId: 'quote-deck',
+      title: 'Quote walk',
+      clientName: 'Pat Lindqvist',
+      stage: 'quote',
+      address: '9 Elm St',
+      jobTitle: 'Deck rebuild',
+    })
   })
 })
 

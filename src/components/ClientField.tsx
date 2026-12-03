@@ -2,20 +2,27 @@
 // create screen. Type a name, see the clients that match under the field,
 // tap one to pick it, or keep typing and the screen saves the typed name
 // as a new client when it saves. Nothing opens over the page: the matches
-// are a list under the input and go away once a client is picked or the
-// field is empty.
+// are a list under the input and go away once a client is picked.
+//
+// With nothing typed, the field lists the five most recently active
+// clients as soon as it has focus, so a repeat customer is one tap. A pick
+// moves straight on to the next field, inside the same tap, so a phone
+// keeps its keyboard up (forms-18).
 //
 // The company's 200 most recently active clients are read once and
 // matched here, so the list answers every keystroke without a request.
 // Older clients are found by a server search as the person types (as
 // ClientPicker does), so a client outside those 200 is still suggested.
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Button, Field } from './fh'
 import { supabase } from '../lib/supabase.ts'
 import { useOrgScope } from '../lib/orgScope.ts'
 import { findOrCreateClient } from '../lib/clients.ts'
 import { escapeLikeText, ilikeAnyOf, phoneMatches } from '../lib/searchFilter.ts'
+import { formatPhone } from '../lib/utils.ts'
+import { fieldAfter } from '../screens/new/returnKey.ts'
+import { isTouched, useDiscards } from '../screens/new/draftSession.ts'
 
 export type ClientPick = {
   id: string
@@ -41,6 +48,7 @@ export function restoredClientValue(text: string, id: string): ClientFieldValue 
 const COLUMNS = 'id, name, company_name, phone, email, address'
 const LIMIT = 200
 const SHOWN = 6
+const RECENT = 5
 const SEARCH_COLUMNS = ['name', 'company_name', 'email', 'phone']
 const SEARCH_LIMIT = 25
 const SEARCH_DELAY_MS = 250
@@ -52,6 +60,20 @@ function clientRows(userId: string, orgScope: string | null) {
 
 function norm(s: string | null | undefined) {
   return (s || '').trim().toLowerCase()
+}
+
+/**
+ * The line under a client's name in the list: company, phone or email, and
+ * address. A phone number is kept whole on its line, never (615) on one
+ * line and 555-0142 on the next (forms-18).
+ */
+function subParts(c: ClientPick): { text: string; whole: boolean }[] {
+  const phone = formatPhone(c.phone)
+  return [
+    { text: c.company_name || '', whole: false },
+    phone ? { text: phone, whole: true } : { text: c.email || '', whole: false },
+    { text: c.address || '', whole: false }
+  ].filter((part) => part.text)
 }
 
 /** The clients whose name, company, phone or email contain the typed text. */
@@ -148,13 +170,15 @@ type Props = {
   placeholder?: string
   error?: string
   autoFocus?: boolean
-  /** The form cannot save without it: the label says Required and the input is marked so. */
+  /** The form cannot save without it: Field says Required beside the label and marks the input. */
   required?: boolean
   /** Called with the picked client, so a screen can fill its own fields from it. */
   onPick?: (client: ClientPick) => void
+  /** Told whether matching clients are listed under the field. */
+  onListed?: (listed: boolean) => void
 }
 
-export default function ClientField({ userId, value, onChange, label = 'Client', placeholder = 'Type a name', error, autoFocus, required, onPick }: Props) {
+export default function ClientField({ userId, value, onChange, label = 'Client', placeholder = 'Type a name', error, autoFocus, required, onPick, onListed }: Props) {
   const orgScope = useOrgScope(userId)
   const scope = JSON.stringify([userId, orgScope === undefined ? 'unresolved' : orgScope])
   const [read, setRead] = useState<{ scope: string; retry: number; rows: ClientPick[]; failed: boolean } | null>(null)
@@ -164,8 +188,37 @@ export default function ClientField({ userId, value, onChange, label = 'Client',
   const rows = current?.rows
   const [activeIndex, setActiveIndex] = useState(-1)
   const [dismissed, setDismissed] = useState(false)
+  // The recent clients show while the field has focus and nothing is
+  // typed, until focus or a press goes somewhere else on the page.
+  const [browsing, setBrowsing] = useState(false)
+  const boxRef = useRef<HTMLDivElement>(null)
   const [search, setSearch] = useState<{ scope: string; retry: number; term: string; rows: ClientPick[]; failed: boolean } | null>(null)
   const listId = useId()
+
+  // The client the screen itself put in the field (a quote opened from a
+  // client's page), as against one the person typed or picked, or one a
+  // draft brought back. Discard on the create screen returns to it, or to
+  // an empty field when there is none.
+  const fromScreen = useRef<ClientFieldValue>({ text: '', picked: null })
+  const opened = useRef(value)
+  const lastSent = useRef<ClientFieldValue | null>(null)
+  function send(next: ClientFieldValue) {
+    lastSent.current = next
+    onChange(next)
+  }
+  useEffect(() => {
+    if (value !== opened.current && value !== lastSent.current && !isTouched()) fromScreen.current = value
+  }, [value])
+  const discards = useDiscards()
+  const discardsSeen = useRef(discards)
+  useEffect(() => {
+    if (discards === discardsSeen.current) return
+    discardsSeen.current = discards
+    setActiveIndex(-1)
+    setDismissed(false)
+    send(fromScreen.current)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [discards])
 
   useEffect(() => {
     if (!userId || orgScope === undefined) return
@@ -198,15 +251,40 @@ export default function ClientField({ userId, value, onChange, label = 'Client',
   }, [userId, orgScope, scope, retry, term, value.picked])
   const searched = search && search.scope === scope && search.retry === retry && search.term === term ? search : null
   const known = useMemo(() => mergeRows(searched?.rows || [], rows || []), [searched, rows])
-  const matches = useMemo(() => (value.picked ? [] : matchClients(known, typed)), [known, typed, value.picked])
+  const typedMatches = useMemo(() => (value.picked ? [] : matchClients(known, typed)), [known, typed, value.picked])
   const exact = useMemo(() => (value.picked ? null : exactClient(known, typed)), [known, typed, value.picked])
   const isNew = !value.picked && typed.trim() !== '' && !exact
+  const recent = !value.picked && !term && browsing
+  const matches = recent ? (rows || []).slice(0, RECENT) : typedMatches
   const showList = matches.length > 0 && !dismissed
   const activeClient = showList ? matches[activeIndex] : undefined
+  const listedRef = useRef(onListed)
+  listedRef.current = onListed
+  useEffect(() => { listedRef.current?.(showList) }, [showList])
+
+  // The list goes once a press elsewhere has landed, or another field takes
+  // focus. Not as the press starts: the form would shrink under it and the
+  // press could miss the button it was meant for, Save included.
+  useEffect(() => {
+    if (!browsing) return
+    function elsewhere(e: Event) {
+      const target = e.target
+      if (!(target instanceof Element) || boxRef.current?.contains(target)) return
+      if (e.type === 'focusin' && !target.matches('input, textarea, select')) return
+      setBrowsing(false)
+    }
+    document.addEventListener('focusin', elsewhere)
+    document.addEventListener('click', elsewhere)
+    return () => {
+      document.removeEventListener('focusin', elsewhere)
+      document.removeEventListener('click', elsewhere)
+    }
+  }, [browsing])
 
   function pick(c: ClientPick) {
     setActiveIndex(-1)
-    onChange({ text: c.name, picked: c })
+    setBrowsing(false)
+    send({ text: c.name, picked: c })
     onPick?.(c)
   }
 
@@ -221,10 +299,10 @@ export default function ClientField({ userId, value, onChange, label = 'Client',
         : undefined
 
   return (
-    <div className="fhnew-client">
+    <div className="fhnew-client" ref={boxRef}>
       <Field
         ref={inputRef}
-        label={required ? <>{label} <span className="fhnew-optional">Required</span></> : label}
+        label={label}
         required={required}
         value={typed}
         placeholder={placeholder}
@@ -238,11 +316,12 @@ export default function ClientField({ userId, value, onChange, label = 'Client',
         aria-controls={showList ? listId : undefined}
         aria-autocomplete="list"
         aria-activedescendant={activeClient ? `${listId}-${activeClient.id}` : undefined}
-        onFocus={() => setDismissed(false)}
+        onFocus={() => { setDismissed(false); setBrowsing(true) }}
+        onClick={() => { setDismissed(false); setBrowsing(true) }}
         onChange={(e) => {
           setDismissed(false)
           setActiveIndex(-1)
-          onChange({ text: e.target.value, picked: null })
+          send({ text: e.target.value, picked: null })
         }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -256,9 +335,22 @@ export default function ClientField({ userId, value, onChange, label = 'Client',
             e.preventDefault()
             setDismissed(true)
             setActiveIndex(-1)
-          } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && showList && (activeClient || exact)) {
+          } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && showList && (term || activeClient)) {
+            // Return or Enter never saves a name that is still being typed
+            // while matches are showing, on a phone or a desk keyboard: it
+            // picks the one match, or marks the first of several so the
+            // next press picks it, and a pick moves on to the next field,
+            // as a tap on a match does. A new client is made from Enter
+            // only when no match is on screen.
+            const chosen = activeClient || exact || (matches.length === 1 ? matches[0] : null)
             e.preventDefault()
-            pick(activeClient || exact!)
+            if (chosen) {
+              const next = fieldAfter(e.currentTarget)
+              pick(chosen)
+              next?.focus()
+            } else {
+              setActiveIndex(0)
+            }
           }
         }}
       />
@@ -270,13 +362,19 @@ export default function ClientField({ userId, value, onChange, label = 'Client',
         }}>Retry client suggestions</Button>
       </div>}
       {showList && (
-        <ul id={listId} className="fhnew-client__list" role="listbox" aria-label="Matching clients">
+        <ul id={listId} className="fhnew-client__list" role="listbox" aria-label={recent ? 'Recent customers' : 'Matching clients'}>
           {matches.map((c, index) => (
             <li key={c.id} className="fhnew-client__item" role="presentation">
-              <button id={`${listId}-${c.id}`} type="button" role="option" tabIndex={-1} aria-selected={activeIndex === index} className="fhnew-client__pick" onClick={() => pick(c)}>
+              <button id={`${listId}-${c.id}`} type="button" role="option" tabIndex={-1} aria-selected={activeIndex === index} className="fhnew-client__pick" onClick={() => {
+                const next = inputRef.current ? fieldAfter(inputRef.current) : null
+                pick(c)
+                next?.focus()
+              }}>
                 <span className="fhnew-client__name">{c.name}</span>
                 {(c.company_name || c.phone || c.email || c.address) && (
-                  <span className="fhnew-client__sub">{[c.company_name, c.phone || c.email, c.address].filter(Boolean).join(' · ')}</span>
+                  <span className="fhnew-client__sub">{subParts(c).map((part, i) => (
+                    <Fragment key={i}>{i > 0 && ' · '}<span className={part.whole ? 'fhnew-client__whole' : undefined}>{part.text}</span></Fragment>
+                  ))}</span>
                 )}
               </button>
             </li>

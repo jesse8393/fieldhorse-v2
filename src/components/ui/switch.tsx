@@ -3,6 +3,8 @@ import { Switch as SwitchPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
 
+// The track is 32 by 18; a clear layer around it (the ::before) makes the
+// area that answers a tap 44 by 44, the size a thumb needs.
 function Switch({
   className,
   size = "default",
@@ -13,7 +15,7 @@ function Switch({
       data-slot="switch"
       data-size={size}
       className={cn(
-        "ui:peer ui:group/switch ui:inline-flex ui:shrink-0 ui:items-center ui:rounded-[10px] ui:border ui:border-transparent ui:shadow-xs ui:transition-all ui:outline-none ui:focus-visible:border-ring ui:focus-visible:ring-[3px] ui:focus-visible:ring-ring/50 ui:disabled:cursor-not-allowed ui:disabled:opacity-50 ui:data-[size=default]:h-[1.15rem] ui:data-[size=default]:w-8 ui:data-[size=sm]:h-3.5 ui:data-[size=sm]:w-6 ui:data-[state=checked]:bg-primary ui:data-[state=unchecked]:bg-input ui:dark:data-[state=unchecked]:bg-input/80",
+        "ui:peer ui:group/switch ui:relative ui:before:absolute ui:before:-inset-x-[7px] ui:before:-inset-y-[14px] ui:inline-flex ui:shrink-0 ui:items-center ui:rounded-[10px] ui:border ui:border-transparent ui:shadow-xs ui:transition-all ui:outline-none ui:focus-visible:border-ring ui:focus-visible:ring-[3px] ui:focus-visible:ring-ring/50 ui:disabled:cursor-not-allowed ui:disabled:opacity-50 ui:data-[size=default]:h-[1.15rem] ui:data-[size=default]:w-8 ui:data-[size=sm]:h-3.5 ui:data-[size=sm]:w-6 ui:data-[state=checked]:bg-primary ui:data-[state=unchecked]:bg-input ui:dark:data-[state=unchecked]:bg-input/80",
         className
       )}
       {...props}>

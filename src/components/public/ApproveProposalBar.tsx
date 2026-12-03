@@ -16,7 +16,7 @@
 // a skin the bar is exactly the cream paper panel it always was, so a
 // quote that has not picked the new theme looks the same to its customer.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { Button, Chip, Field, formatMoney } from '../fh'
 import { DOC_COLORS } from '../documents/tokens.ts'
@@ -24,6 +24,7 @@ import { money } from '../documents/format.ts'
 import { companyShortName } from '../../lib/quoteMoney.ts'
 import { personFirstName } from '../../lib/quoteView.ts'
 import '../documents/fieldhorse-proposal.css'
+import './customer-page.css'
 import { errorKind, plainError } from '../../lib/serviceErrors.ts'
 import { dateAndTime } from '../../lib/dates.ts'
 
@@ -51,12 +52,23 @@ function unreachableText(companyName: string, retry: string, nothingYet: string)
 function approveErrorText(error: unknown, message: unknown, docLabel: string, companyName: string, fallback: string): string {
   if (error === 'already_approved') return `This ${docLabel} has already been approved, thank you.`
   if (error === 'expired') return 'This link has expired. Please ask the contractor for a fresh one.'
-  if (error === 'revoked') return 'This link has been revoked.'
+  if (error === 'revoked') return 'This link is no longer available.'
   if (error === 'quote_expired') return `This quote has expired. Ask ${companyName || 'the contractor'} for an updated one.`
   if (error === 'empty_proposal') return 'This proposal is empty, please contact the sender.'
   if (error === 'gone') return `This ${docLabel} is no longer open for approval.`
   return (typeof message === 'string' && message.trim()) || fallback
 }
+
+// What a press on Approve or Send request found missing. The buttons are
+// never switched off for a missing answer: a press says what is missing on
+// the field itself and moves focus there, so a customer is never left with
+// a grey button and no reason (first-impression-13, forms-8, a11y-6).
+type Missing = { name?: boolean; consent?: boolean; request?: boolean }
+
+const MISSING_NAME = 'Type your full name.'
+const MISSING_CONSENT = 'Tick the box to confirm you agree.'
+const MISSING_REQUEST = 'Say what you would like changed.'
+const MISSING_QUESTION = 'Type your question or answer.'
 
 export default function ApproveProposalBar({
   token,
@@ -93,6 +105,7 @@ export default function ApproveProposalBar({
   expected = null
 }: any) {
   const isCO = variant === 'change_order'
+  const firstName = personFirstName(contactName) || ''
   const endpoint = isCO ? '/api/public-co-approve' : '/api/public-link-approve'
   const docLabel = isCO ? 'change order' : 'proposal'
   const [name, setName] = useState(initialName)
@@ -115,17 +128,38 @@ export default function ApproveProposalBar({
   const errorRef = useRef<HTMLDivElement | null>(null)
   const focusOnClose = useRef<'opener' | 'message' | null>(null)
   const askable = canAsk !== false
+  // What the last press found missing, and where focus goes to fix it.
+  const [missing, setMissing] = useState<Missing>({})
+  const nameRef = useRef<HTMLInputElement | null>(null)
+  const consentRef = useRef<HTMLInputElement | null>(null)
+  const requestRef = useRef<HTMLTextAreaElement | null>(null)
+  const ids = useId()
+  const nameErrorId = `${ids}-name`
+  const consentErrorId = `${ids}-consent`
+  const requestErrorId = `${ids}-request`
+  const typeName = (value: string) => {
+    setName(value)
+    if (missing.name) setMissing((m) => ({ ...m, name: false }))
+  }
+  const tickConsent = (value: boolean) => {
+    setAuthorized(value)
+    if (missing.consent) setMissing((m) => ({ ...m, consent: false }))
+  }
+  const typeRequest = (value: string) => {
+    setRequestText(value)
+    if (missing.request) setMissing((m) => ({ ...m, request: false }))
+  }
 
-  const ready = name.trim().length > 1 && authorized && !busy
+  const nameGiven = name.trim().length > 1
   // The approve button's own words, for a message that says tap it again.
   const approveLabel = skin === 'fieldhorse' && !isCO ? 'Approve this quote' : 'Approve & notify contractor'
   // A seeded question that is still only its prefilled lead in has nothing
   // to send yet: sending it would pause approval with an empty request.
   const seedText = String(requestSeed?.text || '').trim()
-  const requestReady = name.trim().length > 1
-    && requestText.trim().length >= 3
+  // A change order takes a plain "No" as an answer; a change to a quote
+  // needs a few words to say what.
+  const requestGiven = requestText.trim().length >= (isCO ? 2 : 3)
     && !(seedText && requestText.trim() === seedText)
-    && !busy
 
   // A new "Ask about this" opens the request changes form with the item's
   // name in the box, and brings the capsule into view.
@@ -135,6 +169,7 @@ export default function ApproveProposalBar({
     setRequestText(String(requestSeed.text || ''))
     setRequestMode(true)
     setError('')
+    setMissing({})
     const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     capsuleRef.current?.scrollIntoView?.({ block: 'center', behavior: reduced ? 'auto' : 'smooth' })
   }, [requestSeed, isCO])
@@ -149,6 +184,28 @@ export default function ApproveProposalBar({
     setRequestMode(false)
   }, [askable, requestMode])
 
+  // The classic panel swaps its approve form for the question form and back
+  // again, and the button pressed goes with it. Opening the question form
+  // puts focus in it (the name first when it is empty), and Back puts focus
+  // on the button that opened it, so a keyboard or screen reader user is
+  // never dropped onto the page itself (first-impression-23).
+  const classicOpenerRef = useRef<HTMLButtonElement | null>(null)
+  const classicSwapped = useRef(false)
+  const swapClassic = (open: boolean) => {
+    classicSwapped.current = true
+    setError('')
+    setMissing({})
+    setRequestMode(open)
+  }
+  useEffect(() => {
+    if (!classicSwapped.current) return
+    classicSwapped.current = false
+    if (!requestMode) classicOpenerRef.current?.focus()
+    else (name.trim().length > 1 ? requestRef : nameRef).current?.focus()
+    // Only a swap moves focus, not typing in the form.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestMode, requestDone])
+
   useEffect(() => {
     const target = focusOnClose.current
     if (requestMode || !target) return
@@ -162,7 +219,16 @@ export default function ApproveProposalBar({
 
   async function submit(e: any) {
     e?.preventDefault?.()
-    if (!ready) return
+    if (busy) return
+    // Something is missing: say what, on the field, and go there. The name
+    // comes first, as it does on the form.
+    if (!nameGiven || !authorized) {
+      setError('')
+      setMissing({ name: !nameGiven, consent: !authorized })
+      ;(nameGiven ? consentRef : nameRef).current?.focus()
+      return
+    }
+    setMissing({})
     setBusy(true)
     setError('')
     try {
@@ -194,11 +260,14 @@ export default function ApproveProposalBar({
         if (res.status === 409 || res.status === 410) onStale?.()
         throw new Error(friendly)
       }
-      setDone({
+      const approved = {
         name: body.signed_by || name.trim(),
         at: body.approved_at || new Date().toISOString()
-      })
-      onApproved?.()
+      }
+      setDone(approved)
+      // The page reads the link again; it gets who approved and when, for a
+      // link that does not say so itself.
+      onApproved?.(approved)
     } catch (err: any) {
       setError(errorKind(err) === 'offline'
         ? unreachableText(companyName, approveLabel, 'Nothing was approved yet.')
@@ -210,7 +279,14 @@ export default function ApproveProposalBar({
 
   async function submitChangeRequest(e: any) {
     e?.preventDefault?.()
-    if (!requestReady || isCO) return
+    if (busy) return
+    if (!nameGiven || !requestGiven) {
+      setError('')
+      setMissing({ name: !nameGiven, request: !requestGiven })
+      ;(nameGiven ? requestRef : nameRef).current?.focus()
+      return
+    }
+    setMissing({})
     setBusy(true)
     setError('')
     try {
@@ -226,10 +302,10 @@ export default function ApproveProposalBar({
       const body = await res.json().catch(() => ({}))
       if (!res.ok || !body?.ok) {
         const friendly =
-          body?.error === 'already_approved' ? 'This proposal has already been approved.'
+          body?.error === 'already_approved' ? `This ${docLabel} has already been approved.`
           : body?.error === 'expired' ? 'This link has expired. Please ask the contractor for a fresh one.'
-          : body?.error === 'revoked' ? 'This link has been revoked.'
-          : body?.error === 'gone' ? 'This proposal is no longer open for changes.'
+          : body?.error === 'revoked' ? 'This link is no longer available.'
+          : body?.error === 'gone' ? (isCO ? 'This change order is no longer open.' : 'This proposal is no longer open for changes.')
           : body?.error === 'rate_limited' ? 'Too many requests. Please wait a minute and try again.'
           : body?.message || 'We could not send your request. Please try again.'
         // Revoked or expired (404), already approved (409), declined, a job
@@ -245,7 +321,7 @@ export default function ApproveProposalBar({
       onRequested?.()
     } catch (err: any) {
       setError(errorKind(err) === 'offline'
-        ? unreachableText(companyName, 'Send request', 'Your request was not sent yet.')
+        ? unreachableText(companyName, isCO ? 'Send message' : 'Send request', isCO ? 'Your message was not sent yet.' : 'Your request was not sent yet.')
         : plainError(err, 'We could not send your request. Please try again.'))
     } finally {
       setBusy(false)
@@ -260,28 +336,59 @@ export default function ApproveProposalBar({
         contactName={contactName}
         contractTotal={contractTotal}
         name={name}
-        setName={setName}
+        setName={typeName}
         note={note}
         setNote={setNote}
         authorized={authorized}
-        setAuthorized={setAuthorized}
+        setAuthorized={tickConsent}
         requestText={requestText}
-        setRequestText={setRequestText}
+        setRequestText={typeRequest}
         busy={busy}
         error={error}
-        ready={ready}
-        requestReady={requestReady}
+        missing={missing}
+        nameRef={nameRef}
+        consentRef={consentRef}
+        requestRef={requestRef}
+        consentErrorId={consentErrorId}
+        askName={!initialName}
         done={done}
         requestDone={requestDone}
         requestMode={requestMode}
         canAsk={askable}
         questionRef={questionRef}
         errorRef={errorRef}
-        openRequest={() => { setError(''); openerRef.current = null; setRequestMode(true) }}
-        closeRequest={() => { setError(''); focusOnClose.current = 'opener'; setRequestMode(false) }}
+        openRequest={() => { setError(''); setMissing({}); openerRef.current = null; setRequestMode(true) }}
+        closeRequest={() => { setError(''); setMissing({}); focusOnClose.current = 'opener'; setRequestMode(false) }}
         onApprove={submit}
         onSendRequest={submitChangeRequest}
       />
+    )
+  }
+
+  if (requestDone && isCO) {
+    // A question about a change order leaves it open: the customer can
+    // still approve it here.
+    return (
+      <div style={panelStyle} aria-live="polite">
+        <div style={eyebrowStyle}>Message sent</div>
+        <h2 style={headlineStyle}>Your message is with {companyName || 'the contractor'}.</h2>
+        <p style={bodyStyle}>
+          They will be in touch. This change is not approved unless you approve it.
+        </p>
+        <button
+          type="button"
+          onClick={() => { setRequestDone(null); setRequestText(''); swapClassic(false) }}
+          style={{ ...secondaryButtonStyle, width: '100%' }}
+        >
+          Back to the change order
+        </button>
+        <div style={metaRowStyle}>
+          <span>Sent by</span>
+          <strong style={{ color: '#141414' }}>{requestDone.name}</strong>
+          <span style={dotStyle} aria-hidden="true" />
+          <span>{formatStamp(requestDone.at)}</span>
+        </div>
+      </div>
     )
   }
 
@@ -289,7 +396,7 @@ export default function ApproveProposalBar({
     return (
       <div style={panelStyle} aria-live="polite">
         <div style={eyebrowStyle}>Changes requested</div>
-        <h3 style={headlineStyle}>Your feedback is with the contractor.</h3>
+        <h2 style={headlineStyle}>Your feedback is with the contractor.</h2>
         <p style={bodyStyle}>
           {companyName || 'The contractor'} will review your request and send a revised proposal before approval.
         </p>
@@ -307,9 +414,9 @@ export default function ApproveProposalBar({
     return (
       <div style={panelStyle} aria-live="polite">
         <div style={eyebrowStyle}>Approved</div>
-        <h3 style={headlineStyle}>
+        <h2 style={headlineStyle}>
           Thanks, {done.name.split(' ')[0] || done.name}.
-        </h3>
+        </h2>
         <p style={bodyStyle}>
           {companyName ? `${companyName} has been notified` : 'The contractor has been notified'} of your approval{contactName ? ` for ${contactName}` : ''}.
           You can reopen this link to view the approved {docLabel}.
@@ -324,42 +431,56 @@ export default function ApproveProposalBar({
     )
   }
 
-  if (requestMode && !isCO) {
+  if (requestMode) {
+    // A change order takes a question, or a no, in the same form; a quote
+    // takes a request for changes.
+    const missingText = isCO ? MISSING_QUESTION : MISSING_REQUEST
     return (
-      <form style={panelStyle} onSubmit={submitChangeRequest}>
-        <div style={eyebrowStyle}>Request changes</div>
-        <h3 style={headlineStyle}>What should be revised?</h3>
-        <p style={bodyStyle}>
-          Tell {companyName || 'the contractor'} what needs attention. Approval will pause until a revised proposal is sent.
-        </p>
+      <form style={panelStyle} className="pd-approve" onSubmit={submitChangeRequest} noValidate>
+        <div className="pd-approve__lead">
+          <div style={eyebrowStyle}>{isCO ? 'Not ready to approve?' : 'Request changes'}</div>
+          <h2 style={headlineStyle}>{isCO ? 'Ask a question or say no' : 'What should be revised?'}</h2>
+          <p style={bodyStyle}>
+            {isCO
+              ? `Tell ${companyName || 'the contractor'} what you would like to know, or that you do not want this change. Nothing is approved until you approve it.`
+              : `Tell ${companyName || 'the contractor'} what needs attention. Approval will pause until a revised proposal is sent.`}
+          </p>
+        </div>
 
+        <div className="pd-approve__form">
         <label style={fieldStackStyle}>
           <span style={labelStyle}>Your full name</span>
           <input
+            ref={nameRef}
             type="text"
             autoComplete="name"
-            required
+            aria-required="true"
+            aria-invalid={missing.name ? true : undefined}
+            aria-describedby={missing.name ? nameErrorId : undefined}
             disabled={busy}
             value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Jane Homeowner"
-            style={inputStyle}
+            onChange={(e) => typeName(e.target.value)}
+            style={missing.name ? invalidInputStyle : inputStyle}
           />
+          {missing.name && <span id={nameErrorId} role="alert" style={fieldErrorStyle}>{MISSING_NAME}</span>}
         </label>
 
         <label style={fieldStackStyle}>
-          <span style={labelStyle}>Changes needed</span>
+          <span style={labelStyle}>{isCO ? 'Your message' : 'Changes needed'}</span>
           <textarea
+            ref={requestRef}
             rows={4}
-            required
-            minLength={3}
+            aria-required="true"
+            aria-invalid={missing.request ? true : undefined}
+            aria-describedby={missing.request ? requestErrorId : undefined}
             maxLength={2000}
             disabled={busy}
             value={requestText}
-            onChange={(e) => setRequestText(e.target.value)}
-            placeholder="Describe the scope, price, timing, or terms you want updated"
-            style={{ ...inputStyle, resize: 'vertical', minHeight: 96 }}
+            onChange={(e) => typeRequest(e.target.value)}
+            placeholder={isCO ? 'Your question about the change, or why it is not for you' : 'Describe the scope, price, timing, or terms you want updated'}
+            style={{ ...(missing.request ? invalidInputStyle : inputStyle), resize: 'vertical', minHeight: 96 }}
           />
+          {missing.request && <span id={requestErrorId} role="alert" style={fieldErrorStyle}>{missingText}</span>}
         </label>
 
         {error && <div role="alert" style={errorStyle}>{error}</div>}
@@ -368,57 +489,71 @@ export default function ApproveProposalBar({
           <button
             type="button"
             disabled={busy}
-            onClick={() => { setError(''); setRequestMode(false) }}
+            onClick={() => swapClassic(false)}
             style={secondaryButtonStyle}
           >
             Back
           </button>
           <button
             type="submit"
-            disabled={!requestReady}
+            disabled={busy}
             style={{
               ...buttonStyle,
               flex: 1,
               width: 'auto',
-              opacity: requestReady ? 1 : 0.55,
-              cursor: requestReady ? 'pointer' : 'not-allowed'
+              opacity: busy ? 0.55 : 1,
+              cursor: busy ? 'progress' : 'pointer'
             }}
           >
-            {busy ? 'Sending request...' : 'Send request'}
+            {busy ? 'Sending...' : isCO ? 'Send message' : 'Send request'}
           </button>
+        </div>
         </div>
       </form>
     )
   }
 
   return (
-    <form style={panelStyle} onSubmit={submit}>
+    // On a laptop or an iPad the card is as wide as the letter, and what is
+    // being approved sits beside the form (customer-page.css), so no field
+    // or consent line runs the width of the page. On a phone they stack.
+    <form style={panelStyle} className="pd-approve" onSubmit={submit} noValidate>
+      <div className="pd-approve__lead">
       <div style={eyebrowStyle}>Approve this {docLabel}</div>
-      <h3 style={headlineStyle}>
-        {isCO ? 'Approve this change?' : <>Ready to start{contactName ? ` ${contactName}` : ''}?</>}
-      </h3>
+      {/* A question to the customer about the job, by first name: "Ready to
+          start, Dana?". A company has no first name, so it reads "Ready to
+          start?", as the other skin does. */}
+      <h2 style={headlineStyle}>
+        {isCO ? 'Approve this change?' : `Ready to start${firstName ? `, ${firstName}` : ''}?`}
+      </h2>
       <p style={bodyStyle}>
+        {initialName ? 'Check your name, tick the box, then approve.' : 'Type your full name, tick the box, then approve.'}
         {isCO
-          ? 'Typing your full name below approves the change in scope and price shown above.'
-          : 'Typing your full name below approves the scope, line items, and terms above.'}
+          ? ' That approves the change in scope and price shown above.'
+          : ' That approves the scope, line items, and terms above.'}
         {companyName ? ` ${companyName} will be notified instantly.` : ''}
         {contractTotal != null
           ? <> The {isCO ? 'updated contract total' : 'approved contract total'} is <strong style={{ color: '#141414' }}>{moneyFmt(contractTotal)}</strong>.</>
           : null}
       </p>
+      </div>
 
+      <div className="pd-approve__form">
       <label style={fieldStackStyle}>
         <span style={labelStyle}>Your full name</span>
         <input
+          ref={nameRef}
           type="text"
           autoComplete="name"
-          required
+          aria-required="true"
+          aria-invalid={missing.name ? true : undefined}
+          aria-describedby={missing.name ? nameErrorId : undefined}
           disabled={busy}
           value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Jane Homeowner"
-          style={inputStyle}
+          onChange={(e) => typeName(e.target.value)}
+          style={missing.name ? invalidInputStyle : inputStyle}
         />
+        {missing.name && <span id={nameErrorId} role="alert" style={fieldErrorStyle}>{MISSING_NAME}</span>}
       </label>
 
       <label style={fieldStackStyle}>
@@ -433,18 +568,26 @@ export default function ApproveProposalBar({
         />
       </label>
 
-      <label style={checkboxRowStyle}>
+      <label style={missing.consent ? invalidCheckboxRowStyle : checkboxRowStyle}>
         <input
+          ref={consentRef}
           type="checkbox"
           checked={authorized}
+          aria-required="true"
+          aria-invalid={missing.consent ? true : undefined}
+          aria-describedby={missing.consent ? consentErrorId : undefined}
           disabled={busy}
-          onChange={(e) => setAuthorized(e.target.checked)}
-          style={{ marginTop: 3, width: 16, height: 16, cursor: 'pointer', accentColor: 'var(--fh-gold)' }}
+          onChange={(e) => tickConsent(e.target.checked)}
+          // The cream panel is the same in Day and in Night, so the box
+          // is drawn light in both: at night an empty box drew dark and
+          // read as filled in.
+          style={{ flex: 'none', margin: 0, width: 24, height: 24, cursor: 'pointer', accentColor: 'var(--fh-gold)', colorScheme: 'light' }}
         />
         <span>
           I have the authority to approve this {docLabel} on behalf of {contactName || 'the property owner'}, and I agree to the scope and terms shown above. Approving creates a binding record with my name, the date, and my IP address.
         </span>
       </label>
+      {missing.consent && <div id={consentErrorId} role="alert" style={{ ...fieldErrorStyle, margin: '0 0 16px' }}>{MISSING_CONSENT}</div>}
 
       {error && (
         <div role="alert" style={errorStyle}>
@@ -454,25 +597,25 @@ export default function ApproveProposalBar({
 
       <button
         type="submit"
-        disabled={!ready}
+        disabled={busy}
         style={{
           ...buttonStyle,
-          opacity: ready ? 1 : 0.55,
-          cursor: ready ? 'pointer' : 'not-allowed'
+          opacity: busy ? 0.55 : 1,
+          cursor: busy ? 'progress' : 'pointer'
         }}
       >
         {busy ? 'Recording approval…' : 'Approve & notify contractor'}
       </button>
-      {!isCO && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => { setError(''); setRequestMode(true) }}
-          style={{ ...secondaryButtonStyle, width: '100%', marginTop: 8 }}
-        >
-          Request changes
-        </button>
-      )}
+      <button
+        ref={classicOpenerRef}
+        type="button"
+        disabled={busy}
+        onClick={() => swapClassic(true)}
+        style={{ ...secondaryButtonStyle, width: '100%', marginTop: 8 }}
+      >
+        {isCO ? 'Ask a question or say no' : 'Request changes'}
+      </button>
+      </div>
     </form>
   )
 }
@@ -492,8 +635,14 @@ type CapsuleProps = {
   setRequestText: (v: string) => void
   busy: boolean
   error: string
-  ready: boolean
-  requestReady: boolean
+  /** What the last press found missing; each shows on its own field. */
+  missing: Missing
+  nameRef: { current: HTMLInputElement | null }
+  consentRef: { current: HTMLInputElement | null }
+  requestRef: { current: HTMLTextAreaElement | null }
+  consentErrorId: string
+  /** The name field starts empty, so the lead sentence asks for it. */
+  askName: boolean
   done: { name: string; at: string } | null
   requestDone: { name: string; at: string } | null
   requestMode: boolean
@@ -541,7 +690,7 @@ function FieldhorseCapsule(p: CapsuleProps) {
     return (
       <div {...props}>
         {onSubmit ? (
-          <form key={formKey} className="fhp-capsule fh-onyx-scope fh-grain" onSubmit={onSubmit} onKeyDown={swallowReturn}>{children}</form>
+          <form key={formKey} className="fhp-capsule fh-onyx-scope fh-grain" onSubmit={onSubmit} onKeyDown={swallowReturn} noValidate>{children}</form>
         ) : (
           <section className="fhp-capsule fh-onyx-scope fh-grain" aria-live="polite">{children}</section>
         )}
@@ -589,33 +738,35 @@ function FieldhorseCapsule(p: CapsuleProps) {
         </p>
         <div className="fhp-capsule__fields">
           <Field
+            ref={p.nameRef}
             label="Your full name"
             autoComplete="name"
             autoCapitalize="words"
-            required
+            aria-required="true"
             disabled={p.busy}
             value={p.name}
             onChange={(e) => p.setName(e.target.value)}
-            placeholder="Jane Homeowner"
+            error={p.missing.name ? MISSING_NAME : undefined}
           />
           <Field
+            ref={p.requestRef}
             multiline
             label="Changes needed"
             rows={4}
-            required
-            minLength={3}
+            aria-required="true"
             maxLength={2000}
             autoFocus
             disabled={p.busy}
             value={p.requestText}
             onChange={(e) => p.setRequestText(e.target.value)}
             placeholder="Describe the scope, price, timing, or terms you want updated"
+            error={p.missing.request ? MISSING_REQUEST : undefined}
           />
         </div>
         {p.error && <div role="alert" className="fhp-error" ref={p.errorRef} tabIndex={-1}>{p.error}</div>}
         <div className="fhp-actions fhp-actions--row">
           <Button variant="secondary" size="lg" disabled={p.busy} onClick={p.closeRequest}>Back</Button>
-          <Button variant="primary" size="lg" block type="submit" disabled={!p.requestReady && !p.busy} loading={p.busy}>
+          <Button variant="primary" size="lg" block type="submit" loading={p.busy}>
             Send request
           </Button>
         </div>
@@ -629,7 +780,8 @@ function FieldhorseCapsule(p: CapsuleProps) {
     <>
       <h2 className="fhp-capsule__title">Ready to start?</h2>
       <p className="fhp-capsule__text">
-        Typing your full name below approves the scope, line items, and terms above.
+        {p.askName ? 'Type your full name, tick the box, then approve.' : 'Check your name, tick the box, then approve.'}
+        {' '}That approves the scope, line items, and terms above.
         {company ? ` ${company} will be notified instantly.` : ''}
         {p.contractTotal != null
           ? <> The approved contract total is <strong>{formatMoney(p.contractTotal)}</strong>.</>
@@ -637,39 +789,47 @@ function FieldhorseCapsule(p: CapsuleProps) {
       </p>
       <div className="fhp-capsule__fields">
         <Field
+          ref={p.nameRef}
           label="Your full name"
           autoComplete="name"
           autoCapitalize="words"
-          required
+          aria-required="true"
           disabled={p.busy}
           value={p.name}
           onChange={(e) => p.setName(e.target.value)}
-          placeholder="Jane Homeowner"
+          error={p.missing.name ? MISSING_NAME : undefined}
         />
         <Field
           multiline
-          label="Note for the contractor (optional)"
+          label="Note for the contractor"
           rows={2}
           disabled={p.busy}
           value={p.note}
           onChange={(e) => p.setNote(e.target.value)}
           placeholder="Anything you want them to know before they start"
         />
-        <label className="fhp-check">
-          <input
-            type="checkbox"
-            checked={p.authorized}
-            disabled={p.busy}
-            onChange={(e) => p.setAuthorized(e.target.checked)}
-          />
-          <span>
-            I have the authority to approve this proposal on behalf of {p.contactName || 'the property owner'}, and I agree to the scope and terms shown above. Approving creates a binding record with my name, the date, and my IP address.
-          </span>
-        </label>
+        <div>
+          <label className={p.missing.consent ? 'fhp-check is-invalid' : 'fhp-check'}>
+            <input
+              ref={p.consentRef}
+              type="checkbox"
+              checked={p.authorized}
+              aria-required="true"
+              aria-invalid={p.missing.consent ? true : undefined}
+              aria-describedby={p.missing.consent ? p.consentErrorId : undefined}
+              disabled={p.busy}
+              onChange={(e) => p.setAuthorized(e.target.checked)}
+            />
+            <span>
+              I have the authority to approve this proposal on behalf of {p.contactName || 'the property owner'}, and I agree to the scope and terms shown above. Approving creates a binding record with my name, the date, and my IP address.
+            </span>
+          </label>
+          {p.missing.consent && <p id={p.consentErrorId} role="alert" className="fhp-check__error">{MISSING_CONSENT}</p>}
+        </div>
       </div>
       {p.error && <div role="alert" className="fhp-error" ref={p.errorRef} tabIndex={-1}>{p.error}</div>}
       <div className="fhp-actions">
-        <Button variant="primary" size="lg" block type="submit" disabled={!p.ready && !p.busy} loading={p.busy}>
+        <Button variant="primary" size="lg" block type="submit" loading={p.busy}>
           Approve this quote
         </Button>
         {p.canAsk && (
@@ -696,7 +856,8 @@ function formatStamp(iso: any) {
 }
 
 const panelStyle: import('react').CSSProperties = {
-  maxWidth: 760,
+  // The letter's width under a quote (customer-page.css), 760 px elsewhere.
+  maxWidth: 'var(--pd-width, 760px)',
   margin: '24px auto 0',
   padding: '24px 24px 24px',
   borderRadius: 10,
@@ -747,11 +908,35 @@ const inputStyle: import('react').CSSProperties = {
   boxSizing: 'border-box'
 }
 
+// The consent row: a 24 px box, 14 px words and a 44 px target, the same
+// as the Fieldhorse skin's.
 const checkboxRowStyle: import('react').CSSProperties = {
   display: 'flex', alignItems: 'flex-start', gap: 12,
-  margin: '6px 0 16px',
-  fontSize: 12, lineHeight: 1.5, color: '#141414',
+  minHeight: 44,
+  margin: '8px 0 12px',
+  fontSize: 14, lineHeight: 1.45, color: '#141414',
   cursor: 'pointer'
+}
+
+// A press found this answer missing: the field is outlined in danger red
+// and says what to do under it.
+const invalidCheckboxRowStyle: import('react').CSSProperties = {
+  ...checkboxRowStyle,
+  margin: '8px 0 8px',
+  outline: '2px solid #C0392B',
+  outlineOffset: 6,
+  borderRadius: 7
+}
+
+const fieldErrorStyle: import('react').CSSProperties = {
+  display: 'block',
+  fontSize: 14, lineHeight: 1.4, fontWeight: 600,
+  color: '#7E2419'
+}
+
+const invalidInputStyle: import('react').CSSProperties = {
+  ...inputStyle,
+  border: '2px solid #C0392B'
 }
 
 const buttonStyle: import('react').CSSProperties = {

@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  Bell, ChevronRight, Search, Trash2, UserPlus, X,
+  Bell, ChevronRight, Search, Trash2, UserPlus,
 } from 'lucide-react'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import {
@@ -20,9 +20,11 @@ import { ORG_ROLES } from '../lib/permissions.ts'
 import { toastSuccess, toastError } from '../lib/toast.ts'
 import MiniMetric from '../components/MiniMetric.tsx'
 import { useSecondTap } from '../lib/secondTap.ts'
+import { SkeletonRows } from '../components/fh'
 import { Eyebrow } from '../components/v3'
 import PaletteKeyCap, { paletteShortcut } from '../components/desktop/PaletteKeyCap.tsx'
 import { teamLoadError, plainError } from '../lib/serviceErrors.ts'
+import DataErrorState from '../components/DataErrorState.tsx'
 
 function fmtJoined(iso: string | null): string {
   if (!iso) return '\u2003'
@@ -40,6 +42,19 @@ function fmtExpires(iso: string | null): string {
   if (days === 0) return 'today'
   if (days === 1) return 'tomorrow'
   return `${days}d`
+}
+
+// How many members the roster held the last time it loaded, per workspace,
+// to size the loading placeholder. Three when nothing is remembered.
+const COUNT_KEY = 'fh:team:count:'
+function lastCount(orgId: string | null | undefined): number {
+  try {
+    const n = Number(window.localStorage.getItem(COUNT_KEY + (orgId || '')))
+    return Number.isInteger(n) && n > 0 ? Math.min(n, 12) : 3
+  } catch { return 3 }
+}
+function rememberCount(orgId: string | null | undefined, count: number) {
+  try { window.localStorage.setItem(COUNT_KEY + (orgId || ''), String(count)) } catch { /* private mode */ }
 }
 
 export default function Team() {
@@ -69,6 +84,7 @@ export default function Team() {
       if (request !== requestId.current) return
       if (orgId && res.org_id !== orgId) throw new Error('workspace_mismatch')
       setMembers(res.members || [])
+      rememberCount(orgId, (res.members || []).length)
       setInvites(res.invites || [])
       setReadOnly(Boolean(res.read_only))
       setInvitesAvailable(res.invites_available !== false)
@@ -137,7 +153,10 @@ export default function Team() {
             <p style={{ fontSize: 16, fontWeight: 700, color: 'var(--v3-text)', margin: '8px 0 4px', textTransform: 'capitalize' }}>
               {role || 'No membership'}
             </p>
-            {canInviteMembers && !readOnly && !error && !loading && (
+            {/* Shown as soon as the role is known, not when the roster
+                lands: appearing late, it pushed the whole list down 54 px
+                under the finger on every open (states-15). */}
+            {canInviteMembers && !readOnly && !error && (
               <button
                 type="button"
                 className="fh-build-primary-btn"
@@ -149,20 +168,18 @@ export default function Team() {
             )}
           </div>
 
-          <div className="fh-build-mini-grid">
+          {/* A failed read says so once, below: no "Unavailable" counters
+              beside it, a second error look (states-16). */}
+          {!error && <div className="fh-build-mini-grid">
             <MiniMetric label="Active members" value={count(activeCount)} accent />
             <MiniMetric label="Owners + admins" value={count(ownerCount + members.filter((m) => m.role === 'admin').length)} />
             <MiniMetric label="Foremen + crew" value={count(fieldCount)} />
-            <MiniMetric label="Pending invites" value={invitesAvailable ? count(invites.length) : <span style={{ fontSize: 16 }}>Unavailable</span>} tone={!loading && !error && invites.length > 0 ? 'warn' : undefined} />
-          </div>
+            <MiniMetric label="Pending invites" value={loading || invitesAvailable ? count(invites.length) : <span style={{ fontSize: 16 }}>Unavailable</span>} tone={!loading && !error && invites.length > 0 ? 'warn' : undefined} />
+          </div>}
         </section>
 
         {error && (
-          <div role="alert" className="fh-build-banner is-warn" style={{ cursor: 'default' }}>
-            <X size={14} />
-            <span>{error}</span>
-            <button type="button" className="fh-build-banner__cta" onClick={load} style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer' }}>Retry →</button>
-          </div>
+          <DataErrorState title="Couldn't load your team" message={error} onRetry={load} />
         )}
 
         {readOnly && (
@@ -172,7 +189,7 @@ export default function Team() {
           </div>
         )}
 
-        <section className="fh-build-content-grid fh-build-content-grid--clients">
+        {!error && <section className="fh-build-content-grid fh-build-content-grid--clients">
           <section className="fh-build-card fh-build-table">
             <header className="fh-build-card-head">
               <div className="fh-build-eyebrow">Active members{!loading && !error ? ` · ${members.length}` : ''}</div>
@@ -182,13 +199,15 @@ export default function Team() {
               <span>Name</span>
               <span>Email</span>
               <span>Role</span>
+              <span>Rate</span>
               <span>Joined</span>
               <span />
             </div>
 
-            {loading && (
-              <div className="fh-build-table__empty">Loading team…</div>
-            )}
+            {/* As many placeholder rows as the roster held last time, each
+                the height of a member row, so what sits under the list
+                does not move when the names land (states-15). */}
+            {loading && <SkeletonRows rows={lastCount(orgId)} label="Loading team" className="fh-team-loading" />}
             {!loading && error && (
               <div className="fh-build-table__empty">Roster unavailable. Team membership could not be checked.</div>
             )}
@@ -196,21 +215,13 @@ export default function Team() {
               <div className="fh-build-table__empty">No active members yet.</div>
             )}
             {!loading && !error && members.map((m) => (
-              <div key={m.id} className="fh-build-table__row is-team">
-                <strong className="fh-build-truncate" title={m.name || ''}>
-                  {m.name || (m.is_self ? 'You' : '\u2003')}
-                  {m.is_self && <Eyebrow tone="gold" style={{ marginLeft: 8 }}>You</Eyebrow>}
-                </strong>
-                <span className="fh-build-truncate fh-build-rel" title={m.email || ''}>{m.email || '\u2003'}</span>
-                <span style={{ textTransform: 'capitalize' }}><span className={`fh-build-dot is-${roleTone(m.role)}`}>{m.role}</span></span>
-                <span className="fh-build-rel">{fmtJoined(m.joined_at)}</span>
-                <MemberActions
-                  member={m}
-                  callerRole={role}
-                  canManage={canManageTeam && !readOnly}
-                  onChanged={load}
-                />
-              </div>
+              <MemberRow
+                key={m.id}
+                member={m}
+                callerRole={role}
+                canManage={canManageTeam && !readOnly}
+                onChanged={load}
+              />
             ))}
           </section>
 
@@ -281,7 +292,7 @@ export default function Team() {
               </button>
             </section>
           </aside>
-        </section>
+        </section>}
       </div>
 
     </div>
@@ -296,14 +307,29 @@ function roleTone(role: OrgRole): 'good' | 'warn' | 'neutral' {
 
 const ROLE_TIER: Record<string, number> = { crew: 0, foreman: 1, manager: 2, admin: 3, owner: 4 }
 
-/* Per-member management: change role (to a tier below yours) or remove.
-   Only shown when the caller can manage the team AND outranks the member
-  , mirrors the server guards in org-member-role/remove. */
-function MemberActions({ member, callerRole, canManage, onChanged }: any) {
+const roleName = (role: string) => (role ? role[0].toUpperCase() + role.slice(1) : role)
+
+/* One member: who they are, then what the caller may change. Role (to a
+   tier below yours), hourly rate and remove show only when the caller can
+   manage the team AND outranks the member, mirroring the server guards in
+   org-member-role, org-member-rate and org-member-remove.
+
+   One row, two shapes (the Team rules in global.css): from 1280 px a table
+   line with Name, Email, Role, Rate, Joined and remove each in its own
+   column; under that a card with the name and email on full lines and the
+   controls beneath, so a phone always says whose row it is. */
+function MemberRow({ member, callerRole, canManage, onChanged }: {
+  member: OrgMember
+  callerRole: OrgRole | null
+  canManage: boolean
+  onChanged: () => void
+}) {
   // Removing a member takes a second tap on the same button (D57).
   const removeTap = useSecondTap()
   const [busy, setBusy] = useState(false)
   const [rate, setRate] = useState(member.default_hourly_rate != null ? String(member.default_hourly_rate) : '')
+  const who = member.name || member.email || 'member'
+  const joined = fmtJoined(member.joined_at).trim()
 
   async function saveRate() {
     const trimmed = rate.trim()
@@ -332,9 +358,6 @@ function MemberActions({ member, callerRole, canManage, onChanged }: any) {
   const callerTier = ROLE_TIER[callerRole || ''] ?? 0
   const targetTier = ROLE_TIER[member.role] ?? 0
   const manageable = canManage && !member.is_self && targetTier < callerTier
-  if (!manageable) {
-    return <span style={{ color: 'var(--v3-text-faint)', fontSize: 12 }}>{member.is_self ? '\u2003' : ''}</span>
-  }
   const roleOptions = ORG_ROLES.filter((r) => (ROLE_TIER[r] ?? 0) < callerTier)
 
   async function changeRole(next: OrgRole) {
@@ -362,50 +385,71 @@ function MemberActions({ member, callerRole, canManage, onChanged }: any) {
   }
 
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', gridColumn: '1 / -1', justifyContent: 'flex-end' }}>
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} title="Crew hourly rate, used for job labor cost">
-        <span style={{ color: 'var(--v3-text-muted, rgba(242, 237, 228,.5))', fontSize: 14 }}>$</span>
-        <input
-          type="number"
-          inputMode="decimal"
-          min="0"
-          step="any"
-          value={rate}
-          disabled={busy}
-          onChange={(e) => setRate(e.target.value)}
-          onBlur={saveRate}
-          onKeyDown={(e) => { if (e.key === 'Enter') { (e.target as HTMLInputElement).blur() } }}
-          placeholder="\u2003"
-          aria-label={`Hourly rate for ${member.name || member.email || 'member'}`}
-          className="fh-build-select"
-          style={{ width: 88, minHeight: 44, fontSize: 16, padding: '8px' }}
-        />
-        <span style={{ color: 'var(--v3-text-muted, rgba(242, 237, 228,.5))', fontSize: 14 }}>/hr</span>
+    <div className={`fh-build-table__row is-team${manageable ? ' is-manageable' : ''}${removeTap.armed ? ' is-removing' : ''}`}>
+      <span className="fh-team-name">
+        <strong>{member.name || (member.is_self ? 'You' : 'No name yet')}</strong>
+        {member.is_self && member.name && <Eyebrow tone="gold">You</Eyebrow>}
       </span>
-      <select
-        value={member.role}
-        disabled={busy}
-        onChange={(e) => changeRole(e.target.value as OrgRole)}
-        className="fh-build-select"
-        style={{ minHeight: 44, fontSize: 16, padding: '8px' }}
-        aria-label="Change role"
-      >
-        <option value={member.role} style={{ textTransform: 'capitalize' }}>{member.role}</option>
-        {roleOptions.filter((r) => r !== member.role).map((r) => (
-          <option key={r} value={r} style={{ textTransform: 'capitalize' }}>{r}</option>
-        ))}
-      </select>
-      <button
-        type="button"
-        onClick={() => { if (!busy) removeTap.tap(() => { void remove() }) }}
-        disabled={busy}
-        aria-label={removeTap.armed ? 'Tap again to remove' : 'Remove member'}
-        title={removeTap.armed ? `Tap again to remove ${member.name || member.email || 'this member'}. They lose access immediately.` : 'Remove member'}
-        style={{ background: 'none', border: 'none', padding: 4, cursor: 'pointer', color: 'rgba(192, 57, 43,0.8)', display: 'inline-flex', alignItems: 'center', gap: 4, minHeight: 44, minWidth: 44, fontSize: 14, fontFamily: 'var(--font-body)' }}
-      >
-        <Trash2 size={13} />
-        {removeTap.armed && <span>Tap again to remove</span>}
-      </button>
-    </span>
+      <span className="fh-team-email">{member.email || ''}</span>
+      <span className="fh-team-role">
+        {manageable ? (
+          <select
+            value={member.role}
+            disabled={busy}
+            onChange={(e) => changeRole(e.target.value as OrgRole)}
+            className="fh-build-select"
+            aria-label={`Role for ${who}`}
+          >
+            <option value={member.role}>{roleName(member.role)}</option>
+            {roleOptions.filter((r) => r !== member.role).map((r) => (
+              <option key={r} value={r}>{roleName(r)}</option>
+            ))}
+          </select>
+        ) : (
+          <span className={`fh-build-dot is-${roleTone(member.role)}`}>{roleName(member.role)}</span>
+        )}
+      </span>
+      <span className="fh-team-rate">
+        {manageable ? (
+          <label title="Crew hourly rate, used for job labor cost">
+            <span aria-hidden="true">$</span>
+            <input
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="any"
+              value={rate}
+              disabled={busy}
+              onChange={(e) => setRate(e.target.value)}
+              onBlur={saveRate}
+              onKeyDown={(e) => { if (e.key === 'Enter') { (e.target as HTMLInputElement).blur() } }}
+              placeholder="0.00"
+              aria-label={`Hourly rate for ${who}`}
+              className="fh-build-select"
+            />
+            <span aria-hidden="true">/hr</span>
+          </label>
+        ) : member.default_hourly_rate != null ? (
+          <span>${member.default_hourly_rate}/hr</span>
+        ) : null}
+      </span>
+      <span className="fh-team-joined fh-build-rel">
+        {joined && <><span className="fh-team-joined__label">Joined </span>{joined}</>}
+      </span>
+      <span className="fh-team-remove">
+        {manageable && (
+          <button
+            type="button"
+            onClick={() => { if (!busy) removeTap.tap(() => { void remove() }) }}
+            disabled={busy}
+            aria-label={removeTap.armed ? 'Tap again to remove' : 'Remove member'}
+            title={removeTap.armed ? `Tap again to remove ${who}. They lose access immediately.` : `Remove ${who}`}
+          >
+            <Trash2 size={16} aria-hidden="true" />
+            {removeTap.armed && <span>Tap again to remove</span>}
+          </button>
+        )}
+      </span>
+    </div>
   )
 }

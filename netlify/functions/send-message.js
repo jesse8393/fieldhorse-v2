@@ -255,7 +255,7 @@ export default async (request) => {
   return json({ ok: true, email_id: emailId, sent_at: sentAtIso, history_saved: historySaved })
 }
 
-function renderMessageHtml({ body, senderLine, companyName }) {
+export function renderMessageHtml({ body, senderLine, companyName }) {
   const safe = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]))
@@ -277,7 +277,6 @@ ${EMAIL_HEAD}
           <p style="margin:0;font-size:14px;color:#5C5C5C;">Reply directly to this email to reach ${safe(senderLine)}.</p>
         </td></tr>
       </table>
-      ${companyName ? `<p style="margin:16px 0 0;font-size:12px;color:#5C5C5C;letter-spacing:0;">Sent on behalf of ${safe(companyName)}</p>` : ''}
     </td></tr>
   </table>
 </body>

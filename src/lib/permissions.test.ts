@@ -94,4 +94,11 @@ describe('canViewRoute', () => {
     expect(gate('owner', '/clients/merge')).toBe(true)
     expect(gate('manager', '/clients/merge')).toBe(false)
   })
+
+  // Edit times follows Timesheets: every approver can correct a shift.
+  it('lets every approver open Edit times, and no field role', () => {
+    const gate = (role: string, path: string) => canViewRoute(role, permissionRouteForPath(path))
+    for (const role of ['owner', 'admin', 'manager']) expect(gate(role, '/timesheets/tp-1/edit')).toBe(true)
+    for (const role of ['foreman', 'crew']) expect(gate(role, '/timesheets/tp-1/edit')).toBe(false)
+  })
 })

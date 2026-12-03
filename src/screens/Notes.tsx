@@ -1,5 +1,5 @@
 import RecordPicker from '../components/RecordPicker.tsx'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion'
@@ -13,7 +13,7 @@ import { useNotesBundle, notesKey } from '../lib/queries.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { claudeMessage } from '../lib/anthropic.ts'
 import { toastSuccess, toastUndo, toastError, toastInfo } from '../lib/toast.ts'
-import { speechErrorFeedback } from '../lib/speech.ts'
+import { canRecognizeSpeech, speechErrorFeedback, speechRecognitionCtor } from '../lib/speech.ts'
 import { hapticTap, hapticSuccess } from '../lib/haptics.ts'
 import { canHover } from '../lib/hover.ts'
 import { resilientInsert } from '../lib/outbox.ts'
@@ -27,12 +27,14 @@ import { Eyebrow } from '../components/v3'
 import DataErrorState from '../components/DataErrorState.tsx'
 import DraftRestored from '../components/DraftRestored.tsx'
 import { useEditDraft } from '../lib/useEditDraft.ts'
-import { SkeletonRows } from '../components/fh'
+import { EmptyState, SkeletonRows } from '../components/fh'
 import { keepFocusOnRetry } from '../lib/retryFocus.ts'
 import { filterReports, reportJobLabel, reportStats } from '../lib/reportHistory.ts'
 import ReportDetails from '../components/ReportDetails.tsx'
 import { plainError } from '../lib/serviceErrors.ts'
 import { formatDate } from '../lib/dates.ts'
+import { useListWindow } from '../lib/useListWindow.ts'
+import ListMore from '../components/ListMore.tsx'
 const SnowNotes = lazy(() => import('../components/desktop/SnowNotesBuild.tsx'))
 
 const SYSTEM = `You are Fieldhorse, a construction operations AI. You receive rough field notes dictated or typed by a contractor from a jobsite. Parse them into structured JSON with fields: summary (one sentence), action_items (array of strings with owners if mentioned), risks (array), materials_needed (array), follow_up_date (ISO date if mentioned or null). Return ONLY JSON, no prose.`
@@ -79,7 +81,12 @@ export default function Notes() {
   const [voiceState, setVoiceState] = useState('idle') // idle | listening | error
   const [focused, setFocused] = useState(false)
   const recognitionRef = useRef<any>(null)
+  const reportFieldRef = useRef<HTMLTextAreaElement>(null)
   const [searchParams, setSearchParams] = useSearchParams()
+  // Where the browser or web view has no speech recognition, no Voice
+  // button is offered: the keyboard's own microphone types into the
+  // report (native-feel-m3).
+  const [canTalk] = useState(canRecognizeSpeech)
 
   // Optimistic local edits write straight to the cached notes array so
   // the feed updates without a refetch; the cache is the source of truth.
@@ -88,11 +95,20 @@ export default function Notes() {
       prev ? { ...prev, notes: fn(prev.notes) } : prev)
 
   useEffect(() => {
-    if (searchParams.get('voice') === '1') {
-      startVoice()
-      searchParams.delete('voice')
-      setSearchParams(searchParams, { replace: true })
+    // Capture's Note row passes the job it was opened on (?link=), so the
+    // note starts linked to that job. Taken off the address once used.
+    const link = searchParams.get('link')
+    const voice = searchParams.get('voice') === '1'
+    if (link) {
+      setContactId(link)
+      searchParams.delete('link')
     }
+    if (voice) {
+      if (canTalk) startVoice()
+      else reportFieldRef.current?.focus()
+      searchParams.delete('voice')
+    }
+    if (link || voice) setSearchParams(searchParams, { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -113,7 +129,7 @@ export default function Notes() {
   useEffect(() => abortVoice, [])
 
   function startVoice() {
-    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+    const SR = speechRecognitionCtor<any>()
     if (!SR) {
       setVoiceState('error')
       toastInfo('Voice not supported here', 'Type the note instead.')
@@ -261,6 +277,16 @@ export default function Notes() {
     })
   }
 
+  // The lists below are drawn by memoized components, so a key typed in
+  // the report redraws the composer and nothing else (states-5). Their
+  // handlers stay the same function from one render to the next and call
+  // the latest markDone and remove.
+  const latest = useRef({ markDone, remove, navigate })
+  latest.current = { markDone, remove, navigate }
+  const onArchiveNote = useCallback((id: string) => { hapticSuccess(); void latest.current.markDone(id) }, [])
+  const onDeleteNote = useCallback((id: string) => { hapticTap(); void latest.current.remove(id) }, [])
+  const onOpenJob = useCallback((id: string) => latest.current.navigate(`/jobs/${id}`), [])
+
   const listening = voiceState === 'listening'
   const { stagger, item } = useFhMotion()
   const isDesktop = useIsDesktop()
@@ -279,8 +305,11 @@ export default function Notes() {
   const matchedReports = useMemo(() => filterReports(notes, contacts, historyQuery, {
     jobId: historyJob, linkage: historyLinkage === 'unavailable' && !contactsReady ? '' : historyLinkage, from: historyFrom, to: historyTo,
   }), [notes, contacts, historyQuery, historyJob, historyLinkage, historyFrom, historyTo, contactsReady])
-  const recent = matchedReports.slice(0, historyLimit)
+  const recent = useMemo(() => matchedReports.slice(0, historyLimit), [matchedReports, historyLimit])
   const cockpitStats = useMemo(() => reportStats(notes), [notes])
+  // The job pickers' options, built once per job list rather than on
+  // every key typed in the report.
+  const jobOptions = useMemo(() => contacts.map((c) => ({ value: c.id, label: reportJobLabel(c) })), [contacts])
   const setHistoryFilter = (key: string, value: string) => {
     // Router rendering can lag behind consecutive field events. History is
     // updated synchronously, so keep the preceding filter change intact.
@@ -300,7 +329,7 @@ export default function Notes() {
     </label>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: 12, marginTop: 12 }}>
       <RecordPicker label="History job" loading={!contactsReady && !contactsError} disabled={!contactsReady} value={historyJob} onChange={value => setHistoryFilter('job', value)} clearLabel="All jobs"
-        options={contacts.map(job => ({ value: job.id, label: reportJobLabel(job) }))} />
+        options={jobOptions} />
       <label style={{ display: 'grid', gap: 8 }}>Job link
         <select value={historyLinkage} onChange={event => setHistoryFilter('linkage', event.target.value)} style={historyControl}>
           <option value="">Any link status</option><option value="linked">Linked to a job</option>
@@ -314,11 +343,11 @@ export default function Notes() {
         <input type="date" value={historyTo} min={historyFrom || undefined} onChange={event => setHistoryFilter('to', event.target.value)} style={historyControl} />
       </label>
     </div>
-    {!contactsReady && <p role={contactsError ? 'alert' : 'status'} style={{ lineHeight: 1.5 }}>
-      {contactsError ? 'Job names could not load. Report text and dates remain available.' : 'Loading job names…'}
+    {!contactsReady && !contactsError && <p role="status" style={{ lineHeight: 1.5 }}>
+      Loading job names…
       {historyLinkage === 'unavailable' && ' Unavailable job filtering is paused. Showing reports matching your other filters.'}
-      {contactsError && <button type="button" className="fh-build-inline-link" style={{ minHeight: 44, marginLeft: 8 }} onClick={() => { void retryContacts() }}>Retry job lookup</button>}
     </p>}
+    {contactsError && <DataErrorState compact title="Couldn't load job names" message={`Report text and dates are still here.${historyLinkage === 'unavailable' ? ' Unavailable job filtering is paused. Showing reports matching your other filters.' : ''}`} onRetry={() => { void retryContacts() }} />}
     {historyFrom && historyTo && historyFrom > historyTo && <p role="alert">Through date must be on or after From date.</p>}
     {historyFiltered && <button type="button" className="fh-build-secondary-btn" style={{ marginTop: 12, minHeight: 44 }} onClick={() => {
       const next = new URLSearchParams(searchParams)
@@ -347,6 +376,9 @@ export default function Notes() {
     }
     return Array.from(map.values())
   }, [notes, contacts, contactsReady])
+  // Forty jobs at a time, with Load more (lib/useListWindow.ts).
+  const linkedWindow = useListWindow(`notes-linked:${user?.id || ''}`)
+  const shownGroups = useMemo(() => linkedGroups.slice(0, linkedWindow.count), [linkedGroups, linkedWindow.count])
 
   // Action Items = aggregate parsed.action_items across all notes
   const actionItems = useMemo(() => {
@@ -394,6 +426,7 @@ export default function Notes() {
           contacts={contacts}
           contactsReady={contactsReady}
           contactsError={contactsError}
+          onRetryContacts={() => { void retryContacts() }}
           recent={recent}
           historySearch={historySearch}
           historyMore={historyMore}
@@ -414,6 +447,7 @@ export default function Notes() {
           parsed={parsed}
           parseError={parseError}
           voiceState={voiceState}
+          canTalk={canTalk}
           onStartVoice={startVoice}
           onStopVoice={stopVoice}
           onParse={parseWithAI}
@@ -453,7 +487,7 @@ export default function Notes() {
               Capture what happened. Add AI summaries when you need them.
             </div>
           </div>
-          <VoiceButton listening={listening} onStart={startVoice} onStop={stopVoice} />
+          {canTalk && <VoiceButton listening={listening} onStart={startVoice} onStop={stopVoice} />}
         </div>
 
         {/* Stat row, only render once we've loaded (notes can be empty
@@ -497,6 +531,7 @@ export default function Notes() {
       >
         {report.restored && <DraftRestored onDiscard={report.discard} />}
         <textarea
+          ref={reportFieldRef}
           aria-label="Field report"
           className="fh-notes-textarea"
           value={draft}
@@ -549,9 +584,10 @@ export default function Notes() {
           paddingTop: 12,
           borderTop: '1px solid var(--v3-border)'
         }}>
-          <RecordPicker label="Link this note to a job" disabled={!contactsReady} loading={!contactsReady && !contactsError} error={contactsError ? 'Job names unavailable. Retry job lookup below.' : undefined} value={contactId} onChange={setContactId}
-            options={contacts.map((c) => ({ value: c.id, label: reportJobLabel(c) }))}
+          <RecordPicker label="Link this note to a job" disabled={!contactsReady} loading={!contactsReady && !contactsError} value={contactId} onChange={setContactId}
+            options={jobOptions}
             clearLabel="No job link" placeholder="Search customer, job, address or reference" />
+          {contactsError && <DataErrorState compact title="Couldn't load job names" message="The note saves without a job link." onRetry={() => { void retryContacts() }} />}
 
           <button
             type="button"
@@ -675,31 +711,13 @@ export default function Notes() {
             ))}
           </div>
         ) : recent.length === 0 ? (
-          <div className="v3-empty" style={{ marginTop: 4 }}>
-            <Activity size={22} color="var(--v3-text-muted)" style={{ margin: '0 auto 8px' }} />
-            <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--v3-text)', marginBottom: 4 }}>
-              {historyFiltered ? 'No reports match your search.' : 'Nothing logged yet.'}
-            </div>
-            <div style={{ fontSize: 14 }}>{historyFiltered ? 'Try another word or adjust your filters.' : 'Use the capture above. Voice or type, both work.'}</div>
-          </div>
+          <EmptyState
+            icon={Activity}
+            title={historyFiltered ? 'No reports match your search.' : 'Nothing logged yet.'}
+            sub={historyFiltered ? 'Try another word or adjust your filters.' : 'Use the capture above. Voice or type, both work.'}
+          />
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 4 }}>
-            <AnimatePresence>
-              {recent.map((n, i) => (
-                <NoteCard
-                  key={n.id}
-                  note={n}
-                  contacts={contacts}
-                  index={i}
-                  onArchive={() => { hapticSuccess(); markDone(n.id) }}
-                  onDelete={() => { hapticTap(); remove(n.id) }}
-                  onTap={() => {
-                    if (n.contact_id) navigate(`/jobs/${n.contact_id}`)
-                  }}
-                />
-              ))}
-            </AnimatePresence>
-          </div>
+          <RecentNotes notes={recent} contacts={contacts} onArchive={onArchiveNote} onDelete={onDeleteNote} onOpenJob={onOpenJob} />
         )}
       </motion.div>
 
@@ -714,74 +732,8 @@ export default function Notes() {
         >
           <SectionHeader label="Linked to jobs" />
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 4 }}>
-            {linkedGroups.map((g) => (
-              <div key={g.contactId}>
-                {/* Job group header, tappable, navigates to the job */}
-                <button
-                  type="button"
-                  onClick={() => { hapticTap(); navigate(`/jobs/${g.contactId}`) }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    width: '100%',
-                    padding: '12px 12px',
-                    marginBottom: 8,
-                    borderRadius: 10,
-                    background: 'var(--v3-surface-2)',
-                    border: '1px solid var(--v3-border)',
-                    color: 'var(--v3-text)',
-                    cursor: 'pointer',
-                    fontFamily: 'var(--font-body)'
-                  }}
-                >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-                    <span style={{
-                      width: 28, height: 28, borderRadius: 10,
-                      background: 'var(--v3-surface-2)',
-                      border: '1px solid var(--v3-border-strong)',
-                      display: 'grid', placeItems: 'center', flexShrink: 0
-                    }}>
-                      <Briefcase size={14} color="var(--v3-primary)" />
-                    </span>
-                    <span style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {g.name}
-                    </span>
-                    <Eyebrow style={{ flexShrink: 0 }}>
-                      {g.items.length} {g.items.length === 1 ? 'note' : 'notes'}
-                    </Eyebrow>
-                  </span>
-                  <ChevronRight size={16} color="var(--v3-text-muted)" />
-                </button>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {g.items.slice(0, 3).map((n: any, i: any) => (
-                    <NoteCard
-                      key={n.id}
-                      note={n}
-                      contacts={contacts}
-                      index={i}
-                      hideJobChip
-                      onArchive={() => { hapticSuccess(); markDone(n.id) }}
-                      onDelete={() => { hapticTap(); remove(n.id) }}
-                      onTap={() => navigate(`/jobs/${g.contactId}`)}
-                    />
-                  ))}
-                  {g.items.length > 3 && (
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/jobs/${g.contactId}`)}
-                      className="v3-section-link"
-                      style={{ alignSelf: 'flex-start', marginLeft: 4 }}
-                    >
-                      View all {g.items.length} on job →
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
+          <LinkedNotes groups={shownGroups} contacts={contacts} onArchive={onArchiveNote} onDelete={onDeleteNote} onOpenJob={onOpenJob} />
+          <ListMore shown={shownGroups.length} total={linkedGroups.length} noun="jobs" onMore={linkedWindow.showMore} />
         </motion.div>
       )}
 
@@ -806,15 +758,11 @@ export default function Notes() {
           {loading ? (
             <SkeletonRows rows={2} label="Loading action items" />
           ) : actionItems.length === 0 ? (
-            <div className="v3-empty" style={{ marginTop: 4 }}>
-              <ClipboardCheck size={22} color="var(--v3-text-muted)" style={{ margin: '0 auto 8px' }} />
-              <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--v3-text)', marginBottom: 4 }}>
-                No action items yet.
-              </div>
-              <div style={{ fontSize: 14, lineHeight: 1.5 }}>
-                Tap <strong style={{ color: 'var(--v3-primary-text)' }}>AI parse</strong> on a note above to extract action items, risks, and materials.
-              </div>
-            </div>
+            <EmptyState
+              icon={ClipboardCheck}
+              title="No action items yet."
+              sub={<>Tap <strong>AI parse</strong> on a note above to pull out action items, risks and materials.</>}
+            />
           ) : (
             <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
               {actionItems.map((a, i) => {
@@ -868,6 +816,110 @@ export default function Notes() {
     </motion.div>
   )
 }
+
+type NoteHandlers = {
+  contacts: any[]
+  onArchive: (id: string) => void
+  onDelete: (id: string) => void
+  onOpenJob: (id: string) => void
+}
+
+/* The recent reports, drawn only when they or the jobs change (states-5). */
+const RecentNotes = memo(function RecentNotes({ notes, contacts, onArchive, onDelete, onOpenJob }: NoteHandlers & { notes: any[] }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 4 }}>
+      <AnimatePresence>
+        {notes.map((n, i) => (
+          <NoteCard
+            key={n.id}
+            note={n}
+            contacts={contacts}
+            index={i}
+            onArchive={() => onArchive(n.id)}
+            onDelete={() => onDelete(n.id)}
+            onTap={() => {
+              if (n.contact_id) onOpenJob(n.contact_id)
+            }}
+          />
+        ))}
+      </AnimatePresence>
+    </div>
+  )
+})
+
+/* Notes grouped by job, the page of jobs on screen (states-5). */
+const LinkedNotes = memo(function LinkedNotes({ groups, contacts, onArchive, onDelete, onOpenJob }: NoteHandlers & { groups: { contactId: string; name: string; items: any[] }[] }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 4 }}>
+      {groups.map((g) => (
+        <div key={g.contactId}>
+          {/* Job group header, tappable, navigates to the job */}
+          <button
+            type="button"
+            onClick={() => { hapticTap(); onOpenJob(g.contactId) }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              width: '100%',
+              padding: '12px 12px',
+              marginBottom: 8,
+              borderRadius: 10,
+              background: 'var(--v3-surface-2)',
+              border: '1px solid var(--v3-border)',
+              color: 'var(--v3-text)',
+              cursor: 'pointer',
+              fontFamily: 'var(--font-body)'
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+              <span style={{
+                width: 28, height: 28, borderRadius: 10,
+                background: 'var(--v3-surface-2)',
+                border: '1px solid var(--v3-border-strong)',
+                display: 'grid', placeItems: 'center', flexShrink: 0
+              }}>
+                <Briefcase size={14} color="var(--v3-primary)" />
+              </span>
+              <span style={{ fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {g.name}
+              </span>
+              <Eyebrow style={{ flexShrink: 0 }}>
+                {g.items.length} {g.items.length === 1 ? 'note' : 'notes'}
+              </Eyebrow>
+            </span>
+            <ChevronRight size={16} color="var(--v3-text-muted)" />
+          </button>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {g.items.slice(0, 3).map((n: any, i: any) => (
+              <NoteCard
+                key={n.id}
+                note={n}
+                contacts={contacts}
+                index={i}
+                hideJobChip
+                onArchive={() => onArchive(n.id)}
+                onDelete={() => onDelete(n.id)}
+                onTap={() => onOpenJob(g.contactId)}
+              />
+            ))}
+            {g.items.length > 3 && (
+              <button
+                type="button"
+                onClick={() => onOpenJob(g.contactId)}
+                className="v3-section-link"
+                style={{ alignSelf: 'flex-start', marginLeft: 4 }}
+              >
+                View all {g.items.length} on job →
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+})
 
 /* ============================================================
    VoiceButton, capture-on/off toggle. Listening state turns the

@@ -356,6 +356,17 @@
   border-bottom: 1px solid var(--fh-hairline-soft);
 }
 
+/* An empty hour takes a click or a tap: it adds a visit there. */
+.fhsch-slot.is-addable {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.fhsch-slot.is-addable:not(.is-over):hover,
+.fhsch-slot.is-addable:not(.is-over):active {
+  background: color-mix(in srgb, var(--fh-gold) 10%, transparent);
+}
+
 /* While a card is held, hours that have passed show as unavailable. */
 .fhsch-body.is-dragging .fhsch-slot.is-past {
   background: var(--fh-wash);
@@ -540,6 +551,14 @@
   text-align: center;
   color: var(--fh-ink-3);
   pointer-events: none;
+}
+
+/* A failed read over the empty board takes its own clicks. */
+.fhsch-hint__error {
+  max-width: 480px;
+  margin: 0 auto;
+  text-align: left;
+  pointer-events: auto;
 }
 
 .fhsch-loading {

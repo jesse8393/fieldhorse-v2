@@ -33,7 +33,10 @@ const allowedColors = new Set([
   '#171611', '#2A2720', '#2C2821', '#4A443A', '#7A7366', '#C9C1B3',
   // Status, Night
   '#5FB37F', '#1F3A2B', '#9ED1B1', '#6E93BA', '#1E2F40', '#A9C4DE',
-  '#D6735F', '#3A1F1A', '#E8B3A8'
+  '#D6735F', '#3A1F1A', '#E8B3A8',
+  // Status green and blue the owner chose on 2026-12-02, Day then Night
+  '#E2F0E4', '#1D6633', '#2E7D43', '#E3ECF8', '#1F4D8A', '#2F5E9E',
+  '#17301F', '#9FD8AE', '#6DBB83', '#182840', '#A8C5EE', '#7FA6DE'
 ])
 // Spacing: the 4 to 48 scale plus the 20 px phone and 28 px desktop
 // gutters (spec 5.7).
@@ -172,6 +175,33 @@ for (const file of auditedFiles) {
       const value = Number(match[1] || match[2])
       if (value !== 0) add(file, lineAt(text, match.index), `nonzero letter spacing ${value}`)
     }
+}
+
+// No monospace type anywhere a person can read it: screens, the App Store
+// shell, emails, PDFs (the owner, 2026-12-02). Numbers, ids and codes use
+// the body face; tabular-nums keeps digits lined up where that matters.
+const monoFace = /\b(?:ui-monospace|monospace|SFMono[\w-]*|SF Mono|Menlo|Monaco|Consolas|Courier(?: New)?|Lucida Console|Liberation Mono|DejaVu Sans Mono|Roboto Mono|Fira (?:Code|Mono)|JetBrains Mono|Source Code Pro|IBM Plex Mono|Space Mono|Ubuntu Mono|Cascadia (?:Code|Mono)|Inconsolata)\b/i
+const monoFiles = [...auditedFiles, ...walk(join(root, 'supabase/functions'))]
+for (const file of monoFiles) {
+  if (!extensions.has(extname(file)) || file.endsWith('database.types.ts')) continue
+  const text = readFileSync(file, 'utf8')
+  const declarations = /(?:font-family|fontFamily|--font[\w-]*|(?<![\w-])font)\s*:\s*([^;}\n]*)/gi
+  for (const match of text.matchAll(declarations)) {
+    if (monoFace.test(match[1])) add(file, lineAt(text, match.index), `monospace font ${match[1].trim().slice(0, 60)}`)
+  }
+  for (const match of text.matchAll(/setFont\(\s*['"]([^'"]+)['"]/g)) {
+    if (monoFace.test(match[1])) add(file, lineAt(text, match.index), `monospace PDF font ${match[1]}`)
+  }
+  for (const match of text.matchAll(/(?<![\w-])(?:[\w-]+:)?font-mono\b/g)) {
+    add(file, lineAt(text, match.index), `monospace utility ${match[0]}`)
+  }
+}
+
+// Browsers and the Tailwind base layer draw code, kbd, samp and pre in a
+// monospace face unless a rule outside any layer says otherwise.
+const globalCss = readFileSync(join(root, 'src/styles/global.css'), 'utf8')
+if (!/(?:^|\})\s*code,\s*kbd,\s*samp,\s*pre\s*\{[^}]*font-family:\s*var\(--font-body\)/m.test(globalCss)) {
+  add(join(root, 'src/styles/global.css'), 1, 'code, kbd, samp and pre must use the body font (no monospace)')
 }
 
 const v3Css = readFileSync(join(root, 'src/styles/v3.css'), 'utf8')

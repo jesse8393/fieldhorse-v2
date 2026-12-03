@@ -160,6 +160,18 @@ html:has(.fha) {
   );
 }
 
+/* A taller form (setting up the company) starts near the top, below the
+   status bar, with no photo. Clip instead of hide sideways, so the page
+   stays the scroller and a sticky action bar inside sticks to the
+   screen. */
+.fha--top {
+  overflow-x: clip;
+}
+
+.fha--top .fha__col {
+  --fha-top: 24px;
+}
+
 /* One identity across sign in, invitations, and the workspace. */
 .fha-wordmark {
   display: flex;
@@ -210,6 +222,9 @@ html:has(.fha) {
   line-height: 22px;
   font-weight: 400;
   color: var(--fh-ink-2);
+  /* An email address has no space to break at; on a narrow phone it
+     wraps inside the column instead of running off the screen. */
+  overflow-wrap: anywhere;
 }
 
 .fha-lede strong {
@@ -282,6 +297,12 @@ html:has(.fha) {
   outline-color: var(--fh-focus-on-onyx) !important;
 }
 
+/* A fixed value (the invited email) is not a box to type in: no fill, the
+   text still linen. It keeps the field's edge, which holds 3 to 1. */
+.fha .fhc-field__control[readonly] {
+  background: transparent;
+}
+
 .fha .fhc-btn:focus-visible {
   outline-color: var(--fh-focus-on-onyx) !important;
 }
@@ -293,6 +314,99 @@ html:has(.fha) {
 
 .fha .fhc-btn--quiet:disabled {
   color: var(--fh-smoke);
+}
+
+/* Field's own error ink is drawn for plaster; on onyx it takes the lifted
+   danger ink the alert line uses. */
+.fha .fhc-field.is-invalid .fhc-field__control {
+  border-color: var(--fha-danger);
+}
+
+.fha .fhc-field__error {
+  color: var(--fha-danger);
+}
+
+.fha .fhc-field__helper {
+  color: var(--fh-ink-2);
+}
+
+/* ---- Password field with its Show button ----
+   The button sits on the input's row, below the 18 px label line and the
+   field's 8 px gap, as tall as the 48 px input, so the helper or the error
+   under the field never moves it. The input leaves room for it. */
+.fha-pw {
+  position: relative;
+}
+
+/* Room for the 72 px button: three steps of the 24 px spacing. */
+.fha-pw .fhc-field__control {
+  padding-right: calc(var(--space-5) * 3);
+}
+
+.fha-pw__toggle {
+  position: absolute;
+  top: 26px;
+  right: 0;
+  min-width: 72px;
+  height: 48px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 0 12px 12px 0;
+  background: transparent;
+  color: var(--fh-linen);
+  font-family: var(--fh-font-body);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fha-pw__toggle:focus-visible {
+  outline: 2px solid var(--fh-focus-on-onyx);
+  outline-offset: -4px;
+}
+
+.fha-pw__toggle:disabled {
+  color: var(--fh-smoke);
+  cursor: not-allowed;
+}
+
+/* ---- Under the buttons ----
+   Sign in: Forgot password and Get help share one row, so the column is no
+   taller than it was with Forgot password alone. Create account: the
+   agreement line, with Terms, Privacy policy and Get help inside it, so
+   the way to ask costs no extra row. */
+.fha-more {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 8px;
+}
+
+.fha-agree {
+  margin: 0 8px;
+  font-family: var(--fh-font-body);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 400;
+  color: var(--fh-ink-2);
+}
+
+/* Links inside the sentence keep its 20 px line, and reach 44 px tall to
+   the touch through padding the line does not grow for. */
+.fha-agree a {
+  display: inline-block;
+  padding-block: 12px;
+  margin-block: -12px;
+  color: var(--fh-linen);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fha-agree a:focus-visible {
+  outline: 2px solid var(--fh-focus-on-onyx);
+  outline-offset: -8px;
 }
 
 /* ---- Messages ---- */
@@ -353,6 +467,14 @@ html:has(.fha) {
   line-height: 20px;
   font-weight: 400;
   color: var(--fh-ink-2);
+}
+
+.fha-sent-status {
+  margin: 12px 8px 0;
+}
+
+.fha-sent-status:empty {
+  margin: 0;
 }
 
 .fha-back {

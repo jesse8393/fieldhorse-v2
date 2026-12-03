@@ -73,6 +73,64 @@ describe('dayHeadline', () => {
   })
 })
 
+// flows-ops-7: at 5 pm the headline still read "Three stops. First pour at
+// 7:00 am." It follows the clock: before the first stop as before, then
+// what is done and what is next, and once every stop is over, the wrap up.
+describe('dayHeadline through the day', () => {
+  function timed(startH: number, startM: number, endH: number, endM: number, title: string | null): HeadlineStop {
+    return { startAt: at(startH, startM), endAt: at(endH, endM), title }
+  }
+  const day = [
+    timed(7, 0, 9, 0, 'Pour driveway, crew A'),
+    timed(12, 30, 14, 0, 'Set forms and rebar'),
+    timed(16, 30, 18, 0, 'Walk the lot')
+  ]
+  const now = (hours: number, minutes = 0) => new Date(2026, 9, 9, hours, minutes)
+
+  it('before the first stop, names the first as before', () => {
+    expect(dayHeadline(day, now(6, 30), { openAnswers: 2 }).title).toEqual(['Three stops.', 'First pour at 7:00 am.'])
+  })
+
+  it('while the first stop is on, says what is on and since when, instead of naming it as ahead', () => {
+    expect(dayHeadline(day, now(8), { openAnswers: 2 }).title).toEqual(['Three stops.', 'Pouring since 7:00 am.'])
+  })
+
+  it('between stops, counts what is done and names the next', () => {
+    expect(dayHeadline(day, now(10), { openAnswers: 2 }).title).toEqual(['One of three stops done.', 'Next at 12:30 pm.'])
+    expect(dayHeadline(day, now(15), { openAnswers: 2 }).title).toEqual(['Two of three stops done.', 'Next at 4:30 pm.'])
+  })
+
+  it('at 5 pm with the last stop under way, never says first pour at 7:00 am', () => {
+    expect(dayHeadline(day, now(17), { openAnswers: 2 }).title).toEqual(['Two of three stops done.', 'On site since 4:30 pm.'])
+  })
+
+  it('once every stop is over, wraps up the day before sunset', () => {
+    expect(dayHeadline(day, now(18, 5), { openAnswers: 2 }).title).toEqual(['Three stops done.', 'Two things before tomorrow.'])
+    expect(dayHeadline(day, now(18, 5), { openAnswers: 0 }).title).toEqual(['Three stops done.', 'Nothing waiting on you.'])
+  })
+
+  it('names a next pour as a pour', () => {
+    const pourLater = [timed(7, 0, 8, 0, 'Site visit'), timed(13, 0, 15, 0, 'Pour footings')]
+    expect(dayHeadline(pourLater, now(9)).title).toEqual(['One of two stops done.', 'Next pour at 1:00 pm.'])
+  })
+
+  it('treats a stop with no end as over once it starts, and counts a stop with no time as left', () => {
+    const loose = [{ startAt: at(7, 0), endAt: null, title: 'Drop off forms' }, { startAt: '', title: 'Pick up rebar' }]
+    expect(dayHeadline(loose, now(9)).title).toEqual(['One of two stops done.', 'One stop left.'])
+  })
+
+  it('never names a time that has passed, from 5 am to 7 pm', () => {
+    for (let minutes = 5 * 60; minutes <= 19 * 60; minutes += 15) {
+      const clock = now(Math.floor(minutes / 60), minutes % 60)
+      const [, second] = dayHeadline(day, clock, { openAnswers: 1 }).title
+      const named = /(?:First|Next)(?: pour)? at (\d+):(\d+) (am|pm)\./.exec(second)
+      if (!named) continue
+      const hours = (Number(named[1]) % 12) + (named[3] === 'pm' ? 12 : 0)
+      expect(new Date(2026, 9, 9, hours, Number(named[2])).getTime(), `${clock.toTimeString()} ${second}`).toBeGreaterThan(clock.getTime())
+    }
+  })
+})
+
 describe('nightHeadline', () => {
   it('counts the stops done and what is left', () => {
     expect(nightHeadline({ stopsToday: 3, openAnswers: 2 }).title).toEqual(['Three stops done.', 'Two things before tomorrow.'])

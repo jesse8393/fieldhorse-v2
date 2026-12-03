@@ -2,7 +2,8 @@
 // leave out, as tables on a desktop. They open at ?panel= in the URL
 // (decision D16, the same pages the phone has), so Back closes them:
 //
-//   Who owes you   every customer with a balance, and a statement for each
+//   Who owes you   every customer with a sent invoice unpaid, at their
+//                  statement's Total due, and a statement for each
 //   All invoices   drafts, invoices due later than a week, paid and void,
 //                  with the Outstanding and All choice
 //   Job balances   contract minus payments per job, the aging summary and
@@ -29,11 +30,11 @@ import type { SortingState } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, FileDown, Receipt, Search } from 'lucide-react'
 import { Button, Chip, EmptyState, formatMoney } from '../../fh'
 import { cx } from '../../fh/cx.ts'
-import type { MoneyInvoiceRow } from '../../../lib/moneyView.ts'
+import { invoiceCountLine, invoiceCounts, isOutstandingInvoiceRow, type MoneyInvoiceRow } from '../../../lib/moneyView.ts'
 import { buildCsv, downloadCsv } from '../../../lib/csv.ts'
 import { useInfiniteRender } from '../../../lib/useInfiniteRender.ts'
 import { useCompactMoneyTable } from './useCompactMoneyTable.ts'
-import { AGING, FilterControl, agingLabel, plural } from '../../../screens/money/MoneyPanels.tsx'
+import { AGING, FilterControl, WHO_OWES_INTRO, agingLabel, plural, whoOwesSubline } from '../../../screens/money/MoneyPanels.tsx'
 import type {
   AgingTotals,
   ClientBalanceGroup,
@@ -95,9 +96,7 @@ export function StatementsTable({
   }
   return (
     <>
-      <p className="fhmd-intro">
-        Customers with remaining contract value, oldest reference dates first. Statements include job balances and payments, including work not yet invoiced.
-      </p>
+      <p className="fhmd-intro">{WHO_OWES_INTRO}</p>
       <table className={cx('fhmd-table fhmd-table--panel', compact && 'fhmd-table--compact')} aria-label="Who owes you">
         <colgroup>
           <col className="fhmd-col--customer" />
@@ -109,7 +108,7 @@ export function StatementsTable({
         <thead>
           <tr>
             <th scope="col">Customer</th>
-            {!compact && <th scope="col">Properties</th>}
+            {!compact && <th scope="col">Invoices</th>}
             <th scope="col">Status</th>
             <th scope="col" className="fhmd-num">Balance</th>
             <th scope="col" className="fhmd-end">Action</th>
@@ -122,10 +121,10 @@ export function StatementsTable({
               <tr key={g.clientId} className="fhmd-row">
                 <td className="fhmd-cell--customer">
                   <Link className="fhmd-name fhmd-name--link" to={`/clients/${g.clientId}`}>{name}</Link>
-                  {compact && <span className="fhmd-sub">{plural(g.jobs.length, 'property', 'properties')}</span>}
+                  {compact && <span className="fhmd-sub">{whoOwesSubline(g)}</span>}
                 </td>
-                {!compact && <td className="fhmd-cell--job">{plural(g.jobs.length, 'property', 'properties')}</td>}
-                <td><div className="fhmd-status"><AgingChip bucket={g.worst} /></div></td>
+                {!compact && <td className="fhmd-cell--job">{whoOwesSubline(g)}</td>}
+                <td><div className="fhmd-status">{g.chip && <Chip label={g.chip.label} tone={g.chip.tone} />}</div></td>
                 <td className="fhmd-num fhmd-cell--amount">{formatMoney(g.total)}</td>
                 <td className="fhmd-end">
                   <Button
@@ -160,9 +159,7 @@ export function InvoicesTable({
   /** A click on the row opens the invoice's screen, /invoices/:id. */
   onOpenInvoice: (invoiceId: string) => void
 }) {
-  const shown = filter === 'outstanding'
-    ? rows.filter((r) => r.status === 'draft' || r.status === 'sent' || r.status === 'overdue')
-    : rows
+  const shown = filter === 'outstanding' ? rows.filter(isOutstandingInvoiceRow) : rows
   // The list can hold years of invoices; mount a window and grow it on scroll.
   const { visible, sentinelRef, hasMore } = useInfiniteRender(shown, filter)
   const compact = useCompactMoneyTable()
@@ -173,7 +170,8 @@ export function InvoicesTable({
         <div className="fhmd-tools__filter">
           <FilterControl value={filter} onChange={onFilterChange} label="Show invoices" />
         </div>
-        <p className="fhmd-tools__count">{plural(shown.length, 'invoice', 'invoices')}</p>
+        {/* Outstanding counts in the words Money's link uses: "3 open, 1 draft". */}
+        <p className="fhmd-tools__count">{filter === 'outstanding' ? invoiceCountLine(invoiceCounts(shown)) : plural(shown.length, 'invoice', 'invoices')}</p>
       </div>
       {shown.length === 0 ? (
         <EmptyState icon={Receipt} title={filter === 'outstanding' ? 'No open invoices.' : 'No invoices yet.'} />
@@ -434,10 +432,10 @@ export function BalancesTable({
                           <Button
                             variant="secondary"
                             size="mini"
-                            aria-label={`Log payment for ${name}`}
+                            aria-label={`Collect payment for ${name}`}
                             onClick={() => onPayRow(r)}
                           >
-                            Log payment
+                            Collect payment
                           </Button>
                         )}
                         <Button

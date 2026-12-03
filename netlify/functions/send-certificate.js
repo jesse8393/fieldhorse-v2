@@ -247,7 +247,7 @@ export default async (request) => {
   })
 }
 
-function renderCertificateHtml({ greeting, customMessage, jobLabel, senderLine, companyName }) {
+export function renderCertificateHtml({ greeting, customMessage, jobLabel, senderLine, companyName }) {
   const safe = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]))
@@ -278,7 +278,6 @@ ${EMAIL_HEAD}
           <p style="margin:0;font-size:14px;color:#141414;">From ${safe(senderLine)}</p>
         </td></tr>
       </table>
-      ${companyName ? `<p style="margin:16px 0 0;font-size:12px;color:#5C5C5C;letter-spacing:0;">Sent on behalf of ${safe(companyName)}</p>` : ''}
     </td></tr>
   </table>
 </body>

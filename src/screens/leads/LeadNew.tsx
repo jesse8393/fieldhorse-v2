@@ -11,6 +11,7 @@ import CreateShell, { Choices, LEAD_SOURCES, useDraft } from '../new/CreateShell
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
 import { createLead } from '../../lib/leads.ts'
+import { leadFromText } from '../../lib/leadsView.ts'
 import { createClientRow, isEmail, lookupClientMatches, saveErrorMessage, syncClientContact, type ClientMatch } from '../../lib/clients.ts'
 import { phoneMatches } from '../../lib/searchFilter.ts'
 import { useInvalidateClientDetail, useInvalidateLeads } from '../../lib/queries.ts'
@@ -42,7 +43,10 @@ export default function LeadNew() {
   const clientParam = params.get('client')
   const text = params.get('text')
   const [ids] = useState(() => ({ requestId: createUuid(), clientRequestId: createUuid() }))
-  const { form, set, patch, done } = useDraft<Form>('lead', { ...EMPTY, ...ids }, text ? { notes: text } : null)
+  // From Capture's Lead row: what was said, with the name and the phone
+  // number already in their fields and the rest in Notes, so neither is
+  // typed a second time (flows-sales-18).
+  const { form, set, patch, done } = useDraft<Form>('lead', { ...EMPTY, ...ids }, text ? leadFromText(text) : null)
   const invalidateLeads = useInvalidateLeads()
   const invalidateClientDetail = useInvalidateClientDetail()
   const [client, setClient] = useState<ClientFieldValue>(() => restoredClientValue(form.name, form.clientId))
@@ -98,10 +102,19 @@ export default function LeadNew() {
     return { id, created: true }
   }
 
+  // What this form checks itself; also run when a wrong phone stops the
+  // save, so each correction shows at once.
+  function check() {
+    const noName = !client.text.trim()
+    const badEmail = !!form.email.trim() && !isEmail(form.email)
+    if (noName) setNameError('Enter a name.')
+    if (badEmail) setEmailError('Enter an email like name@example.com.')
+    return !noName && !badEmail
+  }
+
   async function save(choice?: { existing: string } | 'new') {
     if (!user) return
-    if (!client.text.trim()) { setNameError('Enter a name.'); return }
-    if (form.email.trim() && !isEmail(form.email)) { setEmailError('Enter an email like name@example.com.'); return }
+    if (!check()) return
     setSaving(true)
     setError('')
     try {
@@ -135,7 +148,7 @@ export default function LeadNew() {
   }
 
   return (
-    <CreateShell title="New lead" saveLabel="Save lead" saving={saving} error={error} onSave={save}>
+    <CreateShell title="New lead" saveLabel="Save lead" saving={saving} error={error} onSave={save} onRefused={check}>
       <ClientField
         userId={user?.id}
         label="Name"

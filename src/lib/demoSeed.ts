@@ -2,8 +2,13 @@
 //
 // Inserts a realistic-looking starter dataset for a brand-new account so
 // the user immediately sees the app's full surface (clients, a lead, a
-// quote with its lines, jobs, today's schedule, AI-parsed notes, todos,
-// expenses) instead of an empty Home with em-dashes.
+// quote with its lines, jobs, today's schedule, an invoice, AI-parsed
+// notes, todos, expenses) instead of an empty Home with em-dashes.
+//
+// Dates are set against the moment of the seed, so Today has something
+// to show at any hour (first-impression-1): a visit this morning and one
+// still ahead today, a quote that has waited on the customer for over a
+// week, and an invoice past its due day.
 //
 // Each sample lands where its screen reads it: the lead on fh_leads, the
 // quote on fh_quotes with its lines on fh_quote_items, and jobs on
@@ -15,18 +20,32 @@
 // an invited teammate must never drop fake clients and jobs (with
 // contract amounts that feed the pipeline) into the employer's book.
 // Sample clients and jobs carry source 'demo'. The lead and the quote
-// belong to sample clients, which is how removeDemoData (Settings,
-// Remove sample data) finds them: fh_leads.source is the referral source
-// and fh_quotes has no source.
+// belong to sample clients, which is how removeDemoData (Today and
+// Settings, Remove sample data) finds them: fh_leads.source is the
+// referral source and fh_quotes has no source.
+//
+// Every sample customer, job and visit name ends in "(sample)", so the word
+// shows wherever the record does (lists, Today, Money, search, a PDF)
+// and nobody mistakes a made up customer for a real one
+// (first-impression-m3).
 //
 // Usage:
 //   import { seedDemoData } from '../lib/demoSeed.ts'
 //   const counts = await seedDemoData(supabase, user.id, orgId)
-//   // counts: { clients, leads, quotes, jobs, events, notes, todos, expenses }
+//   // counts: { clients, leads, quotes, jobs, events, invoices, notes, todos, expenses }
 //
 // Returns counts; throws on any insert error.
 
 import { hapticSuccess } from './haptics.ts'
+
+/** "Henderson Family (sample)". */
+export function sampleName(name: string): string {
+  return `${name} (sample)`
+}
+
+const HENDERSON = sampleName('Henderson Family')
+const MCCARTHY = sampleName('McCarthy Construction LLC')
+const PATEL = sampleName('Jane Patel')
 
 function todayAt(hour: number, minute = 0) {
   const d = new Date()
@@ -38,6 +57,11 @@ function dayAt(daysOffset: number, hour: number, minute = 0) {
   d.setDate(d.getDate() + daysOffset)
   d.setHours(hour, minute, 0, 0)
   return d.toISOString()
+}
+// The hour of the visit still ahead today: early afternoon, or two hours
+// from now when that is later, and never past 11 pm.
+function laterHourToday() {
+  return Math.min(23, Math.max(13, new Date().getHours() + 2))
 }
 function daysAgo(n: number) {
   const d = new Date()
@@ -66,7 +90,11 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
     throw new Error('Sample data can only be added to a workspace you own.')
   }
 
-  const counts = { clients: 0, leads: 0, quotes: 0, jobs: 0, events: 0, notes: 0, todos: 0, expenses: 0 }
+  const counts = { clients: 0, leads: 0, quotes: 0, jobs: 0, events: 0, invoices: 0, notes: 0, todos: 0, expenses: 0 }
+
+  // Once in, never twice: a second Start with sample data (after a failed
+  // profile save and a reload, say) finds the first set and adds nothing.
+  if (await hasDemoData(supabase, userId)) return counts
 
   // ============================================================
   // 1. CLIENTS, 3 distinct
@@ -78,7 +106,7 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
         user_id: userId,
         org_id: orgId,
         source: 'demo',
-        name: 'Henderson Family',
+        name: HENDERSON,
         company_name: null,
         phone: '615-555-0142',
         email: 'henderson.family@example.com',
@@ -89,7 +117,7 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
         user_id: userId,
         org_id: orgId,
         source: 'demo',
-        name: 'McCarthy Construction LLC',
+        name: MCCARTHY,
         company_name: 'McCarthy Construction',
         phone: '615-555-0288',
         email: 'ops@mccarthyconstruction.example',
@@ -100,7 +128,7 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
         user_id: userId,
         org_id: orgId,
         source: 'demo',
-        name: 'Jane Patel',
+        name: PATEL,
         company_name: null,
         phone: '615-555-0334',
         email: 'jane.patel@example.com',
@@ -111,9 +139,9 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
     .select('id, name')
   if (clientsErr) throw clientsErr
   counts.clients = clients.length
-  const henderson = clients.find((c: any) => c.name === 'Henderson Family')
-  const mccarthy = clients.find((c: any) => c.name === 'McCarthy Construction LLC')
-  const patel = clients.find((c: any) => c.name === 'Jane Patel')
+  const henderson = clients.find((c: any) => c.name === HENDERSON)
+  const mccarthy = clients.find((c: any) => c.name === MCCARTHY)
+  const patel = clients.find((c: any) => c.name === PATEL)
 
   // ============================================================
   // 2. LEAD (fh_leads) and QUOTE (fh_quotes with its lines)
@@ -157,7 +185,11 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
         scope_text: 'Tear out and retile the primary shower and floor. New vanity, faucet and fixtures.',
         amount: bathLines.reduce((sum, line) => sum + line.amount, 0),
         status: 'sent',
-        sent_at: daysAgo(3)
+        // Out with the customer for over a week, so Today asks for a
+        // follow up (quotes go quiet after seven days).
+        created_at: daysAgo(12),
+        updated_at: daysAgo(9),
+        sent_at: daysAgo(9)
       }
     ])
     .select('id, title, amount')
@@ -188,7 +220,7 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
         org_id: orgId,
         source: 'demo',
         client_id: henderson.id,
-        name: 'Henderson Family',
+        name: HENDERSON,
         phone: '615-555-0142',
         email: 'henderson.family@example.com',
         address: '142 Maple Ridge Dr',
@@ -204,7 +236,7 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
         org_id: orgId,
         source: 'demo',
         client_id: mccarthy.id,
-        name: 'McCarthy office build out',
+        name: sampleName('McCarthy office build out'),
         phone: '615-555-0288',
         email: 'ops@mccarthyconstruction.example',
         address: '8800 Industrial Pkwy, Suite 4',
@@ -214,14 +246,14 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
         cost: 54200,
         stage: 'job',
         completed_at: new Date().toISOString(),
-        notes: 'Final walkthrough complete. Invoice sent. Net 15 expected by 5/9.'
+        notes: 'Final walkthrough complete. Final draw invoiced on Net 15.'
       },
       {
         user_id: userId,
         org_id: orgId,
         source: 'demo',
         client_id: null,
-        name: 'Davis driveway',
+        name: sampleName('Davis driveway'),
         phone: '615-555-0871',
         email: null,
         address: '24 Hillcrest Rd',
@@ -237,7 +269,7 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
         org_id: orgId,
         source: 'demo',
         client_id: null,
-        name: 'Murray garage addition',
+        name: sampleName('Murray garage addition'),
         phone: '615-555-0617',
         email: 'rmurray@example.com',
         address: '901 Westbrook Ave',
@@ -257,19 +289,44 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
   const murray = jobs.find((j: any) => j.job_title === 'Detached 2-car garage')
 
   // ============================================================
-  // 4. SCHEDULE, 4 events in the next 7 days
+  // 4. SCHEDULE, 4 events in the next 7 days. Each title says it is a
+  //    sample, as the desktop week grid shows the title alone, and is short
+  //    enough that the word fits the grid's two lines on a 1280 px screen.
   // ============================================================
   const { data: events, error: eventsErr } = await supabase
     .from('fh_schedule')
     .insert([
-      { user_id: userId, org_id: orgId, contact_id: henKitchen.id, title: 'Site visit for counter template', start_at: todayAt(9, 0) },
-      { user_id: userId, org_id: orgId, contact_id: murray.id,    title: 'Concrete pour, slab',           start_at: todayAt(13, 0) },
-      { user_id: userId, org_id: orgId, contact_id: mccOffice.id, title: 'Final walkthrough w/ client',    start_at: dayAt(1, 8, 30) },
-      { user_id: userId, org_id: orgId, lead_id: patelYard.id,    title: 'Quote review on site',           start_at: dayAt(3, 10, 0) }
+      { user_id: userId, org_id: orgId, contact_id: henKitchen.id, title: sampleName('Site visit'), start_at: todayAt(9, 0) },
+      { user_id: userId, org_id: orgId, contact_id: murray.id,    title: sampleName('Slab pour'),           start_at: todayAt(laterHourToday(), 0) },
+      { user_id: userId, org_id: orgId, contact_id: mccOffice.id, title: sampleName('Walkthrough'),    start_at: dayAt(1, 8, 30) },
+      { user_id: userId, org_id: orgId, lead_id: patelYard.id,    title: sampleName('Quote review'),           start_at: dayAt(3, 10, 0) }
     ])
     .select('id')
   if (eventsErr) throw eventsErr
   counts.events = events.length
+
+  // ============================================================
+  // 4b. INVOICE, the McCarthy final draw, six days past due
+  // ============================================================
+  const { data: invoices, error: invoicesErr } = await supabase
+    .from('fh_invoices')
+    .insert([
+      {
+        user_id: userId,
+        org_id: orgId,
+        contact_id: mccOffice.id,
+        client_id: mccarthy.id,
+        sequence_number: 0, // BEFORE INSERT trigger assigns the next number
+        title: 'Final draw',
+        amount: 21750,
+        status: 'sent',
+        issued_at: daysAgo(21),
+        due_at: dateIn(-6)
+      }
+    ])
+    .select('id')
+  if (invoicesErr) throw invoicesErr
+  counts.invoices = invoices.length
 
   // ============================================================
   // 5. NOTES, 3, one with parsed AI structure
@@ -367,10 +424,30 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
   return counts
 }
 
+/**
+ * Whether this person's sample data is still in: any sample customer or
+ * sample job they added. Today shows Remove sample data while it is.
+ */
+export async function hasDemoData(supabase: any, userId: string): Promise<boolean> {
+  for (const table of ['fh_clients', 'fh_contacts']) {
+    const { count, error } = await supabase
+      .from(table)
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .eq('source', 'demo')
+    if (error) throw new Error(error.message)
+    if ((count ?? 0) > 0) return true
+  }
+  return false
+}
+
 // Child tables the seed writes against a sample job, with the column that
 // points back at it. fh_job_todos keys on job_id (migration 006); the
-// others on contact_id. The wrong column would delete nothing.
+// others on contact_id. The wrong column would delete nothing. Invoices
+// would go with their job anyway (on delete cascade); naming them here
+// counts them and keeps the order plain.
 const DEMO_JOB_CHILDREN: { table: string; fk: string }[] = [
+  { table: 'fh_invoices',  fk: 'contact_id' },
   { table: 'fh_expenses',  fk: 'contact_id' },
   { table: 'fh_schedule',  fk: 'contact_id' },
   { table: 'fh_notes',     fk: 'contact_id' },

@@ -1,12 +1,15 @@
 import { Suspense } from 'react'
 import NativeNavigation from './components/NativeNavigation.tsx'
+import PublicPageTitle from './components/PublicPageTitle.tsx'
 import type { ReactNode } from 'react'
 import { Routes, Route, Navigate, useParams, useSearchParams, useLocation } from 'react-router-dom'
 import { useAuth } from './contexts/AuthContext.tsx'
 import { useProfile } from './contexts/ProfileContext.tsx'
 import { useMediaQuery } from './lib/useMediaQuery.ts'
 import { lazyWithRetry as lazy } from './lib/lazyWithRetry.ts'
+import { isNativeShell } from './lib/nativeShell.ts'
 import AppShell from './components/AppShell.tsx'
+import { DocumentLoadingPage } from './components/public/DocumentLoading.tsx'
 
 // Eager, must be in main bundle
 //   Login: gates everything; can't lazy-load the login screen
@@ -27,6 +30,7 @@ const OrgInvite      = lazy(() => import('./screens/OrgInvite.tsx'))
 const Team           = lazy(() => import('./screens/Team.tsx'))
 const Crew           = lazy(() => import('./screens/Crew.tsx'))
 const Timesheets     = lazy(() => import('./screens/Timesheets.tsx'))
+const TimesheetEdit  = lazy(() => import('./screens/TimesheetEdit.tsx'))
 const Tasks          = lazy(() => import('./screens/Tasks.tsx'))
 const SubPortal      = lazy(() => import('./screens/SubPortal.tsx'))
 const Privacy        = lazy(() => import('./screens/Privacy.tsx'))
@@ -87,6 +91,7 @@ const JobPayment     = lazy(() => import('./screens/jobs/JobPayment.tsx'))
 const Capture        = lazy(() => import('./screens/Capture.tsx'))
 const Workspace      = lazy(() => import('./screens/Workspace.tsx'))
 const SearchScreen   = lazy(() => import('./screens/Search.tsx'))
+const Shortcuts      = lazy(() => import('./screens/Shortcuts.tsx'))
 const ClientStatement = lazy(() => import('./screens/clients/ClientStatement.tsx'))
 const ClientsMerge   = lazy(() => import('./screens/clients/ClientsMerge.tsx'))
 const MilesNew       = lazy(() => import('./screens/MilesNew.tsx'))
@@ -108,8 +113,10 @@ function RequireAuth({ children }: { children: ReactNode }) {
   if (loading) return <AppLoading label="Checking session" />
   if (!session) {
     // A logged out visitor at the root gets the marketing page, not a
-    // login wall. Deep links into the app still bounce to /login.
-    if (pathname === '/') return <Landing />
+    // login wall. Deep links into the app still bounce to /login. The
+    // phone app opens on Sign in: it is already installed, and an app
+    // does not open on its own advertisement.
+    if (pathname === '/' && !isNativeShell()) return <Landing />
     return <Navigate to="/login" replace />
   }
   return children
@@ -142,20 +149,30 @@ function Gated({ children }: { children: ReactNode }) {
 // own Suspense inside AppShell so the header + nav stay mounted while
 // the inner screen chunk loads.
 function PublicFallback() {
+  // A customer's document link is the contractor's page: it names no app
+  // while its code loads (first-impression-4).
+  if (window.location.pathname.startsWith('/p/')) return <DocumentLoadingPage />
   return <AppLoading label="Loading Fieldhorse" />
 }
 
 function AppLoading({ label }: { label: string }) {
+  // Inside the phone app this is the splash's own onyx, by day and by
+  // night: the splash stays up until the first real screen has painted
+  // (NativeNavigation says ready once no data-fh-boot screen is left), and
+  // if it ever leaves early this reads as the same screen, not a second one.
+  const native = isNativeShell()
   return (
     <div
       role="status"
       aria-live="polite"
+      data-fh-boot=""
+      className={native ? 'fh-onyx-scope' : undefined}
       style={{
         minHeight: '100vh',
         display: 'grid',
         placeItems: 'center',
-        background: 'var(--v3-bg, #141414)',
-        color: 'var(--v3-text, #F2EDE4)',
+        background: native ? 'var(--fh-onyx)' : 'var(--v3-bg, #141414)',
+        color: native ? 'var(--fh-linen)' : 'var(--v3-text, #F2EDE4)',
         fontFamily: 'var(--font-body, system-ui, sans-serif)',
         padding: 24
       }}
@@ -167,7 +184,7 @@ function AppLoading({ label }: { label: string }) {
           </svg>
           <span>fieldhorse<span style={{ color: 'var(--fh-gold-ink)' }}>.</span></span>
         </div>
-        <div style={{ color: 'var(--v3-text-muted, rgba(242,237,228,.55))', fontSize: 14 }}>
+        <div style={{ color: native ? 'var(--fh-ink-3)' : 'var(--v3-text-muted, rgba(242,237,228,.55))', fontSize: 14 }}>
           {label}
         </div>
       </div>
@@ -277,6 +294,7 @@ export default function App() {
   return (
     <Suspense fallback={<PublicFallback />}>
       <NativeNavigation />
+      <PublicPageTitle />
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/reset-password" element={<ResetPassword />} />
@@ -345,6 +363,7 @@ export default function App() {
           <Route path="/team/invite" element={<TeamInvite />} />
           <Route path="/crew" element={<Crew />} />
           <Route path="/timesheets" element={<Timesheets />} />
+          <Route path="/timesheets/:id/edit" element={<TimesheetEdit />} />
           <Route path="/tasks" element={<Tasks />} />
           <Route path="/sub-portal" element={<SubPortal />} />
           <Route path="/sub-portal/profile" element={<SubPortalProfile />} />
@@ -365,6 +384,7 @@ export default function App() {
           <Route path="/capture" element={<Capture />} />
           <Route path="/workspace" element={<Workspace />} />
           <Route path="/search" element={<SearchScreen />} />
+          <Route path="/shortcuts" element={<Shortcuts />} />
           {/* Alias routes, these URLs exist in muscle memory / older
               links but the screens live elsewhere. Explicit redirects
               beat the silent catch-all bounce to Home. (/leads is a

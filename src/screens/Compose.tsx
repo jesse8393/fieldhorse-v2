@@ -345,7 +345,7 @@ export default function Compose() {
             <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
             <div>
               <div className="fh-build-good">Dispatch</div>
-              <h1 className="fh-build-title">Message composer</h1>
+              <h1 className="fh-build-title">Compose</h1>
               <Link to="/inbox?view=history" className="fh-build-outline-btn">Communication history</Link>
             </div>
           </div>
@@ -354,7 +354,7 @@ export default function Compose() {
       {!isDesktop && (
         <header className="fhnew-head">
           <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
-          <h1 className="fhnew-title">Message composer</h1>
+          <h1 className="fhnew-title">Compose</h1>
         </header>
       )}
       {/* INPUT COCKPIT, black-glass panel: header eyebrow + channel pills

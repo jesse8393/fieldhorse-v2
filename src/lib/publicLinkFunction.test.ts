@@ -119,6 +119,38 @@ describe('the invoice link asks for what the invoice still owes (PT-01, PT-02, M
     expect(body.invoices[0].amount_due).toBe(5000)
   })
 
+  // flows-ops-2: a deposit is paid, its bill voided, and the job billed
+  // again. Money, the invoice screen and the in app statement treat the
+  // payment on the voided bill as job money, so the rebill owes nothing.
+  // The link reads the void row to place that payment, and never sends it.
+  it('a job: money paid on a voided bill pays the rebill, as Money does, and the void bill never leaves the server', async () => {
+    const invoices = [bill('v-1', 1, 4000, 'void', { title: 'Deposit' }), bill('v-2', 2, 4000, 'sent', { title: 'Deposit, billed again' })]
+    const payments = [{ id: 'p1', org_id: ORG, contact_id: 'job-1', invoice_id: 'v-1', amount: 4000, paid_on: '2026-11-02' }]
+    seedDb(baseTables({
+      fh_public_links: [link({ token: 'inv-void', contact_id: 'job-1' })],
+      fh_contacts: [job()],
+      fh_invoices: invoices,
+      fh_payments: payments
+    }))
+    const { body } = await getLink('inv-void')
+    expect(body.invoices.map((i: Row) => i.id)).toEqual(['v-2'])
+    expect(body.invoices[0].amount_due).toBe(0)
+    expect(body.invoices[0].amount_due).toBe(invoiceAmountDue({ invoice: invoices[1] as any, contact: job() as any, payments, invoices: invoices as any }))
+    expect(JSON.stringify(body.invoices)).not.toContain('"v-1"')
+  })
+
+  it('a quote with a job: the bills it shows place money paid on a voided bill the same way', async () => {
+    seedDb(baseTables({
+      fh_public_links: [link({ token: 'q-void', kind: 'proposal', quote_id: 'quote-1' })],
+      fh_quotes: [{ id: 'quote-1', org_id: ORG, user_id: OWNER, client_id: 'cl-1', title: 'Garage slab', status: 'approved', amount: 10000, expires_at: null, job_id: 'job-1', created_at: '2026-10-20T00:00:00.000Z', updated_at: 'u1' }],
+      fh_contacts: [job()],
+      fh_invoices: [bill('v-1', 1, 4000, 'void', { title: 'Deposit' }), bill('v-2', 2, 4000, 'sent', { title: 'Deposit, billed again' })],
+      fh_payments: [{ id: 'p1', org_id: ORG, contact_id: 'job-1', invoice_id: 'v-1', amount: 4000, paid_on: '2026-11-02' }]
+    }))
+    const { body } = await getLink('q-void')
+    expect(body.invoices.map((i: Row) => [i.id, i.amount_due])).toEqual([['v-2', 0]])
+  })
+
   it('a job with no price: a sent invoice owes its amount', async () => {
     seedDb(baseTables({
       fh_public_links: [link({ token: 'inv-noprice', contact_id: 'job-1' })],
@@ -171,6 +203,32 @@ describe('the statement link (FN-20, M-13, PT-06)', () => {
     const { body } = await getLink('stmt')
     const rows = Object.fromEntries(body.invoices.map((i: Row) => [i.id, i.amount_due ?? null]))
     expect(rows).toEqual({ 'i-1': null, 'i-2': 6400, 'd-1': null, 'd-2': 400.25 })
+  })
+
+  it('a payment on a voided bill pays the rebill, as Money and the in app statement do, and the void bill is never sent (flows-ops-2)', async () => {
+    seedDb(baseTables({
+      fh_public_links: [link({ token: 'stmt-void', kind: 'statement', client_id: 'cl-1' })],
+      fh_contacts: [job({ id: 'j-north', job_title: 'North wall', amount: 10000 })],
+      fh_invoices: [
+        bill('nv-1', 1, 4000, 'void', { contact_id: 'j-north', title: 'Deposit' }),
+        bill('nv-2', 2, 4000, 'sent', { contact_id: 'j-north', title: 'Deposit, billed again' }),
+        bill('dv-1', 1, 300, 'void', { contact_id: null, title: 'Service call' }),
+        bill('dv-2', 2, 300, 'sent', { contact_id: null, title: 'Service call, billed again' })
+      ],
+      fh_payments: [
+        { id: 'pn', org_id: ORG, contact_id: 'j-north', invoice_id: 'nv-1', amount: 4000 },
+        { id: 'pd', org_id: ORG, contact_id: null, invoice_id: 'dv-1', amount: 300 }
+      ]
+    }))
+    const { body } = await getLink('stmt-void')
+    const rows = Object.fromEntries(body.invoices.map((i: Row) => [i.id, i.amount_due ?? null]))
+    expect(rows['nv-2']).toBe(0)
+    // A bill with no job settles alone, in the app too: money on its voided
+    // first copy pays nothing toward the second.
+    expect(rows['dv-2']).toBe(300)
+    expect(Object.keys(rows).sort()).toEqual(['dv-2', 'nv-2'])
+    expect(JSON.stringify(body.invoices)).not.toContain('"nv-1"')
+    expect(JSON.stringify(body.invoices)).not.toContain('"dv-1"')
   })
 })
 
@@ -611,5 +669,56 @@ describe('the link carries the company time zone', () => {
     seedDb(invoiceTables())
     const { body } = await getLink('tz')
     expect(body.company.timezone).toBe('America/Chicago')
+  })
+})
+
+// UI and UX audit, first-impression-2: an approved quote says who approved
+// and when, on the page and on its signature line. A quote record's link
+// already carried both; a job's proposal link carried neither.
+describe('an approved job proposal link names who approved and when', () => {
+  const tables = (over: Row = {}, versions: Row[] = []) => baseTables({
+    fh_public_links: [link({ token: 'jp', kind: 'proposal', contact_id: 'job-1' })],
+    fh_contacts: [job({ stage: 'quote', proposal_status: 'sent', ...over })],
+    fh_quote_items: [{ id: 'ji', quote_id: null, contact_id: 'job-1', description: 'Patio', qty: 1, rate: 20000, amount: 20000, sort_order: 0 }],
+    fh_quote_versions: versions
+  })
+
+  it('carries the typed name and the time once the customer approves through the link', async () => {
+    seedDb(tables())
+    const before = await getLink('jp')
+    expect(before.body.contact.approved_by_name).toBeNull()
+    expect(before.body.contact.approved_at).toBeNull()
+
+    const approved = await post(approveHandler, { token: 'jp', signature_name: 'Dana Smith', expected_total: 20000 })
+    expect(approved.status).toBe(200)
+    const after = await getLink('jp')
+    expect(after.body.contact.proposal_status).toBe('approved')
+    expect(after.body.contact.approved_by_name).toBe('Dana Smith')
+    expect(after.body.contact.approved_at).toBe(approved.body.approved_at)
+  })
+
+  it('names no one while the proposal is not approved, whatever version rows the job has', async () => {
+    seedDb(tables(
+      { approved_quote_version_id: 'v-old' },
+      [{ id: 'v-old', contact_id: 'job-1', status: 'superseded', approved_by_name: 'Dana Smith', approved_at: '2026-10-02T00:00:00.000Z', created_at: '2026-10-02T00:00:00.000Z' }]
+    ))
+    const { body } = await getLink('jp')
+    expect(body.contact.approved_by_name).toBeNull()
+    expect(body.contact.approved_at).toBeNull()
+  })
+
+  it('reads only the version the job points at, and sends none of its other columns', async () => {
+    seedDb(tables(
+      { proposal_status: 'approved', approved_quote_version_id: 'v-2' },
+      [
+        { id: 'v-1', contact_id: 'job-1', status: 'superseded', approved_by_name: 'Someone Else', approved_at: '2026-10-02T00:00:00.000Z', created_at: '2026-10-02T00:00:00.000Z' },
+        { id: 'v-2', contact_id: 'job-1', status: 'approved', approved_by_name: 'Dana Smith', approved_at: null, created_at: '2026-10-05T15:00:00.000Z', client_ip: '203.0.113.9', signature_data: 'Dana Smith', approval_note: 'Start in May' }
+      ]
+    ))
+    const { body } = await getLink('jp')
+    expect(body.contact.approved_by_name).toBe('Dana Smith')
+    // No approval time on the row: the time the version was recorded.
+    expect(body.contact.approved_at).toBe('2026-10-05T15:00:00.000Z')
+    expect(JSON.stringify(body)).not.toMatch(/203\.0\.113\.9|Start in May|Someone Else/)
   })
 })

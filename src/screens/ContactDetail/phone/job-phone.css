@@ -573,3 +573,70 @@
 .fh-job-contact-actions .fhj-quick__action:disabled .fhj-quick__disc { box-shadow: none; }
 .fhj-head > .fh-job-contact-disclosure { padding-top: 0; }
 @media (prefers-reduced-motion: reduce) { .fh-job-contact-actions * { transition: none; } }
+
+/* The money line under the job's title (flows-ops-10): four figures on
+   one line, each a tap into its section. The cells carry no padding or
+   border, so the figures keep their full size where they fit. When the
+   widest does not, all four scale down together (JobMoneyLine sets one
+   --fh-fit on the line), and before that would take them under 14 px the
+   line goes two by two (data-wrap), so no figure gets too small to read. */
+.fhj-moneyline { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 8px; margin: 4px 0 8px; padding: 0; list-style: none; }
+.fhj-moneyline > li { display: flex; min-width: 0; }
+.fhj-moneyline__cell { flex: 1; display: grid; align-content: center; gap: 4px; min-width: 0; min-height: 48px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--fh-ink); font: inherit; text-align: left; }
+button.fhj-moneyline__cell { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button.fhj-moneyline__cell:hover .fhj-moneyline__name { color: var(--fh-ink); text-decoration: underline; }
+/* A press shows on the figure, a tray a little wider than the text. */
+button.fhj-moneyline__cell:active { background: var(--fh-tray); box-shadow: 0 0 0 4px var(--fh-tray); }
+button.fhj-moneyline__cell:focus-visible { outline: 2px solid var(--fh-focus); outline-offset: 2px; }
+/* The label, with a small chevron saying the figure opens its section. */
+.fhj-moneyline__label { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 13px; line-height: 16px; font-weight: 500; color: var(--fh-ink-2); }
+.fhj-moneyline__name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fhj-moneyline__label > svg { flex: none; }
+.fhj-moneyline__value { display: block; min-width: 0; font-size: calc(16px * var(--fh-fit, 1)); line-height: 20px; font-weight: 650; color: var(--fh-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fhj-moneyline__value.is-loading { width: 70%; height: 12px; margin: 4px 0; border-radius: 7px; background: var(--fh-tray); }
+.fhj-moneyline[data-wrap] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* The time clock sits under the contact actions, on the first screen for
+   whoever clocks time on this job (flows-ops-22). */
+.fhj-clock { padding: 0 20px 8px; }
+/* On a small, short phone (320 by 568) the two by two money line would push
+   it under the floating action capsule, so it comes before the contact
+   actions there. */
+@media (max-width: 359px) and (max-height: 700px) {
+  .fhj-head { display: flex; flex-direction: column; }
+  .fhj-head > .fh-job-phone-heading { order: -2; }
+  .fhj-head > .fhj-clock { order: -1; }
+}
+/* On the desktop it sits under the job's heading, at a readable width. */
+.fh-job-clock { max-width: 520px; margin-top: 16px; }
+/* The desktop's money line sits under the heading too, at the clock's width,
+   so the overview's first screen says what is owed (flows-ops-10). */
+.fh-job-moneyline { max-width: 520px; margin-top: 12px; }
+.fh-job-moneyline > .fhj-moneyline { margin: 0; }
+
+/* The material form's boxes are labelled fields (forms-m2): Material and
+   Supplier take the whole row on a phone, and Add lines up with the boxes. */
+.fh-material-composer > .fh-material-composer__wide { grid-column: 1 / -1; }
+/* Level with the boxes: a Field keeps an 8 px row under its box for a message. */
+.fh-material-composer > button { align-self: end; margin-bottom: 8px; }
+@container job-materials (min-width: 780px) {
+  .fh-material-composer > .fh-material-composer__wide { grid-column: auto; }
+}
+
+/* A job (or old lead or quote) that is not here any more (nav-copy-m1). */
+.fhj-gone { min-height: 100%; padding: 12px 20px 32px; background: var(--v3-bg); }
+.fhj-gone__head { margin-left: -12px; }
+.fhj-gone__title { margin: 16px 0 8px; font: 650 24px/1.25 var(--fh-font-body); color: var(--fh-ink); overflow-wrap: anywhere; }
+.fhj-gone__body { margin: 0 0 20px; font-size: 16px; line-height: 1.5; color: var(--fh-ink-2); }
+
+/* Three contact actions for a role that may not message the customer. */
+.fhj-quick.fhj-quick--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* When a label's word would not fit a quarter of the row (the phone's
+   largest text on a narrow phone), the quick actions go two to a row, each
+   icon beside its word. The tiles keep their padding and gap, which the
+   choice is measured against (quickColumns.ts). An odd last tile takes the
+   whole row. */
+.fh-job-contact-actions .fhj-quick.fhj-quick--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fh-job-contact-actions .fhj-quick--two > li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.fh-job-contact-actions .fhj-quick--two .fhj-quick__action { grid-auto-flow: column; justify-content: center; align-items: center; min-height: 52px; }

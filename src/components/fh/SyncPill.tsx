@@ -29,6 +29,12 @@ export type SyncPillProps = {
   status?: SyncStatus
   /** With `status`, the queued count to show. */
   queued?: number
+  /**
+   * The screen's last save was refused and has not gone through since: the
+   * pill reads Not saved instead of Synced. The screen clears it when a
+   * save works.
+   */
+  failed?: boolean
   className?: string
 }
 
@@ -95,14 +101,15 @@ export function useSyncInput(enabled = true): SyncPillInput {
 }
 
 function pinnedInput(status: SyncStatus, queued = 0): SyncPillInput {
+  if (status === 'unsaved') return { online: true, queued, lastSaveFailed: true }
   if (status === 'offline') return { online: false, queued }
   if (status === 'syncing') return { online: true, queued: Math.max(1, queued) }
   return { online: true, queued: 0 }
 }
 
-export default function SyncPill({ status, queued, className }: SyncPillProps) {
+export default function SyncPill({ status, queued, failed, className }: SyncPillProps) {
   const live = useSyncInput(!status)
-  const state = syncPillState(status ? pinnedInput(status, queued) : live)
+  const state = syncPillState(status ? pinnedInput(status, queued) : { ...live, lastSaveFailed: failed })
 
   return (
     <span className={cx('fhc-sync', `fhc-sync--${state.status}`, className)} role="status" aria-live="polite">

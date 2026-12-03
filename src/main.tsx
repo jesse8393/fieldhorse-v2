@@ -15,8 +15,10 @@ import { MembershipProvider } from './contexts/MembershipContext.tsx'
 import { ThemeProvider } from './contexts/ThemeContext.tsx'
 import { queryClient } from './lib/queryClient.ts'
 import { readSavedCacheAfter, shouldPersistMutation, shouldPersistQuery } from './lib/queryPersistence.ts'
-import { isChunkLoadError, reloadOnceForStaleChunk } from './lib/lazyWithRetry.ts'
+import { isChunkLoadError, recoverFromChunkError } from './lib/lazyWithRetry.ts'
+import { isLoadingAhead } from './lib/routePrefetch.ts'
 import { installErrorReporting } from './lib/reportClientError.ts'
+import { installNumberWheelGuard } from './lib/numberWheel.ts'
 // Self hosted variable type remains available in the installed app.
 import './styles/fonts.css'
 import './styles/tokens.css'
@@ -96,16 +98,20 @@ if (typeof window !== 'undefined') {
 
 // Errors and rejected promises nothing else caught go to /api/client-error.
 if (typeof window !== 'undefined') installErrorReporting(window)
+installNumberWheelGuard()
 
-// A deploy replaced the hashed chunks this page was built against, so a
-// lazy screen or sheet failed to load. Reload once to pick up the new
-// build (see lib/lazyWithRetry.ts); if that was already tried, let the
-// error reach the error boundary instead.
+// A lazy screen or its styles failed to load. Either a deploy replaced the
+// hashed chunks this page was built against, and one reload picks up the
+// new build, or the phone has no signal, and a reload would end on the
+// browser's error page. lib/lazyWithRetry.ts tells the two apart and
+// reloads only for a new build. The error is left to reach the screen's
+// boundary, which says the screen is not on the phone yet.
 if (typeof window !== 'undefined') {
   window.addEventListener('vite:preloadError', (event) => {
-    if (isChunkLoadError((event as Event & { payload?: unknown }).payload) && reloadOnceForStaleChunk()) {
-      event.preventDefault()
-    }
+    const payload = (event as Event & { payload?: unknown }).payload
+    // A screen fetched ahead of need (lib/routePrefetch.ts) never reloads
+    // the page under someone; the screen's own import decides later.
+    if (isChunkLoadError(payload) && !isLoadingAhead()) void recoverFromChunkError(payload)
   })
 }
 

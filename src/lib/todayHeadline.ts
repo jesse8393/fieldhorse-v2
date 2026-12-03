@@ -4,13 +4,19 @@
 //   day:   "Three stops." / "First pour at 7:30 am."
 //   night: "Three stops done." / "Two things before tomorrow."
 //
+// Given the clock, the day line follows it (flows-ops-7): before the first
+// stop as above; then "One of three stops done." / "Next at 12:30 pm.", or
+// "On site since 3:30 pm." ("Pouring since" for a pour) while a stop is
+// on; and once every stop is over, the night wrap up, without waiting for
+// sunset.
+//
 // Times are local, on a 12 hour clock, with am or pm the way every other
 // screen writes a time (formats-12). Counts are words up to ten and
 // numerals after.
 
 import { timeOfDay } from './dates.ts'
 
-export type HeadlineStop = { startAt: string; title: string | null }
+export type HeadlineStop = { startAt: string; endAt?: string | null; title: string | null }
 export type Headline = { title: [string, string] }
 
 const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
@@ -19,6 +25,11 @@ const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'e
 function countWord(n: number): string {
   const word = Number.isInteger(n) && n >= 0 && n <= 10 ? WORDS[n] : String(n)
   return word.charAt(0).toUpperCase() + word.slice(1)
+}
+
+/** "three", "ten", "12": inside a sentence. */
+function numberWord(n: number): string {
+  return Number.isInteger(n) && n >= 0 && n <= 10 ? WORDS[n] : String(n)
 }
 
 function counted(n: number, one: string, many: string): string {
@@ -36,19 +47,41 @@ export function isPour(title: string | null): boolean {
   return title != null && /(^|[^a-z0-9])pour/i.test(title)
 }
 
-export function dayHeadline(stops: HeadlineStop[]): Headline {
+/**
+ * The day's sentence. Without a clock it reads the day from its start; with
+ * one it says what is done and what is next, and with `openAnswers` it can
+ * wrap up the day once every stop is over.
+ */
+export function dayHeadline(stops: HeadlineStop[], now?: Date, { openAnswers = 0 }: { openAnswers?: number } = {}): Headline {
   if (stops.length === 0) return { title: ['Clear day.', 'Nothing on the schedule.'] }
-  let first: { at: number; title: string | null } | null = null
-  for (const stop of stops) {
-    const at = Date.parse(stop.startAt)
-    if (Number.isNaN(at)) continue
-    if (!first || at < first.at) first = { at, title: stop.title }
-  }
+  const timed = stops
+    .map((stop) => {
+      const at = Date.parse(stop.startAt)
+      const end = stop.endAt ? Date.parse(stop.endAt) : Number.NaN
+      // A stop with no end is over once it starts, as the day list reads it.
+      return { at, end: Number.isNaN(end) ? at : end, title: stop.title }
+    })
+    .filter((stop) => !Number.isNaN(stop.at))
+    .sort((a, b) => a.at - b.at)
+  const first = timed[0]
   const lead = `${counted(stops.length, 'stop', 'stops')}.`
   if (!first) return { title: [lead, 'No start times yet.'] }
   // Always with am or pm, the way every other screen writes a time (formats-12).
-  const time = timeOfDay(new Date(first.at))
-  return { title: [lead, isPour(first.title) ? `First pour at ${time}.` : `First at ${time}.`] }
+  const time = (ms: number) => timeOfDay(new Date(ms))
+  const nowMs = now?.getTime()
+  if (nowMs === undefined || Number.isNaN(nowMs) || nowMs < first.at) {
+    return { title: [lead, isPour(first.title) ? `First pour at ${time(first.at)}.` : `First at ${time(first.at)}.`] }
+  }
+
+  const done = timed.filter((stop) => stop.end <= nowMs).length
+  if (done === stops.length) return nightHeadline({ stopsToday: done, openAnswers })
+  const count = done > 0 ? `${countWord(done)} of ${numberWord(stops.length)} stops done.` : lead
+  // The stop the next stop card shows: the first one not over yet.
+  const current = timed.find((stop) => stop.end > nowMs)
+  if (!current) return { title: [count, `${counted(stops.length - done, 'stop', 'stops')} left.`] }
+  const pour = isPour(current.title)
+  if (current.at > nowMs) return { title: [count, pour ? `Next pour at ${time(current.at)}.` : `Next at ${time(current.at)}.`] }
+  return { title: [count, pour ? `Pouring since ${time(current.at)}.` : `On site since ${time(current.at)}.`] }
 }
 
 export function nightHeadline({ stopsToday, openAnswers }: { stopsToday: number; openAnswers: number }): Headline {

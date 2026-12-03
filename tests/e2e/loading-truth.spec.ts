@@ -246,7 +246,7 @@ test.describe('desktop Schedule', () => {
     await nextDay(page).click()
     await expect(page.getByText('Fri, Oct 9, 2026', { exact: true })).toBeVisible()
     const error = board(page).getByRole('alert')
-    await expect(error).toContainText("Couldn't load this day.", { timeout: 15_000 })
+    await expect(error).toContainText("Couldn't load this day", { timeout: 15_000 })
     await expect(emptyHint(page)).toHaveCount(0)
     failing.on = false
     await retryFromKeyboard(page, error.getByRole('button', { name: 'Try again', exact: true }))
@@ -295,7 +295,7 @@ test.describe('desktop Schedule', () => {
     await nextMonth(page).click()
     await expect(month(page)).toHaveAttribute('aria-label', 'November 2026')
     const error = month(page).getByRole('alert')
-    await expect(error).toContainText("Couldn't load this month.", { timeout: 15_000 })
+    await expect(error).toContainText("Couldn't load this month", { timeout: 15_000 })
     failing.on = false
     await retryFromKeyboard(page, error.getByRole('button', { name: 'Try again', exact: true }))
     await expect(month(page).getByText(/November walkthrough/)).toBeVisible()
@@ -405,7 +405,8 @@ test.describe('Crew home', () => {
     await expect(tile(page, 'Today on the clock').locator('strong')).toHaveText('0:00')
     await expect(tile(page, "Today's events").locator('strong')).toHaveText('0')
     await expect(tile(page, 'Open tasks').locator('strong')).toHaveText('0')
-    await expect(tile(page, 'Your role').locator('strong')).toHaveText('crew')
+    // The role tile is gone: the crew home leads with the day (flows-ops-6).
+    await expect(tile(page, 'Your role')).toHaveCount(0)
     await expect(page.getByText('None open', { exact: true })).toBeVisible()
     await expect(page.getByText('Nothing assigned to you right now.', { exact: true })).toBeVisible()
     await expect(page.getByText('Nothing on the books today.', { exact: true })).toBeVisible()
@@ -423,7 +424,7 @@ test.describe('Crew home', () => {
       await expect(clockCard(page).getByRole('status')).toHaveText('Loading your clock')
       await expect(clockIn(page)).toBeDisabled()
       await expect(clockOut(page)).toBeDisabled()
-      for (const label of ['Today on the clock', "Today's events", 'Open tasks', 'Your role']) {
+      for (const label of ['Today on the clock', "Today's events", 'Open tasks']) {
         await expect(tile(page, label).getByRole('status', inPage)).toHaveCount(1)
         if (isPhone(testInfo.project.name)) await expect(tile(page, label).getByRole('status')).toBeVisible()
       }
@@ -1154,7 +1155,8 @@ test.describe('Quote lines', () => {
   const screen = (page: Page) => page.locator('.fhqt-page')
   const lines = (page: Page) => page.getByRole('list', { name: 'Line items' })
   const total = (page: Page) => page.locator('.fhqt-total')
-  const send = (page: Page) => total(page).getByRole('button', { name: 'Send for approval' })
+  // The mock's quote is already sent, so its send is the quieter Send again (flows-sales-3).
+  const send = (page: Page) => total(page).getByRole('button', { name: 'Send again' })
   // Approve quote is a link while it can be taken, a disabled row while it waits.
   const approveLink = (page: Page) => page.getByRole('link', { name: /^Approve quote/ })
   const approveWaiting = (page: Page) => page.getByRole('button', { name: /^Approve quote/ })
@@ -1277,6 +1279,8 @@ test.describe('Quote lines', () => {
     failing.on = true
     await lines(page).getByRole('button', { name: /Pump truck/ }).click()
     const editor = page.getByRole('form', { name: 'Edit line' })
+    // Notes waits behind one row in the line editor (flows-sales-6).
+    await editor.getByRole('button', { name: /Where it counts, section and notes/ }).click()
     await editor.getByLabel('Notes').fill('Half day minimum')
     await editor.getByRole('button', { name: 'Save changes' }).click()
     await expect(page.getByText("Couldn't refresh the lines")).toBeVisible({ timeout: 15_000 })

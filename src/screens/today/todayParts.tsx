@@ -14,15 +14,20 @@ import {
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Button, Chip, Icon, PhotoCard, Row, Skeleton } from '../../components/fh/index.ts'
-import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite } from '../../lib/homeDashboard.ts'
+import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite, PendingTimesheets } from '../../lib/homeDashboard.ts'
 import { detailRoute } from '../../lib/stages.ts'
+import { isOwnerOrAdmin } from '../../lib/permissions.ts'
+import { useMembership } from '../../contexts/MembershipContext.tsx'
 import {
+  answerButtonPath,
   answerCopy,
   navigateHref,
+  saleVisitDetail,
   stopTime,
-  tomorrowLine
+  tomorrowLine,
+  visitRoute
 } from '../../lib/todayView.ts'
-import type { TodayNextStop, TodayView, TodayWeather } from '../../lib/todayView.ts'
+import type { GetStartedStep, TodayNextStop, TodayView, TodayWeather } from '../../lib/todayView.ts'
 import './today.css'
 
 // The pieces of Today that the phone (TodayPhone.tsx) and the desktop
@@ -49,6 +54,8 @@ export type TodayScreenProps = {
   onPinLocation: () => void
   /** The job page link for a next action, at the right tab and intent. */
   actionPath: (action: HomeNextAction) => string
+  /** Shifts waiting for approval, for those who approve them; null when not read. */
+  timesheets?: PendingTimesheets | null
 }
 
 /* ---------------- Small pieces ---------------- */
@@ -190,7 +197,7 @@ export function NextStopCard({ next, maps, ratio }: { next: TodayNextStop; maps:
     // column is narrow, instead of "Next stop, 7:30" over "am".
     eyebrow: time ? `Next stop, ${time.time}\u00a0${time.suffix}` : 'Next stop',
     title: (
-      <Link className="fht-next__link" to={`/jobs/${next.jobId}`}>
+      <Link className="fht-next__link" to={next.path}>
         {next.title}
       </Link>
     ),
@@ -199,7 +206,7 @@ export function NextStopCard({ next, maps, ratio }: { next: TodayNextStop; maps:
     ...(ratio ? { ratio } : {}),
     detail: [next.jobTitle, next.address].filter(Boolean).join(' · ') || undefined,
     action: <div className="fh-next-actions">
-      <Button variant="primary" to={`/jobs/${next.jobId}`} trailingIcon={ArrowRight}>Open job</Button>
+      <Button variant="primary" to={next.path} trailingIcon={ArrowRight}>{`Open ${next.kind}`}</Button>
       {next.address && <Button variant="secondary" href={maps(next.address)} target="_blank" rel="noopener noreferrer">Navigate</Button>}
     </div>
   }
@@ -230,7 +237,7 @@ export function AnswerList({ answers, now, actionPath }: { answers: HomeNextActi
             title={copy.title}
             subline={copy.subline}
             action={
-              <Button size="mini" to={path} aria-label={`${copy.actionLabel}, ${copy.title}`}>
+              <Button size="mini" to={answerButtonPath(action) ?? path} aria-label={`${copy.actionLabel}, ${copy.title}`}>
                 {copy.actionLabel}
               </Button>
             }
@@ -260,11 +267,49 @@ export function AnswersMore({ view, showAll }: { view: TodayView; showAll: boole
   )
 }
 
+/* ---------------- First steps ---------------- */
+
+/**
+ * A new company's first steps on an empty day (first-impression-21): add a
+ * customer or import them, make a quote, add a job. Each row leaves once
+ * its record exists and the card leaves with the last. For the owner and
+ * admins, who set the company up.
+ */
+export function GetStarted({ steps }: { steps: GetStartedStep[] }) {
+  const { role } = useMembership()
+  if (steps.length === 0 || !isOwnerOrAdmin(role)) return null
+  return (
+    <section className="fht-section fht-section--start" aria-labelledby="fht-start">
+      <SectionHead id="fht-start" title="Get started" end={<span className="fht-head__count">{`${3 - steps.length} of 3 done`}</span>} />
+      <ul className="fht-list">
+        {steps.map((step) => (
+          <Row
+            key={step.key}
+            as="li"
+            to={step.path}
+            title={step.title}
+            subline={step.subline}
+            next={step.action ? undefined : <Icon icon={ChevronRight} size={18} className="fht-start__chevron" />}
+            action={step.action && (
+              <Button size="mini" to={step.action.path} aria-label={step.action.ariaLabel}>{step.action.label}</Button>
+            )}
+          />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 /* ---------------- The day ---------------- */
 
-/** The job name, and what happens there, for a visit row. */
+/**
+ * The job name, and what happens there, for a visit row. A visit booked on
+ * a lead or a quote names the client, then the visit and what they want:
+ * "Estimate, Driveway replacement".
+ */
 function visitText(item: HomeTodayOnSite): { name: string; detail: string | null } {
   const name = item.clientName || item.title
+  if (!item.contactId && (item.leadId || item.quoteId)) return { name, detail: saleVisitDetail(item) }
   const detail = item.clientName && item.title !== item.clientName ? item.title : item.jobTitle
   return { name, detail: detail || null }
 }
@@ -299,10 +344,13 @@ export function Visit({ item, variant, over, maps }: { item: HomeTodayOnSite; va
   )
 
   const address = variant === 'day' && !over ? item.address : null
+  // A job row keeps detailRoute's path; a visit booked on a lead or a quote
+  // opens that record.
+  const to = item.contactId ? detailRoute({ id: item.contactId, stage: item.stage }) : visitRoute(item)
   return (
     <li className={`fht-visit fht-visit--${variant}`}>
-      {item.contactId ? (
-        <Link className="fht-visit__main is-interactive" to={detailRoute({ id: item.contactId, stage: item.stage })}>
+      {to ? (
+        <Link className="fht-visit__main is-interactive" to={to}>
           {body}
         </Link>
       ) : (

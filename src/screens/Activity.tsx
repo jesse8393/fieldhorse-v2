@@ -16,6 +16,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
+import { Button, EmptyState } from '../components/fh'
 import {
   Activity as ActivityIcon, DollarSign, FileEdit, Check, Calendar,
   Briefcase, Sparkles, Receipt, ArrowRight
@@ -240,16 +241,12 @@ export default function Activity() {
       <motion.div variants={item} style={{ padding: '12px 24px 24px' }}>
         {loading && <SkeletonList rows={6} card={false} />}
         {empty && (
-          <div style={{
-            padding: '32px 24px', borderRadius: 10,
-            background: 'var(--v3-surface)', border: '1px dashed var(--v3-border-strong)',
-            color: 'var(--v3-text-muted)', fontFamily: 'var(--font-body)',
-            fontSize: 14, textAlign: 'center', lineHeight: 1.5,
-            display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12
-          }}>
-            <Sparkles size={26} aria-hidden="true" color="var(--v3-text-muted)" />
-            <div>No activity has been recorded yet. Stage changes, payments, invoices, and change orders will appear here.</div>
-          </div>
+          <EmptyState
+            icon={Sparkles}
+            title="No activity yet."
+            sub="Stage changes, payments, invoices and change orders show here."
+            action={<Button variant="primary" to="/jobs">Open Jobs</Button>}
+          />
         )}
         {grouped && grouped.map(([label, items]) => (
           <section key={label} style={{ marginBottom: 22 }}>

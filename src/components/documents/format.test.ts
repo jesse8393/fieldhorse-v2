@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { money } from './format.ts'
+import { money, trustLine } from './format.ts'
 import { moneyCents } from '../../lib/format.ts'
 
 // formats-6: the customer documents print money the way the PDF does,
@@ -22,5 +22,26 @@ describe('document money', () => {
     for (const n of [0, 6400, 6400.5, 1234.567, -1200, '12345.5', null, undefined, 'abc']) {
       expect(money(n as never)).toBe(moneyCents(n as never))
     }
+  })
+})
+
+// first-impression-16: one sentence for the license number and the insured
+// line from Settings, printed under the company name on every quote
+// template and on the quote PDF.
+describe('the license and insured line', () => {
+  it('joins both when both are set', () => {
+    expect(trustLine({ insured_text: 'Licensed and insured', license_number: 'TN 74211' })).toBe('Licensed and insured, license TN 74211')
+  })
+
+  it('prints only the part that is filled in', () => {
+    expect(trustLine({ insured_text: ' Licensed and insured ', license_number: '' })).toBe('Licensed and insured')
+    expect(trustLine({ insured_text: null, license_number: ' TN 74211 ' })).toBe('License TN 74211')
+    expect(trustLine({})).toBe('')
+    expect(trustLine(null)).toBe('')
+  })
+
+  it('does not say license twice when the number was typed with the word', () => {
+    expect(trustLine({ license_number: 'License #TN 74211' })).toBe('License #TN 74211')
+    expect(trustLine({ insured_text: 'Fully insured', license_number: 'Lic. 74211' })).toBe('Fully insured, Lic. 74211')
   })
 })

@@ -36,13 +36,18 @@ export default function SubNew() {
   // A missing name is the name field's error, so the field says it (A11Y-08).
   const [nameError, setNameError] = useState<string | undefined>()
 
+  // What this form checks itself; also run when a wrong phone stops the
+  // save, so both show at once.
+  function check() {
+    if (name.trim()) return true
+    setNameError('Enter the sub or company name.')
+    return false
+  }
+
   async function save() {
     if (saving || !user?.id) return
     const trimmed = name.trim()
-    if (!trimmed) {
-      setNameError('Enter the sub or company name.')
-      return
-    }
+    if (!check()) return
     setSaving(true)
     setError(undefined)
     const { error: err } = await supabase.from('fh_subs').insert({
@@ -69,10 +74,11 @@ export default function SubNew() {
   }
 
   return (
-    <CreateShell title="New sub" saveLabel="Add sub" saving={saving} error={error} backTo="/subs" onSave={save}>
+    <CreateShell title="New sub" saveLabel="Add sub" saving={saving} error={error} backTo="/subs" onSave={save} onRefused={check}>
       <p className="fhnew-lede">Name is enough to start. Trade and phone help when you assign them to a job later.</p>
       <Field
         label="Name"
+        required
         value={name}
         placeholder="Crew lead or company"
         autoComplete="off"

@@ -23,6 +23,8 @@ import { useArmedId } from '../lib/secondTap.ts'
 import { hapticTap, hapticSuccess, hapticError } from '../lib/haptics.ts'
 import { toastSuccess, toastError, toastInfo } from '../lib/toast.ts'
 import { SkeletonList } from '../components/Skeleton.tsx'
+import { Button, EmptyState } from '../components/fh'
+import DataErrorState from '../components/DataErrorState.tsx'
 import { FilterPill, Eyebrow, StampNumber } from '../components/v3'
 import { authHeaders } from '../lib/supabase.ts'
 import { usePartnerDirectory, useInvalidatePartners } from '../lib/queries.ts'
@@ -71,6 +73,7 @@ export default function Partners() {
   const [busyKey, setBusyKey] = useState<any>(null)
 
   const counts = useMemo(() => summarizePartnerShares(rows), [rows])
+  const bare = !loading && (isError || rows.length === 0)
 
   const filtered = useMemo(() => {
     const cfg = STATUS_FILTERS.find((f) => f.id === filter)
@@ -164,38 +167,40 @@ export default function Partners() {
       transition={{ duration: 0.3, ease: [0.2, 0.8, 0.2, 1] }}
       style={{ paddingBottom: 48, background: 'var(--v3-bg)' }}
     >
-      {/* COCKPIT */}
+      {/* COCKPIT. With nothing to count (no partners, or the read failed)
+          it is the title alone: no zero counters or filters around the one
+          message below (states-17, craft-phone-m3). */}
       <div style={{ padding: '8px 24px 12px' }}>
-        <div style={{
+        <div style={bare ? undefined : {
           padding: '12px 16px',
           borderRadius: 10,
           background: 'var(--v3-surface)',
           border: '1px solid var(--v3-border)',
           boxShadow: '0 1px 0 rgba(242, 237, 228, 0.04) inset, 0 8px 22px rgba(20, 20, 20, 0.40)'
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: bare ? 0 : 10 }}>
             <Eyebrow as="h1" tone="gold" style={{ margin: 0 }}>Partners</Eyebrow>
-            <span style={{
+            {!bare && <span style={{
               fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--v3-text-muted)'
             }}>
-              {isError ? 'Unavailable' : `${counts.all} total`}
-            </span>
+              {`${counts.all} total`}
+            </span>}
           </div>
-          <div style={{
+          {!bare && <div style={{
             display: 'grid',
             gridTemplateColumns: '1fr 1fr 1fr',
             gap: 12,
             alignItems: 'end'
           }}>
-            <Metric label="Accepted partners" tone="good">{isError ? 'Unknown' : counts.accepted}</Metric>
-            <Metric label="Pending shares" tone="gold">{isError ? 'Unknown' : counts.pendingShares}</Metric>
-            <Metric label="Revoked shares" tone="muted">{isError ? 'Unknown' : counts.revokedShares}</Metric>
-          </div>
+            <Metric label="Accepted partners" tone="good">{counts.accepted}</Metric>
+            <Metric label="Pending shares" tone="gold">{counts.pendingShares}</Metric>
+            <Metric label="Revoked shares" tone="muted">{counts.revokedShares}</Metric>
+          </div>}
         </div>
       </div>
 
       {/* Filter chips */}
-      <div style={{ padding: '0 24px 12px' }}>
+      {!bare && <div style={{ padding: '0 24px 12px' }}>
         <p style={{ color: 'var(--v3-text-muted)', fontSize: 14, lineHeight: 1.5 }}>Each filter counts partners with at least one job share in that status. A partner can appear in more than one filter.</p>
         <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
           {STATUS_FILTERS.map((f) => (
@@ -210,31 +215,19 @@ export default function Partners() {
             </FilterPill>
           ))}
         </div>
-      </div>
+      </div>}
 
-      {isError && <div role="alert" style={{ margin: '0 24px 16px' }}>Could not check partner access. <button type="button" onClick={() => { void refetch() }}>Retry</button></div>}
+      {isError && <div style={{ margin: '0 24px 16px' }}><DataErrorState compact title="Couldn't check partner access" onRetry={() => { void refetch() }} /></div>}
       {/* List */}
       <div style={{ padding: '0 24px 32px' }}>
         {loading && <SkeletonList rows={4} card={false} />}
         {!loading && !isError && rows.length === 0 && (
-          <div style={{
-            padding: '32px 24px', borderRadius: 10,
-            background: 'var(--v3-surface)',
-            border: '1px dashed var(--v3-border-strong)',
-            textAlign: 'center', color: 'var(--v3-text-muted)',
-            display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12
-          }}>
-            <Users size={20} aria-hidden="true" style={{ color: 'var(--v3-primary-text)' }} />
-            <div style={{
-              fontFamily: 'var(--font-body)', fontSize: 14,
-              fontWeight: 700, color: 'var(--v3-text)'
-            }}>
-              No partners yet
-            </div>
-            <p style={{ margin: 0, fontSize: 12, lineHeight: 1.5, maxWidth: 320 }}>
-              Use the Invite partner button on any job to bring a foreman, sub, or estimator into a single project.
-            </p>
-          </div>
+          <EmptyState
+            icon={Users}
+            title="No partners yet."
+            sub="Invite a foreman, sub or estimator from a job's More screen. They see that one job."
+            action={<Button variant="primary" to="/jobs">Open Jobs</Button>}
+          />
         )}
         {!loading && rows.length > 0 && filtered.length === 0 && (
           <div className="v3-empty">No partners in this filter.</div>

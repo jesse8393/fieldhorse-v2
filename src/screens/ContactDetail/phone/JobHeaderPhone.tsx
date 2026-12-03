@@ -1,4 +1,5 @@
-import { forwardRef } from 'react'
+import { forwardRef, useRef } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronDown, ChevronLeft, MoreHorizontal, Image as ImageIcon, Phone, MessageSquare, Navigation, Camera } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -8,7 +9,9 @@ import { hapticTap } from '../../../lib/haptics.ts'
 import { navigateHrefHere } from '../../../lib/todayView.ts'
 import type { JobMoney } from '../lib/spine.ts'
 import type { JobPhotos } from './SpineList.tsx'
+import JobMoneyLine, { type MoneyLineItem } from './JobMoneyLine.tsx'
 import JobStatus from '../../../components/fh/JobStatus.tsx'
+import { useQuickColumns } from './quickColumns.ts'
 import './job-phone.css'
 
 // Compact mobile identity with customer actions and role-filtered job details.
@@ -23,16 +26,23 @@ export type JobHeaderPhoneProps = {
   photos: JobPhotos
   /** Contract, paid, balance and margin; null hides the strip (field roles). */
   money: JobMoney | null
-  backLabel: string
+  /** Contract, invoiced, paid and balance on one line under the title; null for field roles. */
+  moneyLine?: MoneyLineItem[] | null
+  /** The list Back goes to when the job was opened first; null when Back returns through history. */
+  backLabel: string | null
   onBack: () => void
   /** Opens the job's More screen; omit to hide the more button. */
   onMore?: () => void
   onOpenPhotos: () => void
   /** Where the job's phone and address are edited; omit when this person cannot edit the job. */
   editHref?: string
+  /** The time clock, under the contact actions so it is on the first screen. */
+  clock?: ReactNode
+  /** False for a role that may not message the customer: Message is left out. */
+  canMessage?: boolean
 }
 
-export default function JobHeaderPhone({ contact, photos, money, backLabel, onBack, onMore, onOpenPhotos, editHref }: JobHeaderPhoneProps) {
+export default function JobHeaderPhone({ contact, photos, money, moneyLine, backLabel, onBack, onMore, onOpenPhotos, editHref, clock, canMessage = true }: JobHeaderPhoneProps) {
 
   const name = String(contact?.name || '').trim()
   const title = String(contact?.job_title || '').trim() || name || 'Untitled job'
@@ -40,6 +50,15 @@ export default function JobHeaderPhone({ contact, photos, money, backLabel, onBa
   const sub = [contact?.job_title ? name : '', address].filter(Boolean).join(', ')
   const phone = String(contact?.phone || '').trim()
   const who = name || 'this customer'
+
+  // Four to a row, or two when a label's word would not fit its tile (the
+  // largest text on a narrow phone).
+  const quickRef = useRef<HTMLUListElement>(null)
+  const callLabel = phone ? 'Call' : editHref ? 'Add phone' : 'No phone'
+  const navigateLabel = address ? 'Navigate' : editHref ? 'Add address' : 'No address'
+  const photosLabel = photos.count > 0 ? `Photos ${photos.count}` : 'Photos'
+  const quickCount = canMessage ? 4 : 3
+  const quickColumns = useQuickColumns(quickRef, quickCount, [callLabel, canMessage ? 'Message' : '', navigateLabel, photosLabel].join('|'))
 
   const countButton = photos.count > 0 && (
     <button
@@ -56,45 +75,50 @@ export default function JobHeaderPhone({ contact, photos, money, backLabel, onBa
     <div className="fhj-head">
       <header className="fh-job-phone-heading">
         <div className="fh-job-phone-heading__bar">
-          <button type="button" className="fh-job-back" onClick={onBack} aria-label={`Back to ${backLabel.toLowerCase()}`}><ChevronLeft size={17} aria-hidden="true" />{backLabel}</button>
+          <button type="button" className="fh-job-back" onClick={onBack} aria-label={backLabel ? `Back to ${backLabel.toLowerCase()}` : 'Back'}><ChevronLeft size={17} aria-hidden="true" />{backLabel ?? 'Back'}</button>
           <JobStatus record={contact} />
           {onMore && <IconButton variant="paper" icon={MoreHorizontal} aria-label="More actions for this job" onClick={onMore} />}
         </div>
         <h1>{title}</h1>
         {sub && <p>{sub}</p>}
+        {moneyLine && <JobMoneyLine items={moneyLine} />}
       </header>
 
       <div className="fh-job-contact-actions">
-        <ul className="fhj-quick" aria-label="Quick actions">
+        <ul ref={quickRef} className={cx('fhj-quick', !canMessage && 'fhj-quick--three', quickColumns < quickCount && 'fhj-quick--two')} aria-label="Quick actions">
           {/* With nothing on file the tile says so in words, and opens the
               job's details to add it for someone who may edit the job. */}
           <li>
             {phone ? (
               <QuickAction icon={Phone} label="Call" href={`tel:${phone}`} aria-label={`Call ${who}`} />
             ) : (
-              <QuickAction icon={Phone} label={editHref ? 'Add phone' : 'No phone'} href={editHref} aria-label={editHref ? `Add a phone number for ${who}` : 'Call, no phone on file'} />
+              <QuickAction icon={Phone} label={callLabel} href={editHref} replace aria-label={editHref ? `Add a phone number for ${who}` : 'Call, no phone on file'} />
             )}
           </li>
-          <li>
-            <QuickAction icon={MessageSquare} label="Message" href={`/compose?contact=${encodeURIComponent(contact.id)}&channel=${contact?.email || !phone ? 'email' : 'sms'}`} aria-label={`Message ${who}`} />
-          </li>
+          {canMessage && (
+            <li>
+              <QuickAction icon={MessageSquare} label="Message" href={`/compose?contact=${encodeURIComponent(contact.id)}&channel=${contact?.email || !phone ? 'email' : 'sms'}`} aria-label={`Message ${who}`} />
+            </li>
+          )}
           <li>
             {address ? (
               <QuickAction icon={Navigation} label="Navigate" href={navigateHrefHere(address)} external aria-label={`Navigate to ${address}`} />
             ) : (
-              <QuickAction icon={Navigation} label={editHref ? 'Add address' : 'No address'} href={editHref} aria-label={editHref ? 'Add the job site address' : 'Navigate, no address on file'} />
+              <QuickAction icon={Navigation} label={navigateLabel} href={editHref} replace aria-label={editHref ? 'Add the job site address' : 'Navigate, no address on file'} />
             )}
           </li>
           <li>
             <QuickAction
               icon={Camera}
-              label={photos.count > 0 ? `Photos ${photos.count}` : 'Photos'}
+              label={photosLabel}
               onClick={onOpenPhotos}
               aria-label={photos.count > 0 ? `Open ${photoLabel(photos.count)}` : 'Open photos'}
             />
           </li>
         </ul>
       </div>
+
+      {clock && <div className="fhj-clock">{clock}</div>}
 
       <details className="fhj-facts fh-job-contact-disclosure">
         <summary>Contact and job details<ChevronDown size={16} aria-hidden="true" /></summary>
@@ -103,25 +127,11 @@ export default function JobHeaderPhone({ contact, photos, money, backLabel, onBa
         <div className="fh-job-finance-disclosure">
           <StageRail record={contact} aria-label="Stage" className="fhj-rail" />
 
-        {money && (
+        {/* Contract, paid and balance are on the money line under the
+            title; the margin stays here with the job's details. */}
+        {money?.marginChip && (
           <div className="fhj-money">
-            <dl className="fhj-money__list">
-              <div className="fhj-money__item">
-                <dt>Contract</dt>
-                <dd>{money.contract}</dd>
-              </div>
-              <div className="fhj-money__item">
-                <dt>Paid</dt>
-                <dd>{money.paid}</dd>
-              </div>
-              <div className="fhj-money__item">
-                <dt>Contract balance</dt>
-                <dd>{money.balance}</dd>
-              </div>
-            </dl>
-            {money.marginChip && (
-              <Chip className="fhj-money__chip" tone={money.marginChip.tone} label={money.marginChip.label} />
-            )}
+            <Chip className="fhj-money__chip" tone={money.marginChip.tone} label={money.marginChip.label} />
           </div>
         )}
 
@@ -133,12 +143,14 @@ export default function JobHeaderPhone({ contact, photos, money, backLabel, onBa
 
 /* A 48 px round paper disc with its label under it; the whole column is
    the control. A link for tel, sms and maps, a button otherwise, and a
-   disabled button when there is nothing to call or find. */
-function QuickAction({ icon, label, href, external, onClick, 'aria-label': ariaLabel }: {
+   disabled button when there is nothing to call or find. `replace` is for
+   a link that opens the edit on this same job, so Back still leaves it. */
+function QuickAction({ icon, label, href, external, replace, onClick, 'aria-label': ariaLabel }: {
   icon: LucideIcon
   label: string
   href?: string
   external?: boolean
+  replace?: boolean
   onClick?: () => void
   'aria-label': string
 }) {
@@ -149,7 +161,7 @@ function QuickAction({ icon, label, href, external, onClick, 'aria-label': ariaL
     </>
   )
   if (href?.startsWith('/')) {
-    return <Link className="fhj-quick__action" to={href} aria-label={ariaLabel} onClick={() => hapticTap()}>{body}</Link>
+    return <Link className="fhj-quick__action" to={href} replace={replace} aria-label={ariaLabel} onClick={() => hapticTap()}>{body}</Link>
   }
   if (href) {
     return (

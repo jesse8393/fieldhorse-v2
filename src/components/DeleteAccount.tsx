@@ -67,7 +67,8 @@ export default function DeleteAccountRow({ onDone }: { onDone: () => void }) {
         aria-label="Type DELETE to confirm account deletion"
         autoCapitalize="characters"
         disabled={busy}
-        style={{ width: '100%', boxSizing: 'border-box', padding: '12px 12px', borderRadius: 10, background: 'var(--surface-2)', border: '1px solid var(--rule)', color: 'var(--ink-strong)', fontFamily: 'var(--font-body)', fontSize: 14, outline: 'none', marginBottom: 10 }}
+        className="fhc-field__control"
+        style={{ width: '100%', boxSizing: 'border-box', marginBottom: 10 }}
       />
       <div style={{ display: 'flex', gap: 8 }}>
         <button type="button" onClick={() => { setOpen(false); setConfirmText('') }} disabled={busy} style={{ flex: 1, padding: '12px', borderRadius: 10, background: 'var(--surface-2)', border: '1px solid var(--rule)', color: 'var(--ink-strong)', fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}>Cancel</button>

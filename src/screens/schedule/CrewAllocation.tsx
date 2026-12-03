@@ -1,12 +1,45 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { orgMembersList, type OrgMember } from '../../lib/orgApi.ts'
-import { allocationConflicts, fetchAllocationEvents, CrewAssignmentUnavailableError, type AllocationEvent, type VisitWindow } from '../../lib/scheduleAllocation.ts'
-import { dateAndTime } from '../../lib/dates.ts'
+import { allocationConflicts, fetchAllocationEvents, CrewAssignmentUnavailableError, type AllocationConflict, type AllocationEvent, type VisitWindow } from '../../lib/scheduleAllocation.ts'
+import { dateAndTime, timeOfDay, toYmd } from '../../lib/dates.ts'
+import { timeRangeLabel } from '../../lib/scheduleBoard.ts'
 
-type Props = { orgId: string; visits: VisitWindow[]; assignedIds: string[]; onChange: (ids: string[]) => void; editingId?: string; disabled?: boolean; readOnly?: boolean }
+// How many people the crew list shows before it offers a search.
+const SEARCH_FROM = 6
 
-export default function CrewAllocation({ orgId, visits, assignedIds, onChange, editingId, disabled, readOnly }: Props) {
+type Props = {
+  orgId: string; visits: VisitWindow[]; assignedIds: string[]; onChange: (ids: string[]) => void; editingId?: string; disabled?: boolean; readOnly?: boolean
+  /** Moves this visit to start at a time ("11:30"), when someone it needs is booked until then. */
+  onStartAt?: (time: string) => void
+}
+
+/**
+ * When someone is booked, in words: "Booked 7 to 11:30 am on" the
+ * visit in the way (flows-ops-19). The day is said too when it is not the
+ * first visit's day.
+ */
+function bookedWhen(conflict: AllocationConflict, visits: VisitWindow[]): string {
+  const start = new Date(conflict.start_at)
+  const end = new Date(conflict.end_at)
+  const sameDay = toYmd(start) === toYmd(end)
+  const range = sameDay ? timeRangeLabel(start, end) : `${dateAndTime(start)} to ${dateAndTime(end)}`
+  const day = sameDay && visits[0] && toYmd(start) !== toYmd(visits[0].start_at)
+    ? `${start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}, `
+    : ''
+  return `Booked ${day}${range}`
+}
+
+/** "11:30" when the visits in the way all end later the same day as a one time visit starts, so it can start after them. */
+function startAfter(busy: AllocationConflict[], visits: VisitWindow[]): string | null {
+  if (visits.length !== 1 || !busy.length || busy.some((conflict) => !conflict.eventId)) return null
+  const start = new Date(visits[0].start_at)
+  const end = new Date(Math.max(...busy.map((conflict) => Date.parse(conflict.end_at))))
+  if (toYmd(end) !== toYmd(start) || end.getTime() <= start.getTime()) return null
+  return `${String(end.getHours()).padStart(2, '0')}:${String(end.getMinutes()).padStart(2, '0')}`
+}
+
+export default function CrewAllocation({ orgId, visits, assignedIds, onChange, editingId, disabled, readOnly, onStartAt }: Props) {
   const [members, setMembers] = useState<OrgMember[]>([])
   const [events, setEvents] = useState<AllocationEvent[]>([])
   const [rosterState, setRosterState] = useState<'loading' | 'ready' | 'failed'>('loading')
@@ -55,27 +88,49 @@ export default function CrewAllocation({ orgId, visits, assignedIds, onChange, e
   return (
     <section className="fhev-crew" aria-label="Crew allocation">
       <div className="fhev-crew__heading"><h2>Crew availability</h2><span>{assignedIds.length} assigned</span></div>
-      <p>Availability reflects this company's recorded visits for every date in this event. Other companies and unrecorded time off are not included. Add time off as a crew visit to reserve it.</p>
+      {/* One line (flows-ops-20). Time off counts once it is on the schedule as a visit. */}
+      <p className="fhev-crew__note">Checked against this company's visits.</p>
       {readOnly && <p>Only an owner, admin or manager can assign crew or move an assigned visit.</p>}
       {unavailable && <div role="status" className="fhev-crew__error"><p>{rosterState === 'failed' ? 'Team roster unavailable.' : 'Crew scheduling unavailable. Availability could not be verified.'} Unassigned visits can still be saved.</p><button type="button" onClick={() => setAttempt((n) => n + 1)}>Try again</button></div>}
       {rosterState === 'loading' && <p role="status">Loading team roster</p>}
       {rosterState === 'ready' && <>
-        <label className="fhev-crew__search">Find crew<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name or role" /></label>
+        {/* A search earns its room only on a crew too long to scan. */}
+        {members.length > SEARCH_FROM && <label className="fhev-crew__search">Find crew<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name or role" /></label>}
         {shown.length === 0 && <p>{members.length ? 'No matching team members.' : 'No active team members.'}</p>}
         <div className="fhev-crew__members">
           {shown.map((member) => {
             const busy = conflicts.filter((conflict) => conflict.userId === member.user_id)
             const checked = assignedIds.includes(member.user_id)
-            return <label key={member.user_id} className="fhev-crew__member">
-              <input type="checkbox" checked={checked} disabled={disabled || readOnly || availability !== 'ready' || (!checked && busy.length > 0)}
-                onChange={() => onChange(checked ? assignedIds.filter((id) => id !== member.user_id) : [...assignedIds, member.user_id])} />
-              <span><strong>{member.name || member.email || `Member ${member.user_id.slice(0, 8)}`}</strong><small>{member.role} · {availability !== 'ready' ? 'Availability unknown' : busy.length ? `${busy.length} ${busy.length === 1 ? 'conflict' : 'conflicts'}` : 'No scheduled conflicts'}</small></span>
-            </label>
+            const first = availability === 'ready' ? busy[0] : undefined
+            // The database refuses to book one person twice at once, so a
+            // booked person cannot be ticked; the row says which visit is in
+            // the way, opens it, and offers to start this one after it.
+            const after = first && !readOnly && onStartAt ? startAfter(busy, visits) : null
+            const bookedId = `fhev-booked-${member.user_id}`
+            return <div key={member.user_id} className="fhev-crew__member">
+              <label className="fhev-crew__pick">
+                <input type="checkbox" checked={checked} disabled={disabled || readOnly || availability !== 'ready' || (!checked && busy.length > 0)}
+                  aria-describedby={first ? bookedId : undefined}
+                  onChange={() => onChange(checked ? assignedIds.filter((id) => id !== member.user_id) : [...assignedIds, member.user_id])} />
+                <span><strong>{member.name || member.email || 'Team member'}</strong><small>{first ? member.role : `${member.role} · ${availability !== 'ready' ? 'Availability unknown' : 'No scheduled conflicts'}`}</small></span>
+              </label>
+              {first && (
+                <p id={bookedId} className="fhev-crew__booked">
+                  {bookedWhen(first, visits)} on {first.eventId ? <Link to={`/schedule/${encodeURIComponent(first.eventId)}/edit`}>{first.title}</Link> : first.title}
+                  {busy.length > 1 && `, and ${busy.length - 1} more`}
+                </p>
+              )}
+              {after && (
+                <button type="button" className="fhev-crew__after" disabled={disabled} onClick={() => onStartAt?.(after)}>
+                  Start at {timeOfDay(new Date(`2000-01-01T${after}:00`))}
+                </button>
+              )}
+            </div>
           })}
         </div>
       </>}
       {missing.length > 0 && rosterState === 'ready' && <div className="fhev-crew__error"><p>{missing.length} assigned {missing.length === 1 ? 'person is' : 'people are'} absent from the current roster. Check before saving.</p>{!readOnly && <button type="button" disabled={disabled} onClick={() => onChange(assignedIds.filter((id) => !missing.includes(id)))}>Remove unavailable members</button>}</div>}
-      {selectedConflicts.length > 0 && availability === 'ready' && <div className="fhev-crew__error" role="alert"><p>Resolve these conflicts before saving.</p><ul>{selectedConflicts.map((conflict, index) => <li key={`${conflict.userId}-${conflict.eventId}-${index}`}>
+      {selectedConflicts.length > 0 && availability === 'ready' && <div className="fhev-crew__error" role="alert"><p>Booked at this time. Change the time, or take them off this visit.</p><ul>{selectedConflicts.map((conflict, index) => <li key={`${conflict.userId}-${conflict.eventId}-${index}`}>
         {members.find((member) => member.user_id === conflict.userId)?.name || 'Selected crew'}: {conflict.eventId ? <Link to={`/schedule/${encodeURIComponent(conflict.eventId)}/edit`}>{conflict.title}</Link> : conflict.title}, {dateAndTime(conflict.start_at)}
       </li>)}</ul></div>}
       {availability === 'loading' && visits.length > 0 && <p role="status">Checking all visit dates</p>}

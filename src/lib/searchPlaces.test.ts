@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest'
+import { COMMANDS, SCREENS, matchPlaces, placeAllowed, placesFor, type PlaceAccess } from './searchPlaces.ts'
+import { MENU_GROUPS, MENU_ITEMS, SIDEBAR_MORE, SIDEBAR_PRIMARY } from './navItems.ts'
+
+const owner: PlaceAccess = { role: 'owner', pending: false, isPartner: false, engineEnabled: false }
+const crew: PlaceAccess = { ...owner, role: 'crew' }
+const labels = (list: { label: string }[]) => list.map((p) => p.label)
+
+describe('search places (nav-copy-7)', () => {
+  it('names every screen of the menus as the menus do', () => {
+    // Settings sits above the menu's groups, in none of them (nav-copy-3).
+    const menu = [...SIDEBAR_PRIMARY, ...SIDEBAR_MORE.flatMap((g) => g.items), ...MENU_GROUPS.flatMap((g) => g.items), ...MENU_ITEMS]
+    for (const item of menu) {
+      expect(SCREENS.find((s) => s.to === item.to)?.label).toBe(item.label)
+    }
+    expect(new Set(SCREENS.map((s) => s.to)).size).toBe(SCREENS.length)
+  })
+
+  it('finds a screen and a command by what is typed', () => {
+    const { commands, screens } = placesFor(owner)
+    const all = [...commands, ...screens]
+    expect(labels(matchPlaces('settings', all))).toEqual(['Settings'])
+    expect(labels(matchPlaces('Timesheets', all))).toEqual(['Timesheets'])
+    expect(labels(matchPlaces('new', all))).toEqual(['New lead', 'New quote', 'New job', 'New invoice', 'New customer'])
+    expect(labels(matchPlaces('new lead', all))[0]).toBe('New lead')
+    expect(labels(matchPlaces('cust', all))[0]).toBe('Customers')
+    // A hint counts as whole words only.
+    expect(labels(matchPlaces('pour', all))).toContain('Forecast')
+    expect(labels(matchPlaces('newe', all))).toEqual([])
+    expect(matchPlaces('Kessler', all)).toEqual([])
+    expect(matchPlaces('  ', all)).toEqual([])
+  })
+
+  it('puts a name that starts with the text before a hint that holds it', () => {
+    const { commands, screens } = placesFor(owner)
+    const hits = labels(matchPlaces('money', [...commands, ...screens]))
+    expect(hits[0]).toBe('Money')
+    expect(hits).toContain('Collect money')
+  })
+
+  it('offers crew only what crew may open', () => {
+    const { commands, screens } = placesFor(crew)
+    const all = [...commands, ...screens]
+    expect(matchPlaces('money', all)).toEqual([])
+    expect(matchPlaces('settings', all)).toEqual([])
+    expect(labels(matchPlaces('schedule', all))).toContain('Schedule')
+    expect(commands.map((c) => c.id)).not.toContain('newLead')
+  })
+
+  // Today sends crew and foremen to their crew screen, so for them the two
+  // were two rows for one place. The row says Crew, as its menu does
+  // (nav-copy-15).
+  it('offers a field role its home once, found by today as well', () => {
+    for (const role of ['crew', 'foreman'] as const) {
+      const { commands, screens } = placesFor({ ...owner, role })
+      expect(screens.filter((s) => s.to === '/' || s.to === '/crew').map((s) => s.label), role).toEqual(['Crew'])
+      expect(labels(matchPlaces('today', [...commands, ...screens])), role).toEqual(['Crew'])
+    }
+    const { screens } = placesFor(owner)
+    expect(screens.filter((s) => s.to === '/' || s.to === '/crew').map((s) => s.label)).toEqual(['Today', 'Crew'])
+    expect(labels(matchPlaces('today', screens))).toEqual(['Today'])
+  })
+
+  it('offers nothing while the membership is unknown', () => {
+    expect(placesFor({ ...owner, pending: true })).toEqual({ commands: [], screens: [] })
+    expect(placeAllowed('/', { ...owner, role: null })).toBe(false)
+  })
+
+  it('shows Inbox only once the engine is on, and the Sub portal only to a partner', () => {
+    expect(placeAllowed('/inbox', owner)).toBe(false)
+    expect(placeAllowed('/inbox', { ...owner, engineEnabled: true })).toBe(true)
+    expect(placeAllowed('/sub-portal', owner)).toBe(false)
+    expect(placeAllowed('/sub-portal', { ...owner, isPartner: true })).toBe(true)
+  })
+
+  // The owner chose Quote, Customer, Visit and Notes (2026-12-02).
+  it('uses the owner\'s words in the lines under the names', () => {
+    const retired = /\b(proposals?|estimates?|clients?|events?|stops?|field reports?)\b/i
+    for (const place of [...COMMANDS, ...SCREENS]) expect(place.hint, place.label).not.toMatch(retired)
+  })
+
+  it('gates a create screen by the screen it belongs to', () => {
+    expect(placeAllowed('/leads/new', { ...owner, role: 'manager' })).toBe(true)
+    expect(placeAllowed('/leads/new', crew)).toBe(false)
+    expect(COMMANDS.every((c) => c.to.startsWith('/'))).toBe(true)
+  })
+})

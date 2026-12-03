@@ -2,7 +2,6 @@
 import { supabase } from './supabase.ts'
 import { todayYmd } from './dates.ts'
 import { crewLaborForContact } from './labor.ts'
-import { moneyExact } from './format.ts'
 import { invoicesPaidInFull, knownContractTotal } from './invoiceSettlement.ts'
 import { toCents, fromCents, sumCents } from './cents.ts'
 import { toastError } from './toast.ts'
@@ -157,31 +156,11 @@ export async function logPayment(contact: Contact, { id, amount, method, kind, r
     .upsert(payload as any, { onConflict: 'id' })
   if (insErr) return { error: insErr }
 
-  // Write a notification for the contractor's own inbox so the bell
-  // badge pings when a payment is recorded (even if they recorded it
-  // themselves, confirms the entry landed and surfaces on Activity).
-  // Best-effort; never blocks the main return path.
-  try {
-    // Exact to the cent: a $1,234.50 payment must not read "$1,235".
-    const money = moneyExact(normalizedAmount)
-    const kindTag = normalizedKind !== 'other' ? ` · ${normalizedKind}` : ''
-    const { error: notifErr } = await supabase.from('fh_notifications').insert({
-      user_id: contact.user_id,
-      kind: 'payment_received',
-      title: `Payment received · ${money}`,
-      body: `${contact.name || 'Client'}${kindTag}`,
-      link: `/jobs/${contact.id}?tab=financials`
-    })
-    // Best-effort: the payment row above is the source of truth, so a
-    // missing bell-badge entry doesn't break anything. But log it
-    // instead of swallowing, recurring failures here would signal an
-    // RLS regression on fh_notifications that we should investigate.
-    if (notifErr) {
-      console.error('[fieldhorse] logPayment notification insert failed', notifErr)
-    }
-  } catch (e) {
-    console.error('[fieldhorse] logPayment notification threw', e)
-  }
+  // The alert that a payment came in is written by the database
+  // (20261202120000_payment_alerts): it tells the company's owners, admins
+  // and managers, never the person who recorded it, as the owner chose on
+  // 2026-12-02 (owner call 11, finding flows-ops-25). The browser can only
+  // write into its own bell, so it writes nothing here.
 
   // Re-read everything the job's money depends on. Every read is scoped
   // to the job (contact_id) and left to RLS for the org: payments,

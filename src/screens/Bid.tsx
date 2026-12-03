@@ -14,6 +14,7 @@ import { supabase } from '../lib/supabase.ts'
 import { useClientsBundle, useEstimateTemplates, useInvalidateEstimateTemplates } from '../lib/queries.ts'
 import { useOrgScope } from '../lib/orgScope.ts'
 import { createQuote } from '../lib/quotes.ts'
+import { newQuoteDefaults } from '../lib/quoteDefaults.ts'
 import { recordRoute } from '../lib/records.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import CountUp from '../components/fx/CountUp.tsx'
@@ -25,7 +26,7 @@ import { useProfile } from '../contexts/ProfileContext.tsx'
 import { useActiveCompany } from '../lib/queries.ts'
 import { onlyActiveCompany } from '../lib/activeCompany.ts'
 import { updateProfilePreferences } from '../lib/profilePreferences.ts'
-import { changeTemplatePreferences, templatePreferences, type TemplatePreferences } from './estimates/estimateLibrary.ts'
+import { changeTemplatePreferences, templatePreferences, updatedLabel, type TemplatePreferences } from './estimates/estimateLibrary.ts'
 import QuoteLibrary from './estimates/QuoteLibrary.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
 import { plainError } from '../lib/serviceErrors.ts'
@@ -270,7 +271,10 @@ export default function Bid() {
         clientId,
         title: jobTitle,
         scopeText: notes || null,
-        jobType: jobType || null
+        jobType: jobType || null,
+        // The default payment terms and expiry from Settings, as every other
+        // way of making a quote copies them (flows-sales-1).
+        ...newQuoteDefaults(profile?.preferences)
       })
 
       // 3. One fh_quote_items row per AI line item, on the quote.
@@ -548,7 +552,7 @@ export default function Bid() {
                       {t.job_type ? ` · ${capitalize(t.job_type)}` : ''}
                     </span>
                     <span style={{ fontSize: 12, color: 'var(--v3-text-muted)' }}>
-                      {templatePreferences(profile?.preferences, t.id).category === 'imported' ? 'Imported reference' : 'Reusable template'} · Updated {new Date(t.updated_at).toLocaleDateString()}
+                      {templatePreferences(profile?.preferences, t.id).category === 'imported' ? 'Imported reference' : 'Reusable template'} · Updated {updatedLabel(t.updated_at)}
                       {Array.isArray(t.line_items) && t.line_items.length > 0
                         ? ` · Units: ${Array.from(new Set((t.line_items as any[]).map(line => line?.unit).filter(Boolean))).join(', ') || 'per item'}` : ''}
                     </span>
@@ -856,12 +860,16 @@ export default function Bid() {
             className="v3-section v3-section--primary fh-bid-workspace__result"
             style={{ margin: '0 var(--v3-gutter) 28px' }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 }}>
+            {/* The head wraps: on a phone the label takes its own line and the
+                controls wrap under it, so nothing is wider than the card and
+                the card never slides sideways when the client field takes
+                focus (flows-sales-m4). */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 }}>
               <span className="v3-eyebrow" style={{ color: 'var(--v3-primary-text)', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                 <Sparkles size={11} />
                 Recommended price · {marginPct}% margin
               </span>
-              <div style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', flex: '1 1 auto', justifyContent: 'flex-end', minWidth: 0, maxWidth: '100%', gap: 8, flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   onClick={saveAsTemplate}
@@ -871,6 +879,7 @@ export default function Bid() {
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 4,
+                    minHeight: 44,
                     padding: '8px 12px',
                     borderRadius: 10,
                     border: '1px solid var(--v3-border-strong)',
@@ -893,6 +902,7 @@ export default function Bid() {
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 4,
+                    minHeight: 44,
                     padding: '8px 12px',
                     borderRadius: 10,
                     border: '1px solid var(--v3-border-strong)',
@@ -918,6 +928,7 @@ export default function Bid() {
                   style={{
                     minWidth: 0,
                     flex: '1 1 160px',
+                    minHeight: 44,
                     padding: '8px 12px',
                     borderRadius: 10,
                     border: '1px solid var(--v3-border-strong)',
@@ -1007,15 +1018,21 @@ export default function Bid() {
               <SectionHeader label="Line items" />
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
                 {bid.line_items?.map((li: any, i: any) => (
+                  // The row wraps: where the description, the quantity and the
+                  // range do not fit on one line (a phone), the quantity and
+                  // the range go under the description together, so nothing
+                  // runs into anything down to 320 wide.
                   <motion.div
                     key={i}
+                    className="fh-bid-line"
                     initial={{ opacity: 0, x: -8 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ delay: 0.15 + i * 0.04 }}
                     style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'minmax(0, 1fr) auto auto',
-                      gap: 12,
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      columnGap: 12,
+                      rowGap: 4,
                       alignItems: 'center',
                       padding: '12px 12px',
                       borderRadius: 10,
@@ -1023,7 +1040,7 @@ export default function Bid() {
                       border: '1px solid var(--v3-border)'
                     }}
                   >
-                    <div style={{ minWidth: 0 }}>
+                    <div className="fh-bid-line__name" style={{ flex: '1 1 200px', minWidth: 0, overflowWrap: 'anywhere' }}>
                       <div style={{
                         fontFamily: 'var(--font-body)',
                         fontSize: 14,
@@ -1038,24 +1055,26 @@ export default function Bid() {
                         </div>
                       )}
                     </div>
-                    <span style={{
-                      flexShrink: 0,
-                      fontFamily: 'var(--font-body)',
-                      fontSize: 12,
-                      color: 'var(--v3-text-muted)',
-                      fontVariantNumeric: 'tabular-nums'
-                    }}>
-                      {li.qty || 1} {li.unit}
-                    </span>
-                    <span style={{
-                      flexShrink: 0,
-                      fontFamily: 'var(--font-display)',
-                      fontSize: 14,
-                      color: 'var(--v3-text)',
-                      fontVariantNumeric: 'tabular-nums'
-                    }}>
-                      {money((li.rate_low || 0) * (li.qty || 1))} to {money((li.rate_high || 0) * (li.qty || 1))}
-                    </span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginLeft: 'auto' }}>
+                      <span className="fh-bid-line__qty" style={{
+                        flexShrink: 0,
+                        fontFamily: 'var(--font-body)',
+                        fontSize: 12,
+                        color: 'var(--v3-text-muted)',
+                        fontVariantNumeric: 'tabular-nums'
+                      }}>
+                        {li.qty || 1} {li.unit}
+                      </span>
+                      <span className="fh-bid-line__range" style={{
+                        flexShrink: 0,
+                        fontFamily: 'var(--font-display)',
+                        fontSize: 14,
+                        color: 'var(--v3-text)',
+                        fontVariantNumeric: 'tabular-nums'
+                      }}>
+                        {money((li.rate_low || 0) * (li.qty || 1))} to {money((li.rate_high || 0) * (li.qty || 1))}
+                      </span>
+                    </div>
                   </motion.div>
                 ))}
               </div>

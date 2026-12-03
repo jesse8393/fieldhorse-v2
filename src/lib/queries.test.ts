@@ -12,6 +12,7 @@ import {
   inScheduleRange,
   invoicesKey,
   jobVisitsKey,
+  knownScheduleRows,
   noteContactsKey,
   notesKey,
   removeBookedJob,
@@ -108,6 +109,17 @@ describe('dropScheduleEvent', () => {
     expect(client.getQueryState(visits)?.isInvalidated).toBe(true)
   })
 
+  it('leaves a schedule cache entry that is not a list of visits alone, such as a series count', () => {
+    const client = new QueryClient()
+    client.setQueryData(range, [{ id: 'e1' }, { id: 'e2' }])
+    client.setQueryData(['schedule', 'seriesCount', 'series-1'], 3)
+    client.setQueryData(['schedule', 'seriesCounts', ['series-1']], { 'series-1': 3 })
+    expect(() => dropScheduleEvent(client, 'e1')).not.toThrow()
+    expect(client.getQueryData(range)).toEqual([{ id: 'e2' }])
+    expect(client.getQueryData(['schedule', 'seriesCount', 'series-1'])).toBe(3)
+    expect(client.getQueryData(['schedule', 'seriesCounts', ['series-1']])).toEqual({ 'series-1': 3 })
+  })
+
   it('leaves a schedule query that has not loaded yet alone, never marking it loaded with no visits', () => {
     const client = new QueryClient()
     client.getQueryCache().build(client, { queryKey: range })
@@ -117,6 +129,33 @@ describe('dropScheduleEvent', () => {
     expect(client.getQueryState(range)?.status).toBe('pending')
     expect(client.getQueryData(booked)).toBeUndefined()
     expect(client.getQueryState(booked)?.status).toBe('pending')
+  })
+})
+
+// states-1: a day never borrows the rows of the day that was on screen
+// before it. It may only show what a read of a range around it holds.
+describe('knownScheduleRows', () => {
+  const week = scheduleKey('user-1', 'org-1', '2026-11-29T06:00:00.000Z', '2026-12-06T06:00:00.000Z')
+  const tuesday = ['2026-12-01T06:00:00.000Z', '2026-12-02T06:00:00.000Z'] as const
+  const thursday = ['2026-12-03T06:00:00.000Z', '2026-12-04T06:00:00.000Z'] as const
+  const pour = { id: 'pour', start_at: '2026-12-01T13:00:00.000Z', end_at: '2026-12-01T17:30:00.000Z' }
+  const cut = { id: 'cut', start_at: '2026-12-03T14:00:00.000Z', end_at: '2026-12-03T16:00:00.000Z' }
+
+  it('gives a day the visits a read of its week holds for it', () => {
+    const client = new QueryClient()
+    client.setQueryData(week, [pour, cut])
+    expect(knownScheduleRows(client, 'user-1', 'org-1', ...thursday)).toEqual([cut])
+    expect(knownScheduleRows(client, 'user-1', 'org-1', ...tuesday)).toEqual([pour])
+  })
+
+  it('knows nothing from another day, another company, or a read that has not landed', () => {
+    const client = new QueryClient()
+    client.setQueryData(scheduleKey('user-1', 'org-1', ...tuesday), [pour])
+    expect(knownScheduleRows(client, 'user-1', 'org-1', ...thursday)).toBeUndefined()
+    client.setQueryData(scheduleKey('user-1', 'org-2', week[3], week[4]), [pour, cut])
+    expect(knownScheduleRows(client, 'user-1', 'org-1', ...thursday)).toBeUndefined()
+    client.getQueryCache().build(client, { queryKey: week })
+    expect(knownScheduleRows(client, 'user-1', 'org-1', ...thursday)).toBeUndefined()
   })
 })
 

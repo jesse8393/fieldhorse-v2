@@ -555,8 +555,10 @@ test.describe('the tray tells the truth', () => {
     await expect(plumbing).not.toHaveAttribute('aria-busy', 'true')
     // Then Harold Wickham fails.
     gates.get('c-job2')!()
-    await expect(page.getByText("Couldn't schedule the job", { exact: false })).toHaveCount(2)
+    // The same error is said again in place, not stacked under a copy
+    // (states-10); both cards going back is what tells the truth.
     await page.waitForTimeout(400)
+    await expect(page.getByText("Couldn't schedule the job", { exact: false })).toHaveCount(1)
     // Both cards are back in the tray, enabled.
     await expect(plumbing).toBeVisible()
     await expect(harold).toBeVisible()

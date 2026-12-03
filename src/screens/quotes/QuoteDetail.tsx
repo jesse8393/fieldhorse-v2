@@ -7,73 +7,65 @@
 // /quotes/:id/terms, the status, Preview (/quotes/:id/preview), Send, the
 // share and download rows, Approve quote (/quotes/:id/approve) and Make this
 // a job (D61), which reads "Open the job" once job_id is set. Nothing opens
-// in a sheet (D57). The one gold button is Send.
+// in a sheet (D57). The one gold button follows the status: Send for a
+// draft, Make this a job once approved, Open the job after that, and none
+// while a sent quote waits on the customer (QuoteNextStep.tsx).
 //
 // The id may also be an old fh_contacts id (D56): when no quote has it, the
 // `fallback` renders, and the old detail screen sends a moved row on to its
 // new record.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { isNativeShell, saveFileNatively } from '../../lib/nativeShell.ts'
+import { useQueryClient } from '@tanstack/react-query'
+import { isNativeShell, nativeCan, saveFileNatively, shareNatively } from '../../lib/nativeShell.ts'
+import { copyLink } from '../../lib/shareLink.ts'
 import type { ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { useQueryClient } from '@tanstack/react-query'
 import { ChevronRight } from 'lucide-react'
 import { Button, Chip, Icon, Row, SkeletonRows } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { useProfile } from '../../contexts/ProfileContext.tsx'
+import { useMembership } from '../../contexts/MembershipContext.tsx'
 import { supabase } from '../../lib/supabase.ts'
-import { useLinkedClientEmail } from '../../lib/queries.ts'
 import { useDocumentProfile } from '../../lib/companyBranding.ts'
-import { customerEmail } from '../../lib/customerEmail.ts'
-import { invalidateAfterQuoteWrite, makeJobFromQuote, plainQuoteError, quoteNumber } from '../../lib/quotes.ts'
+import { duplicateQuote, invalidateAfterQuoteWrite, quoteNumber } from '../../lib/quotes.ts'
+import { newQuoteDefaults } from '../../lib/quoteDefaults.ts'
+import { createUuid } from '../../lib/uuid.ts'
 import { recordRoute } from '../../lib/records.ts'
 import { buildQuoteView, previewAsLabel, previewAsName, quoteCapsule } from '../../lib/quoteView.ts'
+import { termsOrStandard } from '../../lib/quoteMoney.ts'
 import { hapticTap } from '../../lib/haptics.ts'
-import { sendKey, startSend, useSendInFlight } from '../../lib/invoiceSends.ts'
+import { useSecondTap } from '../../lib/secondTap.ts'
+import { sendKey, startSend } from '../../lib/invoiceSends.ts'
 import { useFitWidth } from '../../lib/useFitWidth.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
 import { useQuoteItems } from '../ContactDetail/sections/QuoteItems.tsx'
 import { shortDate, statusChip } from '../ContactDetail/lib/quoteStatus.ts'
 import QuoteHeader from './QuoteHeader.tsx'
 import QuoteLines, { type QuoteLinesChange } from './QuoteLines.tsx'
+import QuoteCustomer from './QuoteCustomer.tsx'
 import { useQuote } from './useQuote.ts'
-import { quoteStatusView, quoteTitle, type QuoteWithClient } from './quoteShape.ts'
+import { quoteTitle, type QuoteWithClient } from './quoteShape.ts'
 import {
-  buildQuotePdf, canMarkSent, companyFromProfile, downloadQuotePdf, isIosStandalone, markQuoteSent, mintQuoteLink,
-  NoLinesError, sendQuoteByEmail, sendQuoteForSignature
+  buildQuotePdf, canMarkSent, companyFromProfile, downloadQuotePdf, isIosStandalone, mintQuoteLink, quoteLinksKey, sendQuoteForSignature
 } from './quoteDocument.ts'
+import { LINES_FAILED, QuoteNextStepCard, useQuoteNextStep, useQuoteRun } from './QuoteNextStep.tsx'
 import './quotes.css'
 
-// What Approve, Send and the share rows say when the lines could not be
-// read: never that there are none.
-const LINES_FAILED = "We couldn't load the lines."
 const NEEDS_A_LINE = 'Add at least one line.'
 
-type Busy = 'send' | 'mark' | 'share' | 'pdf' | 'download' | 'esign' | 'job' | 'delete' | 'revise' | 'lost' | 'reopen' | null
-
-// A confirming tap that lands this soon after the arming one is the same
-// double tap, not a decision, so it is ignored.
-const CONFIRM_AFTER_MS = 500
-// How long an armed button waits for its second tap.
-const ARMED_MS = 4000
-
-/** A button that runs on a second, deliberate tap within four seconds (D57). */
+/**
+ * A button that runs on a second, deliberate tap (D57). The shared second
+ * tap waits while focus stays on it, says when it arms and goes back, and
+ * ignores a double tap (lib/secondTap.ts, a11y-1).
+ */
 function useConfirmTap() {
-  const [armed, setArmed] = useState(false)
-  const armedAt = useRef(0)
-  useEffect(() => {
-    if (!armed) return
-    const t = window.setTimeout(() => setArmed(false), ARMED_MS)
-    return () => window.clearTimeout(t)
-  }, [armed])
+  const { armed, tap } = useSecondTap()
   /** True when this tap confirms; the first tap arms and returns false. */
   function confirm(): boolean {
-    if (!armed) { hapticTap(); armedAt.current = Date.now(); setArmed(true); return false }
-    if (Date.now() - armedAt.current < CONFIRM_AFTER_MS) return false
-    setArmed(false)
-    return true
+    if (!armed) hapticTap()
+    return tap(() => {})
   }
   return { armed, confirm }
 }
@@ -100,7 +92,10 @@ export default function QuoteDetail({ fallback }: { fallback?: ReactNode }) {
       </div>
     )
   }
-  return <QuoteScreen quote={state.quote as QuoteWithClient} refresh={state.refresh} />
+  // One screen per quote: going from one quote to another (a copy just
+  // made, the next in a list) starts fresh, so nothing of the last one,
+  // its lines kept from last time included, stands in for this one.
+  return <QuoteScreen key={id} quote={state.quote as QuoteWithClient} refresh={state.refresh} patch={state.patch} />
 }
 
 // An id that is no quote may be an older record (D56), which the fallback
@@ -140,11 +135,14 @@ function QuoteGone() {
 type ScreenProps = {
   quote: QuoteWithClient
   refresh: () => Promise<void>
+  patch: ReturnType<typeof useQuote>['patch']
 }
 
-function QuoteScreen({ quote, refresh }: ScreenProps) {
+function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
   const { user } = useAuth()
   const { profile } = useProfile()
+  const { orgId } = useMembership()
+  const queryClient = useQueryClient()
   const navigate = useNavigate()
   const userId = user?.id
   const titleRef = useRef<HTMLHeadingElement>(null)
@@ -159,16 +157,11 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
     setSearchParams(next, { replace: true })
   }, [searchParams, setSearchParams])
 
-  // After a write, the lists and screens that show this quote read again
-  // (the quotes list, its lead, the client page, and the jobs list once a
-  // job is made).
-  const queryClient = useQueryClient()
-  const refreshLists = (jobMade = false) =>
-    invalidateAfterQuoteWrite(queryClient, { quoteId: quote.id, leadId: quote.lead_id, clientId: quote.client_id, jobMade })
-
   // A line write changes the quote's amount in the database, which the total
   // falls back to when no line is priced, so the quote is read again too.
-  const items = useQuoteItems({ quoteId: quote.id, userId, onContactRefresh: () => { refreshLists(); void refresh() } })
+  // `refreshLists` is set below, once the next step knows the quote.
+  const refreshListsRef = useRef<(jobMade?: boolean) => void>(() => {})
+  const items = useQuoteItems({ quoteId: quote.id, userId, onContactRefresh: () => { refreshListsRef.current(); void refresh() } })
 
   // When the line editor closes, the rows below it move up under the thumb.
   // A tap that lands within half a second is the same burst of taps, not a
@@ -177,12 +170,7 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
   const onEditorClosed = () => { quietUntil.current = Date.now() + 500 }
   const settling = () => Date.now() < quietUntil.current
   const [lines, setLines] = useState<QuoteLinesChange>({ effective: [], switchSaving: false, lineSaving: false })
-  const linesFailed = !items.loading && items.failed && !items.loaded
 
-  const status = useMemo(() => quoteStatusView(quote), [quote])
-  const chip = statusChip(status)
-  const approved = status.label === 'Approved'
-  const changesRequested = status.label === 'Changes requested'
   // Closed without a yes: nothing goes out until the quote is reopened (S13).
   const lost = ['lost', 'rejected'].includes(String(quote.status || '').toLowerCase())
   const client = quote.fh_clients ?? null
@@ -192,6 +180,8 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
   const documentProfile = useDocumentProfile(quote.org_id)
   const company = useMemo(() => companyFromProfile(documentProfile.profile), [documentProfile.profile])
   const loadCompany = async () => companyFromProfile(await documentProfile.load())
+  const runner = useQuoteRun(userId, settling)
+  const { busy, run } = runner
 
   // The money: the base lines plus, until a line is priced, the quote's own
   // amount, and the deposit the payment terms name (D31).
@@ -201,86 +191,44 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
   const capsule = quoteCapsule(items.loading ? loadingMoney : live.money)
   const totalRef = useFitWidth<HTMLSpanElement>(capsule.amount)
 
-  // The customer's email, read fresh from the client each time the screen
-  // opens (lib/customerEmail.ts), never a copy from before: the address may
-  // have changed on the client page since. While it is being read, or when
-  // the read failed, Send waits and says why instead of copying a link.
-  const linked = useLinkedClientEmail(quote.client_id)
-  const recipientEmail = customerEmail({ email: '', fh_clients: { email: linked.data ?? null } })
-  const emailPending = linked.isPending || (linked.isFetching && (!linked.isFetchedAfterMount || linked.isError))
-  const emailFailed = !emailPending && linked.isError
-  const emailRetrying = linked.isError && linked.isFetching
-  const emailKnown = !emailPending && !emailFailed
-  const hasEmail = emailKnown && recipientEmail !== ''
-  const sendLabel = emailKnown && !hasEmail ? 'Copy approval link' : approved ? 'Send again' : 'Send for approval'
-
-  const [busy, setBusy] = useState<Busy>(null)
-  // The same busy flag, read at once: two taps in one frame both saw null.
-  const busyRef = useRef<Busy>(null)
-  // The proposal email and the signature request are kept app wide
-  // (lib/invoiceSends), not in this screen: leave the quote while one is
-  // still going out and come back, and it is still busy.
-  const emailOut = useSendInFlight(sendKey.quote(quote.id))
-  const esignOut = useSendInFlight(sendKey.quoteSignature(quote.id))
-  // A line still being added is not in the database the document, the
-  // approval and the job are built from, so they all wait for it.
+  // The one next step for this quote's status, with the send, the email it
+  // goes to and the reasons a button waits (QuoteNextStep.tsx). The preview
+  // shows the same step.
+  const linesFailed = !items.loading && items.failed && !items.loaded
+  // Inside the phone app a share link goes to its share sheet (onShare),
+  // so the share row says share there, not copy.
+  const sharesLink = nativeCan('share')
   const lineSaving = Boolean(lines.lineSaving)
-  const waiting = items.loading || busy !== null || emailOut || esignOut || lines.switchSaving || lineSaving
-  const needsLines = !items.loading && !live.canSend
+  const next = useQuoteNextStep({
+    quote, refresh, userId, runner, documentProfile,
+    lines: { rows: lines.effective, loading: items.loading, failed: linesFailed, canSend: live.canSend, lineSaving, switchSaving: lines.switchSaving }
+  })
+  const { status, step, waiting, needsLines, recipientEmail, hasEmail, emailKnown, emailFailed, refreshLists } = next
+  refreshListsRef.current = refreshLists
+  const chip = statusChip(status)
+  const approved = status.label === 'Approved'
+  const changesRequested = status.label === 'Changes requested'
+  // An expired quote goes nowhere until it has a new date (flows-sales-m2).
+  const expired = step.state === 'expired'
+  const expiredLine = `It expired${quote.expires_at ? ` ${shortDate(quote.expires_at)}` : ''}. Set a new date first.`
   const linesLine = linesFailed ? LINES_FAILED : NEEDS_A_LINE
-  const sendHint = lost
-    ? 'Reopen the quote to send it'
-    : lineSaving
-    ? 'Saving a line'
-    : needsLines
-    ? (linesFailed ? LINES_FAILED : 'Add at least one line')
-    : emailFailed
-      ? "Couldn't check the email"
-      : emailKnown && !hasEmail ? 'Copies a link' : undefined
 
   const build = async () => buildQuotePdf({ quote, company: await loadCompany(), userId: userId as string, recipientEmail: hasEmail ? recipientEmail : null })
 
-  function failed(title: string, e: unknown) {
-    const message = e instanceof NoLinesError ? e.message : plainQuoteError(e)
-    toastError(title, message)
-  }
-
-  async function run(kind: Exclude<Busy, null>, work: () => Promise<void>, title: string) {
-    if (!userId || busyRef.current || settling()) return
-    hapticTap()
-    busyRef.current = kind
-    setBusy(kind)
-    try { await work() } catch (e) { failed(title, e) } finally { busyRef.current = null; setBusy(null) }
-  }
-
-  const onSend = () => run('send', async () => {
-    const end = startSend(sendKey.quote(quote.id))
-    if (!end) return
-    let outcome
-    try {
-      outcome = await sendQuoteByEmail({ quote, company: await loadCompany(), userId: userId as string, recipientEmail, preferences: profile?.preferences })
-    } finally {
-      end(outcome?.kind === 'sent')
-    }
-    if (outcome.kind === 'sender_not_configured') {
-      toastError("Email not sent, sender isn't configured", 'Downloaded the PDF so you can email it manually.')
-      await downloadQuotePdf(outcome.result)
-      return
-    }
-    await refresh()
-    refreshLists()
-    toastSuccess(`Proposal sent to ${recipientEmail}`)
-  }, "Couldn't send proposal")
-
   const onShare = () => run('share', async () => {
     const url = await mintQuoteLink(quote, userId as string)
+    // A draft with a link out keeps its customer (QuoteCustomer.tsx).
+    void queryClient.invalidateQueries({ queryKey: quoteLinksKey(quote.id) })
+    const title = `Proposal for ${client?.name || 'your project'}`
+    // Inside the phone app its own share sheet takes the link.
+    if (shareNatively({ url, title })) return
     // On an iPhone added to the home screen the share sheet is how a link
     // goes out, so offer it while the tap is still fresh. Cancellation
     // leaves the clipboard and lifecycle alone; refusal permits copying.
     let shared = false
     if (isIosStandalone() && typeof navigator.share === 'function') {
       try {
-        await navigator.share({ title: `Proposal for ${client?.name || 'your project'}`, url })
+        await navigator.share({ title, url })
         shared = true
       } catch (error) {
         if (error instanceof Error && error.name === 'AbortError') return
@@ -288,27 +236,9 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
       }
     }
     if (!shared) {
-      try {
-        await navigator.clipboard.writeText(url)
-        toastSuccess('Share link copied', 'Send via text, email, however you like.')
-      } catch {
-        toastSuccess('Share link ready', url)
-      }
+      await copyLink(url, { copied: 'Share link copied', hint: 'Send via text, email, however you like.', ready: 'Share link ready' })
     }
   }, "Couldn't make the share link")
-
-  const onMarkSent = () => run('mark', async () => {
-    if (!canMarkSent(quote.status) || quote.job_id) return
-    try {
-      await markQuoteSent(quote.id, quote.status)
-    } catch (error) {
-      await refresh()
-      throw error
-    }
-    await refresh()
-    refreshLists()
-    toastSuccess('Quote marked as sent', 'Recorded that you shared the proposal with the customer.')
-  }, "Couldn't update the quote")
 
   const onOpenPdf = () => {
     if (settling()) return
@@ -345,7 +275,8 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
   const onDownload = () => run('download', async () => {
     const result = await build()
     await downloadQuotePdf(result)
-    toastSuccess('Quote downloaded', result.filename)
+    // In the phone app the share sheet that opened says it all.
+    if (!isNativeShell()) toastSuccess('Quote downloaded', result.filename)
   }, "Couldn't download")
 
   const onEsign = () => run('esign', async () => {
@@ -365,15 +296,6 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
     refreshLists()
     toastSuccess(`Sent to ${recipientEmail} for signature`, 'DocuSign will email the signing request.')
   }, "Couldn't send for electronic signature")
-
-  // Make this a job (D61): a new job with the quote's client, title, scope,
-  // price and terms; the quote keeps its status and points at the job.
-  const onMakeJob = () => run('job', async () => {
-    const { jobId } = await makeJobFromQuote(quote.id)
-    refreshLists(true)
-    toastSuccess('Job created', 'The quote now points at it.')
-    navigate(recordRoute('job', jobId))
-  }, "Couldn't make the job")
 
   // Revise quote (M-03): an approved quote's lines are locked at what the
   // customer agreed to. To change them the quote goes back to a draft, with
@@ -437,7 +359,28 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
     }, "Couldn't reopen the quote")
   }
 
-  // Delete asks with a second tap on the same button (D57), for four seconds.
+  // Duplicate (flows-sales-14): a new draft for the same customer with these
+  // lines and terms, opened at once. The copy's id is minted per tap, so a
+  // tap whose answer was lost and is tried again is the same copy.
+  const copyId = useRef(createUuid())
+  const onDuplicate = () => {
+    if (settling()) return
+    void run('duplicate', async () => {
+      const copy = await duplicateQuote({
+        id: copyId.current,
+        source: quote,
+        userId: userId as string,
+        orgId: quote.org_id ?? null,
+        defaults: newQuoteDefaults(profile?.preferences)
+      })
+      copyId.current = createUuid()
+      invalidateAfterQuoteWrite(queryClient, { quoteId: copy.id, clientId: copy.client_id })
+      toastSuccess('Copy made', 'A new draft with the same lines and terms.')
+      navigate(recordRoute('quote', copy.id))
+    }, "Couldn't duplicate the quote")
+  }
+
+  // Delete asks with a second tap on the same button (D57).
   const del = useConfirmTap()
   const armed = del.armed
   // Approved quotes are the record of what the customer agreed to, so they stay.
@@ -460,16 +403,23 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
     }, "Couldn't delete the quote")
   }
 
+  // What the Scope and terms row says is in the quote. With no payment
+  // terms of its own the proposal still prints the standard schedule, so the
+  // row shows that sentence, never "Not added yet" (flows-sales-1).
+  const payment = termsOrStandard(quote.terms_text)
   const termsSummary = [
     quote.scope_text && 'Scope',
     quote.exclusions_text && 'Exclusions',
-    quote.terms_text && 'Payment terms',
-    quote.expires_at && `Expires ${shortDate(quote.expires_at)}`
+    !payment.standard && 'Payment terms',
+    // A date that has passed reads as passed, never as one still ahead.
+    quote.expires_at && `${Date.parse(quote.expires_at) < Date.now() ? 'Expired' : 'Expires'} ${shortDate(quote.expires_at)}`
   ].filter(Boolean) as string[]
   const chevron = <Icon icon={ChevronRight} size={18} className="fhqt-chevron" />
   const number = quoteNumber(company.name, quote.id, quote.sent_at || quote.created_at)
   const esignLine = needsLines
     ? linesLine
+    : expired
+    ? expiredLine
     : hasEmail
       ? `DocuSign emails a signing request to ${recipientEmail}.`
       : emailFailed
@@ -487,16 +437,13 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
         {client ? <Link to={recordRoute('client', client.id)} className="fhqt-client__link">{client.name || 'Client'}</Link> : <span>No client</span>}
         <span className="fhqt-client__number">{number}</span>
       </p>
-      {status.sub && <p className="fhqt-sub">{status.sub}</p>}
-      {emailKnown && !hasEmail && !approved && (
-        <p className="fhqt-sub">
-          No email on file for {who}. Copy an approval link to text or paste. Copying keeps the current quote status.
-        </p>
-      )}
+      {/* While a sent quote waits, the capsule says when it went (and the
+          terms row when it runs out), so this line would only repeat it. */}
+      {status.sub && step.state !== 'sent' && step.state !== 'changed' && <p className="fhqt-sub">{status.sub}</p>}
       {emailFailed && (
         <div className="fhqt-retry">
-          <p className="fhqt-sub">Couldn't check the email for {who}. {sendLabel} waits until it can.</p>
-          <Button variant="quiet" size="mini" loading={emailRetrying} onClick={() => { void linked.refetch() }}>Try again</Button>
+          <p className="fhqt-sub">Couldn't check the email for {who}. {next.sendLabel} waits until it can.</p>
+          <Button variant="quiet" size="mini" loading={next.emailRetrying} onClick={next.retryEmail}>Try again</Button>
         </div>
       )}
 
@@ -514,6 +461,17 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
 
       <QuoteLines items={items} quoteId={quote.id} userId={userId} who={who} money={terms} focusRef={titleRef} startAdding={startAdding} locked={approved} onEditorClosed={onEditorClosed} onChange={setLines} />
 
+      <section className="fhqt-total" aria-label="Total">
+        <div className="fhqt-total__row">
+          <span className="fhqt-total__label">Total</span>
+          <span className="fhqt-total__amount" ref={totalRef}>{capsule.amount}</span>
+        </div>
+        <p className="fhqt-total__note">{capsule.note}</p>
+        <QuoteNextStepCard api={next} />
+      </section>
+
+      {/* The approval note sits under the capsule, so Make this a job, the
+          next step once a customer has said yes, is on the first screen. */}
       {approved && (
         <section className="fhqt-panel" aria-labelledby="fhqt-approved-title">
           <h2 className="fhqt-panel__title" id="fhqt-approved-title">Quote approved</h2>
@@ -535,30 +493,16 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
         </section>
       )}
 
-      <section className="fhqt-total" aria-label="Total">
-        <div className="fhqt-total__row">
-          <span className="fhqt-total__label">Total</span>
-          <span className="fhqt-total__amount" ref={totalRef}>{capsule.amount}</span>
-        </div>
-        <p className="fhqt-total__note">{capsule.note}</p>
-        <Button
-          variant="primary"
-          size="lg"
-          block
-          disabled={waiting || lost || !live.canSend || !emailKnown}
-          loading={busy === 'send' || busy === 'share' || emailOut}
-          onClick={hasEmail ? onSend : onShare}
-        >
-          {sendLabel}
-        </Button>
-        {sendHint && <p className="fhqt-total__hint">{sendHint}</p>}
-      </section>
-
       <ul className="fhqt-rows" aria-label="More about this quote">
         <Row
           as="li"
           title="Scope and terms"
-          subline={termsSummary.length > 0 ? termsSummary.join(', ') : 'Not added yet'}
+          subline={(
+            <span className="fhqt-terms">
+              {termsSummary.length > 0 && <span>{termsSummary.join(', ')}</span>}
+              {payment.standard && <span>Standard payment terms: {payment.text}</span>}
+            </span>
+          )}
           next={chevron}
           to={`${recordRoute('quote', quote.id)}/terms`}
         />
@@ -586,33 +530,43 @@ function QuoteScreen({ quote, refresh }: ScreenProps) {
             {...approveTarget(quote.id, waiting || !live.canSend)}
           />
         )}
+        {/* A draft made for the wrong customer moves with its lines (flows-sales-17). */}
+        {quote.status === 'draft' && !quote.job_id && (
+          <QuoteCustomer quote={quote} userId={userId} orgId={orgId} runner={runner} patch={patch} refresh={refresh} />
+        )}
+        <Row
+          as="li"
+          title="Duplicate this quote"
+          subline={busy === 'duplicate' ? 'Making the copy' : `A new draft for ${who} with these lines and terms.`}
+          next={chevron}
+          disabled={busy !== null || items.loading || linesFailed}
+          onClick={onDuplicate}
+        />
       </ul>
 
       <section className="fhqt-share" aria-labelledby="fhqt-share-title">
         <h2 className="fhqt-share__title" id="fhqt-share-title">Share or download</h2>
         <ul className="fhqt-rows" aria-label="Share or download">
-          <Row as="li" title="Copy a share link" subline={needsLines ? linesLine : 'Makes a customer link. Copying does not change the quote status.'} next={chevron} disabled={waiting || needsLines} onClick={onShare} />
-          {canMarkSent(quote.status) && !quote.job_id && <Row as="li" title="Mark as sent" subline="Use after you have shared the proposal with the customer." next={chevron} disabled={waiting || needsLines} onClick={onMarkSent} />}
-          <Row as="li" title="Open the PDF" subline={needsLines ? linesLine : 'Builds the proposal and opens it in a new tab.'} next={chevron} disabled={waiting || needsLines} onClick={onOpenPdf} />
-          <Row as="li" title="Download the PDF" subline={needsLines ? linesLine : 'Saves a copy to this device.'} next={chevron} disabled={waiting || needsLines} onClick={onDownload} />
-          <Row as="li" title="Send for electronic signature" subline={esignLine} next={chevron} disabled={waiting || needsLines || !hasEmail} onClick={onEsign} />
+          <Row as="li" title={sharesLink ? 'Share a link' : 'Copy a share link'} subline={needsLines ? linesLine : expired ? expiredLine : sharesLink ? "Opens your phone's share sheet. Sharing does not change the quote status." : 'Makes a customer link. Copying does not change the quote status.'} next={chevron} disabled={waiting || needsLines || expired} onClick={onShare} />
+          {canMarkSent(quote.status) && !quote.job_id && <Row as="li" title="Mark as sent" subline={expired ? expiredLine : 'Use after you have shared the proposal with the customer.'} next={chevron} disabled={waiting || needsLines || expired} onClick={next.onMarkSent} />}
+          {/* The phone app has no tabs: one row opens its share sheet. */}
+          {!isNativeShell() && <Row as="li" title="Open the PDF" subline={needsLines ? linesLine : 'Builds the proposal and opens it in a new tab.'} next={chevron} disabled={waiting || needsLines} onClick={onOpenPdf} />}
+          <Row as="li" title={isNativeShell() ? 'Share the PDF' : 'Download the PDF'} subline={needsLines ? linesLine : isNativeShell() ? 'Save it to Files, print it or send it.' : 'Saves a copy to this device.'} next={chevron} disabled={waiting || needsLines} onClick={onDownload} />
+          <Row as="li" title="Send for electronic signature" subline={esignLine} next={chevron} disabled={waiting || needsLines || expired || !hasEmail} onClick={onEsign} />
         </ul>
       </section>
 
-      <div className="fhqt-job">
-        {quote.job_id ? (
-          <Button variant="secondary" size="lg" block to={recordRoute('job', quote.job_id)}>Open the job</Button>
-        ) : (
-          <Button variant="secondary" size="lg" block loading={busy === 'job'} disabled={(busy !== null && busy !== 'job') || items.loading || lines.switchSaving || lineSaving} onClick={onMakeJob}>
+      {/* Before a yes, Make this a job stays within reach down here: Jesse
+          decides, not the software (D61). Once the quote is approved or is
+          a job, the capsule leads with it instead. */}
+      {step.primary?.action !== 'make_job' && step.primary?.action !== 'open_job' && (
+        <div className="fhqt-job">
+          <Button variant="secondary" size="lg" block loading={busy === 'job'} disabled={next.jobDisabled} onClick={next.onMakeJob}>
             Make this a job
           </Button>
-        )}
-        <p className="fhqt-job__note">
-          {quote.job_id
-            ? 'This quote became a job. The job carries the schedule, the crew and the money.'
-            : 'Makes a job with this client, title, scope, price and terms. The quote stays as it is.'}
-        </p>
-      </div>
+          <p className="fhqt-job__note">Makes a job with this client, title, scope, price and terms. The quote stays as it is.</p>
+        </div>
+      )}
 
       {!approved && !quote.job_id && (
         <div className="fhqt-danger">

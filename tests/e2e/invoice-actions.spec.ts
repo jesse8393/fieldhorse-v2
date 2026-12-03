@@ -9,10 +9,10 @@ import { documentSendKey } from '../../netlify/functions/lib/email.js'
 import { NOW as FORMATS_NOW, TABLES as FORMATS_TABLES, contact as formatsContact, invoice as formatsInvoice } from './helpers/formatsSeed.ts'
 
 // The invoice screen's actions (Phase 9, Task 12, decisions D57 and D62):
-// the gold Collect payment, then Resend (Send on a draft), PDF and Share
-// link, stacked so they fit a 320 px phone and keep their labels at every
-// width. /invoices/:id is an fh_invoices row; the default fixture inv1 is
-// Harold Wickham's open progress draw.
+// the gold Collect payment, then Resend, PDF and Share link as rows in a
+// list (flows-ops-12, craft-phone-18), which fit a 320 px phone and keep
+// their names at every width. /invoices/:id is an fh_invoices row; the
+// default fixture inv1 is Harold Wickham's open progress draw.
 
 async function installSession(context: BrowserContext) {
   await installMock(context)
@@ -33,7 +33,8 @@ async function openInvoice(page: Page, id = 'inv1') {
   await expect(page.locator('.fhinv-actions')).toBeVisible({ timeout: 30_000 })
 }
 
-// Collect payment is a link to its screen; the rest are buttons.
+// Collect payment is a link to its screen; the rest are rows that act as
+// buttons, each named by its title alone.
 function action(page: Page, name: string) {
   const bar = page.locator('.fhinv-actions')
   return name === 'Collect payment'
@@ -41,11 +42,12 @@ function action(page: Page, name: string) {
     : bar.getByRole('button', { name, exact: true })
 }
 
-// How many lines a control's words take, from the line boxes of its text.
+// How many lines a control's name takes, from the line boxes of its text.
+// A row's name is its title; the line under the title may wrap.
 function labelLines(page: Page, name: string) {
   return action(page, name).evaluate((control) => {
     const tops = new Set<number>()
-    const walker = document.createTreeWalker(control, NodeFilter.SHOW_TEXT)
+    const walker = document.createTreeWalker(control.querySelector('.fhc-row__title') ?? control, NodeFilter.SHOW_TEXT)
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (!node.textContent?.trim()) continue
       const range = document.createRange()
@@ -509,21 +511,30 @@ test('a payment on the invoice with no signal or a lapsed sign in says so in pla
   const amount = page.getByLabel('Amount')
   await expect(amount).toBeVisible({ timeout: 30_000 })
   await amount.fill('500')
-  const toasts = page.locator('[data-sonner-toaster]')
+  // The one payment form says it once, on the line above Record, as the
+  // job's form always did (forms-20).
+  const line = page.locator('.fhnew-error')
   await page.getByRole('button', { name: /^record/i }).click()
-  await expectPlain(toasts, 'No signal right now. Your work is still here, so try again when the signal is back.')
+  await expectPlain(line, 'The payment was not recorded. No signal right now. Your work is still here, so try again when the signal is back.')
   answer = 'jwt'
   await page.getByRole('button', { name: /^record/i }).click()
-  await expectPlain(toasts, 'Your sign in ran out. Sign in again, then try again.')
+  await expectPlain(line, 'The payment was not recorded. Your sign in ran out. Sign in again, then try again.')
 })
 
 test("emailing a draw from the job's invoices goes to the client's current email", async ({ page, context }) => {
   await installShedInvoice(context)
   const sends = await captureInvoiceSends(context)
   await page.goto('/jobs/c-job1?tab=draws', { waitUntil: 'domcontentloaded', timeout: 20_000 })
-  const email = page.getByRole('button', { name: 'Email draw to client' }).first()
+  const row = page.locator('.fh-draws-row').first()
+  const email = row.getByRole('button', { name: /^Email/ })
   await expect(email).toBeVisible({ timeout: 30_000 })
   await email.click()
+  // Email asks for a second tap, with the address on the button (flows-ops-4).
+  const again = row.getByRole('button', { name: 'Tap again to email jeff@roy.com' })
+  await expect(again).toBeVisible()
+  await page.waitForTimeout(600)
+  expect(sends).toHaveLength(0)
+  await again.click()
   await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
   expect(sends[0].recipient_email).toBe('jeff@roy.com')
 })
@@ -621,9 +632,10 @@ test('an expense delete that removes nothing says it failed', async ({ page, con
   await expect(page.getByText('Expense removed')).toHaveCount(0)
 })
 
-// M-12: a paid draw keeps its amount and status. The Draws tab still lets
-// its title, dates and words change, but the amount is read only, Draft is
-// not offered, and the save sends neither, nor a new owner.
+// M-12: a paid draw keeps its amount and status. Edit on a job's invoice
+// opens the invoice's own edit screen (flows-ops-9), which edits no paid
+// invoice, so a paid row offers no Edit, as the invoice's own screen does,
+// and the edit screen itself saves nothing for one.
 test('a paid draw cannot be edited to a new amount or set back to draft', async ({ page, context }) => {
   const draw = { ...shedDeposit('paid'), org_id: 'org-1', amount: 5000 }
   const payment = { id: 'pay-1', user_id: 'qa-user-1', contact_id: 'c-job1', invoice_id: 'inv-1', amount: 5000, method: 'check', kind: 'deposit', paid_on: '2026-10-12', created_at: '2026-10-12T15:00:00.000Z' }
@@ -631,25 +643,21 @@ test('a paid draw cannot be edited to a new amount or set back to draft', async 
   const patches: any[] = []
   page.on('request', (r) => { if (r.method() === 'PATCH' && r.url().includes('/fh_invoices')) patches.push(r.postDataJSON()) })
   await page.goto('/jobs/c-job1?tab=draws', { waitUntil: 'domcontentloaded', timeout: 20_000 })
-  const edit = page.getByRole('button', { name: 'Edit draw' }).first()
-  await expect(edit).toBeVisible({ timeout: 30_000 })
-  await edit.click()
-  const editor = page.locator('.fh-draws-editor')
-  const amount = editor.getByLabel('Amount')
-  await expect(amount).toHaveAttribute('readonly', '')
-  await amount.focus()
-  await page.keyboard.press('End')
-  await page.keyboard.type('8')
-  await expect(amount).toHaveValue('5000')
-  await expect(editor.getByRole('button', { name: 'Draft', exact: true })).toHaveCount(0)
-  await expect(editor.getByRole('button', { name: 'Sent', exact: true })).toHaveCount(0)
-  await editor.getByLabel('Title').fill('Deposit paid')
-  await editor.getByRole('button', { name: 'Save changes' }).click()
-  await expect.poll(() => patches.length).toBe(1)
-  expect(patches[0].title).toBe('Deposit paid')
-  expect(patches[0]).not.toHaveProperty('amount')
-  expect(patches[0]).not.toHaveProperty('status')
-  expect(patches[0]).not.toHaveProperty('user_id')
+  const row = page.locator('.fh-draws-row').first()
+  await expect(row.getByRole('link', { name: /open invoice/i })).toBeVisible({ timeout: 30_000 })
+  await expect(row.getByRole('link', { name: /^Edit / })).toHaveCount(0)
+  await expect(row.getByRole('button', { name: /^Edit / })).toHaveCount(0)
+  await expect(page.locator('.fh-draws input, .fh-draws textarea')).toHaveCount(0)
+
+  await page.goto('/invoices/inv-1/edit', { waitUntil: 'domcontentloaded' })
+  const amount = page.getByLabel('Amount')
+  // At rest the invoice's Amount reads as money (forms-6).
+  await expect(amount).toHaveValue('5,000.00', { timeout: 30_000 })
+  await amount.fill('8000')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText('Paid and void invoices cannot be edited.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Draft', exact: true })).toHaveCount(0)
+  expect(patches).toHaveLength(0)
 })
 
 // M-20: the Expenses list keeps cents on each row and the total.
@@ -710,13 +718,17 @@ test.describe('money editors keep two decimals', () => {
     await expect(amount).toHaveValue('1.00')
   })
 
+  // Edit on a job's invoice opens the invoice's own edit screen (flows-ops-9).
   test('draw editor', async ({ page, context }) => {
     await installShedInvoice(context)
     await page.goto('/jobs/c-job1?tab=draws', { waitUntil: 'domcontentloaded' })
-    const edit = page.getByRole('button', { name: 'Edit draw' }).first()
+    const edit = page.locator('.fh-draws-row').getByRole('link', { name: /^Edit / }).first()
     await expect(edit).toBeVisible({ timeout: 30_000 })
     await edit.click()
-    const amount = page.locator('.fh-draws-editor').getByLabel('Amount')
+    await expect(page).toHaveURL(/\/invoices\/inv-1\/edit$/)
+    const amount = page.getByLabel('Amount')
+    // At rest the invoice's Amount reads as money (forms-6).
+    await expect(amount).toHaveValue('3,000.00', { timeout: 30_000 })
     await amount.fill('')
     await amount.pressSequentially('1.005')
     await expect(amount).toHaveValue('1.00')
@@ -820,7 +832,8 @@ test('the invoice payment form warns and drops a hidden check number', async ({ 
   await amount.fill('100')
   await page.getByLabel('Paid on').fill('2026-11-10')
   await page.getByLabel('Check number').fill('1042')
-  await page.getByLabel('Method').selectOption('cash')
+  // Method is a row of chips (forms-20).
+  await page.getByRole('group', { name: 'Method' }).getByRole('button', { name: 'Cash', exact: true }).click()
   await page.getByRole('button', { name: /^record/i }).click()
   await expect.poll(() => posts.length).toBe(1)
   expect(posts[0].reference ?? null).toBeNull()
@@ -856,8 +869,8 @@ for (const width of [320, 390, 412]) {
     await expect(row).toBeVisible({ timeout: 30_000 })
     const title = row.getByText('Deposit', { exact: true })
     const titleBox = (await title.boundingBox())!
-    for (const name of ['Email draw to client', 'Download draw PDF', 'Edit draw']) {
-      const b = (await row.getByRole('button', { name }).boundingBox())!
+    for (const name of [/^Email /, /^PDF /, /^Edit /]) {
+      const b = (await row.getByRole('button', { name }).or(row.getByRole('link', { name })).boundingBox())!
       const overlaps = b.x < titleBox.x + titleBox.width && b.x + b.width > titleBox.x && b.y < titleBox.y + titleBox.height && b.y + b.height > titleBox.y
       expect(overlaps, `${name} covers the title`).toBe(false)
     }
@@ -941,7 +954,7 @@ test.describe('an invoice email going out is busy on every screen', () => {
     await emailFromJobMoney(page, sends)
     await goInApp(page, '/jobs/c-job2?tab=draws')
     const row = page.locator('.fh-draws-row').filter({ hasText: 'Progress draw 1' })
-    const draw = row.getByRole('button', { name: 'Email draw to client' })
+    const draw = row.getByRole('button', { name: /^Email / })
     await expect(draw).toBeVisible({ timeout: 30_000 })
     const disabled = await draw.isDisabled()
     await draw.click({ force: true })
@@ -1124,7 +1137,7 @@ test('the app names an invoice by the number the customer sees', async ({ contex
   await page.goto('/activity', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   await expect(page.getByText(/PCC-2D3E-01 sent: Final/).first()).toBeVisible({ timeout: 30_000 })
   await page.goto('/search', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-  await page.getByPlaceholder(/Jobs, clients/).fill('PCC-2D3E-01')
+  await page.getByPlaceholder(/Jobs, customers/).fill('PCC-2D3E-01')
   await expect(page.getByText(/PCC-2D3E-01/).first()).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText('Final', { exact: true }).first()).toBeVisible()
 })

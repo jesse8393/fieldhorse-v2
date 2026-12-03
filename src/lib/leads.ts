@@ -63,7 +63,9 @@ async function setLeadStatus(leadId: string, patch: { status: LeadStatus; quote_
     .from('fh_leads')
     .update(patch)
     .eq('id', leadId)
-  if (error) throw new Error(error.message)
+  // The cause as it came, for the screen to word (no signal, our side, a
+  // role): never the database's own text.
+  if (error) throw error
 }
 
 // Called once the quote made from this lead has saved (D60).
@@ -79,12 +81,58 @@ export type LeadUpdate = Database['public']['Tables']['fh_leads']['Update']
 
 /**
  * Edits a lead in place: what they need, job type, source, the follow up
- * date, or Reopen (status open). Throws a sentence the screen can show
- * when nothing was saved, including when no row changed.
+ * date, or Reopen (status open). Throws when nothing was saved: the cause
+ * as it came, for the screen to word in one sentence, or our own sentence
+ * when no row changed. It used to throw "Check your connection" for every
+ * cause, which the screen then said twice (states-19).
  */
 export async function updateLead(leadId: string, patch: LeadUpdate): Promise<void> {
   const { data, error } = await supabase.from('fh_leads').update(patch).eq('id', leadId).select('id')
-  if (error || !data?.length) throw new Error('Could not save the lead. Check your connection and try again.')
+  if (error) throw error
+  if (!data?.length) throw new Error('This lead may have been removed. Refresh and try again.')
+}
+
+/**
+ * Removes a lead made in error, which is not the same as losing a deal.
+ * Any member of the company may (the fh_leads policy from migration 092);
+ * the database closes the lead's reminders itself and leaves its client,
+ * and any visit or note that named it, in place. Throws what went wrong,
+ * for the screen to word, when nothing was removed.
+ */
+export async function deleteLead(leadId: string): Promise<void> {
+  const { data, error } = await supabase.from('fh_leads').delete().eq('id', leadId).select('id')
+  if (error) throw error
+  if (!data?.length) throw new Error('This lead may already be gone. Refresh and try again.')
+}
+
+/** The phone, email and address a lead shows. They live on its client. */
+export type LeadContact = { phone: string; email: string; address: string }
+export type LeadContactPatch = { phone?: string | null; email?: string | null; address?: string | null }
+
+/**
+ * Pure. What Save contact writes: only the fields that differ from the
+ * client as saved, trimmed, with an emptied field as null so a wrong
+ * number can be cleared as well as corrected.
+ */
+export function contactChanges(saved: Partial<Record<keyof LeadContact, string | null>> | null | undefined, form: LeadContact): LeadContactPatch {
+  const patch: LeadContactPatch = {}
+  for (const key of ['phone', 'email', 'address'] as const) {
+    const typed = form[key].trim()
+    const next = key === 'email' ? typed.toLowerCase() : typed
+    if (next !== (saved?.[key] ?? '').trim()) patch[key] = next || null
+  }
+  return patch
+}
+
+/**
+ * Corrects the phone, email or address of the client a lead belongs to,
+ * from the lead. Throws what went wrong, for the screen to word, when
+ * nothing was saved, including when no row changed.
+ */
+export async function updateLeadClient(clientId: string, patch: LeadContactPatch): Promise<void> {
+  const { data, error } = await supabase.from('fh_clients').update(patch).eq('id', clientId).select('id')
+  if (error) throw error
+  if (!data?.length) throw new Error('This customer may have been removed. Refresh and try again.')
 }
 
 // Pure. The quote draft that Quote this opens: same client, title and

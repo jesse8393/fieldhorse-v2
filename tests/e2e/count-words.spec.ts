@@ -53,8 +53,10 @@ test.describe('Customers on a desktop', () => {
     // Each filter names its clients, in the singular for one.
     await filter(page, 'Active').click()
     await expect(book(page)).toHaveText('1 active client · 1 with active work')
+    // Jeff's jobs and leads were changed today, so he is a recent client
+    // (the list reads activity from his records, flows-sales-21).
     await filter(page, 'Recent').click()
-    await expect(book(page)).toHaveText('0 recent clients · 0 with active work')
+    await expect(book(page)).toHaveText('1 recent client · 1 with active work')
   })
 
   test('two clients read in the plural, and a search counts only the clients it finds', async ({ context, page }) => {
@@ -180,16 +182,17 @@ test.describe('Importer', () => {
     buffer: Buffer.from(['Name,Phone,Email', ...rows].join('\n') + '\n')
   })
 
-  test('one row reads "Import 1 contact", two read "Import 2 contacts"', async ({ context, page }) => {
+  // Each row is a customer now (first-impression-9), so the count names them.
+  test('one row reads "Import 1 customer", two read "Import 2 customers"', async ({ context, page }) => {
     await signIn(context)
     await open(page, '/import', 'text=CSV upload')
     // The picker takes a CSV by its extension or its type (importer fixes D04, D10, D11).
     const file = page.locator('input[type="file"][accept=".csv,text/csv"]')
     await file.setInputFiles(csv(['Ana Ruiz,615-555-0142,ana@ruiz.com']))
-    await expect(page.getByRole('button', { name: 'Import 1 contact', exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Import 1 contacts', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Import 1 customer', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Import 1 customers', exact: true })).toHaveCount(0)
     await file.setInputFiles(csv(['Ana Ruiz,615-555-0142,ana@ruiz.com', 'Ben Cole,615-555-0177,ben@cole.com']))
-    await expect(page.getByRole('button', { name: 'Import 2 contacts', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Import 2 customers', exact: true })).toBeVisible()
   })
 })
 

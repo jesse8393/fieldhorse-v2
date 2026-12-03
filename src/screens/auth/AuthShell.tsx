@@ -109,18 +109,25 @@ export type AuthShellProps = {
   labelledBy: string
   /** Paint the stage only, while the session is still being read. */
   loading?: boolean
+  /**
+   * 'top' starts the column near the top of the screen with no photo, for
+   * a form taller than sign in (setting up the company), so its main
+   * action can sit on the first screen.
+   */
+  align?: 'low' | 'top'
   children?: ReactNode
 }
 
-export default function AuthShell({ labelledBy, loading = false, children }: AuthShellProps) {
+export default function AuthShell({ labelledBy, loading = false, align = 'low', children }: AuthShellProps) {
   const rootRef = useRef<HTMLElement>(null)
-  const hasPhoto = useWelcomePhoto()
+  const photoFound = useWelcomePhoto()
+  const hasPhoto = photoFound && align !== 'top'
   useKeyboardReveal(rootRef)
 
   return (
     <main
       ref={rootRef}
-      className={cx('fha fh-onyx-scope fh-grain', hasPhoto && 'fha--photo')}
+      className={cx('fha fh-onyx-scope fh-grain', hasPhoto && 'fha--photo', align === 'top' && 'fha--top')}
       aria-labelledby={loading ? undefined : labelledBy}
       aria-busy={loading || undefined}
     >

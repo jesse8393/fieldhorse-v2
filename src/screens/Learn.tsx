@@ -5,6 +5,7 @@ import WorkspaceChecklist from '../components/experience/WorkspaceChecklist.tsx'
 import BrandMark from '../components/experience/BrandMark.tsx'
 import { QUICK_GUIDES, quickGuide } from '../lib/quickGuides.ts'
 import { useMembership } from '../contexts/MembershipContext.tsx'
+import { useAuth } from '../contexts/AuthContext.tsx'
 import './landing.css'
 import './learn.css'
 
@@ -22,7 +23,7 @@ function GuidePlayer({ id, title }: { id: string; title: string }) {
       <source src={`/media/guide-${id}.mp4`} type="video/mp4" onError={() => setFailed(true)} />
       <track kind="captions" src={`/media/guide-${id}.vtt`} srcLang="en" label="English" default />
     </video> : <button ref={retryRef} type="button" onClick={() => { setFailed(false); setStarted(true) }} aria-label={`${failed ? 'Retry' : 'Play'} ${title}`}>
-      <img src={`/media/guide-${id}.webp`} alt="Recorded FieldHorse sample workspace" width="720" height="1280" />
+      <img src={`/media/guide-${id}.webp`} alt="Recorded Fieldhorse sample workspace" width="720" height="1280" />
       <span className="fh-guide-player__play"><Play size={20} fill="currentColor" aria-hidden="true" />{failed ? 'Retry guide' : 'Play guide'}</span>
     </button>}
     {failed && <p role="status">Video unavailable. Follow written steps alongside.</p>}
@@ -34,6 +35,12 @@ export default function Learn() {
   const guide = quickGuide(params.get('guide'))
   const headingRef = useRef<HTMLHeadingElement>(null)
   const { loading: membershipLoading } = useMembership()
+  // A visitor without an account is offered one at the end of each guide,
+  // instead of a button into the app that lands on Sign in
+  // (first-impression-11). Neither shows while the session is still
+  // being read, so a signed in person never sees Create account flash.
+  const { user, loading: authLoading } = useAuth()
+  const signedOut = !authLoading && !user
   const detailRef = useRef<HTMLElement>(null)
   const requested = params.has('guide')
   useEffect(() => {
@@ -43,7 +50,7 @@ export default function Learn() {
   }, [guide.id, requested, membershipLoading])
   return <main className="fh-landing fh-learn">
     <a className="fh-experience-skip" href="#guide-title">Skip to guide</a>
-    <header className="fh-landing-header"><BrandMark /><Link className="fh-landing-secondary" to="/"><ArrowLeft size={16} aria-hidden="true" />Back to FieldHorse</Link></header>
+    <header className="fh-landing-header"><BrandMark /><Link className="fh-landing-secondary" to="/"><ArrowLeft size={16} aria-hidden="true" />Back to Fieldhorse</Link></header>
     <div className="fh-learn-intro"><p className="fh-landing-eyebrow">Make yourself at home</p><h1>Small steps.<br /><span>A confident start.</span></h1><p>Practical guides for everyday work. Follow at your own pace.</p></div>
     <WorkspaceChecklist />
     <nav className="fh-guide-nav" aria-label="Quick guides">{QUICK_GUIDES.map((item, index) => <button key={item.id} type="button" aria-current={item.id === guide.id ? 'page' : undefined} onClick={() => setParams({ guide: item.id })}><span>0{index + 1}</span>{item.title}<ArrowRight size={18} aria-hidden="true" /></button>)}</nav>
@@ -52,9 +59,11 @@ export default function Learn() {
       {guide.recording && <div className="fh-guide-recording"><GuidePlayer key={guide.id} id={guide.id} title={guide.title} /><p>Recorded with sample records.</p></div>}
       <div className="fh-guide-copy">
         <ol className="fh-guide-steps">{guide.steps.map((step, index) => <li key={step.title}><span aria-hidden="true">0{index + 1}</span><div><h3>{step.title}</h3><p>{step.detail}</p></div></li>)}</ol>
-        <Link className="fh-landing-primary" to={guide.href}>{guide.action}<ArrowRight size={18} aria-hidden="true" /></Link><p className="fh-guide-access-note">Your role determines available tools.</p>
+        {authLoading ? null : signedOut
+          ? <><Link className="fh-landing-primary" to="/login?mode=signup">Create account<ArrowRight size={18} aria-hidden="true" /></Link><p className="fh-guide-access-note">Free during early access.</p></>
+          : <><Link className="fh-landing-primary" to={guide.href}>{guide.action}<ArrowRight size={18} aria-hidden="true" /></Link><p className="fh-guide-access-note">Your role determines available tools.</p></>}
       </div>
     </section>
-    <footer className="fh-landing-footer"><BrandMark /><p>Your work. In one place.</p><nav aria-label="Legal"><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link></nav></footer>
+    <footer className="fh-landing-footer"><BrandMark /><p>Your work. In one place.</p><nav aria-label="Legal and help"><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link><Link to="/support">Support</Link></nav></footer>
   </main>
 }

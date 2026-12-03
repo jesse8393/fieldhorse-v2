@@ -1,12 +1,17 @@
 // The lead screen, /leads/:id (PHASE9_PLAN Task 9, SPEC D53, D55, D57,
 // D60). A lead is information from a customer who has no quote yet. The
 // screen shows who (the client's name and phone with Call and Message),
-// where (the address with Navigate), what they need, notes saved in place
+// where (the address with Navigate), each corrected in place and saved to
+// the client they live on, what they need, notes saved in place
 // (on blur, after a pause in typing, and when the screen or page goes away)
-// with the sync pill, the next estimate visit when one is booked,
-// the two buttons Schedule estimate and Quote this, Mark lost with a
-// second tap on the same button, and the notes left on the contact row
-// the migration moved, under Earlier notes. No sheet, no dialog.
+// with the sync pill, the lead's visit (the next one, or the one under way
+// or last done, with Change, and Cancel visit on a second tap while it is
+// still ahead), one gold button that follows
+// the lead's state (Schedule estimate, then Quote this, then Open the
+// quote, then Open the job), Mark lost and, for a lead made in error,
+// Delete lead, each with a second tap on the same button, and the notes
+// left on the contact row the migration moved, under Earlier notes. No
+// sheet, no dialog.
 //
 // The id may be an old fh_contacts id (a link saved before the move) or a
 // contact that still lives on fh_contacts. When no fh_leads row has the
@@ -19,30 +24,35 @@
 // phone call, and Take over (LeadAgents.tsx). Every other company, and
 // every other role, sees the screen as before.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarPlus, ChevronLeft, FileText, MessageSquare, Navigation, Phone } from 'lucide-react'
-import { Button, Chip, Field, IconButton, SkeletonRows, SyncPill } from '../../components/fh'
+import { CalendarPlus, ChevronLeft, FileText, HardHat, Mail, MessageSquare, Navigation, Phone } from 'lucide-react'
+import { Button, Chip, Field, IconButton, SyncPill } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
+import RecordLoading from '../../components/RecordLoading.tsx'
 import DraftRestored from '../../components/DraftRestored.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
 import { supabase } from '../../lib/supabase.ts'
 import { useLead, useInvalidateLeads, leadKey, type LeadRow } from '../../lib/queries.ts'
-import { markLeadLost, updateLead, type LeadUpdate } from '../../lib/leads.ts'
+import { contactChanges, deleteLead, markLeadLost, updateLead, updateLeadClient, type LeadUpdate } from '../../lib/leads.ts'
+import { isEmail } from '../../lib/clients.ts'
 import { homeDashboardKey } from '../../lib/homeDashboard.ts'
 import { JOB_TYPES } from '../../lib/jobTypes.ts'
 import { Choices, LEAD_SOURCES } from '../new/CreateShell.tsx'
-import { leadName, leadNeed, scheduleEstimateRoute, visitDay, visitTime } from '../../lib/leadsView.ts'
+import { jobsByLead, leadName, leadNeed, leadStage, pickLeadVisit, scheduleEstimateRoute, visitDay, visitTime, type LeadVisitWhen, type QuoteLink } from '../../lib/leadsView.ts'
 import { newRecordRoute, recordRoute } from '../../lib/records.ts'
 import { navigateHrefHere } from '../../lib/todayView.ts'
 import { resilientUpdate } from '../../lib/outbox.ts'
+import { deleteScheduleEvent, invalidateVisitReads } from '../../lib/scheduleWrite.ts'
+import { useSecondTap } from '../../lib/secondTap.ts'
 import { clearDraft, startEdit, writeDraft } from '../../lib/drafts.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
+import { useInlineEditor } from './useInlineEditor.ts'
 import { formatPhone } from '../../lib/utils.ts'
 import { hapticTap } from '../../lib/haptics.ts'
-import { toastError } from '../../lib/toast.ts'
+import { sonnerToast, toastInfo } from '../../lib/toast.ts'
 import './leads.css'
 import { plainError } from '../../lib/serviceErrors.ts'
 import { useAgentsOn } from '../../lib/waiting.ts'
@@ -53,23 +63,36 @@ import { CallOutcome, TakeOver } from './LeadAgents.tsx'
 type Visit = { id: string; title: string | null; start_at: string | null; end_at: string | null }
 type Note = { id: string; text: string | null; created_at: string | null; category: string | null }
 
-/** The 4 seconds the second tap has before Mark lost goes back to resting (D57). */
-const CONFIRM_MS = 4000
-/** A second tap sooner than this after arming is a double tap, not a confirm (S04). */
-const CONFIRM_MIN_MS = 500
 /** Notes save this long after typing stops, as well as on blur. */
 const NOTES_SAVE_MS = 800
 
-async function fetchNextVisit(leadId: string): Promise<Visit | null> {
+// The lead's visits, latest first: past ones too, so a visit that has
+// started or is over stays on the lead (pickLeadVisit chooses which shows).
+async function fetchLeadVisits(leadId: string): Promise<Visit[]> {
   const { data, error } = await supabase
     .from('fh_schedule')
     .select('id, title, start_at, end_at')
     .eq('lead_id', leadId)
-    .gte('start_at', new Date().toISOString())
-    .order('start_at', { ascending: true })
-    .limit(1)
+    .order('start_at', { ascending: false })
+    .limit(50)
   if (error) throw error
-  return ((data ?? []) as Visit[])[0] ?? null
+  return (data ?? []) as Visit[]
+}
+
+/** The visit block's title, by where the visit is in time. */
+const VISIT_HEADING: Record<LeadVisitWhen, string> = {
+  ahead: 'Next estimate visit',
+  now: 'Visit under way',
+  past: 'Last visit'
+}
+
+// The quotes made from this lead: the ones that name it and the one it
+// names. One with a job means the lead became that job.
+async function fetchLeadQuotes(leadId: string, quoteId: string | null): Promise<QuoteLink[]> {
+  const quotes = supabase.from('fh_quotes').select('id, lead_id, job_id')
+  const { data, error } = await (quoteId ? quotes.or(`lead_id.eq.${leadId},id.eq.${quoteId}`) : quotes.eq('lead_id', leadId))
+  if (error) throw error
+  return (data ?? []) as QuoteLink[]
 }
 
 // Notes on the lead itself and notes left on the contact row it came
@@ -93,11 +116,70 @@ async function fetchEarlierNotes(leadId: string, originContactId: string | null)
   return out.sort((x, y) => (y.created_at ?? '').localeCompare(x.created_at ?? ''))
 }
 
+/**
+ * A button label that holds the room of its armed form from the start, so
+ * the first tap changes the words but not the button's size or place, and
+ * the second tap lands on it (flows-sales-17). The words shown are the
+ * button's name; the copy that keeps the room is hidden from everyone.
+ */
+function SteadyLabel({ armed, rest, armedLabel }: { armed: boolean; rest: string; armedLabel: string }) {
+  return (
+    <span className="fhl-steady">
+      <span>{armed ? armedLabel : rest}</span>
+      <span className="fhl-steady__room" aria-hidden="true">{armedLabel}</span>
+    </span>
+  )
+}
+
 function noteDay(iso: string | null): string {
   if (!iso) return ''
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+// A save on the lead that did not go through is said once (states-19): the
+// title names what was not saved and the line under it gives the one cause
+// (no signal, our side, a role), never a second guess after it. Each kind
+// of save keeps one message, so trying again replaces it instead of
+// stacking a copy, and it goes away when that save works. Like every error
+// it stays until closed (lib/toast.ts).
+const SAVE_FAILED = {
+  lead: 'Could not save the lead',
+  notes: 'Could not save the notes',
+  contact: 'Could not save the contact',
+  lost: 'Could not mark the lead lost',
+  delete: 'Could not delete the lead',
+  visit: 'Could not cancel the visit'
+} as const
+type SaveKind = keyof typeof SAVE_FAILED
+
+// The same record feeds the sync pill (states-m6): while any save on the
+// lead has failed and not gone through since, the pill reads Not saved, so
+// the screen never says saved and not saved at once.
+function useSaveReport() {
+  const [failed, setFailed] = useState<ReadonlySet<SaveKind>>(new Set())
+  const mark = useCallback((kind: SaveKind, isFailed: boolean) => {
+    setFailed((prev) => {
+      if (prev.has(kind) === isFailed) return prev
+      const next = new Set(prev)
+      if (isFailed) next.add(kind)
+      else next.delete(kind)
+      return next
+    })
+  }, [])
+  const saySaveFailed = useCallback((kind: SaveKind, cause: string) => {
+    mark(kind, true)
+    sonnerToast.error(SAVE_FAILED[kind], { id: `lead-${kind}-failed`, description: cause, duration: Infinity })
+  }, [mark])
+  /** The save went through, or what it would have saved was given up. */
+  const saySaveWorked = useCallback((kind: SaveKind) => {
+    mark(kind, false)
+    sonnerToast.dismiss(`lead-${kind}-failed`)
+  }, [mark])
+  /** Another lead is on the screen: nothing of it has failed. */
+  const forget = useCallback(() => setFailed((prev) => (prev.size ? new Set() : prev)), [])
+  return { anyFailed: failed.size > 0, saySaveFailed, saySaveWorked, forget }
 }
 
 export type LeadDetailProps = {
@@ -115,6 +197,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const invalidateLeads = useInvalidateLeads()
+  const { anyFailed, saySaveFailed, saySaveWorked, forget: forgetFailedSaves } = useSaveReport()
   const leadQuery = useLead(id, user?.id)
   const lead = leadQuery.data ?? null
   const { role } = useMembership()
@@ -126,13 +209,32 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   useEffect(() => { if (leadId) titleRef.current?.focus({ preventScroll: true }) }, [leadId])
 
   const visitQuery = useQuery({
-    queryKey: ['leadNextVisit', id],
-    queryFn: () => fetchNextVisit(id),
+    // Under 'leadNextVisit', which a schedule write refreshes; 'all' because
+    // it holds every visit of the lead now, not just the next one.
+    queryKey: ['leadNextVisit', id, 'all'],
+    queryFn: () => fetchLeadVisits(id),
     enabled: !!lead,
     // Schedule estimate books the visit on another screen; coming back here
     // reads it again so the next visit shows at once (DATA-13).
     refetchOnMount: 'always'
   })
+  const quotesQuery = useQuery({
+    queryKey: ['leadQuotes', id, lead?.quote_id ?? null],
+    queryFn: () => fetchLeadQuotes(id, lead?.quote_id ?? null),
+    enabled: !!lead,
+    // A quote is approved and made a job on other screens; coming back
+    // here reads it again, so the lead says what it became at once.
+    refetchOnMount: 'always'
+  })
+  // Both are read again each time the lead opens, because they change on
+  // other screens. `stageRead` names the lead whose reads are back: until
+  // then what was kept from the last visit may be out of date, and the
+  // screen must not offer Schedule estimate over a visit just booked, or
+  // Mark lost on a lead that has since become a job. With no signal the
+  // reads wait, and the screen goes on what it has.
+  const [stageRead, setStageRead] = useState<string | null>(null)
+  const stageReading = visitQuery.isFetching || quotesQuery.isFetching
+  useEffect(() => { if (leadId && !stageReading) setStageRead(leadId) }, [leadId, stageReading])
   const notesQuery = useQuery({
     queryKey: ['leadEarlierNotes', id, lead?.origin_contact_id ?? null],
     queryFn: () => fetchEarlierNotes(id, lead?.origin_contact_id ?? null),
@@ -153,6 +255,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     setNotes(kept ? kept.form.notes : lead.notes ?? '')
     setNotesRestored(!!kept)
     savedNotes.current = lead.notes ?? ''
+    forgetFailedSaves()
   }
 
   // Saves the text that is in the field now. Called on blur, after a
@@ -161,7 +264,11 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   // never left behind. resilientUpdate queues the write when offline.
   const latest = useRef({ notes, leadId: lead?.id ?? null })
   latest.current = { notes, leadId: lead?.id ?? null }
+  const notesTimer = useRef<number | undefined>(undefined)
   async function saveNotes() {
+    // One edit, one save: this one covers what the pause in typing would
+    // have sent, so a save the server refuses is not sent a second time.
+    window.clearTimeout(notesTimer.current)
     const { notes: text, leadId: target } = latest.current
     if (!target) return
     const next = text.trim()
@@ -172,9 +279,10 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     const res = await resilientUpdate('fh_leads', { id: target }, { notes: next || null }, { userId: user?.id })
     if (res.error) {
       savedNotes.current = before
-      toastError('Could not save the notes.', 'Check your connection and try again.')
+      saySaveFailed('notes', plainError(res.error, 'Try again.'))
       return
     }
+    saySaveWorked('notes')
     if (latest.current.notes.trim() === next) clearDraft(notesDraftKind(target))
     if (latest.current.leadId === target) setNotesRestored(false)
     queryClient.setQueryData<LeadRow | null>(leadKey(target), (prev) => (prev ? { ...prev, notes: next || null } : prev))
@@ -186,12 +294,14 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     if (lead) clearDraft(notesDraftKind(lead.id))
     setNotes(savedNotes.current ?? '')
     setNotesRestored(false)
+    saySaveWorked('notes')
   }
 
   // After a pause in typing.
   useEffect(() => {
     if (notesSeeded === null) return
     const t = window.setTimeout(() => { void saveNotesRef.current() }, NOTES_SAVE_MS)
+    notesTimer.current = t
     return () => window.clearTimeout(t)
   }, [notes, notesSeeded])
 
@@ -208,40 +318,86 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     }
   }, [])
 
-  // Mark lost: the first tap arms the button, the second within 4 seconds
-  // writes (D57). No dialog.
-  const [armed, setArmed] = useState(false)
-  const armedAt = useRef(0)
+  // Mark lost: the first tap arms the button, the second writes (D57). No
+  // dialog. The shared second tap waits while focus stays on it and says
+  // when it arms and goes back (lib/secondTap.ts, a11y-1).
+  const lostTap = useSecondTap()
+  const armed = lostTap.armed
   const [losing, setLosing] = useState(false)
-  useEffect(() => {
-    if (!armed) return
-    const t = window.setTimeout(() => setArmed(false), CONFIRM_MS)
-    return () => window.clearTimeout(t)
-  }, [armed])
 
   async function handleMarkLost() {
     hapticTap()
     if (!lead || losing) return
-    if (!armed) { armedAt.current = Date.now(); setArmed(true); return }
-    if (Date.now() - armedAt.current < CONFIRM_MIN_MS) return
-    setArmed(false)
+    if (!lostTap.tap(() => {})) return
     setLosing(true)
     try {
       await markLeadLost(lead.id)
+      saySaveWorked('lost')
       queryClient.setQueryData<LeadRow | null>(leadKey(lead.id), (prev) => (prev ? { ...prev, status: 'lost' } : prev))
       invalidateLeads()
-    } catch {
-      toastError('Could not mark the lead lost.', 'Check your connection and try again.')
+    } catch (e) {
+      saySaveFailed('lost', plainError(e, 'Try again.'))
     } finally {
       setLosing(false)
     }
   }
 
+  // Delete lead: for a lead made in error, which Mark lost would count as
+  // a lost deal (flows-sales-17). A second tap on the same button, then the
+  // lead is removed and the Leads list opens in its place.
+  const deleteTap = useSecondTap()
+  const [deleting, setDeleting] = useState(false)
+  async function removeLead() {
+    if (!lead || deleting) return
+    setDeleting(true)
+    // A visit still ahead or under way stays booked; say so.
+    const booked = pickLeadVisit(visitQuery.data, new Date())
+    const hadVisit = !!booked && booked.when !== 'past'
+    try {
+      await deleteLead(lead.id)
+    } catch (e) {
+      setDeleting(false)
+      saySaveFailed('delete', plainError(e, 'Try again.'))
+      return
+    }
+    for (const kind of [notesDraftKind(lead.id), `edit:lead-details:${lead.id}`, `edit:lead-contact:${lead.id}`]) clearDraft(kind)
+    toastInfo('Lead deleted', hadVisit ? 'Its visit is still on the schedule.' : undefined)
+    // Out of the list at once. Back to the screen the lead was opened from,
+    // so no entry for the gone lead is left behind and no second Leads is
+    // stacked on the first; opened first, the Leads list takes its place.
+    queryClient.setQueriesData<LeadRow[]>({ queryKey: ['leads'] }, (rows) => rows?.filter((row) => row.id !== lead.id))
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
+    if (idx > 0) navigate(-1)
+    else navigate('/leads', { replace: true })
+    invalidateLeads()
+    invalidateVisitReads(queryClient)
+    void queryClient.invalidateQueries({ queryKey: ['clientDetail', lead.client_id] })
+  }
+
+  // Cancel visit: a second tap on the same button, then the visit is
+  // removed from the schedule and the lead offers Schedule estimate again.
+  const cancelVisitTap = useSecondTap()
+  const [cancelling, setCancelling] = useState(false)
+  async function cancelVisit(visitId: string) {
+    if (cancelling) return
+    setCancelling(true)
+    const res = await deleteScheduleEvent(visitId)
+    setCancelling(false)
+    if ('error' in res) { saySaveFailed('visit', res.error); return }
+    saySaveWorked('visit')
+    queryClient.setQueryData<Visit[]>(['leadNextVisit', id, 'all'], (prev) => (Array.isArray(prev) ? prev.filter((v) => v.id !== visitId) : prev))
+    invalidateVisitReads(queryClient)
+  }
+
+  // Back goes to the screen the person came from. When the lead is the
+  // first screen opened (a notification, a shared link) there is none, so
+  // it goes to the Leads list in this screen's place: pushed instead, the
+  // list's own Back would return here and the two would loop (nav-copy-10).
   function goBack() {
     hapticTap()
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
     if (idx > 0) navigate(-1)
-    else navigate('/leads')
+    else navigate('/leads', { replace: true })
   }
 
   // Keeping the lead up to date (S13): Reopen a lost lead, mark the follow
@@ -254,12 +410,13 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     setBusy(true)
     try {
       await updateLead(lead.id, patch)
+      saySaveWorked('lead')
       queryClient.setQueryData<LeadRow | null>(leadKey(lead.id), (prev) => (prev ? { ...prev, ...patch } as LeadRow : prev))
       invalidateLeads(lead.id)
       void queryClient.invalidateQueries({ queryKey: homeDashboardKey(user?.id).slice(0, 2) })
       return true
     } catch (e) {
-      toastError(plainError(e, 'Could not save the lead.'), 'Check your connection and try again.')
+      saySaveFailed('lead', plainError(e, 'Try again.'))
       return false
     } finally {
       setBusy(false)
@@ -271,16 +428,23 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   const detailsDraft = useEditDraft(lead ? `edit:lead-details:${lead.id}` : null, { title: lead?.title ?? '', job_type: lead?.job_type ?? '', source: lead?.source ?? '' })
   const details = detailsDraft.form
   const setDetails = detailsDraft.update
-  const [editingOpen, setEditing] = useState(false)
-  const editing = editingOpen || detailsDraft.dirty
+  // Opening the editor puts focus in its first field, and Save or Cancel
+  // hand it back to Edit details, so a keyboard or a screen reader is never
+  // left on nothing (a11y-4).
+  const detailsEditor = useInlineEditor()
+  const editing = detailsEditor.open || detailsDraft.dirty
+  const needField = useRef<HTMLInputElement>(null)
+  const editDetailsButton = useRef<HTMLButtonElement>(null)
   function startEditing() {
     if (!lead) return
     hapticTap()
-    setEditing(true)
+    detailsEditor.openAt(() => needField.current, () => editDetailsButton.current)
+  }
+  function closeDetails(settle: () => void) {
+    detailsEditor.close({ settle, fallback: () => editDetailsButton.current })
   }
   function cancelEditing() {
-    detailsDraft.discard()
-    setEditing(false)
+    closeDetails(detailsDraft.discard)
   }
   async function saveDetails() {
     const ok = await patchLead({
@@ -288,21 +452,68 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
       job_type: details.job_type || null,
       source: details.source || null
     })
-    if (ok) {
-      detailsDraft.done()
-      setEditing(false)
-    }
+    if (ok) closeDetails(detailsDraft.done)
   }
 
+  // The phone, email and address live on the lead's client. They are
+  // corrected here, in the page, and saved to that client, so fixing a
+  // mistyped number never means leaving to find the client (forms-10), and
+  // Add address opens on the address field itself (flows-sales-7). What is
+  // typed stays on the device until it is saved or cancelled (D23).
   const client = lead?.fh_clients ?? null
   const phone = client?.phone?.trim() || ''
+  const email = client?.email?.trim() || ''
   const address = client?.address?.trim() || ''
-  const visitAt = useMemo(() => {
-    const iso = visitQuery.data?.start_at
-    if (!iso) return null
-    const d = new Date(iso)
-    return Number.isNaN(d.getTime()) ? null : d
-  }, [visitQuery.data?.start_at])
+  const contactEditor = useInlineEditor()
+  const contactDraft = useEditDraft(lead ? `edit:lead-contact:${lead.id}` : null, { phone: client?.phone ?? '', email: client?.email ?? '', address: client?.address ?? '' })
+  const contact = contactDraft.form
+  const setContact = contactDraft.update
+  const editingContact = contactEditor.open || contactDraft.dirty
+  const [savingContact, setSavingContact] = useState(false)
+  const [emailError, setEmailError] = useState('')
+  const phoneField = useRef<HTMLInputElement>(null)
+  const emailField = useRef<HTMLInputElement>(null)
+  const addressField = useRef<HTMLInputElement>(null)
+  const addPhoneButton = useRef<HTMLButtonElement>(null)
+  const addAddressButton = useRef<HTMLButtonElement>(null)
+  const editContactButton = useRef<HTMLButtonElement>(null)
+  function editContact(field: 'phone' | 'address', from: () => HTMLElement | null) {
+    hapticTap()
+    contactEditor.openAt(() => (field === 'address' ? addressField.current : phoneField.current), from)
+  }
+  function closeContact(settle: () => void) {
+    setEmailError('')
+    // Saved, or cancelled: either way nothing of it is left unsaved.
+    saySaveWorked('contact')
+    contactEditor.close({ settle, fallback: () => editContactButton.current })
+  }
+  async function saveContact() {
+    if (!lead?.client_id || savingContact) return
+    if (contact.email.trim() && !isEmail(contact.email)) {
+      setEmailError('Enter an email like name@example.com.')
+      emailField.current?.focus()
+      return
+    }
+    const patch = contactChanges(client, contact)
+    if (Object.keys(patch).length === 0) { closeContact(contactDraft.discard); return }
+    setSavingContact(true)
+    try {
+      await updateLeadClient(lead.client_id, patch)
+    } catch (e) {
+      // The editor stays open with what was typed.
+      saySaveFailed('contact', plainError(e, 'Try again.'))
+      return
+    } finally {
+      setSavingContact(false)
+    }
+    queryClient.setQueryData<LeadRow | null>(leadKey(lead.id), (prev) => (prev?.fh_clients ? { ...prev, fh_clients: { ...prev.fh_clients, ...patch } } : prev))
+    // Everywhere else this client shows: the Leads list, the client's own
+    // page and list, the quotes that carry the client, and Today.
+    invalidateLeads(lead.id)
+    for (const key of [['clientDetail', lead.client_id], ['clients'], ['quotes'], ['quote']]) void queryClient.invalidateQueries({ queryKey: key })
+    void queryClient.invalidateQueries({ queryKey: homeDashboardKey(user?.id).slice(0, 2) })
+    closeContact(contactDraft.done)
+  }
 
   if (leadQuery.isPending) {
     return (
@@ -311,7 +522,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
           <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
           <span className="fhl-head__kind">Lead</span>
         </header>
-        <div className="fhl-body"><SkeletonRows rows={4} label="Loading the lead" /></div>
+        <div className="fhl-body"><RecordLoading noun="lead" id={id} onRetry={() => { void leadQuery.refetch() }} /></div>
       </div>
     )
   }
@@ -339,18 +550,53 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   // knows what to do with both.
   if (!lead) return <>{fallback}</>
 
+  // Where the lead stands decides its chip and its one gold button
+  // (flows-sales-12). A lead whose quote has a job became that job
+  // (flows-sales-8): it says so, opens the job, and no longer offers
+  // Schedule estimate, a follow up or Mark lost.
   const lost = lead.status === 'lost'
   const quoted = lead.status === 'quoted'
+  const jobId = jobsByLead([lead], quotesQuery.data).get(lead.id) ?? null
+  const jobQuoteId = jobId ? quotesQuery.data?.find((q) => q.job_id === jobId && (q.lead_id === lead.id || q.id === lead.quote_id))?.id ?? lead.quote_id : null
+  // Any visit counts, ahead, under way or done: after a visit the next
+  // step is the quote, and a second visit is never one tap away.
+  const picked = pickLeadVisit(visitQuery.data, new Date())
+  const stage = leadStage(lead, { jobId, hasVisit: !!picked })
+  // The stage rests on two reads that land after the lead: its quotes and
+  // its next visit. Until both are back, the gold button holds its place
+  // with no label to press, so a tap never books a second visit or lands
+  // on an action the lead has moved past.
+  const settling = stageRead !== lead.id
+  // A lead with a quote is part of a deal's record and is kept. Deleting
+  // would quietly drop a quote's link to it, so the lead must be known to
+  // have none: while its quotes cannot be read, Delete lead waits.
+  const canDelete = !settling && stage !== 'job' && !lead.quote_id && quotesQuery.isSuccess && !quotesQuery.data.some((q) => q.lead_id === lead.id)
+  const deleteButton = canDelete && (
+    <Button
+      variant={deleteTap.armed ? 'destructive' : 'quiet'}
+      size="md"
+      disabled={deleting}
+      aria-live="polite"
+      onClick={() => { hapticTap(); deleteTap.tap(() => { void removeLead() }) }}
+    >
+      {deleteTap.armed ? 'Tap again to delete' : 'Delete lead'}
+    </Button>
+  )
+  // A lead that became a job or was lost shows only a visit still ahead,
+  // which may want cancelling; one under way or done is history there.
+  const visit = picked && (picked.when === 'ahead' || (stage !== 'job' && stage !== 'lost')) ? picked : null
   // The agent buttons: agents on for the company, a role that may act, a company and a client to act on.
   const agentOrg = lead.org_id ?? (typeof orgScope === 'string' ? orgScope : null)
   const agents = agentsOn === true && canSeeFinancials(role) && agentOrg && lead.client_id
     ? { orgId: agentOrg, clientId: lead.client_id, name: client?.name?.trim() || leadName(lead) }
     : null
-  const statusChip = lost
-    ? <Chip label="Lost" tone="neutral" />
-    : quoted
-      ? <Chip label="Quoted" tone="success" />
-      : null
+  const statusChip = stage === 'job'
+    ? <Chip label="Became a job" tone="success" />
+    : lost
+      ? <Chip label="Lost" tone="neutral" />
+      : quoted && !quotesQuery.isLoading
+        ? <Chip label="Quoted" tone="success" />
+        : null
   const notesList = notesQuery.data ?? []
 
   return (
@@ -358,7 +604,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
       <header className="fhl-head">
         <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
         <span className="fhl-head__kind">Lead</span>
-        <SyncPill className="fhl-head__sync" />
+        <SyncPill className="fhl-head__sync" failed={anyFailed} />
       </header>
 
       <div className="fhl-body">
@@ -367,45 +613,75 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
             <h1 className="fhl-title" ref={titleRef} tabIndex={-1}>{leadName(lead)}</h1>
             {statusChip}
           </div>
-          {phone ? (
-            <div className="fhl-line">
-              <span className="fhl-line__text">{formatPhone(phone)}</span>
-              <span className="fhl-line__actions">
-                <Button variant="secondary" size="mini" icon={Phone} href={`tel:${phone}`}>Call</Button>
-                <Button variant="secondary" size="mini" icon={MessageSquare} href={`sms:${phone}`}>Message</Button>
-              </span>
+          {editingContact ? (
+            <div className="fhl-edit">
+              {contactDraft.restored && <DraftRestored onDiscard={() => closeContact(contactDraft.discard)} />}
+              <Field ref={phoneField} label="Phone" type="tel" inputMode="tel" autoComplete="off" value={contact.phone} onChange={(e) => setContact((c) => ({ ...c, phone: e.target.value }))} />
+              <Field ref={emailField} label="Email" type="email" inputMode="email" autoComplete="off" value={contact.email} error={emailError} onChange={(e) => { setEmailError(''); setContact((c) => ({ ...c, email: e.target.value })) }} />
+              <Field ref={addressField} label="Address" autoComplete="off" value={contact.address} helper="Saved to the customer, so quotes and jobs see it too." onChange={(e) => setContact((c) => ({ ...c, address: e.target.value }))} />
+              <div className="fhl-line__actions">
+                <Button variant="primary" size="md" loading={savingContact} onClick={() => { void saveContact() }}>Save contact</Button>
+                <Button variant="quiet" size="md" onClick={() => closeContact(contactDraft.discard)}>Cancel</Button>
+              </div>
             </div>
           ) : (
-            <div className="fhl-line">
-              <p className="fhl-muted">No phone number yet.</p>
-              {lead.client_id && (
-                <Button variant="secondary" size="mini" to={`/clients/${encodeURIComponent(lead.client_id)}?edit=contact`}>Add phone</Button>
+            <>
+              {phone ? (
+                <div className="fhl-line">
+                  <span className="fhl-line__text">{formatPhone(phone)}</span>
+                  <span className="fhl-line__actions">
+                    <Button variant="secondary" size="mini" icon={Phone} href={`tel:${phone}`}>Call</Button>
+                    <Button variant="secondary" size="mini" icon={MessageSquare} href={`sms:${phone}`}>Message</Button>
+                  </span>
+                </div>
+              ) : (
+                <div className="fhl-line">
+                  <p className="fhl-muted">No phone number yet.</p>
+                  {lead.client_id && (
+                    <Button ref={addPhoneButton} variant="secondary" size="mini" onClick={() => editContact('phone', () => addPhoneButton.current)}>Add phone</Button>
+                  )}
+                </div>
               )}
-            </div>
-          )}
-          {address ? (
-            <div className="fhl-line">
-              <span className="fhl-line__text">{address}</span>
-              <span className="fhl-line__actions">
-                <Button
-                  variant="secondary"
-                  size="mini"
-                  trailingIcon={Navigation}
-                  href={navigateHrefHere(address)}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Navigate
-                </Button>
-              </span>
-            </div>
-          ) : (
-            <div className="fhl-line">
-              <p className="fhl-muted">No address yet.</p>
-              {lead.client_id && (
-                <Button variant="secondary" size="mini" to={`/clients/${encodeURIComponent(lead.client_id)}?edit=contact`}>Add address</Button>
+              {email && (
+                <div className="fhl-line">
+                  <span className="fhl-line__text">{email}</span>
+                  <span className="fhl-line__actions">
+                    <Button variant="secondary" size="mini" icon={Mail} href={`mailto:${email}`}>Email</Button>
+                  </span>
+                </div>
               )}
-            </div>
+              {address ? (
+                <div className="fhl-line">
+                  <span className="fhl-line__text">{address}</span>
+                  <span className="fhl-line__actions">
+                    <Button
+                      variant="secondary"
+                      size="mini"
+                      trailingIcon={Navigation}
+                      href={navigateHrefHere(address)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Navigate
+                    </Button>
+                  </span>
+                </div>
+              ) : (
+                <div className="fhl-line">
+                  <p className="fhl-muted">No address yet.</p>
+                  {lead.client_id && (
+                    <Button ref={addAddressButton} variant="secondary" size="mini" onClick={() => editContact('address', () => addAddressButton.current)}>Add address</Button>
+                  )}
+                </div>
+              )}
+              {lead.client_id && (
+                <span className="fhl-line__actions">
+                  <Button ref={editContactButton} variant="secondary" size="mini" onClick={() => editContact('phone', () => editContactButton.current)}>Edit contact</Button>
+                  {/* The rest of the customer (its name, other work, what it owes) is one tap away. */}
+                  <Button variant="secondary" size="mini" to={recordRoute('client', lead.client_id)}>Open the customer</Button>
+                </span>
+              )}
+            </>
           )}
         </section>
 
@@ -416,7 +692,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
           {editing ? (
             <div className="fhl-edit">
               {detailsDraft.restored && <DraftRestored onDiscard={cancelEditing} />}
-              <Field label="What they need" value={details.title} onChange={(e) => setDetails((d) => ({ ...d, title: e.target.value }))} />
+              <Field ref={needField} label="What they need" value={details.title} onChange={(e) => setDetails((d) => ({ ...d, title: e.target.value }))} />
               <Choices label="Job type" options={JOB_TYPES} value={details.job_type} onChange={(v) => setDetails((d) => ({ ...d, job_type: v }))} />
               <Choices label="Source" options={LEAD_SOURCES} value={details.source} onChange={(v) => setDetails((d) => ({ ...d, source: v }))} />
               <div className="fhl-line__actions">
@@ -435,45 +711,85 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
                 </p>
               )}
               <span className="fhl-line__actions">
-                <Button variant="secondary" size="mini" onClick={startEditing}>Edit details</Button>
+                <Button ref={editDetailsButton} variant="secondary" size="mini" onClick={startEditing}>Edit details</Button>
               </span>
             </>
           )}
         </section>
 
-        {!lost && (
+        {visit && (
+          <section className="fhl-section fhl-visit" aria-label={VISIT_HEADING[visit.when]}>
+            <h2 className="fhl-section__title">{VISIT_HEADING[visit.when]}</h2>
+            <p className="fhl-visit__when">
+              <span className="fhl-visit__day">{visitDay(visit.at)}</span>
+              <span className="fhl-visit__time">{visitTime(visit.at)}</span>
+            </p>
+            {visit.visit.title && visit.visit.title !== 'Estimate' && (
+              <p className="fhl-muted">{visit.visit.title}</p>
+            )}
+            <span className="fhl-line__actions">
+              <Button variant="secondary" size="mini" to={`/schedule/${encodeURIComponent(visit.visit.id)}/edit`}>Change</Button>
+              {visit.when === 'ahead' && (
+                <Button
+                  variant={cancelVisitTap.armed ? 'destructive' : 'quiet'}
+                  size="mini"
+                  disabled={cancelling}
+                  aria-live="polite"
+                  onClick={() => { hapticTap(); cancelVisitTap.tap(() => { void cancelVisit(visit.visit.id) }) }}
+                >
+                  <SteadyLabel armed={cancelVisitTap.armed} rest="Cancel visit" armedLabel="Tap again to cancel" />
+                </Button>
+              )}
+            </span>
+          </section>
+        )}
+
+        {stage !== 'lost' && (
           <div className="fhl-actions">
-            <Button variant="primary" size="lg" block icon={CalendarPlus} to={scheduleEstimateRoute(lead.id)}>
-              Schedule estimate
-            </Button>
-            {quoted && lead.quote_id ? (
-              <Button variant="secondary" size="lg" block icon={FileText} to={recordRoute('quote', lead.quote_id)}>
-                Open the quote
-              </Button>
-            ) : (
-              <Button variant="secondary" size="lg" block icon={FileText} to={newRecordRoute('quote', { lead: lead.id })}>
+            {settling ? (
+              <Button variant="primary" size="lg" block loading>Next step</Button>
+            ) : stage === 'job' && jobId ? (
+              <>
+                <Button variant="primary" size="lg" block icon={HardHat} to={recordRoute('job', jobId)}>
+                  Open the job
+                </Button>
+                {jobQuoteId && (
+                  <Button variant="secondary" size="lg" block icon={FileText} to={recordRoute('quote', jobQuoteId)}>
+                    Open the quote
+                  </Button>
+                )}
+              </>
+            ) : stage === 'quoted' && lead.quote_id ? (
+              <>
+                <Button variant="primary" size="lg" block icon={FileText} to={recordRoute('quote', lead.quote_id)}>
+                  Open the quote
+                </Button>
+                {!picked && (
+                  <Button variant="secondary" size="lg" block icon={CalendarPlus} to={scheduleEstimateRoute(lead.id)}>
+                    Schedule estimate
+                  </Button>
+                )}
+              </>
+            ) : stage === 'visit' ? (
+              <Button variant="primary" size="lg" block icon={FileText} to={newRecordRoute('quote', { lead: lead.id })}>
                 Quote this
               </Button>
+            ) : (
+              <>
+                <Button variant="primary" size="lg" block icon={CalendarPlus} to={scheduleEstimateRoute(lead.id)}>
+                  Schedule estimate
+                </Button>
+                <Button variant="secondary" size="lg" block icon={FileText} to={newRecordRoute('quote', { lead: lead.id })}>
+                  Quote this
+                </Button>
+              </>
             )}
           </div>
         )}
 
         {agents && <TakeOver {...agents} />}
 
-        {visitAt && (
-          <section className="fhl-section fhl-visit" aria-label="Next estimate visit">
-            <h2 className="fhl-section__title">Next estimate visit</h2>
-            <p className="fhl-visit__when">
-              <span className="fhl-visit__day">{visitDay(visitAt)}</span>
-              <span className="fhl-visit__time">{visitTime(visitAt)}</span>
-            </p>
-            {visitQuery.data?.title && visitQuery.data.title !== 'Estimate' && (
-              <p className="fhl-muted">{visitQuery.data.title}</p>
-            )}
-          </section>
-        )}
-
-        {!lost && (
+        {stage !== 'lost' && stage !== 'job' && !(settling && quoted) && (
           <section className="fhl-section" aria-labelledby="fhl-follow-title">
             <h2 className="fhl-section__title" id="fhl-follow-title">Follow up</h2>
             {!lead.follow_up_on && <p className="fhl-muted">No follow up set.</p>}
@@ -526,25 +842,26 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
           </section>
         )}
 
-        {lost && (
+        {stage === 'lost' && (
           <div className="fhl-lost">
             <Button variant="secondary" size="md" disabled={busy} onClick={() => { hapticTap(); void patchLead({ status: 'open' }) }}>
               Reopen
             </Button>
+            {deleteButton}
           </div>
         )}
 
-        {!lost && (
+        {stage !== 'lost' && stage !== 'job' && !settling && (
           <div className="fhl-lost">
             <Button
               variant={armed ? 'destructive' : 'quiet'}
               size="md"
               onClick={() => { void handleMarkLost() }}
               disabled={losing}
-              aria-live="polite"
             >
               {armed ? 'Tap again to mark lost' : 'Mark lost'}
             </Button>
+            {deleteButton}
           </div>
         )}
       </div>

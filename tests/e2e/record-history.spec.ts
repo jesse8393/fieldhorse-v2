@@ -164,13 +164,15 @@ test('Estimates exposes quotes and finds a saved template by search plus job typ
 test('Import explains its destination and keeps developer setup collapsed', async ({ context, page }) => {
   await signIn(context, { tables: { fh_leads: [] } })
   await page.goto('/import')
-  await expect(page.getByRole('link', { name: 'Open lead workspace', exact: true }).first()).toHaveAttribute('href', '/jobs?stage=leads')
+  // Each row lands as a customer, and as a lead too when it names a job (first-impression-9).
+  await expect(page.getByRole('link', { name: 'Open customers', exact: true }).first()).toHaveAttribute('href', '/clients')
   const setup = page.locator('details').filter({ hasText: 'Automation and developer setup' })
   await expect(setup).not.toHaveAttribute('open')
   await expect(setup.getByText('Example lead details')).not.toBeVisible()
   await page.locator('input[type="file"]').setInputFiles({ name: 'leads.csv', mimeType: 'text/csv', buffer: Buffer.from('Name,Phone,Job Title\nJeff Roy,555-0101,New drainage\n') })
-  await page.getByRole('button', { name: 'Import 1 contact', exact: true }).click()
-  await expect(page.getByRole('link', { name: 'View imported leads', exact: true })).toHaveAttribute('href', '/jobs?stage=leads')
+  await page.getByRole('button', { name: 'Import 1 customer', exact: true }).click()
+  await expect(page.getByRole('link', { name: 'View leads', exact: true })).toHaveAttribute('href', '/jobs?stage=leads')
+  await expect(page.getByRole('link', { name: 'View customers', exact: true })).toHaveAttribute('href', '/clients')
 })
 
 
@@ -186,9 +188,10 @@ test('customer directory restores loaded rows, sorting and position after openin
   }))
   await signIn(context, { tables: { fh_clients: clients, fh_contacts: [], fh_leads: [], fh_quotes: [] } })
   await page.goto('/clients?q=Return')
-  if (desktop) await page.getByRole('button', { name: 'Sort by Client', exact: true }).click()
+  if (desktop) await page.getByRole('button', { name: 'Client', exact: true }).click()
   await page.getByRole('button', { name: desktop ? 'Load more clients' : 'Load more customers', exact: true }).click()
-  const target = page.getByRole('button', { name: /Return customer 070/ })
+  // On a desktop the customer's name is the row's link (a11y-11).
+  const target = desktop ? page.getByRole('link', { name: 'Return customer 070', exact: true }) : page.getByRole('button', { name: /Return customer 070/ })
   await target.scrollIntoViewIfNeeded()
   const scrollBefore = await page.evaluate(() => window.scrollY)
   await target.click()
@@ -196,7 +199,7 @@ test('customer directory restores loaded rows, sorting and position after openin
   await page.goBack()
   await expect(target).toBeVisible()
   await expect.poll(async () => Math.abs(await page.evaluate(() => window.scrollY) - scrollBefore)).toBeLessThan(100)
-  if (desktop) await expect(page.getByRole('button', { name: 'Sort by Client', exact: true })).toHaveAccessibleDescription('Sorted ascending')
+  if (desktop) await expect(page.getByRole('columnheader', { name: 'Client', exact: true })).toHaveAttribute('aria-sort', 'ascending')
 })
 
 test('report history filters by local dates, linkage and a specific job', async ({ context, page }, testInfo) => {
@@ -236,12 +239,13 @@ test('failed job lookup does not classify every report as an unavailable job', a
   })
   await page.goto('/notes?linkage=unavailable')
   const history = page.getByRole(testInfo.project.name === 'desktop-chrome' ? 'region' : 'group', { name: testInfo.project.name === 'desktop-chrome' ? 'Latest reports' : 'Recent activity' })
-  await expect(page.getByRole('button', { name: 'Retry job lookup', exact: true })).toBeVisible()
+  const lookup = history.locator('.fh-data-error').filter({ hasText: "Couldn't load job names" })
+  await expect(lookup.getByRole('button', { name: 'Try again', exact: true })).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'History job', exact: true })).toBeDisabled()
   await expect(history).toContainText('Unavailable job filtering is paused.')
   await expect(history.locator('details')).toHaveCount(1)
   fail = false
-  await page.getByRole('button', { name: 'Retry job lookup', exact: true }).click()
+  await lookup.getByRole('button', { name: 'Try again', exact: true }).click()
   await expect(page.getByRole('combobox', { name: 'History job', exact: true })).toBeEnabled()
   await expect(history.locator('details')).toHaveCount(0)
 })
@@ -255,7 +259,7 @@ test('Activity and Search keep the cents', async ({ context, page }) => {
   await expect(page.getByText('$1,000.50 received').first()).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText('$1,001 received')).toHaveCount(0)
   await page.goto('/search', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-  await page.getByPlaceholder(/Jobs, clients/).fill('Harold')
+  await page.getByPlaceholder(/Jobs, customers/).fill('Harold')
   await expect(page.getByText(/\$12,345\.50/).first()).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText(/\$4,115\.17/).first()).toBeVisible()
   await expect(page.getByText(/\$12,346\b/)).toHaveCount(0)

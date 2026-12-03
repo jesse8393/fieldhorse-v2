@@ -52,13 +52,16 @@
   --fh-stage-edge: transparent;
   --fh-scrim: linear-gradient(180deg, rgba(22, 20, 15, 0) 0%, rgba(22, 20, 15, 0.78) 100%);
 
-  /* ---- Status, jewel tones (spec 5.4). Every color travels with a word. ---- */
-  --fh-success: #626262;
-  --fh-success-fill: #EEEEEE;
-  --fh-success-ink: #454545;
-  --fh-info: #626262;
-  --fh-info-fill: #EEEEEE;
-  --fh-info-ink: #454545;
+  /* ---- Status, jewel tones (spec 5.4). Every color travels with a word. ----
+     Green means on site, paid, approved or done; blue means booked. The
+     owner chose these on 2026-12-02 so a glance finds what is finished.
+     Ink on fill measures 5.9 to 1 (green) and 7.1 to 1 (blue). */
+  --fh-success: #2E7D43;
+  --fh-success-fill: #E2F0E4;
+  --fh-success-ink: #1D6633;
+  --fh-info: #2F5E9E;
+  --fh-info-fill: #E3ECF8;
+  --fh-info-ink: #1F4D8A;
   --fh-danger: #B3362A;
   --fh-danger-fill: #F2DCD8;
   --fh-danger-ink: #7E2419;
@@ -191,8 +194,22 @@
      space a floating control or the page end needs, before its own
      16px of air: 64 + 25 for the coin, rounded up to 84 so full width
      bars sit 11px clear of the coin. */
-  --fh-dock-gap: max(12px, env(safe-area-inset-bottom, 0px));
-  --fh-mobile-dock-height: calc(84px + max(12px, env(safe-area-inset-bottom, 0px)));
+  --fh-dock-gap: max(12px, var(--fh-safe-bottom));
+  --fh-mobile-dock-height: calc(84px + max(12px, var(--fh-safe-bottom)));
+
+  /* The room the system keeps at the top and the bottom of the screen:
+     the notch or status bar, and the home indicator or system buttons.
+     It is the larger of what the browser reports and what the phone app
+     passes on (--fh-native-inset-*, set by src/lib/nativeShell.ts on
+     Android, where not every WebView reports any). Chrome that touches
+     the top or bottom edge reads these, not env() itself. */
+  --fh-safe-top: max(env(safe-area-inset-top, 0px), var(--fh-native-inset-top, 0px));
+  --fh-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--fh-native-inset-bottom, 0px));
+  /* The sides, which only a phone on its side has: the notch on one end,
+     the rounded corner or the system buttons on the other. Gutters add
+     these to their own width, so they are unchanged upright. */
+  --fh-safe-left: max(env(safe-area-inset-left, 0px), var(--fh-native-inset-left, 0px));
+  --fh-safe-right: max(env(safe-area-inset-right, 0px), var(--fh-native-inset-right, 0px));
 
   /* Motion */
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -345,12 +362,13 @@
   --fh-stage: #262626;
   --fh-stage-edge: rgba(173, 64, 41, 0.32);
 
-  --fh-success: #ABABAB;
-  --fh-success-fill: #303030;
-  --fh-success-ink: #D4D4D4;
-  --fh-info: #ABABAB;
-  --fh-info-fill: #303030;
-  --fh-info-ink: #D4D4D4;
+  /* Night status tones: ink on fill measures 8.7 to 1 (green) and 8.4 to 1 (blue). */
+  --fh-success: #6DBB83;
+  --fh-success-fill: #17301F;
+  --fh-success-ink: #9FD8AE;
+  --fh-info: #7FA6DE;
+  --fh-info-fill: #182840;
+  --fh-info-ink: #A8C5EE;
   --fh-danger: #D6735F;
   --fh-danger-fill: #3A1F1A;
   --fh-danger-ink: #E8B3A8;

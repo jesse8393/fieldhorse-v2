@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Plus, Trash2, Wrench } from 'lucide-react'
 import { supabase } from '../../../lib/supabase.ts'
@@ -7,7 +7,7 @@ import { toastError, toastSuccess, toastUndo } from '../../../lib/toast.ts'
 import { hapticTap } from '../../../lib/haptics.ts'
 import { formatPhone } from '../../../lib/utils.ts'
 import { moneyCents } from '../../../lib/format.ts'
-import { Button, Field } from '../../../components/fh'
+import { Button, Field, refuseWrongPhones } from '../../../components/fh'
 import { Choices } from '../../../screens/new/CreateShell.tsx'
 import { Eyebrow } from '../../../components/v3'
 import { plainError } from '../../../lib/serviceErrors.ts'
@@ -37,6 +37,15 @@ export default function SubsSection({ contact, subs = [], userId, fetchAll }: an
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState({ name: '', trade: '', phone: '', rate: '', status: 'scheduled' })
   const [saving, setSaving] = useState(false)
+  // Closing the form, by a save or by Close, gives focus back to the
+  // button that opened it, so the keyboard and a screen reader stay in
+  // place (a11y-4). Opening puts it in Name.
+  const openButtonRef = useRef<HTMLButtonElement>(null)
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (!open && wasOpen.current) openButtonRef.current?.focus()
+    wasOpen.current = open
+  }, [open])
 
   useEffect(() => {
     if (!open) setForm({ name: '', trade: '', phone: '', rate: '', status: 'scheduled' })
@@ -112,6 +121,7 @@ export default function SubsSection({ contact, subs = [], userId, fetchAll }: an
       </div>
 
       <motion.button
+        ref={openButtonRef}
         type="button"
         whileTap={{ scale: 0.98 }}
         aria-expanded={open}
@@ -134,7 +144,7 @@ export default function SubsSection({ contact, subs = [], userId, fetchAll }: an
       {open && (
         <form
           aria-label="New sub"
-          onSubmit={(e) => { e.preventDefault(); void save() }}
+          onSubmit={(e) => { e.preventDefault(); if (!refuseWrongPhones(e.currentTarget)) void save() }}
           style={{
             display: 'grid', gap: 4, padding: 16, borderRadius: 10,
             background: 'var(--v3-surface)', border: '1px solid var(--v3-border)'
@@ -146,7 +156,7 @@ export default function SubsSection({ contact, subs = [], userId, fetchAll }: an
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }}>
             <Field label="Phone" type="tel" inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-            <Field label="Rate" inputMode="decimal" value={form.rate} placeholder="0" onChange={(e) => setForm({ ...form, rate: e.target.value.replace(/[^0-9.]/g, '') })} />
+            <Field label="Rate" money value={form.rate} placeholder="0" onChange={(e) => setForm({ ...form, rate: e.target.value.replace(/[^0-9.]/g, '') })} />
           </div>
           <Choices label="Status" options={SUB_STATUSES} value={form.status} onChange={(v) => setForm({ ...form, status: v || form.status })} />
           <Button type="submit" variant="secondary" size="lg" block loading={saving} disabled={!form.name.trim()}>Save sub</Button>

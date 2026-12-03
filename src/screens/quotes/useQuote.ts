@@ -22,6 +22,7 @@ import { quoteKey } from '../../lib/queries.ts'
 import { QUOTE_SELECT, type QuoteWithClient } from './quoteShape.ts'
 import type { Database } from '../../lib/database.types.ts'
 import { plainError } from '../../lib/serviceErrors.ts'
+import { isEditingNow, useRefreshOnReturn } from '../../lib/refreshOnReturn.ts'
 
 type QuoteUpdate = Database['public']['Tables']['fh_quotes']['Update']
 
@@ -68,6 +69,20 @@ export function useQuote(id: string | undefined) {
 
   const { refetch } = query
   const refresh = useCallback(async () => { await refetch() }, [refetch])
+
+  // Back from the pocket the quote is read again, quietly (states-11). The
+  // rule above still holds: nothing is read while something is being
+  // edited, a failed read changes nothing, and a row that changed on
+  // screen meanwhile is left alone.
+  useRefreshOnReturn(() => {
+    if (!id || isEditingNow()) return
+    const key = quoteKey(id)
+    const before = queryClient.getQueryData<QuoteWithClient | null>(key)
+    if (!before) return
+    void fetchQuote(id).then((fresh) => {
+      if (fresh && !isEditingNow() && queryClient.getQueryData(key) === before) queryClient.setQueryData(key, fresh)
+    }, () => { /* the quote on screen stays */ })
+  })
 
   const patch = useCallback(async (updates: QuoteUpdate): Promise<{ error: { message: string } | null }> => {
     if (!id) return { error: { message: 'No quote' } }

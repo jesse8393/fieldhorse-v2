@@ -233,24 +233,25 @@ test('Login with the photo still fits the window with an alert or a notice line 
     }
   }
 
-  // A failed sign in.
+  // A failed sign in. The message sits under Password (forms-17, a11y-15).
   await page.getByLabel('Email').fill('jesse@parker.co')
   await page.getByLabel('Password').fill('not the password')
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await expect(page.getByRole('alert')).toHaveText('Wrong email or password.')
+  await expect(page.getByText('Wrong email or password.')).toBeVisible()
   await everySize('a failed sign in')
 
-  // Forgot password with no email.
+  // Forgot password with no email. The message sits under Email.
   await page.getByLabel('Email').fill('')
   await page.getByRole('button', { name: 'Forgot password?' }).click()
-  await expect(page.getByRole('alert')).toHaveText('Enter your email above first, then hit Forgot password.')
+  await expect(page.getByText('Enter your email above first, then hit Forgot password.')).toBeVisible()
   await everySize('the email asked for')
 
-  // The reset link sent.
+  // The reset link sent: the form gives way to its own Check your email
+  // state (first-impression-10).
   await page.getByLabel('Email').fill('jesse@parker.co')
   await page.getByRole('button', { name: 'Forgot password?' }).click()
-  await expect(page.getByRole('status')).toHaveText('Reset link sent. Check your email.')
-  await expect(page.locator('.fha-notice')).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Check your email' })).toBeVisible()
+  await expect(page.getByText('jesse@parker.co')).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
   await everySize('the reset link sent')
 })
@@ -290,7 +291,8 @@ async function failSignIn(page: Page) {
   await page.getByLabel('Email').fill('jesse@parker.co')
   await page.getByLabel('Password').fill('not the password')
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await expect(page.getByRole('alert')).toHaveText('Wrong email or password.')
+  // The message sits under Password (forms-17, a11y-15), 24 px of line and gap.
+  await expect(page.getByText('Wrong email or password.')).toBeVisible()
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
 }
 
@@ -299,43 +301,62 @@ async function failSignIn(page: Page) {
 // on the page, so it jumped half that width to the left the moment the
 // alert appeared; the .fha__col comment promises an error line never moves
 // the wordmark (Phase 8 follow up B, second review). 1366 by 657 is a 1366
-// by 768 laptop screen inside a browser.
+// by 768 laptop screen inside a browser. The failed sign in's message now
+// sits under Password (forms-17, a11y-15), 17 px instead of the old 36 px
+// alert line, and no longer makes that window scroll, so the window here
+// leaves half of it: the column at its 32 px floor and 8 px to spare.
 test('an alert line never moves the column sideways, even where it makes the page scroll', async ({ context, page }) => {
   await stubSignedOut(context, 'missing')
-  await page.setViewportSize({ width: 1366, height: 657 })
+  await page.setViewportSize({ width: 1366, height: 600 })
   await page.goto('/login')
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
   await expect(page.locator('.fha-hero')).toHaveCount(0)
+  const shortHeight = Math.ceil((await page.locator('.fha__col').boundingBox())!.height + 8)
+  await page.setViewportSize({ width: 1366, height: shortHeight })
   const scrollbar = await browserScrollbar(page)
 
   const before = await column(page)
-  expect(before.scrollHeight, JSON.stringify(before)).toBeLessThanOrEqual(657)
+  expect(before.scrollHeight, JSON.stringify(before)).toBeLessThanOrEqual(shortHeight)
   expect(before.clientWidth).toBe(1366)
   await failSignIn(page)
   const after = await column(page)
   const at = JSON.stringify({ before, after })
-  // The alert makes this window scroll, and the scrollbar shows...
-  expect(after.scrollHeight, at).toBeGreaterThan(657)
+  // The message makes this window scroll, and the scrollbar shows...
+  expect(after.scrollHeight, at).toBeGreaterThan(shortHeight)
   expect(after.clientWidth, at).toBe(1366 - scrollbar)
   // ...but nothing in the column moves, and nothing scrolls sideways.
   expect(after.wordmarkLeft, at).toBe(before.wordmarkLeft)
   expect(after.signInLeft, at).toBe(before.signInLeft)
   expect(after.signInWidth, at).toBe(before.signInWidth)
   expect(after.scrollWidth, at).toBe(after.clientWidth)
-  expect(after.clientHeight, at).toBe(657)
+  expect(after.clientHeight, at).toBe(shortHeight)
+})
+
+// The message under Password no longer makes a 1366 by 657 window scroll.
+test('a failed sign in fits a 1366 by 657 window', async ({ context, page }) => {
+  await stubSignedOut(context, 'missing')
+  await page.setViewportSize({ width: 1366, height: 657 })
+  await page.goto('/login')
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  await failSignIn(page)
+  const after = await column(page)
+  expect(after.scrollHeight, JSON.stringify(after)).toBeLessThanOrEqual(657)
+  expect(after.clientWidth).toBe(1366)
 })
 
 test('with the photo, an alert line moves neither the column nor the photo, even where it makes the page scroll', async ({ context, page }) => {
   await stubSignedOut(context)
   // Start near the column's 80 px floor, then size the window to leave
-  // half an alert line. The shorter wordmark no longer overflows at 700.
+  // half of the 17 px message under Password. The shorter wordmark no
+  // longer overflows at 700.
   await page.setViewportSize({ width: 1280, height: 700 })
   await page.goto('/login')
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
   await photoShown(page)
   await page.evaluate(() => document.fonts.ready)
-  const shortHeight = Math.ceil((await page.locator('.fha__col').boundingBox())!.height + 18)
+  const shortHeight = Math.ceil((await page.locator('.fha__col').boundingBox())!.height + 8)
   await page.setViewportSize({ width: 1280, height: shortHeight })
   const scrollbar = await browserScrollbar(page)
 

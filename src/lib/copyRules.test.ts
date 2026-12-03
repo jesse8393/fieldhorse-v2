@@ -54,6 +54,17 @@ describe('copy rules', () => {
     expect(opsSource('screens/schedule/EventNew.tsx')).not.toMatch(/\{visitPreview\.length\} visits total/)
   })
 
+  // first-impression-19: the brand is spelled Fieldhorse wherever a person
+  // can read it (the owner's rule), so the camel cased FieldHorse may not
+  // come back in any string, label or JSX text under src. Comments are left
+  // out; only what ships to a screen counts.
+  it('spells the brand Fieldhorse', () => {
+    const hits = sourceFiles(srcDir)
+      .filter((file) => /FieldHorse/.test(withoutComments(readFileSync(file, 'utf8'))))
+      .map((file) => file.slice(srcDir.length + 1))
+    expect(hits).toEqual([])
+  })
+
   it('calls only the next visit of the day Up next', () => {
     const schedule = opsSource('screens/Schedule.tsx')
     expect(schedule).not.toMatch(/'Upcoming':\s*\{ variant: 'up',\s*label: 'Up next' \}/)

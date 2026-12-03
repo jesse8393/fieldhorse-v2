@@ -218,6 +218,17 @@ export function plainError(error: unknown, fallback: string, options: { kept?: b
   return fallback
 }
 
+/**
+ * The sentence for a kind of failure, for a screen that knows the kind but
+ * holds no error to word (a read error state, components/DataErrorState).
+ * Null for a kind with no sentence of its own.
+ */
+export function kindSentence(kind: ErrorKind | null | undefined): string | null {
+  if (kind === 'offline') return OFFLINE
+  if (kind === 'session' || kind === 'permission' || kind === 'busy' || kind === 'server') return SAY[kind]
+  return null
+}
+
 export function aiDraftError(error: unknown): string {
   const detail = error as ServiceError | null
   const code = String(detail?.code || detail?.message || '').toLowerCase()
@@ -246,5 +257,7 @@ export function teamLoadError(error: unknown): string {
   if (Number(detail?.status) === 403) {
     return 'You do not have access to this team roster. Check your selected workspace or contact its administrator.'
   }
-  return 'Could not load your team roster. Check your connection and try again.'
+  // No signal, our side or a busy server each say so, never "check your
+  // connection" for a server that failed (states-16).
+  return plainError(error, 'The roster did not load. Try again in a moment.')
 }

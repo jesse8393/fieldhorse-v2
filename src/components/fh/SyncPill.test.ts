@@ -31,6 +31,14 @@ describe('syncPillState', () => {
     expect(syncPillState({ online: false, queued: 0 })).toMatchObject({ status: 'offline', queued: 0, detail: null })
   })
 
+  it('promises only what is kept on the phone while offline (states-4)', () => {
+    const { spoken } = syncPillState({ online: false, queued: 0 })
+    // Notes, photos and a job's tasks go through the outbox; payments,
+    // sends, settings and most other saves need a signal.
+    expect(spoken).toBe('Offline. Notes, photos and job tasks you add are saved on this phone. Most other changes need a signal.')
+    expect(spoken).not.toMatch(/new changes will be saved/i)
+  })
+
   it('uses the singular for one change', () => {
     expect(syncPillState({ online: false, queued: 1 }).spoken).toContain('1 change saved')
     expect(syncPillState({ online: true, queued: 1 }).spoken).toBe('Syncing 1 change.')

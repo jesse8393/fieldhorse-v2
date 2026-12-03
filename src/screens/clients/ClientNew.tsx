@@ -49,12 +49,19 @@ export default function ClientNew() {
     set(key, value)
   }
 
-  async function save(asNew = false) {
-    if (!user) return
+  // What this form checks itself; also run when a wrong phone stops the
+  // save, so both show at once.
+  function check() {
     const next: typeof errors = {}
     if (!form.name.trim()) next.name = 'Enter a name.'
     if (form.email.trim() && !isEmail(form.email)) next.email = 'Enter an email like name@example.com.'
-    if (next.name || next.email) { setErrors(next); return }
+    if (next.name || next.email) { setErrors(next); return false }
+    return true
+  }
+
+  async function save(asNew = false) {
+    if (!user) return
+    if (!check()) return
     setSaving(true)
     setErrors({})
     if (!asNew) {
@@ -98,8 +105,8 @@ export default function ClientNew() {
   }
 
   return (
-    <CreateShell title="New client" saveLabel="Save client" saving={saving} error={errors.save} onSave={() => save()}>
-      <Field label="Name" autoCapitalize="words" autoComplete="off" autoFocus value={form.name} error={errors.name} onChange={(e) => edit('name', e.target.value)} />
+    <CreateShell title="New client" saveLabel="Save client" saving={saving} error={errors.save} onSave={() => save()} onRefused={check}>
+      <Field label="Name" required autoCapitalize="words" autoComplete="off" autoFocus value={form.name} error={errors.name} onChange={(e) => edit('name', e.target.value)} />
       {existing && (
         <div className="fhnew-match" role="status">
           <p className="fhnew-match__text">

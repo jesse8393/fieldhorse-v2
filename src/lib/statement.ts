@@ -33,6 +33,8 @@ import { createUuid } from './uuid.ts'
 const loadPdf = () => import('./pdf.js')
 
 import { amountsDueByInvoice, isOpenInvoice, knownContractTotal, type DueInvoice } from './invoiceSettlement.ts'
+import { parseDateOnly } from './dates.ts'
+import { invoiceReference } from './invoiceReference.ts'
 import { plainError } from './serviceErrors.ts'
 import { endSendIntent, sendIntent, sendKey } from './invoiceSends.ts'
 
@@ -53,8 +55,30 @@ export type StatementPayment = {
 
 export type StatementInvoice = DueInvoice & {
   title?: string | null
+  client_id?: string | null
+  issued_at?: string | null
   /** What it still owes, when the server worked it out with rows the caller does not have (unsent drafts). */
   amount_due?: number | null
+}
+
+/** One sent invoice the customer still owes on, as a statement lists it. */
+export type StatementInvoiceLine = {
+  invoiceId: string
+  /** The job it bills, or null for a bill to the client directly. */
+  contactId: string | null
+  /** The job's title, or the invoice's own title when it bills the client directly. */
+  property: string
+  title: string
+  sequenceNumber: number | null
+  clientId: string | null
+  issuedAt: string | null
+  createdAt: string | null
+  dueAt: string | null
+  amount: number
+  /** What has come off it: its amount less its balance. */
+  paid: number
+  /** What the customer still owes on it, the same figure Money shows. */
+  balance: number
 }
 
 export type StatementLine = {
@@ -79,6 +103,24 @@ export type StatementData = {
   /** Contract balances not yet invoiced, per property. Not part of totalDue. */
   notInvoiced: StatementLine[]
   notInvoicedTotal: number
+  /**
+   * Given the invoices: every sent invoice still owed on, oldest due first.
+   * Their balances add up to totalDue. Drafts are never here.
+   */
+  invoices?: StatementInvoiceLine[]
+}
+
+/**
+ * Whole days a bill is past its due day, in local time; 0 on the due day,
+ * before it and with no due date. Money's overdue rule (moneyView.ts
+ * classifyInvoice): a bill due today is due, not late.
+ */
+export function daysPastDue(dueAt: string | null | undefined, now: Date): number {
+  const due = parseDateOnly(dueAt ?? null)
+  if (!due) return 0
+  const dueDay = new Date(due.getFullYear(), due.getMonth(), due.getDate()).getTime()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  return Math.max(0, Math.round((today - dueDay) / 86_400_000))
 }
 
 const toCents = (n: unknown) => {
@@ -207,54 +249,105 @@ function gatherFromInvoices(
   }
   lines.sort((a, b) => b.balance - a.balance)
   notInvoiced.sort((a, b) => b.balance - a.balance)
+
+  // One line per sent invoice still owed on, the same figures the property
+  // lines add up: they total Total due to the cent.
+  const invoiceLines: StatementInvoiceLine[] = []
+  for (const inv of open) {
+    const owed = toCents(due.get(inv.id))
+    if (owed <= 0) continue
+    const j = inv.contact_id ? byId.get(inv.contact_id) : undefined
+    const title = String(inv.title || '').trim() || `Invoice #${inv.sequence_number ?? ''}`.trim()
+    const amount = toCents(inv.amount)
+    invoiceLines.push({
+      invoiceId: inv.id,
+      contactId: inv.contact_id ?? null,
+      property: j ? (j.job_title || j.name || j.address || 'Project') : title,
+      title,
+      sequenceNumber: inv.sequence_number ?? null,
+      clientId: inv.client_id ?? null,
+      issuedAt: inv.issued_at ?? null,
+      createdAt: inv.created_at ?? null,
+      dueAt: inv.due_at ?? null,
+      amount: amount / 100,
+      paid: Math.max(0, amount - owed) / 100,
+      balance: owed / 100
+    })
+  }
+  const dueKey = (l: StatementInvoiceLine) => parseDateOnly(l.dueAt)?.getTime() ?? Number.POSITIVE_INFINITY
+  invoiceLines.sort((a, b) => dueKey(a) - dueKey(b) || (a.sequenceNumber ?? 0) - (b.sequenceNumber ?? 0))
+
   const sum = (list: StatementLine[]) => list.reduce((s, l) => s + toCents(l.balance), 0) / 100
-  return { lines, totalDue: sum(lines), notInvoiced, notInvoicedTotal: sum(notInvoiced) }
+  return { lines, totalDue: sum(lines), notInvoiced, notInvoicedTotal: sum(notInvoiced), invoices: invoiceLines }
 }
 
 /**
  * The invoices and payments a statement needs, for the in app screen: every
- * live invoice on the client's jobs and every invoice billed to the client
- * directly, and the payments on those jobs and invoices with the invoice
+ * invoice on the client's jobs and every invoice billed to the client
+ * directly, void ones included, and the payments on those jobs and invoices with the invoice
  * each one paid. Row level security keeps it to the signed in company.
  */
-export async function fetchStatementMoney(clientId: string, jobIds: string[]): Promise<{ invoices: StatementInvoice[]; payments: StatementPayment[] }> {
-  const { supabase } = await import('./supabase.ts')
-  const invoiceColumns = 'id, contact_id, client_id, title, amount, status, due_at, sequence_number, created_at'
-  const [byClient, byJob] = await Promise.all([
-    supabase.from('fh_invoices').select(invoiceColumns).eq('client_id', clientId).neq('status', 'void'),
-    jobIds.length > 0
-      ? supabase.from('fh_invoices').select(invoiceColumns).in('contact_id', jobIds).neq('status', 'void')
-      : Promise.resolve({ data: [], error: null })
+export async function fetchStatementMoney(clientId: string): Promise<{ invoices: StatementInvoice[]; payments: StatementPayment[] }> {
+  const [{ supabase }, { MOVED_STAGE_FILTER }] = await Promise.all([import('./supabase.ts'), import('./stages.ts')])
+  const invoiceColumns = 'id, contact_id, client_id, title, amount, status, due_at, sequence_number, issued_at, created_at'
+  const paymentColumns = 'id, contact_id, invoice_id, amount'
+  // Void invoices too: money paid on a bill that was voided goes to the
+  // job's other bills, as Money's allocator reads it, so this statement and
+  // Who owes you agree to the cent (flows-ops-2). gatherStatement never
+  // lists a void invoice.
+  // Every read needs only the customer, so they all start together and a
+  // slow signal costs one wait, however the customer page was opened
+  // (states-13). Invoices and payments on the customer's jobs are found
+  // through the job, and payments on bills straight to the customer through
+  // the bill (inner joins), then kept to the jobs and bills read here.
+  const onCustomersJobs = <T extends { not: (column: string, operator: string, value: string) => T; eq: (column: string, value: string) => T }>(query: T) =>
+    query.eq('fh_contacts.client_id', clientId).not('fh_contacts.stage', 'in', MOVED_STAGE_FILTER)
+  const [jobsRes, byClient, byJob, onJobs, onBills] = await Promise.all([
+    supabase.from('fh_contacts').select('id').eq('client_id', clientId).not('stage', 'in', MOVED_STAGE_FILTER),
+    supabase.from('fh_invoices').select(invoiceColumns).eq('client_id', clientId),
+    onCustomersJobs(supabase.from('fh_invoices').select(`${invoiceColumns}, fh_contacts!fh_invoices_contact_id_fkey!inner(client_id, stage)`)),
+    onCustomersJobs(supabase.from('fh_payments').select(`${paymentColumns}, fh_contacts!fh_payments_contact_id_fkey!inner(client_id, stage)`)),
+    supabase.from('fh_payments').select(`${paymentColumns}, fh_invoices!fh_payments_invoice_id_fkey!inner(client_id, contact_id)`)
+      .eq('fh_invoices.client_id', clientId)
+      .is('fh_invoices.contact_id', null)
   ])
+  if (jobsRes.error) throw jobsRes.error
   if (byClient.error) throw byClient.error
   if (byJob.error) throw byJob.error
-  const invoices = uniqueById([...(byClient.data ?? []), ...(byJob.data ?? [])] as StatementInvoice[])
-    .filter((inv) => !inv.contact_id || jobIds.includes(inv.contact_id))
-  const directIds = invoices.filter((inv) => !inv.contact_id).map((inv) => inv.id)
-  const paymentColumns = 'id, contact_id, invoice_id, amount'
-  const [onJobs, onDirect] = await Promise.all([
-    jobIds.length > 0
-      ? supabase.from('fh_payments').select(paymentColumns).in('contact_id', jobIds)
-      : Promise.resolve({ data: [], error: null }),
-    directIds.length > 0
-      ? supabase.from('fh_payments').select(paymentColumns).in('invoice_id', directIds)
-      : Promise.resolve({ data: [], error: null })
-  ])
   if (onJobs.error) throw onJobs.error
-  if (onDirect.error) throw onDirect.error
-  const payments = uniqueById([...(onJobs.data ?? []), ...(onDirect.data ?? [])] as Array<StatementPayment & { id: string }>)
+  if (onBills.error) throw onBills.error
+  const jobIds = new Set(((jobsRes.data ?? []) as { id: string }[]).map((j) => j.id))
+  // The joins are how the rows were found, not part of what they hold.
+  const invoiceRow = ({ id, contact_id, client_id, title, amount, status, due_at, sequence_number, issued_at, created_at }: StatementInvoice & Record<string, unknown>) =>
+    ({ id, contact_id, client_id, title, amount, status, due_at, sequence_number, issued_at, created_at }) as StatementInvoice
+  const paymentRow = ({ id, contact_id, invoice_id, amount }: StatementPayment & { id: string }) => ({ id, contact_id, invoice_id, amount })
+  const invoices = uniqueById([...(byClient.data ?? []), ...(byJob.data ?? [])].map((row) => invoiceRow(row as StatementInvoice & Record<string, unknown>)))
+    .filter((inv) => !inv.contact_id || jobIds.has(inv.contact_id))
+  const directIds = new Set(invoices.filter((inv) => !inv.contact_id).map((inv) => inv.id))
+  const jobPayments = ((onJobs.data ?? []) as Array<StatementPayment & { id: string }>)
+    .filter((p) => !!p.contact_id && jobIds.has(p.contact_id))
+    .map(paymentRow)
+  // A payment on a voided bill is read too; the allocator decides where it
+  // goes, as it does for Money.
+  const billPayments = ((onBills.data ?? []) as Array<StatementPayment & { id: string }>)
+    .filter((p) => !!p.invoice_id && directIds.has(p.invoice_id))
+    .map(paymentRow)
+  const payments = uniqueById([...jobPayments, ...billPayments])
   return { invoices, payments }
 }
 
 /**
  * The one read of a customer's statement money, shared by the customer
  * page's Statement button and the statement screen, so both total the same
- * invoices and payments through gatherStatement (formats-5).
+ * invoices and payments through gatherStatement (formats-5). It needs only
+ * the customer: the read finds their jobs itself, so the page can start it
+ * the moment it opens (states-13). A list of job ids from an older caller is
+ * not needed and does not change the read.
  */
-export function statementMoneyQuery(clientId: string | undefined, jobIds: string[]) {
+export function statementMoneyQuery(clientId: string | undefined, _jobIds?: readonly string[]) {
   return {
-    queryKey: ['clientStatementMoney', clientId, jobIds] as const,
-    queryFn: () => fetchStatementMoney(clientId as string, jobIds)
+    queryKey: ['clientStatementMoney', clientId] as const,
+    queryFn: () => fetchStatementMoney(clientId as string)
   }
 }
 
@@ -262,6 +355,33 @@ function uniqueById<T extends { id: string }>(rows: T[]): T[] {
   const seen = new Map<string, T>()
   for (const r of rows) if (r?.id && !seen.has(r.id)) seen.set(r.id, r)
   return [...seen.values()]
+}
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** One open invoice as the statement PDF prints it. */
+export type StatementPdfInvoice = { number: string; title: string; due: string; amount: number; paid: number; balance: number }
+
+/**
+ * The statement's open invoices as the PDF table rows, the same rows the
+ * statement screen lists: the number the customer reads on the invoice,
+ * what it is for, when it is due and how late it is, its amount, what was
+ * paid and its balance (flows-ops-23).
+ */
+export function statementPdfInvoices(data: StatementData, companyName: string | null | undefined, now: Date): StatementPdfInvoice[] {
+  return (data.invoices ?? []).map((l) => {
+    const due = parseDateOnly(l.dueAt)
+    const late = daysPastDue(l.dueAt, now)
+    const day = due ? `${SHORT_MONTHS[due.getMonth()]} ${due.getDate()}, ${due.getFullYear()}` : ''
+    return {
+      number: invoiceReference({ id: l.invoiceId, sequence_number: l.sequenceNumber, contact_id: l.contactId, client_id: l.clientId, issued_at: l.issuedAt, created_at: l.createdAt }, companyName),
+      title: l.title,
+      due: late > 0 ? `${day}\n${late} ${late === 1 ? 'day' : 'days'} overdue` : day,
+      amount: l.amount,
+      paid: l.paid,
+      balance: l.balance
+    }
+  })
 }
 
 /** Build the statement PDF result (doc + filename + totalDue). */
@@ -277,6 +397,7 @@ export async function buildStatementPdf({ company, client, data }: {
     company,
     client,
     lines: data.lines,
+    invoices: statementPdfInvoices(data, company?.name, new Date()),
     statementId: client?.id
   } as any)
 }

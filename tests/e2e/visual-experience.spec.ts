@@ -19,33 +19,21 @@ for (const mode of ['day', 'night']) {
   })
 }
 
-test('film waits for deliberate play even with reduced motion and retains keyboard focus', async ({ page }) => {
+// The welcome page showed a stock film of two builders where the product
+// belonged (first-impression-11); it shows the app now. These two tests
+// kept the film from downloading before a deliberate press and kept its
+// retry focusable. With the film gone, what they guarded is that the page
+// pulls no video on load and shows something real while the rest loads.
+test('the welcome page downloads no video and shows the app on load, even with reduced motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const requests: string[] = []
   page.on('request', request => { if (request.url().endsWith('.mp4')) requests.push(request.url()) })
   await page.goto('/')
-  await expect(page.getByRole('button', { name: 'Play welcome film 0:08' })).toBeVisible()
+  const shot = page.getByRole('img', { name: /Fieldhorse Today on a phone/ })
+  await expect(shot).toBeVisible()
+  await expect.poll(() => shot.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
   await expect(page.locator('video')).toHaveCount(0)
   expect(requests).toEqual([])
-  await page.getByRole('button', { name: 'Play welcome film 0:08' }).focus()
-  await page.keyboard.press('Enter')
-  const video = page.locator('video')
-  await expect(video).toBeFocused()
-  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0)
-  expect(requests.length).toBeGreaterThan(0)
-})
-
-test('failed film keeps a useful still and retries without trapping the user', async ({ page }) => {
-  await page.route('**/fieldhorse-welcome.mp4', route => route.abort())
-  await page.goto('/')
-  await page.getByRole('button', { name: 'Play welcome film 0:08' }).click()
-  const retry = page.getByRole('button', { name: 'Retry welcome film 0:08' })
-  await expect(retry).toBeFocused()
-  await expect(page.getByRole('status')).toHaveText('Video unavailable. You can keep exploring.')
-  await expect(page.getByRole('img', { name: /Two builders/ })).toBeVisible()
-  await page.unroute('**/fieldhorse-welcome.mp4')
-  await retry.click()
-  await expect.poll(() => page.locator('video').evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0)
 })
 
 test('guides play captioned recordings and switching stops the previous guide', async ({ page }) => {

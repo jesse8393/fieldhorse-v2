@@ -91,6 +91,7 @@ export const canDoFieldWork     = (r: MaybeRole) =>
 export function permissionRouteForPath(pathname: string): string {
   if (pathname.startsWith('/schedule/')) return '/schedule'
   if (pathname.startsWith('/leads/')) return '/leads'
+  if (pathname.startsWith('/timesheets/')) return '/timesheets'
   if (pathname.startsWith('/quotes/')) return '/quotes'
   if (pathname === '/jobs/new') return '/jobs/new'
   if (pathname.startsWith('/jobs/')) {
@@ -152,6 +153,7 @@ export function canViewRoute(role: MaybeRole, route: string): boolean {
     case '/capture':        return true                             // the dock coin, everyone
     case '/workspace':      return true                             // the header monogram, everyone
     case '/search':         return true                             // the header search, everyone
+    case '/shortcuts':      return true                             // the keyboard shortcuts list (craft-wide-9), everyone
     case '/miles/new':      return canSeeFinancials(role)           // Reports
     case '/team/invite':    return true                             // the screen itself checks canInviteMembers
     case '/sub-portal':     return false                             // hidden from org members in the sidebar (DesktopSidebar shows it explicitly for sub-only / no-role users). The route itself is still reachable by URL, useful when an org member is also a sub on another contractor's job.
