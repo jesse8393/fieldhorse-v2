@@ -138,6 +138,29 @@ export function sidebarPrimary(engineEnabled: boolean | undefined): NavItem[] {
 }
 
 /**
+ * A field role (crew, foreman) lands on Crew home, so it takes Today's
+ * place wherever the app offers a home: the desktop bar, the dock and the
+ * wordmark (nav-copy-8).
+ */
+export function forRole(item: NavItem, fieldRole: boolean): NavItem {
+  return fieldRole && item === TODAY ? CREW_HOME : item
+}
+
+/**
+ * The desktop bar's tabs, after the role filter: Today (Crew home for a
+ * field role), Schedule, Jobs, Money, and the Inbox once it is on.
+ */
+export function primaryItems({ canSee, engineEnabled, fieldRole = false }: {
+  canSee: (to: string) => boolean
+  engineEnabled: boolean | undefined
+  fieldRole?: boolean
+}): NavItem[] {
+  return [TODAY, SCHEDULE, JOBS, MONEY, ...(engineEnabled === true ? [INBOX] : [])]
+    .map((it) => forRole(it, fieldRole))
+    .filter((it) => canSee(it.to))
+}
+
+/**
  * From this width the dock holds six tabs, three each side of the coin: a
  * tablet has the room, so the Inbox never costs Schedule a slot there
  * (craft-wide-5). Below it the phone's four tabs stay as decided (D2, D9).
@@ -160,7 +183,7 @@ export function dockItems({ canSee, engineEnabled, wide = false, fieldRole = fal
   const inbox = engineEnabled === true && canSee(INBOX.to)
   // A role that cannot open Money gets Forecast in its slot, so the coin
   // keeps two tabs on each side (craft-phone-m5).
-  const slot = (it: NavItem) => (fieldRole && it === TODAY ? CREW_HOME : it === MONEY && !canSee(MONEY.to) ? FORECAST : it)
+  const slot = (it: NavItem) => (it === MONEY && !canSee(MONEY.to) ? FORECAST : forRole(it, fieldRole))
   if (!wide) {
     return {
       left: DOCK_LEFT.map(slot).filter((it) => canSee(it.to)),

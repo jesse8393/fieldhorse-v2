@@ -42,6 +42,34 @@ test.describe('Help in Workspace', () => {
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     })
   }
+
+  // Help sits at the end of Workspace, so on a phone the row is tapped
+  // with the page scrolled. Its page opens at its title, and Back comes
+  // back to Workspace, not the screen before it.
+  test('each Help page opens at its top, and Back returns to Workspace', async ({ context, page }, testInfo) => {
+    test.setTimeout(90_000)
+    await page.setViewportSize(testInfo.project.name.startsWith('mobile') ? PHONE : DESKTOP)
+    await signIn(context)
+    await open(page, '/jobs')
+    for (const [name, path] of [['Privacy policy', '/privacy'], ['Terms of service', '/terms'], ['Quick guides', '/learn'], ['Support', '/support']]) {
+      await page.evaluate(() => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: '/workspace' } })))
+      await expect(page).toHaveURL(/\/workspace$/)
+      // Settled: the shell has put focus on its heading.
+      await expect.poll(() => focusIs(page), { timeout: 15_000 }).toBe('h1 Workspace')
+      const row = page.getByRole('region', { name: 'Help' }).getByRole('link', { name, exact: true })
+      await row.scrollIntoViewIfNeeded()
+      await row.click()
+      await expect(page).toHaveURL(new RegExp(`${path}$`))
+      await expect(page.locator('h1:visible').first(), name).toBeInViewport()
+      expect(await page.evaluate(() => window.scrollY), name).toBe(0)
+      await page.goBack()
+      await expect(page, name).toHaveURL(/\/workspace$/)
+      // Back where the person was: Help, with the row they opened on show.
+      await expect(row, name).toBeInViewport({ timeout: 10_000 })
+      await page.goBack()
+      await expect(page, name).toHaveURL(/\/jobs$/)
+    }
+  })
 })
 
 // craft-phone-7: a plus means New and nothing else; Capture has one glyph
@@ -165,9 +193,13 @@ test.describe('More lights on its screens on a desktop', () => {
       await expect(more, path).not.toHaveAttribute('aria-current', 'page')
       await expect(nav.getByRole('link', { name: lit, exact: true }), path).toHaveAttribute('aria-current', 'page')
     }
-    for (const path of ['/notifications', '/new']) {
+    // New and the bell are not in the bar: each lights on its own screen.
+    const header = page.locator('header.fh-app-header')
+    for (const [path, control] of [['/notifications', header.getByRole('button', { name: /^Notifications/ })], ['/new', header.getByRole('link', { name: 'New', exact: true })]] as const) {
       await open(page, path)
       await expect(more, path).not.toHaveAttribute('aria-current', 'page')
+      await expect(control, path).toHaveAttribute('aria-current', 'page')
+      expect(await header.locator('[aria-current="page"]').count(), path).toBe(1)
     }
   })
 })
@@ -243,6 +275,23 @@ test.describe('every control a role sees opens', () => {
       await expect(page).toHaveURL(/\/crew$/)
       await expect(dock.locator('[aria-current="page"]')).toHaveCount(1)
       await expect(home).toHaveAttribute('aria-current', 'page')
+    })
+
+    test(`a ${role}'s desktop bar opens their home and lights it`, async ({ context, page }, testInfo) => {
+      test.skip(testInfo.project.name.startsWith('mobile'), 'The desktop bar')
+      await page.setViewportSize(DESKTOP)
+      await signIn(context, { role })
+      await open(page, '/jobs')
+      const bar = page.getByRole('navigation', { name: 'Primary' })
+      const home = bar.getByRole('link', { name: 'Crew', exact: true })
+      await expect(home).toHaveAttribute('href', '/crew')
+      await expect(bar.getByRole('link', { name: 'Today', exact: true })).toHaveCount(0)
+      await expect(page.getByRole('link', { name: 'Fieldhorse home' })).toHaveAttribute('href', '/crew')
+      await home.click()
+      await expect(page).toHaveURL(/\/crew$/)
+      await expect(home).toHaveAttribute('aria-current', 'page')
+      await expect(bar.getByRole('link', { name: /^More/ })).not.toHaveAttribute('aria-current', 'page')
+      await expect(bar.locator('[aria-current="page"]')).toHaveCount(1)
     })
 
     test(`Workspace does not offer a ${role} the company's Activity`, async ({ context, page }) => {
@@ -388,7 +437,9 @@ test('focus in the top bar runs left to right', async ({ context, page }, testIn
 })
 
 // native-feel-22: switching dock tabs does not pile entries into Back, and
-// a tap on the tab you are on returns its screen to the top.
+// a tap on the tab you are on returns its screen to the top. Today stays
+// under the other tabs, as a phone app's first tab does: Back from any tab
+// returns to Today, and only then leaves the app.
 test('the dock switches tabs in place and its current tab scrolls to the top', async ({ context, page }) => {
   await page.setViewportSize(PHONE)
   await signIn(context)
@@ -400,17 +451,33 @@ test('the dock switches tabs in place and its current tab scrolls to the top', a
     await dock.getByRole('link', { name, exact: true }).click()
     await expect(page).toHaveURL(url)
   }
-  expect(await length()).toBe(before)
+  // Leaving Today adds one step; the tabs after it take each other's place.
+  expect(await length()).toBe(before + 1)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/$/)
+  // Today's own tab goes back to it the same way, adding nothing.
+  for (const [name, url] of [['Money', /\/invoices$/], ['Schedule', /\/schedule$/], ['Today', /\/$/], ['Jobs', /\/jobs$/]] as const) {
+    await dock.getByRole('link', { name, exact: true }).click()
+    await expect(page).toHaveURL(url)
+  }
+  expect(await length()).toBe(before + 1)
 
   await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
-  await page.evaluate(() => {
-    document.body.style.minHeight = '3000px'
-    window.scrollTo({ top: 400, behavior: 'instant' })
-  })
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(400)
+  // Once the screen has settled (its own arrival puts it at the top).
+  await expect(page.locator('#fh-main [aria-busy="true"]')).toHaveCount(0, { timeout: 30_000 })
+  await expect(async () => {
+    await page.evaluate(() => {
+      document.body.style.minHeight = '3000px'
+      window.scrollTo({ top: 400, behavior: 'instant' })
+    })
+    await page.waitForTimeout(200)
+    expect(await page.evaluate(() => window.scrollY)).toBe(400)
+  }).toPass({ timeout: 10_000 })
   await dock.getByRole('link', { name: 'Jobs', exact: true }).click()
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
-  expect(await length()).toBe(before)
+  expect(await length()).toBe(before + 1)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/$/)
 
   // From a record, a tab still adds a step, so Back returns to the record.
   await open(page, '/jobs/c-job1')
@@ -483,7 +550,7 @@ test.describe('one name per screen', () => {
       await open(page, path)
       await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
       const heading = await headingOf(page)
-      const expected = path === '/no-such-screen' ? 'Page not found · Fieldhorse' : `${heading} · Fieldhorse`
+      const expected = `${heading} · Fieldhorse`
       await expect.poll(() => page.title(), path).not.toBe('')
       const title = await page.title()
       if (title !== expected) off.push(`${path}: heading ${heading}, title ${title}`)
@@ -554,6 +621,37 @@ test.describe('focus on a new screen', () => {
     await expect.poll(() => focusIs(page), { timeout: 15_000 }).toBe('h1 Money')
   })
 
+  // One rule in the shell, with no screen keeping a copy of its own: New
+  // and Workspace take focus on a move like any screen, a fresh load of
+  // either leaves it where the browser puts it as every screen does, and
+  // Back from a Help page, which opens outside the shell, comes to its row.
+  test('New and Workspace follow the shell\'s rule, Help pages included', async ({ context, page }, testInfo) => {
+    test.setTimeout(90_000)
+    await page.setViewportSize(testInfo.project.name.startsWith('mobile') ? PHONE : DESKTOP)
+    await signIn(context)
+    for (const [path, heading] of [['/new', 'New'], ['/workspace', 'Workspace']]) {
+      await open(page, path)
+      await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+      await page.waitForTimeout(500)
+      expect(await focusIs(page), `a fresh load of ${path}`).toBe('body')
+      await open(page, '/jobs')
+      await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+      await page.evaluate((to) => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to } })), path)
+      await expect(page).toHaveURL(new RegExp(`${path}$`))
+      await expect.poll(() => focusIs(page), { timeout: 15_000 }).toBe(`h1 ${heading}`)
+    }
+    const row = page.getByRole('region', { name: 'Help' }).getByRole('link', { name: 'Privacy policy', exact: true })
+    await row.focus()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/\/privacy$/)
+    // The policy is on show, and the shell is gone.
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('#fh-main')).toHaveCount(0)
+    await page.goBack()
+    await expect(page).toHaveURL(/\/workspace$/)
+    await expect.poll(() => focusIs(page), { timeout: 15_000 }).toBe('a /privacy')
+  })
+
   test('a screen that puts focus in its first field keeps it there', async ({ context, page }) => {
     await page.setViewportSize(PHONE)
     await signIn(context)
@@ -598,12 +696,15 @@ async function hiddenStops(page: Page) {
   return hidden
 }
 
-/** The bars pinned to the window: wide, on show, and fixed or sticky. */
+/**
+ * What is pinned to the window: on show, fixed or sticky, and big enough
+ * to cover a control. Skip to content shows only while it has focus.
+ */
 function pinnedBars(page: Page) {
   return page.evaluate(() => [...document.querySelectorAll('body *')].filter((el) => {
     const style = getComputedStyle(el)
     const r = el.getBoundingClientRect()
-    return (style.position === 'fixed' || style.position === 'sticky') && style.visibility !== 'hidden' && r.width > innerWidth * 0.6 && r.height > 20 && r.bottom > 0 && r.top < innerHeight
+    return (style.position === 'fixed' || style.position === 'sticky') && !el.matches('.fh-skip-link') && style.visibility !== 'hidden' && r.width > 20 && r.height > 20 && r.bottom > 0 && r.top < innerHeight
   }).map((el) => (el.getAttribute('class') || el.tagName).split(' ')[0]))
 }
 
@@ -636,22 +737,53 @@ test.describe('a short window', () => {
     // The dock waits at the end of the page, with its labels.
     await open(page, '/jobs')
     await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
-    await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }))
+    // Jobs grows while its lists load, so wait for them, and scroll again
+    // if the page grew after the scroll.
+    await expect(page.locator('#fh-main [aria-busy="true"]')).toHaveCount(0, { timeout: 30_000 })
     const dock = page.getByRole('navigation', { name: 'Primary' })
-    await expect(dock.getByRole('link', { name: 'Jobs', exact: true })).toBeInViewport()
+    await expect(async () => {
+      await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }))
+      await expect(dock.getByRole('link', { name: 'Jobs', exact: true })).toBeInViewport({ timeout: 1000 })
+    }).toPass({ timeout: 15_000 })
     const labels = await page.locator('.fhs-dock__label').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
     expect(Math.min(...labels)).toBeGreaterThanOrEqual(12)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
   })
 
-  test('a phone turned sideways keeps the page clear', async ({ context, page }, testInfo) => {
+  // Settings' Save bar floats over the page once a field has changed. In
+  // a short window it sits at the bottom edge, not where the dock would
+  // be, and a focused field stops above it.
+  test('Settings keeps a focused field clear of its Save bar', async ({ context, page }, testInfo) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize(testInfo.project.name.startsWith('mobile') ? { width: 844, height: 390 } : { width: 320, height: 256 })
+    await signIn(context)
+    await open(page, '/settings')
+    const name = page.getByRole('textbox', { name: /^Display name/ })
+    await expect(name).toBeVisible({ timeout: 30_000 })
+    await name.press('End')
+    await name.pressSequentially('x')
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible()
+    expect(await hiddenStops(page)).toEqual([])
+  })
+
+  // A phone on its side keeps its tabs in reach, as a phone app's tab bar
+  // does in landscape: the header scrolls away and the dock stays, compact,
+  // with its labels.
+  test('a phone turned sideways keeps a compact dock and the page clear', async ({ context, page }, testInfo) => {
     test.skip(!testInfo.project.name.startsWith('mobile'), 'A phone')
     test.setTimeout(90_000)
     await page.setViewportSize({ width: 844, height: 390 })
     await signIn(context)
+    await open(page, '/jobs')
+    await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    const dock = page.getByRole('navigation', { name: 'Primary' })
+    await expect(dock.getByRole('link', { name: 'Today', exact: true })).toBeInViewport()
+    expect(await dock.evaluate((el) => el.getBoundingClientRect().height)).toBeLessThanOrEqual(56)
+    const labels = await page.locator('.fhs-dock__label').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
+    expect(Math.min(...labels)).toBeGreaterThanOrEqual(12)
     await open(page, '/leads/new')
     await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
-    expect(await pinnedBars(page)).toEqual([])
+    expect(await pinnedBars(page)).toEqual(['fhs-dock'])
     expect(await hiddenStops(page)).toEqual([])
   })
 })
@@ -718,8 +850,10 @@ test.describe('titles of their own', () => {
       await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
       await expect(page.locator('h1:visible').first()).toBeVisible({ timeout: 30_000 })
       const heading = await pageHeading(page)
-      // Quick guides opens on a line of welcome, so it is titled as its menu row reads.
-      const name = path === '/learn' ? 'Quick guides' : heading
+      // Quick guides opens on a line of welcome, so it is titled as its menu
+      // row reads; the welcome page's heading is a slogan, so its tab says
+      // what the app is.
+      const name = path === '/learn' ? 'Quick guides' : path === '/' ? 'Field operations for contractors' : heading
       await expect.poll(() => page.title(), path).toBe(`${name} · Fieldhorse`)
       titles[path] = await page.title()
     }
@@ -782,6 +916,19 @@ test.describe('Skip to content', () => {
       const [link, logo] = await Promise.all([skip.boundingBox(), page.getByRole('link', { name: 'Fieldhorse home' }).boundingBox()])
       const overlap = link!.x < logo!.x + logo!.width && logo!.x < link!.x + link!.width && link!.y < logo!.y + logo!.height && logo!.y < link!.y + link!.height
       expect(overlap).toBe(false)
+      // Its row clears the status bar in the app, as the header below it
+      // does (a browser here has no inset to show it).
+      const marginTop = await page.evaluate(() => {
+        for (const sheet of document.styleSheets) {
+          let rules: CSSRuleList
+          try { rules = sheet.cssRules } catch { continue }
+          for (const rule of rules) {
+            if (rule instanceof CSSStyleRule && rule.selectorText === '.fh-skip-link:focus') return rule.style.marginTop
+          }
+        }
+        return ''
+      })
+      expect(marginTop).toContain('safe-area-inset-top')
       // It still does its job: the next stop is on the screen.
       await page.keyboard.press('Enter')
       await page.keyboard.press('Tab')

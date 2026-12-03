@@ -56,6 +56,8 @@ describe('titles of their own', () => {
     expect(['/p/t-1', '/jobs', '/design'].some(isPublicPage)).toBe(false)
     expect(publicPageName('/reset-password', 'Reset your password.')).toBe('Reset your password')
     expect(publicPageName('/learn', 'Small steps. A confident start.')).toBe('Quick guides')
+    // The welcome page's heading is a slogan: the tab says what the app is.
+    expect(publicPageName('/', 'Good work. Less busywork.')).toBe('Field operations for contractors')
     expect(publicPageName('/invite/t-1', 'Loading…')).toBe('Loading…')
     expect(publicPageName('/login', '  ')).toBeNull()
   })
