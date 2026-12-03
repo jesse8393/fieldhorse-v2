@@ -34,7 +34,7 @@ test('a restored draft keeps its chosen customer when two names match', async ({
   const writes = await jobWrites(context)
   await page.goto('/jobs/new')
   await page.getByLabel('Client', { exact: true }).fill('Jordan')
-  await page.getByRole('option', { name: /Jordan Reed 6155550102/ }).click()
+  await page.getByRole('option', { name: /Jordan Reed \(615\) 555-0102/ }).click()
   await page.getByLabel('Title', { exact: true }).fill('Saved customer identity')
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('fh:draft:job') || '{}').form?.title)).toBe('Saved customer identity')
   await page.reload()

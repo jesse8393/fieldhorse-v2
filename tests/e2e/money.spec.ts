@@ -694,6 +694,11 @@ async function payAndVoidWaitForTheEmail(page: Page, sends: HeldSend[]) {
   // The same while its own Resend goes out. A tap in the beat after an
   // email lands is taken as aimed at the busy button, so this one waits.
   await page.waitForTimeout(1_000)
+  // Void sits at the end of the screen (craft-phone-18), and on a phone the
+  // reminder's toast moved the page to keep that last tap clear of it
+  // (states-10), which leaves Resend above the top. Back up to it, as a
+  // person would, before the tap.
+  await resend.scrollIntoViewIfNeeded()
   await expect(resend).toBeInViewport({ ratio: 1 })
   await resend.click()
   await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(2)

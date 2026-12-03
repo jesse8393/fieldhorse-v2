@@ -439,7 +439,8 @@ test.describe("the lead's gold button follows its state (flows-sales-12)", () =>
     // the lead's read of it slow, as on a weak signal.
     await gold(page).click()
     await expect(page).toHaveURL(/\/schedule\/new\?lead=l-pat$/)
-    await expect(page.getByRole('heading', { name: 'Add event' })).toBeVisible({ timeout: 30_000 })
+    // From a lead the event screen is titled Schedule estimate (flows-sales-11, 53997c2).
+    await expect(page.getByRole('heading', { level: 1, name: 'Schedule estimate' })).toBeVisible({ timeout: 30_000 })
     live.fh_schedule.push({ ...visit({ id: 's-est', lead_id: 'l-pat', start_at: daysAhead(2), end_at: daysAhead(2) }) })
     await page.route(/\/rest\/v1\/fh_schedule\?.*lead_id=eq\.l-pat/, async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 1500))

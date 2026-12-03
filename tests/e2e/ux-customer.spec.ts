@@ -627,7 +627,8 @@ for (const template of ['classic', 'fieldhorse'] as const) {
     const box = page.getByRole('checkbox', { name: /I have the authority/ })
     await name.focus()
     await page.keyboard.press('Tab')
-    await expect(page.getByLabel('Note for the contractor (optional)')).toBeFocused()
+    // The phone first card's note has no (optional) since forms-16 (979b28a); the classic letter's own form keeps it.
+    await expect(page.getByLabel(template === 'classic' ? 'Note for the contractor (optional)' : 'Note for the contractor', { exact: true })).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(box).toBeFocused()
     await page.keyboard.press('Tab')

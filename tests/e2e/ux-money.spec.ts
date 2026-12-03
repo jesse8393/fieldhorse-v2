@@ -302,12 +302,22 @@ test.describe('a statement lists the invoices it covers', () => {
     await expect(later.getByText('Parking lot patch and curb repair', { exact: true })).toBeVisible()
     await expect(later.getByText('$32,340.00', { exact: true })).toBeVisible()
 
-    // The heading fits in two lines.
+    // The heading fits in two lines. A line is drawn text whose middles sit
+    // together: the word kept for screen readers (.fhc-vh) is not drawn, and
+    // where a line falls on the pixel grid does not split it in two.
     const lines = await page.getByRole('heading', { level: 1 }).evaluate((h) => {
-      const range = document.createRange()
-      range.selectNodeContents(h)
-      // Lines drawn on screen; text hidden for screen readers is 1 px.
-      return new Set(Array.from(range.getClientRects()).filter((r) => r.width > 1.5 && r.height > 1.5).map((r) => Math.round(r.top / 4))).size
+      const middles: number[] = []
+      const walker = document.createTreeWalker(h, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.parentElement?.closest('.fhc-vh')) continue
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        for (const r of Array.from(range.getClientRects())) {
+          if (r.width > 1.5 && r.height > 1.5) middles.push(r.top + r.height / 2)
+        }
+      }
+      middles.sort((a, b) => a - b)
+      return middles.filter((m, i) => i === 0 || m - middles[i - 1] > 8).length
     })
     expect(lines).toBeLessThanOrEqual(2)
   })

@@ -335,7 +335,14 @@ test.describe('a11y-12 and a11y-m2: the selected choice can be read on copper', 
 
     test(`the selected filter on Activity and Partners in ${mode}`, async ({ context, page }, testInfo) => {
       test.skip(isPhone(testInfo.project.name), 'the desktop filter pills')
-      await signIn(context, { mode })
+      // One partner, so Partners has filters at all: with none it shows only
+      // its empty state, with no zero chips (states-17, f0e9668).
+      await signIn(context, { mode, tables: { fh_job_partners: [{
+        id: 'share-1', job_id: 'c-job1', invited_by_user_id: 'qa-user-1', partner_user_id: null,
+        partner_name: 'Trusted partner', partner_email: 'partner@example.com', partner_role: 'Foreman',
+        status: 'pending', invited_at: '2026-10-01T00:00:00Z', deleted_by_partner_at: null,
+        fh_contacts: { id: 'c-job1', name: 'Shared project', job_title: 'Scope', stage: 'job' }
+      }] } })
       await page.setViewportSize({ width: 1440, height: 900 })
       for (const path of ['/activity', '/partners']) {
         await page.goto(path)

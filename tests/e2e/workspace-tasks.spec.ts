@@ -136,7 +136,7 @@ test('the material composer and existing materials fit a narrow phone', async ({
   }] } })
   await page.setViewportSize({ width: 320, height: 844 })
   await page.goto('/jobs/c-job1?tab=materials')
-  await expect(page.getByRole('textbox', { name: 'Material name', exact: true })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Material', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Add material', exact: true })).toBeVisible()
   await expect(page.getByText('Pressure treated timber', { exact: true })).toBeVisible()
   await nothingRunsOffTheSide(page, 'Material composer and rows at 320 pixels')

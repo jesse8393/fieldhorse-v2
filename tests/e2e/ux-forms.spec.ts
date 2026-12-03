@@ -717,7 +717,9 @@ test.describe('typing over a number that is already there', () => {
   test('a deposit typed into Log payment replaces the balance', async ({ context, page, isMobile }) => {
     await signIn(context)
     await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, '/jobs/c-job1/payment', 'Log payment')
+    // The job's payment screen is the one payment form, titled Collect
+    // payment from every door (forms-20).
+    await open(page, '/jobs/c-job1/payment', 'Collect payment')
     const amount = page.getByLabel('Amount', { exact: true })
     await typeOver(page, amount, '5000', isMobile)
     await expect(amount).toHaveValue('5000')
@@ -835,7 +837,7 @@ test.describe('money fields', () => {
     test(`the payment amount reads as money, ${mode}`, async ({ context, page }) => {
       await signIn(context, { mode })
       await page.setViewportSize({ width: 390, height: 844 })
-      await open(page, '/jobs/c-job1/payment', 'Log payment')
+      await open(page, '/jobs/c-job1/payment', 'Collect payment')
       const amount = page.getByLabel('Amount', { exact: true })
       await expect(amount).toHaveValue('33,100.00')
       await dollarInside(page, amount)

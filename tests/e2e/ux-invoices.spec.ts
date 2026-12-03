@@ -218,9 +218,13 @@ test.describe('flows-ops-4: a job invoice row never emails on one tap', () => {
     await email.dblclick()
     await page.waitForTimeout(900)
     expect(sends, 'a double tap sends nothing').toHaveLength(0)
-    // Left alone, the button goes back to resting.
-    await page.waitForTimeout(4_500)
-    await expect(sent.getByRole('button', { name: /^Tap again to email/ })).toHaveCount(0, { timeout: 10_000 })
+    // The double tap leaves it armed, with the address on it.
+    await expect(sent.getByRole('button', { name: 'Tap again to email lena.tuttle@example.com' })).toBeVisible()
+    // A tap anywhere else puts it back to resting and sends nothing. It no
+    // longer goes back on a clock (a11y-1).
+    await page.locator('#fh-main h1').first().click()
+    await expect(sent.getByRole('button', { name: /^Tap again to email/ })).toHaveCount(0)
+    await expect(sent.getByRole('button', { name: /^Email/ })).toBeVisible()
     expect(sends).toHaveLength(0)
   })
 })
@@ -553,7 +557,7 @@ test.describe('flows-ops-9: a job has one way to make an invoice', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'New invoice' })).toBeVisible()
     await expect(page.getByLabel('Client')).toHaveValue('Kessler Farm Supply', { timeout: 30_000 })
     // The same defaults Invoice this gives: what is left to invoice, and a due date.
-    await expect(page.getByLabel('Amount')).toHaveValue('22260')
+    await expect(page.getByLabel('Amount')).toHaveValue('22,260.00')
     await expect(page.getByRole('group', { name: 'Due' }).locator('button[aria-pressed="true"]')).toHaveCount(1)
   })
 
@@ -581,7 +585,7 @@ test.describe('flows-ops-9: a job has one way to make an invoice', () => {
     await edit.click()
     await expect(page).toHaveURL(/\/invoices\/inv-tuttle-2\/edit$/)
     await expect(page.getByRole('heading', { level: 1, name: 'Edit invoice' })).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByLabel('Amount')).toHaveValue('9030', { timeout: 30_000 })
+    await expect(page.getByLabel('Amount')).toHaveValue('9,030.00', { timeout: 30_000 })
     // No status picker: an invoice becomes sent only by being sent.
     for (const name of ['Draft', 'Sent', 'Overdue']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
     await nothingRunsOffTheSide(page, '/invoices/inv-tuttle-2/edit')
@@ -600,7 +604,7 @@ test.describe('flows-ops-9: a job has one way to make an invoice', () => {
     await expect(cta).toBeVisible({ timeout: 30_000 })
     await cta.click()
     await expect(page).toHaveURL(/\/invoices\/new\?job=c-kessler$/)
-    await expect(page.getByLabel('Amount')).toHaveValue('22260', { timeout: 30_000 })
+    await expect(page.getByLabel('Amount')).toHaveValue('22,260.00', { timeout: 30_000 })
   })
 })
 
@@ -627,22 +631,24 @@ test.describe('flows-ops-14: the amount field offers the useful amounts', () => 
     await expect(quick(page).getByRole('button')).toHaveText(['10%', '25%', '50%', 'Balance'])
     await expect(page.getByText('$22,260.00 of the $31,800.00 contract is not invoiced yet.', { exact: true })).toBeVisible()
 
-    // It opens on the balance, named as the last bill of the job.
-    await expect(amount).toHaveValue('22260')
+    // It opens on the balance, named as the last bill of the job. The
+    // Amount is at rest, so it reads as money (forms-6); a chip fills it
+    // without focusing it, so it stays at rest.
+    await expect(amount).toHaveValue('22,260.00')
     await expect(quick(page).locator('button[aria-pressed="true"]')).toHaveText('Balance')
     await expect(description).toHaveValue('Final balance')
 
     await quick(page).getByRole('button', { name: '25%' }).click()
-    await expect(amount).toHaveValue('7950')
+    await expect(amount).toHaveValue('7,950.00')
     await expect(description).toHaveValue('Draw 2')
     await expect(quick(page).locator('button[aria-pressed="true"]')).toHaveText('25%')
 
     await quick(page).getByRole('button', { name: '50%' }).click()
-    await expect(amount).toHaveValue('15900')
+    await expect(amount).toHaveValue('15,900.00')
     await quick(page).getByRole('button', { name: '10%' }).click()
-    await expect(amount).toHaveValue('3180')
+    await expect(amount).toHaveValue('3,180.00')
     await quick(page).getByRole('button', { name: 'Balance' }).click()
-    await expect(amount).toHaveValue('22260')
+    await expect(amount).toHaveValue('22,260.00')
     await expect(description).toHaveValue('Final balance')
 
     // A typed amount belongs to no chip, and typed words are kept.
@@ -650,7 +656,7 @@ test.describe('flows-ops-14: the amount field offers the useful amounts', () => 
     await expect(quick(page).locator('button[aria-pressed="true"]')).toHaveCount(0)
     await description.fill('North wall footing')
     await quick(page).getByRole('button', { name: '25%' }).click()
-    await expect(amount).toHaveValue('7950')
+    await expect(amount).toHaveValue('7,950.00')
     await expect(description).toHaveValue('North wall footing')
 
     // Every chip is a full size target.
@@ -670,7 +676,7 @@ test.describe('flows-ops-14: the amount field offers the useful amounts', () => 
     await openNew(page, 'c-near')
     await expect(quick(page).getByRole('button')).toHaveText(['10%', '25%', 'Balance'])
     await quick(page).getByRole('button', { name: 'Balance' }).click()
-    await expect(page.getByLabel('Amount')).toHaveValue('3000')
+    await expect(page.getByLabel('Amount')).toHaveValue('3,000.00')
   })
 
   test('a job that is fully invoiced offers none', async ({ context, page }, testInfo) => {
@@ -697,14 +703,14 @@ test.describe('flows-sales-m3: the first invoice of a job offers the deposit fro
     await phone(page)
     await page.goto('/invoices/new?job=c-drive', { waitUntil: 'domcontentloaded' })
     await expect(quick(page)).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByLabel('Amount')).toHaveValue('3577.50')
+    await expect(page.getByLabel('Amount')).toHaveValue('3,577.50')
     await expect(page.getByLabel('Description')).toHaveValue('Deposit')
     await expect(quick(page).getByRole('button')).toHaveText(['Deposit', '10%', '25%', '50%', 'Balance'])
     await expect(quick(page).locator('button[aria-pressed="true"]')).toHaveText('Deposit')
     await expect(page.getByText('The payment terms ask for a $3,577.50 deposit. Nothing on the $11,925.00 contract is invoiced yet.', { exact: true })).toBeVisible()
 
     await quick(page).getByRole('button', { name: 'Balance' }).click()
-    await expect(page.getByLabel('Amount')).toHaveValue('11925')
+    await expect(page.getByLabel('Amount')).toHaveValue('11,925.00')
     await expect(page.getByLabel('Description')).toHaveValue('Concrete driveway')
     await nothingRunsOffTheSide(page, '/invoices/new?job=c-drive')
   })
@@ -717,7 +723,7 @@ test.describe('flows-sales-m3: the first invoice of a job offers the deposit fro
     await page.goto('/invoices/new?job=c-drive', { waitUntil: 'domcontentloaded' })
     await expect(quick(page)).toBeVisible({ timeout: 30_000 })
     await expect(quick(page).getByRole('button', { name: 'Deposit' })).toHaveCount(0)
-    await expect(page.getByLabel('Amount')).toHaveValue('8347.50')
+    await expect(page.getByLabel('Amount')).toHaveValue('8,347.50')
     await expect(page.getByLabel('Description')).toHaveValue('Final balance')
   })
 
@@ -729,7 +735,7 @@ test.describe('flows-sales-m3: the first invoice of a job offers the deposit fro
     await page.goto('/invoices/new?job=c-plain', { waitUntil: 'domcontentloaded' })
     await expect(quick(page)).toBeVisible({ timeout: 30_000 })
     await expect(quick(page).getByRole('button')).toHaveText(['10%', '25%', '50%', 'Balance'])
-    await expect(page.getByLabel('Amount')).toHaveValue('8000')
+    await expect(page.getByLabel('Amount')).toHaveValue('8,000.00')
     await expect(page.getByLabel('Description')).toHaveValue('Sidewalk patch')
   })
 
@@ -741,7 +747,7 @@ test.describe('flows-sales-m3: the first invoice of a job offers the deposit fro
     await phone(page)
     await page.goto('/invoices/new?job=c-walk', { waitUntil: 'domcontentloaded' })
     await expect(quick(page)).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByLabel('Amount')).toHaveValue('4000')
+    await expect(page.getByLabel('Amount')).toHaveValue('4,000.00')
     await expect(page.getByLabel('Description')).toHaveValue('Deposit')
     await expect(quick(page).getByRole('button')).toHaveText(['Deposit', '10%', '25%', 'Balance'])
   })
@@ -979,7 +985,7 @@ test.describe('the payment form keeps Record on the first screen', () => {
       await signIn(context, { tables: payingTables() })
       await phone(page)
       await page.goto(path, { waitUntil: 'domcontentloaded' })
-      await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('9540', { timeout: 30_000 })
+      await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('9,540.00', { timeout: 30_000 })
       await expect(record(page)).toHaveText('Record $9,540.00')
       const button = (await record(page).boundingBox())!
       const dock = (await page.locator('.fhs-dock').boundingBox())!
@@ -994,7 +1000,7 @@ test.describe('the payment form keeps Record on the first screen', () => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.clock.setFixedTime(NOW)
     await page.goto('/jobs/c-kessler/payment', { waitUntil: 'domcontentloaded' })
-    await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('9540', { timeout: 30_000 })
+    await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('9,540.00', { timeout: 30_000 })
     const button = (await record(page).boundingBox())!
     expect(button.y + button.height, 'Record ends inside the window').toBeLessThanOrEqual(900)
     expect(await tappable(page)).toBe(true)
@@ -1087,7 +1093,7 @@ test.describe('flows-ops-m5: a job payment pays the invoice that is waiting', ()
     await page.goto('/jobs/c-kessler/payment', { waitUntil: 'domcontentloaded' })
     await expect(choice(page, /^Deposit, shop slab \$9,540\.00$/)).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 })
     await expect(choice(page, /^Whole job balance \$31,800\.00$/)).toHaveAttribute('aria-pressed', 'false')
-    await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('9540')
+    await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('9,540.00')
     await expect(page.getByText('$9,540.00 still owed on this invoice.', { exact: true })).toBeVisible()
     await expect(page.locator('.fhpay-kind__value')).toHaveText('Deposit')
 
@@ -1111,7 +1117,7 @@ test.describe('flows-ops-m5: a job payment pays the invoice that is waiting', ()
     await page.goto('/jobs/c-kessler/payment', { waitUntil: 'domcontentloaded' })
     await choice(page, /^Whole job balance/).click()
     await expect(choice(page, /^Whole job balance/)).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('31800')
+    await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('31,800.00')
     await expect(page.getByText('$31,800.00 still owed on this job.', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Record $31,800.00', exact: true }).click()
     await expect.poll(() => live.of('fh_payments', 'POST').length, { timeout: 30_000 }).toBe(1)
@@ -1163,7 +1169,7 @@ test.describe('flows-ops-m5: a job payment pays the invoice that is waiting', ()
     await page.waitForTimeout(500)
     await goInApp(page, '/jobs/c-kessler/payment')
     const amount = page.getByLabel('Amount', { exact: true })
-    await expect(amount).toHaveValue('22260', { timeout: 15_000 })
+    await expect(amount).toHaveValue('22,260.00', { timeout: 15_000 })
     await expect(page.getByRole('group', { name: 'Payment for' })).toHaveCount(0)
     await expect(page.getByText('$22,260.00 still owed on this job.', { exact: true })).toBeVisible()
     await expect(page.locator('.fhpay-kind__value')).toHaveText('Other')
@@ -1178,7 +1184,7 @@ test.describe('flows-ops-m5: a job payment pays the invoice that is waiting', ()
     await phone(page)
     // Its only invoice is a draft that has not gone out.
     await page.goto('/jobs/c-brennan/payment', { waitUntil: 'domcontentloaded' })
-    await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('17850', { timeout: 30_000 })
+    await expect(page.getByLabel('Amount', { exact: true })).toHaveValue('17,850.00', { timeout: 30_000 })
     await expect(page.getByRole('group', { name: 'Payment for' })).toHaveCount(0)
     await expect(page.getByText('$17,850.00 still owed on this job.', { exact: true })).toBeVisible()
   })
@@ -1198,7 +1204,7 @@ test.describe('flows-ops-m3: an extra zero is caught, and a payment can be taken
     await phone(page)
     await page.goto('/invoices/inv-kessler-1/payment', { waitUntil: 'domcontentloaded' })
     const amount = page.getByLabel('Amount', { exact: true })
-    await expect(amount).toHaveValue('9540', { timeout: 30_000 })
+    await expect(amount).toHaveValue('9,540.00', { timeout: 30_000 })
     await amount.fill('95400')
     const warning = page.getByText('$85,860.00 more than the $9,540.00 still owed on this invoice.', { exact: true })
     await expect(warning).toBeVisible()
@@ -1230,7 +1236,7 @@ test.describe('flows-ops-m3: an extra zero is caught, and a payment can be taken
     await phone(page)
     await page.goto('/invoices/inv-kessler-1/payment', { waitUntil: 'domcontentloaded' })
     const amount = page.getByLabel('Amount', { exact: true })
-    await expect(amount).toHaveValue('9540', { timeout: 30_000 })
+    await expect(amount).toHaveValue('9,540.00', { timeout: 30_000 })
     await amount.fill('95400')
     await page.getByRole('button', { name: 'Record $95,400.00', exact: true }).click()
     await page.waitForTimeout(700)

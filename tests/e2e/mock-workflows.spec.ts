@@ -283,7 +283,9 @@ test('uses the full desktop workspace without changing the mobile screens', asyn
 
   const headerOverflow = await page.locator('.fh-glass-header').evaluate(element => element.scrollWidth - element.clientWidth)
   expect(headerOverflow).toBeLessThanOrEqual(1)
-  await expect(page.locator('.fh-glass-nav').getByRole('link', { name: 'More', exact: true })).toBeVisible()
+  // From 1280 px More names the open screen beside it (nav-copy-14,
+  // 37b0615), here the last one visited, the Sub portal.
+  await expect(page.locator('.fh-glass-nav').getByRole('link', { name: 'More Sub portal', exact: true })).toBeVisible()
 
   await page.setViewportSize({ width: 1024, height: 900 })
   const compactDesktopRoutes = [

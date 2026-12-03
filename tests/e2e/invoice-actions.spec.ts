@@ -651,7 +651,8 @@ test('a paid draw cannot be edited to a new amount or set back to draft', async 
 
   await page.goto('/invoices/inv-1/edit', { waitUntil: 'domcontentloaded' })
   const amount = page.getByLabel('Amount')
-  await expect(amount).toHaveValue('5000', { timeout: 30_000 })
+  // At rest the invoice's Amount reads as money (forms-6).
+  await expect(amount).toHaveValue('5,000.00', { timeout: 30_000 })
   await amount.fill('8000')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Paid and void invoices cannot be edited.')).toBeVisible()
@@ -726,7 +727,8 @@ test.describe('money editors keep two decimals', () => {
     await edit.click()
     await expect(page).toHaveURL(/\/invoices\/inv-1\/edit$/)
     const amount = page.getByLabel('Amount')
-    await expect(amount).toHaveValue('3000', { timeout: 30_000 })
+    // At rest the invoice's Amount reads as money (forms-6).
+    await expect(amount).toHaveValue('3,000.00', { timeout: 30_000 })
     await amount.fill('')
     await amount.pressSequentially('1.005')
     await expect(amount).toHaveValue('1.00')

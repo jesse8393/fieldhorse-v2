@@ -469,7 +469,9 @@ test.describe('Long lists stay quick (states-5)', () => {
 
   test('with 50 overdue, the tasks due today still show on the first draw', async ({ context, page }) => {
     const now = Date.now()
-    const endToday = new Date(); endToday.setHours(23, 0, 0, 0)
+    // 11 pm today in the browser's zone (Central, playwright.config.ts), not
+    // the runner's: in UTC from midnight to 6 am, today here is tomorrow there.
+    const endToday = new Date(await page.evaluate(() => new Date().setHours(23, 0, 0, 0)))
     const task = (id: string, text: string, due: string) => ({ id, org_id: 'org-1', user_id: USER.id, job_id: 'c-job1', text, done: false, completed_at: null, assigned_to: null, due_at: due, created_at: iso(now) })
     await signIn(context, { tables: { fh_job_todos: [
       ...Array.from({ length: 50 }, (_, i) => task(`t-o${i}`, `Old task ${i + 1}`, iso(now - (i + 2) * 24 * HOUR))),
@@ -501,12 +503,12 @@ test.describe('Inbox when the messaging setting cannot be read (states-9)', () =
       ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'upstream timeout' }) })
       : route.fallback())
     await open(page, '/inbox')
-    await expect(page.getByText('Could not load the inbox')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText("Couldn't load the inbox")).toBeVisible({ timeout: 15_000 })
     await expect(page.getByText('Inbox turns on with messaging')).toHaveCount(0)
     fail = false
     await page.getByRole('button', { name: 'Try again' }).click()
     await expect(page.getByText('Ana Whitlock')).toBeVisible()
-    await expect(page.getByText('Could not load the inbox')).toHaveCount(0)
+    await expect(page.getByText("Couldn't load the inbox")).toHaveCount(0)
   })
 
   // Review of states-9: in a fresh session where the membership read fails
@@ -519,14 +521,14 @@ test.describe('Inbox when the messaging setting cannot be read (states-9)', () =
       ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'upstream timeout' }) })
       : route.fallback())
     await open(page, '/inbox')
-    await expect(page.getByText('Could not load the inbox')).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText("Couldn't load the inbox")).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
     await expect(page.getByText('Inbox turns on with messaging')).toHaveCount(0)
     // Try again reads the membership again too, not only the setting.
     fail = false
     await page.getByRole('button', { name: 'Try again' }).click()
     await expect(page.getByText('Ana Whitlock')).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByText('Could not load the inbox')).toHaveCount(0)
+    await expect(page.getByText("Couldn't load the inbox")).toHaveCount(0)
   })
 
   test('the off state points to the Support page, with the brand spelled Fieldhorse', async ({ context, page }) => {
@@ -542,16 +544,15 @@ test.describe('Inbox when the messaging setting cannot be read (states-9)', () =
 
 // Three open tasks across the urgency groups, two jobs and two people.
 const TASK_TEXT = ['Saw cut joints within 12 hours', 'Photos of the finished drive for the customer', 'Apply cure and seal, then barricade the drive']
-function threeTasks() {
+function threeTasks(endOfToday: string) {
   const now = Date.now()
-  const endOfToday = new Date(); endOfToday.setHours(23, 0, 0, 0)
   const row = (id: string, text: string, job: string, who: string | null, due: string | null, hoursAgo: number) => ({
     id, org_id: 'org-1', user_id: USER.id, job_id: job, text, assigned_to: who, due_at: due,
     done: false, completed_at: null, created_at: iso(now - hoursAgo * HOUR)
   })
   return [
     row('t-saw', TASK_TEXT[0], 'c-job1', USER.id, iso(now - 30 * HOUR), 1),
-    row('t-photos', TASK_TEXT[1], 'c-job2', null, endOfToday.toISOString(), 2),
+    row('t-photos', TASK_TEXT[1], 'c-job2', null, endOfToday, 2),
     row('t-cure', TASK_TEXT[2], 'c-job1', 'u-marco', iso(now + 3 * 24 * HOUR), 3)
   ]
 }
@@ -563,7 +564,10 @@ const TEAM = [
 
 type Write = { method: string; url: string; body: Record<string, unknown> | null }
 async function tasksScreen(context: BrowserContext, page: Page, viewport: { width: number; height: number }, team = TEAM) {
-  await signIn(context, { tables: { fh_job_todos: threeTasks() } })
+  // 11 pm today in the browser's zone (Central, playwright.config.ts), not
+  // the runner's: in UTC from midnight to 6 am, today here is tomorrow there.
+  const endOfToday = await page.evaluate(() => new Date(new Date().setHours(23, 0, 0, 0)).toISOString())
+  await signIn(context, { tables: { fh_job_todos: threeTasks(endOfToday) } })
   // After signIn: the mock's own /api route answers {} unless a later one wins.
   await context.route('**/api/org-members-list', (route) => route.fulfill({ json: { ok: true, org_id: 'org-1', members: team, invites: [] } }))
   const writes: Write[] = []

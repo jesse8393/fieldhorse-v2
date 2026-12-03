@@ -607,6 +607,38 @@ test.describe('focus on a new screen', () => {
     })
   }
 
+  // A record still being read shows its name in a heading of its own
+  // (RecordLoading, states-14). Focus goes there first, and when the record
+  // is read and the screen's own heading takes its place, focus follows it
+  // instead of falling to nothing.
+  test('a record that loads slowly hands focus to its own heading', async ({ context, page }, testInfo) => {
+    test.setTimeout(90_000)
+    const phone = testInfo.project.name.startsWith('mobile')
+    await page.setViewportSize(phone ? PHONE : DESKTOP)
+    await signIn(context)
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    await context.route(/\/rest\/v1\/fh_contacts\?.*id=eq\.c-job1/, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback()
+      await held
+      await route.fallback()
+    })
+    await open(page, '/jobs')
+    await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    const opener = page.locator('#fh-main a[href="/jobs/c-job1"]:visible')
+      .or(page.locator('#fh-main button:visible').filter({ hasText: 'Slab + trench' }))
+      .first()
+    await expect(opener).toBeVisible({ timeout: 30_000 })
+    await opener.focus()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(/\/jobs\/c-job1$/)
+    // While the record is read, focus is on the name the loading screen shows.
+    await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('fhc-recload__name') ?? false), { timeout: 15_000 }).toBe(true)
+    release()
+    await expect(page.locator('.fhc-recload__name')).toHaveCount(0, { timeout: 30_000 })
+    await expect.poll(() => focusIs(page), { timeout: 15_000 }).toBe('h1 Slab + trench')
+  })
+
   test('a tab in the bar or the dock moves focus to the new screen\'s heading', async ({ context, page }, testInfo) => {
     const phone = testInfo.project.name.startsWith('mobile')
     await page.setViewportSize(phone ? PHONE : DESKTOP)
@@ -729,10 +761,14 @@ test.describe('a short window', () => {
     test.skip(testInfo.project.name.startsWith('mobile'), 'A desktop window zoomed in')
     await page.setViewportSize({ width: 320, height: 256 })
     await signIn(context)
+    // A create form's Save bar stays in view on purpose (forms-5, 77d23f9),
+    // as Settings' Save bar does once a field has changed. The header and
+    // the dock are what scroll with the page.
+    const kept: Record<string, string[]> = { '/leads/new': ['fhnew-save'] }
     for (const path of ['/jobs', '/leads/new', '/settings', '/jobs/c-job1']) {
       await open(page, path)
       await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
-      expect(await pinnedBars(page), path).toEqual([])
+      expect(await pinnedBars(page), path).toEqual(kept[path] ?? [])
     }
     // The dock waits at the end of the page, with its labels.
     await open(page, '/jobs')
@@ -783,7 +819,9 @@ test.describe('a short window', () => {
     expect(Math.min(...labels)).toBeGreaterThanOrEqual(12)
     await open(page, '/leads/new')
     await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
-    expect(await pinnedBars(page)).toEqual(['fhs-dock'])
+    // The dock stays, compact, and so does New lead's Save bar above it
+    // (forms-5, 77d23f9); the header scrolls away.
+    expect(await pinnedBars(page)).toEqual(['fhnew-save', 'fhs-dock'])
     expect(await hiddenStops(page)).toEqual([])
   })
 })
