@@ -1219,7 +1219,7 @@ export async function generateInvoice({
 
   return {
     doc,
-    filename: `Invoice_${number}_${(contact?.name || 'client').replace(/\s+/g, '_')}.pdf`,
+    filename: `Invoice_${number}_${(contact?.name || 'customer').replace(/\s+/g, '_')}.pdf`,
     number
   }
 }
@@ -1271,7 +1271,7 @@ export async function generateStatement({
   // 2. Parties, the client is the recipient. A client's own
   //    company_name (e.g. "MMC Properties") reads as the recipient
   //    name when present, with the person's name as a sub-line.
-  const recipientName = client?.company_name || client?.name || 'Client'
+  const recipientName = client?.company_name || client?.name || 'Customer'
   const recipientSub = client?.company_name && client?.name && client.company_name !== client.name
     ? client.name
     : null
@@ -1367,7 +1367,7 @@ export async function generateStatement({
 
   return {
     doc,
-    filename: `Statement_${number}_${(recipientName || 'client').replace(/\s+/g, '_')}.pdf`,
+    filename: `Statement_${number}_${(recipientName || 'customer').replace(/\s+/g, '_')}.pdf`,
     number,
     totalDue
   }
@@ -1647,7 +1647,7 @@ async function drawThemedProposal(doc, ctx) {
   doc.line(margin + colW + 16, cursor, pageWidth - margin, cursor)
   drawEsignAnchors(doc, { x: margin, lineY: cursor, width: colW, color: t.bg || [255, 255, 255] })
   doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...t.muted); doc.setCharSpace(0.6)
-  doc.text('CLIENT SIGNATURE', margin, cursor + 5)
+  doc.text('CUSTOMER SIGNATURE', margin, cursor + 5)
   doc.text('CONTRACTOR SIGNATURE', margin + colW + 16, cursor + 5); doc.setCharSpace(0)
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9)
   doc.text('Date', margin + colW, cursor + 5, { align: 'right' })
@@ -1876,7 +1876,7 @@ export async function generateQuote({
     })
     return {
       doc,
-      filename: `Proposal_${number}_${(contact?.name || 'client').replace(/\s+/g, '_')}.pdf`,
+      filename: `Proposal_${number}_${(contact?.name || 'customer').replace(/\s+/g, '_')}.pdf`,
       number
     }
   }
@@ -2023,7 +2023,7 @@ export async function generateQuote({
 
   return {
     doc,
-    filename: `Proposal_${number}_${(contact?.name || 'client').replace(/\s+/g, '_')}.pdf`,
+    filename: `Proposal_${number}_${(contact?.name || 'customer').replace(/\s+/g, '_')}.pdf`,
     number
   }
 }
