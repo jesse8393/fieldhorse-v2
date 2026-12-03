@@ -1,4 +1,4 @@
-import { forwardRef } from 'react'
+import { forwardRef, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronDown, ChevronLeft, MoreHorizontal, Image as ImageIcon, Phone, MessageSquare, Navigation, Camera } from 'lucide-react'
@@ -11,6 +11,7 @@ import type { JobMoney } from '../lib/spine.ts'
 import type { JobPhotos } from './SpineList.tsx'
 import JobMoneyLine, { type MoneyLineItem } from './JobMoneyLine.tsx'
 import JobStatus from '../../../components/fh/JobStatus.tsx'
+import { useQuickColumns } from './quickColumns.ts'
 import './job-phone.css'
 
 // Compact mobile identity with customer actions and role-filtered job details.
@@ -50,6 +51,15 @@ export default function JobHeaderPhone({ contact, photos, money, moneyLine, back
   const phone = String(contact?.phone || '').trim()
   const who = name || 'this customer'
 
+  // Four to a row, or two when a label's word would not fit its tile (the
+  // largest text on a narrow phone).
+  const quickRef = useRef<HTMLUListElement>(null)
+  const callLabel = phone ? 'Call' : editHref ? 'Add phone' : 'No phone'
+  const navigateLabel = address ? 'Navigate' : editHref ? 'Add address' : 'No address'
+  const photosLabel = photos.count > 0 ? `Photos ${photos.count}` : 'Photos'
+  const quickCount = canMessage ? 4 : 3
+  const quickColumns = useQuickColumns(quickRef, quickCount, [callLabel, canMessage ? 'Message' : '', navigateLabel, photosLabel].join('|'))
+
   const countButton = photos.count > 0 && (
     <button
       type="button"
@@ -75,14 +85,14 @@ export default function JobHeaderPhone({ contact, photos, money, moneyLine, back
       </header>
 
       <div className="fh-job-contact-actions">
-        <ul className={cx('fhj-quick', !canMessage && 'fhj-quick--three')} aria-label="Quick actions">
+        <ul ref={quickRef} className={cx('fhj-quick', !canMessage && 'fhj-quick--three', quickColumns < quickCount && 'fhj-quick--two')} aria-label="Quick actions">
           {/* With nothing on file the tile says so in words, and opens the
               job's details to add it for someone who may edit the job. */}
           <li>
             {phone ? (
               <QuickAction icon={Phone} label="Call" href={`tel:${phone}`} aria-label={`Call ${who}`} />
             ) : (
-              <QuickAction icon={Phone} label={editHref ? 'Add phone' : 'No phone'} href={editHref} replace aria-label={editHref ? `Add a phone number for ${who}` : 'Call, no phone on file'} />
+              <QuickAction icon={Phone} label={callLabel} href={editHref} replace aria-label={editHref ? `Add a phone number for ${who}` : 'Call, no phone on file'} />
             )}
           </li>
           {canMessage && (
@@ -94,13 +104,13 @@ export default function JobHeaderPhone({ contact, photos, money, moneyLine, back
             {address ? (
               <QuickAction icon={Navigation} label="Navigate" href={navigateHrefHere(address)} external aria-label={`Navigate to ${address}`} />
             ) : (
-              <QuickAction icon={Navigation} label={editHref ? 'Add address' : 'No address'} href={editHref} replace aria-label={editHref ? 'Add the job site address' : 'Navigate, no address on file'} />
+              <QuickAction icon={Navigation} label={navigateLabel} href={editHref} replace aria-label={editHref ? 'Add the job site address' : 'Navigate, no address on file'} />
             )}
           </li>
           <li>
             <QuickAction
               icon={Camera}
-              label={photos.count > 0 ? `Photos ${photos.count}` : 'Photos'}
+              label={photosLabel}
               onClick={onOpenPhotos}
               aria-label={photos.count > 0 ? `Open ${photoLabel(photos.count)}` : 'Open photos'}
             />
