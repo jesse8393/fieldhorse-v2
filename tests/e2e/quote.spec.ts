@@ -194,7 +194,7 @@ test.describe('the quote screen', () => {
 
     await page.getByRole('link', { name: /Preview as Jeff/ }).click()
     await expect(page).toHaveURL(/\/quotes\/q-quote\/preview$/)
-    const preview = page.getByRole('group', { name: 'Proposal preview' })
+    const preview = page.getByRole('group', { name: 'Quote preview' })
     await expect(preview).toBeVisible()
     // The customer's view: the lines and the money, drawn in the app.
     await expect(preview.getByText('Excavate and grade').first()).toBeVisible({ timeout: 15_000 })

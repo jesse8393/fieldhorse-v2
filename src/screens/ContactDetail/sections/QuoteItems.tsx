@@ -692,7 +692,7 @@ export default function QuoteItemsSection({ jobId, userId, onContactRefresh, onL
           lineHeight: 1.5,
           color: 'var(--v3-text-muted)'
         }}>
-          Base items make up the quoted price. Optional additions and exclusions can be shown on the proposal without changing the approved total.
+          Base items make up the quoted price. Optional additions and exclusions can be shown on the quote without changing the approved total.
         </p>
       </section>
 
@@ -1158,7 +1158,7 @@ function DraftCard({ eyebrow, draft, onChange, primaryLabel, onPrimary, primaryD
           fontSize: 12, lineHeight: 1.4,
           color: 'var(--v3-text-muted)'
         }}>
-          Base items count toward the quoted price. Optional additions and exclusions appear on the proposal but never roll up.
+          Base items count toward the quoted price. Optional additions and exclusions appear on the quote but never roll up.
         </span>
       </div>
 

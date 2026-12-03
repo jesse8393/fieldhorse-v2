@@ -26,7 +26,7 @@ const SCREENS: Array<[RegExp, string]> = [
   [/^\/quotes$/, 'Quotes'],
   [/^\/quotes\/new$/, 'New quote'],
   [/^\/quotes\/[^/]+\/terms$/, 'Scope and terms'],
-  [/^\/quotes\/[^/]+\/preview$/, 'Proposal preview'],
+  [/^\/quotes\/[^/]+\/preview$/, 'Quote preview'],
   [/^\/quotes\/[^/]+\/approve$/, 'Lock the approved quote'],
   [/^\/quotes\/[^/]+$/, 'Quote'],
   [/^\/invoices$/, 'Money'],

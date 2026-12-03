@@ -87,7 +87,7 @@ export function DocumentPreviewPane({ company, contact, items, photos = [], paym
     <div
       ref={rootRef}
       role="group"
-      aria-label="Proposal preview"
+      aria-label="Quote preview"
       tabIndex={-1}
       // An error stands on its own, not on the letter's dark backdrop.
       style={failed || paymentsFailed ? undefined : bare ? { padding: 0 } : {

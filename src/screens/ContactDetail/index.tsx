@@ -113,7 +113,7 @@ const JOB_ACTION_INTENTS = {
   quote_followup: {
     eyebrow: 'Quote signal',
     title: 'Quote follow up',
-    detail: 'This quote has gone quiet after engagement. Review the proposal before calling or messaging.',
+    detail: 'This quote has gone quiet after engagement. Review the quote before calling or messaging.',
     primaryLabel: 'Open overview',
     tab: 'overview',
   },

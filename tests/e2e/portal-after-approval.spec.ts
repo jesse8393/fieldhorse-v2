@@ -495,7 +495,7 @@ async function openPreviewAs(page: Page) {
   await expect(page.locator('.fhqt-page')).toBeVisible({ timeout: 30_000 })
   await page.getByRole('link', { name: 'Preview as MMC Properties' }).click()
   await expect(page).toHaveURL(/\/quotes\/q-quote\/preview$/)
-  return page.getByRole('group', { name: 'Proposal preview' })
+  return page.getByRole('group', { name: 'Quote preview' })
 }
 
 // What the preview shows once it has read the payments: the deposit is in.

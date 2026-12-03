@@ -159,7 +159,7 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
     setSentTo(address)
     await refresh()
     refreshLists()
-    toastSuccess(`Proposal sent to ${address}`)
+    toastSuccess(`Quote sent to ${address}`)
   }
 
   // No email on file: the field in the capsule takes one. It shows with a
@@ -173,7 +173,7 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
   useEffect(() => { if (emailAsked) emailRef.current?.focus() }, [emailAsked])
 
   const onSend = () => {
-    if (hasEmail) return void run('send', () => sendTo(recipientEmail), "Couldn't send proposal")
+    if (hasEmail) return void run('send', () => sendTo(recipientEmail), "Couldn't send quote")
     const typed = emailDraft.trim().toLowerCase()
     if (!isEmail(typed)) {
       setEmailError('Enter an email like name@example.com.')
@@ -191,7 +191,7 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
       void queryClient.invalidateQueries({ queryKey: ['clientDetail', quote.client_id] })
       await sendTo(typed)
       setEmailDraft('')
-    }, "Couldn't send proposal")
+    }, "Couldn't send quote")
   }
 
   // Send again on a quote that is already out asks for a second tap. With
@@ -253,7 +253,7 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
     }
     await refresh()
     refreshLists()
-    toastSuccess('Quote marked as sent', 'Recorded that you shared the proposal with the customer.')
+    toastSuccess('Quote marked as sent', 'Recorded that you shared the quote with the customer.')
   }, "Couldn't update the quote")
 
   // Make this a job (D61): a new job with the quote's client, title, scope,

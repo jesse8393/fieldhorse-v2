@@ -106,7 +106,7 @@ export default function InsuranceSection({ contact, userId, insurance, onChange 
         </div>
         <div style={{ padding: '24px 16px', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 12 }}>
           <div style={{ fontSize: 14, color: 'var(--v3-text-secondary)', fontFamily: 'var(--font-body)', lineHeight: 1.5, maxWidth: 480 }}>
-            Tracking a carrier? Add the claim payload so it surfaces on every proposal + invoice for this job.
+            Tracking a carrier? Add the claim payload so it surfaces on every quote + invoice for this job.
           </div>
           <button type="button" onClick={() => setEditing(true)} style={primaryBtnStyle()}>
             Add insurance details

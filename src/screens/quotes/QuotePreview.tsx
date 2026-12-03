@@ -36,7 +36,7 @@ export default function QuotePreview() {
   if (state.status !== 'ready') {
     return (
       <div className="fhqt-page">
-        <QuoteHeader kicker="Proposal preview" home={home} />
+        <QuoteHeader kicker="Quote preview" home={home} />
         {state.status === 'loading' ? (
           <div className="fhqt-loading"><SkeletonRows rows={4} label="Loading the quote" /></div>
         ) : state.status === 'missing' ? (
@@ -100,7 +100,7 @@ function Preview({ quote, home, refresh }: { quote: QuoteWithClient; home: strin
   return (
     <div className="fhqt-page">
       <QuoteHeader kicker="Quote" home={home} />
-      <h1 className="fhqt-title" tabIndex={-1}>Proposal preview</h1>
+      <h1 className="fhqt-title" tabIndex={-1}>Quote preview</h1>
       <p className="fhqt-sub">This is what {who} sees. Nothing is sent.</p>
       <div className="fhqt-preview">
         <DocumentPreviewPane

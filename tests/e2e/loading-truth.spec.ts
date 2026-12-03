@@ -1160,7 +1160,7 @@ test.describe('Quote lines', () => {
   // Approve quote is a link while it can be taken, a disabled row while it waits.
   const approveLink = (page: Page) => page.getByRole('link', { name: /^Approve quote/ })
   const approveWaiting = (page: Page) => page.getByRole('button', { name: /^Approve quote/ })
-  const preview = (page: Page) => page.getByRole('group', { name: 'Proposal preview' })
+  const preview = (page: Page) => page.getByRole('group', { name: 'Quote preview' })
   // The base lines, top to bottom, by their descriptions.
   async function lineOrder(page: Page) {
     const texts = await lines(page).locator('> li').allInnerTexts()
