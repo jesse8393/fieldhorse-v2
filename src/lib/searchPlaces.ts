@@ -77,7 +77,7 @@ const SCREEN_WORDS: Record<string, string> = {
   '/clients': 'clients',
   '/invoices': 'invoices payments',
   '/analytics': 'analytics',
-  '/bid': 'bid',
+  '/bid': 'bid estimate',
   '/pour-window': 'weather',
   '/notes': 'notes',
   '/crew': 'clock',

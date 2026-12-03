@@ -57,7 +57,7 @@ const SCREENS: Array<[RegExp, string]> = [
   [/^\/activity$/, 'Activity'],
   [/^\/analytics$/, 'Reports'],
   [/^\/pour-window$/, 'Forecast'],
-  [/^\/bid$/, 'Estimates'],
+  [/^\/bid$/, 'Quote builder'],
   [/^\/compose$/, 'Compose'],
   [/^\/import$/, 'Import'],
   [/^\/settings$/, 'Settings'],

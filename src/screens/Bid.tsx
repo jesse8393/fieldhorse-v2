@@ -191,13 +191,13 @@ export default function Bid() {
         const low = parsedBid.total_low || parsedBid.line_items?.reduce((s: any, li: any) => s + (li.rate_low * (li.qty || 1)), 0) || 0
         const high = parsedBid.total_high || parsedBid.line_items?.reduce((s: any, li: any) => s + (li.rate_high * (li.qty || 1)), 0) || 0
         const withMargin = ((low + high) / 2) / (1 - marginPct / 100)
-        hapticSuccess(); toastSuccess('Estimate ready', money(Math.round(withMargin)))
+        hapticSuccess(); toastSuccess('Quote ready', money(Math.round(withMargin)))
       } else {
-        setErr('AI returned no structured estimate')
+        setErr('AI returned no structured quote')
       }
     } catch (e: any) {
       console.error('[bid] generate failed:', e)
-      setErr(plainError(e, 'The estimate could not be made. Try again.'))
+      setErr(plainError(e, 'The quote could not be made. Try again.'))
     } finally {
       setGenerating(false)
     }
@@ -223,7 +223,7 @@ export default function Bid() {
     try {
       const recommendedPrice = Math.round(total.withMargin)
       const jobTitle = bid.summary
-        || (jobType ? `${capitalize(jobType)} project` : 'New estimate')
+        || (jobType ? `${capitalize(jobType)} project` : 'New quote')
 
       // ONE price everywhere: scale every line rate so the items sum
       // EXACTLY to the recommended price; the last item absorbs the
@@ -307,7 +307,7 @@ export default function Bid() {
       navigate(recordRoute('quote', quote.id))
     } catch (e: any) {
       console.error('[bid] pushToJob failed:', e)
-      toastError("Couldn't create the quote from this bid", plainError(e, 'Try again.'))
+      toastError("Couldn't create the quote from this draft", plainError(e, 'Try again.'))
     } finally {
       setPushing(false)
     }
@@ -320,7 +320,7 @@ export default function Bid() {
     if (!bid || !total || !user?.id || savingTemplate) return
     const name = (templateNamePrompt || '').trim()
       || bid.summary
-      || (jobType ? `${capitalize(jobType)} template` : 'Untitled estimate')
+      || (jobType ? `${capitalize(jobType)} template` : 'Untitled quote')
     setSavingTemplate(true)
     try {
       const { error } = await supabase.from('fh_estimate_templates').insert({
@@ -381,7 +381,7 @@ export default function Bid() {
   async function copyEstimate() {
     if (!bid || !total) return
     const lines = [
-      `${bid.summary || (jobType ? `${jobType} estimate` : 'Estimate')}`,
+      `${bid.summary || (jobType ? `${jobType} quote` : 'Quote')}`,
       '',
       `Recommended price (${marginPct}% margin): ${money(Math.round(total.withMargin))}`,
       `Raw range: ${money(total.low)} to ${money(total.high)}`,
@@ -394,7 +394,7 @@ export default function Bid() {
     await navigator.clipboard.writeText(lines.join('\n'))
     setCopied(true)
     setTimeout(() => setCopied(false), 1800)
-    toastSuccess('Estimate copied', 'Ready to paste into a proposal')
+    toastSuccess('Quote copied', 'Ready to paste into a quote')
   }
 
   const { stagger, item } = useFhMotion()
@@ -435,7 +435,7 @@ export default function Bid() {
             display: 'inline-flex', alignItems: 'center', gap: 8
           }}>
             <Calculator size={11} aria-hidden="true" />
-            Estimates
+            Quote builder
           </span>
           <h1 className={isDesktop ? 'fh-build-title' : undefined} style={isDesktop ? undefined : {
             margin: '6px 0 0',
@@ -446,7 +446,7 @@ export default function Bid() {
             fontWeight: 700,
             color: 'var(--v3-text)'
           }}>
-            Estimates
+            Quote builder
           </h1>
           <p style={{
             margin: '6px 0 0',
@@ -455,12 +455,12 @@ export default function Bid() {
             lineHeight: 1.5,
             color: 'var(--v3-text-muted)'
           }}>
-            Manage quotes, reuse templates and build your next estimate.
+            Manage quotes, reuse templates and build your next quote.
           </p>
           {workspaceView !== 'quotes' && templateQueryState.isError && <DataErrorState title="Templates unavailable" message="Check your connection and try again." onRetry={() => { void templateQueryState.refetch() }} />}
-          <nav aria-label="Estimate workspace" style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 12 }}>
+          <nav aria-label="Quote builder views" style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 12 }}>
             <Link to="/bid?view=quotes" aria-current={workspaceView === 'quotes' ? 'page' : undefined} className="fh-build-secondary-btn" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>All quotes</Link>
-            <Link to="/bid?view=builder" aria-current={workspaceView === 'builder' ? 'page' : undefined} className="fh-build-secondary-btn" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Estimate builder</Link>
+            <Link to="/bid?view=builder" aria-current={workspaceView === 'builder' ? 'page' : undefined} className="fh-build-secondary-btn" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Builder</Link>
             <Link to="/bid?view=templates" aria-current={workspaceView === 'templates' ? 'page' : undefined} className="fh-build-secondary-btn" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Templates</Link>
             {workspaceView !== 'quotes' && <Link to="/quotes/new" className="fh-build-secondary-btn" style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>New quote</Link>}
           </nav>
@@ -469,7 +469,7 @@ export default function Bid() {
 
       {workspaceView === 'quotes' && <QuoteLibrary />}
       {workspaceView === 'templates' && templateQueryState.isPending && <p className="fh-estimate-library" role="status">Loading templates…</p>}
-      {workspaceView === 'templates' && !templateQueryState.isPending && !templateQueryState.isError && templates.length === 0 && <section className="fh-estimate-library"><h2>No templates yet</h2><p>Build an estimate, then save its scope and line items as a reusable template.</p><Link to="/bid?view=builder">Build an estimate</Link></section>}
+      {workspaceView === 'templates' && !templateQueryState.isPending && !templateQueryState.isError && templates.length === 0 && <section className="fh-estimate-library"><h2>No templates yet</h2><p>Build a quote, then save its scope and line items as a reusable template.</p><Link to="/bid?view=builder">Build a quote</Link></section>}
 
       {/* TEMPLATES RAIL, surfaces saved estimate templates above the
           scope input so the operator can load a previous bid as a
@@ -661,7 +661,7 @@ export default function Bid() {
           {estimate.restored && <DraftRestored onDiscard={estimate.discard} />}
           {/* Scope textarea */}
           <textarea
-            aria-label="Estimate scope"
+            aria-label="Quote scope"
             value={scope}
             onChange={(e) => setScope(e.target.value)}
             rows={5}
@@ -790,7 +790,7 @@ export default function Bid() {
             ) : (
               <Sparkles size={16} />
             )}
-            {generating ? 'Generating estimate…' : 'Generate estimate'}
+            {generating ? 'Generating quote…' : 'Generate quote'}
           </motion.button>
 
           {/* Error block, graceful degradation */}
@@ -807,7 +807,7 @@ export default function Bid() {
             }}>
               <div style={{ fontWeight: 700, color: 'var(--v3-danger-text)', marginBottom: 4 }}>AI unavailable</div>
               <div style={{ color: 'var(--v3-text-muted)', marginBottom: 10 }}>
-                {err}{/[.!?]$/.test(err) ? '' : '.'} Your scope is preserved. Fill in line items manually if you need this estimate out the door.
+                {err}{/[.!?]$/.test(err) ? '' : '.'} Your scope is preserved. Fill in line items manually if you need this quote out the door.
               </div>
               <button
                 type="button"
@@ -874,7 +874,7 @@ export default function Bid() {
                   type="button"
                   onClick={saveAsTemplate}
                   disabled={savingTemplate}
-                  title="Save this bid as a reusable template"
+                  title="Save this quote as a reusable template"
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -1134,10 +1134,10 @@ export default function Bid() {
                 <FileText size={20} />
               </div>
               <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--v3-text)', marginBottom: 4 }}>
-                Your estimate will appear here.
+                Your quote will appear here.
               </div>
               <div style={{ fontSize: 12, lineHeight: 1.5 }}>
-                Describe the scope above, pick a job type and trades, then tap <strong style={{ color: 'var(--v3-primary-text)' }}>Generate estimate</strong>.
+                Describe the scope above, pick a job type and trades, then tap <strong style={{ color: 'var(--v3-primary-text)' }}>Generate quote</strong>.
               </div>
             </div>
           </motion.div>
