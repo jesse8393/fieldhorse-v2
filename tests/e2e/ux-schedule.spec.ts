@@ -271,7 +271,7 @@ test.describe('craft-phone-4: a visit is one row that opens the visit', () => {
       await openPhone(context, page, { mode })
       const rows = dayList(page).locator('li')
       await expect(rows).toHaveCount(3)
-      await expect(dayList(page).getByRole('button', { name: /Delete|Edit event/ })).toHaveCount(0)
+      await expect(dayList(page).getByRole('button', { name: /Delete|Edit visit/ })).toHaveCount(0)
       // One tap target a row.
       for (let i = 0; i < 3; i++) await expect(rows.nth(i).locator('button, a')).toHaveCount(1)
       // Time, who, what and where on the row of a job that has an address.
@@ -287,7 +287,7 @@ test.describe('craft-phone-4: a visit is one row that opens the visit', () => {
       await page.getByRole('tab', { name: 'Week', exact: true }).click()
       const week = page.getByLabel('Weekly agenda')
       await expect(week.getByText('Final walkthrough')).toBeVisible()
-      await expect(week.getByRole('button', { name: /Delete|Edit event/ })).toHaveCount(0)
+      await expect(week.getByRole('button', { name: /Delete|Edit visit/ })).toHaveCount(0)
       const weekRow = week.locator('li').filter({ hasText: 'Pour driveway, crew A' })
       await expect(weekRow.locator('button, a')).toHaveCount(1)
       await expect(weekRow).toContainText('412 Burkitt Station Rd')
@@ -301,11 +301,11 @@ test.describe('craft-phone-4: a visit is one row that opens the visit', () => {
     const feed = await openPhone(context, page)
     await dayList(page).getByRole('button', { name: /Pour driveway, crew A/ }).click()
     await expect(page).toHaveURL(/\/schedule\/s-1\/edit$/)
-    await expect(page.getByRole('heading', { level: 1, name: 'Edit event' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Edit visit' })).toBeVisible()
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Pour driveway, crew A')
     await expect(page.getByRole('link', { name: /Open job/ })).toHaveAttribute('href', '/jobs/c-job1')
 
-    const remove = page.getByRole('button', { name: 'Delete event', exact: true })
+    const remove = page.getByRole('button', { name: 'Delete visit', exact: true })
     await expect(remove).toBeVisible()
     expect((await remove.boundingBox())!.height).toBeGreaterThanOrEqual(44)
     await remove.click()
@@ -327,7 +327,7 @@ test.describe('craft-phone-4: a visit is one row that opens the visit', () => {
     await openPhone(context, page, { role: 'crew' })
     const rows = dayList(page).locator('li')
     await expect(rows).toHaveCount(3)
-    await expect(dayList(page).getByRole('button', { name: /Delete|Edit event/ })).toHaveCount(0)
+    await expect(dayList(page).getByRole('button', { name: /Delete|Edit visit/ })).toHaveCount(0)
     // A visit for nothing has nowhere to go for someone who cannot plan.
     await expect(rows.filter({ hasText: 'Walk the lot' }).locator('button, a')).toHaveCount(0)
     await dayList(page).getByRole('button', { name: /Pour driveway, crew A/ }).click()
@@ -670,12 +670,12 @@ test.describe('nav-copy-11 and states-m2: the Schedule remembers the day', () =>
 
     // Open a visit and come Back.
     await dayList(page).getByRole('button', { name: /Saw cut joints/ }).click()
-    await expect(page.getByRole('heading', { level: 1, name: 'Edit event' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Edit visit' })).toBeVisible()
     await page.getByRole('button', { name: 'Back', exact: true }).click()
     await onThursday()
 
     // New event, then the browser's Back.
-    await page.getByRole('button', { name: 'New event', exact: true }).first().click()
+    await page.getByRole('button', { name: 'New visit', exact: true }).first().click()
     await expect(page.getByLabel('Date', { exact: true })).toHaveValue('2026-12-03')
     await page.goBack()
     await onThursday()
@@ -690,7 +690,7 @@ test.describe('nav-copy-11 and states-m2: the Schedule remembers the day', () =>
     // The view is remembered with the day.
     await page.getByRole('tab', { name: 'Week', exact: true }).click()
     await page.getByLabel('Weekly agenda').getByRole('button', { name: /Final walkthrough/ }).click()
-    await expect(page.getByRole('heading', { level: 1, name: 'Edit event' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Edit visit' })).toBeVisible()
     await page.getByRole('button', { name: 'Back', exact: true }).click()
     await expect(page.getByRole('tab', { name: 'Week', exact: true })).toHaveAttribute('aria-selected', 'true')
     await expect(pressedDay(page)).toHaveAccessibleName('Thursday, December 3')
@@ -717,12 +717,12 @@ test.describe('nav-copy-11 and states-m2: the Schedule remembers the day', () =>
     await expect(dayList(page).getByText('Saw cut joints')).toBeVisible()
 
     // A new visit given another day than the one it was started on.
-    await page.getByRole('button', { name: 'New event', exact: true }).first().click()
+    await page.getByRole('button', { name: 'New visit', exact: true }).first().click()
     await expect(page.getByLabel('Date', { exact: true })).toHaveValue('2026-12-04')
     await page.getByLabel('Title', { exact: true }).fill('Seal the joints')
     await page.locator('form.fhnew').getByRole('button', { name: 'Next week', exact: true }).click()
     await expect(page.getByLabel('Date', { exact: true })).toHaveValue('2026-12-08')
-    await page.getByRole('button', { name: 'Save event', exact: true }).click()
+    await page.getByRole('button', { name: 'Save visit', exact: true }).click()
     await expect(page).toHaveURL(/\/schedule\?d=2026-12-08$/)
     await expect(pressedDay(page)).toHaveAccessibleName('Tuesday, December 8')
     await expect(dayList(page).getByText('Seal the joints')).toBeVisible()
@@ -778,7 +778,7 @@ test.describe('nav-copy-11 and states-m2: the Schedule remembers the day', () =>
     await page.locator('#fh-main').getByRole('button', { name: 'Next week', exact: true }).click()
     await expect(page.getByText('Dec 6 to 12, 2026', { exact: true })).toBeVisible()
     await page.locator('.fhsch-event').filter({ hasText: 'Strip forms' }).first().click()
-    await expect(page.getByRole('heading', { level: 1, name: 'Edit event' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Edit visit' })).toBeVisible()
     await page.getByRole('button', { name: 'Back', exact: true }).click()
     await expect(page.locator('.fh-build-weekplan')).toBeVisible()
     await expect(page.getByText('Dec 6 to 12, 2026', { exact: true })).toBeVisible()
@@ -796,7 +796,7 @@ test('on the desktop Delete event sits under Save in the same column', async ({ 
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/schedule/s-1/edit', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   const save = page.getByRole('button', { name: 'Save changes', exact: true })
-  const remove = page.getByRole('button', { name: 'Delete event', exact: true })
+  const remove = page.getByRole('button', { name: 'Delete visit', exact: true })
   await expect(remove).toBeVisible({ timeout: 30_000 })
   const a = (await save.boundingBox())!
   const b = (await remove.boundingBox())!
@@ -817,7 +817,7 @@ test.describe('states-18: deleting a visit', () => {
     await dayList(page).getByRole('button', { name: /Pour driveway, crew A/ }).click()
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Pour driveway, crew A')
     feed.deleteDelayMs = 2000
-    await page.getByRole('button', { name: 'Delete event', exact: true }).click()
+    await page.getByRole('button', { name: 'Delete visit', exact: true }).click()
     await page.waitForTimeout(600)
     const again = page.getByRole('button', { name: 'Tap again to delete', exact: true })
     await again.click()
@@ -833,7 +833,7 @@ test.describe('states-18: deleting a visit', () => {
     await expect(dayList(page).locator('li')).toHaveCount(2)
 
     // Undo restores the same visit, id and all.
-    const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Event deleted' })
+    const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Visit deleted' })
     await expect(toast).toBeVisible()
     await toast.getByRole('button', { name: 'Undo', exact: true }).click()
     await expect.poll(() => feed.inserts.length).toBe(1)
@@ -847,7 +847,7 @@ test.describe('states-18: deleting a visit', () => {
     await dayList(page).getByRole('button', { name: /Pour driveway, crew A/ }).click()
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Pour driveway, crew A')
     feed.deleteFail = true
-    await page.getByRole('button', { name: 'Delete event', exact: true }).click()
+    await page.getByRole('button', { name: 'Delete visit', exact: true }).click()
     await page.waitForTimeout(600)
     await page.getByRole('button', { name: 'Tap again to delete', exact: true }).click()
     await expect(page.locator('[data-sonner-toast]').filter({ hasText: "Couldn't delete" })).toBeVisible()
@@ -855,7 +855,7 @@ test.describe('states-18: deleting a visit', () => {
     // Still on the visit, with Delete and Save usable again.
     await expect(page).toHaveURL(/\/schedule\/s-1\/edit$/)
     await expect(page.locator('.fhev-danger [aria-busy="true"]')).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Delete event', exact: true })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Delete visit', exact: true })).toBeEnabled()
     await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeEnabled()
   })
 
@@ -972,7 +972,7 @@ test.describe('forms-12 and flows-ops-20: length is picked and the date has quic
       await expect(lengthGroup(page).getByRole('button', { name: '1 hr', exact: true })).toHaveAttribute('aria-pressed', 'true')
       await lengthGroup(page).getByRole('button', { name: 'Half day', exact: true }).click()
       await expect(lengthGroup(page).getByText(/^Ends /)).toHaveText('Ends 12:00 pm')
-      await form(page).getByRole('button', { name: 'Save event', exact: true }).click()
+      await form(page).getByRole('button', { name: 'Save visit', exact: true }).click()
       await expect.poll(() => feed.inserts.length).toBe(1)
       const saved = feed.inserts[0] as { start_at: string; end_at: string }
       expect(saved.start_at).toBe(at(2, 8))
@@ -996,7 +996,7 @@ test.describe('forms-12 and flows-ops-20: length is picked and the date has quic
     await expect(form(page).getByText('This date is in the past.')).toBeVisible()
     await form(page).getByRole('button', { name: 'Today', exact: true }).click()
     await expect(form(page).getByText('This date is in the past.')).toHaveCount(0)
-    await form(page).getByRole('button', { name: 'Save event', exact: true }).click()
+    await form(page).getByRole('button', { name: 'Save visit', exact: true }).click()
     await expect.poll(() => feed.inserts.length).toBe(1)
     const saved = feed.inserts[0] as { start_at: string; end_at: string }
     expect(Date.parse(saved.end_at) - Date.parse(saved.start_at)).toBe(210 * 60_000)
@@ -1090,7 +1090,7 @@ test.describe('flows-sales-11: Schedule estimate is short', () => {
         expect(await bottomOf(page, field)).toBeLessThanOrEqual(floor)
       }
       // Save is a short scroll away at most.
-      const save = form(page).getByRole('button', { name: 'Save event', exact: true })
+      const save = form(page).getByRole('button', { name: 'Save visit', exact: true })
       expect(await bottomOf(page, save) - floor).toBeLessThanOrEqual(240)
       await form(page).getByRole('button', { name: 'Add crew or repeat', exact: true }).click()
       await expect(form(page).getByRole('region', { name: 'Crew allocation' })).toBeVisible()
@@ -1141,7 +1141,7 @@ test.describe('flows-sales-10: an address typed for a customer who has none is s
     await expect(field).toHaveValue('')
     await expect(form(page).getByText('Saves to Dana Whitfield', { exact: true })).toBeVisible()
     await field.fill('88 Mill Creek Rd, Smyrna')
-    await form(page).getByRole('button', { name: 'Save event', exact: true }).click()
+    await form(page).getByRole('button', { name: 'Save visit', exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`/leads/${DANA_LEAD}$`))
     expect(patches).toEqual([expect.objectContaining({ address: '88 Mill Creek Rd, Smyrna' })])
     await expect(page.getByText('88 Mill Creek Rd, Smyrna')).toBeVisible()
@@ -1155,7 +1155,7 @@ test.describe('flows-sales-10: an address typed for a customer who has none is s
     const where = form(page).getByLabel('Where', { exact: true })
     await expect(where).toHaveValue('412 Burkitt Station Rd')
     await expect(form(page).getByText(/^Saves to /)).toHaveCount(0)
-    await form(page).getByRole('button', { name: 'Save event', exact: true }).click()
+    await form(page).getByRole('button', { name: 'Save visit', exact: true }).click()
     await expect(page).toHaveURL(/\/schedule(\?|$)/)
     expect(patches).toEqual([])
   })
@@ -1306,6 +1306,6 @@ test('only those who plan the schedule see New event on the wide board', async (
   await expect(page.locator('.fh-build-weekplan')).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.fhsch-event').filter({ hasText: TUESDAY[0] }).first()).toBeVisible()
   // A foreman cannot add a visit by an hour, so no button offers one.
-  await expect(main(page).getByRole('button', { name: 'New event', exact: true })).toHaveCount(0)
+  await expect(main(page).getByRole('button', { name: 'New visit', exact: true })).toHaveCount(0)
   expect(await page.locator('[data-slot="2026-12-05T14"]').evaluate((el) => getComputedStyle(el).cursor)).not.toBe('pointer')
 })

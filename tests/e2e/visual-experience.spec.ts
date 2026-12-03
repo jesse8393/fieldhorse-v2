@@ -138,7 +138,7 @@ test('Today shortcuts open existing schedule and capture flows', async ({ contex
   const shortcuts = page.getByRole('region', { name: 'Daily shortcuts' })
   await expect(shortcuts).toBeVisible()
   await shortcuts.getByRole('link', { name: 'Add visit' }).click()
-  await expect(page.getByRole('heading', { name: 'Add event', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Add visit', exact: true })).toBeVisible()
   await page.goto('/')
   await shortcuts.getByRole('button', { name: 'Capture update' }).click()
   await expect(page).toHaveURL(/\/capture/)

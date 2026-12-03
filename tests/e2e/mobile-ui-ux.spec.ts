@@ -45,7 +45,7 @@ test('missing records have no unnamed retry controls or endless saving indicator
   for (const [path, message] of [
     ['/jobs/missing-job/payment', 'This job is gone'],
     ['/jobs/missing-job/more', 'This job is not here any more'],
-    ['/schedule/missing-event/edit', 'This event is gone.'],
+    ['/schedule/missing-event/edit', 'This visit is gone.'],
     ['/clients/missing-client/statement', 'This customer is gone'],
     ['/quotes/missing-quote/terms', 'This quote is gone.'],
   ]) {

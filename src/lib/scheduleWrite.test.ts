@@ -87,19 +87,19 @@ describe('createScheduleEvent', () => {
 
   it('gives safe recovery guidance when the insert fails', async () => {
     response = { data: null, error: { message: 'new row violates row level security' } }
-    expect(await createScheduleEvent(input)).toEqual({ error: 'The event could not be saved. Refresh the schedule and try again.' })
+    expect(await createScheduleEvent(input)).toEqual({ error: 'The visit could not be saved. Refresh the schedule and try again.' })
   })
 
   it('returns an error, and writes nothing, when the title is blank', async () => {
     const result = await createScheduleEvent({ ...input, title: '   ' })
-    expect(result).toEqual({ error: 'Give the event a title.' })
+    expect(result).toEqual({ error: 'Give the visit a title.' })
     expect(calls).toEqual([])
   })
 
   it('returns an error when the insert answers with no row', async () => {
     response = { data: [], error: null }
     const result = await createScheduleEvent(input)
-    expect(result).toEqual({ error: 'The event was not saved. Try again.' })
+    expect(result).toEqual({ error: 'The visit was not saved. Try again.' })
   })
 })
 
@@ -129,7 +129,7 @@ describe('deleteScheduleEvent', () => {
     expect(calls).toContainEqual(['eq', 'id', 'new-1'])
 
     response = { data: [], error: null }
-    expect(await deleteScheduleEvent('new-1')).toEqual({ error: 'The event was not removed. Refresh and try again.' })
+    expect(await deleteScheduleEvent('new-1')).toEqual({ error: 'The visit was not removed. Refresh and try again.' })
   })
 })
 

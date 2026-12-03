@@ -127,13 +127,13 @@ async function coldOpen(context: BrowserContext, page: Page) {
   await page.clock.setSystemTime(NEXT_MORNING)
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 60_000 })
 
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Two stops. First at 9:00 am.', { timeout: 30_000 })
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Two visits. First at 9:00 am.', { timeout: 30_000 })
   await expect(page.getByText('Friday, October 9')).toBeVisible()
   const day = page.getByRole('region', { name: 'Your day' })
   await expect(day.getByRole('listitem')).toHaveCount(2)
   await expect(day.getByText('Final slab inspection')).toBeVisible()
   await expect(day.getByText('Castellanos site measure')).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Next stop' }).getByText('Next stop, 9:00 am')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Next visit' }).getByText('Next visit, 9:00 am')).toBeVisible()
   // Last night's forecast is hours old and this morning's never came, so
   // the stage says so instead of showing last night's temperature.
   await expect(page.getByText('Forecast unavailable right now.')).toBeVisible({ timeout: 15_000 })
@@ -207,8 +207,8 @@ async function loadingThenNextStop(context: BrowserContext, page: Page) {
   await expect(card).toBeVisible({ timeout: 30_000 })
   const loading = (await card.boundingBox())!.height
   release()
-  const nextStop = page.getByRole('region', { name: 'Next stop' })
-  await expect(nextStop.getByText('Next stop, 7:30 am')).toBeVisible({ timeout: 30_000 })
+  const nextStop = page.getByRole('region', { name: 'Next visit' })
+  await expect(nextStop.getByText('Next visit, 7:30 am')).toBeVisible({ timeout: 30_000 })
   return { loading, band: (await nextStop.boundingBox())!.height }
 }
 
@@ -243,7 +243,7 @@ async function remindOpensTheReminder(context: BrowserContext, page: Page) {
 // Tabs onto the next stop's job name and reads the rings it draws: its
 // own outline, and the one its ::after draws around the whole band.
 async function nextStopFocus(page: Page) {
-  const link = page.getByRole('region', { name: 'Next stop' }).getByRole('link', { name: 'Plumbing Bellevue' })
+  const link = page.getByRole('region', { name: 'Next visit' }).getByRole('link', { name: 'Plumbing Bellevue' })
   await expect(link).toBeVisible()
   // Back one and forward one with the keyboard, so the focus is visible.
   await link.focus()
@@ -263,12 +263,12 @@ test.describe('today on a phone', () => {
     await setUp(context, page, { at: MORNING })
     const headline = page.getByRole('heading', { level: 1 })
     await expect(headline).toHaveText(/stops?\.|Clear day\./)
-    await expect(headline).toHaveText('Three stops. First pour at 7:30 am.')
+    await expect(headline).toHaveText('Three visits. First pour at 7:30 am.')
     await expect(page.getByText('Thursday, October 8')).toBeVisible()
     await expect(page.getByText('71° and partly cloudy. Clear to work until 3 pm.')).toBeVisible()
 
-    const nextStop = page.getByRole('region', { name: 'Next stop' })
-    await expect(nextStop.getByText('Next stop, 7:30 am')).toBeVisible()
+    const nextStop = page.getByRole('region', { name: 'Next visit' })
+    await expect(nextStop.getByText('Next visit, 7:30 am')).toBeVisible()
     await expect(nextStop.getByText('Plumbing Bellevue')).toBeVisible()
     const navigate = page.getByRole('link', { name: 'Navigate', exact: true })
     await expect(navigate).toBeVisible()
@@ -299,8 +299,8 @@ test.describe('today on a phone', () => {
 
   test('the next stop without a photo fits project context and both actions', async ({ context, page }) => {
     await setUp(context, page, { at: MORNING })
-    const nextStop = page.getByRole('region', { name: 'Next stop' })
-    await expect(nextStop.getByText('Next stop, 7:30 am')).toBeVisible()
+    const nextStop = page.getByRole('region', { name: 'Next visit' })
+    await expect(nextStop.getByText('Next visit, 7:30 am')).toBeVisible()
     await expect(nextStop.getByRole('link', { name: 'Plumbing Bellevue' })).toBeVisible()
     await expect(nextStop.getByRole('link', { name: 'Navigate', exact: true })).toBeVisible()
     await page.waitForLoadState('networkidle')
@@ -332,7 +332,7 @@ test.describe('today on a phone', () => {
 
   test('eight visits all count in the headline and the day', async ({ context, page }) => {
     await setUp(context, page, { at: MORNING, tables: { fh_schedule: EIGHT_VISITS } })
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Eight stops. First pour at 7:30 am.')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Eight visits. First pour at 7:30 am.')
     const day = page.getByRole('region', { name: 'Your day' })
     await expect(day.getByRole('listitem')).toHaveCount(8)
     await expect(day.getByText('Trench check')).toBeVisible()
@@ -341,9 +341,9 @@ test.describe('today on a phone', () => {
   test('with eight visits the seventh is the next stop in the afternoon', async ({ context, page }) => {
     await setUp(context, page, { at: AFTERNOON, tables: { fh_schedule: EIGHT_VISITS } })
     // At 2:00 pm the headline follows the clock (flows-ops-7).
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Six of eight stops done. Next at 2:30 pm.')
-    const nextStop = page.getByRole('region', { name: 'Next stop' })
-    await expect(nextStop.getByText('Next stop, 2:30 pm')).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Six of eight visits done. Next at 2:30 pm.')
+    const nextStop = page.getByRole('region', { name: 'Next visit' })
+    await expect(nextStop.getByText('Next visit, 2:30 pm')).toBeVisible()
     await expect(nextStop.getByText('Harold Wickham')).toBeVisible()
     await expect(page.getByRole('region', { name: 'Your day' }).getByText('Done', { exact: true })).toHaveCount(6)
   })
@@ -366,13 +366,13 @@ test.describe('today on a phone', () => {
     await expect(page.getByText(/Today, done|Tomorrow/).first()).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Today, done', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Tomorrow', exact: true })).toBeVisible()
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Three stops done\./)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Three visits done\./)
     await expect(page.getByText('Thursday, 7:40 pm')).toBeVisible()
     await expect(page.getByText('Tomorrow 68° and clear. Final slab inspection at 9:00.')).toBeVisible()
     await expect(page.getByRole('region', { name: 'Today, done' }).getByText('Done', { exact: true })).toHaveCount(3)
     // The evening shows in Day mode too, and the next stop card is gone.
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
-    await expect(page.getByRole('region', { name: 'Next stop' })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Next visit' })).toHaveCount(0)
     expect(await page.locator('main .fhc-btn--primary').count()).toBeLessThanOrEqual(1)
   })
 })
@@ -383,12 +383,12 @@ test.describe('today on a desktop', () => {
   test('shows the stage, the next stop, what needs an answer and the day', async ({ context, page }) => {
     await setUp(context, page, { at: MORNING })
     const headline = page.getByRole('heading', { level: 1 })
-    await expect(headline).toHaveText('Three stops. First pour at 7:30 am.')
+    await expect(headline).toHaveText('Three visits. First pour at 7:30 am.')
     await expect(page.getByText('Thursday, October 8')).toBeVisible()
     await expect(page.getByText('71° and partly cloudy. Clear to work until 3 pm.')).toBeVisible()
 
-    const nextStop = page.getByRole('region', { name: 'Next stop' })
-    await expect(nextStop.getByText('Next stop, 7:30 am')).toBeVisible()
+    const nextStop = page.getByRole('region', { name: 'Next visit' })
+    await expect(nextStop.getByText('Next visit, 7:30 am')).toBeVisible()
     await expect(nextStop.getByText('Plumbing Bellevue')).toBeVisible()
     await expect(page.getByRole('link', { name: 'Navigate', exact: true })).toHaveAttribute('href', /412%20Burkitt%20Station%20Rd/)
 
@@ -407,8 +407,8 @@ test.describe('today on a desktop', () => {
 
   test('the next stop without a photo fits project context and both actions', async ({ context, page }) => {
     await setUp(context, page, { at: MORNING })
-    const nextStop = page.getByRole('region', { name: 'Next stop' })
-    await expect(nextStop.getByText('Next stop, 7:30 am')).toBeVisible()
+    const nextStop = page.getByRole('region', { name: 'Next visit' })
+    await expect(nextStop.getByText('Next visit, 7:30 am')).toBeVisible()
     await expect(nextStop.getByRole('link', { name: 'Plumbing Bellevue' })).toBeVisible()
     await expect(nextStop.getByRole('link', { name: 'Navigate', exact: true })).toBeVisible()
     await page.waitForLoadState('networkidle')
@@ -431,12 +431,12 @@ test.describe('today on a desktop', () => {
   test('eight visits all count, and the seventh is the next stop in the afternoon', async ({ context, page }) => {
     await setUp(context, page, { at: AFTERNOON, tables: { fh_schedule: EIGHT_VISITS } })
     // At 2:00 pm the headline follows the clock (flows-ops-7).
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Six of eight stops done. Next at 2:30 pm.')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Six of eight visits done. Next at 2:30 pm.')
     const day = page.getByRole('region', { name: 'Your day' })
     await expect(day.getByRole('listitem')).toHaveCount(8)
     await expect(day.getByText('Done', { exact: true })).toHaveCount(6)
-    const nextStop = page.getByRole('region', { name: 'Next stop' })
-    await expect(nextStop.getByText('Next stop, 2:30 pm')).toBeVisible()
+    const nextStop = page.getByRole('region', { name: 'Next visit' })
+    await expect(nextStop.getByText('Next visit, 2:30 pm')).toBeVisible()
     await expect(nextStop.getByText('Harold Wickham')).toBeVisible()
     await expect(page.getByRole('region', { name: 'This week' }).getByRole('link', { name: 'Thursday, October 8, today, 8 visits' })).toBeVisible()
   })
@@ -508,7 +508,7 @@ test.describe('today on a desktop', () => {
     await expect(page.getByText('Nothing scheduled today')).toBeVisible()
     await expect(page.getByRole('link', { name: 'Plan the week' })).toHaveAttribute('href', '/schedule')
     await expect(page.getByRole('link', { name: /Navigate/ })).toHaveCount(0)
-    await expect(page.getByRole('region', { name: 'Next stop' })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Next visit' })).toHaveCount(0)
     // The week strip still draws, with no visits in it.
     await expect(page.getByRole('region', { name: 'This week' }).getByRole('link')).toHaveCount(7)
     expect(await page.locator('main .fhc-btn--primary').count()).toBeLessThanOrEqual(1)
@@ -518,11 +518,11 @@ test.describe('today on a desktop', () => {
     await setUp(context, page, { at: EVENING })
     await expect(page.getByRole('heading', { name: 'Today, done', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Tomorrow', exact: true })).toBeVisible()
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Three stops done\./)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Three visits done\./)
     await expect(page.getByText('Thursday, 7:40 pm')).toBeVisible()
     await expect(page.getByText('Tomorrow 68° and clear. Final slab inspection at 9:00.')).toBeVisible()
     await expect(page.getByRole('region', { name: 'Today, done' }).getByText('Done', { exact: true })).toHaveCount(3)
-    await expect(page.getByRole('region', { name: 'Next stop' })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Next visit' })).toHaveCount(0)
     await expect(page.getByRole('region', { name: 'This week' })).toBeVisible()
     expect(await page.locator('main .fhc-btn--primary').count()).toBeLessThanOrEqual(1)
   })
@@ -575,6 +575,6 @@ test('a visit time reads the same on Today and Schedule, with am or pm', async (
   await expect(page.getByRole('button', { name: /7:00 am Pour driveway/ }).first()).toBeVisible()
   await expect(page.getByText(/\d:\d\d (AM|PM)\b/)).toHaveCount(0)
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-  await expect(page.getByText(/Next stop, 7:00\s+am/).first()).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText(/Next visit, 7:00\s+am/).first()).toBeVisible({ timeout: 30_000 })
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/at 7:00 am\./)
 })

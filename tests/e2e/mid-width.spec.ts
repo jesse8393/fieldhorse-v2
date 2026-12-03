@@ -235,8 +235,8 @@ test.describe(`a desktop ${WIDTH} px wide`, () => {
 
   test('Today: nothing runs off the side and Navigate to the next stop is on screen', async ({ context, page }) => {
     await open(context, page, '/', { tables: { fh_schedule: SCHEDULE } })
-    const next = page.getByRole('region', { name: 'Next stop' })
-    await expect(next.getByText('Next stop, 7:30 am')).toBeVisible({ timeout: 30_000 })
+    const next = page.getByRole('region', { name: 'Next visit' })
+    await expect(next.getByText('Next visit, 7:30 am')).toBeVisible({ timeout: 30_000 })
     await onScreenUnscrolled(page, next.getByRole('link', { name: 'Navigate', exact: true }))
     await nothingRunsOffTheSide(page)
   })
@@ -463,8 +463,8 @@ test.describe(`a desktop ${WIDTH} px wide`, () => {
       await context.route('https://api.open-meteo.com/**', (route) => route.abort())
       await page.clock.setFixedTime(MORNING)
       await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-      const next = page.getByRole('region', { name: 'Next stop' })
-      await expect(next.getByText('Next stop, 7:30 am')).toBeVisible({ timeout: 30_000 })
+      const next = page.getByRole('region', { name: 'Next visit' })
+      await expect(next.getByText('Next visit, 7:30 am')).toBeVisible({ timeout: 30_000 })
       await expect(next.locator('img.fhc-photo__img.is-loaded')).toHaveCount(1, { timeout: 15_000 })
       const box = await next.evaluate((el) => {
         const frame = el.querySelector('.fhc-photo__frame')!.getBoundingClientRect()

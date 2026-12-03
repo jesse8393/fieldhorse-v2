@@ -173,7 +173,7 @@ test.describe('job screens a field role cannot open', () => {
     await expect(page.getByText('Set follow up')).toBeVisible()
     // nav-copy-8: crew do not plan visits (the Schedule screen offers them
     // no New event), so the More screen does not offer one either.
-    await expect(page.getByText('Schedule an event')).toHaveCount(0)
+    await expect(page.getByText('Schedule a visit')).toHaveCount(0)
     await expect(page.getByText('Invite a partner')).toHaveCount(0)
     await expect(page.getByText('Edit job details')).toHaveCount(0)
   })
