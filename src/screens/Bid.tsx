@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Calculator, Sparkles, Copy, Check, FileText, Briefcase, BookmarkPlus, Star, Trash2, X } from 'lucide-react'
+import { Sparkles, Copy, Check, FileText, Briefcase, BookmarkPlus, Star, Trash2, X } from 'lucide-react'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
 import BuildTopbar from '../components/desktop/BuildTopbar.tsx'
 import { RATE_CARD, TRADE_LABELS, loadUserRateCard } from '../lib/rateCard.ts'
@@ -427,16 +427,6 @@ export default function Bid() {
         }}
       >
         <div style={{ minWidth: 0, flex: 1 }}>
-          <span className={isDesktop ? 'fh-build-good' : undefined} style={isDesktop ? undefined : {
-            fontFamily: 'var(--font-body)',
-            fontSize: 12, fontWeight: 700,
-            letterSpacing: 0,
-            color: 'var(--v3-primary-text)',
-            display: 'inline-flex', alignItems: 'center', gap: 8
-          }}>
-            <Calculator size={11} aria-hidden="true" />
-            Quote builder
-          </span>
           <h1 className={isDesktop ? 'fh-build-title' : undefined} style={isDesktop ? undefined : {
             margin: '6px 0 0',
             fontFamily: 'var(--font-body)',

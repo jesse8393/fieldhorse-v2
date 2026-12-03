@@ -136,6 +136,15 @@ test.describe('the quote builder', () => {
     await readsQuote(page, 'The empty builder', /Generate quote/)
   })
 
+  // The owner dropped the eyebrow that repeated its heading on Notes (Field
+  // notes over Notes). Here one repeated Quote builder over Quote builder.
+  test('names itself once at the top', async ({ context, page }) => {
+    await open(context, page, '/bid', { tables: { fh_estimate_templates: [] } })
+    const header = page.locator('.fh-bid-workspace__header')
+    await expect(header.getByRole('heading', { level: 1, name: 'Quote builder', exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(header.getByText('Quote builder', { exact: true })).toHaveCount(1)
+  })
+
   test('a template loaded into the builder reads as a quote', async ({ context, page }) => {
     await open(context, page, '/bid?view=templates', { tables: { fh_estimate_templates: [TEMPLATE] } })
     await page.locator('main').getByRole('button', { name: 'Load' }).click()
