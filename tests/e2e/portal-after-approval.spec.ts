@@ -324,7 +324,7 @@ test('approving on the page turns the headline to approved, unless the page cann
   await expect(steps(page).first()).toHaveText('You approve and pay the deposit.')
 
   await page.getByLabel('Your full name').fill('Marco Castellanos')
-  await page.getByRole('checkbox', { name: /I have the authority to approve this proposal/ }).check()
+  await page.getByRole('checkbox', { name: /I have the authority to approve this quote/ }).check()
   await page.getByRole('button', { name: 'Approve this quote' }).click()
   await expect.poll(() => spies.approve.length).toBe(1)
 
@@ -344,7 +344,7 @@ test('approving on the page turns the headline to approved, unless the page cann
   spies.dropLinkAfterApproval()
   await openPortal(second)
   await second.getByLabel('Your full name').fill('Marco Castellanos')
-  await second.getByRole('checkbox', { name: /I have the authority to approve this proposal/ }).check()
+  await second.getByRole('checkbox', { name: /I have the authority to approve this quote/ }).check()
   // The read before the approval works; the one after it is refused.
   const failedReread = second.waitForResponse((r) => new URL(r.url()).pathname === '/api/public-link' && r.status() === 404)
   await second.getByRole('button', { name: 'Approve this quote' }).click()
@@ -365,7 +365,7 @@ test('the headline reads here is your quote while changes are requested, after e
   await openPortal(page)
   await expect(headline(page)).toHaveText('Hi Marco, here is your quote.')
   // The steps while it waits stay as D44 has them.
-  await expect(steps(page).first()).toHaveText('Parker sends you a revised proposal.')
+  await expect(steps(page).first()).toHaveText('Parker sends you a revised quote.')
 
   spies.setPayload(proposalPayload({ contact: { quote_expires_at: '2026-10-06T04:59:59.999Z' } }))
   await page.reload({ waitUntil: 'domcontentloaded' })
@@ -440,7 +440,7 @@ test('the page reads the quote record: its status and its id drive the headline 
   spies.setPayload(proposalPayload({ status: 'changes_requested', contact: { id: 'c-elsewhere', proposal_status: 'sent' } }))
   await page.reload({ waitUntil: 'domcontentloaded' })
   await expect(headline(page)).toHaveText('Hi Marco, here is your quote.')
-  await expect(steps(page).first()).toHaveText('Parker sends you a revised proposal.')
+  await expect(steps(page).first()).toHaveText('Parker sends you a revised quote.')
   expect(spies.approve).toHaveLength(0)
   expect(spies.stray).toEqual([])
 })

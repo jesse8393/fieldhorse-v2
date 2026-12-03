@@ -181,7 +181,7 @@ async function mockPortal(context: BrowserContext, initial: Payload): Promise<Sp
       await route.fulfill({ status: requestReply.status, contentType: 'application/json', body: JSON.stringify(requestReply.body) })
       return
     }
-    // What the server does: the quote waits on a revised proposal from now on.
+    // What the server does: the quote waits on a revised quote from now on.
     current = proposalPayload({
       contact: {
         ...current.contact,
@@ -225,7 +225,7 @@ async function openPortal(page: Page) {
 // Types the signature and ticks the authority box, as a customer would.
 async function fillApproval(page: Page, name = 'Marco Castellanos') {
   await page.getByLabel('Your full name').fill(name)
-  await page.getByRole('checkbox', { name: /I have the authority to approve this proposal/ }).check()
+  await page.getByRole('checkbox', { name: /I have the authority to approve this quote/ }).check()
   await expect(page.getByRole('button', { name: 'Approve this quote' })).toBeEnabled()
 }
 
@@ -298,7 +298,7 @@ test('the approve bar is on the page and posts only when approving is tapped', a
   await approve.click()
   await expect(page.getByText('Type your full name.')).toBeVisible()
   await expect(page.getByText('Tick the box to confirm you agree.')).toBeVisible()
-  await page.getByRole('checkbox', { name: /I have the authority to approve this proposal/ }).check()
+  await page.getByRole('checkbox', { name: /I have the authority to approve this quote/ }).check()
   await approve.click()
   await expect(page.getByLabel('Your full name')).toBeFocused()
   expect(spies.approve).toHaveLength(0)
@@ -803,13 +803,13 @@ test('on the classic page an approval on the stated day still reaches the server
 
   const approve = page.getByRole('button', { name: 'Approve & notify contractor' })
   await expect(approve).toBeVisible()
-  await page.getByRole('checkbox', { name: /I have the authority to approve this proposal/ }).check()
+  await page.getByRole('checkbox', { name: /I have the authority to approve this quote/ }).check()
   await expect(approve).toBeEnabled()
   await approve.click()
 
   await expect.poll(() => spies.approve.length).toBe(1)
   expect(spies.approve[0]).toEqual({ token: 't1', signature_name: 'Marco Castellanos', note: null, expected_total: 18458, expected_updated_at: null })
-  await expect(page.getByText('Proposal approved')).toBeVisible()
+  await expect(page.getByText('Quote approved')).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect(spies.stray).toEqual([])
 })
@@ -823,7 +823,7 @@ test('on the classic page the day after the valid until date shows the expired n
     contact: { quote_expires_at: '2026-10-10T04:59:59.999Z' }
   }))
   await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
-  await expect(page.getByText('This proposal has expired. Ask Parker Construction for an updated one.')).toBeVisible()
+  await expect(page.getByText('This quote has expired. Ask Parker Construction for an updated one.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Approve & notify contractor' })).toHaveCount(0)
   expect(spies.approve).toHaveLength(0)
 })
@@ -839,17 +839,17 @@ test('a quote with changes requested shows the request and no way to approve or 
   await openPortal(page)
 
   await expect(page.getByText('Changes requested', { exact: true })).toBeVisible()
-  await expect(page.getByText('Waiting on a revised proposal.')).toBeVisible()
+  await expect(page.getByText('Waiting on a revised quote.')).toBeVisible()
   await expect(page.getByText('Can you price a sealer too?')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Approve this quote' })).toHaveCount(0)
   await expect(page.getByLabel('Your full name')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Ask about this/ })).toHaveCount(0)
-  // Nothing can be paid for until the revised proposal comes, so neither the
+  // Nothing can be paid for until the revised quote comes, so neither the
   // line under the total nor the first step asks for the deposit.
-  await expect(page.getByRole('region', { name: 'Total' }).getByText('Nothing is due while you wait for a revised proposal.', { exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Total' }).getByText('Nothing is due while you wait for a revised quote.', { exact: true })).toBeVisible()
   await expect(page.getByText(/Pay \$/)).toHaveCount(0)
   await expect(page.getByRole('list', { name: 'What happens next' }).getByRole('listitem')).toHaveText([
-    'Parker sends you a revised proposal.',
+    'Parker sends you a revised quote.',
     'You approve and pay the deposit.',
     'Parker sends you a start date.',
     'You pay 40% at material delivery and 10% at completion.'
@@ -871,7 +871,7 @@ test('a total that changed since the page loaded stops the approval and shows th
   expect(spies.approve).toHaveLength(0)
   await expect(page.getByRole('region', { name: 'Total' }).getByText('$19,458.00', { exact: true })).toBeVisible()
   await expect(page.getByText('Sealer', { exact: true })).toBeVisible()
-  await expect(page.getByText(/The approved contract total is/)).toContainText('$19,458.00')
+  await expect(page.getByText(/The approved quote total is/)).toContainText('$19,458.00')
 
   // Reviewed: the next tap approves the new total.
   await page.getByRole('button', { name: 'Approve this quote' }).click()
@@ -981,7 +981,7 @@ test('a link revoked, expired or removed while the page is open says why when Ap
   const refusals: Array<[Record<string, unknown>, string]> = [
     [{ ok: false, error: 'revoked', message: 'This link has been revoked by the sender.' }, 'This link is no longer available.'],
     [{ ok: false, error: 'expired', message: 'This link has expired.' }, 'This link has expired. Please ask the contractor for a fresh one.'],
-    [{ ok: false, error: 'gone', message: 'This document is no longer available.' }, 'This proposal is no longer open for approval.'],
+    [{ ok: false, error: 'gone', message: 'This document is no longer available.' }, 'This quote is no longer open for approval.'],
     [{ ok: false, error: 'not_found', message: 'This link is no longer available.' }, 'This link is no longer available.']
   ]
   for (const [body, said] of refusals) {
@@ -1062,12 +1062,12 @@ test('after a question is sent the page shows the request, with no Ask about thi
   await expect.poll(() => spies.requestChanges.length).toBe(1)
 
   // The page reads the link again, as reopening it would: the quote now
-  // waits on a revised proposal, and nothing on it asks or approves.
+  // waits on a revised quote, and nothing on it asks or approves.
   await expect(page.getByRole('button', { name: /Ask about this/ })).toHaveCount(0)
   const capsule = page.getByRole('region', { name: 'Changes requested' })
-  await expect(capsule.getByText('Waiting on a revised proposal.')).toBeVisible()
+  await expect(capsule.getByText('Waiting on a revised quote.')).toBeVisible()
   await expect(capsule.getByText('About “Stamped ashlar pattern”: Can you show me a photo?')).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Total' }).getByText('Nothing is due while you wait for a revised proposal.', { exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Total' }).getByText('Nothing is due while you wait for a revised quote.', { exact: true })).toBeVisible()
   await expect(page.getByText('Stamped ashlar pattern', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /question first/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Approve this quote' })).toHaveCount(0)
@@ -1348,7 +1348,7 @@ test('the signature field starts empty, capitalizes words, and Return does not s
   await expect(page.getByRole('button', { name: 'Approve this quote' })).toBeVisible()
 
   // Return on the ticked authority box does not submit either; it stays ticked.
-  const authority = page.getByRole('checkbox', { name: /I have the authority to approve this proposal/ })
+  const authority = page.getByRole('checkbox', { name: /I have the authority to approve this quote/ })
   await authority.press('Enter')
   await page.waitForTimeout(500)
   expect(spies.approve).toHaveLength(0)
@@ -1683,7 +1683,7 @@ test('the change order page and its approve sentence keep the cents', async ({ p
 test('the classic approve sentence keeps the cents of the total', async ({ page, context }) => {
   await mockPortal(context, proposalPayload({ contact: { amount: 18458.5 }, company: { estimate_template: 'classic' } }))
   await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
-  await expect(page.getByText('The approved contract total is $18,458.50.')).toBeVisible()
+  await expect(page.getByText('The approved quote total is $18,458.50.')).toBeVisible()
 })
 
 /* ---- The statement link (PT-06, M-13, S05) ---- */
@@ -1783,7 +1783,7 @@ test('on the classic page an expired, lost, declined or unsent quote shows no ap
   const classic = { estimate_template: 'classic' }
   const spies = await mockPortal(context, proposalPayload({ company: classic, contact: { quote_expires_at: '2026-10-06T04:59:59.999Z' } }))
   await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
-  await expect(page.getByText('This proposal has expired. Ask Parker Construction for an updated one.')).toBeVisible()
+  await expect(page.getByText('This quote has expired. Ask Parker Construction for an updated one.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Approve & notify contractor' })).toHaveCount(0)
   await expect(page.getByText('Expired', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('Sent', { exact: true })).toHaveCount(0)
@@ -1791,7 +1791,7 @@ test('on the classic page an expired, lost, declined or unsent quote shows no ap
   for (const contact of [{ stage: 'lost' }, { proposal_status: 'rejected' }, { proposal_status: 'draft' }]) {
     spies.setPayload(proposalPayload({ company: classic, contact }))
     await page.reload({ waitUntil: 'domcontentloaded' })
-    await expect(page.getByText('This proposal is not open for approval. Ask Parker Construction for an updated one.')).toBeVisible()
+    await expect(page.getByText('This quote is not open for approval. Ask Parker Construction for an updated one.')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Approve & notify contractor' })).toHaveCount(0)
     await expect(page.getByText('Draft', { exact: true })).toHaveCount(0)
     await expect(page.getByText('Sent', { exact: true })).toHaveCount(0)
@@ -1845,14 +1845,14 @@ test('at night the approval note and the approve error keep readable ink on thei
   const spies = await mockPortal(context, proposalPayload({ company: classic, contact: { proposal_status: 'approved' } }))
   await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
   const cream = luminanceOf(242, 237, 228)
-  const label = page.getByText('Proposal approved', { exact: true })
+  const label = page.getByText('Quote approved', { exact: true })
   await expect(label).toBeVisible()
   expect(contrastRatio(luminanceOf(...inkOf(await label.evaluate((el) => getComputedStyle(el).color))), cream)).toBeGreaterThanOrEqual(4.5)
 
   spies.setPayload(proposalPayload({ company: classic }))
   spies.setApproveReply({ status: 500, body: { ok: false, error: 'approve_failed', message: 'We could not record your approval. Please try again.' } })
   await page.reload({ waitUntil: 'domcontentloaded' })
-  await page.getByRole('checkbox', { name: /I have the authority to approve this proposal/ }).check()
+  await page.getByRole('checkbox', { name: /I have the authority to approve this quote/ }).check()
   await page.getByRole('button', { name: 'Approve & notify contractor' }).click()
   const error = page.getByText('We could not record your approval. Please try again.')
   await expect(error).toBeVisible()

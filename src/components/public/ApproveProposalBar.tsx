@@ -54,7 +54,7 @@ function approveErrorText(error: unknown, message: unknown, docLabel: string, co
   if (error === 'expired') return 'This link has expired. Please ask the contractor for a fresh one.'
   if (error === 'revoked') return 'This link is no longer available.'
   if (error === 'quote_expired') return `This quote has expired. Ask ${companyName || 'the contractor'} for an updated one.`
-  if (error === 'empty_proposal') return 'This proposal is empty, please contact the sender.'
+  if (error === 'empty_proposal') return 'This quote is empty, please contact the sender.'
   if (error === 'gone') return `This ${docLabel} is no longer open for approval.`
   return (typeof message === 'string' && message.trim()) || fallback
 }
@@ -107,7 +107,7 @@ export default function ApproveProposalBar({
   const isCO = variant === 'change_order'
   const firstName = personFirstName(contactName) || ''
   const endpoint = isCO ? '/api/public-co-approve' : '/api/public-link-approve'
-  const docLabel = isCO ? 'change order' : 'proposal'
+  const docLabel = isCO ? 'change order' : 'quote'
   const [name, setName] = useState(initialName)
   const [authorized, setAuthorized] = useState(false)
   const [note, setNote] = useState('')
@@ -305,7 +305,7 @@ export default function ApproveProposalBar({
           body?.error === 'already_approved' ? `This ${docLabel} has already been approved.`
           : body?.error === 'expired' ? 'This link has expired. Please ask the contractor for a fresh one.'
           : body?.error === 'revoked' ? 'This link is no longer available.'
-          : body?.error === 'gone' ? (isCO ? 'This change order is no longer open.' : 'This proposal is no longer open for changes.')
+          : body?.error === 'gone' ? (isCO ? 'This change order is no longer open.' : 'This quote is no longer open for changes.')
           : body?.error === 'rate_limited' ? 'Too many requests. Please wait a minute and try again.'
           : body?.message || 'We could not send your request. Please try again.'
         // Revoked or expired (404), already approved (409), declined, a job
@@ -398,7 +398,7 @@ export default function ApproveProposalBar({
         <div style={eyebrowStyle}>Changes requested</div>
         <h2 style={headlineStyle}>Your feedback is with the contractor.</h2>
         <p style={bodyStyle}>
-          {companyName || 'The contractor'} will review your request and send a revised proposal before approval.
+          {companyName || 'The contractor'} will review your request and send a revised quote before approval.
         </p>
         <div style={metaRowStyle}>
           <span>Requested by</span>
@@ -443,7 +443,7 @@ export default function ApproveProposalBar({
           <p style={bodyStyle}>
             {isCO
               ? `Tell ${companyName || 'the contractor'} what you would like to know, or that you do not want this change. Nothing is approved until you approve it.`
-              : `Tell ${companyName || 'the contractor'} what needs attention. Approval will pause until a revised proposal is sent.`}
+              : `Tell ${companyName || 'the contractor'} what needs attention. Approval will pause until a revised quote is sent.`}
           </p>
         </div>
 
@@ -533,7 +533,7 @@ export default function ApproveProposalBar({
           : ' That approves the scope, line items, and terms above.'}
         {companyName ? ` ${companyName} will be notified instantly.` : ''}
         {contractTotal != null
-          ? <> The {isCO ? 'updated contract total' : 'approved contract total'} is <strong style={{ color: '#141414' }}>{moneyFmt(contractTotal)}</strong>.</>
+          ? <> The {isCO ? 'updated contract total' : 'approved quote total'} is <strong style={{ color: '#141414' }}>{moneyFmt(contractTotal)}</strong>.</>
           : null}
       </p>
       </div>
@@ -704,7 +704,7 @@ function FieldhorseCapsule(p: CapsuleProps) {
         <Chip label="Changes requested" tone="info" dot />
         <h2 className="fhp-capsule__title">Your feedback is with the contractor.</h2>
         <p className="fhp-capsule__text">
-          {company || 'The contractor'} will review your request and send a revised proposal before approval.
+          {company || 'The contractor'} will review your request and send a revised quote before approval.
         </p>
         <p className="fhp-capsule__meta">
           Requested by {p.requestDone.name}, {formatStamp(p.requestDone.at)}
@@ -720,7 +720,7 @@ function FieldhorseCapsule(p: CapsuleProps) {
         <h2 className="fhp-capsule__title">Thanks, {personFirstName(p.done.name) || p.done.name}.</h2>
         <p className="fhp-capsule__text">
           {company ? `${company} has been notified` : 'The contractor has been notified'} of your approval{p.contactName ? ` for ${p.contactName}` : ''}.
-          You can reopen this link to view the approved proposal.
+          You can reopen this link to view the approved quote.
         </p>
         <p className="fhp-capsule__meta">
           Signed as {p.done.name}, {formatStamp(p.done.at)}
@@ -734,7 +734,7 @@ function FieldhorseCapsule(p: CapsuleProps) {
       <>
         <h2 className="fhp-capsule__title">What would you like to ask or change?</h2>
         <p className="fhp-capsule__text">
-          Tell {who} what you need. Approval will pause until a revised proposal is sent.
+          Tell {who} what you need. Approval will pause until a revised quote is sent.
         </p>
         <div className="fhp-capsule__fields">
           <Field
@@ -784,7 +784,7 @@ function FieldhorseCapsule(p: CapsuleProps) {
         {' '}That approves the scope, line items, and terms above.
         {company ? ` ${company} will be notified instantly.` : ''}
         {p.contractTotal != null
-          ? <> The approved contract total is <strong>{formatMoney(p.contractTotal)}</strong>.</>
+          ? <> The approved quote total is <strong>{formatMoney(p.contractTotal)}</strong>.</>
           : null}
       </p>
       <div className="fhp-capsule__fields">
@@ -821,7 +821,7 @@ function FieldhorseCapsule(p: CapsuleProps) {
               onChange={(e) => p.setAuthorized(e.target.checked)}
             />
             <span>
-              I have the authority to approve this proposal on behalf of {p.contactName || 'the property owner'}, and I agree to the scope and terms shown above. Approving creates a binding record with my name, the date, and my IP address.
+              I have the authority to approve this quote on behalf of {p.contactName || 'the property owner'}, and I agree to the scope and terms shown above. Approving creates a binding record with my name, the date, and my IP address.
             </span>
           </label>
           {p.missing.consent && <p id={p.consentErrorId} role="alert" className="fhp-check__error">{MISSING_CONSENT}</p>}
