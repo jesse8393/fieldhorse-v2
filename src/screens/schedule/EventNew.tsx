@@ -201,7 +201,7 @@ function EventForm({ event }: { event: EventRow | null }) {
   }, [event, params])
 
   const start = event?.start_at ? new Date(event.start_at) : null
-  // Schedule estimate on a lead opens filled in (D60), under that name.
+  // Schedule visit on a lead opens filled in (D60), under that name.
   const estimate = !event && presetLink?.kind === 'lead'
   // A visit for a lead or a quote is a sales call: crew and repeat stay
   // folded away until asked for, so what, when and who fit the first

@@ -1068,7 +1068,7 @@ test.describe('forms-12 and flows-ops-20: length is picked and the date has quic
   })
 })
 
-test.describe('flows-sales-11: Schedule estimate is short', () => {
+test.describe('flows-sales-11: Schedule visit is short', () => {
   test.skip(({ isMobile }) => !isMobile, 'Phone visit form')
 
   for (const mode of ['day', 'night'] as const) {
@@ -1114,7 +1114,7 @@ test.describe('flows-sales-11: Schedule estimate is short', () => {
 test.describe('flows-sales-10: an address typed for a customer who has none is saved to them', () => {
   test.skip(({ isMobile }) => !isMobile, 'Phone visit form')
 
-  test('Schedule estimate saves the address to the customer, and the lead shows it', async ({ context, page }) => {
+  test('Schedule visit saves the address to the customer, and the lead shows it', async ({ context, page }) => {
     let address: string | null = null
     const patches: Record<string, unknown>[] = []
     await openForm(context, page, `/leads/${DANA_LEAD}`, { now: AFTERNOON, heading: /Dana Whitfield/, tables: { fh_clients: [{ ...DANA, user_id: USER.id }], fh_leads: [danaLead(null)] } })

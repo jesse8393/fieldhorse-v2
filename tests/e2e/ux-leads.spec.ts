@@ -358,7 +358,7 @@ test.describe("the lead's gold button follows its state (flows-sales-12)", () =>
   }
   const gold = (page: Page) => page.locator('main .fhc-btn--primary')
 
-  test('with nothing booked it is Schedule estimate, with Quote this beside it', async ({ context, page }) => {
+  test('with nothing booked it is Schedule visit, with Quote this beside it', async ({ context, page }) => {
     await page.setViewportSize(PHONE)
     await signInKeepingWrites(context, BASE)
     await open(page, '/leads/l-pat')
@@ -386,7 +386,7 @@ test.describe("the lead's gold button follows its state (flows-sales-12)", () =>
     await expect(block.getByRole('link', { name: 'Change' })).toHaveAttribute('href', '/schedule/s-est/edit')
 
     // Cancel takes a second tap on the same button, then the visit is gone
-    // and the lead offers Schedule estimate again.
+    // and the lead offers Schedule visit again.
     await block.getByRole('button', { name: 'Cancel visit' }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     expect(writes).toEqual([])
@@ -401,13 +401,13 @@ test.describe("the lead's gold button follows its state (flows-sales-12)", () =>
 
   // Review 1: the lead read only visits still to start, so the moment the
   // estimator arrived the visit was gone from the lead and the gold button
-  // went back to Schedule estimate, one tap from a second visit.
+  // went back to Schedule visit, one tap from a second visit.
   const minutesFromNow = (minutes: number) => new Date(Date.now() + minutes * 60000).toISOString()
   for (const [when, start, end, heading] of [
     ['under way', -10, 50, 'Visit under way'],
     ['from yesterday', -1440, -1380, 'Last visit']
   ] as const) {
-    test(`with a visit ${when} it is still Quote this, and never Schedule estimate`, async ({ context, page }) => {
+    test(`with a visit ${when} it is still Quote this, and never Schedule visit`, async ({ context, page }) => {
       await page.setViewportSize(PHONE)
       await signInKeepingWrites(context, {
         ...BASE,
@@ -429,7 +429,7 @@ test.describe("the lead's gold button follows its state (flows-sales-12)", () =>
     })
   }
 
-  test('back from booking a visit, Schedule estimate is not offered while the visit is still being read', async ({ context, page }) => {
+  test('back from booking a visit, Schedule visit is not offered while the visit is still being read', async ({ context, page }) => {
     await page.setViewportSize(PHONE)
     const live = await signInKeepingWrites(context, BASE)
     await open(page, '/leads')
@@ -439,7 +439,7 @@ test.describe("the lead's gold button follows its state (flows-sales-12)", () =>
     // the lead's read of it slow, as on a weak signal.
     await gold(page).click()
     await expect(page).toHaveURL(/\/schedule\/new\?lead=l-pat$/)
-    // From a lead the event screen is titled Schedule estimate (flows-sales-11, 53997c2).
+    // From a lead the event screen is titled Schedule visit (flows-sales-11, 53997c2).
     await expect(page.getByRole('heading', { level: 1, name: 'Schedule visit' })).toBeVisible({ timeout: 30_000 })
     live.fh_schedule.push({ ...visit({ id: 's-est', lead_id: 'l-pat', start_at: daysAhead(2), end_at: daysAhead(2) }) })
     await page.route(/\/rest\/v1\/fh_schedule\?.*lead_id=eq\.l-pat/, async (route) => {
