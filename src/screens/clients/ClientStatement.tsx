@@ -223,6 +223,13 @@ export default function ClientStatement() {
               </div>
 
               <div className="fhcs-actions">
+                {/* Where Email statement goes, on the screen before it is
+                    tapped (flows-ops-12). */}
+                <p className="fhcs-to" id="fhcs-to">
+                  {recipientEmail
+                    ? `Sends to ${recipientEmail}`
+                    : <>No email on file. <Link className="fhcs-to__add" to={home}>Add an email</Link></>}
+                </p>
                 <Button
                   variant="primary"
                   size="lg"
@@ -230,6 +237,7 @@ export default function ClientStatement() {
                   loading={busy === 'email' || emailOut}
                   disabled={!!busy && busy !== 'email'}
                   title={recipientEmail ? `Email to ${recipientEmail}` : 'No client email on file'}
+                  aria-describedby="fhcs-to"
                 >
                   Email statement
                 </Button>

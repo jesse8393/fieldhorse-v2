@@ -664,7 +664,8 @@ async function payAndVoidWaitForTheEmail(page: Page, sends: HeldSend[]) {
   const actions = page.locator('.fhinv-actions')
   const resend = actions.getByRole('button', { name: 'Resend', exact: true })
   const collect = actions.getByRole('link', { name: 'Collect payment', exact: true })
-  const voidIt = actions.getByRole('button', { name: 'Void', exact: true })
+  // Void sits last on the screen, below the list of actions (craft-phone-18).
+  const voidIt = page.locator('.fhinv').getByRole('button', { name: 'Void', exact: true })
   await expect(resend).toHaveAttribute('aria-busy', 'true')
   await expect(collect).toHaveAttribute('aria-disabled', 'true')
   await expect(voidIt).toBeDisabled()
@@ -680,7 +681,7 @@ async function payAndVoidWaitForTheEmail(page: Page, sends: HeldSend[]) {
   await voidIt.click({ force: true })
   await page.waitForTimeout(600)
   await expect(page).toHaveURL(/\/invoices\/i-rosa$/)
-  await expect(actions.getByRole('button', { name: 'Tap again to void' })).toHaveCount(0)
+  await expect(page.locator('.fhinv').getByRole('button', { name: 'Tap again to void' })).toHaveCount(0)
 
   // The reminder lands. The screen stays, and all of it works again.
   sends[0].release()
@@ -704,7 +705,7 @@ async function payAndVoidWaitForTheEmail(page: Page, sends: HeldSend[]) {
 
   // Void asks with a second tap, as before, and no sheet.
   await voidIt.click()
-  await expect(actions.getByRole('button', { name: 'Tap again to void' })).toBeVisible()
+  await expect(page.locator('.fhinv').getByRole('button', { name: 'Tap again to void' })).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(sends).toHaveLength(2)
 }
@@ -984,9 +985,11 @@ test.describe('money on a phone', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1, name: 'Balance' })).toBeVisible()
     const actions = page.locator('.fhinv-actions')
-    for (const name of ['Resend', 'PDF', 'Share link', 'Void']) {
+    for (const name of ['Resend', 'PDF', 'Share link']) {
       await expect(actions.getByRole('button', { name, exact: true })).toBeVisible()
     }
+    // Void sits last on the screen, below the list of actions (craft-phone-18).
+    await expect(page.locator('.fhinv').getByRole('button', { name: 'Void', exact: true })).toBeVisible()
     await expect(actions.getByRole('link', { name: 'Collect payment' })).toHaveAttribute('href', '/invoices/inv-1/payment')
     await expect(actions.getByRole('link', { name: 'Open job' })).toHaveAttribute('href', '/jobs/c-gail?tab=financials')
     // Back returns to Money.
@@ -1001,7 +1004,8 @@ test.describe('money on a phone', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1, name: 'Collect payment' })).toBeVisible()
     await expect(page.locator('#fhinv-pay-amount')).toHaveValue('2,960.00')
-    await expect(page.getByRole('combobox', { name: 'Method', exact: true })).toHaveValue('check')
+    // Method is a row of chips, Check chosen (forms-20).
+    await expect(page.getByRole('group', { name: 'Method' }).getByRole('button', { name: 'Check', exact: true })).toHaveAttribute('aria-pressed', 'true')
     // The one gold button records it.
     await expect(page.locator('.fhc-btn--primary')).toHaveCount(1)
     await expect(page.getByRole('button', { name: 'Record $2,960.00' })).toBeEnabled()
@@ -1018,7 +1022,7 @@ test.describe('money on a phone', () => {
       if (req.method() !== 'GET' && /\/rest\/v1\/fh_(payments|invoices)/.test(url)) writes.push({ method: req.method(), url, body: req.postDataJSON() })
     })
     await expectInvoiceWithoutAJob(page)
-    await page.getByRole('combobox', { name: 'Method', exact: true }).selectOption('card')
+    await page.getByRole('group', { name: 'Method' }).getByRole('button', { name: 'Card', exact: true }).click()
     await page.getByRole('button', { name: 'Record $1,000.00' }).click()
     await expect(page).toHaveURL(/\/invoices\/i-solo$/)
 
@@ -1076,14 +1080,14 @@ test.describe('money on a phone', () => {
   test('void asks with a second tap, not a sheet', async ({ context, page }) => {
     await openMoney(context, page)
     await openInvoiceRow(page, 'Due soon', /Gail Abernathy/, 'i-gail')
-    const voidIt = page.locator('.fhinv-actions').getByRole('button', { name: 'Void', exact: true })
+    const voidIt = page.locator('.fhinv').getByRole('button', { name: 'Void', exact: true })
     await voidIt.click()
-    await expect(page.locator('.fhinv-actions').getByRole('button', { name: 'Tap again to void' })).toBeVisible()
+    await expect(page.locator('.fhinv').getByRole('button', { name: 'Tap again to void' })).toBeVisible()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     // The arming waits for the person (a11y-1): still armed after 4
     // seconds, and back to Void once they tap somewhere else.
     await page.waitForTimeout(4_300)
-    await expect(page.locator('.fhinv-actions').getByRole('button', { name: 'Tap again to void' })).toBeVisible()
+    await expect(page.locator('.fhinv').getByRole('button', { name: 'Tap again to void' })).toBeVisible()
     await page.locator('#fh-main h1').first().click()
     await expect(voidIt).toBeVisible({ timeout: 1_000 })
   })
@@ -1361,9 +1365,11 @@ test.describe('money on a desktop', () => {
     await expect(page).toHaveURL(/\/invoices\/i-gail$/)
     await expect(page.getByRole('dialog')).toHaveCount(0)
     const actions = page.locator('.fhinv-actions')
-    for (const name of ['Resend', 'PDF', 'Share link', 'Void']) {
+    for (const name of ['Resend', 'PDF', 'Share link']) {
       await expect(actions.getByRole('button', { name, exact: true })).toBeVisible()
     }
+    // Void sits last on the screen, below the list of actions (craft-phone-18).
+    await expect(page.locator('.fhinv').getByRole('button', { name: 'Void', exact: true })).toBeVisible()
     await expect(actions.getByRole('link', { name: 'Open job' })).toHaveAttribute('href', '/jobs/c-gail?tab=financials')
     await backToMoney(page)
 
@@ -1388,8 +1394,8 @@ test.describe('money on a desktop', () => {
     await openMoney(context, page)
     await page.getByRole('region', { name: 'Due soon', exact: true }).getByRole('link', { name: /^Open Gail Abernathy/ }).click()
     await expect(page).toHaveURL(/\/invoices\/i-gail$/)
-    await page.locator('.fhinv-actions').getByRole('button', { name: 'Void', exact: true }).click()
-    await expect(page.locator('.fhinv-actions').getByRole('button', { name: 'Tap again to void' })).toBeVisible()
+    await page.locator('.fhinv').getByRole('button', { name: 'Void', exact: true }).click()
+    await expect(page.locator('.fhinv').getByRole('button', { name: 'Tap again to void' })).toBeVisible()
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 
@@ -1476,10 +1482,11 @@ test.describe('money on a desktop', () => {
     await expect(aging.getByText('Remaining contract value', { exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Rosa Delgado', exact: true })).toHaveAttribute('href', '/jobs/c-rosa?tab=financials')
     await page.getByRole('button', { name: 'Sort by Balance' }).click()
-    await page.getByRole('button', { name: 'Log payment for Rosa Delgado' }).click()
-    // Log payment is the job's payment screen (Task 14, D57).
+    await page.getByRole('button', { name: 'Collect payment for Rosa Delgado' }).click()
+    // The job's payment screen (Task 14, D57), the one payment form, named
+    // Collect payment on every door and on the screen (forms-20).
     await expect(page).toHaveURL(/\/jobs\/[^/]+\/payment$/)
-    await expect(page.getByRole('heading', { level: 1, name: 'Log payment' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('heading', { level: 1, name: 'Collect payment' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 

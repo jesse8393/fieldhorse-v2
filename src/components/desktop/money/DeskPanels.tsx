@@ -432,10 +432,10 @@ export function BalancesTable({
                           <Button
                             variant="secondary"
                             size="mini"
-                            aria-label={`Log payment for ${name}`}
+                            aria-label={`Collect payment for ${name}`}
                             onClick={() => onPayRow(r)}
                           >
-                            Log payment
+                            Collect payment
                           </Button>
                         )}
                         <Button

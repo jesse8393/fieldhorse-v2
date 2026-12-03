@@ -108,7 +108,7 @@ type ChangeOrderRow = Pick<
 type InvoiceRow = Pick<
   Database['public']['Tables']['fh_invoices']['Row'],
   'id' | 'contact_id' | 'title' | 'amount' | 'due_at' | 'status'
-> & Partial<Pick<Database['public']['Tables']['fh_invoices']['Row'], 'sequence_number' | 'created_at' | 'client_id'>>
+> & Partial<Pick<Database['public']['Tables']['fh_invoices']['Row'], 'sequence_number' | 'created_at' | 'client_id' | 'issued_at' | 'last_reminded_at'>>
   & { fh_clients?: ClientName }
 
 export type DashboardTone = 'good' | 'warn' | 'bad' | 'neutral'
@@ -149,6 +149,8 @@ export type HomeNextAction = {
   clientId?: string | null
   /** The invoice a past due row reminds about, billed to a job or to the client alone. */
   invoiceId?: string
+  /** When that invoice was last reminded, if it was (flows-ops-11). */
+  remindedIso?: string | null
   contactPhone?: string | null
   verb: string
   contactName: string
@@ -646,6 +648,7 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
       recordId: invoice.contact_id ?? '',
       contactId: invoice.contact_id ?? '',
       invoiceId: invoice.id,
+      remindedIso: invoice.last_reminded_at ?? null,
       verb: 'Nudge',
       contactName: contactName(contact, billedTo || 'Customer'),
       contactAmount: standing.owed,
@@ -895,7 +898,8 @@ async function fetchAllLabelled<T>(label: string, build: Parameters<typeof fetch
 const CONTACT_COLUMNS =
   'id, name, amount, stage, updated_at, created_at, completed_at, follow_up_on, proposal_status, quote_change_request_note, quote_change_requested_at, address, job_title'
 
-const INVOICE_COLUMNS = 'id, contact_id, client_id, title, amount, due_at, status, sequence_number, created_at, fh_clients!fh_invoices_client_id_fkey(name)'
+const INVOICE_COLUMNS = 'id, contact_id, client_id, title, amount, due_at, issued_at, status, sequence_number, created_at, fh_clients!fh_invoices_client_id_fkey(name)'
+const OPEN_INVOICE_COLUMNS = '*, fh_clients!fh_invoices_client_id_fkey(name)'
 
 const LEAD_COLUMNS = 'id, client_id, title, status, quote_id, follow_up_on, last_contact, created_at, updated_at, fh_clients!fh_leads_client_id_fkey(name, phone, address)'
 
@@ -1030,9 +1034,13 @@ export async function fetchHomeDashboard(
   // for. The second read names those jobs (in chunks, as the id lookups in
   // queries.ts do) instead of paging the whole company's invoice history.
   const invoicesFor = (statuses: readonly string[], jobIds?: string[]) => (from: number, to: number) => {
+    // Open invoices are read whole, so the time of the last reminder comes
+    // along once the database has that column, and nothing breaks while it
+    // does not (naming a column that is not there fails the read).
+    const columns = jobIds ? INVOICE_COLUMNS : OPEN_INVOICE_COLUMNS
     let query = (orgId
-      ? supabase.from('fh_invoices').select(INVOICE_COLUMNS).eq('org_id', orgId)
-      : supabase.from('fh_invoices').select(INVOICE_COLUMNS).eq('user_id', userId)
+      ? supabase.from('fh_invoices').select(columns).eq('org_id', orgId)
+      : supabase.from('fh_invoices').select(columns).eq('user_id', userId)
     ).in('status', [...statuses])
     if (jobIds) query = query.in('contact_id', jobIds)
     return query.order('id', { ascending: true }).range(from, to)

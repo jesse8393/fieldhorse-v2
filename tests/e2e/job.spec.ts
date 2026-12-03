@@ -284,7 +284,7 @@ test.describe('job page on a phone', () => {
     await signIn(context)
     await open(page, '/jobs/c-job1')
     const steps: [string, RegExp][] = [
-      ['Log payment', /\/jobs\/c-job1\/payment$/],
+      ['Collect payment', /\/jobs\/c-job1\/payment$/],
       ['Schedule event', /\/schedule\/new\?job=c-job1$/],
       ['Invite partner', /\/jobs\/c-job1\/partner$/],
       ['Mark complete', /\/jobs\/c-job1\/complete$/]
@@ -697,7 +697,7 @@ test.describe('job page on a desktop, redesigned', () => {
     await page.goBack()
     await expect(page.locator('[data-build-screen="SnowJobDetailBuild"]')).toBeVisible({ timeout: 30_000 })
     const steps: [string, RegExp][] = [
-      ['Log payment', /\/jobs\/c-job1\/payment$/],
+      ['Collect payment', /\/jobs\/c-job1\/payment$/],
       ['Invite partner', /\/jobs\/c-job1\/partner$/],
       ['Mark complete', /\/jobs\/c-job1\/complete$/]
     ]
@@ -828,7 +828,8 @@ test('Log payment shows cents and one toast', async ({ context, page }) => {
     }
   })
   await page.goto('/jobs/c-cents/payment', { waitUntil: 'domcontentloaded' })
-  await expect(page.getByText('Balance $4,999.50')).toBeVisible({ timeout: 30_000 })
+  // The one payment form's line under Amount (forms-20).
+  await expect(page.getByText('$4,999.50 still owed on this job.')).toBeVisible({ timeout: 30_000 })
   await expect(page.getByRole('button', { name: 'Record $4,999.50' })).toBeVisible()
   const amount = page.getByLabel('Amount')
   await amount.fill('1234.50')
@@ -1158,7 +1159,7 @@ test('leaving the closeout while the certificate emails and coming back does not
 test('whole amounts keep .00 on Log payment and the Invoices tab', async ({ context, page }) => {
   await signIn(context)
   await page.goto('/jobs/c-job2/payment', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-  await expect(page.getByText('Balance $6,400.00')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText(/^\$6,400\.00 still owed on this /)).toBeVisible({ timeout: 30_000 })
   await expect(page.getByRole('button', { name: 'Record $6,400.00' })).toBeVisible()
   await page.goto('/jobs/c-job2?tab=draws', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   await expect(page.getByText(/Unbilled/).first()).toBeVisible({ timeout: 30_000 })

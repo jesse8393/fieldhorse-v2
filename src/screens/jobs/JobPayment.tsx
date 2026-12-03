@@ -1,121 +1,102 @@
-import { createUuid } from '../../lib/uuid.ts'
 // Log a payment on a job, /jobs/:id/payment (Phase 9, Task 13, D57). It
 // took the place of the payment sheet: a receipt log, not a card
-// processor. The amount starts at the balance; one tap on Record writes
-// the fh_payments row through logPayment, which also closes the job when
-// it is paid in full, and goes back to the job.
+// processor. It is the one payment form an invoice's Collect payment opens
+// too (PaymentForm, forms-20). Record writes the fh_payments row through
+// logPayment, which also closes the job when it is paid in full, and goes
+// back to the job; the toast's Undo takes it back (paymentUndo.ts).
+//
+// What it starts on (flows-ops-m5): with an invoice out and still owed,
+// the oldest one, its amount, and the payment saved against it, so the
+// invoice's own screen lists it. The job's other open invoices and its
+// whole balance are one tap away. With no invoice out, the job's balance,
+// as before. It used to start on the whole contract even when only a
+// deposit had been billed, and tied the payment to no invoice.
+//
+// What it starts on is read fresh each time it opens (review of
+// flows-ops-m5): the job and its invoices are read again before the form
+// shows, so a deposit paid from another phone since this one last looked
+// is not offered again, and the whole balance counts that payment. Opening
+// on what this phone had kept could seed the form with a paid deposit and
+// then save a second one against the job.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams } from 'react-router-dom'
-import { Field } from '../../components/fh'
-import CreateShell, { moneyInput } from '../new/CreateShell.tsx'
-import PaymentClassification from '../../components/PaymentClassification.tsx'
-import { logPayment } from '../../lib/pipeline.ts'
-import { toastError } from '../../lib/toast.ts'
-import { hapticMedium } from '../../lib/haptics.ts'
-import { todayYmd } from '../../lib/dates.ts'
-import { JobScreenFallback, invalidateAfterPayment, money, useJobScreen } from './jobScreen.tsx'
-import { useQueryClient } from '@tanstack/react-query'
-import { plainError } from '../../lib/serviceErrors.ts'
+import { logPayment } from '../../lib/stages.ts'
+import { knownContractTotal } from '../../lib/invoiceSettlement.ts'
+import { invoiceRecordKey } from '../../lib/queries.ts'
+import { invoiceAmountDue, jobInvoicesKey, readJobInvoices } from '../../lib/invoices.ts'
+import { JobScreenFallback, invalidateAfterPayment, useJobScreen } from './jobScreen.tsx'
+import PaymentForm, { PAYMENT_TITLE, type PaymentFor, type PaymentInput } from '../invoices/PaymentForm.tsx'
+import { invoiceTitle } from '../invoices/useInvoiceScreen.ts'
+import { takeBackPayment } from '../invoices/paymentUndo.ts'
 
-// The balance as typed text without stranding cents: $4,999.50 prefills
-// as 4999.50, a whole amount drops the .00.
-function amountInput(n: unknown) {
-  const v = Number(n || 0)
-  if (!(v > 0)) return ''
-  return Number.isInteger(v) ? String(v) : v.toFixed(2)
-}
+// An invoice that has gone out and is not settled. A draft has not been
+// sent, so nothing is waiting on it yet.
+const OUT = new Set(['sent', 'viewed', 'overdue'])
 
 export default function JobPayment() {
   const { id } = useParams()
   const { data, home, goBack } = useJobScreen(id)
-  if (!data.contact || data.loading) return <JobScreenFallback title="Log payment" saveLabel="Record payment" data={data} home={home} />
-  return <PaymentForm key={data.contact.id} data={data} goBack={goBack} home={home} />
-}
-
-function PaymentForm({ data, goBack, home }: { data: ReturnType<typeof useJobScreen>['data']; goBack: () => void; home: string }) {
-  // The parent renders this form only once the job is in.
-  const contact = data.contact as NonNullable<typeof data.contact>
-  const balance = Number(data.balance || 0)
-  const [amount, setAmount] = useState(() => amountInput(balance))
-  const [method, setMethod] = useState('check')
-  const [kind, setKind] = useState('other')
-  const [reference, setReference] = useState('')
-  const [paidOn, setPaidOn] = useState(() => todayYmd())
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | undefined>()
-  // A missing amount is the amount field's error, so the field says it (A11Y-08).
-  const [amountError, setAmountError] = useState<string | undefined>()
   const queryClient = useQueryClient()
-  // One id for the life of this form (DATA-15): a retry after a lost
-  // answer, even with a field changed, updates that payment instead of
-  // recording a second one. Leaving the screen ends the form.
-  const [paymentId] = useState(createUuid)
+  // The job's invoices, under the key the job page reads them by. A failed
+  // read leaves the form on the job's balance, as it was before.
+  const invoicesQuery = useQuery({ queryKey: jobInvoicesKey(id), queryFn: () => readJobInvoices(id as string), enabled: !!id })
+  // Both reads again on every open, whatever this phone kept; a read that
+  // fails leaves what was kept, as before. A read already on its way is
+  // waited for, not started twice.
+  const [fresh, setFresh] = useState(false)
+  useEffect(() => {
+    if (!id) return
+    let live = true
+    void Promise.allSettled([
+      queryClient.refetchQueries({ queryKey: ['jobDetail', id], exact: true, type: 'all' }, { cancelRefetch: false }),
+      queryClient.refetchQueries({ queryKey: jobInvoicesKey(id), exact: true, type: 'all' }, { cancelRefetch: false })
+    ]).then(() => { if (live) setFresh(true) })
+    return () => { live = false }
+  }, [queryClient, id])
+  if (!data.contact || data.loading || invoicesQuery.isPending || !fresh) {
+    return <JobScreenFallback title={PAYMENT_TITLE} saveLabel="Record payment" data={data.contact && !fresh ? { ...data, loading: true } : data} home={home} />
+  }
+  const contact = data.contact
+  const invoices = invoicesQuery.data ?? []
+  // A job with no price has no balance to owe against.
+  const contract = knownContractTotal({ amount: contact.amount, changeOrders: data.changeOrders })
+  const whole: PaymentFor = { key: 'job', invoiceId: null, owed: contract == null ? null : Number(data.balance || 0), name: null, noun: 'job', label: 'Whole job balance' }
+  // Oldest first (readJobInvoices orders by number), each with what it
+  // still owes by the allocator the invoice's own screen and Money use.
+  const open: PaymentFor[] = invoices
+    .filter((inv) => OUT.has(String(inv.status || '').toLowerCase()))
+    .map((inv) => ({ inv, due: invoiceAmountDue({ invoice: inv, contact, payments: data.payments, changeOrders: data.changeOrders, invoices }) }))
+    .filter(({ due }) => due > 0)
+    .map(({ inv, due }) => ({ key: inv.id, invoiceId: inv.id, owed: due, name: inv.title, noun: 'invoice', label: invoiceTitle(inv) }))
 
-  const numeric = Number(amount) || 0
-  const overage = numeric > balance
+  async function save(input: PaymentInput) {
+    return logPayment(contact, { id: input.id, amount: input.amount, method: input.method, kind: input.kind, reference: input.reference, paid_on: input.paid_on, invoice_id: input.invoiceId })
+  }
 
-  async function save() {
-    if (saving) return
-    if (!Number.isFinite(numeric) || numeric <= 0) {
-      setAmountError('Enter an amount above zero.')
-      return
-    }
-    setSaving(true)
-    setError(undefined)
-    try {
-      const res = await logPayment(contact, { id: paymentId, amount: numeric, method, kind, reference, paid_on: paidOn })
-      // The database's answer is thrown as it is, so its code still sorts it.
-      if (res && (res as { error?: unknown }).error) throw (res as { error: unknown }).error
-      // logPayment (lib/pipeline.ts) already shows the one payment toast;
-      // a second one here disagreed with it (OPS-08).
-      hapticMedium()
-      if ((res as { statusError?: unknown })?.statusError) toastError('Invoice status not updated', 'The payment is saved, but the invoice status did not update. Open the invoice to check it.')
-      invalidateAfterPayment(queryClient, contact.id)
-      await data.fetchAll()
-      goBack()
-    } catch (e) {
-      // Once, on the line above Record, in plain words (raw-errors-4).
-      setError(plainError(e, 'The payment was not recorded. Check the amount and kind, then try again.', { kept: true, lead: true }))
-      setSaving(false)
-    }
+  async function undo(input: PaymentInput) {
+    const paid = invoices.find((inv) => inv.id === input.invoiceId)
+    const res = await takeBackPayment({ job: contact, invoice: paid ? { id: paid.id, status: paid.status } : null, paymentId: input.id })
+    invalidateAfterPayment(queryClient, contact.id)
+    if (paid) void queryClient.invalidateQueries({ queryKey: invoiceRecordKey(paid.id) })
+    return res
   }
 
   return (
-    <CreateShell
-      title="Log payment"
-      saveLabel={numeric > 0 ? `Record ${money(numeric)}` : 'Record payment'}
-      saving={saving}
-      error={error}
+    <PaymentForm
+      key={contact.id}
+      who={contact.name || ''}
+      what={contact.job_title?.trim() || 'this job'}
       backTo={home}
-      onSave={save}
-    >
-      <p className="fhja-lede">
-        {contact.name ? `A payment ${contact.name} already made.` : 'A payment already made on this job.'} This records the receipt; it does not charge a card.
-      </p>
-      <Field
-        label="Amount"
-        money
-        disabled={saving}
-        inputMode="decimal"
-        placeholder="0.00"
-        value={amount}
-        helper={balance > 0 ? `Balance ${money(balance)}${overage ? ', this is more than the balance' : ''}` : 'No outstanding balance'}
-        error={amountError}
-        onChange={(e) => { setAmount(moneyInput(e.target.value)); setError(undefined); setAmountError(undefined) }}
-      />
-      <PaymentClassification method={method} kind={kind} onMethodChange={setMethod} onKindChange={setKind} disabled={saving} />
-      {method !== 'cash' && method !== 'other' && (
-        <Field
-          label={method === 'check' ? 'Check number' : method === 'card' ? 'Last 4 or receipt' : 'Reference'}
-          value={reference}
-          disabled={saving}
-          placeholder={method === 'check' ? '1234' : 'Optional'}
-          autoComplete="off"
-          onChange={(e) => setReference(e.target.value)}
-        />
-      )}
-      <Field disabled={saving} label="Paid on" type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
-    </CreateShell>
+      options={[...open, whole]}
+      record={save}
+      undo={undo}
+      onDone={async () => {
+        invalidateAfterPayment(queryClient, contact.id)
+        await data.fetchAll()
+        goBack()
+      }}
+    />
   )
 }

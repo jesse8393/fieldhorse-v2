@@ -227,13 +227,15 @@ export type InvoiceStanding = {
  * amountsDueByInvoice. A draft, paid or void invoice keeps its own amount.
  */
 export function classifyInvoice(
-  inv: { status?: string | null; due_at?: string | null; amount?: number | string | null },
+  inv: { status?: string | null; due_at?: string | null; issued_at?: string | null; amount?: number | string | null },
   owed: number | null | undefined,
   now: Date
 ): InvoiceStanding {
   const raw = String(inv.status || 'draft').toLowerCase()
   const issued = isOpenInvoice(inv)
-  const due = parseDateOnly(inv.due_at ?? null)
+  // An issued bill with no due date is due the day it was sent, so it
+  // still turns overdue and is chased (flows-ops-3).
+  const due = parseDateOnly(inv.due_at ?? null) ?? (issued ? parseDateOnly(inv.issued_at ?? null) : null)
   const dueDay = due ? startOfDay(due) : null
   const until = dueDay ? dayDiff(startOfDay(now), dueDay) : null
   const daysLate = until != null && until < 0 ? -until : 0
@@ -283,6 +285,11 @@ function classify(inv: Invoice, ctx: Context): Classified {
       note = dueDay ? `Due ${shortDate(dueDay, ctx.now)}` : ''
   }
 
+  // An open invoice that has been reminded says when, so the owner can see
+  // who was already chased (flows-ops-11). On the line under the name,
+  // which the phone and the desktop both show.
+  const reminded = issued ? parseDateOnly(inv.last_reminded_at ?? null) : null
+
   // An invoice with no job bills its client directly (D62): the client
   // names the row, and the row goes to the invoice's own screen.
   const client = inv.fh_clients
@@ -290,7 +297,7 @@ function classify(inv: Invoice, ctx: Context): Classified {
   const row: MoneyInvoiceRow = {
     id: inv.id,
     title: customerName(job, client),
-    subline: `${job?.job_title ? `${job.job_title}, ${lowerFirst(title)}` : title} · ${invoiceReference(inv, ctx.companyName)}`,
+    subline: `${job?.job_title ? `${job.job_title}, ${lowerFirst(title)}` : title} · ${invoiceReference(inv, ctx.companyName)}${reminded ? ` · reminded ${shortDate(reminded, ctx.now)}` : ''}`,
     amount: owed,
     note,
     chip,

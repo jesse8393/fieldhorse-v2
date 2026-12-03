@@ -14,7 +14,7 @@ const SCREENS: Array<[RegExp, string]> = [
   [/^\/$/, 'Today'],
   [/^\/(jobs|work|pipeline)$/, 'Jobs'],
   [/^\/jobs\/new$/, 'New job'],
-  [/^\/jobs\/[^/]+\/payment$/, 'Log payment'],
+  [/^\/jobs\/[^/]+\/payment$/, 'Collect payment'],
   [/^\/jobs\/[^/]+\/complete$/, 'Mark complete'],
   [/^\/jobs\/[^/]+\/follow-up$/, 'Set follow up'],
   [/^\/jobs\/[^/]+\/partner$/, 'Invite a partner'],

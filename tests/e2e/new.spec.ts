@@ -161,7 +161,9 @@ test('an invoice from a job prefills only unbilled contract value', async ({ con
   await expect(page.getByRole('heading', { level: 1, name: 'New invoice' })).toBeVisible({ timeout: 30_000 })
   // Harold's $12,800 contract less the $6,400 already invoiced.
   await expect(page.getByLabel('Amount')).toHaveValue('6,400.00', { timeout: 30_000 })
-  await expect(page.getByLabel('Description')).toHaveValue('Driveway replacement')
+  // The rest of a job that already has an invoice is its final balance
+  // (flows-ops-9, flows-ops-14), no longer a second invoice named for the job.
+  await expect(page.getByLabel('Description')).toHaveValue('Final balance')
   await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy')
   await page.getByRole('button', { name: 'Save invoice' }).click()
   await expect(page).toHaveURL(/\/invoices\/inv0$/, { timeout: 30_000 })
