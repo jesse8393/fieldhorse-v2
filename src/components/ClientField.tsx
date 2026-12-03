@@ -14,14 +14,14 @@
 // Older clients are found by a server search as the person types (as
 // ClientPicker does), so a client outside those 200 is still suggested.
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Button, Field } from './fh'
 import { supabase } from '../lib/supabase.ts'
 import { useOrgScope } from '../lib/orgScope.ts'
 import { findOrCreateClient } from '../lib/clients.ts'
 import { escapeLikeText, ilikeAnyOf, phoneMatches } from '../lib/searchFilter.ts'
 import { formatPhone } from '../lib/utils.ts'
-import { fieldAfter, fieldAfterReturn, touchKeyboard } from '../screens/new/returnKey.ts'
+import { fieldAfter } from '../screens/new/returnKey.ts'
 import { isTouched, useDiscards } from '../screens/new/draftSession.ts'
 
 export type ClientPick = {
@@ -60,6 +60,20 @@ function clientRows(userId: string, orgScope: string | null) {
 
 function norm(s: string | null | undefined) {
   return (s || '').trim().toLowerCase()
+}
+
+/**
+ * The line under a client's name in the list: company, phone or email, and
+ * address. A phone number is kept whole on its line, never (615) on one
+ * line and 555-0142 on the next (forms-18).
+ */
+function subParts(c: ClientPick): { text: string; whole: boolean }[] {
+  const phone = formatPhone(c.phone)
+  return [
+    { text: c.company_name || '', whole: false },
+    phone ? { text: phone, whole: true } : { text: c.email || '', whole: false },
+    { text: c.address || '', whole: false }
+  ].filter((part) => part.text)
 }
 
 /** The clients whose name, company, phone or email contain the typed text. */
@@ -322,20 +336,19 @@ export default function ClientField({ userId, value, onChange, label = 'Client',
             setDismissed(true)
             setActiveIndex(-1)
           } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && showList && (term || activeClient)) {
-            // On a phone Return never saves a name that is still being
-            // typed while matches are showing: it picks the one match, or
-            // marks the first of several so the next Return picks it, and
-            // then moves to the next field. A new client is made from
-            // Return only when no match is on screen.
-            const phone = touchKeyboard()
-            const chosen = activeClient || exact || (phone && matches.length === 1 ? matches[0] : null)
+            // Return or Enter never saves a name that is still being typed
+            // while matches are showing, on a phone or a desk keyboard: it
+            // picks the one match, or marks the first of several so the
+            // next press picks it, and a pick moves on to the next field,
+            // as a tap on a match does. A new client is made from Enter
+            // only when no match is on screen.
+            const chosen = activeClient || exact || (matches.length === 1 ? matches[0] : null)
+            e.preventDefault()
             if (chosen) {
-              e.preventDefault()
-              const next = phone ? fieldAfterReturn(e.currentTarget) : null
+              const next = fieldAfter(e.currentTarget)
               pick(chosen)
               next?.focus()
-            } else if (phone) {
-              e.preventDefault()
+            } else {
               setActiveIndex(0)
             }
           }
@@ -359,7 +372,9 @@ export default function ClientField({ userId, value, onChange, label = 'Client',
               }}>
                 <span className="fhnew-client__name">{c.name}</span>
                 {(c.company_name || c.phone || c.email || c.address) && (
-                  <span className="fhnew-client__sub">{[c.company_name, formatPhone(c.phone) || c.email, c.address].filter(Boolean).join(' · ')}</span>
+                  <span className="fhnew-client__sub">{subParts(c).map((part, i) => (
+                    <Fragment key={i}>{i > 0 && ' · '}<span className={part.whole ? 'fhnew-client__whole' : undefined}>{part.text}</span></Fragment>
+                  ))}</span>
                 )}
               </button>
             </li>

@@ -102,10 +102,19 @@ export default function LeadNew() {
     return { id, created: true }
   }
 
+  // What this form checks itself; also run when a wrong phone stops the
+  // save, so each correction shows at once.
+  function check() {
+    const noName = !client.text.trim()
+    const badEmail = !!form.email.trim() && !isEmail(form.email)
+    if (noName) setNameError('Enter a name.')
+    if (badEmail) setEmailError('Enter an email like name@example.com.')
+    return !noName && !badEmail
+  }
+
   async function save(choice?: { existing: string } | 'new') {
     if (!user) return
-    if (!client.text.trim()) { setNameError('Enter a name.'); return }
-    if (form.email.trim() && !isEmail(form.email)) { setEmailError('Enter an email like name@example.com.'); return }
+    if (!check()) return
     setSaving(true)
     setError('')
     try {
@@ -139,7 +148,7 @@ export default function LeadNew() {
   }
 
   return (
-    <CreateShell title="New lead" saveLabel="Save lead" saving={saving} error={error} onSave={save}>
+    <CreateShell title="New lead" saveLabel="Save lead" saving={saving} error={error} onSave={save} onRefused={check}>
       <ClientField
         userId={user?.id}
         label="Name"

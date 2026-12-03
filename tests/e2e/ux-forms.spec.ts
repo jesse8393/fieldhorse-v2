@@ -159,6 +159,60 @@ test('Enter on a desktop keyboard still saves the form', async ({ context, page,
   await expect.poll(() => sent).toEqual(['POST fh_subs'])
 })
 
+// Review of forms-1: on a desk keyboard Enter in the client field still
+// saved a half typed name as a new client, and a draft quote or a lead,
+// while a match was showing under it. Enter there picks the one match, or
+// marks the first of several, as it does on a phone; only a form with no
+// match showing saves from Enter.
+test('Enter on a desktop keyboard in the client field picks the match showing instead of saving the typed name', async ({ context, page, isMobile }) => {
+  test.skip(isMobile, 'Desktop keyboard')
+  await signIn(context)
+  const sent = writes(page)
+  await open(page, '/quotes/new', 'New quote')
+  const client = page.getByRole('combobox', { name: 'Client', exact: true })
+  await client.fill('Je')
+  await expect(page.getByRole('option', { name: /Jeff Roy/ })).toBeVisible()
+  await client.press('Enter')
+  await expect(page.getByText('Saves to Jeff Roy.')).toBeVisible()
+  await expect(page.getByLabel('Title', { exact: true })).toBeFocused()
+  await page.waitForTimeout(400)
+  await expect(page).toHaveURL(/\/quotes\/new$/)
+  expect(sent).toEqual([])
+
+  await open(page, '/leads/new', 'New lead')
+  const name = page.getByRole('combobox', { name: 'Name', exact: true })
+  await name.fill('Je')
+  await expect(page.getByRole('option', { name: /Jeff Roy/ })).toBeVisible()
+  await name.press('Enter')
+  await expect(name).toHaveValue('Jeff Roy')
+  await page.waitForTimeout(400)
+  await expect(page).toHaveURL(/\/leads\/new$/)
+  expect(sent).toEqual([])
+})
+
+test('Enter on a desktop keyboard with several matches marks the first, and the next Enter picks it', async ({ context, page, isMobile }) => {
+  test.skip(isMobile, 'Desktop keyboard')
+  await signIn(context, { tables: { fh_clients: [
+    { id: 'cl-1', name: 'Jordan Taylor', phone: '555-0101', address: '10 North Street', user_id: 'qa-user-1', org_id: 'org-1' },
+    { id: 'cl-2', name: 'Jordan Reed', phone: '555-0102', address: '20 South Street', user_id: 'qa-user-1', org_id: 'org-1' }
+  ] } })
+  const sent = writes(page)
+  await open(page, '/jobs/new', 'New job')
+  const client = page.getByRole('combobox', { name: 'Client', exact: true })
+  await client.fill('Jordan')
+  const matches = page.getByRole('listbox', { name: 'Matching clients' }).getByRole('option')
+  await expect(matches).toHaveCount(2)
+  await client.press('Enter')
+  await expect(matches.first()).toHaveAttribute('aria-selected', 'true')
+  await expect(client).toBeFocused()
+  await client.press('Enter')
+  await expect(page.getByText('Saves to Jordan Taylor.')).toBeVisible()
+  await expect(page.getByLabel('Address', { exact: true })).toHaveValue('10 North Street')
+  await page.waitForTimeout(400)
+  await expect(page).toHaveURL(/\/jobs\/new$/)
+  expect(sent).toEqual([])
+})
+
 // forms-2 and craft-wide-1: on a desktop and an iPad the create forms shrank
 // to the width of their longest word (230 px fields on New lead) and every
 // form had its own width. They are one 640 px column now, on every screen.
@@ -804,6 +858,80 @@ test.describe('money fields', () => {
     await expect(amount).toHaveValue('1,240.50')
     await dollarInside(page, amount)
   })
+
+  // Review of forms-6: the money look stopped at the create forms. A quote
+  // line's Rate and Amount, an amount in Capture, a sub's rate and a
+  // selection's price showed bare digits; and a money field given a type of
+  // number could never read 1,240.50.
+  test('a quote line\'s Rate and Amount read as money, and a letter never lands in them', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/quotes/q-quote', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('button', { name: 'Add a line' }).click({ timeout: 30_000 })
+    const editor = page.getByRole('form', { name: 'Add a line' })
+    await editor.getByLabel('Description', { exact: true }).fill('Haul off spoils')
+    await editor.getByLabel('Quantity', { exact: true }).fill('2')
+    // Page wide, so the dollar sign is found beside each.
+    const rate = page.getByLabel('Rate', { exact: true })
+    const amount = page.getByLabel('Amount', { exact: true })
+    await rate.fill('1240.5')
+    await rate.blur()
+    await expect(rate).toHaveValue('1,240.50')
+    await expect(amount).toHaveValue('2,481.00')
+    await dollarInside(page, rate)
+    await dollarInside(page, amount)
+    await rate.fill('12a')
+    await expect(rate).toHaveValue('12')
+    await rate.fill('1240.5')
+    const saved = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/rest/v1/fh_quote_items'))
+    await editor.getByRole('button', { name: 'Add line', exact: true }).click()
+    expect((await saved).postDataJSON()).toMatchObject({ rate: 1240.5, amount: 2481 })
+  })
+
+  test('a sub\'s rate on the job reads as money', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/jobs/c-job1?tab=subs', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('button', { name: 'Add sub' }).filter({ visible: true }).first().click({ timeout: 30_000 })
+    await expect(page.getByRole('form', { name: 'New sub' })).toBeVisible()
+    const rate = page.getByLabel('Rate', { exact: true })
+    await rate.fill('1240.5')
+    await rate.blur()
+    await expect(rate).toHaveValue('1,240.50')
+    await dollarInside(page, rate)
+  })
+
+  test('an amount in Capture reads as money', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.route('**/api/claude', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ content: [{ type: 'text', text: JSON.stringify({ kind: 'expense', summary: 'Lumber', job_id: 'c-job1', confidence: 0.9, amount: 1240.5, text: 'Lumber' }) }] })
+    }))
+    await page.goto('/capture', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('textbox', { name: 'Or type it' }).fill('Lumber 1240.50 for the Roy job')
+    await page.getByRole('button', { name: 'File it', exact: true }).click()
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    const amount = page.getByLabel('Amount', { exact: true })
+    await expect(amount).toHaveValue('1,240.50')
+    await dollarInside(page, amount)
+  })
+
+  test('a selection\'s price reads as money, and keeps its point while typed', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/jobs/c-job1?tab=selections', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('button', { name: '+ New selection', exact: true }).click({ timeout: 30_000 })
+    await expect(page.getByRole('group', { name: 'Option 1', exact: true })).toBeVisible()
+    const price = page.getByLabel('Price', { exact: true })
+    await price.fill('12.')
+    await expect(price).toHaveValue('12.')
+    await price.fill('1240.5')
+    await price.blur()
+    await expect(price).toHaveValue('1,240.50')
+    await dollarInside(page, price)
+  })
 })
 
 // forms-15: phone fields took anything and never formatted. "call after 5"
@@ -831,6 +959,47 @@ test.describe('phone fields', () => {
     await phone.blur()
     await expect(phone).toHaveValue('615 555 0142 x12')
     await expect(phone).not.toHaveAttribute('aria-invalid', 'true')
+  })
+
+  // Review of forms-15: putting the plain digits back on focus dropped the
+  // selection a Tab gives, so a new number typed over an old one was added
+  // to its end (61555501426155550199) and saved that way outside a create
+  // form.
+  test('a filled phone field reached with Tab is all selected, so a new number replaces the old one', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await open(page, '/clients/new', 'New client')
+    const phone = page.getByLabel('Phone', { exact: true })
+    await phone.click()
+    await page.keyboard.type('6155550142')
+    await page.keyboard.press('Tab')
+    await expect(phone).toHaveValue('(615) 555-0142')
+    await page.keyboard.press('Shift+Tab')
+    await expect(phone).toBeFocused()
+    await expect(phone).toHaveValue('6155550142')
+    expect(await phone.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd])).toEqual([0, 10])
+    await page.keyboard.type('6155550199')
+    await expect(phone).toHaveValue('6155550199')
+  })
+
+  // The same, when the screen moves to the field rather than Tab, and when
+  // a saved number is selected and typed over: the old number went to the
+  // end of the new one (61555501826155550199).
+  test('a filled phone field the screen moves to, or one selected whole, takes a new number in place of the old', async ({ context, page }) => {
+    await signIn(context)
+    await context.route('**/api/sub-portal-context', (route) => route.fulfill({ json: { matched_profiles: [{ id: 'sub-profile', name: 'Test subcontractor', phone: '6155550182' }] } }))
+    await open(page, '/sub-portal/profile', 'Edit profile')
+    const phone = page.getByLabel('Phone', { exact: true })
+    await expect(phone).toHaveValue('(615) 555-0182')
+    await phone.focus()
+    await expect(phone).toHaveValue('6155550182')
+    expect(await phone.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd])).toEqual([0, 10])
+    await page.keyboard.type('6155550199')
+    await expect(phone).toHaveValue('6155550199')
+    await phone.blur()
+    await expect(phone).toHaveValue('(615) 555-0199')
+    await phone.fill('6155550142')
+    await expect(phone).toHaveValue('6155550142')
   })
 
   test('words in Phone are refused with a plain sentence, and nothing saves', async ({ context, page }) => {
@@ -878,6 +1047,136 @@ test.describe('phone fields', () => {
     await expect(page.locator('.fhc-field', { has: subPhone }).locator('.fhc-field__error')).toHaveText(PHONE_ERROR)
     await page.waitForTimeout(500)
     expect(sent).toEqual([])
+  })
+
+  // Review of forms-15: outside a create form a phone field said the words
+  // in it were wrong, and the form saved them anyway. Each form with a
+  // phone field now refuses to save past one, says so at the field even
+  // when it was never left, and moves there.
+  // Review of forms-15: a wrong phone stopped the save before the form's
+  // own checks ran, so an empty Name said so only on a second Save.
+  for (const [path, heading, nameError] of [
+    ['/clients/new', 'New client', 'Enter a name.'],
+    ['/leads/new', 'New lead', 'Enter a name.'],
+    ['/subs/new', 'New sub', 'Enter the sub or company name.']
+  ] as const) {
+    test(`one Save on ${heading} shows a wrong phone and an empty name together`, async ({ context, page }) => {
+      await signIn(context)
+      await page.setViewportSize({ width: 390, height: 844 })
+      const sent = writes(page)
+      await open(page, path, heading)
+      const phone = page.getByLabel('Phone', { exact: true })
+      await phone.fill('call after 5')
+      await page.locator('form.fhnew button[type=submit]').click()
+      await expect(page.getByText(nameError, { exact: true })).toBeVisible()
+      await expect(page.locator('.fhc-field', { has: page.getByLabel('Phone', { exact: true }) }).locator('.fhc-field__error')).toContainText(PHONE_ERROR)
+      await page.waitForTimeout(500)
+      expect(sent).toEqual([])
+    })
+  }
+
+  test('the job Subs section refuses words in Phone and saves nothing', async ({ context, page }) => {
+    await signIn(context)
+    const sent = writes(page)
+    await page.goto('/jobs/c-job1?tab=subs', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('button', { name: 'Add sub' }).filter({ visible: true }).first().click({ timeout: 30_000 })
+    const form = page.getByRole('form', { name: 'New sub' })
+    await form.getByLabel('Name', { exact: true }).fill('Ace Pumping')
+    const phone = form.getByLabel('Phone', { exact: true })
+    await phone.fill('ask Dave')
+    // Enter in the field saves without leaving it first.
+    await phone.press('Enter')
+    await expect(phone).toHaveAttribute('aria-invalid', 'true')
+    await expect(phone).toBeFocused()
+    await expect(form.getByText(PHONE_ERROR, { exact: true })).toBeVisible()
+    // The message makes Phone taller, and Rate beside it stays level with it.
+    const top = (label: string) => form.getByLabel(label, { exact: true }).evaluate((el) => Math.round(el.getBoundingClientRect().top))
+    expect(await top('Rate')).toBe(await top('Phone'))
+    await page.waitForTimeout(500)
+    expect(sent.filter((write) => write.includes('fh_subs'))).toEqual([])
+    await phone.fill('6155550142')
+    await form.getByRole('button', { name: 'Save sub' }).click()
+    await expect.poll(() => sent).toContain('POST fh_subs')
+  })
+
+  test('a press on Save straight from a wrong phone lands on Save, which says why it will not save', async ({ context, page }) => {
+    await signIn(context)
+    const sent = writes(page)
+    await page.goto('/jobs/c-job1?tab=subs', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('button', { name: 'Add sub' }).filter({ visible: true }).first().click({ timeout: 30_000 })
+    const form = page.getByRole('form', { name: 'New sub' })
+    await form.getByLabel('Name', { exact: true }).fill('Ace Pumping')
+    const phone = form.getByLabel('Phone', { exact: true })
+    await phone.fill('ask Dave')
+    // Leaving Phone shows its message, which makes the form taller. The
+    // message waits for the press to land, so Save does not move from under
+    // it, and Save itself refuses and goes back to Phone.
+    await form.getByRole('button', { name: 'Save sub' }).click()
+    await expect(phone).toBeFocused()
+    await expect(form.getByText(PHONE_ERROR, { exact: true })).toBeVisible()
+    await page.waitForTimeout(500)
+    expect(sent.filter((write) => write.includes('fh_subs'))).toEqual([])
+  })
+
+  test('Capture refuses words in a lead\'s Phone and saves nothing', async ({ context, page }) => {
+    await signIn(context)
+    await page.route('**/api/claude', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ content: [{ type: 'text', text: JSON.stringify({ kind: 'lead', summary: 'New lead', job_id: null, confidence: 0.9, name: 'Dana Whit', title: 'Patio' }) }] })
+    }))
+    const sent = writes(page)
+    await page.goto('/capture', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('textbox', { name: 'Or type it' }).fill('Dana Whit wants a patio')
+    await page.getByRole('button', { name: 'File it', exact: true }).click()
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    const phone = page.getByLabel('Phone', { exact: true })
+    await phone.fill('call after 5')
+    await phone.press('Enter')
+    await expect(phone).toHaveAttribute('aria-invalid', 'true')
+    await expect(phone).toBeFocused()
+    await expect(page.locator('.fhc-field', { has: phone }).locator('.fhc-field__error')).toHaveText(PHONE_ERROR)
+    await page.waitForTimeout(500)
+    expect(sent).toEqual([])
+    await phone.fill('6155550142')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect.poll(() => sent).toContain('POST fh_leads')
+  })
+
+  test('Capture opens a lead\'s fields when its Phone came back as words, and saves nothing', async ({ context, page }) => {
+    await signIn(context)
+    await page.route('**/api/claude', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ content: [{ type: 'text', text: JSON.stringify({ kind: 'lead', summary: 'New lead', job_id: null, confidence: 0.9, name: 'Dana Whit', phone: 'after 5', title: 'Patio' }) }] })
+    }))
+    const sent = writes(page)
+    await page.goto('/capture', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('textbox', { name: 'Or type it' }).fill('Dana Whit wants a patio, call after 5')
+    await page.getByRole('button', { name: 'File it', exact: true }).click()
+    // Save straight away, without Edit.
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    const phone = page.getByLabel('Phone', { exact: true })
+    await expect(phone).toBeFocused()
+    await expect(phone).toHaveAttribute('aria-invalid', 'true')
+    await expect(page.locator('.fhc-field', { has: phone }).locator('.fhc-field__error')).toHaveText(PHONE_ERROR)
+    await page.waitForTimeout(500)
+    expect(sent.filter((write) => write.includes('fh_leads'))).toEqual([])
+  })
+
+  test('the sub portal profile refuses words in Phone and saves nothing', async ({ context, page }) => {
+    await signIn(context)
+    await context.route('**/api/sub-portal-context', (route) => route.fulfill({ json: { matched_profiles: [{ id: 'sub-profile', name: 'Test subcontractor', phone: '6155550182' }] } }))
+    const updates: string[] = []
+    await context.route('**/api/sub-profile-update', (route) => { updates.push(route.request().url()); return route.fulfill({ json: { ok: true } }) })
+    await open(page, '/sub-portal/profile', 'Edit profile')
+    const phone = page.getByLabel('Phone', { exact: true })
+    await phone.fill('ask Dave')
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await expect(phone).toHaveAttribute('aria-invalid', 'true')
+    await expect(phone).toBeFocused()
+    await page.waitForTimeout(500)
+    expect(updates).toEqual([])
   })
 })
 
@@ -980,6 +1279,28 @@ test.describe('required fields', () => {
     })
   }
 
+  // Review of forms-16: the job's selection and daily log forms still said
+  // (optional) on most fields and marked none as needed.
+  test('the job\'s selection and daily log forms mark what they need and nothing else', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    /** Labels and placeholders that say optional, anywhere in the open form. */
+    const optional = () => page.evaluate(() => Array.from(document.querySelectorAll('label, input, textarea'))
+      .map((el) => el instanceof HTMLLabelElement ? el.textContent ?? '' : (el as HTMLInputElement).placeholder)
+      .filter((text) => /optional/i.test(text)))
+
+    await page.goto('/jobs/c-job1?tab=selections', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('button', { name: '+ New selection', exact: true }).click({ timeout: 30_000 })
+    await expect(page.getByLabel('Selection title', { exact: true })).toHaveAttribute('aria-required', 'true')
+    expect(await optional()).toEqual([])
+
+    await page.goto('/jobs/c-job1?tab=logs', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('button', { name: '+ New log', exact: true }).click({ timeout: 30_000 })
+    await expect(page.getByLabel('Site summary', { exact: true })).toHaveAttribute('aria-required', 'true')
+    await expect(page.getByLabel('Hours worked', { exact: true })).toBeVisible()
+    expect(await optional()).toEqual([])
+  })
+
   for (const mode of ['day', 'night'] as const) {
     test(`the Required mark is readable, ${mode}`, async ({ context, page }) => {
       await signIn(context, { mode })
@@ -993,6 +1314,40 @@ test.describe('required fields', () => {
       await expect(page.getByLabel('Title', { exact: true })).toHaveAttribute('aria-required', 'true')
     })
   }
+})
+
+// Review of the forms lane: a line under a field (Saves to Jeff Roy., or an
+// error) sat 4 px above the next label, against 12 px under a field with no
+// line, so it read as the next field's.
+test('a line under a field leaves the same room before the next label as a field without one', async ({ context, page }) => {
+  await signIn(context)
+  await page.setViewportSize({ width: 390, height: 844 })
+  /** Room between the bottom of one element and the top of another. */
+  const room = (above: ReturnType<Page['locator']>, below: ReturnType<Page['locator']>) => Promise.all([above.boundingBox(), below.boundingBox()])
+    .then(([a, b]) => Math.round(b!.y - (a!.y + a!.height)))
+  const label = (name: string) => page.locator('label.fhc-field__label', { hasText: new RegExp(`^${name}$`) })
+
+  await open(page, '/clients/new', 'New client')
+  await page.getByLabel('Phone', { exact: true }).fill('call after 5')
+  await page.locator('form.fhnew button[type=submit]').click()
+  const nameError = page.locator('.fhc-field__error', { hasText: 'Enter a name.' })
+  await expect(nameError).toBeVisible()
+  const plain = await room(page.getByLabel('Company', { exact: true }), label('Phone'))
+  expect(plain).toBeGreaterThanOrEqual(12)
+  expect(await room(nameError, label('Company'))).toBe(plain)
+
+  await open(page, '/quotes/new', 'New quote')
+  await page.getByRole('combobox', { name: /^Client/ }).fill('Je')
+  await page.getByRole('option', { name: /Jeff Roy/ }).click()
+  const saves = page.locator('.fhc-field__helper', { hasText: 'Saves to Jeff Roy.' })
+  await expect(saves).toBeVisible()
+  // The next label down the form, whatever it is.
+  const below = await saves.evaluate((el) => {
+    const bottom = el.getBoundingClientRect().bottom
+    const next = Array.from(document.querySelectorAll('form.fhnew label')).find((l) => l.getBoundingClientRect().top > bottom)
+    return next ? Math.round(next.getBoundingClientRect().top - bottom) : null
+  })
+  expect(below).toBe(plain)
 })
 
 // forms-18: the Client field showed nobody until a name was typed, and a
@@ -1010,6 +1365,36 @@ test.describe('the client field', () => {
     if (isMobile) await field.tap()
     else await field.click()
   }
+
+  // Review of forms-18: at 320 px a row's phone number broke across two
+  // lines, (615) on one and 555-0110 on the next.
+  test('a phone number in the list stays on one line at 320 px', async ({ context, page, isMobile }) => {
+    const long = { fh_clients: recentTables.fh_clients.map((row) => ({ ...row, company_name: 'Cumberland Valley Paving', address: `${row.address}, Franklin` })) }
+    await signIn(context, { tables: long })
+    await page.setViewportSize({ width: 320, height: 700 })
+    await open(page, '/jobs/new', 'New job')
+    await press(page.getByRole('combobox', { name: 'Client', exact: true }), isMobile)
+    const recent = page.getByRole('listbox', { name: 'Recent customers' }).getByRole('option')
+    await expect(recent).toHaveCount(5)
+    for (let i = 0; i < 5; i += 1) {
+      const number = `(615) 555-01${10 + i}`
+      await expect(recent.nth(i)).toContainText(number)
+      const lines = await recent.nth(i).evaluate((row, text) => {
+        const sub = row.querySelector('.fhnew-client__sub')!
+        const walker = document.createTreeWalker(sub, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const at = node.textContent!.indexOf(text)
+          if (at < 0) continue
+          const range = document.createRange()
+          range.setStart(node, at)
+          range.setEnd(node, at + text.length)
+          return new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top))).size
+        }
+        return -1
+      }, number)
+      expect(lines, number).toBe(1)
+    }
+  })
 
   test('lists the five most recent clients before anything is typed, and a pick moves on to Title', async ({ context, page, isMobile }) => {
     await signIn(context, { tables: recentTables })

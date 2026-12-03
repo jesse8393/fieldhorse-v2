@@ -398,8 +398,11 @@
    Field
    ================================================================ */
 
+/* Label and input keep to the top, so a field in a row beside a taller one
+   (one showing an error) stays level with it. */
 .fhc-field {
   display: grid;
+  align-content: start;
   gap: 8px;
   min-width: 0;
 }
@@ -506,6 +509,14 @@
    error that appears later is announced; it just takes no space. */
 .fhc-field__message:empty {
   margin-top: -8px;
+}
+
+/* A field with no line under it ends 8 px below its input (the empty
+   line's row still takes the grid gap). A helper or an error keeps the
+   same 8 px below it, so it reads as its own field's and not as the next
+   label's. */
+.fhc-field__message:not(:empty) {
+  padding-bottom: 8px;
 }
 
 .fhc-field__helper,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupMoney, holdsNumber, keyboardHints } from './fieldInput.ts'
+import { groupMoney, holdsNumber, keyboardHints, moneyTyped } from './fieldInput.ts'
 
 describe('holdsNumber', () => {
   it('is true for number fields and number keyboards only', () => {
@@ -30,6 +30,28 @@ describe('groupMoney', () => {
     expect(groupMoney('')).toBe('')
     expect(groupMoney('.')).toBe('.')
     expect(groupMoney('12a')).toBe('12a')
+  })
+})
+
+describe('moneyTyped', () => {
+  it('keeps digits and the first point of what is typed or pasted', () => {
+    expect(moneyTyped('1240.5')).toBe('1240.5')
+    expect(moneyTyped('$1,240.50')).toBe('1240.50')
+    expect(moneyTyped('12a')).toBe('12')
+    expect(moneyTyped('1.2.3')).toBe('1.23')
+    expect(moneyTyped('25.')).toBe('25.')
+    expect(moneyTyped('.5')).toBe('.5')
+    expect(moneyTyped('')).toBe('')
+  })
+
+  it('keeps a leading minus, so a credit is refused by its screen rather than saved as a charge', () => {
+    expect(moneyTyped('-40')).toBe('-40')
+    expect(moneyTyped(' -$1,240.50')).toBe('-1240.50')
+    expect(moneyTyped('4-0')).toBe('40')
+  })
+
+  it('never cuts what was typed after the point', () => {
+    expect(moneyTyped('0.125')).toBe('0.125')
   })
 })
 

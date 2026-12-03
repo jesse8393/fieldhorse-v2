@@ -493,6 +493,7 @@ export default function DailyLogsSection({ jobId, userId }: any) {
           {log.restored && <DraftRestored onDiscard={discardDraft} />}
           <Field
             label="Site summary"
+            required
             multiline
             value={summary}
             onChange={(e) => setSummary(e.target.value)}
@@ -501,29 +502,29 @@ export default function DailyLogsSection({ jobId, userId }: any) {
             autoFocus
           />
           <Field
-            label="Next steps (optional)"
+            label="Next steps"
             multiline
             value={nextSteps}
             onChange={(e) => setNextSteps(e.target.value)}
-            placeholder="What's next? (optional)"
+            placeholder="What's next?"
             rows={2}
           />
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 140px), 1fr))', gap: 12 }}>
             <Field
-              label="Weather (optional)"
+              label="Weather"
               value={weatherText}
               onChange={(e) => setWeatherText(e.target.value)}
               placeholder="72°, light wind"
             />
             <Field
-              label="Crew on site (optional)"
+              label="Crew on site"
               type="number"
               min="0"
               value={crewCount}
               onChange={(e) => setCrewCount(e.target.value)}
             />
             <Field
-              label="Hours worked (optional)"
+              label="Hours worked"
               type="number"
               inputMode="decimal"
               min="0"

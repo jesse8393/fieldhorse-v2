@@ -1,9 +1,9 @@
 import { createContext, forwardRef, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
-import type { FocusEvent, InputHTMLAttributes, MouseEvent, ReactNode, Ref, TextareaHTMLAttributes } from 'react'
+import type { ChangeEvent, FocusEvent, InputHTMLAttributes, MouseEvent, ReactNode, Ref, TextareaHTMLAttributes } from 'react'
 import { CircleAlert } from 'lucide-react'
 import Icon from './Icon.tsx'
 import { cx } from './cx.ts'
-import { groupMoney, holdsNumber, keyboardHints, selectAll } from './fieldInput.ts'
+import { groupMoney, holdsNumber, keyboardHints, moneyTyped, selectAll } from './fieldInput.ts'
 import { formatPhone, isPhoneNumber } from '../../lib/utils.ts'
 
 // Text field (spec section 7): label above, a 16 px input outlined in
@@ -22,13 +22,16 @@ import { formatPhone, isPhoneNumber } from '../../lib/utils.ts'
 // A money field (money) has a dollar sign inside its left edge and reads
 // 125,000.00 when it is not being typed in. While it has focus it shows
 // the plain figure, all selected, so the cursor never fights the commas
-// and the value the screen holds is always the plain figure (forms-6).
+// and the value the screen holds is always the plain figure (forms-6). It
+// is a text input whatever type the screen gives, and keeps digits, one
+// point and a leading minus of what is typed or pasted.
 //
 // A phone field (type tel) reads (615) 555-0142 when it is not being typed
 // in, through the app's one phone formatter, and shows the digits as typed
 // while it has focus; the value saved is what was typed. Words or too few
 // digits are refused at the field once it is left, or when the form is
-// saved (forms-15). CreateShell will not save past one.
+// saved (forms-15). CreateShell will not save past one, and a form that
+// saves by itself asks refuseWrongPhones before it saves.
 //
 // A field the form cannot save without (required) says Required at the
 // right of its label and is aria-required; an optional field carries no
@@ -71,6 +74,55 @@ export const FieldCheckContext = createContext(0)
 
 export const PHONE_ERROR = 'Enter a phone number, such as 615 555 0142.'
 
+// Sent to a phone field's input when its form refuses to save past it, so
+// the field says why even if it was never left.
+const PHONE_CHECK = 'fh:phone-check'
+
+/** The phone fields in a form that hold words or too few digits. */
+export function wrongPhones(form: HTMLFormElement | null | undefined): HTMLInputElement[] {
+  if (!form) return []
+  return Array.from(form.querySelectorAll<HTMLInputElement>('input[type="tel"]')).filter((el) => !isPhoneNumber(el.value))
+}
+
+/**
+ * For a form that saves by itself, not through CreateShell (which does this
+ * on its own): when a phone field holds words or too few digits, each such
+ * field says so, the first takes focus, and this returns true, so the form
+ * does not save. A phone number, or nothing, returns false.
+ */
+export function refuseWrongPhones(form: HTMLFormElement | null | undefined): boolean {
+  const wrong = wrongPhones(form)
+  for (const el of wrong) el.dispatchEvent(new Event(PHONE_CHECK))
+  wrong[0]?.focus()
+  return wrong.length > 0
+}
+
+// Whether a mouse button or a finger is down, watched from the first phone
+// field on. A tap sends its mouse down and up too, after the finger lifts.
+let pressing = false
+let watchingPresses = false
+function watchPresses() {
+  if (watchingPresses || typeof document === 'undefined') return
+  watchingPresses = true
+  document.addEventListener('mousedown', () => { pressing = true }, true)
+  document.addEventListener('mouseup', () => { pressing = false }, true)
+}
+
+/**
+ * Runs once the press that is down now has landed, its click included, or
+ * at once when nothing is pressed. A message that appears as a field is
+ * left makes the form taller; shown while the press that left the field is
+ * still down, it moves the button pressed from under it, and the press
+ * misses (Save on a phone).
+ */
+function afterPress(run: () => void) {
+  if (!pressing) {
+    run()
+    return
+  }
+  window.addEventListener('mouseup', () => { window.setTimeout(run, 0) }, { once: true, capture: true })
+}
+
 /** True when the form holds a field labelled Notes, where words about calling belong. */
 function formHasNotes(el: HTMLInputElement | null): boolean {
   return !!el?.form && Array.from(el.form.querySelectorAll('label')).some((label) => label.textContent?.trim() === 'Notes')
@@ -102,6 +154,14 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
   const own = useRef<HTMLInputElement | null>(null)
   const [notesNearby, setNotesNearby] = useState(false)
   useEffect(() => { if (tel) setNotesNearby(formHasNotes(own.current)) }, [tel])
+  useEffect(() => {
+    const el = own.current
+    if (!tel || !el) return
+    watchPresses()
+    const check = () => setLeft(true)
+    el.addEventListener(PHONE_CHECK, check)
+    return () => el.removeEventListener(PHONE_CHECK, check)
+  }, [tel])
   const phoneWrong = tel && controlled && (left || attempts > 0) && !isPhoneNumber(plain)
   const ownError = phoneWrong ? `${PHONE_ERROR}${notesNearby ? ' Put notes in Notes.' : ''}` : null
   const screenError = error != null && error !== false && error !== ''
@@ -134,14 +194,31 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
       input.onMouseUp?.(e)
     }
   }
+  if (money) {
+    // A text input takes anything, so the field keeps the figure itself:
+    // digits, one point and a leading minus, whatever is typed or pasted.
+    events.onChange = (e: ChangeEvent<HTMLInputElement>) => {
+      const el = e.currentTarget
+      const figure = moneyTyped(el.value)
+      if (figure !== el.value) el.value = figure
+      input.onChange?.(e)
+    }
+  }
   if (selects || formats) {
-    events.onFocus = (e: FocusEvent<HTMLInputElement>) => {
+    events.onFocus =(e: FocusEvent<HTMLInputElement>) => {
       const el = e.currentTarget
       if (formats) {
         setFocused(true)
         // The plain figure goes in before it is selected, so the render
         // that follows finds it there and leaves the selection alone.
-        if (controlled && el.value !== plain) el.value = plain
+        // Putting it in moves the caret to the end, so a field reached by
+        // the keyboard (Tab) or moved to by the screen is selected whole:
+        // what is typed next replaces the old number instead of joining it.
+        // A press places the caret where it lands, as usual.
+        if (controlled && el.value !== plain) {
+          el.value = plain
+          if (!pressing) selectAll(el)
+        }
       }
       if (selects && el.value !== '' && !el.readOnly) {
         selectAll(el)
@@ -154,7 +231,8 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
     }
     events.onBlur = (e: FocusEvent<HTMLInputElement>) => {
       if (formats) setFocused(false)
-      if (tel) setLeft(true)
+      // The message waits for a press that left the field to land.
+      if (tel) afterPress(() => setLeft(true))
       input.onBlur?.(e)
     }
   }
@@ -194,10 +272,12 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
         money ? (
           <div className="fhc-field__box">
             <span className="fhc-field__prefix" aria-hidden="true">$</span>
+            {/* Text, whatever type the screen gives: a number input cannot
+                show 1,240.50. */}
             <input
               ref={setRefs}
-              type="text"
               {...input}
+              type="text"
               value={shown}
               {...events}
               {...shared}

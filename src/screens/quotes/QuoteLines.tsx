@@ -628,6 +628,7 @@ function LineEditor({ draftKind, row, defaultSection, defaultUnit, suggestions, 
             inputMode="decimal"
             min="0"
             step="any"
+            money
             value={draft.rate}
             error={errors.rate}
             {...selectOnFocus}
@@ -640,6 +641,7 @@ function LineEditor({ draftKind, row, defaultSection, defaultUnit, suggestions, 
             inputMode="decimal"
             min="0"
             step="any"
+            money
             value={draft.amount}
             error={errors.amount}
             {...selectOnFocus}
