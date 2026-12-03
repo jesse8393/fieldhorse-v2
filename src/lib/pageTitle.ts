@@ -50,6 +50,7 @@ const SCREENS: Array<[RegExp, string]> = [
   [/^\/workspace$/, 'Workspace'],
   [/^\/notifications$/, 'Notifications'],
   [/^\/inbox(\/.*)?$/, 'Inbox'],
+  [/^\/waiting(\/[^/]+)?$/, 'Waits for you'],
   // The menu says Field reports: Notes or Field reports is the owner's
   // naming call, settled by the rename pass, so it stays as it is here.
   [/^\/notes$/, 'Notes'],

@@ -13,6 +13,7 @@ export type FakeState = {
   log: Array<{ op: string; table?: string; fn?: string; filters?: string[]; payload?: any; rows?: number }>
   failWrites?: Record<string, string>   // table -> error message for insert/update
   failReads?: Record<string, string>    // table -> error message for select
+  unique?: Record<string, string[]>     // table -> columns with a unique index (null never clashes)
   deletedUsers: string[]
   seq: number
 }
@@ -113,10 +114,19 @@ class Query implements PromiseLike<any> {
     if (this.op === 'insert' || this.op === 'upsert') {
       if (fail) { this.state.log.push({ op: `${this.op}:failed`, table: this.table, payload: this.payload }); return { data: null, error: { message: fail, code: 'XX000' } } }
       const list = Array.isArray(this.payload) ? this.payload : [this.payload]
+      const keys: string[] = this.upsertOpts?.onConflict ? String(this.upsertOpts.onConflict).split(',').map((k: string) => k.trim()) : []
+      const find = (item: Row) => (this.op === 'upsert' && keys.length ? this.rows().find((r) => keys.every((k) => r[k] === item[k])) : null)
+      // A plain insert that repeats a unique value fails whole, as in Postgres.
+      const clash = (this.state.unique?.[this.table] ?? []).find((col) =>
+        list.some((item: Row, i: number) => !find(item) && item[col] != null
+          && (this.rows().some((r) => r[col] === item[col]) || list.slice(0, i).some((o: Row) => o[col] === item[col]))))
+      if (clash) {
+        this.state.log.push({ op: `${this.op}:failed`, table: this.table, payload: this.payload })
+        return { data: null, error: { message: `duplicate key value violates unique constraint "${this.table}_${clash}_key"`, code: '23505' } }
+      }
       const made: Row[] = []
       for (const item of list) {
-        const key = this.upsertOpts?.onConflict
-        const existing = this.op === 'upsert' && key ? this.rows().find((r) => r[key] === item[key]) : null
+        const existing = find(item)
         if (existing) { if (!this.upsertOpts?.ignoreDuplicates) Object.assign(existing, item); made.push(existing); continue }
         const row = { id: `${this.table}-${++this.state.seq}`, created_at: new Date().toISOString(), ...item }
         this.rows().push(row)

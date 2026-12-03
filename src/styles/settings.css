@@ -247,3 +247,100 @@
   line-height: 20px;
   font-weight: 500;
 }
+
+/* Google Calendar card (components/settings/GoogleCalendarConnect.tsx).
+   One surface with a soft lift, the calendar mark in a tray tile, the
+   name with its status chip under it, then one line and the one action. */
+.fh-gcal {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--fh-hairline);
+  border-radius: var(--fh-r-card);
+  background: var(--fh-paper);
+  box-shadow: var(--fh-shadow-soft);
+}
+.fh-gcal__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.fh-gcal__tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--fh-hairline-soft);
+  border-radius: var(--fh-r-card);
+  background: var(--fh-tray);
+  color: var(--fh-ink-2);
+}
+.fh-gcal__tile.is-on { color: var(--fh-gold-ink); }
+.fh-gcal__name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+.fh-gcal__title {
+  margin: 0;
+  color: var(--fh-ink);
+  font-family: var(--fh-font-body);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.fh-gcal__who,
+.fh-gcal__text,
+.fh-gcal__note {
+  margin: 0;
+  font-family: var(--fh-font-body);
+  overflow-wrap: anywhere;
+}
+.fh-gcal__who {
+  color: var(--fh-ink);
+  font-size: 16px;
+  line-height: 1.4;
+}
+.fh-gcal__who strong,
+.fh-gcal__text strong { font-weight: 600; color: var(--fh-ink); }
+.fh-gcal__text {
+  max-width: 60ch;
+  color: var(--fh-ink-2);
+  font-size: 15px;
+  line-height: 1.4;
+}
+.fh-gcal__note {
+  color: var(--fh-ink-3);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.fh-gcal__status {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.fh-gcal__skel {
+  display: grid;
+  gap: 8px;
+}
+.fh-gcal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.fh-gcal__confirm {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--fh-r-card);
+  background: var(--fh-tray);
+}
+@media (max-width: 520px) {
+  .fh-gcal__actions > .fhc-btn--primary { flex: 1 1 100%; }
+}

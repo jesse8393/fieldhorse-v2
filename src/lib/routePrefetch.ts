@@ -46,7 +46,8 @@ const ROUTE_CHUNKS: Record<string, () => Promise<unknown>> = {
   '/timesheets':  () => import('../screens/Timesheets.tsx'),
   '/sub-portal':  () => import('../screens/SubPortal.tsx'),
   '/import':      () => import('../screens/Importer.tsx'),
-  '/workspace':   () => import('../screens/Workspace.tsx')
+  '/workspace':   () => import('../screens/Workspace.tsx'),
+  '/waiting':     () => import('../screens/waiting/WaitingList.tsx')
 }
 
 const warmed = new Set<string>()

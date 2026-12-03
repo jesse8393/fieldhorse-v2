@@ -11,6 +11,7 @@ import {
   FileText,
   Hammer,
   HardHat,
+  Hand,
   Handshake,
   Inbox,
   MessageSquare,
@@ -57,6 +58,8 @@ export const CUSTOMERS: NavItem = { to: '/clients', label: 'Customers', icon: Us
 export const REPORTS: NavItem = { to: '/analytics', label: 'Reports', icon: BarChart3, match: under('/analytics') }
 export const INBOX: NavItem = { to: '/inbox', label: 'Inbox', icon: Inbox, match: under('/inbox') }
 export const SETTINGS: NavItem = { to: '/settings', label: 'Settings', icon: Settings, match: under('/settings') }
+/** Agent drafts and escalations that wait on the owner (Parker leads phase 1, Task 9). */
+export const WAITING: NavItem = { to: '/waiting', label: 'Waits for you', icon: Hand, match: under('/waiting') }
 
 /** The phone dock: two items, the Capture coin, two items (decision D2). */
 export const DOCK_LEFT: NavItem[] = [TODAY, JOBS]
@@ -109,8 +112,8 @@ export const MENU_GROUPS: NavGroup[] = [
   { label: 'Office', items: [SUBS, PARTNERS, SUB_PORTAL, ACTIVITY, COMPOSE, IMPORT] }
 ]
 
-/** Every screen a More (Workspace) row opens: Settings, then the groups. */
-export const MENU_ITEMS: NavItem[] = [SETTINGS, ...MENU_GROUPS.flatMap((g) => g.items)]
+/** Every screen a More (Workspace) row opens: Settings, Waits for you (agents on), then the groups. */
+export const MENU_ITEMS: NavItem[] = [SETTINGS, WAITING, ...MENU_GROUPS.flatMap((g) => g.items)]
 
 /**
  * Whether the screen at this path lives under More (Workspace): Workspace
@@ -126,6 +129,16 @@ export function underMenu(pathname: string, shown: NavItem[]): boolean {
 export function menuItemFor(pathname: string, shown: NavItem[]): NavItem | null {
   if (shown.some((it) => isActive(it, pathname))) return null
   return MENU_ITEMS.find((it) => isActive(it, pathname)) ?? null
+}
+
+/**
+ * The workspace menu's groups. For a company with agents on (waiting.ts,
+ * agentsOn: the engine on and an owner alert phone set), Waits for you
+ * leads the Work group. Each item still follows its own role rule.
+ */
+export function menuGroups(agentsOn: boolean | undefined): NavGroup[] {
+  if (agentsOn !== true) return MENU_GROUPS
+  return MENU_GROUPS.map((g, i) => (i === 0 ? { ...g, items: [WAITING, ...g.items] } : g))
 }
 
 /** The desktop sidebar's main list (spec 8.3). */
@@ -150,12 +163,14 @@ export function forRole(item: NavItem, fieldRole: boolean): NavItem {
  * The desktop bar's tabs, after the role filter: Today (Crew home for a
  * field role), Schedule, Jobs, Money, and the Inbox once it is on.
  */
-export function primaryItems({ canSee, engineEnabled, fieldRole = false }: {
+export function primaryItems({ canSee, engineEnabled, fieldRole = false, waiting = false }: {
   canSee: (to: string) => boolean
   engineEnabled: boolean | undefined
   fieldRole?: boolean
+  /** Waits for you, for a company with agents on (waiting.ts, agentsOn). */
+  waiting?: boolean
 }): NavItem[] {
-  return [TODAY, SCHEDULE, JOBS, MONEY, ...(engineEnabled === true ? [INBOX] : [])]
+  return [TODAY, SCHEDULE, JOBS, MONEY, ...(engineEnabled === true ? [INBOX] : []), ...(waiting ? [WAITING] : [])]
     .map((it) => forRole(it, fieldRole))
     .filter((it) => canSee(it.to))
 }

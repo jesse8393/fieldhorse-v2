@@ -93,6 +93,12 @@ export default defineConfig({
           // Served by netlify.toml for missing /assets/ files only.
           '404.html',
         ],
+        // Page loads get the cached app shell (navigateFallback), except
+        // function addresses: the Google Calendar callback is a full page
+        // load from Google to /.netlify/functions/google-calendar-callback,
+        // and the app shell in its place means it never runs. Checked in
+        // src/lib/precacheRules.test.ts.
+        navigateFallbackDenylist: [/^\/\.netlify\//, /^\/api\//],
         // index.html versions its icon links (?v=3) to bust browser
         // favicon caches; ignore that parameter so those requests still
         // hit the precached icons offline.

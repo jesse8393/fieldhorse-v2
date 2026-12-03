@@ -12,6 +12,9 @@
 //     current, and an Inbox send saved while it waited for a signal could
 //     go out long after the tap. Inbox writes also never wait for a signal
 //     (networkMode 'always' in lib/inbox.ts), so there is nothing to resume.
+//   * everything under the 'waiting' key (lib/waiting.ts), for the same
+//     reason: an agent draft read back from an old cache must never be
+//     offered as one still waiting.
 // The messaging switch lives under its own key ('inboxEngine') and is kept,
 // so an offline cold open still shows the Inbox in the dock.
 
@@ -25,9 +28,9 @@ type PersistableMutation = {
   state: { isPaused: boolean }
 }
 
-const NEVER_SAVED = new Set(['jobSearch', 'inbox'])
+const NEVER_SAVED = new Set(['jobSearch', 'inbox', 'waiting'])
 
-/** Save only settled, successful reads, and none of the Inbox's. */
+/** Save only settled, successful reads, and none of the Inbox's or the waiting list's. */
 export function shouldPersistQuery(query: PersistableQuery): boolean {
   return query.state.status === 'success' && !NEVER_SAVED.has(String(query.queryKey[0]))
 }

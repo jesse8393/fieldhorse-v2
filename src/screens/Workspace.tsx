@@ -19,7 +19,8 @@ import DeleteAccountRow from '../components/DeleteAccount.tsx'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useProfile } from '../contexts/ProfileContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
-import { MENU_GROUPS, SETTINGS, isActive } from '../lib/navItems.ts'
+import { SETTINGS, WAITING, isActive, menuGroups } from '../lib/navItems.ts'
+import { useAgentsOn, useWaiting } from '../lib/waiting.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
 import { hapticTap } from '../lib/haptics.ts'
 import { headerFullName, profileCompanyIsWorkspace } from '../lib/headerName.ts'
@@ -52,7 +53,14 @@ export default function Workspace() {
   const { memberships, orgName, isOwner } = useMembership()
   const { canSee, offers, hasCrew } = useNavAccess()
 
-  const groups = MENU_GROUPS
+  // Waits for you leads the menu for a company with agents on (Parker leads
+  // phase 1, Tasks 9 and 10), with how many wait.
+  const agentsOn = useAgentsOn()
+  const canWaiting = agentsOn === true && canSee(WAITING.to)
+  const waiting = useWaiting({ enabled: canWaiting })
+  const waitingCount = canWaiting ? waiting.data?.length ?? 0 : 0
+
+  const groups = menuGroups(agentsOn)
     .filter((g) => !g.crewOnly || hasCrew)
     .map((g) => ({ ...g, items: g.items.filter(offers) }))
     .filter((g) => g.items.length > 0)
@@ -125,6 +133,12 @@ export default function Workspace() {
                       >
                         <Icon icon={it.icon} size={22} className="fhws-row__icon" />
                         <span className="fhws-row__label">{it.label}</span>
+                        {it === WAITING && waitingCount > 0 && (
+                          <span className="fhws-row__count">
+                            {waitingCount}
+                            <span className="fhc-vh"> waiting</span>
+                          </span>
+                        )}
                         <Icon icon={ChevronRight} size={18} className="fhws-row__chevron" />
                       </button>
                     </li>

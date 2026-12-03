@@ -24,7 +24,7 @@ const ROUTES = [
   '/import', '/settings', '/pour-window', '/subs', '/subs/new', '/partners', '/team', '/team/invite', '/crew', '/timesheets', '/tasks',
   '/sub-portal', '/sub-portal/profile',
   '/invoices', '/invoices?panel=statements', '/invoices?panel=balances', '/invoices/inv1', '/invoices/inv1/payment', '/invoices/inv1/edit', '/invoices/inv1/remind',
-  '/inbox', '/notifications',
+  '/inbox', '/waiting', '/notifications',
   '/capture', '/workspace', '/search'
 ]
 

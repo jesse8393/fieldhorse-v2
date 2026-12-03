@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MENU_GROUPS, SIDEBAR_MORE, dockItems, primaryItems } from './navItems.ts'
+import { MENU_GROUPS, MENU_ITEMS, SIDEBAR_MORE, WAITING, dockItems, menuGroups, menuItemFor, primaryItems } from './navItems.ts'
 import { canViewRoute } from './permissions.ts'
 
 // D06: an owner with no teammates yet had no menu entry for Team, Tasks or
@@ -75,5 +75,35 @@ describe('the desktop bar', () => {
   it('keeps Today first for everyone else', () => {
     const tabs = primaryItems({ canSee: as('owner'), engineEnabled: true })
     expect(labels(tabs)).toEqual(['Today', 'Schedule', 'Jobs', 'Money', 'Inbox'])
+  })
+})
+
+describe('Waits for you in the workspace menu', () => {
+  it('leads the Work group for a company with agents on, and only then', () => {
+    expect(menuGroups(true)[0].items[0]).toBe(WAITING)
+    expect(menuGroups(false)).toBe(MENU_GROUPS)
+    expect(menuGroups(undefined)).toBe(MENU_GROUPS)
+    expect(MENU_GROUPS.flatMap((g) => g.items)).not.toContain(WAITING)
+  })
+  it('is hidden from field roles by the role filter', () => {
+    expect(visible(menuGroups(true), 'owner', false)).toContain('Waits for you')
+    expect(visible(menuGroups(true), 'manager', false)).toContain('Waits for you')
+    expect(visible(menuGroups(true), 'crew', true)).not.toContain('Waits for you')
+  })
+})
+
+// Both at once: the bar carries Waits for you only for a company with
+// agents on, after the field role's home swap, and More names it on a
+// phone, where the dock does not carry it.
+describe('Waits for you in the bar', () => {
+  it('joins the desktop bar only when agents are on', () => {
+    expect(labels(primaryItems({ canSee: as('owner'), engineEnabled: true, waiting: true }))).toEqual(['Today', 'Schedule', 'Jobs', 'Money', 'Inbox', 'Waits for you'])
+    expect(labels(primaryItems({ canSee: as('owner'), engineEnabled: true }))).not.toContain('Waits for you')
+  })
+  it('is one of More\'s screens, named by More where the bar does not carry it', () => {
+    expect(MENU_ITEMS).toContain(WAITING)
+    const { left, right } = dockItems({ canSee: as('owner'), engineEnabled: true })
+    expect(menuItemFor('/waiting', [...left, ...right])).toBe(WAITING)
+    expect(menuItemFor('/waiting', primaryItems({ canSee: as('owner'), engineEnabled: true, waiting: true }))).toBeNull()
   })
 })

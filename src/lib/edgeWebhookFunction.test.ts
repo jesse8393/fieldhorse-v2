@@ -86,33 +86,40 @@ describe('inbound text keywords', () => {
   async function text(body: string) {
     const state = newState({ fh_phone_numbers: [{ id: 'num-1', org_id: ORG, status: 'active', e164: '+15125550199' }], fh_messages: [] })
     state.rpc = {
-      fh_resolve_client: () => [{ client_id: 'client-1', is_new: false }],
+      // A stranger, so every keyword case runs the stranger path (a lead for ordinary texts, none for keywords).
+      fh_known_party: () => null,
+      fh_resolve_client_locked: () => [{ client_id: 'client-1', is_new: false }],
       fh_conversation_for_client: () => 'conv-1',
       fh_consent_set: () => null,
       fh_automation_tick: () => null,
       fh_org_ctx: () => ({ name: 'Parker Concrete', phone: '+15125550100' }),
+      fh_lead_capture: () => ({ ok: true, client_id: 'client-1', lead_id: 'lead-1' }),
     }
     const app = runtime({ TWILIO_AUTH_TOKEN: TOKEN })
     app.createClient.mockImplementation(() => fakeClient(state) as any)
     const response = await app.endpoint('twilio-sms')(inbound(body))
     const consent = state.log.filter((l) => l.op === 'rpc' && l.fn === 'fh_consent_set').map((l) => l.payload.p_status)
-    return { response, consent, messages: state.tables.fh_messages }
+    const leads = state.log.filter((l) => l.op === 'rpc' && l.fn === 'fh_lead_capture').length
+    return { response, consent, leads, messages: state.tables.fh_messages }
   }
 
   it.each([
     'STOP', 'stop', '  Stop  ', 'STOP.', 'Stop!', 'STOPALL', 'stop all', 'UNSUBSCRIBE', ' unsubscribe\n', 'CANCEL', 'cancel',
     'END', ' end ', 'QUIT', 'quit.', 'Stop texting me', 'please stop', 'REVOKE', 'opt out', 'Opt-out', 'Unsubscribe me',
   ])('opts out on %j and still keeps the text', async (body) => {
-    const { response, consent, messages } = await text(body)
+    const { response, consent, leads, messages } = await text(body)
     expect(response.status).toBe(200)
     expect(consent).toEqual(['opted_out'])
     expect(messages).toHaveLength(1)
+    expect(leads).toBe(0)
   })
 
   it.each(['Yes', 'yes!', 'YES please', 'Yes, Tuesday works', 'ok'])('does not take %j as consent to marketing texts', async (body) => {
-    const { consent, messages } = await text(body)
+    const { consent, leads, messages } = await text(body)
     expect(consent).toEqual([])
     expect(messages).toHaveLength(1)
+    // An ordinary text from a stranger.
+    expect(leads).toBe(1)
   })
 
   it.each(['START', 'unstop', 'Subscribe'])('opts back in only on the explicit keyword %j', async (body) => {

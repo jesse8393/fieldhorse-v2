@@ -107,6 +107,7 @@ export function permissionRouteForPath(pathname: string): string {
   if (pathname.startsWith('/subs/')) return '/subs'
   if (pathname.startsWith('/invoices/')) return '/invoices'
   if (pathname.startsWith('/sub-portal/')) return '/sub-portal'
+  if (pathname.startsWith('/waiting/')) return '/waiting'
   return pathname
 }
 
@@ -136,6 +137,7 @@ export function canViewRoute(role: MaybeRole, route: string): boolean {
     case '/bid':            return canCreateFinancialDocs(role)    // estimate builder
     case '/compose':        return canSeeFinancials(role)          // client comms
     case '/inbox':          return canSeeFinancials(role)          // client comms: owner, admin, manager. Field roles never see customer messages.
+    case '/waiting':        return canSeeFinancials(role)          // agent drafts and escalations: the roles fh_agent_run_approve and fh_owner_takeover accept
     case '/analytics':      return canSeeFinancials(role)
     case '/import':         return isOwnerOrAdmin(role)
     case '/settings':       return isOwnerOrAdmin(role)

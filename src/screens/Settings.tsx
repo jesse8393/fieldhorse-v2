@@ -5,6 +5,7 @@ import { MapPin, Trash2, LogOut, Upload as UploadIcon, Bell, CalendarClock, Chev
 import BrandLogoPicker from '../components/BrandLogoPicker.tsx'
 import OrgSwitcher from '../components/OrgSwitcher.tsx'
 import RateCardEditor from '../components/settings/RateCardEditor.tsx'
+import GoogleCalendarConnect, { CalendarSettingsGate } from '../components/settings/GoogleCalendarConnect.tsx'
 import '../styles/settings.css'
 const SnowSettingsBuild = lazy(() => import('../components/desktop/SnowSettingsBuild.tsx'))
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
@@ -937,6 +938,16 @@ export default function Settings() {
           </motion.button>
         </div>
       </Section>
+
+      {/* GOOGLE CALENDAR: booked calls and visits go to the company's
+          calendar and its busy times close booking slots (plan Task 7).
+          Only where the agents are on, for owners and admins
+          (CalendarSettingsGate). The Google callback returns to #calendar. */}
+      <CalendarSettingsGate>
+        <Section id="calendar" variants={item} title={<>Your <em>calendar.</em></>}>
+          <GoogleCalendarConnect />
+        </Section>
+      </CalendarSettingsGate>
 
       {/* APPEARANCE: Auto, Day and Night (spec section 10). Auto turns to
           Night at sunset where the company works. */}
