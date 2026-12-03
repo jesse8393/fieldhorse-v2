@@ -78,8 +78,14 @@ export default function Home() {
   // which surfaces their own schedule + own punches + own tasks.
   // We wait for membership to resolve so the redirect doesn't fire
   // mid-fetch and flap the URL.
+  //
+  // The answer moves only a person still on this screen. One who tapped on
+  // while it was read (the Capture coin on a cold open) has left already,
+  // and the screen they chose is on its way: replacing it with Crew would
+  // undo their tap. Nothing of the owner's shows here meanwhile.
+  const leftAlready = typeof window !== 'undefined' && window.location.pathname !== '/'
   if (!membership.loading && (membership.role === 'crew' || membership.role === 'foreman')) {
-    return <Navigate to="/crew" replace />
+    return leftAlready ? null : <Navigate to="/crew" replace />
   }
 
   // Sub-only redirect: an authenticated user with NO org membership
@@ -89,7 +95,7 @@ export default function Home() {
   // answer: a failed membership fetch (offline cold open) also leaves
   // no role, and the cached dashboard is what that owner needs.
   if (!membership.loading && !membership.error && !membership.role && !membership.orgId) {
-    return <Navigate to="/sub-portal" replace />
+    return leftAlready ? null : <Navigate to="/sub-portal" replace />
   }
 
   // Desktop, 900 px and wider: Today as a two column page (Phase 4, Task

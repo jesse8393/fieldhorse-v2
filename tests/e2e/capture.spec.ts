@@ -212,6 +212,39 @@ test.describe('capture screen', () => {
     }
   }
 
+  // A crew member who taps the coin while a cold open is still reading
+  // who they are stays on Capture: the late answer does not send them to
+  // Crew from the screen they already left.
+  test('crew who tap Capture before their role is read stay on Capture', async ({ context, page }) => {
+    await signIn(context, { role: 'crew' })
+    let releaseMembership = () => {}
+    const membershipGate = new Promise<void>((resolve) => { releaseMembership = resolve })
+    let heldMembership = 0
+    await context.route(/\/rest\/v1\/org_members(\?|$)/, async (route) => {
+      heldMembership += 1
+      await membershipGate
+      await route.fallback()
+    })
+    let releaseScreen = () => {}
+    const screenGate = new Promise<void>((resolve) => { releaseScreen = resolve })
+    await context.route(/\/src\/screens\/Capture\.tsx/, async (route) => {
+      await screenGate
+      await route.continue()
+    })
+    await open(page, '/')
+    await expect.poll(() => heldMembership).toBeGreaterThan(0)
+    await openFromCoin(page)
+    await expect(page).toHaveURL(/\/capture$/)
+    // The role comes back while Capture's code is still on its way.
+    const answered = page.waitForResponse(/\/rest\/v1\/org_members(\?|$)/)
+    releaseMembership()
+    await answered
+    await page.waitForTimeout(500)
+    releaseScreen()
+    await expectCaptureOpen(page)
+    await expect(page).toHaveURL(/\/capture$/)
+  })
+
   test('opened on a job, it files there and nothing writes before Save', async ({ context, page }) => {
     await signIn(context)
     // The model leaves the job empty; the attached job fills it.
