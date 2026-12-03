@@ -42,10 +42,10 @@ async function readable(page: Page): Promise<string[]> {
   })
 }
 
-/** The old names on the page, each with the words around it. */
-async function oldWords(page: Page): Promise<string[]> {
+/** The old names in one reading, each with the words around it. */
+function oldWords(reading: string[]): string[] {
   const hits: string[] = []
-  for (const raw of await readable(page)) {
+  for (const raw of reading) {
     const text = KEEP.reduce((s, keep) => s.replace(keep, ''), raw)
     for (const m of text.matchAll(OLD_WORD)) {
       const at = m.index ?? 0
@@ -55,11 +55,23 @@ async function oldWords(page: Page): Promise<string[]> {
   return [...new Set(hits)]
 }
 
-/** Fails with every place the page still names the document the old way. */
-async function readsQuote(page: Page, where: string) {
+/**
+ * Reads the screen once it shows `shows` (words only the finished screen
+ * has), then fails with every place that same reading still names the
+ * document the old way, and fails too if the words never came. A loading
+ * frame or a blank page never shows them, so it cannot pass. `typed` is
+ * what the test typed into a field itself, left out of the reading.
+ */
+async function readsQuote(page: Page, where: string, shows: RegExp, { typed }: { typed?: string } = {}) {
   // Let late reads (profile, lines, counts) land before the page is read.
   await page.waitForLoadState('networkidle').catch(() => {})
-  await expect.poll(() => oldWords(page), { message: `${where} still says Estimate, Proposal or Bid`, timeout: 5_000 }).toEqual([])
+  let reading: string[] = []
+  const showed = await expect.poll(async () => {
+    reading = (await readable(page)).filter((text) => text !== typed)
+    return reading.some((text) => shows.test(text))
+  }, { timeout: 10_000 }).toBe(true).then(() => true, () => false)
+  expect(oldWords(reading), `${where} still says Estimate, Proposal or Bid`).toEqual([])
+  expect(showed, `${where} never showed ${shows}`).toBe(true)
 }
 
 async function open(context: BrowserContext, page: Page, path: string, options: SignInOptions = {}) {
@@ -121,7 +133,7 @@ test.describe('the quote builder', () => {
     await expect(views.getByRole('link')).toHaveText(['All quotes', 'Builder', 'Templates', 'New quote'])
     await expect(page.getByRole('button', { name: 'Generate quote' })).toBeVisible()
     await expect(page.getByRole('textbox', { name: 'Quote scope' })).toBeVisible()
-    await readsQuote(page, 'The empty builder')
+    await readsQuote(page, 'The empty builder', /Generate quote/)
   })
 
   test('a template loaded into the builder reads as a quote', async ({ context, page }) => {
@@ -129,37 +141,63 @@ test.describe('the quote builder', () => {
     await page.locator('main').getByRole('button', { name: 'Load' }).click()
     const card = page.locator('.fh-bid-workspace__result')
     await expect(card.getByRole('button', { name: /Push to quote/ })).toBeVisible({ timeout: 30_000 })
-    await readsQuote(page, 'The builder with a result')
+    await readsQuote(page, 'The builder with a result', /Push to quote/)
   })
 
   test('All quotes lists them, and says so when there are none', async ({ context, page }) => {
     await open(context, page, '/bid?view=quotes', { tables: { fh_quotes: [quote()] } })
     await expect(page.getByRole('list', { name: 'All quotes' }).getByRole('listitem')).toHaveCount(1, { timeout: 30_000 })
-    await readsQuote(page, 'All quotes')
+    await readsQuote(page, 'All quotes', /Parking lot repour/)
     await signIn(context, { tables: { fh_quotes: [] } })
     await page.goto('/bid?view=quotes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
     await expect(page.getByRole('heading', { name: 'No quotes yet' })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByRole('link', { name: 'Open quote builder' })).toBeVisible()
-    await readsQuote(page, 'All quotes, empty')
+    await readsQuote(page, 'All quotes, empty', /Open quote builder/)
   })
 
   test('Templates with none saved', async ({ context, page }) => {
     await open(context, page, '/bid?view=templates', { tables: { fh_estimate_templates: [] } })
     await expect(page.getByRole('heading', { name: 'No templates yet' })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByRole('link', { name: 'Build a quote' })).toBeVisible()
-    await readsQuote(page, 'Templates, empty')
+    await readsQuote(page, 'Templates, empty', /Build a quote/)
   })
 
   test('the workspace menu offers it as Quote builder', async ({ context, page }) => {
     await open(context, page, '/workspace')
     await expect(page.getByRole('button', { name: 'Quote builder', exact: true }).first()).toBeVisible({ timeout: 30_000 })
-    await readsQuote(page, 'The workspace menu')
+    await readsQuote(page, 'The workspace menu', /Quote builder/)
   })
 
   test('search finds it as Quote builder', async ({ context, page }) => {
     await open(context, page, '/search?q=quote')
     await expect(page.getByText('Quote builder', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
-    await readsQuote(page, 'Search for quote')
+    await readsQuote(page, 'Search for quote', /Quote builder/)
+  })
+
+  // Someone who still thinks of it as an estimate finds it under its new
+  // name. The word they typed is theirs, so it is left out of the reading.
+  test('search for estimate finds it as Quote builder', async ({ context, page }) => {
+    await open(context, page, '/search?q=estimate')
+    await expect(page.getByText('Quote builder', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
+    await readsQuote(page, 'Search for estimate', /Quote builder/, { typed: 'estimate' })
+  })
+
+  test('Generate quote and Copy say quote in their toasts', async ({ context, page }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await open(context, page, '/bid', { tables: { fh_estimate_templates: [] } })
+    // The model's answer, as the /api/claude proxy returns it. Nothing leaves the browser.
+    await page.route('**/api/claude', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ content: [{ type: 'text', text: JSON.stringify({ summary: 'Driveway replacement', total_low: 8100, total_high: 8100, line_items: TEMPLATE.line_items }) }] })
+    }))
+    await page.getByRole('textbox', { name: 'Quote scope' }).fill('Tear out and repour a 600 sq ft driveway')
+    await page.getByRole('button', { name: 'Generate quote' }).click()
+    await expect(page.getByText('Quote ready', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await readsQuote(page, 'The builder after Generate quote', /Quote ready/)
+    await page.getByRole('button', { name: 'Copy', exact: true }).click()
+    await expect(page.getByText('Quote copied', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await readsQuote(page, 'The builder after Copy', /Ready to paste into a quote/)
   })
 })
 
@@ -172,28 +210,64 @@ test.describe('the quote screens', () => {
     await open(context, page, '/quotes', { tables })
     await expect(page.getByRole('heading', { level: 1, name: 'Quotes' })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText('Clear quotes. Confident next steps.')).toBeVisible()
-    await readsQuote(page, 'The quotes list')
+    await readsQuote(page, 'The quotes list', /Clear quotes\. Confident next steps\./)
   })
 
   for (const id of ['q-quote', 'q-draft']) {
     test(`a ${id === 'q-draft' ? 'draft' : 'sent'} quote`, async ({ context, page }) => {
       await open(context, page, `/quotes/${id}`, { tables })
       await expect(page.locator('.fhqt-page').getByText('Excavate and grade').first()).toBeVisible({ timeout: 30_000 })
-      await readsQuote(page, `The ${id} screen`)
+      await readsQuote(page, `The ${id} screen`, /Excavate and grade/)
     })
   }
 
-  for (const template of ['classic', 'slate', 'mint', 'editorial']) {
-    test(`the quote preview in the ${template} design says QUOTE and Quote total`, async ({ context, page }) => {
+  for (const template of ['fieldhorse', 'classic', 'slate', 'mint', 'editorial']) {
+    test(`the quote preview in the ${template} design names the quote`, async ({ context, page }) => {
       await open(context, page, '/quotes/q-quote/preview', { tables: { ...tables, profiles: [{ ...PROFILE, estimate_template: template }] } })
       await expect(page.getByRole('heading', { level: 1, name: 'Quote preview' })).toBeVisible({ timeout: 30_000 })
       await expect(page).toHaveTitle(/^Quote preview/)
       const doc = page.getByRole('group', { name: 'Quote preview' })
       await expect(doc.getByText('Excavate and grade').first()).toBeVisible({ timeout: 30_000 })
       await expect(doc).toContainText(/QUOTE|Quote/)
-      await readsQuote(page, `The ${template} preview`)
+      await readsQuote(page, `The ${template} preview`, /Excavate and grade/)
     })
   }
+
+})
+
+// ---- The job page, where the quote it came from still speaks ------------------
+
+test.describe('the job page', () => {
+  test('the quote follow up card asks to review the quote', async ({ context, page }) => {
+    await open(context, page, '/jobs/c-job1?action=quote_followup')
+    await expect(page.getByText(/Review the quote before calling or messaging/).first()).toBeVisible({ timeout: 30_000 })
+    await readsQuote(page, 'The quote follow up card', /Review the quote before/)
+  })
+
+  test('Activity says when the quote was sent', async ({ context, page }) => {
+    // A job whose quote went out half an hour ago, so it sits near the top of Activity.
+    const job = {
+      id: 'c-job1', user_id: 'qa-user-1', client_id: 'cl-1', stage: 'job', name: 'Plumbing Bellevue', job_title: 'Slab + trench',
+      amount: 33100, phone: '555-0101', email: 'x@y.com', address: '412 Burkitt Station Rd', notes: null, scope_text: null,
+      milestones: [], proposal_status: 'approved', follow_up_on: null, completed_at: null, invoice_no: null, client_name: CLIENT.name,
+      quote_sent_at: iso(NOW - 1800e3), quote_expires_at: iso(NOW + 20 * DAY), created_at: iso(NOW - 30 * DAY),
+      updated_at: iso(NOW - DAY), fh_clients: CLIENT
+    }
+    await open(context, page, '/jobs/c-job1', { tables: { fh_contacts: [job] } })
+    await expect(page.getByText(/^Quote sent to\b/).first()).toBeVisible({ timeout: 30_000 })
+    await readsQuote(page, 'Activity on the job', /Quote sent to/)
+  })
+})
+
+// ---- The quick guide on writing a quote (/learn) -------------------------------
+
+test.describe('the quick guides', () => {
+  test('the quote guide says quote', async ({ page }) => {
+    await page.goto('/learn?guide=quote', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.getByText('Turn project details into a reviewable quote.').first()).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText(/give your quote a clear title/).first()).toBeVisible()
+    await readsQuote(page, 'The quote guide', /reviewable quote/)
+  })
 })
 
 // ---- Leads, and the visit booked to price one --------------------------------
@@ -202,7 +276,7 @@ test.describe('a lead', () => {
   test('with nothing booked offers Schedule visit', async ({ context, page }) => {
     await open(context, page, '/leads/l-lead1')
     await expect(page.getByRole('link', { name: 'Schedule visit' }).first()).toBeVisible({ timeout: 30_000 })
-    await readsQuote(page, 'A lead with nothing booked')
+    await readsQuote(page, 'A lead with nothing booked', /Schedule visit/)
   })
 
   test('Schedule visit opens the visit screen under that name, titled Quote visit', async ({ context, page }) => {
@@ -210,7 +284,7 @@ test.describe('a lead', () => {
     await page.getByRole('link', { name: 'Schedule visit' }).first().click()
     await expect(page.getByRole('heading', { level: 1, name: 'Schedule visit' })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Quote visit')
-    await readsQuote(page, 'Schedule visit')
+    await readsQuote(page, 'Schedule visit', /^Quote visit$/)
   })
 
   test('with a visit booked shows the next visit, and the list says Visit booked', async ({ context, page }) => {
@@ -221,10 +295,10 @@ test.describe('a lead', () => {
     }
     await open(context, page, '/leads/l-lead1', { tables: { fh_schedule: [booked] } })
     await expect(page.getByRole('region', { name: 'Next visit' })).toBeVisible({ timeout: 30_000 })
-    await readsQuote(page, 'A lead with a visit booked')
+    await readsQuote(page, 'A lead with a visit booked', /Next visit/)
     await page.goto('/leads', { waitUntil: 'domcontentloaded', timeout: 60_000 })
     await expect(page.getByText('Visit booked').first()).toBeVisible({ timeout: 30_000 })
-    await readsQuote(page, 'The leads list')
+    await readsQuote(page, 'The leads list', /Visit booked/)
   })
 
   test('an agent asking to book the visit names it a quote visit', async ({ context, page }) => {
@@ -241,7 +315,7 @@ test.describe('a lead', () => {
       tables: { fh_org_settings: [{ engine_enabled: true, owner_alert_phone: '+16155550142' }], fh_agent_runs: [run], fh_client_tags: [] }
     })
     await expect(page.getByText(/quote visit/i).first()).toBeVisible({ timeout: 30_000 })
-    await readsQuote(page, 'Waits for you')
+    await readsQuote(page, 'Waits for you', /quote visit/i)
   })
 })
 
@@ -251,13 +325,13 @@ test.describe('settings', () => {
   test('Documents names the Quote template and quote design', async ({ context, page }) => {
     await open(context, page, '/settings?section=documents')
     await expect(page.getByText('Quote template', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
-    await readsQuote(page, 'Settings, Documents')
+    await readsQuote(page, 'Settings, Documents', /Quote template/)
   })
 
   test('Rates', async ({ context, page }) => {
     await open(context, page, '/settings?section=rates')
     await expect(page.getByText(/quote builder/i).first()).toBeVisible({ timeout: 30_000 })
-    await readsQuote(page, 'Settings, Rates')
+    await readsQuote(page, 'Settings, Rates', /quote builder/i)
   })
 })
 
@@ -270,7 +344,7 @@ const PAGE_ITEMS = [
   { id: 'i4', section: 'Site', description: 'Fence removal', qty: 1, rate: 700, amount: 700, is_optional: false, is_excluded: true, sort_order: 4 }
 ]
 
-function customerQuote(template: string, status: string) {
+function customerQuote(template: string, status: string, contact: Record<string, unknown> = {}) {
   return {
     ok: true,
     kind: 'proposal',
@@ -280,7 +354,8 @@ function customerQuote(template: string, status: string) {
       id: 'q-portal', name: 'Marco Castellanos', address: '1150 Cherry Blossom Ln, La Vergne', phone: '615 555 0101',
       email: 'marco@example.com', job_title: 'Pool deck pour', stage: 'quote', proposal_status: status, amount: 11550,
       created_at: '2026-10-01T12:00:00.000Z', quote_sent_at: '2026-10-02T12:00:00.000Z', terms_text: '',
-      ...(status === 'changes_requested' ? { quote_change_request_note: 'Please price the steps separately.', quote_change_requested_at: '2026-10-03T12:00:00.000Z' } : {})
+      ...(status === 'changes_requested' ? { quote_change_request_note: 'Please price the steps separately.', quote_change_requested_at: '2026-10-03T12:00:00.000Z' } : {}),
+      ...contact
     },
     company: {
       name: 'Parker Construction', phone: '615 555 0100', email: 'office@parker.co', insured_text: 'Licensed and insured',
@@ -305,7 +380,7 @@ test.describe('the customer page', () => {
     await openCustomerPage(context, page, customerQuote('fieldhorse', 'sent'))
     await expect(page.getByRole('button', { name: 'Approve this quote' }).first()).toBeAttached()
     await expect(page.getByText(/The approved quote total is/).first()).toBeAttached()
-    await readsQuote(page, 'The customer page, Fieldhorse design')
+    await readsQuote(page, 'The customer page, Fieldhorse design', /Approve this quote/)
   })
 
   for (const template of ['classic', 'slate', 'mint', 'editorial']) {
@@ -315,20 +390,39 @@ test.describe('the customer page', () => {
       const mark = page.getByText(/^quote\b/i).first()
       await expect(mark).toBeVisible()
       expect(await mark.innerText()).toMatch(/^QUOTE/)
-      await readsQuote(page, `The customer page, ${template} design`)
+      await readsQuote(page, `The customer page, ${template} design`, /QUOTE/)
     })
   }
 
-  for (const template of ['fieldhorse', 'classic']) {
-    test(`after approval, in the ${template} design`, async ({ context, page }) => {
-      await openCustomerPage(context, page, customerQuote(template, 'approved'))
-      await readsQuote(page, `The approved customer page, ${template} design`)
-    })
+  // The Fieldhorse design said quote after approval before the rename too,
+  // so only the letter designs are read here.
+  test('after approval, in the classic design, says Quote approved', async ({ context, page }) => {
+    await openCustomerPage(context, page, customerQuote('classic', 'approved', { approved_at: '2026-10-05T12:00:00.000Z', approved_by_name: 'Marco Castellanos' }))
+    await expect(page.getByText('Quote approved', { exact: true }).first()).toBeVisible()
+    await readsQuote(page, 'The approved customer page, classic design', /Quote approved/)
+  })
 
+  // Past its valid until date, and closed by the contractor (the job was
+  // marked lost) before the customer approved.
+  test('past its date, in the classic design, says the quote has expired', async ({ context, page }) => {
+    await openCustomerPage(context, page, customerQuote('classic', 'sent', { quote_expires_at: iso(NOW - 10 * DAY).slice(0, 10) }))
+    await expect(page.getByText(/This quote has expired\./).first()).toBeVisible()
+    await expect(page.getByLabel('This quote has expired', { exact: true })).toBeVisible()
+    await readsQuote(page, 'The expired customer page, classic design', /This quote has expired/)
+  })
+
+  test('closed, in the classic design, says the quote is not open', async ({ context, page }) => {
+    await openCustomerPage(context, page, customerQuote('classic', 'sent', { stage: 'lost' }))
+    await expect(page.getByText(/This quote is not open for approval\./).first()).toBeVisible()
+    await expect(page.getByLabel('This quote is not open', { exact: true })).toBeVisible()
+    await readsQuote(page, 'The closed customer page, classic design', /This quote is not open/)
+  })
+
+  for (const template of ['fieldhorse', 'classic']) {
     test(`waiting on a revised quote, in the ${template} design`, async ({ context, page }) => {
       await openCustomerPage(context, page, customerQuote(template, 'changes_requested'))
       await expect(page.getByText(/revised quote/).first()).toBeVisible()
-      await readsQuote(page, `The customer page waiting on changes, ${template} design`)
+      await readsQuote(page, `The customer page waiting on changes, ${template} design`, /revised quote/)
     })
   }
 })
@@ -340,7 +434,7 @@ test.describe('the public pages', () => {
     test(`${path} says quote`, async ({ page }) => {
       await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
       await expect(page.getByText(/quotes?\b/i).first()).toBeVisible({ timeout: 30_000 })
-      await readsQuote(page, path)
+      await readsQuote(page, path, /quotes?\b/i)
     })
   }
 })
