@@ -127,6 +127,11 @@ function tapAgainControl(node: any): ArmedControl | null {
   return control && /^tap again\b/i.test(labelOf(control)) ? control : null
 }
 
+/** A node in a disabled control, where a press makes no click. */
+function inDisabled(node: any): boolean {
+  return !!(node && typeof node.closest === 'function' && node.closest(':disabled'))
+}
+
 /**
  * One armed control. arm() takes the control that was tapped (null when it
  * cannot be told), said() runs once its armed label is on screen, cancel()
@@ -212,9 +217,27 @@ export class Arming {
     // A tap anywhere but on the armed control. When the control has been
     // swapped out of the page it cannot be told apart, so only focus, the
     // background and the safety wait put it back.
+    //
+    // It goes back when that tap's click comes, before the tapped control's
+    // own handler runs, not as the finger lands. Going back can take words
+    // off the screen (Capture's "The photo is not saved yet."), and taking
+    // them away at the touch moved the button under the finger before its
+    // click reached it: Save after Done never ran. A press on a disabled
+    // control makes no click, so it puts the button back at once.
+    let pressed = false
     const onDown = (event: { target?: unknown }) => {
       const control = this.control
-      if (control && control.isConnected !== false && !this.isPart(event.target)) this.cancel()
+      pressed = false
+      if (!control || control.isConnected === false || this.isPart(event.target)) return
+      if (inDisabled(event.target)) this.cancel()
+      else pressed = true
+    }
+    // The tap elsewhere is over: its click, or the press that became a
+    // scroll, a drag or a long press.
+    const onTapEnd = () => {
+      if (!pressed) return
+      pressed = false
+      this.cancel()
     }
     const onFocusOut = (event: { target?: unknown; relatedTarget?: unknown }) => {
       const control = this.control
@@ -223,6 +246,8 @@ export class Arming {
       if (next && control.contains(next)) return
       const question = tapAgainControl(next)
       if (question) { this.adopt(question); return }
+      // Focus moved with a tap elsewhere: it goes back when that tap ends.
+      if (pressed) return
       if (next) { this.cancel(); return }
       // Focus went nowhere: the window lost focus, or the screen took the
       // control out of the page as it drew its armed state. Look again
@@ -241,14 +266,17 @@ export class Arming {
       if (question && this.control && !this.control.contains(question)) this.adopt(question)
     }
     const onVisibility = () => { if (doc.hidden) this.cancel() }
+    const tapEnds = ['click', 'auxclick', 'contextmenu', 'pointercancel']
     if (this.control) {
       doc.addEventListener('pointerdown', onDown, true)
+      for (const type of tapEnds) doc.addEventListener(type, onTapEnd, true)
       doc.addEventListener('focusout', onFocusOut, true)
       doc.addEventListener('focusin', onFocusIn, true)
     }
     doc.addEventListener('visibilitychange', onVisibility)
     return () => {
       doc.removeEventListener('pointerdown', onDown, true)
+      for (const type of tapEnds) doc.removeEventListener(type, onTapEnd, true)
       doc.removeEventListener('focusout', onFocusOut, true)
       doc.removeEventListener('focusin', onFocusIn, true)
       doc.removeEventListener('visibilitychange', onVisibility)

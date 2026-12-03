@@ -89,8 +89,37 @@ describe('an armed button waits and says what it is doing', () => {
     const t = setup()
     t.arming.arm(t.control)
     t.fire('pointerdown', { target: t.inner })
+    t.fire('click', { target: t.inner })
     expect(t.arming.armed).toBe(true)
     t.fire('pointerdown', { target: t.elsewhere })
+    t.fire('click', { target: t.elsewhere })
+    expect(t.arming.armed).toBe(false)
+  })
+
+  // Going back can take words off the screen (Capture's "The photo is not
+  // saved yet."). Done as the finger landed, it moved the button being
+  // tapped before its click, and Save after Done never ran.
+  it('waits for the click of a tap elsewhere, so nothing moves under the finger first', () => {
+    const t = setup()
+    t.arming.arm(t.control)
+    t.fire('pointerdown', { target: t.elsewhere })
+    t.fire('focusout', { target: t.control, relatedTarget: t.elsewhere })
+    t.advance(0)
+    expect(t.arming.armed).toBe(true)
+    t.fire('click', { target: t.elsewhere })
+    expect(t.arming.armed).toBe(false)
+    expect(t.cancelled()).toBe(1)
+  })
+
+  it('goes back when a press elsewhere becomes a scroll, or lands on a disabled control', () => {
+    const t = setup()
+    t.arming.arm(t.control)
+    t.fire('pointerdown', { target: t.elsewhere })
+    t.fire('pointercancel', { target: t.elsewhere })
+    expect(t.arming.armed).toBe(false)
+    t.arming.arm(t.control)
+    const disabled: any = { closest: (selector: string) => (selector === ':disabled' ? disabled : null) }
+    t.fire('pointerdown', { target: disabled })
     expect(t.arming.armed).toBe(false)
   })
 
@@ -179,6 +208,7 @@ describe('an armed button waits and says what it is doing', () => {
     t.fire('pointerdown', { target: question })
     expect(t.arming.armed).toBe(true)
     t.fire('pointerdown', { target: t.elsewhere })
+    t.fire('click', { target: t.elsewhere })
     expect(t.arming.armed).toBe(false)
     expect(t.said.at(-1)).toBe('Delete cancelled')
   })
