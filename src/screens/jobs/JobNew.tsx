@@ -71,7 +71,7 @@ export default function JobNew() {
   async function save() {
     if (!user || savingRef.current) return
     const next: typeof errors = {}
-    if (!client.text.trim()) next.client = 'Enter a client.'
+    if (!client.text.trim()) next.client = 'Enter a customer.'
     if (!form.title.trim()) next.title = 'Enter a title, such as Driveway replacement.'
     if (next.client || next.title) { setErrors(next); return }
     savingRef.current = true
@@ -82,7 +82,7 @@ export default function JobNew() {
     setErrors({})
     try {
       const picked = await resolveClientId(client, { userId: user.id, orgId }, { address: form.address })
-      if (!picked) throw new Error('Enter a client.')
+      if (!picked) throw new Error('Enter a customer.')
       const row: ContactInsert & { id: string } = {
         id: form.requestId,
         stage: 'job',
@@ -116,7 +116,7 @@ export default function JobNew() {
     <CreateShell title="New job" saveLabel="Save job" saving={saving} error={errors.save} onSave={save}>
       <ClientField userId={user?.id} value={client} onChange={onClient} error={errors.client} autoFocus={!clientParam} onPick={applyPick} required />
       <Field label="Title" required placeholder="Driveway replacement" value={form.title} error={errors.title} onChange={(e) => { set('title', e.target.value); setErrors(current => ({ ...current, title: undefined })) }} />
-      <Field label="Address" autoComplete="off" helper="From the client. Change it for another site." value={form.address} onChange={(e) => set('address', e.target.value)} />
+      <Field label="Address" autoComplete="off" helper="From the customer. Change it for another site." value={form.address} onChange={(e) => set('address', e.target.value)} />
       <Choices label="Job type" options={JOB_TYPES} value={form.jobType} onChange={(v) => set('jobType', v)} />
       <Field label="Price" money inputMode="decimal" placeholder="0.00" value={form.price} onChange={(e) => set('price', moneyInput(e.target.value))} />
       <Field label="Scope" multiline placeholder="What the price covers" value={form.scope} onChange={(e) => set('scope', e.target.value)} />

@@ -216,7 +216,7 @@ export default function Bid() {
     if (!bid || !total || !user?.id || pushing) return
     const name = clientName.trim()
     if (!name) {
-      toastError('Name the client first', 'Type who this quote is for. A new name makes a new client.')
+      toastError('Name the customer first', 'Type who this quote is for. A new name makes a new customer.')
       return
     }
     setPushing(true)
@@ -922,8 +922,8 @@ export default function Bid() {
                   list="fh-bid-clients"
                   value={clientName}
                   onChange={(e) => setClientName(e.target.value)}
-                  placeholder="Client name"
-                  aria-label="Client for the quote"
+                  placeholder="Customer name"
+                  aria-label="Customer for the quote"
                   autoComplete="off"
                   style={{
                     minWidth: 0,
@@ -946,7 +946,7 @@ export default function Bid() {
                   type="button"
                   onClick={pushToJob}
                   disabled={pushing}
-                  title="Make a quote for the named client with these line items filled, ready to refine and send"
+                  title="Make a quote for the named customer with these line items filled, ready to refine and send"
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',

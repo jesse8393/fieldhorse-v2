@@ -434,7 +434,7 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
 
       <h1 className="fhqt-title" ref={titleRef} tabIndex={-1}>{quoteTitle(quote)}</h1>
       <p className="fhqt-client">
-        {client ? <Link to={recordRoute('client', client.id)} className="fhqt-client__link">{client.name || 'Client'}</Link> : <span>No client</span>}
+        {client ? <Link to={recordRoute('client', client.id)} className="fhqt-client__link">{client.name || 'Customer'}</Link> : <span>No customer</span>}
         <span className="fhqt-client__number">{number}</span>
       </p>
       {/* While a sent quote waits, the capsule says when it went (and the
@@ -564,7 +564,7 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
           <Button variant="secondary" size="lg" block loading={busy === 'job'} disabled={next.jobDisabled} onClick={next.onMakeJob}>
             Make this a job
           </Button>
-          <p className="fhqt-job__note">Makes a job with this client, title, scope, price and terms. The quote stays as it is.</p>
+          <p className="fhqt-job__note">Makes a job with this customer, title, scope, price and terms. The quote stays as it is.</p>
         </div>
       )}
 

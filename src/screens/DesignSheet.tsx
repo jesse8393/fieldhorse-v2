@@ -412,7 +412,7 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
       {/* ---------------- Fields ---------------- */}
       <Group id={id('fields')} title="Field" note="Label above, 16 px input, helper below. An error replaces the helper and says how to fix it.">
         <Spec label="Default, with helper">
-          <Field label="Client name" defaultValue="Darnell Whitcomb" helper="As it should read on the invoice." />
+          <Field label="Customer name" defaultValue="Darnell Whitcomb" helper="As it should read on the invoice." />
         </Spec>
         <Spec label="Empty, with placeholder">
           <Field label="Job address" placeholder="2210 Ridgecrest Dr" autoComplete="street-address" />

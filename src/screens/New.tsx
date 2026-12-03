@@ -17,8 +17,8 @@ const ROWS: { kind: RecordKind; title: string; subline: string }[] = [
   { kind: 'lead', title: 'Lead', subline: 'Someone who called. No quote yet.' },
   { kind: 'quote', title: 'Quote', subline: 'Scope and a price to send.' },
   { kind: 'job', title: 'Job', subline: 'Work that is on.' },
-  { kind: 'invoice', title: 'Invoice', subline: 'Bill a job or a client.' },
-  { kind: 'client', title: 'Client', subline: 'A customer on file.' }
+  { kind: 'invoice', title: 'Invoice', subline: 'Bill a job or a customer.' },
+  { kind: 'client', title: 'Customer', subline: 'A customer on file.' }
 ]
 
 export default function New() {

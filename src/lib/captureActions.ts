@@ -143,7 +143,7 @@ export async function commitCapture({ intent, userId, contacts, paymentId }: {
         email: intent.email,
         address: intent.address
       }, orgId)
-      if (!clientId) throw new Error('Could not save the client for this lead. Check the connection and try again.')
+      if (!clientId) throw new Error('Could not save the customer for this lead. Check the connection and try again.')
       // fh_leads has no amount column; a number the operator spoke is
       // kept in the notes so it is not lost.
       const notes = intent.amount ? `Estimated amount ${formatMoney(intent.amount)}` : null

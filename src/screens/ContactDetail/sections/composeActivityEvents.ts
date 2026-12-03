@@ -110,7 +110,7 @@ export function composeActivityEvents({
       id: `quote_sent:${contact.id}`,
       when: new Date(contact.quote_sent_at),
       kind: 'stage',
-      title: 'Proposal sent to client',
+      title: 'Proposal sent to customer',
       sub: contact.quote_expires_at
         ? `Valid until ${new Date(contact.quote_expires_at).toLocaleDateString()}`
         : null,

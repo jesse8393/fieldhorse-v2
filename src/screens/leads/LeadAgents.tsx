@@ -194,7 +194,7 @@ export function TakeOver({ orgId, clientId, name }: Props) {
       queryClient.setQueryData(waitingKeys.handling(orgId, clientId), true)
       void queryClient.invalidateQueries({ queryKey: waitingKeys.all })
     } catch (e) {
-      toastError(failureLine(e, 'Could not take this client over. Try again.'))
+      toastError(failureLine(e, 'Could not take this customer over. Try again.'))
     } finally {
       setBusy(false)
     }
