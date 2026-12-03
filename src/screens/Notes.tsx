@@ -584,7 +584,7 @@ export default function Notes() {
           paddingTop: 12,
           borderTop: '1px solid var(--v3-border)'
         }}>
-          <RecordPicker label="Link this note to a job" disabled={!contactsReady} loading={!contactsReady && !contactsError} error={contactsError ? 'Job names unavailable. Retry job lookup below.' : undefined} value={contactId} onChange={setContactId}
+          <RecordPicker label="Link this note to a job" disabled={!contactsReady} loading={!contactsReady && !contactsError} value={contactId} onChange={setContactId}
             options={jobOptions}
             clearLabel="No job link" placeholder="Search customer, job, address or reference" />
           {contactsError && <DataErrorState compact title="Couldn't load job names" message="The note saves without a job link." onRetry={() => { void retryContacts() }} />}
