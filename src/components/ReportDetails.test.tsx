@@ -23,3 +23,16 @@ describe('ReportDetails follow up date', () => {
     expect(render('next Friday')).toContain('Follow up: next Friday')
   })
 })
+
+// The rename pass: what the crew writes down is a note (docs/design/naming.md).
+describe('ReportDetails wording', () => {
+  it('offers to read the full note', () => {
+    expect(render(null)).toContain('Read the full note')
+    expect(render(null)).not.toMatch(/report/i)
+  })
+
+  it('calls a note with no words an empty note', () => {
+    const out = text(renderToStaticMarkup(<ReportDetails report={{ id: 'n2', text: '' } as any} />))
+    expect(out).toContain('(empty note)')
+  })
+})

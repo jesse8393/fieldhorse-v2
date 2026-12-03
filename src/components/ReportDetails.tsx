@@ -8,10 +8,10 @@ export default function ReportDetails({ report }: { report: ReportRecord }) {
   return (
     <details onClick={event => event.stopPropagation()} style={{ marginTop: 8 }}>
       <summary style={{ cursor: 'pointer', minHeight: 44, alignContent: 'center', color: 'var(--v3-primary-text)', fontSize: 14, fontWeight: 600 }}>
-        Read full report
+        Read the full note
       </summary>
       <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 16, lineHeight: 1.6 }}>
-        {report.text || report.body || report.title || '(empty report)'}
+        {report.text || report.body || report.title || '(empty note)'}
       </div>
       {typeof parsed.summary === 'string' && <p><strong>AI summary: </strong>{parsed.summary}</p>}
       {(['action_items', 'risks', 'materials_needed'] as const).map(key => {
