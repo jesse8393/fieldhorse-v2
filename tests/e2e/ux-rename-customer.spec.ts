@@ -295,6 +295,205 @@ test.describe('Reports, search and the policy pages say customer', () => {
   })
 })
 
+// A visit three days ago on Marisol Avery's driveway, and none after it:
+// the job is behind schedule.
+const PAST_VISIT = {
+  id: 's-avery', user_id: USER.id, contact_id: 'c-avery', title: 'Form and pour', description: null,
+  start_at: iso(NOW - 3 * DAY), end_at: iso(NOW - 3 * DAY + 4 * 3_600_000), created_at: iso(NOW - 5 * DAY)
+}
+// Agent drafts held for the owner: one stopped at the daily text limit, one
+// for a customer the owner took over, saved with no name.
+const agentRun = (id: string, clientId: string, error: string, body: string, client: object | null) => ({
+  id, client_id: clientId, status: 'proposed', conversation_id: null, created_at: iso(NOW - 3_600_000), error,
+  fh_agents: { name: 'Lead qualifier' }, proposal: { body, channel: 'sms', actions: [] }, fh_clients: client
+})
+const HELD = [
+  agentRun('run-kessler', 'cl-kessler', 'daily agent text ceiling reached', 'Thursday at 2:30 works. We will call you then.',
+    { name: 'Kessler Farm Supply', company_name: null, address: '101 Willow Bend Dr, Tulsa, OK' }),
+  agentRun('run-unnamed', 'cl-unnamed', 'owner is handling this client', 'Checking in on the patio quote.', null)
+]
+// Quote lines for the approval: two base lines, $4,300.
+const quoteLine = (id: string, description: string, amount: number, sort: number) => ({
+  id, user_id: USER.id, quote_id: 'q-raman', contact_id: null, section: null, description, qty: 1, unit: null, rate: amount, amount,
+  notes: null, is_optional: false, is_excluded: false, sort_order: sort, created_at: iso(NOW - 4 * DAY), updated_at: iso(NOW - 4 * DAY)
+})
+
+test.describe('the rest of the app says customer', () => {
+  test('Today, with a job behind schedule', async ({ context, page }) => {
+    await signedIn(context, { ...BOOK, fh_schedule: [PAST_VISIT] })
+    await open(page, '/', (p) => p.getByText('Marisol Avery is behind schedule'))
+    await expectCustomerWords(page, 'Today')
+    await expect(page.getByText('Set a new date and tell the customer.').first()).toBeVisible()
+  })
+
+  test('Waits for you: a draft held at the daily limit, and one for a customer the owner took over', async ({ context, page }) => {
+    await signedIn(context, {
+      ...BOOK,
+      fh_clients: [...CUSTOMERS, { id: 'cl-unnamed', user_id: USER.id, name: null }],
+      fh_org_settings: [{ engine_enabled: true, owner_alert_phone: '+19185550100' }],
+      fh_agent_runs: HELD,
+      fh_client_tags: []
+    })
+    await open(page, '/waiting', (p) => p.getByRole('heading', { level: 2, name: 'Kessler Farm Supply' }))
+    await expectCustomerWords(page, 'Waits for you')
+    await expect(page.getByText('This customer hit the daily limit on agent texts.')).toBeVisible()
+    await expect(page.getByText('You took this customer over.')).toBeVisible()
+    await expect(page.getByRole('heading', { level: 2, name: 'Customer', exact: true })).toBeVisible()
+  })
+
+  test('Settings, removing sample data', async ({ context, page }) => {
+    await signedIn(context)
+    await open(page, '/settings?section=account', (p) => p.getByText(/^Clears the example/))
+    await expectCustomerWords(page, 'Settings')
+    await expect(page.getByText(/^Clears the example customers, jobs, and activity/)).toBeVisible()
+  })
+
+  test('a new lead with a name already on file', async ({ context, page }) => {
+    await signedIn(context)
+    await open(page, '/leads/new', (p) => p.getByRole('button', { name: 'Save lead' }))
+    await expectCustomerWords(page, 'New lead')
+    await page.getByLabel('Name').fill('Marisol Avery')
+    await page.getByLabel('Phone').fill('918-555-0999')
+    await page.getByRole('button', { name: 'Save lead' }).click()
+    await expect(page.getByText(/^Marisol Avery is already a/)).toBeVisible()
+    await expectCustomerWords(page, 'New lead, a name on file')
+    await expect(page.getByRole('button', { name: 'Save as a new customer' })).toBeVisible()
+  })
+
+  test('a job: its selections, a change order the customer approved, and its activity', async ({ context, page }) => {
+    const sent = { ...JOBS[0], quote_sent_at: iso(NOW - 40 * DAY), quote_expires_at: day(NOW - 10 * DAY) }
+    await signedIn(context, { ...BOOK, fh_contacts: [sent, ...JOBS.slice(1)] })
+    await open(page, '/jobs/c-avery?tab=selections', (p) => p.getByText(/^No selections yet\./))
+    await expectCustomerWords(page, 'A job, Selections')
+    await expect(page.getByText(/every finish the customer needs to pick/)).toBeVisible()
+    await open(page, '/jobs/c-avery?tab=change_orders', (p) => p.getByRole('heading', { name: 'Driveway tear out and repour' }))
+    await page.getByRole('button', { name: /^(Add|New)( change order)?$/ }).first().click()
+    await page.getByRole('button', { name: 'Approved', exact: true }).click()
+    await expect(page.getByPlaceholder(/ name$/)).toBeVisible()
+    await expectCustomerWords(page, 'A job, a change order approved')
+    await expect(page.getByPlaceholder('Customer name')).toBeVisible()
+    await open(page, '/jobs/c-avery', (p) => p.getByText(/ sent to (client|customer)$/))
+    await expectCustomerWords(page, 'A job, its activity')
+  })
+
+  test('a job billed to no one by name, and a closeout for a customer with no email', async ({ context, page }) => {
+    // A job saved with no name and no customer, with an open bill, and the
+    // closed Northgate job with its closeout on file but no email.
+    const nameless = { ...JOBS[0], id: 'c-nameless', client_id: null, fh_clients: null, name: null, client_name: null, email: null, phone: null }
+    const bill = { ...INVOICES[1], id: 'inv-nameless', client_id: null, contact_id: 'c-nameless', fh_clients: null, title: 'Progress draw 1', amount: 6000, sequence_number: 1070 }
+    const noEmail = { ...JOBS[5], email: null, fh_clients: { ...customer('cl-north'), email: null } }
+    const closeout = {
+      id: 'co-north', user_id: USER.id, contact_id: 'c-north', warranty_months: 12, warranty_start_date: day(NOW - 10 * DAY),
+      signoff_method: 'verbal', signoff_name: 'Ray Ostrander', notes: 'Walkthrough done.', final_amount: 22400, created_at: iso(NOW - 10 * DAY)
+    }
+    await signedIn(context, {
+      ...BOOK,
+      fh_contacts: [...JOBS.slice(0, 5), noEmail, nameless],
+      fh_invoices: [...INVOICES, bill],
+      fh_closeouts: [closeout]
+    })
+    await open(page, '/jobs/c-nameless?tab=financials', (p) => p.getByText(/^Unnamed (client|customer)$/))
+    await expectCustomerWords(page, 'A job with no name, its money')
+    await expect(page.getByText('Unnamed customer', { exact: true })).toBeVisible()
+    await open(page, '/jobs/c-north/complete', (p) => p.getByRole('button', { name: 'Send certificate' }))
+    await page.getByRole('button', { name: 'Send certificate' }).click()
+    await expect(page.getByText(/^Add a (client|customer) email first$/)).toBeVisible()
+    await expectCustomerWords(page, 'A closeout with no email')
+  })
+
+  test('a message to a customer with no email or phone on file', async ({ context, page }) => {
+    const unreachable = { ...JOBS[2], email: null, phone: null, fh_clients: { ...customer('cl-tuttle'), phone: null } }
+    await signedIn(context, { ...BOOK, fh_contacts: [JOBS[0], JOBS[1], unreachable, ...JOBS.slice(3)] })
+    await open(page, '/compose?contact=c-tuttle&channel=email', (p) => p.getByRole('combobox', { name: 'Contact', exact: true }))
+    await expect(page.getByRole('combobox', { name: 'Contact', exact: true })).toHaveValue('Graham and Lena Tuttle')
+    await page.getByRole('button', { name: 'Write manually' }).click()
+    await expect(page.getByRole('button', { name: 'Send email' })).toBeVisible()
+    await expectCustomerWords(page, 'A message by email')
+    await expect(page.locator('[title="Add a customer email first"]')).toHaveCount(1)
+    await page.getByRole('button', { name: 'SMS channel', exact: true }).click()
+    await expect(page.locator('[title$=" phone first"]')).toHaveCount(1)
+    await expectCustomerWords(page, 'A message by text')
+    await page.getByRole('button', { name: 'Voicemail channel', exact: true }).click()
+    await expectCustomerWords(page, 'A voicemail script')
+    await expect(page.locator('[title="Copy the script and call the customer to read it aloud."]')).toHaveCount(1)
+  })
+
+  test('the quote builder names who the quote is for', async ({ context, page }) => {
+    await signedIn(context)
+    await page.route('**/api/claude', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ content: [{ type: 'text', text: JSON.stringify({
+        summary: 'Driveway tear out and repour', total_low: 15000, total_high: 18000,
+        line_items: [{ trade: 'Concrete', description: 'Tear out and haul off', qty: 1, unit: 'job', rate_low: 4000, rate_high: 5000 },
+          { trade: 'Concrete', description: 'Form and pour 4 inch slab', qty: 1, unit: 'job', rate_low: 11000, rate_high: 13000 }]
+      }) }] })
+    }))
+    await open(page, '/bid?view=builder', (p) => p.getByRole('textbox', { name: 'Estimate scope' }))
+    await page.getByRole('textbox', { name: 'Estimate scope' }).fill('Tear out a 24 by 30 driveway and pour a new 4 inch slab.')
+    await page.getByRole('button', { name: /^Generate (estimate|quote)$/ }).click()
+    await expect(page.getByPlaceholder(/ name$/)).toBeVisible({ timeout: 30_000 })
+    await expectCustomerWords(page, 'The quote builder')
+    await expect(page.getByRole('combobox', { name: 'Customer for the quote' })).toBeVisible()
+  })
+
+  test('an invoice billed straight to a customer', async ({ context, page }) => {
+    const direct = { ...INVOICES[1], id: 'inv-direct', contact_id: null, title: 'Gate repair', sequence_number: 1060 }
+    await signedIn(context, { ...BOOK, fh_invoices: [...INVOICES, direct] })
+    await open(page, '/invoices/inv-direct', (p) => p.getByText('Gate repair'))
+    await expectCustomerWords(page, 'An invoice with no job')
+    await expect(page.getByText('Open customer', { exact: true })).toBeVisible()
+  })
+
+  test('the delivery review on a customer page says what it covers', async ({ context, page }) => {
+    await signedIn(context)
+    await open(page, '/clients/cl-avery', (p) => p.getByText('What this review covers'))
+    await page.getByText('What this review covers').click()
+    await expect(page.getByText(/activity does not measure delivery health\./)).toBeVisible()
+    await expectCustomerWords(page, 'The delivery review')
+  })
+
+  test('approving a quote for a customer saved with no name leaves a notification that says customer', async ({ context, page }) => {
+    const nameless = { ...customer('cl-raman'), name: null }
+    const quoteRow = { ...QUOTES[0], fh_clients: nameless }
+    await signedIn(context, {
+      ...BOOK,
+      fh_clients: CUSTOMERS.map((c) => c.id === 'cl-raman' ? nameless : c),
+      fh_quotes: [quoteRow, QUOTES[1]],
+      fh_quote_items: [quoteLine('qi-1', 'Tear off and haul away', 1800, 0), quoteLine('qi-2', 'Architectural shingles, installed', 2500, 1)]
+    })
+    // The approval saves a version and reads it back; the notification it
+    // writes is kept here and is the one the list then shows.
+    const written: Record<string, unknown>[] = []
+    await context.route((url) => url.pathname.endsWith('/rest/v1/rpc/fn_approve_quote_version'), (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ id: 'qv-1' }]) }))
+    await context.route((url) => url.pathname.endsWith('/rest/v1/fh_quote_versions'), (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'qv-1', version_number: 1, approved_at: iso(NOW) }) }))
+    await context.route((url) => url.pathname.endsWith('/rest/v1/fh_notifications'), (route) => {
+      const req = route.request()
+      if (req.method() === 'POST') {
+        const body = req.postDataJSON()
+        for (const row of Array.isArray(body) ? body : [body]) {
+          written.push({ id: `nt-${written.length + 1}`, actor_user_id: null, read_at: null, created_at: iso(NOW), ...row })
+        }
+        return route.fulfill({ status: 201, contentType: 'application/json', body: '' })
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(written) })
+    })
+    await open(page, '/quotes/q-raman/approve', (p) => p.getByRole('heading', { name: 'Lock the approved quote.' }))
+    await page.getByLabel('Approved by').fill('Priya Raman')
+    const approve = page.getByRole('button', { name: 'Approve quote', exact: true })
+    await expect(approve).toBeEnabled({ timeout: 30_000 })
+    await approve.click()
+    await expect.poll(() => written.length, { timeout: 30_000 }).toBe(1)
+    const notice = written[0] as { title: string; body: string }
+    expect([notice.title, notice.body].filter((s) => OLD.test(s) && !KEEP.test(s)), 'The approval notification calls a customer something else').toEqual([])
+    await open(page, '/notifications', (p) => p.getByText(notice.title))
+    await expectCustomerWords(page, 'Notifications')
+    await expect(page.getByText(/^Customer signed off via /)).toBeVisible()
+  })
+})
+
 // The quote page a customer opens from a link, in every letter template.
 test('the quote page a customer opens signs for the customer', async ({ context, page }) => {
   await context.route((url) => url.pathname.startsWith('/api/'), (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false}' }))
