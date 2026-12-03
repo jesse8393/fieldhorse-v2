@@ -913,7 +913,7 @@ async function openForm(context: BrowserContext, page: Page, path: string, { wid
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.setViewportSize({ width, height })
   await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
-  await expect(page.getByRole('heading', { level: 1, name: heading ?? /event|estimate/i })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('heading', { level: 1, name: heading ?? /event|visit/i })).toBeVisible({ timeout: 30_000 })
   return feed
 }
 
