@@ -191,7 +191,7 @@ export default function ClientsMerge() {
       <div className="fhcm-body">
         {loading && <SkeletonRows rows={3} label="Looking for duplicates" />}
         {isError && (
-          <DataErrorState title="Could not load your clients" onRetry={() => { void refetch() }} />
+          <DataErrorState title="Couldn't load your clients" onRetry={() => { void refetch() }} />
         )}
         {!loading && !isError && remaining.length === 0 && (
           <p className="fhcm-empty">No duplicate clusters left. Nice cleanup.</p>

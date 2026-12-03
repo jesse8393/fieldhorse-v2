@@ -236,7 +236,7 @@ export default function SnowInvoicesBuild({
             {!hasDue && openInvoiceCount > 0 && (
               <p className="fhmd-quiet">Nothing is due in the next 7 days. The rest are in All invoices above.</p>
             )}
-            {quotesQuery.isError && <DataErrorState title="Could not load quotes waiting on approval" actionLabel="Try again" onRetry={() => { void quotesQuery.refetch() }} />}
+            {quotesQuery.isError && <DataErrorState title="Couldn't load quotes waiting on approval" actionLabel="Try again" onRetry={() => { void quotesQuery.refetch() }} />}
             {view.waiting.length > 0 && (
               <GroupTable
                 id="waiting"

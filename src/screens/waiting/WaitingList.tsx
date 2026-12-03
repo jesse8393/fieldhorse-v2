@@ -471,7 +471,7 @@ export default function WaitingList() {
   } else if (waiting.isError) {
     body = (
       <DataErrorState
-        title="Could not load what waits for you"
+        title="Couldn't load what waits for you"
         message="Check your connection and try again."
         actionLabel="Try again"
         onRetry={() => { void waiting.refetch() }}

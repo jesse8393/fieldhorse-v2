@@ -200,7 +200,7 @@ export default function SubDetail() {
     if (isDesktop) {
       return (
         <SubDetailStatePage
-          title="Could not load vendor profile"
+          title="Couldn't load vendor profile"
           message={error}
           onBack={() => navigate('/subs')}
         />

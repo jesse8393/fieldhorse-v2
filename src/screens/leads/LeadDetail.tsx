@@ -536,7 +536,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
         </header>
         <div className="fhl-body">
           <DataErrorState
-            title="Could not load this lead"
+            title="Couldn't load this lead"
             message="Check your connection and try again."
             actionLabel="Try again"
             onRetry={() => { void leadQuery.refetch() }}
