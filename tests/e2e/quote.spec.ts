@@ -1077,7 +1077,7 @@ test('Send again after "the customer will not get a second email" repeats the sa
   await signIn(context, { tables: { fh_quote_items: ITEMS, fh_quotes: [quoteRow({ status: 'draft', sent_at: null })] } })
   await context.route('**/storage/v1/object/**', (route) => route.fulfill({ status: 200, json: { Key: 'job-files/q.pdf' } }))
   const sends = postsTo(context, '/api/send-quote')
-  const notSaved = 'The proposal was sent, but it could not be marked as sent. Try again to record it. The customer will not get a second email.'
+  const notSaved = 'The quote was sent, but it could not be marked as sent. Try again to record it. The customer will not get a second email.'
   let n = 0
   await context.route('**/api/send-quote', (route) => {
     n += 1

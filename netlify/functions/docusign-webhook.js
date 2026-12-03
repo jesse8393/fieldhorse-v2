@@ -415,8 +415,8 @@ export default async (request) => {
     await alertLinkRecipients(supabase, {
       orgId: env.org_id || null,
       creatorId: env.user_id,
-      notification: { kind: 'quote_approved', title: 'Proposal signed', body: signed, link: detail },
-      push: { title: 'Proposal signed', body: signed, link: detail, tag: `esign-signed-${env.id}` }
+      notification: { kind: 'quote_approved', title: 'Quote signed', body: signed, link: detail },
+      push: { title: 'Quote signed', body: signed, link: detail, tag: `esign-signed-${env.id}` }
     })
   }
 

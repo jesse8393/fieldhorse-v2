@@ -889,7 +889,7 @@ test('a 409 from the approve endpoint shows the quote as it is now', async ({ pa
   // Approved by someone else between the check and the post.
   spies.setApproveReply({
     status: 409,
-    body: { ok: false, error: 'already_approved', message: 'This proposal has already been approved.' },
+    body: { ok: false, error: 'already_approved', message: 'This quote has already been approved.' },
     after: proposalPayload({ contact: { proposal_status: 'approved' } })
   })
   await page.getByRole('button', { name: 'Approve this quote' }).click()
@@ -926,7 +926,7 @@ test('a 410 for an expired quote shows the expired note', async ({ page, context
 
   spies.setApproveReply({
     status: 410,
-    body: { ok: false, error: 'quote_expired', message: 'This proposal has expired. Ask your contractor for updated pricing.' },
+    body: { ok: false, error: 'quote_expired', message: 'This quote has expired. Ask your contractor for updated pricing.' },
     after: proposalPayload({ contact: { quote_expires_at: '2026-10-06T04:59:59.999Z' } })
   })
   await page.getByRole('button', { name: 'Approve this quote' }).click()
