@@ -173,7 +173,7 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
       return
     }
     // The first tap on an amount over what is owed arms the button; the
-    // second, within 4 seconds and not part of a double tap, records it.
+    // second, while it waits and not part of a double tap, records it.
     if (over) {
       overTap.tap(() => { void commit() })
       return
@@ -202,6 +202,9 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
       const how = PAYMENT_METHODS.find((m) => m.value === method)?.label || 'Payment'
       toastUndo('Payment recorded', {
         description: `${moneyExact(numeric)}, ${how}.${res?.closed ? ' Paid in full, so the job moved to Closed.' : ''}`,
+        // The form goes back to the invoice or the job next: the Undo goes
+        // there with it, instead of leaving with this screen (leaveRoute).
+        forNextScreen: true,
         onUndo: () => takeBack(input)
       })
       if (res && res.statusError) toastError('Invoice status not updated', 'The payment is saved, but the invoice status did not update. Open the invoice to check it.')

@@ -15,7 +15,7 @@ import { invoiceReference } from '../../lib/invoiceReference.ts'
 // and links to the client. Remind sends the same email again from its own
 // screen (decision D6); PDF downloads it; Share link mints a customer
 // link. Void sits last on the screen and confirms with a second tap on
-// the same button within 4 seconds (D57); the confirming tap shows it is
+// the same button while it waits (D57, a11y-1); the confirming tap shows it is
 // working at once, and the toast offers Undo, which puts the status back
 // (states-18): voiding changes nothing else, so it can be undone
 // honestly. While an email of this invoice

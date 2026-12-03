@@ -440,7 +440,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
   // Email asks with a second tap on the same button (flows-ops-4). The
   // first tap reads who the invoice bills (drawRecipient) and puts the
   // address on the button: "Tap again to email lena@example.com". The
-  // second tap, within 4 seconds, sends it there. One tap emails nobody.
+  // second tap, while it waits, sends it there. One tap emails nobody.
   // Without an email on file, a toast points at the place to add one.
   async function handleSendTap(draw: any) {
     if (busyId || !user?.id || readingRecipient.current) return
