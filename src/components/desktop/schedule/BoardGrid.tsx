@@ -160,7 +160,7 @@ export default function BoardGrid({ days, view, events, loading, failed = false,
                   const end = rawEnd && rawEnd.getTime() > start.getTime() ? rawEnd : new Date(start.getTime() + 3_600_000)
                   const status = eventStatus({ start_at: event.start_at ?? null, end_at: event.end_at ?? null }, event.fh_contacts?.stage, now)
                   const assignedCount = eventAssignees(event).length
-                  const title = event.title?.trim() || 'Untitled event'
+                  const title = event.title?.trim() || 'Untitled visit'
                   const range = timeRangeLabel(start, end)
                   const job = event.fh_contacts?.name?.trim()
                   // A lead's estimate or a quote's visit has no job behind it (D60).
@@ -252,7 +252,7 @@ export default function BoardGrid({ days, view, events, loading, failed = false,
         </div>
       ) : (
         <p className="fhsch-hint">
-          {view === 'day' ? 'Nothing scheduled this day.' : 'Nothing scheduled this week.'}{onAddAt ? ' Drag a job in from the tray, or choose New event.' : ''}
+          {view === 'day' ? 'Nothing scheduled this day.' : 'Nothing scheduled this week.'}{onAddAt ? ' Drag a job in from the tray, or choose New visit.' : ''}
         </p>
       ))}
     </div>

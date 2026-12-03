@@ -246,7 +246,7 @@ export function UpNext({
                   <li key={e.id}>
                     <button type="button" className="fhsch-upnext__row" onClick={() => onOpenEvent?.(e)}>
                       <span className="fhsch-upnext__when">{WEEKDAYS[start.getDay()]} {timeLabel(start)}</span>
-                      <span className="fhsch-upnext__title">{e.title || 'Untitled event'}</span>
+                      <span className="fhsch-upnext__title">{e.title || 'Untitled visit'}</span>
                     </button>
                   </li>
                 )

@@ -128,18 +128,18 @@ export default function EventNew() {
   if (orgScope === undefined || (eventId && eventState.status !== 'ready')) {
     return (
       <CreateShell
-        title={eventId ? 'Edit event' : 'Add event'}
-        saveLabel={eventId ? 'Save changes' : 'Save event'}
+        title={eventId ? 'Edit visit' : 'Add visit'}
+        saveLabel={eventId ? 'Save changes' : 'Save visit'}
         backTo="/schedule"
         saveDisabled
         onSave={() => {}}
       >
         {orgScope === undefined || eventState.status === 'loading' ? (
-          <SkeletonRows rows={4} label={orgScope === undefined ? 'Loading your workspace' : 'Loading the event'} />
+          <SkeletonRows rows={4} label={orgScope === undefined ? 'Loading your workspace' : 'Loading the visit'} />
         ) : (
           <DataErrorState
-            title="Couldn't load the event"
-            message={eventState.status === 'missing' ? 'This event is gone.' : 'Check your connection and try again.'}
+            title="Couldn't load the visit"
+            message={eventState.status === 'missing' ? 'This visit is gone.' : 'Check your connection and try again.'}
             actionLabel={eventState.status === 'missing' ? '' : 'Try again'}
             onRetry={() => setAttempt((n) => n + 1)}
           />
@@ -296,12 +296,12 @@ function EventForm({ event }: { event: EventRow | null }) {
       // for the rows back turns a delete of nothing into a visible failure.
       const { data: removed, error } = await (what === 'series' && seriesId ? request.eq('recurring', seriesId) : request.eq('id', event.id)).select('*')
       if (error) throw error
-      if (!removed?.length) throw new Error(what === 'series' ? 'This series was not removed. Refresh and try again.' : 'This event was not removed. Refresh and try again.')
+      if (!removed?.length) throw new Error(what === 'series' ? 'This series was not removed. Refresh and try again.' : 'This visit was not removed. Refresh and try again.')
       form.done()
       for (const row of removed) dropScheduleEvent(queryClient, row.id)
       hapticMedium()
       const n = removed.length
-      toastUndo(what === 'series' ? `Series deleted, ${n} ${countNoun(n, 'visit')}` : 'Event deleted', {
+      toastUndo(what === 'series' ? `Series deleted, ${n} ${countNoun(n, 'visit')}` : 'Visit deleted', {
         description: event.title || 'Tap Undo to restore',
         // It goes back to the list next, and the Undo goes with it.
         forNextScreen: true,
@@ -397,7 +397,7 @@ function EventForm({ event }: { event: EventRow | null }) {
   async function save() {
     if (saving || deleting) return
     const next: typeof errors = {}
-    if (!title.trim()) next.title = 'Give the event a title.'
+    if (!title.trim()) next.title = 'Give the visit a title.'
     const startMs = localDateTimeMs(date, time)
     if (startMs == null) next.when = 'Pick a date and a time.'
     if (!Number.isFinite(Number(duration)) || Number(duration) <= 0) next.duration = 'Pick an end time after the start.'
@@ -432,12 +432,12 @@ function EventForm({ event }: { event: EventRow | null }) {
           ...(mayAllocate && (assignedIds.length > 0 || eventAssignees(event).length > 0) ? { assigned_user_ids: assignedIds, assigned_to: assignedIds[0] || null } : {})
         }).eq('id', event.id).select('id')
         if (error) throw new Error(allocationWriteError(error))
-        if (!updated?.length) throw new Error('The event was not changed. Refresh and try again.')
+        if (!updated?.length) throw new Error('The visit was not changed. Refresh and try again.')
         form.done()
         await saveAddressToCustomer()
         invalidateSchedule()
         hapticMedium()
-        toastSuccess('Event saved', title.trim())
+        toastSuccess('Visit saved', title.trim())
         goBack(date)
         return
       }
@@ -465,12 +465,12 @@ function EventForm({ event }: { event: EventRow | null }) {
       await saveAddressToCustomer()
       invalidateSchedule()
       hapticMedium()
-      toastSuccess('Event scheduled', 'Added to schedule')
+      toastSuccess('Visit scheduled', 'Added to schedule')
       goBack(date)
     } catch (e) {
-      const message = plainError(e, 'The event was not saved. Try again.', { kept: true })
+      const message = plainError(e, 'The visit was not saved. Try again.', { kept: true })
       setErrors({ save: message })
-      toastError(event ? "Couldn't update the event" : "Couldn't save the event", message)
+      toastError(event ? "Couldn't update the visit" : "Couldn't save the visit", message)
     } finally {
       setSaving(false)
     }
@@ -499,8 +499,8 @@ function EventForm({ event }: { event: EventRow | null }) {
   return (
     <>
     <CreateShell
-      title={editing ? 'Edit event' : estimate ? 'Schedule estimate' : 'Add event'}
-      saveLabel={editing ? 'Save changes' : 'Save event'}
+      title={editing ? 'Edit visit' : estimate ? 'Schedule estimate' : 'Add visit'}
+      saveLabel={editing ? 'Save changes' : 'Save visit'}
       saving={saving}
       saveDisabled={!!deleting}
       error={errors.save}
@@ -621,10 +621,10 @@ function EventForm({ event }: { event: EventRow | null }) {
       </div>}
     </CreateShell>
     {event && mayAllocate && (
-      <section className="fhev-danger" aria-label="Delete this event">
+      <section className="fhev-danger" aria-label="Delete this visit">
         <Button variant="destructive" block loading={deleting === 'event'} disabled={deleting === 'series' || saving}
           onClick={() => deleteTap.tap('event', () => { void remove('event') })}>
-          {deleteTap.armedId === 'event' ? 'Tap again to delete' : 'Delete event'}
+          {deleteTap.armedId === 'event' ? 'Tap again to delete' : 'Delete visit'}
         </Button>
         {seriesId && (
           <Button variant="destructive" block loading={deleting === 'series'} disabled={deleting === 'event' || saving}

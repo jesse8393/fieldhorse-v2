@@ -113,7 +113,7 @@ export default function MonthGrid({ cursor, events, loading, failed = false, off
               type="button"
               className={`fhsch-month__day${inMonth ? '' : ' is-out'}${isToday ? ' is-today' : ''}`}
               onClick={() => onOpenDay(d)}
-              aria-label={`${dayLabel(d)}${isToday ? ', today' : ''}${list.length ? `, ${list.length} ${countNoun(list.length, 'event')}` : ''}`}
+              aria-label={`${dayLabel(d)}${isToday ? ', today' : ''}${list.length ? `, ${list.length} ${countNoun(list.length, 'visit')}` : ''}`}
             >
               <span className="fhsch-month__num">
                 {d.getDate()}
@@ -122,8 +122,8 @@ export default function MonthGrid({ cursor, events, loading, failed = false, off
               </span>
               <span className="fhsch-month__chips">
                 {list.slice(0, 3).map((e) => (
-                  <span key={e.id} className="fhsch-month__chip" title={e.title || 'Event'}>
-                    {timeLabel(new Date(e.start_at as string))} {e.title || 'Event'}
+                  <span key={e.id} className="fhsch-month__chip" title={e.title || 'Visit'}>
+                    {timeLabel(new Date(e.start_at as string))} {e.title || 'Visit'}
                   </span>
                 ))}
                 {list.length > 3 && <span className="fhsch-month__more">+{list.length - 3} more</span>}
