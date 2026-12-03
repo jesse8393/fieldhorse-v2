@@ -1017,9 +1017,9 @@ test.describe('Job Files tab', () => {
   }
 })
 
-// ---- 7: Field reports ------------------------------------------------------
+// ---- 7: Notes ---------------------------------------------------------------
 
-test.describe('Field reports', () => {
+test.describe('Notes', () => {
   test('while the reports load the counts and the all clear lines wait', async ({ context, page }, testInfo) => {
     await signIn(context)
     const read = await hold(context, 'fh_notes')
@@ -1046,9 +1046,9 @@ test.describe('Field reports', () => {
     await open(page, '/notes', '[data-build-screen="SnowNotesBuild"]')
     await expect.poll(() => read.held.length).toBeGreaterThan(0)
     const rail = page.locator('.fh-build-rail--page')
-    const reports = page.getByRole('region', { name: 'Latest reports' })
+    const reports = page.getByRole('region', { name: 'Latest notes' })
     await holds(async () => {
-      await expect(reports).not.toContainText('Report history ·')
+      await expect(reports).not.toContainText('Note history ·')
       await expect(reports.getByRole('status')).toBeVisible()
       await expect(reports.getByRole('status')).toHaveAttribute('aria-busy', 'true')
       await expect(page.locator('.fh-build-focus')).not.toContainText('captured in 24h')
@@ -1059,10 +1059,10 @@ test.describe('Field reports', () => {
       await expect(rail.getByRole('status')).toHaveCount(4)
     })
     read.release()
-    await expect(reports).toContainText('Report history · 1 report')
+    await expect(reports).toContainText('Note history · 1 note')
     await expect(reports.getByRole('status')).toHaveCount(0)
-    await expect(rail).toContainText('No risks recorded across report history')
-    await expect(rail).toContainText('All reports carry a job link')
+    await expect(rail).toContainText('No risks recorded across note history')
+    await expect(rail).toContainText('All notes carry a job link')
     await expect(page.locator('[data-build-screen="SnowNotesBuild"]').getByRole('status', inPage)).toHaveCount(0)
   })
 
@@ -1070,11 +1070,11 @@ test.describe('Field reports', () => {
     await signIn(context)
     const failing = await fail(context, 'fh_notes')
     await page.goto('/notes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const error = page.getByRole('alert').filter({ hasText: "Couldn't load your field reports" })
+    const error = page.getByRole('alert').filter({ hasText: "Couldn't load your notes" })
     await expect(error).toBeVisible({ timeout: 30_000 })
     // Inside the reports card it is the compact error, as in Crew, Photos and Files.
     await expect(error).toHaveClass(/fh-data-error--compact/)
-    for (const line of ['All clear', 'All linked', 'No action items yet.', 'Nothing logged yet.', 'reports captured']) {
+    for (const line of ['All clear', 'All linked', 'No action items yet.', 'Nothing logged yet.', 'notes captured']) {
       await expect(page.getByText(line)).toHaveCount(0)
     }
     failing.on = false
@@ -1084,8 +1084,8 @@ test.describe('Field reports', () => {
       await expect(page.getByText('Inspector confirmed Friday.').first()).toBeVisible()
       await expect(page.getByRole('group', { name: 'Recent activity' })).toBeFocused()
     } else {
-      await expect(page.getByRole('region', { name: 'Latest reports' })).toContainText('Report history · 1 report')
-      await expect(page.getByRole('region', { name: 'Latest reports' })).toBeFocused()
+      await expect(page.getByRole('region', { name: 'Latest notes' })).toContainText('Note history · 1 note')
+      await expect(page.getByRole('region', { name: 'Latest notes' })).toBeFocused()
     }
   })
 
@@ -1099,16 +1099,16 @@ test.describe('Field reports', () => {
       return route.fallback()
     })
     await page.goto('/notes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const error = page.getByRole('alert').filter({ hasText: "Couldn't load your field reports" })
+    const error = page.getByRole('alert').filter({ hasText: "Couldn't load your notes" })
     await expect(error).toBeVisible({ timeout: 30_000 })
     const phone = isPhone(testInfo.project.name)
     const composer = page.locator(phone ? 'textarea.fh-notes-textarea' : 'textarea.fh-build-capture__textarea')
     await expect(composer).toBeVisible()
-    for (const line of ['All clear', 'All linked', 'No action items yet.', 'Nothing logged yet.', 'reports captured', 'No reports yet']) {
+    for (const line of ['All clear', 'All linked', 'No action items yet.', 'Nothing logged yet.', 'notes captured', 'No notes yet']) {
       await expect(page.getByText(line)).toHaveCount(0)
     }
     await composer.fill('Rebar delivery moved to Thursday.')
-    await page.getByRole('button', { name: phone ? 'Save note' : 'Save report', exact: true }).click()
+    await page.getByRole('button', { name: 'Save note', exact: true }).click()
     await expect(page.getByText('Note saved')).toBeVisible({ timeout: 15_000 })
     expect(saved).toEqual([expect.objectContaining({ text: 'Rebar delivery moved to Thursday.' })])
     await expect(error).toBeVisible()
