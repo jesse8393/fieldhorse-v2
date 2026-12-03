@@ -224,6 +224,7 @@ test.describe('every form with a customer field says customer', () => {
     await open(page, '/new', (p) => p.getByText(/^Bill a job or a/))
     await expectCustomerWords(page, 'The New menu')
     await expect(page.getByText('Bill a job or a customer.')).toBeVisible()
+    await expect(page.getByText('A person or company you work for.')).toBeVisible()
   })
 
   test('a new job: the field, a new name, and the field left empty', async ({ context, page }) => {

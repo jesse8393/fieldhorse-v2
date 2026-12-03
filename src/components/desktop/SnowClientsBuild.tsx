@@ -258,7 +258,7 @@ export default function SnowClientsBuild(props: Props) {
               is the filter. This card used to duplicate it with a
               second All/Active/Recent segmented control (UI audit #29). */}
           <div className="fh-build-focus">
-            <div className="fh-build-eyebrow">Your customers</div>
+            <div className="fh-build-eyebrow">In view</div>
             <p>
               {loading ? (
                 <LoadingValue label="Loading your customers" width={200} height={14} />
@@ -406,7 +406,7 @@ export default function SnowClientsBuild(props: Props) {
               {loading ? railPending : (
                 <>
                   <strong>{rows.length.toLocaleString()}</strong>
-                  <span>{countNoun(rows.length, 'customer')} on file</span>
+                  <span>{countNoun(rows.length, 'person or company', 'people and companies')}</span>
                 </>
               )}
             </section>

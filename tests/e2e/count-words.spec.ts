@@ -41,8 +41,8 @@ test.describe('Customers on a desktop', () => {
     await open(page, '/clients', '[data-build-screen="SnowClientsBuild"]')
     await expect(meta(page)).toContainText('1 customer on file')
     await expect(book(page)).toHaveText('1 customer · 1 with active work')
-    await expect(totalCard(page)).toContainText('customer on file')
-    await expect(totalCard(page)).not.toContainText('customers on file')
+    await expect(totalCard(page)).toContainText('person or company')
+    await expect(totalCard(page)).not.toContainText('people and companies')
 
     // A search that finds nobody: both numbers follow it.
     await search(page).fill('zzz')
@@ -64,7 +64,7 @@ test.describe('Customers on a desktop', () => {
     await open(page, '/clients', '[data-build-screen="SnowClientsBuild"]')
     await expect(meta(page)).toContainText('2 customers on file')
     await expect(book(page)).toHaveText('2 customers · 1 with active work')
-    await expect(totalCard(page)).toContainText('customers on file')
+    await expect(totalCard(page)).toContainText('people and companies')
 
     // Ann has no open job, so a search for her counts none.
     await search(page).fill('Ann')
