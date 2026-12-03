@@ -147,7 +147,9 @@ test('phone customer summaries remain separate and filters stay usable at 320 pi
   // A customer's balance reads to the cent (formats-4).
   await expect(row.getByText('Contract balance $10,000.00', { exact: true })).toBeVisible()
   const create = page.getByRole('button', { name: 'New customer', exact: true })
-  expect((await create.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+  // The header slides in for 0.22 s. Mid slide a transformed box reads a
+  // hair under its size (43.99999 for 44), so read it once it settles.
+  await expect.poll(async () => (await create.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44)
   await nothingRunsOffTheSide(page, 'phone customer directory')
   // Rosa's job changed on October 1, within 30 days, so she is recent: her
   // last touch is the latest of her records, not a blank (flows-sales-21).
