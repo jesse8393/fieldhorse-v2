@@ -30,11 +30,9 @@ const PAST_ONLY = [{ ...VISIT, id: 's-old', contact_id: 'c-job2', title: 'Drivew
 
 // The old words, as a person would read them, in any case.
 const OLD = /\b(events?|stops?|schedule items?)\b/gi
-// What may stay. Schedule estimate on a lead is the quote lane's to rename
-// (to Schedule visit). Stop as a verb keeps its meaning: the privacy page
-// says turning notifications off stops them on that device.
+// What may stay. Stop as a verb keeps its meaning: the privacy page says
+// turning notifications off stops them on that device.
 const KEEP: RegExp[] = [
-  /\bSchedule estimate\b/g,
   /\bstops them\b/g
 ]
 
@@ -82,11 +80,13 @@ async function open(
   context: BrowserContext,
   page: Page,
   path: string,
-  { at = MORNING, schedule = DAY_VISITS, role, tables = {}, isMobile }: { at?: Date; schedule?: object[]; role?: string; tables?: SignInOptions['tables']; isMobile: boolean }
+  { at = MORNING, schedule = DAY_VISITS, role, tables = {}, routes, isMobile }: { at?: Date; schedule?: object[]; role?: string; tables?: SignInOptions['tables']; routes?: () => Promise<unknown>; isMobile: boolean }
 ) {
   await signIn(context, { role, tables: { fh_schedule: schedule, ...tables } })
   // No forecast: the weather is not what these tests are about.
   await context.route('https://api.open-meteo.com/**', (route) => route.abort('internetdisconnected'))
+  // A test's own answers go in after the mock's, so they are asked first.
+  await routes?.()
   await page.setViewportSize(sizeFor(isMobile))
   await page.clock.setFixedTime(at)
   await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
@@ -151,7 +151,71 @@ test.describe('The visit screens', () => {
 
   test('adding a visit for a lead', async ({ context, page, isMobile }) => {
     await open(context, page, '/schedule/new?lead=l-lead1', { isMobile })
-    await expect(page.getByRole('heading', { level: 1, name: 'Schedule estimate' })).toBeVisible({ timeout: 30_000 })
+    // Schedule estimate here is the quote lane's word, which it renames to
+    // Schedule visit; this test holds on either side of that merge.
+    await expect(page.getByRole('heading', { level: 1, name: /^Schedule (estimate|visit)$/ })).toBeVisible({ timeout: 30_000 })
+    await expectVisitWords(page)
+  })
+
+  test('adding a visit, saved', async ({ context, page, isMobile }) => {
+    // The mock does not answer an upsert with its rows; the server would.
+    const routes = () => context.route('**/rest/v1/fh_schedule*', (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      const sent = [route.request().postDataJSON()].flat() as { id: string }[]
+      return route.fulfill({ status: 201, json: sent.map((row) => ({ id: row.id })) })
+    })
+    await open(context, page, '/schedule/new', { isMobile, routes })
+    await page.getByLabel('Title', { exact: true }).fill('Form footings')
+    await page.getByLabel('Date', { exact: true }).fill('2026-10-08')
+    await page.getByLabel('Time', { exact: true }).fill('09:00')
+    await page.getByRole('button', { name: /^Save / }).click()
+    await expect(page.getByText('Added to schedule').first()).toBeVisible({ timeout: 30_000 })
+    await expectVisitWords(page)
+  })
+
+  test('changing a visit, saved', async ({ context, page, isMobile }) => {
+    await open(context, page, '/schedule/s-pour/edit', { isMobile })
+    await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Pour driveway, crew A', { timeout: 30_000 })
+    await page.getByLabel('Title', { exact: true }).fill('Pour driveway, crew B')
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByText(/^\w+ saved$/).first()).toBeVisible({ timeout: 30_000 })
+    await expectVisitWords(page)
+  })
+
+  test('a visit still loading', async ({ context, page, isMobile }) => {
+    let release = () => {}
+    const held = new Promise<void>((done) => { release = done })
+    const routes = () => context.route('**/rest/v1/fh_schedule?*', async (route) => { await held; return route.fallback() })
+    try {
+      await open(context, page, '/schedule/s-pour/edit', { isMobile, routes })
+      await expect(page.getByRole('status').filter({ hasText: /^Loading the / })).toBeVisible({ timeout: 30_000 })
+      await expectVisitWords(page)
+    } finally {
+      release()
+    }
+  })
+
+  test('a visit that would not load', async ({ context, page, isMobile }) => {
+    const routes = () => context.route('**/rest/v1/fh_schedule?*', (route) => route.request().method() === 'GET'
+      ? route.fulfill({ status: 500, json: { message: 'Temporarily unavailable' } })
+      : route.fallback())
+    await open(context, page, '/schedule/s-pour/edit', { isMobile, routes })
+    await expect(page.getByText(/^Couldn't load the /)).toBeVisible({ timeout: 30_000 })
+    await expectVisitWords(page)
+  })
+
+  test('crew already booked on a visit with no title', async ({ context, page, isMobile }) => {
+    const busy = { ...VISIT, id: 's-busy', org_id: 'org-1', contact_id: 'c-job2', title: null, assigned_to: 'crew-alice', assigned_user_ids: ['crew-alice'], start_at: '2026-10-08T13:00:00Z', end_at: '2026-10-08T15:00:00Z' }
+    const members = [{ id: 'm1', user_id: 'crew-alice', name: 'Alice Crew', role: 'crew' }, { id: 'm2', user_id: 'crew-riley', name: 'Riley Foreman', role: 'foreman' }]
+    const routes = () => context.route('**/api/org-members-list', (route) => route.fulfill({ json: { ok: true, org_id: 'org-1', members, invites: [], caller_role: 'owner' } }))
+    await open(context, page, '/schedule/new', { isMobile, schedule: [busy], routes })
+    await page.getByLabel('Title', { exact: true }).fill('Form footings')
+    await page.getByLabel('Date', { exact: true }).fill('2026-10-08')
+    await page.getByLabel('Time', { exact: true }).fill('08:00')
+    // Alice is booked then, on a visit with no title, which her row names.
+    const crew = page.getByRole('region', { name: 'Crew allocation' })
+    await expect(crew.getByRole('checkbox', { name: /Alice Crew/ })).toBeDisabled({ timeout: 30_000 })
+    await expect(crew.getByRole('link', { name: /^Scheduled \w+$/ })).toBeVisible()
     await expectVisitWords(page)
   })
 
@@ -195,6 +259,16 @@ test.describe('The job', () => {
     await expectVisitWords(page)
   })
 
+  test('the activity, with a visit that has no title', async ({ context, page, isMobile }) => {
+    await open(context, page, '/jobs/c-job1', { isMobile })
+    // The visits sit under the newest few entries.
+    const more = page.getByRole('button', { name: /^Show \d+ more$/ }).first()
+    await expect(more).toBeVisible({ timeout: 30_000 })
+    await more.click()
+    await expect(page.getByText(/^Scheduled \w+$/).first()).toBeVisible()
+    await expectVisitWords(page)
+  })
+
   test('a job whose visits are all over', async ({ context, page, isMobile }) => {
     test.skip(isMobile, 'The facts panel is on the desktop job page')
     await open(context, page, '/jobs/c-job2', { isMobile, schedule: PAST_ONLY })
@@ -215,6 +289,39 @@ test.describe('The crew home', () => {
     await expect(page.getByText(/^Today's /).first()).toBeVisible({ timeout: 30_000 })
     await expectVisitWords(page)
   })
+
+  test('while today\'s visits are loading', async ({ context, page, isMobile }) => {
+    let release = () => {}
+    const held = new Promise<void>((done) => { release = done })
+    const routes = () => context.route('**/rest/v1/fh_schedule?*', async (route) => { await held; return route.fallback() })
+    try {
+      await open(context, page, '/crew', { isMobile, routes })
+      await expect(page.getByRole('status').filter({ hasText: /^Loading today's / }).first()).toBeAttached({ timeout: 30_000 })
+      await expectVisitWords(page)
+    } finally {
+      release()
+    }
+  })
+})
+
+test.describe('Search', () => {
+  test('finds visits, one with no title', async ({ context, page, isMobile }) => {
+    if (isMobile) {
+      await open(context, page, '/search?q=pour', { isMobile })
+      await expect(page.getByText('Pour driveway, crew A').first()).toBeVisible({ timeout: 30_000 })
+    } else {
+      await open(context, page, '/', { isMobile })
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 30_000 })
+      await page.keyboard.press('Control+k')
+      const palette = page.getByRole('dialog', { name: 'Command palette' })
+      await expect(palette).toBeVisible()
+      await palette.getByRole('combobox').fill('pour')
+      await expect(palette.getByText('Pour driveway, crew A').first()).toBeVisible({ timeout: 30_000 })
+    }
+    // The mock answers every title, so the visit with none is listed too.
+    await expect(page.getByText(/^Untitled \w+$/).first()).toBeVisible()
+    await expectVisitWords(page)
+  })
 })
 
 test.describe('Pages about the app', () => {
@@ -229,6 +336,12 @@ test.describe('Pages about the app', () => {
     await page.setViewportSize(sizeFor(isMobile))
     await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
     await expect(page.locator('img[src="/media/app-today-phone.webp"]')).toHaveCount(1, { timeout: 30_000 })
+    await expectVisitWords(page)
+  })
+
+  test('the design sheet', async ({ context, page, isMobile }) => {
+    await open(context, page, '/design', { isMobile })
+    await expect(page.getByText(/^Today, with the next /).first()).toBeVisible({ timeout: 30_000 })
     await expectVisitWords(page)
   })
 
