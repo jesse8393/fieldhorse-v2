@@ -553,9 +553,11 @@ function MintMeta({ label, value, green }: any) {
 }
 function EditMeta({ label, value, tan }: any) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-      <span style={{ fontSize: 12, color: tan }}>{label}</span>
-      <span style={{ fontSize: 12, color: '#141414', fontVariantNumeric: 'tabular-nums' }}>{value}</span>
+    // Neither the label nor the value breaks; when the narrow column cannot
+    // hold both, the value moves under its label, at the right.
+    <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 12 }}>
+      <span style={{ fontSize: 12, color: tan, whiteSpace: 'nowrap' }}>{label}</span>
+      <span style={{ fontSize: 12, color: '#141414', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', marginLeft: 'auto' }}>{value}</span>
     </div>
   )
 }

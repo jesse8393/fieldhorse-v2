@@ -242,6 +242,22 @@ test.describe('the quote screens', () => {
     })
   }
 
+  // The editorial letter's narrow meta column broke the label in two
+  // (Quote, then #) and the number after its year at 1440.
+  test('the editorial preview never breaks Quote # or the number on a wide screen', async ({ context, page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop-chrome', 'the letter stacks its columns on a phone')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await open(context, page, '/quotes/q-quote/preview', { tables: { ...tables, profiles: [{ ...PROFILE, estimate_template: 'editorial' }] } })
+    const label = page.getByRole('group', { name: 'Quote preview' }).getByText('Quote #', { exact: true })
+    await expect(label).toBeVisible({ timeout: 30_000 })
+    // The lines each one's text is laid out on.
+    const lines = await label.evaluate((el) => [el, el.nextElementSibling!].map((node) => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      return range.getClientRects().length
+    }))
+    expect(lines, 'lines of Quote # and of the number').toEqual([1, 1])
+  })
 })
 
 // ---- The job page, where the quote it came from still speaks ------------------
