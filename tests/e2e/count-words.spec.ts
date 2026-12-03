@@ -32,46 +32,46 @@ test.describe('Customers on a desktop', () => {
 
   const meta = (page: Page) => page.locator('.fh-build-topbar__meta')
   const book = (page: Page) => page.locator('.fh-build-focus p')
-  const totalCard = (page: Page) => page.locator('.fh-build-rail-card').filter({ hasText: 'Total clients' })
+  const totalCard = (page: Page) => page.locator('.fh-build-rail-card').filter({ hasText: 'Total customers' })
   const filter = (page: Page, name: string) => page.locator('.fh-build-filterbar').getByRole('button', { name: new RegExp(`^${name}`) })
-  const search = (page: Page) => page.getByPlaceholder('Search clients...')
+  const search = (page: Page) => page.getByPlaceholder('Search customers...')
 
   test('one client reads as one, and the book line counts only the clients it names', async ({ context, page }) => {
     await signIn(context, { tables: { fh_clients: [JEFF] } })
     await open(page, '/clients', '[data-build-screen="SnowClientsBuild"]')
-    await expect(meta(page)).toContainText('1 client on file')
-    await expect(book(page)).toHaveText('1 client · 1 with active work')
-    await expect(totalCard(page)).toContainText('relationship in book')
-    await expect(totalCard(page)).not.toContainText('relationships in book')
+    await expect(meta(page)).toContainText('1 customer on file')
+    await expect(book(page)).toHaveText('1 customer · 1 with active work')
+    await expect(totalCard(page)).toContainText('customer on file')
+    await expect(totalCard(page)).not.toContainText('customers on file')
 
     // A search that finds nobody: both numbers follow it.
     await search(page).fill('zzz')
-    await expect(book(page)).toHaveText('0 clients · 0 with active work')
+    await expect(book(page)).toHaveText('0 customers · 0 with active work')
     await search(page).fill('')
-    await expect(book(page)).toHaveText('1 client · 1 with active work')
+    await expect(book(page)).toHaveText('1 customer · 1 with active work')
 
     // Each filter names its clients, in the singular for one.
     await filter(page, 'Active').click()
-    await expect(book(page)).toHaveText('1 active client · 1 with active work')
+    await expect(book(page)).toHaveText('1 active customer · 1 with active work')
     // Jeff's jobs and leads were changed today, so he is a recent client
     // (the list reads activity from his records, flows-sales-21).
     await filter(page, 'Recent').click()
-    await expect(book(page)).toHaveText('1 recent client · 1 with active work')
+    await expect(book(page)).toHaveText('1 recent customer · 1 with active work')
   })
 
   test('two clients read in the plural, and a search counts only the clients it finds', async ({ context, page }) => {
     await signIn(context, { tables: { fh_clients: [JEFF, ANN] } })
     await open(page, '/clients', '[data-build-screen="SnowClientsBuild"]')
-    await expect(meta(page)).toContainText('2 clients on file')
-    await expect(book(page)).toHaveText('2 clients · 1 with active work')
-    await expect(totalCard(page)).toContainText('relationships in book')
+    await expect(meta(page)).toContainText('2 customers on file')
+    await expect(book(page)).toHaveText('2 customers · 1 with active work')
+    await expect(totalCard(page)).toContainText('customers on file')
 
     // Ann has no open job, so a search for her counts none.
     await search(page).fill('Ann')
-    await expect(book(page)).toHaveText('1 client · 0 with active work')
+    await expect(book(page)).toHaveText('1 customer · 0 with active work')
     await filter(page, 'Active').click()
     await search(page).fill('')
-    await expect(book(page)).toHaveText('1 active client · 1 with active work')
+    await expect(book(page)).toHaveText('1 active customer · 1 with active work')
   })
 })
 
@@ -233,7 +233,7 @@ test.describe('Settings', () => {
           body: '[]'
         })
       })
-      await open(page, '/settings?section=account', 'text=Clears the example clients')
+      await open(page, '/settings?section=account', 'text=Clears the example customers')
       // The first press asks; the second, beside Cancel, removes.
       await page.getByRole('button', { name: 'Remove sample data', exact: true }).click()
       await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible()

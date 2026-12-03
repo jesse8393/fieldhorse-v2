@@ -771,7 +771,7 @@ async function expectInvoiceWithoutAJob(page: Page) {
   await expect(page.getByRole('heading', { level: 1, name: 'Gravel delivery' })).toBeVisible()
   await expect(page.locator('.fhinv-hero').getByText('$1,000.00', { exact: true })).toBeVisible()
   await expect(page.locator('.fhinv-hero').getByText('$1,200.00 invoice amount, $200.00 paid on it', { exact: true })).toBeVisible()
-  await expect(page.locator('.fhinv-actions').getByRole('link', { name: 'Open client' })).toHaveAttribute('href', '/clients/cl-1')
+  await expect(page.locator('.fhinv-actions').getByRole('link', { name: 'Open customer' })).toHaveAttribute('href', '/clients/cl-1')
   await expect(page.locator('.fhinv-actions').getByRole('link', { name: 'Open job' })).toHaveCount(0)
   await page.locator('.fhinv-actions').getByRole('link', { name: 'Collect payment' }).click()
   await expect(page).toHaveURL(/\/invoices\/i-solo\/payment$/)

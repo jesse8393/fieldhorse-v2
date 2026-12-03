@@ -230,7 +230,7 @@ describe('mergeClients', () => {
 
   it('stops before moving anything when the survivor update changes no row', async () => {
     queue('fh_clients', { data: [], error: null })
-    await expect(mergeClients({ userId: 'u1', survivor, losers: [loser] })).rejects.toThrow(/client you're keeping/)
+    await expect(mergeClients({ userId: 'u1', survivor, losers: [loser] })).rejects.toThrow(/customer you're keeping/)
     expect(builders.map((b) => b.table)).toEqual(['fh_clients'])
   })
 

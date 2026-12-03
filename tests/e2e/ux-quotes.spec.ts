@@ -558,7 +558,7 @@ test.describe('flows-sales-5 and first-impression-7: a client with no email is n
     await phone(page, info)
     const w = await world(context, { fh_quotes: [], fh_clients: [client()], fh_quote_items: [] })
     await page.goto('/quotes/new', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const name = page.getByRole('combobox', { name: 'Client' })
+    const name = page.getByRole('combobox', { name: 'Customer' })
     await expect(name).toBeVisible({ timeout: 30_000 })
     // Nothing extra until a name is typed that is not a client yet.
     await expect(page.getByLabel('Email')).toHaveCount(0)
@@ -601,7 +601,7 @@ test.describe('flows-sales-5 and first-impression-7: a client with no email is n
   test('picking an existing client on New quote shows no extra fields', async ({ context, page }) => {
     await world(context, { fh_quotes: [], fh_clients: [client()], fh_quote_items: [] })
     await page.goto('/quotes/new?client=cl-dana', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    await expect(page.getByLabel('Client')).toHaveValue('Dana Whitfield', { timeout: 30_000 })
+    await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('Dana Whitfield', { timeout: 30_000 })
     await expect(page.getByLabel('Email')).toHaveCount(0)
     await expect(page.getByLabel('Phone')).toHaveCount(0)
   })
@@ -746,7 +746,7 @@ test.describe('flows-sales-1: a company sets its payment terms and quote expiry 
       }]
     })
     await page.goto('/quotes/new?client=cl-dana', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    await expect(page.getByLabel('Client')).toHaveValue('Dana Whitfield', { timeout: 30_000 })
+    await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('Dana Whitfield', { timeout: 30_000 })
     await page.getByLabel('Title').fill('Patio')
     await page.getByRole('button', { name: 'Save quote' }).click()
     await expect(page).toHaveURL(/\/quotes\/[0-9a-f-]{36}/, { timeout: 30_000 })
@@ -796,7 +796,7 @@ test.describe('flows-sales-15: Quote this does not stop at a form that is alread
     await page.goto('/leads/l-1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
     await page.getByRole('link', { name: 'Quote this' }).click()
     await expect(page).toHaveURL(/\/quotes\/new\?lead=l-1/)
-    await expect(page.getByLabel('Client')).toHaveValue('Dana Whitfield', { timeout: 30_000 })
+    await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('Dana Whitfield', { timeout: 30_000 })
     await expect(page.getByLabel('Title')).toHaveValue('')
     await expect(page.getByRole('button', { name: 'Save quote' })).toBeVisible()
     await page.waitForTimeout(800)
@@ -1344,10 +1344,10 @@ test.describe('flows-sales-m4: the Estimates result card holds all of its contro
     })
     expect(await overflow()).toEqual({ out: [], scrollLeft: 0, wide: false })
     // Every control in the card's head is a full size target.
-    for (const control of [card.getByRole('button', { name: /Save template/ }), card.getByRole('button', { name: /^Copy/ }), card.getByRole('combobox', { name: 'Client for the quote' }), push]) {
+    for (const control of [card.getByRole('button', { name: /Save template/ }), card.getByRole('button', { name: /^Copy/ }), card.getByRole('combobox', { name: 'Customer for the quote' }), push]) {
       expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44)
     }
-    const field = card.getByRole('combobox', { name: 'Client for the quote' })
+    const field = card.getByRole('combobox', { name: 'Customer for the quote' })
     await field.tap()
     await field.pressSequentially('Dana', { delay: 40 })
     await page.waitForTimeout(400)
@@ -1386,7 +1386,7 @@ test.describe('flows-sales-1: Push to quote on Estimates starts with the company
       }]
     })
     const card = await loadTemplate(page)
-    await card.getByRole('combobox', { name: 'Client for the quote' }).fill('Dana Whitfield')
+    await card.getByRole('combobox', { name: 'Customer for the quote' }).fill('Dana Whitfield')
     await card.getByRole('button', { name: /Push to quote/ }).click()
     await expect(page).toHaveURL(/\/quotes\/[^/]+$/, { timeout: 30_000 })
     const made = writesTo(w, 'fh_quotes', 'POST')

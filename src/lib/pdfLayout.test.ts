@@ -248,7 +248,7 @@ describe('DocuSign anchors', () => {
     expect(ESIGN_DATE_ANCHOR).toBe(DATE_ANCHOR)
   })
 
-  for (const [template, label] of [['classic', 'CUSTOMER'], ['slate', 'CLIENT SIGNATURE'], ['mint', 'CLIENT SIGNATURE'], ['editorial', 'CLIENT SIGNATURE']]) {
+  for (const [template, label] of [['classic', 'CUSTOMER'], ['slate', 'CUSTOMER SIGNATURE'], ['mint', 'CUSTOMER SIGNATURE'], ['editorial', 'CUSTOMER SIGNATURE']]) {
     it(`draws both anchors once, just above the ${template} customer signature line`, async () => {
       const r: any = await generateQuote({
         company: { ...company, estimate_template: template }, contact,

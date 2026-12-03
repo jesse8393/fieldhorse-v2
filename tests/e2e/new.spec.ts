@@ -47,7 +47,7 @@ test('New opens a full screen with five rows', async ({ context, page }) => {
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const rows = page.getByRole('list', { name: 'What to create' }).getByRole('link')
   await expect(rows).toHaveCount(5)
-  await expect(rows).toHaveText([/^Lead/, /^Quote/, /^Job/, /^Invoice/, /^Client/])
+  await expect(rows).toHaveText([/^Lead/, /^Quote/, /^Job/, /^Invoice/, /^Customer/])
   await expect(rows.nth(0)).toHaveAttribute('href', '/leads/new')
   await expect(rows.nth(1)).toHaveAttribute('href', '/quotes/new')
   await expect(rows.nth(2)).toHaveAttribute('href', '/jobs/new')
@@ -77,7 +77,7 @@ test('New quote never shows the lead form', async ({ context, page }) => {
   await page.getByRole('link', { name: /^Quote/ }).click()
   await expect(page).toHaveURL(/\/quotes\/new$/, { timeout: 30_000 })
   await expect(page.getByRole('heading', { level: 1, name: 'New quote' })).toBeVisible()
-  await expect(page.getByLabel('Client')).toBeVisible()
+  await expect(page.getByLabel('Customer', { exact: true })).toBeVisible()
   await expect(page.getByText('Pipeline step')).toHaveCount(0)
   await expect(page.getByText('Source')).toHaveCount(0)
   await expect(page.getByText('Lead intake')).toHaveCount(0)
@@ -106,7 +106,7 @@ test('a job saves with a client and a title', async ({ context, page }) => {
   })
   await open(page, '/jobs/new')
   await expect(page.getByRole('heading', { level: 1, name: 'New job' })).toBeVisible({ timeout: 30_000 })
-  const client = page.getByLabel('Client')
+  const client = page.getByLabel('Customer', { exact: true })
   await client.fill('Jeff')
   await page.getByRole('option', { name: /Jeff Roy/ }).click()
   await page.getByLabel('Title').fill('Shed slab')
@@ -127,7 +127,7 @@ test('a refused or dropped save on New job says what to do in plain words', asyn
   })
   await open(page, '/jobs/new')
   await expect(page.getByRole('heading', { level: 1, name: 'New job' })).toBeVisible({ timeout: 30_000 })
-  await page.getByLabel('Client').fill('Jeff')
+  await page.getByLabel('Customer', { exact: true }).fill('Jeff')
   await page.getByRole('option', { name: /Jeff Roy/ }).click()
   await page.getByLabel('Title').fill('Shed slab')
   await page.getByRole('button', { name: 'Save job' }).click()
@@ -144,7 +144,7 @@ test('a refused save on New quote says so in plain words', async ({ context, pag
   await failRest(context, 'fh_quotes', 'POST', FAIL.rls('fh_quotes'))
   await open(page, '/quotes/new')
   await expect(page.getByRole('heading', { level: 1, name: 'New quote' })).toBeVisible({ timeout: 30_000 })
-  await page.getByLabel('Client').fill('Jeff')
+  await page.getByLabel('Customer', { exact: true }).fill('Jeff')
   await page.getByRole('option', { name: /Jeff Roy/ }).click()
   await page.getByRole('button', { name: 'Save quote' }).click()
   await expectPlain(page.locator('.fhnew-error'), 'Could not save this quote. Your role does not allow this. Ask an owner or admin.')
@@ -164,7 +164,7 @@ test('an invoice from a job prefills only unbilled contract value', async ({ con
   // The rest of a job that already has an invoice is its final balance
   // (flows-ops-9, flows-ops-14), no longer a second invoice named for the job.
   await expect(page.getByLabel('Description')).toHaveValue('Final balance')
-  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy')
+  await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('Jeff Roy')
   await page.getByRole('button', { name: 'Save invoice' }).click()
   await expect(page).toHaveURL(/\/invoices\/inv0$/, { timeout: 30_000 })
 })
@@ -179,7 +179,7 @@ test('a fully invoiced job never prefills or saves the unpaid balance again', as
   await open(page, '/invoices/new?job=c-job2')
   // Default records already invoice the full 12800, despite 6400 remaining unpaid.
   await expect(page.getByLabel('Description')).toHaveValue('Driveway replacement')
-  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy')
+  await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('Jeff Roy')
   await expect(page.getByLabel('Amount')).toHaveValue('')
   await page.getByLabel('Amount').fill('6400')
   await page.getByRole('button', { name: 'Save invoice' }).click()
@@ -195,7 +195,7 @@ test('the job type of the last saved job starts the next New job and New quote',
   await open(page, '/jobs/new')
   await expect(page.getByRole('heading', { level: 1, name: 'New job' })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByLabel(/Job type/)).toHaveValue('')
-  await page.getByLabel('Client').fill('Jeff')
+  await page.getByLabel('Customer', { exact: true }).fill('Jeff')
   await page.getByRole('option', { name: /Jeff Roy/ }).click()
   await page.getByLabel('Title').fill('Shed slab')
   await page.getByLabel(/Job type/).selectOption('Concrete')
@@ -204,7 +204,7 @@ test('the job type of the last saved job starts the next New job and New quote',
 
   await open(page, '/quotes/new')
   await expect(page.getByLabel(/Job type/)).toHaveValue('Concrete', { timeout: 30_000 })
-  await page.getByLabel('Client').fill('Dana Whitfield')
+  await page.getByLabel('Customer', { exact: true }).fill('Dana Whitfield')
   await page.getByLabel(/Job type/).selectOption('Roofing')
   await page.getByRole('button', { name: 'Save quote' }).click()
   await expect(page).toHaveURL(/\/quotes\/q-quote/, { timeout: 30_000 })
@@ -219,7 +219,7 @@ test('a saved job leaves no draft behind', async ({ context, page }) => {
   await signIn(context, { tables: JOB_FIRST })
   await open(page, '/jobs/new')
   await expect(page.getByRole('heading', { level: 1, name: 'New job' })).toBeVisible({ timeout: 30_000 })
-  await page.getByLabel('Client').fill('Jeff')
+  await page.getByLabel('Customer', { exact: true }).fill('Jeff')
   await page.getByRole('option', { name: /Jeff Roy/ }).click()
   await page.getByLabel('Title').fill('Shed slab')
   await page.getByLabel(/Job type/).selectOption('Concrete')
@@ -249,12 +249,12 @@ test('Quote this on a lead with no job type keeps the remembered job type', asyn
   await signIn(context, { tables: { fh_leads: [LEAD_PLAIN, LEAD_ROOF] } })
   await context.addInitScript(() => { localStorage.setItem('fh:last-job-type', 'Concrete') })
   await open(page, '/quotes/new?lead=l-plain')
-  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy', { timeout: 30_000 })
+  await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('Jeff Roy', { timeout: 30_000 })
   await expect(page.getByLabel('Title')).toHaveValue('')
   await expect(page.getByLabel(/Job type/)).toHaveValue('Concrete')
   // A lead that names its own job type still starts the quote with it.
   await open(page, '/quotes/new?lead=l-roof')
-  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy', { timeout: 30_000 })
+  await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('Jeff Roy', { timeout: 30_000 })
   await expect(page.getByLabel(/Job type/)).toHaveValue('Roofing')
 })
 
@@ -282,8 +282,8 @@ test('typing a new name on Quote creates the client', async ({ context, page }) 
   })
   await open(page, '/quotes/new')
   await expect(page.getByRole('heading', { level: 1, name: 'New quote' })).toBeVisible({ timeout: 30_000 })
-  await page.getByLabel('Client').fill('Dana Whitfield')
-  await expect(page.getByText('Checks for an existing client when saving. Adds a client only if no match exists.')).toBeVisible()
+  await page.getByLabel('Customer', { exact: true }).fill('Dana Whitfield')
+  await expect(page.getByText('Checks for an existing customer when saving. Adds a customer only if no match exists.')).toBeVisible()
   await page.getByRole('button', { name: 'Save quote' }).click()
   await expect(page).toHaveURL(/\/quotes\/q-quote/, { timeout: 30_000 })
   expect(clientInserts).toHaveLength(1)
@@ -303,7 +303,7 @@ test('saving a quote again after a lost answer sends the same id', async ({ cont
   })
   await open(page, '/quotes/new?client=cl-1')
   await expect(page.getByRole('heading', { level: 1, name: 'New quote' })).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy')
+  await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('Jeff Roy')
   await page.getByRole('button', { name: 'Save quote' }).click()
   await expect.poll(() => inserts.length).toBe(1)
   await expect(page).toHaveURL(/\/quotes\/new/)
@@ -336,7 +336,7 @@ test('Quote this keeps the lead notes off the scope of work', async ({ context, 
   // A lead with nothing written down opens the form, and its scope is empty too.
   await signIn(context, { tables: { fh_leads: [{ ...LEAD_WITH_NOTES, title: null }] } })
   await open(page, '/quotes/new?lead=l-notes')
-  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy', { timeout: 30_000 })
+  await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('Jeff Roy', { timeout: 30_000 })
   await expect(page.getByLabel('Scope')).toHaveValue('')
 })
 
@@ -346,13 +346,13 @@ test('backing out of Quote this leaves the next New quote blank', async ({ conte
   // A lead with nothing written down, so Quote this opens the form.
   await signIn(context, { tables: { fh_leads: [{ ...LEAD_WITH_NOTES, title: null }] } })
   await open(page, '/quotes/new?lead=l-notes')
-  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy', { timeout: 30_000 })
+  await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('Jeff Roy', { timeout: 30_000 })
   await page.getByLabel('Title').fill('Backyard drainage')
   await page.waitForTimeout(800)
   await open(page, '/quotes/new')
   await expect(page.getByRole('heading', { level: 1, name: 'New quote' })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByLabel('Title')).toHaveValue('')
-  await expect(page.getByLabel('Client')).toHaveValue('')
+  await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('')
 })
 
 // Phone sales audit finding S23: when the lead could not be read, Quote
@@ -371,7 +371,7 @@ test('Quote this says when the lead could not be read, and fills it on Retry', a
   signal = true
   await notice.getByRole('button', { name: 'Try again', exact: true }).click()
   await expect(page.getByLabel('Title')).toHaveValue('Backyard drainage')
-  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy')
+  await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('Jeff Roy')
   await expect(notice).toHaveCount(0)
 })
 
@@ -452,9 +452,9 @@ test('a client save whose answer was lost is retried on the same row (DATA-12)',
   const bodies = await loseFirstAnswer(page, 'fh_clients')
   await open(page, '/clients/new')
   await page.getByLabel('Name').fill('Mike Salas')
-  await page.getByRole('button', { name: 'Save client' }).click()
+  await page.getByRole('button', { name: 'Save customer' }).click()
   await expect(page.locator('.fhnew-error')).toBeVisible()
-  await page.getByRole('button', { name: 'Save client' }).click()
+  await page.getByRole('button', { name: 'Save customer' }).click()
   await expect(page).toHaveURL(/\/clients\/cl-1$/, { timeout: 30_000 })
   expect(bodies).toHaveLength(2)
   expect(rowId(bodies[0])).toBeTruthy()
@@ -465,7 +465,7 @@ test('an invoice save whose answer was lost is retried on the same invoice (DATA
   await signIn(context)
   const bodies = await loseFirstAnswer(page, 'fh_invoices')
   await open(page, '/invoices/new?client=cl-1')
-  await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy', { timeout: 30_000 })
+  await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('Jeff Roy', { timeout: 30_000 })
   await page.getByLabel('Amount').fill('1240')
   await page.getByRole('button', { name: 'Save invoice' }).click()
   await expect(page.locator('.fhnew-error')).toBeVisible()
@@ -487,8 +487,8 @@ test('a lost connection on New lead and New client reads as a plain sentence (DA
 
   await open(page, '/clients/new')
   await page.getByLabel('Name').fill('Mike Salas')
-  await page.getByRole('button', { name: 'Save client' }).click()
-  await expect(page.locator('.fhnew-error')).toHaveText('Could not save this client. Check your connection and try again.')
+  await page.getByRole('button', { name: 'Save customer' }).click()
+  await expect(page.locator('.fhnew-error')).toHaveText('Could not save this customer. Check your connection and try again.')
 })
 
 test('a new lead shows in Leads when the person goes back (DATA-13)', async ({ context, page }) => {
@@ -522,7 +522,7 @@ test('a new invoice shows in Money when the person goes back (DATA-13)', async (
   await expect.poll(() => listReads).toBeGreaterThan(0)
   await page.getByRole('link', { name: 'New invoice' }).first().click()
   await expect(page.getByRole('heading', { level: 1, name: 'New invoice' })).toBeVisible({ timeout: 30_000 })
-  await page.getByLabel('Client').fill('Jeff')
+  await page.getByLabel('Customer', { exact: true }).fill('Jeff')
   await page.locator('.fhnew-client__pick').first().click()
   await page.getByLabel('Amount').fill('1240')
   const before = listReads
@@ -578,8 +578,8 @@ test('New client points to a client who already exists before making a second on
   page.on('request', (req) => { if (req.method() === 'POST' && req.url().includes('/rest/v1/fh_clients')) posts.push(req.postData() ?? '') })
   await open(page, '/clients/new')
   await page.getByLabel('Name').fill('Jeff Roy')
-  await page.getByRole('button', { name: 'Save client' }).click()
-  await expect(page.getByText('Jeff Roy is already a client.', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'Save customer' }).click()
+  await expect(page.getByText('Jeff Roy is already a customer.', { exact: false })).toBeVisible()
   await page.waitForTimeout(300)
   expect(posts).toEqual([])
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -594,8 +594,8 @@ test('New client saves a second client with the same name only when asked (S25)'
   page.on('request', (req) => { if (req.method() === 'POST' && req.url().includes('/rest/v1/fh_clients')) posts.push(req.postData() ?? '') })
   await open(page, '/clients/new')
   await page.getByLabel('Name').fill('Jeff Roy')
-  await page.getByRole('button', { name: 'Save client' }).click()
-  await page.getByRole('button', { name: 'Save a new client' }).click()
+  await page.getByRole('button', { name: 'Save customer' }).click()
+  await page.getByRole('button', { name: 'Save a new customer' }).click()
   await expect(page).toHaveURL(/\/clients\/cl-1$/, { timeout: 30_000 })
   expect(posts).toHaveLength(1)
 })
@@ -609,7 +609,7 @@ test('New client refuses an email that is not one (S25)', async ({ context, page
   await page.getByLabel('Name').fill('Maria Lopez')
   for (const bad of ['Not-An-Email', 'MARIA@@bad']) {
     await page.getByLabel('Email').fill(bad)
-    await page.getByRole('button', { name: 'Save client' }).click()
+    await page.getByRole('button', { name: 'Save customer' }).click()
     await expect(page.getByText('Enter an email like name@example.com.')).toBeVisible()
   }
   await page.waitForTimeout(300)
@@ -642,7 +642,7 @@ test('create forms are centred on desktop, in line with New', async ({ context, 
 // so tabbing back to it still says what is wrong (WCAG 3.3.1, 1.3.1).
 for (const { path, save, field, message, clear = false } of [
   { path: '/leads/new', save: 'Save lead', field: { role: 'combobox', name: /^Name/ }, message: 'Enter a name.' },
-  { path: '/quotes/new', save: 'Save quote', field: { role: 'combobox', name: /^Client/ }, message: 'Enter a client.' },
+  { path: '/quotes/new', save: 'Save quote', field: { role: 'combobox', name: /^Customer/ }, message: 'Enter a customer.' },
   // The amount starts at the balance; the test empties it.
   { path: '/jobs/c-job1/payment', save: 'Record payment', field: { role: 'textbox', name: /^Amount/ }, message: 'Enter an amount above zero.', clear: true },
   { path: '/miles/new', save: 'Save miles', field: { role: 'spinbutton', name: /^Miles/ }, message: 'Enter the miles driven.' },

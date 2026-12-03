@@ -327,7 +327,7 @@ test.describe('New lead keeps what was typed (DATA-08, S06)', () => {
     expect(writes.filter((w) => w.startsWith('POST'))).toEqual([])
     await expect(page.getByRole('dialog')).toHaveCount(0)
 
-    await page.getByRole('button', { name: 'Save as a new client' }).click()
+    await page.getByRole('button', { name: 'Save as a new customer' }).click()
     await expect(page).toHaveURL(/\/leads\/l-lead1$/, { timeout: 30_000 })
     const created = writes.find((w) => w.startsWith('POST fh_clients'))
     expect(created).toContain('Bob Smith')
@@ -341,7 +341,7 @@ test.describe('New lead keeps what was typed (DATA-08, S06)', () => {
     await page.getByLabel('Name').fill('Jeff Roy')
     await page.getByLabel('Phone').fill('615-555-7777')
     await page.getByRole('button', { name: 'Save lead' }).click()
-    await expect(page.getByText(/Jeff Roy is already a client, with a different phone/)).toBeVisible()
+    await expect(page.getByText(/Jeff Roy is already a customer, with a different phone/)).toBeVisible()
     expect(writes.filter((w) => w.startsWith('POST'))).toEqual([])
     await page.getByRole('button', { name: 'Save to Jeff Roy' }).click()
     await expect(page).toHaveURL(/\/leads\/l-lead1$/, { timeout: 30_000 })

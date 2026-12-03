@@ -236,7 +236,7 @@ test.describe('flows-ops-4: a job invoice row never emails on one tap', () => {
 test.describe('flows-ops-3: a new invoice always has a due date', () => {
   async function openNew(page: Page, jobId = 'c-kessler') {
     await page.goto(`/invoices/new?job=${jobId}`, { waitUntil: 'domcontentloaded' })
-    await expect(page.getByLabel('Client')).toHaveValue(/.+/, { timeout: 30_000 })
+    await expect(page.getByLabel('Customer', { exact: true })).toHaveValue(/.+/, { timeout: 30_000 })
     await expect(page.getByLabel('Amount')).toHaveValue(/\d/, { timeout: 30_000 })
   }
   const dueChips = (page: Page) => page.getByRole('group', { name: 'Due' }).getByRole('button')
@@ -555,7 +555,7 @@ test.describe('flows-ops-9: a job has one way to make an invoice', () => {
     await create.click()
     await expect(page).toHaveURL(/\/invoices\/new\?job=c-kessler$/)
     await expect(page.getByRole('heading', { level: 1, name: 'New invoice' })).toBeVisible()
-    await expect(page.getByLabel('Client')).toHaveValue('Kessler Farm Supply', { timeout: 30_000 })
+    await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('Kessler Farm Supply', { timeout: 30_000 })
     // The same defaults Invoice this gives: what is left to invoice, and a due date.
     await expect(page.getByLabel('Amount')).toHaveValue('22,260.00')
     await expect(page.getByRole('group', { name: 'Due' }).locator('button[aria-pressed="true"]')).toHaveCount(1)
@@ -616,7 +616,7 @@ test.describe('flows-ops-14: the amount field offers the useful amounts', () => 
   const quick = (page: Page) => page.getByRole('group', { name: 'Quick amounts' })
   async function openNew(page: Page, jobId: string) {
     await page.goto(`/invoices/new?job=${jobId}`, { waitUntil: 'domcontentloaded' })
-    await expect(page.getByLabel('Client')).toHaveValue(/.+/, { timeout: 30_000 })
+    await expect(page.getByLabel('Customer', { exact: true })).toHaveValue(/.+/, { timeout: 30_000 })
     await expect(quick(page)).toBeVisible({ timeout: 30_000 })
   }
 
@@ -684,7 +684,7 @@ test.describe('flows-ops-14: the amount field offers the useful amounts', () => 
     await signIn(context, { tables: tables() })
     await phone(page)
     await page.goto('/invoices/new?job=c-tuttle', { waitUntil: 'domcontentloaded' })
-    await expect(page.getByLabel('Client')).toHaveValue('Graham and Lena Tuttle', { timeout: 30_000 })
+    await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('Graham and Lena Tuttle', { timeout: 30_000 })
     await expect(quick(page)).toHaveCount(0)
     await expect(page.getByLabel('Amount')).toHaveValue('')
   })
