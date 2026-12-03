@@ -27,6 +27,7 @@ import { parseDateOnly } from '../../lib/dates.ts'
 import { useNow } from '../../lib/useNow.ts'
 import { mintPublicLink, listClientStatementLinks, buildPublicUrl } from '../../lib/publicLink.ts'
 import { toast, toastSuccess, toastInfo } from '../../lib/toast.ts'
+import { shareOrCopyLink } from '../../lib/shareLink.ts'
 import { moneyExact } from '../../lib/format.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { sendKey, startSend, useSendInFlight } from '../../lib/invoiceSends.ts'
@@ -148,12 +149,10 @@ export default function ClientStatement() {
       const url = existing.length > 0
         ? buildPublicUrl(existing[0].token)
         : (await mintPublicLink({ clientId: client.id, userId: user.id, kind: 'statement' })).url
-      try {
-        await navigator.clipboard.writeText(url)
-        toastSuccess('Statement link copied', 'Send via text, email, however you like.')
-      } catch {
-        toastSuccess('Statement link ready', url)
-      }
+      await shareOrCopyLink(
+        { url, title: `Statement for ${title}` },
+        { copied: 'Statement link copied', hint: 'Send via text, email, however you like.', ready: 'Statement link ready' }
+      )
     } catch (e: any) {
       toast("Couldn't create the link", { description: plainError(e, 'Try again.') })
     } finally {

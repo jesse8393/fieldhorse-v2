@@ -7,6 +7,7 @@ import { useAuth } from './contexts/AuthContext.tsx'
 import { useProfile } from './contexts/ProfileContext.tsx'
 import { useMediaQuery } from './lib/useMediaQuery.ts'
 import { lazyWithRetry as lazy } from './lib/lazyWithRetry.ts'
+import { isNativeShell } from './lib/nativeShell.ts'
 import AppShell from './components/AppShell.tsx'
 import { DocumentLoadingPage } from './components/public/DocumentLoading.tsx'
 
@@ -110,8 +111,10 @@ function RequireAuth({ children }: { children: ReactNode }) {
   if (loading) return <AppLoading label="Checking session" />
   if (!session) {
     // A logged out visitor at the root gets the marketing page, not a
-    // login wall. Deep links into the app still bounce to /login.
-    if (pathname === '/') return <Landing />
+    // login wall. Deep links into the app still bounce to /login. The
+    // phone app opens on Sign in: it is already installed, and an app
+    // does not open on its own advertisement.
+    if (pathname === '/' && !isNativeShell()) return <Landing />
     return <Navigate to="/login" replace />
   }
   return children
@@ -151,16 +154,23 @@ function PublicFallback() {
 }
 
 function AppLoading({ label }: { label: string }) {
+  // Inside the phone app this is the splash's own onyx, by day and by
+  // night: the splash stays up until the first real screen has painted
+  // (NativeNavigation says ready once no data-fh-boot screen is left), and
+  // if it ever leaves early this reads as the same screen, not a second one.
+  const native = isNativeShell()
   return (
     <div
       role="status"
       aria-live="polite"
+      data-fh-boot=""
+      className={native ? 'fh-onyx-scope' : undefined}
       style={{
         minHeight: '100vh',
         display: 'grid',
         placeItems: 'center',
-        background: 'var(--v3-bg, #141414)',
-        color: 'var(--v3-text, #F2EDE4)',
+        background: native ? 'var(--fh-onyx)' : 'var(--v3-bg, #141414)',
+        color: native ? 'var(--fh-linen)' : 'var(--v3-text, #F2EDE4)',
         fontFamily: 'var(--font-body, system-ui, sans-serif)',
         padding: 24
       }}
@@ -172,7 +182,7 @@ function AppLoading({ label }: { label: string }) {
           </svg>
           <span>fieldhorse<span style={{ color: 'var(--fh-gold-ink)' }}>.</span></span>
         </div>
-        <div style={{ color: 'var(--v3-text-muted, rgba(242,237,228,.55))', fontSize: 14 }}>
+        <div style={{ color: native ? 'var(--fh-ink-3)' : 'var(--v3-text-muted, rgba(242,237,228,.55))', fontSize: 14 }}>
           {label}
         </div>
       </div>

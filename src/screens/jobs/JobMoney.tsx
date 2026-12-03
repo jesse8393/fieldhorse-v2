@@ -29,6 +29,8 @@ async function loadPdf(): Promise<any> {
   return import('../../lib/pdf.js')
 }
 import { toastSuccess, toastError } from '../../lib/toast.ts'
+import { shareOrCopyLink } from '../../lib/shareLink.ts'
+import { isNativeShell } from '../../lib/nativeShell.ts'
 import { mintPublicLink } from '../../lib/publicLink.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { useArmedId } from '../../lib/secondTap.ts'
@@ -216,8 +218,9 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
   // Each quiet action's name, shown as its text or, icon only, as its
   // aria-label, so the two can never drift apart.
   const emailLabel = sent ? 'Sent' : sending ? 'Sending…' : 'Email'
-  const shareLabel = sharing ? 'Minting…' : 'Share link'
-  const downloadLabel = generating ? 'Generating…' : 'Download'
+  const shareLabel = sharing ? 'Making the link' : 'Share link'
+  // Inside the phone app the PDF goes to the share sheet, not a download.
+  const downloadLabel = generating ? 'Generating…' : isNativeShell() ? 'Share PDF' : 'Download'
 
   // Who this job bills, by the rule every invoice uses (billTo): the email
   // and phone from fh_clients, where the office keeps them current, and the
@@ -335,7 +338,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
       })
       if (!result?.doc) throw new Error('PDF generator returned no document')
       downloadPdf(result)
-      toastSuccess('Invoice PDF downloaded', result.filename)
+      if (!isNativeShell()) toastSuccess('Invoice PDF downloaded', result.filename)
     } catch (e: any) {
       toastError("Couldn't generate PDF", plainError(e, 'Try again.'))
     } finally {
@@ -363,16 +366,14 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
         userId: user!.id,
         kind: 'invoice'
       })
-      try {
-        await navigator.clipboard.writeText(link.url)
-        toastSuccess('Share link copied', 'Send it however you want, text, email, anything.')
-      } catch {
-        // Clipboard write blocked (Safari permission), still show
-        // the link so the operator can touch and hold to copy.
-        toastSuccess('Share link ready', link.url)
-      }
+      // The phone app opens its share sheet; a browser copies, and offers
+      // a Copy link button when it refuses the copy (lib/shareLink.ts).
+      await shareOrCopyLink(
+        { url: link.url, title: `Invoice for ${contact.name || 'your project'}` },
+        { copied: 'Share link copied', hint: 'Send it however you want, text, email, anything.', ready: 'Share link ready' }
+      )
     } catch (e: any) {
-      toastError("Couldn't mint share link", plainError(e, 'Try again.'))
+      toastError("Couldn't make the share link", plainError(e, 'Try again.'))
     } finally {
       setSharing(false)
     }
@@ -997,7 +998,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
           onClick={() => { hapticTap(); handleShare() }}
           disabled={sharing}
           aria-label={quietIconsOnly ? shareLabel : undefined}
-          title="Mint a public share link the customer can open in any browser"
+          title="Makes a link the customer can open on any phone or computer"
           style={{
             ...(quietIconsOnly ? { flex: '0 0 48px', padding: 0 } : { flex: 1, padding: '12px 12px' }),
             minHeight: 48,

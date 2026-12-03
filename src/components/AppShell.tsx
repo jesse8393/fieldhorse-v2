@@ -395,6 +395,7 @@ export default function AppShell() {
                   : <Outlet />}
             </RouteErrorBoundary>
           </Suspense>
+          <InstallPrompt />
         </div>
       </main>
 
@@ -402,7 +403,6 @@ export default function AppShell() {
           lives in the header. The command palette is shared. */}
       {!isDesktop && <Dock />}
       {isDesktop && <DesktopCommandPalette />}
-      <InstallPrompt />
       {/* Toasts: one Sonner Toaster at the app root (components/AppToaster.tsx). */}
     </div>
   )

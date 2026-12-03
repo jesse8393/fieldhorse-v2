@@ -790,8 +790,8 @@ function PhotoLightbox({ row, url, hasPrev, hasNext, onPrev, onNext, onClose, on
         style={{
           position: 'fixed', inset: 0, zIndex: 91, overflowY: 'auto',
           display: 'flex', flexDirection: 'column',
-          paddingTop: 'env(safe-area-inset-top)',
-          paddingBottom: 'env(safe-area-inset-bottom)'
+          paddingTop: 'var(--fh-safe-top)',
+          paddingBottom: 'var(--fh-safe-bottom)'
         }}
       >
         {/* Top bar */}

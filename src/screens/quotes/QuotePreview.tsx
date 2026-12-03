@@ -19,6 +19,7 @@ import { useDocumentProfile } from '../../lib/companyBranding.ts'
 import { buildQuoteView, previewAsName } from '../../lib/quoteView.ts'
 import { recordRoute } from '../../lib/records.ts'
 import { toastSuccess } from '../../lib/toast.ts'
+import { isNativeShell } from '../../lib/nativeShell.ts'
 import { DocumentPreviewPane, loadPreviewPhotos } from '../ContactDetail/sections/DocumentPreviewPane.tsx'
 import { useQuoteItems } from '../ContactDetail/sections/QuoteItems.tsx'
 import QuoteHeader from './QuoteHeader.tsx'
@@ -92,7 +93,8 @@ function Preview({ quote, home, refresh }: { quote: QuoteWithClient; home: strin
   const download = () => runner.run('download', async () => {
     const result = await buildQuotePdf({ quote, company: companyFromProfile(await documentProfile.load()), userId: userId as string, recipientEmail: email })
     await downloadQuotePdf(result)
-    toastSuccess('Quote downloaded', result.filename)
+    // Inside the phone app the share sheet is the answer: nothing was downloaded.
+    if (!isNativeShell()) toastSuccess('Quote downloaded', result.filename)
   }, "Couldn't download")
 
   return (
@@ -115,7 +117,7 @@ function Preview({ quote, home, refresh }: { quote: QuoteWithClient; home: strin
       <div className="fhqt-foot">
         <QuoteNextStepCard api={next} />
         <Button variant="secondary" size="md" block loading={runner.busy === 'download'} disabled={next.waiting || linesFailed} onClick={() => void download()}>
-          Download the PDF
+          {isNativeShell() ? 'Share the PDF' : 'Download the PDF'}
         </Button>
       </div>
     </div>

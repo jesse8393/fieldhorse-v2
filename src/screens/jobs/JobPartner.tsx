@@ -11,6 +11,7 @@ import CreateShell, { Choices } from '../new/CreateShell.tsx'
 import { authHeaders } from '../../lib/supabase.ts'
 import { loadPastPartners, PARTNER_ROLES, type PastPartner } from '../../lib/partners.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
+import { shareNatively } from '../../lib/nativeShell.ts'
 import { hapticMedium, hapticTap } from '../../lib/haptics.ts'
 import PartnerAccessDetails from '../../components/PartnerAccessDetails.tsx'
 import { JobScreenFallback, useJobScreen } from './jobScreen.tsx'
@@ -136,10 +137,13 @@ function PartnerForm({ contactId, contactName, userId, goBack, home }: {
 
   async function shareLink() {
     if (!readyUrl) return
+    const greeting = name.trim() ? `${name.trim()},\n\n` : ''
+    const invite = `${greeting}Manage ${contactName || 'this job'} with me:`
+    // Inside the phone app its own share sheet takes the link.
+    if (shareNatively({ url: readyUrl, title: 'Partner invite', text: invite })) return
     if (!navigator.share) { void copyLink(); return }
     try {
-      const greeting = name.trim() ? `${name.trim()},\n\n` : ''
-      await navigator.share({ title: 'Partner invite', text: `${greeting}Manage ${contactName || 'this job'} with me:\n\n${readyUrl}`, url: readyUrl })
+      await navigator.share({ title: 'Partner invite', text: `${invite}\n\n${readyUrl}`, url: readyUrl })
     } catch (e) {
       if ((e as { name?: string })?.name !== 'AbortError') toastError("Couldn't share", 'Copy the link instead.')
     }

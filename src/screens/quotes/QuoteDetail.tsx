@@ -17,7 +17,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { isNativeShell, saveFileNatively } from '../../lib/nativeShell.ts'
+import { isNativeShell, nativeCan, saveFileNatively, shareNatively } from '../../lib/nativeShell.ts'
+import { copyLink } from '../../lib/shareLink.ts'
 import type { ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
@@ -194,6 +195,9 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
   // goes to and the reasons a button waits (QuoteNextStep.tsx). The preview
   // shows the same step.
   const linesFailed = !items.loading && items.failed && !items.loaded
+  // Inside the phone app a share link goes to its share sheet (onShare),
+  // so the share row says share there, not copy.
+  const sharesLink = nativeCan('share')
   const lineSaving = Boolean(lines.lineSaving)
   const next = useQuoteNextStep({
     quote, refresh, userId, runner, documentProfile,
@@ -215,13 +219,16 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
     const url = await mintQuoteLink(quote, userId as string)
     // A draft with a link out keeps its customer (QuoteCustomer.tsx).
     void queryClient.invalidateQueries({ queryKey: quoteLinksKey(quote.id) })
+    const title = `Proposal for ${client?.name || 'your project'}`
+    // Inside the phone app its own share sheet takes the link.
+    if (shareNatively({ url, title })) return
     // On an iPhone added to the home screen the share sheet is how a link
     // goes out, so offer it while the tap is still fresh. Cancellation
     // leaves the clipboard and lifecycle alone; refusal permits copying.
     let shared = false
     if (isIosStandalone() && typeof navigator.share === 'function') {
       try {
-        await navigator.share({ title: `Proposal for ${client?.name || 'your project'}`, url })
+        await navigator.share({ title, url })
         shared = true
       } catch (error) {
         if (error instanceof Error && error.name === 'AbortError') return
@@ -229,12 +236,7 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
       }
     }
     if (!shared) {
-      try {
-        await navigator.clipboard.writeText(url)
-        toastSuccess('Share link copied', 'Send via text, email, however you like.')
-      } catch {
-        toastSuccess('Share link ready', url)
-      }
+      await copyLink(url, { copied: 'Share link copied', hint: 'Send via text, email, however you like.', ready: 'Share link ready' })
     }
   }, "Couldn't make the share link")
 
@@ -273,7 +275,8 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
   const onDownload = () => run('download', async () => {
     const result = await build()
     await downloadQuotePdf(result)
-    toastSuccess('Quote downloaded', result.filename)
+    // In the phone app the share sheet that opened says it all.
+    if (!isNativeShell()) toastSuccess('Quote downloaded', result.filename)
   }, "Couldn't download")
 
   const onEsign = () => run('esign', async () => {
@@ -544,10 +547,11 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
       <section className="fhqt-share" aria-labelledby="fhqt-share-title">
         <h2 className="fhqt-share__title" id="fhqt-share-title">Share or download</h2>
         <ul className="fhqt-rows" aria-label="Share or download">
-          <Row as="li" title="Copy a share link" subline={needsLines ? linesLine : expired ? expiredLine : 'Makes a customer link. Copying does not change the quote status.'} next={chevron} disabled={waiting || needsLines || expired} onClick={onShare} />
+          <Row as="li" title={sharesLink ? 'Share a link' : 'Copy a share link'} subline={needsLines ? linesLine : expired ? expiredLine : sharesLink ? "Opens your phone's share sheet. Sharing does not change the quote status." : 'Makes a customer link. Copying does not change the quote status.'} next={chevron} disabled={waiting || needsLines || expired} onClick={onShare} />
           {canMarkSent(quote.status) && !quote.job_id && <Row as="li" title="Mark as sent" subline={expired ? expiredLine : 'Use after you have shared the proposal with the customer.'} next={chevron} disabled={waiting || needsLines || expired} onClick={next.onMarkSent} />}
-          <Row as="li" title="Open the PDF" subline={needsLines ? linesLine : 'Builds the proposal and opens it in a new tab.'} next={chevron} disabled={waiting || needsLines} onClick={onOpenPdf} />
-          <Row as="li" title="Download the PDF" subline={needsLines ? linesLine : 'Saves a copy to this device.'} next={chevron} disabled={waiting || needsLines} onClick={onDownload} />
+          {/* The phone app has no tabs: one row opens its share sheet. */}
+          {!isNativeShell() && <Row as="li" title="Open the PDF" subline={needsLines ? linesLine : 'Builds the proposal and opens it in a new tab.'} next={chevron} disabled={waiting || needsLines} onClick={onOpenPdf} />}
+          <Row as="li" title={isNativeShell() ? 'Share the PDF' : 'Download the PDF'} subline={needsLines ? linesLine : isNativeShell() ? 'Save it to Files, print it or send it.' : 'Saves a copy to this device.'} next={chevron} disabled={waiting || needsLines} onClick={onDownload} />
           <Row as="li" title="Send for electronic signature" subline={esignLine} next={chevron} disabled={waiting || needsLines || expired || !hasEmail} onClick={onEsign} />
         </ul>
       </section>

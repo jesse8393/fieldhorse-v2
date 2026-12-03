@@ -8,6 +8,7 @@ import { getWeather, weatherLabel, reverseGeocode, WEATHER_FRESH_MS } from '../l
 import { assessWorkWindow, assessTrade, assessedHourlyStrip } from '../lib/forecastAssessment.ts'
 import ForecastBasis from '../components/ForecastBasis.tsx'
 import { hapticTap, hapticMedium } from '../lib/haptics.ts'
+import { isNativeShell } from '../lib/nativeShell.ts'
 import { useFhMotion } from '../lib/motion.ts'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
 import { Eyebrow } from '../components/v3'
@@ -136,7 +137,7 @@ useEffect(() => {
         await upsertProfile({ location_lat: pos.coords.latitude, location_lon: pos.coords.longitude })
         refresh()
       },
-      () => setErr('Location access is off. Allow it for this site to pin your spot.'),
+      () => setErr(isNativeShell() ? "Location access is off. Allow location for Fieldhorse in your phone's Settings to pin your spot." : 'Location access is off. Allow it for this site to pin your spot.'),
       { enableHighAccuracy: false, timeout: 8000, maximumAge: 60 * 60 * 1000 }
     )
   }

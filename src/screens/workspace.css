@@ -6,7 +6,7 @@
  */
 
 .fhws {
-  padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(24px + var(--fh-safe-bottom));
 }
 
 .fhws-head {

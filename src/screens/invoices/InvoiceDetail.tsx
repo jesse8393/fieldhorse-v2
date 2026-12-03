@@ -32,6 +32,8 @@ import { mintPublicLink } from '../../lib/publicLink.ts'
 import { supabase } from '../../lib/supabase.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
+import { shareOrCopyLink } from '../../lib/shareLink.ts'
+import { isNativeShell } from '../../lib/nativeShell.ts'
 import { parseDateOnly } from '../../lib/dates.ts'
 import type { InvoiceRecord } from '../../lib/queries.ts'
 import { goBackFrom, shortDate, useInvoiceScreen } from './useInvoiceScreen.ts'
@@ -163,7 +165,8 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
       })
       const { downloadPdf } = await loadPdf()
       downloadPdf(result)
-      toastSuccess('Invoice PDF downloaded', result.filename)
+      // Inside the phone app the share sheet is the answer: nothing was downloaded.
+      if (!isNativeShell()) toastSuccess('Invoice PDF downloaded', result.filename)
     } catch (e) {
       toastError("Couldn't generate PDF", plainError(e, 'Try again.'))
     } finally {
@@ -189,14 +192,12 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
         userId: user.id,
         kind: 'invoice'
       })
-      try {
-        await navigator.clipboard.writeText(link.url)
-        toastSuccess('Share link copied', 'Send it however you want, text, email, anything.')
-      } catch {
-        toastSuccess('Share link ready', link.url)
-      }
+      await shareOrCopyLink(
+        { url: link.url, title: `Invoice for ${figures?.to.name || 'your project'}` },
+        { copied: 'Share link copied', hint: 'Send it however you want, text, email, anything.', ready: 'Share link ready' }
+      )
     } catch (e) {
-      toastError("Couldn't mint share link", plainError(e, 'Try again.'))
+      toastError("Couldn't make the share link", plainError(e, 'Try again.'))
     } finally {
       setSharing(false)
     }
@@ -340,7 +341,7 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
         <Button variant="secondary" size="md" block icon={FileDown} loading={downloading} title="Download the invoice as a PDF" onClick={() => void handleDownload()}>
           PDF
         </Button>
-        <Button variant="secondary" size="md" block icon={LinkIcon} loading={sharing} title="Mint a public share link the customer can open in any browser" onClick={() => void handleShare()}>
+        <Button variant="secondary" size="md" block icon={LinkIcon} loading={sharing} title="Makes a link the customer can open on any phone or computer" onClick={() => void handleShare()}>
           Share link
         </Button>
         {figures.recordHref && (

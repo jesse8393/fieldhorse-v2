@@ -2175,3 +2175,26 @@ p.fhc-recload__name {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Long press on a touch screen. A tap and hold on a control did what it
+   does on a web page: selected its text, or (on a link) opened a callout
+   with the web address. In an app it does neither. This covers the
+   controls only: the dock, the header, links inside the app (tabs, rows,
+   the wordmark), buttons, tabs and disclosure rows. Text a person may
+   copy stays selectable: addresses, phone numbers, amounts, notes and
+   messages, and a phone number, map or email link keeps its callout.
+   The phone app also turns off the WebView's link preview
+   (mobile/lib/shell.ts). A mouse keeps selecting as before. */
+@media (hover: none) and (pointer: coarse) {
+  :is(.fhs-dock, .fh-app-header, a[href^='/'], button, [role='button'], [role='tab'], summary) {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  /* A field inside any of them stays editable (an older iPhone would not
+     take typing in a field under user-select none). */
+  :is(.fhs-dock, .fh-app-header, a[href^='/'], button, [role='button'], [role='tab'], summary) :is(input, textarea, [contenteditable='true']) {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}
