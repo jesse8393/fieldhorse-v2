@@ -21,6 +21,7 @@ import { safePayUrl } from './payLink.ts'
 import { installWinAnsiText } from './pdfText.ts'
 import { isNativeShell, saveFileNatively } from './nativeShell.ts'
 import { toCents, fromCents, sumCents } from './cents.ts'
+import { signoffOnRecord } from './closeoutSignoff.ts'
 import {
   invoiceNumber as docInvoiceNumber,
   invoiceNumberFromSequence as docInvoiceNumberFromSequence,
@@ -1239,6 +1240,10 @@ export async function generateStatement({
   company = {},
   client = {},
   lines = [],
+  // One row per open invoice ({ number, title, due, amount, paid, balance }),
+  // the rows the statement screen lists (flows-ops-23). Without them the
+  // table lists each property's balance, as before.
+  invoices = [],
   statementId
 } = {}) {
   const doc = createPdfDoc()
@@ -1281,12 +1286,24 @@ export async function generateStatement({
     company
   })
 
-  // 3. Per-property balance table, Property | Contract | Paid | Balance.
+  // 3. The open invoices, Invoice | Due | Amount | Paid | Balance, or per
+  //    property, Property | Contract | Paid | Balance.
   const totalDue = lines.reduce((s, l) => s + Number(l.balance || 0), 0)
+  const byInvoice = Array.isArray(invoices) && invoices.length > 0
   autoTable(doc, {
     startY: cursor + 4,
-    head: [['Property or project', 'Contract', 'Paid', 'Balance due']],
-    body: lines.length > 0
+    head: byInvoice
+      ? [['Invoice', 'Due', 'Amount', 'Paid', 'Balance due']]
+      : [['Property or project', 'Contract', 'Paid', 'Balance due']],
+    body: byInvoice
+      ? invoices.map((inv) => [
+          [inv.number, inv.title].filter(Boolean).join('\n'),
+          inv.due || '',
+          money(Number(inv.amount || 0)),
+          money(Number(inv.paid || 0)),
+          money(Number(inv.balance || 0))
+        ])
+      : lines.length > 0
       ? lines.map((l) => [
           l.property || '',
           money(Number(l.contract || 0)),
@@ -1308,23 +1325,34 @@ export async function generateStatement({
       cellPadding: { top: 4, right: 3, bottom: 4, left: 3 }
     },
     didDrawCell: rowRule([232, 228, 216]),
-    columnStyles: {
-      0: { cellWidth: 'auto', fontStyle: 'bold' },
-      1: { halign: 'right', cellWidth: 32 },
-      2: { halign: 'right', cellWidth: 32 },
-      3: { halign: 'right', cellWidth: 32, fontStyle: 'bold' }
-    },
+    columnStyles: byInvoice
+      ? {
+          0: { cellWidth: 'auto', fontStyle: 'bold' },
+          1: { cellWidth: 34 },
+          2: { halign: 'right', cellWidth: 28 },
+          3: { halign: 'right', cellWidth: 28 },
+          4: { halign: 'right', cellWidth: 30, fontStyle: 'bold' }
+        }
+      : {
+          0: { cellWidth: 'auto', fontStyle: 'bold' },
+          1: { halign: 'right', cellWidth: 32 },
+          2: { halign: 'right', cellWidth: 32 },
+          3: { halign: 'right', cellWidth: 32, fontStyle: 'bold' }
+        },
     margin: tableMargin({ margin, pageHeight, bottom })
   })
   cursor = doc.lastAutoTable.finalY
 
   // 4. Total due block
+  const counted = byInvoice
+    ? `${invoices.length} ${invoices.length === 1 ? 'invoice' : 'invoices'}`
+    : `${lines.length} ${lines.length === 1 ? 'property' : 'properties'}`
   cursor = drawDocTotalsBlock(doc, {
     startY: cursor + 2,
     pageWidth, margin, bottom,
     label: 'TOTAL DUE',
     total: totalDue,
-    rows: [{ label: `${lines.length} ${lines.length === 1 ? 'property' : 'properties'}`, value: money(totalDue), muted: true }]
+    rows: [{ label: counted, value: money(totalDue), muted: true }]
   })
 
   // 4b. How to pay, bring-your-own pay link.
@@ -2187,14 +2215,20 @@ export async function generateCertificate({
     in_person: 'In person walkthrough',
     signature_typed: 'Typed signature'
   })[closeout.signoff_method] || 'Verbal confirmation'
+  // A closeout with no sign off says so instead of naming the customer; a
+  // method recorded without a name is printed without one (flows-ops-24).
+  const signoff = signoffOnRecord(closeout)
+  const signedOn = { k: 'Signed on', v: closeout.signoff_at ? formatDocDate(closeout.signoff_at) : formatDocDate(closedAt) }
   cursor = drawCertSection(doc, {
     margin, pageWidth, pageHeight, paintPage, y: cursor,
     label: 'Customer approval',
-    rows: [
-      { k: 'Signed by', v: closeout.signoff_name || contact.name || '' },
-      { k: 'Method', v: methodLabel },
-      { k: 'Signed on', v: closeout.signoff_at ? formatDocDate(closeout.signoff_at) : formatDocDate(closedAt) }
-    ]
+    rows: !signoff.method
+      ? [{ k: 'Sign off', v: 'Not recorded' }]
+      : [
+          ...(signoff.name ? [{ k: 'Signed by', v: signoff.name }] : []),
+          { k: 'Method', v: methodLabel },
+          signedOn
+        ]
   })
 
   if (closeout.notes && String(closeout.notes).trim()) {

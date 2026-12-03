@@ -350,6 +350,43 @@ test.describe('no signal is said on every screen (states-3)', () => {
     await expect(page).not.toHaveURL(/\/invoices\/inv1$/)
   })
 
+  // On a phone a customer opens from the saved Customers list (states-13):
+  // the name, Call and the contact details are there with no signal. What
+  // waits for the customer's own read says so, and nothing shimmers for good.
+  test('a customer opened from the saved list with no signal says what waits for the signal', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'a computer opens a customer from its own read, and says when it is not saved')
+    await signIn(context, { tables: { fh_clients: [FIRST_CLIENT, SECOND_CLIENT] } })
+    // A customer is opened with a signal, so the screen's code is on the phone.
+    await page.goto('/clients/cl-2', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.getByRole('heading', { level: 1, name: 'Marisol Avery' })).toBeVisible({ timeout: 30_000 })
+    await spaGo(page, '/clients')
+    await expect(page.getByRole('heading', { level: 1, name: 'Customers' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText('Jeff Roy').first()).toBeVisible({ timeout: 30_000 })
+    await page.waitForLoadState('networkidle').catch(() => {})
+
+    const restore = await cutSignal(context)
+    await spaGo(page, '/clients/cl-1')
+    const main = page.locator('#fh-main')
+    await expect(main.getByRole('heading', { level: 1, name: 'Jeff Roy' })).toBeVisible({ timeout: 3_000 })
+    await expect(main.getByRole('link', { name: 'Call', exact: true })).toHaveAttribute('href', `tel:${FIRST_CLIENT.phone}`)
+    await expect(main.getByText('Totals show when the signal is back.')).toBeVisible()
+    await expect(main.getByRole('region', { name: 'Delivery and billing review' }).getByRole('status')).toHaveText('This review fills in when the signal is back.')
+    // Long after a read would have landed, nothing is still marked busy or shimmering.
+    await page.waitForTimeout(3_000)
+    await expect(main.locator('[aria-busy="true"]')).toHaveCount(0)
+    await expect(main.locator('.fhc-skel, .fh-skeleton')).toHaveCount(0)
+    await main.getByRole('tab', { name: 'Projects' }).click()
+    await expect(main.getByText('This tab opens when the signal is back.')).toBeVisible()
+    await expect(main.locator('.fhc-skel, .fh-skeleton')).toHaveCount(0)
+
+    // The signal comes back: the customer fills in by itself.
+    await restore()
+    await main.getByRole('tab', { name: 'Overview' }).click()
+    await expect(main.getByText('Lifetime', { exact: true })).toBeVisible({ timeout: 15_000 })
+    await expect(main.getByText('Totals show when the signal is back.')).toHaveCount(0)
+    await expect(main.getByRole('region', { name: 'Delivery and billing review' })).not.toContainText('when the signal is back')
+  })
+
   test('a list that is not saved on the phone says so instead of shimmering', async ({ context, page }) => {
     await signIn(context)
     await openToday(page)

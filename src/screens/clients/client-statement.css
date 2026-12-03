@@ -1,7 +1,8 @@
 /*
  * The customer statement screen, /clients/:id/statement (Phase 9, Task
- * 14, D57): Back and the title, the per property balances, the total and
- * the three actions, Email statement in gold. Reads only --fh- tokens.
+ * 14, D57): Back and the title, one row per open invoice, the total, the
+ * three actions with Email statement in gold, then the quiet Not invoiced
+ * yet block. Reads only --fh- tokens.
  */
 
 .fhcs {
@@ -29,6 +30,115 @@
 
 .fhcs-title:focus {
   outline: none;
+}
+
+/* The customer, on its own line under "Statement". */
+.fhcs-title__name {
+  display: block;
+  font-family: var(--fh-font-body);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--fh-ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- One open invoice: a card that opens it ---- */
+.fhcs-invoices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fhcs-invoice__link {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 44px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--fh-tray);
+  color: var(--fh-ink);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.fhcs-invoice__link:active {
+  background: color-mix(in srgb, var(--fh-ink) 6%, var(--fh-tray));
+}
+
+.fhcs-invoice__link:focus-visible {
+  outline: 2px solid var(--fh-focus);
+  outline-offset: 2px;
+}
+
+.fhcs-invoice__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fhcs-invoice__title {
+  min-width: 0;
+  font: 600 15px/20px var(--fh-font-body);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fhcs-invoice__balance {
+  flex: none;
+  font: 600 15px/20px var(--fh-font-body);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.fhcs-invoice__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 4px;
+  font: 400 13px/18px var(--fh-font-body);
+  color: var(--fh-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.fhcs-invoice__meta > span {
+  white-space: nowrap;
+}
+
+.fhcs-invoice__ref {
+  font-weight: 600;
+  color: var(--fh-ink);
+}
+
+/* ---- Not invoiced yet: quiet, after the actions ---- */
+.fhcs-later {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--fh-hairline);
+}
+
+.fhcs-later__title {
+  margin: 0;
+  font: 600 15px/20px var(--fh-font-body);
+  color: var(--fh-ink);
+}
+
+.fhcs-later__note {
+  margin: 0;
+  font: 400 13px/18px var(--fh-font-body);
+  color: var(--fh-ink-2);
 }
 
 .fhcs-lede {
@@ -71,36 +181,25 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px;
-  border-radius: 12px;
-  background: var(--fh-tray);
-}
-
-.fhcs-line__text {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--fh-hairline);
 }
 
 .fhcs-line__property {
-  font: 600 15px/20px var(--fh-font-body);
-  color: var(--fh-ink);
+  min-width: 0;
+  font: 400 15px/20px var(--fh-font-body);
+  color: var(--fh-ink-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.fhcs-line__paid {
-  font: 400 13px/16px var(--fh-font-body);
-  color: var(--fh-ink-3);
-}
-
 .fhcs-line__balance {
   flex: none;
-  font: 600 15px/20px var(--fh-font-body);
-  color: var(--fh-ink);
+  font: 500 15px/20px var(--fh-font-body);
+  color: var(--fh-ink-2);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .fhcs-total {
@@ -120,6 +219,7 @@
 }
 
 .fhcs-total__amount {
+  white-space: nowrap;
   font-family: var(--fh-font-display);
   font-size: 20px;
   line-height: 28px;

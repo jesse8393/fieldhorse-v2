@@ -34,6 +34,7 @@ import { hapticTap } from '../../lib/haptics.ts'
 import { useArmedId } from '../../lib/secondTap.ts'
 import { handleTablistKeyDown } from '../../lib/tabs.ts'
 import { useMediaQuery } from '../../lib/useMediaQuery.ts'
+import { useFitWidth } from '../../lib/useFitWidth.ts'
 import { useFhMotion } from '../../lib/motion.ts'
 import { Eyebrow, StampNumber } from '../../components/v3'
 import { InvoiceTemplate } from '../../components/documents'
@@ -72,6 +73,19 @@ function fmtMoney(n: any) {
   return Number(n || 0).toLocaleString(undefined, {
     style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2
   })
+}
+
+// The 56 px balance on the money card, whole and on one line: the same fit
+// to width hook as the invoice hero and the client page (useFitWidth).
+function BalanceFigure({ tone, children }: { tone: 'success' | 'default'; children: string }) {
+  const ref = useFitWidth<HTMLDivElement>(children)
+  return (
+    <div ref={ref} style={{ whiteSpace: 'nowrap', minWidth: 0 }}>
+      <StampNumber size="2xl" tone={tone} style={{ display: 'block', lineHeight: 0.95, fontSize: 'calc(56px * var(--fh-fit, 1))' }}>
+        {children}
+      </StampNumber>
+    </div>
+  )
 }
 
 function fmtDate(iso: any) {
@@ -739,11 +753,13 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
             )}
           </div>
 
-          {/* Balance / Total */}
+          {/* Balance / Total. One line, scaled down to fit its card when
+              it is wider than the card (flows-ops-5): $12,915.00 ran 38 px
+              past a 320 px screen at a fixed 56 px. */}
           <div>
-            <StampNumber size="2xl" tone={totals.isPaid ? 'success' : 'default'} style={{ display: 'block', lineHeight: 0.95 }}>
+            <BalanceFigure tone={totals.isPaid ? 'success' : 'default'}>
               {totals.isPaid ? 'Paid' : fmtMoney(totals.balance)}
-            </StampNumber>
+            </BalanceFigure>
             <Eyebrow as="div" style={{ marginTop: 6 }}>
               {totals.isPaid ? `${fmtMoney(totals.amount)} fully paid` : `Remaining contract value · ${fmtMoney(totals.amount)} total`}
             </Eyebrow>

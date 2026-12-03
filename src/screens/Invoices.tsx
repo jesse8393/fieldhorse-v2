@@ -3,6 +3,7 @@ import { useInvoicesBundle, useInvalidateInvoices } from '../lib/queries.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
 import { approvedCoByContact } from '../lib/statement.ts'
+import { buildWhoOwes } from '../lib/moneyView.ts'
 import { parseDateOnly } from '../lib/dates.ts'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
@@ -29,20 +30,6 @@ function bucketFor(days: any) {
   if (days <= 30) return '0-30'
   if (days <= 60) return '31-60'
   return '60+'
-}
-
-// Resolve client info for a job row: prefer the denormalized fields on
-// the job, fall back to the joined fh_clients row. Edits to the client
-// card don't propagate back to the job row, so the linked client is
-// the source of truth when the job row is stale or empty.
-function resolveClient(job: any) {
-  const cli = job?.fh_clients || {}
-  return {
-    name:    job?.name    || cli.name    || '',
-    email:   job?.email   || cli.email   || '',
-    phone:   job?.phone   || cli.phone   || '',
-    address: job?.address || cli.address || ''
-  }
 }
 
 export default function Invoices() {
@@ -140,42 +127,10 @@ export default function Invoices() {
     () => filter === 'outstanding' ? rows.filter((r) => r.isOutstanding) : rows,
     [rows, filter]
   )
-  // BY-CLIENT A/R rollup, group every outstanding job balance under
-  // its linked client so "who owes me, and how overdue" reads at a
-  // glance. Each group carries the client's jobs + the worst aging
-  // bucket among them, and names the customer whose statement screen opens.
-  const clientAR = useMemo(() => {
-    const groups = new Map<string, any>()
-    for (const r of rows) {
-      if (!r.isOutstanding) continue
-      const cid = (r.job as any).client_id
-      if (!cid) continue // unlinked jobs stay in the job-balance list only
-      let g = groups.get(cid)
-      if (!g) {
-        const cli = resolveClient(r.job)
-        g = {
-          clientId: cid,
-          client: {
-            id: cid,
-            name: cli.name,
-            company_name: (r.job as any).fh_clients?.company_name || null,
-            email: cli.email,
-            address: cli.address
-          },
-          jobs: [],
-          total: 0,
-          worst: '0-30'
-        }
-        groups.set(cid, g)
-      }
-      g.jobs.push(r.job)
-      g.total += r.balance
-      // Track the most-overdue bucket across the client's jobs.
-      if (r.bucket === '60+') g.worst = '60+'
-      else if (r.bucket === '31-60' && g.worst !== '60+') g.worst = '31-60'
-    }
-    return Array.from(groups.values()).sort((a, b) => b.total - a.total)
-  }, [rows])
+  // Who owes you: each customer with a sent invoice still unpaid, at their
+  // statement's Total due (flows-ops-2). Contract money not invoiced yet
+  // stays in Job balances and is never called owed.
+  const clientAR = useMemo(() => (bundle ? buildWhoOwes({ bundle, now }) : []), [bundle, now])
 
   const totals = useMemo(() => {
     const out: Record<string, number> = { '0-30': 0, '31-60': 0, '60+': 0, total: 0, count: 0 }

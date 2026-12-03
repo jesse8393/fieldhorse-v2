@@ -196,7 +196,8 @@ test('a customer row on the phone has Call (S20)', async ({ context, page, isMob
 })
 
 test.describe('the customer page', () => {
-  test('the statement is a screen with the per property balances', async ({ context, page }) => {
+  // flows-ops-23: the statement lists each open invoice, not a balance per property.
+  test('the statement is a screen with the open invoices', async ({ context, page }) => {
     await signIn(context)
     await open(page, '/clients/cl-1')
     await page.getByRole('button', { name: /^Statement/ }).first().click()
@@ -204,7 +205,7 @@ test.describe('the customer page', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1, name: /^Statement for/ })).toBeVisible()
     await expect(page.getByText('Total due')).toBeVisible()
-    await expect(page.getByRole('list', { name: 'Open balances by property' }).getByRole('listitem').first()).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Open invoices' }).getByRole('listitem').first()).toBeVisible()
     // One gold button: Email statement.
     const gold = page.locator('.fhc-btn--primary')
     await expect(gold).toHaveCount(1)
@@ -243,12 +244,14 @@ test.describe('the customer page', () => {
     })
     await open(page, '/clients/cl-1/statement')
 
-    const owed = page.getByRole('list', { name: 'Open balances by property' })
+    // One row per sent invoice still owed on (flows-ops-23): the driveway's
+    // Draw 2 and the Sealing bill to the client directly.
+    const owed = page.getByRole('list', { name: 'Open invoices' })
     await expect(owed.getByRole('listitem')).toHaveCount(2)
     await expect(owed.getByText('Driveway')).toBeVisible()
     await expect(owed.getByText('Sealing')).toBeVisible()
     await expect(page.locator('.fhcs-total__amount')).toHaveText('$6,900.25')
-    const apart = page.getByRole('list', { name: 'Not yet invoiced' })
+    const apart = page.getByRole('region', { name: 'Not invoiced yet' })
     await expect(apart.getByText('Garage slab')).toBeVisible()
     await expect(apart.getByText('$33,100.00', { exact: true })).toBeVisible()
 

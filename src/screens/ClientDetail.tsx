@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 const SnowClientDetailBuild = lazy(() => import('../components/desktop/SnowClientDetailBuild.tsx'))
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
+import { useOnline } from '../lib/connection.ts'
 import {
   ChevronLeft, Pencil, X as XIcon, Save as SaveIcon,
   Briefcase, Paperclip, Image as ImageIcon, Download,
@@ -59,6 +60,9 @@ const TABS = [
   { id: 'notes',    label: 'Notes' }
 ]
 
+// A line that says a part waits for the signal, in place of its shape.
+const AWAY_NOTE = { margin: '12px 0', fontSize: 14, lineHeight: 1.5, color: 'var(--v3-text-secondary)' }
+
 export default function ClientDetail() {
   const { id } = useParams()
   const { user } = useAuth()
@@ -95,6 +99,10 @@ export default function ClientDetail() {
     return { client: row, jobs: (list?.jobs ?? []).filter((j) => j.client_id === id) }
   }, [loading, id, queryClient, user?.id, orgId])
   const pending = loading && !!listed
+  // With no signal the page's own read waits, paused, until it is back. What
+  // waits for it says so instead of shimmering for good (states-3).
+  const online = useOnline()
+  const away = pending && !online
   const shownClient = client ?? listed?.client ?? null
   const [tab, setTab] = useState('overview')
   // Every row on the Projects tab opens its own record (D53).
@@ -309,8 +317,10 @@ export default function ClientDetail() {
   // other part waits in place.
   const tabBody = pending ? (
     tab === 'overview' && !isEditing
-      ? <OverviewRead client={shownClient} pending jobs={listed?.jobs ?? []} onJump={() => setTab('projects')} />
-      : <SkeletonRows rows={4} label="Loading this customer" />
+      ? <OverviewRead client={shownClient} pending away={away} jobs={listed?.jobs ?? []} onJump={() => setTab('projects')} />
+      : away
+        ? <p role="status" style={AWAY_NOTE}>This tab opens when the signal is back.</p>
+        : <SkeletonRows rows={4} label="Loading this customer" />
   ) : (
     <>
       {tab === 'overview' && (
@@ -472,20 +482,24 @@ export default function ClientDetail() {
               paddingTop: 12,
               borderTop: '1px solid var(--v3-border)'
             }}>
-              <CockpitMetric label="Lifetime" tone="gold" size="lg" pending={pending}>
-                {money(lifetime)}
-              </CockpitMetric>
-              <CockpitMetric
-                label="Contract balance"
-                tone={outstanding > 0 ? 'danger' : 'default'}
-                size="md"
-                pending={pending}
-              >
-                {money(outstanding)}
-              </CockpitMetric>
-              <CockpitMetric label="Active" size="md" pending={pending}>
-                {activeCount}
-              </CockpitMetric>
+              {away
+                ? <p role="status" style={{ ...AWAY_NOTE, margin: 0 }}>Totals show when the signal is back.</p>
+                : <>
+                  <CockpitMetric label="Lifetime" tone="gold" size="lg" pending={pending}>
+                    {money(lifetime)}
+                  </CockpitMetric>
+                  <CockpitMetric
+                    label="Contract balance"
+                    tone={outstanding > 0 ? 'danger' : 'default'}
+                    size="md"
+                    pending={pending}
+                  >
+                    {money(outstanding)}
+                  </CockpitMetric>
+                  <CockpitMetric label="Active" size="md" pending={pending}>
+                    {activeCount}
+                  </CockpitMetric>
+                </>}
             </div>
           )}
 
@@ -699,7 +713,7 @@ function CockpitMetric({ label, tone = 'default', size = 'md', pending = false, 
    live in the cockpit header above)
    ============================================================ */
 
-function OverviewRead({ client, pending = false, jobs = [], payments = [], onJump }: any) {
+function OverviewRead({ client, pending = false, away = false, jobs = [], payments = [], onJump }: any) {
   return (
     <div className="fh-client-overview">
 
@@ -707,7 +721,7 @@ function OverviewRead({ client, pending = false, jobs = [], payments = [], onJum
 
       {/* PIPELINE DISTRIBUTION, counts + value per stage, jumps to Projects.
           It needs the page's own read of the jobs and payments. */}
-      {pending && jobs.length > 0 && <SkeletonRows rows={2} label="Loading this customer's jobs" />}
+      {pending && !away && jobs.length > 0 && <SkeletonRows rows={2} label="Loading this customer's jobs" />}
       {!pending && jobs.length > 0 && (
         <PipelineDistribution jobs={jobs} payments={payments} onJump={onJump} />
       )}
