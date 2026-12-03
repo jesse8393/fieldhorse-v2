@@ -340,7 +340,7 @@ export default function MaterialsSection({ jobId, userId }: any) {
           border: '1px dashed var(--v3-border)', borderRadius: 10,
         }}>
           <Truck size={18} aria-hidden="true" style={{ display: 'block', margin: '0 auto 8px', color: 'var(--v3-primary-text)' }} />
-          No materials tracked yet. Add line items above, paste a list, or pull from your field reports.
+          No materials tracked yet. Add line items above, paste a list, or pull from your notes.
         </div>
       ) : (
         <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -436,7 +436,7 @@ function MaterialCard({
             {row.source?.from === 'note' && (
               <span style={{ marginLeft: row.po_number ? 8 : 0 }}>
                 <Sparkles size={9} style={{ display: 'inline', marginRight: 2, verticalAlign: '-1px' }} />
-                from field notes
+                from notes
               </span>
             )}
           </span>
@@ -576,12 +576,12 @@ function NotesPullDialog({ jobId, onClose, onAdd, adding }: {
   const chosen = items.filter((it) => it.checked)
 
   return (
-    <DialogShell title="Pull from field notes" subtitle="AI found materials from your notes on this job. Pick which ones to add as procurement rows." onClose={onClose}>
+    <DialogShell title="Pull from notes" subtitle="AI found materials from your notes on this job. Pick which ones to add as procurement rows." onClose={onClose}>
       {loading ? (
         <div style={{ padding: 16, textAlign: 'center', color: 'var(--v3-text-muted)' }}>Loading…</div>
       ) : items.length === 0 ? (
         <div style={{ padding: 16, textAlign: 'center', color: 'var(--v3-text-muted)' }}>
-          No materials in this job's field notes yet. Capture a few field reports first.
+          No materials in this job's notes yet. Capture a few notes first.
         </div>
       ) : (
         <>

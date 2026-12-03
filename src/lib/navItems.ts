@@ -82,7 +82,7 @@ export function dockRight(engineEnabled: boolean | undefined): NavItem[] {
 
 const ESTIMATES: NavItem = { to: '/bid', label: 'Estimates', icon: Calculator, match: under('/bid') }
 export const FORECAST: NavItem = { to: '/pour-window', label: 'Forecast', icon: CloudSun, match: under('/pour-window') }
-const FIELD_REPORTS: NavItem = { to: '/notes', label: 'Field reports', icon: FileText, match: under('/notes') }
+const FIELD_REPORTS: NavItem = { to: '/notes', label: 'Notes', icon: FileText, match: under('/notes') }
 // Labelled as the screen is headed and titled, Crew (nav-copy-15).
 export const CREW_HOME: NavItem = { to: '/crew', label: 'Crew', icon: PlayCircle, match: under('/crew') }
 const TASKS: NavItem = { to: '/tasks', label: 'Tasks', icon: ClipboardCheck, match: under('/tasks') }

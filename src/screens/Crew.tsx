@@ -848,7 +848,7 @@ export default function Crew() {
             </section>
 
             <section className="fh-build-rail-card">
-              <div className="fh-build-eyebrow">Field reports</div>
+              <div className="fh-build-eyebrow">Notes</div>
               <strong data-empty>Capture from the field</strong>
               <span>Snap a photo, dictate a note, AI organizes the rest.</span>
               <button

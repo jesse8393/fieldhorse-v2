@@ -89,7 +89,7 @@ const TOP_TABS = [
   { id: 'insurance', label: 'Insurance' },
   { id: 'files', label: 'Photos' },
   { id: 'documents', label: 'Files' },
-  { id: 'messages', label: 'Messages' },
+  { id: 'messages', label: 'Notes' },
   { id: 'partner', label: 'Partner access' }
 ]
 const VALID_TABS = new Set(TOP_TABS.map((t) => t.id))
