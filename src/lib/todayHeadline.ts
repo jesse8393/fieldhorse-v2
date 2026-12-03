@@ -1,11 +1,11 @@
 // The Today hero sentence (spec 9.2). Built in code from counts, never by
 // the model, so it always matches what the screen lists below it.
 //
-//   day:   "Three stops." / "First pour at 7:30 am."
-//   night: "Three stops done." / "Two things before tomorrow."
+//   day:   "Three visits." / "First pour at 7:30 am."
+//   night: "Three visits done." / "Two things before tomorrow."
 //
 // Given the clock, the day line follows it (flows-ops-7): before the first
-// stop as above; then "One of three stops done." / "Next at 12:30 pm.", or
+// stop as above; then "One of three visits done." / "Next at 12:30 pm.", or
 // "On site since 3:30 pm." ("Pouring since" for a pour) while a stop is
 // on; and once every stop is over, the night wrap up, without waiting for
 // sunset.
@@ -64,7 +64,7 @@ export function dayHeadline(stops: HeadlineStop[], now?: Date, { openAnswers = 0
     .filter((stop) => !Number.isNaN(stop.at))
     .sort((a, b) => a.at - b.at)
   const first = timed[0]
-  const lead = `${counted(stops.length, 'stop', 'stops')}.`
+  const lead = `${counted(stops.length, 'visit', 'visits')}.`
   if (!first) return { title: [lead, 'No start times yet.'] }
   // Always with am or pm, the way every other screen writes a time (formats-12).
   const time = (ms: number) => timeOfDay(new Date(ms))
@@ -75,17 +75,17 @@ export function dayHeadline(stops: HeadlineStop[], now?: Date, { openAnswers = 0
 
   const done = timed.filter((stop) => stop.end <= nowMs).length
   if (done === stops.length) return nightHeadline({ stopsToday: done, openAnswers })
-  const count = done > 0 ? `${countWord(done)} of ${numberWord(stops.length)} stops done.` : lead
+  const count = done > 0 ? `${countWord(done)} of ${numberWord(stops.length)} visits done.` : lead
   // The stop the next stop card shows: the first one not over yet.
   const current = timed.find((stop) => stop.end > nowMs)
-  if (!current) return { title: [count, `${counted(stops.length - done, 'stop', 'stops')} left.`] }
+  if (!current) return { title: [count, `${counted(stops.length - done, 'visit', 'visits')} left.`] }
   const pour = isPour(current.title)
   if (current.at > nowMs) return { title: [count, pour ? `Next pour at ${time(current.at)}.` : `Next at ${time(current.at)}.`] }
   return { title: [count, pour ? `Pouring since ${time(current.at)}.` : `On site since ${time(current.at)}.`] }
 }
 
 export function nightHeadline({ stopsToday, openAnswers }: { stopsToday: number; openAnswers: number }): Headline {
-  const done = stopsToday > 0 ? `${counted(stopsToday, 'stop', 'stops')} done.` : 'Quiet day.'
+  const done = stopsToday > 0 ? `${counted(stopsToday, 'visit', 'visits')} done.` : 'Quiet day.'
   const left = openAnswers > 0 ? `${counted(openAnswers, 'thing', 'things')} before tomorrow.` : 'Nothing waiting on you.'
   return { title: [done, left] }
 }
