@@ -65,7 +65,7 @@ export function GoogleCalendarCard({
 
   let body
   if (failed) {
-    body = <p className="fh-gcal__text">Could not load the calendar connection.</p>
+    body = <p className="fh-gcal__text">Couldn't load the calendar connection.</p>
   } else if (state === 'loading') {
     body = (
       <div className="fh-gcal__skel" aria-hidden="true">

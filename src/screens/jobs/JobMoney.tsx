@@ -151,7 +151,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
   const payments = useMemo(() => (fromJob ? jobPayments : bundle?.payments) ?? [], [fromJob, jobPayments, bundle])
   const insurance = (fromJob ? jobMoney?.insurance : bundle?.insurance) ?? null
   const changeOrders = useMemo(() => (fromJob ? jobChangeOrders : bundle?.changeOrders) ?? [], [fromJob, jobChangeOrders, bundle])
-  const error = isError ? plainError(queryError, 'Could not load the invoice. Check your connection and try again.') : ''
+  const error = isError ? plainError(queryError, "Couldn't load the invoice. Check your connection and try again.") : ''
 
   // First-class invoice draws (fh_invoices) for this job. fh_contacts has
   // no due_at column, the real issue/due dates, invoice number, and the

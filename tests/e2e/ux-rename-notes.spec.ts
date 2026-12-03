@@ -47,13 +47,17 @@ async function expectNotes(page: Page, where: string) {
 type Matcher = (url: URL, method: string) => boolean
 const anyRead: Matcher = (_url, method) => method === 'GET' || method === 'HEAD'
 
-/** Answers the reads of one table with a server error while `failing.on` is true (as loading-truth.spec.ts does). */
-async function fail(context: BrowserContext, table: string, match: Matcher = anyRead) {
+/**
+ * Answers the reads of one table with an error while `failing.on` is true (as
+ * loading-truth.spec.ts does): a server error by default, or a 400, a failure
+ * of no known kind, which a screen words with its own sentence.
+ */
+async function fail(context: BrowserContext, table: string, match: Matcher = anyRead, status = 500) {
   const failing = { on: true }
   await context.route((url) => url.pathname === `/rest/v1/${table}`, (route) => {
     const request = route.request()
     if (failing.on && match(new URL(request.url()), request.method())) {
-      return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Server error' }) })
+      return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ message: status >= 500 ? 'Server error' : 'Bad request' }) })
     }
     return route.fallback()
   })
@@ -319,6 +323,57 @@ test.describe('a failed read is titled Couldn\'t load', () => {
       const alert = page.locator('.fh-data-error').filter({ visible: true }).first()
       await expect(alert).toBeVisible({ timeout: 30_000 })
       await expect(alert.locator('strong').first()).toHaveText(c.title)
+      await expect(page.getByText(/^Could not load\b/)).toHaveCount(0)
+    })
+  }
+})
+
+// Some failed states are not drawn by DataErrorState, so nothing rewrites
+// their words as they draw: the line a person reads first is the screen's
+// own sentence (on a vendor profile, the job money and the sub portal, the
+// one a failure of no known kind gets). It says Couldn't load too.
+type LineCase = {
+  screen: string
+  path: string
+  line: string
+  tables?: SignInOptions['tables']
+  arrange: (context: BrowserContext) => Promise<unknown>
+}
+
+const answer = (status: number, body: unknown) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
+// The job money reads its job with the customer's details joined; the job page's own read stays answered.
+const jobMoneyRead: Matcher = (url, method) => anyRead(url, method) && (url.searchParams.get('select') ?? '').startsWith('*,fh_clients!fh_contacts_client_id_fkey')
+
+const LINES: LineCase[] = [
+  {
+    screen: 'Edit times', path: '/timesheets/tp-3/edit', line: "Couldn't load this shift. Check your connection and try again.",
+    arrange: (context) => context.route('**/api/org-timesheets-list', (route) => route.fulfill(answer(500, { error: 'upstream_failed' })))
+  },
+  {
+    screen: 'a vendor profile', path: '/subs/ace-concrete', line: "Couldn't load this sub. Check your connection and try again.",
+    arrange: async (context) => { await fail(context, 'fh_subs', anyRead, 400); await fail(context, 'fh_sub_profiles', anyRead, 400) }
+  },
+  {
+    screen: 'the job money', path: '/jobs/c-job1?tab=financials', line: "Couldn't load the invoice. Check your connection and try again.",
+    arrange: (context) => fail(context, 'fh_contacts', jobMoneyRead, 400)
+  },
+  {
+    screen: 'the Google Calendar card', path: '/settings#calendar', line: "Couldn't load the calendar connection.", tables: { ...AGENTS_ON },
+    arrange: (context) => fail(context, 'fh_integrations')
+  },
+  {
+    screen: 'the sub portal', path: '/sub-portal', line: "Couldn't load portal data. Check your connection and retry.",
+    arrange: (context) => context.route('**/api/sub-portal-context', (route) => route.fulfill(answer(400, {})))
+  },
+]
+
+test.describe('a failed read\'s own first line says Couldn\'t load', () => {
+  for (const c of LINES) {
+    test(`on ${c.screen}`, async ({ context, page }) => {
+      await signIn(context, { tables: c.tables })
+      await c.arrange(context)
+      await open(page, c.path, '.fh-app')
+      await expect(page.getByText(c.line, { exact: true }).filter({ visible: true }).first()).toBeVisible({ timeout: 30_000 })
       await expect(page.getByText(/^Could not load\b/)).toHaveCount(0)
     })
   }

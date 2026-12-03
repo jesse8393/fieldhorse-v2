@@ -111,7 +111,7 @@ export default function SubPortal() {
       setError(
         Number(e?.status) === 404
           ? 'No partner records yet. When a contractor adds you to a job, it shows up here.'
-          : plainError(e, 'Could not load portal data. Check your connection and retry.')
+          : plainError(e, "Couldn't load portal data. Check your connection and retry.")
       )
     } finally {
       setLoading(false)
