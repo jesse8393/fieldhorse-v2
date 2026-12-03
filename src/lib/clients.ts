@@ -176,7 +176,7 @@ export async function syncClientContact(
     .select('id, phone, email, address, notes')
     .eq('id', clientId)
     .maybeSingle()
-  if (error || !row) throw new Error("Couldn't save the phone and address to this client. Check your connection and try again.")
+  if (error || !row) throw new Error("Couldn't save the phone and address to this customer. Check your connection and try again.")
   const patch: { phone?: string; email?: string; address?: string; notes?: string } = {}
   const kept: string[] = []
   const same = {
@@ -197,7 +197,7 @@ export async function syncClientContact(
   const added = kept.filter((line) => !notes.includes(line))
   if (added.length) patch.notes = [notes, added.join('\n')].filter(Boolean).join('\n\n')
   const { data: updated, error: upErr } = await supabase.from('fh_clients').update(patch).eq('id', clientId).select('id')
-  if (upErr || !updated?.length) throw new Error("Couldn't save the phone and address to this client. Check your connection and try again.")
+  if (upErr || !updated?.length) throw new Error("Couldn't save the phone and address to this customer. Check your connection and try again.")
   void queryClient.invalidateQueries({ queryKey: ['clients'] })
 }
 
@@ -210,7 +210,7 @@ export async function syncClientContact(
 export async function clientDeleteBlockers(clientId: string): Promise<{ leads: number; quotes: number; invoices: number }> {
   const count = async (table: 'fh_leads' | 'fh_quotes' | 'fh_invoices') => {
     const { count: n, error } = await supabase.from(table).select('id', { count: 'exact', head: true }).eq('client_id', clientId)
-    if (error || n === null) throw new Error("Couldn't check this client's records. Check your connection and try again.")
+    if (error || n === null) throw new Error("Couldn't check this customer's records. Check your connection and try again.")
     return n
   }
   const [leads, quotes, invoices] = await Promise.all([count('fh_leads'), count('fh_quotes'), count('fh_invoices')])

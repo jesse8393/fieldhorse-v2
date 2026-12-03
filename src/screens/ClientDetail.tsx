@@ -198,8 +198,8 @@ export default function ClientDetail() {
       if (!what) return false
       hapticError()
       toastError(
-        `${client.name || 'This client'} has ${what}`,
-        'Deleting the client would delete those too. Merge this client into the right one to keep them, or remove them first.'
+        `${client.name || 'This customer'} has ${what}`,
+        'Deleting the customer would delete those too. Merge this customer into the right one to keep them, or remove them first.'
       )
       return true
     } catch (e) {
@@ -226,10 +226,10 @@ export default function ClientDetail() {
     const { data, error } = await supabase.from('fh_clients').delete().eq('id', client.id).select('id')
     if (error || !data?.length) {
       setDeleting(false)
-      toastError("Couldn't delete", error ? 'Check your connection and try again.' : 'This client may already be gone. Refresh and try again.')
+      toastError("Couldn't delete", error ? 'Check your connection and try again.' : 'This customer may already be gone. Refresh and try again.')
       return
     }
-    toastInfo('Client deleted', 'Its jobs stay, with no client.')
+    toastInfo('Customer deleted', 'Its jobs stay, with no customer.')
     void invalidateClients()
     navigate('/clients')
   }
@@ -241,7 +241,7 @@ export default function ClientDetail() {
     const { data, error } = await supabase.from('fh_clients').update(patch).eq('id', client.id).select('id')
     if (error || !data?.length) {
       hapticError()
-      toastError("Couldn't save", plainError(error, 'This client may have been removed. Refresh and try again.'))
+      toastError("Couldn't save", plainError(error, 'This customer may have been removed. Refresh and try again.'))
       return false
     }
     await fetchClient()
@@ -285,10 +285,10 @@ export default function ClientDetail() {
   if (isError && !bundle) {
     return (
       <div className="v3-screen" style={{ padding: '24px 24px 48px', background: 'var(--v3-bg)' }}>
-        <button type="button" onClick={() => navigate('/clients')} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--v3-primary-text)', fontWeight: 700, cursor: 'pointer' }}>← Back to clients</button>
+        <button type="button" onClick={() => navigate('/clients')} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--v3-primary-text)', fontWeight: 700, cursor: 'pointer' }}>← Back to customers</button>
         <div style={{ marginTop: 12 }}>
           <DataErrorState
-            title="Couldn't load this client"
+            title="Couldn't load this customer"
             message="Check your connection and retry. Nothing was lost."
             onRetry={() => { void refetch() }}
           />
@@ -300,8 +300,8 @@ export default function ClientDetail() {
   if (!shownClient) {
     return (
       <div className="v3-screen" style={{ padding: '24px 24px 48px', background: 'var(--v3-bg)' }}>
-        <button type="button" onClick={() => navigate('/clients')} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--v3-primary-text)', fontWeight: 700, cursor: 'pointer' }}>← Back to clients</button>
-        <p style={{ color: 'var(--v3-text-muted)', marginTop: 12 }}>Client not found.</p>
+        <button type="button" onClick={() => navigate('/clients')} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--v3-primary-text)', fontWeight: 700, cursor: 'pointer' }}>← Back to customers</button>
+        <p style={{ color: 'var(--v3-text-muted)', marginTop: 12 }}>Customer not found.</p>
       </div>
     )
   }
@@ -378,13 +378,13 @@ export default function ClientDetail() {
 
       {/* TOP BAR, back chevron + edit + delete in the chrome row */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '8px 24px 12px' }}>
-        <IconBtn onClick={goBack} ariaLabel="Back to clients">
+        <IconBtn onClick={goBack} ariaLabel="Back to customers">
           <ChevronLeft size={18} />
         </IconBtn>
         <div style={{ display: 'flex', gap: 8 }}>
           <IconBtn
             onClick={() => { hapticTap(); setIsEditing((v) => !v) }}
-            ariaLabel={isEditing ? 'Stop editing' : 'Edit client'}
+            ariaLabel={isEditing ? 'Stop editing' : 'Edit customer'}
             ariaPressed={isEditing}
             tone={isEditing ? 'primary' : undefined}
           >
@@ -397,7 +397,7 @@ export default function ClientDetail() {
               onClick={() => { hapticError(); void requestDelete() }}
               disabled={deleting}
               aria-label="Tap again to delete"
-              title={`Tap again to delete ${shownClient.name || 'this client'}. Its jobs stay, with no client.`}
+              title={`Tap again to delete ${shownClient.name || 'this customer'}. Its jobs stay, with no customer.`}
               style={{
                 minHeight: 40, padding: '0 12px', borderRadius: 10,
                 background: 'rgba(192, 57, 43, 0.10)', border: '1px solid color-mix(in srgb, var(--v3-danger) 35%, transparent)',
@@ -408,7 +408,7 @@ export default function ClientDetail() {
               Tap again to delete
             </motion.button>
           ) : (
-            <IconBtn onClick={() => { hapticError(); void requestDelete() }} ariaLabel="Delete client" tone="danger" disabled={deleting || pending}>
+            <IconBtn onClick={() => { hapticError(); void requestDelete() }} ariaLabel="Delete customer" tone="danger" disabled={deleting || pending}>
               <Trash2 size={16} />
             </IconBtn>
           )}
@@ -581,7 +581,7 @@ export default function ClientDetail() {
         value={tab}
         onChange={setTab}
         tabs={TABS}
-        ariaLabel="Client tabs"
+        ariaLabel="Customer tabs"
         idBase="fh-client-tabs"
       />
 
@@ -883,7 +883,7 @@ function OverviewEdit({ client, onCommit, onCancel }: any) {
     // fh_clients.name is required; a cleared name always failed to save.
     if (!String(form.name ?? '').trim()) {
       hapticError()
-      toastError('Add a name', 'A client needs a name before you can save.')
+      toastError('Add a name', 'A customer needs a name before you can save.')
       return
     }
     const patch: Record<string, any> = {}
@@ -1130,7 +1130,7 @@ function ClientTimeline({ jobs, payments, notes, files, onOpen }: any) {
       <div className="v3-empty" style={{ padding: '24px 16px', textAlign: 'center' }}>
         <Clock size={20} color="var(--v3-text-muted)" style={{ margin: '0 auto 8px' }} />
         <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--v3-text)', marginBottom: 4 }}>No activity yet</div>
-        <div style={{ fontSize: 12, color: 'var(--v3-text-muted)' }}>Payments, notes, and photos across this client's properties will show up here.</div>
+        <div style={{ fontSize: 12, color: 'var(--v3-text-muted)' }}>Payments, notes, and photos across this customer's properties will show up here.</div>
       </div>
     )
   }
@@ -1329,7 +1329,7 @@ function ProjectsList({ jobs, leads = [], quotes = [], invoices = [], payments =
   }, [changeOrders])
 
   if (jobs.length === 0 && leads.length === 0 && quotes.length === 0 && invoices.length === 0) {
-    return <EmptyCard label="No records linked to this client yet." />
+    return <EmptyCard label="No records linked to this customer yet." />
   }
 
   return (
@@ -1477,7 +1477,7 @@ function ProjectsList({ jobs, leads = [], quotes = [], invoices = [], payments =
    ============================================================ */
 
 function NotesList({ notes }: any) {
-  if (notes.length === 0) return <EmptyCard label="No notes on this client's jobs yet." />
+  if (notes.length === 0) return <EmptyCard label="No notes on this customer's jobs yet." />
   return (
     <div style={{ padding: '12px 0 24px' }}>
       <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -1551,7 +1551,7 @@ function NotesList({ notes }: any) {
    ============================================================ */
 
 function FilesList({ rows }: any) {
-  if (rows.length === 0) return <EmptyCard label="No files or photos across this client's jobs." />
+  if (rows.length === 0) return <EmptyCard label="No files or photos across this customer's jobs." />
   function fmtSize(n: any) {
     if (!n) return ''
     if (n < 1024) return `${n} B`

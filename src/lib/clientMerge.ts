@@ -329,8 +329,8 @@ export async function mergeClients({ userId, survivor, losers }: { userId: strin
       .update(patch)
       .eq('id', survivor.id)
       .select('id')
-    if (upErr) throw new Error("Couldn't update the client you're keeping. Check your connection and try again.")
-    if (!updated?.length) throw new Error("Couldn't update the client you're keeping. Refresh and try again.")
+    if (upErr) throw new Error("Couldn't update the customer you're keeping. Check your connection and try again.")
+    if (!updated?.length) throw new Error("Couldn't update the customer you're keeping. Refresh and try again.")
   }
 
   // 2) Move everything in one transaction when the database can. It is not
@@ -373,7 +373,7 @@ export async function mergeClients({ userId, survivor, losers }: { userId: strin
       .select('client_id')
       .in('client_id', loserIds)
       .limit(1)
-    if (error) throw new Error("Couldn't check that everything moved to the kept client. Nothing was deleted. Check your connection and try again.")
+    if (error) throw new Error("Couldn't check that everything moved to the kept customer. Nothing was deleted. Check your connection and try again.")
     if (data?.length) left.push(ref.label)
   }
   if (left.length) {
@@ -386,7 +386,7 @@ export async function mergeClients({ userId, survivor, losers }: { userId: strin
     .delete()
     .in('id', loserIds)
     .select('id')
-  if (delErr) throw new Error("Everything moved to the kept client, but the duplicate couldn't be removed. Try the merge again.")
+  if (delErr) throw new Error("Everything moved to the kept customer, but the duplicate couldn't be removed. Try the merge again.")
   if (!deleted?.length) throw new Error("Couldn't remove the duplicate records. Refresh and try again.")
 
   return {
