@@ -775,14 +775,17 @@ async function expectInvoiceWithoutAJob(page: Page) {
 test.describe('money on a phone', () => {
   test.skip(({ isMobile }) => !isMobile, 'Phone Money screen')
 
-  // A11Y-05: the company initials on the vault card's onyx mark read at
-  // 4.5 to 1, by day and at night.
+  // A11Y-05 asked that the company initials on the vault card's onyx mark
+  // read at 4.5 to 1. The mark left the card (craft-phone-25): the header
+  // already carries the company's initials. What the card says still reads
+  // at 4.5 to 1, by day and at night.
   for (const mode of ['day', 'night'] as const) {
-    test(`the vault card's company initials are readable in ${mode} mode`, async ({ context, page }) => {
+    test(`the vault card reads clearly and repeats no company mark in ${mode} mode`, async ({ context, page }) => {
       await openMoney(context, page, { mode })
-      const initials = page.locator('.fhc-vault__corner .fhc-monogram__initials')
-      await expect(initials).toBeVisible()
-      await expect.poll(() => contrastOf(initials)).toBeGreaterThanOrEqual(4.5)
+      await expect(page.locator('.fhc-vault .fhc-monogram')).toHaveCount(0)
+      const label = page.locator('.fhc-vault').getByText('Collected this week', { exact: true })
+      await expect(label).toBeVisible()
+      await expect.poll(() => contrastOf(label)).toBeGreaterThanOrEqual(4.5)
     })
   }
 
@@ -1432,7 +1435,9 @@ test.describe('money on a desktop', () => {
     await page.getByRole('link', { name: /^Statements/ }).click()
     await expect(page).toHaveURL(/panel=statements/)
     await expect(page.getByRole('heading', { level: 1, name: 'Who owes you' })).toBeVisible()
-    for (const name of ['Customer', 'Properties', 'Status', 'Balance', 'Action']) {
+    // Who owes you lists sent invoices unpaid (flows-ops-2), so the second
+    // column counts invoices, not properties with contract money left.
+    for (const name of ['Customer', 'Invoices', 'Status', 'Balance', 'Action']) {
       await expect(page.getByRole('columnheader', { name, exact: true })).toBeVisible()
     }
     await page.getByRole('button', { name: /^Statement for/ }).first().click()
@@ -1587,7 +1592,8 @@ test.describe('money on a desktop', () => {
     release()
     const aging = page.getByRole('region', { name: 'Contract balances by reference age' })
     await expect(aging.getByText('Remaining contract value', { exact: true })).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByRole('link', { name: /^All invoices/ })).toContainText('5 open')
+    // Four sent and unpaid, and the draft under its own word (nav-copy-m4).
+    await expect(page.getByRole('link', { name: /^All invoices/ })).toContainText('4 open, 1 draft')
     await expect(page.getByRole('link', { name: /^Statements/ })).toContainText('1 customer owes you')
   })
 })
