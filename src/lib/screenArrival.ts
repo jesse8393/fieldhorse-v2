@@ -109,12 +109,19 @@ export function useScreenArrival(pathname: string, pop: boolean): string {
 
     // A tap, a click or a key while the screen loads is the person moving
     // on: from then focus is theirs.
-    const yours = () => { focused = true }
+    let theirs = false
+    const yours = () => { theirs = true; focused = true }
     window.addEventListener('pointerdown', yours, true)
     window.addEventListener('keydown', yours, true)
 
+    // What focus was put on. A record that is still loading shows its name
+    // in a heading of its own (RecordLoading), and the screen's heading
+    // takes its place once the record is read: until the wait is over,
+    // focus follows when what it was put on leaves the page.
+    let settled: HTMLElement | null = null
     const settle = (el: HTMLElement) => {
       focused = true
+      settled = el
       if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1')
       el.focus({ preventScroll: true })
     }
@@ -131,6 +138,12 @@ export function useScreenArrival(pathname: string, pop: boolean): string {
           named = true
         }
       }
+      // Focus was put on a heading or row that has since left the page, and
+      // nothing has taken it since: put it on the screen's own.
+      if (focused && settled && !settled.isConnected && !theirs && (document.activeElement === null || document.activeElement === document.body)) {
+        focused = false
+        settled = null
+      }
       if (!focused) {
         const now = document.activeElement
         const waited = performance.now() - started
@@ -142,11 +155,14 @@ export function useScreenArrival(pathname: string, pop: boolean): string {
           if (row) settle(row)
           else if (heading && waited >= ROW_WAIT_MS) settle(heading)
         } else if (heading) {
-          if (now === heading) focused = true
+          if (now === heading) { focused = true; settled = heading }
           else settle(heading)
         }
       }
       if (!focused || !named) return
+      // The region is watched for the whole wait while focus sits on what
+      // was put there, in case it gives way.
+      if (settled && performance.now() - started < HEADING_WAIT_MS) return
       // Done with the region. A record's heading is still watched while it
       // is open, so a rename shows in the tab.
       observer.disconnect()
@@ -164,6 +180,7 @@ export function useScreenArrival(pathname: string, pop: boolean): string {
     timers.push(window.setTimeout(() => {
       focused = true
       named = true
+      settled = null
       schedule()
     }, HEADING_WAIT_MS))
     check()
