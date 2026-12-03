@@ -644,7 +644,7 @@ export default function Notes() {
             }}
           >
             <span style={{ fontWeight: 700, color: 'var(--v3-danger-text)' }}>AI parse unavailable. </span>
-            <span style={{ color: 'var(--v3-text-muted)' }}>{parseError} You can still save the note as entered.</span>
+            <span style={{ color: 'var(--v3-text-muted)' }}>{parseError}</span>
           </div>
         )}
 

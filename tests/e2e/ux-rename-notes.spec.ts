@@ -193,7 +193,11 @@ test.describe('the Notes screen says notes', () => {
     await open(page, '/notes')
     await composer(page).fill('Forms set on the north wall.')
     await page.getByRole('button', { name: isPhone(testInfo.project.name) ? 'AI parse' : 'Parse with AI', exact: true }).click()
-    await expect(page.getByText(/AI parsing could not finish/).first()).toBeVisible({ timeout: 30_000 })
+    const reason = page.getByText(/AI parsing could not finish/).first()
+    await expect(reason).toBeVisible({ timeout: 30_000 })
+    // The reason already says the note can be saved as written: the box says it once.
+    const box = await reason.evaluate((el) => (el.closest('div') ?? el).textContent ?? '')
+    expect(box.match(/\bsave\b/gi) ?? [], box).toHaveLength(1)
     await expectNotes(page, '/notes AI parse failed')
   })
 })
