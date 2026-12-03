@@ -223,9 +223,17 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
       if (selects && el.value !== '' && !el.readOnly) {
         selectAll(el)
         // A phone places the caret after the focus lands; select again
-        // once it has, unless typing has already begun.
+        // once it has, unless typing has already begun. Typing is watched,
+        // not read off the value: a first key equal to the old figure (1
+        // typed over 1) leaves the value as it was.
         const held = el.value
-        requestAnimationFrame(() => { if (document.activeElement === el && el.value === held) selectAll(el) })
+        let typed = false
+        const onType = () => { typed = true }
+        el.addEventListener('beforeinput', onType, { once: true })
+        requestAnimationFrame(() => {
+          el.removeEventListener('beforeinput', onType)
+          if (!typed && document.activeElement === el && el.value === held) selectAll(el)
+        })
       }
       input.onFocus?.(e)
     }
