@@ -138,6 +138,13 @@ test.describe('the Customers screens say customer', () => {
     await expect(page).toHaveTitle(/^Customers\b/)
   })
 
+  test('the list with one customer counts one', async ({ context, page }) => {
+    await signedIn(context, { ...BOOK, fh_clients: [customer('cl-avery')] })
+    await open(page, '/clients', (p) => p.getByText('Marisol Avery'))
+    await expectCustomerWords(page, 'The Customers list with one customer')
+    await expect(page.getByText(/^Showing 1 of 1 customers?\.$/)).toHaveText('Showing 1 of 1 customer.')
+  })
+
   test('the desktop list with no customers yet', async ({ context, page }, testInfo) => {
     test.skip(isPhone(testInfo), 'The phone empty state already says customer')
     await signedIn(context, { ...BOOK, fh_clients: [], fh_contacts: [], fh_quotes: [], fh_invoices: [], fh_payments: [] })

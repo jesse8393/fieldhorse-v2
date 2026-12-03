@@ -392,7 +392,7 @@ export default function SnowClientsBuild(props: Props) {
 
             {!loading && viewRows.length > 0 && (
               <div className="fh-build-table__more">
-                <p aria-live="polite">Showing {visibleRows.length.toLocaleString()} of {viewRows.length.toLocaleString()} customers.</p>
+                <p aria-live="polite">Showing {visibleRows.length.toLocaleString()} of {viewRows.length.toLocaleString()} {countNoun(viewRows.length, 'customer')}.</p>
                 {visibleRows.length < viewRows.length && <button type="button" className="fh-build-secondary-btn"
                   onClick={() => setRenderWindow({ key: viewKey, count: visibleCount + 60 })}
                   style={{ minHeight: 44 }}>Load more customers</button>}

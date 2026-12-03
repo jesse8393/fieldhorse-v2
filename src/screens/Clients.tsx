@@ -20,7 +20,7 @@ import { Button, EmptyState } from '../components/fh'
 const SnowClients = lazy(() => import('../components/desktop/SnowClientsBuild.tsx'))
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
 import { keepFocusOnRetry } from '../lib/retryFocus.ts'
-import { moneyCents } from '../lib/format.ts'
+import { countNoun, moneyCents } from '../lib/format.ts'
 import { useFitWidth } from '../lib/useFitWidth.ts'
 
 // A customer's money to the cent, never "$12K" (formats-4).
@@ -408,7 +408,7 @@ export default function Clients() {
               )
             })}
             <div className="fh-customer-list-footer">
-              <p aria-live="polite" style={{ fontSize: 14 }}>Showing {visibleClients.length} of {filtered.length} customers.</p>
+              <p aria-live="polite" style={{ fontSize: 14 }}>Showing {visibleClients.length} of {filtered.length} {countNoun(filtered.length, 'customer')}.</p>
               {clientsHasMore && <button type="button" className="fh-build-secondary-btn" style={{ minHeight: 44 }}
                 onClick={() => setVisibleCount(count => count + 40)}>Load more customers</button>}
             </div>
