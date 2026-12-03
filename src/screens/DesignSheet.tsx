@@ -609,7 +609,7 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
 
       {/* ---------------- Onyx stage ---------------- */}
       <Group id={id('stage')} title="OnyxStage" note="The one dark band per screen: grain, an optional warm glow, a gold hairline at the bottom.">
-        <Spec label="Today, with the next stop overlapping the edge" wide>
+        <Spec label="Today, with the next visit overlapping the edge" wide>
           <div className="fhc-ds-today">
             <OnyxStage glow className="fhc-ds-today__stage">
               <div className="fhc-ds-today__top">
@@ -618,7 +618,7 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
                 <IconButton aria-label="Notifications" icon={Bell} size={44} />
               </div>
               <p className="fhc-ds-today__date">Thursday, October 9</p>
-              <p className="fhc-ds-today__hero">Three stops.<br />First pour at 7:30.</p>
+              <p className="fhc-ds-today__hero">Three visits.<br />First pour at 7:30.</p>
               <p className="fhc-ds-today__weather">
                 <Icon icon={Cloud} size={22} />
                 <span>71° and partly cloudy. Pour window is good until 3 pm.</span>
@@ -629,13 +629,13 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
                 <PhotoCard
                   src={photos.forms}
                   alt="Sample image: slab forms and rebar at sunset"
-                  eyebrow="Next stop, 7:30 am"
+                  eyebrow="Next visit, 7:30 am"
                   title="Whitcomb garage slab"
                   titleAs="p"
                   action={<Button variant="secondary" size="mini" trailingIcon={ArrowRight}>Navigate</Button>}
                 />
               ) : (
-                <PhotoCard eyebrow="Next stop, 7:30 am" title="Whitcomb garage slab" titleAs="p" />
+                <PhotoCard eyebrow="Next visit, 7:30 am" title="Whitcomb garage slab" titleAs="p" />
               )}
             </div>
           </div>
@@ -667,7 +667,7 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
         </Spec>
         <Spec label="No photo yet">
           <PhotoCard
-            eyebrow="Next stop, 9:00 am"
+            eyebrow="Next visit, 9:00 am"
             title="Beasley bath retile"
             titleAs="p"
             action={<Button variant="secondary" trailingIcon={ArrowRight}>Navigate</Button>}
