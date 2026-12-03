@@ -21,7 +21,7 @@ export default function Terms() {
       <H2>Your content</H2>
       <P>
         You retain ownership of the data you put into the Service (your jobs,
-        clients, documents, and photos). You grant us the limited right to store
+        customers, documents, and photos). You grant us the limited right to store
         and process that data solely to operate the Service for you. You are
         responsible for having the right to store any customer information you
         enter.

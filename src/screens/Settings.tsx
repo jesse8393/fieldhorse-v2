@@ -1005,7 +1005,7 @@ export default function Settings() {
           metaTone="red"
         >
           <p style={{ margin: 0, color: 'var(--ink-muted)', fontFamily: 'var(--font-body)', fontSize: 14 }}>
-            Clears the example clients, jobs, and activity that were loaded to show you around. It removes only sample data. Your own clients and jobs are never touched.
+            Clears the example customers, jobs, and activity that were loaded to show you around. It removes only sample data. Your own customers and jobs are never touched.
           </p>
           <div style={{ marginTop: 10 }}>
             {!confirmWipe ? (

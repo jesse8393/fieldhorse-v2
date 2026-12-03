@@ -21,7 +21,7 @@ export default function Privacy() {
       <UL items={[
         'Account information: your name, email address and password. Passwords are stored hashed by our authentication provider.',
         'Business profile: company name, phone, email, website, address, license, insurance and warranty text, logo, trades and brand color you enter.',
-        'Customer and job data: the clients, jobs, leads, quotes, invoices, payments, schedule events, subcontractors, notes, messages and photos you create in the app.',
+        'Customer and job data: the customers, jobs, leads, quotes, invoices, payments, schedule events, subcontractors, notes, messages and photos you create in the app.',
         'Photos: images you take or upload to attach to a job, or to scan a lead or estimate with our AI feature.',
         'Location: only with your permission and only while you use the app. We use it to pin your jobsite for the weather forecast, and, if your company uses the time clock, to record where you clock in and out. We never track your location in the background.',
         'Dictation: when you dictate a note or a message, your device turns your speech into text (on iPhone and iPad this is Apple\'s speech recognition). Fieldhorse receives only the text.',
@@ -32,7 +32,7 @@ export default function Privacy() {
 
       <H2>How we use it</H2>
       <UL items={[
-        'To provide the app: store and show your jobs, clients and documents across your devices and your team.',
+        'To provide the app: store and show your jobs, customers and documents across your devices and your team.',
         'To power features you start: AI estimates, AI message drafting and photo scanning send the relevant text or image to our AI provider to produce a result.',
         'To show the weather for your jobsite and the name of the place you pinned.',
         'To send the email and text messages you or your company send to customers, and alerts to you.',
