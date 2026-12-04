@@ -734,7 +734,7 @@ export default function Crew() {
             {/* The counters come after the day. */}
             <div className="fh-build-mini-grid fh-crew-counters">
               <MiniMetric label="Today on the clock" value={metric(listsLoaded && punchKnown, () => fmtMinutes(todayMs), 'Loading your time today')} accent />
-              <MiniMetric label="Today's events" value={metric(listsLoaded, () => String(schedule?.length ?? 0), "Loading today's events")} />
+              <MiniMetric label="Today's visits" value={metric(listsLoaded, () => String(schedule?.length ?? 0), "Loading today's visits")} />
               <MiniMetric label="Open tasks" value={metric(listsLoaded, () => String(tasks?.length ?? 0), 'Loading your open tasks')} tone={tasks && tasks.length > 0 ? 'warn' : undefined} />
             </div>
 

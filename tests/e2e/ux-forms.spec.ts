@@ -103,7 +103,7 @@ test.describe('Return on a phone keyboard', () => {
   test('Return after a title on Add event moves on and schedules nothing', async ({ context, page }) => {
     await signIn(context)
     const sent = writes(page)
-    await open(page, '/schedule/new', 'Add event')
+    await open(page, '/schedule/new', 'Add visit')
     const title = page.getByLabel('Title')
     await title.fill('Pour footings')
     await title.press('Enter')
@@ -224,7 +224,7 @@ const CREATE_SCREENS = [
   ['/invoices/new', 'New invoice'],
   ['/miles/new', 'Log miles'],
   ['/subs/new', 'New sub'],
-  ['/schedule/new', 'Add event']
+  ['/schedule/new', 'Add visit']
 ] as const
 
 test.describe('create forms on a wide screen', () => {
@@ -424,7 +424,7 @@ test('on a short laptop window Save is on screen when a create form opens, and d
   test.skip(isMobile, 'Desktop width')
   await signIn(context)
   await page.setViewportSize({ width: 1366, height: 768 })
-  for (const [path, heading] of [['/leads/new', 'New lead'], ['/schedule/new', 'Add event']] as const) {
+  for (const [path, heading] of [['/leads/new', 'New lead'], ['/schedule/new', 'Add visit']] as const) {
     await open(page, path, heading)
     const first = await saveInView(page)
     expect(first.bottom, `${path}: ${JSON.stringify(first)}`).toBeLessThanOrEqual(first.screen)
@@ -444,7 +444,7 @@ test('the error toast after a failed save sits above Save, not on it', async ({ 
   const sizes = isMobile ? [[390, 844], [375, 667]] : [[900, 800], [1366, 768]]
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height })
-    await open(page, '/schedule/new', 'Add event')
+    await open(page, '/schedule/new', 'Add visit')
     await page.getByLabel('Title', { exact: true }).fill('Site work')
     await page.locator('form.fhnew button[type=submit]').click()
     const toast = page.locator('[data-sonner-toast][data-type="error"]')
@@ -692,7 +692,7 @@ test.describe('the mouse wheel over a number field', () => {
   test('leaves the number of visits in a series as it was', async ({ context, page }) => {
     await signIn(context)
     await page.setViewportSize({ width: 1440, height: 900 })
-    await open(page, '/schedule/new', 'Add event')
+    await open(page, '/schedule/new', 'Add visit')
     await page.getByRole('button', { name: 'Recurring series', exact: true }).click()
     const visits = page.getByLabel('Total visits', { exact: true })
     await visits.click()
@@ -748,7 +748,7 @@ test.describe('typing over a number that is already there', () => {
   test('a visit count typed over the default replaces it', async ({ context, page, isMobile }) => {
     await signIn(context)
     await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, '/schedule/new', 'Add event')
+    await open(page, '/schedule/new', 'Add visit')
     await expect(page.getByLabel('Duration in minutes')).toHaveCount(0)
     await page.getByRole('button', { name: 'Recurring series', exact: true }).click()
     const visits = page.getByLabel('Total visits', { exact: true })
@@ -769,7 +769,7 @@ test.describe('typing over a number that is already there', () => {
     }] } })
     const sent = writes(page)
     await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, '/schedule/s-long/edit', 'Edit event')
+    await open(page, '/schedule/s-long/edit', 'Edit visit')
     const ends = page.getByLabel('Ends', { exact: true })
     await page.locator('form.fhnew button[type=submit]').click()
     await expect(ends).toHaveAttribute('aria-invalid', 'true')
@@ -1241,7 +1241,7 @@ test.describe('required fields', () => {
     ['/quotes/new', 'New quote', ['Customer']],
     ['/invoices/new', 'New invoice', ['Amount', 'Customer']],
     ['/clients/new', 'New customer', ['Name']],
-    ['/schedule/new', 'Add event', ['Title']],
+    ['/schedule/new', 'Add visit', ['Title']],
     ['/leads/new', 'New lead', ['Name']],
     ['/subs/new', 'New sub', ['Name']],
     ['/miles/new', 'Log miles', ['Miles']],

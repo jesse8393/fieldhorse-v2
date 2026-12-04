@@ -187,7 +187,7 @@ test.describe('desktop Schedule', () => {
     await openSchedule(page)
     await nextWeek(page).click()
     await expect(page.getByText('Oct 11 to 17, 2026', { exact: true })).toBeVisible()
-    await expect(page.getByText('Nothing scheduled this week. Drag a job in from the tray, or choose New event.')).toBeVisible()
+    await expect(page.getByText('Nothing scheduled this week. Drag a job in from the tray, or choose New visit.')).toBeVisible()
     await expect(board(page).getByRole('alert')).toHaveCount(0)
   })
 
@@ -320,7 +320,7 @@ test.describe('desktop Schedule', () => {
     const failing = await fail(context, 'fh_schedule', rangeRead(THIS_WEEK_FROM))
     failing.on = false
     await openSchedule(page)
-    const hint = page.getByText('Nothing scheduled this week. Drag a job in from the tray, or choose New event.')
+    const hint = page.getByText('Nothing scheduled this week. Drag a job in from the tray, or choose New visit.')
     await expect(hint).toBeVisible()
     failing.on = true
     await comeBackLater(page)
@@ -403,7 +403,7 @@ test.describe('Crew home', () => {
     await expect(clockCard(page)).toContainText('Ready when you are.')
     await expect(clockIn(page)).toBeEnabled()
     await expect(tile(page, 'Today on the clock').locator('strong')).toHaveText('0:00')
-    await expect(tile(page, "Today's events").locator('strong')).toHaveText('0')
+    await expect(tile(page, "Today's visits").locator('strong')).toHaveText('0')
     await expect(tile(page, 'Open tasks').locator('strong')).toHaveText('0')
     // The role tile is gone: the crew home leads with the day (flows-ops-6).
     await expect(tile(page, 'Your role')).toHaveCount(0)
@@ -424,7 +424,7 @@ test.describe('Crew home', () => {
       await expect(clockCard(page).getByRole('status')).toHaveText('Loading your clock')
       await expect(clockIn(page)).toBeDisabled()
       await expect(clockOut(page)).toBeDisabled()
-      for (const label of ['Today on the clock', "Today's events", 'Open tasks']) {
+      for (const label of ['Today on the clock', "Today's visits", 'Open tasks']) {
         await expect(tile(page, label).getByRole('status', inPage)).toHaveCount(1)
         if (isPhone(testInfo.project.name)) await expect(tile(page, label).getByRole('status')).toBeVisible()
       }
@@ -580,7 +580,7 @@ test.describe('Crew home', () => {
         await expect(clockIn(page)).toHaveCount(0)
         for (const line of EMPTY_LINES) await expect(page.getByText(line, { exact: true })).toHaveCount(0)
         await expect(tile(page, 'Open tasks')).not.toContainText('0')
-        await expect(tile(page, "Today's events")).not.toContainText('0')
+        await expect(tile(page, "Today's visits")).not.toContainText('0')
       })
       failing.on = false
       await error.getByRole('button', { name: 'Try again' }).click()

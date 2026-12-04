@@ -358,7 +358,7 @@ export default function Schedule() {
           </div>
           {mayPlan && (
             <Button variant="primary" size="mini" icon={Plus} onClick={() => openNewEvent()}>
-              New event
+              New visit
             </Button>
           )}
         </div>

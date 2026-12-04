@@ -573,7 +573,7 @@ const ITEM_LABELS: Record<string, [string, string]> = {
   fh_leads: ['lead', 'leads'],
   fh_job_todos: ['task', 'tasks'],
   fh_expenses: ['expense', 'expenses'],
-  fh_schedule: ['schedule event', 'schedule events'],
+  fh_schedule: ['visit', 'visits'],
   fh_subs: ['sub entry', 'sub entries'],
   fh_job_files: ['photo', 'photos'],
 }

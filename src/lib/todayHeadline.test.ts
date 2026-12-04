@@ -28,18 +28,18 @@ describe('dayHeadline', () => {
       stop(7, 30, 'Pour slab, crew A'),
       stop(11, 30, 'Site visit'),
       stop(14, 30, 'Walkthrough')
-    ]).title).toEqual(['Three stops.', 'First pour at 7:30 am.'])
+    ]).title).toEqual(['Three visits.', 'First pour at 7:30 am.'])
   })
 
   it('only the first stop decides whether the line says pour', () => {
     expect(dayHeadline([
       stop(9, 0, 'Site visit'),
       stop(13, 0, 'Pour footings')
-    ]).title).toEqual(['Two stops.', 'First at 9:00 am.'])
+    ]).title).toEqual(['Two visits.', 'First at 9:00 am.'])
   })
 
   it('reads the afternoon on a 12 hour clock with its pm', () => {
-    expect(dayHeadline([stop(13, 15, 'Measure deck')]).title).toEqual(['One stop.', 'First at 1:15 pm.'])
+    expect(dayHeadline([stop(13, 15, 'Measure deck')]).title).toEqual(['One visit.', 'First at 1:15 pm.'])
   })
 
   it('says clear day when nothing is scheduled', () => {
@@ -48,9 +48,9 @@ describe('dayHeadline', () => {
 
   it('spells counts up to ten and uses numerals after', () => {
     const ten = Array.from({ length: 10 }, (_, i) => stop(7 + i, 0, 'Visit'))
-    expect(dayHeadline(ten).title[0]).toBe('Ten stops.')
+    expect(dayHeadline(ten).title[0]).toBe('Ten visits.')
     const twelve = Array.from({ length: 12 }, (_, i) => stop(6 + i, 0, 'Visit'))
-    expect(dayHeadline(twelve).title[0]).toBe('12 stops.')
+    expect(dayHeadline(twelve).title[0]).toBe('12 visits.')
   })
 
   it('lets the earliest start decide the second line when stops arrive out of order', () => {
@@ -58,18 +58,18 @@ describe('dayHeadline', () => {
       stop(14, 30, 'Walkthrough'),
       stop(6, 45, 'Pour the garage slab'),
       stop(9, 0, 'Site visit')
-    ]).title).toEqual(['Three stops.', 'First pour at 6:45 am.'])
+    ]).title).toEqual(['Three visits.', 'First pour at 6:45 am.'])
   })
 
   it('skips stops without a start time when it looks for the first', () => {
     expect(dayHeadline([
       { startAt: '', title: 'Pour later' },
       stop(10, 5, 'Estimate')
-    ]).title).toEqual(['Two stops.', 'First at 10:05 am.'])
+    ]).title).toEqual(['Two visits.', 'First at 10:05 am.'])
   })
 
   it('reads 12:30 after midnight as 12:30 am', () => {
-    expect(dayHeadline([stop(0, 30, 'Night pour')]).title).toEqual(['One stop.', 'First pour at 12:30 am.'])
+    expect(dayHeadline([stop(0, 30, 'Night pour')]).title).toEqual(['One visit.', 'First pour at 12:30 am.'])
   })
 })
 
@@ -88,35 +88,35 @@ describe('dayHeadline through the day', () => {
   const now = (hours: number, minutes = 0) => new Date(2026, 9, 9, hours, minutes)
 
   it('before the first stop, names the first as before', () => {
-    expect(dayHeadline(day, now(6, 30), { openAnswers: 2 }).title).toEqual(['Three stops.', 'First pour at 7:00 am.'])
+    expect(dayHeadline(day, now(6, 30), { openAnswers: 2 }).title).toEqual(['Three visits.', 'First pour at 7:00 am.'])
   })
 
   it('while the first stop is on, says what is on and since when, instead of naming it as ahead', () => {
-    expect(dayHeadline(day, now(8), { openAnswers: 2 }).title).toEqual(['Three stops.', 'Pouring since 7:00 am.'])
+    expect(dayHeadline(day, now(8), { openAnswers: 2 }).title).toEqual(['Three visits.', 'Pouring since 7:00 am.'])
   })
 
   it('between stops, counts what is done and names the next', () => {
-    expect(dayHeadline(day, now(10), { openAnswers: 2 }).title).toEqual(['One of three stops done.', 'Next at 12:30 pm.'])
-    expect(dayHeadline(day, now(15), { openAnswers: 2 }).title).toEqual(['Two of three stops done.', 'Next at 4:30 pm.'])
+    expect(dayHeadline(day, now(10), { openAnswers: 2 }).title).toEqual(['One of three visits done.', 'Next at 12:30 pm.'])
+    expect(dayHeadline(day, now(15), { openAnswers: 2 }).title).toEqual(['Two of three visits done.', 'Next at 4:30 pm.'])
   })
 
   it('at 5 pm with the last stop under way, never says first pour at 7:00 am', () => {
-    expect(dayHeadline(day, now(17), { openAnswers: 2 }).title).toEqual(['Two of three stops done.', 'On site since 4:30 pm.'])
+    expect(dayHeadline(day, now(17), { openAnswers: 2 }).title).toEqual(['Two of three visits done.', 'On site since 4:30 pm.'])
   })
 
   it('once every stop is over, wraps up the day before sunset', () => {
-    expect(dayHeadline(day, now(18, 5), { openAnswers: 2 }).title).toEqual(['Three stops done.', 'Two things before tomorrow.'])
-    expect(dayHeadline(day, now(18, 5), { openAnswers: 0 }).title).toEqual(['Three stops done.', 'Nothing waiting on you.'])
+    expect(dayHeadline(day, now(18, 5), { openAnswers: 2 }).title).toEqual(['Three visits done.', 'Two things before tomorrow.'])
+    expect(dayHeadline(day, now(18, 5), { openAnswers: 0 }).title).toEqual(['Three visits done.', 'Nothing waiting on you.'])
   })
 
   it('names a next pour as a pour', () => {
     const pourLater = [timed(7, 0, 8, 0, 'Site visit'), timed(13, 0, 15, 0, 'Pour footings')]
-    expect(dayHeadline(pourLater, now(9)).title).toEqual(['One of two stops done.', 'Next pour at 1:00 pm.'])
+    expect(dayHeadline(pourLater, now(9)).title).toEqual(['One of two visits done.', 'Next pour at 1:00 pm.'])
   })
 
   it('treats a stop with no end as over once it starts, and counts a stop with no time as left', () => {
     const loose = [{ startAt: at(7, 0), endAt: null, title: 'Drop off forms' }, { startAt: '', title: 'Pick up rebar' }]
-    expect(dayHeadline(loose, now(9)).title).toEqual(['One of two stops done.', 'One stop left.'])
+    expect(dayHeadline(loose, now(9)).title).toEqual(['One of two visits done.', 'One visit left.'])
   })
 
   it('never names a time that has passed, from 5 am to 7 pm', () => {
@@ -133,7 +133,7 @@ describe('dayHeadline through the day', () => {
 
 describe('nightHeadline', () => {
   it('counts the stops done and what is left', () => {
-    expect(nightHeadline({ stopsToday: 3, openAnswers: 2 }).title).toEqual(['Three stops done.', 'Two things before tomorrow.'])
+    expect(nightHeadline({ stopsToday: 3, openAnswers: 2 }).title).toEqual(['Three visits done.', 'Two things before tomorrow.'])
   })
 
   it('says quiet day when nothing happened and nothing waits', () => {
@@ -141,7 +141,7 @@ describe('nightHeadline', () => {
   })
 
   it('uses the singular for one', () => {
-    expect(nightHeadline({ stopsToday: 1, openAnswers: 1 }).title).toEqual(['One stop done.', 'One thing before tomorrow.'])
+    expect(nightHeadline({ stopsToday: 1, openAnswers: 1 }).title).toEqual(['One visit done.', 'One thing before tomorrow.'])
   })
 
   it('mixes a quiet day with open answers', () => {

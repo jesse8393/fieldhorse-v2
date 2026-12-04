@@ -40,7 +40,7 @@ test('crew assignment saves every selected member on every recurring visit', asy
   await page.getByRole('checkbox', { name: /Riley Foreman/ }).check()
   await page.getByRole('button', { name: 'Recurring series' }).click()
   await page.getByLabel('Total visits').fill('3')
-  await page.getByRole('button', { name: 'Save event', exact: true }).click()
+  await page.getByRole('button', { name: 'Save visit', exact: true }).click()
   await expect.poll(() => written.length).toBe(3)
   expect(written.every((row) => row.assigned_user_ids.join(',') === 'crew-alice,crew-riley')).toBe(true)
   expect(written.every((row) => row.assigned_to === 'crew-alice' && row.org_id === 'org-1')).toBe(true)
@@ -69,7 +69,7 @@ test('slow workspace loading cannot erase a new event draft', async ({ context, 
     await page.goto('/schedule/new')
     await expect(page.getByRole('status').filter({ hasText: 'Loading your workspace' })).toBeVisible()
     await expect(page.getByLabel('Title', { exact: true })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Save event', exact: true })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Save visit', exact: true })).toBeDisabled()
   } finally {
     releaseMembership()
   }
@@ -82,7 +82,7 @@ test('slow workspace loading cannot erase a new event draft', async ({ context, 
   await page.getByRole('checkbox', { name: /Riley Foreman/ }).check()
   await page.getByRole('button', { name: 'Recurring series' }).click()
   await page.getByLabel('Total visits').fill('3')
-  await page.getByRole('button', { name: 'Save event', exact: true }).click()
+  await page.getByRole('button', { name: 'Save visit', exact: true }).click()
 
   await expect.poll(() => written.length).toBe(3)
   expect(written.every((row) => row.title === 'Foundation pour' && row.description === 'North entrance')).toBe(true)
@@ -97,7 +97,7 @@ test('a new conflict found while saving prevents all writes', async ({ context, 
     if (route.request().method() === 'POST') { posts++; return route.fulfill({ status: 201, json: [{ id: 'unexpected' }] }) }
     return route.fulfill({ json: [{ id: 'other-visit', org_id: 'org-1', title: 'Other site', assigned_to: 'crew-alice', assigned_user_ids: ['crew-alice'], start_at: '2026-10-28T13:00:00Z', end_at: '2026-10-28T14:00:00Z' }] })
   })
-  await page.getByRole('button', { name: 'Save event', exact: true }).click()
+  await page.getByRole('button', { name: 'Save visit', exact: true }).click()
   // The refusal names the visit in the way (flows-ops-19).
   await expect(page.getByText('Someone on this visit is already booked on Other site at this time. Change the time or take them off this visit.').first()).toBeVisible()
   expect(posts).toBe(0)
@@ -122,7 +122,7 @@ test('a company of one sees no crew picker and still saves a visit', async ({ co
   await expect(page.getByRole('group', { name: 'Length' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Crew allocation' })).toHaveCount(0)
   await expect(page.getByText(/Crew scheduling unavailable|Availability could not be verified/)).toHaveCount(0)
-  await page.getByRole('button', { name: 'Save event', exact: true }).click()
+  await page.getByRole('button', { name: 'Save visit', exact: true }).click()
   await expect.poll(() => written.length).toBe(1)
   expect(written[0]).not.toHaveProperty('assigned_user_ids')
 })
@@ -142,7 +142,7 @@ test('a missing crew column hides the crew picker without a warning and the visi
   await availabilityRead
   await expect(page.getByRole('region', { name: 'Crew allocation' })).toHaveCount(0)
   await expect(page.getByText(/Crew scheduling unavailable|Availability could not be verified/)).toHaveCount(0)
-  await page.getByRole('button', { name: 'Save event', exact: true }).click()
+  await page.getByRole('button', { name: 'Save visit', exact: true }).click()
   await expect.poll(() => written.length).toBe(1)
   expect(written[0]).not.toHaveProperty('assigned_user_ids')
 })
@@ -190,7 +190,7 @@ test('a failed availability read for a team still says so and permits an unassig
   await page.getByLabel('Title', { exact: true }).fill('Unassigned inspection')
   await expect(page.getByText(/Crew scheduling unavailable/)).toBeVisible()
   await expect(page.getByRole('checkbox', { name: /Alice Crew/ })).toBeDisabled()
-  await page.getByRole('button', { name: 'Save event', exact: true }).click()
+  await page.getByRole('button', { name: 'Save visit', exact: true }).click()
   await expect.poll(() => written.length).toBe(1)
   expect(written[0]).not.toHaveProperty('assigned_user_ids')
 })

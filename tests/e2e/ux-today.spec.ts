@@ -61,8 +61,8 @@ test.describe('an estimate visit reads like any other stop', () => {
     await expect(row.getByRole('link', { name: /Dana Whitfield/ })).toHaveAttribute('href', '/leads/l-dana')
     await expect(row.getByRole('link', { name: 'Navigate to 88 Mill Creek Rd, Smyrna' })).toHaveAttribute('href', /88%20Mill%20Creek%20Rd/)
 
-    const next = page.getByRole('region', { name: 'Next stop' })
-    await expect(next.getByText('Next stop, 10:00 am')).toBeVisible()
+    const next = page.getByRole('region', { name: 'Next visit' })
+    await expect(next.getByText('Next visit, 10:00 am')).toBeVisible()
     await expect(next.getByText('Dana Whitfield')).toBeVisible()
     await expect(next.getByText(/Driveway replacement/)).toBeVisible()
     await expect(next.getByRole('link', { name: 'Open lead' })).toHaveAttribute('href', '/leads/l-dana')
@@ -77,7 +77,7 @@ test.describe('an estimate visit reads like any other stop', () => {
     await openToday(context, page, { viewport: DESKTOP, tables: { fh_clients: [DANA], fh_leads: [DANA_LEAD], fh_schedule: [ESTIMATE] } })
     const row = page.getByRole('region', { name: 'Your day' }).getByRole('listitem').filter({ hasText: 'Dana Whitfield' })
     await expect(row.getByRole('link', { name: /Dana Whitfield/ })).toHaveAttribute('href', '/leads/l-dana')
-    await expect(page.getByRole('region', { name: 'Next stop' }).getByRole('link', { name: 'Open lead' })).toHaveAttribute('href', '/leads/l-dana')
+    await expect(page.getByRole('region', { name: 'Next visit' }).getByRole('link', { name: 'Open lead' })).toHaveAttribute('href', '/leads/l-dana')
   })
 })
 
@@ -92,7 +92,7 @@ test('an estimate for a customer with no address on file navigates to the visit\
   const row = page.getByRole('region', { name: 'Your day' }).getByRole('listitem').filter({ hasText: 'Dana Whitfield' })
   await expect(row.getByRole('link', { name: 'Navigate to 88 Mill Creek Rd, Smyrna' })).toHaveAttribute('href', /88%20Mill%20Creek%20Rd/)
   await expect(row).not.toContainText('Dana Whitfield, 88 Mill Creek Rd')
-  const next = page.getByRole('region', { name: 'Next stop' })
+  const next = page.getByRole('region', { name: 'Next visit' })
   await expect(next.getByRole('link', { name: 'Navigate', exact: true })).toHaveAttribute('href', /88%20Mill%20Creek%20Rd/)
 })
 
@@ -149,7 +149,7 @@ test('the headline follows the clock: in the afternoon it never names the 7:00 a
     tables: { fh_clients: [DANA], fh_contacts: [JOB], fh_schedule: THREE_VISITS }
   })
   const headline = page.getByRole('heading', { level: 1 })
-  await expect(headline).toHaveText('Two of three stops done. On site since 3:30 pm.')
+  await expect(headline).toHaveText('Two of three visits done. On site since 3:30 pm.')
   await expect(headline).not.toContainText('7:00 am')
   await expect(page.getByRole('region', { name: 'Your day' }).getByText('Done', { exact: true })).toHaveCount(2)
 })
@@ -164,7 +164,7 @@ test('on a small phone the headline never leaves one word on a line', async ({ c
     tables: { fh_clients: [DANA], fh_contacts: [JOB], fh_schedule: THREE_VISITS }
   })
   const headline = page.getByRole('heading', { level: 1 })
-  await expect(headline).toHaveText('Two of three stops done. On site since 3:30 pm.')
+  await expect(headline).toHaveText('Two of three visits done. On site since 3:30 pm.')
   const lines = await headline.evaluate((h1) => {
     const byTop = new Map<number, string[]>()
     const walker = document.createTreeWalker(h1, NodeFilter.SHOW_TEXT)
@@ -192,10 +192,10 @@ test('after sunset with a visit still to come, Today stays on the day and shows 
     viewport: isMobile ? PHONE : DESKTOP,
     tables: { fh_clients: [DANA], fh_contacts: [JOB], fh_schedule: evening }
   })
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Two of three stops done. Next at 5:30 pm.')
-  const next = page.getByRole('region', { name: 'Next stop' })
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Two of three visits done. Next at 5:30 pm.')
+  const next = page.getByRole('region', { name: 'Next visit' })
   await expect(next).toBeVisible()
-  await expect(next.getByText('Next stop, 5:30 pm')).toBeVisible()
+  await expect(next.getByText('Next visit, 5:30 pm')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Your day' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Today, done' })).toHaveCount(0)
 })
@@ -247,7 +247,7 @@ test('the first steps are gone once a customer, a quote and a job exist', async 
 // white paper card in Day, 1.09 to 1. Reads the ring its ::after draws
 // around the band against the surface painted behind the link.
 async function nextStopRingContrast(page: Page) {
-  const link = page.getByRole('region', { name: 'Next stop' }).locator('.fht-next__link')
+  const link = page.getByRole('region', { name: 'Next visit' }).locator('.fht-next__link')
   await expect(link).toBeVisible()
   await link.focus()
   await page.keyboard.press('Shift+Tab')

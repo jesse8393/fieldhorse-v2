@@ -180,7 +180,7 @@ describe('buildTodayView', () => {
     })
     expect(view.evening).toBe(false)
     expect(view.title).toEqual(dayHeadline(headlineStops(today)).title)
-    expect(view.title).toEqual(['Three stops.', 'First pour at 7:30 am.'])
+    expect(view.title).toEqual(['Three visits.', 'First pour at 7:30 am.'])
     expect(view.nextStop).toEqual({
       kind: 'job',
       jobId: 'job-1',
@@ -214,7 +214,7 @@ describe('buildTodayView', () => {
     })
     expect(view.evening).toBe(true)
     expect(view.title).toEqual(nightHeadline({ stopsToday: 3, openAnswers: 2 }).title)
-    expect(view.title).toEqual(['Three stops done.', 'Two things before tomorrow.'])
+    expect(view.title).toEqual(['Three visits done.', 'Two things before tomorrow.'])
     expect(view.done).toHaveLength(3)
     expect(view.nextStop).toBeNull()
     expect(view.tomorrow.map((row) => row.id)).toEqual(['t1'])
@@ -236,24 +236,24 @@ describe('buildTodayView', () => {
     const ahead = buildTodayView({ ...input, now: dec(16, 45) })
     expect(ahead.evening).toBe(false)
     expect(ahead.nextStop).toMatchObject({ jobId: 'job-3', startAt: today[2].startAt })
-    expect(ahead.title).toEqual(['Two of three stops done.', 'Next at 5:30 pm.'])
+    expect(ahead.title).toEqual(['Two of three visits done.', 'Next at 5:30 pm.'])
 
     const under = buildTodayView({ ...input, now: dec(17, 45) })
     expect(under.evening).toBe(false)
     expect(under.nextStop?.jobId).toBe('job-3')
-    expect(under.title).toEqual(['Two of three stops done.', 'On site since 5:30 pm.'])
+    expect(under.title).toEqual(['Two of three visits done.', 'On site since 5:30 pm.'])
 
     // Once the last visit is over, the evening wrap up.
     const after = buildTodayView({ ...input, now: dec(18, 20) })
     expect(after.evening).toBe(true)
     expect(after.nextStop).toBeNull()
-    expect(after.title).toEqual(['Three stops done.', 'One thing before tomorrow.'])
+    expect(after.title).toEqual(['Three visits done.', 'One thing before tomorrow.'])
   })
 
   it('at 5:00 am, before sunrise, is not the evening', () => {
     const view = buildTodayView({ bundle: bundle({ todayOnSite: threeStops() }), now: at(5), lat: LAT, lon: LON })
     expect(view.evening).toBe(false)
-    expect(view.title).toEqual(['Three stops.', 'First pour at 7:30 am.'])
+    expect(view.title).toEqual(['Three visits.', 'First pour at 7:30 am.'])
   })
 
   it('an empty bundle is a clear day with nothing next', () => {
@@ -430,7 +430,7 @@ describe('buildTodayView', () => {
       lon: LON
     })
     expect(view.day.map((row) => row.id)).toEqual(['t1', 't2'])
-    expect(view.title).toEqual(['Two stops.', 'First at 9:00 am.'])
+    expect(view.title).toEqual(['Two visits.', 'First at 9:00 am.'])
     expect(view.nextStop?.jobId).toBe('job-4')
     expect(view.tomorrow).toEqual([])
   })
@@ -517,11 +517,11 @@ describe('Today past six, read through the dashboard queries', () => {
 
   it('with eight visits counts all eight, and at 2 pm the seventh is next in the headline and the card', async () => {
     fakeDb.tables.fh_schedule = [...eightVisits(0), ...eightVisits(1)]
-    expect((await todayAt(at(6, 40))).title).toEqual(['Eight stops.', 'First pour at 7:30 am.'])
+    expect((await todayAt(at(6, 40))).title).toEqual(['Eight visits.', 'First pour at 7:30 am.'])
     const view = await todayAt(at(14))
     expect(view.evening).toBe(false)
     // flows-ops-7: not "First pour at 7:30 am." at 2 pm.
-    expect(view.title).toEqual(['Six of eight stops done.', 'Next at 2:30 pm.'])
+    expect(view.title).toEqual(['Six of eight visits done.', 'Next at 2:30 pm.'])
     expect(view.day).toHaveLength(8)
     expect(view.done).toHaveLength(6)
     expect(view.nextStop).toMatchObject({ jobId: 'job-7', title: 'Job 7', address: '7 Main St' })
@@ -531,7 +531,7 @@ describe('Today past six, read through the dashboard queries', () => {
     fakeDb.tables.fh_schedule = [...eightVisits(0), ...eightVisits(1)]
     const view = await todayAt(at(19, 40))
     expect(view.evening).toBe(true)
-    expect(view.title[0]).toBe('Eight stops done.')
+    expect(view.title[0]).toBe('Eight visits done.')
     expect(`${view.done.length} of ${view.day.length}`).toBe('8 of 8')
     expect(view.tomorrow).toHaveLength(8)
   })
@@ -542,7 +542,7 @@ describe('Today past six, read through the dashboard queries', () => {
     const cached = await fetchHomeDashboard('user-1', at(21), 'org-1')
     const view = buildTodayView({ bundle: cached, now: at(6, 30, 1), lat: LAT, lon: LON })
     expect(view.evening).toBe(false)
-    expect(view.title).toEqual(['Three stops.', 'First pour at 7:30 am.'])
+    expect(view.title).toEqual(['Three visits.', 'First pour at 7:30 am.'])
     expect(view.day.map((row) => row.id)).toEqual(['d1-v1', 'd1-v2', 'd1-v3'])
     expect(view.done).toEqual([])
     expect(view.nextStop).toMatchObject({ jobId: 'job-1', startAt: at(7, 30, 1).toISOString(), address: '1 Main St' })

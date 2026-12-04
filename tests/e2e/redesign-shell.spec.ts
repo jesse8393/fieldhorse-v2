@@ -78,7 +78,7 @@ test.describe('phone shell', () => {
     // screen's own add action moves into its header as a quiet button.
     for (const [path, name] of [
       ['/work', 'New lead'],
-      ['/schedule', 'New event'],
+      ['/schedule', 'New visit'],
       ['/clients', 'New customer']
     ] as const) {
       await open(page, path)

@@ -195,7 +195,7 @@ export function NextStopCard({ next, maps, ratio }: { next: TodayNextStop; maps:
     emptyTone: 'paper' as const,
     // A no break space keeps "7:30 am" together where the photo's text
     // column is narrow, instead of "Next stop, 7:30" over "am".
-    eyebrow: time ? `Next stop, ${time.time}\u00a0${time.suffix}` : 'Next stop',
+    eyebrow: time ? `Next visit, ${time.time}\u00a0${time.suffix}` : 'Next visit',
     title: (
       <Link className="fht-next__link" to={next.path}>
         {next.title}
@@ -211,7 +211,7 @@ export function NextStopCard({ next, maps, ratio }: { next: TodayNextStop; maps:
     </div>
   }
   return (
-    <section className="fht-card fht-next" aria-label="Next stop">
+    <section className="fht-card fht-next" aria-label="Next visit">
       {next.photoUrl
         ? <PhotoCard {...shared} src={next.photoUrl} alt={`Latest photo from ${next.title}`} />
         : <PhotoCard {...shared} />}

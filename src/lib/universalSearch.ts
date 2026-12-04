@@ -443,7 +443,7 @@ export async function universalSearch(
   const events: SearchResult[] = asRows(eventsRes.data).map((e) => ({
     id: `event:${e.id}`,
     kind: 'event',
-    title: e.title || 'Untitled event',
+    title: e.title || 'Untitled visit',
     sub: [fmtDateTime(e.start_at), e.fh_contacts?.name].filter(Boolean).join(' · '),
     to: e.contact_id ? `/jobs/${e.contact_id}` : '/schedule'
   }))

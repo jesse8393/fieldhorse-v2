@@ -365,7 +365,7 @@ export default function OverviewTab({
             leaves the handler out otherwise. */}
         {onOpenAddEvent && (
           <Button variant="secondary" leftIcon={Plus} onClick={() => { hapticTap(); onOpenAddEvent() }}>
-            Schedule event
+            Schedule visit
           </Button>
         )}
         {onOpenInvitePartner && (

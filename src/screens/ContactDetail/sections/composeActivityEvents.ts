@@ -196,7 +196,7 @@ export function composeActivityEvents({
       id: `sched:${s.id}`,
       when: new Date(s.start_at || s.created_at),
       kind: 'schedule',
-      title: s.title || 'Scheduled event',
+      title: s.title || 'Scheduled visit',
       sub: s.start_at
         ? dateAndTime(s.start_at)
         : null,

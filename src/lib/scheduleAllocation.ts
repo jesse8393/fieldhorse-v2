@@ -27,7 +27,7 @@ export function allocationConflicts(visits: VisitWindow[], userIds: string[], ev
       const end = event.end_at ? Date.parse(event.end_at) : start + 60 * 60_000
       if (!(from < end && to > start)) continue
       for (const userId of eventAssignees(event).filter((id) => userIds.includes(id))) {
-        result.push({ userId, eventId: event.id, title: event.title || 'Scheduled event', start_at: event.start_at, end_at: new Date(end).toISOString(), occurrence })
+        result.push({ userId, eventId: event.id, title: event.title || 'Scheduled visit', start_at: event.start_at, end_at: new Date(end).toISOString(), occurrence })
       }
     }
     // Catch overlapping occurrences in the proposed series before writing any row.
@@ -95,5 +95,5 @@ export function allocationWriteError(error: { code?: string; message?: string })
   if (error.code === '23P01' || error.message?.includes('schedule_allocation_conflict')) return 'Someone was booked during this visit. Refresh availability and choose another time or crew.'
   if (error.message?.includes('schedule_allocation_permission')) return 'Only an owner, admin or manager can change crew assignments or move an assigned visit.'
   if (error.message?.includes('schedule_allocation_member')) return 'A selected crew member no longer belongs to this company. Refresh the roster.'
-  return 'The event could not be saved. Refresh the schedule and try again.'
+  return 'The visit could not be saved. Refresh the schedule and try again.'
 }

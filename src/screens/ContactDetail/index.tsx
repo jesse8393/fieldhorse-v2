@@ -120,8 +120,8 @@ const JOB_ACTION_INTENTS = {
   reschedule: {
     eyebrow: 'Schedule risk',
     title: 'Reschedule this job',
-    detail: 'The schedule signal says this job needs a new date. Add the next site event before it slips further.',
-    primaryLabel: 'Schedule event',
+    detail: 'The schedule signal says this job needs a new date. Add the next site visit before it slips further.',
+    primaryLabel: 'Schedule visit',
     tab: 'overview',
   },
   send_invoice: {
@@ -774,7 +774,7 @@ export default function ContactDetail() {
             (scheduleItems || []).length === 0
               ? null
               : upcoming.length === 0 && past.length > 0
-                ? { label: 'No upcoming events', tone: 'warn' }
+                ? { label: 'No upcoming visits', tone: 'warn' }
                 : { label: `${upcoming.length} upcoming`, tone: 'good' }
           // Reports / billing, render "Not tracked" rather than fake numbers.
           const reportsMissing: number | null = null

@@ -102,7 +102,7 @@ test('keeps money, schedule, settings, and missing routes usable', async ({ page
   }
   // Both layouts show Today (tests/e2e/today.spec.ts) and neither keeps the
   // old dashboard tiles; collected this week lives on Money.
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/stops?( done)?\.|Clear day\.|Quiet day\./)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/visits?( done)?\.|Clear day\.|Quiet day\./)
   await expect(page.getByText(/collected this week/i)).toHaveCount(0)
   await expect(page.getByText(/\+?0(?:\.0)?%\s*[·•]\s*7d/i)).toHaveCount(0)
   if (testInfo.project.name.startsWith('mobile')) {
@@ -176,7 +176,7 @@ test('keeps the desktop schedule planning workflow complete', async ({ page }, t
   await expect(event).toContainText('Pour slab')
   await capture(page, testInfo, 'desktop-schedule-day', true)
   await event.click()
-  await expect(page.getByRole('heading', { name: 'Edit event' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Edit visit' })).toBeVisible()
   await capture(page, testInfo, 'desktop-schedule-edit', true)
   await page.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(page.locator('.fhsch-board[data-view="day"]')).toBeVisible()
@@ -187,8 +187,8 @@ test('keeps the desktop schedule planning workflow complete', async ({ page }, t
   await page.getByRole('button', { name: 'Week', exact: true }).click()
   await expect(page.locator('.fh-build-weekplan')).toBeVisible()
 
-  await page.getByRole('button', { name: 'New event', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Add event' })).toBeVisible()
+  await page.getByRole('button', { name: 'New visit', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Add visit' })).toBeVisible()
   await capture(page, testInfo, 'desktop-schedule-new', true)
   await page.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(page.locator('.fh-build-weekplan')).toBeVisible()

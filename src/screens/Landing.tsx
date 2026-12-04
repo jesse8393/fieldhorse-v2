@@ -41,7 +41,7 @@ export default function Landing() {
         </div>
         <div className="fh-landing-hero__visual">
           <figure className="fh-landing-phone">
-            <img src="/media/app-today-phone.webp" alt="Fieldhorse Today on a phone: three stops, the first pour at 7:00 am, and the next stop with Open job and Navigate" width="600" height="710" fetchPriority="high" decoding="async" />
+            <img src="/media/app-today-phone.webp" alt="Fieldhorse Today on a phone: three visits, the first pour at 7:00 am, and the next visit with Open job and Navigate" width="600" height="710" fetchPriority="high" decoding="async" />
           </figure>
           <div className="fh-landing-image-caption"><span>Today, on a phone</span><span>A sample workspace</span></div>
         </div>
