@@ -4,7 +4,7 @@
 //   offline                 Offline, with the queued count when there is one,
 //                           and only the promise that is true (see below)
 //   online, something left  Syncing (the outboxes drain on reconnect)
-//   online, nothing left    Synced
+//   online, nothing left    Synced, which the pill does not draw
 //   a save was refused      Not saved, until a save goes through
 
 export type SyncStatus = 'synced' | 'syncing' | 'offline' | 'unsaved'
@@ -73,5 +73,7 @@ export function syncPillState({ online, queued, lastSaveFailed }: SyncPillInput)
     }
   }
 
-  return { status: 'synced', queued: 0, label: 'Synced', detail: null, spoken: 'Synced. Everything is saved.' }
+  // The pill draws nothing in this state (SyncPill.tsx); a screen reader
+  // still hears the sentence when the state changes to it.
+  return { status: 'synced', queued: 0, label: 'Synced', detail: null, spoken: 'Everything is saved.' }
 }

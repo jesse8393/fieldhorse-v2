@@ -7,7 +7,9 @@ describe('syncPillState', () => {
       status: 'synced',
       queued: 0,
       label: 'Synced',
-      detail: null
+      detail: null,
+      // The pill draws nothing here; only a screen reader hears this.
+      spoken: 'Everything is saved.'
     })
   })
 

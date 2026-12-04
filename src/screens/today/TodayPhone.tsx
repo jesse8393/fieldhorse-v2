@@ -8,8 +8,7 @@ import {
   EmptyState,
   OnyxStage,
   Skeleton,
-  SkeletonRows,
-  SyncPill
+  SkeletonRows
 } from '../../components/fh/index.ts'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import TodayQuickActions from '../../components/experience/TodayQuickActions.tsx'
@@ -116,9 +115,10 @@ export default function TodayPhone({
   const stage = (
     <div ref={stageRef} className="fht-stagewrap">
       <OnyxStage tone="paper" className="fht-stage" aria-labelledby="fht-title">
+        {/* No sync pill here: the line under the header says Offline, with
+            what is saved on the phone, on every screen (ConnectionLine). */}
         <div className="fht-stage__meta">
           <p className="fht-date">{evening ? eveningDate(now) : longDate(now)}</p>
-          <SyncPill />
         </div>
         <StageHero view={view} loading={loading} />
         <StageLine

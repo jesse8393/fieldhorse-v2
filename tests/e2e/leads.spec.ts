@@ -160,7 +160,9 @@ test.describe('the lead screen', () => {
     await notes.blur()
     await expect.poll(() => patches.length).toBe(1)
     expect(JSON.parse(patches[0].slice('eq.l-lead1='.length))).toMatchObject({ notes: 'Wants the trench before the rain.' })
-    await expect(page.getByRole('status').filter({ hasText: /Synced|Syncing|Offline/ })).toBeVisible()
+    // The header's status says the note is saved, or on its way; with
+    // everything saved it draws nothing and only a screen reader hears it.
+    await expect(page.locator('.fhl-head').getByRole('status')).toHaveText(/Everything is saved|Syncing|Offline/)
     // Leaving the field unchanged writes nothing more.
     await notes.focus()
     await notes.blur()

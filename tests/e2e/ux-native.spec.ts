@@ -362,8 +362,10 @@ test.describe('pull to refresh', () => {
     await drag(page, { x: 195, y: 260 }, 320)
     await expect(pill.getByText('Refreshing')).toBeVisible({ timeout: 5_000 })
     await expect.poll(() => reads.length - before, { timeout: 10_000 }).toBeGreaterThan(0)
-    // It ends on the real sync state, then leaves.
-    await expect(pill.getByText('Synced', { exact: true })).toBeVisible({ timeout: 10_000 })
+    // It ends on the real sync state, then leaves. With everything saved
+    // that is Updated, never Synced.
+    await expect(pill.getByText('Updated', { exact: true })).toBeVisible({ timeout: 10_000 })
+    await expect(pill.getByText('Synced', { exact: true })).toHaveCount(0)
     await expect(pill).toBeHidden({ timeout: 10_000 })
     expect(await page.evaluate(() => (window as any).__sameDocument)).toBe(true)
     expect(reads.slice(before).some((path) => path.includes('fh_contacts'))).toBe(true)
@@ -383,7 +385,7 @@ test.describe('pull to refresh', () => {
     await drag(page, { x: 195, y: 260 }, 320)
     await expect(pill.getByText('Refreshing')).toBeVisible({ timeout: 5_000 })
     expect(await ring()).toEqual(none)
-    await expect(pill.getByText('Synced', { exact: true })).toBeVisible({ timeout: 10_000 })
+    await expect(pill.getByText('Updated', { exact: true })).toBeVisible({ timeout: 10_000 })
     expect(await ring()).toEqual(none)
     await context.close()
   })
@@ -442,7 +444,7 @@ test.describe('pull to refresh', () => {
     await context.close()
   })
 
-  // Signed out there is nothing to read again, and Synced. Everything is
+  // Signed out there is nothing to read again, and Updated. Everything is
   // saved means nothing to a person who has not signed in.
   for (const path of ['/login', '/privacy']) {
     test(`signed out, a pull on ${path} shows nothing and reads nothing`, async ({ browser }) => {

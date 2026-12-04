@@ -776,7 +776,9 @@ test.describe('the pill does not say Synced after a save failed (states-m6)', ()
     const pill = page.locator('.fhl-head').getByRole('status')
     const done = page.getByRole('button', { name: 'Follow up done' })
     await expect(done).toBeVisible({ timeout: 30_000 })
-    await expect(pill).toContainText('Synced')
+    // Everything saved: nothing is drawn, and a screen reader hears so.
+    await expect(pill).toHaveText('Everything is saved.')
+    await expect(page.locator('.fhl-head .fhc-sync')).toHaveCount(0)
     const letWritesThrough = await failWrites(page, 'fh_leads')
 
     await done.click()
@@ -786,10 +788,11 @@ test.describe('the pill does not say Synced after a save failed (states-m6)', ()
     await expect(pill).not.toContainText('Synced')
     await expect(pill).toContainText('The last change was not saved. Try again.')
 
-    // The retry works: the pill may say Synced again, and the message is gone.
+    // The retry works: the pill goes quiet again, and the message is gone.
     await letWritesThrough()
     await done.click()
-    await expect(pill).toContainText('Synced')
+    await expect(pill).toHaveText('Everything is saved.')
+    await expect(page.locator('.fhl-head .fhc-sync')).toHaveCount(0)
     await expect(pill).not.toContainText('Not saved')
     await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
   })
@@ -819,7 +822,7 @@ test.describe('the pill does not say Synced after a save failed (states-m6)', ()
     // Leaving the field again saves them, and then everything is saved.
     await notes.focus()
     await notes.blur()
-    await expect(pill).toContainText('Synced')
+    await expect(pill).toHaveText('Everything is saved.')
   })
 })
 
