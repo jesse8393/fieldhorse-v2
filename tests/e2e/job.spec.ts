@@ -285,7 +285,7 @@ test.describe('job page on a phone', () => {
     await open(page, '/jobs/c-job1')
     const steps: [string, RegExp][] = [
       ['Collect payment', /\/jobs\/c-job1\/payment$/],
-      ['Schedule event', /\/schedule\/new\?job=c-job1$/],
+      ['Schedule visit', /\/schedule\/new\?job=c-job1$/],
       ['Invite partner', /\/jobs\/c-job1\/partner$/],
       ['Mark complete', /\/jobs\/c-job1\/complete$/]
     ]

@@ -175,7 +175,7 @@ test.describe('a lead is quick to correct (flows-sales-7, forms-10)', () => {
     // On to the client's page from the lead, and its editor there.
     await page.getByRole('link', { name: 'Open the customer' }).click()
     await expect(page).toHaveURL(/\/clients\/cl-pat$/)
-    await page.locator('main').getByRole('button', { name: 'Edit client' }).first().click({ timeout: 30_000 })
+    await page.locator('main').getByRole('button', { name: 'Edit customer' }).first().click({ timeout: 30_000 })
     const address = page.locator('main').getByRole('textbox', { name: 'Address', exact: true })
     await address.fill('88 Mill Creek Rd', { timeout: 30_000 })
     await page.getByRole('button', { name: 'Save changes' }).click()
@@ -342,7 +342,7 @@ test.describe('a deal that became a job is one job (flows-sales-8)', () => {
     await expect(gold).toHaveText('Open the job')
     await expect(gold).toHaveAttribute('href', '/jobs/c-won')
     await expect(page.getByRole('link', { name: 'Open the quote' })).toHaveAttribute('href', '/quotes/q-won')
-    await expect(page.getByRole('link', { name: 'Schedule estimate' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Schedule visit' })).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'Quote this' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: /mark lost/i })).toHaveCount(0)
     await expect(page.getByLabel('Follow up on')).toHaveCount(0)
@@ -358,11 +358,11 @@ test.describe("the lead's gold button follows its state (flows-sales-12)", () =>
   }
   const gold = (page: Page) => page.locator('main .fhc-btn--primary')
 
-  test('with nothing booked it is Schedule estimate, with Quote this beside it', async ({ context, page }) => {
+  test('with nothing booked it is Schedule visit, with Quote this beside it', async ({ context, page }) => {
     await page.setViewportSize(PHONE)
     await signInKeepingWrites(context, BASE)
     await open(page, '/leads/l-pat')
-    await expect(gold(page)).toHaveText('Schedule estimate', { timeout: 30_000 })
+    await expect(gold(page)).toHaveText('Schedule visit', { timeout: 30_000 })
     await expect(gold(page)).toHaveCount(1)
     await expect(page.getByRole('link', { name: 'Quote this' })).toBeVisible()
   })
@@ -375,18 +375,18 @@ test.describe("the lead's gold button follows its state (flows-sales-12)", () =>
     })
     const writes = watchWrites(page, 'fh_schedule')
     await open(page, '/leads/l-pat')
-    const block = page.getByRole('region', { name: 'Next estimate visit' })
+    const block = page.getByRole('region', { name: 'Next visit' })
     await expect(block).toBeVisible({ timeout: 30_000 })
     await expect(gold(page)).toHaveText('Quote this')
     await expect(gold(page)).toHaveCount(1)
     await expect(gold(page)).toHaveAttribute('href', '/quotes/new?lead=l-pat')
     // No second visit by accident: nothing on the lead books one now.
-    await expect(page.getByRole('link', { name: 'Schedule estimate' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Schedule visit' })).toHaveCount(0)
     // The visit opens for a change of day or time.
     await expect(block.getByRole('link', { name: 'Change' })).toHaveAttribute('href', '/schedule/s-est/edit')
 
     // Cancel takes a second tap on the same button, then the visit is gone
-    // and the lead offers Schedule estimate again.
+    // and the lead offers Schedule visit again.
     await block.getByRole('button', { name: 'Cancel visit' }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     expect(writes).toEqual([])
@@ -395,19 +395,19 @@ test.describe("the lead's gold button follows its state (flows-sales-12)", () =>
     await expect.poll(() => writes.length).toBe(1)
     expect(writes[0]).toMatch(/^DELETE \?id=eq\.s-est/)
     await expect(block).toHaveCount(0)
-    await expect(gold(page)).toHaveText('Schedule estimate')
+    await expect(gold(page)).toHaveText('Schedule visit')
     expect(live.fh_schedule).toEqual([])
   })
 
   // Review 1: the lead read only visits still to start, so the moment the
   // estimator arrived the visit was gone from the lead and the gold button
-  // went back to Schedule estimate, one tap from a second visit.
+  // went back to Schedule visit, one tap from a second visit.
   const minutesFromNow = (minutes: number) => new Date(Date.now() + minutes * 60000).toISOString()
   for (const [when, start, end, heading] of [
     ['under way', -10, 50, 'Visit under way'],
     ['from yesterday', -1440, -1380, 'Last visit']
   ] as const) {
-    test(`with a visit ${when} it is still Quote this, and never Schedule estimate`, async ({ context, page }) => {
+    test(`with a visit ${when} it is still Quote this, and never Schedule visit`, async ({ context, page }) => {
       await page.setViewportSize(PHONE)
       await signInKeepingWrites(context, {
         ...BASE,
@@ -417,7 +417,7 @@ test.describe("the lead's gold button follows its state (flows-sales-12)", () =>
       await expect(gold(page)).toHaveText('Quote this', { timeout: 30_000 })
       await expect(gold(page)).toHaveCount(1)
       await expect(gold(page)).toHaveAttribute('href', '/quotes/new?lead=l-pat')
-      await expect(page.getByRole('link', { name: 'Schedule estimate' })).toHaveCount(0)
+      await expect(page.getByRole('link', { name: 'Schedule visit' })).toHaveCount(0)
       // The visit is still on the lead, with its day and time, and can be moved.
       const block = page.getByRole('region', { name: heading })
       await expect(block).toBeVisible()
@@ -429,18 +429,18 @@ test.describe("the lead's gold button follows its state (flows-sales-12)", () =>
     })
   }
 
-  test('back from booking a visit, Schedule estimate is not offered while the visit is still being read', async ({ context, page }) => {
+  test('back from booking a visit, Schedule visit is not offered while the visit is still being read', async ({ context, page }) => {
     await page.setViewportSize(PHONE)
     const live = await signInKeepingWrites(context, BASE)
     await open(page, '/leads')
     await page.getByRole('link', { name: /Pat Lindqvist/ }).click({ timeout: 30_000 })
-    await expect(gold(page)).toHaveText('Schedule estimate')
+    await expect(gold(page)).toHaveText('Schedule visit')
     // On to the event screen and back, with the visit booked meanwhile and
     // the lead's read of it slow, as on a weak signal.
     await gold(page).click()
     await expect(page).toHaveURL(/\/schedule\/new\?lead=l-pat$/)
-    // From a lead the event screen is titled Schedule estimate (flows-sales-11, 53997c2).
-    await expect(page.getByRole('heading', { level: 1, name: 'Schedule estimate' })).toBeVisible({ timeout: 30_000 })
+    // From a lead the event screen is titled Schedule visit (flows-sales-11, 53997c2).
+    await expect(page.getByRole('heading', { level: 1, name: 'Schedule visit' })).toBeVisible({ timeout: 30_000 })
     live.fh_schedule.push({ ...visit({ id: 's-est', lead_id: 'l-pat', start_at: daysAhead(2), end_at: daysAhead(2) }) })
     await page.route(/\/rest\/v1\/fh_schedule\?.*lead_id=eq\.l-pat/, async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 1500))
@@ -452,9 +452,9 @@ test.describe("the lead's gold button follows its state (flows-sales-12)", () =>
     // What the lead remembered (no visit) is not trusted for the gold button:
     // looked at now, while the read is still out.
     await expect(gold(page)).toHaveAttribute('aria-busy', 'true')
-    expect(await page.getByRole('link', { name: 'Schedule estimate' }).count()).toBe(0)
+    expect(await page.getByRole('link', { name: 'Schedule visit' }).count()).toBe(0)
     await expect(gold(page)).toHaveText('Quote this', { timeout: 10_000 })
-    await expect(page.getByRole('link', { name: 'Schedule estimate' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Schedule visit' })).toHaveCount(0)
   })
 
   for (const mode of ['day', 'night'] as const) {
@@ -469,7 +469,7 @@ test.describe("the lead's gold button follows its state (flows-sales-12)", () =>
         }
       })
       await open(page, '/leads/l-pat')
-      const block = page.getByRole('region', { name: 'Next estimate visit' })
+      const block = page.getByRole('region', { name: 'Next visit' })
       const change = block.getByRole('link', { name: 'Change' })
       const cancel = block.getByRole('button', { name: 'Cancel visit' })
       await expect(change).toBeVisible({ timeout: 30_000 })
@@ -499,7 +499,7 @@ test.describe("the lead's gold button follows its state (flows-sales-12)", () =>
     await expect(gold(page)).toHaveText('Open the quote', { timeout: 30_000 })
     await expect(gold(page)).toHaveCount(1)
     await expect(gold(page)).toHaveAttribute('href', '/quotes/q-pat')
-    await expect(page.getByRole('link', { name: 'Schedule estimate' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Schedule visit' })).toBeVisible()
     await expect(page.getByRole('region', { name: 'Who' }).getByText('Quoted', { exact: true })).toBeVisible()
   })
 })

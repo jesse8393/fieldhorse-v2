@@ -45,7 +45,7 @@ test('missing records have no unnamed retry controls or endless saving indicator
   for (const [path, message] of [
     ['/jobs/missing-job/payment', 'This job is gone'],
     ['/jobs/missing-job/more', 'This job is not here any more'],
-    ['/schedule/missing-event/edit', 'This event is gone.'],
+    ['/schedule/missing-event/edit', 'This visit is gone.'],
     ['/clients/missing-client/statement', 'This customer is gone'],
     ['/quotes/missing-quote/terms', 'This quote is gone.'],
   ]) {
@@ -272,8 +272,8 @@ test('failed job creation returns to the first correction and preserves entered 
   await page.goto('/jobs/new')
   await page.getByLabel('Scope', { exact: true }).fill('Keep access open during concrete delivery.')
   await page.getByRole('button', { name: 'Save job' }).click()
-  await expect(page.getByRole('combobox', { name: 'Client', exact: true })).toBeFocused()
-  await expect(page.getByText('Enter a client.', { exact: true })).toBeInViewport()
+  await expect(page.getByRole('combobox', { name: 'Customer', exact: true })).toBeFocused()
+  await expect(page.getByText('Enter a customer.', { exact: true })).toBeInViewport()
   await expect(page.getByLabel('Scope', { exact: true })).toHaveValue('Keep access open during concrete delivery.')
   const jobType = page.getByRole('combobox', { name: 'Job type', exact: true })
   await jobType.selectOption('Concrete')
@@ -282,7 +282,7 @@ test('failed job creation returns to the first correction and preserves entered 
   await expect(jobType).toHaveValue('')
   // A second attempt must restore focus even when validation text is unchanged.
   await page.getByRole('button', { name: 'Save job' }).click()
-  await expect(page.getByRole('combobox', { name: 'Client', exact: true })).toBeFocused()
+  await expect(page.getByRole('combobox', { name: 'Customer', exact: true })).toBeFocused()
   await nothingRunsOffTheSide(page)
 })
 
@@ -292,7 +292,7 @@ test('customer suggestions support arrows, Escape and explicit selection', async
     { id: 'cl-2', name: 'Jordan Taylor', phone: '555-0102', address: '20 South Street', user_id: 'qa-user-1', org_id: 'org-1' }
   ] } })
   await page.goto('/jobs/new')
-  const field = page.getByRole('combobox', { name: 'Client', exact: true })
+  const field = page.getByRole('combobox', { name: 'Customer', exact: true })
   await field.fill('Jordan')
   await expect(page.getByRole('option', { name: /20 South Street/ })).toBeVisible()
   await field.press('ArrowDown')

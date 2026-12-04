@@ -840,7 +840,7 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
         risk: riskTone === 'bad' ? 'High' : riskTone === 'warn' ? 'Medium' : 'Low',
         riskTone,
         next:
-          isBehind ? 'Reschedule + update client'
+          isBehind ? 'Reschedule + update customer'
           : workDone && owes ? 'Send the final invoice'
           : workDone ? 'Close out the job'
           : 'Keep crew moving',

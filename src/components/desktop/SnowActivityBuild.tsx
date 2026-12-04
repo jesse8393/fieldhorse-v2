@@ -111,7 +111,7 @@ export default function SnowActivityBuild({ events, hasMore, isFetching, onLoadO
   return (
     <div className="fh-build-page fh-activity-build" data-build-screen="SnowActivityBuild" data-build-route="/activity">
       <BuildTopbar
-        searchPlaceholder="Search jobs, clients, invoices, notes..."
+        searchPlaceholder="Search jobs, customers, invoices, notes..."
         meta={[
           `${rows.length.toLocaleString()} recent ${rows.length === 1 ? 'event' : 'events'}`,
           `${summary.jobs.toLocaleString()} ${summary.jobs === 1 ? 'record' : 'records'} represented`,

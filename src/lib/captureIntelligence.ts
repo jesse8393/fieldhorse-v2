@@ -252,7 +252,7 @@ function defaultSummary(kind: CaptureKind) {
     case 'todo': return 'Add a task'
     case 'payment': return 'Log a payment'
     case 'expense': return 'Log an expense'
-    case 'schedule': return 'Schedule an event'
+    case 'schedule': return 'Schedule a visit'
     case 'lead': return 'Create a lead'
     default: return 'Save a note'
   }

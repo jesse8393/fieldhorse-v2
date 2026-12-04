@@ -171,7 +171,7 @@ test.describe('More lights on its screens on a desktop', () => {
     await signIn(context)
     const nav = page.getByRole('navigation', { name: 'Primary' })
     const more = nav.getByRole('link', { name: /^More/ })
-    for (const [path, here] of [['/workspace', ''], ['/clients', 'Customers'], ['/clients/cl-1', 'Customers'], ['/analytics', 'Reports'], ['/settings', 'Settings'], ['/team', 'Team'], ['/timesheets', 'Timesheets'], ['/notes', 'Field reports'], ['/bid', 'Estimates'], ['/tasks', 'Tasks'], ['/subs', 'Subs']]) {
+    for (const [path, here] of [['/workspace', ''], ['/clients', 'Customers'], ['/clients/cl-1', 'Customers'], ['/analytics', 'Reports'], ['/settings', 'Settings'], ['/team', 'Team'], ['/timesheets', 'Timesheets'], ['/notes', 'Notes'], ['/bid', 'Quote builder'], ['/tasks', 'Tasks'], ['/subs', 'Subs']]) {
       await open(page, path)
       await expect(more, path).toHaveAttribute('aria-current', 'page')
       // It names the screen it has open.
@@ -515,8 +515,8 @@ function headingOf(page: Page) {
 }
 
 // nav-copy-15: one name per screen. The More row, the tab title and the
-// heading agree, on a phone and on a desktop. Field reports and Notes are
-// the owner's naming call (the rename pass), so that row is left out.
+// heading agree, on a phone and on a desktop. Notes too, since the rename
+// pass (docs/design/naming.md).
 test.describe('one name per screen', () => {
   test('each More row opens a screen titled and headed with its label', async ({ context, page }, testInfo) => {
     test.setTimeout(180_000)
@@ -526,7 +526,7 @@ test.describe('one name per screen', () => {
     await open(page, '/workspace')
     const menu = page.getByRole('navigation', { name: 'Workspace' })
     await expect(menu.getByRole('button').first()).toBeVisible({ timeout: 30_000 })
-    const labels = (await menu.locator('.fhws-row__label').allTextContents()).map((l) => l.trim()).filter((l) => l !== 'Field reports')
+    const labels = (await menu.locator('.fhws-row__label').allTextContents()).map((l) => l.trim())
     expect(labels.length).toBeGreaterThan(10)
     const off: string[] = []
     for (const label of labels) {

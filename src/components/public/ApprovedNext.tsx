@@ -64,7 +64,7 @@ export default function ApprovedNext({ pv, company }: { pv: PortalView; company:
   if (!after) return null
   return (
     <section className="pd-approved" aria-label="Approved">
-      <p className="pd-approved__eyebrow">Proposal approved</p>
+      <p className="pd-approved__eyebrow">Quote approved</p>
       <h2 className="pd-approved__title">{after.title}</h2>
       <p className="pd-approved__text">{after.text}</p>
       {after.due && <p className="pd-approved__due">{after.due}</p>}

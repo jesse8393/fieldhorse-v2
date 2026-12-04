@@ -454,7 +454,7 @@ test.describe('search shortcut and key caps', () => {
 
   test('the Customers and Subs filter boxes show no palette key cap', async ({ context, page }) => {
     await signIn(context)
-    for (const [path, label] of [['/clients', 'Search clients'], ['/subs', 'Search vendors and trades']]) {
+    for (const [path, label] of [['/clients', 'Search customers'], ['/subs', 'Search vendors and trades']]) {
       await page.goto(path)
       const box = page.getByRole('textbox', { name: label })
       await expect(box).toBeVisible()

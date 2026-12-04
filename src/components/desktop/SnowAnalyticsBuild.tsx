@@ -219,17 +219,17 @@ export default function SnowAnalyticsBuild(props: Props) {
 
             <section className="fh-build-card fh-build-table">
               <header className="fh-build-card-head">
-                <div className="fh-build-eyebrow">{loading ? 'Top clients' : <>Top clients · last 90 days · {topClients.length}</>}</div>
+                <div className="fh-build-eyebrow">{loading ? 'Top customers' : <>Top customers · last 90 days · {topClients.length}</>}</div>
               </header>
               <div className="fh-build-table__head is-topclients">
                 <span>#</span>
-                <span>Client</span>
+                <span>Customer</span>
                 <span>Revenue</span>
               </div>
               {loading ? (
                 <div className="fh-build-table__empty">Loading…</div>
               ) : topClients.length === 0 ? (
-                <div className="fh-build-table__empty">No clients with revenue yet.</div>
+                <div className="fh-build-table__empty">No customers with revenue yet.</div>
               ) : topClients.slice(0, 10).map((c, i) => {
                 const v = Number(c.total ?? c.amount ?? c.value ?? 0)
                 return (

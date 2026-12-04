@@ -159,7 +159,7 @@ export default function ProposalTemplate({
   return (
     <DocumentShell
       company={company}
-      docType="Estimate"
+      docType="Quote"
       number={number}
       metaRows={[
         { label: 'Issued', value: longDate(issuedAt, company?.timezone) || '\u2003' },
@@ -213,7 +213,7 @@ export default function ProposalTemplate({
         <section>
           <SectionLabel>Optional additions</SectionLabel>
           <p style={{ margin: '-4px 0 10px', fontSize: 12, color: DOC_COLORS.inkMuted, lineHeight: 1.5 }}>
-           Priced separately and not included in the estimate total. Ask us to add any of them to the contract.
+           Priced separately and not included in the quote total. Ask us to add any of them to the contract.
           </p>
           <AddOnsTable items={upgradeGroupsFlat} />
         </section>
@@ -299,7 +299,7 @@ function HeroBand({ brand, total, itemCount, expiresAt, timeZone, approved }: an
     >
       <div>
         <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0, textTransform: 'uppercase', color: DOC_COLORS.inkMuted, marginBottom: 4 }}>
-          {approved ? 'Approved contract total' : 'Estimate total'}
+          {approved ? 'Approved quote total' : 'Quote total'}
         </div>
         <div
           style={{
@@ -530,7 +530,7 @@ function ApprovalLines({ company, contact, approval, status }: any) {
     <section style={{ marginTop: 4 }}>
       <SectionLabel>Acceptance</SectionLabel>
       <p style={{ margin: '0 0 20px', fontFamily: DOC_FONTS.body, fontSize: 12, lineHeight: 1.55, color: DOC_COLORS.inkMid, maxWidth: '64ch' }}>
-        Signing below (or approving through the secure link this estimate was delivered with) authorizes {company?.name || 'the contractor'} to perform the work described above and forms a binding agreement under the stated terms.
+        Signing below (or approving through the secure link this quote was delivered with) authorizes {company?.name || 'the contractor'} to perform the work described above and forms a binding agreement under the stated terms.
       </p>
       {(stamped || !isApproved) && <div className="fh-doc-signatures" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
         <SigLine

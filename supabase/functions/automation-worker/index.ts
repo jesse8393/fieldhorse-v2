@@ -1265,7 +1265,7 @@ async function runAgent(db: any, row: Outbox) {
     : inboxLink;
   const output = { text: textOut, tool_uses: toolUses.map((t) => ({ name: t.name, input: t.input })), model: body.model, read_through: readThrough };
   const base = { output, proposal, tokens_in: usage.input_tokens ?? null, tokens_out: usage.output_tokens ?? null, updated_at: new Date().toISOString() };
-  const draftNotice = () => rpc(db, "fh_notify_org", { p_org_id: row.org_id, p_kind: "ai_draft", p_title: `${agent.name} drafted a reply for ${ctx?.client?.name ?? "a client"}`, p_body: (proposal.body ?? "").slice(0, 140), p_link: waitingLink, p_to: "owners", p_user_ids: null }).catch(() => {});
+  const draftNotice = () => rpc(db, "fh_notify_org", { p_org_id: row.org_id, p_kind: "ai_draft", p_title: `${agent.name} drafted a reply for ${ctx?.client?.name ?? "a customer"}`, p_body: (proposal.body ?? "").slice(0, 140), p_link: waitingLink, p_to: "owners", p_user_ids: null }).catch(() => {});
 
   const escalateToOwner = async () => {
     await createOwnerTasks(db, row, agent, proposal, inboxLink);

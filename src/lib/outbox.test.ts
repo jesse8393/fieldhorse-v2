@@ -440,4 +440,11 @@ describe('describeDropped', () => {
     expect(description).toBe('The server rejected 2 notes and 1 photo. Please enter them again.')
     expect(`${title} ${description}`).not.toMatch(/[\u2013\u2014]| - /)
   })
+
+  // The owner's word for one booked block of time on the schedule is Visit.
+  it('names a rejected booking a visit', () => {
+    const visit = (id: string) => entry({ id, table: 'fh_schedule', row: { id, title: 'Pour footings' } })
+    expect(outbox.describeDropped([visit('s1')]).description).toBe('The server rejected 1 visit. Please enter it again.')
+    expect(outbox.describeDropped([visit('s1'), visit('s2')]).description).toBe('The server rejected 2 visits. Please enter them again.')
+  })
 })

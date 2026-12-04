@@ -511,7 +511,7 @@ function visibleLabel(field: import('@playwright/test').Locator) {
   })
 }
 
-// forms-m2: the Materials form, Add milestone and the Messages log had grey
+// forms-m2: the Materials form, Add milestone and the Notes log had grey
 // hints and no labels, so once filled nothing said which box was which.
 test.describe('job section forms have labels', () => {
   test.beforeEach(async ({ page }) => {
@@ -560,10 +560,10 @@ test.describe('job section forms have labels', () => {
     await expect(box).not.toHaveAttribute('aria-invalid', 'true')
   })
 
-  test('the Messages log has a label', async ({ context, page }) => {
+  test('the Notes log has a label', async ({ context, page }) => {
     await signIn(context)
     await page.goto('/jobs/c-job1?tab=messages', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const box = page.getByRole('region', { name: 'Messages workspace' }).getByRole('textbox')
+    const box = page.getByRole('region', { name: 'Notes workspace' }).getByRole('textbox')
     await expect(box).toBeVisible({ timeout: 30_000 })
     expect(await visibleLabel(box)).toBe('Log a note or call')
   })
@@ -658,12 +658,12 @@ test.describe('the job shows each role only what it may use', () => {
       await expect(sections.getByRole('option', { name: 'Partner access', exact: true })).toHaveCount(0)
       await page.getByRole('button', { name: 'More about this job' }).click()
       await expect(page.locator('#fhj-more-body')).toBeVisible()
-      await expect(page.locator('#fhj-more-body').getByRole('button', { name: /Invite partner|Schedule event/ })).toHaveCount(0)
+      await expect(page.locator('#fhj-more-body').getByRole('button', { name: /Invite partner|Schedule visit/ })).toHaveCount(0)
       await page.goto('/jobs/c-job1/more', { waitUntil: 'domcontentloaded', timeout: 60_000 })
       const rows = page.getByRole('list', { name: 'More actions' })
       await expect(rows).toBeVisible({ timeout: 30_000 })
       await page.waitForTimeout(1000)
-      for (const name of ['Open the client', 'Schedule an event', 'Invite a partner']) {
+      for (const name of ['Open the customer', 'Schedule a visit', 'Invite a partner']) {
         await expect(rows.getByText(name, { exact: true }), name).toHaveCount(0)
       }
     })
@@ -675,7 +675,7 @@ test.describe('the job shows each role only what it may use', () => {
     await page.goto('/jobs/c-job1/more', { waitUntil: 'domcontentloaded', timeout: 60_000 })
     const rows = page.getByRole('list', { name: 'More actions' })
     await expect(rows).toBeVisible({ timeout: 30_000 })
-    for (const name of ['Open the client', 'Schedule an event', 'Invite a partner']) {
+    for (const name of ['Open the customer', 'Schedule a visit', 'Invite a partner']) {
       await expect(rows.getByText(name, { exact: true }), name).toBeVisible()
     }
     await page.goto('/jobs/c-job1', { waitUntil: 'domcontentloaded', timeout: 60_000 })

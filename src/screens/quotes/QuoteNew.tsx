@@ -185,7 +185,7 @@ export default function QuoteNew() {
 
   async function save() {
     if (!user || savingRef.current) return
-    if (!client.text.trim()) { setClientError('Enter a client.'); return }
+    if (!client.text.trim()) { setClientError('Enter a customer.'); return }
     const contact = newName ? { email: form.email.trim(), phone: form.phone.trim() } : { email: '', phone: '' }
     if (contact.email && !isEmail(contact.email)) { setEmailError('Enter an email like name@example.com.'); return }
     savingRef.current = true
@@ -193,7 +193,7 @@ export default function QuoteNew() {
     setError('')
     try {
       const picked = await resolveClientId(client, { userId: user.id, orgId }, contact)
-      if (!picked) throw new Error('Enter a client.')
+      if (!picked) throw new Error('Enter a customer.')
       // The typed name may be a client already: what was typed still reaches
       // them, and what they had is kept in their notes.
       if (contact.email || contact.phone) await syncClientContact(picked.id, contact)
@@ -231,7 +231,7 @@ export default function QuoteNew() {
       {prefillFailed && (
         <DataErrorState
           compact
-          title="Could not fill this quote from the lead"
+          title="Couldn't fill this quote from the lead"
           message="Check your connection and tap Retry, or fill it in yourself."
           onRetry={() => setPrefillAttempt((n) => n + 1)}
         />

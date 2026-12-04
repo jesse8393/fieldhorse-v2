@@ -238,7 +238,7 @@ function ApproveForm({ quote, patch, home }: { quote: QuoteWithClient; patch: Re
           user_id: userId,
           kind: 'quote_approved',
           title: `Quote approved, ${formatMoney(totals.base)}`,
-          body: `${client?.name || 'Client'} signed off via ${method}`,
+          body: `${client?.name || 'Customer'} signed off via ${method}`,
           link: recordRoute('quote', quote.id)
         })
       } catch { /* best effort */ }

@@ -546,7 +546,7 @@ export default function Crew() {
           aria-keyshortcuts={paletteShortcut().combo}
         >
           <Search size={14} />
-          <span>Search jobs, clients, invoices, notes...</span>
+          <span>Search jobs, customers, invoices, notes...</span>
           <PaletteKeyCap />
         </button>
         <div className="fh-build-topbar__meta">
@@ -734,7 +734,7 @@ export default function Crew() {
             {/* The counters come after the day. */}
             <div className="fh-build-mini-grid fh-crew-counters">
               <MiniMetric label="Today on the clock" value={metric(listsLoaded && punchKnown, () => fmtMinutes(todayMs), 'Loading your time today')} accent />
-              <MiniMetric label="Today's events" value={metric(listsLoaded, () => String(schedule?.length ?? 0), "Loading today's events")} />
+              <MiniMetric label="Today's visits" value={metric(listsLoaded, () => String(schedule?.length ?? 0), "Loading today's visits")} />
               <MiniMetric label="Open tasks" value={metric(listsLoaded, () => String(tasks?.length ?? 0), 'Loading your open tasks')} tone={tasks && tasks.length > 0 ? 'warn' : undefined} />
             </div>
 
@@ -848,7 +848,7 @@ export default function Crew() {
             </section>
 
             <section className="fh-build-rail-card">
-              <div className="fh-build-eyebrow">Field reports</div>
+              <div className="fh-build-eyebrow">Notes</div>
               <strong data-empty>Capture from the field</strong>
               <span>Snap a photo, dictate a note, AI organizes the rest.</span>
               <button

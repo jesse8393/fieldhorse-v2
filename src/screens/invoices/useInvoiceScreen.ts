@@ -130,7 +130,7 @@ export function describeInvoice(record: InvoiceRecordBundle, now: Date): Invoice
     dates,
     reminded,
     recordHref: job ? `/jobs/${job.id}?tab=financials` : client ? `/clients/${client.id}` : null,
-    recordLabel: job ? 'Open job' : 'Open client'
+    recordLabel: job ? 'Open job' : 'Open customer'
   }
 }
 
@@ -207,7 +207,7 @@ export function useInvoiceScreen(id: string | undefined) {
       if (review.duplicates.length && !options.duplicateReviewed) { toastError('Review similar invoices', 'Confirm this bills a separate installment before sending.'); return false }
     }
     if (!currentFigures.to.email) {
-      toastError('Add a client email first', `Open the linked client to add an email for ${currentFigures.to.name || 'this client'}.`)
+      toastError('Add a customer email first', `Open the linked customer to add an email for ${currentFigures.to.name || 'this customer'}.`)
       return false
     }
     const finish = startInvoiceSend(current.invoice.id, { reminder: !!options.reminder })

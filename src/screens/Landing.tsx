@@ -12,7 +12,7 @@ const GUIDE_ICONS: Record<string, LucideIcon> = { job: HardHat, day: CalendarDay
 // be read (first-impression-11). Every way through it ends at Create
 // account, here or on Quick guides.
 const FEATURES = [
-  { icon: FileText, title: 'From conversation to proposal.', body: 'Keep customers, scope, and estimates together. Pick up exactly where you left off.' },
+  { icon: FileText, title: 'From conversation to quote.', body: 'Keep customers, scope, and quotes together. Pick up exactly where you left off.' },
   { icon: CalendarDays, title: 'A clear plan for everyone.', body: 'See upcoming visits and assigned work. Give every job a place in your day.' },
   { icon: Wallet, title: 'Know where money stands.', body: 'Review invoices and recorded payments. Follow outstanding balances back to each job.' }
 ]
@@ -41,7 +41,7 @@ export default function Landing() {
         </div>
         <div className="fh-landing-hero__visual">
           <figure className="fh-landing-phone">
-            <img src="/media/app-today-phone.webp" alt="Fieldhorse Today on a phone: three stops, the first pour at 7:00 am, and the next stop with Open job and Navigate" width="600" height="710" fetchPriority="high" decoding="async" />
+            <img src="/media/app-today-phone.webp" alt="Fieldhorse Today on a phone: three visits, the first pour at 7:00 am, and the next visit with Open job and Navigate" width="600" height="710" fetchPriority="high" decoding="async" />
           </figure>
           <div className="fh-landing-image-caption"><span>Today, on a phone</span><span>A sample workspace</span></div>
         </div>

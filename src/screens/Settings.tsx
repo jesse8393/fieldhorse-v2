@@ -626,7 +626,7 @@ export default function Settings() {
         id="documents"
         variants={item}
         title={<>Customer facing <em>details.</em></>}
-        sub="These details appear on your proposals, invoices and approvals. Only the company name is needed to get started. Everything else is optional and can be added anytime."
+        sub="These details appear on your quotes, invoices and approvals. Only the company name is needed to get started. Everything else is optional and can be added anytime."
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <BrandField label="Company phone" optional error={fieldErrors.companyPhone}>
@@ -686,7 +686,7 @@ export default function Settings() {
             />
           </BrandField>
 
-          <BrandField label="Insurance / insured text" optional hint="Short line shown in proposal trust block.">
+          <BrandField label="Insurance / insured text" optional hint="Short line shown in quote trust block.">
             <input
               type="text"
               value={insuredText}
@@ -696,7 +696,7 @@ export default function Settings() {
             />
           </BrandField>
 
-          <BrandField label="Default warranty text" optional hint="Default workmanship warranty paragraph for new proposals.">
+          <BrandField label="Default warranty text" optional hint="Default workmanship warranty paragraph for new quotes.">
             <textarea
               rows={3}
               value={warrantyDefault}
@@ -730,7 +730,7 @@ export default function Settings() {
           <BrandField
             label="Brand accent color"
             optional
-            hint="The accent color on your customer documents: proposals, invoices and statements. Leave blank to use the default."
+            hint="The accent color on your customer documents: quotes, invoices and statements. Leave blank to use the default."
           >
             <BrandColorEditor
               error={fieldErrors.brandAccentHex}
@@ -742,8 +742,8 @@ export default function Settings() {
 
           <div id="templates" style={{ scrollMarginTop: 96 }}>
             <BrandField
-              label="Estimate template"
-              hint="The design used for every estimate you preview, share, or send. Your logo and details fill in automatically."
+              label="Quote template"
+              hint="The design used for every quote you preview, share, or send. Your logo and details fill in automatically."
             >
               <EstimateTemplatePicker value={estimateTemplate} onChange={setEstimateTemplate} />
             </BrandField>
@@ -877,7 +877,7 @@ export default function Settings() {
       {/* RATE CARD, per-tenant overrides for the AI bid engine. Edits
           persist to fh_rate_cards (migration 026); Bid.jsx loads the
           merged view on mount via loadUserRateCard(). */}
-      <Section id="rates" variants={item} title={<>Your <em>rates.</em></>} sub="Override the AI bid defaults or add trades you bid often.">
+      <Section id="rates" variants={item} title={<>Your <em>rates.</em></>} sub="Override the AI quote defaults or add trades you bid often.">
         <RateCardEditor />
       </Section>
 
@@ -1005,7 +1005,7 @@ export default function Settings() {
           metaTone="red"
         >
           <p style={{ margin: 0, color: 'var(--ink-muted)', fontFamily: 'var(--font-body)', fontSize: 14 }}>
-            Clears the example clients, jobs, and activity that were loaded to show you around. It removes only sample data. Your own clients and jobs are never touched.
+            Clears the example customers, jobs, and activity that were loaded to show you around. It removes only sample data. Your own customers and jobs are never touched.
           </p>
           <div style={{ marginTop: 10 }}>
             {!confirmWipe ? (
@@ -1346,7 +1346,7 @@ const FIELDHORSE_TEMPLATE_SAVES = false
 const ESTIMATE_TEMPLATES = [
   { key: 'classic',   name: 'Classic',   blurb: 'Editorial dark accent layout grouped by trade.', swatch: ['#141414', '#C9963A', '#F2EDE4'] },
   { key: 'slate',     name: 'Slate',     blurb: 'Gray header bar, From/For blocks, itemized rows.', swatch: ['#5C5C5C', '#F2EDE4', '#F2EDE4'] },
-  { key: 'mint',      name: 'Mint',      blurb: 'Large green ESTIMATE wordmark, itemized rows.', swatch: ['#2D7A4F', '#F2EDE4', '#F2EDE4'] },
+  { key: 'mint',      name: 'Mint',      blurb: 'Large green QUOTE wordmark, itemized rows.', swatch: ['#2D7A4F', '#F2EDE4', '#F2EDE4'] },
   { key: 'editorial', name: 'Editorial', blurb: 'Sand and serif, with scope of work and cost breakdown sections.', swatch: ['#F2EDE4', '#C9963A', '#141414'] },
   { key: 'fieldhorse', name: 'Fieldhorse', blurb: 'Phone first quote page with your job photo, a total, three steps and an Approve button. Customers see it on their quote link.', swatch: ['#16140F', '#C9963A', '#F2EDE4'] }
 ]

@@ -148,7 +148,7 @@ test.describe('share link', () => {
 
   for (const [screen, tapShare, title] of [
     ['an invoice', tapInvoiceShare, /^Invoice/],
-    ['a quote', tapQuoteShare, /^Proposal for/],
+    ['a quote', tapQuoteShare, /^Quote for/],
   ] as const) {
     test(`on ${screen} it opens the phone's share sheet with the customer link`, async ({ browser }) => {
       const { context, page } = await phone(browser)

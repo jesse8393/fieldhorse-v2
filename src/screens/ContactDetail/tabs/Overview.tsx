@@ -365,7 +365,7 @@ export default function OverviewTab({
             leaves the handler out otherwise. */}
         {onOpenAddEvent && (
           <Button variant="secondary" leftIcon={Plus} onClick={() => { hapticTap(); onOpenAddEvent() }}>
-            Schedule event
+            Schedule visit
           </Button>
         )}
         {onOpenInvitePartner && (
@@ -506,7 +506,7 @@ const STAGE_FN_MAP: Record<string, any> = {
    ============================================================ */
 
 const EDITABLE_FIELDS = [
-  { key: 'name',        label: 'Name',        kind: 'text',     placeholder: 'Client or job name', col: 1 },
+  { key: 'name',        label: 'Name',        kind: 'text',     placeholder: 'Customer or job name', col: 1 },
   { key: 'phone',       label: 'Phone',       kind: 'tel',      placeholder: '(555) 555-5555',    col: 2 },
   { key: 'email',       label: 'Email',       kind: 'email',    placeholder: 'name@example.com',  col: 1 },
   { key: 'address',     label: 'Address',     kind: 'text',     placeholder: 'Job site address',  col: 1 },
@@ -717,7 +717,7 @@ function EditFieldsCard({ contact, patch, onExitEdit, userId, canEditAmount = fa
               type="button"
               onClick={hydrateFromClient}
               disabled={hydrating}
-              title={`Fill ${fieldsToFill.length} empty field${fieldsToFill.length === 1 ? '' : 's'} from the linked client (${linkedClient?.name || 'client'})`}
+              title={`Fill ${fieldsToFill.length} empty field${fieldsToFill.length === 1 ? '' : 's'} from the linked customer (${linkedClient?.name || 'customer'})`}
               style={{
                 display: 'inline-flex', alignItems: 'center', gap: 4,
                 minHeight: 44, padding: '8px 12px', borderRadius: 10,
@@ -728,7 +728,7 @@ function EditFieldsCard({ contact, patch, onExitEdit, userId, canEditAmount = fa
                 letterSpacing: 0, cursor: 'pointer'
               }}
             >
-              {hydrating ? 'Filling…' : `Use client info · ${fieldsToFill.length}`}
+              {hydrating ? 'Filling…' : `Use customer info · ${fieldsToFill.length}`}
             </button>
           )}
           <button
@@ -765,13 +765,13 @@ function EditFieldsCard({ contact, patch, onExitEdit, userId, canEditAmount = fa
           fontFamily: 'var(--font-body)', fontSize: 12,
           color: 'var(--v3-text-muted)', lineHeight: 1.4
         }}>
-          Picking a client fills any empty fields below. Your typed values are preserved.
+          Picking a customer fills any empty fields below. Your typed values are preserved.
         </span>
       </div>}
 
       {draft.restored && <DraftRestored onDiscard={draft.discard} />}
       {saveError && <div ref={errorRef} tabIndex={-1} role="alert" style={{ borderLeft: '3px solid var(--v3-danger)', padding: '8px 12px', scrollMarginTop: 96 }}>{saveError}</div>}
-      {clientCreating && <p role="status" style={{ margin: 0 }}>Adding client. Save changes will be available when this finishes.</p>}
+      {clientCreating && <p role="status" style={{ margin: 0 }}>Adding customer. Save changes will be available when this finishes.</p>}
 
       <div className="v3-edit-grid">
         {fields.map((f) => (

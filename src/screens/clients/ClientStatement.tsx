@@ -89,7 +89,7 @@ export default function ClientStatement() {
   const companyName = companyFromProfile(documentProfile.profile).name
   const loadCompany = async () => companyFromProfile(await documentProfile.load())
   const recipientEmail = (client?.email || '').trim()
-  const title = client?.company_name || client?.name || 'client'
+  const title = client?.company_name || client?.name || 'customer'
   const home = recordRoute('client', id || '')
 
   function goBack() {
@@ -125,7 +125,7 @@ export default function ClientStatement() {
         toastSuccess(`Statement sent to ${res.recipient}`, `${money(data.totalDue)} due`)
         goBack()
       } else if (res.reason === 'no_email') {
-        toast('No email on file', { description: 'Add an email to this client first, or download and send manually.' })
+        toast('No email on file', { description: 'Add an email to this customer first, or download and send manually.' })
       } else if (res.reason === 'sender_not_configured') {
         toastInfo('Email not set up, downloaded instead', 'The statement PDF was saved to your device.')
         goBack()
@@ -206,7 +206,7 @@ export default function ClientStatement() {
         <div className="fhcs-body">
           {invoices.length === 0 && (
             <p className="fhcs-empty">
-              Nothing outstanding for this client right now. Statements roll up what is owed on sent invoices across every property.
+              Nothing outstanding for this customer right now. Statements roll up what is owed on sent invoices across every property.
             </p>
           )}
 
@@ -236,7 +236,7 @@ export default function ClientStatement() {
                   onClick={handleEmail}
                   loading={busy === 'email' || emailOut}
                   disabled={!!busy && busy !== 'email'}
-                  title={recipientEmail ? `Email to ${recipientEmail}` : 'No client email on file'}
+                  title={recipientEmail ? `Email to ${recipientEmail}` : 'No customer email on file'}
                   aria-describedby="fhcs-to"
                 >
                   Email statement

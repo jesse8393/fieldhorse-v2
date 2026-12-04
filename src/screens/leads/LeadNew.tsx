@@ -167,15 +167,15 @@ export default function LeadNew() {
           <p className="fhnew-match__text">
             {conflict.kind === 'contact'
               ? `${phoneMatches(conflict.client.phone, form.phone) ? form.phone.trim() : form.email.trim()} belongs to ${conflict.client.name}.`
-              : `${conflict.client.name} is already a client, with a different phone or email.`}
-            {' '}Which client is this lead for?
+              : `${conflict.client.name} is already a customer, with a different phone or email.`}
+            {' '}Which customer is this lead for?
           </p>
           <div className="fhnew-match__actions">
             <Button type="button" variant="secondary" size="md" disabled={saving} onClick={() => { void save({ existing: conflict.client.id }) }}>
               Save to {conflict.client.name}
             </Button>
             <Button type="button" variant="secondary" size="md" disabled={saving} onClick={() => { void save('new') }}>
-              Save as a new client
+              Save as a new customer
             </Button>
           </div>
         </div>

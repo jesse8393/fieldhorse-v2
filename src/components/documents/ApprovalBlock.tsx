@@ -20,7 +20,7 @@
 import { DOC_COLORS, typeStyle, resolveBrandGold } from './tokens.ts'
 import { longDate } from './format.ts'
 
-const AUTHORIZATION_COPY = `By signing below, the customer authorizes the company to perform the work outlined in this proposal and agrees to the terms and conditions contained herein.`
+const AUTHORIZATION_COPY = `By signing below, the customer authorizes the company to perform the work outlined in this quote and agrees to the terms and conditions contained herein.`
 
 export default function ApprovalBlock({
   company,
@@ -56,7 +56,7 @@ export default function ApprovalBlock({
         }}
       >
         <SignatureField
-          label="Client signature"
+          label="Customer signature"
           name={clientName}
           dataUrl={stamped ? clientSignatureDataUrl : null}
           dateLabel="Date"

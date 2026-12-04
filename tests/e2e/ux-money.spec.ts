@@ -140,7 +140,7 @@ test.describe('who owes you agrees with each statement', () => {
     }
     for (const id of ['cl-brennan', 'cl-avery']) {
       await go(page, `/clients/${id}/statement`)
-      await expect(page.getByText(/^Nothing outstanding for this client right now/)).toBeVisible({ timeout: 30_000 })
+      await expect(page.getByText(/^Nothing outstanding for this customer right now/)).toBeVisible({ timeout: 30_000 })
     }
   })
 
@@ -175,7 +175,7 @@ test.describe('who owes you and the statement read the same invoices', () => {
     await expect(page.getByRole('button', { name: /^Statement for / })).toHaveCount(3)
     await expect(page.getByText('Northgate Self Storage', { exact: true })).toHaveCount(0)
     await go(page, '/clients/cl-north/statement')
-    await expect(page.getByText(/^Nothing outstanding for this client right now/)).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText(/^Nothing outstanding for this customer right now/)).toBeVisible({ timeout: 30_000 })
   })
 })
 

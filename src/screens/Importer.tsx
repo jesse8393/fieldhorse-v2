@@ -321,7 +321,7 @@ export default function Importer() {
     >
       {isDesktop && (
         <BuildTopbar
-          searchPlaceholder="Search jobs, clients, invoices, notes..."
+          searchPlaceholder="Search jobs, customers, invoices, notes..."
           meta={[
             rows.length ? `${rows.length} ${countNoun(rows.length, 'row')} loaded` : 'No file loaded',
             `${mappedFieldCount} of ${TARGET_FIELDS.length} fields mapped`,

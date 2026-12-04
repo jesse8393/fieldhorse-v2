@@ -263,13 +263,13 @@ function SupportingSections({ view, accent, muted = '#5C5C5C', mid = '#141414', 
       <section style={{ marginTop: 8 }}>
         <Label>Approval</Label>
         <p style={{ margin: '0 0 22px', fontSize: 12, lineHeight: 1.5, color: mid, maxWidth: '62ch' }}>
-          By signing below, the customer authorizes the company to perform the work outlined in this estimate and agrees to the terms and conditions contained herein.
+          By signing below, the customer authorizes the company to perform the work outlined in this quote and agrees to the terms and conditions contained herein.
         </p>
         {/* Approved, but nothing says who approved: no blank paper lines
             above "Approved electronically" (see ProposalTemplate). */}
         {(stamped || !isApproved) && (
           <div className="fh-doc-columns" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
-            <SignatureLine label="Client signature" name={stamped ? (approval?.clientName || recipient?.name) : null} dataUrl={stamped ? approval?.clientSignatureDataUrl : null} date={stamped ? approvedAt : ''} timeZone={company?.timezone} muted={muted} stamped={stamped} />
+            <SignatureLine label="Customer signature" name={stamped ? (approval?.clientName || recipient?.name) : null} dataUrl={stamped ? approval?.clientSignatureDataUrl : null} date={stamped ? approvedAt : ''} timeZone={company?.timezone} muted={muted} stamped={stamped} />
             <SignatureLine label="Contractor signature" name={stamped ? company?.name : null} dataUrl={stamped ? approval?.contractorSignatureDataUrl : null} date={stamped ? approval?.contractorApprovedAt : ''} timeZone={company?.timezone} muted={muted} stamped={stamped} />
           </div>
         )}
@@ -358,7 +358,7 @@ export function SlateProposal({ view }: { view: ProposalView }) {
       </div>
 
       <div className="fh-doc-columns fh-doc-meta-band" style={{ background: bar, color: pal.onAccent, display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, padding: '12px 24px', margin: `0 -${PAD - 0}px`, paddingLeft: PAD, paddingRight: PAD }}>
-        <MetaCell label="Estimate No." value={view.number} />
+        <MetaCell label="Quote No." value={view.number} />
         <MetaCell label="Issue Date" value={fmtDate(view.issuedAt, company?.timezone) || '\u2003'} />
         <MetaCell label="Valid Until" value={fmtDate(view.expiresAt, company?.timezone) || '\u2003'} />
       </div>
@@ -421,7 +421,7 @@ export function MintProposal({ view }: { view: ProposalView }) {
       </div>
 
       <div style={{ textAlign: 'right', margin: '14px 0 26px' }}>
-        <span style={{ fontFamily: DOC_FONTS.display, fontSize: 24, letterSpacing: 0, color: green, fontWeight: 700 }}>ESTIMATE</span>
+        <span style={{ fontFamily: DOC_FONTS.display, fontSize: 24, letterSpacing: 0, color: green, fontWeight: 700 }}>QUOTE</span>
       </div>
 
       <div className="fh-doc-columns" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, marginBottom: 26 }}>
@@ -433,8 +433,8 @@ export function MintProposal({ view }: { view: ProposalView }) {
           ))}
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <MintMeta label="Estimate #" value={view.number} green={green} />
-          <MintMeta label="Estimate date" value={fmtDate(view.issuedAt, company?.timezone) || '\u2003'} green={green} />
+          <MintMeta label="Quote #" value={view.number} green={green} />
+          <MintMeta label="Quote date" value={fmtDate(view.issuedAt, company?.timezone) || '\u2003'} green={green} />
           <MintMeta label="Valid until" value={fmtDate(view.expiresAt, company?.timezone) || '\u2003'} green={green} />
         </div>
       </div>
@@ -487,7 +487,7 @@ export function EditorialProposal({ view }: { view: ProposalView }) {
           {view.projectTitle && (
             <div style={{ fontFamily: DOC_FONTS.serif, fontSize: 24, color: ink, marginBottom: 2 }}>{view.projectTitle}</div>
           )}
-          <div style={{ fontFamily: DOC_FONTS.serif, fontSize: 24, lineHeight: 1, color: tan, letterSpacing: 0 }}>ESTIMATE</div>
+          <div style={{ fontFamily: DOC_FONTS.serif, fontSize: 24, lineHeight: 1, color: tan, letterSpacing: 0 }}>QUOTE</div>
         </div>
         <LogoMark company={company} maxHeight={72} align="right" />
       </div>
@@ -497,8 +497,8 @@ export function EditorialProposal({ view }: { view: ProposalView }) {
         <EditCol label="" lines={[recipient?.name, ...addressLines(recipient)]} tan={tan} />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <EditMeta label="Date" value={fmtDate(view.issuedAt, company?.timezone) || '\u2003'} tan={tan} />
-          <EditMeta label="Estimate #" value={view.number} tan={tan} />
-          <EditMeta label="Estimated total" value={money(view.total)} tan={tan} />
+          <EditMeta label="Quote #" value={view.number} tan={tan} />
+          <EditMeta label="Quote total" value={money(view.total)} tan={tan} />
         </div>
       </div>
 
@@ -553,9 +553,11 @@ function MintMeta({ label, value, green }: any) {
 }
 function EditMeta({ label, value, tan }: any) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-      <span style={{ fontSize: 12, color: tan }}>{label}</span>
-      <span style={{ fontSize: 12, color: '#141414', fontVariantNumeric: 'tabular-nums' }}>{value}</span>
+    // Neither the label nor the value breaks; when the narrow column cannot
+    // hold both, the value moves under its label, at the right.
+    <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 12 }}>
+      <span style={{ fontSize: 12, color: tan, whiteSpace: 'nowrap' }}>{label}</span>
+      <span style={{ fontSize: 12, color: '#141414', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', marginLeft: 'auto' }}>{value}</span>
     </div>
   )
 }
@@ -825,9 +827,9 @@ function ChangesRequestedCapsule({ pv, note, requestedAt, timeZone }: { pv: Port
     <div className="fhp-dock">
       <section className="fhp-capsule fh-onyx-scope fh-grain" aria-label="Changes requested">
         <Chip label="Changes requested" tone="info" dot />
-        <h2 className="fhp-capsule__title">Waiting on a revised proposal.</h2>
+        <h2 className="fhp-capsule__title">Waiting on a revised quote.</h2>
         <p className="fhp-capsule__text">
-          {pv.companyName} has your feedback and will send a revised proposal before approval.
+          {pv.companyName} has your feedback and will send a revised quote before approval.
           {received ? ` Request received ${received}.` : ''}
         </p>
         {note ? <p className="fhp-capsule__quote">{note}</p> : null}

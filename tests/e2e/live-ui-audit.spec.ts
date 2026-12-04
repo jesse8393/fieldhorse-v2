@@ -126,10 +126,10 @@ for (const width of [320, 390, 1440]) {
     const title = page.getByLabel('Title', { exact: true })
     await expect(title).toHaveValue('Plumbing Bellevue')
     await title.fill('')
-    await page.getByRole('button', { name: 'Save event', exact: true }).click()
+    await page.getByRole('button', { name: 'Save visit', exact: true }).click()
     await expect(title).toBeFocused()
     await expect(title).toHaveValue('')
-    await expect(page.getByText('Give the event a title.', { exact: true })).toBeVisible()
+    await expect(page.getByText('Give the visit a title.', { exact: true })).toBeVisible()
     if (width === 390) await page.screenshot({ path: testInfo.outputPath('event-phone.png'), fullPage: true })
   })
 }

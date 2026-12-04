@@ -14,7 +14,7 @@ test('Estimates manages existing quotes with search, lifecycle filters and direc
     { ...base, id: 'q-other', org_id: 'other', title: 'Other company private quote' }
   ] } })
   await page.goto('/bid?view=quotes')
-  const list = page.getByRole('list', { name: 'Estimate quotes' })
+  const list = page.getByRole('list', { name: 'All quotes' })
   await expect(list.getByRole('listitem')).toHaveCount(3)
   await expect(list).not.toContainText('Other company private quote')
   await expect(list.getByText('$1,200.49').first()).toBeVisible()
@@ -96,9 +96,9 @@ test('the estimate scope being written survives a reload', async ({ context, pag
   const words = 'Saw cut joints at 10 ft, broom finish, no curing compound'
   await signIn(context)
   await page.goto('/bid?view=builder')
-  const box = page.getByRole('textbox', { name: 'Estimate scope' })
+  const box = page.getByRole('textbox', { name: 'Quote scope' })
   await expect(box).toBeVisible({ timeout: 30_000 })
   await box.fill(words)
   await page.reload()
-  await expect(page.getByRole('textbox', { name: 'Estimate scope' })).toHaveValue(words)
+  await expect(page.getByRole('textbox', { name: 'Quote scope' })).toHaveValue(words)
 })

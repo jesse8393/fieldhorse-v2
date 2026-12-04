@@ -192,8 +192,8 @@ export default function Notes() {
       console.error('[notes] parse failed:', e)
       setParsed(null)
       setParseError(navigator.onLine === false
-        ? 'Reconnect to use AI parsing. Your report text stays here, ready to save.'
-        : 'AI parsing could not finish. Try again, or save your report as written.')
+        ? 'Reconnect to use AI parsing. Your note stays here, ready to save.'
+        : 'AI parsing could not finish. Try again, or save your note as written.')
     } finally {
       setParsing(false)
     }
@@ -321,10 +321,10 @@ export default function Notes() {
   const historyControl = { width: '100%', minHeight: 44, padding: 12, fontSize: 16, borderRadius: 10,
     background: 'var(--v3-surface)', color: 'var(--v3-text)', border: '1px solid var(--v3-border-strong)' }
   const historySearch = <div style={{ margin: '12px 0', fontSize: 14 }}>
-    <p style={{ color: 'var(--v3-text-muted)', lineHeight: 1.5 }}>Your report history. Includes reports you captured, with dates in your local time.</p>
+    <p style={{ color: 'var(--v3-text-muted)', lineHeight: 1.5 }}>Your note history. Includes notes you captured, with dates in your local time.</p>
     <label style={{ display: 'grid', gap: 8 }}>
-      Search reports
-      <input type="search" value={historyQuery} placeholder="Report text, customer, job or address"
+      Search notes
+      <input type="search" value={historyQuery} placeholder="Note text, customer, job or address"
         onChange={event => setHistoryFilter('q', event.target.value)} style={historyControl} />
     </label>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: 12, marginTop: 12 }}>
@@ -345,9 +345,9 @@ export default function Notes() {
     </div>
     {!contactsReady && !contactsError && <p role="status" style={{ lineHeight: 1.5 }}>
       Loading job names…
-      {historyLinkage === 'unavailable' && ' Unavailable job filtering is paused. Showing reports matching your other filters.'}
+      {historyLinkage === 'unavailable' && ' Unavailable job filtering is paused. Showing notes matching your other filters.'}
     </p>}
-    {contactsError && <DataErrorState compact title="Couldn't load job names" message={`Report text and dates are still here.${historyLinkage === 'unavailable' ? ' Unavailable job filtering is paused. Showing reports matching your other filters.' : ''}`} onRetry={() => { void retryContacts() }} />}
+    {contactsError && <DataErrorState compact title="Couldn't load job names" message={`Note text and dates are still here.${historyLinkage === 'unavailable' ? ' Unavailable job filtering is paused. Showing notes matching your other filters.' : ''}`} onRetry={() => { void retryContacts() }} />}
     {historyFrom && historyTo && historyFrom > historyTo && <p role="alert">Through date must be on or after From date.</p>}
     {historyFiltered && <button type="button" className="fh-build-secondary-btn" style={{ marginTop: 12, minHeight: 44 }} onClick={() => {
       const next = new URLSearchParams(searchParams)
@@ -356,10 +356,10 @@ export default function Notes() {
     }}>Clear history filters</button>}
   </div>
   const historyMore = <div style={{ padding: '12px 0', fontSize: 14 }}>
-    <p aria-live="polite">Showing {recent.length} of {matchedReports.length} {historyFiltered ? 'matching ' : ''}reports. Newest first.</p>
+    <p aria-live="polite">Showing {recent.length} of {matchedReports.length} {historyFiltered ? 'matching ' : ''}notes. Newest first.</p>
     {recent.length < matchedReports.length && <button type="button" className="fh-build-secondary-btn"
       onClick={() => setHistoryWindow({ query: historyKey, count: historyLimit + 12 })}
-      style={{ minHeight: 44 }}>Load more reports</button>}
+      style={{ minHeight: 44 }}>Load more notes</button>}
   </div>
 
   // Linked to Jobs = notes WITH contact_id, grouped by contact name
@@ -395,7 +395,7 @@ export default function Notes() {
   }, [notes])
 
   // A failed read with nothing to show says so where the reports go, on
-  // both layouts, never "0 reports captured", "All clear" or an empty feed:
+  // both layouts, never "0 notes captured", "All clear" or an empty feed:
   // the compact error, inside the reports card. The composer stays, so a
   // report can still be written and saved. A failed refresh keeps the
   // reports already on screen. Try again leaves focus on the reports card,
@@ -406,8 +406,8 @@ export default function Notes() {
   const readError = (
     <DataErrorState
       compact
-      title="Couldn't load your field reports"
-      message="We couldn't reach your reports. Check your connection and try again."
+      title="Couldn't load your notes"
+      message="We couldn't reach your notes. Check your connection and try again."
       actionLabel="Try again"
       onRetry={() => {
         keepFocusOnRetry(reportsEl.current)
@@ -479,8 +479,7 @@ export default function Notes() {
       >
         <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <span className="v3-eyebrow" style={{ color: 'var(--v3-primary-text)' }}>Field notes</span>
-            <h1 style={{ margin: '6px 0 0', fontSize: 24, lineHeight: 1.1, letterSpacing: 0, fontWeight: 600, color: 'var(--v3-text)' }}>
+            <h1 style={{ margin: 0, fontSize: 24, lineHeight: 1.1, letterSpacing: 0, fontWeight: 600, color: 'var(--v3-text)' }}>
               Notes
             </h1>
             <div className="v3-caption" style={{ marginTop: 6 }}>
@@ -502,7 +501,7 @@ export default function Notes() {
             {cockpitStats.riskCount > 0 && (
               <>
                 <CockpitDivider />
-                <CockpitStat label="Risk reports total" value={cockpitStats.riskCount} tone="alert" />
+                <CockpitStat label="Risk notes total" value={cockpitStats.riskCount} tone="alert" />
               </>
             )}
           </div>
@@ -532,7 +531,7 @@ export default function Notes() {
         {report.restored && <DraftRestored onDiscard={report.discard} />}
         <textarea
           ref={reportFieldRef}
-          aria-label="Field report"
+          aria-label="Note"
           className="fh-notes-textarea"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -645,7 +644,7 @@ export default function Notes() {
             }}
           >
             <span style={{ fontWeight: 700, color: 'var(--v3-danger-text)' }}>AI parse unavailable. </span>
-            <span style={{ color: 'var(--v3-text-muted)' }}>{parseError} You can still save the note as entered.</span>
+            <span style={{ color: 'var(--v3-text-muted)' }}>{parseError}</span>
           </div>
         )}
 
@@ -713,7 +712,7 @@ export default function Notes() {
         ) : recent.length === 0 ? (
           <EmptyState
             icon={Activity}
-            title={historyFiltered ? 'No reports match your search.' : 'Nothing logged yet.'}
+            title={historyFiltered ? 'No notes match your search.' : 'Nothing logged yet.'}
             sub={historyFiltered ? 'Try another word or adjust your filters.' : 'Use the capture above. Voice or type, both work.'}
           />
         ) : (

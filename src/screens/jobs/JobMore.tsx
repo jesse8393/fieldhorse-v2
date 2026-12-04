@@ -131,9 +131,9 @@ export default function JobMore() {
               <Row as="li" title="Set follow up" subline={followUp?.label} to={`${home}/follow-up`} state={fromJob ? jobStepsBack(2) : undefined} />
             )}
             {canOpenClient && isOwnerView && contact.client_id && (
-              <Row as="li" title="Open the client" subline={data.clientSummary?.name || undefined} to={recordRoute('client', contact.client_id)} />
+              <Row as="li" title="Open the customer" subline={data.clientSummary?.name || undefined} to={recordRoute('client', contact.client_id)} />
             )}
-            {canPlanVisits && <Row as="li" title="Schedule an event" to={`/schedule/new?job=${encodeURIComponent(contact.id)}`} />}
+            {canPlanVisits && <Row as="li" title="Schedule a visit" to={`/schedule/new?job=${encodeURIComponent(contact.id)}`} />}
             {!membership.loading && membership.canManageSubs && <Row as="li" title="Invite a partner" to={`${home}/partner`} />}
             {canMoveMoney && stage !== 'lost' && stage !== 'closed' && (
               <Row as="li" title="Invoice this" subline="A new invoice with the balance" to={newRecordRoute('invoice', { job: contact.id })} replace />
@@ -153,7 +153,7 @@ export default function JobMore() {
                   </Button>
                   {/* Shown before the first tap, so the warning is read before the decision. */}
                   <p className="fhja-danger__why">
-                    Removing {contact.name || 'this job'} takes its {data.subs.length} {countNoun(data.subs.length, 'sub')}, {data.expenses.length} {countNoun(data.expenses.length, 'expense')}, {data.payments.length} {countNoun(data.payments.length, 'payment')}, {data.inspections.length} {countNoun(data.inspections.length, 'inspection')} and {data.scheduleCount} {countNoun(data.scheduleCount, 'schedule item')} with it, and archives its {data.notes.length} {countNoun(data.notes.length, 'note')}. This cannot be undone.
+                    Removing {contact.name || 'this job'} takes its {data.subs.length} {countNoun(data.subs.length, 'sub')}, {data.expenses.length} {countNoun(data.expenses.length, 'expense')}, {data.payments.length} {countNoun(data.payments.length, 'payment')}, {data.inspections.length} {countNoun(data.inspections.length, 'inspection')} and {data.scheduleCount} {countNoun(data.scheduleCount, 'visit')} with it, and archives its {data.notes.length} {countNoun(data.notes.length, 'note')}. This cannot be undone.
                   </p>
                 </>
               )}

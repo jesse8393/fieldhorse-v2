@@ -35,7 +35,7 @@ Plan the day, send quotes, run jobs and get paid from your phone. Built for conc
 ```
 Fieldhorse runs the work of a contracting business from one app: leads, quotes, jobs, the schedule, invoices and your crew. It is made for owners and crews who spend the day on jobsites, not at a desk.
 
-Start the day on Today. It shows how many stops you have, where the first one is, the weather for your area and anything waiting on an answer, such as a lead to call back or an invoice that is past due. Tap Navigate to get directions to the next stop.
+Start the day on Today. It shows how many visits you have, where the first one is, the weather for your area and anything waiting on an answer, such as a lead to call back or an invoice that is past due. Tap Navigate to get directions to the next visit.
 
 Quotes
 Build a quote line by line with quantities, units and rates. Add optional items the customer can choose, set a deposit, and preview exactly what the customer will see. Send it by email or share a link. When the customer approves, the quote becomes a job without retyping anything.

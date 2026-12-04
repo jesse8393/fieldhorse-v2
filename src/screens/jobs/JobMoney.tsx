@@ -151,7 +151,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
   const payments = useMemo(() => (fromJob ? jobPayments : bundle?.payments) ?? [], [fromJob, jobPayments, bundle])
   const insurance = (fromJob ? jobMoney?.insurance : bundle?.insurance) ?? null
   const changeOrders = useMemo(() => (fromJob ? jobChangeOrders : bundle?.changeOrders) ?? [], [fromJob, jobChangeOrders, bundle])
-  const error = isError ? plainError(queryError, 'Could not load the invoice. Check your connection and try again.') : ''
+  const error = isError ? plainError(queryError, "Couldn't load the invoice. Check your connection and try again.") : ''
 
   // First-class invoice draws (fh_invoices) for this job. fh_contacts has
   // no due_at column, the real issue/due dates, invoice number, and the
@@ -307,7 +307,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
         company: await loadCompany(),
         contact: {
           id: contact.id,
-          name: resolved.name || 'Client',
+          name: resolved.name || 'Customer',
           address: resolved.address,
           phone: resolved.phone,
           email: resolved.email,
@@ -469,7 +469,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
   async function handleSendInvoice() {
     if (!contact || sending) return
     if (!resolved.email) {
-      toastError('Add a client email first', 'Open the linked client or job to add an email.')
+      toastError('Add a customer email first', 'Open the linked customer or job to add an email.')
       return
     }
     // One send of this bill at a time, from any screen: the open draw's
@@ -495,7 +495,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
         company: await loadCompany(),
         contact: {
           id: contact.id,
-          name: resolved.name || 'Client',
+          name: resolved.name || 'Customer',
           address: resolved.address,
           phone: resolved.phone,
           email: resolved.email,
@@ -741,7 +741,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
               color: 'var(--v3-text)', letterSpacing: 0,
               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap'
             }}>
-              {resolved.name || 'Unnamed client'}
+              {resolved.name || 'Unnamed customer'}
             </span>
             {contact.job_title && (
               <span style={{
@@ -958,8 +958,8 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
             // silently no-op'ing (was the audit's #1 critical failure).
             if (!resolved.email) {
               toastError(
-                'Add a client email first',
-                `${resolved.name || 'This client'} has no email on file. Open the linked client → edit details → add an email, then try again.`
+                'Add a customer email first',
+                `${resolved.name || 'This customer'} has no email on file. Open the linked customer → edit details → add an email, then try again.`
               )
               return
             }

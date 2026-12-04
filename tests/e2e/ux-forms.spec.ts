@@ -42,7 +42,7 @@ test.describe('Return on a phone keyboard', () => {
     await signIn(context)
     const sent = writes(page)
     await open(page, '/quotes/new', 'New quote')
-    const client = page.getByRole('combobox', { name: /^Client/ })
+    const client = page.getByRole('combobox', { name: /^Customer/ })
     await client.fill('Je')
     await expect(page.getByRole('option', { name: /Jeff Roy/ })).toBeVisible()
     await expect(client).toHaveAttribute('enterkeyhint', 'next')
@@ -61,9 +61,9 @@ test.describe('Return on a phone keyboard', () => {
     ] } })
     const sent = writes(page)
     await open(page, '/quotes/new', 'New quote')
-    const client = page.getByRole('combobox', { name: /^Client/ })
+    const client = page.getByRole('combobox', { name: /^Customer/ })
     await client.fill('Jordan')
-    const matches = page.getByRole('listbox', { name: 'Matching clients' }).getByRole('option')
+    const matches = page.getByRole('listbox', { name: 'Matching customers' }).getByRole('option')
     await expect(matches).toHaveCount(2)
     await client.press('Enter')
     await expect(matches.first()).toHaveAttribute('aria-selected', 'true')
@@ -91,7 +91,7 @@ test.describe('Return on a phone keyboard', () => {
   test('Return after a name on New client moves to Company and saves nothing', async ({ context, page }) => {
     await signIn(context)
     const sent = writes(page)
-    await open(page, '/clients/new', 'New client')
+    await open(page, '/clients/new', 'New customer')
     await page.getByLabel('Name').fill('Maria Lopez')
     await page.getByLabel('Name').press('Enter')
     await expect(page.getByLabel('Company')).toBeFocused()
@@ -103,7 +103,7 @@ test.describe('Return on a phone keyboard', () => {
   test('Return after a title on Add event moves on and schedules nothing', async ({ context, page }) => {
     await signIn(context)
     const sent = writes(page)
-    await open(page, '/schedule/new', 'Add event')
+    await open(page, '/schedule/new', 'Add visit')
     const title = page.getByLabel('Title')
     await title.fill('Pour footings')
     await title.press('Enter')
@@ -137,7 +137,7 @@ test.describe('Return on a phone keyboard', () => {
   test('Return in a notes box is a new line, not a save', async ({ context, page }) => {
     await signIn(context)
     const sent = writes(page)
-    await open(page, '/clients/new', 'New client')
+    await open(page, '/clients/new', 'New customer')
     await page.getByLabel('Name').fill('Maria Lopez')
     const notes = page.getByLabel('Notes')
     await notes.click()
@@ -169,7 +169,7 @@ test('Enter on a desktop keyboard in the client field picks the match showing in
   await signIn(context)
   const sent = writes(page)
   await open(page, '/quotes/new', 'New quote')
-  const client = page.getByRole('combobox', { name: 'Client', exact: true })
+  const client = page.getByRole('combobox', { name: 'Customer', exact: true })
   await client.fill('Je')
   await expect(page.getByRole('option', { name: /Jeff Roy/ })).toBeVisible()
   await client.press('Enter')
@@ -198,9 +198,9 @@ test('Enter on a desktop keyboard with several matches marks the first, and the 
   ] } })
   const sent = writes(page)
   await open(page, '/jobs/new', 'New job')
-  const client = page.getByRole('combobox', { name: 'Client', exact: true })
+  const client = page.getByRole('combobox', { name: 'Customer', exact: true })
   await client.fill('Jordan')
-  const matches = page.getByRole('listbox', { name: 'Matching clients' }).getByRole('option')
+  const matches = page.getByRole('listbox', { name: 'Matching customers' }).getByRole('option')
   await expect(matches).toHaveCount(2)
   await client.press('Enter')
   await expect(matches.first()).toHaveAttribute('aria-selected', 'true')
@@ -218,13 +218,13 @@ test('Enter on a desktop keyboard with several matches marks the first, and the 
 // form had its own width. They are one 640 px column now, on every screen.
 const CREATE_SCREENS = [
   ['/leads/new', 'New lead'],
-  ['/clients/new', 'New client'],
+  ['/clients/new', 'New customer'],
   ['/quotes/new', 'New quote'],
   ['/jobs/new', 'New job'],
   ['/invoices/new', 'New invoice'],
   ['/miles/new', 'Log miles'],
   ['/subs/new', 'New sub'],
-  ['/schedule/new', 'Add event']
+  ['/schedule/new', 'Add visit']
 ] as const
 
 test.describe('create forms on a wide screen', () => {
@@ -424,7 +424,7 @@ test('on a short laptop window Save is on screen when a create form opens, and d
   test.skip(isMobile, 'Desktop width')
   await signIn(context)
   await page.setViewportSize({ width: 1366, height: 768 })
-  for (const [path, heading] of [['/leads/new', 'New lead'], ['/schedule/new', 'Add event']] as const) {
+  for (const [path, heading] of [['/leads/new', 'New lead'], ['/schedule/new', 'Add visit']] as const) {
     await open(page, path, heading)
     const first = await saveInView(page)
     expect(first.bottom, `${path}: ${JSON.stringify(first)}`).toBeLessThanOrEqual(first.screen)
@@ -444,7 +444,7 @@ test('the error toast after a failed save sits above Save, not on it', async ({ 
   const sizes = isMobile ? [[390, 844], [375, 667]] : [[900, 800], [1366, 768]]
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height })
-    await open(page, '/schedule/new', 'Add event')
+    await open(page, '/schedule/new', 'Add visit')
     await page.getByLabel('Title', { exact: true }).fill('Site work')
     await page.locator('form.fhnew button[type=submit]').click()
     const toast = page.locator('[data-sonner-toast][data-type="error"]')
@@ -507,7 +507,7 @@ test.describe('a create form that brings back earlier work', () => {
     await expect(page.getByLabel('Title')).toHaveValue('')
     await expect(page.getByLabel('Price')).toHaveValue('')
     // Typing starts again in the first field, as on a fresh form.
-    await expect(page.getByRole('combobox', { name: /^Client/ })).toBeFocused()
+    await expect(page.getByRole('combobox', { name: /^Customer/ })).toBeFocused()
     await page.waitForTimeout(700)
     expect(await draftStored(page, 'job')).toBe(false)
     // Nothing comes back the next time either.
@@ -518,7 +518,7 @@ test.describe('a create form that brings back earlier work', () => {
 
   for (const [path, heading, field, kind] of [
     ['/leads/new', 'New lead', 'What they need', 'lead'],
-    ['/clients/new', 'New client', 'Company', 'client'],
+    ['/clients/new', 'New customer', 'Company', 'client'],
     ['/quotes/new', 'New quote', 'Title', 'quote'],
     ['/invoices/new', 'New invoice', 'Description', 'invoice'],
     ['/miles/new', 'Log miles', 'Purpose', 'miles'],
@@ -541,7 +541,7 @@ test.describe('a create form that brings back earlier work', () => {
   test('Discard also clears a client that was picked', async ({ context, page }) => {
     await signIn(context)
     await open(page, '/quotes/new', 'New quote')
-    const client = page.getByRole('combobox', { name: /^Client/ })
+    const client = page.getByRole('combobox', { name: /^Customer/ })
     await client.fill('Je')
     await page.getByRole('option', { name: /Jeff Roy/ }).click()
     await expect(page.getByText('Saves to Jeff Roy.')).toBeVisible()
@@ -567,7 +567,7 @@ test.describe('a create form that brings back earlier work', () => {
 
   test('a quote opened for a client keeps that client: it is not a draft, and Discard leaves it', async ({ context, page }) => {
     await signIn(context)
-    const client = page.getByRole('combobox', { name: /^Client/ })
+    const client = page.getByRole('combobox', { name: /^Customer/ })
     await open(page, '/quotes/new?client=cl-1', 'New quote')
     await expect(client).toHaveValue('Jeff Roy')
     await page.waitForTimeout(700)
@@ -692,7 +692,7 @@ test.describe('the mouse wheel over a number field', () => {
   test('leaves the number of visits in a series as it was', async ({ context, page }) => {
     await signIn(context)
     await page.setViewportSize({ width: 1440, height: 900 })
-    await open(page, '/schedule/new', 'Add event')
+    await open(page, '/schedule/new', 'Add visit')
     await page.getByRole('button', { name: 'Recurring series', exact: true }).click()
     const visits = page.getByLabel('Total visits', { exact: true })
     await visits.click()
@@ -748,7 +748,7 @@ test.describe('typing over a number that is already there', () => {
   test('a visit count typed over the default replaces it', async ({ context, page, isMobile }) => {
     await signIn(context)
     await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, '/schedule/new', 'Add event')
+    await open(page, '/schedule/new', 'Add visit')
     await expect(page.getByLabel('Duration in minutes')).toHaveCount(0)
     await page.getByRole('button', { name: 'Recurring series', exact: true }).click()
     const visits = page.getByLabel('Total visits', { exact: true })
@@ -769,7 +769,7 @@ test.describe('typing over a number that is already there', () => {
     }] } })
     const sent = writes(page)
     await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, '/schedule/s-long/edit', 'Edit event')
+    await open(page, '/schedule/s-long/edit', 'Edit visit')
     const ends = page.getByLabel('Ends', { exact: true })
     await page.locator('form.fhnew button[type=submit]').click()
     await expect(ends).toHaveAttribute('aria-invalid', 'true')
@@ -811,7 +811,7 @@ test.describe('money fields', () => {
       if (request.method() === 'POST' && new URL(request.url()).pathname === '/rest/v1/fh_contacts') posted.push(request.postDataJSON())
     })
     await open(page, '/jobs/new', 'New job')
-    const client = page.getByRole('combobox', { name: /^Client/ })
+    const client = page.getByRole('combobox', { name: /^Customer/ })
     await client.fill('Je')
     await page.getByRole('option', { name: /Jeff Roy/ }).click()
     await page.getByLabel('Title', { exact: true }).fill('Shed slab')
@@ -945,7 +945,7 @@ test.describe('phone fields', () => {
   test('a ten digit number reads (615) 555-0142 once typed, and the plain digits come back to edit', async ({ context, page }) => {
     await signIn(context)
     await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, '/clients/new', 'New client')
+    await open(page, '/clients/new', 'New customer')
     const phone = page.getByLabel('Phone', { exact: true })
     await phone.fill('6155550142')
     await phone.blur()
@@ -969,7 +969,7 @@ test.describe('phone fields', () => {
   test('a filled phone field reached with Tab is all selected, so a new number replaces the old one', async ({ context, page }) => {
     await signIn(context)
     await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, '/clients/new', 'New client')
+    await open(page, '/clients/new', 'New customer')
     const phone = page.getByLabel('Phone', { exact: true })
     await phone.click()
     await page.keyboard.type('6155550142')
@@ -1011,11 +1011,11 @@ test.describe('phone fields', () => {
       if (request.method() === 'POST' && new URL(request.url()).pathname === '/rest/v1/fh_clients') posted.push(request.postDataJSON())
     })
     await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, '/clients/new', 'New client')
+    await open(page, '/clients/new', 'New customer')
     await page.getByLabel('Name', { exact: true }).fill('Avery Lane')
     const phone = page.getByLabel('Phone', { exact: true })
     await phone.fill('call after 5')
-    await page.getByRole('button', { name: 'Save client' }).click()
+    await page.getByRole('button', { name: 'Save customer' }).click()
     await expect(phone).toHaveAttribute('aria-invalid', 'true')
     await expect(phone).toBeFocused()
     await expect(page.locator('.fhc-field', { has: phone }).locator('.fhc-field__error')).toHaveText(`${PHONE_ERROR} Put notes in Notes.`)
@@ -1024,7 +1024,7 @@ test.describe('phone fields', () => {
     // Fixed, it saves the digits as typed.
     await phone.fill('6155550142')
     await expect(phone).not.toHaveAttribute('aria-invalid', 'true')
-    await page.getByRole('button', { name: 'Save client' }).click()
+    await page.getByRole('button', { name: 'Save customer' }).click()
     await expect.poll(() => posted.length).toBeGreaterThan(0)
     const row = (Array.isArray(posted[0]) ? posted[0][0] : posted[0]) as { phone?: string }
     expect(row.phone).toBe('6155550142')
@@ -1057,7 +1057,7 @@ test.describe('phone fields', () => {
   // Review of forms-15: a wrong phone stopped the save before the form's
   // own checks ran, so an empty Name said so only on a second Save.
   for (const [path, heading, nameError] of [
-    ['/clients/new', 'New client', 'Enter a name.'],
+    ['/clients/new', 'New customer', 'Enter a name.'],
     ['/leads/new', 'New lead', 'Enter a name.'],
     ['/subs/new', 'New sub', 'Enter the sub or company name.']
   ] as const) {
@@ -1237,11 +1237,11 @@ test.describe('Invite teammate', () => {
 // and an optional field carries no mark.
 test.describe('required fields', () => {
   const NEEDS = [
-    ['/jobs/new', 'New job', ['Client', 'Title']],
-    ['/quotes/new', 'New quote', ['Client']],
-    ['/invoices/new', 'New invoice', ['Amount', 'Client']],
-    ['/clients/new', 'New client', ['Name']],
-    ['/schedule/new', 'Add event', ['Title']],
+    ['/jobs/new', 'New job', ['Customer', 'Title']],
+    ['/quotes/new', 'New quote', ['Customer']],
+    ['/invoices/new', 'New invoice', ['Amount', 'Customer']],
+    ['/clients/new', 'New customer', ['Name']],
+    ['/schedule/new', 'Add visit', ['Title']],
     ['/leads/new', 'New lead', ['Name']],
     ['/subs/new', 'New sub', ['Name']],
     ['/miles/new', 'Log miles', ['Miles']],
@@ -1311,7 +1311,7 @@ test.describe('required fields', () => {
       await expect(mark).toBeVisible()
       expect(await contrastOf(mark)).toBeGreaterThanOrEqual(4.5)
       // The label and the accessible name stay the field's name; aria-required says the rest.
-      await expect(page.getByRole('combobox', { name: 'Client', exact: true })).toHaveAttribute('aria-required', 'true')
+      await expect(page.getByRole('combobox', { name: 'Customer', exact: true })).toHaveAttribute('aria-required', 'true')
       await expect(page.getByLabel('Title', { exact: true })).toHaveAttribute('aria-required', 'true')
     })
   }
@@ -1328,7 +1328,7 @@ test('a line under a field leaves the same room before the next label as a field
     .then(([a, b]) => Math.round(b!.y - (a!.y + a!.height)))
   const label = (name: string) => page.locator('label.fhc-field__label', { hasText: new RegExp(`^${name}$`) })
 
-  await open(page, '/clients/new', 'New client')
+  await open(page, '/clients/new', 'New customer')
   await page.getByLabel('Phone', { exact: true }).fill('call after 5')
   await page.locator('form.fhnew button[type=submit]').click()
   const nameError = page.locator('.fhc-field__error', { hasText: 'Enter a name.' })
@@ -1338,7 +1338,7 @@ test('a line under a field leaves the same room before the next label as a field
   expect(await room(nameError, label('Company'))).toBe(plain)
 
   await open(page, '/quotes/new', 'New quote')
-  await page.getByRole('combobox', { name: /^Client/ }).fill('Je')
+  await page.getByRole('combobox', { name: /^Customer/ }).fill('Je')
   await page.getByRole('option', { name: /Jeff Roy/ }).click()
   const saves = page.locator('.fhc-field__helper', { hasText: 'Saves to Jeff Roy.' })
   await expect(saves).toBeVisible()
@@ -1374,7 +1374,7 @@ test.describe('the client field', () => {
     await signIn(context, { tables: long })
     await page.setViewportSize({ width: 320, height: 700 })
     await open(page, '/jobs/new', 'New job')
-    await press(page.getByRole('combobox', { name: 'Client', exact: true }), isMobile)
+    await press(page.getByRole('combobox', { name: 'Customer', exact: true }), isMobile)
     const recent = page.getByRole('listbox', { name: 'Recent customers' }).getByRole('option')
     await expect(recent).toHaveCount(5)
     for (let i = 0; i < 5; i += 1) {
@@ -1401,7 +1401,7 @@ test.describe('the client field', () => {
     await signIn(context, { tables: recentTables })
     await page.setViewportSize({ width: 390, height: 844 })
     await open(page, '/jobs/new', 'New job')
-    const client = page.getByRole('combobox', { name: 'Client', exact: true })
+    const client = page.getByRole('combobox', { name: 'Customer', exact: true })
     await press(client, isMobile)
     const recent = page.getByRole('listbox', { name: 'Recent customers' }).getByRole('option')
     await expect(recent).toHaveCount(5)
@@ -1420,9 +1420,9 @@ test.describe('the client field', () => {
     await signIn(context)
     await page.setViewportSize({ width: 390, height: 844 })
     await open(page, '/quotes/new', 'New quote')
-    const client = page.getByRole('combobox', { name: 'Client', exact: true })
+    const client = page.getByRole('combobox', { name: 'Customer', exact: true })
     await client.fill('Je')
-    await press(page.getByRole('listbox', { name: 'Matching clients' }).getByRole('option', { name: /Jeff Roy/ }), isMobile)
+    await press(page.getByRole('listbox', { name: 'Matching customers' }).getByRole('option', { name: /Jeff Roy/ }), isMobile)
     await expect(page.getByText('Saves to Jeff Roy.')).toBeVisible()
     await expect(page.getByLabel('Title', { exact: true })).toBeFocused()
   })
@@ -1431,7 +1431,7 @@ test.describe('the client field', () => {
     await signIn(context, { tables: recentTables })
     await page.setViewportSize({ width: 390, height: 844 })
     await open(page, '/invoices/new', 'New invoice')
-    const client = page.getByRole('combobox', { name: 'Client', exact: true })
+    const client = page.getByRole('combobox', { name: 'Customer', exact: true })
     await press(client, isMobile)
     await expect(page.getByRole('listbox', { name: 'Recent customers' })).toBeVisible()
     await client.fill('Zora Quill')
@@ -1446,12 +1446,12 @@ test.describe('the client field', () => {
     await signIn(context, { tables: recentTables })
     await page.setViewportSize({ width: 390, height: 844 })
     await open(page, '/quotes/new', 'New quote')
-    const client = page.getByRole('combobox', { name: 'Client', exact: true })
+    const client = page.getByRole('combobox', { name: 'Customer', exact: true })
     await press(client, isMobile)
     await expect(page.getByRole('listbox', { name: 'Recent customers' })).toBeVisible()
     await press(page.locator('form.fhnew button[type=submit]'), isMobile)
     await expect(client).toHaveAttribute('aria-invalid', 'true')
-    await expect(page.getByText('Enter a client.', { exact: true })).toBeVisible()
+    await expect(page.getByText('Enter a customer.', { exact: true })).toBeVisible()
   })
 
   test('Return in an empty client field moves on without picking anyone', async ({ context, page, isMobile }) => {
@@ -1459,7 +1459,7 @@ test.describe('the client field', () => {
     await signIn(context)
     await page.setViewportSize({ width: 390, height: 844 })
     await open(page, '/quotes/new', 'New quote')
-    const client = page.getByRole('combobox', { name: 'Client', exact: true })
+    const client = page.getByRole('combobox', { name: 'Customer', exact: true })
     await client.tap()
     await expect(page.getByRole('listbox', { name: 'Recent customers' }).getByRole('option')).toHaveCount(1)
     await client.press('Enter')
@@ -1503,12 +1503,12 @@ test('name, company and address fields ask for capitals, and email and phone fie
   // A title stays a sentence.
   await open(page, '/jobs/new', 'New job')
   expect((await attrs(page.getByLabel('Title', { exact: true }))).cap).not.toBe('words')
-  for (const [path, heading] of [['/clients/new', 'New client'], ['/leads/new', 'New lead'], ['/team/invite', 'Invite teammate']] as const) {
+  for (const [path, heading] of [['/clients/new', 'New customer'], ['/leads/new', 'New lead'], ['/team/invite', 'Invite teammate']] as const) {
     await open(page, path, heading)
     const email = await attrs(page.getByLabel('Email', { exact: true }))
     expect(email, `${path} Email`).toEqual({ cap: 'none', mode: 'email', spell: 'false', correct: 'off' })
   }
-  for (const [path, heading] of [['/clients/new', 'New client'], ['/subs/new', 'New sub']] as const) {
+  for (const [path, heading] of [['/clients/new', 'New customer'], ['/subs/new', 'New sub']] as const) {
     await open(page, path, heading)
     expect((await attrs(page.getByLabel('Phone', { exact: true }))).mode, `${path} Phone`).toBe('tel')
   }

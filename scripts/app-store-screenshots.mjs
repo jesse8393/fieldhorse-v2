@@ -257,7 +257,9 @@ const SHOTS = [
 
 // Words that mean the screen is not ready or went wrong. A picture with one
 // of them on screen is retaken, then the run fails rather than save it.
-const BAD_TEXT = /could not|couldn.t|went wrong|try again|not found|loading|\bno [a-z ]{0,30}yet\b|nothing (here|yet)|unavailable/i
+// "no job yet" is not one of them: Today says it of a quote the customer
+// approved that has no job, a row that asks the owner to make the job.
+const BAD_TEXT = /could not|couldn.t|went wrong|try again|not found|loading|\bno (?!job yet\b)[a-z ]{0,30}yet\b|nothing (here|yet)|unavailable/i
 
 async function startServer() {
   if (process.env.SHOTS_BASE_URL) return { url: process.env.SHOTS_BASE_URL.replace(/\/$/, ''), close: async () => {} }

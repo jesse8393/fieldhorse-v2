@@ -41,9 +41,9 @@ export default function QuoteLibrary() {
     {query.isError && <DataErrorState title="Quotes unavailable" message={quotes.length ? 'Showing saved records. Refresh before relying on their current status.' : 'Check your connection and try again.'} actionLabel="Try again" onRetry={() => { void query.refetch() }} />}
     {query.isPending ? <p role="status">Loading quotes…</p> : <>
       <p className="fh-estimate-library__count" aria-live="polite">{matches.length} of {quotes.length} quotes{query.isError ? ' in saved records' : ''}</p>
-      {quotes.length === 0 && !query.isError ? <div className="fh-estimate-library__empty"><h3>No quotes yet</h3><p>Create a quote, or build an estimate from your scope.</p><Link to="/bid?view=builder">Open estimate builder</Link></div>
+      {quotes.length === 0 && !query.isError ? <div className="fh-estimate-library__empty"><h3>No quotes yet</h3><p>Create a quote, or build one from your scope.</p><Link to="/bid?view=builder">Open quote builder</Link></div>
         : matches.length === 0 && quotes.length > 0 ? <div className="fh-estimate-library__empty"><h3>No matching quotes</h3><button type="button" onClick={() => { const next = new URLSearchParams(params); next.delete('q'); next.delete('status'); setParams(next, { replace: true }) }}>Clear search and status</button></div>
-          : <ul className="fh-estimate-library__rows" aria-label="Estimate quotes">{matches.slice(0, limit).map(quote => {
+          : <ul className="fh-estimate-library__rows" aria-label="All quotes">{matches.slice(0, limit).map(quote => {
             const href = `/quotes/${encodeURIComponent(quote.id)}`
             const state = quote.job_id ? 'Converted to job' : quoteStatusView(quote).label
             const action = quoteBucket(quote) === 'draft' || quoteBucket(quote) === 'changes_requested' ? 'Continue editing' : 'Open quote'

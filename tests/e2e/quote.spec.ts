@@ -194,7 +194,7 @@ test.describe('the quote screen', () => {
 
     await page.getByRole('link', { name: /Preview as Jeff/ }).click()
     await expect(page).toHaveURL(/\/quotes\/q-quote\/preview$/)
-    const preview = page.getByRole('group', { name: 'Proposal preview' })
+    const preview = page.getByRole('group', { name: 'Quote preview' })
     await expect(preview).toBeVisible()
     // The customer's view: the lines and the money, drawn in the app.
     await expect(preview.getByText('Excavate and grade').first()).toBeVisible({ timeout: 15_000 })
@@ -1001,7 +1001,7 @@ test.describe('errors on the quote screens', () => {
     await context.route(/\/rest\/v1\/fh_quotes(\?|$)/, (route) =>
       route.request().method() === 'POST' ? route.abort('internetdisconnected') : route.fallback())
     await page.goto('/quotes/new?client=cl-1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    await expect(page.getByLabel('Client')).toHaveValue('Jeff Roy', { timeout: 30_000 })
+    await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('Jeff Roy', { timeout: 30_000 })
     await page.getByRole('button', { name: 'Save quote' }).click()
     await expect(page.getByText('Could not save this quote. No signal right now. Your work is still here, so try again when the signal is back.')).toBeVisible()
     await expect(page.getByText(/TypeError|Failed to fetch/)).toHaveCount(0)
@@ -1077,7 +1077,7 @@ test('Send again after "the customer will not get a second email" repeats the sa
   await signIn(context, { tables: { fh_quote_items: ITEMS, fh_quotes: [quoteRow({ status: 'draft', sent_at: null })] } })
   await context.route('**/storage/v1/object/**', (route) => route.fulfill({ status: 200, json: { Key: 'job-files/q.pdf' } }))
   const sends = postsTo(context, '/api/send-quote')
-  const notSaved = 'The proposal was sent, but it could not be marked as sent. Try again to record it. The customer will not get a second email.'
+  const notSaved = 'The quote was sent, but it could not be marked as sent. Try again to record it. The customer will not get a second email.'
   let n = 0
   await context.route('**/api/send-quote', (route) => {
     n += 1

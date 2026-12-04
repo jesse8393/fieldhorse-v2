@@ -89,7 +89,7 @@ const TOP_TABS = [
   { id: 'insurance', label: 'Insurance' },
   { id: 'files', label: 'Photos' },
   { id: 'documents', label: 'Files' },
-  { id: 'messages', label: 'Messages' },
+  { id: 'messages', label: 'Notes' },
   { id: 'partner', label: 'Partner access' }
 ]
 const VALID_TABS = new Set(TOP_TABS.map((t) => t.id))
@@ -113,15 +113,15 @@ const JOB_ACTION_INTENTS = {
   quote_followup: {
     eyebrow: 'Quote signal',
     title: 'Quote follow up',
-    detail: 'This quote has gone quiet after engagement. Review the proposal before calling or messaging.',
+    detail: 'This quote has gone quiet after engagement. Review the quote before calling or messaging.',
     primaryLabel: 'Open overview',
     tab: 'overview',
   },
   reschedule: {
     eyebrow: 'Schedule risk',
     title: 'Reschedule this job',
-    detail: 'The schedule signal says this job needs a new date. Add the next site event before it slips further.',
-    primaryLabel: 'Schedule event',
+    detail: 'The schedule signal says this job needs a new date. Add the next site visit before it slips further.',
+    primaryLabel: 'Schedule visit',
     tab: 'overview',
   },
   send_invoice: {
@@ -774,7 +774,7 @@ export default function ContactDetail() {
             (scheduleItems || []).length === 0
               ? null
               : upcoming.length === 0 && past.length > 0
-                ? { label: 'No upcoming events', tone: 'warn' }
+                ? { label: 'No upcoming visits', tone: 'warn' }
                 : { label: `${upcoming.length} upcoming`, tone: 'good' }
           // Reports / billing, render "Not tracked" rather than fake numbers.
           const reportsMissing: number | null = null

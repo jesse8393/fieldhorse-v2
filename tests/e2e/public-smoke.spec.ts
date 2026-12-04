@@ -41,7 +41,7 @@ test.describe('public app shell', () => {
 
     await page.goto('/terms')
     await expect(page.getByRole('heading', { level: 1, name: 'Terms of service', exact: true })).toBeVisible()
-    expect((await page.locator('body').innerText()).replace(/\s+/g, ' ')).toContain('into the Service (your jobs, clients, documents, and photos)')
+    expect((await page.locator('body').innerText()).replace(/\s+/g, ' ')).toContain('into the Service (your jobs, customers, documents, and photos)')
   })
 
   // The App Store asks for a support page, and for account deletion every

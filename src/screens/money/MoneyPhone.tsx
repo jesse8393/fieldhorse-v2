@@ -255,7 +255,7 @@ export default function MoneyPhone({
           {!hasDue && openInvoiceCount > 0 && (
             <p className="fhm-quiet">Nothing is due in the next 7 days. The rest are in All invoices below.</p>
           )}
-          {quotesQuery.isError && <DataErrorState title="Could not load quotes waiting on approval" actionLabel="Try again" onRetry={() => { void quotesQuery.refetch() }} />}
+          {quotesQuery.isError && <DataErrorState title="Couldn't load quotes waiting on approval" actionLabel="Try again" onRetry={() => { void quotesQuery.refetch() }} />}
           {view.waiting.length > 0 && (
             <Group
               id="waiting"

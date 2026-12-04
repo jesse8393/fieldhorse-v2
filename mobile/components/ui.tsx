@@ -115,9 +115,10 @@ export function GoldButton({
   )
 }
 
-// Back link + eyebrow + big title, used across the detail screens.
+// Back link + eyebrow + big title, used across the detail screens. A
+// screen whose title says it all leaves the eyebrow out.
 export function ScreenHeader({ backLabel, onBack, eyebrow, title, right }: {
-  backLabel: string; onBack: () => void; eyebrow: string; title: string; right?: ReactNode
+  backLabel: string; onBack: () => void; eyebrow?: string; title: string; right?: ReactNode
 }) {
   return (
     <>
@@ -128,7 +129,7 @@ export function ScreenHeader({ backLabel, onBack, eyebrow, title, right }: {
         </Pressable>
         {right ?? null}
       </View>
-      <Eyebrow>{eyebrow}</Eyebrow>
+      {eyebrow ? <Eyebrow>{eyebrow}</Eyebrow> : null}
       <Text style={{ color: theme.ink, fontSize: 24, fontWeight: '800', letterSpacing: 0, marginTop: 2 }} numberOfLines={2}>{title}</Text>
     </>
   )

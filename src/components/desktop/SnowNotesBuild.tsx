@@ -63,7 +63,7 @@ type Props = {
    * capture panel stays, so a report can still be saved.
    */
   readError?: ReactNode
-  /** The Latest reports card, where focus waits while Try again reads again. */
+  /** The Latest notes card, where focus waits while Try again reads again. */
   reportsRef?: (el: HTMLElement | null) => void
   contacts: Contact[]
   contactsReady: boolean
@@ -139,15 +139,15 @@ export default function SnowNotesBuild(props: Props) {
           aria-keyshortcuts={paletteShortcut().combo}
         >
           <Search size={14} />
-          <span>Search jobs, clients, invoices, notes...</span>
+          <span>Search jobs, customers, invoices, notes...</span>
           <PaletteKeyCap />
         </button>
         <div className="fh-build-topbar__meta">
           {!failed && (
             <span>
               {loading
-                ? <LoadingValue label="Loading your reports" width={112} height={12} />
-                : `${cockpitStats.total.toLocaleString()} ${countNoun(cockpitStats.total, 'report')} captured`}
+                ? <LoadingValue label="Loading your notes" width={112} height={12} />
+                : `${cockpitStats.total.toLocaleString()} ${countNoun(cockpitStats.total, 'note')} captured`}
             </span>
           )}
           <TopbarWeather lead />
@@ -159,37 +159,37 @@ export default function SnowNotesBuild(props: Props) {
         <section className="fh-build-hero-row fh-build-hero-row--page">
           <div>
             <div className="fh-build-good">Operations</div>
-            <h1 className="fh-build-title">Field reports</h1>
+            <h1 className="fh-build-title">Notes</h1>
           </div>
 
           {/* After a failed read there is no pulse to give: it waits. */}
           {!failed && (
             <>
               <div className="fh-build-focus">
-                <div className="fh-build-eyebrow">Report history</div>
+                <div className="fh-build-eyebrow">At a glance</div>
                 <p>
                   {loading ? (
                     <LoadingValue label="Loading today's pulse" width={200} height={14} />
                   ) : (
                     <>
                       {cockpitStats.recent24} captured in 24h ·
-                      {' '}{cockpitStats.parsedCount} parsed by AI across all reports
+                      {' '}{cockpitStats.parsedCount} parsed by AI across all notes
                     </>
                   )}
                 </p>
                 {cockpitStats.riskCount > 0 && (
                   <p style={{ color: 'var(--v3-primary-text)', marginTop: 6 }}>
                     <AlertTriangle size={12} style={{ display: 'inline', marginRight: 4, verticalAlign: '-1px' }} />
-                    {cockpitStats.riskCount} report{cockpitStats.riskCount === 1 ? '' : 's'} with flagged risks across all history
+                    {cockpitStats.riskCount} note{cockpitStats.riskCount === 1 ? '' : 's'} with flagged risks across all history
                   </p>
                 )}
               </div>
 
               <div className="fh-build-mini-grid">
-                <MiniMetric label="Reports in 24h" value={loading ? pending('Loading reports in 24h') : String(cockpitStats.recent24)} accent />
-                <MiniMetric label="AI parsed, all reports" value={loading ? pending('Loading AI parsed reports') : String(cockpitStats.parsedCount)} />
-                <MiniMetric label="Reports with risks, all" value={loading ? pending('Loading flagged reports') : String(cockpitStats.riskCount)} tone={cockpitStats.riskCount > 0 ? 'warn' : undefined} />
-                <MiniMetric label="Unlinked, all reports" value={loading ? pending('Loading missing job links') : String(unlinkedCount)} tone={unlinkedCount > 0 ? 'warn' : undefined} />
+                <MiniMetric label="Notes in 24h" value={loading ? pending('Loading notes in 24h') : String(cockpitStats.recent24)} accent />
+                <MiniMetric label="AI parsed, all notes" value={loading ? pending('Loading AI parsed notes') : String(cockpitStats.parsedCount)} />
+                <MiniMetric label="Notes with risks, all" value={loading ? pending('Loading flagged notes') : String(cockpitStats.riskCount)} tone={cockpitStats.riskCount > 0 ? 'warn' : undefined} />
+                <MiniMetric label="Unlinked, all notes" value={loading ? pending('Loading missing job links') : String(unlinkedCount)} tone={unlinkedCount > 0 ? 'warn' : undefined} />
               </div>
             </>
           )}
@@ -200,7 +200,7 @@ export default function SnowNotesBuild(props: Props) {
             {/* Capture panel */}
             <section className="fh-build-card fh-build-capture">
               <header className="fh-build-card-head">
-                <div className="fh-build-eyebrow">Capture report</div>
+                <div className="fh-build-eyebrow">New note</div>
                 {canTalk && (
                   <button
                     type="button"
@@ -215,7 +215,7 @@ export default function SnowNotesBuild(props: Props) {
 
               <div className="fh-build-capture__body">
                 <textarea
-                  aria-label="Field report"
+                  aria-label="Note"
                   className="fh-build-capture__textarea"
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
@@ -265,7 +265,7 @@ export default function SnowNotesBuild(props: Props) {
                     onClick={onSave}
                     disabled={saving || !draft.trim()}
                   >
-                    <Send size={13} /> {saving ? 'Saving…' : 'Save report'}
+                    <Send size={13} /> {saving ? 'Saving…' : 'Save note'}
                   </button>
                 </div>
               </div>
@@ -275,17 +275,17 @@ export default function SnowNotesBuild(props: Props) {
             <section
               ref={reportsRef}
               className="fh-build-card fh-build-table fh-build-notes-table"
-              aria-label="Latest reports"
+              aria-label="Latest notes"
               tabIndex={-1}
             >
               <header className="fh-build-card-head">
-                {/* Say what the list actually is, "22 reports captured"
+                {/* Say what the list actually is, "22 notes captured"
                     above a 6-row list read as disagreeing numbers
                     (UI audit #11). */}
                 <div className="fh-build-eyebrow">
                   {loading || failed
-                    ? 'Latest reports'
-                    : <>Report history · {cockpitStats.total.toLocaleString()} {countNoun(cockpitStats.total, 'report')}</>}
+                    ? 'Latest notes'
+                    : <>Note history · {cockpitStats.total.toLocaleString()} {countNoun(cockpitStats.total, 'note')}</>}
                 </div>
               </header>
 
@@ -293,10 +293,10 @@ export default function SnowNotesBuild(props: Props) {
 
               {failed && readError}
               {loading && (
-                <div className="fh-build-table__empty" role="status" aria-busy="true">Loading reports…</div>
+                <div className="fh-build-table__empty" role="status" aria-busy="true">Loading notes…</div>
               )}
               {!loading && !failed && recent.length === 0 && (
-                <div className="fh-build-table__empty">{historyQuery ? 'No reports match your search. Try another word, job or address.' : 'No reports yet. Start one above.'}</div>
+                <div className="fh-build-table__empty">{historyQuery ? 'No notes match your search. Try another word, job or address.' : 'No notes yet. Start one above.'}</div>
               )}
               {!loading && recent.map((n: any) => {
                 const linkedJob = contacts.find((c) => c.id === n.contact_id)
@@ -318,14 +318,14 @@ export default function SnowNotesBuild(props: Props) {
                         {!linkedJob && <span className="fh-build-chip is-muted">{n.contact_id ? (contactsReady ? 'Linked job unavailable' : 'Job details not loaded') : 'Unlinked'}</span>}
                         <span className="fh-build-note-row__time">{relTime(n.created_at)}</span>
                       </div>
-                      <p className="fh-build-note-row__body">{body || '(empty report)'}</p>
+                      <p className="fh-build-note-row__body">{body || '(empty note)'}</p>
                       <ReportDetails report={n} />
                     </div>
                     <div className="fh-build-note-row__actions">
-                      <button type="button" className="fh-build-icon-action" onClick={() => onMarkDone(n.id)} title="Archive" aria-label="Archive report">
+                      <button type="button" className="fh-build-icon-action" onClick={() => onMarkDone(n.id)} title="Archive" aria-label="Archive note">
                         <CheckCircle2 size={14} />
                       </button>
-                      <button type="button" className="fh-build-icon-action is-danger" onClick={() => onDelete(n.id)} title="Delete" aria-label="Delete report">
+                      <button type="button" className="fh-build-icon-action is-danger" onClick={() => onDelete(n.id)} title="Delete" aria-label="Delete note">
                         <Trash2 size={14} />
                       </button>
                     </div>
@@ -341,7 +341,7 @@ export default function SnowNotesBuild(props: Props) {
           {!failed && (
             <aside className="fh-build-rail fh-build-rail--page">
               <section className="fh-build-rail-card">
-                <div className="fh-build-eyebrow">Reports in 24h</div>
+                <div className="fh-build-eyebrow">Notes in 24h</div>
                 {loading ? railPending : (
                   <>
                     <strong>{cockpitStats.recent24}</strong>
@@ -355,19 +355,19 @@ export default function SnowNotesBuild(props: Props) {
                 {loading ? railPending : (
                   <>
                     <strong>{cockpitStats.parsedCount}</strong>
-                    <span>across all reports</span>
+                    <span>across all notes</span>
                   </>
                 )}
               </section>
 
               <section className="fh-build-rail-card">
-                <div className="fh-build-eyebrow">Reports with flagged risks</div>
+                <div className="fh-build-eyebrow">Notes with flagged risks</div>
                 {loading ? railPending : (
                   <>
                     <strong style={{ color: cockpitStats.riskCount > 0 ? 'var(--v3-danger-text)' : undefined }}>
                       {cockpitStats.riskCount}
                     </strong>
-                    <span>{cockpitStats.riskCount > 0 ? 'Across all report history' : 'No risks recorded across report history'}</span>
+                    <span>{cockpitStats.riskCount > 0 ? 'Across all note history' : 'No risks recorded across note history'}</span>
                     {cockpitStats.riskCount > 0 && <div className="fh-build-spark is-red" />}
                   </>
                 )}
@@ -378,8 +378,8 @@ export default function SnowNotesBuild(props: Props) {
                 {loading ? railPending : (
                   <>
                     <strong style={{ color: unlinkedCount > 0 ? 'var(--v3-primary-text)' : undefined }}>{unlinkedCount}</strong>
-                    <span>{unlinkedCount > 0 ? 'Across all report history' : 'All reports carry a job link'}</span>
-                    {unlinkedCount > 0 && <button type="button" className="fh-build-inline-link" onClick={onShowUnlinked} style={{ minHeight: 44 }}>Review unlinked reports</button>}
+                    <span>{unlinkedCount > 0 ? 'Across all note history' : 'All notes carry a job link'}</span>
+                    {unlinkedCount > 0 && <button type="button" className="fh-build-inline-link" onClick={onShowUnlinked} style={{ minHeight: 44 }}>Review unlinked notes</button>}
                   </>
                 )}
               </section>

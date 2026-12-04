@@ -20,7 +20,7 @@ import { Button, EmptyState } from '../components/fh'
 const SnowClients = lazy(() => import('../components/desktop/SnowClientsBuild.tsx'))
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
 import { keepFocusOnRetry } from '../lib/retryFocus.ts'
-import { moneyCents } from '../lib/format.ts'
+import { countNoun, moneyCents } from '../lib/format.ts'
 import { useFitWidth } from '../lib/useFitWidth.ts'
 
 // A customer's money to the cent, never "$12K" (formats-4).
@@ -207,8 +207,8 @@ export default function Clients() {
     return (
       <div className="v3-screen" style={{ padding: '24px 24px' }}>
         <DataErrorState
-          title="Couldn't load clients"
-          message="We couldn't reach your client list. Check your connection and try again, nothing was lost."
+          title="Couldn't load customers"
+          message="We couldn't reach your customer list. Check your connection and try again, nothing was lost."
           actionLabel="Try again"
           onRetry={() => {
             keepFocusOnRetry()
@@ -267,7 +267,7 @@ export default function Clients() {
         <header className="fh-customers-heading">
           <div className="fh-customers-heading__title">
             <h1>Customers</h1>
-            {!noCustomers && <p>{loading ? <LoadingValue label="Loading your accounts" width={72} height={16} /> : `${rows.length} ${rows.length === 1 ? 'account' : 'accounts'} on file`}</p>}
+            {!noCustomers && <p>{loading ? <LoadingValue label="Loading your customers" width={72} height={16} /> : `${rows.length} ${rows.length === 1 ? 'customer' : 'customers'} on file`}</p>}
           </div>
           {!noCustomers && (
             <Button variant="primary" size="mini" icon={Plus} onClick={() => { hapticMedium(); openNew() }}>
@@ -408,7 +408,7 @@ export default function Clients() {
               )
             })}
             <div className="fh-customer-list-footer">
-              <p aria-live="polite" style={{ fontSize: 14 }}>Showing {visibleClients.length} of {filtered.length} customers.</p>
+              <p aria-live="polite" style={{ fontSize: 14 }}>Showing {visibleClients.length} of {filtered.length} {countNoun(filtered.length, 'customer')}.</p>
               {clientsHasMore && <button type="button" className="fh-build-secondary-btn" style={{ minHeight: 44 }}
                 onClick={() => setVisibleCount(count => count + 40)}>Load more customers</button>}
             </div>
@@ -458,7 +458,7 @@ function ClientRow({ client: c, rollup: r, lastActivityRel, isTop, onOpen }: any
   return (
     <div role="listitem" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
       <button type="button" className="fh-customer-row" style={{ flex: 1, minWidth: 0 }} onClick={() => { hapticTap(); onOpen() }}>
-        <span className="fh-customer-row__name">{c.name || 'Unnamed client'}</span>
+        <span className="fh-customer-row__name">{c.name || 'Unnamed customer'}</span>
         <span className="fh-customer-row__value">{money(r.lifetime)}</span>
         <span className="fh-customer-row__context">{subline}</span>
         {/* One line under the context, so every row is the same height. */}
@@ -469,7 +469,7 @@ function ClientRow({ client: c, rollup: r, lastActivityRel, isTop, onOpen }: any
       {c.phone && (
         <a
           href={`tel:${c.phone}`}
-          aria-label={`Call ${c.name || 'this client'}`}
+          aria-label={`Call ${c.name || 'this customer'}`}
           onClick={() => hapticTap()}
           style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', width: 44, height: 44, borderRadius: 12, border: '1px solid var(--fh-edge)', color: 'var(--fh-ink)' }}
         >

@@ -69,7 +69,7 @@ function cellLines(table: any, section: 'head' | 'body', col: number) {
 }
 
 const INVOICE_DISCLAIMER = 'Pricing covers labor, material, standard equipment, placement, finishing, and cleanup for the scope as billed. Hidden conditions, field changes, or scope deviations may require a separate change order. Past due balances may accrue at 1.5% per month.'
-const PROPOSAL_DISCLAIMER = 'Pricing includes labor, material, standard equipment, placement, finishing, and cleanup for the listed scope only. Pricing is based on visible site conditions at time of estimating. Any hidden conditions, field changes, requested by owner additions, or scope deviations may require additional pricing through written change order approval. Estimate valid for 30 days.'
+const PROPOSAL_DISCLAIMER = 'Pricing includes labor, material, standard equipment, placement, finishing, and cleanup for the listed scope only. Pricing is based on visible site conditions at time of estimating. Any hidden conditions, field changes, requested by owner additions, or scope deviations may require additional pricing through written change order approval. Quote valid for 30 days.'
 
 const company = {
   name: 'Parker Construction Co.',
@@ -248,7 +248,7 @@ describe('DocuSign anchors', () => {
     expect(ESIGN_DATE_ANCHOR).toBe(DATE_ANCHOR)
   })
 
-  for (const [template, label] of [['classic', 'CUSTOMER'], ['slate', 'CLIENT SIGNATURE'], ['mint', 'CLIENT SIGNATURE'], ['editorial', 'CLIENT SIGNATURE']]) {
+  for (const [template, label] of [['classic', 'CUSTOMER'], ['slate', 'CUSTOMER SIGNATURE'], ['mint', 'CUSTOMER SIGNATURE'], ['editorial', 'CUSTOMER SIGNATURE']]) {
     it(`draws both anchors once, just above the ${template} customer signature line`, async () => {
       const r: any = await generateQuote({
         company: { ...company, estimate_template: template }, contact,
@@ -317,7 +317,7 @@ describe('a long company name', () => {
     const r: any = await generateQuote({ company: { ...company, name }, contact, items: [{ description: 'Pour', qty: 1, rate: 100, amount: 100 }], quoteId: 'q-1' } as any)
     const doc = r.doc
     const runs = textRuns(doc).filter((x) => x.page === 1)
-    const label = runs.find((x) => x.text === 'ESTIMATE')!
+    const label = runs.find((x) => x.text === 'QUOTE')!
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(15)
     const nameRuns = runs.filter((x) => x.y < label.y + 30 && name.includes(x.text.trim()) && x.text.trim().length > 3)

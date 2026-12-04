@@ -615,7 +615,7 @@ export function answerCopy(action: HomeNextAction, now: Date): AnswerCopy {
     case 'co-unsigned':
       return { title: `${name} has not signed the change order`, subline: sentence([money, `sent ${days} ago`]), actionLabel: 'Nudge', dot }
     case 'reschedule':
-      return { title: `${name} is behind schedule`, subline: 'Set a new date and tell the client.', actionLabel: 'Schedule', dot }
+      return { title: `${name} is behind schedule`, subline: 'Set a new date and tell the customer.', actionLabel: 'Schedule', dot }
     default:
       return { title: action.title, subline: action.detail, actionLabel: 'Review', dot }
   }

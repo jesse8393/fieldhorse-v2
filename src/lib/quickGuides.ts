@@ -20,8 +20,8 @@ export const QUICK_GUIDES: QuickGuide[] = [
   {
     id: 'day', recording: true, title: 'Build a day that works.', description: 'Move from priorities to planned visits.', action: 'Open your schedule', href: '/schedule',
     steps: [
-      { title: 'Check your next stop', detail: 'Open Today for upcoming visits and work needing attention.' },
-      { title: 'Plan your next visit', detail: 'Choose Add visit from Today. On Add event, enter a title, date, and time.' },
+      { title: 'Check your next visit', detail: 'Open Today for upcoming visits and work needing attention.' },
+      { title: 'Plan your next visit', detail: 'Choose Add visit from Today. On Add visit, enter a title, date, and time.' },
       { title: 'Keep work connected', detail: 'Link your visit to a job when needed. Save and review it on your schedule.' }
     ]
   },
@@ -34,9 +34,9 @@ export const QUICK_GUIDES: QuickGuide[] = [
     ]
   },
   {
-    id: 'quote', recording: true, title: 'Put clear scope in writing.', description: 'Turn project details into a reviewable proposal.', action: 'Open your quotes', href: '/quotes',
+    id: 'quote', recording: true, title: 'Put clear scope in writing.', description: 'Turn project details into a reviewable quote.', action: 'Open your quotes', href: '/quotes',
     steps: [
-      { title: 'Start with your customer', detail: 'Choose New quote. Connect an existing customer and give your proposal a clear title.' },
+      { title: 'Start with your customer', detail: 'Choose New quote. Connect an existing customer and give your quote a clear title.' },
       { title: 'Define scope and pricing', detail: 'Add line items, scope, exclusions, and payment terms. Check quantities and totals.' },
       { title: 'Preview before sending', detail: 'Review your customer document. Send when ready, then track replies from Quotes.' }
     ]

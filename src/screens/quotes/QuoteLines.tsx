@@ -695,7 +695,7 @@ function LineEditor({ draftKind, row, defaultSection, defaultUnit, suggestions, 
                   ))}
                 </div>
                 <p className="fhqt-kind__help">
-                  Lines in the total make up the price. Optional and not included lines show on the proposal and never add up.
+                  Lines in the total make up the price. Optional and not included lines show on the quote and never add up.
                 </p>
               </div>
 

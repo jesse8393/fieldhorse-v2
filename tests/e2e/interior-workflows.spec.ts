@@ -154,8 +154,8 @@ test('new invoice and calendar creation stay within existing forms', async ({ co
   await expect(page.getByRole('heading', { name: 'New invoice', exact: true })).toBeVisible()
   await page.goto('/schedule')
   const toolbar = page.locator('.fhsch-toolbar, .fhs-screen-head')
-  await toolbar.getByRole('button', { name: 'New event', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Add event', exact: true })).toBeVisible()
+  await toolbar.getByRole('button', { name: 'New visit', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Add visit', exact: true })).toBeVisible()
 })
 
 test('phone date navigation can return directly to today', async ({ context, page }) => {
@@ -178,7 +178,7 @@ test('next stop photos keep project text and actions readable', async ({ context
   await context.route('**/storage/v1/object/sign/job-photos', route => route.fulfill({ json: [{ path: 'qa/site.webp', signedURL: '/object/sign/job-photos/qa/site.webp?token=sample', error: null }] }))
   await context.route('**/storage/v1/object/sign/job-photos/qa/site.webp?*', route => route.fulfill({ contentType: 'image/webp', body: readFileSync('public/media/fieldhorse-craft.webp') }))
   await page.goto('/')
-  const card = page.getByRole('region', { name: 'Next stop' })
+  const card = page.getByRole('region', { name: 'Next visit' })
   await expect.poll(() => card.locator('img').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
   const text = await card.locator('.fhc-photo__text').boundingBox()
   expect(text!.width).toBeGreaterThan(150)

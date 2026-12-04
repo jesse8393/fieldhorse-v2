@@ -453,7 +453,7 @@ export default function SnowScheduleBuild(props: Props) {
         </div>
         <div className="fhsch-toolbar__actions">
           {onNewJob && <Button variant="secondary" size="md" onClick={onNewJob}>New job</Button>}
-          {onAddEvent && <Button variant="primary" size="md" icon={Plus} onClick={onAddEvent}>New event</Button>}
+          {onAddEvent && <Button variant="primary" size="md" icon={Plus} onClick={onAddEvent}>New visit</Button>}
         </div>
       </header>
 

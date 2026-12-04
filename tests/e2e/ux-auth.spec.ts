@@ -690,7 +690,7 @@ test.describe('first-impression-1: Start with sample data lands on a Today that 
     await page.waitForURL((url) => url.pathname === '/')
 
     const hero = page.locator('#fht-title')
-    await expect(hero).toContainText(/stops?\./)
+    await expect(hero).toContainText(/visits?\./)
     await expect(hero).not.toContainText('Clear day')
     const main = page.locator('#fh-main')
     await expect(main).toContainText('Site visit (sample)')

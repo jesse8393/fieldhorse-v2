@@ -187,7 +187,7 @@ test.describe('desktop Schedule', () => {
     await openSchedule(page)
     await nextWeek(page).click()
     await expect(page.getByText('Oct 11 to 17, 2026', { exact: true })).toBeVisible()
-    await expect(page.getByText('Nothing scheduled this week. Drag a job in from the tray, or choose New event.')).toBeVisible()
+    await expect(page.getByText('Nothing scheduled this week. Drag a job in from the tray, or choose New visit.')).toBeVisible()
     await expect(board(page).getByRole('alert')).toHaveCount(0)
   })
 
@@ -320,7 +320,7 @@ test.describe('desktop Schedule', () => {
     const failing = await fail(context, 'fh_schedule', rangeRead(THIS_WEEK_FROM))
     failing.on = false
     await openSchedule(page)
-    const hint = page.getByText('Nothing scheduled this week. Drag a job in from the tray, or choose New event.')
+    const hint = page.getByText('Nothing scheduled this week. Drag a job in from the tray, or choose New visit.')
     await expect(hint).toBeVisible()
     failing.on = true
     await comeBackLater(page)
@@ -403,7 +403,7 @@ test.describe('Crew home', () => {
     await expect(clockCard(page)).toContainText('Ready when you are.')
     await expect(clockIn(page)).toBeEnabled()
     await expect(tile(page, 'Today on the clock').locator('strong')).toHaveText('0:00')
-    await expect(tile(page, "Today's events").locator('strong')).toHaveText('0')
+    await expect(tile(page, "Today's visits").locator('strong')).toHaveText('0')
     await expect(tile(page, 'Open tasks').locator('strong')).toHaveText('0')
     // The role tile is gone: the crew home leads with the day (flows-ops-6).
     await expect(tile(page, 'Your role')).toHaveCount(0)
@@ -424,7 +424,7 @@ test.describe('Crew home', () => {
       await expect(clockCard(page).getByRole('status')).toHaveText('Loading your clock')
       await expect(clockIn(page)).toBeDisabled()
       await expect(clockOut(page)).toBeDisabled()
-      for (const label of ['Today on the clock', "Today's events", 'Open tasks']) {
+      for (const label of ['Today on the clock', "Today's visits", 'Open tasks']) {
         await expect(tile(page, label).getByRole('status', inPage)).toHaveCount(1)
         if (isPhone(testInfo.project.name)) await expect(tile(page, label).getByRole('status')).toBeVisible()
       }
@@ -580,7 +580,7 @@ test.describe('Crew home', () => {
         await expect(clockIn(page)).toHaveCount(0)
         for (const line of EMPTY_LINES) await expect(page.getByText(line, { exact: true })).toHaveCount(0)
         await expect(tile(page, 'Open tasks')).not.toContainText('0')
-        await expect(tile(page, "Today's events")).not.toContainText('0')
+        await expect(tile(page, "Today's visits")).not.toContainText('0')
       })
       failing.on = false
       await error.getByRole('button', { name: 'Try again' }).click()
@@ -763,10 +763,10 @@ test.describe('Customers', () => {
         await expect(cockpit.getByText('Won contract value', { exact: true })).toBeVisible()
         await expect(cockpit.getByRole('status').first()).toBeVisible()
         await expect(cockpit).not.toContainText('$0')
-        await expect(cockpit).not.toContainText('0 accounts')
+        await expect(cockpit).not.toContainText('0 customers')
       })
       read.release()
-      await expect(cockpit).toContainText('1 account')
+      await expect(cockpit).toContainText('1 customer')
       await expect(cockpit.getByRole('status')).toHaveCount(0)
       return
     }
@@ -779,18 +779,18 @@ test.describe('Customers', () => {
     await holds(async () => {
       await expect(meta).not.toContainText('on file')
       await expect(meta.getByRole('status')).toBeVisible()
-      await expect(focus.getByText('Book of business', { exact: true })).toBeVisible()
+      await expect(focus.getByText('In view', { exact: true })).toBeVisible()
       await expect(focus).not.toContainText('with active work')
       await expect(focus.getByRole('status')).toBeVisible()
       await expect(tiles.getByRole('status', inPage)).toHaveCount(4)
       await expect(tiles).not.toContainText('$0')
-      await expect(rail).not.toContainText('relationships in book')
+      await expect(rail).not.toContainText('people and companies')
       await expect(rail.getByRole('status')).toHaveCount(5)
     })
     read.release()
     await expect(meta).toContainText('on file')
     await expect(focus).toContainText('with active work')
-    await expect(page.locator('.fh-build-mini').filter({ hasText: 'Total clients' }).locator('strong')).toHaveText('1')
+    await expect(page.locator('.fh-build-mini').filter({ hasText: 'Total customers' }).locator('strong')).toHaveText('1')
     await expect(page.locator('[data-build-screen="SnowClientsBuild"]').getByRole('status', inPage)).toHaveCount(0)
   })
 
@@ -798,18 +798,18 @@ test.describe('Customers', () => {
     await signIn(context)
     const failing = await fail(context, 'fh_clients')
     await page.goto('/clients', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const error = page.getByRole('alert').filter({ hasText: "Couldn't load clients" })
+    const error = page.getByRole('alert').filter({ hasText: "Couldn't load customers" })
     await expect(error).toBeVisible({ timeout: 30_000 })
-    for (const line of [/clients? on file/, /\b0 accounts?\b/, /No accounts yet/, /with active work/]) {
+    for (const line of [/customers? on file/, /\b0 customers?\b/, /No customers yet/, /with active work/]) {
       await expect(page.getByText(line)).toHaveCount(0)
     }
     failing.on = false
     await retryFromKeyboard(page, error.getByRole('button', { name: 'Try again', exact: true }))
     await expect(error).toHaveCount(0)
     if (isPhone(testInfo.project.name)) {
-      await expect(page.locator('.fh-clients__cockpit')).toContainText('1 account')
+      await expect(page.locator('.fh-clients__cockpit')).toContainText('1 customer')
     } else {
-      await expect(page.locator('.fh-build-topbar__meta')).toContainText('1 client on file')
+      await expect(page.locator('.fh-build-topbar__meta')).toContainText('1 customer on file')
     }
     await expect(page.locator('#fh-main')).toBeFocused()
   })
@@ -1017,9 +1017,9 @@ test.describe('Job Files tab', () => {
   }
 })
 
-// ---- 7: Field reports ------------------------------------------------------
+// ---- 7: Notes ---------------------------------------------------------------
 
-test.describe('Field reports', () => {
+test.describe('Notes', () => {
   test('while the reports load the counts and the all clear lines wait', async ({ context, page }, testInfo) => {
     await signIn(context)
     const read = await hold(context, 'fh_notes')
@@ -1046,9 +1046,9 @@ test.describe('Field reports', () => {
     await open(page, '/notes', '[data-build-screen="SnowNotesBuild"]')
     await expect.poll(() => read.held.length).toBeGreaterThan(0)
     const rail = page.locator('.fh-build-rail--page')
-    const reports = page.getByRole('region', { name: 'Latest reports' })
+    const reports = page.getByRole('region', { name: 'Latest notes' })
     await holds(async () => {
-      await expect(reports).not.toContainText('Report history ·')
+      await expect(reports).not.toContainText('Note history ·')
       await expect(reports.getByRole('status')).toBeVisible()
       await expect(reports.getByRole('status')).toHaveAttribute('aria-busy', 'true')
       await expect(page.locator('.fh-build-focus')).not.toContainText('captured in 24h')
@@ -1059,10 +1059,10 @@ test.describe('Field reports', () => {
       await expect(rail.getByRole('status')).toHaveCount(4)
     })
     read.release()
-    await expect(reports).toContainText('Report history · 1 report')
+    await expect(reports).toContainText('Note history · 1 note')
     await expect(reports.getByRole('status')).toHaveCount(0)
-    await expect(rail).toContainText('No risks recorded across report history')
-    await expect(rail).toContainText('All reports carry a job link')
+    await expect(rail).toContainText('No risks recorded across note history')
+    await expect(rail).toContainText('All notes carry a job link')
     await expect(page.locator('[data-build-screen="SnowNotesBuild"]').getByRole('status', inPage)).toHaveCount(0)
   })
 
@@ -1070,11 +1070,11 @@ test.describe('Field reports', () => {
     await signIn(context)
     const failing = await fail(context, 'fh_notes')
     await page.goto('/notes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const error = page.getByRole('alert').filter({ hasText: "Couldn't load your field reports" })
+    const error = page.getByRole('alert').filter({ hasText: "Couldn't load your notes" })
     await expect(error).toBeVisible({ timeout: 30_000 })
     // Inside the reports card it is the compact error, as in Crew, Photos and Files.
     await expect(error).toHaveClass(/fh-data-error--compact/)
-    for (const line of ['All clear', 'All linked', 'No action items yet.', 'Nothing logged yet.', 'reports captured']) {
+    for (const line of ['All clear', 'All linked', 'No action items yet.', 'Nothing logged yet.', 'notes captured']) {
       await expect(page.getByText(line)).toHaveCount(0)
     }
     failing.on = false
@@ -1084,8 +1084,8 @@ test.describe('Field reports', () => {
       await expect(page.getByText('Inspector confirmed Friday.').first()).toBeVisible()
       await expect(page.getByRole('group', { name: 'Recent activity' })).toBeFocused()
     } else {
-      await expect(page.getByRole('region', { name: 'Latest reports' })).toContainText('Report history · 1 report')
-      await expect(page.getByRole('region', { name: 'Latest reports' })).toBeFocused()
+      await expect(page.getByRole('region', { name: 'Latest notes' })).toContainText('Note history · 1 note')
+      await expect(page.getByRole('region', { name: 'Latest notes' })).toBeFocused()
     }
   })
 
@@ -1099,16 +1099,16 @@ test.describe('Field reports', () => {
       return route.fallback()
     })
     await page.goto('/notes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const error = page.getByRole('alert').filter({ hasText: "Couldn't load your field reports" })
+    const error = page.getByRole('alert').filter({ hasText: "Couldn't load your notes" })
     await expect(error).toBeVisible({ timeout: 30_000 })
     const phone = isPhone(testInfo.project.name)
     const composer = page.locator(phone ? 'textarea.fh-notes-textarea' : 'textarea.fh-build-capture__textarea')
     await expect(composer).toBeVisible()
-    for (const line of ['All clear', 'All linked', 'No action items yet.', 'Nothing logged yet.', 'reports captured', 'No reports yet']) {
+    for (const line of ['All clear', 'All linked', 'No action items yet.', 'Nothing logged yet.', 'notes captured', 'No notes yet']) {
       await expect(page.getByText(line)).toHaveCount(0)
     }
     await composer.fill('Rebar delivery moved to Thursday.')
-    await page.getByRole('button', { name: phone ? 'Save note' : 'Save report', exact: true }).click()
+    await page.getByRole('button', { name: 'Save note', exact: true }).click()
     await expect(page.getByText('Note saved')).toBeVisible({ timeout: 15_000 })
     expect(saved).toEqual([expect.objectContaining({ text: 'Rebar delivery moved to Thursday.' })])
     await expect(error).toBeVisible()
@@ -1160,7 +1160,7 @@ test.describe('Quote lines', () => {
   // Approve quote is a link while it can be taken, a disabled row while it waits.
   const approveLink = (page: Page) => page.getByRole('link', { name: /^Approve quote/ })
   const approveWaiting = (page: Page) => page.getByRole('button', { name: /^Approve quote/ })
-  const preview = (page: Page) => page.getByRole('group', { name: 'Proposal preview' })
+  const preview = (page: Page) => page.getByRole('group', { name: 'Quote preview' })
   // The base lines, top to bottom, by their descriptions.
   async function lineOrder(page: Page) {
     const texts = await lines(page).locator('> li').allInnerTexts()

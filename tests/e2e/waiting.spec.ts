@@ -89,7 +89,7 @@ test.describe('the waiting list', () => {
     await expect(dana.getByRole('textbox', { name: 'Lead qualifier’s draft', exact: true })).toHaveValue(/Wednesday at 10/)
 
     const oak = card(page, 'Oak Hollow Properties')
-    await expect(oak.getByText('This client hit the daily limit on agent texts.')).toBeVisible()
+    await expect(oak.getByText('This customer hit the daily limit on agent texts.')).toBeVisible()
     await expect(oak.getByText('Send also books a phone call')).toBeVisible()
     await expect(oak.getByText('Thu, Dec 3 at 2:30 pm')).toBeVisible()
     await expect(oak.getByRole('button', { name: 'Send and book' })).toBeEnabled()
@@ -368,7 +368,7 @@ test.describe('the lead buttons', () => {
   test('a company with the engine on but no owner alert phone sees the lead as before', async ({ context, page }) => {
     await start(context, page, '/leads/l-call', { tables: tables({ fh_org_settings: [ENGINE_ONLY] }) })
     await expect(page.getByRole('heading', { level: 1, name: 'Jeff Roy' })).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByRole('link', { name: 'Schedule estimate' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Schedule visit' })).toBeVisible()
     await expect(page.getByText('How did the call go?')).toHaveCount(0)
     await expect(page.getByText('Take over this lead')).toHaveCount(0)
   })

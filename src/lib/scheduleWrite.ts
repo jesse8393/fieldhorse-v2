@@ -72,7 +72,7 @@ function row(input: ScheduleEventInput) {
  * nothing). Resolves to the new ids, or the message to show.
  */
 export async function createScheduleEvents(inputs: ScheduleEventInput[]): Promise<CreateScheduleEventsResult> {
-  if (inputs.some((i) => !i.title.trim())) return { error: 'Give the event a title.' }
+  if (inputs.some((i) => !i.title.trim())) return { error: 'Give the visit a title.' }
   if (inputs.length === 0) return { ids: [] }
   try {
     // With the form's own ids, write as an upsert on id: the retry of a
@@ -85,7 +85,7 @@ export async function createScheduleEvents(inputs: ScheduleEventInput[]): Promis
     ).select('id')
     if (error) return { error: allocationWriteError(error) }
     const ids = ((data ?? []) as { id: string }[]).map((r) => r.id)
-    if (ids.length === 0) return { error: 'The event was not saved. Try again.' }
+    if (ids.length === 0) return { error: 'The visit was not saved. Try again.' }
     if (ids.length !== inputs.length) return { error: 'Could not confirm every visit. Refresh the schedule before trying again.' }
     return { ids }
   } catch (e) {
@@ -108,10 +108,10 @@ export async function createScheduleEvent(input: ScheduleEventInput): Promise<Cr
 export async function deleteScheduleEvent(id: string): Promise<{ ok: true } | { error: string }> {
   try {
     const { data, error } = await supabase.from('fh_schedule').delete().eq('id', id).select('id')
-    if (error) return { error: plainError(error, 'The event was not removed. Try again.') }
-    if (!data?.length) return { error: 'The event was not removed. Refresh and try again.' }
+    if (error) return { error: plainError(error, 'The visit was not removed. Try again.') }
+    if (!data?.length) return { error: 'The visit was not removed. Refresh and try again.' }
     return { ok: true }
   } catch (e) {
-    return { error: plainError(e, 'The event was not removed. Try again.') }
+    return { error: plainError(e, 'The visit was not removed. Try again.') }
   }
 }

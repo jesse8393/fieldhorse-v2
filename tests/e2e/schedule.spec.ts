@@ -128,7 +128,7 @@ test.describe('week board', () => {
     const live = page.locator('.fh-build-weekplan__day.is-today').getByRole('button', { name: /Pour slab, crew A/ })
     await expect(live).toContainText('On site')
     await live.click()
-    await expect(page.getByRole('heading', { name: 'Edit event' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Edit visit' })).toBeVisible()
   })
 })
 
@@ -153,14 +153,14 @@ test.describe('unscheduled tray', () => {
     // A screen, not a sheet (D57).
     await expect(page).toHaveURL(/\/schedule\/new\?date=\d{4}-\d{2}-\d{2}&job=c-job1&title=Plumbing\+Bellevue$/)
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await expect(page.getByRole('heading', { name: 'Add event' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Add visit' })).toBeVisible()
     await expect(page.getByLabel('Link to')).toHaveValue('Plumbing Bellevue')
     await expect(page.getByLabel('Title')).toHaveValue('Plumbing Bellevue')
   })
 })
 
 test.describe('leads on the board', () => {
-  // Schedule estimate on a lead books an fh_schedule row with lead_id (D60).
+  // Schedule visit on a lead books an fh_schedule row with lead_id (D60).
   // The board shows it with a Lead chip, since no job is behind it.
   test("a lead's estimate shows on the Schedule with a Lead chip", async ({ context, page }) => {
     await setUp(context, page, {
@@ -178,7 +178,7 @@ test.describe('leads on the board', () => {
     // Opening it edits the event on its own screen, with the lead still linked.
     await visit.click()
     await expect(page).toHaveURL(/\/schedule\/s5\/edit$/)
-    await expect(page.getByRole('heading', { name: 'Edit event' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Edit visit' })).toBeVisible()
     await expect(page.getByLabel('Link to')).toHaveValue('Jeff Roy')
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
@@ -702,12 +702,12 @@ test.describe('typed words on the event screen', () => {
   test('Add event from a job keeps a typed where after Back', async ({ context, page }) => {
     await signIn(context)
     await page.goto('/jobs/c-job1/more', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    await page.getByRole('link', { name: /Schedule an event/ }).click()
+    await page.getByRole('link', { name: /Schedule a visit/ }).click()
     // The where line fills in from the job first; a person types over it.
     await expect(page.getByLabel('Where')).not.toHaveValue('')
     await page.getByLabel('Where').fill(WORDS)
     await page.getByRole('button', { name: 'Back' }).click()
-    await page.getByRole('link', { name: /Schedule an event/ }).click()
+    await page.getByRole('link', { name: /Schedule a visit/ }).click()
     await expect(page.getByLabel('Where')).toHaveValue(WORDS)
   })
 

@@ -126,7 +126,7 @@ export default function ClientsMerge() {
     const survivor = cluster.members.find((m: any) => m.id === survivorId)
     if (!survivor) {
       hapticError()
-      toastError('Pick a survivor', 'Tap the client to keep.')
+      toastError('Pick a survivor', 'Tap the customer to keep.')
       return
     }
     const skippedIds = new Set(skipped[cluster.key] || [])
@@ -140,7 +140,7 @@ export default function ClientsMerge() {
       if (keptApart.length === 0) return
       setNotDuplicates(rememberNotDuplicates(user?.id, notDuplicates, keptApart))
       hapticMedium()
-      toastSuccess('Kept as separate clients', "They won't be flagged as duplicates again on this device.")
+      toastSuccess('Kept as separate customers', "They won't be flagged as duplicates again on this device.")
       markResolved(cluster.key)
       return
     }
@@ -157,7 +157,7 @@ export default function ClientsMerge() {
       ].filter(([n]) => (n as number) > 0).map(([n, noun]) => `${n} ${countNoun(n as number, noun as string)}`)
       toastSuccess(
         `Merged ${losers.length + 1} into 1`,
-        moved.length ? `Moved to the kept client: ${moved.join(', ')}.` : 'Nothing else needed moving.'
+        moved.length ? `Moved to the kept customer: ${moved.join(', ')}.` : 'Nothing else needed moving.'
       )
       if (keptApart.length > 0) setNotDuplicates(rememberNotDuplicates(user?.id, notDuplicates, keptApart))
       setMergedAway((prev) => new Set([...prev, ...losers.map((m: any) => m.id)]))
@@ -185,13 +185,13 @@ export default function ClientsMerge() {
         <h1 className="fhcm-title" ref={titleRef} tabIndex={-1}>Merge duplicates</h1>
       </header>
       <p className="fhcm-lede">
-        {loading ? 'Looking for duplicates.' : isError ? 'Duplicates could not be checked.' : remaining.length === 0 ? 'All clean.' : `${remaining.length} ${remaining.length === 1 ? 'cluster' : 'clusters'} to review. Tap the record to keep. Untick anyone who is a different client and they stay separate.`}
+        {loading ? 'Looking for duplicates.' : isError ? 'Duplicates could not be checked.' : remaining.length === 0 ? 'All clean.' : `${remaining.length} ${remaining.length === 1 ? 'cluster' : 'clusters'} to review. Tap the record to keep. Untick anyone who is a different customer and they stay separate.`}
       </p>
 
       <div className="fhcm-body">
         {loading && <SkeletonRows rows={3} label="Looking for duplicates" />}
         {isError && (
-          <DataErrorState title="Could not load your clients" onRetry={() => { void refetch() }} />
+          <DataErrorState title="Couldn't load your customers" onRetry={() => { void refetch() }} />
         )}
         {!loading && !isError && remaining.length === 0 && (
           <p className="fhcm-empty">No duplicate clusters left. Nice cleanup.</p>
@@ -251,7 +251,7 @@ export default function ClientsMerge() {
                             checked={!isSkipped}
                             onCheckedChange={() => toggleSkipped(cluster, m.id)}
                             disabled={busy || disabled}
-                            aria-label={`Merge ${m.name || 'this client'} into the record you keep`}
+                            aria-label={`Merge ${m.name || 'this customer'} into the record you keep`}
                           />
                         </label>
                       )}
@@ -262,7 +262,7 @@ export default function ClientsMerge() {
               <div className="fhcm-cluster__foot">
                 <span className="fhcm-cluster__note">
                   {toDelete > 0
-                    ? `${toDelete} ${toDelete === 1 ? 'duplicate' : 'duplicates'} will be deleted. Leads, quotes, jobs, invoices and notes move to the kept client.${keptApart > 0 ? ` ${keptApart} ${keptApart === 1 ? 'stays' : 'stay'} separate.` : ''}`
+                    ? `${toDelete} ${toDelete === 1 ? 'duplicate' : 'duplicates'} will be deleted. Leads, quotes, jobs, invoices and notes move to the kept customer.${keptApart > 0 ? ` ${keptApart} ${keptApart === 1 ? 'stays' : 'stay'} separate.` : ''}`
                     : "Nothing will be deleted. These stay separate and won't be flagged again on this device."}
                 </span>
                 <Button

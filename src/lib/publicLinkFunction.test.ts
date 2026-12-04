@@ -440,7 +440,7 @@ describe('who hears about a customer on a link (FN-05, FN-06)', () => {
     }))
     await post(coApproveHandler, { token: 'co', signature_name: 'Dana', expected_amount: 1200, expected_updated_at: 'u1' })
     const titles = pushes.map((p) => String(p.payload.title))
-    expect(titles).toEqual(['Customer is viewing your proposal', 'Quote approved · $100.00', 'Change order signed · +$1,200.00'])
+    expect(titles).toEqual(['Customer is viewing your quote', 'Quote approved · $100.00', 'Change order signed · +$1,200.00'])
   })
 
   it('no server function writes an emoji into a message', async () => {
@@ -466,7 +466,7 @@ describe('who hears about a customer on a link (FN-05, FN-06)', () => {
     expect(res.status).toBe(200)
     expect(bell(db, 'quote_approved')).toEqual([`${MANAGER}:${ORG}`, `${OWNER}:${ORG}`].sort())
     expect(pushes.map((p) => p.userId).sort()).toEqual([MANAGER, OWNER].sort())
-    expect(pushes[0].payload.title).toBe('Proposal signed')
+    expect(pushes[0].payload.title).toBe('Quote signed')
   })
 })
 

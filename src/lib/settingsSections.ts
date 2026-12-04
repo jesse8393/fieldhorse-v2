@@ -4,7 +4,7 @@ import { safePayUrl } from './payLink.ts'
 
 export const SETTINGS_SECTIONS = [
   { id: 'business', label: 'Business', description: 'Company name, logo, services and location.' },
-  { id: 'documents', label: 'Documents', description: 'Customer details, branding and proposal design.' },
+  { id: 'documents', label: 'Documents', description: 'Customer details, branding and quote design.' },
   { id: 'payments', label: 'Payments', description: 'Payment link and instructions for customers.' },
   { id: 'rates', label: 'Rates', description: 'Trade pricing. Each rate saves independently.' },
   { id: 'preferences', label: 'Preferences', description: 'Quote reminders, calendar, appearance and notifications.' },

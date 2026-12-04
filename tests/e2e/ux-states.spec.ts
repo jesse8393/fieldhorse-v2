@@ -1094,7 +1094,7 @@ async function emptyListFacts(page: Page) {
 test.describe('an empty list shows one message and one action (craft-phone-m3)', () => {
   for (const [path, action] of [
     ['/jobs', 'New job'], ['/quotes', 'New quote'], ['/leads', 'New lead'],
-    ['/schedule', 'New event'], ['/clients', 'New customer'], ['/tasks', 'New task'],
+    ['/schedule', 'New visit'], ['/clients', 'New customer'], ['/tasks', 'New task'],
     ['/subs', 'Add sub'], ['/partners', 'Open Jobs']
   ] as const) {
     test(`${path} with no records`, async ({ context, page }, testInfo) => {

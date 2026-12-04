@@ -427,16 +427,16 @@ describe('buildPortalView', () => {
     expect(depositNote(expired)).toBe('')
   })
 
-  // Review round 4: a quote waiting on a revised proposal cannot be paid for
+  // Review round 4: a quote waiting on a revised quote cannot be paid for
   // yet, so neither the note under the total nor the first step asks.
-  it('asks for no payment while the quote waits on a revised proposal', () => {
+  it('asks for no payment while the quote waits on a revised quote', () => {
     const waiting = buildPortalView(payload({}, { proposal_status: 'changes_requested' }), NOW)
-    expect(depositNote(waiting)).toBe('Nothing is due while you wait for a revised proposal.')
-    // The revised proposal comes first, then every step of an open quote,
+    expect(depositNote(waiting)).toBe('Nothing is due while you wait for a revised quote.')
+    // The revised quote comes first, then every step of an open quote,
     // so the deposit and the balance are still named and the payments
     // listed add up to the whole price.
     expect(waiting.steps).toEqual([
-      'Parker sends you a revised proposal.',
+      'Parker sends you a revised quote.',
       'You approve and pay the deposit.',
       'Parker sends you a start date.',
       'You pay 40% at material delivery and 10% at completion.'
@@ -445,12 +445,12 @@ describe('buildPortalView', () => {
     for (const terms of ['30% deposit on signing.', '$2,500 deposit on signing.', 'No deposit required.', '50% down at rough in, 50% at completion.']) {
       const v = buildPortalView(payload({}, { proposal_status: 'changes_requested', terms_text: terms }), NOW)
       const open = buildPortalView(payload({}, { proposal_status: 'sent', terms_text: terms }), NOW)
-      expect(depositNote(v), terms).toBe('Nothing is due while you wait for a revised proposal.')
-      expect(v.steps[0], terms).toBe('Parker sends you a revised proposal.')
+      expect(depositNote(v), terms).toBe('Nothing is due while you wait for a revised quote.')
+      expect(v.steps[0], terms).toBe('Parker sends you a revised quote.')
       expect(v.steps.slice(1), terms).toEqual(open.steps)
       for (const text of [depositNote(v), ...v.steps]) expect(text, text).not.toMatch(DASH)
     }
-    // A closed job still wins: no revised proposal is coming.
+    // A closed job still wins: no revised quote is coming.
     const closed = buildPortalView(payload({}, { proposal_status: 'changes_requested', stage: 'lost' }), NOW)
     expect(depositNote(closed)).toBe('')
     expect(closed.steps).toEqual([])
@@ -574,9 +574,9 @@ describe('the customer page after approval, continued', () => {
       state: 'waiting on changes requested',
       payload: payload({}, { proposal_status: 'changes_requested' }, LINK),
       headline: 'Hi Marco, here is your quote.',
-      steps: ['Parker sends you a revised proposal.', ...OPEN_STEPS],
+      steps: ['Parker sends you a revised quote.', ...OPEN_STEPS],
       jobFinished: false,
-      note: 'Nothing is due while you wait for a revised proposal.',
+      note: 'Nothing is due while you wait for a revised quote.',
       capsule: null
     },
     {
@@ -753,14 +753,14 @@ describe('the customer page after approval, continued', () => {
     ] as const) {
       for (const { state, steps } of named(name)) {
         for (const step of steps.filter((s) => / sends you /.test(s))) {
-          expect(step, `${name} ${state}`).toMatch(new RegExp(`^${short.replace(/[&+]/g, '\\$&')} sends you (a start date|a revised proposal)\\.$`))
+          expect(step, `${name} ${state}`).toMatch(new RegExp(`^${short.replace(/[&+]/g, '\\$&')} sends you (a start date|a revised quote)\\.$`))
         }
       }
     }
-    // The revised proposal and the start date, by the whole name.
+    // The revised quote and the start date, by the whole name.
     const asked = buildPortalView(payload({}, { proposal_status: 'changes_requested' }, { name: 'The Concrete Guys' }), NOW)
     expect(asked.steps.slice(0, 3)).toEqual([
-      'The Concrete Guys sends you a revised proposal.',
+      'The Concrete Guys sends you a revised quote.',
       'You approve and pay the deposit.',
       'The Concrete Guys sends you a start date.'
     ])

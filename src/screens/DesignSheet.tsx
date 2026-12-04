@@ -412,7 +412,7 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
       {/* ---------------- Fields ---------------- */}
       <Group id={id('fields')} title="Field" note="Label above, 16 px input, helper below. An error replaces the helper and says how to fix it.">
         <Spec label="Default, with helper">
-          <Field label="Client name" defaultValue="Darnell Whitcomb" helper="As it should read on the invoice." />
+          <Field label="Customer name" defaultValue="Darnell Whitcomb" helper="As it should read on the invoice." />
         </Spec>
         <Spec label="Empty, with placeholder">
           <Field label="Job address" placeholder="2210 Ridgecrest Dr" autoComplete="street-address" />
@@ -548,7 +548,7 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
           <div className="fhc-ds__list">
             <Row to="/design" dot="danger" title="Delgado invoice is 6 days overdue" subline="$1,240.00, concrete steps" action={<Button size="mini">Remind</Button>} />
             <Row to="/design" dot="neutral" title="Okafor opened the quote twice" subline="$3,180.00, sent 4 days ago" action={<Button size="mini">Nudge</Button>} />
-            <Row to="/design" dot="info" title="Hollis Tran asked for a fence estimate" subline="From your website, 2 hours ago" action={<Button size="mini">Reply</Button>} />
+            <Row to="/design" dot="info" title="Hollis Tran asked for a fence quote" subline="From your website, 2 hours ago" action={<Button size="mini">Reply</Button>} />
           </div>
         </Spec>
         <Spec label="As a button, and a long name that wraps">
@@ -613,7 +613,7 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
 
       {/* ---------------- Onyx stage ---------------- */}
       <Group id={id('stage')} title="OnyxStage" note="The one dark band per screen: grain, an optional warm glow, a gold hairline at the bottom.">
-        <Spec label="Today, with the next stop overlapping the edge" wide>
+        <Spec label="Today, with the next visit overlapping the edge" wide>
           <div className="fhc-ds-today">
             <OnyxStage glow className="fhc-ds-today__stage">
               <div className="fhc-ds-today__top">
@@ -621,7 +621,7 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
                 <IconButton aria-label="Notifications" icon={Bell} size={44} />
               </div>
               <p className="fhc-ds-today__date">Thursday, October 9</p>
-              <p className="fhc-ds-today__hero">Three stops.<br />First pour at 7:30.</p>
+              <p className="fhc-ds-today__hero">Three visits.<br />First pour at 7:30.</p>
               <p className="fhc-ds-today__weather">
                 <Icon icon={Cloud} size={22} />
                 <span>71° and partly cloudy. Pour window is good until 3 pm.</span>
@@ -632,13 +632,13 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
                 <PhotoCard
                   src={photos.forms}
                   alt="Sample image: slab forms and rebar at sunset"
-                  eyebrow="Next stop, 7:30 am"
+                  eyebrow="Next visit, 7:30 am"
                   title="Whitcomb garage slab"
                   titleAs="p"
                   action={<Button variant="secondary" size="mini" trailingIcon={ArrowRight}>Navigate</Button>}
                 />
               ) : (
-                <PhotoCard eyebrow="Next stop, 7:30 am" title="Whitcomb garage slab" titleAs="p" />
+                <PhotoCard eyebrow="Next visit, 7:30 am" title="Whitcomb garage slab" titleAs="p" />
               )}
             </div>
           </div>
@@ -670,7 +670,7 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
         </Spec>
         <Spec label="No photo yet">
           <PhotoCard
-            eyebrow="Next stop, 9:00 am"
+            eyebrow="Next visit, 9:00 am"
             title="Beasley bath retile"
             titleAs="p"
             action={<Button variant="secondary" trailingIcon={ArrowRight}>Navigate</Button>}

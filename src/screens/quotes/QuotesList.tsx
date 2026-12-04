@@ -58,7 +58,7 @@ export default function QuotesList() {
   }, [queryClient, shownIds])
   return <div className="fhqt-page fhqt-page--list fh-quote-workspace">
     <header className="fhqt-list-head">
-      <div><p className="fh-workspace-eyebrow">From scope to approval</p><h1 className="fhqt-list-title" ref={titleRef} tabIndex={-1}>Quotes</h1><p className="fh-workspace-subtitle">Clear proposals. Confident next steps.</p></div>
+      <div><p className="fh-workspace-eyebrow">From scope to approval</p><h1 className="fhqt-list-title" ref={titleRef} tabIndex={-1}>Quotes</h1><p className="fh-workspace-subtitle">Clear quotes. Confident next steps.</p></div>
       {!noQuotes && <Button variant="primary" size="mini" icon={Plus} to={newRecordRoute('quote')}>New quote</Button>}
     </header>
     {!noQuotes && <>
@@ -75,7 +75,7 @@ export default function QuotesList() {
         const wait = quoteWaitLine(q, now.getTime())
         const subline = wait ? <><span className="fhqt-wait__what">{quoteTitle(q)}</span><span className={cx('fhqt-wait', wait.soon && 'is-soon')}>{wait.text}</span></> : quoteTitle(q)
         // Who first, then the work, as the Jobs list reads (craft-phone-17).
-        return <Row key={q.id} as="li" title={q.fh_clients?.name || 'No client'} subline={subline} money={Number(q.amount) || 0} next={<Chip tone={chip.tone} label={chip.label} />} to={recordRoute('quote', q.id)} />
+        return <Row key={q.id} as="li" title={q.fh_clients?.name || 'No customer'} subline={subline} money={Number(q.amount) || 0} next={<Chip tone={chip.tone} label={chip.label} />} to={recordRoute('quote', q.id)} />
       })}</ul><ListMore shown={shown.length} total={view.visible.length} noun="quotes" onMore={showMore} /></> : <EmptyState icon={SearchX} title="No matching quotes" sub="Try another status or customer name." action={<Button variant="secondary" onClick={clear}>Clear filters</Button>} />}
     </>}
     <WorkspaceHelp topic="quotes" />

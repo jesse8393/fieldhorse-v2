@@ -106,7 +106,7 @@ describe('one Undo at a time (states-10)', () => {
   // that list (Delete event, states-18): it leaves with the screen after.
   it('an Undo made for the next screen goes with the person and leaves with the one after', () => {
     path = '/schedule/s-1/edit'
-    toastUndo('Event deleted', { description: 'Pour footings', onUndo: () => {}, forNextScreen: true })
+    toastUndo('Visit deleted', { description: 'Pour footings', onUndo: () => {}, forNextScreen: true })
     const { id } = lastUndo().options
     leaveRoute('/schedule/s-1/edit')
     leaveRoute('/schedule')

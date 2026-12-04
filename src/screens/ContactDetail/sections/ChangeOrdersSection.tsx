@@ -596,7 +596,7 @@ function Editor({ initial, isNew, onSave, onCancel }: any) {
               type="text"
               value={form.approved_by_name}
               onChange={(e) => set('approved_by_name', e.target.value)}
-              placeholder="Client name"
+              placeholder="Customer name"
               style={inputStyle}
             />
           </label>
