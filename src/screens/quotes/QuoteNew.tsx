@@ -231,7 +231,7 @@ export default function QuoteNew() {
       {prefillFailed && (
         <DataErrorState
           compact
-          title="Could not fill this quote from the lead"
+          title="Couldn't fill this quote from the lead"
           message="Check your connection and tap Retry, or fill it in yourself."
           onRetry={() => setPrefillAttempt((n) => n + 1)}
         />

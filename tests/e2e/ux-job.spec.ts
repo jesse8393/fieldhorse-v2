@@ -511,7 +511,7 @@ function visibleLabel(field: import('@playwright/test').Locator) {
   })
 }
 
-// forms-m2: the Materials form, Add milestone and the Messages log had grey
+// forms-m2: the Materials form, Add milestone and the Notes log had grey
 // hints and no labels, so once filled nothing said which box was which.
 test.describe('job section forms have labels', () => {
   test.beforeEach(async ({ page }) => {
@@ -560,10 +560,10 @@ test.describe('job section forms have labels', () => {
     await expect(box).not.toHaveAttribute('aria-invalid', 'true')
   })
 
-  test('the Messages log has a label', async ({ context, page }) => {
+  test('the Notes log has a label', async ({ context, page }) => {
     await signIn(context)
     await page.goto('/jobs/c-job1?tab=messages', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const box = page.getByRole('region', { name: 'Messages workspace' }).getByRole('textbox')
+    const box = page.getByRole('region', { name: 'Notes workspace' }).getByRole('textbox')
     await expect(box).toBeVisible({ timeout: 30_000 })
     expect(await visibleLabel(box)).toBe('Log a note or call')
   })

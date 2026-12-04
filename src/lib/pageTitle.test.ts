@@ -28,12 +28,11 @@ describe('page titles', () => {
   })
 
   // nav-copy-15: one name per screen. Every screen the menu, the bar or
-  // the dock opens is titled as its entry is labelled. Notes is left out:
-  // the menu's Field reports against Notes is the owner's naming call.
+  // the dock opens is titled as its entry is labelled, Notes included
+  // since the rename pass (docs/design/naming.md).
   it('titles each menu, bar and dock screen with its entry\'s label', () => {
     const entries = [...MENU_ITEMS, ...sidebarPrimary(true), ...SIDEBAR_MORE.flatMap((g) => g.items), ...DOCK_LEFT, ...dockRight(true), CREW_HOME, FORECAST]
     const off = [...new Map(entries.map((it) => [it.to, it])).values()]
-      .filter((it) => it.to !== '/notes')
       .filter((it) => screenName(it.to) !== it.label)
       .map((it) => `${it.to} is titled ${screenName(it.to)}, its entry reads ${it.label}`)
     expect(off).toEqual([])

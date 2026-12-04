@@ -103,7 +103,7 @@ export default function TimesheetEdit() {
   if (found.state === 'failed') {
     return (
       <CreateShell title="Edit times" saveLabel="Try again" backTo="/timesheets" onSave={() => { setFound({ state: 'loading' }); setAttempt((n) => n + 1) }}>
-        <p className="fhnew-lede" role="alert">Could not load this shift. Check your connection and try again.</p>
+        <p className="fhnew-lede" role="alert">Couldn't load this shift. Check your connection and try again.</p>
       </CreateShell>
     )
   }

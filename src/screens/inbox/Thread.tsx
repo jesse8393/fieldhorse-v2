@@ -508,7 +508,7 @@ export default function Thread({ conversationId, row: listRow, embedded = false 
           </div>
         ) : isError && itemCount === 0 ? (
           <div className="fhi-flow">
-            <DataErrorState title="Could not load this conversation" message="Check your connection and try again." onRetry={refetch} />
+            <DataErrorState title="Couldn't load this conversation" message="Check your connection and try again." onRetry={refetch} />
           </div>
         ) : itemCount === 0 ? (
           <div className="fhi-flow">

@@ -118,7 +118,7 @@ export default function SubDetail() {
   const subRows = useMemo(() => bundle?.subRows ?? [], [bundle?.subRows])
   const contacts = bundle?.contacts ?? {}
   const profile = bundle?.profile ?? null
-  const error = isError ? plainError(queryError, 'Could not load this sub. Check your connection and try again.') : ''
+  const error = isError ? plainError(queryError, "Couldn't load this sub. Check your connection and try again.") : ''
   const [creating, setCreating] = useState(false)
 
   // Profile create / edit writes straight to the cached bundle so the
@@ -200,7 +200,7 @@ export default function SubDetail() {
     if (isDesktop) {
       return (
         <SubDetailStatePage
-          title="Could not load vendor profile"
+          title="Couldn't load vendor profile"
           message={error}
           onBack={() => navigate('/subs')}
         />

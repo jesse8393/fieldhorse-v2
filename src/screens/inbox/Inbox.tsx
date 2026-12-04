@@ -55,7 +55,7 @@ function InboxList({ rows, loading, error, onRetry, selectedId }: ListProps) {
         <SkeletonRows rows={6} label="Loading conversations" />
       ) : error && rows.length === 0 ? (
         <DataErrorState
-          title="Could not load your messages"
+          title="Couldn't load your messages"
           message="Check your connection and try again."
           onRetry={onRetry}
         />
@@ -189,7 +189,7 @@ export default function Inbox() {
         {header}{navigation}
         <div className="fhi-body">
           <DataErrorState
-            title="Could not load the inbox"
+            title="Couldn't load the inbox"
             message="Check your connection and try again."
             actionLabel="Try again"
             onRetry={retryEngine}

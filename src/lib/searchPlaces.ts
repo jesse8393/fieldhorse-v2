@@ -79,7 +79,7 @@ const SCREEN_WORDS: Record<string, string> = {
   '/analytics': 'analytics',
   '/bid': 'bid estimate',
   '/pour-window': 'weather',
-  '/notes': 'notes',
+  '/notes': 'notes field reports',
   '/crew': 'clock',
   '/timesheets': 'hours time',
   '/team': 'teammates members invite',

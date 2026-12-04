@@ -87,7 +87,7 @@ export default function MessagesSection({ contactId, userId, notes = [], fetchAl
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <Eyebrow>
-          Messages
+          Notes
         </Eyebrow>
         {notes.length > 0 && (
           <span style={{

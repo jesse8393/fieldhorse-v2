@@ -58,6 +58,8 @@ describe('native app copy', () => {
     ['native-screens/bid.tsx', '\u2013'],
     ['native-screens/subs/index.tsx', 'Sub Directory'],
     ['native-screens/notes.tsx', 'eyebrow="Field Notes"'],
+    // Notes is the word (docs/design/naming.md): no Field notes eyebrow over the Notes title.
+    ['native-screens/notes.tsx', 'eyebrow="Field notes"'],
     ['lib/proposalHtml.ts', 'Unit Price'],
     ['lib/proposalHtml.ts', 'Est. Total'],
     // Pitch lines that read as generated.

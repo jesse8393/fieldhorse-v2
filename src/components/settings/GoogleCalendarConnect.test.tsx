@@ -64,6 +64,13 @@ describe('Google Calendar card', () => {
     expect(out).toContain('Keep it')
   })
 
+  it('says Couldn\'t load when the connection cannot be read, as every failed read does', () => {
+    const out = text({ state: 'loading', email: null, failed: true })
+    expect(out).toContain("Couldn't load the calendar connection.")
+    expect(out).not.toMatch(/Could not load/)
+    expect(out).toContain('Try again')
+  })
+
   it('points to a browser inside the phone app, where Google sign in cannot finish', () => {
     const out = text({ state: 'not_connected', email: null, native: true })
     expect(out).toContain('Safari or on a computer')

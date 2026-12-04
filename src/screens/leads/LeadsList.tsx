@@ -60,7 +60,7 @@ export default function LeadsList() {
   } else if (leadsQuery.isError) {
     body = (
       <DataErrorState
-        title="Could not load your leads"
+        title="Couldn't load your leads"
         message="Check your connection and try again."
         actionLabel="Try again"
         onRetry={() => { void leadsQuery.refetch() }}
