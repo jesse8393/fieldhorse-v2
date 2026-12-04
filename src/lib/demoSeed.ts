@@ -111,7 +111,7 @@ export async function seedDemoData(supabase: any, userId: string | undefined, or
         phone: '615-555-0142',
         email: 'henderson.family@example.com',
         address: '142 Maple Ridge Dr',
-        notes: 'Repeat client. Quality focused, ok with longer timelines for the right finish.'
+        notes: 'Repeat customer. Quality focused, ok with longer timelines for the right finish.'
       },
       {
         user_id: userId,

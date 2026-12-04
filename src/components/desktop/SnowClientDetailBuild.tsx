@@ -141,8 +141,8 @@ export default function SnowClientDetailBuild(props: Props) {
   return (
     <div className="fh-build-page fh-build-detail fh-client-workspace" data-build-screen="SnowClientDetailBuild">
       <header className="fh-build-topbar fh-build-topbar--detail">
-        <button type="button" className="fh-build-back" onClick={onBack} aria-label="Back to clients">
-          <ChevronLeft size={16} /> Clients
+        <button type="button" className="fh-build-back" onClick={onBack} aria-label="Back to customers">
+          <ChevronLeft size={16} /> Customers
         </button>
         <button
           type="button"
@@ -152,7 +152,7 @@ export default function SnowClientDetailBuild(props: Props) {
           aria-keyshortcuts={paletteShortcut().combo}
         >
           <Search size={14} />
-          <span>Search jobs, clients, invoices, notes...</span>
+          <span>Search jobs, customers, invoices, notes...</span>
           <PaletteKeyCap />
         </button>
         <button className="fh-build-icon-btn" type="button" onClick={() => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: '/activity' } }))} aria-label="Open activity" title="Activity"><Bell size={16} /></button>
@@ -173,7 +173,7 @@ export default function SnowClientDetailBuild(props: Props) {
             className="fh-build-icon-btn"
             onClick={onDelete}
             aria-label={deleteArmed ? 'Tap again to delete' : 'Delete'}
-            title={deleteArmed ? 'Tap again to delete this client' : 'Delete'}
+            title={deleteArmed ? 'Tap again to delete this customer' : 'Delete'}
             style={deleteArmed ? { width: 'auto', padding: '0 12px', gap: 8 } : undefined}
           >
             <Trash2 size={14} />
@@ -185,8 +185,8 @@ export default function SnowClientDetailBuild(props: Props) {
       <div className="fh-build-main">
         <section className="fh-build-hero-row fh-build-hero-row--detail">
           <div>
-            <div className="fh-build-good">Relationship file</div>
-            <h1 className="fh-build-title fh-build-title--name">{client?.name || 'Unnamed client'}</h1>
+            <div className="fh-build-good">Customer file</div>
+            <h1 className="fh-build-title fh-build-title--name">{client?.name || 'Unnamed customer'}</h1>
             <div className="fh-build-detail-sub">
               {status.label && <>
                 <span className={`fh-build-dot is-${status.tone}`}>{status.label}</span>

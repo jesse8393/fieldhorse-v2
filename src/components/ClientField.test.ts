@@ -39,13 +39,13 @@ describe('customer resolution before saving a record', () => {
 
   it('refuses a removed or inaccessible customer rather than saving a stale selection', async () => {
     response = { data: null, error: null }
-    await expect(resolveClientId({ text: customer.name, picked: customer }, { userId: 'user-a', orgId: 'org-b' })).rejects.toThrow(/client/i)
+    await expect(resolveClientId({ text: customer.name, picked: customer }, { userId: 'user-a', orgId: 'org-b' })).rejects.toThrow(/customer/i)
     expect(findOrCreateClient).not.toHaveBeenCalled()
   })
 
   it('keeps a failed customer read from becoming incomplete job contact information', async () => {
     response = { data: null, error: { message: 'Connection failed' } }
-    await expect(resolveClientId({ text: customer.name, picked: null }, { userId: 'user-a', orgId: null })).rejects.toThrow(/client/i)
+    await expect(resolveClientId({ text: customer.name, picked: null }, { userId: 'user-a', orgId: null })).rejects.toThrow(/customer/i)
     expect(filters).toContainEqual(['user_id', 'user-a'])
   })
 })

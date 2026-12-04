@@ -319,6 +319,26 @@ describe('automation worker guardrails', () => {
     }
   })
 
+  // The draft notice names the customer, and says "a customer" (the owner's
+  // word, docs/design/naming.md) for one with no name on file.
+  it('names the customer in a draft notice, or says a customer when there is no name', async () => {
+    const titles = (f: ReturnType<typeof agentFixture>) => f.calls('fh_notify_org').filter((c: any) => c.p_kind === 'ai_draft').map((c: any) => c.p_title)
+    const named = agentFixture({ run: { mode: 'draft' } })
+    await named.worker.runAgent(named.db, row)
+    expect(titles(named)).toEqual(['Fixture drafted a reply for Mary Smith'])
+    const nameless = agentFixture({
+      run: { mode: 'draft' },
+      ctx: {
+        client: { id: 'client', name: null, phone: '+16155550100', email: null, address: null, tags: [] },
+        job: {},
+        lead: { id: 'lead-1', title: 'Back deck repair', notes: '', source: 'website', status: 'open', created_at: '2026-12-02T15:00:00Z' },
+        company: { name: 'Parker Construction Co.', public_key: 'pk_parker', timezone: 'America/Chicago' }
+      }
+    })
+    await nameless.worker.runAgent(nameless.db, row)
+    expect(titles(nameless)).toEqual(['Fixture drafted a reply for a customer'])
+  })
+
   it('rejects a message from another company or customer before provider access', async () => {
     const runtime = edgeRuntime()
     const worker = runtime.load('automation-worker/index.ts', { './lib.ts': runtime.shared }).sandbox

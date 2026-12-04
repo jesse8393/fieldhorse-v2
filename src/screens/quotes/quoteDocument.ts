@@ -168,7 +168,7 @@ export type SendOutcome = { kind: 'sent' } | { kind: 'sender_not_configured'; re
  */
 export async function sendQuoteByEmail(input: BuildInput & { preferences: unknown }): Promise<SendOutcome> {
   const { quote, userId, recipientEmail } = input
-  if (!recipientEmail) throw new Error('Add a client email first so we know where to send.')
+  if (!recipientEmail) throw new Error('Add a customer email first so we know where to send.')
   const items = await readQuoteItems(quote.id)
   const key = sendKey.quote(quote.id)
   const intent = sendIntent(key, JSON.stringify([quote.updated_at, quote.scope_text, quote.terms_text, quote.exclusions_text, quote.expires_at, recipientEmail, items]))
@@ -204,7 +204,7 @@ export async function sendQuoteByEmail(input: BuildInput & { preferences: unknow
 /** Builds the PDF, saves it and asks DocuSign for a signature. */
 export async function sendQuoteForSignature(input: BuildInput): Promise<'sent' | 'esign_not_configured'> {
   const { quote, userId, recipientEmail } = input
-  if (!recipientEmail) throw new Error('Add a client email first. DocuSign sends the signing request to the client email.')
+  if (!recipientEmail) throw new Error('Add a customer email first. DocuSign sends the signing request to the customer email.')
   const result = await buildQuotePdf(input)
   const path = await uploadQuotePdf(quote, userId, result)
   const res = await fetch('/api/docusign-send', {

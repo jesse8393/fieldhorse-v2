@@ -56,7 +56,7 @@ export default function ApprovalBlock({
         }}
       >
         <SignatureField
-          label="Client signature"
+          label="Customer signature"
           name={clientName}
           dataUrl={stamped ? clientSignatureDataUrl : null}
           dateLabel="Date"

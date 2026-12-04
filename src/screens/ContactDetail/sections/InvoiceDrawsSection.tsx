@@ -341,7 +341,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
       .select('name, email, phone, address')
       .eq('id', contact.client_id)
       .maybeSingle()
-    if (error) throw new Error("Couldn't read the client's email. Check your connection and try again.")
+    if (error) throw new Error("Couldn't read the customer's email. Check your connection and try again.")
     return billTo({ ...contact, fh_clients: data ?? null }, null)
   }
 
@@ -363,7 +363,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
       company: companyOf(await documentProfile.load()),
       contact: {
         id: contact.id,
-        name: to.name || 'Client',
+        name: to.name || 'Customer',
         address: to.address,
         phone: to.phone,
         email: to.email,
@@ -456,7 +456,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
       const to = await drawRecipient()
       if (!to.email) {
         toastError(
-          'Add a client email first',
+          'Add a customer email first',
           `Open ${to.name || 'this contact'} to add an email, then try again.`
         )
         return

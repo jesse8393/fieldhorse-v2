@@ -175,7 +175,7 @@ test.describe('a lead is quick to correct (flows-sales-7, forms-10)', () => {
     // On to the client's page from the lead, and its editor there.
     await page.getByRole('link', { name: 'Open the customer' }).click()
     await expect(page).toHaveURL(/\/clients\/cl-pat$/)
-    await page.locator('main').getByRole('button', { name: 'Edit client' }).first().click({ timeout: 30_000 })
+    await page.locator('main').getByRole('button', { name: 'Edit customer' }).first().click({ timeout: 30_000 })
     const address = page.locator('main').getByRole('textbox', { name: 'Address', exact: true })
     await address.fill('88 Mill Creek Rd', { timeout: 30_000 })
     await page.getByRole('button', { name: 'Save changes' }).click()

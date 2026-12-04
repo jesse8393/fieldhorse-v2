@@ -232,7 +232,7 @@ for (const [label, extra, lifetime] of OPEN_CASES) test(`states-13: a customer o
   // Warm the customer page's code on another customer, then go back to the list.
   await page.goto('/clients/cl-kessler', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   await expect(page.getByRole('heading', { level: 1, name: 'Kessler Farm Supply' })).toBeVisible({ timeout: 30_000 })
-  await page.getByRole('button', { name: 'Back to clients' }).click()
+  await page.getByRole('button', { name: 'Back to customers' }).click()
   await expect(page.getByRole('list').getByRole('button', { name: /^Graham and Lena Tuttle/ })).toBeVisible({ timeout: 30_000 })
   await page.waitForTimeout(500)
 
@@ -399,7 +399,7 @@ test('a11y-11: the desktop Customers table is a table to a screen reader', async
   await expect(table).toBeVisible({ timeout: 30_000 })
   // Six column headers, each named for its column, not "Sort by ...".
   const headers = table.getByRole('columnheader')
-  const COLUMNS = ['Client', 'Status', 'Last touch', 'Contract balance', 'Active work', 'Next action']
+  const COLUMNS = ['Customer', 'Status', 'Last touch', 'Contract balance', 'Active work', 'Next action']
   await expect(headers).toHaveCount(6)
   for (const [i, name] of COLUMNS.entries()) await expect(headers.nth(i)).toHaveAccessibleName(name)
   // A row per customer under the header row, and nothing else in the table.
@@ -420,9 +420,9 @@ test('a11y-11: the desktop Customers table is a table to a screen reader', async
   // How a column is sorted is said on its header, not in hidden text.
   for (const header of await headers.all()) await expect(header).not.toHaveAttribute('aria-sort')
   await expect(table.getByText('Not sorted')).toHaveCount(0)
-  await table.getByRole('button', { name: 'Client', exact: true }).click()
+  await table.getByRole('button', { name: 'Customer', exact: true }).click()
   await expect(headers.first()).toHaveAttribute('aria-sort', 'ascending')
-  await table.getByRole('button', { name: 'Client', exact: true }).click()
+  await table.getByRole('button', { name: 'Customer', exact: true }).click()
   await expect(headers.first()).toHaveAttribute('aria-sort', 'descending')
   for (const header of (await headers.all()).slice(1)) await expect(header).not.toHaveAttribute('aria-sort')
 

@@ -712,7 +712,7 @@ export default function Compose() {
                   <button
                     type="button"
                     disabled
-                    title="Copy the script and call the client to read it aloud."
+                    title="Copy the script and call the customer to read it aloud."
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -737,7 +737,7 @@ export default function Compose() {
                     type="button"
                     onClick={handleSendEmail}
                     disabled={sending || !canEmail}
-                    title={!contact?.email ? 'Add a client email first' : !hasText ? 'Write a message first' : undefined}
+                    title={!contact?.email ? 'Add a customer email first' : !hasText ? 'Write a message first' : undefined}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
@@ -776,7 +776,7 @@ export default function Compose() {
                     type="button"
                     onClick={sendAction}
                     disabled={!canSms}
-                    title={!contact?.phone ? 'Add a client phone first' : !hasText ? 'Write a message first' : undefined}
+                    title={!contact?.phone ? 'Add a customer phone first' : !hasText ? 'Write a message first' : undefined}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',

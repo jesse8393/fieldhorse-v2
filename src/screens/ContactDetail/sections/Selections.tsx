@@ -234,7 +234,7 @@ export default function SelectionsSection({ jobId, userId, clientId }: any) {
           border: '1px dashed var(--v3-border)', borderRadius: 10,
         }}>
           <Palette size={18} aria-hidden="true" style={{ display: 'block', margin: '0 auto 8px', color: 'var(--v3-primary-text)' }} />
-          No selections yet. Add one for every finish the client needs to pick: tile, paint, fixtures, hardware.
+          No selections yet. Add one for every finish the customer needs to pick: tile, paint, fixtures, hardware.
         </div>
       ) : (
         <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -258,7 +258,7 @@ export default function SelectionsSection({ jobId, userId, clientId }: any) {
 
       {!loading && rows.length > 0 && pendingCount > 0 && (
         <div style={{ fontSize: 12, color: 'var(--v3-text-muted)', textAlign: 'center', marginTop: 4 }}>
-          {pendingCount} waiting on the client. Tap a selection to mark it sent or record their pick.
+          {pendingCount} waiting on the customer. Tap a selection to mark it sent or record their pick.
         </div>
       )}
     </div>
@@ -520,7 +520,7 @@ function SelectionComposer({
         <Field label="Decision deadline" type="date" value={due_at} onChange={(e) => setDueAt(e.target.value)} />
       </div>
       <Field
-        label="Notes for client"
+        label="Notes for customer"
         multiline
         value={description}
         onChange={(e) => setDescription(e.target.value)}

@@ -18,7 +18,7 @@ type BuildTopbarProps = {
 }
 
 export default function BuildTopbar({
-  searchPlaceholder = 'Search jobs, clients, invoices, notes…',
+  searchPlaceholder = 'Search jobs, customers, invoices, notes…',
   meta,
   cta,
 }: BuildTopbarProps) {

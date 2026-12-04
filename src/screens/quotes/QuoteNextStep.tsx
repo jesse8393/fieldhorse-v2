@@ -364,7 +364,7 @@ export function QuoteNextStepCard({ api }: { api: QuoteNextStepApi }) {
       )}
       {step.primary && primary(step.primary)}
       {step.primary?.action === 'make_job' && (
-        <p className="fhqt-next__note">Makes a job with this client, title, scope, price and terms. The quote stays as it is.</p>
+        <p className="fhqt-next__note">Makes a job with this customer, title, scope, price and terms. The quote stays as it is.</p>
       )}
       {step.quiet && (
         <Button variant="secondary" size="md" block disabled={api.sendDisabled} loading={sendBusy} onClick={api.onQuietSend}>

@@ -253,7 +253,7 @@ export default function Timesheets() {
           aria-keyshortcuts={paletteShortcut().combo}
         >
           <Search size={14} />
-          <span>Search jobs, clients, invoices, notes...</span>
+          <span>Search jobs, customers, invoices, notes...</span>
           <PaletteKeyCap />
         </button>
         <div className="fh-build-topbar__meta">

@@ -325,7 +325,7 @@ test.describe('search before and while typing (nav-copy-13)', () => {
     // line under a name may stop at two lines.
     expect(await cutInRows(page)).toEqual([])
     // A customer row leads with the phone, the thing a contractor reaches for.
-    await expect(page.getByRole('region', { name: 'Clients' }).getByRole('button', { name: /615 555 0144/ })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Customers' }).getByRole('button', { name: /615 555 0144/ })).toBeVisible()
   })
 
   // At 320 px the amount and the chip took about 90 px beside the text, so

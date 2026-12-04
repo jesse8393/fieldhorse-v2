@@ -71,7 +71,7 @@ export default function ClientNew() {
         if (match) { setExisting(match); setSaving(false); return }
       } catch {
         setSaving(false)
-        setErrors({ save: 'Could not check for this client. Check your connection and try again.' })
+        setErrors({ save: 'Could not check for this customer. Check your connection and try again.' })
         return
       }
     }
@@ -95,7 +95,7 @@ export default function ClientNew() {
     }
     if (error || !data) {
       setSaving(false)
-      setErrors({ save: 'Could not save this client. Check your connection and try again.' })
+      setErrors({ save: 'Could not save this customer. Check your connection and try again.' })
       return
     }
     void queryClient.invalidateQueries({ queryKey: ['clients'] })
@@ -105,12 +105,12 @@ export default function ClientNew() {
   }
 
   return (
-    <CreateShell title="New client" saveLabel="Save client" saving={saving} error={errors.save} onSave={() => save()} onRefused={check}>
+    <CreateShell title="New customer" saveLabel="Save customer" saving={saving} error={errors.save} onSave={() => save()} onRefused={check}>
       <Field label="Name" required autoCapitalize="words" autoComplete="off" autoFocus value={form.name} error={errors.name} onChange={(e) => edit('name', e.target.value)} />
       {existing && (
         <div className="fhnew-match" role="status">
           <p className="fhnew-match__text">
-            {existing.client.name} is already a client.{' '}
+            {existing.client.name} is already a customer.{' '}
             {existing.why === 'name' ? 'Same name.' : 'Same phone or email.'}
           </p>
           <div className="fhnew-match__actions">
@@ -118,7 +118,7 @@ export default function ClientNew() {
               Open {existing.client.name}
             </Button>
             <Button type="button" variant="secondary" size="md" disabled={saving} onClick={() => { void save(true) }}>
-              Save a new client
+              Save a new customer
             </Button>
           </div>
         </div>

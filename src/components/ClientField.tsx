@@ -116,13 +116,13 @@ export async function resolveClientId(
     address: extra.address?.trim() || null,
     company: extra.company?.trim() || null
   }, ids.orgId)
-  if (!id) throw new Error('Could not save the client. Check your connection and try again.')
+  if (!id) throw new Error('Could not save the customer. Check your connection and try again.')
   // Matching a typed name returns an existing id, not the existing contact
   // details. Read that row before copying it to a job. The same read checks
   // that a restored selection still belongs to this workspace and is visible.
   const { data, error } = await clientRows(ids.userId, ids.orgId).eq('id', id).maybeSingle()
-  if (error) throw new Error('Could not load this client. Check your connection and try again.')
-  if (!data) throw new Error('This client no longer belongs to this workspace or cannot be accessed. Choose a client again.')
+  if (error) throw new Error('Could not load this customer. Check your connection and try again.')
+  if (!data) throw new Error('This customer no longer belongs to this workspace or cannot be accessed. Choose a customer again.')
   return data as ClientPick
 }
 
@@ -138,7 +138,7 @@ export async function searchClientRows(userId: string, orgScope: string | null, 
       .order('last_activity_at', { ascending: false, nullsFirst: false }).limit(SEARCH_LIMIT),
     clientRows(userId, orgScope).ilike('name', escapeLikeText(t)).limit(5)
   ])
-  if (matches.error || exact.error) throw new Error('Client search failed')
+  if (matches.error || exact.error) throw new Error('Customer search failed')
   const exactRows = ((exact.data || []) as ClientPick[]).filter((r) => norm(r.name) === norm(t))
   return [...exactRows, ...((matches.data || []) as ClientPick[])]
 }
@@ -165,7 +165,7 @@ type Props = {
   userId: string | undefined
   value: ClientFieldValue
   onChange: (next: ClientFieldValue) => void
-  /** The label above the field: "Client" on most screens, "Name" on a lead. */
+  /** The label above the field: "Customer" on most screens, "Name" on a lead. */
   label?: string
   placeholder?: string
   error?: string
@@ -178,7 +178,7 @@ type Props = {
   onListed?: (listed: boolean) => void
 }
 
-export default function ClientField({ userId, value, onChange, label = 'Client', placeholder = 'Type a name', error, autoFocus, required, onPick, onListed }: Props) {
+export default function ClientField({ userId, value, onChange, label = 'Customer', placeholder = 'Type a name', error, autoFocus, required, onPick, onListed }: Props) {
   const orgScope = useOrgScope(userId)
   const scope = JSON.stringify([userId, orgScope === undefined ? 'unresolved' : orgScope])
   const [read, setRead] = useState<{ scope: string; retry: number; rows: ClientPick[]; failed: boolean } | null>(null)
@@ -293,9 +293,9 @@ export default function ClientField({ userId, value, onChange, label = 'Client',
   const helper = value.picked
     ? `Saves to ${value.picked.name}.`
     : isNew && !showList
-      ? 'Checks for an existing client when saving. Adds a client only if no match exists.'
+      ? 'Checks for an existing customer when saving. Adds a customer only if no match exists.'
       : isNew && showList
-        ? 'Pick a matching client below, or keep typing. Existing clients are checked when saving.'
+        ? 'Pick a matching customer below, or keep typing. Existing customers are checked when saving.'
         : undefined
 
   return (
@@ -355,14 +355,14 @@ export default function ClientField({ userId, value, onChange, label = 'Client',
         }}
       />
       {(current?.failed || searched?.failed) && <div role="alert">
-        <p>Client suggestions could not load. Retry, or type a name to check when saving.</p>
+        <p>Customer suggestions could not load. Retry, or type a name to check when saving.</p>
         <Button type="button" variant="secondary" onClick={() => {
           inputRef.current?.focus({ preventScroll: true })
           setRetry(attempt => attempt + 1)
-        }}>Retry client suggestions</Button>
+        }}>Retry customer suggestions</Button>
       </div>}
       {showList && (
-        <ul id={listId} className="fhnew-client__list" role="listbox" aria-label={recent ? 'Recent customers' : 'Matching clients'}>
+        <ul id={listId} className="fhnew-client__list" role="listbox" aria-label={recent ? 'Recent customers' : 'Matching customers'}>
           {matches.map((c, index) => (
             <li key={c.id} className="fhnew-client__item" role="presentation">
               <button id={`${listId}-${c.id}`} type="button" role="option" tabIndex={-1} aria-selected={activeIndex === index} className="fhnew-client__pick" onClick={() => {

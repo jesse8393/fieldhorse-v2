@@ -261,7 +261,7 @@ function rowMatches(row: { original: JobBalanceRow }, _columnId: string, needle:
 
 function toCsv(rows: JobBalanceRow[]): string {
   return buildCsv(
-    ['Client', 'Job', 'Status', 'Age (days)', 'Contract', 'Paid', 'Balance'],
+    ['Customer', 'Job', 'Status', 'Age (days)', 'Contract', 'Paid', 'Balance'],
     rows.map((r) => [
       r.job.name || 'Untitled',
       r.job.job_title || r.job.job_type || '',

@@ -251,7 +251,7 @@ export default function InvoiceNew() {
   async function save() {
     if (!user || savingRef.current) return
     const next: typeof errors = {}
-    if (!client.text.trim()) next.client = 'Enter a client.'
+    if (!client.text.trim()) next.client = 'Enter a customer.'
     const amount = Number(form.amount)
     if (!form.amount.trim() || !Number.isFinite(amount) || amount <= 0) next.amount = 'Enter an amount, such as 1240.00.'
     if (next.client || next.amount) { setErrors(next); return }
@@ -260,7 +260,7 @@ export default function InvoiceNew() {
     setErrors({})
     try {
       const picked = await resolveClientId(client, { userId: user.id, orgId })
-      if (!picked) throw new Error('Enter a client.')
+      if (!picked) throw new Error('Enter a customer.')
       const context = await fetchInvoiceReviewContext(form.jobId || null, picked.id)
       // Under its own id, so a first try that saved is not counted against this one.
       const dueDate = dueAt(due)
@@ -309,7 +309,7 @@ export default function InvoiceNew() {
               )
             })}
           </ul>
-          <p className="fhnew-note">{form.jobId ? 'Bills this job. Prefilled amount excludes existing invoices and reserved drafts.' : 'No job picked: bills the client directly.'}</p>
+          <p className="fhnew-note">{form.jobId ? 'Bills this job. Prefilled amount excludes existing invoices and reserved drafts.' : 'No job picked: bills the customer directly.'}</p>
         </fieldset>
       )}
       <Field label="Amount" money required inputMode="decimal" placeholder="0.00" value={form.amount} error={errors.amount} onChange={(e) => set('amount', moneyInput(e.target.value))} />

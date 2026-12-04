@@ -147,7 +147,7 @@ export function toWaitingItem(row: WaitingRunRow): WaitingItem | null {
   return {
     runId: row.id,
     clientId: row.client_id,
-    clientName: asText(client?.name) || asText(client?.company_name) || 'Client',
+    clientName: asText(client?.name) || asText(client?.company_name) || 'Customer',
     town: townFromAddress(client?.address),
     agentName: asText(row.fh_agents?.name) || 'Agent',
     kind: body || booking ? 'draft' : 'escalation',
@@ -195,18 +195,18 @@ export async function loadWaiting(orgId: string): Promise<WaitingItem[]> {
 const HOLD_LINES: Record<string, string> = {
   'time not offered': 'It tried to book a time it never offered.',
   'message confirms a time that was not booked': 'The text promises a time nobody booked.',
-  'daily agent text ceiling reached': 'This client hit the daily limit on agent texts.',
-  'daily agent message cap reached': 'This client hit the daily limit on texts agents start.',
+  'daily agent text ceiling reached': 'This customer hit the daily limit on agent texts.',
+  'daily agent message cap reached': 'This customer hit the daily limit on texts agents start.',
   'draft names the owner': 'The draft uses your name. Customers should never see it.',
-  'owner is handling this client': 'You took this client over.',
+  'owner is handling this client': 'You took this customer over.',
   'conversation too long to check': 'The conversation was too long to check for words like lawyer or insurance.',
   'escalation keyword in a client message': 'They mentioned something like a lawyer, insurance or a complaint.',
   'agent requested owner review': 'The agent asked you to look first.',
   'draft mentions a dollar amount': 'The draft mentions a dollar amount.',
   'draft has a dash': 'The draft has a dash the agent could not rewrite.',
   'could not verify owner name': 'Could not check the draft for your name.',
-  'could not verify daily agent message cap': "Could not count today's texts to this client.",
-  'could not verify owner handling': 'Could not check whether you took this client over.'
+  'could not verify daily agent message cap': "Could not count today's texts to this customer.",
+  'could not verify owner handling': 'Could not check whether you took this customer over.'
 }
 
 /** automation-worker's reason for a draft that uses the one trade label Parker never uses (no_dashes). */
@@ -234,15 +234,15 @@ function withArticle(label: string): string {
 function plainDetail(detail: string): string {
   const d = detail.trim()
   if (/slot no longer available/i.test(d)) return 'That time is no longer open.'
-  if (/customer context is not available/i.test(d)) return 'This client is no longer on file in this company.'
+  if (/customer context is not available/i.test(d)) return 'This customer is no longer on file in this company.'
   const upcoming = /already has an upcoming (\w+) booked for (.+?)\.?$/i.exec(d)
   if (upcoming) return `They already have ${withArticle(bookingTypeLabel(upcoming[1]))} booked for ${upcoming[2].replace(/\b(AM|PM)\b/, (s) => s.toLowerCase())}.`
-  if (/owner is handling this client/i.test(d)) return 'You took this client over.'
-  if (/no phone number/i.test(d)) return 'This client has no phone number.'
+  if (/owner is handling this client/i.test(d)) return 'You took this customer over.'
+  if (/no phone number/i.test(d)) return 'This customer has no phone number.'
   if (/visit is booked only after a call/i.test(d)) return 'A visit can be booked only after you mark the call Book a visit.'
   if (/can book only/i.test(d)) return 'Agents can book only a phone call or a quote visit.'
   if (/no time zone offset|not a time/i.test(d)) return 'The booking time in it was not valid.'
-  if (/matched another client/i.test(d)) return 'The booking matched another client with this phone number.'
+  if (/matched another client/i.test(d)) return 'The booking matched another customer with this phone number.'
   if (/agent run (is \w+|not found)/i.test(d)) return 'It was already handled.'
   return ''
 }
@@ -342,7 +342,7 @@ function sendError(error: unknown): WaitingError {
   const { code, message } = fieldsOf(error)
   if (/agent run (is \w+|not found)/i.test(message)) return new WaitingError('This one was already handled.', { code, gone: true })
   if (message.trim() === 'not allowed') return new WaitingError('Only an owner, admin or manager can send this.', { code })
-  if (/owner is handling this client/i.test(message)) return new WaitingError('You took this client over, so nothing was sent.', { code })
+  if (/owner is handling this client/i.test(message)) return new WaitingError('You took this customer over, so nothing was sent.', { code })
   if (code) {
     const detail = plainDetail(message)
     return new WaitingError(detail ? `Nothing was sent. ${detail}` : 'Nothing was sent. Try again, or skip it.', {
@@ -361,8 +361,8 @@ function skipError(error: unknown): WaitingError {
 function takeOverError(error: unknown): WaitingError {
   const { code, message } = fieldsOf(error)
   if (NETWORK.test(message)) return new WaitingError('No signal. Nothing changed.', { code })
-  if (code === '42501') return new WaitingError('Only an owner, admin or manager can take over a client.', { code })
-  return new WaitingError('Could not take this client over. Try again.', { code })
+  if (code === '42501') return new WaitingError('Only an owner, admin or manager can take over a customer.', { code })
+  return new WaitingError('Could not take this customer over. Try again.', { code })
 }
 
 function outcomeError(error: unknown): WaitingError {
@@ -463,7 +463,7 @@ export async function takeOver(clientId: string, orgId?: string | null): Promise
     const { data, error } = await supabase.from('fh_clients').select('org_id').eq('id', clientId).maybeSingle()
     if (error) throw takeOverError(error)
     org = (data as { org_id: string | null } | null)?.org_id ?? null
-    if (!org) throw new WaitingError('Could not take this client over. Try again.')
+    if (!org) throw new WaitingError('Could not take this customer over. Try again.')
   }
   const { error } = await supabase.rpc('fh_owner_takeover', { p_org_id: org, p_client_id: clientId, p_source: 'app_button' })
   if (error) throw takeOverError(error)

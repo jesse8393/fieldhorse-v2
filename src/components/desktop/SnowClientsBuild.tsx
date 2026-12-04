@@ -94,9 +94,9 @@ const FILTERS: { key: string; label: string }[] = [
 // What the Book of business line calls the clients a filter shows:
 // "12 clients", "5 active clients", "1 recent client".
 const BOOK_NOUN: Record<string, string> = {
-  all: 'client',
-  active: 'active client',
-  recent: 'recent client',
+  all: 'customer',
+  active: 'active customer',
+  recent: 'recent customer',
 }
 
 // One enriched row per client, rollup + status derived once so the
@@ -118,7 +118,7 @@ const columnHelper = createColumnHelper<ClientRow>()
 const COLUMNS = [
   // Text columns name their sort: left to guess, TanStack only looks past
   // the first ten rows and sorts a short list with case (Zed before alpha).
-  columnHelper.accessor((r) => r.client.name || 'Unnamed', { id: 'name', header: 'Client', sortingFn: 'text' }),
+  columnHelper.accessor((r) => r.client.name || 'Unnamed', { id: 'name', header: 'Customer', sortingFn: 'text' }),
   columnHelper.accessor((r) => r.status.rank, { id: 'status', header: 'Status' }),
   columnHelper.accessor((r) => r.lastTouch, { id: 'last', header: 'Last touch' }),
   columnHelper.accessor((r) => r.outstanding, { id: 'outstanding', header: 'Contract balance' }),
@@ -128,7 +128,7 @@ const COLUMNS = [
 
 function toCsv(rows: ClientRow[]): string {
   return buildCsv(
-    ['Client', 'Status', 'Last activity', 'Contract balance', 'Active work', 'Next action', 'Phone', 'Email'],
+    ['Customer', 'Status', 'Last activity', 'Contract balance', 'Active work', 'Next action', 'Phone', 'Email'],
     rows.map((r) => [
       r.client.name || 'Unnamed',
       r.status.label ?? '',
@@ -216,7 +216,7 @@ export default function SnowClientsBuild(props: Props) {
   const railPending = <strong>{pending('Loading', 64)}</strong>
 
   function exportCsv() {
-    downloadCsv('fieldhorse-clients.csv', toCsv(viewRows.map((r) => r.original)))
+    downloadCsv('fieldhorse-customers.csv', toCsv(viewRows.map((r) => r.original)))
   }
 
   return (
@@ -228,22 +228,22 @@ export default function SnowClientsBuild(props: Props) {
             className="fh-build-search__input"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search clients..."
-            aria-label="Search clients"
+            placeholder="Search customers..."
+            aria-label="Search customers"
             data-focus-key="customer-search"
           />
         </div>
         <div className="fh-build-topbar__meta">
           <span>
             {loading
-              ? <LoadingValue label="Loading your clients" width={96} height={12} />
-              : `${rows.length.toLocaleString()} ${countNoun(rows.length, 'client')} on file`}
+              ? <LoadingValue label="Loading your customers" width={96} height={12} />
+              : `${rows.length.toLocaleString()} ${countNoun(rows.length, 'customer')} on file`}
           </span>
           <TopbarWeather lead />
         </div>
         <button className="fh-build-icon-btn" type="button" onClick={() => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: '/activity' } }))} aria-label="Open activity" title="Activity"><Bell size={16} /></button>
         <button className="fh-build-new-btn" type="button" onClick={onNewClient}>
-          <Plus size={15} /> New client
+          <Plus size={15} /> New customer
         </button>
       </header>
 
@@ -258,13 +258,13 @@ export default function SnowClientsBuild(props: Props) {
               is the filter. This card used to duplicate it with a
               second All/Active/Recent segmented control (UI audit #29). */}
           <div className="fh-build-focus">
-            <div className="fh-build-eyebrow">Book of business</div>
+            <div className="fh-build-eyebrow">In view</div>
             <p>
               {loading ? (
-                <LoadingValue label="Loading your book of business" width={200} height={14} />
+                <LoadingValue label="Loading your customers" width={200} height={14} />
               ) : (
                 <>
-                  {filtered.length.toLocaleString()} {countNoun(filtered.length, BOOK_NOUN[filter] ?? 'client')} ·
+                  {filtered.length.toLocaleString()} {countNoun(filtered.length, BOOK_NOUN[filter] ?? 'customer')} ·
                   {' '}{openInView.toLocaleString()} with active work
                 </>
               )}
@@ -272,8 +272,8 @@ export default function SnowClientsBuild(props: Props) {
           </div>
 
           <div className="fh-build-mini-grid">
-            <MiniMetric label="Total clients" value={loading ? pending('Loading total clients') : rows.length.toLocaleString()} />
-            <MiniMetric label="Active relationships" value={loading ? pending('Loading active relationships') : String(screenStats.activeAccounts)} accent />
+            <MiniMetric label="Total customers" value={loading ? pending('Loading total customers') : rows.length.toLocaleString()} />
+            <MiniMetric label="Active customers" value={loading ? pending('Loading active customers') : String(screenStats.activeAccounts)} accent />
             <MiniMetric label="Contract balance" value={loading ? pending('Loading outstanding', 72) : moneyCents(screenStats.outstanding)} tone={screenStats.outstanding > 0 ? 'warn' : undefined} />
             <MiniMetric label="Needs follow up" value={loading ? pending('Loading follow ups') : String(needsFollowUp)} tone={needsFollowUp > 0 ? 'warn' : undefined} />
           </div>
@@ -309,7 +309,7 @@ export default function SnowClientsBuild(props: Props) {
         <section className="fh-build-content-grid fh-build-content-grid--clients">
           <section className="fh-build-card fh-build-table fh-build-clients-table">
             <header className="fh-build-card-head">
-              <div className="fh-build-eyebrow">{loading ? 'All relationships' : <>All relationships · {filtered.length.toLocaleString()}</>}</div>
+              <div className="fh-build-eyebrow">{loading ? 'All customers' : <>All customers · {filtered.length.toLocaleString()}</>}</div>
               <button type="button" onClick={exportCsv} disabled={loading || viewRows.length === 0}>
                 <FileDown size={12} aria-hidden="true" /> Export CSV
               </button>
@@ -375,44 +375,44 @@ export default function SnowClientsBuild(props: Props) {
             {/* What stands in for the rows sits after the table, so the table
                 holds only its header and its rows. */}
             {loading && (
-              <div className="fh-build-table__empty">Loading clients…</div>
+              <div className="fh-build-table__empty">Loading customers…</div>
             )}
             {/* No clients at all is not a filter result: say what goes here. */}
             {!loading && rows.length === 0 && (
               <EmptyState
                 icon={Briefcase}
-                title="No clients yet."
-                sub="A client is the person you work for. Bills get sent to them, jobs roll up to them."
-                action={<Button variant="primary" size="md" onClick={onNewClient}>Add your first client</Button>}
+                title="No customers yet."
+                sub="A customer is the person you work for. Bills get sent to them, jobs roll up to them."
+                action={<Button variant="primary" size="md" onClick={onNewClient}>Add your first customer</Button>}
               />
             )}
             {!loading && rows.length > 0 && viewRows.length === 0 && (
-              <div className="fh-build-table__empty">No clients match. <button type="button" className="fh-build-inline-link" onClick={onNewClient}>+ New client</button>.</div>
+              <div className="fh-build-table__empty">No customers match. <button type="button" className="fh-build-inline-link" onClick={onNewClient}>+ New customer</button>.</div>
             )}
 
             {!loading && viewRows.length > 0 && (
               <div className="fh-build-table__more">
-                <p aria-live="polite">Showing {visibleRows.length.toLocaleString()} of {viewRows.length.toLocaleString()} clients.</p>
+                <p aria-live="polite">Showing {visibleRows.length.toLocaleString()} of {viewRows.length.toLocaleString()} {countNoun(viewRows.length, 'customer')}.</p>
                 {visibleRows.length < viewRows.length && <button type="button" className="fh-build-secondary-btn"
                   onClick={() => setRenderWindow({ key: viewKey, count: visibleCount + 60 })}
-                  style={{ minHeight: 44 }}>Load more clients</button>}
+                  style={{ minHeight: 44 }}>Load more customers</button>}
               </div>
             )}
           </section>
 
           <aside className="fh-build-rail fh-build-rail--page">
             <section className="fh-build-rail-card">
-              <div className="fh-build-eyebrow">Total clients</div>
+              <div className="fh-build-eyebrow">Total customers</div>
               {loading ? railPending : (
                 <>
                   <strong>{rows.length.toLocaleString()}</strong>
-                  <span>{countNoun(rows.length, 'relationship')} in book</span>
+                  <span>{countNoun(rows.length, 'person or company', 'people and companies')}</span>
                 </>
               )}
             </section>
 
             <section className="fh-build-rail-card">
-              <div className="fh-build-eyebrow">Active relationships</div>
+              <div className="fh-build-eyebrow">Active customers</div>
               {loading ? railPending : (
                 <>
                   <strong>{screenStats.activeAccounts}</strong>

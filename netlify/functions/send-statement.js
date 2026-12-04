@@ -101,7 +101,7 @@ export default async (request) => {
     select: 'name, company_name'
   })
   if (access.error === 'lookup_failed') {
-    return json({ error: 'client_lookup_failed', message: 'Could not load this client. Try again.' }, 500)
+    return json({ error: 'client_lookup_failed', message: 'Could not load this customer. Try again.' }, 500)
   }
   if (!access.row) {
     return json({ error: 'forbidden_or_not_found', message: 'This record was not found, or your role cannot send it. Ask an owner, admin or manager.' }, 403)

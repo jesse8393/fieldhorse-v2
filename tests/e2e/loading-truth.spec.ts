@@ -763,10 +763,10 @@ test.describe('Customers', () => {
         await expect(cockpit.getByText('Won contract value', { exact: true })).toBeVisible()
         await expect(cockpit.getByRole('status').first()).toBeVisible()
         await expect(cockpit).not.toContainText('$0')
-        await expect(cockpit).not.toContainText('0 accounts')
+        await expect(cockpit).not.toContainText('0 customers')
       })
       read.release()
-      await expect(cockpit).toContainText('1 account')
+      await expect(cockpit).toContainText('1 customer')
       await expect(cockpit.getByRole('status')).toHaveCount(0)
       return
     }
@@ -779,18 +779,18 @@ test.describe('Customers', () => {
     await holds(async () => {
       await expect(meta).not.toContainText('on file')
       await expect(meta.getByRole('status')).toBeVisible()
-      await expect(focus.getByText('Book of business', { exact: true })).toBeVisible()
+      await expect(focus.getByText('In view', { exact: true })).toBeVisible()
       await expect(focus).not.toContainText('with active work')
       await expect(focus.getByRole('status')).toBeVisible()
       await expect(tiles.getByRole('status', inPage)).toHaveCount(4)
       await expect(tiles).not.toContainText('$0')
-      await expect(rail).not.toContainText('relationships in book')
+      await expect(rail).not.toContainText('people and companies')
       await expect(rail.getByRole('status')).toHaveCount(5)
     })
     read.release()
     await expect(meta).toContainText('on file')
     await expect(focus).toContainText('with active work')
-    await expect(page.locator('.fh-build-mini').filter({ hasText: 'Total clients' }).locator('strong')).toHaveText('1')
+    await expect(page.locator('.fh-build-mini').filter({ hasText: 'Total customers' }).locator('strong')).toHaveText('1')
     await expect(page.locator('[data-build-screen="SnowClientsBuild"]').getByRole('status', inPage)).toHaveCount(0)
   })
 
@@ -798,18 +798,18 @@ test.describe('Customers', () => {
     await signIn(context)
     const failing = await fail(context, 'fh_clients')
     await page.goto('/clients', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const error = page.getByRole('alert').filter({ hasText: "Couldn't load clients" })
+    const error = page.getByRole('alert').filter({ hasText: "Couldn't load customers" })
     await expect(error).toBeVisible({ timeout: 30_000 })
-    for (const line of [/clients? on file/, /\b0 accounts?\b/, /No accounts yet/, /with active work/]) {
+    for (const line of [/customers? on file/, /\b0 customers?\b/, /No customers yet/, /with active work/]) {
       await expect(page.getByText(line)).toHaveCount(0)
     }
     failing.on = false
     await retryFromKeyboard(page, error.getByRole('button', { name: 'Try again', exact: true }))
     await expect(error).toHaveCount(0)
     if (isPhone(testInfo.project.name)) {
-      await expect(page.locator('.fh-clients__cockpit')).toContainText('1 account')
+      await expect(page.locator('.fh-clients__cockpit')).toContainText('1 customer')
     } else {
-      await expect(page.locator('.fh-build-topbar__meta')).toContainText('1 client on file')
+      await expect(page.locator('.fh-build-topbar__meta')).toContainText('1 customer on file')
     }
     await expect(page.locator('#fh-main')).toBeFocused()
   })

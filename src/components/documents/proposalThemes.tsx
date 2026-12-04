@@ -269,7 +269,7 @@ function SupportingSections({ view, accent, muted = '#5C5C5C', mid = '#141414', 
             above "Approved electronically" (see ProposalTemplate). */}
         {(stamped || !isApproved) && (
           <div className="fh-doc-columns" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
-            <SignatureLine label="Client signature" name={stamped ? (approval?.clientName || recipient?.name) : null} dataUrl={stamped ? approval?.clientSignatureDataUrl : null} date={stamped ? approvedAt : ''} timeZone={company?.timezone} muted={muted} stamped={stamped} />
+            <SignatureLine label="Customer signature" name={stamped ? (approval?.clientName || recipient?.name) : null} dataUrl={stamped ? approval?.clientSignatureDataUrl : null} date={stamped ? approvedAt : ''} timeZone={company?.timezone} muted={muted} stamped={stamped} />
             <SignatureLine label="Contractor signature" name={stamped ? company?.name : null} dataUrl={stamped ? approval?.contractorSignatureDataUrl : null} date={stamped ? approval?.contractorApprovedAt : ''} timeZone={company?.timezone} muted={muted} stamped={stamped} />
           </div>
         )}

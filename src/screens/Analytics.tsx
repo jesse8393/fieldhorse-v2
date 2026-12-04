@@ -662,7 +662,7 @@ export default function Analytics() {
 
               {/* Top revenue clients (90d) */}
               {topClients.length > 0 && (
-                <InsightCard title="Top clients · 90 days">
+                <InsightCard title="Top customers · 90 days">
                   <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
                     {topClients.map((c) => (
                       <li key={c.name}>

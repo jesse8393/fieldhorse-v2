@@ -248,10 +248,10 @@ describe('holdReasonLine', () => {
   it('turns each reason the worker holds a draft for into a short line', () => {
     expect(holdReasonLine('time not offered', 'draft')).toBe('It tried to book a time it never offered.')
     expect(holdReasonLine('message confirms a time that was not booked', 'draft')).toBe('The text promises a time nobody booked.')
-    expect(holdReasonLine('daily agent text ceiling reached', 'draft')).toBe('This client hit the daily limit on agent texts.')
-    expect(holdReasonLine('daily agent message cap reached', 'draft')).toBe('This client hit the daily limit on texts agents start.')
+    expect(holdReasonLine('daily agent text ceiling reached', 'draft')).toBe('This customer hit the daily limit on agent texts.')
+    expect(holdReasonLine('daily agent message cap reached', 'draft')).toBe('This customer hit the daily limit on texts agents start.')
     expect(holdReasonLine('draft names the owner', 'draft')).toBe('The draft uses your name. Customers should never see it.')
-    expect(holdReasonLine('owner is handling this client', 'draft')).toBe('You took this client over.')
+    expect(holdReasonLine('owner is handling this client', 'draft')).toBe('You took this customer over.')
     expect(holdReasonLine('conversation too long to check', 'draft')).toBe('The conversation was too long to check for words like lawyer or insurance.')
     expect(holdReasonLine('escalation keyword in a client message', 'draft')).toBe('They mentioned something like a lawyer, insurance or a complaint.')
     expect(holdReasonLine('agent requested owner review', 'draft')).toBe('The agent asked you to look first.')
@@ -262,12 +262,12 @@ describe('holdReasonLine', () => {
 
   it('reads the reasons that carry a detail after a colon', () => {
     expect(holdReasonLine('booking failed: the client has no phone number to book with', 'draft'))
-      .toBe('The booking did not go through. This client has no phone number.')
+      .toBe('The booking did not go through. This customer has no phone number.')
     expect(holdReasonLine('not sent: the client already has an upcoming phone_call booked for Wednesday December 2 at 10:00 AM', 'draft'))
       .toBe('It could not send. They already have a phone call booked for Wednesday December 2 at 10:00 am.')
-    expect(holdReasonLine('not sent: the owner is handling this client', 'draft')).toBe('It could not send. You took this client over.')
+    expect(holdReasonLine('not sent: the owner is handling this client', 'draft')).toBe('It could not send. You took this customer over.')
     expect(holdReasonLine('not sent: slot no longer available', 'draft')).toBe('It could not send. That time is no longer open.')
-    expect(holdReasonLine('not sent: Customer context is not available.', 'draft')).toBe('It could not send. This client is no longer on file in this company.')
+    expect(holdReasonLine('not sent: Customer context is not available.', 'draft')).toBe('It could not send. This customer is no longer on file in this company.')
     expect(holdReasonLine('not sent: agents can book only phone_call or free_estimate, not site_walk', 'draft')).toBe('It could not send. Agents can book only a phone call or a quote visit.')
     // A detail it does not know is never shown raw.
     expect(holdReasonLine('not sent: duplicate key value violates unique constraint "x_idx"', 'draft')).toBe('It could not send.')
@@ -364,7 +364,7 @@ describe('send', () => {
     expect((await failure(send('run-book', null))).message)
       .toBe('Nothing was sent. They already have a phone call booked for Wednesday December 2 at 10:00 am.')
     answers.push({ data: null, error: pgError('22023', 'the client has no phone number to book with') })
-    expect((await failure(send('run-book', null))).message).toBe('Nothing was sent. This client has no phone number.')
+    expect((await failure(send('run-book', null))).message).toBe('Nothing was sent. This customer has no phone number.')
   })
 
   it('says a time that is gone is no longer open, and marks it so the screen can offer the text alone', async () => {
@@ -377,7 +377,7 @@ describe('send', () => {
 
   it('names the owner, admin or manager rule only for the bare not allowed', async () => {
     answers.push({ data: null, error: pgError('42501', 'Customer context is not available.') })
-    expect((await failure(send('run-draft', 'Hello'))).message).toBe('Nothing was sent. This client is no longer on file in this company.')
+    expect((await failure(send('run-draft', 'Hello'))).message).toBe('Nothing was sent. This customer is no longer on file in this company.')
     answers.push({ data: null, error: pgError('42501', 'something else entirely') })
     expect((await failure(send('run-draft', 'Hello'))).message).toBe('Nothing was sent. Try again, or skip it.')
   })
@@ -476,7 +476,7 @@ describe('takeOver', () => {
 
   it('words a refused role plainly', async () => {
     answers.push({ data: null, error: pgError('42501', 'not allowed') })
-    expect((await failure(takeOver('cl-maple', 'org-parker'))).message).toBe('Only an owner, admin or manager can take over a client.')
+    expect((await failure(takeOver('cl-maple', 'org-parker'))).message).toBe('Only an owner, admin or manager can take over a customer.')
   })
 })
 

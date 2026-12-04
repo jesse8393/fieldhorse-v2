@@ -59,7 +59,7 @@ const KIND_META: Record<string, { icon: LucideIcon; heading: string }> = {
   quote: { icon: FileText, heading: 'Quotes' },
   job: { icon: Briefcase, heading: 'Jobs' },
   invoice: { icon: Receipt, heading: 'Invoices' },
-  client: { icon: Users, heading: 'Clients' },
+  client: { icon: Users, heading: 'Customers' },
   task: { icon: ClipboardCheck, heading: 'Tasks' },
   teammate: { icon: UsersRound, heading: 'Team' },
   note: { icon: FileText, heading: 'Notes' },

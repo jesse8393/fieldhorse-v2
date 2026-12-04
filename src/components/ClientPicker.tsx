@@ -169,12 +169,12 @@ export default function ClientPicker({ userId, value, onChange, onCreatingChange
       const { data, error } = await supabase.from('fh_clients')
         .insert({ user_id: userId, ...(orgScope ? { org_id: orgScope } : {}), name: trimmed })
         .select(CLIENT_COLUMNS).single()
-      if (error || !data) throw error || new Error('Missing saved client')
+      if (error || !data) throw error || new Error('Missing saved customer')
       if (activeScope.current !== scope) return
       pick(data as Client)
       void invalidateClients()
     } catch {
-      if (activeScope.current === scope) setCreateError('Could not add this client. Try again.')
+      if (activeScope.current === scope) setCreateError('Could not add this customer. Try again.')
     } finally {
       creatingRef.current = false
       setCreating(false)
@@ -191,12 +191,12 @@ export default function ClientPicker({ userId, value, onChange, onCreatingChange
   return (
     <div ref={rootRef} className="fh-client-picker" role="group" aria-labelledby={`${id}-label`}
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false) }}>
-      <span id={`${id}-label`} className="fh-client-picker__label">Linked client</span>
+      <span id={`${id}-label`} className="fh-client-picker__label">Linked customer</span>
       {value?.id ? (
         <div className="fh-client-picker__selected">
           <Check size={18} aria-hidden="true" />
-          <span>{value.name || 'Linked client'}</span>
-          <button ref={unlinkRef} type="button" className="fh-client-picker__unlink" aria-label="Unlink client"
+          <span>{value.name || 'Linked customer'}</span>
+          <button ref={unlinkRef} type="button" className="fh-client-picker__unlink" aria-label="Unlink customer"
             onClick={() => { focusAfterChange.current = true; onChange(null); setQ(''); setOpen(true); setActiveIndex(-1) }}>
             <X size={18} aria-hidden="true" />
           </button>
@@ -208,7 +208,7 @@ export default function ClientPicker({ userId, value, onChange, onCreatingChange
             aria-expanded={open} aria-controls={open ? `${id}-list` : undefined} aria-autocomplete="list"
             aria-activedescendant={active ? `${id}-${active.id}` : undefined}
             autoComplete="off" autoCapitalize="words" value={q} disabled={creating}
-            placeholder="Search clients or type a new name"
+            placeholder="Search customers or type a new name"
             onChange={event => { setQ(event.target.value); setOpen(true); setActiveIndex(-1); setCreateError('') }}
             onFocus={() => setOpen(true)}
             onKeyDown={event => {
@@ -229,18 +229,18 @@ export default function ClientPicker({ userId, value, onChange, onCreatingChange
             }} />
           {open && (
             <div className="fh-client-picker__popup">
-              {pending && <p role="status">{trimmed ? 'Searching all clients…' : 'Loading clients…'}</p>}
+              {pending && <p role="status">{trimmed ? 'Searching all customers…' : 'Loading customers…'}</p>}
               {failed && <div className="fh-client-picker__error" role="alert">
-                <p>{trimmed ? "Couldn't search your clients. Retry before creating a client." : "Couldn't load recent clients."}</p>
-                <button type="button" onClick={retryRead}>Retry client search</button>
+                <p>{trimmed ? "Couldn't search your customers. Retry before creating a customer." : "Couldn't load recent customers."}</p>
+                <button type="button" onClick={retryRead}>Retry customer search</button>
               </div>}
-              <ul id={`${id}-list`} role="listbox" aria-label="Matching clients">
+              <ul id={`${id}-list`} role="listbox" aria-label="Matching customers">
                 {filtered.map((client, index) => (
                   <li key={client.id} role="presentation">
                     <button id={`${id}-${client.id}`} type="button" role="option" tabIndex={-1}
                       aria-selected={activeIndex === index} className="fh-client-picker__option"
                       onMouseEnter={() => setActiveIndex(index)} onClick={() => pick(client)}>
-                      <strong>{client.name || 'Unnamed client'}</strong>
+                      <strong>{client.name || 'Unnamed customer'}</strong>
                       {[client.company_name, client.phone || client.email, client.address].filter(Boolean).length > 0 && (
                         <span>{[client.company_name, client.phone || client.email, client.address].filter(Boolean).join(' · ')}</span>
                       )}
@@ -248,7 +248,7 @@ export default function ClientPicker({ userId, value, onChange, onCreatingChange
                   </li>
                 ))}
               </ul>
-              {!pending && !failed && filtered.length === 0 && <p>{trimmed ? 'No matching clients.' : 'No clients yet. Type a name to add one.'}</p>}
+              {!pending && !failed && filtered.length === 0 && <p>{trimmed ? 'No matching customers.' : 'No customers yet. Type a name to add one.'}</p>}
               {canCreate && <button type="button" className="fh-client-picker__create" disabled={creating} onClick={() => void createInline()}>
                 <UserPlus size={18} aria-hidden="true" /><span>{creating ? 'Creating…' : `Create “${trimmed}”`}</span>
               </button>}

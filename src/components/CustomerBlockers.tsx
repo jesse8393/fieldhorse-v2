@@ -59,7 +59,7 @@ export default function CustomerBlockers({ clientId, jobs }: { clientId: string;
       {blockers.length > 0 && <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>{blockers.map(b => <li key={b.id} style={{ borderTop: '1px solid var(--v3-border)' }}><Link to={b.to} style={{ display: 'block', padding: 'var(--space-4) 0', minHeight: 44, color: 'var(--v3-text)' }}><strong>{b.label}</strong><span style={{ display: 'block', marginTop: 4, fontSize: 14, lineHeight: 1.5 }}>{b.detail}</span></Link></li>)}</ul>}
       <details style={{ marginTop: 12, fontSize: 14, color: 'var(--v3-text-secondary)' }}>
         <summary style={{ minHeight: 44, padding: '12px 0', cursor: 'pointer' }}>What this review covers</summary>
-        <p style={{ margin: '4px 0 0', lineHeight: 1.5 }}>Active jobs with visits ending in the past 14 days{canSeeFinancials ? ', and all issued invoices with unpaid balances past their due day.' : '. Invoice balances are restricted by your role.'} Unreported site issues require separate review. Relationship activity does not measure delivery health.</p>
+        <p style={{ margin: '4px 0 0', lineHeight: 1.5 }}>Active jobs with visits ending in the past 14 days{canSeeFinancials ? ', and all issued invoices with unpaid balances past their due day.' : '. Invoice balances are restricted by your role.'} Unreported site issues require separate review. Customer activity does not measure delivery health.</p>
       </details>
     </>}
   </section>

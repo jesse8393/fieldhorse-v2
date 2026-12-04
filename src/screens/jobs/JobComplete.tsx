@@ -223,7 +223,7 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
     const recipient = (contact.email || '').trim()
     if (!recipient) {
       hapticError()
-      toastError('Add a client email first', 'Open the client to add an email, then send again.')
+      toastError('Add a customer email first', 'Open the customer to add an email, then send again.')
       return
     }
     const key = sendKey.certificate(contact.id)

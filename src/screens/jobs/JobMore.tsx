@@ -131,7 +131,7 @@ export default function JobMore() {
               <Row as="li" title="Set follow up" subline={followUp?.label} to={`${home}/follow-up`} state={fromJob ? jobStepsBack(2) : undefined} />
             )}
             {canOpenClient && isOwnerView && contact.client_id && (
-              <Row as="li" title="Open the client" subline={data.clientSummary?.name || undefined} to={recordRoute('client', contact.client_id)} />
+              <Row as="li" title="Open the customer" subline={data.clientSummary?.name || undefined} to={recordRoute('client', contact.client_id)} />
             )}
             {canPlanVisits && <Row as="li" title="Schedule an event" to={`/schedule/new?job=${encodeURIComponent(contact.id)}`} />}
             {!membership.loading && membership.canManageSubs && <Row as="li" title="Invite a partner" to={`${home}/partner`} />}

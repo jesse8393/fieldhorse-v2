@@ -89,7 +89,7 @@ test.describe('the waiting list', () => {
     await expect(dana.getByRole('textbox', { name: 'Lead qualifier’s draft', exact: true })).toHaveValue(/Wednesday at 10/)
 
     const oak = card(page, 'Oak Hollow Properties')
-    await expect(oak.getByText('This client hit the daily limit on agent texts.')).toBeVisible()
+    await expect(oak.getByText('This customer hit the daily limit on agent texts.')).toBeVisible()
     await expect(oak.getByText('Send also books a phone call')).toBeVisible()
     await expect(oak.getByText('Thu, Dec 3 at 2:30 pm')).toBeVisible()
     await expect(oak.getByRole('button', { name: 'Send and book' })).toBeEnabled()

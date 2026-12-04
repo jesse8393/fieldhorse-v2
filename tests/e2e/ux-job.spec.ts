@@ -663,7 +663,7 @@ test.describe('the job shows each role only what it may use', () => {
       const rows = page.getByRole('list', { name: 'More actions' })
       await expect(rows).toBeVisible({ timeout: 30_000 })
       await page.waitForTimeout(1000)
-      for (const name of ['Open the client', 'Schedule an event', 'Invite a partner']) {
+      for (const name of ['Open the customer', 'Schedule an event', 'Invite a partner']) {
         await expect(rows.getByText(name, { exact: true }), name).toHaveCount(0)
       }
     })
@@ -675,7 +675,7 @@ test.describe('the job shows each role only what it may use', () => {
     await page.goto('/jobs/c-job1/more', { waitUntil: 'domcontentloaded', timeout: 60_000 })
     const rows = page.getByRole('list', { name: 'More actions' })
     await expect(rows).toBeVisible({ timeout: 30_000 })
-    for (const name of ['Open the client', 'Schedule an event', 'Invite a partner']) {
+    for (const name of ['Open the customer', 'Schedule an event', 'Invite a partner']) {
       await expect(rows.getByText(name, { exact: true }), name).toBeVisible()
     }
     await page.goto('/jobs/c-job1', { waitUntil: 'domcontentloaded', timeout: 60_000 })

@@ -432,7 +432,7 @@ export function invoicePdfInput({ invoice: stored, contact, client = null, compa
     company,
     contact: {
       id: recipient.id,
-      name: recipient.name || 'Client',
+      name: recipient.name || 'Customer',
       address: recipient.address,
       phone: recipient.phone,
       email: recipient.email,
