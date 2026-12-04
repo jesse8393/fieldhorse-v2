@@ -257,7 +257,7 @@ describe('holdReasonLine', () => {
     expect(holdReasonLine('agent requested owner review', 'draft')).toBe('The agent asked you to look first.')
     expect(holdReasonLine('draft mentions a dollar amount', 'draft')).toBe('The draft mentions a dollar amount.')
     expect(holdReasonLine('draft has a dash', 'draft')).toBe('The draft has a dash the agent could not rewrite.')
-    expect(holdReasonLine('draft says general contractor', 'draft')).toBe('The draft calls Parker something other than a construction company.')
+    expect(holdReasonLine('draft says general contractor', 'draft')).toBe('The draft calls your company something other than a construction company.')
   })
 
   it('reads the reasons that carry a detail after a colon', () => {

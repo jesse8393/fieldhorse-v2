@@ -253,8 +253,8 @@ export function holdReasonLine(reason: string | null | undefined, kind: WaitingK
   if (!r) return kind === 'draft' ? 'This agent waits for your OK before it sends.' : 'The agent handed this one to you.'
   const known = HOLD_LINES[r.toLowerCase()]
   if (known) return known
-  // The worker's reason names the trade label Parker never uses; the line never repeats it.
-  if (TRADE_LABEL_REASON.test(r)) return 'The draft calls Parker something other than a construction company.'
+  // The worker's reason names the trade label the company never uses; the line never repeats it.
+  if (TRADE_LABEL_REASON.test(r)) return 'The draft calls your company something other than a construction company.'
   const failed = /^booking failed:\s*(.*)$/is.exec(r)
   if (failed) return ['The booking did not go through.', plainDetail(failed[1])].filter(Boolean).join(' ')
   const unsent = /^not sent:\s*(.*)$/is.exec(r)

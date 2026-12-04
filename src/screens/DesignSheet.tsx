@@ -356,7 +356,7 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
         <Spec label="Full width, lg">
           <div className="fhc-ds__stack">
             <Button variant="primary" size="lg" block>Approve and pay $9,229.00</Button>
-            <Button variant="secondary" size="lg" block>Ask Jesse a question first</Button>
+            <Button variant="secondary" size="lg" block>Ask Northfield a question first</Button>
           </div>
         </Spec>
         <Spec label="On onyx" wide>
@@ -579,7 +579,7 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
               day="today"
               dateTime="2026-10-09T07:12"
               title="Forms and rebar in, inspector signed off."
-              subline="3 photos by Jesse."
+              subline="3 photos by Dana."
               photos={photos ? [
                 { src: photos.forms, alt: 'Sample image: slab forms at sunset' },
                 { src: photos.rebar, alt: 'Sample image: rebar mat, close' },
@@ -617,7 +617,7 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
           <div className="fhc-ds-today">
             <OnyxStage glow className="fhc-ds-today__stage">
               <div className="fhc-ds-today__top">
-                <span className="fhc-ds-today__company">Parker Construction</span>
+                <span className="fhc-ds-today__company">Northfield Concrete</span>
                 <IconButton aria-label="Notifications" icon={Bell} size={44} />
               </div>
               <p className="fhc-ds-today__date">Thursday, October 9</p>
