@@ -8,8 +8,12 @@ import { cx } from './cx.ts'
 export { syncPillState } from './syncPillState.ts'
 export type { SyncPillInput, SyncPillState, SyncStatus } from './syncPillState.ts'
 
-// Sync pill (spec 7 and 9.13): Synced, Syncing, or Offline with the count
-// of changes saved on this phone. It reads the real queues:
+// Sync pill (spec 7 and 9.13): Syncing, Offline with the count of changes
+// saved on this phone, or Not saved. With everything saved it draws
+// nothing: a green Synced on every screen was noise, and the owner asked
+// for it to go. The live region stays in the page, out of sight, so a
+// screen reader still hears "Everything is saved." when a save goes
+// through after one that failed. It reads the real queues:
 //
 // * lib/outbox.ts, the IndexedDB write queue, through subscribeOutbox,
 //   which reports its size on every enqueue and after every drain;
@@ -35,6 +39,12 @@ export type SyncPillProps = {
    * save works.
    */
   failed?: boolean
+  /**
+   * With everything saved, show the pill with this word instead of
+   * nothing. The pull capsule ends on "Updated" this way, to say the
+   * pull worked.
+   */
+  syncedLabel?: string
   className?: string
 }
 
@@ -107,9 +117,18 @@ function pinnedInput(status: SyncStatus, queued = 0): SyncPillInput {
   return { online: true, queued: 0 }
 }
 
-export default function SyncPill({ status, queued, failed, className }: SyncPillProps) {
+export default function SyncPill({ status, queued, failed, syncedLabel, className }: SyncPillProps) {
   const live = useSyncInput(!status)
-  const state = syncPillState(status ? pinnedInput(status, queued) : { ...live, lastSaveFailed: failed })
+  const read = syncPillState(status ? pinnedInput(status, queued) : { ...live, lastSaveFailed: failed })
+  const state = read.status === 'synced' && syncedLabel
+    ? { ...read, label: syncedLabel, spoken: `${syncedLabel}. ${read.spoken}` }
+    : read
+
+  // Nothing to say: the same live region, out of sight, so the words are
+  // heard when they change and nothing is drawn.
+  if (state.status === 'synced' && !syncedLabel) {
+    return <span className="fhc-vh" role="status" aria-live="polite">{state.spoken}</span>
+  }
 
   return (
     <span className={cx('fhc-sync', `fhc-sync--${state.status}`, className)} role="status" aria-live="polite">

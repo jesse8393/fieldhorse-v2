@@ -17,7 +17,7 @@ import WorkspaceHelp from '../experience/WorkspaceHelp.tsx'
 import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { CalendarPlus, Plus } from 'lucide-react'
-import { Button, EmptyState, OnyxStage, Skeleton, SkeletonRows, SyncPill } from '../fh/index.ts'
+import { Button, EmptyState, OnyxStage, Skeleton, SkeletonRows } from '../fh/index.ts'
 import DataErrorState from '../DataErrorState.tsx'
 import TodayQuickActions from '../experience/TodayQuickActions.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
@@ -134,8 +134,8 @@ export default function SnowHomeBuild({
     <OnyxStage tone="paper" className="fhtd-stage" aria-labelledby="fht-title">
       <div className="fht-stage__meta">
         <p className="fht-date">{evening ? eveningDate(now) : longDate(now)}</p>
+        {/* No sync pill: the line under the header says Offline (ConnectionLine). */}
         <div className="fhtd-stage__tools">
-          <SyncPill />
           <Button variant="secondary" size="mini" icon={Plus} to="/leads/new">New lead</Button>
           <Button variant="secondary" size="mini" icon={Plus} to="/jobs/new">New job</Button>
         </div>

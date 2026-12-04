@@ -13,7 +13,7 @@ import './native-pull.css'
 // finger, its arrow turns up past the mark, and letting go there reads
 // the data on screen again, in place. Nothing reloads and the scroll
 // position stays. While it reads the capsule says Refreshing; it ends on
-// the live sync pill (Synced, Syncing, or Offline with what is queued),
+// the live sync pill (Updated, Syncing, or Offline with what is queued),
 // then leaves. With no signal it reads nothing and says Offline.
 //
 // The gesture's rules are in lib/pullToRefresh.ts. The listeners are
@@ -130,7 +130,7 @@ export default function NativePullToRefresh() {
           <span className="fhc-sync__label">Refreshing</span>
         </span>
       )}
-      {(phase === 'done' || phase === 'leaving') && <SyncPill />}
+      {(phase === 'done' || phase === 'leaving') && <SyncPill syncedLabel="Updated" />}
     </div>,
     document.body
   )

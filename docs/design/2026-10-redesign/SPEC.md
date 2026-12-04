@@ -230,7 +230,7 @@ New components live in `src/components/fh/`. Each one reads only `--fh-` tokens,
 | `IconButton` | 44 or 48 round or rounded square | `aria-label` required |
 | `Field` | Label above, input with `--fh-edge-strong` outline, helper below, error replaces helper | Error says what is wrong and how to fix it |
 | `Chip` | Status chip from 5.4 | Always a word, never only a color |
-| `SyncPill` | Synced, Syncing, Offline with queued count | Reads `outbox.ts` and `captureOutbox.ts` state |
+| `SyncPill` | Syncing, Offline with queued count, Not saved; draws nothing when everything is saved | Reads `outbox.ts` and `captureOutbox.ts` state |
 | `StageRail` | Five segments Lead, Quote, Job, Invoice, Closed | Done segments `--fh-ink-4`, current gold with bold label, future hairline. Optional note line under each label on desktop. See the stage rule below. |
 | `Row` | Hairline list row: who and what on the left, money and next on the right | 64 px minimum, whole row is the link |
 | `SpineEntry` | Time column, line and marker, title, subline, optional photos | Green filled marker for passed and paid events |
@@ -302,7 +302,7 @@ Every screen follows: one onyx stage, one gold action, hairline lists on plaster
 
 ### 9.2 Today (`Home.tsx`), Phase 2
 
-* Onyx stage (top about 46 percent): monogram (opens the workspace menu), company name, `SyncPill`, notifications bell (`NotificationsBell.tsx`). Date line. Hero sentence. Weather and pour line from the existing pour window and weather logic. Gold hairline at the bottom.
+* Onyx stage (top about 46 percent): monogram (opens the workspace menu), company name, notifications bell (`NotificationsBell.tsx`). Date line. Hero sentence. Weather and pour line from the existing pour window and weather logic. Gold hairline at the bottom.
 * Next stop `PhotoCard` overlapping the stage edge: newest `fh_job_files` row with `kind = 'photo'` for that job, label "Next stop, 7:30 am", job name, "Navigate" pill that opens maps.
 * Needs an answer: top 3 items from `lib/homeDashboard.ts`, each a `Row` with a dot, title, subline and one mini action (Remind, Nudge, Reply, Close job). "See all" when there are more.
 * Your day: today's schedule rows with time, job, one line of detail, address and Navigate. "Week" opens `/schedule`.
