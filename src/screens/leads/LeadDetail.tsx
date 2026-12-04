@@ -7,7 +7,7 @@
 // with the sync pill, the lead's visit (the next one, or the one under way
 // or last done, with Change, and Cancel visit on a second tap while it is
 // still ahead), one gold button that follows
-// the lead's state (Schedule estimate, then Quote this, then Open the
+// the lead's state (Schedule visit, then Quote this, then Open the
 // quote, then Open the job), Mark lost and, for a lead made in error,
 // Delete lead, each with a second tap on the same button, and the notes
 // left on the contact row the migration moved, under Earlier notes. No
@@ -80,8 +80,12 @@ async function fetchLeadVisits(leadId: string): Promise<Visit[]> {
 }
 
 /** The visit block's title, by where the visit is in time. */
+// The title a lead's visit starts with says nothing the heading does not:
+// Quote visit now, Estimate on visits booked before the rename.
+const DEFAULT_VISIT_TITLES = new Set(['Quote visit', 'Estimate'])
+
 const VISIT_HEADING: Record<LeadVisitWhen, string> = {
-  ahead: 'Next estimate visit',
+  ahead: 'Next visit',
   now: 'Visit under way',
   past: 'Last visit'
 }
@@ -214,7 +218,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     queryKey: ['leadNextVisit', id, 'all'],
     queryFn: () => fetchLeadVisits(id),
     enabled: !!lead,
-    // Schedule estimate books the visit on another screen; coming back here
+    // Schedule visit books the visit on another screen; coming back here
     // reads it again so the next visit shows at once (DATA-13).
     refetchOnMount: 'always'
   })
@@ -229,7 +233,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   // Both are read again each time the lead opens, because they change on
   // other screens. `stageRead` names the lead whose reads are back: until
   // then what was kept from the last visit may be out of date, and the
-  // screen must not offer Schedule estimate over a visit just booked, or
+  // screen must not offer Schedule visit over a visit just booked, or
   // Mark lost on a lead that has since become a job. With no signal the
   // reads wait, and the screen goes on what it has.
   const [stageRead, setStageRead] = useState<string | null>(null)
@@ -375,7 +379,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   }
 
   // Cancel visit: a second tap on the same button, then the visit is
-  // removed from the schedule and the lead offers Schedule estimate again.
+  // removed from the schedule and the lead offers Schedule visit again.
   const cancelVisitTap = useSecondTap()
   const [cancelling, setCancelling] = useState(false)
   async function cancelVisit(visitId: string) {
@@ -553,7 +557,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   // Where the lead stands decides its chip and its one gold button
   // (flows-sales-12). A lead whose quote has a job became that job
   // (flows-sales-8): it says so, opens the job, and no longer offers
-  // Schedule estimate, a follow up or Mark lost.
+  // Schedule visit, a follow up or Mark lost.
   const lost = lead.status === 'lost'
   const quoted = lead.status === 'quoted'
   const jobId = jobsByLead([lead], quotesQuery.data).get(lead.id) ?? null
@@ -724,7 +728,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
               <span className="fhl-visit__day">{visitDay(visit.at)}</span>
               <span className="fhl-visit__time">{visitTime(visit.at)}</span>
             </p>
-            {visit.visit.title && visit.visit.title !== 'Estimate' && (
+            {visit.visit.title && !DEFAULT_VISIT_TITLES.has(visit.visit.title) && (
               <p className="fhl-muted">{visit.visit.title}</p>
             )}
             <span className="fhl-line__actions">
@@ -766,7 +770,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
                 </Button>
                 {!picked && (
                   <Button variant="secondary" size="lg" block icon={CalendarPlus} to={scheduleEstimateRoute(lead.id)}>
-                    Schedule estimate
+                    Schedule visit
                   </Button>
                 )}
               </>
@@ -777,7 +781,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
             ) : (
               <>
                 <Button variant="primary" size="lg" block icon={CalendarPlus} to={scheduleEstimateRoute(lead.id)}>
-                  Schedule estimate
+                  Schedule visit
                 </Button>
                 <Button variant="secondary" size="lg" block icon={FileText} to={newRecordRoute('quote', { lead: lead.id })}>
                   Quote this

@@ -160,7 +160,7 @@ test.describe('unscheduled tray', () => {
 })
 
 test.describe('leads on the board', () => {
-  // Schedule estimate on a lead books an fh_schedule row with lead_id (D60).
+  // Schedule visit on a lead books an fh_schedule row with lead_id (D60).
   // The board shows it with a Lead chip, since no job is behind it.
   test("a lead's estimate shows on the Schedule with a Lead chip", async ({ context, page }) => {
     await setUp(context, page, {

@@ -17,6 +17,8 @@ const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const MIGRATION = 'migrations/20261117100000_follow_ups_in_step.sql'
 const INDEXES = 'migrations/20261117100100_follow_up_unique_indexes.sql'
 const CLEANUP = 'manual/20261117_follow_up_cleanup.sql'
+// The rename pass (owner call 2): the quote reminder says quote.
+const QUOTE_WORDING = 'migrations/20261203104200_quote_follow_up_wording.sql'
 const LIVE_ENGINE_MD5 = 'eae4aeed468cf247f8d41f7f38f98eeb'
 
 const BASELINE = `
@@ -709,6 +711,28 @@ try {
     await advanceDays(db, 10)
     await addJob(db, c, { stage: 'closed', completedDaysAgo: 1, name: 'Rev Client' })
     assert.equal((await runEngine(db)).review_asks_queued, 0)
+  })
+
+  await reset(db)
+  await test('the quote reminder says quote, and the engine is otherwise the one of 20261117100000 (owner call 2)', async () => {
+    const wording = await read(QUOTE_WORDING)
+    assert.doesNotMatch(wording, /\b(drop|delete|truncate)/i, 'the migration holds no word that asks the owner for approval')
+    const engine = (text) => text.match(/create or replace function public\.fh_run_follow_up_engine[\s\S]*?\$function\$;/)[0]
+    const before = engine(await read(MIGRATION))
+    const after = engine(wording)
+    assert.equal(after, before.replace("'Just making sure that estimate reached you alright. Any questions '", "'Just making sure that quote reached you alright. Any questions '"))
+    assert.notEqual(after, before)
+    await db.exec(wording); await db.exec(wording)
+    await addLead(db, await addClient(db, { name: 'Pat Lead' }), { daysAgo: 3 })
+    await addQuote(db, await addClient(db, { name: 'Quin Quote' }), { sentDaysAgo: 3 })
+    await runEngine(db)
+    const f = await rows(db, 'select stage_at_queue, draft_body from public.fh_follow_ups order by stage_at_queue')
+    assert.match(f[1].draft_body, /Just making sure that quote reached you alright\./)
+    for (const x of f) assert.doesNotMatch(x.draft_body, /\b(estimates?|proposals?|bids?)\b/i)
+    const bell = await rows(db, "select body from public.fh_notifications where kind = 'follow_up_due' order by body")
+    assert.ok(bell.some((n) => /that quote reached you/.test(n.body)))
+    const grant = await one(db, "select has_function_privilege('authenticated', 'public.fh_run_follow_up_engine(uuid)', 'execute') as auth, has_function_privilege('anon', 'public.fh_run_follow_up_engine(uuid)', 'execute') as anon")
+    assert.deepEqual(grant, { auth: false, anon: false })
   })
 
   console.log(`${passed} follow up checks passed.`)

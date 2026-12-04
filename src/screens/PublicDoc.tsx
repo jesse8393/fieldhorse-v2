@@ -411,7 +411,7 @@ export default function PublicDoc() {
             <NotOpenNote
               companyName={data.company?.name}
               phone={data.company?.phone}
-              docLabel="proposal"
+              docLabel="quote"
               expired={buildPortalView(data, new Date()).expired}
             />
           )}
@@ -618,7 +618,7 @@ function ChangesRequestedNote({ companyName, requestedNote, requestedAt }: any) 
         Changes requested
       </div>
       <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>
-        {companyName || 'The contractor'} has your feedback and will send a revised proposal before approval.
+        {companyName || 'The contractor'} has your feedback and will send a revised quote before approval.
         {requestedAt ? ` Request received ${new Date(requestedAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}.` : ''}
       </p>
       {requestedNote ? (

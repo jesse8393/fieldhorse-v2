@@ -68,7 +68,7 @@ export function customerSignerTabs() {
 export function envelopeSubject(subject, jobTitle) {
   const custom = textField(subject)
   const title = textField(jobTitle)
-  return (custom || (title ? `Please sign your proposal for ${title}` : 'Please sign your proposal')).slice(0, 100)
+  return (custom || (title ? `Please sign your quote for ${title}` : 'Please sign your quote')).slice(0, 100)
 }
 
 export default async (request) => {
@@ -168,7 +168,7 @@ export default async (request) => {
   const { data: blob, error: dlErr } = await supabase.storage.from('job-files').download(storage_path)
   if (dlErr || !blob) {
     console.error('[docusign-send] pdf download failed', dlErr)
-    return json({ error: 'pdf_download_failed', detail: 'Could not read the proposal PDF. Try sending again.' }, 500)
+    return json({ error: 'pdf_download_failed', detail: 'Could not read the quote PDF. Try sending again.' }, 500)
   }
   const base64Pdf = Buffer.from(await blob.arrayBuffer()).toString('base64')
 
@@ -198,7 +198,7 @@ export default async (request) => {
     emailSubject: docSubject,
     documents: [{
       documentBase64: base64Pdf,
-      name: `Proposal-${contact.id}.pdf`,
+      name: `Quote-${contact.id}.pdf`,
       fileExtension: 'pdf',
       documentId: '1'
     }],
@@ -261,7 +261,7 @@ export default async (request) => {
     user_id: sender_user_id,
     contact_id: isQuote ? null : contact_id,
     quote_id: isQuote ? quote_id : null,
-    text: `Sent proposal for e-signature to ${email} (DocuSign)`,
+    text: `Sent quote for e-signature to ${email} (DocuSign)`,
     category: 'activity'
   })
   if (noteErr) {

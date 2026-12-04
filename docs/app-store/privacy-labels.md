@@ -18,10 +18,10 @@ Apple counts data as collected when it leaves the device and is kept longer than
 | --- | --- | --- |
 | Supabase | Everything stored: account, profile, records, photos and files, location pins, push subscriptions | `src/lib/supabase.ts`, `supabase/migrations/` |
 | Netlify | Requests to the `/api` functions, error reports in function logs | `netlify/functions/`, `netlify.toml` |
-| Anthropic | Text and up to two photos the user sends to an AI feature (drafting, estimates, photo and document scans, inbox drafts) | `netlify/functions/claude.js`, `src/lib/anthropic.ts`, `src/lib/docIntelligence.ts`, `src/lib/captureIntelligence.ts`, `supabase/functions/automation-worker/index.ts` |
+| Anthropic | Text and up to two photos the user sends to an AI feature (drafting, quotes, photo and document scans, inbox drafts) | `netlify/functions/claude.js`, `src/lib/anthropic.ts`, `src/lib/docIntelligence.ts`, `src/lib/captureIntelligence.ts`, `supabase/functions/automation-worker/index.ts` |
 | Resend | Recipient name and email, subject, body and PDF of quotes, invoices, statements, certificates and messages the user sends | `netlify/functions/lib/email.js`, `netlify/functions/send-*.js` |
 | Twilio | Customer phone numbers and text message bodies when the company's messaging is turned on; inbound texts and calls to the company's tracking numbers | `supabase/functions/automation-worker/index.ts`, `supabase/functions/twilio-sms/index.ts`, `supabase/functions/twilio-voice/index.ts` |
-| DocuSign | Recipient name and email and the proposal PDF when a quote is sent for signature (only where configured) | `netlify/functions/docusign-send.js` |
+| DocuSign | Recipient name and email and the quote PDF when a quote is sent for signature (only where configured) | `netlify/functions/docusign-send.js` |
 | Open-Meteo | Latitude and longitude of the pinned work area, from the device | `src/lib/weather.ts` |
 | BigDataCloud | Latitude and longitude, from the device, to name the city | `src/lib/weather.ts` |
 | Apple (push) | A device push token, once the native shell registers for notifications | native shell, see note under Identifiers |
@@ -74,7 +74,7 @@ Not collected. The app never reads the phone's address book. Customer lists come
 | Type | Collected | Linked | Tracking | Purpose | Proof |
 | --- | --- | --- | --- | --- | --- |
 | Emails or Text Messages | Yes | Yes | No | App Functionality | Messages sent to customers by email (`netlify/functions/send-message.js`) and, when messaging is on, texts in the Inbox (`src/lib/inbox.ts`, `fh_messages`) |
-| Photos or Videos | Yes | Yes | No | App Functionality | Job photos uploaded to the `job-photos` bucket (`src/lib/photos.ts`, `src/screens/ContactDetail/sections/Photos.tsx`); photos sent to Anthropic for lead and estimate scans (`src/lib/docIntelligence.ts`) |
+| Photos or Videos | Yes | Yes | No | App Functionality | Job photos uploaded to the `job-photos` bucket (`src/lib/photos.ts`, `src/screens/ContactDetail/sections/Photos.tsx`); photos sent to Anthropic for lead and quote scans (`src/lib/docIntelligence.ts`) |
 | Audio Data | No, see note | | | | Voice dictation uses the speech recognition built into the web view (`src/lib/speech.ts`); Fieldhorse receives only the typed text. **Unconfirmed:** whether Apple treats on device dictation inside a web view as collection. Call recordings and voicemail on a company's Twilio tracking number (`supabase/functions/twilio-voice/index.ts`) come from phone calls to that number, not from the app, and are left out here |
 | Gameplay Content | No | | | | |
 | Customer Support | No | | | | Support is by email outside the app |

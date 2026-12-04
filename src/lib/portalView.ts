@@ -375,7 +375,7 @@ export function depositSentence(deposit: QuoteDeposit): string {
  */
 export function depositNote(pv: PortalView): string {
   if (pv.expired || pv.closed || pv.jobFinished) return ''
-  if (pv.changesRequested) return 'Nothing is due while you wait for a revised proposal.'
+  if (pv.changesRequested) return 'Nothing is due while you wait for a revised quote.'
   const due = (pv.deposit.kind === 'percent' || pv.deposit.kind === 'amount') && pv.deposit.amount > 0
   if (due && pv.paid.depositReceived) return `Deposit of ${moneyCents(pv.deposit.amount)} received.`
   if (due && pv.paid.total > 0 && pv.paid.depositRemaining > 0) {
@@ -668,7 +668,7 @@ export function buildPortalView(payload: PublicDocPayload, now: Date): PortalVie
     // the deposit and the balance stay named. Once approved, approving is
     // done, and a deposit still owed comes first.
     steps: expired || closed || jobFinished ? []
-      : changesRequested ? [`${companyShortName(company.name)} sends you a revised proposal.`, ...steps]
+      : changesRequested ? [`${companyShortName(company.name)} sends you a revised quote.`, ...steps]
       : isApproved ? stepsAfterApproval(steps, depositOwed)
       : steps,
     approved,

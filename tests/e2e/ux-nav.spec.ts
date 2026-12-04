@@ -171,7 +171,7 @@ test.describe('More lights on its screens on a desktop', () => {
     await signIn(context)
     const nav = page.getByRole('navigation', { name: 'Primary' })
     const more = nav.getByRole('link', { name: /^More/ })
-    for (const [path, here] of [['/workspace', ''], ['/clients', 'Customers'], ['/clients/cl-1', 'Customers'], ['/analytics', 'Reports'], ['/settings', 'Settings'], ['/team', 'Team'], ['/timesheets', 'Timesheets'], ['/notes', 'Field reports'], ['/bid', 'Estimates'], ['/tasks', 'Tasks'], ['/subs', 'Subs']]) {
+    for (const [path, here] of [['/workspace', ''], ['/clients', 'Customers'], ['/clients/cl-1', 'Customers'], ['/analytics', 'Reports'], ['/settings', 'Settings'], ['/team', 'Team'], ['/timesheets', 'Timesheets'], ['/notes', 'Field reports'], ['/bid', 'Quote builder'], ['/tasks', 'Tasks'], ['/subs', 'Subs']]) {
       await open(page, path)
       await expect(more, path).toHaveAttribute('aria-current', 'page')
       // It names the screen it has open.

@@ -857,7 +857,7 @@ function drawModernApproval(doc, {
 
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(10)
-  const copy = `Signing below (or approving through the secure link this estimate was delivered with) authorizes ${company?.name || 'the contractor'} to perform the work described above and forms a binding agreement under the stated terms.`
+  const copy = `Signing below (or approving through the secure link this quote was delivered with) authorizes ${company?.name || 'the contractor'} to perform the work described above and forms a binding agreement under the stated terms.`
   const copyLines = doc.splitTextToSize(copy, pageWidth - margin * 2)
 
   // The label, the copy, both signature cells and the approval note stay
@@ -955,7 +955,7 @@ function drawSigCell(doc, { x, y, w, label, dataUrl, name, date, esignAnchorColo
 const INVOICE_DISCLAIMER = 'Pricing covers labor, material, standard equipment, placement, finishing, and cleanup for the scope as billed. Hidden conditions, field changes, or scope deviations may require a separate change order.'
 const PROPOSAL_DISCLAIMER_BASE = 'Pricing includes labor, material, standard equipment, placement, finishing, and cleanup for the listed scope only. Pricing is based on visible site conditions at time of estimating. Any hidden conditions, field changes, requested by owner additions, or scope deviations may require additional pricing through written change order approval.'
 function proposalDisclaimer(expiresAt) {
-  return expiresAt ? PROPOSAL_DISCLAIMER_BASE : `${PROPOSAL_DISCLAIMER_BASE} Estimate valid for 30 days.`
+  return expiresAt ? PROPOSAL_DISCLAIMER_BASE : `${PROPOSAL_DISCLAIMER_BASE} Quote valid for 30 days.`
 }
 
 /**
@@ -1494,7 +1494,7 @@ async function drawThemedProposal(doc, ctx) {
     doc.setFillColor(...t.accent)
     doc.rect(0, cursor, pageWidth, 16, 'F')
     const cells = [
-      ['ESTIMATE NO.', number],
+      ['QUOTE NO.', number],
       ['ISSUE DATE', fmtShortPdf(issuedAt)],
       ['VALID UNTIL', fmtShortPdf(expiresAt)]
     ]
@@ -1522,9 +1522,9 @@ async function drawThemedProposal(doc, ctx) {
     // align:'right' ignores charSpace, so left-anchor at the tracked width
     // to keep the wordmark inside the margin.
     doc.setFont('helvetica', 'bold'); doc.setFontSize(34); doc.setTextColor(...t.accent)
-    const wordmarkW = doc.getTextWidth('ESTIMATE') + 'ESTIMATE'.length * 1.5
+    const wordmarkW = doc.getTextWidth('QUOTE') + 'QUOTE'.length * 1.5
     doc.setCharSpace(1.5)
-    doc.text('ESTIMATE', pageWidth - margin - wordmarkW, cursor + 6); doc.setCharSpace(0)
+    doc.text('QUOTE', pageWidth - margin - wordmarkW, cursor + 6); doc.setCharSpace(0)
     cursor += 16
     // To + meta
     doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...t.accent)
@@ -1534,7 +1534,7 @@ async function drawThemedProposal(doc, ctx) {
     doc.setFontSize(9); doc.setTextColor(...t.muted)
     let ty = cursor + 11
     for (const l of themedAddressLines(contact)) { const w = doc.splitTextToSize(l, innerW * 0.5); doc.text(w, margin, ty); ty += w.length * 4.2 }
-    const metaR = [['Estimate #', number], ['Estimate date', fmtShortPdf(issuedAt)], ['Valid until', fmtShortPdf(expiresAt)]]
+    const metaR = [['Quote #', number], ['Quote date', fmtShortPdf(issuedAt)], ['Valid until', fmtShortPdf(expiresAt)]]
     metaR.forEach(([label, val], i) => {
       const my = cursor + i * 5.5
       doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...t.accent)
@@ -1551,7 +1551,7 @@ async function drawThemedProposal(doc, ctx) {
       doc.text(projectTitle, margin, cursor + 4); cursor += 8
     }
     doc.setFont('times', 'normal'); doc.setFontSize(40); doc.setTextColor(...t.accent); doc.setCharSpace(1)
-    doc.text('ESTIMATE', margin, cursor + 12); doc.setCharSpace(0)
+    doc.text('QUOTE', margin, cursor + 12); doc.setCharSpace(0)
     drawPlainLogo(doc, { x: pageWidth - margin, y: cursor - 4, maxW: 46, maxH: 18, logo, company, align: 'right', monoColor: t.accent })
     cursor += 22
     // Three columns: company / client / meta
@@ -1570,7 +1570,7 @@ async function drawThemedProposal(doc, ctx) {
       })
       yMax = Math.max(yMax, yy)
     })
-    const meta = [['Date', fmtShortPdf(issuedAt)], ['Estimate #', number], ['Estimated total', moneyCompact(total)]]
+    const meta = [['Date', fmtShortPdf(issuedAt)], ['Quote #', number], ['Quote total', moneyCompact(total)]]
     meta.forEach(([label, val], i) => {
       const my = cursor + i * 6
       doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...t.accent)
@@ -1633,7 +1633,7 @@ async function drawThemedProposal(doc, ctx) {
 
   // ---- Signatures ----
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10)
-  const al = doc.splitTextToSize('By signing below, the customer authorizes the company to perform the work outlined in this estimate and agrees to the terms and conditions contained herein.', innerW)
+  const al = doc.splitTextToSize('By signing below, the customer authorizes the company to perform the work outlined in this quote and agrees to the terms and conditions contained herein.', innerW)
   cursor += 14
   // The label, the copy and both signature lines stay together.
   if (cursor + 5 + al.length * 4.5 + 16 + 6 > bottom) cursor = newPage(doc, paintBg)
@@ -1876,7 +1876,7 @@ export async function generateQuote({
     })
     return {
       doc,
-      filename: `Proposal_${number}_${(contact?.name || 'client').replace(/\s+/g, '_')}.pdf`,
+      filename: `Quote_${number}_${(contact?.name || 'client').replace(/\s+/g, '_')}.pdf`,
       number
     }
   }
@@ -1888,7 +1888,7 @@ export async function generateQuote({
   const estMetaRows = [{ label: 'Issued', value: formatDocDate(documentDate) }]
   if (expiresAt) estMetaRows.push({ label: 'Valid until', value: formatDocDate(expiresAt), strong: true })
   let cursor = drawModernLetterhead(doc, {
-    pageWidth, margin, docType: 'Estimate', number, company, logo, brandRGB,
+    pageWidth, margin, docType: 'Quote', number, company, logo, brandRGB,
     metaRows: estMetaRows, trustLine: companyTrustLine(company)
   })
 
@@ -2023,7 +2023,7 @@ export async function generateQuote({
 
   return {
     doc,
-    filename: `Proposal_${number}_${(contact?.name || 'client').replace(/\s+/g, '_')}.pdf`,
+    filename: `Quote_${number}_${(contact?.name || 'client').replace(/\s+/g, '_')}.pdf`,
     number
   }
 }

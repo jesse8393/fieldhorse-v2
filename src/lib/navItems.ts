@@ -80,7 +80,7 @@ export function dockRight(engineEnabled: boolean | undefined): NavItem[] {
   return [MONEY, dockFifthItem(engineEnabled)]
 }
 
-const ESTIMATES: NavItem = { to: '/bid', label: 'Estimates', icon: Calculator, match: under('/bid') }
+const ESTIMATES: NavItem = { to: '/bid', label: 'Quote builder', icon: Calculator, match: under('/bid') }
 export const FORECAST: NavItem = { to: '/pour-window', label: 'Forecast', icon: CloudSun, match: under('/pour-window') }
 const FIELD_REPORTS: NavItem = { to: '/notes', label: 'Field reports', icon: FileText, match: under('/notes') }
 // Labelled as the screen is headed and titled, Crew (nav-copy-15).

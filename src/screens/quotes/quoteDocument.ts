@@ -140,7 +140,7 @@ async function uploadQuotePdf(quote: QuoteWithClient, userId: string, result: an
   const { error: upErr } = await supabase.storage
     .from('job-files')
     .upload(path, blob, { upsert: false, contentType: 'application/pdf' })
-  if (upErr) throw new Error(plainError(upErr, 'The proposal PDF could not be saved, so nothing was sent. Try again.'))
+  if (upErr) throw new Error(plainError(upErr, 'The quote PDF could not be saved, so nothing was sent. Try again.'))
   if (quote.job_id) {
     const { error: insErr } = await supabase.from('fh_job_files').insert({
       id: rowId,
@@ -196,7 +196,7 @@ export async function sendQuoteByEmail(input: BuildInput & { preferences: unknow
   })
   const body = await res.json().catch(() => ({}))
   if (res.status === 503 && body?.error === 'sender_not_configured') return { kind: 'sender_not_configured', result: result ?? await buildQuotePdf(input, items) }
-  if (!res.ok || !body?.ok) throw new Error(plainError({ ...body, status: res.status }, 'The proposal was not sent. Try again.'))
+  if (!res.ok || !body?.ok) throw new Error(plainError({ ...body, status: res.status }, 'The quote was not sent. Try again.'))
   endSendIntent(key, intent)
   return { kind: 'sent' }
 }

@@ -614,7 +614,7 @@ test.describe('flows-sales-19: the proposal preview ends with the quote\'s own n
     await phone(page, info)
     const w = await world(context, { fh_quotes: [quote()], fh_clients: [client()], fh_quote_items: ITEMS })
     await openQuote(page, '/quotes/q-1/preview')
-    await expect(page.getByRole('group', { name: 'Proposal preview' }).getByText('Excavate and grade').first()).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('group', { name: 'Quote preview' }).getByText('Excavate and grade').first()).toBeVisible({ timeout: 30_000 })
 
     const gold = page.locator('.fhc-btn--primary')
     await expect(gold).toHaveCount(1)
@@ -637,7 +637,7 @@ test.describe('flows-sales-19: the proposal preview ends with the quote\'s own n
       fh_quotes: [quote({ status: 'sent', sent_at: iso(NOW - DAY), updated_at: iso(NOW - DAY) })], fh_clients: [client()], fh_quote_items: ITEMS
     })
     await openQuote(page, '/quotes/q-1/preview')
-    await expect(page.getByRole('group', { name: 'Proposal preview' }).getByText('Excavate and grade').first()).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('group', { name: 'Quote preview' }).getByText('Excavate and grade').first()).toBeVisible({ timeout: 30_000 })
     await expect(next(page)).toContainText('Sent yesterday. Waiting on Dana.')
     await expect(page.getByRole('button', { name: 'Send for approval' })).toHaveCount(0)
     await expect(page.locator('.fhc-btn--primary')).toHaveCount(0)
@@ -668,7 +668,7 @@ test.describe('flows-sales-1 and first-impression-17: the owner sees the payment
 
     // The same words on the document the customer reads.
     await page.getByRole('link', { name: /Preview as Dana/ }).click()
-    const doc = page.getByRole('group', { name: 'Proposal preview' })
+    const doc = page.getByRole('group', { name: 'Quote preview' })
     await expect(doc.getByText('Concrete driveway').first()).toBeVisible({ timeout: 30_000 })
     await expect(doc).toContainText(STANDARD)
   })
@@ -1360,7 +1360,7 @@ test.describe('nav-copy-m6: the quote library writes dates the way the rest of t
   test('All quotes reads Updated Nov 30, never a numeric date', async ({ context, page }) => {
     await world(context, { fh_quotes: [quote({ updated_at: '2026-11-30T15:00:00.000Z' })], fh_clients: [client()], fh_quote_items: [] })
     await page.goto('/bid?view=quotes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const rows = page.getByRole('list', { name: 'Estimate quotes' })
+    const rows = page.getByRole('list', { name: 'All quotes' })
     await expect(rows.getByText(/Updated Nov 30$/)).toBeVisible({ timeout: 30_000 })
     expect(await page.locator('main').innerText()).not.toMatch(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/)
   })

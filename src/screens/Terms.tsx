@@ -36,7 +36,7 @@ export default function Terms() {
 
       <H2>AI features</H2>
       <P>
-        AI‑generated estimates, messages, and document scans are provided to
+        AI‑generated quotes, messages, and document scans are provided to
         assist you and may be inaccurate or incomplete. You are responsible for
         reviewing and verifying any AI output before relying on it or sending it
         to a customer. AI output does not constitute professional, legal, or

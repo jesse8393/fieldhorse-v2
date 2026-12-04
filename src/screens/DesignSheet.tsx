@@ -544,7 +544,7 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
           <div className="fhc-ds__list">
             <Row to="/design" dot="danger" title="Delgado invoice is 6 days overdue" subline="$1,240.00, concrete steps" action={<Button size="mini">Remind</Button>} />
             <Row to="/design" dot="neutral" title="Okafor opened the quote twice" subline="$3,180.00, sent 4 days ago" action={<Button size="mini">Nudge</Button>} />
-            <Row to="/design" dot="info" title="Hollis Tran asked for a fence estimate" subline="From your website, 2 hours ago" action={<Button size="mini">Reply</Button>} />
+            <Row to="/design" dot="info" title="Hollis Tran asked for a fence quote" subline="From your website, 2 hours ago" action={<Button size="mini">Reply</Button>} />
           </div>
         </Spec>
         <Spec label="As a button, and a long name that wraps">

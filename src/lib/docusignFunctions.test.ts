@@ -99,8 +99,8 @@ describe('docusign-send envelope', () => {
   })
 
   it('writes a plain subject and ignores a subject that is not a string', () => {
-    expect(envelopeSubject(undefined, 'Bath remodel')).toBe('Please sign your proposal for Bath remodel')
-    expect(envelopeSubject(42, null)).toBe('Please sign your proposal')
+    expect(envelopeSubject(undefined, 'Bath remodel')).toBe('Please sign your quote for Bath remodel')
+    expect(envelopeSubject(42, null)).toBe('Please sign your quote')
     expect(envelopeSubject('  Custom  ', 'x')).toBe('Custom')
     expect(envelopeSubject('x'.repeat(150), null)).toHaveLength(100)
     expect(envelopeSubject(undefined, 'Bath')).not.toMatch(/[\u2013\u2014]/)
@@ -255,6 +255,8 @@ describe('DocuSign completion records the approval', () => {
     expect(t.fh_contacts[0].proposal_status).toBe('approved')
     expect(t.fh_quote_versions.filter((v) => v.status === 'approved')).toHaveLength(1)
     expect(t.fh_notifications).toHaveLength(1)
+    // The bell names the document as the app does (owner call 2): Quote signed.
+    expect(t.fh_notifications[0].title).toBe('Quote signed')
     vi.unstubAllEnvs()
     currentFake = null
   })

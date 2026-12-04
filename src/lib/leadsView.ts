@@ -58,7 +58,7 @@ export type LeadStage = 'job' | 'lost' | 'quoted' | 'visit' | 'open'
 /**
  * Where a lead stands, which decides the gold button on its screen: a job
  * to open, nothing while lost, its quote to open, Quote this once an
- * estimate visit is booked, and Schedule estimate before that.
+ * estimate visit is booked, and Schedule visit before that.
  */
 export function leadStage(
   lead: Pick<LeadRow, 'status' | 'quote_id'>,
@@ -163,7 +163,7 @@ export function followUpLine(lead: Pick<LeadRow, 'follow_up_on'>, now: Date): st
 export function leadChip(lead: Pick<LeadRow, 'status'>, visit: Date | undefined): LeadChip | null {
   if (lead.status === 'lost') return { label: 'Lost', tone: 'neutral' }
   if (lead.status === 'quoted') return { label: 'Quoted', tone: 'success' }
-  if (visit) return { label: 'Estimate booked', tone: 'info' }
+  if (visit) return { label: 'Visit booked', tone: 'info' }
   return null
 }
 
@@ -283,7 +283,7 @@ export function leadFromText(text: string): { name: string; phone: string; notes
   return { name, phone, notes: said.slice(start + found[2].length).replace(/^[\s,;:.)\-–—]+/, '').trimEnd() }
 }
 
-/** Where Schedule estimate goes (D60). Task 13 builds the screen. */
+/** Where Schedule visit goes (D60). Task 13 builds the screen. */
 export function scheduleEstimateRoute(leadId: string): string {
   return `/schedule/new?lead=${encodeURIComponent(leadId)}`
 }

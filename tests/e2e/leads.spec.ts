@@ -1,7 +1,7 @@
 // The lead list and the lead screen (PHASE9_PLAN Task 9, SPEC D53, D55,
 // D57, D60, D65). A lead lives on fh_leads and points at a client. Its
 // screen shows who and what, Call, Message and Navigate, notes saved in
-// place, the two buttons Schedule estimate and Quote this, the next
+// place, the two buttons Schedule visit and Quote this, the next
 // estimate visit, Mark lost with a second tap and the notes left on the
 // old contact row under Earlier notes. The mock (scripts/qa-mock.mjs) has
 // two open leads, l-lead1 and l-lead2, on the one client cl-1.
@@ -40,7 +40,7 @@ async function recordLeadPatches(page: Page): Promise<string[]> {
 }
 
 test.describe('the lead screen', () => {
-  test('a lead shows Schedule estimate and Quote this', async ({ context, page }) => {
+  test('a lead shows Schedule visit and Quote this', async ({ context, page }) => {
     await signIn(context)
     await open(page, '/leads/l-lead1')
 
@@ -49,7 +49,7 @@ test.describe('the lead screen', () => {
     await expect(page.getByRole('link', { name: 'Call' })).toHaveAttribute('href', 'tel:555-0101')
     await expect(page.getByRole('link', { name: 'Message' })).toHaveAttribute('href', 'sms:555-0101')
     await expect(page.getByRole('link', { name: 'Navigate' })).toHaveAttribute('href', /412%20Burkitt%20Station%20Rd/)
-    await expect(page.getByRole('link', { name: 'Schedule estimate' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Schedule visit' })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Quote this' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Mark lost' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Back' })).toBeVisible()
@@ -57,16 +57,16 @@ test.describe('the lead screen', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 
-  test('Schedule estimate opens the new event screen with the lead filled', async ({ context, page }) => {
+  test('Schedule visit opens the new event screen with the lead filled', async ({ context, page }) => {
     await signIn(context)
     await open(page, '/leads/l-lead1')
-    await page.getByRole('link', { name: 'Schedule estimate' }).click()
+    await page.getByRole('link', { name: 'Schedule visit' }).click()
     await expect(page).toHaveURL(/\/schedule\/new\?lead=l-lead1$/, { timeout: 30_000 })
     // The screen is prefilled from the lead (D60): the title reads Estimate,
     // the lead is the linked record and the customer's address is the
     // where line, never their name (flows-sales-10). No sheet anywhere.
-    await expect(page.getByRole('heading', { name: 'Schedule estimate' })).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByLabel('Title')).toHaveValue('Estimate')
+    await expect(page.getByRole('heading', { name: 'Schedule visit' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByLabel('Title')).toHaveValue('Quote visit')
     const linkedRecord = page.getByRole('combobox', { name: 'Link to', exact: true })
     await expect(linkedRecord).toHaveValue('Jeff Roy')
     await linkedRecord.click()
@@ -76,15 +76,15 @@ test.describe('the lead screen', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 
-  test('back from Schedule estimate, the lead reads its next visit again (DATA-13)', async ({ context, page }) => {
+  test('back from Schedule visit, the lead reads its next visit again (DATA-13)', async ({ context, page }) => {
     await signIn(context)
     let visitReads = 0
     page.on('request', (req) => { if (req.method() === 'GET' && /\/rest\/v1\/fh_schedule\?.*lead_id=eq\.l-lead1/.test(req.url())) visitReads++ })
     await open(page, '/leads/l-lead1')
     await expect.poll(() => visitReads).toBe(1)
-    await page.getByRole('link', { name: 'Schedule estimate' }).click()
+    await page.getByRole('link', { name: 'Schedule visit' }).click()
     await expect(page).toHaveURL(/\/schedule\/new\?lead=l-lead1$/, { timeout: 30_000 })
-    await expect(page.getByRole('heading', { name: 'Schedule estimate' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('heading', { name: 'Schedule visit' })).toBeVisible({ timeout: 30_000 })
     await page.goBack()
     await expect(page).toHaveURL(/\/leads\/l-lead1$/)
     await expect.poll(() => visitReads, { timeout: 5000 }).toBe(2)
@@ -113,7 +113,7 @@ test.describe('the lead screen', () => {
     await open(page, '/leads/l-lost')
     await expect(page.getByRole('heading', { level: 1, name: 'Jeff Roy' })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText('Lost', { exact: true })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Schedule estimate' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Schedule visit' })).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'Quote this' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: /mark lost/i })).toHaveCount(0)
   })
@@ -211,7 +211,7 @@ test.describe('the lead screen', () => {
     })
     await page.clock.setFixedTime(new Date(NOW))
     await open(page, '/leads/l-lead1')
-    const visit = page.getByRole('region', { name: 'Next estimate visit' })
+    const visit = page.getByRole('region', { name: 'Next visit' })
     await expect(visit).toBeVisible({ timeout: 30_000 })
     await expect(visit).toContainText('Sat, Oct 10')
     const earlier = page.getByRole('region', { name: 'Earlier notes' })
@@ -262,7 +262,7 @@ test.describe('the leads list', () => {
     await expect(rows).toHaveCount(3)
     await expect(rows.nth(0)).toContainText('Sidewalk repair')
     await expect(rows.nth(1)).toContainText('Garage slab')
-    await expect(rows.nth(1)).toContainText('Estimate booked')
+    await expect(rows.nth(1)).toContainText('Visit booked')
     await expect(rows.nth(2)).toContainText('Patio tear out')
     await expect(page.getByText('Lost footing')).toHaveCount(0)
     await rows.nth(0).getByRole('link').click()

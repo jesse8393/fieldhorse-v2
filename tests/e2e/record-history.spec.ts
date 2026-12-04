@@ -145,7 +145,7 @@ test('Estimates exposes quotes and finds a saved template by search plus job typ
   }))
   await signIn(context, { tables: { fh_estimate_templates: templates } })
   await page.goto('/bid')
-  await expect(page.getByRole('heading', { level: 1, name: 'Estimates', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Quote builder', exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'All quotes', exact: true })).toHaveAttribute('href', '/bid?view=quotes')
   await expect(page.getByRole('link', { name: 'New quote', exact: true })).toHaveAttribute('href', '/quotes/new')
   await page.getByRole('button', { name: 'Browse all', exact: true }).click()
@@ -158,7 +158,7 @@ test('Estimates exposes quotes and finds a saved template by search plus job typ
   await expect(browser.getByRole('listitem')).toHaveCount(1)
   await expect(browser).toContainText('Units: ft')
   await browser.getByRole('button', { name: 'Load', exact: true }).click()
-  await expect(page.getByRole('textbox', { name: 'Estimate scope' })).toHaveValue('Loaded from template: Copper drainage detail')
+  await expect(page.getByRole('textbox', { name: 'Quote scope' })).toHaveValue('Loaded from template: Copper drainage detail')
 })
 
 test('Import explains its destination and keeps developer setup collapsed', async ({ context, page }) => {

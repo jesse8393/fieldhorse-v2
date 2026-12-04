@@ -107,7 +107,7 @@ export default async function handler(req) {
     return json({ error: 'expired' }, 410)
   }
   if (link.kind !== 'proposal') {
-    return json({ error: 'not_approvable', message: 'Only proposals can be approved via this link.' }, 400)
+    return json({ error: 'not_approvable', message: 'Only quotes can be approved via this link.' }, 400)
   }
 
   // A link minted for a quote record approves the quote (Task 11).
@@ -123,13 +123,13 @@ export default async function handler(req) {
     .maybeSingle()
   if (!contact) return json({ error: 'gone' }, 404)
   if ((contact.proposal_status || 'draft').toLowerCase() === 'approved') {
-    return json({ error: 'already_approved', message: 'This proposal has already been approved.' }, 409)
+    return json({ error: 'already_approved', message: 'This quote has already been approved.' }, 409)
   }
   // A lost or closed job cannot be signed from an old link, nor can a
   // proposal the customer declined or one never sent.
   if (CLOSED_STAGES.has(String(contact.stage || '').toLowerCase())
     || ['rejected', 'draft'].includes(String(contact.proposal_status || '').toLowerCase())) {
-    return json({ error: 'not_approvable', message: 'This proposal is not open for approval. Ask your contractor for an updated one.' }, 409)
+    return json({ error: 'not_approvable', message: 'This quote is not open for approval. Ask your contractor for an updated one.' }, 409)
   }
   // The quote's own validity date must gate approval too — links are
   // minted with expires_at NULL, so without this check a customer could
@@ -137,10 +137,10 @@ export default async function handler(req) {
   // pricing the contractor considered dead ("Valid until Aug 4" printed
   // right on the document they'd be approving).
   if (quoteValidityPassed(contact.quote_expires_at)) {
-    return json({ error: 'quote_expired', message: 'This proposal has expired. Ask your contractor for updated pricing.' }, 410)
+    return json({ error: 'quote_expired', message: 'This quote has expired. Ask your contractor for updated pricing.' }, 410)
   }
   if ((contact.proposal_status || '').toLowerCase() === 'expired') {
-    return json({ error: 'quote_expired', message: 'This proposal has expired. Ask your contractor for updated pricing.' }, 410)
+    return json({ error: 'quote_expired', message: 'This quote has expired. Ask your contractor for updated pricing.' }, 410)
   }
 
   // 2. Snapshot the live items + the profile branding so the approved
@@ -162,7 +162,7 @@ export default async function handler(req) {
   ])
   const itemRows = items || []
   if (itemRows.length === 0) {
-    return json({ error: 'empty_proposal', message: 'This proposal has no line items to approve.' }, 400)
+    return json({ error: 'empty_proposal', message: 'This quote has no line items to approve.' }, 400)
   }
 
   const company = profile ? {
@@ -210,7 +210,7 @@ export default async function handler(req) {
   // job is touched by much that is not the proposal, so only the total
   // (the lines' base total) is compared here.
   if (!matchesWhatWasShown({ total: baseTotal, updatedAt: null }, body)) {
-    return json(documentChanged('proposal'), 409)
+    return json(documentChanged('quote'), 409)
   }
 
   const snapshot = {
@@ -255,7 +255,7 @@ export default async function handler(req) {
     return json({ error: 'approve_failed', message: 'We could not record your approval. Please try again.' }, 500)
   }
   if (!claimed || claimed.length === 0) {
-    return json({ error: 'already_approved', message: 'This proposal has already been approved.' }, 409)
+    return json({ error: 'already_approved', message: 'This quote has already been approved.' }, 409)
   }
   const releaseClaim = async () => {
     const { error } = await supabase
@@ -361,17 +361,17 @@ async function approveQuote(supabase, req, link, { signatureName, approvalNote, 
   if (!quote) return json({ error: 'gone' }, 404)
   const status = String(quote.status || 'draft').toLowerCase()
   if (status === 'approved') {
-    return json({ error: 'already_approved', message: 'This proposal has already been approved.' }, 409)
+    return json({ error: 'already_approved', message: 'This quote has already been approved.' }, 409)
   }
   // Lost or declined, or a draft never sent: no approval from a link.
   if (CLOSED_QUOTE_STATUSES.has(status) || status === 'draft') {
-    return json({ error: 'not_approvable', message: 'This proposal is not open for approval. Ask your contractor for an updated one.' }, 409)
+    return json({ error: 'not_approvable', message: 'This quote is not open for approval. Ask your contractor for an updated one.' }, 409)
   }
   if (quoteValidityPassed(quote.expires_at)) {
-    return json({ error: 'quote_expired', message: 'This proposal has expired. Ask your contractor for updated pricing.' }, 410)
+    return json({ error: 'quote_expired', message: 'This quote has expired. Ask your contractor for updated pricing.' }, 410)
   }
   if (status === 'expired') {
-    return json({ error: 'quote_expired', message: 'This proposal has expired. Ask your contractor for updated pricing.' }, 410)
+    return json({ error: 'quote_expired', message: 'This quote has expired. Ask your contractor for updated pricing.' }, 410)
   }
 
   const brandUserId = await brandingUserIdFor(supabase, link)
@@ -381,14 +381,14 @@ async function approveQuote(supabase, req, link, { signatureName, approvalNote, 
   ])
   const itemRows = items || []
   if (itemRows.length === 0) {
-    return json({ error: 'empty_proposal', message: 'This proposal has no line items to approve.' }, 400)
+    return json({ error: 'empty_proposal', message: 'This quote has no line items to approve.' }, 400)
   }
 
   const company = snapshotCompany(profile)
   const snap = snapshotItems(itemRows)
   // The customer approves the quote the page showed them, or nothing.
   if (!matchesWhatWasShown({ total: snap.baseTotal, updatedAt: quote.updated_at ?? null }, body)) {
-    return json(documentChanged('proposal'), 409)
+    return json(documentChanged('quote'), 409)
   }
   const snapshot = buildQuoteSnapshot({
     quote, client, company, snap,
@@ -405,9 +405,9 @@ async function approveQuote(supabase, req, link, { signatureName, approvalNote, 
     // Approved meanwhile, or edited between the read and the claim.
     const { data: now } = await supabase.from('fh_quotes').select('status').eq('id', quote.id).maybeSingle()
     if (String(now?.status || '').toLowerCase() === 'approved') {
-      return json({ error: 'already_approved', message: 'This proposal has already been approved.' }, 409)
+      return json({ error: 'already_approved', message: 'This quote has already been approved.' }, 409)
     }
-    return json(documentChanged('proposal'), 409)
+    return json(documentChanged('quote'), 409)
   }
 
   const recorded = await recordQuoteVersion(supabase, {

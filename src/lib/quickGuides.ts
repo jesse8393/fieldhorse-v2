@@ -34,9 +34,9 @@ export const QUICK_GUIDES: QuickGuide[] = [
     ]
   },
   {
-    id: 'quote', recording: true, title: 'Put clear scope in writing.', description: 'Turn project details into a reviewable proposal.', action: 'Open your quotes', href: '/quotes',
+    id: 'quote', recording: true, title: 'Put clear scope in writing.', description: 'Turn project details into a reviewable quote.', action: 'Open your quotes', href: '/quotes',
     steps: [
-      { title: 'Start with your customer', detail: 'Choose New quote. Connect an existing customer and give your proposal a clear title.' },
+      { title: 'Start with your customer', detail: 'Choose New quote. Connect an existing customer and give your quote a clear title.' },
       { title: 'Define scope and pricing', detail: 'Add line items, scope, exclusions, and payment terms. Check quantities and totals.' },
       { title: 'Preview before sending', detail: 'Review your customer document. Send when ready, then track replies from Quotes.' }
     ]

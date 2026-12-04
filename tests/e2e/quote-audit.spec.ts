@@ -17,7 +17,7 @@ for (const template of ['classic', 'mint', 'slate', 'editorial', 'fieldhorse']) 
     } })
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/quotes/q-quote/preview')
-    const preview = page.getByRole('group', { name: 'Proposal preview' })
+    const preview = page.getByRole('group', { name: 'Quote preview' })
     await expect(preview.getByText('Grind the north landing and protect the entry doors.')).toBeVisible()
     await expect(preview.getByText('Replace all six treads.')).toBeVisible()
     await expect(preview.getByText('$7,750.00', { exact: true }).first()).toBeVisible()
@@ -72,7 +72,7 @@ for (const mark of [
       fh_quote_items: items
     } })
     await page.goto('/quotes/q-quote/preview')
-    const image = page.getByRole('group', { name: 'Proposal preview' }).getByAltText(`${COMPANY} logo`)
+    const image = page.getByRole('group', { name: 'Quote preview' }).getByAltText(`${COMPANY} logo`)
     await expect(image).toHaveAttribute('src', /^data:image\/png/)
     const corner = await image.evaluate(async (element) => {
       const img = element as HTMLImageElement

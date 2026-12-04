@@ -255,7 +255,7 @@ describe('pdf engine smoke', () => {
       await generateCertificate({ company, contact, closeout: { id: contact.id, closed_at: '2026-06-10T12:00:00Z' } } as any)
     ]
     const text = docs.map((d) => pdfText(d).join(' | ')).join(' | ')
-    for (const heading of ['Item', 'Unit price', 'Balance due', 'Property or project', 'Estimated total', 'Certificate of completion']) {
+    for (const heading of ['Item', 'Unit price', 'Balance due', 'Property or project', 'Quote total', 'Certificate of completion']) {
       expect(text, heading).toContain(heading)
     }
     expect(text).not.toMatch(/Scope of Work|Unit Price|Balance Due|Product\/Service|Property \/ Project|Est\. Total|Certificate of Completion/)

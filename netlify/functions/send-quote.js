@@ -201,7 +201,7 @@ export default async (request) => {
     console.error('[send-quote] pdf download failed', dlErr)
     return json({
       error: 'pdf_download_failed',
-      detail: 'Could not read the proposal PDF. Try sending again.'
+      detail: 'Could not read the quote PDF. Try sending again.'
     }, 500)
   }
   const arrayBuffer = await fileBlob.arrayBuffer()
@@ -216,7 +216,7 @@ export default async (request) => {
   // is empty (incomplete contractor profile).
   const fromName = companyName || SEND_EMAIL_FROM_NAME
   const fromHeader = formatFromHeader(fromName, SEND_EMAIL_FROM)
-  const subject = `Proposal${contact.job_title ? ` for ${contact.job_title}` : ''}`
+  const subject = `Quote${contact.job_title ? ` for ${contact.job_title}` : ''}`
   // Optional fields read through textField so a non string value from a
   // malformed client falls back to the default instead of throwing.
   const safeRecipientName = textField(recipient_name) || textField(contact.name)
@@ -235,7 +235,7 @@ export default async (request) => {
   const text = [
     greeting,
     '',
-    customMessage || `Please find the proposal for ${contact.job_title || 'your project'} attached.`,
+    customMessage || `Please find the quote for ${contact.job_title || 'your project'} attached.`,
     ...(totalLabel || validUntil ? [''] : []),
     ...(totalLabel ? [`Total: ${totalLabel}`] : []),
     ...(validUntil ? [`Valid until ${validUntil}`] : []),
@@ -258,7 +258,7 @@ export default async (request) => {
     phone
   })
 
-  const safeFilename = (textField(filename) || `proposal-${contact.id}.pdf`).replace(/[^a-z0-9._-]/gi, '_')
+  const safeFilename = (textField(filename) || `quote-${contact.id}.pdf`).replace(/[^a-z0-9._-]/gi, '_')
 
   // 5. Send via Resend. Direct fetch — no SDK dependency to keep the
   // function bundle small.
@@ -324,7 +324,7 @@ export default async (request) => {
       error: 'status_not_saved',
       email_sent: true,
       email_id: emailId,
-      message: 'The proposal was sent, but it could not be marked as sent. Try again to record it. The customer will not get a second email.'
+      message: 'The quote was sent, but it could not be marked as sent. Try again to record it. The customer will not get a second email.'
     }, 500)
   }
 
@@ -335,8 +335,8 @@ export default async (request) => {
       contact_id: isQuote ? null : contact_id,
       quote_id: isQuote ? quote_id : null,
       text: scheduledFollowUpOn
-        ? `Proposal sent to ${normalizedEmail}. Follow up ${formatFollowUpOn(scheduledFollowUpOn)}.`
-        : `Proposal sent to ${normalizedEmail}`,
+        ? `Quote sent to ${normalizedEmail}. Follow up ${formatFollowUpOn(scheduledFollowUpOn)}.`
+        : `Quote sent to ${normalizedEmail}`,
       category: 'activity'
     })
   } catch (e) {
@@ -474,7 +474,7 @@ export function renderQuoteHtml({ greeting, customMessage, jobTitle, approveUrl,
   // The operator's note keeps its paragraphs and line breaks.
   const msg = customMessage
     ? renderParagraphs(customMessage, safe)
-    : `<p style="margin:0;">Please find the proposal for <strong>${safe(jobTitle || 'your project')}</strong> attached.</p>`
+    : `<p style="margin:0;">Please find the quote for <strong>${safe(jobTitle || 'your project')}</strong> attached.</p>`
   const figures = totalLabel || validUntil
     ? `<tr><td style="padding:0 32px 16px;">
           ${totalLabel ? `<p style="margin:0;font-size:14px;color:#5C5C5C;">Total</p>

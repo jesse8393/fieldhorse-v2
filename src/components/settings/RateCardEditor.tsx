@@ -236,7 +236,7 @@ export default function RateCardEditor() {
         color: 'var(--fh-ink-2)',
         lineHeight: 1.45
       }}>
-        These rates are used for bid estimates. Each trade saves separately. Change a rate, then use its save button. Reset restores the default.
+        These rates are used in the quote builder. Each trade saves separately. Change a rate, then use its save button. Reset restores the default.
       </p>
       {restored && unsaved && <DraftRestored onDiscard={() => { setDraft({}); setRestored(false) }} />}
 

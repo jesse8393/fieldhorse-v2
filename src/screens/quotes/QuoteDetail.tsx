@@ -219,7 +219,7 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
     const url = await mintQuoteLink(quote, userId as string)
     // A draft with a link out keeps its customer (QuoteCustomer.tsx).
     void queryClient.invalidateQueries({ queryKey: quoteLinksKey(quote.id) })
-    const title = `Proposal for ${client?.name || 'your project'}`
+    const title = `Quote for ${client?.name || 'your project'}`
     // Inside the phone app its own share sheet takes the link.
     if (shareNatively({ url, title })) return
     // On an iPhone added to the home screen the share sheet is how a link
@@ -548,9 +548,9 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
         <h2 className="fhqt-share__title" id="fhqt-share-title">Share or download</h2>
         <ul className="fhqt-rows" aria-label="Share or download">
           <Row as="li" title={sharesLink ? 'Share a link' : 'Copy a share link'} subline={needsLines ? linesLine : expired ? expiredLine : sharesLink ? "Opens your phone's share sheet. Sharing does not change the quote status." : 'Makes a customer link. Copying does not change the quote status.'} next={chevron} disabled={waiting || needsLines || expired} onClick={onShare} />
-          {canMarkSent(quote.status) && !quote.job_id && <Row as="li" title="Mark as sent" subline={expired ? expiredLine : 'Use after you have shared the proposal with the customer.'} next={chevron} disabled={waiting || needsLines || expired} onClick={next.onMarkSent} />}
+          {canMarkSent(quote.status) && !quote.job_id && <Row as="li" title="Mark as sent" subline={expired ? expiredLine : 'Use after you have shared the quote with the customer.'} next={chevron} disabled={waiting || needsLines || expired} onClick={next.onMarkSent} />}
           {/* The phone app has no tabs: one row opens its share sheet. */}
-          {!isNativeShell() && <Row as="li" title="Open the PDF" subline={needsLines ? linesLine : 'Builds the proposal and opens it in a new tab.'} next={chevron} disabled={waiting || needsLines} onClick={onOpenPdf} />}
+          {!isNativeShell() && <Row as="li" title="Open the PDF" subline={needsLines ? linesLine : 'Builds the quote and opens it in a new tab.'} next={chevron} disabled={waiting || needsLines} onClick={onOpenPdf} />}
           <Row as="li" title={isNativeShell() ? 'Share the PDF' : 'Download the PDF'} subline={needsLines ? linesLine : isNativeShell() ? 'Save it to Files, print it or send it.' : 'Saves a copy to this device.'} next={chevron} disabled={waiting || needsLines} onClick={onDownload} />
           <Row as="li" title="Send for electronic signature" subline={esignLine} next={chevron} disabled={waiting || needsLines || expired || !hasEmail} onClick={onEsign} />
         </ul>
