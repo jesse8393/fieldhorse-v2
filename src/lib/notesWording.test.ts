@@ -30,6 +30,9 @@ function literals(file: string): { line: number; text: string }[] {
 }
 
 describe('Notes, not field reports', () => {
+  // Parsing every file in src takes a couple of seconds, more on a busy
+  // machine, so this test gets more time than the default, as the dash
+  // scan in copyRules.test.ts does.
   it('no string a person reads says Field reports or Field notes', () => {
     const files = sourceFiles(srcDir)
     expect(files.some((f) => f.endsWith('navItems.ts'))).toBe(true)
@@ -37,7 +40,7 @@ describe('Notes, not field reports', () => {
       .filter((s) => FIELD_WORDS.test(s.text))
       .map((s) => `${s.file.slice(srcDir.length + 1)}:${s.line} ${JSON.stringify(s.text.trim())}`)
     expect(hits).toEqual([])
-  })
+  }, 60_000)
 
   // The draft keys ('field-report', its 'report' token) and the job
   // picker's id are stored or code, never shown.
