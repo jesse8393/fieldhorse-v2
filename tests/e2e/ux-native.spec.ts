@@ -657,6 +657,64 @@ test.describe('text size', () => {
     }
   }
 
+  // A job's quick actions. At the largest text a word like Message is wider
+  // than a quarter of a 360 or 375 px phone, and it ran into the tile's
+  // edge (over it in Chrome 149). Every word stays inside its tile's
+  // padding; when four do not fit on one row they go two to a row.
+  async function quickTiles(browser: Browser, viewport: { width: number, height: number }, textScale: number | undefined) {
+    const context = await browser.newContext({ viewport, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+    await signIn(context)
+    await context.route('https://api.open-meteo.com/**', (route) => route.abort())
+    await asTheApp(context, { textScale })
+    const page = await context.newPage()
+    await open(page, '/jobs/c-job1')
+    await expect(page.locator('.fhj-quick__label').first()).toBeVisible({ timeout: 30_000 })
+    await page.evaluate(() => document.fonts.ready)
+    await page.waitForTimeout(500)
+    const tiles = await page.evaluate(() => Array.from(document.querySelectorAll('.fhj-quick__action')).map((tile) => {
+      const box = tile.getBoundingClientRect()
+      const style = getComputedStyle(tile)
+      const left = box.left + Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.paddingLeft)
+      const right = box.right - Number.parseFloat(style.borderRightWidth) - Number.parseFloat(style.paddingRight)
+      const label = tile.querySelector('.fhj-quick__label')!
+      const node = label.firstChild!
+      const text = node.textContent || ''
+      const range = document.createRange()
+      const outside: string[] = []
+      for (const word of text.matchAll(/\S+/g)) {
+        range.setStart(node, word.index!)
+        range.setEnd(node, word.index! + word[0].length)
+        const r = range.getBoundingClientRect()
+        if (r.left < left - 0.5 || r.right > right + 0.5) outside.push(`${word[0]} ${Math.round(r.left)} to ${Math.round(r.right)} in ${Math.round(left)} to ${Math.round(right)}`)
+      }
+      return { label: text, top: Math.round(box.top), left: box.left, right: box.right, height: box.height, outside }
+    }))
+    await context.close()
+    return tiles
+  }
+
+  for (const viewport of [{ width: 360, height: 780 }, { width: 375, height: 667 }]) {
+    test(`at the largest text on a ${viewport.width} px phone, every word of a job's quick actions stays inside its tile`, async ({ browser }) => {
+      const tiles = await quickTiles(browser, viewport, pageTextScale('ios', 3.1))
+      expect(tiles.length).toBe(4)
+      expect(tiles.flatMap((tile) => tile.outside)).toEqual([])
+      for (const tile of tiles) {
+        expect(tile.left).toBeGreaterThanOrEqual(0)
+        expect(tile.right).toBeLessThanOrEqual(viewport.width)
+        expect(tile.height).toBeGreaterThanOrEqual(44)
+      }
+    })
+  }
+
+  test('at the usual text size a job\'s quick actions stay four in a row', async ({ browser }) => {
+    for (const viewport of [{ width: 360, height: 780 }, PHONE]) {
+      const tiles = await quickTiles(browser, viewport, 1)
+      expect(tiles.length).toBe(4)
+      expect(new Set(tiles.map((tile) => tile.top)).size, `one row at ${viewport.width} px`).toBe(1)
+      expect(tiles.flatMap((tile) => tile.outside)).toEqual([])
+    }
+  })
+
   test('a change of the setting while the app is open is followed, within 100 to 135 percent', async ({ browser }) => {
     const { context, page } = await screen(browser, '/jobs', {})
     const h1 = page.locator('#fh-main h1').first()

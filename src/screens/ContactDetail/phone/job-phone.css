@@ -631,3 +631,12 @@ button.fhj-moneyline__cell:focus-visible { outline: 2px solid var(--fh-focus); o
 
 /* Three contact actions for a role that may not message the customer. */
 .fhj-quick.fhj-quick--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* When a label's word would not fit a quarter of the row (the phone's
+   largest text on a narrow phone), the quick actions go two to a row, each
+   icon beside its word. The tiles keep their padding and gap, which the
+   choice is measured against (quickColumns.ts). An odd last tile takes the
+   whole row. */
+.fh-job-contact-actions .fhj-quick.fhj-quick--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fh-job-contact-actions .fhj-quick--two > li:last-child:nth-child(odd) { grid-column: 1 / -1; }
+.fh-job-contact-actions .fhj-quick--two .fhj-quick__action { grid-auto-flow: column; justify-content: center; align-items: center; min-height: 52px; }

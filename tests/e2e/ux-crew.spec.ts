@@ -3,6 +3,7 @@
 // finding measured: where a control sits, how big it is, what the screen
 // says while a read is out, and what is sent when a control is tapped.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import sharp from 'sharp'
 import { signIn } from './helpers/signIn.ts'
 import { nothingRunsOffTheSide } from './helpers/overflow.ts'
 import { contrastOf } from './helpers/contrast.ts'
@@ -1388,7 +1389,7 @@ test.describe('a11y-3: the Clock in to picker has an edge you can see', () => {
         return {
           arrow: style.backgroundImage,
           room: Number.parseFloat(style.paddingRight),
-          overflow: style.overflow, wrap: style.whiteSpace, ends: style.textOverflow,
+          wrap: style.whiteSpace, ends: style.textOverflow,
           // The arrow sits in the right padding, so the label stops before it.
           textRight: el.getBoundingClientRect().right - Number.parseFloat(style.paddingRight),
           arrowLeft: el.getBoundingClientRect().right - 24 - 5,
@@ -1398,9 +1399,27 @@ test.describe('a11y-3: the Clock in to picker has an edge you can see', () => {
       expect(look.room, 'room for the arrow').toBeGreaterThanOrEqual(40)
       expect(look.ends).toBe('ellipsis')
       expect(look.wrap).toBe('nowrap')
-      // Chrome reports a select's hidden overflow as clip.
-      expect(['hidden', 'clip']).toContain(look.overflow)
       expect(look.textRight, 'the label ends before the arrow').toBeLessThan(look.arrowLeft)
+      // What is drawn: a select's computed overflow is the browser's own
+      // (Chrome 149 says visible and 153 says clip, whatever the page
+      // asks), so look at the pixels instead. Between the end of the label
+      // and the arrow there is only the field's fill: no letter runs on
+      // under the arrow.
+      const box = (await picker.boundingBox())!
+      const shot = await picker.screenshot({ scale: 'css' })
+      const { data, info } = await sharp(shot).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+      const fill = (x: number, y: number) => Array.from(data.subarray((y * info.width + x) * 3, (y * info.width + x) * 3 + 3))
+      const from = Math.ceil(box.width - look.room + 2)
+      const to = Math.floor(look.arrowLeft - box.x - 3)
+      const base = fill(from, Math.round(info.height / 2))
+      let ink = 0
+      for (let y = Math.round(info.height * 0.25); y <= Math.round(info.height * 0.75); y++) {
+        for (let x = from; x <= to; x++) {
+          if (fill(x, y).some((value, i) => Math.abs(value - base[i]) > 24)) ink += 1
+        }
+      }
+      expect(to - from, 'a gap to look at').toBeGreaterThanOrEqual(8)
+      expect(ink, 'no letter is drawn between the label and the arrow').toBe(0)
     })
   }
 })
