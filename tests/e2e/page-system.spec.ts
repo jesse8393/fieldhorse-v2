@@ -7,6 +7,11 @@ test('workspace pages share readable labels, restrained surfaces and usable prim
   for (const route of ['/analytics', '/invoices', '/settings', '/team']) {
     await page.goto(route)
     await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    // Read the page once it has finished loading. The heading draws before
+    // the data, and Team's roster can still be loading here: its labels
+    // were listed while loading, the roster then failed in the mock and
+    // took them away, and the check waited on a label that was gone.
+    await expect(page.locator('#fh-main [aria-busy="true"]')).toHaveCount(0, { timeout: 30_000 })
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
     expect(overflow, route).toBe(false)
     if (!isMobile) {
