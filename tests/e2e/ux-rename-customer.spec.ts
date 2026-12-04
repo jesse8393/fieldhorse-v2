@@ -437,9 +437,9 @@ test.describe('the rest of the app says customer', () => {
           { trade: 'Concrete', description: 'Form and pour 4 inch slab', qty: 1, unit: 'job', rate_low: 11000, rate_high: 13000 }]
       }) }] })
     }))
-    await open(page, '/bid?view=builder', (p) => p.getByRole('textbox', { name: 'Estimate scope' }))
-    await page.getByRole('textbox', { name: 'Estimate scope' }).fill('Tear out a 24 by 30 driveway and pour a new 4 inch slab.')
-    await page.getByRole('button', { name: /^Generate (estimate|quote)$/ }).click()
+    await open(page, '/bid?view=builder', (p) => p.getByRole('textbox', { name: 'Quote scope' }))
+    await page.getByRole('textbox', { name: 'Quote scope' }).fill('Tear out a 24 by 30 driveway and pour a new 4 inch slab.')
+    await page.getByRole('button', { name: /^Generate quote$/ }).click()
     await expect(page.getByPlaceholder(/ name$/)).toBeVisible({ timeout: 30_000 })
     await expectCustomerWords(page, 'The quote builder')
     await expect(page.getByRole('combobox', { name: 'Customer for the quote' })).toBeVisible()

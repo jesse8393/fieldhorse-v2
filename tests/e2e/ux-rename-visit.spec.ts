@@ -186,9 +186,9 @@ test.describe('The visit screens', () => {
 
   test('adding a visit for a lead', async ({ context, page, isMobile }) => {
     await open(context, page, '/schedule/new?lead=l-lead1', { isMobile })
-    // Schedule estimate here is the quote lane's word, which it renames to
-    // Schedule visit; this test holds on either side of that merge.
-    await expect(page.getByRole('heading', { level: 1, name: /^Schedule (estimate|visit)$/ })).toBeVisible({ timeout: 30_000 })
+    // From a lead the form is titled Schedule visit, now that the quote
+    // lane's Schedule estimate is gone.
+    await expect(page.getByRole('heading', { level: 1, name: /^Schedule visit$/ })).toBeVisible({ timeout: 30_000 })
     await expectVisitWords(page)
   })
 
