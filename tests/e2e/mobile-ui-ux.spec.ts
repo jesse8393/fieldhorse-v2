@@ -233,7 +233,7 @@ test('selection edits preserve entered work on refusal and report success only a
 })
 
 // These are UI checks against controlled records, not real account validation.
-test('Today keeps its date and sync status below the sticky header', async ({ context, page }) => {
+test('Today keeps its date below the sticky header, and says Offline once', async ({ context, page }) => {
   // Keep this layout fixture clear of the five-calendar-day billing cutoff.
   // The shared mock subtracts 24-hour days, which crosses that cutoff when
   // Chicago leaves daylight saving time and a calendar day lasts 25 hours.
@@ -249,9 +249,18 @@ test('Today keeps its date and sync status below the sticky header', async ({ co
     await expect(page.locator('.fht-date')).toBeVisible()
     const header = await page.locator('.fh-app-header').boundingBox()
     const date = await page.locator('.fht-date').boundingBox()
-    const sync = await page.locator('.fht-stage__meta .fhc-sync').boundingBox()
     expect(date!.y).toBeGreaterThanOrEqual(header!.y + header!.height)
-    expect(sync!.y).toBeGreaterThanOrEqual(header!.y + header!.height)
+    // Today draws no sync pill. With no signal the line under the header
+    // says Offline, below the header, and the stage does not say it again.
+    await expect(page.locator('.fht-stage__meta .fhc-sync')).toHaveCount(0)
+    await context.setOffline(true)
+    const offline = page.getByTestId('connection-line').getByText(/^Offline\./)
+    await expect(offline).toBeVisible({ timeout: 10_000 })
+    const line = await offline.boundingBox()
+    expect(line!.y).toBeGreaterThanOrEqual(header!.y + header!.height)
+    await expect(page.locator('.fht-stage__meta .fhc-sync')).toHaveCount(0)
+    await context.setOffline(false)
+    await expect(offline).toHaveCount(0, { timeout: 10_000 })
     await expect(page.getByRole('link', { name: /^Invoice, .*ready to bill/ })).toBeVisible()
     await nothingRunsOffTheSide(page)
   }

@@ -469,12 +469,17 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
       </Group>
 
       {/* ---------------- Sync pill ---------------- */}
-      <Group id={id('sync')} title="SyncPill" note="Reads both outboxes and the connection. The last one is live on this device.">
-        <Spec label="Synced, Syncing, Offline with a count">
+      <Group id={id('sync')} title="SyncPill" note="Reads both outboxes and the connection. With everything saved it draws nothing. The last one is live on this device.">
+        <Spec label="Syncing, Offline with a count, Not saved">
           <div className="fhc-ds__row">
-            <SyncPill status="synced" />
             <SyncPill status="syncing" queued={2} />
             <SyncPill status="offline" queued={3} />
+            <SyncPill status="unsaved" />
+          </div>
+        </Spec>
+        <Spec label="The pull to refresh capsule, once everything is saved">
+          <div className="fhc-ds__row">
+            <SyncPill status="synced" syncedLabel="Updated" />
           </div>
         </Spec>
         <Spec label="Offline, nothing queued, and live">
@@ -483,10 +488,9 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
             <SyncPill />
           </div>
         </Spec>
-        <Spec label="On the Today stage" wide>
+        <Spec label="On a dark stage" wide>
           <OnyxStage className="fhc-ds__stage fhc-ds__stage--tight" hairline={false}>
             <div className="fhc-ds__row">
-              <SyncPill status="synced" />
               <SyncPill status="syncing" queued={1} />
               <SyncPill status="offline" queued={3} />
             </div>
@@ -614,7 +618,6 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
             <OnyxStage glow className="fhc-ds-today__stage">
               <div className="fhc-ds-today__top">
                 <span className="fhc-ds-today__company">Parker Construction</span>
-                <SyncPill status="synced" />
                 <IconButton aria-label="Notifications" icon={Bell} size={44} />
               </div>
               <p className="fhc-ds-today__date">Thursday, October 9</p>
