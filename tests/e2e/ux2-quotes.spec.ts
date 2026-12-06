@@ -1,0 +1,264 @@
+// Quotes on the owner side, wave 2 of the UI and UX fixes (lane quotes).
+// The rescore of 2026-12-04 left these moments short of a top app: a quote
+// that Text the link marked sent with no way back, a send that spun with no
+// signal and went out on its own later, a Quotes tab on Jobs that did not
+// say who has waited longest, no start from the customer's last quote, no
+// way to call back a customer who asked for changes, and New quote asking
+// Email before Phone.
+//
+// Nothing here sends anything. The send route, the storage upload and every
+// table a quote touches are answered from this file, as in ux-quotes.spec.ts:
+// writes stick for the life of one browser context.
+import { expect, test, type BrowserContext, type Page, type TestInfo } from '@playwright/test'
+import { signIn } from './helpers/signIn.ts'
+import { contrastOf } from './helpers/contrast.ts'
+import { queryRows, restResponse } from '../../scripts/qa-mock.mjs'
+
+const NOW = Date.now()
+const HOUR = 3600e3
+const DAY = 24 * HOUR
+const iso = (ms: number) => new Date(ms).toISOString()
+
+type Row = Record<string, any>
+type World = {
+  T: Record<string, Row[]>
+  /** Every body posted to /api/send-quote. */
+  sends: Row[]
+  /** Every write to a table this file answers. */
+  writes: { table: string; method: string; body: any; url: string }[]
+  rpc: { name: string; body: any }[]
+}
+
+const STATEFUL = ['fh_quotes', 'fh_clients', 'fh_quote_items', 'fh_public_links', 'fh_leads']
+const RESERVED = ['select', 'order', 'limit', 'offset', 'on_conflict', 'columns']
+
+// Invented people. Dana has an email and a phone unless a test takes one away.
+function client(over: Row = {}): Row {
+  return {
+    id: 'cl-dana', user_id: 'qa-user-1', name: 'Dana Whitfield', company_name: null, phone: '(615) 555-0142',
+    email: 'dana@whitfield.example', address: '18 Larkspur Ln', notes: null, created_at: iso(NOW - 60 * DAY), ...over
+  }
+}
+
+function quote(over: Row = {}): Row {
+  return {
+    id: 'q-1', user_id: 'qa-user-1', client_id: 'cl-dana', origin_contact_id: null, lead_id: null, job_id: null,
+    title: 'Driveway replacement', amount: 3150, status: 'draft', sent_at: null, expires_at: null,
+    scope_text: null, terms_text: null, exclusions_text: null, job_type: null, change_request_note: null,
+    change_requested_at: null, approved_version_id: null, created_at: iso(NOW - 3 * DAY), updated_at: iso(NOW - 2 * DAY),
+    ...over
+  }
+}
+
+function item(id: string, description: string, over: Row = {}): Row {
+  return {
+    id, user_id: 'qa-user-1', quote_id: 'q-1', contact_id: null, section: null, description, qty: 1, unit: null,
+    rate: 0, amount: 0, notes: null, is_optional: false, is_excluded: false, sort_order: 0,
+    created_at: iso(NOW - 2 * DAY), updated_at: iso(NOW - 2 * DAY), ...over
+  }
+}
+
+const ITEMS = [
+  item('qi1', 'Excavate and grade', { qty: 1100, unit: 'sq ft', rate: 2, amount: 2200, sort_order: 0 }),
+  item('qi2', 'Pump truck', { qty: 1, unit: 'day', rate: 950, amount: 950, sort_order: 1 })
+]
+
+/** Signs in and answers the quote tables, the send and the upload from memory. */
+async function world(context: BrowserContext, seed: Record<string, Row[]>, mode: 'day' | 'night' = 'day'): Promise<World> {
+  const T: Record<string, Row[]> = {}
+  for (const name of STATEFUL) T[name] = (seed[name] ?? []).map((row) => ({ org_id: 'org-1', ...row }))
+  const rest = Object.fromEntries(Object.entries(seed).filter(([name]) => !STATEFUL.includes(name)))
+  await signIn(context, { mode, tables: rest })
+  const w: World = { T, sends: [], writes: [], rpc: [] }
+  // A quote and a lead carry their client the way the join does.
+  const link = () => {
+    for (const name of ['fh_quotes', 'fh_leads']) {
+      for (const row of T[name]) row.fh_clients = T.fh_clients.find((c) => c.id === row.client_id) ?? null
+    }
+  }
+  const json = (status: number, body: unknown) => ({ status, contentType: 'application/json', body: typeof body === 'string' ? body : JSON.stringify(body) })
+
+  await context.route((url) => STATEFUL.some((name) => url.pathname.endsWith(`/rest/v1/${name}`)), async (route) => {
+    const req = route.request()
+    const url = new URL(req.url())
+    const table = url.pathname.split('/rest/v1/')[1]
+    const method = req.method().toUpperCase()
+    const headers = req.headers()
+    link()
+    if (method === 'GET' || method === 'HEAD') {
+      const r = restResponse(req.url(), { method, headers, tables: T })
+      return route.fulfill({ status: r.status, contentType: 'application/json', body: r.body, headers: r.headers })
+    }
+    let body: any = null
+    try { body = req.postDataJSON() } catch { body = null }
+    w.writes.push({ table, method, body, url: req.url() })
+    const filters = new URLSearchParams(url.searchParams)
+    for (const key of RESERVED) filters.delete(key)
+    const stamp = new Date().toISOString()
+    let affected: Row[] = []
+    if (method === 'POST') {
+      for (const given of Array.isArray(body) ? body : [body]) {
+        if (given?.id && T[table].some((row) => row.id === given.id)) {
+          return route.fulfill(json(409, { code: '23505', message: 'duplicate key value violates unique constraint', details: null, hint: null }))
+        }
+        const base = table === 'fh_quotes' ? quote({ id: undefined, title: null, amount: 0 }) : table === 'fh_clients' ? client({ id: undefined, name: null, phone: null, email: null, address: null }) : {}
+        const row = { ...base, org_id: 'org-1', created_at: stamp, updated_at: stamp, ...given, id: given?.id ?? `${table}-${T[table].length + 1}` }
+        T[table].push(row)
+        affected.push(row)
+      }
+    } else if (method === 'PATCH') {
+      affected = queryRows(T[table], filters).rows
+      for (const row of affected) Object.assign(row, body, { updated_at: stamp })
+    } else if (method === 'DELETE') {
+      affected = queryRows(T[table], filters).rows
+      T[table] = T[table].filter((row) => !affected.includes(row))
+    }
+    // As the database does: a line write keeps the quote's amount in step,
+    // which moves the quote's updated_at too.
+    if (table === 'fh_quote_items') {
+      for (const id of new Set(affected.map((row) => row.quote_id))) {
+        const q = T.fh_quotes.find((row) => row.id === id)
+        if (!q) continue
+        q.amount = T.fh_quote_items.filter((i) => i.quote_id === id && !i.is_optional && !i.is_excluded).reduce((sum, i) => sum + Number(i.amount || 0), 0)
+        q.updated_at = stamp
+      }
+    }
+    link()
+    if (!/return=representation/.test(headers.prefer || '')) return route.fulfill({ status: method === 'POST' ? 201 : 204, body: '' })
+    if ((headers.accept || '').includes('vnd.pgrst.object')) {
+      if (affected.length !== 1) return route.fulfill(json(406, { code: 'PGRST116', details: `The result contains ${affected.length} rows`, hint: null, message: 'JSON object requested, multiple (or no) rows returned' }))
+      return route.fulfill(json(200, affected[0]))
+    }
+    return route.fulfill(json(method === 'POST' ? 201 : 200, affected))
+  })
+
+  // The send: recorded, never sent. The quote reads Sent afterwards, as the
+  // real function leaves it.
+  await context.route('**/api/send-quote', (route) => {
+    const body = route.request().postDataJSON() ?? {}
+    w.sends.push(body)
+    const q = T.fh_quotes.find((row) => row.id === body.quote_id)
+    if (q) {
+      const stamp = new Date().toISOString()
+      if (q.status !== 'approved') q.status = 'sent'
+      q.sent_at = stamp
+      q.updated_at = stamp
+    }
+    return route.fulfill(json(200, { ok: true }))
+  })
+  await context.route('**/storage/v1/object/**', (route) =>
+    route.request().method() === 'POST' ? route.fulfill(json(200, { Key: 'job-files/qa.pdf' })) : route.fallback())
+  await context.route('**/rest/v1/rpc/fh_make_job_from_quote', (route) => {
+    const body = route.request().postDataJSON() ?? {}
+    w.rpc.push({ name: 'fh_make_job_from_quote', body })
+    const q = T.fh_quotes.find((row) => row.id === body.p_quote_id)
+    if (q) q.job_id = 'c-job1'
+    return route.fulfill(json(200, JSON.stringify('c-job1')))
+  })
+  return w
+}
+
+// Text the link hands the message to the phone's Messages app by opening an
+// sms: address. The test browser has no such app and takes no more taps
+// once the address is opened, so the test stands in for Messages, as
+// communication-history.spec.ts does: it keeps each address the page opens
+// and stays on the page, the way a phone comes back to the browser after.
+async function catchHandoffs(context: BrowserContext) {
+  await context.addInitScript(() => {
+    const handoffs: string[] = []
+    Object.assign(window, { __handoffs: handoffs })
+    const navigation = (window as unknown as { navigation?: EventTarget }).navigation
+    navigation?.addEventListener('navigate', (event) => {
+      const { destination } = event as Event & { destination: { url: string } }
+      if (!/^(sms|mailto|tel):/.test(destination.url)) return
+      handoffs.push(destination.url)
+      event.preventDefault()
+    })
+  })
+}
+const handoffs = (page: Page) => page.evaluate(() => (window as unknown as { __handoffs: string[] }).__handoffs)
+
+const isPhone = (info: TestInfo) => info.project.name.startsWith('mobile')
+
+/** The audit's phone: 390 by 844. */
+async function phone(page: Page, info: TestInfo) {
+  test.skip(!isPhone(info), 'Phone layout')
+  await page.setViewportSize({ width: 390, height: 844 })
+}
+
+async function openQuote(page: Page, path = '/quotes/q-1') {
+  await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await expect(page.locator('.fhqt-page')).toBeVisible({ timeout: 30_000 })
+}
+
+const capsule = (page: Page) => page.locator('.fhqt-total')
+const next = (page: Page) => page.getByRole('group', { name: 'Next step' })
+const chip = (page: Page) => page.locator('.fhqt-head .fhc-chip')
+const lines = (page: Page) => page.getByRole('list', { name: 'Line items' })
+const writesTo = (w: World, table: string, method: string) => w.writes.filter((x) => x.table === table && x.method === method)
+
+/** A picture of the moment for a person to look at, kept only when UX2_SHOTS names a folder. */
+async function look(page: Page, name: string, info: TestInfo) {
+  const folder = process.env.UX2_SHOTS
+  if (folder) await page.screenshot({ path: `${folder}/${info.project.name}-${name}.png`, fullPage: false })
+}
+
+/* ------------------------------------------------------------------ */
+
+test.describe('states-x2: with no signal, Send for approval says so and never sends later on its own', () => {
+  const NO_SIGNAL = 'No signal. The quote is not sent. Send it when the signal is back.'
+
+  test('the tap says no signal at once, the button stays ready, and only a new tap sends', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, { fh_quotes: [quote()], fh_clients: [client()], fh_quote_items: ITEMS })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    const send = capsule(page).getByRole('button', { name: 'Send for approval' })
+    await expect(send).toBeEnabled()
+
+    await context.setOffline(true)
+    await page.waitForTimeout(1000)
+    await send.click()
+    // Said at once, beside the button, and read out.
+    const said = next(page).getByRole('alert')
+    await expect(said).toHaveText(NO_SIGNAL, { timeout: 1500 })
+    // The button is ready, not a gray spinner.
+    await expect(send).toBeEnabled()
+    expect(await send.getAttribute('aria-busy')).not.toBe('true')
+    await page.waitForTimeout(2000)
+    expect(w.sends).toHaveLength(0)
+
+    // The signal comes back: nothing goes out without a new tap.
+    await context.setOffline(false)
+    await page.waitForTimeout(5000)
+    expect(w.sends).toHaveLength(0)
+    expect(w.T.fh_quotes[0].status).toBe('draft')
+    await expect(next(page).getByText(NO_SIGNAL)).toHaveCount(0)
+
+    // A new tap sends it.
+    await send.click()
+    await expect.poll(() => w.sends.length, { timeout: 30_000 }).toBe(1)
+    await expect(chip(page)).toHaveText('Sent')
+  })
+
+  test('the words read in Day and in Night', async ({ context, page }, info) => {
+    await phone(page, info)
+    for (const mode of ['day', 'night'] as const) {
+      await context.setOffline(false)
+      await page.goto('about:blank')
+      await world(context, { fh_quotes: [quote()], fh_clients: [client()], fh_quote_items: ITEMS }, mode)
+      await openQuote(page)
+      await page.evaluate((m) => { localStorage.setItem('fh:theme-mode', m) }, mode)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await expect(lines(page).getByText('Pump truck')).toBeVisible({ timeout: 30_000 })
+      await context.setOffline(true)
+      await page.waitForTimeout(800)
+      await capsule(page).getByRole('button', { name: 'Send for approval' }).click()
+      const said = next(page).getByRole('alert')
+      await expect(said).toHaveText(NO_SIGNAL)
+      await said.scrollIntoViewIfNeeded()
+      await look(page, `states-x2-${mode}`, info)
+      expect(await contrastOf(said), `${mode} contrast`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+})

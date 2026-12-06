@@ -50,7 +50,7 @@ import { quoteTitle, type QuoteWithClient } from './quoteShape.ts'
 import {
   buildQuotePdf, canMarkSent, companyFromProfile, downloadQuotePdf, isIosStandalone, mintQuoteLink, quoteLinksKey, sendQuoteForSignature
 } from './quoteDocument.ts'
-import { LINES_FAILED, QuoteNextStepCard, useQuoteNextStep, useQuoteRun } from './QuoteNextStep.tsx'
+import { LINES_FAILED, QuoteNextStepCard, loadDocumentCompany, useQuoteNextStep, useQuoteRun } from './QuoteNextStep.tsx'
 import './quotes.css'
 
 const NEEDS_A_LINE = 'Add at least one line.'
@@ -179,7 +179,8 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
   // is known now for the number on screen, read again for each document.
   const documentProfile = useDocumentProfile(quote.org_id)
   const company = useMemo(() => companyFromProfile(documentProfile.profile), [documentProfile.profile])
-  const loadCompany = async () => companyFromProfile(await documentProfile.load())
+  // Read now, or refused with no signal: never parked to run later (states-x2).
+  const loadCompany = () => loadDocumentCompany(documentProfile)
   const runner = useQuoteRun(userId, settling)
   const { busy, run } = runner
 

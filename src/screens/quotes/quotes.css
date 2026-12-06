@@ -650,6 +650,16 @@ body:has(.fhs-dock:not(.is-hidden)) .fhqt-edit .fhqt-form {
   color: var(--fh-ink-3);
 }
 
+/* A send that did not start, said beside the button that stays ready. */
+.fhqt-next__alert {
+  margin: -4px 0 0;
+  text-align: center;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--fh-danger-ink);
+}
+
 /* ================================================================
    The rows that keep the rest of the quote reachable
    ================================================================ */

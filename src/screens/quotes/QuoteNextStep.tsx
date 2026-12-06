@@ -18,7 +18,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useQueryClient } from '@tanstack/react-query'
+import { onlineManager, useQueryClient } from '@tanstack/react-query'
 import { MessageSquare } from 'lucide-react'
 import { Button, Field } from '../../components/fh'
 import { useProfile } from '../../contexts/ProfileContext.tsx'
@@ -33,13 +33,20 @@ import { hapticTap } from '../../lib/haptics.ts'
 import { useSecondTap } from '../../lib/secondTap.ts'
 import { sendKey, startSend, useSendInFlight } from '../../lib/invoiceSends.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
+import { useOnline } from '../../lib/connection.ts'
 import { quoteStatusView, type QuoteWithClient } from './quoteShape.ts'
-import { canMarkSent, companyFromProfile, downloadQuotePdf, markQuoteSent, mintQuoteLink, quoteLinksKey, sendQuoteByEmail } from './quoteDocument.ts'
+import { canMarkSent, companyFromProfile, downloadQuotePdf, type Company, markQuoteSent, mintQuoteLink, quoteLinksKey, sendQuoteByEmail } from './quoteDocument.ts'
 import { changedLine, changedSinceSent, expiredLine, isQuoteExpired, quoteNextStep, requestLine, textLinkHref, waitingLine, type QuoteStepButton } from './quoteNextStep.ts'
 
 // What Approve, Send and the share rows say when the lines could not be
 // read: never that there are none.
 export const LINES_FAILED = "We couldn't load the lines."
+
+// With no signal a send says so at once and stays undone (states-x2).
+// TanStack parks a read until the signal is back and then runs it by
+// itself, so a send that waited on the company read spun with no word and
+// went out later with no new tap.
+export const NO_SIGNAL = 'No signal. The quote is not sent. Send it when the signal is back.'
 
 export type QuoteBusy = 'send' | 'mark' | 'text' | 'share' | 'pdf' | 'download' | 'esign' | 'job' | 'delete' | 'revise' | 'lost' | 'reopen' | 'duplicate' | 'customer' | null
 
@@ -73,6 +80,17 @@ export function useQuoteRun(userId: string | undefined, settling: () => boolean 
 export type QuoteRun = ReturnType<typeof useQuoteRun>
 
 type DocumentProfile = { profile: { company_name?: string | null } | null | undefined; load: () => Promise<unknown> }
+
+/**
+ * The quote's company for a document, read now. With no signal it is
+ * refused at once instead of parked until the signal is back, so nothing
+ * built from it (a send, a signature request, a PDF) carries on later by
+ * itself.
+ */
+export async function loadDocumentCompany(documentProfile: DocumentProfile): Promise<Company> {
+  if (!onlineManager.isOnline()) throw new Error(NO_SIGNAL)
+  return companyFromProfile(await documentProfile.load())
+}
 
 export type QuoteNextStepInput = {
   quote: QuoteWithClient
@@ -137,7 +155,7 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
 
   const refreshLists = (jobMade = false) =>
     invalidateAfterQuoteWrite(queryClient, { quoteId: quote.id, leadId: quote.lead_id, clientId: quote.client_id, jobMade })
-  const loadCompany = async () => companyFromProfile(await documentProfile.load())
+  const loadCompany = () => loadDocumentCompany(documentProfile)
 
   // Where this visit sent it, so the waiting line can name the address.
   const [sentTo, setSentTo] = useState<string | null>(null)
@@ -172,7 +190,15 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
   const emailField = noEmail && step.canGoOut && (step.primary?.action === 'send' || (step.quiet?.action === 'send' && emailAsked))
   useEffect(() => { if (emailAsked) emailRef.current?.focus() }, [emailAsked])
 
+  // A send tapped with no signal says so beside the button and is not
+  // started: the button stays ready, and only a new tap sends.
+  const online = useOnline()
+  const [noSignal, setNoSignal] = useState(false)
+  useEffect(() => { if (online) setNoSignal(false) }, [online])
+
   const onSend = () => {
+    if (!onlineManager.isOnline()) { setNoSignal(true); return }
+    setNoSignal(false)
     if (hasEmail) return void run('send', () => sendTo(recipientEmail), "Couldn't send quote")
     const typed = emailDraft.trim().toLowerCase()
     if (!isEmail(typed)) {
@@ -290,7 +316,7 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
     recipientEmail, hasEmail, emailKnown, emailFailed, noEmail,
     emailRetrying: linked.isError && linked.isFetching,
     retryEmail: () => { void linked.refetch() },
-    emailOut, sendHint, sendLabel,
+    emailOut, sendHint, sendLabel, noSignal,
     sendDisabled: waiting || !step.canGoOut || !lines.canSend || !emailKnown,
     jobDisabled: (busy !== null && busy !== 'job') || lines.loading || lines.switchSaving || lines.lineSaving,
     again,
@@ -371,6 +397,8 @@ export function QuoteNextStepCard({ api }: { api: QuoteNextStepApi }) {
           {api.again.armed && step.quiet.confirm ? step.quiet.confirm : step.quiet.label}
         </Button>
       )}
+      {/* Right under the send that was tapped. */}
+      {api.noSignal && <p className="fhqt-next__alert" role="alert">{NO_SIGNAL}</p>}
       {api.textHref && (
         <Button variant="secondary" size="md" block icon={MessageSquare} href={api.textHref} disabled={blocked} loading={busy === 'text'} onClick={api.onText}>
           Text the link
