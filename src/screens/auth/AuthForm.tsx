@@ -328,10 +328,19 @@ export default function AuthForm({
             </Button>
           </div>
         ) : (
-          <p className="fha-agree">
-            By creating an account you agree to the <Link to="/terms">Terms</Link> and
-            the <Link to="/privacy">Privacy policy</Link>. Questions? <Link to="/support">Get help</Link>.
-          </p>
+          // The links sit on lines of their own, 44 px tall, so no link's
+          // target reaches over another's. Get help ends the row, where it
+          // sits on sign in (auth.css).
+          <div className="fha-agree">
+            <p className="fha-agree__text">
+              <span className="fha-agree__lead">By creating an account you agree to</span>{' '}
+              <span className="fha-agree__links">
+                <span>the <Link to="/terms">Terms</Link></span>{' '}
+                <span>and the <Link to="/privacy">Privacy policy</Link>.</span>
+              </span>
+            </p>
+            <Link to="/support">Get help</Link>
+          </div>
         )}
       </form>
 

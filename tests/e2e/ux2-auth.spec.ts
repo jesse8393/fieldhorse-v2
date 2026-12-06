@@ -106,3 +106,54 @@ test.describe('native-feel-x1: reading what you agree to keeps what you typed', 
     await context.close()
   })
 })
+
+test.describe('native-feel-x2: a tap on Terms opens Terms', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone widths')
+
+  for (const size of [{ width: 320, height: 568 }, { width: 360, height: 780 }, { width: 375, height: 667 }, { width: 390, height: 844 }, { width: 393, height: 852 }, { width: 430, height: 932 }]) {
+    test(`at ${size.width} px each link under Create account has its own 44 px target`, async ({ browser }) => {
+      const { context, page } = await phoneApp(browser, size)
+      await page.goto('/login?mode=signup')
+      await expect(page.getByRole('link', { name: 'Terms', exact: true })).toBeVisible()
+      // A short phone scrolls to it.
+      await page.locator('.fha-agree').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      const links = await page.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>('.fha-agree a')].map((a) => {
+        const r = a.getBoundingClientRect()
+        // Every point over the word itself, a 7 by 3 grid of its text.
+        const range = document.createRange()
+        range.selectNodeContents(a)
+        const t = range.getBoundingClientRect()
+        const misses: string[] = []
+        for (let i = 0; i < 7; i++) {
+          for (let j = 0; j < 3; j++) {
+            const x = t.left + (t.width * (i + 0.5)) / 7
+            const y = t.top + (t.height * (j + 0.5)) / 3
+            const hit = document.elementFromPoint(x, y)?.closest('a')
+            if (hit !== a) misses.push(`${Math.round(x)},${Math.round(y)} -> ${hit?.textContent ?? 'nothing'}`)
+          }
+        }
+        return { name: a.textContent, href: a.getAttribute('href'), box: { x: r.x, y: r.y, w: r.width, h: r.height }, misses }
+      }))
+      expect(links.map((l) => l.name)).toEqual(['Terms', 'Privacy policy', 'Get help'])
+      for (const link of links) {
+        expect(link.misses, `${link.name}: its whole word opens it`).toEqual([])
+        expect(link.box.h, `${link.name} is 44 px tall`).toBeGreaterThanOrEqual(44)
+        expect(link.box.w, `${link.name} is 44 px wide`).toBeGreaterThanOrEqual(44)
+      }
+      // No two targets share a point.
+      for (let i = 0; i < links.length; i++) {
+        for (let j = i + 1; j < links.length; j++) {
+          const a = links[i].box
+          const b = links[j].box
+          const overlap = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.5 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0.5
+          expect(overlap, `${links[i].name} and ${links[j].name} overlap`).toBe(false)
+        }
+      }
+      // A tap at the middle of the word Terms opens Terms.
+      const terms = links[0].box
+      await page.touchscreen.tap(terms.x + terms.w / 2, terms.y + terms.h / 2)
+      await expect(page).toHaveURL(/\/terms$/)
+      await context.close()
+    })
+  }
+})
