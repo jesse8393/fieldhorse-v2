@@ -21,16 +21,11 @@ import DataErrorState from '../components/DataErrorState.tsx'
 import PaletteKeyCap, { paletteShortcut } from '../components/desktop/PaletteKeyCap.tsx'
 import { plainError } from '../lib/serviceErrors.ts'
 import { timeOfDay } from '../lib/dates.ts'
+import { shiftCount, shiftTotalsLine, summarizeShifts, workedTime, wholeDollars } from '../lib/shiftSummary.ts'
 
-// HH:MM format, see comment in screens/Crew.tsx. Bebas Neue
-// (the display font on duration metrics) is uppercase-only, so
-// "1h 30m" rendered as "1H 30M" which read as wrong. Digits +
-// colon survive any case.
-function fmtMinutes(min: number): string {
-  const h = Math.floor(min / 60)
-  const m = min % 60
-  return `${h}:${String(m).padStart(2, '0')}`
-}
+// Hours and minutes, 7:45, as Today, the crew clock and Edit times write
+// a shift (lib/shiftSummary.ts).
+const fmtMinutes = workedTime
 function fmtDate(iso: string): string {
   try {
     return new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
@@ -43,7 +38,7 @@ function fmtTime(iso: string): string {
 }
 function fmtMoney(n: number | null): string {
   if (n == null) return '\u2003'
-  return `$${Math.round(n).toLocaleString()}`
+  return wholeDollars(n)
 }
 
 
@@ -157,13 +152,13 @@ export default function Timesheets() {
       const invalidCount = res.skipped_ids?.length || 0
       if (selfCount > 0) {
         toastInfo(
-          selfCount === 1 ? 'One of these is your own punch' : `${selfCount} of these are your own punches`,
+          selfCount === 1 ? 'One of these is your own shift' : `${selfCount} of these are your own shifts`,
           'Another owner, admin or manager has to approve your hours.',
         )
       }
       if (invalidCount > 0) {
         toastInfo(
-          invalidCount === 1 ? 'One punch has no worked time' : `${invalidCount} punches have no worked time`,
+          invalidCount === 1 ? 'One shift has no worked time' : `${invalidCount} shifts have no worked time`,
           'They were not approved. Edit the times to fix them.',
         )
       }
@@ -189,7 +184,7 @@ export default function Timesheets() {
     setApproving((m) => ({ ...m, [id]: true }))
     try {
       await orgPunchFlag([id], true, reason.trim())
-      toastSuccess('Punch flagged')
+      toastSuccess('Shift flagged')
       setPunches((cur) => cur.map((p) => p.id === id ? { ...p, flagged: true, flag_reason: reason.trim() || null } : p))
       recalcAffected([id])
     } catch (e: any) {
@@ -213,15 +208,11 @@ export default function Timesheets() {
     }
   }
 
-  // KPI snapshot. Flagged punches are excluded from hours/cost, they
-  // don't bill the job while disputed (lib/labor.ts skips them), so
-  // counting them here made the approval screen disagree with job cost.
-  // Zero-length punches (invalid) count as needing attention too, the
-  // audit found 0:00 shifts sitting approvable with FLAGGED reading 0.
-  const unflagged = shown.filter((p) => !p.flagged && !p.invalid)
-  const totalMinutes = unflagged.reduce((s, p) => s + p.minutes, 0)
-  const totalCost    = unflagged.reduce((s, p) => s + (p.cost ?? 0), 0)
-  const flaggedCount = shown.filter((p) => p.flagged || p.invalid).length
+  // What is waiting, counted the way Today counts it and each group below
+  // adds up (flows-ops-r3): every shift, with all of its hours and cost,
+  // and how many are flagged or have no worked time. Leaving the flagged
+  // hours out made the page total read less than one group under it.
+  const summary = summarizeShifts(shown)
 
   // Role-gate the entire screen at first paint; backend re-checks anyway.
   if (!memLoading && !canApproveTimesheets) {
@@ -312,10 +303,7 @@ export default function Timesheets() {
             )}
             {!loading && !failed && shown.length > 0 && (
               <p className="fh-ts-summary">
-                {shown.length} {shown.length === 1 ? 'punch' : 'punches'} waiting ·
-                {' '}{fmtMinutes(totalMinutes)} total
-                {ratesVisible && totalCost > 0 ? ` · ${fmtMoney(totalCost)}` : ''}
-                {flaggedCount > 0 ? ` · ${flaggedCount} flagged or invalid` : ''}
+                {`${shiftCount(summary.count)} waiting · ${shiftTotalsLine(summary, { cost: ratesVisible })}`}
               </p>
             )}
           </div>
@@ -331,7 +319,7 @@ export default function Timesheets() {
           // This week is clear, but that is not an all clear.
           <EmptyState
             icon={Clock}
-            title={`Nothing from this week. ${olderCount} older ${olderCount === 1 ? 'punch is' : 'punches are'} waiting.`}
+            title={`Nothing from this week. ${olderCount} older ${olderCount === 1 ? 'shift is' : 'shifts are'} waiting.`}
             action={<FhButton size="md" onClick={() => setWindowMode('all')}>Review all pending</FhButton>}
           />
         )}
@@ -345,8 +333,7 @@ export default function Timesheets() {
         )}
 
         {!loading && !failed && groups.map((g) => {
-          const groupMinutes = g.rows.reduce((s, r) => s + r.minutes, 0)
-          const groupCost    = g.rows.reduce((s, r) => s + (r.cost ?? 0), 0)
+          const groupSummary = summarizeShifts(g.rows)
           return (
             <section key={g.user_id} className="fh-build-card fh-ts-group">
               <header className="fh-build-card-head fh-ts-group__head">
@@ -355,9 +342,7 @@ export default function Timesheets() {
                   {g.email && <div className="fh-ts-group__email">{g.email}</div>}
                 </div>
                 <span className="fh-ts-group__sum">
-                  {g.rows.length} punch{g.rows.length === 1 ? '' : 'es'} ·
-                  {' '}{fmtMinutes(groupMinutes)}
-                  {groupCost > 0 ? ` · ${fmtMoney(groupCost)}` : ''}
+                  {`${shiftCount(groupSummary.count)} · ${shiftTotalsLine(groupSummary, { cost: ratesVisible })}`}
                 </span>
                 <button
                   type="button"
@@ -454,7 +439,7 @@ export default function Timesheets() {
                           : setFlagDraft((d) => d?.id === r.id ? null : { id: r.id, reason: '' })}
                         disabled={!!approving[r.id]}
                         aria-expanded={r.flagged ? undefined : flagDraft?.id === r.id}
-                        aria-label={r.flagged ? 'Clear flag' : 'Flag punch'}
+                        aria-label={r.flagged ? 'Clear flag' : 'Flag shift'}
                       >
                         {r.flagged ? 'Clear flag' : 'Flag'}
                       </FhButton>
@@ -465,7 +450,7 @@ export default function Timesheets() {
                       className="fh-ts-approve"
                       onClick={() => approve([r.id])}
                       disabled={!!approving[r.id] || r.invalid || needsOtherApprover(r)}
-                      aria-label="Approve punch"
+                      aria-label="Approve shift"
                     >
                       Approve
                     </FhButton>

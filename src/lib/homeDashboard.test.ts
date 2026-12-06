@@ -456,14 +456,16 @@ describe('first steps', () => {
 // nav-copy-17: crew hours waiting for approval showed nowhere until the
 // owner opened Timesheets.
 describe('pendingTimesheetsSummary', () => {
-  it('counts every shift waiting, and the hours of the ones that count, as Timesheets does', () => {
+  // flows-ops-r3: the flagged shift was counted but its hours were not, so
+  // Today said 4 shifts and 23 h 37 min for four shifts of 36:22.
+  it('counts every shift waiting with all of its hours, and says how many are held, as Timesheets does', () => {
     expect(pendingTimesheetsSummary([
       { minutes: 480, flagged: false, invalid: false },
       { minutes: 510, flagged: false },
       { minutes: 120, flagged: true },
       { minutes: 0, flagged: false, invalid: true },
-    ])).toEqual({ count: 4, minutes: 990 })
-    expect(pendingTimesheetsSummary([])).toEqual({ count: 0, minutes: 0 })
+    ])).toEqual({ count: 4, minutes: 1110, cost: null, flagged: 1, invalid: 1 })
+    expect(pendingTimesheetsSummary([])).toEqual({ count: 0, minutes: 0, cost: null, flagged: 0, invalid: 0 })
   })
 })
 

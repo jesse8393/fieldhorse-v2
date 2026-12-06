@@ -43,7 +43,7 @@ const PENDING = punch('tp-1', 'crew-luis', 'Luis Ortega', '2026-11-30T13:02:00Z'
 const FLAGGED = punch('tp-3', 'crew-jo', 'Jo Pruitt', '2026-11-29T12:55:00Z', '2026-11-30T01:40:00Z', { flagged: true, flag_reason: 'Over 12 hours' })
 
 const SHIFT_ROW = '.fh-build-table__row.is-timesheet'
-const ROW_CONTROLS = 'button[aria-label="Approve punch"], button[aria-label="Flag punch"], button[aria-label="Clear flag"]'
+const ROW_CONTROLS = 'button[aria-label="Approve shift"], button[aria-label="Flag shift"], button[aria-label="Clear flag"]'
 
 async function rowControlBoxes(page: Page) {
   return page.locator(ROW_CONTROLS).evaluateAll((buttons) => buttons.map((button) => {
@@ -69,10 +69,10 @@ test.describe('flows-ops-1: a shift can be approved and flagged on a phone', () 
       })
       await page.setViewportSize(size)
       await page.goto('/timesheets?window=all')
-      await expect(page.getByRole('button', { name: 'Approve punch' }).first()).toBeVisible({ timeout: 30_000 })
+      await expect(page.getByRole('button', { name: 'Approve shift' }).first()).toBeVisible({ timeout: 30_000 })
 
       const boxes = await rowControlBoxes(page)
-      expect(boxes.map((b) => b.name).sort()).toEqual(['Approve punch', 'Approve punch', 'Clear flag', 'Flag punch'])
+      expect(boxes.map((b) => b.name).sort()).toEqual(['Approve shift', 'Approve shift', 'Clear flag', 'Flag shift'])
       for (const box of boxes) {
         expect(box.left, `${box.name} starts on screen`).toBeGreaterThanOrEqual(0)
         expect(box.right, `${box.name} ends on screen`).toBeLessThanOrEqual(size.width)
@@ -86,7 +86,7 @@ test.describe('flows-ops-1: a shift can be approved and flagged on a phone', () 
       }
 
       const luis = page.locator(SHIFT_ROW, { hasText: '7:02 am' })
-      await luis.getByRole('button', { name: 'Approve punch' }).tap()
+      await luis.getByRole('button', { name: 'Approve shift' }).tap()
       await expect.poll(() => approvals.length).toBe(1)
       expect(approvals[0].punch_ids).toEqual(['tp-1'])
     })
@@ -101,13 +101,13 @@ for (const mode of ['day', 'night'] as const) {
     await serveTimesheets(context, [PENDING])
     await page.goto('/timesheets')
     const row = page.locator(SHIFT_ROW, { hasText: '7:02 am' })
-    const approve = row.getByRole('button', { name: 'Approve punch' })
+    const approve = row.getByRole('button', { name: 'Approve shift' })
     await expect(approve).toBeEnabled({ timeout: 30_000 })
     const look = (locator: ReturnType<Page['locator']>) => locator.evaluate((el) => {
       const style = getComputedStyle(el)
       return { color: style.color, edge: style.boxShadow }
     })
-    const flag = await look(row.getByRole('button', { name: 'Flag punch' }))
+    const flag = await look(row.getByRole('button', { name: 'Flag shift' }))
     const edit = await look(row.getByRole('link', { name: 'Edit times' }))
     const mine = await look(approve)
     expect(mine.color, 'Approve is not in Flag\'s ink').not.toBe(flag.color)
@@ -129,12 +129,12 @@ test('flows-ops-1: a manager\'s own row offers no control that is sure to fail',
   await expect(own).toContainText('Another owner, admin or manager has to approve your own hours.', { timeout: 30_000 })
   await expect(own.getByRole('button', { name: /flag/i })).toHaveCount(0)
   await expect(own.getByRole('link', { name: 'Edit times' })).toHaveCount(0)
-  await expect(own.getByRole('button', { name: 'Approve punch' })).toBeDisabled()
+  await expect(own.getByRole('button', { name: 'Approve shift' })).toBeDisabled()
   // A teammate's row keeps all three.
   const theirs = page.locator(SHIFT_ROW, { hasText: '7:02 am' })
-  await expect(theirs.getByRole('button', { name: 'Flag punch' })).toBeEnabled()
+  await expect(theirs.getByRole('button', { name: 'Flag shift' })).toBeEnabled()
   await expect(theirs.getByRole('link', { name: 'Edit times' })).toBeVisible()
-  await expect(theirs.getByRole('button', { name: 'Approve punch' })).toBeEnabled()
+  await expect(theirs.getByRole('button', { name: 'Approve shift' })).toBeEnabled()
 })
 
 // craft-wide-m2: from 900 px the two icon buttons were squeezed to 16 px
@@ -149,8 +149,8 @@ test.describe('craft-wide-m2: the row controls on a desktop and an iPad', () => 
       await page.goto('/timesheets?window=all')
       const row = page.locator(SHIFT_ROW, { hasText: '7:02 am' })
       await expect(row).toBeVisible({ timeout: 30_000 })
-      const flag = await row.getByRole('button', { name: 'Flag punch' }).boundingBox()
-      const approve = await row.getByRole('button', { name: 'Approve punch' }).boundingBox()
+      const flag = await row.getByRole('button', { name: 'Flag shift' }).boundingBox()
+      const approve = await row.getByRole('button', { name: 'Approve shift' }).boundingBox()
       for (const box of [flag!, approve!]) {
         expect(box.width).toBeGreaterThanOrEqual(44)
         expect(box.height).toBeGreaterThanOrEqual(44)
@@ -159,7 +159,7 @@ test.describe('craft-wide-m2: the row controls on a desktop and an iPad', () => 
       const [first, second] = [flag!, approve!].sort((a, b) => a.x - b.x)
       expect(second.x - (first.x + first.width), 'gap between Flag and Approve').toBeGreaterThanOrEqual(8)
       // Approve says so in words, not only with a tick.
-      await expect(row.getByRole('button', { name: 'Approve punch' })).toContainText('Approve')
+      await expect(row.getByRole('button', { name: 'Approve shift' })).toContainText('Approve')
       await nothingRunsOffTheSide(page, `timesheets at ${size.width}`)
     })
   }
@@ -226,7 +226,7 @@ test.describe('flows-ops-m1: Timesheets opens on whatever is waiting', () => {
     await serveLikeTheServer(context, LAST_WEEK)
     await page.goto('/timesheets')
     await expect(page.locator(SHIFT_ROW)).toHaveCount(4, { timeout: 30_000 })
-    await expect(page.getByText(/4 punches waiting/)).toBeVisible()
+    await expect(page.getByText(/4 shifts waiting/)).toBeVisible()
     await expect(page.getByText('No timesheets are waiting for approval.')).toHaveCount(0)
   })
 
@@ -239,7 +239,7 @@ test.describe('flows-ops-m1: Timesheets opens on whatever is waiting', () => {
     await page.getByRole('button', { name: 'This week' }).click()
     await expect(page.locator(SHIFT_ROW)).toHaveCount(0)
     await expect(page.getByText('No timesheets are waiting for approval.')).toHaveCount(0)
-    await expect(page.getByText('Nothing from this week. 4 older punches are waiting.')).toBeVisible()
+    await expect(page.getByText('Nothing from this week. 4 older shifts are waiting.')).toBeVisible()
     // One tap back to them.
     await page.getByRole('button', { name: 'Review all pending' }).click()
     await expect(page.locator(SHIFT_ROW)).toHaveCount(4)
@@ -270,7 +270,7 @@ test.describe('flows-ops-m1: Timesheets opens on whatever is waiting', () => {
 // states-8: while the read was out, and again after it failed, the screen
 // said 0 punches waiting, 0:00 hours and $0.
 test.describe('states-8: Timesheets shows no numbers it has not read', () => {
-  const zeros = (page: Page) => page.getByText(/\b0 punches waiting|\$0\b|\b0:00\b|No timesheets are waiting/)
+  const zeros = (page: Page) => page.getByText(/\b0 shifts waiting|\$0\b|\b0:00\b|No timesheets are waiting/)
 
   test('a loading shape stands in until the read lands', async ({ context, page }) => {
     await signIn(context)
@@ -293,7 +293,7 @@ test.describe('states-8: Timesheets shows no numbers it has not read', () => {
     }
     await expect(screen.locator('[aria-busy="true"]').first()).toBeVisible()
     release()
-    await expect(page.getByText(/2 punches waiting/)).toBeVisible()
+    await expect(page.getByText(/2 shifts waiting/)).toBeVisible()
     await expect(screen.locator('[aria-busy="true"]')).toHaveCount(0)
   })
 
@@ -311,7 +311,7 @@ test.describe('states-8: Timesheets shows no numbers it has not read', () => {
     expect(await zeros(page).count(), 'numbers shown after a failed read').toBe(0)
     failing.on = false
     await page.getByRole('button', { name: 'Try again' }).click()
-    await expect(page.getByText(/2 punches waiting/)).toBeVisible()
+    await expect(page.getByText(/2 shifts waiting/)).toBeVisible()
     await expect(page.getByText(/Couldn't load timesheets/)).toHaveCount(0)
   })
 })
@@ -451,7 +451,7 @@ test.describe('flows-ops-m2: a shift with the wrong hours can be corrected', () 
     await expect(fixed).toContainText('$240')
     // The trail is on the row for the next person who looks.
     await expect(fixed).toContainText('Times changed by Dana Whitfield on Dec 1, 2026. Was Sun, Nov 29, 6:55 am to 7:40 pm. Note: Forgot to clock out.')
-    await fixed.getByRole('button', { name: 'Approve punch' }).click()
+    await fixed.getByRole('button', { name: 'Approve shift' }).click()
     await expect.poll(() => approvals).toEqual([['tp-3']])
     await expect(page.locator(SHIFT_ROW, { hasText: '6:55 am' })).toHaveCount(0)
   })

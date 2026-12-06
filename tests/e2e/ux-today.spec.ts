@@ -328,11 +328,11 @@ for (const role of ['owner', 'manager']) {
     await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
     const answers = page.getByRole('region', { name: 'Needs an answer' })
     const row = answers.getByRole('listitem').filter({ hasText: '2 shifts waiting for approval' })
-    await expect(row).toContainText('17 h of crew time')
+    await expect(row).toContainText('17:00 total · $510')
     const review = row.getByRole('link', { name: 'Review, 2 shifts waiting for approval' })
     await expect(review).toHaveAttribute('href', '/timesheets?window=all')
     await review.click()
-    await expect(page.getByText(/2 punches waiting/)).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText(/2 shifts waiting/)).toBeVisible({ timeout: 30_000 })
   })
 }
 

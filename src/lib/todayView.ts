@@ -11,6 +11,7 @@ import { clockTime, dayHeadline, nightHeadline } from './todayHeadline.ts'
 import { dayWindows, resolveTheme } from './themeMode.ts'
 import { hourlyStrip, weatherLabel, workWindow } from './weather.ts'
 import { moneyCents } from './format.ts'
+import { shiftCount, shiftTotalsLine } from './shiftSummary.ts'
 import { recordRoute } from './records.ts'
 import { scheduleEstimateRoute } from './leadsView.ts'
 
@@ -207,15 +208,6 @@ export function weatherLine(weather: TodayWeather | null | undefined): string | 
   return line || null
 }
 
-/** "24 h 30 min", "17 h", "45 min". */
-function crewTime(minutes: number): string {
-  const total = Math.max(0, Math.round(minutes))
-  const hours = Math.floor(total / 60)
-  const rest = total % 60
-  if (hours === 0) return `${rest} min`
-  return rest ? `${hours} h ${rest} min` : `${hours} h`
-}
-
 /**
  * The shifts waiting for approval as a row of Needs an answer
  * (nav-copy-17), after a yes from a customer and asked changes, before the
@@ -223,7 +215,7 @@ function crewTime(minutes: number): string {
  */
 export function timesheetsAction(pending: PendingTimesheets | null | undefined, now: Date): HomeNextAction | null {
   if (!pending || pending.count <= 0) return null
-  const shifts = pending.count === 1 ? '1 shift' : `${pending.count} shifts`
+  const shifts = shiftCount(pending.count)
   return {
     id: 'timesheets',
     kind: 'timesheets',
@@ -236,7 +228,8 @@ export function timesheetsAction(pending: PendingTimesheets | null | undefined, 
     dueIso: now.toISOString(),
     dueKind: 'waited',
     title: `${shifts} waiting for approval`,
-    detail: `${crewTime(pending.minutes)} of crew time`,
+    // The line Timesheets prints under its count, so the two agree (flows-ops-r3).
+    detail: shiftTotalsLine(pending),
     urgencyLabel: 'Timesheets',
     urgencyTone: 'warn',
     urgency: 0.75,

@@ -160,7 +160,7 @@ test.describe('no sheet, drawer or dialog mounts anywhere', () => {
     })
     const browserDialogs = watchBrowserDialogs(page)
     await open(page, '/timesheets?window=all')
-    await page.getByRole('button', { name: 'Flag punch' }).first().click()
+    await page.getByRole('button', { name: 'Flag shift' }).first().click()
     await page.waitForTimeout(300)
     expect(browserDialogs).toEqual([])
     await expect(page.locator(POPUP)).toHaveCount(0)

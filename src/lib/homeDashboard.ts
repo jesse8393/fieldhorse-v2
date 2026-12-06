@@ -8,7 +8,8 @@ import { useOrgScope } from './orgScope.ts'
 import { OPEN_INVOICE_STATUSES, amountsDueByInvoice, knownContractTotal } from './invoiceSettlement.ts'
 import { classifyInvoice } from './moneyView.ts'
 import { moneyExact } from './format.ts'
-import { orgTimesheetsList, type PendingPunch } from './orgApi.ts'
+import { orgTimesheetsList } from './orgApi.ts'
+import { summarizeShifts, type ShiftForSummary, type ShiftSummary } from './shiftSummary.ts'
 import type { RecordKind } from './records.ts'
 import type { Database } from './database.types.ts'
 
@@ -294,17 +295,14 @@ export type HomeDashboardSource = {
 }
 
 /** Shifts clocked out and waiting for approval, and their hours. */
-export type PendingTimesheets = { count: number; minutes: number }
+export type PendingTimesheets = ShiftSummary
 
 /**
- * Every shift waiting counts; the hours are those of the shifts that are
- * neither flagged nor zero length, as the Timesheets total reads them.
+ * Every shift waiting counts, with all of its hours and cost, flagged ones
+ * included, as the Timesheets line and its groups read them (flows-ops-r3).
  */
-export function pendingTimesheetsSummary(punches: Pick<PendingPunch, 'minutes' | 'flagged' | 'invalid'>[]): PendingTimesheets {
-  const minutes = punches
-    .filter((punch) => !punch.flagged && !punch.invalid)
-    .reduce((sum, punch) => sum + Number(punch.minutes || 0), 0)
-  return { count: punches.length, minutes }
+export function pendingTimesheetsSummary(punches: readonly ShiftForSummary[]): PendingTimesheets {
+  return summarizeShifts(punches)
 }
 
 /**
