@@ -18,7 +18,10 @@ import { reviewInvoice } from '../../lib/invoiceReview.js'
 import { billTo, companyFromProfile, fetchInvoicesForContact, createInvoice, invoiceAmountDue, invoiceDescription, jobInvoicesKey, readJobInvoices, sendInvoiceEmail } from '../../lib/invoices.ts'
 import { useDocumentProfile } from '../../lib/companyBranding.ts'
 import { endSendIntent, sendIntent, sendKey, startInvoiceSend, startSend, useSendInFlight, type SendIntent } from '../../lib/invoiceSends.ts'
-import { pickBalanceInvoice } from '../../lib/invoiceSettlement.ts'
+import { knownContractTotal, pickBalanceInvoice } from '../../lib/invoiceSettlement.ts'
+import { jobMoneyFigures } from '../../lib/moneyView.ts'
+import { useNow } from '../../lib/useNow.ts'
+import MoneyStrip from '../../components/money/MoneyStrip.tsx'
 import { moneyExact } from '../../lib/format.ts'
 import { deletePayment } from '../../lib/stages.ts'
 import { parseDateOnly } from '../../lib/dates.ts'
@@ -260,13 +263,25 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
     return { amount, paid, balance, ageDays, bucket, isPaid, isClosed, pctPaid }
   }, [contact, payments, changeOrders, billingDraw])
 
+  // The job's money in the words every money screen uses (flows-ops-8):
+  // Contract, Invoiced, Paid, Balance, and the parts of the balance. The
+  // job page's own money line reads the same figures.
+  const now = useNow()
+  const figures = useMemo(() => jobMoneyFigures({
+    contract: knownContractTotal({ amount: contact?.amount, changeOrders }),
+    invoices: invoiceRows || [],
+    payments,
+    now
+  }), [contact, changeOrders, invoiceRows, payments, now])
+
   const status = useMemo(() => {
     // Computed status, no stored invoice_status column today. The four
     // visible buckets cover the common cases without inventing schema.
     if (totals.isClosed) return { label: 'Closed', tone: 'muted' }
     if (totals.isPaid) return { label: 'Paid', tone: 'good' }
-    return { label: 'Remaining', tone: 'gold' }
-  }, [totals])
+    if (figures.overdue > 0.005) return { label: 'Overdue', tone: 'danger' }
+    return { label: 'Open', tone: 'gold' }
+  }, [totals, figures])
 
   // The job's own company, whoever builds its documents (DATA-06): what is
   // known now for the preview, read again for each document.
@@ -762,21 +777,24 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
               {totals.isPaid ? 'Paid' : fmtMoney(totals.balance)}
             </BalanceFigure>
             <Eyebrow as="div" style={{ marginTop: 6 }}>
-              {totals.isPaid ? `${fmtMoney(totals.amount)} fully paid` : `Remaining contract value · ${fmtMoney(totals.amount)} total`}
+              {totals.isPaid ? `${fmtMoney(totals.amount)} fully paid` : 'Balance'}
             </Eyebrow>
           </div>
+
+          {/* Contract, Invoiced, Paid and Balance, in the words of every
+              money screen (flows-ops-8), with the parts of the balance. */}
+          <MoneyStrip figures={figures} />
 
           {/* Paid progress */}
           <div>
             <div style={{
-              display: 'flex', justifyContent: 'space-between',
+              display: 'flex', justifyContent: 'flex-end',
               fontSize: 12, color: 'var(--v3-text-muted)',
               fontFamily: 'var(--font-body)', marginBottom: 5,
               fontVariantNumeric: 'tabular-nums'
             }}>
-              <span>{fmtMoney(totals.paid)} paid of {fmtMoney(totals.amount)}</span>
               <span style={{ color: 'var(--v3-text)' }}>
-                {Math.round(totals.pctPaid)}%
+                {`${Math.round(totals.pctPaid)}% paid`}
               </span>
             </div>
             <div style={{
@@ -848,7 +866,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
           fontFamily: 'var(--font-body)', fontSize: 12,
           color: 'var(--v3-text-muted)', lineHeight: 1.4
         }}>
-          This balance includes work not yet invoiced. Issued invoice amounts and due dates appear under Draws; they can differ from the remaining contract value.
+          Balance is the contract less what has been paid, work not invoiced yet included. Each invoice, what it asks for and when it is due is under Invoices.
         </div>
       </motion.div>
 
@@ -1243,7 +1261,7 @@ function StatusPill({ status }: any) {
   })()
   return (
     <Eyebrow style={{ padding: '4px 12px', borderRadius: 10, background: palette.bg, border: `1px solid ${palette.border}`, color: palette.color }}>
-      Contract balance · {status.label}
+      {status.label}
     </Eyebrow>
   )
 }

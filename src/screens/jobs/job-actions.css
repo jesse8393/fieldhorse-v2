@@ -17,7 +17,7 @@
   color: var(--fh-ink-2);
 }
 
-/* ---- Contract, paid and balance on the closeout ----
+/* ---- Contract, invoiced, paid and balance on the closeout ----
  * On a phone, one card of rows: the label on the left, the figure on the
  * right, each on one line. Three tiles of 85 px broke $18,450.00 after its
  * last zero (flows-ops-5, craft-phone-m1). From 600 px there is room for
@@ -76,7 +76,9 @@
 
 @media (min-width: 600px) {
   .fhja-facts {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     gap: 8px;
     border: 0;
     border-radius: 0;

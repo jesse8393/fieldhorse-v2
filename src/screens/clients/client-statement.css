@@ -268,3 +268,8 @@
     padding-right: var(--fh-gutter-desktop);
   }
 }
+
+/* The customer's money over the invoices (flows-ops-8). */
+.fhcs-strip {
+  margin: 0 0 4px;
+}

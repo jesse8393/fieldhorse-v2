@@ -150,3 +150,93 @@ test.describe('a payment on the whole job is named where it counts', () => {
     await expect(page.getByText('Pays Deposit, shop slab in full. The other $2,460.00 counts toward work not invoiced yet.')).toBeVisible()
   })
 })
+
+/* ---------------- flows-ops-8 ---------------- */
+
+/** Oak Hollow with a $3,000.00 check on its invoice, which is 4 days overdue (the rescore's check). */
+function oakPaid(): Tables {
+  const t = auditTables()
+  t.fh_payments = [...t.fh_payments, payment({ id: 'p-oak', contact_id: 'c-oak', invoice_id: 'inv-oak-1', amount: 3000, reference: '5512', paid_on: dateOnly(-3), created_at: at(-3) })]
+  return t
+}
+
+const OAK = { Contract: '$46,200.00', Invoiced: '$13,860.00', Paid: '$3,000.00', Balance: '$43,200.00' }
+const OAK_PARTS = ['$10,860.00 due on invoices', '$32,340.00 not invoiced yet', '$10,860.00 overdue']
+
+/** The figures of a money strip, by its words, in the order it shows them. */
+async function stripFigures(page: Page, name: string, nth = 0) {
+  const list = page.getByRole('list', { name }).nth(nth)
+  await expect(list).toBeVisible({ timeout: 30_000 })
+  await expect(list.locator('.is-loading')).toHaveCount(0)
+  const cells = await list.locator('li').allInnerTexts()
+  return Object.fromEntries(cells.map((c) => c.split('\n').map((x) => x.trim()).filter(Boolean)).map(([k, v]) => [k, v]))
+}
+
+const OLD_WORDS = /Contract total|Invoiced so far|Paid to date|Unbilled|Remaining contract value|paid of|Contract value not yet issued|Issued invoice balance|appear under Draws/
+
+test.describe('one set of money words on every money screen', () => {
+  test("the job's Invoices and Contract balance tabs read the job page's strip", async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    await open(context, page, '/jobs/c-oak?tab=draws', oakPaid())
+    const draws = page.locator('.fh-draws')
+    expect(await stripFigures(page, 'Money on this job', 1)).toEqual(OAK)
+    for (const part of OAK_PARTS) await expect(draws).toContainText(part)
+    // The job page's own strip, above the tabs, reads the same.
+    expect(await stripFigures(page, 'Money on this job', 0)).toEqual(OAK)
+    await expect(page.locator('main')).not.toContainText(OLD_WORDS)
+
+    await go(page, '/jobs/c-oak?tab=financials')
+    const hero = page.locator('.fh-job-money .fh-invoice-detail__hero')
+    await expect(hero).toContainText('Overdue', { timeout: 30_000 })
+    expect(await stripFigures(page, 'Money on this job', 1)).toEqual(OAK)
+    for (const part of OAK_PARTS) await expect(hero).toContainText(part)
+    await expect(page.locator('main')).not.toContainText(OLD_WORDS)
+    await expect(page.locator('main')).toContainText('under Invoices')
+  })
+
+  test('a draft is not invoiced yet, on the job page strip and its Invoices tab alike', async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    await open(context, page, '/jobs/c-brennan?tab=draws')
+    const brennan = { Contract: '$17,850.00', Invoiced: '$0.00', Paid: '$0.00', Balance: '$17,850.00' }
+    expect(await stripFigures(page, 'Money on this job', 1)).toEqual(brennan)
+    expect(await stripFigures(page, 'Money on this job', 0)).toEqual(brennan)
+    await expect(page.locator('.fh-draws')).toContainText('$17,850.00 not invoiced yet')
+  })
+
+  test("Money's job balances, the statement and Who owes you use the same words", async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    await open(context, page, '/clients/cl-oak/statement', oakPaid())
+    expect(await stripFigures(page, 'Money with Oak Hollow Community Church')).toEqual(OAK)
+    for (const part of OAK_PARTS) await expect(page.locator('.fhcs-body')).toContainText(part)
+    // What is due on invoices is the statement's Total due.
+    await expect(page.locator('.fhcs-total__amount')).toHaveText('$10,860.00')
+
+    await go(page, '/invoices?panel=statements')
+    // Oak, Kessler and Tuttle owe on sent invoices.
+    expect(await stripFigures(page, 'Money with these customers')).toEqual({
+      Contract: '$90,900.00', Invoiced: '$36,300.00', Paid: '$6,870.00', Balance: '$84,030.00'
+    })
+    await expect(page.getByText('$29,430.00 due on invoices')).toBeVisible()
+    // Each customer's amount is what their sent invoices ask for, so the
+    // table never calls it Balance.
+    if (!isMobile) await expect(page.getByRole('columnheader', { name: 'Due on invoices', exact: true })).toBeVisible()
+
+    await go(page, '/invoices?panel=balances')
+    const aging = page.getByRole('region', { name: 'Balances by reference age' })
+    await expect(aging.locator('.fhm-aging__label, .fhmd-aging__label')).toHaveText('Balance', { timeout: 30_000 })
+    expect(await stripFigures(page, 'Money on these jobs')).toMatchObject({ Contract: expect.stringMatching(/^\$/), Invoiced: expect.stringMatching(/^\$/) })
+    await expect(page.locator('main')).not.toContainText(OLD_WORDS)
+
+    await go(page, '/invoices')
+    await expect(page.getByText('Not invoiced yet', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('main')).not.toContainText(OLD_WORDS)
+  })
+
+  test('Mark complete says what has been invoiced', async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    await open(context, page, '/jobs/c-oak/complete', oakPaid())
+    const facts = page.locator('.fhja-facts')
+    await expect(facts).toContainText('Invoiced', { timeout: 30_000 })
+    await expect(facts).toContainText('$13,860.00')
+  })
+})

@@ -1162,7 +1162,8 @@ test('whole amounts keep .00 on Log payment and the Invoices tab', async ({ cont
   await expect(page.getByText(/^\$6,400\.00 still owed on this /)).toBeVisible({ timeout: 30_000 })
   await expect(page.getByRole('button', { name: 'Record $6,400.00' })).toBeVisible()
   await page.goto('/jobs/c-job2?tab=draws', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-  await expect(page.getByText(/Unbilled/).first()).toBeVisible({ timeout: 30_000 })
+  // The Invoices tab's money strip (flows-ops-8), in place of its old Unbilled figure.
+  await expect(page.locator('.fh-draws').getByText(/not invoiced yet/).first()).toBeVisible({ timeout: 30_000 })
   const text = await page.locator('main').innerText()
   expect(text).toContain('$6,400.00')
   expect(text).not.toMatch(/\$[\d,]+(?![\d,]*\.\d\d)\b/)

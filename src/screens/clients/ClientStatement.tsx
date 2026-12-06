@@ -32,6 +32,8 @@ import { moneyExact } from '../../lib/format.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { sendKey, startSend, useSendInFlight } from '../../lib/invoiceSends.ts'
 import { recordRoute } from '../../lib/records.ts'
+import { customerMoneyFigures } from '../../lib/moneyView.ts'
+import MoneyStrip from '../../components/money/MoneyStrip.tsx'
 import './client-statement.css'
 import { plainError } from '../../lib/serviceErrors.ts'
 
@@ -83,6 +85,18 @@ export default function ClientStatement() {
   const moneyReady = !!moneyQuery.data
   const invoices = data.invoices ?? []
   const now = useNow()
+  // The customer's money in the words every money screen uses
+  // (flows-ops-8): Contract, Invoiced, Paid and Balance, and the parts of
+  // the balance. What is due on invoices is this statement's Total due.
+  const figures = useMemo(() => moneyQuery.data
+    ? customerMoneyFigures({
+        jobs: (bundle?.jobs ?? []) as any,
+        invoices: moneyQuery.data.invoices,
+        payments: moneyQuery.data.payments,
+        changeOrders: (bundle?.changeOrders ?? []) as any,
+        now
+      })
+    : null, [bundle, moneyQuery.data, now])
   // The client's own company, whoever builds the statement (DATA-06).
   const documentProfile = useDocumentProfile(client?.org_id)
   // Invoice numbers as the customer reads them on the PDF (formats-1).
@@ -204,6 +218,9 @@ export default function ClientStatement() {
 
       {client && moneyReady && (
         <div className="fhcs-body">
+          {figures && (figures.contract > 0 || figures.invoiced > 0) && (
+            <MoneyStrip className="fhcs-strip" figures={figures} label={`Money with ${title}`} />
+          )}
           {invoices.length === 0 && (
             <p className="fhcs-empty">
               Nothing outstanding for this customer right now. Statements roll up what is owed on sent invoices across every property.

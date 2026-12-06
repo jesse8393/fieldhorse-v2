@@ -26,6 +26,9 @@ import { useFitWidth } from '../../lib/useFitWidth.ts'
 import { useSecondTap } from '../../lib/secondTap.ts'
 import { endSendIntent, sendIntent, sendKey, startSend, useSendInFlight } from '../../lib/invoiceSends.ts'
 import { JobScreenFallback, money, useJobScreen } from './jobScreen.tsx'
+import { useQuery } from '@tanstack/react-query'
+import { jobInvoicesKey, readJobInvoices } from '../../lib/invoices.ts'
+import { invoicedAmount } from '../../lib/moneyView.ts'
 import { plainError } from '../../lib/serviceErrors.ts'
 
 // The pdf chunk is large and only needed for a certificate.
@@ -116,6 +119,11 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
   }, [userId, contact.id])
 
   const onFile = !!existing
+  // What has been invoiced, the job's invoices read under the job page's own
+  // key, so the closeout reads Contract, Invoiced, Paid and Balance as every
+  // money screen does (flows-ops-8).
+  const invoicesQuery = useQuery({ queryKey: jobInvoicesKey(contact.id), queryFn: () => readJobInvoices(contact.id) })
+  const invoiced = invoicesQuery.data ? money(invoicedAmount(invoicesQuery.data)) : invoicesQuery.isError ? 'Not loaded' : 'Loading'
   const contractTotal = Number(contact.amount || 0) + Number(totals.approvedCO || 0)
   const balance = closeoutBalance(contact.amount, totals.approvedCO, totals.paid)
   const title = onFile ? 'Closeout on file' : 'Mark this job complete'
@@ -310,6 +318,7 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
       </p>
       <dl className="fhja-facts">
         <Fact label="Contract" value={money(contractTotal)} />
+        <Fact label="Invoiced" value={invoiced} />
         <Fact label="Paid" value={money(totals.paid)} />
         {balance > 0
           ? <Fact label="Balance" value={money(balance)} owed />

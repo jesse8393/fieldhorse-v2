@@ -748,15 +748,15 @@ async function expectPanelsWaitForTheCompany(context: BrowserContext, page: Page
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText('$0.00', { exact: true })).toHaveCount(0)
     await expect(page.getByText(empty, { exact: true })).toHaveCount(0)
-    await expect(page.getByText('Remaining contract value', { exact: true })).toHaveCount(0)
+    await expect(page.locator('.fhm-aging__label, .fhmd-aging__label')).toHaveCount(0)
     await expect(page.getByText('Loading money', { exact: true })).toBeAttached()
   }
 
   // The membership arrives, and Job balances shows what is really owed.
   release()
-  const aging = page.getByRole('region', { name: 'Contract balances by reference age' })
-  await expect(aging.getByText('Remaining contract value', { exact: true })).toBeVisible({ timeout: 15_000 })
-  await expect(aging.getByText('$21,792.00', { exact: true })).toBeVisible()
+  const aging = page.getByRole('region', { name: 'Balances by reference age' })
+  await expect(aging.locator('.fhm-aging__label, .fhmd-aging__label')).toHaveText('Balance', { timeout: 15_000 })
+  await expect(aging.locator('.fhm-aging__total, .fhmd-aging__total')).toHaveText('$21,792.00')
   await expect(page.getByText('Loading money', { exact: true })).toHaveCount(0)
 }
 
@@ -1141,11 +1141,11 @@ test.describe('money on a phone', () => {
     // Job balances: the aging summary and a link to each job's money tab.
     await page.getByRole('link', { name: /^Job balances/ }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'Job balances' })).toBeVisible()
-    const aging = page.getByRole('region', { name: 'Contract balances by reference age' })
+    const aging = page.getByRole('region', { name: 'Balances by reference age' })
     for (const label of ['Up to 30 days', '31 to 60 days', 'Over 60 days']) {
       await expect(aging.getByText(label, { exact: true })).toBeVisible()
     }
-    await expect(aging.getByText('Remaining contract value', { exact: true })).toBeVisible()
+    await expect(aging.locator('.fhm-aging__label, .fhmd-aging__label')).toHaveText('Balance')
     await expect(page.getByRole('link', { name: /Rosa Delgado/ })).toHaveAttribute('href', '/jobs/c-rosa?tab=financials')
   })
 
@@ -1448,7 +1448,8 @@ test.describe('money on a desktop', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Who owes you' })).toBeVisible()
     // Who owes you lists sent invoices unpaid (flows-ops-2), so the second
     // column counts invoices, not properties with contract money left.
-    for (const name of ['Customer', 'Invoices', 'Status', 'Balance', 'Action']) {
+    // The amount is what sent invoices ask for, never the contract Balance (flows-ops-8).
+    for (const name of ['Customer', 'Invoices', 'Status', 'Due on invoices', 'Action']) {
       await expect(page.getByRole('columnheader', { name, exact: true })).toBeVisible()
     }
     await page.getByRole('button', { name: /^Statement for/ }).first().click()
@@ -1480,11 +1481,11 @@ test.describe('money on a desktop', () => {
     // balance, Log payment, and the CSV export.
     await page.getByRole('link', { name: /^Job balances/ }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'Job balances' })).toBeVisible()
-    const aging = page.getByRole('region', { name: 'Contract balances by reference age' })
+    const aging = page.getByRole('region', { name: 'Balances by reference age' })
     for (const label of ['Up to 30 days', '31 to 60 days', 'Over 60 days']) {
       await expect(aging.getByText(label, { exact: true })).toBeVisible()
     }
-    await expect(aging.getByText('Remaining contract value', { exact: true })).toBeVisible()
+    await expect(aging.locator('.fhm-aging__label, .fhmd-aging__label')).toHaveText('Balance')
     await expect(page.getByRole('link', { name: 'Rosa Delgado', exact: true })).toHaveAttribute('href', '/jobs/c-rosa?tab=financials')
     await page.getByRole('button', { name: 'Sort by Balance' }).click()
     await page.getByRole('button', { name: 'Collect payment for Rosa Delgado' }).click()
@@ -1596,14 +1597,14 @@ test.describe('money on a desktop', () => {
     expect(await page.locator('.fhc-skel').count()).toBeGreaterThan(3)
     // No number and no count stands in for data that has not arrived.
     await expect(page.getByText('$0.00', { exact: true })).toHaveCount(0)
-    await expect(page.getByText('Remaining contract value', { exact: true })).toHaveCount(0)
+    await expect(page.locator('.fhm-aging__label, .fhmd-aging__label')).toHaveCount(0)
     await expect(page.getByText('Nobody owes you', { exact: true })).toHaveCount(0)
     await expect(page.getByText('0 open', { exact: true })).toHaveCount(0)
     await expect(page.getByText('0 jobs with a balance', { exact: true })).toHaveCount(0)
 
     release()
-    const aging = page.getByRole('region', { name: 'Contract balances by reference age' })
-    await expect(aging.getByText('Remaining contract value', { exact: true })).toBeVisible({ timeout: 15_000 })
+    const aging = page.getByRole('region', { name: 'Balances by reference age' })
+    await expect(aging.locator('.fhm-aging__label, .fhmd-aging__label')).toHaveText('Balance', { timeout: 15_000 })
     // Four sent and unpaid, and the draft under its own word (nav-copy-m4).
     await expect(page.getByRole('link', { name: /^All invoices/ })).toContainText('4 open, 1 draft')
     await expect(page.getByRole('link', { name: /^Statements/ })).toContainText('1 customer owes you')
@@ -1616,7 +1617,7 @@ test.describe('money on a desktop', () => {
 test('each contract balance link names its age bucket', async ({ context, page }) => {
   await openMoney(context, page)
   await page.goto('/invoices?panel=balances', { waitUntil: 'domcontentloaded' })
-  const links = page.getByRole('region', { name: 'Contract balances by reference age' }).getByRole('link', { name: /\$/ })
+  const links = page.getByRole('region', { name: 'Balances by reference age' }).getByRole('link', { name: /\$/ })
   await expect(links).toHaveCount(3)
   const names = await links.evaluateAll(els => els.map(el => el.getAttribute('aria-label') || (el as HTMLElement).innerText))
   expect(new Set(names).size, names.join(' | ')).toBe(3)

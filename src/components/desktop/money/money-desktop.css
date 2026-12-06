@@ -679,3 +679,14 @@ button.fhmd-name:hover {
     border-top: 1px solid var(--fh-hairline);
   }
 }
+
+/* The money strip over Who owes you (flows-ops-8), its own block above the intro. */
+.fhmd-strip {
+  max-width: 720px;
+  margin: 0 0 16px;
+}
+
+.fhmd-aging .fh-moneystrip {
+  max-width: 720px;
+  margin: 8px 0 12px;
+}

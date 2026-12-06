@@ -8,6 +8,7 @@ import { supabase } from '../../lib/supabase.ts'
 import { reopen, reopenQuestion } from '../../lib/pipeline.ts'
 import { newRecordRoute, recordRoute } from '../../lib/records.ts'
 import { contractTotals, jobInvoicesKey, readJobInvoices } from '../../lib/invoices.ts'
+import { invoicedAmount } from '../../lib/moneyView.ts'
 import { stageColor, margin, isMovedStage } from '../../lib/stages.ts'
 import { MovedRecordRedirect } from '../../components/MovedRecordRedirect.tsx'
 import { toastSuccess, toastError } from '../../lib/toast.ts'
@@ -614,9 +615,8 @@ export default function ContactDetail() {
   // alike (flows-ops-10): the figures the Contract balance section works
   // from, plus what has been invoiced once the job's invoices are read.
   // Each opens the section that explains it.
-  const invoicedTotal = jobInvoices
-    ? contractTotals({ contact, payments, changeOrders, invoices: jobInvoices }).invoiced
-    : null
+  // Sent and paid invoices, as every money screen counts Invoiced (flows-ops-8).
+  const invoicedTotal = jobInvoices ? invoicedAmount(jobInvoices) : null
   const moneyLine: MoneyLineItem[] | null = phoneMoney
     ? ([
         { label: 'Contract', value: phoneMoney.contract, tab: 'financials' },

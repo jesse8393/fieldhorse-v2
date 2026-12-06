@@ -52,10 +52,11 @@ import { Eyebrow } from '../../../components/v3'
 import { countNoun } from '../../../lib/format.ts'
 import { reviewInvoice } from '../../../lib/invoiceReview.js'
 import { billTo, invoiceAmountDue, invoiceDescription, jobInvoicesKey, readJobInvoices, retryOnce } from '../../../lib/invoices.ts'
-import { invoicesPaidInFull } from '../../../lib/invoiceSettlement.ts'
+import { invoicesPaidInFull, knownContractTotal } from '../../../lib/invoiceSettlement.ts'
+import MoneyStrip from '../../../components/money/MoneyStrip.tsx'
 import { drawsFromTerms } from '../../../lib/paymentSchedule.ts'
 import { asIfSentNow, draftDueWords, termDays } from '../../../lib/invoiceTerms.ts'
-import { classifyInvoice } from '../../../lib/moneyView.ts'
+import { classifyInvoice, jobMoneyFigures, type MoneyFigures } from '../../../lib/moneyView.ts'
 import { useNow } from '../../../lib/useNow.ts'
 import { quoteMoney } from '../../../lib/quoteMoney.ts'
 import { useMembership } from '../../../contexts/MembershipContext.tsx'
@@ -128,8 +129,6 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
   const contractTotal = Number(contact?.amount || 0) + approvedCOAdjustment
   const previouslyPaid = (payments || []).reduce((s: any, p: any) => s + Number(p.amount || 0), 0)
   const liveDraws = draws.filter((d) => d.status !== 'void')
-  const drawsIssued = liveDraws.reduce((s, d) => s + Number(d.amount || 0), 0)
-  const unbilled = Math.max(0, contractTotal - drawsIssued)
 
   const fetchDraws = useCallback(async () => {
     if (!contactId) return
@@ -329,6 +328,16 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
   // says overdue here too, where the stored status said Sent (flows-ops-3).
   const now = useNow()
   const standingOf = (draw: any) => classifyInvoice(draw, drawAmountDue(draw), now)
+
+  // The job's money in the words every money screen uses (flows-ops-8),
+  // the same figures as the job page's own money line. Held back while the
+  // invoices are still being read, so no figure leaves them out.
+  const figures: MoneyFigures | null = loading || loadFailed ? null : jobMoneyFigures({
+    contract: knownContractTotal({ amount: contact?.amount, changeOrders }),
+    invoices: draws,
+    payments: payments || [],
+    now
+  })
 
   // Who the draw bills, by the rule every invoice uses (billTo): the email
   // and phone of the linked client as it is now, read fresh, since the job
@@ -596,7 +605,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
     return (
       <Shell>
         <Header count={draws.length} />
-        <Summary contractTotal={contractTotal} drawsIssued={drawsIssued} previouslyPaid={previouslyPaid} unbilled={unbilled} />
+        <Summary figures={figures} />
         <List draws={draws} drawNumber={drawNumber} standingOf={standingOf} readOnly />
       </Shell>
     )
@@ -611,12 +620,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
         onGenerate={handleGenerateFromTerms}
         generating={busyId === '__generate__'}
       />
-      <Summary
-        contractTotal={contractTotal}
-        drawsIssued={drawsIssued}
-        previouslyPaid={previouslyPaid}
-        unbilled={unbilled}
-      />
+      <Summary figures={figures} />
       {loading ? (
         <div style={{ padding: 16, textAlign: 'center', color: 'var(--v3-text-muted)', fontSize: 12 }}>
           Loading…
@@ -719,41 +723,13 @@ function Header({ count, newInvoiceHref, canGenerate, onGenerate, generating }: 
   )
 }
 
-function Summary({ contractTotal, drawsIssued, previouslyPaid, unbilled }: any) {
-  // Four KPIs in a row at the top of the section so the contractor
-  // sees what they're working with at a glance. Numbers wrap on
-  // narrow widths via responsive flex; desktop CSS forces a single
-  // row + larger type via the .fh-draws-summary class.
-  const cells = [
-    { label: 'Contract total', value: money(contractTotal) },
-    { label: 'Invoiced so far', value: money(drawsIssued) },
-    { label: 'Paid to date',   value: money(previouslyPaid), color: 'var(--v3-success-text)' },
-    { label: 'Unbilled',       value: money(unbilled),       color: 'var(--v3-primary-text)' }
-  ]
+function Summary({ figures }: { figures: MoneyFigures | null }) {
+  // Contract, Invoiced, Paid and Balance, then the parts of the balance:
+  // the strip every money screen uses (flows-ops-8). It used to say
+  // Contract total, Invoiced so far, Paid to date and Unbilled.
   return (
-    <div className="fh-draws-summary" style={{
-      display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))',
-      gap: 12, padding: '12px 16px', borderBottom: '1px solid var(--v3-border)',
-      background: 'rgba(20, 20, 20, 0.18)'
-    }}>
-      {cells.map((c) => (
-        <div key={c.label} className="fh-draws-summary__cell">
-          <div className="fh-draws-summary__label" style={{
-            fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 700,
-            letterSpacing: 0, color: 'var(--v3-text-muted)',
-          }}>
-            {c.label}
-          </div>
-          <div className="fh-draws-summary__value" style={{
-            marginTop: 4,
-            fontFamily: 'var(--font-body)', fontSize: 16, fontWeight: 700,
-            color: c.color || 'var(--v3-text)',
-            fontVariantNumeric: 'tabular-nums'
-          }}>
-            {c.value}
-          </div>
-        </div>
-      ))}
+    <div className="fh-draws-summary" style={{ padding: '12px 16px', borderBottom: '1px solid var(--v3-border)' }}>
+      <MoneyStrip figures={figures} />
     </div>
   )
 }

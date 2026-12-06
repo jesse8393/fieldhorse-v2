@@ -3,7 +3,8 @@ import { useInvoicesBundle, useInvalidateInvoices } from '../lib/queries.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
 import { approvedCoByContact } from '../lib/statement.ts'
-import { buildWhoOwes } from '../lib/moneyView.ts'
+import { buildWhoOwes, jobMoneyFigures, knownInvoices } from '../lib/moneyView.ts'
+import { knownContractTotal } from '../lib/invoiceSettlement.ts'
 import { parseDateOnly } from '../lib/dates.ts'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
@@ -100,6 +101,32 @@ export default function Invoices() {
     return m
   }, [payments])
 
+  // Each job's money in the words every money screen uses (flows-ops-8):
+  // what is invoiced, what sent invoices ask for, what is overdue. Every
+  // invoice the bundle knows, not the display list capped at 500.
+  const figuresByJob = useMemo(() => {
+    const byJob = new Map<string, { invoices: ReturnType<typeof knownInvoices>; payments: typeof payments; changeOrders: typeof changeOrders }>()
+    const slot = (id: string) => {
+      let s = byJob.get(id)
+      if (!s) byJob.set(id, s = { invoices: [], payments: [], changeOrders: [] })
+      return s
+    }
+    for (const inv of bundle ? knownInvoices(bundle) : []) if (inv.contact_id) slot(inv.contact_id).invoices.push(inv)
+    for (const p of payments) if (p.contact_id) slot(p.contact_id).payments.push(p)
+    for (const co of changeOrders) if (co.contact_id) slot(co.contact_id).changeOrders.push(co)
+    const out = new Map<string, ReturnType<typeof jobMoneyFigures>>()
+    for (const j of jobs) {
+      const s = byJob.get(j.id)
+      out.set(j.id, jobMoneyFigures({
+        contract: knownContractTotal({ amount: j.amount, changeOrders: s?.changeOrders ?? [] }),
+        invoices: s?.invoices ?? [],
+        payments: s?.payments ?? [],
+        now
+      }))
+    }
+    return out
+  }, [bundle, jobs, payments, changeOrders, now])
+
   // Compute the row for each job: balance, age, bucket. Filter out
   // closed+fully-paid since they're done.
   const rows = useMemo(() => {
@@ -115,10 +142,11 @@ export default function Invoices() {
       const ageDays = Math.floor((nowMs - anchorMs) / 86400000)
       const bucket = bucketFor(ageDays)
       const isOutstanding = balance > 0.5 && j.stage !== 'lost'
-      out.push({ job: j, amount, paid, balance, ageDays, bucket, isOutstanding })
+      const figures = figuresByJob.get(j.id) as ReturnType<typeof jobMoneyFigures>
+      out.push({ job: j, amount, paid, balance, ageDays, bucket, isOutstanding, figures })
     }
     return out.sort((a, b) => b.balance - a.balance)
-  }, [jobs, paidByJob, approvedCoByJob, arAnchorByJob, now])
+  }, [jobs, paidByJob, approvedCoByJob, arAnchorByJob, figuresByJob, now])
 
   // Memoized so `filtered` keeps a stable identity across unrelated
   // re-renders, it feeds TanStack Table (SnowInvoicesBuild) as `data`,
