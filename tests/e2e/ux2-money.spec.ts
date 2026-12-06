@@ -15,6 +15,7 @@
 // and roofing company on Tuesday, December 1, 2026, 6:30 am in Tulsa.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
+import { contrastOf } from './helpers/contrast.ts'
 
 test.use({ timezoneId: 'America/Chicago' })
 
@@ -230,6 +231,28 @@ test.describe('one set of money words on every money screen', () => {
     await go(page, '/invoices')
     await expect(page.getByText('Not invoiced yet', { exact: true })).toBeVisible({ timeout: 30_000 })
     await expect(page.locator('main')).not.toContainText(OLD_WORDS)
+  })
+
+  test('the parts of the balance read in Day and Night', async ({ context, page, isMobile }) => {
+    test.skip(!isMobile, 'The phone, where the strip is read outdoors')
+    await page.setViewportSize(PHONE)
+    for (const mode of ['day', 'night'] as const) {
+      await open(context, page, '/clients/cl-oak/statement', oakPaid(), mode)
+      await page.evaluate((m) => localStorage.setItem('fh:theme-mode', m), mode)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      for (const path of ['/clients/cl-oak/statement', '/invoices?panel=balances', '/jobs/c-oak?tab=draws']) {
+        if (path !== '/clients/cl-oak/statement') await go(page, path)
+        const parts = page.locator('.fh-moneystrip__parts > span')
+        await expect(parts.first()).toBeVisible({ timeout: 30_000 })
+        for (let i = 0; i < await parts.count(); i++) {
+          await expect.poll(() => contrastOf(parts.nth(i)), `${mode} ${path} part ${i}`).toBeGreaterThanOrEqual(4.5)
+        }
+        const labels = page.locator('.fh-moneystrip .fhj-moneyline__label')
+        for (let i = 0; i < await labels.count(); i++) {
+          await expect.poll(() => contrastOf(labels.nth(i)), `${mode} ${path} label ${i}`).toBeGreaterThanOrEqual(4.5)
+        }
+      }
+    }
   })
 
   test('Mark complete says what has been invoiced', async ({ context, page, isMobile }) => {
