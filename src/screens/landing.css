@@ -2,6 +2,12 @@
 .fh-landing * { box-sizing: border-box; }
 .fh-landing :is(a,button):focus-visible { outline: 2px solid var(--fh-focus); outline-offset: 4px; }
 .fh-landing a { text-decoration: none; }
+/* Behind the status bar in the app, a strip of the page's own colour stays
+   put while the page scrolls, so no line passes under the clock, as on
+   the app's own screens, whose header runs up behind it (native-feel-x3).
+   It is as tall as the status bar, so a browser, which reports none, has
+   no strip at all. */
+.fh-landing::before { content: ''; position: fixed; z-index: 100; top: 0; right: 0; left: 0; height: var(--fh-safe-top); background: var(--fh-paper); }
 .fh-experience-skip { position: fixed; top: 12px; left: 12px; z-index: 200; padding: 12px 16px; background: var(--fh-onyx); color: var(--fh-linen); transform: translateY(-180%); border-radius: var(--fh-r-control); }
 .fh-experience-skip:focus { transform: translateY(var(--fh-safe-top)); }
 .fh-landing-header { max-width: 1200px; margin: auto; padding-block: calc(24px + var(--fh-safe-top)) 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--fh-hairline); }

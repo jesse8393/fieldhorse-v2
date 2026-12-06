@@ -40,6 +40,24 @@ html:has(.fha) {
   overflow-x: hidden;
 }
 
+/* Behind the status bar in the app, a strip of onyx stays put while a
+   taller form scrolls, so no field passes under the clock, as on the app's
+   own screens, whose header runs up behind it (native-feel-x3). It is as
+   tall as the status bar, so a browser, which reports none, has no strip.
+   Over the photo the status bar keeps the picture behind it. It sits over
+   the grain, so it takes the grain's lift instead (about 1.5 percent of
+   linen), and no seam shows where it ends. */
+.fha:not(.fha--photo)::before {
+  content: '';
+  position: fixed;
+  z-index: 3;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: var(--fh-safe-top);
+  background: color-mix(in srgb, var(--fh-onyx) 98.5%, var(--fh-linen));
+}
+
 /* ---- Photo: the top 55 percent, fading into onyx ----
    As wide as the window, not the page: a classic scrollbar that appears
    (an alert line on a short window) only covers its right edge, and the

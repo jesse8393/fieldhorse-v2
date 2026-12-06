@@ -220,3 +220,49 @@ test.describe('native-feel-m2: the pages outside the app shell keep clear of the
     })
   }
 })
+
+test.describe('native-feel-x3: nothing scrolls under the clock on the pages outside the app shell', () => {
+  test.skip(({ isMobile }) => !isMobile, 'The phone app')
+  const STATUS_BAR = 47
+
+  for (const mode of ['day', 'night'] as const) {
+    for (const outside of OUTSIDE) {
+      test(`${outside.path} in ${mode}: a solid bar stays behind the status bar while the page scrolls`, async ({ browser }) => {
+        const { context, page } = await outsidePage(browser, outside.path, { mode, statusBar: STATUS_BAR })
+        // Scroll a line of the page up to 10 px from the top, under the clock.
+        await page.evaluate(() => {
+          const line = [...document.querySelectorAll('main p, main h2, main li, main label, main input')].find((el) => el.getBoundingClientRect().top > 250)
+          if (line) window.scrollBy(0, line.getBoundingClientRect().top - 10)
+        })
+        await page.waitForTimeout(300)
+        const band = await page.evaluate((statusBar) => {
+          const opaque = (el: Element | null) => {
+            for (let node = el; node; node = node.parentElement) {
+              const bg = getComputedStyle(node).backgroundColor
+              const alpha = bg === 'transparent' ? 0 : Number((bg.match(/rgba?\(([^)]+)\)/)?.[1].split(',')[3] ?? '1').trim())
+              if (alpha >= 1) return node
+              if (alpha > 0) return null
+            }
+            return null
+          }
+          const words = [...document.querySelectorAll('p, li, h1, h2, h3, a, button, input, label, span')]
+            .filter((el) => el.childElementCount === 0 || el.matches('a, button, input'))
+          const textUnder = words.some((el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top < statusBar && r.bottom > 0 })
+          const misses: string[] = []
+          for (let x = 8; x < innerWidth; x += 40) {
+            for (const y of [4, statusBar / 2, statusBar - 3]) {
+              const hit = document.elementFromPoint(x, y)
+              const isWords = !!hit && words.includes(hit)
+              const behind = opaque(hit)
+              if (isWords || !behind) misses.push(`${x},${y} ${hit?.tagName.toLowerCase()}.${hit?.className}`)
+            }
+          }
+          return { textUnder, misses }
+        }, STATUS_BAR)
+        expect(band.textUnder, 'the page has words scrolled up into the status bar band').toBe(true)
+        expect(band.misses).toEqual([])
+        await context.close()
+      })
+    }
+  }
+})
