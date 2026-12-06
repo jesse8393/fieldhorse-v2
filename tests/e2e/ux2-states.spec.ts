@@ -289,3 +289,55 @@ test.describe('Jobs opened with no signal when only Today was opened (states-3)'
     }
   })
 })
+
+// ---- states-r2: an error card stays while the app keeps trying ----
+
+test.describe('a screen that cannot reach the server (states-r2)', () => {
+  test('keeps its error card and Try again while the app retries, and the data replaces it once a read lands', async ({ context, page }) => {
+    test.slow()
+    await signIn(context)
+    await openToday(page)
+    await page.evaluate(() => import('/src/screens/Work.tsx'))
+    // The phone says online, but no read is answered.
+    const dead = { on: true }
+    let attempts = 0
+    await context.route((url) => (url.hostname.endsWith('supabase.co') && url.pathname.startsWith('/rest/v1/')) || url.pathname.startsWith('/api/'), (route) => {
+      const method = route.request().method()
+      if (!dead.on || (method !== 'GET' && method !== 'HEAD' && !route.request().url().includes('/api/'))) return route.fallback()
+      attempts += 1
+      return route.abort('internetdisconnected')
+    })
+    await spaGo(page, '/jobs')
+    const main = page.locator('#fh-main')
+    const card = main.getByRole('alert').filter({ hasText: /Couldn.t load/ })
+    await expect(card).toBeVisible({ timeout: 20_000 })
+    const triesBefore = attempts
+
+    // For 25 seconds the card holds still: never gray rows, never without its Try again.
+    const flips = await page.evaluate(() => new Promise<string[]>((resolve) => {
+      const seen: string[] = []
+      const started = performance.now()
+      const timer = setInterval(() => {
+        const root = document.getElementById('fh-main')!
+        const cardOn = Array.from(root.querySelectorAll('[role="alert"]')).some((el) => /Couldn.t load/.test(el.textContent || ''))
+        const busy = root.querySelectorAll('[aria-busy="true"]').length
+        if (!cardOn || busy) seen.push(`${Math.round(performance.now() - started)} ms: card ${cardOn}, busy ${busy}`)
+        if (performance.now() - started > 25_000) { clearInterval(timer); resolve(seen) }
+      }, 200)
+    }))
+    expect(flips).toEqual([])
+    await expect(card.getByRole('button', { name: /Try again/ })).toBeVisible()
+    // One Try again on the screen: the line under the header keeps its words and leaves the button to the card.
+    const line = page.getByTestId('connection-line')
+    await expect(line).toContainText("Can't reach Fieldhorse. Still trying.")
+    await expect(line.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+    // It was still trying all along.
+    expect(attempts).toBeGreaterThan(triesBefore)
+
+    // The server answers again: the list takes the card's place with no tap.
+    dead.on = false
+    await expect(main.getByText('Plumbing Bellevue').first()).toBeVisible({ timeout: 20_000 })
+    await expect(card).toHaveCount(0)
+  })
+})
+
