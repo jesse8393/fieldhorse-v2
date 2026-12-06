@@ -119,6 +119,10 @@ export default function ApproveProposalBar({
   const [requestDone, setRequestDone] = useState<any>(null)
 
   const capsuleRef = useRef<HTMLElement | null>(null)
+  // The thank you that replaces the approve form. The button just pressed
+  // is gone with the form, so focus moves to it (a11y-x3).
+  const doneRef = useRef<HTMLHeadingElement | null>(null)
+  useEffect(() => { if (done) doneRef.current?.focus() }, [done])
   // Where focus goes when the capsule's question form closes: Back returns
   // it to the control that opened the form (the "Ask about this" button
   // tapped, else the question link); a form closed because the server
@@ -352,6 +356,7 @@ export default function ApproveProposalBar({
         consentErrorId={consentErrorId}
         askName={!initialName}
         done={done}
+        doneRef={doneRef}
         requestDone={requestDone}
         requestMode={requestMode}
         canAsk={askable}
@@ -414,7 +419,7 @@ export default function ApproveProposalBar({
     return (
       <div style={panelStyle} aria-live="polite">
         <div style={eyebrowStyle}>Approved</div>
-        <h2 style={headlineStyle}>
+        <h2 style={headlineStyle} ref={doneRef} tabIndex={-1}>
           Thanks, {done.name.split(' ')[0] || done.name}.
         </h2>
         <p style={bodyStyle}>
@@ -644,6 +649,8 @@ type CapsuleProps = {
   /** The name field starts empty, so the lead sentence asks for it. */
   askName: boolean
   done: { name: string; at: string } | null
+  /** The thank you heading, which takes focus once the approval is in. */
+  doneRef: { current: HTMLHeadingElement | null }
   requestDone: { name: string; at: string } | null
   requestMode: boolean
   /** The server still takes a question, so the question link may show. */
@@ -717,7 +724,7 @@ function FieldhorseCapsule(p: CapsuleProps) {
     return shell(
       <>
         <Chip label="Approved" tone="success" dot />
-        <h2 className="fhp-capsule__title">Thanks, {personFirstName(p.done.name) || p.done.name}.</h2>
+        <h2 className="fhp-capsule__title" ref={p.doneRef} tabIndex={-1}>Thanks, {personFirstName(p.done.name) || p.done.name}.</h2>
         <p className="fhp-capsule__text">
           {company ? `${company} has been notified` : 'The contractor has been notified'} of your approval{p.contactName ? ` for ${p.contactName}` : ''}.
           You can reopen this link to view the approved quote.

@@ -26,7 +26,7 @@
 // by the shared <SupportingSections> block so the themes stay focused
 // and feature-complete without duplicating that machinery three times.
 
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Phone, Printer } from 'lucide-react'
 import { DOC_COLORS, DOC_FONTS, THEME_PALETTES } from './tokens.ts'
@@ -103,6 +103,8 @@ export type ProposalPortal = {
   approveBar?: ReactNode
   jump?: ApprovalJump
   onAsk?: (itemTitle: string, opener?: HTMLElement) => void
+  /** The customer has just approved on this page: the Approved capsule takes focus when it shows (a11y-x3). */
+  focusResult?: boolean
 }
 
 const PAGE_W = 816
@@ -775,7 +777,13 @@ function FullDetails({ id, view, coverUrl, printOnly = false }: { id: string; vi
 // the job is finished the capsule promises nothing: the approval alone,
 // and "Make a payment" in place of a deposit button while the deposit is
 // not in. portalView.ts writes the words (approvalNote).
-function ApprovedCapsule({ pv }: { pv: PortalView }) {
+// When the customer has just approved here, its heading takes focus, since
+// the approve form they were in is gone (a11y-x3).
+function ApprovedCapsule({ pv, focus = false }: { pv: PortalView; focus?: boolean }) {
+  const headingRef = useRef<HTMLHeadingElement | null>(null)
+  // Once, when the capsule first shows.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (focus) headingRef.current?.focus() }, [])
   const note = approvalNote(pv)
   if (!note) return null
   return (
@@ -785,7 +793,7 @@ function ApprovedCapsule({ pv }: { pv: PortalView }) {
           <Chip label="Approved" tone="success" dot />
           {note.depositReceived && <Chip label="Deposit received" tone="success" dot />}
         </div>
-        <h2 className="fhp-capsule__title">{note.title}</h2>
+        <h2 className="fhp-capsule__title" ref={headingRef} tabIndex={-1}>{note.title}</h2>
         <p className="fhp-capsule__text">{note.text}</p>
         {pv.payUrl && note.payLabel && (
           <div className="fhp-actions">
@@ -874,7 +882,7 @@ export function FieldhorseProposal({ view }: { view: ProposalView }) {
   // after an approval, and no revised proposal is coming), then changes
   // requested, then expiry.
   let capsule: ReactNode = null
-  if (pv.approved) capsule = <ApprovedCapsule pv={pv} />
+  if (pv.approved) capsule = <ApprovedCapsule pv={pv} focus={Boolean(portal?.focusResult)} />
   else if (pv.closed) capsule = <NotOpenCapsule pv={pv} callDigits={callDigits} />
   else if (status === 'changes_requested') {
     capsule = (

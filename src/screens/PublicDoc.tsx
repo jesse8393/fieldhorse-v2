@@ -329,6 +329,8 @@ export default function PublicDoc() {
           portal={{
             payload: data,
             onAsk: canAsk ? onAsk : undefined,
+            // Approved on this page: the Approved capsule takes focus (a11y-x3).
+            focusResult: Boolean(approvedHere),
             // Not once an approval or a question went out from this page,
             // even when the read after it failed and the quote looks open.
             jump: approvable(data, new Date()) && !finished ? jump : undefined,
@@ -405,7 +407,7 @@ export default function PublicDoc() {
             </div>
           )}
           {proposalStatus === 'approved' && (
-            <ApprovedNext pv={buildPortalView(data, new Date())} company={data.company} />
+            <ApprovedNext pv={buildPortalView(data, new Date())} company={data.company} focusOnShow={Boolean(approvedHere)} />
           )}
           {proposalStatus !== 'approved' && proposalStatus !== 'changes_requested' && !approvable(data, new Date()) && (
             <NotOpenNote

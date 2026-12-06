@@ -257,6 +257,13 @@
   letter-spacing: 0;
 }
 
+/* It takes focus once the customer approves on this page (a11y-x3). */
+.pd-approved__title:focus-visible {
+  outline: 2px solid #141414;
+  outline-offset: 4px;
+  border-radius: 7px;
+}
+
 .pd-approved__text {
   font-size: 15px;
   line-height: 22px;
