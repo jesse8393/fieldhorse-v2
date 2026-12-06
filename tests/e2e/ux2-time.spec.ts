@@ -285,6 +285,27 @@ test.describe('flows-ops-r2: approving is deliberate, says what it left, and can
     await expect(toast.getByRole('button', { name: 'Undo' })).toBeVisible()
   })
 
+  test('a shift over 12 hours that no one flagged is held the same way, and says why on its row', async ({ context, page }, testInfo) => {
+    await signIn(context)
+    // Jo's Sunday ran 6:55 am to 7:40 pm and no one flagged it yet.
+    const long = { ...JO_LONG, flagged: false, flag_reason: null }
+    const posts = await serveTimesheetsWithState(context, [JO, long])
+    await openAt(context, page, '/timesheets', isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    const row = page.locator(SHIFT_ROW, { hasText: '6:55 am' })
+    await expect(row).toContainText('Over 12 hours. Check the clock out before you approve it.', { timeout: 30_000 })
+    const all = page.locator('.fh-ts-group', { hasText: 'Jo Pruitt' }).locator('.fh-ts-group__all')
+    await tapTwice(page, all, async () => { await expect(all).toHaveText('Tap again to approve 1 shift, 7:50') })
+    await expect.poll(() => posts.approve.length).toBe(1)
+    expect(posts.approve[0].punch_ids).toEqual(['tp-2'])
+    await expect(page.locator('[data-sonner-toast]', { hasText: '1 shift approved' })).toContainText('1 left for you to check: over 12 hours.')
+    // Its own Approve takes the second tap, and sends no flag it never had.
+    const approve = row.locator('.fh-ts-approve')
+    await tapTwice(page, approve, async () => { await expect(approve).toHaveText('Tap again to approve 12:45') })
+    await expect.poll(() => posts.approve.length).toBe(2)
+    expect(posts.approve[1].punch_ids).toEqual(['tp-3'])
+    expect(posts.approve[1]).not.toHaveProperty('confirm_flagged')
+  })
+
   test('what was approved stays in a folded list at the bottom, and Undo puts it back', async ({ context, page }, testInfo) => {
     await signIn(context)
     const posts = await serveTimesheetsWithState(context, FOUR)

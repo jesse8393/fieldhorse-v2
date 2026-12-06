@@ -73,6 +73,7 @@ function leftReason(p: PendingPunch | undefined, own: boolean): string {
   if (p.invalid) return 'no worked time'
   if (p.flagged) return (p.flag_reason || 'flagged').replace(/\.$/, '').toLowerCase()
   if (correctionAsked(p)) return 'asked for a correction'
+  if (p.minutes > LONG_SHIFT_MINUTES) return 'over 12 hours'
   return 'not approved'
 }
 
@@ -272,6 +273,8 @@ export default function Timesheets() {
         return [...cur, ...returned].sort((a, b) => a.punch_in_at.localeCompare(b.punch_in_at))
       })
       recalcAffected(back)
+      // A shift this screen no longer holds (another tab approved it) is read again.
+      if (rows.length < back.length) void load()
       if (back.length > 0) toastSuccess(`${shiftCount(back.length)} waiting again`)
       if (res.skipped_ids?.length) toastInfo('Some approvals stay', 'Only an approval you made in the last 12 hours can be taken back here.')
     } catch (e: any) {
@@ -450,12 +453,13 @@ export default function Timesheets() {
                 <span className="fh-ts-group__sum">
                   {`${shiftCount(groupSummary.count)} · ${shiftTotalsLine(groupSummary, { cost: ratesVisible })}`}
                 </span>
-{/* Flagged, zero length and own rows stay out of Approve all:
+{/* Held shifts (flagged, over 12 hours, a fix asked), zero length
+                    and own rows stay out of Approve all:
                     they are settled on their own row. The batch takes a
                     second tap that says how many and how long, and the
                     result says what it left and why (flows-ops-r2). */}
                 {(() => {
-                  const sendable = g.rows.filter((r) => !r.flagged && !r.invalid && !needsOtherApprover(r) && !correctionAsked(r))
+                  const sendable = g.rows.filter((r) => !heldForALook(r) && !r.invalid && !needsOtherApprover(r))
                   const leftOut = g.rows.filter((r) => !sendable.includes(r))
                   const armed = groupTap.armedId === g.user_id
                   const armedLabel = `Tap again to approve ${shiftCount(sendable.length)}, ${fmtMinutes(summarizeShifts(sendable).minutes)}`
@@ -491,7 +495,9 @@ export default function Timesheets() {
                     ? 'Clock out is not after clock in, so this cannot be approved. Edit the times to fix it.'
                     : needsOtherApprover(r)
                       ? 'Another owner, admin or manager has to approve your own hours.'
-                      : null
+                      : r.minutes > LONG_SHIFT_MINUTES
+                        ? 'Over 12 hours. Check the clock out before you approve it.'
+                        : null
                 // The last time an approver corrected this shift: who, when
                 // and what the times were, as org-punch-edit wrote it; or
                 // who added it (org-punch-add); and the worker's own ask for
