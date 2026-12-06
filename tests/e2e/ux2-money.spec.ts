@@ -270,3 +270,34 @@ test.describe('a sent invoice with no due date is due the day it was sent', () =
     await expect(row).toContainText('Due Oct 2')
   })
 })
+
+/* ---------------- flows-sales-m3 ---------------- */
+
+/** A driveway job a quote became; the approved terms ask for 30% at approval and nothing is invoiced. */
+function jobFromQuote(): Tables {
+  const t = auditTables()
+  t.fh_contacts = [...t.fh_contacts, job({ id: 'c-drive', client_id: 'cl-avery', stage: 'job', job_title: 'Concrete driveway, 900 square feet', amount: 11925, terms_text: '30% deposit, balance due on completion.', created_at: at(-1) })]
+  t.fh_quotes = [{ id: 'q-drive', user_id: 'qa-user-1', client_id: 'cl-avery', job_id: 'c-drive', title: 'Concrete driveway', status: 'approved', amount: 11925, terms_text: '30% deposit, balance due on completion.', created_at: at(-5), updated_at: at(-1) }]
+  return t
+}
+
+test.describe('the deposit an approved quote asks for reaches the job', () => {
+  test('the job says the deposit and its gold button invoices it', async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    await open(context, page, '/jobs/c-drive', jobFromQuote())
+    const invoiceDeposit = page.getByRole('button', { name: 'Invoice the deposit' }).or(page.getByRole('link', { name: 'Invoice the deposit' })).first()
+    await expect(invoiceDeposit).toBeVisible({ timeout: 30_000 })
+    if (isMobile) await expect(page.getByText('$3,577.50, 30% due at approval')).toBeVisible()
+    await invoiceDeposit.click()
+    await expect(page).toHaveURL(/\/invoices\/new\?job=c-drive/)
+    await expect(page.getByRole('textbox', { name: /Amount/ })).toHaveValue(/3,?577\.50/, { timeout: 30_000 })
+  })
+
+  test("the job's Invoices tab names the deposit and opens it in one tap", async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    await open(context, page, '/jobs/c-drive?tab=draws', jobFromQuote())
+    const draws = page.locator('.fh-draws')
+    await expect(draws).toContainText('$3,577.50 deposit, 30% due at approval', { timeout: 30_000 })
+    await expect(draws.getByRole('link', { name: 'Invoice the deposit' })).toHaveAttribute('href', '/invoices/new?job=c-drive')
+  })
+})

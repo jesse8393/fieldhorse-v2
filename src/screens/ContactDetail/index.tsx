@@ -9,6 +9,7 @@ import { reopen, reopenQuestion } from '../../lib/pipeline.ts'
 import { newRecordRoute, recordRoute } from '../../lib/records.ts'
 import { contractTotals, jobInvoicesKey, readJobInvoices } from '../../lib/invoices.ts'
 import { invoicedAmount } from '../../lib/moneyView.ts'
+import { depositWords, useJobDeposit } from '../invoices/jobDeposit.ts'
 import { stageColor, margin, isMovedStage } from '../../lib/stages.ts'
 import { MovedRecordRedirect } from '../../components/MovedRecordRedirect.tsx'
 import { toastSuccess, toastError } from '../../lib/toast.ts'
@@ -302,6 +303,10 @@ export default function ContactDetail() {
     staleTime: 0,
     queryFn: () => readJobInvoices(id as string)
   })
+  // The deposit the approved terms ask for while nothing is invoiced
+  // (flows-sales-m3): the gold button then says Invoice the deposit, with
+  // the amount under it.
+  const deposit = useJobDeposit(contact, Number(contractTotal || 0) || null, jobInvoices ?? null)
   const routeHome = location.pathname.startsWith('/leads')
     ? '/leads'
     : location.pathname.startsWith('/quotes')
@@ -574,10 +579,12 @@ export default function ContactDetail() {
     ? contractTotals({ contact, payments, changeOrders, invoices: jobInvoices }).unbilled
     : null
   const cta = canMoveMoney ? stageCtaFor(contact.stage, balance, unbilled) : null
+  // Invoice this opens New invoice on the deposit when one is owed first.
+  const depositFirst = cta?.action === 'invoice' && deposit ? deposit : null
   const stageCta: { label: string; onClick: () => void; hint?: string } | null = cta
     ? {
-        label: cta.action === 'reopen' && reopenTap.armed ? 'Tap again to reopen' : cta.label,
-        hint: cta.action === 'reopen' && reopenTap.armed ? reopenQuestion(contact).body : undefined,
+        label: cta.action === 'reopen' && reopenTap.armed ? 'Tap again to reopen' : depositFirst ? 'Invoice the deposit' : cta.label,
+        hint: cta.action === 'reopen' && reopenTap.armed ? reopenQuestion(contact).body : depositFirst ? depositWords(depositFirst, { short: true }) : undefined,
         onClick: cta.action === 'invoice' ? openInvoice : cta.action === 'complete' ? openComplete : onReopen
       }
     : null

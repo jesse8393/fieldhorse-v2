@@ -54,6 +54,8 @@ import { reviewInvoice } from '../../../lib/invoiceReview.js'
 import { billTo, invoiceAmountDue, invoiceDescription, jobInvoicesKey, readJobInvoices, retryOnce } from '../../../lib/invoices.ts'
 import { invoiceDueDate, invoicesPaidInFull, knownContractTotal } from '../../../lib/invoiceSettlement.ts'
 import MoneyStrip from '../../../components/money/MoneyStrip.tsx'
+import { Button } from '../../../components/fh'
+import { depositWords, useJobDeposit } from '../../invoices/jobDeposit.ts'
 import { drawsFromTerms } from '../../../lib/paymentSchedule.ts'
 import { asIfSentNow, draftDueWords, termDays } from '../../../lib/invoiceTerms.ts'
 import { classifyInvoice, jobMoneyFigures, type MoneyFigures } from '../../../lib/moneyView.ts'
@@ -328,6 +330,10 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
   // says overdue here too, where the stored status said Sent (flows-ops-3).
   const now = useNow()
   const standingOf = (draw: any) => classifyInvoice(draw, drawAmountDue(draw), now)
+
+  // The deposit the approved terms ask for while nothing is invoiced
+  // (flows-sales-m3), the amount New invoice starts on.
+  const deposit = useJobDeposit(contact, contractTotal > 0 ? contractTotal : null, loading || loadFailed ? null : draws)
 
   // The job's money in the words every money screen uses (flows-ops-8),
   // the same figures as the job page's own money line. Held back while the
@@ -621,6 +627,14 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
         generating={busyId === '__generate__'}
       />
       <Summary figures={figures} />
+      {deposit && (
+        <div className="fh-draws-deposit" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '12px 16px', borderBottom: '1px solid var(--v3-border)' }}>
+          <p style={{ margin: 0, fontFamily: 'var(--font-body)', fontSize: 14, lineHeight: '20px', color: 'var(--v3-text)' }}>
+            {`${depositWords(deposit)}. Nothing is invoiced yet.`}
+          </p>
+          <Button variant="secondary" size="md" to={`/invoices/new?job=${contact.id}`}>Invoice the deposit</Button>
+        </div>
+      )}
       {loading ? (
         <div style={{ padding: 16, textAlign: 'center', color: 'var(--v3-text-muted)', fontSize: 12 }}>
           Loading…
