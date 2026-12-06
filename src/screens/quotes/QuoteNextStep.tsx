@@ -28,6 +28,7 @@ import { buildPublicUrl, newPublicToken } from '../../lib/publicLink.ts'
 import { customerEmail } from '../../lib/customerEmail.ts'
 import { invalidateAfterQuoteWrite, makeJobFromQuote, plainQuoteError } from '../../lib/quotes.ts'
 import { recordRoute } from '../../lib/records.ts'
+import { pdfHandedOverLine } from '../../lib/nativeShell.ts'
 import { previewAsName } from '../../lib/quoteView.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { useSecondTap } from '../../lib/secondTap.ts'
@@ -152,7 +153,7 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
       end(outcome?.kind === 'sent')
     }
     if (outcome.kind === 'sender_not_configured') {
-      toastError("Email not sent, sender isn't configured", 'Downloaded the PDF so you can email it manually.')
+      toastError("Email not sent, sender isn't configured", pdfHandedOverLine())
       await downloadQuotePdf(outcome.result)
       return
     }

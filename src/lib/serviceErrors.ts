@@ -1,5 +1,6 @@
 // Public messages describe recovery without exposing provider or database details.
 import { reportClientError } from './reportClientError.ts'
+import { isNativeShell } from './nativeShell.ts'
 
 type ServiceError = { message?: unknown; code?: unknown; status?: unknown }
 
@@ -51,7 +52,8 @@ const CODE_SAYS: Record<string, string> = {
   email_address_invalid: 'Check the email address and try again.',
   validation_failed: 'Check the email and password, then try again.',
   // Our functions.
-  send_failed: 'The email did not go out. Try again, or download the PDF and send it yourself.',
+  // Inside the phone app nothing is downloaded: the PDF goes to the share sheet.
+  get send_failed() { return isNativeShell() ? 'The email did not go out. Try again, or share the PDF and send it yourself.' : 'The email did not go out. Try again, or download the PDF and send it yourself.' },
   sender_not_configured: 'Email sending is not set up for this company yet.',
   esign_not_configured: 'E-signature is not set up for this company yet. Send the quote link instead.',
   calendar_not_configured: 'Google Calendar is not set up yet.',

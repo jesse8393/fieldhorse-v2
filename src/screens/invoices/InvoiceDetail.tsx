@@ -433,8 +433,8 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
           )}
           <ActionRow
             title="PDF"
-            sub={downloading ? 'Building the PDF' : 'Saves a copy to this device.'}
-            tooltip="Download the invoice as a PDF"
+            sub={downloading ? 'Building the PDF' : isNativeShell() ? 'Save it to Files, print it or send it.' : 'Saves a copy to this device.'}
+            tooltip={isNativeShell() ? 'Share the invoice as a PDF' : 'Download the invoice as a PDF'}
             busy={downloading}
             onClick={() => void handleDownload()}
           />

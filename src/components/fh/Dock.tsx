@@ -13,7 +13,7 @@ import { useTheme } from '../../contexts/ThemeContext.tsx'
 import { hapticMedium } from '../../lib/haptics.ts'
 import { beginRouteSwitch, isPlainClick, prefetchRoute } from '../../lib/routePrefetch.ts'
 import { openCapture } from '../../lib/captureAttach.ts'
-import { browserEnv, desktopShortcut } from '../../lib/shortcutKeys.ts'
+import { browserEnv, desktopShortcut, keysCombo, withKeys } from '../../lib/shortcutKeys.ts'
 
 // The phone dock (spec 8.1): a floating onyx capsule with Today, Jobs,
 // the brushed gold Capture coin, Money and Schedule. The fifth slot is
@@ -191,8 +191,8 @@ export default function Dock() {
           type="button"
           className="fhs-dock__coin"
           aria-label="Capture a note, photo or update"
-          title={`Capture (${captureShortcut.keys})`}
-          aria-keyshortcuts={captureShortcut.combo}
+          title={withKeys('Capture', captureShortcut)}
+          aria-keyshortcuts={keysCombo(captureShortcut)}
           onClick={() => {
             hapticMedium()
             openCapture()

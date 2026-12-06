@@ -34,6 +34,7 @@ import { sendKey, startSend, useSendInFlight } from '../../lib/invoiceSends.ts'
 import { recordRoute } from '../../lib/records.ts'
 import './client-statement.css'
 import { plainError } from '../../lib/serviceErrors.ts'
+import { isNativeShell } from '../../lib/nativeShell.ts'
 
 // A statement is a financial document: every figure here must match the
 // PDF and the email to the cent, never a "$12K" abbreviation.
@@ -104,7 +105,7 @@ export default function ClientStatement() {
     setBusy('download')
     try {
       await downloadStatement({ company: await loadCompany(), client, data })
-      toastSuccess('Statement downloaded', `${money(data.totalDue)} across ${invoices.length} invoice${invoices.length === 1 ? '' : 's'}`)
+      if (!isNativeShell()) toastSuccess('Statement downloaded', `${money(data.totalDue)} across ${invoices.length} invoice${invoices.length === 1 ? '' : 's'}`)
     } catch (e: any) {
       toast('Could not generate the statement', { description: plainError(e, 'Try again.') })
     } finally {
@@ -125,9 +126,10 @@ export default function ClientStatement() {
         toastSuccess(`Statement sent to ${res.recipient}`, `${money(data.totalDue)} due`)
         goBack()
       } else if (res.reason === 'no_email') {
-        toast('No email on file', { description: 'Add an email to this customer first, or download and send manually.' })
+        toast('No email on file', { description: isNativeShell() ? 'Add an email to this customer first, or share the PDF yourself.' : 'Add an email to this customer first, or download and send manually.' })
       } else if (res.reason === 'sender_not_configured') {
-        toastInfo('Email not set up, downloaded instead', 'The statement PDF was saved to your device.')
+        if (isNativeShell()) toastInfo('Email not set up, opened the PDF to share instead', 'Send the statement yourself from there.')
+        else toastInfo('Email not set up, downloaded instead', 'The statement PDF was saved to your device.')
         goBack()
       } else {
         toast("Couldn't send the statement", { description: res.message || 'The statement was not sent. Try again.' })
@@ -242,7 +244,7 @@ export default function ClientStatement() {
                   Email statement
                 </Button>
                 <Button variant="secondary" size="lg" onClick={handleDownload} loading={busy === 'download'} disabled={!!busy && busy !== 'download'}>
-                  Download
+                  {isNativeShell() ? 'Share PDF' : 'Download'}
                 </Button>
                 <Button variant="quiet" size="lg" onClick={handleShareLink} loading={busy === 'link'} disabled={!!busy && busy !== 'link'}>
                   Copy share link

@@ -306,3 +306,19 @@ describe('appPathFromNative', () => {
     expect(shell.appPathFromNative(42)).toBeNull()
   })
 })
+
+// native-feel-13: when an email cannot go out, the PDF is handed over
+// instead. In a browser that is a download; in the app, the share sheet.
+describe('the line after a PDF is handed over instead of an email', () => {
+  it('says downloaded in a browser', async () => {
+    const { pdfHandedOverLine } = await load()
+    expect(pdfHandedOverLine()).toBe('Downloaded the PDF so you can email it manually.')
+  })
+
+  it('never talks about a download inside the app', async () => {
+    fakeWindow({ platform: 'android', version: '1.1.0' })
+    const { pdfHandedOverLine } = await load()
+    expect(pdfHandedOverLine()).not.toMatch(/download/i)
+    expect(pdfHandedOverLine()).toBe('Opened the PDF to share, so you can send it yourself.')
+  })
+})

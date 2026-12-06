@@ -162,6 +162,57 @@ test.describe('native-feel-x2: a tap on Terms opens Terms', () => {
   }
 })
 
+test.describe('native-feel-13: inside the app, no word about a browser, a site, a tab or a download', () => {
+  test.skip(({ isMobile }) => !isMobile, 'The phone app')
+
+  const QUOTE_LINE = [{
+    id: 'qi1', user_id: 'qa-user-1', quote_id: 'q-quote', contact_id: null, section: null, description: 'Excavate and grade',
+    qty: 1100, unit: 'sq ft', rate: 2, amount: 2200, notes: null, is_optional: false, is_excluded: false, sort_order: 0,
+    created_at: '2026-10-01T12:00:00Z', updated_at: '2026-10-01T12:00:00Z',
+  }]
+  // Words a browser page uses that an app does not: a browser, this site,
+  // a new tab, a download, and the keys of a keyboard the phone has none of.
+  const WEB_WORDS = /browser|this site|new tab|download|⌘|\bCtrl\b|Command [A-Z]\b|Control [A-Z]\b|\b(Meta|Control)\+[A-Z]\b/i
+
+  for (const [path, ready] of [
+    ['/', '#fh-main h1'],
+    ['/quotes/q-quote', '.fhqt-share'],
+    ['/invoices/inv1', '#fh-main h1'],
+    ['/jobs/c-job1?tab=financials', '#fh-main'],
+    ['/clients/cl-1/statement', '#fh-main h1'],
+  ] as const) {
+    test(`${path} reads as an app`, async ({ browser }) => {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent: IPHONE_UA, hasTouch: true, isMobile: true })
+      await signIn(context, { tables: { fh_quote_items: QUOTE_LINE } })
+      await context.route('https://api.open-meteo.com/**', (route) => route.abort())
+      await asTheApp(context)
+      const page = await context.newPage()
+      await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      await expect(page.locator(ready).first()).toBeVisible({ timeout: 30_000 })
+      await page.waitForTimeout(1200)
+      const words = await page.evaluate(() => {
+        const found: string[] = []
+        const shown = (el: Element) => {
+          const r = el.getBoundingClientRect()
+          const cs = getComputedStyle(el)
+          return cs.display !== 'none' && cs.visibility !== 'hidden' && (r.width > 0 || r.height > 0 || el.classList.contains('fhc-vh'))
+        }
+        for (const el of document.querySelectorAll('body *')) {
+          if (!shown(el)) continue
+          for (const name of ['title', 'aria-label', 'aria-keyshortcuts', 'placeholder']) {
+            const value = el.getAttribute(name)
+            if (value) found.push(`${el.tagName.toLowerCase()} ${name}: ${value}`)
+          }
+        }
+        found.push(`text: ${document.body.innerText}`)
+        return found
+      })
+      expect(words.filter((w) => WEB_WORDS.test(w)).map((w) => w.slice(0, 160))).toEqual([])
+      await context.close()
+    })
+  }
+})
+
 // The pages outside the app shell: no app header and no dock of their own.
 const OUTSIDE = [
   { path: '/privacy', ready: 'h1', top: 'Back to Fieldhorse' },

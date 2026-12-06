@@ -17,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { NavigateFunction } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext.tsx'
+import { pdfHandedOverLine } from '../../lib/nativeShell.ts'
 import {
   billTo,
   companyFromProfile,
@@ -232,7 +233,7 @@ export function useInvoiceScreen(id: string | undefined) {
         refresh()
         sent = true
       } else if (res.reason === 'sender_not_configured') {
-        toastError("Email not sent, sender isn't configured", 'Downloaded the PDF so you can email it manually.')
+        toastError("Email not sent, sender isn't configured", pdfHandedOverLine())
       } else {
         throw new Error(res.message || 'Send failed')
       }

@@ -27,6 +27,7 @@ import { useSecondTap } from '../../lib/secondTap.ts'
 import { endSendIntent, sendIntent, sendKey, startSend, useSendInFlight } from '../../lib/invoiceSends.ts'
 import { JobScreenFallback, money, useJobScreen } from './jobScreen.tsx'
 import { plainError } from '../../lib/serviceErrors.ts'
+import { isNativeShell } from '../../lib/nativeShell.ts'
 
 // The pdf chunk is large and only needed for a certificate.
 async function loadPdf(): Promise<any> {
@@ -357,7 +358,7 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
       {onFile && (
         <>
           <div className="fhja-pair">
-            <Button variant="secondary" disabled={busy || certificateOut} onClick={() => { void downloadCertificate() }}>Download certificate</Button>
+            <Button variant="secondary" disabled={busy || certificateOut} onClick={() => { void downloadCertificate() }}>{isNativeShell() ? 'Share certificate' : 'Download certificate'}</Button>
             <Button variant="secondary" disabled={busy} loading={certificateOut} onClick={() => { void sendCertificate() }}>Send certificate</Button>
           </div>
           <div className="fhja-danger">
