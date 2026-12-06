@@ -224,6 +224,8 @@ export async function orgTimesheetsList(
 
 export function orgPunchApprove(
   punchIds: string[],
+  /** True only from the second tap on a flagged shift, which named its hours (flows-ops-r2). */
+  { confirmFlagged = false }: { confirmFlagged?: boolean } = {},
 ): Promise<{
   ok: true
   approved_count: number
@@ -232,10 +234,25 @@ export function orgPunchApprove(
   skipped_ids?: string[]
   /** The caller's own punches, left for another approver unless the caller is an owner. */
   self_skipped?: string[]
+  /** Flagged shifts held back because the request did not say the flag was seen. */
+  flagged_skipped?: string[]
   /** Punches left pending because neither the punch nor the worker has an hourly rate. */
   unrated_skipped?: string[]
 }> {
-  return callJson('/api/org-punch-approve', withOrg({ punch_ids: punchIds }))
+  return callJson('/api/org-punch-approve', withOrg({ punch_ids: punchIds, ...(confirmFlagged ? { confirm_flagged: true } : {}) }))
+}
+
+/**
+ * Take back approvals the caller made in the last 12 hours: the shifts go
+ * back to waiting, and each one's notes say who approved it and when it
+ * was taken back.
+ */
+export function orgPunchUnapprove(
+  punchIds: string[],
+): Promise<{ ok: true; reopened_ids: string[]; skipped_ids: string[] }> {
+  let tz: string | undefined
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone } catch { tz = undefined }
+  return callJson('/api/org-punch-unapprove', withOrg({ punch_ids: punchIds, tz }))
 }
 
 export function orgPunchFlag(

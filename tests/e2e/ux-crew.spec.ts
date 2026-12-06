@@ -451,7 +451,14 @@ test.describe('flows-ops-m2: a shift with the wrong hours can be corrected', () 
     await expect(fixed).toContainText('$240')
     // The trail is on the row for the next person who looks.
     await expect(fixed).toContainText('Times changed by Dana Whitfield on Dec 1, 2026. Was Sun, Nov 29, 6:55 am to 7:40 pm. Note: Forgot to clock out.')
-    await fixed.getByRole('button', { name: 'Approve shift' }).click()
+    // It is still flagged, so Approve takes a second tap that names the
+    // corrected hours (flows-ops-r2).
+    const approve = fixed.locator('.fh-ts-approve')
+    await approve.click()
+    await expect(approve).toHaveText('Tap again to approve 8:35')
+    expect(approvals).toEqual([])
+    await page.waitForTimeout(650)
+    await approve.click()
     await expect.poll(() => approvals).toEqual([['tp-3']])
     await expect(page.locator(SHIFT_ROW, { hasText: '6:55 am' })).toHaveCount(0)
   })

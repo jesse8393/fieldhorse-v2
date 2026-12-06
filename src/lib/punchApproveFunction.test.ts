@@ -60,7 +60,23 @@ describe('which punches an approval may stamp', () => {
       approvable: [],
       invalidIds: [],
       selfIds: [],
+      flaggedIds: [],
     })
+  })
+
+  // flows-ops-r2: one tap on Approve on the shift flagged Over 12 hours
+  // approved it, booking a forgotten clock out to payroll.
+  it('holds a flagged shift back unless the approver said they saw the flag', () => {
+    const flagged = { ...punch('long', 'crew-2', '2026-10-01T12:55:00Z', '2026-10-02T01:40:00Z'), flagged: true }
+    const held = partitionApprovablePunches([rows[0], flagged], { callerId: 'owner-1', callerRole: 'owner' })
+    expect(held.approvable.map((p: any) => p.id)).toEqual(['good'])
+    expect(held.flaggedIds).toEqual(['long'])
+    const seen = partitionApprovablePunches([rows[0], flagged], { callerId: 'owner-1', callerRole: 'owner', confirmFlagged: true })
+    expect(seen.approvable.map((p: any) => p.id)).toEqual(['good', 'long'])
+    expect(seen.flaggedIds).toEqual([])
+    // Seeing the flag never lets through a shift with no worked time.
+    const empty = { ...rows[1], flagged: true }
+    expect(partitionApprovablePunches([empty], { callerId: 'owner-1', callerRole: 'owner', confirmFlagged: true }).invalidIds).toEqual(['zero'])
   })
 })
 
@@ -197,6 +213,35 @@ describe('time handlers', () => {
       expect(body.punches).toHaveLength(5)
       expect(body.has_more).toBe(false)
       expect((await listed('tok-owner', { offset: -3 })).body.punches).toHaveLength(5)
+    })
+  })
+
+  describe('a flagged shift', () => {
+    beforeEach(() => {
+      punchRows().push(shift('p-long', CREW, 3, { hourly_rate: 28, flagged: true, flag_reason: 'Over 12 hours' }))
+    })
+
+    it('is not approved on a plain request, and is reported back as held', async () => {
+      const { status, body } = await approveIds('tok-owner', ['p-2', 'p-long'])
+      expect(status).toBe(200)
+      expect(body.approved_ids).toEqual(['p-2'])
+      expect(body.flagged_skipped).toEqual(['p-long'])
+      expect(punchRows().find((p) => p.id === 'p-long')!.approved_at).toBeNull()
+    })
+
+    it('is approved when the request says the approver saw the flag', async () => {
+      const res = await approve(post('/api/org-punch-approve', 'tok-owner', { punch_ids: ['p-long'], confirm_flagged: true, org_id: ORG }))
+      const body = await res.json()
+      expect(res.status).toBe(200)
+      expect(body.approved_ids).toEqual(['p-long'])
+      expect(body.flagged_skipped).toEqual([])
+      expect(punchRows().find((p) => p.id === 'p-long')).toMatchObject({ approved_by: OWNER, flagged: true })
+    })
+
+    it('a truthy value that is not true does not count as seeing the flag', async () => {
+      const res = await approve(post('/api/org-punch-approve', 'tok-owner', { punch_ids: ['p-long'], confirm_flagged: 'yes', org_id: ORG }))
+      expect((await res.json()).flagged_skipped).toEqual(['p-long'])
+      expect(punchRows().find((p) => p.id === 'p-long')!.approved_at).toBeNull()
     })
   })
 

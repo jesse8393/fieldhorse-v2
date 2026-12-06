@@ -6,14 +6,15 @@
 // re-checks the role gate; hiding the UI from foreman/crew is a
 // courtesy.
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Bell, Check, CheckCheck, ChevronRight, CircleCheckBig, Clock, Pencil, Search, AlertTriangle, Users } from 'lucide-react'
+import { Bell, Check, CheckCheck, ChevronRight, CircleCheckBig, Clock, Pencil, Search, AlertTriangle, Undo2, Users } from 'lucide-react'
 import { useMembership } from '../contexts/MembershipContext.tsx'
-import { orgPunchApprove, orgPunchFlag, orgTimesheetsList, type PendingPunch } from '../lib/orgApi.ts'
+import { orgPunchApprove, orgPunchFlag, orgPunchUnapprove, orgTimesheetsList, type PendingPunch } from '../lib/orgApi.ts'
 import { recalcCost } from '../lib/stages.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
-import { toastSuccess, toastError, toastInfo } from '../lib/toast.ts'
+import { toastSuccess, toastError, toastInfo, toastUndo } from '../lib/toast.ts'
+import { useArmedId } from '../lib/secondTap.ts'
 import TopbarWeather from '../components/desktop/TopbarWeather.tsx'
 import { startOfWeek, SCHEDULE_WEEK_START } from '../lib/scheduleDates.ts'
 import { Button as FhButton, EmptyState, Skeleton, SkeletonRows } from '../components/fh'
@@ -22,6 +23,7 @@ import PaletteKeyCap, { paletteShortcut } from '../components/desktop/PaletteKey
 import { plainError } from '../lib/serviceErrors.ts'
 import { timeOfDay } from '../lib/dates.ts'
 import { shiftCount, shiftTotalsLine, summarizeShifts, workedTime, wholeDollars } from '../lib/shiftSummary.ts'
+import './timesheets.css'
 
 // Hours and minutes, 7:45, as Today, the crew clock and Edit times write
 // a shift (lib/shiftSummary.ts).
@@ -41,6 +43,43 @@ function fmtMoney(n: number | null): string {
   return wholeDollars(n)
 }
 
+// A shift held for a look before it is approved: flagged, or longer than
+// a working day, most often a forgotten clock out (flows-ops-r2). Its
+// Approve takes a second tap that names the hours.
+const LONG_SHIFT_MINUTES = 12 * 60
+function heldForALook(p: PendingPunch): boolean {
+  return p.flagged || p.minutes > LONG_SHIFT_MINUTES
+}
+
+/** Why a shift was left out of an approval, in a few words: "over 12 hours". */
+function leftReason(p: PendingPunch | undefined, own: boolean): string {
+  if (own) return 'your own hours'
+  if (!p) return 'not approved'
+  if (p.invalid) return 'no worked time'
+  if (p.flagged) return (p.flag_reason || 'flagged').replace(/\.$/, '').toLowerCase()
+  return 'not approved'
+}
+
+// What was approved on this screen today, kept on this device for this
+// visit, since the list the server sends holds only shifts still waiting.
+// An approval can be taken back for 12 hours (org-punch-unapprove).
+type ApprovedShift = PendingPunch & { approvedAt: string }
+const UNDO_WINDOW_MS = 12 * 3600_000
+const approvedKey = (orgId: string | null | undefined) => `fh:timesheets:approved:${orgId || 'none'}`
+function readApproved(orgId: string | null | undefined): ApprovedShift[] {
+  try {
+    const raw = window.sessionStorage.getItem(approvedKey(orgId))
+    const list = raw ? (JSON.parse(raw) as ApprovedShift[]) : []
+    const today = new Date().toDateString()
+    return Array.isArray(list)
+      ? list.filter((a) => a && a.id && new Date(a.approvedAt).toDateString() === today && Date.now() - Date.parse(a.approvedAt) < UNDO_WINDOW_MS)
+      : []
+  } catch { return [] }
+}
+function keepApproved(orgId: string | null | undefined, list: ApprovedShift[]) {
+  try { window.sessionStorage.setItem(approvedKey(orgId), JSON.stringify(list)) } catch { /* private mode: kept for this screen only */ }
+}
+
 
 export default function Timesheets() {
   const navigate = useNavigate()
@@ -56,6 +95,19 @@ export default function Timesheets() {
   const [approving, setApproving] = useState<Record<string, boolean>>({})
   // The punch whose flag reason is being typed on its row (no prompt box).
   const [flagDraft, setFlagDraft] = useState<{ id: string; reason: string } | null>(null)
+  // A held shift's Approve, and each person's Approve all, wait for a
+  // second tap that says what it will approve (flows-ops-r2).
+  const rowTap = useArmedId()
+  const groupTap = useArmedId()
+  const [approvedToday, setApprovedToday] = useState<ApprovedShift[]>(() => readApproved(orgId))
+  // The Undo on a toast runs after later renders: it reads the list here.
+  const approvedRef = useRef(approvedToday)
+  useEffect(() => { approvedRef.current = readApproved(orgId); setApprovedToday(approvedRef.current) }, [orgId])
+  function rememberApproved(next: ApprovedShift[]) {
+    approvedRef.current = next
+    setApprovedToday(next)
+    keepApproved(orgId, next)
+  }
   // Filter window in the URL (?window=) so it survives refresh and is
   // shareable (UI audit #30). The screen opens on everything that is
   // waiting: it used to open on this week, and on a Monday morning said
@@ -142,29 +194,41 @@ export default function Timesheets() {
     }
   }
 
-  async function approve(ids: string[]) {
+  // Approve one shift, or a person's batch. A flagged shift is sent with
+  // confirmFlagged only from the second tap on its own row; the server holds
+  // it back otherwise. `leftOut` are the rows of a batch that were not sent,
+  // so the result can say what is left and why.
+  async function approve(ids: string[], { confirmFlagged = false, leftOut = [] as PendingPunch[] } = {}) {
     if (ids.length === 0) return
     setApproving((m) => Object.fromEntries([...Object.entries(m), ...ids.map((id) => [id, true] as const)]))
     try {
-      const res = await orgPunchApprove(ids)
-      if (res.approved_count > 0) toastSuccess(`${res.approved_count} approved`)
-      const selfCount = res.self_skipped?.length || 0
-      const invalidCount = res.skipped_ids?.length || 0
-      if (selfCount > 0) {
-        toastInfo(
-          selfCount === 1 ? 'One of these is your own shift' : `${selfCount} of these are your own shifts`,
-          'Another owner, admin or manager has to approve your hours.',
-        )
-      }
-      if (invalidCount > 0) {
-        toastInfo(
-          invalidCount === 1 ? 'One shift has no worked time' : `${invalidCount} shifts have no worked time`,
-          'They were not approved. Edit the times to fix them.',
-        )
+      const res = await orgPunchApprove(ids, { confirmFlagged })
+      const approvedIds = res.approved_ids || []
+      const byId = new Map(punches.map((p) => [p.id, p]))
+      // What is left for the approver to check, with the reason for each.
+      const self = new Set(res.self_skipped || [])
+      const left = [
+        ...leftOut.map((p) => ({ id: p.id, reason: leftReason(p, needsOtherApprover(p)) })),
+        ...[...(res.self_skipped || []), ...(res.skipped_ids || []), ...(res.flagged_skipped || []), ...(res.unrated_skipped || [])]
+          .map((id) => ({ id, reason: (res.unrated_skipped || []).includes(id) ? 'no hourly rate' : leftReason(byId.get(id), self.has(id)) })),
+      ]
+      const reasons = Array.from(new Set(left.map((l) => l.reason)))
+      const leftLine = left.length > 0 ? `${left.length} left for you to check: ${reasons.join(', ')}.` : undefined
+      if (approvedIds.length > 0) {
+        const shifts = approvedIds.map((id) => byId.get(id)).filter((p): p is PendingPunch => !!p)
+        const at = new Date().toISOString()
+        rememberApproved([...shifts.map((p) => ({ ...p, approvedAt: at })), ...approvedRef.current.filter((a) => !approvedIds.includes(a.id))])
+        const one = shifts.length === 1 ? shifts[0] : null
+        toastUndo(`${shiftCount(approvedIds.length)} approved`, {
+          description: leftLine || (one ? `${one.user_name || one.user_email || 'Teammate'}, ${fmtMinutes(one.minutes)}` : undefined),
+          onUndo: () => unapprove(approvedIds),
+        })
+      } else if (leftLine) {
+        toastInfo('Nothing approved', leftLine)
       }
       // Optimistic: drop the approved rows.
-      setPunches((cur) => cur.filter((p) => !res.approved_ids.includes(p.id)))
-      recalcAffected(res.approved_ids || ids)
+      setPunches((cur) => cur.filter((p) => !approvedIds.includes(p.id)))
+      recalcAffected(approvedIds.length ? approvedIds : ids)
     } catch (e: any) {
       toastError('Approve failed', plainError(e, 'Try again.'))
     } finally {
@@ -173,6 +237,29 @@ export default function Timesheets() {
         for (const id of ids) delete next[id]
         return next
       })
+    }
+  }
+
+  // Take back approvals made here (the toast's Undo, or Undo approval in
+  // the list at the bottom): the shifts go back to waiting, and the server
+  // writes who approved them and when they were taken back.
+  async function unapprove(ids: string[]) {
+    if (ids.length === 0) return
+    try {
+      const res = await orgPunchUnapprove(ids)
+      const back = res.reopened_ids || []
+      const rows = approvedRef.current.filter((a) => back.includes(a.id))
+      rememberApproved(approvedRef.current.filter((a) => !back.includes(a.id)))
+      setPunches((cur) => {
+        const known = new Set(cur.map((p) => p.id))
+        const returned = rows.filter((r) => !known.has(r.id)).map(({ approvedAt: _approvedAt, ...p }) => p)
+        return [...cur, ...returned].sort((a, b) => a.punch_in_at.localeCompare(b.punch_in_at))
+      })
+      recalcAffected(back)
+      if (back.length > 0) toastSuccess(`${shiftCount(back.length)} waiting again`)
+      if (res.skipped_ids?.length) toastInfo('Some approvals stay', 'Only an approval you made in the last 12 hours can be taken back here.')
+    } catch (e: any) {
+      toastError("Couldn't take back the approval", plainError(e, 'Try again.'))
     }
   }
 
@@ -344,18 +431,26 @@ export default function Timesheets() {
                 <span className="fh-ts-group__sum">
                   {`${shiftCount(groupSummary.count)} · ${shiftTotalsLine(groupSummary, { cost: ratesVisible })}`}
                 </span>
-                <button
-                  type="button"
-                  className="fh-build-primary-btn fh-ts-group__all"
-                  // Flagged AND zero-length rows stay OUT of "Approve
-                  // all", disputed or invalid punches must be resolved
-                  // (or explicitly approved) on their own row, not
-                  // swept through with the batch.
-                  onClick={() => approve(g.rows.filter((r) => !r.flagged && !r.invalid && !needsOtherApprover(r)).map((r) => r.id))}
-                  disabled={g.rows.every((r) => r.flagged || r.invalid || needsOtherApprover(r)) || g.rows.some((r) => approving[r.id])}
-                >
-                  <CheckCheck size={13} /> Approve all
-                </button>
+{/* Flagged, zero length and own rows stay out of Approve all:
+                    they are settled on their own row. The batch takes a
+                    second tap that says how many and how long, and the
+                    result says what it left and why (flows-ops-r2). */}
+                {(() => {
+                  const sendable = g.rows.filter((r) => !r.flagged && !r.invalid && !needsOtherApprover(r))
+                  const leftOut = g.rows.filter((r) => !sendable.includes(r))
+                  const armed = groupTap.armedId === g.user_id
+                  const armedLabel = `Tap again to approve ${shiftCount(sendable.length)}, ${fmtMinutes(summarizeShifts(sendable).minutes)}`
+                  return (
+                    <button
+                      type="button"
+                      className="fh-build-primary-btn fh-ts-group__all"
+                      onClick={() => { rowTap.disarm(); groupTap.tap(g.user_id, () => { void approve(sendable.map((r) => r.id), { leftOut }) }) }}
+                      disabled={sendable.length === 0 || g.rows.some((r) => approving[r.id])}
+                    >
+                      <CheckCheck size={13} /> {armed ? armedLabel : 'Approve all'}
+                    </button>
+                  )
+                })()}
               </header>
 
               <div className="fh-build-table__head is-timesheet">
@@ -444,16 +539,29 @@ export default function Timesheets() {
                         {r.flagged ? 'Clear flag' : 'Flag'}
                       </FhButton>
                     )}
-                    <FhButton
-                      size="md"
-                      icon={Check}
-                      className="fh-ts-approve"
-                      onClick={() => approve([r.id])}
-                      disabled={!!approving[r.id] || r.invalid || needsOtherApprover(r)}
-                      aria-label="Approve shift"
-                    >
-                      Approve
-                    </FhButton>
+                    {/* A held shift (flagged, or over 12 hours) takes a
+                        second tap that names its hours; only that tap says
+                        the flag was seen (flows-ops-r2). */}
+                    {(() => {
+                      const armed = rowTap.armedId === r.id
+                      const armedLabel = `Tap again to approve ${fmtMinutes(r.minutes)}`
+                      return (
+                        <FhButton
+                          size="md"
+                          icon={Check}
+                          className="fh-ts-approve"
+                          onClick={() => {
+                            groupTap.disarm()
+                            if (!heldForALook(r)) { rowTap.disarm(); void approve([r.id]); return }
+                            rowTap.tap(r.id, () => { void approve([r.id], { confirmFlagged: r.flagged }) })
+                          }}
+                          disabled={!!approving[r.id] || r.invalid || needsOtherApprover(r)}
+                          aria-label={armed ? armedLabel : 'Approve shift'}
+                        >
+                          {armed ? armedLabel : 'Approve'}
+                        </FhButton>
+                      )
+                    })()}
                   </span>
                 </div>
                 {flagDraft?.id === r.id && (
@@ -480,6 +588,37 @@ export default function Timesheets() {
             </section>
           )
         })}
+
+        {/* What was approved here today, folded under the waiting shifts,
+            so a slip can be seen and taken back (flows-ops-r2). */}
+        {!loading && approvedToday.length > 0 && (() => {
+          const done = summarizeShifts(approvedToday)
+          return (
+            <details className="fh-build-card fh-ts-approved">
+              <summary>
+                <span>{`Approved today · ${shiftCount(done.count)} · ${fmtMinutes(done.minutes)}`}</span>
+                <ChevronRight size={16} aria-hidden="true" />
+              </summary>
+              <ul className="fh-ts-approved__list">
+                {approvedToday.map((a) => (
+                  <li key={a.id} className="fh-ts-approved__row">
+                    <span className="fh-ts-approved__who">{a.user_name || a.user_email || 'Teammate'}</span>
+                    <span className="fh-ts-approved__when">
+                      {`${fmtDate(a.punch_in_at)}, ${fmtTime(a.punch_in_at)} to ${fmtTime(a.punch_out_at)}`}
+                      {a.contact_name ? `, ${a.contact_name}` : ''}
+                    </span>
+                    <span className="fh-ts-approved__hours">
+                      {fmtMinutes(a.minutes)}{ratesVisible && a.cost != null ? ` · ${fmtMoney(a.cost)}` : ''}
+                    </span>
+                    <FhButton size="md" icon={Undo2} onClick={() => { void unapprove([a.id]) }}>
+                      Undo approval
+                    </FhButton>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )
+        })()}
       </div>
     </div>
   )

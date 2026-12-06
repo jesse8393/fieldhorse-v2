@@ -191,3 +191,125 @@ test.describe('craft-phone-r2, flows-ops-r4: the job page keeps one filled actio
     }
   }
 })
+
+/**
+ * Timesheets against a small stateful server: approve holds a flagged shift
+ * back unless confirm_flagged is true, as org-punch-approve does, and
+ * unapprove puts a shift back. Records every request body by endpoint.
+ */
+async function serveTimesheetsWithState(context: BrowserContext, punches: Punch[]) {
+  const approved = new Set<string>()
+  const posts: Record<string, Record<string, unknown>[]> = { approve: [], unapprove: [] }
+  await context.route('**/api/org-timesheets-list', (route) => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ ok: true, caller_role: 'owner', org_id: 'org-1', punches: punches.filter((p) => !approved.has(p.id)), rates_visible: true, has_more: false, next_offset: null }),
+  }))
+  await context.route('**/api/org-punch-approve', (route) => {
+    const body = route.request().postDataJSON() as { punch_ids: string[]; confirm_flagged?: boolean }
+    posts.approve.push(body)
+    const asked = punches.filter((p) => body.punch_ids.includes(p.id) && !approved.has(p.id))
+    const held = asked.filter((p) => p.flagged && body.confirm_flagged !== true).map((p) => p.id)
+    const ids = asked.filter((p) => !held.includes(p.id)).map((p) => p.id)
+    ids.forEach((id) => approved.add(id))
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, approved_count: ids.length, approved_ids: ids, skipped_ids: [], self_skipped: [], flagged_skipped: held, unrated_skipped: [] }) })
+  })
+  await context.route('**/api/org-punch-unapprove', (route) => {
+    const body = route.request().postDataJSON() as { punch_ids: string[] }
+    posts.unapprove.push(body)
+    const ids = body.punch_ids.filter((id) => approved.has(id))
+    ids.forEach((id) => approved.delete(id))
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, reopened_ids: ids, skipped_ids: body.punch_ids.filter((id) => !ids.includes(id)) }) })
+  })
+  return posts
+}
+
+const SHIFT_ROW = '.fh-build-table__row.is-timesheet'
+
+/** Two deliberate taps on the same control, further apart than a double tap. */
+async function tapTwice(page: Page, control: Locator, between: () => Promise<void> = async () => {}) {
+  await control.click()
+  await between()
+  await page.waitForTimeout(650)
+  await control.click()
+}
+
+// flows-ops-r2: one tap on Approve approved even the shift flagged Over 12
+// hours (12:45, $357); Approve all said 1 approved and nothing about the
+// flagged shift it skipped; the toast had only Close, the shift left the
+// screen, and nothing showed what was approved or took it back.
+test.describe('flows-ops-r2: approving is deliberate, says what it left, and can be taken back', () => {
+  test('Approve on a flagged shift takes a second tap that names the hours, and only then is sent', async ({ context, page }, testInfo) => {
+    await signIn(context)
+    const posts = await serveTimesheetsWithState(context, FOUR)
+    await openAt(context, page, '/timesheets', isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    const row = page.locator(SHIFT_ROW, { hasText: '6:55 am' })
+    const approve = row.locator('.fh-ts-approve')
+    await expect(approve).toBeEnabled({ timeout: 30_000 })
+    await tapTwice(page, approve, async () => {
+      await expect(approve).toHaveText('Tap again to approve 12:45')
+      await expect(approve).toHaveAccessibleName('Tap again to approve 12:45')
+      expect(posts.approve, 'the first tap sends nothing').toHaveLength(0)
+    })
+    await expect.poll(() => posts.approve.length).toBe(1)
+    expect(posts.approve[0]).toMatchObject({ punch_ids: ['tp-3'], confirm_flagged: true })
+    await expect(page.locator(SHIFT_ROW, { hasText: '6:55 am' })).toHaveCount(0)
+  })
+
+  test('a shift with nothing held is still approved with one tap, and never says it saw a flag', async ({ context, page }) => {
+    await signIn(context)
+    const posts = await serveTimesheetsWithState(context, FOUR)
+    await openAt(context, page, '/timesheets', DESKTOP)
+    const row = page.locator(SHIFT_ROW, { hasText: '7:00 am' })
+    await row.getByRole('button', { name: 'Approve shift' }).click({ timeout: 30_000 })
+    await expect.poll(() => posts.approve.length).toBe(1)
+    expect(posts.approve[0].punch_ids).toEqual(['tp-1'])
+    expect(posts.approve[0]).not.toHaveProperty('confirm_flagged')
+  })
+
+  test('Approve all takes a second tap with the count and the hours, and says what it left and why', async ({ context, page }, testInfo) => {
+    await signIn(context)
+    const posts = await serveTimesheetsWithState(context, FOUR)
+    await openAt(context, page, '/timesheets', isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    const jo = page.locator('.fh-ts-group', { hasText: 'Jo Pruitt' })
+    const all = jo.locator('.fh-ts-group__all')
+    await expect(all).toBeEnabled({ timeout: 30_000 })
+    await tapTwice(page, all, async () => {
+      await expect(all).toHaveText('Tap again to approve 1 shift, 7:50')
+      expect(posts.approve).toHaveLength(0)
+    })
+    await expect.poll(() => posts.approve.length).toBe(1)
+    expect(posts.approve[0].punch_ids).toEqual(['tp-2'])
+    expect(posts.approve[0]).not.toHaveProperty('confirm_flagged')
+    const toast = page.locator('[data-sonner-toast]', { hasText: '1 shift approved' })
+    await expect(toast).toContainText('1 left for you to check: over 12 hours.')
+    await expect(toast.getByRole('button', { name: 'Undo' })).toBeVisible()
+  })
+
+  test('what was approved stays in a folded list at the bottom, and Undo puts it back', async ({ context, page }, testInfo) => {
+    await signIn(context)
+    const posts = await serveTimesheetsWithState(context, FOUR)
+    await openAt(context, page, '/timesheets', isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    await page.locator(SHIFT_ROW, { hasText: '7:00 am' }).getByRole('button', { name: 'Approve shift' }).click({ timeout: 30_000 })
+    await expect(page.locator(SHIFT_ROW, { hasText: '7:00 am' })).toHaveCount(0)
+
+    const done = page.locator('details.fh-ts-approved')
+    await expect(done).toBeVisible()
+    await expect(done).not.toHaveAttribute('open', '')
+    const summary = done.locator('summary')
+    await expect(summary).toHaveText('Approved today · 1 shift · 7:45')
+    const box = (await summary.boundingBox())!
+    expect(box.height, 'the fold is 44 px to the finger').toBeGreaterThanOrEqual(44)
+    // It sits under every waiting shift.
+    const lastGroup = (await page.locator('.fh-ts-group').last().boundingBox())!
+    expect(box.y).toBeGreaterThan(lastGroup.y + lastGroup.height - 1)
+    await summary.click()
+    const approvedRow = done.getByRole('listitem').filter({ hasText: 'Luis Ortega' })
+    await expect(approvedRow).toContainText('7:00 am to 2:45 pm')
+    await expect(approvedRow).toContainText('7:45')
+    await approvedRow.getByRole('button', { name: 'Undo approval' }).click()
+    await expect.poll(() => posts.unapprove.length).toBe(1)
+    expect(posts.unapprove[0].punch_ids).toEqual(['tp-1'])
+    await expect(page.locator(SHIFT_ROW, { hasText: '7:00 am' })).toBeVisible()
+    await expect(done).toHaveCount(0)
+  })
+})
