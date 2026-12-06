@@ -20,7 +20,7 @@
 import type { InvoicesBundle, QuoteRow } from './queries.ts'
 import { inActiveCompany, type ActiveCompany } from './activeCompany.ts'
 import { invoiceAmountDue } from './invoices.ts'
-import { allocateInvoiceDue, amountsDueByInvoice, isOpenInvoice, knownContractTotal, type DueInvoice, type DuePayment } from './invoiceSettlement.ts'
+import { allocateInvoiceDue, amountsDueByInvoice, invoiceDueDate, isOpenInvoice, knownContractTotal, type DueInvoice, type DuePayment } from './invoiceSettlement.ts'
 import { toCents } from './cents.ts'
 import { avgMargin } from './rollups.ts'
 import { parseDateOnly } from './dates.ts'
@@ -235,8 +235,8 @@ export function classifyInvoice(
   const raw = String(inv.status || 'draft').toLowerCase()
   const issued = isOpenInvoice(inv)
   // An issued bill with no due date is due the day it was sent, so it
-  // still turns overdue and is chased (flows-ops-3).
-  const due = parseDateOnly(inv.due_at ?? null) ?? (issued ? parseDateOnly(inv.issued_at ?? null) : null)
+  // still turns overdue and is chased (flows-ops-3, invoiceDueDate).
+  const due = parseDateOnly(invoiceDueDate(inv))
   const dueDay = due ? startOfDay(due) : null
   const until = dueDay ? dayDiff(startOfDay(now), dueDay) : null
   const daysLate = until != null && until < 0 ? -until : 0

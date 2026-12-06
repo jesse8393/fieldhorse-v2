@@ -183,6 +183,19 @@ export function isOpenInvoice(inv: { status?: string | null } | null | undefined
 }
 
 /**
+ * When an invoice is due, as every reader counts it (flows-ops-3): its due
+ * date, or, for a sent invoice with none (an old or imported row), the day
+ * it was sent, so it still turns overdue and is chased. The invoice's own
+ * screen, Money, Today, the statement, its PDF and Who owes you all read
+ * this. A draft, paid or void invoice with no due date has none.
+ */
+export function invoiceDueDate(inv: { status?: string | null; due_at?: string | null; issued_at?: string | null } | null | undefined): string | null {
+  if (!inv) return null
+  if (inv.due_at) return inv.due_at
+  return isOpenInvoice(inv) ? inv.issued_at ?? null : null
+}
+
+/**
  * The job's contract for the allocator's cap, in dollars: the job amount
  * plus approved change orders, or null when it is unknown. A job billed
  * without a recorded amount has nothing to cap at, whatever its change

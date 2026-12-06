@@ -240,3 +240,33 @@ test.describe('one set of money words on every money screen', () => {
     await expect(facts).toContainText('$13,860.00')
   })
 })
+
+/* ---------------- flows-ops-3 ---------------- */
+
+/** An old invoice to Colin Brennan, sent October 2 with no due date (the rescore's c10-nodue). */
+function sentWithNoDueDate(): Tables {
+  const t = auditTables()
+  t.fh_invoices = [...t.fh_invoices, invoice({ id: 'inv-old', client_id: 'cl-brennan', contact_id: 'c-brennan', title: 'Tear off progress bill', amount: 4000, status: 'sent', sequence_number: 1001, issued_at: '2026-10-02T15:00:00Z', due_at: null })]
+  return t
+}
+
+test.describe('a sent invoice with no due date is due the day it was sent', () => {
+  test('Who owes you puts it first, with its age, and the statement and the job agree', async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    await open(context, page, '/invoices?panel=statements', sentWithNoDueDate())
+    await expect(page.getByRole('heading', { level: 1, name: 'Who owes you' })).toBeVisible({ timeout: 30_000 })
+    const rows = isMobile ? page.locator('.fhm-panel li.fhc-row') : page.getByRole('table', { name: 'Who owes you' }).locator('tbody tr')
+    await expect(rows.first()).toContainText('Colin Brennan')
+    await expect(rows.first()).toContainText('60 days overdue')
+
+    await go(page, '/clients/cl-brennan/statement')
+    const line = page.locator('.fhcs-invoice').filter({ hasText: 'Tear off progress bill' })
+    await expect(line).toContainText('Due Oct 2', { timeout: 30_000 })
+    await expect(line).toContainText('60 days overdue')
+
+    await go(page, '/jobs/c-brennan?tab=draws')
+    const row = page.locator('.fh-draws-row').filter({ hasText: 'Tear off progress bill' })
+    await expect(row).toContainText('60 days overdue', { timeout: 30_000 })
+    await expect(row).toContainText('Due Oct 2')
+  })
+})

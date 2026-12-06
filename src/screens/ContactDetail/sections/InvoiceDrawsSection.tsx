@@ -52,7 +52,7 @@ import { Eyebrow } from '../../../components/v3'
 import { countNoun } from '../../../lib/format.ts'
 import { reviewInvoice } from '../../../lib/invoiceReview.js'
 import { billTo, invoiceAmountDue, invoiceDescription, jobInvoicesKey, readJobInvoices, retryOnce } from '../../../lib/invoices.ts'
-import { invoicesPaidInFull, knownContractTotal } from '../../../lib/invoiceSettlement.ts'
+import { invoiceDueDate, invoicesPaidInFull, knownContractTotal } from '../../../lib/invoiceSettlement.ts'
 import MoneyStrip from '../../../components/money/MoneyStrip.tsx'
 import { drawsFromTerms } from '../../../lib/paymentSchedule.ts'
 import { asIfSentNow, draftDueWords, termDays } from '../../../lib/invoiceTerms.ts'
@@ -853,9 +853,11 @@ function Row({ draw, standing, number, busy, readOnly, onDownload, onSend, onMar
         </div>
         <div style={{ marginTop: 4, display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 12, color: 'var(--v3-text-muted)' }}>
           {draw.issued_at && <span style={{ whiteSpace: 'nowrap' }}>Issued {shortDate(draw.issued_at)}</span>}
+          {/* A sent invoice with no due date is due the day it went out
+              (flows-ops-3), as its overdue chip counts it. */}
           {term != null
             ? <span>{draftDueWords(term)}</span>
-            : draw.due_at && <span style={{ whiteSpace: 'nowrap' }}>Due {shortDate(draw.due_at)}</span>}
+            : invoiceDueDate(draw) && <span style={{ whiteSpace: 'nowrap' }}>Due {shortDate(invoiceDueDate(draw))}</span>}
           {/* When it was last emailed again after it first went out (flows-ops-11). */}
           {draw.last_reminded_at && !isVoid && <span style={{ whiteSpace: 'nowrap' }}>Reminded {shortDate(draw.last_reminded_at)}</span>}
           {draw.notes && <span style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>· {draw.notes}</span>}
