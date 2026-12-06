@@ -801,6 +801,12 @@ function Row({ draw, standing, number, busy, readOnly, onDownload, onSend, onMar
   // What the chip says: the status the invoice's own screen shows.
   const shown = standing?.status ?? draw.status
   const daysLate = standing?.daysLate ?? 0
+  // A sent invoice that payments have partly paid, those logged against the
+  // whole job included, shows what is still due on it, as its own screen,
+  // Money and the statement do (flows-ops-x1).
+  const face = Number(draw.amount) || 0
+  const due = standing?.issued ? Math.max(0, standing.owed) : face
+  const partly = !!standing?.issued && due > 0.005 && face - due > 0.005
   // A draft says its term, which counts from the day it is sent.
   const term = draw.status === 'draft' ? termDays(draw.created_at, draw.due_at) : null
   // Below 600 px the buttons take a row of their own (OPS-14): beside the
@@ -883,7 +889,8 @@ function Row({ draw, standing, number, busy, readOnly, onDownload, onSend, onMar
           {shown === 'void' && <Tag tone="muted">Void</Tag>}
           {shown === 'overdue' && <Tag tone="red">{daysLate > 0 ? `${daysLate} ${daysLate === 1 ? 'day' : 'days'} overdue` : 'Overdue'}</Tag>}
           {shown === 'draft' && <Tag tone="muted">Draft</Tag>}
-          {shown === 'sent' && <Tag tone="gold">Sent</Tag>}
+          {shown === 'sent' && !partly && <Tag tone="gold">Sent</Tag>}
+          {partly && <Tag tone="gold">Partly paid</Tag>}
           {/* Each draw is an invoice of its own with a screen at /invoices/:id (D62). */}
           <Link
             to={`/invoices/${draw.id}`}
@@ -907,8 +914,13 @@ function Row({ draw, standing, number, busy, readOnly, onDownload, onSend, onMar
           textDecoration: isVoid ? 'line-through' : 'none',
           whiteSpace: 'nowrap'
         }}>
-          {money(draw.amount)}
+          {money(partly ? due : draw.amount)}
         </div>
+        {partly && (
+          <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--v3-text-muted)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+            {`of ${money(draw.amount)}`}
+          </div>
+        )}
       </div>
       {actions}
     </div>

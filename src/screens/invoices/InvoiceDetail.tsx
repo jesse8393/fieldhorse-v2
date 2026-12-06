@@ -33,6 +33,11 @@ import { invoiceReference } from '../../lib/invoiceReference.ts'
 // toast's Undo was the only way back, and once it was closed a mistaken
 // payment could not be removed anywhere. Delete reopens the invoice, and
 // the job, when what is left no longer covers them.
+//
+// The Payments list also names each payment logged against the whole job
+// that the headline counts toward this invoice, and how much of it
+// (flows-ops-x1): "Paid on the job, applied to this invoice". Those rows
+// open the job, where the payment lives.
 
 import { useEffect, useId, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -325,9 +330,11 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
     )
   }
 
-  const { to, standing, settled, isDraft, linkedPayments, dates } = figures
+  const { to, standing, settled, isDraft, linkedPayments, jobPayments, dates } = figures
   const chip = statusChip(standing)
-  const paidOnIt = linkedPayments.reduce((s, p) => s + Number(p.amount || 0), 0)
+  // Money linked to the invoice and money logged against the job that the
+  // headline counts toward it (flows-ops-x1), so the facts add up.
+  const paidOnIt = (sumCents(linkedPayments, (p) => p.amount) + sumCents(jobPayments, (j) => j.amount)) / 100
   const canRemind = standing.issued && !settled
   const jobTitle = record.job?.job_title?.trim() || ''
   const voidLabel = voidArmed ? 'Tap again to void' : 'Void'
@@ -476,7 +483,7 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
 
       <section className="fhinv-section" aria-labelledby="fhinv-payments-title">
         <h2 className="fhinv-section__title" id="fhinv-payments-title">Payments</h2>
-        {linkedPayments.length === 0 ? (
+        {linkedPayments.length === 0 && jobPayments.length === 0 ? (
           <p className="fhinv-quiet">
             {settled ? 'No payment is linked to this invoice.' : 'No payments on this invoice yet. Collect payment logs cash, a check or a transfer.'}
           </p>
@@ -504,6 +511,25 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
                       {armed ? 'Tap again to delete' : 'Delete'}
                     </Button>
                   }
+                />
+              )
+            })}
+            {/* Money logged against the whole job that the headline counts
+                here (flows-ops-x1). It is the job's payment, so the row opens
+                the job, where it can be changed or deleted. */}
+            {record.job && jobPayments.map(({ payment: p, amount }) => {
+              const whole = Number(p.amount) || 0
+              const day = shortDate(p.paid_on || (parseDateOnly(p.created_at) ? p.created_at : null), now)
+              const how = `${methodLabel(p.method)}${p.reference ? ` ${p.reference}` : ''}`
+              const share = toCents(amount) < toCents(whole) ? `${formatMoney(amount)} of ${formatMoney(whole)} applied to this invoice` : 'applied to this invoice'
+              return (
+                <Row
+                  key={`job:${p.id}`}
+                  as="li"
+                  to={`/jobs/${record.job?.id}?tab=financials`}
+                  title="Paid on the job"
+                  subline={[day, how, share].filter(Boolean).join(', ')}
+                  money={amount}
                 />
               )
             })}

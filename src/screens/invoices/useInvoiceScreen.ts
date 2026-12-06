@@ -26,7 +26,7 @@ import {
   type BillTo
 } from '../../lib/invoices.ts'
 import { reviewInvoice } from '../../lib/invoiceReview.js'
-import { knownContractTotal } from '../../lib/invoiceSettlement.ts'
+import { jobPaymentsOn, knownContractTotal } from '../../lib/invoiceSettlement.ts'
 import { classifyInvoice, type InvoiceStanding } from '../../lib/moneyView.ts'
 import { onInvoiceSent, startInvoiceSend, useInvoicesSending } from '../../lib/invoiceSends.ts'
 import { invoiceRecordKey, useInvalidateInvoiceRecord, useInvoiceRecord, type InvoiceRecord, type InvoiceRecordBundle } from '../../lib/queries.ts'
@@ -80,6 +80,12 @@ export type InvoiceFigures = {
   isDraft: boolean
   /** Payments linked to this invoice. */
   linkedPayments: InvoiceRecordBundle['payments']
+  /**
+   * Payments logged against the whole job that `due` counts toward this
+   * invoice, with how much of each (flows-ops-x1), by the rule Money and
+   * the statement use (allocateInvoiceDue).
+   */
+  jobPayments: { payment: InvoiceRecordBundle['payments'][number]; amount: number }[]
   /** The Description column's words: the invoice's own, else the job title. */
   description: string
   /**
@@ -126,12 +132,26 @@ export function describeInvoice(record: InvoiceRecordBundle, now: Date): Invoice
     settled: status === 'paid' || status === 'void',
     isDraft: status === 'draft',
     linkedPayments: payments.filter((p) => p.invoice_id === invoice.id),
+    jobPayments: jobPaymentsFor(record),
     description: invoiceDescription(invoice, job),
     dates,
     reminded,
     recordHref: job ? `/jobs/${job.id}?tab=financials` : client ? `/clients/${client.id}` : null,
     recordLabel: job ? 'Open job' : 'Open customer'
   }
+}
+
+// The job payments the headline counts: the same invoices, contract and
+// payments invoiceAmountDue reads, with this invoice counted as sent, as
+// that figure counts it. An invoice with no job has no job payments.
+function jobPaymentsFor({ invoice, job, payments, changeOrders, jobInvoices }: InvoiceRecordBundle): InvoiceFigures['jobPayments'] {
+  if (!job || String(invoice.status || '').toLowerCase() === 'void') return []
+  return jobPaymentsOn({
+    invoices: [...jobInvoices.filter((inv) => inv.id !== invoice.id), { ...invoice, status: 'sent' }],
+    payments,
+    contractTotal: knownContractTotal({ amount: job.amount, changeOrders }),
+    invoiceId: invoice.id
+  })
 }
 
 /** Back the way the person came, or to the invoice when the screen was opened by its link. */
