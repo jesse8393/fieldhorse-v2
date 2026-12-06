@@ -679,6 +679,11 @@ body:has(.fhs-dock:not(.is-hidden)) .fhqt-edit .fhqt-form {
   border-bottom: 1px solid var(--fh-hairline);
 }
 
+/* New quote: Start from the last quote, under the customer it is for. */
+.fhqt-rows.fhqt-from-last {
+  margin: 8px 0 16px;
+}
+
 .fhqt-rows .fhc-row__end {
   align-self: center;
 }

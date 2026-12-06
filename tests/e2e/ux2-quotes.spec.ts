@@ -453,3 +453,76 @@ test.describe('forms-x2: New quote asks Phone before Email, as New lead and New 
     expect(order.slice(0, 3).map((label) => label.replace(/\s*Optional$/, ''))).toEqual(['Customer', 'Phone', 'Email'])
   })
 })
+
+test.describe('flows-sales-14: New quote starts from the last quote for the customer', () => {
+  const rosa = () => client({ id: 'cl-rosa', name: 'Rosa Delgado', email: 'rosa@delgado.example', phone: '(615) 555-0177', address: '4 Mill Rd' })
+  const book = () => [
+    quote({ id: 'q-old', title: 'Patio', amount: 900, status: 'lost', created_at: iso(NOW - 90 * DAY), updated_at: iso(NOW - 80 * DAY) }),
+    quote({
+      id: 'q-1', title: 'Driveway replacement', status: 'approved', job_id: 'c-job1', job_type: 'Concrete',
+      sent_at: iso(NOW - 25 * DAY), created_at: iso(NOW - 30 * DAY), updated_at: iso(NOW - 20 * DAY),
+      scope_text: 'Tear out and repour the driveway.', exclusions_text: 'Permits.', terms_text: '30% deposit, balance at completion.'
+    })
+  ]
+
+  test('two taps from the customer to a draft with the last quote\'s lines and terms', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, { fh_quotes: book(), fh_clients: [client(), rosa()], fh_quote_items: ITEMS })
+    await page.goto('/quotes/new', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const name = page.getByRole('combobox', { name: 'Customer' })
+    await expect(name).toBeVisible({ timeout: 30_000 })
+    // Nothing to start from until a customer is picked.
+    await expect(page.getByRole('button', { name: /Start from the last quote/ })).toHaveCount(0)
+
+    let taps = 0
+    let typed = 0
+    await name.fill('Dana'); typed += 4
+    await page.getByRole('option', { name: /Dana Whitfield/ }).click(); taps += 1
+    const start = page.getByRole('button', { name: /Start from the last quote/ })
+    await expect(start).toBeVisible()
+    await expect(start).toContainText('Driveway replacement')
+    expect((await start.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await look(page, 'flows-sales-14-offered', info)
+    await start.click(); taps += 1
+
+    await expect(page).toHaveURL(/\/quotes\/(?!q-1)[0-9a-f-]{36}$/, { timeout: 30_000 })
+    const id = page.url().split('/').pop()!
+    await expect(chip(page)).toHaveText('Draft')
+    await expect(page.getByRole('heading', { level: 1, name: 'Driveway replacement' })).toBeVisible()
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    const copy = w.T.fh_quotes.find((q) => q.id === id)!
+    expect(copy).toMatchObject({
+      status: 'draft', client_id: 'cl-dana', title: 'Driveway replacement', job_type: 'Concrete', job_id: null, sent_at: null,
+      scope_text: 'Tear out and repour the driveway.', exclusions_text: 'Permits.', terms_text: '30% deposit, balance at completion.'
+    })
+    const copied = w.T.fh_quote_items.filter((i) => i.quote_id === id)
+    expect(copied.map((i) => [i.description, i.qty, i.rate])).toEqual(ITEMS.map((i) => [i.description, i.qty, i.rate]))
+    // The last quote is as it was, and nothing went to the customer.
+    expect(w.T.fh_quotes.find((q) => q.id === 'q-1')).toMatchObject({ status: 'approved', job_id: 'c-job1' })
+    expect(w.sends).toHaveLength(0)
+    // From the New quote form to a full draft: two taps and four letters.
+    expect(taps).toBe(2)
+    expect(typed).toBe(4)
+  })
+
+  test('what is typed on the form wins over the last quote', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, { fh_quotes: book(), fh_clients: [client()], fh_quote_items: ITEMS })
+    await page.goto('/quotes/new?client=cl-dana', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('Dana Whitfield', { timeout: 30_000 })
+    await page.getByLabel('Title').fill('Second driveway')
+    await page.getByRole('button', { name: /Start from the last quote/ }).click()
+    await expect(page).toHaveURL(/\/quotes\/(?!q-1)[0-9a-f-]{36}$/, { timeout: 30_000 })
+    const id = page.url().split('/').pop()!
+    expect(w.T.fh_quotes.find((q) => q.id === id)).toMatchObject({ title: 'Second driveway', scope_text: 'Tear out and repour the driveway.' })
+  })
+
+  test('a customer with no quote yet is offered nothing to start from', async ({ context, page }, info) => {
+    await phone(page, info)
+    await world(context, { fh_quotes: book(), fh_clients: [client(), rosa()], fh_quote_items: ITEMS })
+    await page.goto('/quotes/new?client=cl-rosa', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('Rosa Delgado', { timeout: 30_000 })
+    await page.waitForTimeout(800)
+    await expect(page.getByRole('button', { name: /Start from the last quote/ })).toHaveCount(0)
+  })
+})

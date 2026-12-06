@@ -26,7 +26,7 @@ function builder(): unknown {
 
 vi.mock('./supabase.ts', () => ({ supabase: { rpc, from: (table: string) => { const b = builder(); builders[builders.length - 1].push(['from', table]); return b } } }))
 
-const { createQuote, duplicateQuote, invalidateAfterQuoteWrite, makeJobFromQuote, plainQuoteError, quoteNumber } = await import('./quotes.ts')
+const { createQuote, duplicateQuote, invalidateAfterQuoteWrite, lastQuoteFor, makeJobFromQuote, plainQuoteError, quoteNumber } = await import('./quotes.ts')
 
 function callsOf(index: number, method: string) {
   return builders[index].filter((c) => c[0] === method)
@@ -126,6 +126,8 @@ describe('duplicateQuote', () => {
   it('makes a draft for the same client with the terms and every saved line', async () => {
     responses.push({ data: [line('a', 4, { section: 'Labor', notes: 'Broom finish' }), line('b', 7, { is_optional: true })], error: null })
     responses.push({ data: { ...quote, id: 'copy-1', status: 'draft' }, error: null })
+    // The copy has no lines yet (a tap tried again would find them).
+    responses.push({ data: [], error: null })
     responses.push({ data: null, error: null })
     const copy = await duplicateQuote({ source: quote as any, userId: 'user-2', orgId: 'org-1', defaults, id: 'copy-1' })
     expect(copy.id).toBe('copy-1')
@@ -135,11 +137,26 @@ describe('duplicateQuote', () => {
       scope_text: 'Tear out and rebuild', exclusions_text: 'No permits', terms_text: 'Half up front', job_type: 'deck',
       expires_at: '2026-12-31T23:59:59.999Z'
     })
-    expect(callsOf(2, 'from')[0][1]).toBe('fh_quote_items')
-    expect(callsOf(2, 'insert')[0][1]).toEqual([
+    expect(callsOf(2, 'eq')[0]).toEqual(['eq', 'quote_id', 'copy-1'])
+    expect(callsOf(3, 'from')[0][1]).toBe('fh_quote_items')
+    expect(callsOf(3, 'insert')[0][1]).toEqual([
       { user_id: 'user-2', quote_id: 'copy-1', contact_id: null, section: 'Labor', description: 'a', qty: 2, unit: 'ea', rate: 10, amount: 20, notes: 'Broom finish', is_optional: false, is_excluded: false, sort_order: 0 },
       { user_id: 'user-2', quote_id: 'copy-1', contact_id: null, section: null, description: 'b', qty: 2, unit: 'ea', rate: 10, amount: 20, notes: null, is_optional: true, is_excluded: false, sort_order: 1 }
     ])
+  })
+
+  // flows-sales-14: Start from the last quote reuses the form's own id, so
+  // a tap tried again after its answer was lost is the same copy, and its
+  // lines are never written twice.
+  it('writes no second set of lines into a copy a lost answer already made', async () => {
+    responses.push({ data: [line('a', 0)], error: null })
+    responses.push({ data: { ...quote, id: 'copy-1', status: 'draft' }, error: null })
+    responses.push({ data: [{ id: 'already' }], error: null })
+    const copy = await duplicateQuote({ source: quote as any, userId: 'user-1', orgId: 'org-1', defaults, id: 'copy-1', leadId: 'lead-9' })
+    expect(copy.id).toBe('copy-1')
+    expect(callsOf(1, 'insert')[0][1]).toMatchObject({ lead_id: 'lead-9' })
+    expect(builders).toHaveLength(3)
+    expect(builders.flat().filter((c) => c[0] === 'insert')).toHaveLength(1)
   })
 
   it('takes the company terms when the quote had none of its own', async () => {
@@ -195,6 +212,19 @@ describe('duplicateQuote', () => {
     expect(callsOf(3, 'from')[0][1]).toBe('fh_quotes')
     expect(callsOf(3, 'delete')).toHaveLength(1)
     expect(callsOf(3, 'eq')[0]).toEqual(['eq', 'id', 'copy-1'])
+  })
+})
+
+describe('lastQuoteFor', () => {
+  it('finds the customer\'s most recently made quote, whatever became of it', () => {
+    const rows = [
+      { id: 'a', client_id: 'c-1', created_at: '2026-09-01T00:00:00Z' },
+      { id: 'b', client_id: 'c-1', created_at: '2026-11-01T00:00:00Z' },
+      { id: 'c', client_id: 'c-2', created_at: '2026-12-01T00:00:00Z' }
+    ]
+    expect(lastQuoteFor(rows, 'c-1')?.id).toBe('b')
+    expect(lastQuoteFor(rows, 'c-3')).toBeNull()
+    expect(lastQuoteFor(rows, '')).toBeNull()
   })
 })
 

@@ -20,11 +20,17 @@
 // Nor does a name while matching customers are listed under it: the next
 // tap is most likely one of them, and an address typed for a name that
 // turns out to be theirs would replace the one on file.
+//
+// A picked customer who has been quoted before gets one more row: Start
+// from the last quote (flows-sales-14). One tap makes a new draft with
+// that quote's lines, scope and terms (what is typed here wins) and opens
+// it, so repeat work is not typed again.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Field, SkeletonRows } from '../../components/fh'
+import { ChevronRight } from 'lucide-react'
+import { Field, Icon, Row, SkeletonRows, formatMoney } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import ClientField, { fetchClientPick, resolveClientId, restoredClientValue, type ClientFieldValue } from '../../components/ClientField.tsx'
 import { isEmail, syncClientContact } from '../../lib/clients.ts'
@@ -35,7 +41,11 @@ import { useProfile } from '../../contexts/ProfileContext.tsx'
 import { newQuoteDefaults } from '../../lib/quoteDefaults.ts'
 import { supabase } from '../../lib/supabase.ts'
 import { leadToQuoteDraft, markLeadQuoted, type LeadRow } from '../../lib/leads.ts'
-import { createQuote, invalidateAfterQuoteWrite } from '../../lib/quotes.ts'
+import { createQuote, duplicateQuote, invalidateAfterQuoteWrite, lastQuoteFor } from '../../lib/quotes.ts'
+import { useQuotes } from '../../lib/queries.ts'
+import { toastSuccess } from '../../lib/toast.ts'
+import { shortDate } from '../ContactDetail/lib/quoteStatus.ts'
+import { quoteTitle } from './quoteShape.ts'
 import { createUuid } from '../../lib/uuid.ts'
 import { JOB_TYPES, readLastJobType, writeLastJobType } from '../../lib/jobTypes.ts'
 import { hapticMedium } from '../../lib/haptics.ts'
@@ -138,15 +148,53 @@ export default function QuoteNew() {
   }, [leadParam, prefillAttempt])
 
   // The quote is saved: the lead points at it, the lists read again and the
-  // quote screen opens with its line editor ready for the first line.
-  async function openQuote(id: string, clientId: string) {
+  // quote screen opens, with its line editor ready for the first line when
+  // it has none.
+  async function openQuote(id: string, clientId: string, firstLine = true) {
     if (leadParam) {
       try { await markLeadQuoted(leadParam, id) } catch { /* the quote is saved; the lead keeps its status */ }
     }
     done()
     invalidateAfterQuoteWrite(queryClient, { quoteId: id, leadId: leadParam, clientId })
     hapticMedium()
-    navigate(`${recordRoute('quote', id)}?lines=new`, { replace: true })
+    navigate(`${recordRoute('quote', id)}${firstLine ? '?lines=new' : ''}`, { replace: true })
+  }
+
+  // The picked customer's last quote, from the list already read for the
+  // Quotes screen (flows-sales-14).
+  const quotes = useQuotes(user?.id)
+  const pickedId = client.picked?.id ?? ''
+  const last = useMemo(() => lastQuoteFor(quotes.data ?? [], pickedId), [quotes.data, pickedId])
+
+  // A new draft from it, in one tap: its lines, scope and terms, with the
+  // title and scope typed here taking their place. The copy takes the
+  // form's own id, so a tap tried again is the same quote.
+  async function startFromLast() {
+    if (!user || !last || savingRef.current) return
+    savingRef.current = true
+    setSaving(true)
+    setError('')
+    try {
+      const copy = await duplicateQuote({
+        id: quoteId,
+        source: {
+          ...last,
+          title: form.title.trim() || last.title,
+          scope_text: form.scope.trim() || last.scope_text,
+          job_type: last.job_type || form.jobType || null
+        },
+        userId: user.id,
+        orgId,
+        leadId: leadParam,
+        defaults: newQuoteDefaults(profile?.preferences)
+      })
+      toastSuccess('Started from the last quote', 'Same lines and terms. Change what is new, then send it.')
+      await openQuote(copy.id, copy.client_id, false)
+    } catch (e) {
+      savingRef.current = false
+      setSaving(false)
+      setError(plainError(e, 'Could not start from the last quote. Try again.', { kept: true, lead: true }))
+    }
   }
 
   // Quote this, with nothing missing: make the draft and go. It waits for
@@ -237,6 +285,18 @@ export default function QuoteNew() {
         />
       )}
       <ClientField userId={user?.id} value={client} onChange={onClient} onListed={setListed} error={clientError} autoFocus={!clientParam && !leadParam} required />
+      {last && (
+        <ul className="fhqt-rows fhqt-from-last" aria-label="Start from">
+          <Row
+            as="li"
+            title="Start from the last quote"
+            subline={`${quoteTitle(last)}, ${formatMoney(Number(last.amount) || 0)}, ${shortDate(last.created_at)}. Its lines and terms, as a new draft.`}
+            next={<Icon icon={ChevronRight} size={18} className="fhqt-chevron" />}
+            disabled={saving}
+            onClick={() => { void startFromLast() }}
+          />
+        </ul>
+      )}
       {newName && (
         <>
           {/* Phone, then Email, as New lead and New customer ask (forms-x2). */}
