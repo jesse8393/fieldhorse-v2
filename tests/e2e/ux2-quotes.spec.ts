@@ -434,3 +434,22 @@ test.describe('flows-sales-x1: Text the link says it marked the quote sent, and 
     }
   })
 })
+
+test.describe('forms-x2: New quote asks Phone before Email, as New lead and New customer do', () => {
+  test('a new name brings Phone, then Email', async ({ context, page }, info) => {
+    await phone(page, info)
+    await world(context, { fh_quotes: [], fh_clients: [client()], fh_quote_items: [] })
+    await page.goto('/quotes/new', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const name = page.getByRole('combobox', { name: 'Customer' })
+    await expect(name).toBeVisible({ timeout: 30_000 })
+    await name.fill('Zed Novak')
+    await expect(page.getByLabel('Phone')).toBeVisible()
+    const phoneTop = (await page.getByLabel('Phone').boundingBox())!.y
+    const emailTop = (await page.getByLabel('Email').boundingBox())!.y
+    expect(phoneTop).toBeLessThan(emailTop)
+    // Tab order follows: Customer, then Phone, then Email.
+    const order = await page.locator('#fh-main input, #fh-main textarea').evaluateAll((all) =>
+      all.map((el) => (el as HTMLInputElement).labels?.[0]?.textContent?.trim() ?? '').filter(Boolean))
+    expect(order.slice(0, 3).map((label) => label.replace(/\s*Optional$/, ''))).toEqual(['Customer', 'Phone', 'Email'])
+  })
+})

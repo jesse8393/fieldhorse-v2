@@ -14,9 +14,9 @@
 // The company's default payment terms and expiry (Settings, Documents) are
 // copied into the new quote, so they are on it from the first second.
 //
-// A name that is not a client yet also gets an optional email and phone,
-// as New lead has, so the quote can be emailed or texted without a trip to
-// the client page first. A picked client shows neither: theirs are on file.
+// A name that is not a client yet also gets an optional phone and email,
+// in that order, as New lead has, so the quote can be texted or emailed
+// without a trip to the client page first. A picked client shows neither: theirs are on file.
 // Nor does a name while matching customers are listed under it: the next
 // tap is most likely one of them, and an address typed for a name that
 // turns out to be theirs would replace the one on file.
@@ -239,8 +239,9 @@ export default function QuoteNew() {
       <ClientField userId={user?.id} value={client} onChange={onClient} onListed={setListed} error={clientError} autoFocus={!clientParam && !leadParam} required />
       {newName && (
         <>
-          <Field label="Email" type="email" inputMode="email" autoComplete="off" autoCapitalize="none" spellCheck={false} value={form.email} error={emailError} onChange={(e) => { setEmailError(''); set('email', e.target.value) }} />
+          {/* Phone, then Email, as New lead and New customer ask (forms-x2). */}
           <Field label="Phone" type="tel" inputMode="tel" autoComplete="off" value={form.phone} onChange={(e) => set('phone', e.target.value)} />
+          <Field label="Email" type="email" inputMode="email" autoComplete="off" autoCapitalize="none" spellCheck={false} value={form.email} error={emailError} onChange={(e) => { setEmailError(''); set('email', e.target.value) }} />
         </>
       )}
       <Field label="Title" placeholder="Driveway replacement" value={form.title} onChange={(e) => set('title', e.target.value)} />
