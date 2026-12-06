@@ -307,6 +307,22 @@
   margin: 0 auto;
 }
 
+/* The approval card, or what replaced it, inside the letter right after the
+   totals (first-impression-3): the letter's column sets its width and the
+   letter's own gaps its spacing. A printed copy is the letter alone; its
+   Acceptance section carries the approval. */
+.fh-doc-after-totals > *,
+.fh-doc-after-totals > .pd-jump-target > * {
+  margin: 0 !important;
+  max-width: none !important;
+}
+
+@media print {
+  .fh-doc-after-totals {
+    display: none !important;
+  }
+}
+
 /* A laptop or an iPad: who and what on the left, the money and the action
    on the right, so the card stays short above the letter. */
 .pd-summary__side {

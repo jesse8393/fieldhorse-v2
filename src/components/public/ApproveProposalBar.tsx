@@ -533,9 +533,12 @@ export default function ApproveProposalBar({
       </h2>
       <p style={bodyStyle}>
         {initialName ? 'Check your name, tick the box, then approve.' : 'Type your full name, tick the box, then approve.'}
+        {/* On a quote the card sits right after the totals, with the terms
+            after it (first-impression-3), so it names this quote, not
+            what is above. */}
         {isCO
           ? ' That approves the change in scope and price shown above.'
-          : ' That approves the scope, line items, and terms above.'}
+          : ' That approves the scope, line items and terms of this quote.'}
         {companyName ? ` ${companyName} will be notified instantly.` : ''}
         {contractTotal != null
           ? <> The {isCO ? 'updated contract total' : 'approved quote total'} is <strong style={{ color: '#141414' }}>{moneyFmt(contractTotal)}</strong>.</>
@@ -589,7 +592,7 @@ export default function ApproveProposalBar({
           style={{ flex: 'none', margin: 0, width: 24, height: 24, cursor: 'pointer', accentColor: 'var(--fh-gold)', colorScheme: 'light' }}
         />
         <span>
-          I have the authority to approve this {docLabel} on behalf of {contactName || 'the property owner'}, and I agree to the scope and terms shown above. Approving creates a binding record with my name, the date, and my IP address.
+          I have the authority to approve this {docLabel} on behalf of {contactName || 'the property owner'}, and I agree to the scope and terms {isCO ? 'shown above' : 'of this quote'}. Approving creates a binding record with my name, the date, and my IP address.
         </span>
       </label>
       {missing.consent && <div id={consentErrorId} role="alert" style={{ ...fieldErrorStyle, margin: '0 0 16px' }}>{MISSING_CONSENT}</div>}

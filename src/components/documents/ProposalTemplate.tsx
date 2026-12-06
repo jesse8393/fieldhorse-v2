@@ -64,7 +64,8 @@ export default function ProposalTemplate({
   showInternalNotes = false,
   photos = [],
   payments = [],           // the job's payments, which the 'fieldhorse' theme reads as the customer page does
-  portal = undefined       // the live customer link's extras, read by the 'fieldhorse' theme only
+  portal = undefined,      // the live customer link's extras, read by the 'fieldhorse' theme only
+  afterTotals = null       // the live customer link's approval card, drawn right after the totals (first-impression-3)
 }: any) {
   const issuedAt = meta.issuedAt || new Date()
   const number = meta.number || proposalNumber(company?.name, contact?.id, issuedAt)
@@ -144,7 +145,8 @@ export default function ProposalTemplate({
       insurance,
       changeOrders,
       payments,
-      portal
+      portal,
+      afterTotals
     }
     return <ThemeComponent view={view} />
   }
@@ -207,6 +209,10 @@ export default function ProposalTemplate({
           />
         </section>
       )}
+
+      {/* On the customer's link: the approval card, right after the total,
+          not three screens down under the terms (first-impression-3). */}
+      {afterTotals && <div className="fh-doc-after-totals">{afterTotals}</div>}
 
       {/* Optional additions, explicitly outside the total. */}
       {upgradeGroupsFlat.length > 0 && (

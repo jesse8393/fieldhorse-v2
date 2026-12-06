@@ -87,6 +87,12 @@ export type ProposalView = {
   payments?: PublicDocPayment[]
   /** Only the live customer link passes this; see FieldhorseProposal. */
   portal?: ProposalPortal
+  /**
+   * The live customer link's approval card (or what replaced it once the
+   * quote was decided), drawn by the letter themes right after their
+   * totals, before the terms (first-impression-3).
+   */
+  afterTotals?: ReactNode
 }
 
 /**
@@ -399,6 +405,7 @@ export function SlateProposal({ view }: { view: ProposalView }) {
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
         <div style={{ width: 300, maxWidth: '100%' }}><TotalsRows view={view} /></div>
       </div>
+      <AfterTotals view={view} />
 
       <SupportingSections view={view} accent={bar} mid={pal.mid} muted={pal.muted} rule={pal.rule} />
     </Page>
@@ -470,6 +477,7 @@ export function MintProposal({ view }: { view: ProposalView }) {
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
         <div style={{ width: 300, maxWidth: '100%' }}><TotalsRows view={view} accentText={green} boxed={greenSoft} /></div>
       </div>
+      <AfterTotals view={view} />
 
       <SupportingSections view={view} accent={green} mid={pal.mid} muted={pal.muted} rule={pal.rule} />
     </Page>
@@ -533,10 +541,19 @@ export function EditorialProposal({ view }: { view: ProposalView }) {
         <span style={{ fontFamily: DOC_FONTS.serif, fontSize: 20, color: tan, letterSpacing: 0 }}>TOTAL</span>
         <span style={{ fontFamily: DOC_FONTS.serif, fontSize: 20, color: ink, fontVariantNumeric: 'tabular-nums' }}>{money(view.total, { cents: true })}</span>
       </div>
+      <AfterTotals view={view} />
 
       <SupportingSections view={view} accent={tan} mid={pal.mid} muted={pal.muted} rule={pal.rule} />
     </Page>
   )
+}
+
+// The customer link's approval card, right after the totals and before the
+// terms, so Approve is not three or four screens down (first-impression-3).
+// The in app preview and the PDF pass none.
+function AfterTotals({ view }: { view: ProposalView }) {
+  if (!view.afterTotals) return null
+  return <div className="fh-doc-after-totals" style={{ marginTop: 24 }}>{view.afterTotals}</div>
 }
 
 /* ─── small shared bits ─── */
