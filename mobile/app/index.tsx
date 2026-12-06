@@ -17,7 +17,11 @@
 //   pageTextScale),
 // * a No signal screen with Try again when the first load cannot reach the
 //   site, the hardware Back button on Android, and a reload if the system
-//   ends the page's process.
+//   ends the page's process,
+// * on an iPhone, a WebView kept to the web app's own site (an app bound
+//   site, lib/shell.ts appBoundDomains), the only kind whose service
+//   worker WebKit runs, so the app opens with no signal from what the
+//   worker kept, the way the web app does in Safari.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, BackHandler, Linking, Platform, Pressable, Share, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { WebView, type WebViewMessageEvent, type WebViewNavigation } from 'react-native-webview'
@@ -38,8 +42,10 @@ import {
   SPLASH_GUARD_MS,
   WEB_APP_URL,
   WEB_VIEW_BEHAVIOR,
+  appBoundDomains,
   bootstrapScript,
   deliverScript,
+  limitsToAppBoundDomains,
   notificationPath,
   pageInsets,
   pageTextScale,
@@ -53,6 +59,8 @@ import {
 const PLATFORM = Platform.OS === 'android' ? 'android' : 'ios'
 const VERSION = Constants.expoConfig?.version ?? '1.0.0'
 const INK = SPLASH_COLOR
+// WKAppBoundDomains from app.json, as this build was made with it.
+const APP_BOUND = limitsToAppBoundDomains(WEB_APP_URL, appBoundDomains(Constants.expoConfig))
 
 function openOutside(url: string) {
   const where = routeNavigation(url)
@@ -247,6 +255,7 @@ export default function Shell() {
           automaticallyAdjustContentInsets={false}
           allowsBackForwardNavigationGestures
           {...WEB_VIEW_BEHAVIOR}
+          limitsNavigationsToAppBoundDomains={APP_BOUND}
           allowsInlineMediaPlayback
           sharedCookiesEnabled
           domStorageEnabled
