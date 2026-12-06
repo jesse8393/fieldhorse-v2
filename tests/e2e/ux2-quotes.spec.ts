@@ -262,3 +262,80 @@ test.describe('states-x2: with no signal, Send for approval says so and never se
     }
   })
 })
+
+test.describe('flows-sales-13: the Quotes tab on Jobs says who has waited longest, as Quotes does', () => {
+  const book = () => [
+    quote({ id: 'q-a', title: 'Sent yesterday', amount: 4200, status: 'sent', sent_at: iso(NOW - DAY), updated_at: iso(NOW - DAY) }),
+    quote({ id: 'q-b', title: 'Sent nine days ago', amount: 18400, status: 'sent', sent_at: iso(NOW - 9 * DAY), updated_at: iso(NOW - 9 * DAY) }),
+    quote({ id: 'q-c', title: 'Sent twenty days ago', amount: 46200, status: 'viewed', sent_at: iso(NOW - 20 * DAY), updated_at: iso(NOW - 18 * DAY) }),
+    quote({ id: 'q-d', title: 'Runs out tomorrow', amount: 7300, status: 'sent', sent_at: iso(NOW - 6 * DAY), expires_at: iso(NOW + DAY), updated_at: iso(NOW - 6 * DAY) }),
+    quote({ id: 'q-e', title: 'Draft with lines', amount: 3150, status: 'draft', updated_at: iso(NOW - 2 * DAY) }),
+    quote({ id: 'q-f', title: 'Approved with no job', amount: 9900, status: 'approved', sent_at: iso(NOW - 4 * DAY), updated_at: iso(NOW - HOUR) }),
+    quote({ id: 'q-g', title: 'Fresh draft', amount: 3150, status: 'draft', updated_at: iso(NOW - 30 * 60e3) }),
+    quote({ id: 'q-h', title: 'Ran out two days ago', amount: 5100, status: 'sent', sent_at: iso(NOW - 32 * DAY), expires_at: iso(NOW - 2 * DAY), updated_at: iso(NOW - 32 * DAY) }),
+    quote({
+      id: 'q-i', title: 'Asked for changes', amount: 6400, status: 'changes_requested', sent_at: iso(NOW - 5 * DAY),
+      change_request_note: 'Split out the pump truck.', change_requested_at: iso(NOW - 3 * HOUR), updated_at: iso(NOW - 3 * HOUR)
+    })
+  ]
+  const firstLines = async (rows: ReturnType<Page['locator']>) =>
+    (await rows.locator('.fhc-row__sub').allInnerTexts()).map((t) => t.split('\n')[0])
+
+  test('same order, same sublines and the same Expired as /quotes', async ({ context, page }, info) => {
+    await phone(page, info)
+    await world(context, { fh_quotes: book(), fh_clients: [client()], fh_quote_items: [] })
+    await page.goto('/quotes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const listed = page.getByRole('list', { name: 'Quotes', exact: true }).getByRole('listitem')
+    await expect(listed).toHaveCount(9, { timeout: 30_000 })
+    const onQuotes = await firstLines(listed)
+    expect(onQuotes).toEqual([
+      'Asked for changes', 'Runs out tomorrow', 'Approved with no job', 'Ran out two days ago',
+      'Sent twenty days ago', 'Sent nine days ago', 'Sent yesterday', 'Fresh draft', 'Draft with lines'
+    ])
+    const waitsOnQuotes = await listed.locator('.fhc-row__sub').allInnerTexts()
+
+    await page.goto('/jobs?stage=quotes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const tab = page.getByRole('region', { name: 'Quotes' }).getByRole('listitem')
+    await expect(tab).toHaveCount(9, { timeout: 30_000 })
+    expect(await firstLines(tab)).toEqual(onQuotes)
+    // Each row says the same about the wait, in the same words.
+    expect(await tab.locator('.fhc-row__sub').allInnerTexts()).toEqual(waitsOnQuotes)
+    await expect(tab.nth(1)).toContainText('Sent 6 days ago · Expires tomorrow')
+    await expect(tab.nth(1).locator('.fhqt-wait')).toHaveClass(/is-soon/)
+    await expect(tab.nth(2)).toContainText('Approved, no job yet')
+    await expect(tab.nth(5)).toContainText('Sent 9 days ago')
+    await expect(tab.nth(5).locator('.fhqt-wait')).not.toHaveClass(/is-soon/)
+    // The quote that ran out reads Expired here too, never Sent.
+    await expect(tab.nth(3).locator('.fhc-chip')).toHaveText('Expired')
+    await expect(tab.nth(3)).toContainText(/Sent 32 days ago · Expired /)
+    await look(page, 'flows-sales-13-day', info)
+  })
+
+  test('the expiry warning on the Jobs tab reads in Day and in Night', async ({ context, page }, info) => {
+    await phone(page, info)
+    for (const mode of ['day', 'night'] as const) {
+      await page.goto('about:blank')
+      await world(context, { fh_quotes: book(), fh_clients: [client()], fh_quote_items: [] }, mode)
+      await page.goto('/jobs?stage=quotes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      await page.evaluate((m) => { localStorage.setItem('fh:theme-mode', m) }, mode)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      const tab = page.getByRole('region', { name: 'Quotes' })
+      const soon = tab.locator('.fhqt-wait.is-soon').first()
+      await expect(soon).toBeVisible({ timeout: 30_000 })
+      expect(await contrastOf(soon), `${mode} contrast`).toBeGreaterThanOrEqual(4.5)
+      expect(await contrastOf(tab.locator('.fhqt-wait:not(.is-soon)').first()), `${mode} contrast`).toBeGreaterThanOrEqual(4.5)
+      await look(page, `flows-sales-13-${mode}`, info)
+    }
+  })
+
+  test('on a desktop the Quotes tab keeps the same order and sublines', async ({ context, page }, info) => {
+    test.skip(isPhone(info), 'Desktop layout')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await world(context, { fh_quotes: book(), fh_clients: [client()], fh_quote_items: [] })
+    await page.goto('/jobs?stage=quotes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const tab = page.getByRole('region', { name: 'Quotes' }).getByRole('listitem')
+    await expect(tab).toHaveCount(9, { timeout: 30_000 })
+    expect((await firstLines(tab)).slice(0, 4)).toEqual(['Asked for changes', 'Runs out tomorrow', 'Approved with no job', 'Ran out two days ago'])
+    await expect(tab.nth(1).locator('.fhqt-wait')).toHaveText('Sent 6 days ago · Expires tomorrow')
+  })
+})
