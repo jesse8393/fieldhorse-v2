@@ -52,7 +52,7 @@
 .fh-ts-approved > summary:focus-visible {
   outline: 2px solid var(--fh-focus);
   outline-offset: 2px;
-  border-radius: 8px;
+  border-radius: var(--fh-r-control);
 }
 .fh-ts-approved__list {
   margin: 0;
