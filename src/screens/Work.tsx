@@ -40,7 +40,9 @@ export default function Work() {
   const { user } = useAuth()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { data: contacts = [], isLoading: loading, isError, error, refetch, isFetching } = useJobs()
+  // isPending, not isLoading: with no signal a read that has never landed
+  // is paused, not loading, and the list then counted 0 jobs (states-3).
+  const { data: contacts = [], isPending: loading, isError, error, refetch, isFetching } = useJobs()
   useJobsRealtime(user?.id, queryClient)
   const { canCreateFinancialDocs, canSeeFinancials, loading: membershipLoading } = useMembership()
   const isMoneyRole = !membershipLoading && canCreateFinancialDocs

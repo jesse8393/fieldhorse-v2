@@ -97,3 +97,30 @@ if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event(REFRESH_EVENT))
   })
 }
+
+// ---- Screens that read by hand keep their last answer ----
+//
+// Tasks, Team and Timesheets read by hand, not through a query, so the
+// offline cache never had them: with no signal they shimmered and then
+// said they could not load, while every other screen showed what it had
+// read (UI and UX rescore, states-3). keptRead keeps each answer in this
+// client under ['kept', ...key], which the offline cache saves like any
+// other read. With no signal it hands back that copy at once, and a read
+// that dies for lack of signal hands it back too; any other failure is
+// still the screen's to show. Sign out clears it with the rest of the cache.
+
+export async function keptRead<T>(key: readonly unknown[], read: () => Promise<T>): Promise<T> {
+  const queryKey = ['kept', ...key]
+  const saved = () => queryClient.getQueryData<T>(queryKey)
+  const before = saved()
+  if (!onlineManager.isOnline() && before !== undefined) return before
+  try {
+    const fresh = await read()
+    queryClient.setQueryData(queryKey, fresh)
+    return fresh
+  } catch (error) {
+    const copy = saved()
+    if (copy !== undefined && errorKind(error) === 'offline') return copy
+    throw error
+  }
+}

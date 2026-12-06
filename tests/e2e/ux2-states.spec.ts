@@ -205,3 +205,87 @@ test.describe('a job\'s Photos opened with no signal (states-r1)', () => {
     await expect(panel.getByRole('alert')).toHaveCount(0)
   })
 })
+
+// ---- states-3: Tasks, Team and Timesheets keep their last read; a list never opened says so ----
+
+const teamMember = (id: string, userId: string, role: string, name: string, extra: Record<string, unknown> = {}) => ({
+  id, user_id: userId, role, name, email: `${name.split(' ')[0].toLowerCase()}@redclayexample.com`, is_self: false,
+  joined_at: '2026-05-01T15:00:00Z', invited_by: null, default_hourly_rate: null, company_name: null, ...extra
+})
+const TEAM = {
+  ok: true, caller_role: 'owner', org_id: 'org-1',
+  members: [
+    teamMember('m1', 'qa-user-1', 'owner', 'Dana Whitfield', { is_self: true }),
+    teamMember('m2', 'crew-luis', 'foreman', 'Luis Ortega'),
+    teamMember('m3', 'crew-jo', 'crew', 'Jo Pruitt')
+  ],
+  invites: []
+}
+const PUNCHES = {
+  ok: true, caller_role: 'owner', org_id: 'org-1', rates_visible: true,
+  punches: [{
+    id: 'p-1', user_id: 'crew-jo', user_name: 'Jo Pruitt', user_email: null, contact_id: 'c-job1', contact_name: 'Slab + trench',
+    punch_in_at: iso(NOW - 26 * 3600e3), punch_out_at: iso(NOW - 18 * 3600e3), minutes: 480, hourly_rate: 30, cost: 240,
+    break_minutes: 0, notes: null, flagged: false, flag_reason: null
+  }]
+}
+const TASKS = ['Order rebar for the footings', 'Call the pump truck'].map((text, i) => ({
+  id: `td-${i}`, user_id: 'qa-user-1', job_id: 'c-job1', text, done: false, completed_at: null, assigned_to: null,
+  due_at: null, created_at: iso(NOW - (i + 1) * 3600e3)
+}))
+
+test.describe('the team screens with no signal (states-3)', () => {
+  for (const [path, heading, shows] of [
+    ['/tasks', 'Tasks', 'Order rebar for the footings'],
+    ['/team', 'Team', 'Luis Ortega'],
+    ['/timesheets', 'Timesheets', 'Jo Pruitt']
+  ] as const) {
+    test(`${heading} opened once with a signal shows what it read, with no signal`, async ({ context, page }) => {
+      test.slow()
+      await signIn(context, { tables: { fh_job_todos: TASKS } })
+      await context.route('**/api/org-members-list', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(TEAM) }))
+      await context.route('**/api/org-timesheets-list', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(PUNCHES) }))
+      await openToday(page)
+      const main = page.locator('#fh-main')
+      await spaGo(page, path)
+      await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible({ timeout: 30_000 })
+      await expect(main.getByText(shows).first()).toBeVisible({ timeout: 30_000 })
+      await spaGo(page, '/')
+      await expect(page.locator('#fh-main h1').first()).toBeVisible()
+
+      await cutSignal(context)
+      await spaGo(page, path)
+      await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible({ timeout: 10_000 })
+      // At once, and long after any read would have given up.
+      for (const wait of [1_500, 9_000]) {
+        await page.waitForTimeout(wait)
+        await expect(main.getByText(shows).first(), `${shows} after ${wait} ms`).toBeVisible()
+        await expect(main.getByText(/Couldn.t load/)).toHaveCount(0)
+        await expect(main.locator('[aria-busy="true"]')).toHaveCount(0)
+      }
+      await expect(page.getByTestId('connection-line')).toContainText('Offline.')
+    })
+  }
+})
+
+test.describe('Jobs opened with no signal when only Today was opened (states-3)', () => {
+  test('says the list is not saved on this phone yet, never gray rows for good or tabs that count 0', async ({ context, page }, testInfo) => {
+    await signIn(context)
+    await openToday(page)
+    // Jobs' code is on the phone, its list was never read.
+    await page.evaluate(() => import('/src/screens/Work.tsx'))
+    await cutSignal(context)
+    await spaGo(page, '/jobs')
+    await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible({ timeout: 10_000 })
+    const main = page.locator('#fh-main')
+    await expect(main.locator('.fhc-skel-away')).toContainText(/No signal\. This is not saved on this (phone|computer) yet\./, { timeout: 3_000 })
+    await page.waitForTimeout(3_000)
+    await expect(main.locator('.fhc-skel-row')).toHaveCount(0)
+    await expect(main.locator('[aria-busy="true"]')).toHaveCount(0)
+    if (isPhone(testInfo.project.name)) {
+      // An unknown count is not 0.
+      const tabs = page.getByRole('tablist', { name: 'Job stages' })
+      for (const name of ['Jobs', 'Done']) await expect(tabs.getByRole('tab', { name: new RegExp(`^${name}`) })).not.toHaveText(new RegExp(`^${name}\\s*0$`))
+    }
+  })
+})

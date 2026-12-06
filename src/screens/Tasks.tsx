@@ -24,6 +24,7 @@ import { useMembership } from '../contexts/MembershipContext.tsx'
 import { supabase } from '../lib/supabase.ts'
 import { fetchAllRows, chunkIds, scoped } from '../lib/queries.ts'
 import { orgMembersList, type OrgMember } from '../lib/orgApi.ts'
+import { keptRead } from '../lib/queryClient.ts'
 import { toastError, toastSuccess, toastUndo } from '../lib/toast.ts'
 import { Button } from '../ui/index.ts'
 import { Button as FhButton, EmptyState, Skeleton, SkeletonRows } from '../components/fh'
@@ -146,22 +147,26 @@ export default function Tasks() {
       setError(null)
     }
     try {
-      const [list, membersRes, activeJobs] = await Promise.all([
-        fetchAllRows<TaskRow>((from, to) => scoped(supabase.from('fh_job_todos')
-          .select('id, text, job_id, assigned_to, user_id, due_at, done, completed_at, created_at'), user.id, orgId)
-          .eq('done', false).order('due_at', { ascending: true, nullsFirst: false }).order('id').range(from, to)),
-        orgMembersList(),
-        fetchAllRows<{ id: string; name: string; job_title: string | null }>((from, to) => scoped(supabase.from('fh_contacts')
-          .select('id, name, job_title'), user.id, orgId).in('stage', ['quote', 'job', 'invoice'])
-          .order('updated_at', { ascending: false }).order('id').range(from, to)),
-      ])
-      const jobNames: Record<string, string> = {}
-      const jobIds = Array.from(new Set(list.map(t => t.job_id).filter(Boolean)))
-      for (const ids of chunkIds(jobIds)) {
-        const { data, error } = await scoped(supabase.from('fh_contacts').select('id, name'), user.id, orgId).in('id', ids)
-        if (error) throw error
-        for (const job of data || []) jobNames[job.id] = job.name || 'Untitled job'
-      }
+      // The last answer is kept for no signal (states-3).
+      const { list, membersRes, activeJobs, jobNames } = await keptRead(['tasks', user.id, orgId ?? null], async () => {
+        const [list, membersRes, activeJobs] = await Promise.all([
+          fetchAllRows<TaskRow>((from, to) => scoped(supabase.from('fh_job_todos')
+            .select('id, text, job_id, assigned_to, user_id, due_at, done, completed_at, created_at'), user.id, orgId)
+            .eq('done', false).order('due_at', { ascending: true, nullsFirst: false }).order('id').range(from, to)),
+          orgMembersList(),
+          fetchAllRows<{ id: string; name: string; job_title: string | null }>((from, to) => scoped(supabase.from('fh_contacts')
+            .select('id, name, job_title'), user.id, orgId).in('stage', ['quote', 'job', 'invoice'])
+            .order('updated_at', { ascending: false }).order('id').range(from, to)),
+        ])
+        const jobNames: Record<string, string> = {}
+        const jobIds = Array.from(new Set(list.map(t => t.job_id).filter(Boolean)))
+        for (const ids of chunkIds(jobIds)) {
+          const { data, error } = await scoped(supabase.from('fh_contacts').select('id, name'), user.id, orgId).in('id', ids)
+          if (error) throw error
+          for (const job of data || []) jobNames[job.id] = job.name || 'Untitled job'
+        }
+        return { list, membersRes, activeJobs, jobNames }
+      })
       if (revision !== loadRevision.current) return
       setTasks(list)
       setMembers(membersRes.members || [])

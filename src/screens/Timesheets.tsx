@@ -11,6 +11,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Bell, Check, CheckCheck, ChevronRight, CircleCheckBig, Clock, Pencil, Search, AlertTriangle, Users } from 'lucide-react'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import { orgPunchApprove, orgPunchFlag, orgTimesheetsList, type PendingPunch } from '../lib/orgApi.ts'
+import { keptRead } from '../lib/queryClient.ts'
 import { recalcCost } from '../lib/stages.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { toastSuccess, toastError, toastInfo } from '../lib/toast.ts'
@@ -82,7 +83,7 @@ export default function Timesheets() {
     setLoading(true)
     setFailed(false)
     try {
-      const res = await orgTimesheetsList()
+      const res = await keptRead(['timesheets', orgId ?? null], () => orgTimesheetsList())
       setPunches(res.punches || [])
       setRatesVisible(res.rates_visible !== false)
     } catch (e) {
@@ -95,7 +96,7 @@ export default function Timesheets() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [orgId])
 
   // Reload when the workspace changes, not only when membership first loads.
   useEffect(() => { if (!memLoading) load() }, [memLoading, load, orgId])
