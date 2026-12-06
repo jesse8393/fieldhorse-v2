@@ -609,6 +609,26 @@ button.fhj-moneyline__cell:focus-visible { outline: 2px solid var(--fh-focus); o
 }
 /* On the desktop it sits under the job's heading, at a readable width. */
 .fh-job-clock { max-width: 520px; margin-top: 16px; }
+
+/* The time card (components/TimeClockCard.tsx). What it says and its one
+   button share a row, and nothing in it wraps, down to 320 wide
+   (craft-phone-r2, flows-ops-r4): the words shrink before they break. */
+.fh-time-card__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.fh-time-card__what { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fh-time-card__icon { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; }
+.fh-time-card__text { min-width: 0; }
+.fh-time-card__label,
+.fh-time-card__status { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fh-time-card__status { margin-top: 4px; font: 650 20px/24px var(--fh-font-display); font-variant-numeric: tabular-nums; }
+/* The shared secondary button at 44 px, its label on one line. */
+.fhc-btn.fh-time-card__btn { flex: none; min-height: 44px; padding: 0 16px; font-size: 14px; line-height: 18px; white-space: nowrap; }
+/* A phone under 360 wide: the clock face goes, and the status steps down,
+   so Not clocked in and Clock in each keep one line. */
+@media (max-width: 359px) {
+  .fh-time-card__icon { display: none; }
+  .fh-time-card__status { font-size: 16px; line-height: 20px; }
+  .fhc-btn.fh-time-card__btn { padding: 0 12px; }
+}
 /* The desktop's money line sits under the heading too, at the clock's width,
    so the overview's first screen says what is owed (flows-ops-10). */
 .fh-job-moneyline { max-width: 520px; margin-top: 12px; }
