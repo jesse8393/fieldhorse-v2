@@ -8,7 +8,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Bell, Check, CheckCheck, ChevronRight, CircleCheckBig, Clock, Pencil, Search, AlertTriangle, Undo2, Users } from 'lucide-react'
+import { Bell, Check, CheckCheck, ChevronRight, CircleCheckBig, Clock, Pencil, Plus, Search, AlertTriangle, Undo2, Users } from 'lucide-react'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import { orgPunchApprove, orgPunchFlag, orgPunchUnapprove, orgTimesheetsList, type PendingPunch } from '../lib/orgApi.ts'
 import { recalcCost } from '../lib/stages.ts'
@@ -43,12 +43,27 @@ function fmtMoney(n: number | null): string {
   return wholeDollars(n)
 }
 
-// A shift held for a look before it is approved: flagged, or longer than
-// a working day, most often a forgotten clock out (flows-ops-r2). Its
-// Approve takes a second tap that names the hours.
+// The last line of a shift's notes that starts a certain way: the trail
+// org-punch-edit writes ("Times changed by"), or a crew member's ask from
+// Recent shifts ("Asked for a correction", flows-ops-m2).
+function lastNote(p: PendingPunch, start: string): string | null {
+  return (p.notes || '').split('\n').reverse().find((line) => line.startsWith(start)) || null
+}
+/** The worker asked for a fix and no one has changed the times since. */
+function correctionAsked(p: PendingPunch): string | null {
+  const lines = (p.notes || '').split('\n')
+  const asked = lines.map((line, i) => [line, i] as const).reverse().find(([line]) => line.startsWith('Asked for a correction'))
+  if (!asked) return null
+  return lines.slice(asked[1] + 1).some((line) => line.startsWith('Times changed by')) ? null : asked[0]
+}
+
+// A shift held for a look before it is approved: flagged, longer than a
+// working day (most often a forgotten clock out), or one its worker asked
+// to have fixed (flows-ops-r2, flows-ops-m2). Its Approve takes a second
+// tap that names the hours, and Approve all leaves it on its row.
 const LONG_SHIFT_MINUTES = 12 * 60
 function heldForALook(p: PendingPunch): boolean {
-  return p.flagged || p.minutes > LONG_SHIFT_MINUTES
+  return p.flagged || p.minutes > LONG_SHIFT_MINUTES || !!correctionAsked(p)
 }
 
 /** Why a shift was left out of an approval, in a few words: "over 12 hours". */
@@ -57,6 +72,7 @@ function leftReason(p: PendingPunch | undefined, own: boolean): string {
   if (!p) return 'not approved'
   if (p.invalid) return 'no worked time'
   if (p.flagged) return (p.flag_reason || 'flagged').replace(/\.$/, '').toLowerCase()
+  if (correctionAsked(p)) return 'asked for a correction'
   return 'not approved'
 }
 
@@ -393,6 +409,9 @@ export default function Timesheets() {
                 {`${shiftCount(summary.count)} waiting · ${shiftTotalsLine(summary, { cost: ratesVisible })}`}
               </p>
             )}
+            {/* A shift someone forgot to clock is added on its own screen
+                and waits here like any other (flows-ops-m2). */}
+            <FhButton size="md" icon={Plus} to="/timesheets/new" className="fh-ts-add">Add a missed shift</FhButton>
           </div>
         </section>
 
@@ -436,7 +455,7 @@ export default function Timesheets() {
                     second tap that says how many and how long, and the
                     result says what it left and why (flows-ops-r2). */}
                 {(() => {
-                  const sendable = g.rows.filter((r) => !r.flagged && !r.invalid && !needsOtherApprover(r))
+                  const sendable = g.rows.filter((r) => !r.flagged && !r.invalid && !needsOtherApprover(r) && !correctionAsked(r))
                   const leftOut = g.rows.filter((r) => !sendable.includes(r))
                   const armed = groupTap.armedId === g.user_id
                   const armedLabel = `Tap again to approve ${shiftCount(sendable.length)}, ${fmtMinutes(summarizeShifts(sendable).minutes)}`
@@ -474,8 +493,11 @@ export default function Timesheets() {
                       ? 'Another owner, admin or manager has to approve your own hours.'
                       : null
                 // The last time an approver corrected this shift: who, when
-                // and what the times were, as org-punch-edit wrote it.
-                const changed = (r.notes || '').split('\n').reverse().find((line) => line.startsWith('Times changed by')) || null
+                // and what the times were, as org-punch-edit wrote it; or
+                // who added it (org-punch-add); and the worker's own ask for
+                // a fix while no one has changed the times since.
+                const changed = lastNote(r, 'Times changed by') || lastNote(r, 'Added by')
+                const asked = correctionAsked(r)
                 return (
                 <Fragment key={r.id}>
                 {/* One row, two shapes (the Timesheets rules in global.css):
@@ -509,9 +531,10 @@ export default function Timesheets() {
                       <span className="fh-build-dot is-neutral">Pending</span>
                     )}
                   </span>
-                  {(held || changed) && (
+                  {(held || changed || asked) && (
                     <span className="fh-ts-held">
                       {held && <span>{held}</span>}
+                      {asked && <span className="fh-ts-asked">{asked}</span>}
                       {changed && <span>{changed}</span>}
                     </span>
                   )}

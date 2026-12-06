@@ -313,3 +313,119 @@ test.describe('flows-ops-r2: approving is deliberate, says what it left, and can
     await expect(done).toHaveCount(0)
   })
 })
+
+const TEAM = [
+  { id: 'm1', user_id: 'qa-user-1', role: 'owner', name: 'Dana Whitfield', email: 'dana@redclayexample.com', is_self: true, default_hourly_rate: null },
+  { id: 'm2', user_id: 'crew-luis', role: 'foreman', name: 'Luis Ortega', email: 'luis@redclayexample.com', is_self: false, default_hourly_rate: 28 },
+  { id: 'm3', user_id: 'crew-jo', role: 'crew', name: 'Jo Pruitt', email: 'jo@redclayexample.com', is_self: false, default_hourly_rate: 28 },
+].map((m) => ({ joined_at: '2026-01-01T00:00:00Z', invited_by: null, company_name: null, ...m }))
+
+// flows-ops-m2, what was left: Edit times works, but no one could add a
+// shift someone forgot to clock, and a crew member had no way to ask for a
+// fix ("Your manager reviews and approves them").
+test.describe('flows-ops-m2: a missed shift can be added, and crew can ask for a fix', () => {
+  test('an approver adds a missed shift on its own screen and it waits for approval', async ({ context, page }, testInfo) => {
+    const phone = isPhone(testInfo.project.name)
+    await signIn(context, { tables: { fh_contacts: [] } })
+    const list: Punch[] = [LUIS]
+    await context.route('**/api/org-timesheets-list', (route) => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({ ok: true, caller_role: 'owner', org_id: 'org-1', punches: list, rates_visible: true, has_more: false, next_offset: null }),
+    }))
+    await context.route('**/api/org-members-list', (route) => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, caller_role: 'owner', org_id: 'org-1', members: TEAM, invites: [] }),
+    }))
+    const adds: Record<string, unknown>[] = []
+    await context.route('**/api/org-punch-add', (route) => {
+      const body = route.request().postDataJSON() as Record<string, string | number>
+      adds.push(body)
+      const added = punch('tp-new', String(body.user_id), 'Jo Pruitt', String(body.punch_in_at), String(body.punch_out_at), { notes: 'Added by Dana Whitfield on Dec 1, 2026. Note: Forgot to clock in.' })
+      list.push(added)
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, punch: added }) })
+    })
+    await openAt(context, page, '/timesheets', phone ? PHONE : DESKTOP)
+    const addLink = page.getByRole('link', { name: 'Add a missed shift' })
+    await expect(addLink).toBeVisible({ timeout: 30_000 })
+    const box = (await addLink.boundingBox())!
+    expect(box.height).toBeGreaterThanOrEqual(44)
+    if (phone) expect(box.y + box.height, 'on the first screen').toBeLessThanOrEqual(PHONE.height)
+    await addLink.click()
+
+    // A full screen with Back, not a pop up.
+    await expect(page).toHaveURL(/\/timesheets\/new$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Add a missed shift' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
+    await expect(page.locator('[role="dialog"], [aria-modal="true"]')).toHaveCount(0)
+
+    await page.getByLabel('Who worked').selectOption({ label: 'Jo Pruitt' })
+    await page.getByLabel('Clock in').fill('2026-11-30T07:00')
+    await page.getByLabel('Clock out').fill('2026-11-30T15:30')
+    await page.getByLabel('Break, in minutes').fill('30')
+    await expect(page.getByLabel('The shift')).toContainText('Mon, Nov 30, 7:00 am to 3:30 pm')
+    await expect(page.getByLabel('The shift')).toContainText('8:00 · $224')
+    await page.getByLabel('Note', { exact: true }).fill('Forgot to clock in')
+    await page.getByRole('button', { name: 'Add shift' }).click()
+
+    await expect(page).toHaveURL(/\/timesheets$/)
+    expect(adds).toHaveLength(1)
+    expect(adds[0]).toMatchObject({
+      user_id: 'crew-jo', contact_id: null, punch_in_at: '2026-11-30T13:00:00.000Z', punch_out_at: '2026-11-30T21:30:00.000Z',
+      break_minutes: 30, note: 'Forgot to clock in', tz: 'America/Chicago',
+    })
+    const row = page.locator(SHIFT_ROW, { hasText: 'Added by Dana Whitfield' })
+    await expect(row).toContainText('7:00 am to 3:30 pm')
+  })
+
+  test('a crew member asks for a fix on their own shift, and the approver sees it held', async ({ context, page }, testInfo) => {
+    const phone = isPhone(testInfo.project.name)
+    // Jo's Sunday shift ran to 7:40 pm: a forgotten clock out.
+    const own = {
+      id: 'tp-own', org_id: 'org-1', user_id: 'qa-user-1', contact_id: 'c-job1', punch_in_at: '2026-11-29T12:55:00Z', punch_out_at: '2026-11-30T01:40:00Z',
+      break_minutes: 0, hourly_rate: 28, notes: null, flagged: false, flag_reason: null, approved_at: null, approved_by: null,
+      created_at: '2026-11-29T12:55:00Z', updated_at: '2026-11-30T01:40:00Z',
+    }
+    const approvedOne = { ...own, id: 'tp-done', punch_in_at: '2026-11-27T13:00:00Z', punch_out_at: '2026-11-27T21:00:00Z', approved_at: '2026-11-28T15:00:00Z', approved_by: 'owner-1' }
+    await signIn(context, { role: 'crew', tables: { fh_time_punches: [own, approvedOne] } })
+    const patches: Record<string, unknown>[] = []
+    await context.route((url) => url.pathname === '/rest/v1/fh_time_punches', (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback()
+      const body = route.request().postDataJSON() as Record<string, unknown>
+      patches.push({ query: new URL(route.request().url()).search, ...body })
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ ...own, ...body }]) })
+    })
+    await openAt(context, page, '/crew', phone ? PHONE : DESKTOP)
+    const shifts = page.getByRole('region', { name: 'Recent shifts' })
+    const sunday = shifts.getByRole('listitem').filter({ hasText: '6:55 am' })
+    await expect(sunday).toBeVisible({ timeout: 30_000 })
+    // An approved shift is settled: nothing to ask there.
+    await expect(shifts.getByRole('listitem').filter({ hasText: '7:00 am' }).getByRole('button', { name: 'Ask for a fix' })).toHaveCount(0)
+    const ask = sunday.getByRole('button', { name: 'Ask for a fix' })
+    const askBox = (await ask.boundingBox())!
+    expect(askBox.height).toBeGreaterThanOrEqual(44)
+    await ask.click()
+    // An editor inside the row, not a pop up.
+    await expect(page.locator('[role="dialog"], [aria-modal="true"]')).toHaveCount(0)
+    const what = sunday.getByLabel('What should it be?')
+    await expect(what).toBeFocused()
+    await what.fill('I left at 3:30, not 7:40')
+    await sunday.getByRole('button', { name: 'Send' }).click()
+    await expect.poll(() => patches.length).toBe(1)
+    expect(String(patches[0].query)).toContain('id=eq.tp-own')
+    expect(patches[0].notes).toBe('Asked for a correction on Dec 1, 2026: I left at 3:30, not 7:40.')
+    await expect(sunday).toContainText('Asked for a correction')
+  })
+
+  test('on Timesheets a shift with a correction asked says so, and is left out of Approve all', async ({ context, page }, testInfo) => {
+    await signIn(context)
+    const asked = { ...JO_LONG, flagged: false, flag_reason: null, notes: 'Asked for a correction on Dec 1, 2026: I left at 3:30, not 7:40.' }
+    const posts = await serveTimesheetsWithState(context, [JO, asked])
+    await openAt(context, page, '/timesheets', isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    const row = page.locator(SHIFT_ROW, { hasText: '6:55 am' })
+    await expect(row).toContainText('Asked for a correction on Dec 1, 2026: I left at 3:30, not 7:40.', { timeout: 30_000 })
+    const all = page.locator('.fh-ts-group', { hasText: 'Jo Pruitt' }).locator('.fh-ts-group__all')
+    await tapTwice(page, all)
+    await expect.poll(() => posts.approve.length).toBe(1)
+    expect(posts.approve[0].punch_ids).toEqual(['tp-2'])
+    await expect(page.locator('[data-sonner-toast]', { hasText: '1 shift approved' })).toContainText('1 left for you to check: asked for a correction.')
+  })
+})

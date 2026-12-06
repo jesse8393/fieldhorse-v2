@@ -294,3 +294,32 @@ export function orgPunchEdit(
     tz,
   }))
 }
+
+/**
+ * Add a shift someone forgot to clock (owner, admin or manager). It is
+ * added clocked out and waiting for approval; the server writes who added
+ * it and the note into the shift's notes.
+ */
+export function orgPunchAdd(shift: {
+  userId: string
+  contactId: string | null
+  punchInAt: string
+  punchOutAt: string
+  breakMinutes?: number
+  note?: string
+}): Promise<{
+  ok: true
+  punch: { id: string; user_id: string; contact_id: string | null; punch_in_at: string; punch_out_at: string; break_minutes: number; minutes: number; notes: string | null }
+}> {
+  let tz: string | undefined
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone } catch { tz = undefined }
+  return callJson('/api/org-punch-add', withOrg({
+    user_id: shift.userId,
+    contact_id: shift.contactId,
+    punch_in_at: shift.punchInAt,
+    punch_out_at: shift.punchOutAt,
+    break_minutes: shift.breakMinutes,
+    note: shift.note,
+    tz,
+  }))
+}
