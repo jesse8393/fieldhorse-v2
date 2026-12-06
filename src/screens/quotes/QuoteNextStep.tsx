@@ -13,13 +13,16 @@
 // With a phone on file, Text the link opens the phone's Messages app with
 // the customer link written out. Fieldhorse sends nothing for that: the
 // person presses send in Messages. A draft's link opens a proposal nobody
-// can approve, so the quote is marked sent as Messages opens.
+// can approve, so the quote is marked sent as Messages opens, and the
+// screen says so: the toast Mark as sent shows, and until the person
+// leaves the quote the capsule reads "Marked as sent when Messages
+// opened." with Not sent yet, which puts it back as it was.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { onlineManager, useQueryClient } from '@tanstack/react-query'
-import { MessageSquare } from 'lucide-react'
+import { MessageSquare, RotateCcw } from 'lucide-react'
 import { Button, Field } from '../../components/fh'
 import { useProfile } from '../../contexts/ProfileContext.tsx'
 import { linkedClientEmailKey, useLinkedClientEmail } from '../../lib/queries.ts'
@@ -35,12 +38,17 @@ import { sendKey, startSend, useSendInFlight } from '../../lib/invoiceSends.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
 import { useOnline } from '../../lib/connection.ts'
 import { quoteStatusView, type QuoteWithClient } from './quoteShape.ts'
-import { canMarkSent, companyFromProfile, downloadQuotePdf, type Company, markQuoteSent, mintQuoteLink, quoteLinksKey, sendQuoteByEmail } from './quoteDocument.ts'
+import {
+  canMarkSent, companyFromProfile, downloadQuotePdf, type Company, markQuoteSent, mintQuoteLink, quoteLinksKey, sendQuoteByEmail, type SentMark, unmarkQuoteSent
+} from './quoteDocument.ts'
 import { changedLine, changedSinceSent, expiredLine, isQuoteExpired, quoteNextStep, requestLine, textLinkHref, waitingLine, type QuoteStepButton } from './quoteNextStep.ts'
 
 // What Approve, Send and the share rows say when the lines could not be
 // read: never that there are none.
 export const LINES_FAILED = "We couldn't load the lines."
+
+/** What a quote marked sent by hand says, from Mark as sent or from Text the link. */
+const MARKED_SENT = ['Quote marked as sent', 'Recorded that you shared the quote with the customer.'] as const
 
 // With no signal a send says so at once and stays undone (states-x2).
 // TanStack parks a read until the signal is back and then runs it by
@@ -48,7 +56,7 @@ export const LINES_FAILED = "We couldn't load the lines."
 // went out later with no new tap.
 export const NO_SIGNAL = 'No signal. The quote is not sent. Send it when the signal is back.'
 
-export type QuoteBusy = 'send' | 'mark' | 'text' | 'share' | 'pdf' | 'download' | 'esign' | 'job' | 'delete' | 'revise' | 'lost' | 'reopen' | 'duplicate' | 'customer' | null
+export type QuoteBusy = 'send' | 'mark' | 'unmark' | 'text' | 'share' | 'pdf' | 'download' | 'esign' | 'job' | 'delete' | 'revise' | 'lost' | 'reopen' | 'duplicate' | 'customer' | null
 
 /**
  * One action at a time on a quote screen. The flag is also read at once
@@ -236,6 +244,12 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
   const phone = String(quote.fh_clients?.phone ?? '').trim()
   const [textToken] = useState(newPublicToken)
   const linkSaved = useRef(false)
+  // The mark Text the link made on this visit, while the quote is still
+  // the sent quote it made: Not sent yet takes it back (flows-sales-x1).
+  const [textMark, setTextMark] = useState<SentMark | null>(null)
+  const sentStamp = Date.parse(String(quote.sent_at ?? ''))
+  const unsendable = textMark && String(quote.status || '').toLowerCase() === 'sent' && !quote.job_id
+    && sentStamp === Date.parse(textMark.sentAt) ? textMark : null
   const textable = step.state === 'draft' || step.state === 'sent' || step.state === 'changed' || step.state === 'changes_requested'
   const textHref = textable
     ? textLinkHref({ phone, url: buildPublicUrl(textToken), who, company: documentProfile.profile?.company_name, title: quote.title })
@@ -253,21 +267,41 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
       // may not run again until the person comes back. The write Mark as
       // sent makes; when it fails nothing opens and the screen says why.
       const marking = canMarkSent(quote.status) && !quote.job_id
+      let mark: SentMark | null = null
       if (marking) {
         try {
-          await markQuoteSent(quote.id, quote.status)
+          const row = await markQuoteSent(quote.id, quote.status)
+          mark = { status: String(quote.status), sentAtBefore: quote.sent_at ?? null, sentAt: row.sent_at as string }
         } catch (error) {
           await refresh()
           throw error
         }
       }
       window.location.href = textHref
-      if (marking) {
+      if (mark) {
+        setTextMark(mark)
         await refresh()
         refreshLists()
+        toastSuccess(...MARKED_SENT)
       }
     }, "Couldn't text the link")
   }
+
+  // Not sent yet: Messages was closed without sending, so the quote goes
+  // back to the draft or the change request it was, with its send date.
+  const onNotSent = () => run('unmark', async () => {
+    if (!unsendable) return
+    try {
+      await unmarkQuoteSent(quote.id, unsendable)
+    } catch (error) {
+      await refresh()
+      throw error
+    }
+    setTextMark(null)
+    await refresh()
+    refreshLists()
+    toastSuccess('Marked as not sent', unsendable.status === 'draft' ? 'It is a draft again.' : 'The change request is open again.')
+  }, "Couldn't update the quote")
 
   const onMarkSent = () => run('mark', async () => {
     if (!canMarkSent(quote.status) || quote.job_id) return
@@ -279,7 +313,7 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
     }
     await refresh()
     refreshLists()
-    toastSuccess('Quote marked as sent', 'Recorded that you shared the quote with the customer.')
+    toastSuccess(...MARKED_SENT)
   }, "Couldn't update the quote")
 
   // Make this a job (D61): a new job with the quote's client, title, scope,
@@ -293,7 +327,8 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
 
   // A change request keeps the customer's words in front, past its date too.
   const revision = String(quote.status || '').toLowerCase() === 'changes_requested'
-  const line = step.state === 'sent' ? waitingLine({ sentAt: quote.sent_at, who, sentTo })
+  const line = step.state === 'sent' && unsendable ? 'Marked as sent when Messages opened.'
+    : step.state === 'sent' ? waitingLine({ sentAt: quote.sent_at, who, sentTo })
     : step.state === 'changed' ? changedLine({ sentAt: quote.sent_at, who })
     : step.state === 'changes_requested' || (step.state === 'expired' && revision) ? requestLine({ who, note: quote.change_request_note })
     : step.state === 'expired' ? expiredLine({ expiresAt: quote.expires_at, sentAt: quote.sent_at })
@@ -323,6 +358,8 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
     emailField, emailRef, emailDraft, emailError,
     onEmail: (value: string) => { setEmailDraft(value); setEmailError('') },
     textHref, onText,
+    unsendable: Boolean(unsendable),
+    onNotSent: () => { void onNotSent() },
     onSend,
     onQuietSend,
     onMarkSent: () => { void onMarkSent() },
@@ -365,6 +402,11 @@ export function QuoteNextStepCard({ api }: { api: QuoteNextStepApi }) {
       {/* A long request is cut to three lines here; the panel at the top of the quote has all of it. */}
       {api.line && <p className={step.state === 'changes_requested' || api.lineAfter ? 'fhqt-next__line fhqt-next__line--clamp' : 'fhqt-next__line'}>{api.line}</p>}
       {api.lineAfter && <p className="fhqt-next__line">{api.lineAfter}</p>}
+      {api.unsendable && (
+        <Button variant="quiet" size="md" icon={RotateCcw} className="fhqt-next__undo" disabled={busy !== null} loading={busy === 'unmark'} onClick={api.onNotSent}>
+          Not sent yet
+        </Button>
+      )}
       {api.emailField && (
         <Field
           ref={api.emailRef}

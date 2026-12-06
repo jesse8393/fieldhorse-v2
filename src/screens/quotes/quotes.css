@@ -650,6 +650,13 @@ body:has(.fhs-dock:not(.is-hidden)) .fhqt-edit .fhqt-form {
   color: var(--fh-ink-3);
 }
 
+/* Not sent yet, under the line that says Text the link marked it sent:
+   quiet, and lined up with the words above it. */
+.fhqt-next__undo {
+  justify-self: start;
+  margin: -8px 0 0 -16px;
+}
+
 /* A send that did not start, said beside the button that stays ready. */
 .fhqt-next__alert {
   margin: -4px 0 0;

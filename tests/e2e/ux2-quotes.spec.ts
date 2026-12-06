@@ -339,3 +339,98 @@ test.describe('flows-sales-13: the Quotes tab on Jobs says who has waited longes
     await expect(tab.nth(1).locator('.fhqt-wait')).toHaveText('Sent 6 days ago · Expires tomorrow')
   })
 })
+
+test.describe('flows-sales-x1: Text the link says it marked the quote sent, and can take it back', () => {
+  const toasts = (page: Page) => page.locator('[data-sonner-toast]')
+
+  test('a draft texted from the capsule says so, toasts like Mark as sent, and Not sent yet puts it back', async ({ context, page }, info) => {
+    await phone(page, info)
+    const w = await world(context, { fh_quotes: [quote()], fh_clients: [client({ email: null })], fh_quote_items: ITEMS })
+    await catchHandoffs(context)
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+
+    const text = next(page).getByRole('link', { name: 'Text the link' })
+    const href = (await text.getAttribute('href')) || ''
+    await text.click()
+    await expect.poll(() => handoffs(page), { timeout: 30_000 }).toEqual([href])
+    await expect.poll(() => w.T.fh_quotes[0].status).toBe('sent')
+
+    // What happened is said: the toast Mark as sent shows, and the capsule line.
+    await expect(toasts(page).filter({ hasText: 'Quote marked as sent' })).toBeVisible()
+    await expect(next(page).locator('.fhqt-next__line')).toHaveText('Marked as sent when Messages opened.')
+    const undo = next(page).getByRole('button', { name: 'Not sent yet' })
+    await expect(undo).toBeVisible()
+    expect((await undo.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await look(page, 'flows-sales-x1-offered', info)
+
+    // A text that was never sent goes back to a draft, as it was.
+    await undo.click()
+    await expect.poll(() => w.T.fh_quotes[0].status).toBe('draft')
+    expect(w.T.fh_quotes[0].sent_at ?? null).toBeNull()
+    await expect(chip(page)).toHaveText('Draft')
+    await expect(next(page).getByRole('button', { name: 'Not sent yet' })).toHaveCount(0)
+    await expect(capsule(page).locator('.fhc-btn--primary')).toHaveText('Send for approval')
+    await expect(page.getByRole('button', { name: /Mark as sent/ })).toBeVisible()
+    expect(w.sends).toHaveLength(0)
+  })
+
+  test('Not sent yet is offered only until the person leaves the quote', async ({ context, page }, info) => {
+    await phone(page, info)
+    await world(context, { fh_quotes: [quote()], fh_clients: [client({ email: null })], fh_quote_items: ITEMS })
+    await catchHandoffs(context)
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    await next(page).getByRole('link', { name: 'Text the link' }).click()
+    await expect(next(page).getByRole('button', { name: 'Not sent yet' })).toBeVisible({ timeout: 30_000 })
+
+    await page.goto('/quotes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.getByRole('list', { name: 'Quotes', exact: true })).toBeVisible({ timeout: 30_000 })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    await expect(chip(page)).toHaveText('Sent')
+    await expect(next(page)).toContainText('Sent today. Waiting on Dana.')
+    await expect(next(page).getByRole('button', { name: 'Not sent yet' })).toHaveCount(0)
+  })
+
+  test('a revision texted and not sent goes back to the change request, with its first send date', async ({ context, page }, info) => {
+    await phone(page, info)
+    const firstSent = iso(NOW - 3 * DAY)
+    const w = await world(context, {
+      fh_quotes: [quote({
+        status: 'changes_requested', sent_at: firstSent, updated_at: iso(NOW - 2 * HOUR),
+        change_request_note: 'Please separate the cabinet allowance.', change_requested_at: iso(NOW - 2 * HOUR)
+      })],
+      fh_clients: [client({ email: null })], fh_quote_items: ITEMS
+    })
+    await catchHandoffs(context)
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    await next(page).getByRole('link', { name: 'Text the link' }).click()
+    await expect.poll(() => w.T.fh_quotes[0].status, { timeout: 30_000 }).toBe('sent')
+    await next(page).getByRole('button', { name: 'Not sent yet' }).click()
+    await expect.poll(() => w.T.fh_quotes[0].status).toBe('changes_requested')
+    expect(w.T.fh_quotes[0].sent_at).toBe(firstSent)
+    await expect(chip(page)).toHaveText('Changes requested')
+  })
+
+  test('the line and Not sent yet read in Day and in Night', async ({ context, page }, info) => {
+    await phone(page, info)
+    for (const mode of ['day', 'night'] as const) {
+      await page.goto('about:blank')
+      await world(context, { fh_quotes: [quote()], fh_clients: [client({ email: null })], fh_quote_items: ITEMS }, mode)
+      await catchHandoffs(context)
+      await openQuote(page)
+      await page.evaluate((m) => { localStorage.setItem('fh:theme-mode', m) }, mode)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await expect(lines(page).getByText('Pump truck')).toBeVisible({ timeout: 30_000 })
+      await next(page).getByRole('link', { name: 'Text the link' }).click()
+      const undo = next(page).getByRole('button', { name: 'Not sent yet' })
+      await expect(undo).toBeVisible({ timeout: 30_000 })
+      await undo.scrollIntoViewIfNeeded()
+      await look(page, `flows-sales-x1-${mode}`, info)
+      expect(await contrastOf(next(page).locator('.fhqt-next__line')), `${mode} line`).toBeGreaterThanOrEqual(4.5)
+      expect(await contrastOf(undo), `${mode} button`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+})
