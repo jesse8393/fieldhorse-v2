@@ -6,7 +6,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Upload, GitCompareArrows, ChevronLeft, ChevronRight,
-  Trash2, Sparkles, Image as ImageIcon
+  Trash2, Sparkles, Image as ImageIcon, WifiOff
 } from 'lucide-react'
 import { supabase } from '../../../lib/supabase.ts'
 import { isSignedUrlFresh, signedUrlEntriesFor, signedUrlsFor } from '../../../lib/signedUrls.ts'
@@ -14,16 +14,20 @@ import type { SignedUrl } from '../../../lib/signedUrls.ts'
 import { compressImageToBlob, compressImageToDataUrl, captionPhoto } from '../../../lib/docIntelligence.ts'
 import { toastError, toastSuccess } from '../../../lib/toast.ts'
 import { hapticTap, hapticSuccess } from '../../../lib/haptics.ts'
-import { queuePhoto, drainOutcome } from '../../../lib/outbox.ts'
+import { queuePhoto, drainOutcome, pendingPhotosFor, subscribeOutbox } from '../../../lib/outbox.ts'
+import { useOnline } from '../../../lib/connection.ts'
+import { useRefreshOnReturn } from '../../../lib/refreshOnReturn.ts'
+import Icon from '../../../components/fh/Icon.tsx'
 import { SkeletonList } from '../../../components/Skeleton.tsx'
 import DataErrorState from '../../../components/DataErrorState.tsx'
 import LoadingValue from '../../../components/LoadingValue.tsx'
 import { countNoun } from '../../../lib/format.ts'
 import { keepFocusOnRetry } from '../../../lib/retryFocus.ts'
 import { jobPhotosKey } from '../phone/SpineList.tsx'
+import type { JobPhotoData } from '../lib/jobPhotos.ts'
 import { useArmedId } from '../../../lib/secondTap.ts'
 import { Eyebrow } from '../../../components/v3'
-import { plainError } from '../../../lib/serviceErrors.ts'
+import { errorKind, plainError } from '../../../lib/serviceErrors.ts'
 
 const BUCKET = 'job-photos'
 const MAX_BYTES = 10 * 1024 * 1024 // 10 MB per photo
@@ -64,18 +68,32 @@ const SCOPE_SECTIONS = [
  *   - Compare mode: select 2 photos, drag the before/after slider.
  *   - incomingFiles: photos the phone Job page's camera took; they upload
  *     once, exactly as if picked with Add photos.
+ *   - Photos taken with no signal wait in the outbox (lib/outbox.ts). They
+ *     show in the grid at once, drawn from the phone and marked "Waiting
+ *     to upload", and turn into the uploaded photos when the outbox has
+ *     sent them (states-r1).
  */
+
+/** A photo taken here that is waiting in the outbox, drawn from the phone. */
+type WaitingPhoto = { id: string; url: string; name: string; sent: boolean }
 export default function PhotosSection({ jobId, userId, incomingFiles = null, onIncomingHandled }: any) {
   const queryClient = useQueryClient()
   const [rows, setRows] = useState<any[]>([])
   // Each grid photo's signed URL by row id, with when it was signed.
   const [thumbUrls, setThumbUrls] = useState<Record<string, SignedUrl>>({})
   const [loading, setLoading] = useState(true)
-  // A read of this job's photos has landed, so the count and the empty
-  // card can show; until then neither does.
+  // A read of this job's photos has landed, or with no signal the photos
+  // the job page saved stand in for one, so the count and the empty card
+  // can show; until then neither does.
   const [loaded, setLoaded] = useState(false)
+  const loadedRef = useRef(false)
+  loadedRef.current = loaded
   // The latest read failed. Photos an earlier read brought stay on screen.
   const [failed, setFailed] = useState(false)
+  const failedRef = useRef(false)
+  failedRef.current = failed
+  const online = useOnline()
+  const [waiting, setWaiting] = useState<WaitingPhoto[]>([])
   const [uploading, setUploading] = useState(false)
   const [uploadProgress, setUploadProgress] = useState({ current: 0, total: 0 })
   const [captioningIds, setCaptioningIds] = useState(() => new Set())
@@ -124,6 +142,22 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
     // A failed read is never "0 photos" or the empty card: it says so, with
     // Try again, and keeps what an earlier read brought.
     if (error) {
+      // No read has worked on this visit and there is no signal: the photos
+      // the job page read for its header (lib/jobPhotos.ts, kept with the
+      // offline cache) stand in, with their pictures while they are fresh.
+      const saved = !loadedRef.current && errorKind(error) === 'offline'
+        ? queryClient.getQueryData<JobPhotoData>(jobPhotosKey(jobId))
+        : undefined
+      if (saved?.rows) {
+        setRows(saved.rows)
+        const fresh: Record<string, SignedUrl> = {}
+        for (const r of saved.rows) {
+          const entry = saved.signed?.[r.id]
+          if (entry && isSignedUrlFresh(entry.signedAt)) fresh[r.id] = entry
+        }
+        setThumbUrls(fresh)
+        setLoaded(true)
+      }
       setFailed(true)
       setLoading(false)
       return
@@ -133,6 +167,9 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
     setLoaded(true)
     setFailed(false)
     setLoading(false)
+    // The photos that left the outbox are in this read, or the server
+    // refused them (the outbox says so): either way they are not waiting.
+    setWaiting((prev) => (prev.some((p) => p.sent) ? prev.filter((p) => !p.sent) : prev))
 
     // Batch sign URLs for the grid thumbnails. URLs signed in the last
     // 50 minutes are reused, so coming back to the job lets the browser
@@ -162,6 +199,50 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
   }, [jobId])
 
   useEffect(() => { fetchRows() }, [fetchRows])
+
+  // The photos of this job waiting in the outbox. Read again whenever the
+  // outbox changes; one that has left it was sent, so the photos are read
+  // again and the uploaded one takes its place.
+  const fetchRowsRef = useRef(fetchRows)
+  fetchRowsRef.current = fetchRows
+  useEffect(() => {
+    if (!jobId || !userId) return
+    let alive = true
+    const urls = new Map<string, string>()
+    let queued = new Set<string>()
+    const read = async () => {
+      const entries = await pendingPhotosFor(jobId, userId)
+      if (!alive) return
+      const now = new Set(entries.map((e) => String(e.row?.id)))
+      const sent = [...queued].some((id) => !now.has(id))
+      queued = now
+      setWaiting((prev) => {
+        const next: WaitingPhoto[] = []
+        for (const entry of entries) {
+          const id = String(entry.row?.id)
+          let url = urls.get(id)
+          if (!url && entry.blob) {
+            url = URL.createObjectURL(entry.blob)
+            urls.set(id, url)
+          }
+          if (url) next.push({ id, url, name: String(entry.row?.filename || 'Job photo'), sent: false })
+        }
+        for (const photo of prev) if (!now.has(photo.id)) next.push({ ...photo, sent: true })
+        return next
+      })
+      if (sent) void fetchRowsRef.current()
+    }
+    const stop = subscribeOutbox(() => { void read() })
+    return () => {
+      alive = false
+      stop()
+      for (const url of urls.values()) URL.revokeObjectURL(url)
+    }
+  }, [jobId, userId])
+
+  // The last read failed: the signal coming back, or the app coming back
+  // to the front, reads the photos again by themselves.
+  useRefreshOnReturn(() => { if (failedRef.current) void fetchRows() })
 
   function pick() { inputRef.current?.click() }
 
@@ -277,8 +358,13 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
         const names = n > 1 ? `${failedNames.slice(0, -1).join(', ')} and ${failedNames[n - 1]}` : failedNames[0]
         toastError(`${n} photo${n === 1 ? '' : 's'} didn't upload`, `${names}. Add ${n === 1 ? 'it' : 'them'} again to try once more.`)
       }
-      await fetchRows()
-      refreshJobPhotos()
+      // Only a photo that reached the server changes what a read brings. A
+      // photo kept on the phone shows from the outbox at once; reading
+      // with no signal here kept the upload line busy for seconds.
+      if (newPhotoIds.length > 0) {
+        await fetchRows()
+        refreshJobPhotos()
+      }
       // Vision captioning runs async. If column missing → silent.
       if (newPhotoIds.length > 0) {
         setCaptioningIds((prev) => {
@@ -472,6 +558,10 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
   }
 
   const lightboxRow = lightboxIdx >= 0 && lightboxIdx < rows.length ? rows[lightboxIdx] : null
+  // A waiting photo whose row a read has brought is drawn from the server.
+  const shownWaiting = waiting.filter((w) => !rows.some((r) => r.id === w.id))
+  const stillWaiting = shownWaiting.filter((w) => !w.sent).length
+  const photoCount = rows.length + shownWaiting.length
 
   return (
     <div ref={rootRef} style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '12px 24px 24px' }}>
@@ -479,13 +569,13 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
       {uploading && <div className="fh-photo-upload" role="status">
         <p>Processing photo {uploadProgress.current} of {uploadProgress.total}</p>
         <progress aria-label="Photo batch progress" value={Math.max(0, uploadProgress.current - 1)} max={uploadProgress.total || 1} />
-        <small>Keep this screen open while uploading.</small>
+        {online && <small>Keep this screen open while uploading.</small>}
       </div>}
       {/* Header row */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         {loaded ? (
           <Eyebrow>
-            {rows.length} {rows.length === 1 ? 'photo' : 'photos'}
+            {photoCount} {photoCount === 1 ? 'photo' : 'photos'}
           </Eyebrow>
         ) : loading ? (
           <LoadingValue label="Loading photos" width={72} height={12} />
@@ -566,7 +656,21 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
       {/* The skeleton stands in only until a read lands: a reread (after an
           upload, or Try again) keeps what is on screen. */}
       {loading && !loaded && <SkeletonList rows={2} card={false} />}
-      {!loading && failed && (
+      {stillWaiting > 0 && (
+        <p role="status" style={{ margin: 0, fontFamily: 'var(--font-body)', fontSize: 14, lineHeight: 1.4, color: 'var(--v3-text)' }}>
+          Saved on this phone. {stillWaiting === 1 ? 'It' : 'They'} will upload {online ? 'in a moment.' : 'when the signal is back.'}
+        </p>
+      )}
+      {/* With no signal a failed read is not an error to retry: the line
+          under the header says why, and the photos read again by themselves
+          when the signal is back. */}
+      {!loading && failed && !online && !loaded && (
+        <p className="fhc-skel-away" role="status">
+          <Icon icon={WifiOff} size={18} />
+          <span>{shownWaiting.length > 0 ? "No signal. The job's other photos show when the signal is back." : "No signal. This job's photos show when the signal is back."}</span>
+        </p>
+      )}
+      {!loading && failed && online && (
         <DataErrorState
           compact
           title={loaded ? "Couldn't refresh the photos" : "Couldn't load the photos"}
@@ -578,7 +682,7 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
           }}
         />
       )}
-      {loaded && rows.length === 0 && (
+      {loaded && photoCount === 0 && (
         <div style={{
           padding: '32px 24px', borderRadius: 10,
           background: 'var(--v3-surface)', border: '1px dashed var(--v3-border-strong)',
@@ -592,8 +696,30 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
       )}
 
       {/* Photo grid */}
-      {rows.length > 0 && (
+      {photoCount > 0 && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+          {shownWaiting.slice().reverse().map((w) => (
+            <div
+              key={`waiting-${w.id}`}
+              role="img"
+              aria-label={w.sent ? `Photo: ${w.name}` : `Photo waiting to upload: ${w.name}`}
+              style={{ aspectRatio: '1 / 1', position: 'relative', overflow: 'hidden', borderRadius: 10, border: '1px solid var(--v3-border)', background: 'var(--v3-surface-2)' }}
+            >
+              <img src={w.url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+              {!w.sent && (
+                <span style={{
+                  position: 'absolute', left: 4, right: 4, bottom: 4,
+                  padding: '4px 8px', borderRadius: 10,
+                  background: 'var(--v3-surface)', color: 'var(--v3-text)',
+                  border: '1px solid var(--v3-border)',
+                  fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 700, lineHeight: 1.25,
+                  textAlign: 'center'
+                }}>
+                  Waiting to upload
+                </span>
+              )}
+            </div>
+          ))}
           {rows.map((r, i) => {
             const url = thumbUrls[r.id]?.url
             const captioning = captioningIds.has(r.id)

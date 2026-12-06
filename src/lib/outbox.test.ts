@@ -369,6 +369,19 @@ describe('flushOutbox', () => {
   })
 })
 
+describe('pendingPhotosFor', () => {
+  it('lists one job\'s waiting photos, the screen\'s own user\'s only, oldest first (states-r1)', async () => {
+    const blob = new Blob(['x'])
+    const photo = (id: string, job: string, user: string) => entry({ id, kind: 'photo', table: undefined, bucket: 'job-photos', path: `${id}.jpg`, blob, contentType: 'image/jpeg', row: { id, job_id: job, user_id: user }, userId: user })
+    for (const e of [photo('p1', 'job-1', 'user-a'), photo('p2', 'job-2', 'user-a'), photo('p3', 'job-1', 'user-b'), entry({ id: 'n1', row: { id: 'n1', job_id: 'job-1', user_id: 'user-a' } }), photo('p4', 'job-1', 'user-a')]) {
+      await store.put(e)
+    }
+    expect((await outbox.pendingPhotosFor('job-1', 'user-a')).map((e) => e.row?.id)).toEqual(['p1', 'p4'])
+    expect(await outbox.pendingPhotosFor('job-1', undefined)).toEqual([])
+    expect(await outbox.pendingPhotosFor(undefined, 'user-a')).toEqual([])
+  })
+})
+
 describe('clearOutbox', () => {
   it('empties the queue for every user', async () => {
     for (const e of [entry({ id: 'a1', userId: 'user-a' }), entry({ id: 'b1', userId: 'user-b' })]) store.rows.set(e.key, e)

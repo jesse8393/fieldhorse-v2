@@ -88,3 +88,120 @@ test.describe('a quote reopened with no signal (states-x1)', () => {
     await expect(main.getByText(/Couldn.t load the lines/)).toHaveCount(0)
   })
 })
+
+// ---- states-r1: a photo taken with no signal shows in the job's Photos ----
+
+const PHOTO = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+
+/**
+ * The job's photo rows as the server keeps them, so a read after the
+ * upload finds the new row, and storage that takes uploads and signs.
+ */
+async function photoServer(context: BrowserContext) {
+  const rows: Record<string, unknown>[] = []
+  const uploads: string[] = []
+  await context.route((url) => url.pathname === '/rest/v1/fh_job_files', (route) => {
+    const request = route.request()
+    if (request.method() === 'POST') {
+      const body = JSON.parse(request.postData() || 'null')
+      for (const row of Array.isArray(body) ? body : [body]) {
+        if (row && !rows.some((r) => r.id === row.id)) rows.push({ caption: null, section_tag: null, uploaded_at: new Date().toISOString(), ...row })
+      }
+      return route.fulfill({ status: 201, contentType: 'application/json', body: '[]' })
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) })
+  })
+  await context.route((url) => url.hostname.endsWith('supabase.co') && url.pathname.startsWith('/storage/v1/object/'), (route) => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path.endsWith('/object/sign/job-photos') && request.method() === 'POST') {
+      const { paths } = JSON.parse(request.postData() || '{}') as { paths: string[] }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(paths.map((p) => ({ path: p, signedURL: `/object/sign/job-photos/${p}?token=qa`, error: null }))) })
+    }
+    if (path.includes('/object/sign/')) return route.fulfill({ status: 200, contentType: 'image/png', body: PHOTO })
+    if (request.method() === 'POST') {
+      uploads.push(path)
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ Key: 'job-photos/kept.jpg', Id: 'obj-1' }) })
+    }
+    return route.fallback()
+  })
+  return { rows, uploads }
+}
+
+test.describe('a job photo taken with no signal (states-r1)', () => {
+  test.skip(({ isMobile }) => !isMobile, 'The camera button is on the phone job page')
+
+  test('shows in Photos at once as saved on this phone, and turns into the uploaded photo when the signal is back', async ({ context, page }) => {
+    test.slow()
+    await signIn(context)
+    const server = await photoServer(context)
+    // The job's Photos were opened once with a signal, so their code is on the phone.
+    await page.goto('/jobs/c-job1?tab=files', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Slab + trench', { timeout: 30_000 })
+    const panel = page.locator('#fh-job-files-panel-photos')
+    await expect(panel.getByText('0 photos')).toBeVisible({ timeout: 30_000 })
+    await page.waitForLoadState('networkidle').catch(() => {})
+
+    const restore = await cutSignal(context)
+    await page.locator('input[type="file"][capture]').setInputFiles({ name: 'slab.png', mimeType: 'image/png', buffer: PHOTO })
+
+    // At once: the photo on screen, from the phone, with what happens to it.
+    const waiting = panel.getByRole('img', { name: /waiting to upload/i })
+    await expect(waiting).toHaveCount(1, { timeout: 5_000 })
+    expect(await waiting.locator('img').getAttribute('src')).toMatch(/^blob:/)
+    await expect(panel.getByText('Saved on this phone. It will upload when the signal is back.')).toBeVisible()
+    // Nothing promises an upload that is not happening.
+    await expect(panel.getByText('Keep this screen open while uploading.')).toHaveCount(0, { timeout: 3_000 })
+    await expect(panel.getByRole('button', { name: 'Add photos' })).toBeEnabled({ timeout: 3_000 })
+    // Long after the read gave up: still the photo, and no error card over it.
+    await page.waitForTimeout(9_000)
+    await expect(waiting).toHaveCount(1)
+    await expect(panel.getByRole('alert')).toHaveCount(0)
+    expect(server.uploads).toHaveLength(0)
+
+    // The signal comes back: it uploads once, and the section shows it with no word about the signal.
+    await restore()
+    await expect.poll(() => server.uploads.length, { timeout: 20_000 }).toBe(1)
+    await expect(panel.getByText('1 photo', { exact: true })).toBeVisible({ timeout: 15_000 })
+    await expect(panel.getByRole('button', { name: /^Open photo/ })).toHaveCount(1)
+    await expect(waiting).toHaveCount(0)
+    await expect(panel.getByText(/signal/i)).toHaveCount(0)
+    await expect(panel.getByRole('alert')).toHaveCount(0)
+  })
+})
+
+test.describe('a job\'s Photos opened with no signal (states-r1)', () => {
+  test.skip(({ isMobile }) => !isMobile, 'The phone job page reads its photos for its header')
+
+  test('show the photos the job saved, with no error card, and read again by themselves when the signal is back', async ({ context, page }) => {
+    test.slow()
+    await signIn(context)
+    const server = await photoServer(context)
+    server.rows.push({ id: 'ph-1', user_id: 'qa-user-1', job_id: 'c-job1', kind: 'photo', filename: 'forms.jpg', storage_path: 'qa-user-1/c-job1/ph-1.jpg', mime_type: 'image/jpeg', caption: null, section_tag: null, uploaded_at: iso(NOW - 3600e3) })
+    // The Photos code is on the phone, but this visit the section was never opened.
+    await page.goto('/jobs/c-job1?tab=files', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const panel = page.locator('#fh-job-files-panel-photos')
+    await expect(panel.getByText('1 photo', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await spaGo(page, '/')
+    await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    await spaGo(page, '/jobs/c-job1')
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Slab + trench', { timeout: 30_000 })
+    await page.waitForLoadState('networkidle').catch(() => {})
+
+    const restore = await cutSignal(context)
+    await page.getByRole('list', { name: 'Quick actions' }).getByRole('button', { name: 'Open 1 photo' }).click()
+    // The saved photo, at once and long after the read has given up, and no red card.
+    for (const wait of [1_000, 9_000]) {
+      await page.waitForTimeout(wait)
+      await expect(panel.getByText('1 photo', { exact: true }), `after ${wait} ms`).toBeVisible()
+      await expect(panel.getByRole('button', { name: /^Open photo/ })).toHaveCount(1)
+      await expect(panel.getByRole('alert')).toHaveCount(0)
+    }
+
+    // A photo added on the server meanwhile shows once the signal is back, with no tap.
+    server.rows.push({ ...server.rows[0], id: 'ph-2', filename: 'pour.jpg', storage_path: 'qa-user-1/c-job1/ph-2.jpg', uploaded_at: iso(NOW) })
+    await restore()
+    await expect(panel.getByText('2 photos', { exact: true })).toBeVisible({ timeout: 15_000 })
+    await expect(panel.getByRole('alert')).toHaveCount(0)
+  })
+})
