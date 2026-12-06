@@ -99,11 +99,14 @@ describe('the quote email states the quote (first-impression-22)', () => {
     expect(seen).toContain(PHONE)
   })
 
-  it('names the company once, below the button', async () => {
+  // Wave 2: the email opens with the company (its logo, or its name when
+  // there is none) and signs off with it once; never a third time.
+  it('names the company at the top and once in the sign off, below the button', async () => {
     const mail = await mailFrom('send-quote', quoteBody)
     const seen = readText(mail.html)
-    expect(count(seen, COMPANY)).toBe(1)
-    expect(seen.indexOf(COMPANY)).toBeGreaterThan(seen.indexOf('View and approve'))
+    expect(count(seen, COMPANY)).toBe(2)
+    expect(seen.indexOf(COMPANY)).toBe(0)
+    expect(seen.lastIndexOf(COMPANY)).toBeGreaterThan(seen.indexOf('View and approve'))
     expect(seen).not.toContain('Sent on behalf of')
     expect(count(mail.text, COMPANY)).toBe(1)
   })

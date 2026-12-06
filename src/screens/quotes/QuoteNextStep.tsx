@@ -94,9 +94,11 @@ export type QuoteNextStepInput = {
     /** An optional switch is still saving. */
     switchSaving: boolean
   }
+  /** A note for the customer typed on the Preview, carried into the email. */
+  message?: string
 }
 
-export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfile, lines }: QuoteNextStepInput) {
+export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfile, lines, message }: QuoteNextStepInput) {
   const { profile } = useProfile()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -147,7 +149,7 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
     if (!end) return
     let outcome
     try {
-      outcome = await sendQuoteByEmail({ quote, company: await loadCompany(), userId: userId as string, recipientEmail: address, preferences: profile?.preferences })
+      outcome = await sendQuoteByEmail({ quote, company: await loadCompany(), userId: userId as string, recipientEmail: address, preferences: profile?.preferences, message })
     } finally {
       end(outcome?.kind === 'sent')
     }

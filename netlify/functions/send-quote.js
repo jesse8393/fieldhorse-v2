@@ -38,11 +38,12 @@ import { supabaseServiceConfig } from './lib/serviceConfig.js'
 import crypto from 'node:crypto'
 import { loadAccessibleRow, brandingUserIdFor } from './lib/orgAccess.js'
 import { hashIdentifier, checkRateLimit, checkDailySendCap, DAILY_SEND_LIMIT_MESSAGE } from './lib/rateLimit.js'
-import { formatFromHeader, renderParagraphs, textField, documentSendKey, sendViaResend, sendFailure, greetingFor, EMAIL_HEAD } from './lib/email.js'
+import { formatFromHeader, renderParagraphs, textField, documentSendKey, sendViaResend, sendFailure, greetingFor, accentButton, emailLogoUrl, EMAIL_HEAD } from './lib/email.js'
 import { isOwnedStoragePath } from './lib/storagePath.js'
 import { moneyCents } from './lib/money.js'
 import { quoteMoney } from '../../src/lib/quoteMoney.ts'
 import { formatPhone } from '../../src/lib/utils.ts'
+import { resolveBrandGold } from '../../src/components/documents/tokens.ts'
 
 export default async (request) => {
   if (request.method === 'OPTIONS') {
@@ -173,13 +174,17 @@ export default async (request) => {
   const brandingUserId = (await brandingUserIdFor(supabase, contact)) || sender_user_id
   const { data: profile } = await supabase
     .from('profiles')
-    .select('full_name, company_name, company_email, company_phone')
+    .select('full_name, company_name, company_email, company_phone, logo_url, brand_accent_hex')
     .eq('user_id', brandingUserId)
     .maybeSingle()
 
   const companyName = (profile?.company_name || profile?.full_name || '').trim()
   const replyTo = (profile?.company_email || authData.user.email || '').trim()
   const phone = textField(profile?.company_phone)
+  // The contractor's brand: the logo the email opens with, and the accent
+  // its button takes, the one the customer page reads (resolveBrandGold).
+  const logoUrl = emailLogoUrl(profile?.logo_url)
+  const accent = resolveBrandGold(profile)
 
   // 3. Download the uploaded proposal PDF from job-files. The service role
   // key ignores the per user folder rules, so the path is checked here
@@ -222,7 +227,8 @@ export default async (request) => {
   const safeRecipientName = textField(recipient_name) || textField(contact.name)
   const greeting = greetingFor(safeRecipientName)
   const senderLine = companyName || 'Your contractor'
-  const customMessage = textField(sender_message)
+  // The owner's note from the Preview, if any, kept to a sensible length.
+  const customMessage = textField(sender_message).slice(0, 2000)
   // The PDF tells the customer to approve through the link the estimate
   // was delivered with, so the email carries it (PT-08).
   const approveUrl = await proposalLinkUrl(supabase, {
@@ -235,7 +241,9 @@ export default async (request) => {
   const text = [
     greeting,
     '',
-    customMessage || `Please find the quote for ${contact.job_title || 'your project'} attached.`,
+    // The owner's note leads, then the line every quote email carries.
+    ...(customMessage ? [customMessage, ''] : []),
+    `Please find the quote for ${contact.job_title || 'your project'} attached.`,
     ...(totalLabel || validUntil ? [''] : []),
     ...(totalLabel ? [`Total: ${totalLabel}`] : []),
     ...(validUntil ? [`Valid until ${validUntil}`] : []),
@@ -255,7 +263,9 @@ export default async (request) => {
     senderLine,
     totalLabel,
     validUntil,
-    phone
+    phone,
+    logoUrl,
+    accent
   })
 
   const safeFilename = (textField(filename) || `quote-${contact.id}.pdf`).replace(/[^a-z0-9._-]/gi, '_')
@@ -467,14 +477,22 @@ function telTarget(phone) {
   return digits.length === 10 || (digits.length === 11 && digits.startsWith('1')) ? digits : ''
 }
 
-export function renderQuoteHtml({ greeting, customMessage, jobTitle, approveUrl, senderLine, totalLabel, validUntil, phone }) {
+export function renderQuoteHtml({ greeting, customMessage, jobTitle, approveUrl, senderLine, totalLabel, validUntil, phone, logoUrl = '', accent = '' }) {
   const safe = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]))
-  // The operator's note keeps its paragraphs and line breaks.
-  const msg = customMessage
-    ? renderParagraphs(customMessage, safe)
-    : `<p style="margin:0;">Please find the quote for <strong>${safe(jobTitle || 'your project')}</strong> attached.</p>`
+  // The owner's note from the Preview keeps its paragraphs and line breaks,
+  // and comes before the line every quote email carries.
+  const note = customMessage ? `<div style="margin:0 0 14px;">${renderParagraphs(customMessage, safe)}</div>` : ''
+  const msg = `${note}<p style="margin:0;">Please find the quote for <strong>${safe(jobTitle || 'your project')}</strong> attached.</p>`
+  // The email opens with the contractor: its logo, named for a reader with
+  // images off, or its name (first-impression-22).
+  const logo = emailLogoUrl(logoUrl)
+  const brand = logo
+    ? `<img src="${safe(logo)}" alt="${safe(senderLine)}" height="48" style="display:block;height:48px;width:auto;max-width:200px;border:0;outline:none;text-decoration:none;font-size:20px;font-weight:700;color:#141414;">`
+    : `<p style="margin:0;font-size:20px;line-height:26px;font-weight:700;color:#141414;">${safe(senderLine)}</p>`
+  // The one button, in the contractor's accent with text that reads on it.
+  const button = accentButton(accent || '#AD4029')
   const figures = totalLabel || validUntil
     ? `<tr><td style="padding:0 32px 16px;">
           ${totalLabel ? `<p style="margin:0;font-size:14px;color:#5C5C5C;">Total</p>
@@ -497,7 +515,10 @@ ${EMAIL_HEAD}
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#F2EDE4;padding:32px 16px;">
     <tr><td align="center">
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="width:100%;max-width:560px;background:#F2EDE4;border-radius:10px;border:1px solid #5C5C5C;overflow:hidden;">
-        <tr><td style="padding:32px 32px 8px;">
+        <tr><td style="padding:32px 32px 16px;">
+          ${brand}
+        </td></tr>
+        <tr><td style="padding:8px 32px 8px;">
           <p style="margin:0;font-size:16px;color:#141414;">${safe(greeting)}</p>
         </td></tr>
         <tr><td style="padding:8px 32px 16px;">
@@ -505,7 +526,7 @@ ${EMAIL_HEAD}
         </td></tr>
         ${figures}
         ${approveUrl ? `<tr><td style="padding:4px 32px 16px;">
-          <a href="${safe(approveUrl)}" style="display:inline-block;background:#C9963A;color:#141414;font-size:14px;font-weight:700;text-decoration:none;padding:12px 24px;border-radius:10px;">View and approve</a>
+          <a href="${safe(approveUrl)}" style="display:inline-block;background:${button.background};color:${button.color};font-size:16px;font-weight:700;text-decoration:none;padding:14px 24px;border-radius:10px;">View and approve</a>
           <p style="margin:12px 0 0;font-size:12px;color:#5C5C5C;">Or open this link:</p>
           <p style="margin:4px 0 0;font-size:12px;color:#141414;word-break:break-all;">${safe(approveUrl)}</p>
         </td></tr>` : ''}
