@@ -144,6 +144,8 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
   const kindFromName = startKind !== 'other' && kind === startKind
 
   const nothingOwed = `Nothing is owed on this ${noun}.`
+  // Where money on the whole job goes, said before Record (flows-ops-x1).
+  const goesWords = numeric > 0 ? target?.goes?.(numeric) || '' : ''
   const helper = blocked
     ? blocked
     : owed == null
@@ -156,7 +158,9 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
           )
         : owed <= 0
           ? nothingOwed
-          : [`${moneyExact(owed)} still owed on this ${noun}.`, numeric > 0 ? target?.goes?.(numeric) : ''].filter(Boolean).join(' ')
+          : goesWords
+            ? <><span>{`${moneyExact(owed)} still owed on this ${noun}.`}</span>{' '}<span>{goesWords}</span></>
+            : `${moneyExact(owed)} still owed on this ${noun}.`
 
   // Picking what the payment is for starts the amount and Kind over from it.
   function pick(option: PaymentFor) {
