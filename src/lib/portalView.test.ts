@@ -202,8 +202,8 @@ describe('buildPortalView', () => {
   })
 
   it('writes the deposit sentence with cents', () => {
-    expect(depositSentence({ kind: 'percent', pct: 50, amount: 9229 })).toBe('Pay $9,229.00 now to reserve your start date.')
-    expect(depositSentence({ kind: 'amount', pct: null, amount: 2500 })).toBe('Pay $2,500.00 now to reserve your start date.')
+    expect(depositSentence({ kind: 'percent', pct: 50, amount: 9229 }, { companyName: 'Parker Construction' })).toBe('Deposit $9,229.00 due when you approve. Parker Construction will send payment details.')
+    expect(depositSentence({ kind: 'amount', pct: null, amount: 2500 }, { approved: true })).toBe('Deposit due now: $2,500.00.')
     expect(depositSentence({ kind: 'percent', pct: 50, amount: 0 })).toBe('')
   })
 
@@ -273,7 +273,7 @@ describe('buildPortalView', () => {
     expect(unpaid.expired).toBe(false)
     expect(unpaid.open).toBe(false)
     expect(unpaid.validUntil).toBe('October 5')
-    expect(depositNote(unpaid)).toBe('Pay $9,229.00 now to reserve your start date.')
+    expect(depositNote(unpaid)).toBe('Deposit due now: $9,229.00.')
     const paid = buildPortalView(payload({ payments: [{ id: 'p1', amount: 9229, kind: 'deposit' }] }, approved), NOW)
     expect(paid.expired).toBe(false)
     expect(depositNote(paid)).toBe('Deposit of $9,229.00 received.')
@@ -418,11 +418,11 @@ describe('buildPortalView', () => {
   })
 
   it('writes the note under the total from the payments and the expiry', () => {
-    expect(depositNote(buildPortalView(payload(), NOW))).toBe('Pay $9,229.00 now to reserve your start date.')
+    expect(depositNote(buildPortalView(payload(), NOW))).toBe('Deposit $9,229.00 due when you approve. Parker Construction will send payment details.')
     const paid = buildPortalView(payload({ payments: [{ id: 'p1', amount: 9229, kind: 'deposit' }] }, { proposal_status: 'approved' }), NOW)
     expect(depositNote(paid)).toBe('Deposit of $9,229.00 received.')
     const part = buildPortalView(payload({ payments: [{ id: 'p1', amount: 5000, kind: 'deposit' }] }, { proposal_status: 'approved' }), NOW)
-    expect(depositNote(part)).toBe('$5,000.00 paid so far. Pay the remaining $4,229.00 to reserve your start date.')
+    expect(depositNote(part)).toBe('$5,000.00 paid so far. Deposit still due: $4,229.00.')
     const expired = buildPortalView(payload({}, { quote_expires_at: '2026-10-06T04:59:59.999Z' }), NOW)
     expect(depositNote(expired)).toBe('')
   })
@@ -531,7 +531,7 @@ describe('the customer page after approval, continued', () => {
       headline: 'Hi Marco, your quote is ready.',
       steps: OPEN_STEPS,
       jobFinished: false,
-      note: 'Pay $9,229.00 now to reserve your start date.',
+      note: 'Deposit $9,229.00, paid after you approve.',
       capsule: null
     },
     {
@@ -540,7 +540,7 @@ describe('the customer page after approval, continued', () => {
       headline: 'Hi Marco, your quote is approved.',
       steps: OWED_STEPS,
       jobFinished: false,
-      note: 'Pay $9,229.00 now to reserve your start date.',
+      note: 'Deposit due now: $9,229.00.',
       capsule: { title: 'Thank you.', text: 'Parker Construction has your approval and will be in touch with next steps.', depositReceived: false, payLabel: 'Pay deposit $9,229.00' }
     },
     {
@@ -549,7 +549,7 @@ describe('the customer page after approval, continued', () => {
       headline: 'Hi Marco, your quote is approved.',
       steps: OWED_STEPS,
       jobFinished: false,
-      note: '$5,000.00 paid so far. Pay the remaining $4,229.00 to reserve your start date.',
+      note: '$5,000.00 paid so far. Deposit still due: $4,229.00.',
       capsule: { title: 'Thank you.', text: 'Parker Construction has your approval and $5,000.00 toward the deposit, and will be in touch with next steps.', depositReceived: false, payLabel: 'Pay remaining deposit $4,229.00' }
     },
     {
@@ -614,7 +614,7 @@ describe('the customer page after approval, continued', () => {
       headline: 'Hi Marco, your quote is approved.',
       steps: OWED_STEPS,
       jobFinished: false,
-      note: 'Pay $9,229.00 now to reserve your start date.',
+      note: 'Deposit due now: $9,229.00.',
       capsule: { title: 'Thank you.', text: 'Parker Construction has your approval and will be in touch with next steps.', depositReceived: false, payLabel: 'Pay deposit $9,229.00' }
     }
   ]
@@ -871,5 +871,66 @@ describe('after approval on a letter paper quote', () => {
     for (const a of [after({}, {}, LINK), after(), after({}, { terms_text: 'Net 30.' })]) {
       expect(`${a?.due} ${a?.ask} ${a?.title} ${a?.text}`).not.toMatch(DASH)
     }
+  })
+})
+
+// flows-sales-r1 and first-impression-r1: the sentence under the total
+// never tells the customer to pay now unless the page has a way to pay
+// right there. Before approval it says what the deposit is and when it is
+// due; once approved it says what the card under the letter says.
+describe('the deposit sentence and the way to pay (flows-sales-r1, first-impression-r1)', () => {
+  const PAY = 'https://pay.example.com/parker'
+  const PAY_NOW = /\bPay\b.*\bnow\b/
+
+  it('before approval with no payment link, says it is due at approval and who sends the details', () => {
+    const v = buildPortalView(payload(), NOW)
+    expect(depositNote(v)).toBe('Deposit $9,229.00 due when you approve. Parker Construction will send payment details.')
+    expect(depositNote(v)).not.toMatch(PAY_NOW)
+  })
+
+  it('before approval with a payment link, says it is paid after approval, not now', () => {
+    const v = buildPortalView(payload({}, {}, { payment_link: PAY }), NOW)
+    expect(depositNote(v)).toBe('Deposit $9,229.00, paid after you approve.')
+  })
+
+  it('before approval with payment details but no link, promises no email it will not need', () => {
+    const v = buildPortalView(payload({}, {}, { payment_instructions: 'Check payable to Parker Construction.' }), NOW)
+    expect(depositNote(v)).toBe('Deposit $9,229.00 due when you approve.')
+  })
+
+  it('once approved, says what the card under the letter says, with a link or without', () => {
+    for (const payment_link of ['', PAY]) {
+      const v = buildPortalView(payload({}, { proposal_status: 'approved' }, { payment_link }), NOW)
+      const after = afterApproval(v, {})
+      expect(depositNote(v), payment_link).toBe('Deposit due now: $9,229.00.')
+      expect(after?.due, payment_link).toBe('Deposit due now: $9,229.00.')
+      expect(depositNote(v), payment_link).not.toMatch(PAY_NOW)
+    }
+  })
+
+  it('after a part of the deposit, says what is still due the way the card under the letter does', () => {
+    const paid = { payments: [{ id: 'p1', amount: 5000, kind: 'deposit' }] }
+    const approved = buildPortalView(payload(paid, { proposal_status: 'approved' }, { payment_link: PAY }), NOW)
+    expect(depositNote(approved)).toBe('$5,000.00 paid so far. Deposit still due: $4,229.00.')
+    expect(afterApproval(approved, {})?.due).toBe('Deposit still due: $4,229.00.')
+    const before = buildPortalView(payload(paid), NOW)
+    expect(depositNote(before)).toBe('$5,000.00 paid so far. The remaining $4,229.00 of the deposit is due when you approve. Parker Construction will send payment details.')
+    const beforeLinked = buildPortalView(payload(paid, {}, { payment_link: PAY }), NOW)
+    expect(depositNote(beforeLinked)).toBe('$5,000.00 paid so far. The remaining $4,229.00 of the deposit is paid after you approve.')
+  })
+
+  it('reads the flows-sales quote: 30 percent of $11,925.00', () => {
+    const v = buildPortalView(payload({ items: [{ id: 'a', description: 'Driveway', qty: 1, rate: 11925, amount: 11925 }] }, { terms_text: '30% deposit, balance due on completion.' }, { name: 'Parker Construction Company' }), NOW)
+    expect(depositNote(v)).toBe('Deposit $3,577.50 due when you approve. Parker Construction Company will send payment details.')
+  })
+
+  it('writes no dash and no exclamation mark in any of them', () => {
+    const cases = [
+      buildPortalView(payload(), NOW),
+      buildPortalView(payload({}, {}, { payment_link: PAY }), NOW),
+      buildPortalView(payload({}, { proposal_status: 'approved' }), NOW),
+      buildPortalView(payload({ payments: [{ id: 'p1', amount: 5000, kind: 'deposit' }] }), NOW)
+    ]
+    for (const v of cases) expect(depositNote(v)).not.toMatch(/[-‐-―−!]/)
   })
 })
