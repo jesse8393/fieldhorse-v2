@@ -13,6 +13,7 @@ import { expect, test, type BrowserContext, type Page, type TestInfo } from '@pl
 import { signIn } from './helpers/signIn.ts'
 import { contrastOf } from './helpers/contrast.ts'
 import { queryRows, restResponse } from '../../scripts/qa-mock.mjs'
+import { SHELL_FEATURES, bootstrapScript } from '../../mobile/lib/shell.ts'
 
 const NOW = Date.now()
 const HOUR = 3600e3
@@ -570,5 +571,40 @@ test.describe('flows-sales-m7: a customer who asked for changes can be called or
     await expect(text).toBeVisible({ timeout: 30_000 })
     await look(page, 'flows-sales-m7-night', info)
     expect(await contrastOf(text)).toBeGreaterThanOrEqual(4.5)
+  })
+})
+
+test.describe('native-feel-r1: inside the app the quote\'s Share and PDF rows say they open the share sheet', () => {
+  /** Plays the app: the shell's own bootstrap, and a stand in for its message bridge. */
+  async function asTheApp(context: BrowserContext) {
+    await context.addInitScript(() => {
+      (window as unknown as { ReactNativeWebView: { postMessage: (text: string) => void } }).ReactNativeWebView = { postMessage() {} }
+    })
+    await context.addInitScript(bootstrapScript({ platform: 'ios', version: '1.1.0', features: [...SHELL_FEATURES] }))
+  }
+  const row = (page: Page, name: RegExp) => page.getByRole('list', { name: 'Share or download' }).getByRole('button', { name })
+
+  test('in the app both rows say what they do there', async ({ context, page }, info) => {
+    await phone(page, info)
+    await world(context, { fh_quotes: [quote()], fh_clients: [client()], fh_quote_items: ITEMS })
+    await asTheApp(context)
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    await expect(row(page, /^Share a link/)).toContainText("Opens your phone's share sheet.")
+    await expect(row(page, /^Share the PDF/)).toContainText("Opens your phone's share sheet")
+    const said = await page.getByRole('list', { name: 'Share or download' }).innerText()
+    expect(said).not.toMatch(/\bcop(y|ies)\b|download|this device|new tab/i)
+    await row(page, /^Share the PDF/).scrollIntoViewIfNeeded()
+    await look(page, 'native-feel-r1-app', info)
+  })
+
+  test('a browser keeps Copy and Download, as they do there', async ({ context, page }, info) => {
+    await phone(page, info)
+    await world(context, { fh_quotes: [quote()], fh_clients: [client()], fh_quote_items: ITEMS })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    await expect(row(page, /^Copy a share link/)).toContainText('Makes a customer link.')
+    await expect(row(page, /^Download the PDF/)).toContainText('Saves a copy to this device.')
+    await expect(page.getByRole('list', { name: 'Share or download' })).not.toContainText('share sheet')
   })
 })
