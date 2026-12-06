@@ -427,6 +427,29 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     }
   }
 
+  // Follow up done is kept on the phone with no signal, as the notes are
+  // (states-4): resilientUpdate queues it and sends it when the signal is
+  // back, and the screen says so at once.
+  async function followUpDone() {
+    if (!lead || busy) return
+    const patch = { follow_up_on: null, last_contact: new Date().toISOString() }
+    setBusy(true)
+    const res = await resilientUpdate('fh_leads', { id: lead.id }, patch, { userId: user?.id })
+    setBusy(false)
+    if (res.error) {
+      saySaveFailed('lead', plainError(res.error, 'Try again.'))
+      return
+    }
+    saySaveWorked('lead')
+    queryClient.setQueryData<LeadRow | null>(leadKey(lead.id), (prev) => (prev ? { ...prev, ...patch } as LeadRow : prev))
+    if (res.queued) {
+      toastInfo('Follow up done', 'Saved on this phone. It will send when the signal is back.')
+      return
+    }
+    invalidateLeads(lead.id)
+    void queryClient.invalidateQueries({ queryKey: homeDashboardKey(user?.id).slice(0, 2) })
+  }
+
   // What they need, the job type and the source being edited stay on the
   // device until saved or cancelled, so a reload opens the edit again (D23).
   const detailsDraft = useEditDraft(lead ? `edit:lead-details:${lead.id}` : null, { title: lead?.title ?? '', job_type: lead?.job_type ?? '', source: lead?.source ?? '' })
@@ -809,7 +832,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
                   variant="secondary"
                   size="md"
                   disabled={busy}
-                  onClick={() => { hapticTap(); void patchLead({ follow_up_on: null, last_contact: new Date().toISOString() }) }}
+                  onClick={() => { hapticTap(); void followUpDone() }}
                 >
                   Follow up done
                 </Button>

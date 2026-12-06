@@ -24,6 +24,7 @@ import { useMembership } from '../contexts/MembershipContext.tsx'
 import { supabase } from '../lib/supabase.ts'
 import { fetchAllRows, chunkIds, scoped } from '../lib/queries.ts'
 import { orgMembersList, type OrgMember } from '../lib/orgApi.ts'
+import { resilientUpdate } from '../lib/outbox.ts'
 import { toastError, toastSuccess, toastUndo } from '../lib/toast.ts'
 import { Button } from '../ui/index.ts'
 import { Button as FhButton, EmptyState, Skeleton, SkeletonRows } from '../components/fh'
@@ -205,28 +206,40 @@ export default function Tasks() {
     return buckets
   }, [filteredTasks, openId, openBucket])
 
+  // The tick goes through the same offline queue as a job's own task list
+  // (states-4): with no signal it is kept on the phone and sent when the
+  // signal is back, and the Undo after it is queued behind it.
   async function completeTask(rowId: string) {
     const snapshot = tasks.find(task => task.id === rowId)
     if (!snapshot) return
     setTasks((cur) => cur.filter((t) => t.id !== rowId))
     headingRef.current?.focus({ preventScroll: true })
-    const { data, error } = await supabase
-      .from('fh_job_todos')
-      .update({ done: true, completed_at: new Date().toISOString() })
-      .eq('id', rowId)
-      .select('id')
-    if (error || !data?.length) {
+    const { error, queued } = await resilientUpdate(
+      'fh_job_todos',
+      { id: rowId },
+      { done: true, completed_at: new Date().toISOString() },
+      { userId: user?.id }
+    )
+    if (error) {
       toastError("Couldn't complete", plainError(error, 'This task could not be updated. Refresh and try again.'))
       void load()
       return
     }
-    toastUndo('Task completed', {
-      description: snapshot.text,
+    toastUndo(queued ? 'Task saved offline' : 'Task completed', {
+      description: queued ? `${snapshot.text}. Waiting to sync.` : snapshot.text,
       onUndo: async () => {
-        const { data: restored, error: restoreError } = await supabase.from('fh_job_todos')
-          .update({ done: snapshot.done, completed_at: snapshot.completed_at }).eq('id', rowId).select('id')
-        if (restoreError || !restored?.length) {
+        const { error: restoreError, queued: restoreQueued } = await resilientUpdate(
+          'fh_job_todos',
+          { id: rowId },
+          { done: snapshot.done, completed_at: snapshot.completed_at },
+          { userId: user?.id }
+        )
+        if (restoreError) {
           toastError("Couldn't undo", plainError(restoreError, 'This task could not be restored. Refresh and try again.'))
+          return
+        }
+        if (restoreQueued) {
+          setTasks((cur) => cur.some((t) => t.id === rowId) ? cur : [...cur, snapshot])
           return
         }
         await load()

@@ -429,3 +429,90 @@ test.describe('flows-ops-m2: a missed shift can be added, and crew can ask for a
     await expect(page.locator('[data-sonner-toast]', { hasText: '1 shift approved' })).toContainText('1 left for you to check: asked for a correction.')
   })
 })
+
+/**
+ * No signal: the browser reports offline and every request to the mock and
+ * /api dies, as the finding cut it. Returns a function that brings it back.
+ */
+async function cutSignal(context: BrowserContext) {
+  const dead = { on: true }
+  await context.route((url) => url.hostname.endsWith('supabase.co') || url.pathname.startsWith('/api/'), (route) => {
+    if (dead.on) return route.abort('internetdisconnected')
+    return route.fallback()
+  })
+  await context.setOffline(true)
+  return async () => {
+    dead.on = false
+    await context.setOffline(false)
+  }
+}
+
+// states-4, what was left: the same task tick that queued on a job's page
+// said "Couldn't complete. No signal right now." on /tasks, and Follow up
+// done on a lead said "Could not save the lead", while notes on the same
+// screen were kept on the phone.
+test.describe('states-4: the tasks tick and Follow up done are kept on the phone with no signal', () => {
+  const TASK = {
+    id: '6b1f0d3e-2c4a-4e8b-9a71-3d5c2e1f0a91', user_id: 'qa-user-1', org_id: 'org-1', job_id: 'c-job1', text: 'Order rebar for the footings',
+    assigned_to: null, due_at: null, done: false, completed_at: null, created_at: '2026-11-30T15:00:00Z',
+  }
+
+  test('a task ticked on /tasks with no signal is saved offline, then sent when the signal is back', async ({ context, page }, testInfo) => {
+    await signIn(context, { tables: { fh_job_todos: [TASK] } })
+    const patches: Record<string, unknown>[] = []
+    await context.route(/\/rest\/v1\/fh_job_todos(\?|$)/, (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback()
+      const body = route.request().postDataJSON() as Record<string, unknown>
+      patches.push({ query: new URL(route.request().url()).search, ...body })
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ ...TASK, ...body }]) })
+    })
+    await page.setViewportSize(isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    await page.goto('/tasks', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const tick = page.getByRole('checkbox', { name: 'Complete Order rebar for the footings' })
+    await expect(tick).toBeVisible({ timeout: 30_000 })
+    const restore = await cutSignal(context)
+    await tick.click()
+    await expect(page.getByText('Task saved offline', { exact: true })).toBeVisible({ timeout: 5_000 })
+    await expect(page.getByText(/Couldn't complete/)).toHaveCount(0)
+    await expect(tick).toHaveCount(0)
+    expect(patches).toHaveLength(0)
+    await restore()
+    await expect.poll(() => patches.length, { timeout: 20_000 }).toBe(1)
+    expect(String(patches[0].query)).toContain(`id=eq.${TASK.id}`)
+    expect(patches[0]).toMatchObject({ done: true })
+  })
+
+  test('Follow up done with no signal is kept on the phone, says so, and is sent when the signal is back', async ({ context, page }, testInfo) => {
+    const client = { id: 'cl-dana', user_id: 'qa-user-1', name: 'Dana Whitfield', phone: '6155550142', email: null, address: '88 Mill Creek Rd, Smyrna', company_name: null, created_at: '2026-11-20T15:00:00Z' }
+    const lead = {
+      id: 'l-dana', user_id: 'qa-user-1', org_id: 'org-1', client_id: client.id, status: 'open', title: 'Driveway replacement', job_type: null,
+      source: null, referred_by: null, notes: null, last_contact: null, quote_id: null, follow_up_on: '2026-11-30', origin_contact_id: null,
+      created_at: '2026-11-20T15:00:00Z', updated_at: '2026-11-20T15:00:00Z', fh_clients: client,
+    }
+    await signIn(context, { tables: { fh_clients: [client], fh_leads: [lead] } })
+    const patches: Record<string, unknown>[] = []
+    await context.route(/\/rest\/v1\/fh_leads(\?|$)/, (route) => {
+      if (route.request().method() !== 'PATCH') return route.fallback()
+      const body = route.request().postDataJSON() as Record<string, unknown>
+      patches.push({ query: new URL(route.request().url()).search, ...body })
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ ...lead, ...body }]) })
+    })
+    await page.setViewportSize(isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    await page.goto('/leads/l-dana', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const done = page.getByRole('button', { name: 'Follow up done' })
+    await expect(done).toBeVisible({ timeout: 30_000 })
+    const restore = await cutSignal(context)
+    const tapped = Date.now()
+    await done.click()
+    await expect(page.getByText('Saved on this phone. It will send when the signal is back.')).toBeVisible({ timeout: 5_000 })
+    expect(Date.now() - tapped, 'said at once, not after a wait').toBeLessThan(3_000)
+    await expect(page.getByText('Could not save the lead')).toHaveCount(0)
+    await expect(page.getByText('No follow up set.')).toBeVisible()
+    expect(patches).toHaveLength(0)
+    await restore()
+    await expect.poll(() => patches.length, { timeout: 20_000 }).toBe(1)
+    expect(String(patches[0].query)).toContain('id=eq.l-dana')
+    expect(patches[0]).toMatchObject({ follow_up_on: null })
+    expect(typeof patches[0].last_contact).toBe('string')
+  })
+})
