@@ -483,7 +483,7 @@ export function renderQuoteHtml({ greeting, customMessage, jobTitle, approveUrl,
   }[c]))
   // The owner's note from the Preview keeps its paragraphs and line breaks,
   // and comes before the line every quote email carries.
-  const note = customMessage ? `<div style="margin:0 0 14px;">${renderParagraphs(customMessage, safe)}</div>` : ''
+  const note = customMessage ? `<div style="margin:0 0 16px;">${renderParagraphs(customMessage, safe)}</div>` : ''
   const msg = `${note}<p style="margin:0;">Please find the quote for <strong>${safe(jobTitle || 'your project')}</strong> attached.</p>`
   // The email opens with the contractor: its logo, named for a reader with
   // images off, or its name (first-impression-22).
@@ -526,7 +526,7 @@ ${EMAIL_HEAD}
         </td></tr>
         ${figures}
         ${approveUrl ? `<tr><td style="padding:4px 32px 16px;">
-          <a href="${safe(approveUrl)}" style="display:inline-block;background:${button.background};color:${button.color};font-size:16px;font-weight:700;text-decoration:none;padding:14px 24px;border-radius:10px;">View and approve</a>
+          <a href="${safe(approveUrl)}" style="display:inline-block;background:${button.background};color:${button.color};font-size:16px;font-weight:700;text-decoration:none;padding:12px 24px;border-radius:10px;">View and approve</a>
           <p style="margin:12px 0 0;font-size:12px;color:#5C5C5C;">Or open this link:</p>
           <p style="margin:4px 0 0;font-size:12px;color:#141414;word-break:break-all;">${safe(approveUrl)}</p>
         </td></tr>` : ''}

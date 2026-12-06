@@ -125,11 +125,14 @@ describe('the quote email button is in the company accent (first-impression-22)'
   })
 
   it('uses the company accent, with the text that reads on it, or ink when neither text reads', async () => {
+    // A middle gray carries neither white nor ink text at 4.5 to 1.
+    const grays = Array.from({ length: 256 }, (_, v) => `#${v.toString(16).padStart(2, '0').repeat(3).toUpperCase()}`)
+    const middle = grays.find((hex) => contrast(hex, '#FFFFFF') < 4.5 && contrast(hex, '#141414') < 4.5)!
+    expect(middle).toBeTruthy()
     const cases: Array<[string, { background: string; color: string }]> = [
-      ['#1D4D3A', { background: '#1D4D3A', color: '#FFFFFF' }],
-      ['#F5C518', { background: '#F5C518', color: '#141414' }],
-      // A middle gray carries neither white nor ink text at 4.5 to 1.
-      ['#7C7C7C', { background: '#141414', color: '#FFFFFF' }],
+      ['#1D5536', { background: '#1D5536', color: '#FFFFFF' }],
+      ['#E6C278', { background: '#E6C278', color: '#141414' }],
+      [middle, { background: '#141414', color: '#FFFFFF' }],
       // Not a color: the default copper.
       ['teal', { background: '#AD4029', color: '#FFFFFF' }]
     ]
