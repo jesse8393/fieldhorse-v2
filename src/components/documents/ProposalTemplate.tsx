@@ -282,9 +282,13 @@ function normalizeItem(it: any) {
 
 /* ─── Internal blocks ─── */
 
+// The total band under the letterhead. On the customer's page the card
+// above the letter states the total, so it is left out there on screen
+// (fh-doc-repeat, customer-page.css).
 function HeroBand({ brand, total, itemCount, expiresAt, timeZone, approved }: any) {
   return (
     <section
+      className="fh-doc-repeat"
       style={{
         display: 'flex',
         justifyContent: 'space-between',

@@ -46,6 +46,26 @@
   font-weight: 700;
 }
 
+.pd-summary__logo {
+  display: block;
+  height: 48px;
+  width: auto;
+  max-width: min(220px, 70%);
+  object-fit: contain;
+  object-position: left center;
+  margin-bottom: 8px;
+}
+
+/* The card above the letter says who, what and how much, so on screen the
+   letter under it does not say it again: its logo and name, the project
+   heading and the total band are left out there (first-impression-x2). A
+   printed copy is the letter alone and keeps every one of them. */
+@media screen {
+  .pd-quote .fh-doc-repeat {
+    display: none !important;
+  }
+}
+
 .pd-summary__job {
   margin-top: 4px;
   font-size: 24px;

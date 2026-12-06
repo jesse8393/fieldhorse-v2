@@ -133,20 +133,23 @@ function Page({ background = '#F2EDE4', color = '#141414', children }: any) {
 }
 
 /* ─── Logo ─── */
-function LogoMark({ company, maxHeight = 64, align = 'left' }: any) {
+// The logo, or a monogram tile without one. `repeat` marks it as one the
+// customer page's summary card already shows (fh-doc-repeat).
+function LogoMark({ company, maxHeight = 64, align = 'left', repeat = false }: any) {
+  const markClass = repeat ? 'fh-doc-mark fh-doc-repeat' : 'fh-doc-mark'
   const monogram = (company?.name || 'MC')
     .split(/\s+/).filter(Boolean).map((w: any) => w[0]).join('')
     .toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2) || 'MC'
   if (company?.logo_url) {
     return (
-      <DocumentLogo className="fh-doc-mark" loading="lazy" src={company.logo_url}
+      <DocumentLogo className={markClass} loading="lazy" src={company.logo_url}
         alt={`${company?.name || 'Company'} logo`}
         style={{ maxHeight, maxWidth: 'min(220px, 100%)', objectFit: 'contain', display: 'block', margin: align === 'right' ? '0 0 0 auto' : 0 }}
       />
     )
   }
   return (
-    <div className="fh-doc-mark" style={{
+    <div className={markClass} style={{
       width: maxHeight, height: maxHeight, borderRadius: 10,
       background: '#141414', color: '#F2EDE4', display: 'grid', placeItems: 'center',
       fontFamily: DOC_FONTS.display, fontSize: maxHeight * 0.36, fontWeight: 600,
@@ -353,7 +356,7 @@ export function SlateProposal({ view }: { view: ProposalView }) {
   const bar = pal.accent
   return (
     <Page>
-      <div style={{ marginBottom: 28 }}>
+      <div className="fh-doc-repeat" style={{ marginBottom: 28 }}>
         <LogoMark company={company} maxHeight={64} />
       </div>
 
@@ -368,7 +371,7 @@ export function SlateProposal({ view }: { view: ProposalView }) {
         <PartyCol label="For" name={recipient?.name} lines={addressLines(recipient)} />
       </div>
 
-      {view.projectTitle && <ProjectHeading title={view.projectTitle} color="#141414" />}
+      {view.projectTitle && <ProjectHeading title={view.projectTitle} color="#141414" repeat />}
 
       <table className="fh-doc-items" style={{ width: '100%', borderCollapse: 'collapse', marginTop: 18, fontSize: 14 }}>
         <thead>
@@ -412,12 +415,12 @@ export function MintProposal({ view }: { view: ProposalView }) {
     <Page>
       <div className="fh-doc-letterhead" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10, gap: 16 }}>
         <div className="fh-doc-brand-copy" style={{ minWidth: 0, flex: '1 1 300px', maxWidth: '62%' }}>
-          <div style={{ fontSize: 20, fontWeight: 700, color: '#141414' }}>{company?.name || '\u2003'}</div>
+          <div className="fh-doc-repeat" style={{ fontSize: 20, fontWeight: 700, color: '#141414' }}>{company?.name || '\u2003'}</div>
           {addressLines(company).map((l, i) => (
             <div key={i} style={{ fontSize: 12, color: '#5C5C5C', lineHeight: 1.5, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{l}</div>
           ))}
         </div>
-        <LogoMark company={company} maxHeight={70} align="right" />
+        <LogoMark company={company} maxHeight={70} align="right" repeat />
       </div>
 
       <div style={{ textAlign: 'right', margin: '14px 0 26px' }}>
@@ -439,7 +442,7 @@ export function MintProposal({ view }: { view: ProposalView }) {
         </div>
       </div>
 
-      {view.projectTitle && <ProjectHeading title={view.projectTitle} color={green} />}
+      {view.projectTitle && <ProjectHeading title={view.projectTitle} color={green} repeat />}
 
       <table className="fh-doc-items" style={{ width: '100%', borderCollapse: 'collapse', marginTop: 14, fontSize: 14 }}>
         <thead>
@@ -485,11 +488,11 @@ export function EditorialProposal({ view }: { view: ProposalView }) {
       <div className="fh-doc-letterhead" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 24 }}>
         <div>
           {view.projectTitle && (
-            <div style={{ fontFamily: DOC_FONTS.serif, fontSize: 24, color: ink, marginBottom: 2 }}>{view.projectTitle}</div>
+            <div className="fh-doc-repeat" style={{ fontFamily: DOC_FONTS.serif, fontSize: 24, color: ink, marginBottom: 2 }}>{view.projectTitle}</div>
           )}
           <div style={{ fontFamily: DOC_FONTS.serif, fontSize: 24, lineHeight: 1, color: tan, letterSpacing: 0 }}>QUOTE</div>
         </div>
-        <LogoMark company={company} maxHeight={72} align="right" />
+        <LogoMark company={company} maxHeight={72} align="right" repeat />
       </div>
 
       <div className="fh-doc-columns" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 24, margin: '34px 0 28px' }}>
@@ -498,7 +501,7 @@ export function EditorialProposal({ view }: { view: ProposalView }) {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <EditMeta label="Date" value={fmtDate(view.issuedAt, company?.timezone) || '\u2003'} tan={tan} />
           <EditMeta label="Quote #" value={view.number} tan={tan} />
-          <EditMeta label="Quote total" value={money(view.total)} tan={tan} />
+          <EditMeta label="Quote total" value={money(view.total)} tan={tan} repeat />
         </div>
       </div>
 
@@ -551,11 +554,11 @@ function MintMeta({ label, value, green }: any) {
     </div>
   )
 }
-function EditMeta({ label, value, tan }: any) {
+function EditMeta({ label, value, tan, repeat = false }: any) {
   return (
     // Neither the label nor the value breaks; when the narrow column cannot
     // hold both, the value moves under its label, at the right.
-    <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 12 }}>
+    <div className={repeat ? 'fh-doc-repeat' : undefined} style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 12 }}>
       <span style={{ fontSize: 12, color: tan, whiteSpace: 'nowrap' }}>{label}</span>
       <span style={{ fontSize: 12, color: '#141414', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap', marginLeft: 'auto' }}>{value}</span>
     </div>
@@ -582,9 +585,9 @@ function PartyCol({ label, name, lines }: any) {
     </div>
   )
 }
-function ProjectHeading({ title, color }: any) {
+function ProjectHeading({ title, color, repeat = false }: any) {
   return (
-    <div style={{ marginTop: 24 }}>
+    <div className={repeat ? 'fh-doc-repeat' : undefined} style={{ marginTop: 24 }}>
       <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0, textTransform: 'uppercase', color: '#5C5C5C', marginBottom: 4 }}>Project</div>
       <div style={{ fontSize: 20, fontWeight: 600, color }}>{title}</div>
     </div>
