@@ -8,9 +8,13 @@
 // is sent anywhere.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { installMock } from '../../scripts/qa-mock.mjs'
-import { SHELL_FEATURES, bootstrapScript, type NativeInfo } from '../../mobile/lib/shell.ts'
+import { signIn } from './helpers/signIn.ts'
+import { SHELL_FEATURES, bootstrapScript, pageInsets, type NativeInfo } from '../../mobile/lib/shell.ts'
 
 const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 FieldhorseApp/1.0.0'
+const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 15; Pixel 8 Build/AP3A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 FieldhorseApp/1.0.0'
+// A brand new owner, who has not set up the company yet.
+const NEW_OWNER = { profiles: [{ user_id: 'qa-user-1', full_name: null, company_name: null, onboarded_at: null, logo_url: null, location_lat: null, location_lon: null, services: [], preferences: {} }] }
 
 /** Plays the app: the shell's bootstrap, and a record of what the page posts. */
 async function asTheApp(context: BrowserContext, info: Partial<NativeInfo> = {}) {
@@ -153,6 +157,65 @@ test.describe('native-feel-x2: a tap on Terms opens Terms', () => {
       const terms = links[0].box
       await page.touchscreen.tap(terms.x + terms.w / 2, terms.y + terms.h / 2)
       await expect(page).toHaveURL(/\/terms$/)
+      await context.close()
+    })
+  }
+})
+
+// The pages outside the app shell: no app header and no dock of their own.
+const OUTSIDE = [
+  { path: '/privacy', ready: 'h1', top: 'Back to Fieldhorse' },
+  { path: '/terms', ready: 'h1', top: 'Back to Fieldhorse' },
+  { path: '/support', ready: 'h1', top: 'Back to Fieldhorse' },
+  { path: '/learn', ready: 'h1', top: 'Back to Fieldhorse' },
+  { path: '/onboarding', ready: 'h1', top: 'Fieldhorse' },
+] as const
+
+async function outsidePage(browser: import('@playwright/test').Browser, path: string, options: { android?: boolean; mode?: 'day' | 'night'; statusBar?: number }) {
+  const size = options.android ? { width: 412, height: 915 } : { width: 390, height: 844 }
+  const context = await browser.newContext({ viewport: size, userAgent: options.android ? ANDROID_UA : IPHONE_UA, hasTouch: true, isMobile: true })
+  if (path === '/onboarding') await signIn(context, { tables: NEW_OWNER, mode: options.mode ?? 'day' })
+  else await signedOut(context, options.mode ?? 'day')
+  await asTheApp(context, options.android ? { platform: 'android', insets: pageInsets('android', BARS) } : {})
+  const page = await context.newPage()
+  if (options.statusBar) {
+    const cdp = await context.newCDPSession(page)
+    await cdp.send('Emulation.setSafeAreaInsetsOverride' as any, { insets: { top: options.statusBar, bottom: 34, left: 0, right: 0 } })
+  }
+  await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible({ timeout: 30_000 })
+  await page.waitForTimeout(400)
+  return { context, page, size }
+}
+
+// The Android app passes the status bar and the system buttons, 28 and
+// 48 px here, for a WebView that reports no safe areas (all 0 here).
+const BARS = { top: 28, right: 0, bottom: 48, left: 0 }
+
+test.describe('native-feel-m2: the pages outside the app shell keep clear of the Android system bars', () => {
+  test.skip(({ isMobile }) => !isMobile, 'The phone app')
+
+  for (const outside of OUTSIDE) {
+    test(`${outside.path}: nothing starts under the status bar, and the end of the page clears the system buttons`, async ({ browser }) => {
+      const { context, page, size } = await outsidePage(browser, outside.path, { android: true })
+      const top = page.getByRole(outside.top === 'Fieldhorse' ? 'img' : 'link', { name: outside.top, exact: true }).first()
+      expect((await top.boundingBox())!.y, `${outside.top} starts below the status bar`).toBeGreaterThanOrEqual(BARS.top)
+      const under = await page.evaluate((barTop) => [...document.querySelectorAll('a, button, h1, h2, input, [role="img"]')]
+        .map((el) => ({ el, r: el.getBoundingClientRect() }))
+        .filter(({ r }) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < barTop)
+        .map(({ el, r }) => `${el.tagName.toLowerCase()} "${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 30)}" at ${Math.round(r.top)}`), BARS.top)
+      expect(under).toEqual([])
+      // At the very end of the page, the last line and the last control
+      // sit above the system buttons.
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+      await page.waitForTimeout(300)
+      const lowest = await page.evaluate(() => {
+        const ends = [...document.querySelectorAll('footer p, footer a, .fho-cta button, main p, main a, main button')]
+          .map((el) => el.getBoundingClientRect())
+          .filter((r) => r.width > 0 && r.height > 0)
+        return Math.max(...ends.map((r) => r.bottom))
+      })
+      expect(lowest, 'the end of the page clears the system buttons').toBeLessThanOrEqual(size.height - BARS.bottom)
       await context.close()
     })
   }

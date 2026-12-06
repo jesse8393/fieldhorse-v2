@@ -98,7 +98,13 @@ html:has(.fha) {
    scroll, a classic scrollbar takes its width from the page, and a column
    centered on the page moved half that width to the left. Measured from
    the window, its left edge never moves, and the right padding gives the
-   scrollbar its room. Without a scrollbar the two are the same. */
+   scrollbar its room. Without a scrollbar the two are the same.
+
+   The status bar and the home indicator or system buttons come from
+   --fh-safe-top and --fh-safe-bottom, as the app header's do, so the
+   column keeps clear of them in the Android app too, where the WebView
+   may report no safe areas and the app passes their sizes on
+   (native-feel-m2). */
 .fha__col {
   --fha-top: max(32px, calc((100vh - 560px) / 2));
   --fha-top: max(32px, calc((100dvh - 560px) / 2));
@@ -107,9 +113,9 @@ html:has(.fha) {
   isolation: isolate;
   box-sizing: border-box;
   width: 100%;
-  padding-top: calc(var(--fha-top) + env(safe-area-inset-top));
+  padding-top: calc(var(--fha-top) + var(--fh-safe-top));
   padding-right: max(var(--fh-gutter), calc(100% - 380px - var(--fha-left)));
-  padding-bottom: calc(32px + env(safe-area-inset-bottom) + var(--fha-kbd, 0px));
+  padding-bottom: calc(32px + var(--fh-safe-bottom) + var(--fha-kbd, 0px));
   padding-left: var(--fha-left);
 }
 

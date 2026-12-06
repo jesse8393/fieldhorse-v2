@@ -42,14 +42,18 @@ export default function LegalLayout({ title, updated, children }: { title: strin
   return (
     // .fh-legal lets global.css retint the inline gold mailto links in
     // Privacy and Terms for the light theme. The top padding adds the
-    // status bar's height in the app, so Back sits below the clock.
+    // status bar's height in the app, so Back sits below the clock, and
+    // the bottom the home indicator's or the system buttons'. Both come
+    // from --fh-safe-top and --fh-safe-bottom, as the app header's do, so
+    // the Android app's own sizes count when its WebView reports none
+    // (native-feel-m2).
     <div
       className="fh-legal"
       style={{
         minHeight: '100vh',
         background: BG,
         color: INK,
-        padding: 'calc(12px + env(safe-area-inset-top)) 24px calc(32px + env(safe-area-inset-bottom))'
+        padding: 'calc(12px + var(--fh-safe-top)) 24px calc(32px + var(--fh-safe-bottom))'
       }}
     >
       <div style={{ maxWidth: 760, margin: '0 auto' }}>
