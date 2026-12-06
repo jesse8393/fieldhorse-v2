@@ -201,7 +201,17 @@ export function expiredLine({ expiresAt, sentAt, revision = false }: { expiresAt
   return `Expired${date ? ` ${date}` : ''}. Set a new date before it goes out${sentAt ? ' again' : ''}.`
 }
 
-/* ---- Text the link ---- */
+/* ---- Text the link, and calling the customer back ---- */
+
+/**
+ * The number as a tel: or sms: address wants it: the digits, with a
+ * leading plus when one was written. Empty when there is no number.
+ */
+export function dialable(phone: string | null | undefined): string {
+  const raw = String(phone ?? '').trim()
+  const number = (raw.startsWith('+') ? '+' : '') + raw.replace(/\D/g, '')
+  return number.replace('+', '') === '' ? '' : number
+}
 
 /**
  * The sms: link that opens the phone's Messages app to the customer with
@@ -210,9 +220,8 @@ export function expiredLine({ expiresAt, sentAt, revision = false }: { expiresAt
  * there is no number to text.
  */
 export function textLinkHref({ phone, url, who, company, title }: { phone: string | null | undefined; url: string; who: string; company?: string | null; title?: string | null }): string {
-  const raw = String(phone ?? '').trim()
-  const number = (raw.startsWith('+') ? '+' : '') + raw.replace(/\D/g, '')
-  if (number.replace('+', '') === '') return ''
+  const number = dialable(phone)
+  if (!number) return ''
   const hello = who && who !== 'customer' ? `Hi ${who}, ` : 'Hi, '
   const what = title?.trim() ? `your quote for ${title.trim()}` : 'your quote'
   const from = company?.trim() ? ` from ${company.trim()}` : ''

@@ -526,3 +526,49 @@ test.describe('flows-sales-14: New quote starts from the last quote for the cust
     await expect(page.getByRole('button', { name: /Start from the last quote/ })).toHaveCount(0)
   })
 })
+
+test.describe('flows-sales-m7: a customer who asked for changes can be called or texted from the quote', () => {
+  const asked = (over: Row = {}) => quote({
+    status: 'changes_requested', sent_at: iso(NOW - 3 * DAY), updated_at: iso(NOW - 2 * HOUR),
+    change_request_note: 'Can you split out the pump truck?', change_requested_at: iso(NOW - 2 * HOUR), ...over
+  })
+
+  test('the changes panel has Call and Text for the number on file', async ({ context, page }, info) => {
+    await phone(page, info)
+    await world(context, { fh_quotes: [asked()], fh_clients: [client()], fh_quote_items: ITEMS })
+    await catchHandoffs(context)
+    await openQuote(page)
+    const panel = page.getByRole('region', { name: 'Customer requested changes' })
+    await expect(panel).toContainText('Can you split out the pump truck?', { timeout: 30_000 })
+    const call = panel.getByRole('link', { name: 'Call Dana' })
+    const text = panel.getByRole('link', { name: 'Text Dana' })
+    await expect(call).toHaveAttribute('href', 'tel:6155550142')
+    await expect(text).toHaveAttribute('href', 'sms:6155550142')
+    for (const target of [call, text]) expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    // Both sit on the first screen, with what the customer asked.
+    expect((await text.boundingBox())!.y + 44).toBeLessThanOrEqual(844)
+    await look(page, 'flows-sales-m7-day', info)
+    // A tap hands the number to the phone; nothing is sent from here.
+    await call.click()
+    await expect.poll(() => handoffs(page)).toEqual(['tel:6155550142'])
+  })
+
+  test('no phone on file: no Call or Text, and the panel says to contact the customer', async ({ context, page }) => {
+    await world(context, { fh_quotes: [asked({ change_request_note: null })], fh_clients: [client({ phone: null })], fh_quote_items: ITEMS })
+    await openQuote(page)
+    const panel = page.getByRole('region', { name: 'Customer requested changes' })
+    await expect(panel).toContainText('No written feedback came with this request.', { timeout: 30_000 })
+    await expect(panel.getByRole('link')).toHaveCount(0)
+  })
+
+  test('Call and Text read in Night', async ({ context, page }, info) => {
+    await phone(page, info)
+    await world(context, { fh_quotes: [asked()], fh_clients: [client()], fh_quote_items: ITEMS }, 'night')
+    await openQuote(page)
+    const panel = page.getByRole('region', { name: 'Customer requested changes' })
+    const text = panel.getByRole('link', { name: 'Text Dana' })
+    await expect(text).toBeVisible({ timeout: 30_000 })
+    await look(page, 'flows-sales-m7-night', info)
+    expect(await contrastOf(text)).toBeGreaterThanOrEqual(4.5)
+  })
+})

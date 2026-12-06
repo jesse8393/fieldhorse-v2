@@ -21,7 +21,7 @@ import { isNativeShell, nativeCan, saveFileNatively, shareNatively } from '../..
 import { copyLink } from '../../lib/shareLink.ts'
 import type { ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, MessageSquare, Phone } from 'lucide-react'
 import { Button, Chip, Icon, Row, SkeletonRows } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
@@ -51,6 +51,7 @@ import {
   buildQuotePdf, canMarkSent, companyFromProfile, downloadQuotePdf, isIosStandalone, mintQuoteLink, quoteLinksKey, sendQuoteForSignature
 } from './quoteDocument.ts'
 import { LINES_FAILED, QuoteNextStepCard, loadDocumentCompany, useQuoteNextStep, useQuoteRun } from './QuoteNextStep.tsx'
+import { dialable } from './quoteNextStep.ts'
 import './quotes.css'
 
 const NEEDS_A_LINE = 'Add at least one line.'
@@ -209,6 +210,8 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
   const chip = statusChip(status)
   const approved = status.label === 'Approved'
   const changesRequested = status.label === 'Changes requested'
+  // The customer's number, to call or text back about a change request.
+  const callBack = dialable(client?.phone)
   // An expired quote goes nowhere until it has a new date (flows-sales-m2).
   const expired = step.state === 'expired'
   const expiredLine = `It expired${quote.expires_at ? ` ${shortDate(quote.expires_at)}` : ''}. Set a new date first.`
@@ -457,6 +460,14 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
           <p className="fhqt-panel__note">
             Update the quote, then send it again. Approval stays paused until the revision is sent.
           </p>
+          {/* Many requests are answered by a call before the quote is
+              touched, so the customer's number is right here (flows-sales-m7). */}
+          {callBack && (
+            <div className="fhqt-panel__action fhqt-panel__reach">
+              <Button variant="secondary" size="md" icon={Phone} href={`tel:${callBack}`}>{who === 'customer' ? 'Call' : `Call ${who}`}</Button>
+              <Button variant="secondary" size="md" icon={MessageSquare} href={`sms:${callBack}`}>{who === 'customer' ? 'Text' : `Text ${who}`}</Button>
+            </div>
+          )}
         </section>
       )}
 
