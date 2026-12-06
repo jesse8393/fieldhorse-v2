@@ -17,7 +17,7 @@ import { useScreenArrival } from '../lib/screenArrival.ts'
 import { permissionRouteForPath } from '../lib/permissions.ts'
 import { lazyWithRetry } from '../lib/lazyWithRetry.ts'
 import { screenName } from '../lib/pageTitle.ts'
-import { endRouteSwitch, prefetchRoute, usePendingRoute } from '../lib/routePrefetch.ts'
+import { endRouteSwitch, prefetchRoute, usePendingRoute, warmOffDockScreens } from '../lib/routePrefetch.ts'
 import { useDockItems } from './fh/Dock.tsx'
 import { isTypingTarget, shellKeyAction, singleKeyShortcutsOn } from '../lib/shortcutKeys.ts'
 import { useRememberRecentRecord } from '../lib/recentRecords.ts'
@@ -213,18 +213,25 @@ export default function AppShell() {
   // The record on screen joins Search's recent records (nav-copy-13).
   useRememberRecentRecord(location.pathname)
   // The dock's screens load in the background once the app is idle, so
-  // that wait is rare in the first place.
+  // that wait is rare in the first place, and then the screens off the
+  // dock a person opens most (the bell, Settings, Team).
   const dock = useDockItems()
   const dockPaths = [...dock.left, ...dock.right].map((it) => it.to).join(' ')
+  const canOpenRef = useRef(canViewRoute)
+  canOpenRef.current = canViewRoute
+  const signedIn = !membershipLoading && role !== null
   useEffect(() => {
-    const warm = () => dockPaths.split(' ').forEach((to) => prefetchRoute(to))
+    const warm = () => {
+      dockPaths.split(' ').forEach((to) => prefetchRoute(to))
+      if (signedIn) warmOffDockScreens((path) => canOpenRef.current(permissionRouteForPath(path)))
+    }
     if (typeof window.requestIdleCallback === 'function') {
       const id = window.requestIdleCallback(warm, { timeout: 4000 })
       return () => window.cancelIdleCallback(id)
     }
     const timer = window.setTimeout(warm, 1500)
     return () => window.clearTimeout(timer)
-  }, [dockPaths])
+  }, [dockPaths, signedIn])
 
   // Offline outbox: drain queued writes on app start, on regaining
   // network, and whenever the tab becomes visible. See lib/outbox.ts.

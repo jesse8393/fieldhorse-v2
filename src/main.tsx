@@ -152,9 +152,13 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     <AppErrorBoundary>
       <BrowserRouter
         future={{
-          // Opt in to v7 behavior now so the warnings stop and we don't
-          // have to scramble when v7 ships.
-          v7_startTransition: true,
+          // Not in a transition: a screen swap whose code is still on its
+          // way then shows the shell's loading shape with the screen's
+          // name at once. In a transition the old screen stayed up, with
+          // the old tab lit, for as long as the code took (UI and UX audit
+          // and rescore, states-6). Every lazy part inside a screen has its
+          // own boundary, so nothing larger than that part waits.
+          v7_startTransition: false,
           v7_relativeSplatPath: true
         }}
       >

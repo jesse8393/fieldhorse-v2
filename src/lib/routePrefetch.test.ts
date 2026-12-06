@@ -2,7 +2,7 @@
 // crew opens at a job site are on the phone before the signal drops.
 import { describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { isLoadingAhead, warmScreens } from './routePrefetch.ts'
+import { OFF_DOCK_SCREENS, hasRouteChunk, isLoadingAhead, warmOffDockScreens, warmScreens } from './routePrefetch.ts'
 
 function env(over: Partial<Parameters<typeof warmScreens>[0]> = {}) {
   return {
@@ -75,5 +75,31 @@ describe('the field screens', () => {
     for (const file of ['screens/Work.tsx', 'screens/ContactDetail/index.tsx', 'screens/ContactDetail/tabs/Files.tsx', 'screens/ContactDetail/tabs/Details.tsx', 'screens/Schedule.tsx', 'screens/Capture.tsx', 'screens/Crew.tsx']) {
       expect(list).toContain(file)
     }
+  })
+})
+
+// states-6: the first tap on the bell, Settings or Team waited on the
+// screen's code with the old screen up. Their code comes ahead of need.
+describe('warmOffDockScreens', () => {
+  it('fetches the bell, Settings, Team and the other common screens off the dock', () => {
+    const asked: string[] = []
+    expect(warmOffDockScreens(() => true, { enabled: true, prefetch: (to) => { asked.push(to) } })).toBe(OFF_DOCK_SCREENS.length)
+    expect(asked).toEqual(expect.arrayContaining(['/notifications', '/settings', '/team']))
+    // Each is a screen whose code loads on demand, so the fetch does something.
+    for (const path of OFF_DOCK_SCREENS) expect(hasRouteChunk(path), path).toBe(true)
+  })
+
+  it('leaves out a screen this person may not open', () => {
+    const asked: string[] = []
+    warmOffDockScreens((path) => path !== '/settings' && path !== '/team', { enabled: true, prefetch: (to) => { asked.push(to) } })
+    expect(asked).not.toContain('/settings')
+    expect(asked).not.toContain('/team')
+    expect(asked).toContain('/notifications')
+  })
+
+  it('does nothing on the dev server', () => {
+    const prefetch = vi.fn()
+    expect(warmOffDockScreens(() => true, { enabled: false, prefetch })).toBe(0)
+    expect(prefetch).not.toHaveBeenCalled()
   })
 })

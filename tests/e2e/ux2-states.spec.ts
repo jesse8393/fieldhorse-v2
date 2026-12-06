@@ -341,3 +341,63 @@ test.describe('a screen that cannot reach the server (states-r2)', () => {
   })
 })
 
+// ---- states-6: off the dock, a screen whose code is on its way answers at once ----
+
+/** Holds a screen's code until released, as a slow signal does on a first visit. */
+async function holdCode(context: BrowserContext, file: RegExp) {
+  let release: () => void = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await context.route(file, async (route) => {
+    await held
+    await route.continue().catch(() => {})
+  })
+  return () => release()
+}
+
+/** Within `ms` of now: the loading shape with this title is on show, and Today is no longer lit. */
+function answeredAtOnce(page: Page, title: string, ms = 150) {
+  return page.evaluate(([name, wait]) => new Promise<{ shape: string | null; todayLit: boolean }>((resolve) => {
+    const started = performance.now()
+    const check = () => {
+      const shape = Array.from(document.querySelectorAll<HTMLElement>('#fh-main .fh-route-fallback'))
+        .find((el) => el.getClientRects().length > 0)?.querySelector('.fh-route-fallback__title')?.textContent ?? null
+      const todayLit = document.querySelector('.fhs-dock a[href="/"]')?.getAttribute('aria-current') === 'page'
+      if ((shape === name && !todayLit) || performance.now() - started > (wait as number)) resolve({ shape, todayLit })
+      else requestAnimationFrame(check)
+    }
+    check()
+  }), [title, ms] as const)
+}
+
+test.describe('a first visit off the dock (states-6)', () => {
+  test.skip(({ isMobile }) => !isMobile, 'the dock is the phone\'s')
+
+  test('the bell, Settings and Team swap at once to the loading shape with the screen\'s name', async ({ context, page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await signIn(context)
+    const releases = {
+      Notifications: await holdCode(context, /\/src\/screens\/Notifications\.tsx/),
+      Settings: await holdCode(context, /\/src\/screens\/Settings\.tsx/),
+      Team: await holdCode(context, /\/src\/screens\/Team\.tsx/)
+    }
+    await openToday(page)
+    const steps: Array<[keyof typeof releases, () => Promise<void>, RegExp]> = [
+      ['Notifications', () => page.getByRole('banner').getByRole('button', { name: /^Notifications/ }).click(), /\/notifications$/],
+      ['Settings', () => spaGo(page, '/settings'), /\/settings$/],
+      ['Team', () => spaGo(page, '/team'), /\/team$/]
+    ]
+    for (const [name, go, url] of steps) {
+      await go()
+      expect(await answeredAtOnce(page, name), `${name} at once`).toEqual({ shape: name, todayLit: false })
+      await expect(page).toHaveURL(url)
+      releases[name]()
+      await expect(page.locator('.fh-route-fallback')).toHaveCount(0, { timeout: 30_000 })
+      await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
+      await spaGo(page, '/')
+      await expect(page.locator('.fhs-dock a[href="/"]')).toHaveAttribute('aria-current', 'page')
+      await page.waitForLoadState('networkidle').catch(() => {})
+      await page.waitForTimeout(500)
+    }
+  })
+})
+
