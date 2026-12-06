@@ -730,11 +730,12 @@ test.describe('a failed save on a lead says one clear sentence, once (states-19)
     await context.setOffline(true)
     await page.route(/\/rest\/v1\//, (route) => route.abort('internetdisconnected'))
     await done.click()
-    // The request is retried for some seconds before it gives up.
-    await expect(toasts(page)).toHaveCount(1, { timeout: 25_000 })
+    // It is kept on the phone and sent when the signal is back, as the
+    // notes are (states-4), and the one message says so at once.
+    await expect(toasts(page)).toHaveCount(1, { timeout: 5_000 })
     const said = (await toasts(page).innerText()).replace(/\s+/g, ' ')
-    expect(count(said, 'Could not save the lead')).toBe(1)
-    expect(said).toContain('No signal right now. Try again when the signal is back.')
+    expect(said).toContain('Saved on this phone. It will send when the signal is back.')
+    expect(said).not.toContain('Could not save the lead')
     expect(said).not.toContain('Check your connection')
     await context.setOffline(false)
   })

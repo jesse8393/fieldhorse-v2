@@ -85,7 +85,15 @@
   .fh-ts-approved__row > .fhc-btn { margin-top: 0; }
 }
 
-/* Add a missed shift, under the summary (flows-ops-m2). */
-.fh-ts-add { margin-top: 12px; }
+/* The window switch with Add a missed shift beside it, or under it when
+   the line is too narrow (flows-ops-m2). */
+.fh-ts-window-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+.fh-ts-window-row > .fh-build-view-toggle { margin-top: 0; }
 /* A worker's ask for a fix reads like the flag: it holds the shift. */
 .fh-ts-asked { color: var(--v3-primary-text); font-weight: 600; }

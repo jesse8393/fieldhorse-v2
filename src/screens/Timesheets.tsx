@@ -378,24 +378,32 @@ export default function Timesheets() {
 
           <div className="fh-build-focus">
             <div className="fh-build-eyebrow" id="fh-ts-window">Window</div>
-            {/* The choice that is on is said, not only coloured (a11y-m5). */}
-            <div className="fh-build-view-toggle fh-build-view-toggle--inline" role="group" aria-labelledby="fh-ts-window">
-              <button
-                type="button"
-                className={windowMode === 'all' ? 'is-active' : ''}
-                aria-pressed={windowMode === 'all'}
-                onClick={() => setWindowMode('all')}
-              >
-                All pending
-              </button>
-              <button
-                type="button"
-                className={windowMode === 'week' ? 'is-active' : ''}
-                aria-pressed={windowMode === 'week'}
-                onClick={() => setWindowMode('week')}
-              >
-                This week
-              </button>
+            {/* The window switch, and beside it where there is room (under
+                it on a phone) Add a missed shift: a shift someone forgot to
+                clock is added on its own screen and waits here like any
+                other (flows-ops-m2). On one line, the shifts start as high
+                as they did. */}
+            <div className="fh-ts-window-row">
+              {/* The choice that is on is said, not only coloured (a11y-m5). */}
+              <div className="fh-build-view-toggle fh-build-view-toggle--inline" role="group" aria-labelledby="fh-ts-window">
+                <button
+                  type="button"
+                  className={windowMode === 'all' ? 'is-active' : ''}
+                  aria-pressed={windowMode === 'all'}
+                  onClick={() => setWindowMode('all')}
+                >
+                  All pending
+                </button>
+                <button
+                  type="button"
+                  className={windowMode === 'week' ? 'is-active' : ''}
+                  aria-pressed={windowMode === 'week'}
+                  onClick={() => setWindowMode('week')}
+                >
+                  This week
+                </button>
+              </div>
+              <FhButton size="md" icon={Plus} to="/timesheets/new" className="fh-ts-add">Add a missed shift</FhButton>
             </div>
             {/* One line carries what four tiles used to: on a phone the
                 tiles pushed every shift below the first screen. */}
@@ -412,9 +420,7 @@ export default function Timesheets() {
                 {`${shiftCount(summary.count)} waiting · ${shiftTotalsLine(summary, { cost: ratesVisible })}`}
               </p>
             )}
-            {/* A shift someone forgot to clock is added on its own screen
-                and waits here like any other (flows-ops-m2). */}
-            <FhButton size="md" icon={Plus} to="/timesheets/new" className="fh-ts-add">Add a missed shift</FhButton>
+
           </div>
         </section>
 
