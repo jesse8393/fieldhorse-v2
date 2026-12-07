@@ -416,3 +416,50 @@ test.describe('a record that is gone reads the same on every screen (nav-copy-m1
     await expect(main.getByRole('heading', { level: 1, name: 'Jeff Roy' })).toBeVisible({ timeout: 30_000 })
   })
 })
+
+// nav-copy-1, what the rescore found left: Back from a job returns where
+// the person came from, but on a customer it lost the tab. Projects
+// chosen, a job opened, Back landed on Overview, halfway down another
+// part of the page, since the tab was not kept in the address. The tab is
+// kept now, and the place on the page with it, so Back lands on the job's
+// own card.
+test.describe('Back to a customer keeps its tab and place (nav-copy-1)', () => {
+  test('Projects, a job, then Back: Projects again, with the job where it was', async ({ context, page }, testInfo) => {
+    await page.setViewportSize(isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    await signIn(context)
+    await open(page, '/clients/cl-1')
+    const main = page.locator('#fh-main')
+    await expect(main.getByRole('heading', { level: 1, name: 'Jeff Roy' })).toBeVisible({ timeout: 30_000 })
+    // The phone's tabs say which is chosen with aria-selected, the desktop's
+    // section buttons with aria-current.
+    const phone = isPhone(testInfo.project.name)
+    const projects = phone
+      ? main.getByRole('tab', { name: 'Projects' })
+      : main.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'Projects', exact: true })
+    const chosen: [string, string] = phone ? ['aria-selected', 'true'] : ['aria-current', 'page']
+    await expect(projects).toBeVisible()
+    // Down to the tabs, as a person scrolls to them, then Projects.
+    const tabsTop = await projects.evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
+    await page.evaluate((y) => window.scrollTo(0, y), Math.max(0, tabsTop - 120))
+    await page.waitForTimeout(300)
+    await projects.click()
+    await expect(projects).toHaveAttribute(chosen[0], chosen[1])
+    const card = main.getByText('Slab + trench', { exact: true }).first()
+    await expect(card).toBeInViewport()
+    const at = await page.evaluate(() => window.scrollY)
+    expect(at).toBeGreaterThan(0)
+    // A tap where the card is, with no scroll after the tab changed (a
+    // Playwright click would first scroll the card to the middle).
+    await card.dispatchEvent('click')
+    await expect(page).toHaveURL(/\/jobs\/c-job1/)
+    await expect(main.getByRole('heading', { level: 1 }).first()).toBeVisible({ timeout: 30_000 })
+
+    await main.getByRole('button', { name: 'Back', exact: true }).first().click()
+    await expect(page).toHaveURL(/\/clients\/cl-1/)
+    await expect(projects).toHaveAttribute(chosen[0], chosen[1], { timeout: 15_000 })
+    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY)), { timeout: 5_000 }).toBe(Math.round(at))
+    await expect(card).toBeInViewport()
+    // Back went back: no entry was added for the customer.
+    expect(await page.evaluate(() => (window.history.state as { idx?: number } | null)?.idx)).toBe(0)
+  })
+})

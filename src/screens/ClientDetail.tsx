@@ -72,7 +72,7 @@ export default function ClientDetail() {
   const orgId = useOrgScope(user?.id)
   const companyName = useDocumentCompanyName(orgId)
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
 
   const { data: bundle, isPending: loading, isError, refetch } = useClientDetail(id, user?.id)
   const invalidateClientDetail = useInvalidateClientDetail()
@@ -106,7 +106,17 @@ export default function ClientDetail() {
   const online = useOnline()
   const away = pending && !online
   const shownClient = client ?? listed?.client ?? null
-  const [tab, setTab] = useState('overview')
+  // The tab lives in the address (?tab=projects), replaced in place, so
+  // Back from a job opened on Projects returns to Projects, at the place
+  // it was left, not to Overview (nav-copy-1).
+  const asked = searchParams.get('tab')
+  const tab = TABS.some((t) => t.id === asked) ? (asked as string) : 'overview'
+  const setTab = (next: string) => setSearchParams((now) => {
+    const params = new URLSearchParams(now)
+    if (next === 'overview') params.delete('tab')
+    else params.set('tab', next)
+    return params
+  }, { replace: true })
   // Every row on the Projects tab opens its own record (D53).
   const openRecord = (kind: RecordKind, recordId: string) => navigate(recordRoute(kind, recordId))
   // An edit left open with changes in it opens again (D23), when those
