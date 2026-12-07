@@ -794,3 +794,36 @@ test.describe('first-impression-x1 and 21: after the first quote, Today says who
     await expect(page.getByRole('link', { name: /Invite your crew/ })).toHaveCount(0)
   })
 })
+
+// states-13, what was left: Today's very first open with every answer
+// slowed to 1.5 s read in six rounds and showed its content at 8.4 s. The
+// dashboard waited for the membership to settle, which takes two rounds
+// (the member row, then the org's name), though the org is known after
+// the first. Shifts waiting waited the same way.
+test.describe('states-13: Today starts its reads once the org is known', () => {
+  test('on a cold first open the dashboard and the shifts are read in the same round as the org\'s name', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'one cold open is enough')
+    await signIn(context, { tables: TODAY_TABLES })
+    await serveTimesheets(context, FOUR)
+    const starts: { url: string; at: number }[] = []
+    const t0 = Date.now()
+    await context.route((url) => url.hostname === 'qa-mock.supabase.co' && url.pathname.startsWith('/rest/v1/'), async (route) => {
+      starts.push({ url: route.request().url().split('/rest/v1/')[1], at: Date.now() - t0 })
+      await new Promise((resolve) => setTimeout(resolve, 1_500))
+      return route.fallback()
+    })
+    await context.route('**/api/org-timesheets-list', async (route) => {
+      starts.push({ url: 'api:org-timesheets-list', at: Date.now() - t0 })
+      return route.fallback()
+    })
+    await openTodayAt(context, page, '/', central(9))
+    await expect(page.locator('#fht-title')).toContainText('Three visits', { timeout: 30_000 })
+    const first = (prefix: string) => starts.find((s) => s.url.startsWith(prefix))?.at ?? Infinity
+    const orgName = first('organizations?')
+    const log = JSON.stringify(starts.map((s) => `${s.at} ${s.url.slice(0, 40)}`))
+    expect(orgName, log).toBeLessThan(Infinity)
+    // Same round: started well inside one slowed answer of each other.
+    expect(Math.abs(first('fh_contacts?') - orgName), `the dashboard starts with the org's name: ${log}`).toBeLessThan(700)
+    expect(Math.abs(first('api:org-timesheets-list') - orgName), `the shifts start with the org's name: ${log}`).toBeLessThan(700)
+  })
+})

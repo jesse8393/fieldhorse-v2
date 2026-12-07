@@ -5,6 +5,7 @@ import { ACTIVE_STAGES, MOVED_STAGE_FILTER } from './stages.ts'
 import { fetchCoverPhotos, freshCoverUrls } from './photos.ts'
 import { chunkIds, fetchAllRows } from './queries.ts'
 import { useOrgScope } from './orgScope.ts'
+import { useMembership } from '../contexts/MembershipContext.tsx'
 import { OPEN_INVOICE_STATUSES, amountsDueByInvoice, knownContractTotal } from './invoiceSettlement.ts'
 import { classifyInvoice } from './moneyView.ts'
 import { moneyExact } from './format.ts'
@@ -1167,12 +1168,25 @@ export async function fetchHomeDashboard(
   })
 }
 
+/**
+ * The org Today reads as soon as it is known. The membership names its org
+ * from the member row, a round before the org's own row settles it; on a
+ * first open with no org remembered, Today's reads start then instead of a
+ * round later (states-13). Not for crew or foremen, who are sent to Crew.
+ */
+export function useTodayScope(userId: string | undefined) {
+  const scope = useOrgScope(userId)
+  const { loading, orgId, role } = useMembership()
+  if (scope !== undefined) return scope
+  return loading && orgId && role !== 'crew' && role !== 'foreman' ? orgId : undefined
+}
+
 // The second argument is accepted for compatibility and ignored: the
-// tenant scope comes from MembershipContext via useOrgScope. Home passes
+// tenant scope comes from MembershipContext via useTodayScope. Home passes
 // membership.orgId, which reads null while membership loads, and that
 // used to fire a user scoped bundle first and an org scoped one after.
 export function useHomeDashboard(userId: string | undefined, _orgId?: string | null) {
-  const orgId = useOrgScope(userId)
+  const orgId = useTodayScope(userId)
   const bundleQuery = {
     queryKey: homeDashboardKey(userId, orgId),
     queryFn: () => fetchHomeDashboard(userId as string, new Date(), orgId),
