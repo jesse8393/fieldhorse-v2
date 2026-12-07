@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { COMMANDS, SCREENS, matchPlaces, placeAllowed, placesFor, type PlaceAccess } from './searchPlaces.ts'
-import { MENU_GROUPS, MENU_ITEMS, SIDEBAR_MORE, SIDEBAR_PRIMARY, WAITING, menuGroups } from './navItems.ts'
+import { HELP_ITEMS, MENU_GROUPS, MENU_ITEMS, SIDEBAR_MORE, SIDEBAR_PRIMARY, WAITING, menuGroups } from './navItems.ts'
 import { ORG_ROLES, canViewRoute, type OrgRole } from './permissions.ts'
 
 const owner: PlaceAccess = { role: 'owner', pending: false, isPartner: false, engineEnabled: false }
@@ -106,6 +106,38 @@ describe('search places (nav-copy-7)', () => {
     expect(placeAllowed('/leads/new', { ...owner, role: 'manager' })).toBe(true)
     expect(placeAllowed('/leads/new', crew)).toBe(false)
     expect(COMMANDS.every((c) => c.to.startsWith('/'))).toBe(true)
+  })
+})
+
+// nav-copy-x1: on a phone, help found only Keyboard shortcuts, a list of
+// keys a phone does not have, and support found nothing at all.
+describe('help in search (nav-copy-x1)', () => {
+  it('finds Support and the quick guides for every role', () => {
+    for (const role of ORG_ROLES) {
+      const { commands, screens } = placesFor({ ...owner, role })
+      const all = [...commands, ...screens]
+      expect(labels(matchPlaces('help', all)), role).toEqual(['Support', 'Quick guides'])
+      expect(labels(matchPlaces('support', all)), role).toEqual(['Support'])
+      expect(labels(matchPlaces('contact', all)), role).toEqual(['Support'])
+      expect(labels(matchPlaces('guides', all)), role).toEqual(['Quick guides'])
+      expect(screens.find((s) => s.label === 'Support')?.to, role).toBe('/support')
+      expect(screens.find((s) => s.label === 'Quick guides')?.to, role).toBe('/learn')
+    }
+  })
+
+  it('offers Keyboard shortcuts only where a keyboard is likely', () => {
+    const ids = (access: PlaceAccess) => placesFor(access).commands.map((c) => c.id)
+    expect(ids(owner)).not.toContain('shortcuts')
+    expect(ids({ ...owner, keyboard: false })).not.toContain('shortcuts')
+    expect(ids({ ...owner, keyboard: true })).toContain('shortcuts')
+    const desk = placesFor({ ...owner, keyboard: true })
+    expect(labels(matchPlaces('help', [...desk.commands, ...desk.screens]))).toEqual(['Keyboard shortcuts', 'Support', 'Quick guides'])
+  })
+
+  it('names the help places as Workspace\'s Help group does', () => {
+    for (const item of HELP_ITEMS.filter((it) => it.to === '/support' || it.to === '/learn')) {
+      expect(SCREENS.find((s) => s.to === item.to)?.label).toBe(item.label)
+    }
   })
 })
 

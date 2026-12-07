@@ -10,7 +10,7 @@
 
 import type { LucideIcon } from 'lucide-react'
 import { Bell, Briefcase, FileText, Keyboard, MessageSquare, Mic, Plus, Receipt, Target, UserPlus } from 'lucide-react'
-import { INBOX, MENU_ITEMS, SIDEBAR_MORE, offeredIn, sidebarPrimary, type NavItem } from './navItems.ts'
+import { GUIDES, INBOX, MENU_ITEMS, SIDEBAR_MORE, SUPPORT, offeredIn, sidebarPrimary, type NavItem } from './navItems.ts'
 import { canViewRoute, permissionRouteForPath, type OrgRole } from './permissions.ts'
 
 export type SearchPlace = {
@@ -26,6 +26,8 @@ export type SearchPlace = {
   words?: string
   /** The menu's own role rule for the screen (navItems, offeredTo). */
   offeredTo?: NavItem['offeredTo']
+  /** Of use only with a hardware keyboard: offered where one is likely. */
+  keyboard?: boolean
 }
 
 // The palette's quick actions. The New items open the create screens
@@ -40,8 +42,9 @@ export const COMMANDS: SearchPlace[] = [
   { id: 'followups', label: 'Work follow ups', hint: 'Leads due for a follow up', icon: Target, to: '/leads', kind: 'command' },
   { id: 'collect', label: 'Collect money', hint: 'Invoices and balances', icon: Receipt, to: '/invoices', kind: 'command', words: 'payments' },
   { id: 'compose', label: 'Draft message', hint: 'A text or email to a customer', icon: MessageSquare, to: '/compose', kind: 'command', words: 'text email write' },
-  // The list of keys the app answers (craft-wide-9).
-  { id: 'shortcuts', label: 'Keyboard shortcuts', hint: 'Every key the app answers', icon: Keyboard, to: '/shortcuts', kind: 'command', words: 'keys help' },
+  // The list of keys the app answers (craft-wide-9), where a keyboard is
+  // likely: a phone has none of those keys (nav-copy-x1).
+  { id: 'shortcuts', label: 'Keyboard shortcuts', hint: 'Every key the app answers', icon: Keyboard, to: '/shortcuts', kind: 'command', words: 'keys help', keyboard: true },
 ]
 
 // The one plain line under each screen, by route, in the glossary's words
@@ -74,6 +77,8 @@ const SCREEN_HINTS: Record<string, string> = {
   '/quotes': 'Quotes out and waiting',
   '/notifications': 'Alerts and updates',
   '/waiting': 'What an agent needs you to answer',
+  '/support': 'Email a person for help',
+  '/learn': 'Short guides for everyday work',
 }
 
 // Other words a person may type for a screen, never shown: the old names
@@ -94,6 +99,8 @@ const SCREEN_WORDS: Record<string, string> = {
   '/subs': 'subcontractors vendors trades',
   '/import': 'csv',
   '/settings': 'preferences account profile',
+  '/support': 'help contact email question problem',
+  '/learn': 'help learn how tutorial video',
 }
 
 // Screens the menus reach in other ways (the Jobs tabs, the bell), named
@@ -117,7 +124,7 @@ function screen(item: NavItem): SearchPlace {
   }
 }
 
-/** Every screen once, in the sidebar's order, then the menu's, then the rest. */
+/** Every screen once, in the sidebar's order, then the menu's, then the rest, then Help. */
 export const SCREENS: SearchPlace[] = (() => {
   const seen = new Set<string>()
   const out: SearchPlace[] = []
@@ -127,6 +134,9 @@ export const SCREENS: SearchPlace[] = (() => {
     // Settings, then the groups: Settings sits above them (nav-copy-3).
     ...MENU_ITEMS,
     ...MORE_SCREENS,
+    // Workspace's Help group: Support and the quick guides (nav-copy-x1).
+    SUPPORT,
+    GUIDES,
   ]
   for (const item of items) {
     if (seen.has(item.to)) continue
@@ -145,7 +155,16 @@ export type PlaceAccess = {
   engineEnabled: boolean | undefined
   /** The company has agents on (waiting.ts, useAgentsOn), so Waits for you exists. */
   agentsOn?: boolean | undefined
+  /** A hardware keyboard is likely: not a touch only screen (TOUCH_ONLY). */
+  keyboard?: boolean
 }
+
+/**
+ * A screen with touch and nothing else, such as a phone or an iPad with
+ * no keyboard: the palette hides its key hints by the same query
+ * (command-palette.css), and search offers no Keyboard shortcuts there.
+ */
+export const TOUCH_ONLY = '(hover: none) and (pointer: coarse)'
 
 /**
  * Whether this person may open `to`: the same rule the app shell applies
@@ -166,6 +185,7 @@ export function placeAllowed(to: string, access: PlaceAccess): boolean {
  * the menu hides, such as Activity to crew (nav-copy-r1).
  */
 export function placeOffered(place: SearchPlace, access: PlaceAccess): boolean {
+  if (place.keyboard && access.keyboard !== true) return false
   return placeAllowed(place.to, access) && offeredIn(place, access.role, access.agentsOn)
 }
 

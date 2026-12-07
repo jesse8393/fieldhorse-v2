@@ -73,7 +73,8 @@ import { useMembership } from '../contexts/MembershipContext.tsx'
 import { useOrgScope, type OrgScope } from '../lib/orgScope.ts'
 import { useDocumentCompanyName } from '../lib/companyBranding.ts'
 import type { OrgRole } from '../lib/permissions.ts'
-import { matchPlaces, placeAllowed, placesFor, type SearchPlace } from '../lib/searchPlaces.ts'
+import { TOUCH_ONLY, matchPlaces, placeAllowed, placesFor, type SearchPlace } from '../lib/searchPlaces.ts'
+import { useMediaQuery } from '../lib/useMediaQuery.ts'
 import { useEngineEnabled } from '../lib/inbox.ts'
 import { useAgentsOn } from '../lib/waiting.ts'
 import DataErrorState from './DataErrorState.tsx'
@@ -187,6 +188,8 @@ export default function CommandPalette() {
   const engineEnabled = useEngineEnabled()
   // Waits for you is offered only where the menu offers it (nav-copy-r1).
   const agentsOn = useAgentsOn()
+  // Keyboard shortcuts only where a keyboard is likely, never on a phone (nav-copy-x1).
+  const keyboard = !useMediaQuery(TOUCH_ONLY)
   // Old-company rows disappear in the render that changes workspace, before
   // the next request starts. Late answers are also rejected by effect cleanup.
   const results = !membershipLoading && !membershipError && resultSnapshot && resultSnapshot.userId === user?.id && resultSnapshot.scope === orgScope && resultSnapshot.role === role && resultSnapshot.query === query.trim()
@@ -374,7 +377,7 @@ export default function CommandPalette() {
   const hasQuery = query.trim().length > 0
   // The commands and screens this person may open (the same rule the shell
   // applies before it draws a screen), and those the typed text matches.
-  const access = { role, pending: membershipLoading || Boolean(membershipError), isPartner, engineEnabled, agentsOn }
+  const access = { role, pending: membershipLoading || Boolean(membershipError), isPartner, engineEnabled, agentsOn, keyboard }
   const places = placesFor(access)
   const placeHits = hasQuery ? matchPlaces(query, [...places.commands, ...places.screens]) : []
   const found = results.total + placeHits.length

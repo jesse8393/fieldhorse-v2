@@ -2,6 +2,7 @@ import {
   Activity,
   BarChart3,
   Banknote,
+  BookOpen,
   Briefcase,
   Calculator,
   CalendarDays,
@@ -14,9 +15,11 @@ import {
   Hand,
   Handshake,
   Inbox,
+  LifeBuoy,
   MessageSquare,
   PlayCircle,
   Settings,
+  ShieldCheck,
   Sun,
   Upload,
   Users,
@@ -110,6 +113,21 @@ export const MENU_GROUPS: NavGroup[] = [
   { label: 'Work', items: [SCHEDULE, ESTIMATES, FORECAST, CUSTOMERS, FIELD_REPORTS, REPORTS] },
   { label: 'Team', items: [CREW_HOME, TASKS, TIMESHEETS, TEAM] },
   { label: 'Office', items: [SUBS, PARTNERS, SUB_PORTAL, ACTIVITY, COMPOSE, IMPORT] }
+]
+
+/**
+ * Help, the policies and the version, for every role, where a phone app
+ * keeps them (App Review 1.5 and 5.1.1): Workspace's Help group. Each is a
+ * full page outside the app's bar and dock. Search finds Support and the
+ * quick guides by these names (nav-copy-x1).
+ */
+export const SUPPORT: NavItem = { to: '/support', label: 'Support', icon: LifeBuoy }
+export const GUIDES: NavItem = { to: '/learn', label: 'Quick guides', icon: BookOpen }
+export const HELP_ITEMS: NavItem[] = [
+  SUPPORT,
+  GUIDES,
+  { to: '/privacy', label: 'Privacy policy', icon: ShieldCheck },
+  { to: '/terms', label: 'Terms of service', icon: FileText }
 ]
 
 /** Every screen a More (Workspace) row opens: Settings, Waits for you (agents on), then the groups. */

@@ -112,3 +112,55 @@ test.describe('one plain line under each place (nav-copy-r2)', () => {
     })
   }
 })
+
+// nav-copy-x1: on a phone, typing help found only Keyboard shortcuts, a
+// screen of keys a phone does not have, and typing support found nothing.
+test.describe('help in search (nav-copy-x1)', () => {
+  test('a phone finds Support and the quick guides, and no keyboard shortcuts', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'The phone search')
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    await open(page, '/search?q=help')
+    const goTo = page.getByRole('region', { name: 'Go to' })
+    await expect(goTo).toBeVisible({ timeout: 30_000 })
+    await expect(goTo.locator('.fhsr-row__title')).toHaveText(['Support', 'Quick guides'])
+    await expect(page.getByText('Keyboard shortcuts')).toHaveCount(0)
+
+    await page.getByRole('searchbox', { name: 'Search' }).fill('support')
+    await expect(goTo.locator('.fhsr-row__title')).toHaveText(['Support'])
+    await expect(page.getByText(/^Nothing matched/)).toHaveCount(0)
+    await goTo.getByRole('button', { name: /^Support/ }).click()
+    await expect(page).toHaveURL(/\/support$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Support' })).toBeVisible()
+  })
+
+  test('the desktop palette finds the shortcuts and Support by help', async ({ context, page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'The desktop palette')
+    await page.setViewportSize(DESKTOP)
+    await signIn(context, { role: 'crew' })
+    await open(page, '/schedule')
+    const palette = await openPalette(page)
+    await palette.getByRole('combobox').fill('help')
+    for (const name of [/^Keyboard shortcuts/, /^Support/, /^Quick guides/]) {
+      await expect(palette.getByRole('option', { name })).toBeVisible()
+    }
+  })
+})
+
+// A touch iPad has the palette but no keys: no Keyboard shortcuts there,
+// as its key hints are hidden there too (craft-wide-15).
+test.describe('help on a touch iPad (nav-copy-x1)', () => {
+  test.use({ hasTouch: true })
+  test('the palette finds Support by help, and no keyboard shortcuts', async ({ context, page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'The palette opens from 900 px')
+    await page.setViewportSize({ width: 1180, height: 820 })
+    await signIn(context)
+    await open(page, '/schedule')
+    await page.getByRole('button', { name: 'Search everything', exact: true }).tap()
+    const palette = page.getByRole('dialog', { name: 'Command palette' })
+    await expect(palette).toBeVisible()
+    await palette.getByRole('combobox').fill('help')
+    await expect(palette.getByRole('option', { name: /^Support/ })).toBeVisible()
+    await expect(palette.getByRole('option', { name: /^Keyboard shortcuts/ })).toHaveCount(0)
+  })
+})

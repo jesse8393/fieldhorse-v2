@@ -154,6 +154,12 @@ export function canViewRoute(role: MaybeRole, route: string): boolean {
     case '/workspace':      return true                             // the header monogram, everyone
     case '/search':         return true                             // the header search, everyone
     case '/shortcuts':      return true                             // the keyboard shortcuts list (craft-wide-9), everyone
+    // Help and the policies are public pages outside the app shell, in
+    // Workspace's Help group for every role (search finds them, nav-copy-x1).
+    case '/support':        return true
+    case '/learn':          return true
+    case '/privacy':        return true
+    case '/terms':          return true
     case '/miles/new':      return canSeeFinancials(role)           // Reports
     case '/team/invite':    return true                             // the screen itself checks canInviteMembers
     case '/sub-portal':     return false                             // hidden from org members in the sidebar (DesktopSidebar shows it explicitly for sub-only / no-role users). The route itself is still reachable by URL, useful when an org member is also a sub on another contractor's job.

@@ -9,7 +9,7 @@
 // Open it from anywhere with: window.dispatchEvent(new CustomEvent('fh:open-menu'))
 
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { BookOpen, ChevronLeft, ChevronRight, FileText, LifeBuoy, LogOut, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { ChevronLeft, ChevronRight, LogOut } from 'lucide-react'
 import Icon from '../components/fh/Icon.tsx'
 import IconButton from '../components/fh/IconButton.tsx'
 import Monogram from '../components/fh/Monogram.tsx'
@@ -19,7 +19,7 @@ import DeleteAccountRow from '../components/DeleteAccount.tsx'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useProfile } from '../contexts/ProfileContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
-import { SETTINGS, WAITING, isActive, menuGroups } from '../lib/navItems.ts'
+import { HELP_ITEMS, SETTINGS, WAITING, isActive, menuGroups } from '../lib/navItems.ts'
 import { useAgentsOn, useWaiting } from '../lib/waiting.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
 import { hapticTap } from '../lib/haptics.ts'
@@ -28,15 +28,6 @@ import { nativeShell } from '../lib/nativeShell.ts'
 import './workspace.css'
 
 declare const __FH_BUILD_SHA__: string
-
-// Help, the policies and the version, for every role, where a phone app
-// keeps them (App Review 1.5 and 5.1.1): each opens a full page.
-const HELP: { to: string; label: string; icon: LucideIcon }[] = [
-  { to: '/support', label: 'Support', icon: LifeBuoy },
-  { to: '/learn', label: 'Quick guides', icon: BookOpen },
-  { to: '/privacy', label: 'Privacy policy', icon: ShieldCheck },
-  { to: '/terms', label: 'Terms of service', icon: FileText }
-]
 
 /** "Version 1.0.0, build 9b27f7c" in the app, "Build 9b27f7c" in a browser. */
 function versionLine() {
@@ -162,7 +153,8 @@ export default function Workspace() {
           <section className="fhws-group fhws-help" aria-labelledby="fhws-help">
             <h2 className="fhws-group__title" id="fhws-help">Help</h2>
             <ul className="fhws-list">
-              {HELP.map((it) => (
+              {/* Help, the policies and the version, for every role (lib/navItems.ts). */}
+              {HELP_ITEMS.map((it) => (
                 <li key={it.to}>
                   {/* Unlike the rows above, these pages sit outside the app's
                       bar and dock, so Workspace stays in history: Back from
