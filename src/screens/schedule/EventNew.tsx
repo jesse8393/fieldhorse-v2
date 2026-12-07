@@ -37,7 +37,7 @@ import { localDateTimeMs, eventDurationMs, scheduleOccurrences } from '../../lib
 import { isMovedStage } from '../../lib/stages.ts'
 import { jobLabel } from '../../lib/scheduleBoard.ts'
 import { leadName } from '../../lib/leadsView.ts'
-import { LENGTHS, QUICK_DATES, endsLine, endsOnAnotherDay, lengthLabel, minutesBetween, newVisitStart, quickDate, timeAfter, visitLinkOptions } from './eventForm.ts'
+import { ALL_DAY, LENGTHS, QUICK_DATES, allDayLine, endsLine, endsOnAnotherDay, isAllDay, lengthLabel, minutesBetween, newVisitStart, quickDate, timeAfter, visitLinkOptions } from './eventForm.ts'
 import { hapticMedium } from '../../lib/haptics.ts'
 import { countNoun } from '../../lib/format.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
@@ -241,7 +241,8 @@ function EventForm({ event }: { event: EventRow | null }) {
   // A length is picked from chips (forms-12); one that is no chip's length
   // shows its exact end time under Other.
   const minutes = Number(duration)
-  const otherLength = !!lengthOther || !lengthLabel(minutes)
+  const allDay = !lengthOther && isAllDay(time, minutes)
+  const otherLength = !!lengthOther || (!allDay && !lengthLabel(minutes))
   const pastDate = !!date && date < todayYmd()
   const { set, follow } = form
   const [saving, setSaving] = useState(false)
@@ -547,7 +548,7 @@ function EventForm({ event }: { event: EventRow | null }) {
         <legend className="fhnew-choices__label">Length</legend>
         <div className="fhnew-choices__row">
           {LENGTHS.map((length) => {
-            const on = !otherLength && minutes === length.minutes
+            const on = !otherLength && !allDay && minutes === length.minutes
             return (
               <button key={length.minutes} type="button" className={`fhnew-choice${on ? ' is-on' : ''}`} aria-pressed={on}
                 onClick={() => form.patch({ duration: String(length.minutes), lengthOther: false })}>
@@ -555,6 +556,11 @@ function EventForm({ event }: { event: EventRow | null }) {
               </button>
             )
           })}
+          {/* The working day, from its start (forms-x1). */}
+          <button type="button" className={`fhnew-choice${allDay ? ' is-on' : ''}`} aria-pressed={allDay}
+            onClick={() => form.patch({ time: ALL_DAY.start, duration: String(ALL_DAY.minutes), lengthOther: false })}>
+            {ALL_DAY.label}
+          </button>
           <button type="button" className={`fhnew-choice${otherLength ? ' is-on' : ''}`} aria-pressed={otherLength} onClick={() => form.patch({ lengthOther: true })}>
             Other
           </button>
@@ -569,7 +575,7 @@ function EventForm({ event }: { event: EventRow | null }) {
         {/* When the visit ends. Under Other the Ends field says it, and the
             line only adds the day when that is another one (flows-ops-20). */}
         {visitPreview[0] && (!otherLength || endsOnAnotherDay(visitPreview[0].start_at, visitPreview[0].end_at)) && (
-          <p className="fhev-pick__helper fhev-length__ends">{endsLine(visitPreview[0].start_at, visitPreview[0].end_at)}</p>
+          <p className="fhev-pick__helper fhev-length__ends">{allDay ? allDayLine() : endsLine(visitPreview[0].start_at, visitPreview[0].end_at)}</p>
         )}
       </fieldset>
       <RecordPicker id="fhev-link" label="Link to" value={linkValue(link)} onChange={(value) => set('link', parseLink(value))}

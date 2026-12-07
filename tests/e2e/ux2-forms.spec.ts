@@ -499,3 +499,35 @@ test('a failed search for older customers says nothing over the customers it did
   await expect(form.getByRole('button', { name: /Retry customer suggestions|Try again/ })).toHaveCount(0)
   await expect(page.getByRole('option', { name: /Dana Pruett/ })).toBeVisible()
 })
+
+// forms-x1: All day on Add visit meant eight hours from whatever time was
+// set, so a visit at 3 pm marked All day said "Ends 11:00 pm" and saved
+// 3 pm to 11 pm. It is the working day now, from its start.
+test('All day books the working day from its start, whatever time was set', async ({ context, page }) => {
+  await signIn(context, { tables: { fh_schedule: [] } })
+  const sent: { start_at: string; end_at: string }[] = []
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && /\/rest\/v1\/fh_schedule/.test(request.url())) sent.push(...(request.postDataJSON() as { start_at: string; end_at: string }[]))
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/schedule/new?date=2026-12-10', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const form = page.locator('form.fhnew')
+  await form.getByLabel('Title', { exact: true }).fill('Pour footings', { timeout: 30_000 })
+  await form.getByLabel('Time', { exact: true }).fill('15:00')
+  const length = form.getByRole('group', { name: 'Length' })
+  await length.getByRole('button', { name: 'All day', exact: true }).click()
+  await expect(length.getByRole('button', { name: 'All day', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(form.getByLabel('Time', { exact: true })).toHaveValue('07:00')
+  await expect(length.getByText('Starts 7:00 am, ends 3:00 pm', { exact: true })).toBeVisible()
+  await expect(length.getByText(/11:00 pm/)).toHaveCount(0)
+  // Another time after All day is no longer the working day: Other says when it ends.
+  await form.getByLabel('Time', { exact: true }).fill('09:00')
+  await expect(length.getByRole('button', { name: 'All day', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await expect(length.getByRole('button', { name: 'Other', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await length.getByRole('button', { name: 'All day', exact: true }).click()
+  await form.getByRole('button', { name: 'Save visit', exact: true }).click()
+  await expect.poll(() => sent.length).toBe(1)
+  // The browser keeps Central time (playwright.config.ts).
+  const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' })
+  expect([clock(sent[0].start_at), clock(sent[0].end_at)]).toEqual(['7:00 AM', '3:00 PM'])
+})

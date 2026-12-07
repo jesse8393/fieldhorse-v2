@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { endsLine, endsOnAnotherDay, lengthLabel, minutesBetween, newVisitStart, quickDate, timeAfter, visitLinkOptions } from './eventForm.ts'
+import { ALL_DAY, allDayLine, endsLine, endsOnAnotherDay, isAllDay, lengthLabel, minutesBetween, newVisitStart, quickDate, timeAfter, visitLinkOptions } from './eventForm.ts'
 
 // Local times: the tests run in whatever zone the machine has, so every
 // instant here is built from local parts.
@@ -52,8 +52,20 @@ describe('length (forms-12, flows-ops-20)', () => {
     expect(lengthLabel(30)).toBe('30 min')
     expect(lengthLabel(60)).toBe('1 hr')
     expect(lengthLabel(240)).toBe('Half day')
-    expect(lengthLabel(480)).toBe('All day')
     expect(lengthLabel(270)).toBeNull()
+  })
+  // forms-x1: All day was eight hours from whatever time was set, so a
+  // 3 pm visit marked All day ran to 11 pm.
+  it('All day is the working day from its start, not eight hours from the time set', () => {
+    expect(ALL_DAY).toEqual({ label: 'All day', start: '07:00', minutes: 480 })
+    expect(isAllDay('07:00', 480)).toBe(true)
+    expect(isAllDay('15:00', 480)).toBe(false)
+    expect(isAllDay('07:00', 240)).toBe(false)
+    // Eight hours from any other start is no chip's length: it shows under Other.
+    expect(lengthLabel(480)).toBeNull()
+  })
+  it('says the working day in words under the length', () => {
+    expect(allDayLine()).toBe('Starts 7:00 am, ends 3:00 pm')
   })
   it('turns an end time into minutes, past midnight when the end comes first', () => {
     expect(minutesBetween('08:00', '11:30')).toBe(210)
