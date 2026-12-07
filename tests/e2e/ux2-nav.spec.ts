@@ -1,6 +1,6 @@
 // Wave 2 of the UI and UX fixes, lane nav: search, the menu and roles.
 // Each block names the finding it holds to.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
 
 const PHONE = { width: 390, height: 844 }
@@ -162,5 +162,67 @@ test.describe('help on a touch iPad (nav-copy-x1)', () => {
     await palette.getByRole('combobox').fill('help')
     await expect(palette.getByRole('option', { name: /^Support/ })).toBeVisible()
     await expect(palette.getByRole('option', { name: /^Keyboard shortcuts/ })).toHaveCount(0)
+  })
+})
+
+// nav-copy-17: Today says how many shifts wait for approval, but the
+// Timesheets row in the menu said nothing until you opened it. It now
+// ends with the count, from the same read Today uses.
+const H = 3600e3
+function shift(id: string, name: string, hoursAgo: number, hours: number) {
+  const inAt = new Date(Date.now() - hoursAgo * H).toISOString()
+  const outAt = new Date(Date.now() - (hoursAgo - hours) * H).toISOString()
+  return {
+    id, user_id: `crew-${id}`, user_name: name, user_email: `${name.split(' ')[0].toLowerCase()}@redclayexample.com`,
+    contact_id: 'c-job1', contact_name: 'Plumbing Bellevue', punch_in_at: inAt, punch_out_at: outAt,
+    minutes: hours * 60, hourly_rate: 28, cost: hours * 28, break_minutes: 0, notes: null, flagged: false, flag_reason: null,
+  }
+}
+async function serveShifts(context: BrowserContext, count: number) {
+  const punches = [shift('a', 'Luis Ortega', 30, 8), shift('b', 'Jo Pruitt', 28, 7.5), shift('c', 'Sam Ito', 26, 9)].slice(0, count)
+  await context.route('**/api/org-timesheets-list', (route) => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ ok: true, caller_role: 'owner', org_id: 'org-1', punches, rates_visible: true, has_more: false }),
+  }))
+}
+
+test.describe('the Timesheets row counts the shifts waiting (nav-copy-17)', () => {
+  for (const role of ['owner', 'manager']) {
+    test(`a ${role} sees how many shifts wait, at the end of the row`, async ({ context, page }, testInfo) => {
+      await page.setViewportSize(isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+      await signIn(context, { role })
+      await serveShifts(context, 3)
+      await open(page, '/workspace')
+      const row = page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: /^Timesheets/ })
+      await expect(row).toHaveAccessibleName('Timesheets 3 shifts waiting', { timeout: 15_000 })
+      const count = row.locator('.fhws-row__count')
+      await expect(count).toBeVisible()
+      // The count sits at the end of the row, after the name.
+      const [label, pill] = [await row.locator('.fhws-row__label').boundingBox(), await count.boundingBox()]
+      expect((pill?.x ?? 0)).toBeGreaterThan((label?.x ?? 0))
+    })
+  }
+
+  test('one shift says shift', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'Phone')
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    await serveShifts(context, 1)
+    await open(page, '/workspace')
+    const row = page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: /^Timesheets/ })
+    await expect(row).toHaveAccessibleName('Timesheets 1 shift waiting', { timeout: 15_000 })
+  })
+
+  test('nothing waiting, no count', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'Phone')
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    await serveShifts(context, 0)
+    await open(page, '/workspace')
+    const row = page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: /^Timesheets/ })
+    await expect(row).toBeVisible()
+    await page.waitForTimeout(1500)
+    await expect(row).toHaveAccessibleName('Timesheets')
+    await expect(row.locator('.fhws-row__count')).toHaveCount(0)
   })
 })

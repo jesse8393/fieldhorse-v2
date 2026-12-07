@@ -105,7 +105,8 @@
 .fhws-row.is-active .fhws-row__icon { color: var(--fh-ink); }
 .fhws-row__label { flex: 1; min-width: 0; }
 .fhws-row__chevron { color: var(--fh-ink-4); flex-shrink: 0; }
-/* How many wait for the owner, beside Waits for you. */
+/* How many wait for the owner: beside Waits for you, and the shifts to
+   approve beside Timesheets (nav-copy-17). */
 .fhws-row__count {
   flex-shrink: 0;
   min-width: 24px;
