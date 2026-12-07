@@ -572,3 +572,82 @@ test.describe('keyboard focus is never hidden under the Save band', () => {
     }
   }
 })
+
+/** What a field says under it: the text its aria-describedby names. */
+function messageOf(field: Locator) {
+  return field.evaluate((el) => (el.getAttribute('aria-describedby') || '').split(/\s+/).map((id) => document.getElementById(id)?.textContent?.trim() ?? '').join(' ').trim())
+}
+
+// forms-r2: the job section forms kept the older patterns. An empty change
+// order got a dark toast over the bottom of the screen and no field error,
+// with focus left on the button; Materials' + Add and Save expense went
+// grey with nothing saying why. Each now stays live and says what is
+// missing under the field, with focus moved there, as the create forms do.
+test.describe('the job section forms say what is missing under the field', () => {
+  test('an empty change order marks Title, then Amount, with no toast and no write', async ({ context, page }) => {
+    await signIn(context, { tables: { fh_change_orders: [] } })
+    const sent = writes(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/jobs/c-job1?tab=change_orders', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const region = page.getByRole('region', { name: 'Change orders workspace' })
+    await region.getByRole('button', { name: 'Add', exact: true }).click({ timeout: 30_000 })
+    const title = region.getByRole('textbox', { name: 'Title', exact: true })
+    const amount = region.getByRole('textbox', { name: 'Amount', exact: true })
+    const add = region.getByRole('button', { name: 'Add change order', exact: true })
+    await add.click()
+    await expect(title).toHaveAttribute('aria-invalid', 'true')
+    await expect.poll(() => messageOf(title)).toBe('Enter a title, such as Rot at SW corner.')
+    await expect(title).toBeFocused()
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
+    await title.fill('Extra footing')
+    await expect(title).not.toHaveAttribute('aria-invalid', 'true')
+    await add.click()
+    await expect(amount).toHaveAttribute('aria-invalid', 'true')
+    await expect.poll(() => messageOf(amount)).toBe('Enter the amount, such as 1250.00. Use a minus sign for a credit.')
+    await expect(amount).toBeFocused()
+    // The $ sits inside the Amount field.
+    await expect(page.locator('.fhc-field', { has: page.getByRole('textbox', { name: 'Amount', exact: true }) }).locator('.fhc-field__prefix')).toHaveText('$')
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
+    await page.waitForTimeout(300)
+    expect(sent.filter((w) => w.includes('fh_change_orders'))).toEqual([])
+  })
+
+  test('Add on Materials stays live and asks for the material', async ({ context, page }) => {
+    await signIn(context, { tables: { fh_materials: [] } })
+    const sent = writes(page)
+    await page.goto('/jobs/c-job1?tab=materials', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const name = page.getByRole('textbox', { name: 'Material', exact: true })
+    await expect(name).toBeVisible({ timeout: 30_000 })
+    const add = page.getByRole('button', { name: 'Add material', exact: true })
+    await expect(add).toBeEnabled()
+    expect(Number(await add.evaluate((el) => getComputedStyle(el).opacity))).toBe(1)
+    await add.click()
+    await expect(name).toHaveAttribute('aria-invalid', 'true')
+    await expect.poll(() => messageOf(name)).toBe('Enter a material, such as 2x4 studs.')
+    await expect(name).toBeFocused()
+    await expect(name).toHaveAttribute('aria-required', 'true')
+    // The unit cost is a money field, and Supplier carries no mark.
+    await expect(page.locator('.fhc-field', { has: page.getByRole('textbox', { name: 'Unit cost', exact: true }) }).locator('.fhc-field__prefix')).toHaveText('$')
+    await expect(page.getByRole('textbox', { name: 'Supplier', exact: true })).not.toHaveAttribute('placeholder', 'Optional')
+    await page.waitForTimeout(300)
+    expect(sent.filter((w) => w.includes('fh_materials'))).toEqual([])
+  })
+
+  test('Save expense stays live and asks what it was for', async ({ context, page }) => {
+    await signIn(context, { tables: { fh_expenses: [] } })
+    const sent = writes(page)
+    await page.goto('/jobs/c-job1?tab=expenses', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('button', { name: 'Add expense', exact: true }).click({ timeout: 30_000 })
+    const form = page.getByRole('form', { name: 'New expense' })
+    const save = form.getByRole('button', { name: 'Save expense', exact: true })
+    await expect(save).toBeEnabled()
+    await save.click()
+    const description = form.getByRole('textbox', { name: 'Description', exact: true })
+    await expect(description).toHaveAttribute('aria-invalid', 'true')
+    await expect.poll(() => messageOf(description)).toBe('Enter what it was for, such as Rebar and ties.')
+    await expect(description).toBeFocused()
+    await page.waitForTimeout(300)
+    expect(sent.filter((w) => w.includes('fh_expenses'))).toEqual([])
+  })
+})
+

@@ -22,6 +22,7 @@ import { shareNatively } from '../../../lib/nativeShell.ts'
 import { copyLink } from '../../../lib/shareLink.ts'
 import { useArmedId } from '../../../lib/secondTap.ts'
 import { Eyebrow } from '../../../components/v3'
+import { Field } from '../../../components/fh'
 // Cents aware, so a $1,249.50 change order never reads "$1,250".
 import { money } from '../../../components/documents/format.ts'
 import { useMembership } from '../../../contexts/MembershipContext.tsx'
@@ -472,18 +473,6 @@ function Row({ co, readOnly, busy = false, onEdit, onApprove, onGetSignature, on
   )
 }
 
-// A label for a field the change order cannot be saved without: Required
-// at its right, as on every form (forms-16). The word is hidden from screen
-// readers, which hear "required" from the field's aria-required.
-function RequiredLabel({ children }: { children: string }) {
-  return (
-    <span className="fhc-field__head">
-      <span style={labelStyle}>{children}</span>
-      <span className="fhc-field__required" aria-hidden="true">Required</span>
-    </span>
-  )
-}
-
 function Editor({ initial, isNew, onSave, onCancel }: any) {
   // An approved change order holds the customer's sign off (their typed
   // signature, or the approval the contractor recorded) on its title and
@@ -502,8 +491,16 @@ function Editor({ initial, isNew, onSave, onCancel }: any) {
     approved_at: initial.approved_at || null
   })
   const [saving, setSaving] = useState(false)
+  // What is missing, said under its field with the focus moved there, as
+  // on the create forms; never a toast over the screen (forms-r2).
+  const [errors, setErrors] = useState<{ title?: string; amount?: string }>({})
+  const titleRef = useRef<HTMLInputElement>(null)
+  const amountRef = useRef<HTMLInputElement>(null)
 
-  function set(k: any, v: any) { setForm((prev) => ({ ...prev, [k]: v })) }
+  function set(k: any, v: any) {
+    setForm((prev) => ({ ...prev, [k]: v }))
+    if (k === 'title' || k === 'amount') setErrors((prev) => ({ ...prev, [k]: undefined }))
+  }
 
   async function submit() {
     if (locked) {
@@ -512,16 +509,18 @@ function Editor({ initial, isNew, onSave, onCancel }: any) {
       setSaving(false)
       return
     }
-    if (!form.title.trim()) {
-      toastError('Title required', 'Enter a short label for the change order.')
-      return
-    }
     // Check for a usable number rather than an invalid one: NaN fails
     // every comparison. An empty or mistyped amount used to save as a $0
     // change order that could then go out for signature.
     const amt = Number(form.amount)
-    if (!Number.isFinite(amt) || amt === 0) {
-      toastError('Amount required', 'Enter the change order amount. Use a minus sign for a credit.')
+    const next = {
+      title: form.title.trim() ? undefined : 'Enter a title, such as Rot at SW corner.',
+      amount: Number.isFinite(amt) && amt !== 0 ? undefined : 'Enter the amount, such as 1250.00. Use a minus sign for a credit.'
+    }
+    if (next.title || next.amount) {
+      setErrors(next)
+      const first = next.title ? titleRef.current : amountRef.current
+      first?.focus()
       return
     }
     setSaving(true)
@@ -532,39 +531,36 @@ function Editor({ initial, isNew, onSave, onCancel }: any) {
   return (
     <div style={{ padding: 16, background: 'var(--v3-surface-2)', borderTop: isNew ? 'none' : '1px solid var(--v3-border)' }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 12 }}>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <RequiredLabel>Title</RequiredLabel>
-          <input
-            type="text"
-            aria-required={!locked || undefined}
-            value={form.title}
-            onChange={(e) => set('title', e.target.value)}
-            disabled={locked}
-            autoFocus={!locked}
-            placeholder="Rot at SW corner. Replace ~8' bottom plate"
-            style={{ ...inputStyle, ...(locked ? lockedInputStyle : null) }}
-          />
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <RequiredLabel>Amount</RequiredLabel>
-          <div style={{ position: 'relative' }}>
-            <span aria-hidden="true" style={{ position: 'absolute', left: 10, top: 9, color: 'var(--v3-text-muted)', fontSize: 14 }}>$</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              aria-required={!locked || undefined}
-              value={form.amount}
-              // Like the draws editor, keep only digits and the decimal
-              // point with two decimals at most (M-22), plus a leading minus
-              // sign here for credits, so typing "1,500" or pasting "$1,500"
-              // saves $1,500 instead of $0.
-              onChange={(e) => set('amount', `${e.target.value.trim().startsWith('-') ? '-' : ''}${moneyInput(e.target.value)}`)}
-              disabled={locked}
-              placeholder="0"
-              style={{ ...inputStyle, paddingLeft: 24, ...(locked ? lockedInputStyle : null) }}
-            />
-          </div>
-        </label>
+        {/* The fh Field, as on every form: Required at the right of what
+            the change order cannot be saved without (forms-16), and what is
+            missing under its field (forms-r2). */}
+        <Field
+          ref={titleRef}
+          label="Title"
+          required={!locked}
+          value={form.title}
+          error={errors.title}
+          onChange={(e) => set('title', e.target.value)}
+          disabled={locked}
+          autoFocus={!locked}
+          autoComplete="off"
+          placeholder="Rot at SW corner. Replace ~8' bottom plate"
+        />
+        <Field
+          ref={amountRef}
+          label="Amount"
+          money
+          required={!locked}
+          value={form.amount}
+          error={errors.amount}
+          // Like the draws editor, keep only digits and the decimal point
+          // with two decimals at most (M-22), plus a leading minus sign here
+          // for credits, so typing "1,500" or pasting "$1,500" saves $1,500
+          // instead of $0.
+          onChange={(e) => set('amount', `${e.target.value.trim().startsWith('-') ? '-' : ''}${moneyInput(e.target.value)}`)}
+          disabled={locked}
+          placeholder="0.00"
+        />
       </div>
       {locked && (
         <div style={{ marginTop: 10, fontFamily: 'var(--font-body)', fontSize: 12, lineHeight: 1.45, color: 'var(--v3-text-muted)' }}>
@@ -572,18 +568,16 @@ function Editor({ initial, isNew, onSave, onCancel }: any) {
           {initial.approved_at ? ` on ${shortDate(initial.approved_at)}` : ''}. The title and amount stay as approved. To change them, void this change order and add a new one.
         </div>
       )}
-      <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 10 }}>
-        <span style={labelStyle}>Description</span>
-        <textarea
-          rows={2}
-          // An approved change order only takes a new description.
-          autoFocus={locked}
-          value={form.description}
-          onChange={(e) => set('description', e.target.value)}
-          placeholder="Brief scope + reason"
-          style={{ ...inputStyle, resize: 'vertical' }}
-        />
-      </label>
+      <Field
+        multiline
+        label="Description"
+        rows={2}
+        // An approved change order only takes a new description.
+        autoFocus={locked}
+        value={form.description}
+        onChange={(e) => set('description', e.target.value)}
+        placeholder="Brief scope and reason"
+      />
       {!locked && (
         <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
           {['draft', 'sent', 'approved', 'rejected'].map((s) => (
@@ -691,10 +685,6 @@ const inputStyle: import('react').CSSProperties = {
   padding: '8px 12px', borderRadius: 10,
   background: 'var(--v3-surface)', border: '1px solid var(--v3-border-strong)',
   color: 'var(--v3-text)', fontFamily: 'var(--font-body)', fontSize: 16, outline: 'none'
-}
-const lockedInputStyle: import('react').CSSProperties = {
-  opacity: 0.65,
-  cursor: 'not-allowed'
 }
 const chipStyle = {
   minHeight: 44,

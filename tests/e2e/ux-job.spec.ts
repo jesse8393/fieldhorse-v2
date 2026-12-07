@@ -524,7 +524,8 @@ test.describe('job section forms have labels', () => {
     const fields = page.locator('.fh-material-composer input')
     await expect(fields.first()).toBeVisible({ timeout: 30_000 })
     await expect(fields).toHaveCount(5)
-    const names = ['Material', 'Quantity', 'Unit', 'Supplier', 'Unit cost ($)']
+    // The $ is inside the unit cost field now, not in its label (forms-r2).
+    const names = ['Material', 'Quantity', 'Unit', 'Supplier', 'Unit cost']
     const values = ['Rebar #4', '40', 'EA', 'Ace Supply', '12.50']
     for (let i = 0; i < names.length; i++) await fields.nth(i).fill(values[i])
     for (let i = 0; i < names.length; i++) {
