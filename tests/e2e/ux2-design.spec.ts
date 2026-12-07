@@ -938,6 +938,34 @@ test.describe('Two ways to show a choice (craft-phone-8)', () => {
     await expect(radios.nth(0)).toHaveAttribute('aria-checked', 'true')
   })
 
+  // Both kinds of tab and every segment take the shared pressed wash
+  // (native-feel-7) at touch down, so a touch shows where it landed.
+  test('a touch shows on a tab of either kind and on a segment', async ({ context, page }, testInfo) => {
+    phoneOnly(testInfo)
+    const day = await sheet(page)
+    const cdp = await context.newCDPSession(page)
+    await cdp.send('DOM.enable')
+    await cdp.send('CSS.enable')
+    const controls: [Locator, string][] = [
+      [day.locator('[data-kit="tabs"] [role="tab"][aria-selected="false"]').first(), 'a tab'],
+      [day.locator('[data-kit="tabs-links"] a:not([aria-current])').first(), 'a tab that is a link'],
+      [day.getByRole('radiogroup', { name: 'Calendar view' }).locator('[aria-checked="false"]').first(), 'a segment']
+    ]
+    for (const [control, what] of controls) {
+      await expect(control, what).toBeVisible()
+      await control.evaluate((el) => el.setAttribute('data-press-probe', ''))
+      const resting = await paintOf(control)
+      const { root } = await cdp.send('DOM.getDocument', { depth: 0 })
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '[data-press-probe]' })
+      await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['active'] })
+      await page.waitForTimeout(150)
+      const pressed = await paintOf(control)
+      await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] })
+      await control.evaluate((el) => el.removeAttribute('data-press-probe'))
+      expect(pressed, `${what} looks pressed`).not.toBe(resting)
+    }
+  })
+
   test('both show the choice in forced colours', async ({ page }, testInfo) => {
     phoneOnly(testInfo)
     await page.emulateMedia({ forcedColors: 'active' })

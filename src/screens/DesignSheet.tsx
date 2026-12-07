@@ -346,7 +346,7 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
         <Spec label="Body, 16 / 400. Reading text and what is typed in a field.">
           <p className="fhc-type-body fhc-ds__type" data-type-step="body">Forms and rebar in. Inspector signed off at 7:12.</p>
         </Spec>
-        <Spec label="Label, 14 / 600. A control's words, a tab, a field label.">
+        <Spec label="Label, 14 / 600. A tab, a segment, a mini button. Button words are 16 / 600.">
           <p className="fhc-type-label fhc-ds__type" data-type-step="label">Send for approval</p>
         </Spec>
         <Spec label="Meta, 13 / 500. A status line, a time, a count.">
@@ -421,6 +421,7 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
                 { id: 'money', label: 'Money', to: '/design' }
               ]}
             />
+            <div className="fhc-ds__panel">Showing the overview.</div>
           </div>
         </Spec>
         <Spec label="Segmented: a mode">

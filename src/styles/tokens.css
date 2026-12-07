@@ -81,7 +81,8 @@
        title    30 / 36  600  the page title, one per screen
        section  20 / 26  600  a section head (SectionHead)
        body     16 / 24  400  reading text, field input
-       label    14 / 20  600  a control's words, a tab, a field label
+       label    14 / 20  600  a tab, a segment, a mini button (Button
+                              words are 16 / 600)
        meta     13 / 18  500  a status line, a time, a count, a chip
        figure   20 / 26  600  an amount or a count that is the point,
                               with tabular-nums so digits line up
