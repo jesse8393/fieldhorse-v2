@@ -388,3 +388,114 @@ for (const mode of ['day', 'night'] as const) {
   })
 }
 
+
+// Part 2 of the forms lane: the create forms, the job section forms and
+// visits.
+
+/** Seven customers on file, the most recent first (forms-r1). */
+const SEVEN = ['Jeff Rowan', 'Harold Wickham', 'Marco Castellan', 'Dana Pruett', 'Ruth Okoro', 'Ben Alvaro', 'Lena Sato'].map((name, i) => ({
+  id: `cl-s${i}`, name, phone: `61555501${10 + i}`, email: null, address: `${100 + i} Main St`, company_name: null,
+  user_id: 'qa-user-1', org_id: 'org-1',
+  last_activity_at: new Date(Date.UTC(2026, 10, 30 - i)).toISOString(), created_at: new Date(Date.UTC(2026, 5, 1)).toISOString()
+}))
+
+// A phone keyboard as the rescore faked it: the visual viewport loses its
+// height and says so, so the Save band rides up onto it.
+function fakeKeyboard() {
+  const fake = new EventTarget()
+  let kb = 0
+  Object.defineProperties(fake, {
+    height: { get: () => window.innerHeight - kb }, width: { get: () => window.innerWidth },
+    offsetTop: { get: () => 0 }, offsetLeft: { get: () => 0 }, pageTop: { get: () => window.scrollY }, pageLeft: { get: () => 0 }, scale: { get: () => 1 }
+  })
+  Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => fake })
+  ;(window as unknown as { __kb: (h: number) => void }).__kb = (h: number) => { kb = h; fake.dispatchEvent(new Event('resize')) }
+}
+
+/** The listed customers: where each row is and whether a press at its middle lands on it, and the Save band's top. */
+function listedRows(page: Page) {
+  return page.evaluate(() => {
+    const band = document.querySelector('form.fhnew .fhnew-save')!.getBoundingClientRect()
+    const list = document.querySelector('[role=listbox]')?.getBoundingClientRect()
+    const rows = [...document.querySelectorAll('[role=listbox] [role=option]')].map((row) => {
+      const r = row.getBoundingClientRect()
+      const y = r.top + r.height / 2
+      // Only what shows inside the list counts: a row scrolled out of it is reached by scrolling the list.
+      const shown = !list || (y > list.top && y < list.bottom)
+      const hit = document.elementFromPoint(r.left + 40, y)
+      return { name: row.querySelector('.fhnew-client__name')?.textContent, top: Math.round(r.top), bottom: Math.round(r.bottom), shown, onRow: !!hit && row.contains(hit) }
+    })
+    return { bandTop: Math.round(band.top), listBottom: list ? Math.round(list.bottom) : null, rows }
+  })
+}
+
+// forms-r1: five recent customers opened under the first field at once,
+// from y 211 to 556 on a phone, so only two fields showed above Save, and
+// with the keyboard up two rows sat behind the Save band, where a press on
+// one landed on Save.
+test.describe('the recent customers never crowd the form', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone layout')
+
+  for (const [path, label, heading] of [['/jobs/new', 'Customer', 'New job'], ['/quotes/new', 'Customer', 'New quote']] as const) {
+    test(`on ${heading}, three at most, all above Save, with and without the keyboard`, async ({ context, page }) => {
+      await context.addInitScript(fakeKeyboard)
+      await signIn(context, { tables: { fh_clients: SEVEN } })
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible({ timeout: 30_000 })
+      await page.getByRole('combobox', { name: label, exact: true }).tap()
+      const options = page.getByRole('listbox', { name: 'Recent customers' }).getByRole('option')
+      await expect(options.first()).toBeVisible()
+      expect(await options.count()).toBeLessThanOrEqual(3)
+      const open = await listedRows(page)
+      expect(open.listBottom!, JSON.stringify(open)).toBeLessThanOrEqual(open.bandTop)
+      // The second field shows above Save too.
+      const second = await page.getByLabel('Title', { exact: true }).boundingBox()
+      expect(second!.y + second!.height, JSON.stringify(open)).toBeLessThanOrEqual(open.bandTop)
+      await page.evaluate(() => { scrollTo(0, 0); (window as unknown as { __kb: (h: number) => void }).__kb(336) })
+      await page.waitForTimeout(400)
+      const up = await listedRows(page)
+      expect(up.listBottom!, JSON.stringify(up)).toBeLessThanOrEqual(up.bandTop)
+      for (const row of up.rows.filter((r) => r.shown)) expect(row.onRow, `${row.name} takes its own press, ${JSON.stringify(up)}`).toBe(true)
+      expect(up.rows.filter((r) => r.shown).length, JSON.stringify(up)).toBeGreaterThanOrEqual(1)
+    })
+  }
+
+  // Most callers on New lead are new, so the list waits for a first letter.
+  test('on New lead the list waits for the first letter', async ({ context, page }) => {
+    await signIn(context, { tables: { fh_clients: SEVEN } })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/leads/new', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const name = page.getByRole('combobox', { name: 'Name', exact: true })
+    await expect(name).toBeFocused({ timeout: 30_000 })
+    await name.tap()
+    await page.waitForTimeout(400)
+    await expect(page.getByRole('listbox')).toHaveCount(0)
+    await name.pressSequentially('Da')
+    await expect(page.getByRole('listbox', { name: 'Matching customers' }).getByRole('option', { name: /Dana Pruett/ })).toBeVisible()
+  })
+})
+
+// states-x3: with no signal the server search for older customers fails,
+// and New job said customer suggestions could not load right above the
+// suggestion that did load, from the customers already on the device.
+test('a failed search for older customers says nothing over the customers it did list', async ({ context, page }) => {
+  await signIn(context, { tables: { fh_clients: SEVEN } })
+  // The recent customers are read; the search that follows typing fails.
+  const recentRead = page.waitForResponse((response) => /\/rest\/v1\/fh_clients\?/.test(response.url()) && /limit=200/.test(response.url()), { timeout: 60_000 })
+  await page.goto('/jobs/new', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const customer = page.getByRole('combobox', { name: 'Customer', exact: true })
+  await expect(customer).toBeVisible({ timeout: 30_000 })
+  await recentRead
+  let lastAbort = 0
+  await context.route(/\/rest\/v1\/fh_clients\?.*(or=|ilike)/, (route) => { lastAbort = Date.now(); return route.abort('internetdisconnected') })
+  await customer.fill('Dana')
+  await expect(page.getByRole('option', { name: /Dana Pruett/ })).toBeVisible()
+  // The search is tried again a few times before it gives up.
+  await expect.poll(() => lastAbort > 0 && Date.now() - lastAbort > 3000, { timeout: 30_000 }).toBe(true)
+  await page.waitForTimeout(500)
+  const form = page.locator('form.fhnew')
+  await expect(form.getByText(/could not load|couldn.t load/i)).toHaveCount(0)
+  await expect(form.getByRole('button', { name: /Retry customer suggestions|Try again/ })).toHaveCount(0)
+  await expect(page.getByRole('option', { name: /Dana Pruett/ })).toBeVisible()
+})

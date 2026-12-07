@@ -113,14 +113,16 @@ test('failed client reads never masquerade as an empty customer book or make a c
   const form = await edit(page)
   const input = form.getByRole('combobox', { name: 'Customer', exact: true })
   await input.fill('Jordan')
-  await expect(form.getByRole('alert').filter({ hasText: 'Customer suggestions could not load.' })).toBeVisible()
+  // The shared error card, under the field (states-x3).
+  const suggestionsFailed = form.getByRole('alert').filter({ hasText: "Couldn't load customer suggestions" })
+  await expect(suggestionsFailed).toBeVisible()
   await expect(form.getByRole('listbox')).toHaveCount(0)
   // Saving cannot check the book either, so it says so and makes no customer.
   await form.getByRole('button', { name: 'Save changes', exact: true }).click()
   await expect(form.getByRole('alert').filter({ hasText: 'Could not save the customer.' })).toBeVisible()
   expect(creates).toHaveLength(0)
   refuse = false
-  await form.getByRole('button', { name: 'Retry customer suggestions', exact: true }).press('Enter')
+  await suggestionsFailed.getByRole('button', { name: 'Try again', exact: true }).press('Enter')
   await expect(input).toBeFocused()
   await expect(input).toHaveValue('Jordan')
   await expect(form.getByRole('option', { name: /Jordan Reed/ })).toBeVisible()
@@ -301,10 +303,12 @@ test('new job client suggestions recover without claiming an unread customer is 
   await page.goto('/jobs/new')
   const input = page.getByRole('combobox', { name: 'Customer', exact: true })
   await input.fill('Jordan')
-  await expect(page.getByRole('alert').filter({ hasText: 'Customer suggestions could not load.' })).toBeVisible()
+  // The shared error card, under the field (states-x3).
+  const suggestionsFailed = page.getByRole('alert').filter({ hasText: "Couldn't load customer suggestions" })
+  await expect(suggestionsFailed).toBeVisible()
   await expect(page.getByText('Checks for an existing customer when saving. Adds a customer only if no match exists.')).toBeVisible()
   refuse = false
-  await page.getByRole('button', { name: 'Retry customer suggestions', exact: true }).press('Enter')
+  await suggestionsFailed.getByRole('button', { name: 'Try again', exact: true }).press('Enter')
   await expect(input).toBeFocused()
   await expect(input).toHaveValue('Jordan')
   await page.getByRole('option', { name: /Jordan Reed/ }).click()

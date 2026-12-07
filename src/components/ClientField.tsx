@@ -4,18 +4,25 @@
 // as a new client when it saves. Nothing opens over the page: the matches
 // are a list under the input and go away once a client is picked.
 //
-// With nothing typed, the field lists the five most recently active
+// With nothing typed, the field lists the three most recently active
 // clients as soon as it has focus, so a repeat customer is one tap. A pick
 // moves straight on to the next field, inside the same tap, so a phone
-// keeps its keyboard up (forms-18).
+// keeps its keyboard up (forms-18). A screen where most names are new (New
+// lead) turns that off, and its list waits for the first letter.
+//
+// The list never reaches under the form's Save band: it ends above the
+// band, with or without a keyboard, and scrolls inside itself when it holds
+// more than fits (forms-r1).
 //
 // The company's 200 most recently active clients are read once and
 // matched here, so the list answers every keystroke without a request.
 // Older clients are found by a server search as the person types (as
 // ClientPicker does), so a client outside those 200 is still suggested.
 
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { Button, Field } from './fh'
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { RefObject } from 'react'
+import { Field } from './fh'
+import DataErrorState from './DataErrorState.tsx'
 import { supabase } from '../lib/supabase.ts'
 import { useOrgScope } from '../lib/orgScope.ts'
 import { findOrCreateClient } from '../lib/clients.ts'
@@ -48,7 +55,13 @@ export function restoredClientValue(text: string, id: string): ClientFieldValue 
 const COLUMNS = 'id, name, company_name, phone, email, address'
 const LIMIT = 200
 const SHOWN = 6
-const RECENT = 5
+const RECENT = 3
+// The fade over the fields above the Save band (new.css). The list ends
+// above it, so no row is half hidden or covered by the band.
+const BAND_FADE = 16
+// Less room than this under the field, and the page moves up to make it,
+// so the list is never a sliver.
+const LIST_ROOM = 136
 const SEARCH_COLUMNS = ['name', 'company_name', 'email', 'phone']
 const SEARCH_LIMIT = 25
 const SEARCH_DELAY_MS = 250
@@ -176,9 +189,11 @@ type Props = {
   onPick?: (client: ClientPick) => void
   /** Told whether matching clients are listed under the field. */
   onListed?: (listed: boolean) => void
+  /** List the recent customers before anything is typed. On by default. */
+  recent?: boolean
 }
 
-export default function ClientField({ userId, value, onChange, label = 'Customer', placeholder = 'Type a name', error, autoFocus, required, onPick, onListed }: Props) {
+export default function ClientField({ userId, value, onChange, label = 'Customer', placeholder = 'Type a name', error, autoFocus, required, onPick, onListed, recent: listRecent = true }: Props) {
   const orgScope = useOrgScope(userId)
   const scope = JSON.stringify([userId, orgScope === undefined ? 'unresolved' : orgScope])
   const [read, setRead] = useState<{ scope: string; retry: number; rows: ClientPick[]; failed: boolean } | null>(null)
@@ -254,9 +269,11 @@ export default function ClientField({ userId, value, onChange, label = 'Customer
   const typedMatches = useMemo(() => (value.picked ? [] : matchClients(known, typed)), [known, typed, value.picked])
   const exact = useMemo(() => (value.picked ? null : exactClient(known, typed)), [known, typed, value.picked])
   const isNew = !value.picked && typed.trim() !== '' && !exact
-  const recent = !value.picked && !term && browsing
+  const recent = listRecent && !value.picked && !term && browsing
   const matches = recent ? (rows || []).slice(0, RECENT) : typedMatches
   const showList = matches.length > 0 && !dismissed
+  const listRef = useRef<HTMLUListElement>(null)
+  const room = useListRoom(showList, listRef, boxRef)
   const activeClient = showList ? matches[activeIndex] : undefined
   const listedRef = useRef(onListed)
   listedRef.current = onListed
@@ -354,15 +371,24 @@ export default function ClientField({ userId, value, onChange, label = 'Customer
           }
         }}
       />
-      {(current?.failed || searched?.failed) && <div role="alert">
-        <p>Customer suggestions could not load. Retry, or type a name to check when saving.</p>
-        <Button type="button" variant="secondary" onClick={() => {
-          inputRef.current?.focus({ preventScroll: true })
-          setRetry(attempt => attempt + 1)
-        }}>Retry customer suggestions</Button>
-      </div>}
+      {/* Said only when nothing is listed: customers that did load (the
+          recent ones, with no signal for the search of older ones) are
+          what the person needs, not a failure above them (states-x3). */}
+      {(current?.failed || searched?.failed) && !showList && (
+        <DataErrorState
+          compact
+          className="fhnew-client__error"
+          title="Couldn't load customer suggestions"
+          message="Type the name. It is checked against your customers when you save."
+          onRetry={() => {
+            inputRef.current?.focus({ preventScroll: true })
+            setRetry(attempt => attempt + 1)
+          }}
+        />
+      )}
       {showList && (
-        <ul id={listId} className="fhnew-client__list" role="listbox" aria-label={recent ? 'Recent customers' : 'Matching customers'}>
+        <ul ref={listRef} id={listId} className="fhnew-client__list" role="listbox" aria-label={recent ? 'Recent customers' : 'Matching customers'}
+          style={room != null ? { maxHeight: room } : undefined}>
           {matches.map((c, index) => (
             <li key={c.id} className="fhnew-client__item" role="presentation">
               <button id={`${listId}-${c.id}`} type="button" role="option" tabIndex={-1} aria-selected={activeIndex === index} className="fhnew-client__pick" onClick={() => {
@@ -383,4 +409,60 @@ export default function ClientField({ userId, value, onChange, label = 'Customer
       )}
     </div>
   )
+}
+
+/**
+ * The height the list may take: from its top to the top of the form's Save
+ * band, less the band's fade, so no row sits behind the band where a press
+ * would land on Save (forms-r1). Measured again as the page scrolls and as
+ * a phone keyboard opens or closes and moves the band. With too little room
+ * under the field, the page moves up once to make some, as far as the field
+ * itself can go up. Null when there is no band to keep clear of.
+ */
+function useListRoom(shown: boolean, listRef: RefObject<HTMLUListElement | null>, boxRef: RefObject<HTMLDivElement | null>): number | null {
+  const [room, setRoom] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    if (!shown) { setRoom(null); return }
+    const list = listRef.current
+    const box = boxRef.current
+    const band = box?.closest('form')?.querySelector<HTMLElement>('.fhnew-save, .fhedit-save')
+    if (!list || !box || !band) return
+    let frame = 0
+    let moved = false
+    const measure = () => {
+      const space = Math.floor(band.getBoundingClientRect().top - list.getBoundingClientRect().top - BAND_FADE)
+      if (space < LIST_ROOM && !moved) {
+        // The field's label stays in view, under the top of what shows.
+        const top = (window.visualViewport?.offsetTop ?? 0) + 8
+        const by = Math.min(LIST_ROOM - space, Math.floor(box.getBoundingClientRect().top - top))
+        if (by > 0) {
+          moved = true
+          window.scrollBy({ top: by, behavior: 'instant' })
+          frame = requestAnimationFrame(measure)
+          return
+        }
+      }
+      setRoom(Math.max(space, 0))
+    }
+    const later = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure) }
+    measure()
+    const vv = window.visualViewport
+    // The band is lifted onto a keyboard, or set down again, by a change
+    // to its own style once the screen has drawn the keyboard's height.
+    const lifted = new MutationObserver(later)
+    lifted.observe(band, { attributes: true, attributeFilter: ['style', 'class'] })
+    window.addEventListener('scroll', later, { passive: true })
+    window.addEventListener('resize', later)
+    vv?.addEventListener('resize', later)
+    vv?.addEventListener('scroll', later)
+    return () => {
+      cancelAnimationFrame(frame)
+      lifted.disconnect()
+      window.removeEventListener('scroll', later)
+      window.removeEventListener('resize', later)
+      vv?.removeEventListener('resize', later)
+      vv?.removeEventListener('scroll', later)
+    }
+  }, [shown, listRef, boxRef])
+  return room
 }

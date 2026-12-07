@@ -95,13 +95,28 @@ form.fhnew {
 }
 
 .fhnew-client__list {
+  box-sizing: border-box;
   margin: 0 0 12px;
   padding: 0;
   list-style: none;
   border: 1px solid var(--fh-edge);
   border-radius: 12px;
   background: var(--fh-paper);
-  overflow: hidden;
+  /* ClientField caps its height to the room above the Save band; what does
+     not fit scrolls inside the list, never the page under it. */
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Couldn't load customer suggestions, under the field: its Try again is a
+   full phone target. */
+.fhnew-client__error {
+  margin: 0 0 12px;
+}
+
+.fhnew-client__error .fh-data-error__retry {
+  min-height: 44px;
 }
 
 .fhnew-client__item + .fhnew-client__item {
