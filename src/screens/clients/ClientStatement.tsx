@@ -32,6 +32,7 @@ import { moneyExact } from '../../lib/format.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { sendKey, startSend, useSendInFlight } from '../../lib/invoiceSends.ts'
 import { recordRoute } from '../../lib/records.ts'
+import { useSecondTap } from '../../lib/secondTap.ts'
 import { customerMoneyFigures } from '../../lib/moneyView.ts'
 import MoneyStrip from '../../components/money/MoneyStrip.tsx'
 import './client-statement.css'
@@ -62,6 +63,9 @@ export default function ClientStatement() {
   // leave the statement while it is still going out and come back, and it
   // is still busy.
   const emailOut = useSendInFlight(id ? sendKey.statement(id) : null)
+  // Email statement asks with the second tap every send to a customer
+  // takes (flows-ops-x2): the first names the address, the second sends.
+  const emailTap = useSecondTap()
   const titleRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => { titleRef.current?.focus({ preventScroll: true }) }, [])
@@ -124,6 +128,14 @@ export default function ClientStatement() {
     } finally {
       setBusy(null)
     }
+  }
+
+  function onEmailTap() {
+    if (busy || emailOut) return
+    // With no email on file there is nothing to confirm: the send says so.
+    if (!recipientEmail) { void handleEmail(); return }
+    hapticTap()
+    emailTap.tap(() => { void handleEmail() })
   }
 
   async function handleEmail() {
@@ -248,15 +260,17 @@ export default function ClientStatement() {
                     : <>No email on file. <Link className="fhcs-to__add" to={home}>Add an email</Link></>}
                 </p>
                 <Button
-                  variant="primary"
+                  // Armed, it is a question rather than the gold next step
+                  // (flows-ops-x2), in the armed look.
+                  variant={emailTap.armed && recipientEmail ? 'secondary' : 'primary'}
                   size="lg"
-                  onClick={handleEmail}
+                  onClick={onEmailTap}
                   loading={busy === 'email' || emailOut}
                   disabled={!!busy && busy !== 'email'}
                   title={recipientEmail ? `Email to ${recipientEmail}` : 'No customer email on file'}
                   aria-describedby="fhcs-to"
                 >
-                  Email statement
+                  {emailTap.armed && recipientEmail ? `Tap again to email ${recipientEmail}` : 'Email statement'}
                 </Button>
                 <Button variant="secondary" size="lg" onClick={handleDownload} loading={busy === 'download'} disabled={!!busy && busy !== 'download'}>
                   Download

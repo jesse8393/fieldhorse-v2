@@ -8,7 +8,10 @@
 //   description, so a screen reader hears both and the name stays short;
 // * it can be busy while an email, a PDF or a link is on its way: it
 //   keeps focus, says so (aria-busy) and ignores taps until that is done;
-// * it can carry a tooltip.
+// * it can carry a tooltip;
+// * it can be armed by a first tap that asks for a second (lib/secondTap):
+//   its name is then the question alone ("Tap again to email ..."), which
+//   is what the confirm says aloud.
 //
 // With `to` it is a link to a screen; with `onClick` it is a button.
 
@@ -29,9 +32,11 @@ type Props = {
   tooltip?: string
   /** The id of a line elsewhere on the screen that says why the row waits. */
   describedBy?: string
+  /** Waiting for the second tap; the title is the question. */
+  armed?: boolean
 }
 
-export default function ActionRow({ title, sub, to, onClick, disabled = false, busy = false, tooltip, describedBy }: Props) {
+export default function ActionRow({ title, sub, to, onClick, disabled = false, busy = false, tooltip, describedBy, armed = false }: Props) {
   const id = useId()
   const titleId = `${id}-title`
   const subId = `${id}-sub`
@@ -67,6 +72,7 @@ export default function ActionRow({ title, sub, to, onClick, disabled = false, b
           disabled={disabled}
           aria-busy={busy ? true : undefined}
           aria-disabled={busy ? true : undefined}
+          aria-label={armed ? title : undefined}
           onClick={() => { if (!busy) onClick?.() }}
         >
           {body}

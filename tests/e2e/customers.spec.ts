@@ -256,6 +256,9 @@ test.describe('the customer page', () => {
     await expect(apart.getByText('$33,100.00', { exact: true })).toBeVisible()
 
     await page.getByRole('button', { name: 'Email statement' }).click()
+    // Every send to a customer asks for a second tap that names the address (flows-ops-x2).
+    await page.waitForTimeout(600)
+    await page.getByRole('button', { name: /^Tap again to email/ }).click()
     await expect.poll(() => posted.length).toBe(1)
     expect(posted[0].total_due).toBe(6900.25)
   })
@@ -538,6 +541,9 @@ test('leaving the statement while it emails and coming back does not email it tw
   const email = page.getByRole('button', { name: 'Email statement' })
   await expect(email).toBeEnabled({ timeout: 30_000 })
   await email.click()
+  // Every send to a customer asks for a second tap that names the address (flows-ops-x2).
+  await page.waitForTimeout(600)
+  await page.getByRole('button', { name: /^Tap again to email/ }).click()
   await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
   await goInApp(page, '/clients/cl-1')
   await page.waitForTimeout(800)

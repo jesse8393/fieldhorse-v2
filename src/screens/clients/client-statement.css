@@ -235,6 +235,21 @@
   padding-top: 8px;
 }
 
+/* Email statement armed by its first tap names the address it goes to
+   (flows-ops-x2), in the armed look every confirm has (the glass theme's
+   gold would otherwise stay under it), on a second line when it is long,
+   never cut off. */
+.fhcs-actions .fhc-btn[data-armed='true'] {
+  background: var(--fh-danger-fill);
+  box-shadow: inset 0 0 0 2px var(--fh-danger);
+  color: var(--fh-danger-ink);
+  font-family: var(--fh-font-body);
+  font-size: 16px;
+  line-height: 20px;
+  padding-block: 10px;
+  overflow-wrap: anywhere;
+}
+
 /* Where Email statement goes, or that there is no address yet. */
 .fhcs-to {
   margin: 0;

@@ -10,6 +10,8 @@
 //   flows-ops-3    a sent invoice with no due date is due the day it was
 //                  sent, on every screen that reads a due date
 //   flows-sales-m3 the deposit an approved quote asks for shows on the job
+//   flows-ops-x2   every send to a customer takes the same second tap, which
+//                  names the address before anything goes
 //
 // The data is the audit's (scratchpad/uiux/flows-ops/lib.mjs): a concrete
 // and roofing company on Tuesday, December 1, 2026, 6:30 am in Tulsa.
@@ -324,3 +326,129 @@ test.describe('the deposit an approved quote asks for reaches the job', () => {
     await expect(draws.getByRole('link', { name: 'Invoice the deposit' })).toHaveAttribute('href', '/invoices/new?job=c-drive')
   })
 })
+
+/* ---------------- flows-ops-x2 ---------------- */
+
+/**
+ * Opens a screen with every email a test could start answered here, and
+ * counts what reached the send function. Registered after the mock, so
+ * these answer first.
+ */
+async function openCountingSends(context: BrowserContext, page: Page, path: string) {
+  await signIn(context, { tables: auditTables(), mode: 'day' })
+  const sends = await countSends(context)
+  await page.clock.setFixedTime(MORNING)
+  await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  return sends
+}
+
+async function countSends(context: BrowserContext) {
+  const sends = { invoice: 0, statement: 0 }
+  await context.route('**/storage/v1/object/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"Key":"job-files/qa.pdf"}' }))
+  await context.route('**/api/send-invoice', async (route) => {
+    sends.invoice++
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' })
+  })
+  await context.route('**/api/send-statement', async (route) => {
+    sends.statement++
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' })
+  })
+  return sends
+}
+
+/** After one tap: the armed label comes, or an email goes. Then nothing may have gone. */
+async function oneTapSendsNothing(page: Page, sent: () => number, armedName: string) {
+  const armed = page.getByRole('button', { name: armedName, exact: true })
+  await expect.poll(async () => sent() > 0 || await armed.isVisible(), { timeout: 20_000 }).toBe(true)
+  await page.waitForTimeout(1500)
+  expect(sent(), 'one tap emails nobody').toBe(0)
+}
+
+/** The armed control reads its whole label: the address is never cut off. */
+async function readsWhole(page: Page, name: string) {
+  const armed = page.getByRole('button', { name, exact: true })
+  await expect(armed).toBeVisible()
+  await expect(armed).toHaveAttribute('data-armed', 'true')
+  const cut = await armed.evaluate((el) => Array.from(el.querySelectorAll<HTMLElement>('*')).concat(el as HTMLElement)
+    .filter((n) => n.childElementCount === 0 && (n.textContent || '').includes('@'))
+    .some((n) => n.scrollWidth > n.clientWidth + 1 || n.getBoundingClientRect().right > window.innerWidth))
+  expect(cut, `${name} is cut off`).toBe(false)
+}
+
+test.describe('every send to a customer takes the same second tap', () => {
+  test('Resend on the invoice names the address and sends on the second tap', async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    const sends = await openCountingSends(context, page, '/invoices/inv-tuttle-2')
+    const resend = page.locator('.fhinv-actions').getByRole('button', { name: 'Resend', exact: true })
+    await expect(resend).toBeEnabled({ timeout: 30_000 })
+    await resend.click()
+    await oneTapSendsNothing(page, () => sends.invoice, 'Tap again to email lena.tuttle@example.com')
+    await readsWhole(page, 'Tap again to email lena.tuttle@example.com')
+    await page.getByRole('button', { name: 'Tap again to email lena.tuttle@example.com' }).click()
+    await expect.poll(() => sends.invoice, { timeout: 30_000 }).toBe(1)
+  })
+
+  test('Send invoice on a draft names the address and sends on the second tap', async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    const sends = await openCountingSends(context, page, '/invoices/inv-brennan-1')
+    const send = page.getByRole('button', { name: 'Send invoice', exact: true })
+    await expect(send).toBeEnabled({ timeout: 30_000 })
+    await send.click()
+    await oneTapSendsNothing(page, () => sends.invoice, 'Tap again to email colin.brennan@example.com')
+    await readsWhole(page, 'Tap again to email colin.brennan@example.com')
+    await page.getByRole('button', { name: 'Tap again to email colin.brennan@example.com' }).click()
+    await expect.poll(() => sends.invoice, { timeout: 30_000 }).toBe(1)
+  })
+
+  test('Email statement names the address and sends on the second tap', async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    const sends = await openCountingSends(context, page, '/clients/cl-oak/statement')
+    const email = page.getByRole('button', { name: 'Email statement', exact: true })
+    await expect(email).toBeEnabled({ timeout: 30_000 })
+    await email.click()
+    await oneTapSendsNothing(page, () => sends.statement, 'Tap again to email facilities@oakhollow.example.org')
+    await readsWhole(page, 'Tap again to email facilities@oakhollow.example.org')
+    await page.getByRole('button', { name: 'Tap again to email facilities@oakhollow.example.org' }).click()
+    await expect.poll(() => sends.statement, { timeout: 30_000 }).toBe(1)
+  })
+
+  test("Email on the job's Contract balance tab names the address and sends on the second tap", async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    const sends = await openCountingSends(context, page, '/jobs/c-tuttle?tab=financials')
+    const email = page.locator('.fh-job-money__actions').getByRole('button', { name: 'Email', exact: true })
+    await expect(email).toBeEnabled({ timeout: 30_000 })
+    await email.click()
+    await oneTapSendsNothing(page, () => sends.invoice, 'Tap again to email lena.tuttle@example.com')
+    await readsWhole(page, 'Tap again to email lena.tuttle@example.com')
+    await page.getByRole('button', { name: 'Tap again to email lena.tuttle@example.com' }).click()
+    await expect.poll(() => sends.invoice, { timeout: 30_000 }).toBe(1)
+  })
+
+  test('the armed sends read in Day and Night', async ({ context, page, isMobile }) => {
+    test.skip(!isMobile, 'The phone, where the sends are tapped outdoors')
+    await page.setViewportSize(PHONE)
+    for (const mode of ['day', 'night'] as const) {
+      await open(context, page, '/invoices/inv-brennan-1', auditTables(), mode)
+      await page.evaluate((m) => localStorage.setItem('fh:theme-mode', m), mode)
+      for (const [path, button] of [
+        ['/invoices/inv-brennan-1', 'Send invoice'],
+        ['/invoices/inv-tuttle-2', 'Resend'],
+        ['/clients/cl-oak/statement', 'Email statement'],
+        ['/jobs/c-tuttle?tab=financials', 'Email']
+      ] as const) {
+        await go(page, path)
+        const resting = page.locator('#fh-main').getByRole('button', { name: button, exact: true })
+        await expect(resting).toBeEnabled({ timeout: 30_000 })
+        await resting.click()
+        const armed = page.locator('[data-armed="true"]')
+        await expect(armed).toContainText('Tap again to email')
+        // The words with the address: a span in a design system button or
+        // row, the button itself on the job's Contract balance tab.
+        const inner = armed.locator('*').filter({ hasText: '@' })
+        const words = (await inner.count()) ? inner.last() : armed
+        await expect.poll(() => contrastOf(words), `${mode} ${path}`).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+})
+

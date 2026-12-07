@@ -223,6 +223,13 @@ async function backToMoney(page: Page) {
 
 // Taps a button that shows it is busy. A plain click would wait for it to
 // be ready, so the tap is forced.
+// Every send to a customer asks for a second tap that names the address
+// (flows-ops-x2): after the first tap, the tap that sends.
+async function confirmSend(page: Page) {
+  await page.waitForTimeout(600)
+  await page.getByRole('button', { name: /^Tap again to email/ }).click()
+}
+
 async function tapBusy(button: Locator) {
   await expect(button).toBeInViewport({ ratio: 1 })
   await button.click({ force: true })
@@ -600,9 +607,12 @@ async function remindTapsThroughTheLanding(page: Page, phone: boolean, sends: He
 // one email. The invoice screen stays; its button simply frees.
 async function resendTapsThroughTheLanding(page: Page, phone: boolean, sends: HeldSend[]) {
   await openInvoiceRow(page, 'Overdue', /^Rosa Delgado/, 'i-rosa')
-  const resend = page.getByRole('button', { name: 'Resend', exact: true })
+  // Resend, or Resend asking for its second tap (flows-ops-x2): a tap that
+  // lands as the email does arms it, and sends nothing.
+  const resend = page.locator('.fhinv-actions').getByRole('button', { name: /^(Resend|Tap again to email)/ })
   await expect(resend).toBeInViewport({ ratio: 1 })
   await resend.click()
+  await confirmSend(page)
   await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
   await tapThroughTheLanding(page, phone, resend, sends[0], false)
   await expect(page.getByText('Invoice sent to rosa@example.com', { exact: false }).first()).toBeVisible({ timeout: 15_000 })
@@ -624,6 +634,7 @@ async function otherScreenSettlesWhenTheEmailLands(page: Page, phone: boolean, s
   const resend = page.getByRole('button', { name: 'Resend', exact: true })
   await expect(resend).toBeInViewport({ ratio: 1 })
   await resend.click()
+  await confirmSend(page)
   await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
   await backToMoney(page)
   await openRemind(page, 'Rosa Delgado', 'i-rosa')
@@ -641,7 +652,8 @@ async function otherScreenSettlesWhenTheEmailLands(page: Page, phone: boolean, s
   await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(2)
   await backToMoney(page)
   await openInvoiceRow(page, 'Overdue', /^Lorraine Beasley/, 'i-lorraine')
-  const lorraineResend = page.getByRole('button', { name: 'Resend', exact: true })
+  // Resend, or Resend asking for its second tap (flows-ops-x2).
+  const lorraineResend = page.locator('.fhinv-actions').getByRole('button', { name: /^(Resend|Tap again to email)/ })
   await tapThroughTheLanding(page, phone, lorraineResend, sends[1], false)
   await expect(page.getByText('Reminder sent to jeff@roy.com', { exact: false }).first()).toBeVisible({ timeout: 15_000 })
   await page.waitForTimeout(1_000)
@@ -701,6 +713,7 @@ async function payAndVoidWaitForTheEmail(page: Page, sends: HeldSend[]) {
   await resend.scrollIntoViewIfNeeded()
   await expect(resend).toBeInViewport({ ratio: 1 })
   await resend.click()
+  await confirmSend(page)
   await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(2)
   await expect(resend).toHaveAttribute('aria-busy', 'true')
   await expect(collect).toHaveAttribute('aria-disabled', 'true')
@@ -1074,6 +1087,7 @@ test.describe('money on a phone', () => {
     expect(sends).toHaveLength(0)
     const resend = page.locator('.fhinv-actions').getByRole('button', { name: 'Resend', exact: true })
     await resend.click()
+    await confirmSend(page)
     await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
     await expect(page.getByText('Invoice sent to', { exact: false }).first()).toBeVisible({ timeout: 15_000 })
     await expect(resend).not.toHaveAttribute('aria-busy', 'true')

@@ -36,7 +36,7 @@ import { shareOrCopyLink } from '../../lib/shareLink.ts'
 import { isNativeShell } from '../../lib/nativeShell.ts'
 import { mintPublicLink } from '../../lib/publicLink.ts'
 import { hapticTap } from '../../lib/haptics.ts'
-import { useArmedId } from '../../lib/secondTap.ts'
+import { useArmedId, useSecondTap } from '../../lib/secondTap.ts'
 import { handleTablistKeyDown } from '../../lib/tabs.ts'
 import { useMediaQuery } from '../../lib/useMediaQuery.ts'
 import { useFitWidth } from '../../lib/useFitWidth.ts'
@@ -220,6 +220,11 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
   const quietIconsOnly = useMediaQuery('(max-width: 599px)')
   // Each quiet action's name, shown as its text or, icon only, as its
   // aria-label, so the two can never drift apart.
+  // Email asks with the second tap every send to a customer takes
+  // (flows-ops-x2): the first tap names the address on the button, even
+  // where the quiet actions are icons, and the second sends it there.
+  const emailTap = useSecondTap()
+  const emailArmed = emailTap.armed && !sending && !sent
   const emailLabel = sent ? 'Sent' : sending ? 'Sending…' : 'Email'
   const shareLabel = sharing ? 'Making the link' : 'Share link'
   // Inside the phone app the PDF goes to the share sheet, not a download.
@@ -965,7 +970,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
         className="fh-job-money__actions"
         style={{
           padding: '12px 16px 24px',
-          display: 'flex', gap: 8
+          display: 'flex', flexWrap: 'wrap', gap: 8
         }}
       >
         <button
@@ -981,24 +986,27 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
               )
               return
             }
-            handleSendInvoice()
+            emailTap.tap(() => { void handleSendInvoice() })
           }}
           disabled={sending}
-          aria-label={quietIconsOnly ? emailLabel : undefined}
-          title="Email the invoice"
+          aria-label={quietIconsOnly && !emailArmed ? emailLabel : undefined}
+          title={emailArmed ? undefined : 'Email the invoice. Asks for a second tap first.'}
           style={{
-            ...(quietIconsOnly ? { flex: '0 0 48px', padding: 0 } : { flex: 1, padding: '12px 12px' }),
+            // Armed, it takes the whole row so the address reads in full;
+            // the other actions move under it, away from the finger.
+            ...(emailArmed ? { flex: '1 1 100%', padding: '12px 12px' } : quietIconsOnly ? { flex: '0 0 48px', padding: 0 } : { flex: 1, padding: '12px 12px' }),
             minHeight: 48,
             borderRadius: 10,
             background: sent
               ? 'linear-gradient(180deg, var(--v3-success-bright) 0%, var(--v3-success) 100%)'
-              : 'var(--v3-surface-2)',
+              : emailArmed ? 'var(--fh-danger-fill)' : 'var(--v3-surface-2)',
             border: sent
               ? '1px solid color-mix(in srgb, var(--v3-success) 55%, transparent)'
-              : '1px solid var(--v3-border-strong)',
+              : emailArmed ? '2px solid var(--fh-danger)' : '1px solid var(--v3-border-strong)',
             color: sent
               ? '#141414'
-              : sending ? 'var(--v3-text-muted)' : 'var(--v3-text)',
+              : emailArmed ? 'var(--fh-danger-ink)' : sending ? 'var(--v3-text-muted)' : 'var(--v3-text)',
+            overflowWrap: 'anywhere',
             fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 600,
             cursor: sending ? 'wait' : 'pointer',
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8,
@@ -1008,8 +1016,8 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
             transition: 'background 200ms ease, border-color 200ms ease, color 200ms ease'
           }}
         >
-          {sent ? <CheckCircle2 size={quietIconsOnly ? 18 : 14} aria-hidden="true" /> : <Send size={quietIconsOnly ? 18 : 14} aria-hidden="true" />}
-          {!quietIconsOnly && emailLabel}
+          {sent ? <CheckCircle2 size={quietIconsOnly ? 18 : 14} aria-hidden="true" /> : <Send size={quietIconsOnly && !emailArmed ? 18 : 14} aria-hidden="true" />}
+          {emailArmed ? `Tap again to email ${resolved.email}` : !quietIconsOnly && emailLabel}
         </button>
         <button
           type="button"

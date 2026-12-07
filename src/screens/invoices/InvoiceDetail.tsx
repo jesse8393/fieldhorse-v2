@@ -12,7 +12,9 @@ import { invoiceReference } from '../../lib/invoiceReference.ts'
 // row in the list under it. Send (Resend once it has gone out) emails the
 // invoice with its PDF, and the address it goes to is printed under the
 // customer's name before any tap; with no email on file that line says so
-// and links to the client. Remind sends the same email again from its own
+// and links to the client. Send and Resend ask with the same second tap as
+// every other send to a customer (flows-ops-x2): the first tap reads "Tap
+// again to email lena@example.com", the second sends it there. Remind sends the same email again from its own
 // screen (decision D6); PDF downloads it; Share link mints a customer
 // link. Void sits last on the screen and confirms with a second tap on
 // the same button while it waits (D57, a11y-1); the confirming tap shows it is
@@ -118,6 +120,9 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
   const [voiding, setVoiding] = useState(false)
   // Delete on a payment row takes a second tap on the same button.
   const paymentTap = useArmedId()
+  // Send and Resend: the first tap names the address, the second sends
+  // (flows-ops-x2), as Email on the job's invoice rows and the statement do.
+  const sendTap = useSecondTap()
   const [removingId, setRemovingId] = useState<string | null>(null)
 
   // The description as typed; saved when the field loses focus.
@@ -181,6 +186,16 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
       preparingSendRef.current = false
       setPreparingSend(false)
     }
+  }
+
+  // With no email on file, or a draft whose billing needs a look first,
+  // there is nothing to confirm yet: the send says what to do.
+  function onSendTap() {
+    if (sending || preparingSendRef.current) return
+    const reviewFirst = !!figures?.isDraft && !!billingReview && (billingReview.excess > 0 || (billingReview.duplicates.length > 0 && !duplicateReviewed))
+    if (!figures?.to.email || reviewFirst) { void handleSend(); return }
+    hapticTap()
+    sendTap.tap(() => { void handleSend() })
   }
 
   async function handleDownload() {
@@ -338,6 +353,7 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
   const canRemind = standing.issued && !settled
   const jobTitle = record.job?.job_title?.trim() || ''
   const voidLabel = voidArmed ? 'Tap again to void' : 'Void'
+  const sendArmed = sendTap.armed && to.email ? `Tap again to email ${to.email}` : ''
   // The client's own screen, where an email is added.
   const clientId = record.client?.id || invoice.client_id || record.job?.client_id || ''
   const clientHref = clientId ? `/clients/${clientId}` : ''
@@ -388,16 +404,18 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
         {/* The one gold button: the likely next step for this status. */}
         {isDraft && (
           <Button
-            variant="primary"
+            // Armed, it is a question rather than the gold next step, and
+            // takes the armed look (flows-ops-x2).
+            variant={sendArmed ? 'secondary' : 'primary'}
             size="lg"
             block
             icon={Send}
             loading={sendingBusy}
             disabled={!to.email}
             aria-describedby={to.email ? undefined : noEmailId}
-            onClick={() => void handleSend()}
+            onClick={onSendTap}
           >
-            Send invoice
+            {sendArmed || 'Send invoice'}
           </Button>
         )}
         {!settled && !isDraft && (
@@ -425,10 +443,11 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
           )}
           {!settled && !isDraft && (
             <ActionRow
-              title="Resend"
-              sub={sendingBusy ? 'Sending' : to.email ? `Emails it again to ${to.email}.` : 'Add an email first.'}
+              title={sendArmed || 'Resend'}
+              sub={sendingBusy ? 'Sending' : sendArmed ? 'Sends the invoice and its PDF again.' : to.email ? `Emails it again to ${to.email}.` : 'Add an email first.'}
               busy={sendingBusy}
-              onClick={() => void handleSend()}
+              armed={!!sendArmed}
+              onClick={onSendTap}
             />
           )}
           {canRemind && (
