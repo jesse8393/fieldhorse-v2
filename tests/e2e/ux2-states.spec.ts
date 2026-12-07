@@ -28,6 +28,11 @@ async function spaGo(page: Page, to: string) {
   await page.evaluate((t) => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: t } })), to)
 }
 
+/** Jobs' code is on the phone, as the dock's background load leaves it. */
+async function warmJobsCode(page: Page) {
+  await page.evaluate(() => import(/* @vite-ignore */ `${'/src/screens/Work.tsx'}`).then(() => true, () => false))
+}
+
 async function openToday(page: Page) {
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   await expect(page.locator('.fh-app')).toBeVisible({ timeout: 30_000 })
@@ -273,7 +278,7 @@ test.describe('Jobs opened with no signal when only Today was opened (states-3)'
     await signIn(context)
     await openToday(page)
     // Jobs' code is on the phone, its list was never read.
-    await page.evaluate(() => import('/src/screens/Work.tsx'))
+    await warmJobsCode(page)
     await cutSignal(context)
     await spaGo(page, '/jobs')
     await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible({ timeout: 10_000 })
@@ -297,7 +302,7 @@ test.describe('a screen that cannot reach the server (states-r2)', () => {
     test.slow()
     await signIn(context)
     await openToday(page)
-    await page.evaluate(() => import('/src/screens/Work.tsx'))
+    await warmJobsCode(page)
     // The phone says online, but no read is answered.
     const dead = { on: true }
     let attempts = 0
