@@ -214,7 +214,8 @@ test('a brand new owner gets the first real steps, each gone once its record exi
   await expect(page.getByRole('link', { name: 'Plan the week' })).toHaveCount(0)
   expect(await page.locator('main .fhc-btn--primary').count()).toBeLessThanOrEqual(1)
 
-  // A quote made: its step is done, and there is a quote to plan for.
+  // A quote made and sent: its step is done, Today says it is waiting on
+  // Dana, and Plan the week waits for the first job (first-impression-x1).
   await page.close()
   const second = await context.newPage()
   await openToday(context, second, { viewport, tables: { fh_clients: [DANA], fh_quotes: [{ ...DANA_YES, status: 'sent' }] } })
@@ -222,7 +223,8 @@ test('a brand new owner gets the first real steps, each gone once its record exi
   await expect(after.getByRole('link', { name: /Add your first job/ })).toBeVisible()
   await expect(after.getByRole('link', { name: /Make your first quote/ })).toHaveCount(0)
   await expect(after.getByRole('link', { name: /Add your first customer/ })).toHaveCount(0)
-  await expect(second.getByRole('link', { name: 'Plan the week' })).toHaveAttribute('href', '/schedule')
+  await expect(second.getByRole('region', { name: 'Waiting on customers' })).toContainText('waiting on Dana Whitfield')
+  await expect(second.getByRole('link', { name: 'Plan the week' })).toHaveCount(0)
 })
 
 // A yes from a customer: the first job is made from that quote, the same
@@ -237,8 +239,14 @@ test('the first job step opens the quote a customer approved', async ({ context,
   await expect(page.getByRole('region', { name: 'Needs an answer' }).getByRole('link', { name: 'Make job, Dana Whitfield approved the quote' })).toHaveAttribute('href', '/quotes/q-dana')
 })
 
-test('the first steps are gone once a customer, a quote and a job exist', async ({ context, page, isMobile }) => {
-  await openToday(context, page, { viewport: isMobile ? PHONE : DESKTOP, tables: { fh_clients: [DANA], fh_quotes: [{ ...DANA_YES, status: 'sent' }], fh_contacts: [JOB] } })
+// Get started also asks for the crew until a second person is on the team
+// (first-impression-21), so the card is gone once that is done too.
+test('the first steps are gone once a customer, a quote, a job and a second person exist', async ({ context, page, isMobile }) => {
+  const member = (id: string, userId: string, role: string) => ({ id, org_id: 'org-1', user_id: userId, role, revoked_at: null, joined_at: iso(NINE_AM.getTime() - 30 * DAY), default_hourly_rate: null, status: 'active' })
+  await openToday(context, page, {
+    viewport: isMobile ? PHONE : DESKTOP,
+    tables: { fh_clients: [DANA], fh_quotes: [{ ...DANA_YES, status: 'sent' }], fh_contacts: [JOB], org_members: [member('m1', 'qa-user-1', 'owner'), member('m2', 'crew-jo', 'crew')] }
+  })
   await expect(page.getByRole('link', { name: 'Plan the week' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Get started' })).toHaveCount(0)
 })

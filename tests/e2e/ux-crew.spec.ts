@@ -331,7 +331,7 @@ test.describe('a11y-12 and a11y-m2: the selected choice can be read on copper', 
       await expect(selected).toHaveText('This week')
       expect(await contrastOf(selected), 'This week, selected').toBeGreaterThanOrEqual(4.5)
       // The one that is not selected reads too.
-      expect(await contrastOf(page.getByRole('button', { name: 'All pending' }))).toBeGreaterThanOrEqual(4.5)
+      expect(await contrastOf(page.getByRole('button', { name: 'All pending', exact: true }))).toBeGreaterThanOrEqual(4.5)
     })
 
     test(`the selected filter on Activity and Partners in ${mode}`, async ({ context, page }, testInfo) => {
