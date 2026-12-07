@@ -128,7 +128,7 @@ test.describe('a lead is quick to correct (flows-sales-7, forms-10)', () => {
     // The lead says so at once, with no reload and no trip to the client.
     await expect(page.getByText('88 Mill Creek Rd')).toBeVisible()
     await expect(page.getByText('No address yet.')).toHaveCount(0)
-    await expect(page.getByRole('link', { name: 'Navigate' })).toHaveAttribute('href', /88%20Mill%20Creek%20Rd/)
+    await expect(page.getByRole('link', { name: 'Directions' })).toHaveAttribute('href', /88%20Mill%20Creek%20Rd/)
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 
@@ -147,14 +147,15 @@ test.describe('a lead is quick to correct (flows-sales-7, forms-10)', () => {
 
   test('the lead links to its customer, so the rest of the customer is one tap away', async ({ context, page }) => {
     // The lead's only ways out were Call, Message, Navigate and the next
-    // step: nothing led to the customer the lead belongs to.
+    // step: nothing led to the customer the lead belongs to. The link sits
+    // under the next step, with Edit contact (craft-phone-r3).
     await page.setViewportSize(PHONE)
     await signInKeepingWrites(context, {
       fh_clients: [client({ id: 'cl-pat', phone: '6155550111', address: '12 Old Pike' })],
       fh_leads: [lead({ id: 'l-pat' })]
     })
     await open(page, '/leads/l-pat')
-    const link = page.getByRole('region', { name: 'Who' }).getByRole('link', { name: 'Open the customer' })
+    const link = page.getByRole('region', { name: 'Customer' }).getByRole('link', { name: 'Open the customer' })
     await expect(link).toHaveAttribute('href', '/clients/cl-pat', { timeout: 30_000 })
     const box = await link.boundingBox()
     expect(box!.height).toBeGreaterThanOrEqual(44)
@@ -221,8 +222,10 @@ test.describe('a lead is quick to correct (flows-sales-7, forms-10)', () => {
     await expect(page.getByText('(615) 555-0199')).toBeVisible()
     await expect(page.getByRole('link', { name: 'Call' })).toHaveAttribute('href', 'tel:615-555-0199')
     await expect(page.getByText('pat@example.com')).toBeVisible()
-    // Back on the lead as it reads, with the control that opened the editor in hand.
-    await expect(page.getByRole('button', { name: 'Edit contact' })).toBeFocused()
+    // Back on the lead as it reads, focus on its name just above what was
+    // saved: Edit contact is further down the lead (craft-phone-r3), and
+    // focus there would scroll away from the new number.
+    await expect(page.getByRole('heading', { level: 1, name: 'Pat Lindqvist' })).toBeFocused()
   })
 
   test('Cancel leaves the client as it was', async ({ context, page }) => {
@@ -236,7 +239,7 @@ test.describe('a lead is quick to correct (flows-sales-7, forms-10)', () => {
     await page.getByLabel('Phone', { exact: true }).fill('000')
     await page.getByRole('button', { name: 'Cancel' }).click()
     await expect(page.getByText('(615) 555-0111')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Edit contact' })).toBeFocused()
+    await expect(page.getByRole('heading', { level: 1, name: 'Pat Lindqvist' })).toBeFocused()
     expect(writes).toEqual([])
   })
 })

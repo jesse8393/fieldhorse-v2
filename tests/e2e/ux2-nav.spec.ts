@@ -254,3 +254,74 @@ test.describe('a manager\'s Back from a customer (nav-copy-8)', () => {
     await expect(page).toHaveURL(/\/clients$/)
   })
 })
+
+// craft-phone-r3, a wave 1 regression: under the lead's name the email
+// broke in the middle of a word (office@hillsidedental.example.co, then a
+// lone m), and seven outlined buttons stood above the main action, so
+// Schedule visit dropped to y 555 on a 390 phone and off a 320 phone's
+// first screen. The email keeps one line, Call, Text, Email and Directions
+// are one row of labelled icon buttons, and the main action is back where
+// it was.
+const HILLSIDE = {
+  id: 'cl-hill', user_id: 'qa-user-1', org_id: 'org-1', name: 'Hillside Dental Group', phone: '918-555-0136',
+  email: 'office@hillsidedental.example.com', address: '4510 S Harvard Ave, Tulsa, OK', company_name: null, notes: null,
+}
+const HILL_LEAD = {
+  id: 'l-hill', user_id: 'qa-user-1', org_id: 'org-1', client_id: 'cl-hill', status: 'open', title: 'ADA ramp and sidewalk replacement',
+  job_type: 'Concrete', source: 'Website', referred_by: 'Website', notes: null, last_contact: null, quote_id: null, follow_up_on: null,
+  origin_contact_id: null, created_at: '2026-10-01T15:00:00Z', updated_at: '2026-10-01T15:00:00Z', fh_clients: HILLSIDE,
+}
+
+test.describe('the lead\'s contact block (craft-phone-r3)', () => {
+  for (const size of [PHONE, { width: 320, height: 568 }]) {
+    test(`at ${size.width} the email keeps one line and the four contact actions are one row`, async ({ context, page }, testInfo) => {
+      test.skip(!isPhone(testInfo.project.name), 'The phone layout')
+      await page.setViewportSize(size)
+      await signIn(context, { tables: { fh_leads: [HILL_LEAD] } })
+      await open(page, '/leads/l-hill')
+      const who = page.getByRole('region', { name: 'Who' })
+      const email = who.getByText('office@hillsidedental.example.com', { exact: true })
+      await expect(email).toBeVisible({ timeout: 30_000 })
+      // One line box, and never past the screen's edge.
+      const lines = await email.evaluate((el) => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        return new Set(Array.from(range.getClientRects()).filter((r) => r.width > 0).map((r) => Math.round(r.top))).size
+      })
+      expect(lines).toBe(1)
+      const box = (await email.boundingBox())!
+      expect(box.x + box.width).toBeLessThanOrEqual(size.width - 16)
+
+      const actions = who.getByRole('list', { name: 'Contact' })
+      const tiles = actions.getByRole('link')
+      await expect(tiles).toHaveText(['Call', 'Text', 'Email', 'Directions'])
+      await expect(actions.getByRole('link', { name: 'Call' })).toHaveAttribute('href', 'tel:918-555-0136')
+      await expect(actions.getByRole('link', { name: 'Text' })).toHaveAttribute('href', 'sms:918-555-0136')
+      await expect(actions.getByRole('link', { name: 'Email' })).toHaveAttribute('href', 'mailto:office@hillsidedental.example.com')
+      await expect(actions.getByRole('link', { name: 'Directions' })).toHaveAttribute('href', /4510%20S%20Harvard%20Ave/)
+      const boxes = await Promise.all((await tiles.all()).map((t) => t.boundingBox()))
+      expect(new Set(boxes.map((b) => Math.round(b!.y))).size).toBe(1)
+      for (const b of boxes) {
+        expect(b!.height).toBeGreaterThanOrEqual(44)
+        expect(b!.width).toBeGreaterThanOrEqual(44)
+      }
+      // Nothing else outlined sits between the name and the main action:
+      // Edit contact and Open the customer are further down the lead.
+      await expect(who.getByRole('button', { name: 'Edit contact' })).toHaveCount(0)
+      await expect(who.getByRole('link', { name: 'Open the customer' })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Edit contact' })).toHaveCount(1)
+      await expect(page.getByRole('link', { name: 'Open the customer' })).toHaveAttribute('href', '/clients/cl-hill')
+    })
+  }
+
+  test('Schedule visit is on the first screen of a 390 phone, where it was before wave 1', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'The phone layout')
+    await page.setViewportSize(PHONE)
+    await signIn(context, { tables: { fh_leads: [HILL_LEAD] } })
+    await open(page, '/leads/l-hill')
+    const main = page.getByRole('link', { name: 'Schedule visit' })
+    await expect(main).toBeVisible({ timeout: 30_000 })
+    const box = (await main.boundingBox())!
+    expect(box.y).toBeLessThan(470)
+  })
+})
