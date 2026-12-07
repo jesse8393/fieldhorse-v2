@@ -79,3 +79,36 @@ test.describe('An armed button reads as armed (flows-ops-r1)', () => {
     })
   }
 })
+
+// craft-phone-x1: on a 320 wide phone the crew and foreman dock (Crew, Jobs,
+// Forecast, Schedule) went to five bare icons, because Forecast and
+// Schedule stood 2 px apart in their 53 px slots, while the owner's dock
+// kept its words. Every role keeps its labels now.
+test.describe('The dock keeps its words on a narrow phone (craft-phone-x1)', () => {
+  for (const role of ['owner', 'crew', 'foreman']) {
+    for (const width of [320, 340, 352]) {
+      test(`${role} at ${width} px`, async ({ context, page }, testInfo) => {
+        phoneOnly(testInfo)
+        await page.setViewportSize({ width, height: 568 })
+        await signIn(context, { role })
+        await open(page, role === 'owner' ? '/' : '/crew')
+        const dock = page.locator('nav.fhs-dock')
+        await expect(dock).toBeVisible()
+        await expect(dock).not.toHaveClass(/is-icons-only/)
+        const labels = await dock.locator('.fhs-dock__label').evaluateAll((spans) => spans.map((span) => {
+          const box = span.getBoundingClientRect()
+          return { text: span.textContent, left: box.left, right: box.right, width: box.width }
+        }).sort((a, b) => a.left - b.left))
+        expect(labels.length).toBe(5)
+        const nav = await dock.boundingBox()
+        for (const [i, label] of labels.entries()) {
+          expect(label.width, `${label.text} shows`).toBeGreaterThan(1)
+          expect(label.left).toBeGreaterThanOrEqual(nav!.x)
+          expect(label.right).toBeLessThanOrEqual(nav!.x + nav!.width)
+          // Closer than 6 px, two words read as one.
+          if (i > 0) expect(label.left - labels[i - 1].right, `${labels[i - 1].text} and ${label.text}`).toBeGreaterThanOrEqual(6)
+        }
+      })
+    }
+  }
+})

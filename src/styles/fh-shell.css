@@ -326,17 +326,19 @@
   padding-bottom: 12px;
 }
 .fhs-dock__label--coin { color: var(--fh-linen); }
-/* A slimmer center on a narrow phone keeps the labels apart, and at about
-   125 percent zoom or more a slimmer edge leaves each tab room for its
-   icon. */
-@media (max-width: 339px) {
-  .fhs-dock__center { flex-basis: 60px; }
-}
-@media (max-width: 299px) {
+/* On a narrow phone the capsule reaches 8 px from each edge, with a slimmer
+   edge and center, so every role's tabs keep their words: Forecast and
+   Schedule side by side need 57 px slots to stand 6 px apart, and at 320
+   these give 59 (craft-phone-x1). At about 125 percent zoom or more the
+   center slims again, leaving each tab room for its icon. */
+@media (max-width: 359px) {
   .fhs-dock {
     width: calc(100% - 16px);
     padding: 0 4px;
   }
+  .fhs-dock__center { flex-basis: 60px; }
+}
+@media (max-width: 299px) {
   .fhs-dock__center { flex-basis: 52px; }
 }
 .fhs-dock__coin {
