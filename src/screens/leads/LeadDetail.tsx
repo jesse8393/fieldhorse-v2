@@ -53,6 +53,7 @@ import { useEditDraft } from '../../lib/useEditDraft.ts'
 import { useInlineEditor } from './useInlineEditor.ts'
 import { formatPhone } from '../../lib/utils.ts'
 import { hapticTap } from '../../lib/haptics.ts'
+import { goBackOr, useGoBack } from '../../lib/useGoBack.ts'
 import { sonnerToast, toastInfo } from '../../lib/toast.ts'
 import './leads.css'
 import { plainError } from '../../lib/serviceErrors.ts'
@@ -403,9 +404,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     // so no entry for the gone lead is left behind and no second Leads is
     // stacked on the first; opened first, the Leads list takes its place.
     queryClient.setQueriesData<LeadRow[]>({ queryKey: ['leads'] }, (rows) => rows?.filter((row) => row.id !== lead.id))
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
-    if (idx > 0) navigate(-1)
-    else navigate('/leads', { replace: true })
+    goBackOr(navigate, '/leads')
     invalidateLeads()
     invalidateVisitReads(queryClient)
     void queryClient.invalidateQueries({ queryKey: ['clientDetail', lead.client_id] })
@@ -430,12 +429,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   // first screen opened (a notification, a shared link) there is none, so
   // it goes to the Leads list in this screen's place: pushed instead, the
   // list's own Back would return here and the two would loop (nav-copy-10).
-  function goBack() {
-    hapticTap()
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
-    if (idx > 0) navigate(-1)
-    else navigate('/leads', { replace: true })
-  }
+  const goBack = useGoBack('/leads')
 
   // Keeping the lead up to date (S13): Reopen a lost lead, mark the follow
   // up done or move it, and edit what they need, the job type and the

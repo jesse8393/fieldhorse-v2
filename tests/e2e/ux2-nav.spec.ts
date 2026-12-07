@@ -325,3 +325,38 @@ test.describe('the lead\'s contact block (craft-phone-r3)', () => {
     expect(box.y).toBeLessThan(470)
   })
 })
+
+// nav-copy-10, what the rescore found left: Back on the Forecast opened
+// first (a link, a notification) left the app for about:blank, and Back
+// on New, Notifications or a customer opened first put its parent on top
+// of it, so the phone's own Back from there came straight back. Each now
+// goes to its parent in its own place, once, and stays out.
+/** Where history stands: the router's index and the number of entries. */
+function historyAt(page: Page) {
+  return page.evaluate(() => ({ idx: (window.history.state as { idx?: number } | null)?.idx ?? -1, length: window.history.length }))
+}
+
+test.describe('Back from a screen opened first stays in the app and never returns (nav-copy-10)', () => {
+  const cases = [
+    { path: '/pour-window', heading: 'Forecast', back: { name: 'Back', exact: true }, parent: /\/$/ },
+    { path: '/new', heading: 'New', back: { name: 'Back', exact: true }, parent: /\/$/ },
+    { path: '/notifications', heading: /Notifications|Activity/, back: { name: 'Back', exact: true }, parent: /\/$/ },
+    { path: '/clients/cl-1', heading: 'Jeff Roy', back: { name: 'Back to customers', exact: true }, parent: /\/clients$/ },
+  ]
+  for (const c of cases) {
+    test(`${c.path} opened first: Back goes to its parent in its place`, async ({ context, page }, testInfo) => {
+      test.skip(!isPhone(testInfo.project.name) && c.path === '/pour-window', 'The phone Forecast has the Back control')
+      await page.setViewportSize(isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+      await signIn(context)
+      await open(page, c.path)
+      await expect(page.getByRole('heading', { level: 1, name: c.heading }).first()).toBeVisible({ timeout: 30_000 })
+      const before = await historyAt(page)
+      expect(before.idx).toBe(0)
+      await page.getByRole('button', c.back).first().click()
+      await expect(page).toHaveURL(c.parent)
+      expect(page.url()).not.toContain('about:blank')
+      // In the opened screen's place: no entry was added behind the parent.
+      expect(await historyAt(page)).toEqual(before)
+    })
+  }
+})

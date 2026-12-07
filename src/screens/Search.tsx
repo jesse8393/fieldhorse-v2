@@ -52,6 +52,7 @@ import { useMediaQuery } from '../lib/useMediaQuery.ts'
 import { useEngineEnabled } from '../lib/inbox.ts'
 import { useAgentsOn } from '../lib/waiting.ts'
 import { hapticTap } from '../lib/haptics.ts'
+import { useGoBack } from '../lib/useGoBack.ts'
 import './search.css'
 
 const DEBOUNCE_MS = 200
@@ -179,12 +180,7 @@ export default function Search() {
     return () => { cancelled = true; clearTimeout(t) }
   }, [query, user?.id, orgScope, role, companyName, membershipLoading, membershipError, retryTick])
 
-  function goBack() {
-    hapticTap()
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
-    if (idx > 0) navigate(-1)
-    else navigate('/', { replace: true })
-  }
+  const goBack = useGoBack('/')
 
   // A result opens on top of the results, so Back returns to them.
   function go(to: string) {

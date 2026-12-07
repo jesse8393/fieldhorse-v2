@@ -24,6 +24,7 @@ import { useAgentsOn, useWaiting } from '../lib/waiting.ts'
 import { usePendingTimesheets } from '../lib/homeDashboard.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
 import { hapticTap } from '../lib/haptics.ts'
+import { useGoBack } from '../lib/useGoBack.ts'
 import { headerFullName, profileCompanyIsWorkspace } from '../lib/headerName.ts'
 import { nativeShell } from '../lib/nativeShell.ts'
 import './workspace.css'
@@ -72,12 +73,7 @@ export default function Workspace() {
   const ownCompany = profileCompanyIsWorkspace({ orgName, companyName: profile?.company_name, ownsWorkspace: isOwner, workspacesOwned: memberships.filter(m => m.role === 'owner').length })
 
   // Back to the screen the monogram was tapped on.
-  function goBack() {
-    hapticTap()
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
-    if (idx > 0) navigate(-1)
-    else navigate('/', { replace: true })
-  }
+  const goBack = useGoBack('/')
 
   async function handleSignOut() {
     await signOut()

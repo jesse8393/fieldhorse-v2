@@ -5,6 +5,7 @@ import { motion } from 'framer-motion'
 const SnowClientDetailBuild = lazy(() => import('../components/desktop/SnowClientDetailBuild.tsx'))
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
+import { goBackOr, useGoBack } from '../lib/useGoBack.ts'
 import { useOnline } from '../lib/connection.ts'
 import {
   ChevronLeft, Pencil, X as XIcon, Save as SaveIcon,
@@ -118,19 +119,15 @@ export default function ClientDetail() {
   const deleteTap = useSecondTap()
   const [deleting, setDeleting] = useState(false)
   // Back returns where the person came from (a lead, a quote, Search);
-  // opened from a link with no history, it goes to Customers (S19). A
-  // manager cannot open Customers and reaches a customer from Money, so
-  // for them Back says Money and goes there (nav-copy-8).
+  // opened from a link with no history, it goes to Customers (S19), in
+  // this page's place, so Back on Customers never returns here
+  // (nav-copy-10). A manager cannot open Customers and reaches a customer
+  // from Money, so for them Back says Money and goes there (nav-copy-8).
   const { canSee } = useNavAccess()
   const parent = canSee('/clients')
     ? { to: '/clients', label: 'Customers', back: 'Back to customers' }
     : { to: '/invoices', label: 'Money', back: 'Back to Money' }
-  function goBack() {
-    hapticTap()
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
-    if (idx > 0) navigate(-1)
-    else navigate(parent.to)
-  }
+  const goBack = useGoBack(parent.to)
   // The statement is its own screen, every open invoice in one document.
   const openStatement = () => navigate(`/clients/${id}/statement`)
 
@@ -238,7 +235,8 @@ export default function ClientDetail() {
     }
     toastInfo('Customer deleted', 'Its jobs stay, with no customer.')
     void invalidateClients()
-    navigate('/clients')
+    // Back past the customer that is gone, so no Back lands on it.
+    goBackOr(navigate, parent.to)
   }
 
   // Save from OverviewEdit. A failed save keeps the editor open with the
