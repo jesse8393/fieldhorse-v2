@@ -167,3 +167,54 @@ test.describe('The More crumb clears the clock (craft-wide-r1)', () => {
     await expect(page.locator('.fh-glass-nav__here')).toBeHidden()
   })
 })
+
+// How a control and its first children are painted: what a pressed style
+// would change.
+async function paintOf(control: Locator) {
+  return control.evaluate((el) => [el, ...Array.from(el.querySelectorAll('*'))].slice(0, 12).map((node) => {
+    const look = getComputedStyle(node)
+    const before = getComputedStyle(node, '::before')
+    const after = getComputedStyle(node, '::after')
+    return [look.backgroundColor, look.backgroundImage, look.transform, look.opacity, look.filter, look.boxShadow, look.color,
+      before.backgroundColor, before.opacity, after.backgroundColor, after.opacity].join('|')
+  }).join(' / '))
+}
+
+// native-feel-7: with :active forced, nothing changed on the dock tab, the
+// Jobs tabs and chips, a customer row, the Schedule day and view switch, the
+// job's Back, its section tabs and Add task, so a touch gave no sign that
+// it landed. They share one pressed wash now.
+test.describe('A touch shows where it landed (native-feel-7)', () => {
+  const controls: Record<string, [string, string][]> = {
+    '/': [['.fhs-dock__item:not(.is-active)', 'dock tab']],
+    '/jobs': [['.fhjl-tab:not([aria-selected="true"])', 'Jobs filter tab'], ['.fhjl-chip', 'Jobs chip']],
+    '/clients': [['.fh-customer-row', 'customer row']],
+    '/schedule': [['.dispatch-day', 'Schedule day'], ['.dispatch-state__opt:not(.is-on)', 'view switch']],
+    '/jobs/c-job1': [['.fh-job-back', "the job's Back"], ['.fh-job-sections__link:not(.is-active)', 'job section tab'], ['.fh-work-link', 'Add task']]
+  }
+  for (const [path, list] of Object.entries(controls)) {
+    test(`pressed on ${path}`, async ({ context, page }, testInfo) => {
+      phoneOnly(testInfo)
+      await page.setViewportSize(PHONE)
+      await signIn(context)
+      await open(page, path)
+      const cdp = await context.newCDPSession(page)
+      await cdp.send('DOM.enable')
+      await cdp.send('CSS.enable')
+      for (const [selector, what] of list) {
+        const control = page.locator(selector).first()
+        await expect(control, what).toBeVisible()
+        await control.evaluate((el) => el.setAttribute('data-press-probe', ''))
+        const resting = await paintOf(control)
+        const { root } = await cdp.send('DOM.getDocument', { depth: 0 })
+        const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '[data-press-probe]' })
+        await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['active'] })
+        await page.waitForTimeout(150)
+        const pressed = await paintOf(control)
+        await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] })
+        await control.evaluate((el) => el.removeAttribute('data-press-probe'))
+        expect(pressed, `${what} looks pressed`).not.toBe(resting)
+      }
+    })
+  }
+})

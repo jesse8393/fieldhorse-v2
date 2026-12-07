@@ -1781,6 +1781,37 @@ p.fhc-recload__name {
 }
 
 /* ================================================================
+   Pressed (native-feel-7)
+   ================================================================ */
+
+/* One pressed look for the rows, tabs, chips, dock tabs and text buttons
+   that have no state layer of their own: the wash a phone's lists and tab
+   bars show at touch down. It is drawn as an image over the control's
+   own fill, so a bare control gains the wash and a filled one (the day
+   that is today, a chosen chip) darkens a step, in Day and Night alike.
+   It wins over each screen's resting fill (hence important) only while
+   the finger is down. Buttons (fhc-btn), icon buttons and Row keep their
+   own state layer. */
+:is(
+  .fhs-dock__item,
+  [role='tab'],
+  button[role='radio'],
+  button[role='switch']:not([data-slot='switch']),
+  button[aria-pressed],
+  .fh-job-sections__link,
+  .fh-settings-nav a,
+  .fh-customer-row,
+  .fh-client-recent,
+  .fh-client-next,
+  .fh-work-task-open,
+  .fh-job-back,
+  .fh-work-link,
+  .fh-build-back
+):active:not(:disabled) {
+  background-image: linear-gradient(var(--fh-wash-2), var(--fh-wash-2)) !important;
+}
+
+/* ================================================================
    Reduced motion: fades only, shimmer and pulse hold still
    ================================================================ */
 
