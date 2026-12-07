@@ -679,7 +679,7 @@ test.describe('the mouse wheel over a number field', () => {
     await signIn(context)
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/settings#rates', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const low = page.getByRole('region', { name: 'Your rates.' }).getByRole('spinbutton', { name: 'Concrete low price ($)', exact: true })
+    const low = page.getByRole('region', { name: 'Your rates.' }).getByRole('textbox', { name: 'Concrete low price', exact: true })
     await expect(low).toBeVisible({ timeout: 30_000 })
     await low.click()
     const before = await low.inputValue()

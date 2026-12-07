@@ -28,6 +28,7 @@ import { Eyebrow } from '../components/v3'
 import { cx } from '../components/fh/cx.ts'
 import IconButton from '../components/fh/IconButton.tsx'
 import Icon from '../components/fh/Icon.tsx'
+import { keyboardHints, phoneAtRest } from '../components/fh/fieldInput.ts'
 import {
   QUOTE_FOLLOW_UP_DAY_OPTIONS,
   readQuoteFollowUpPreferences,
@@ -589,7 +590,7 @@ export default function Settings() {
             />
           </BrandField>
 
-          <BrandField label="Company name" error={fieldErrors.companyName}>
+          <BrandField label="Company name" required error={fieldErrors.companyName}>
             <input
               type="text"
               autoComplete="organization"
@@ -629,7 +630,7 @@ export default function Settings() {
         sub="These details appear on your quotes, invoices and approvals. Only the company name is needed to get started. Everything else is optional and can be added anytime."
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <BrandField label="Company phone" optional error={fieldErrors.companyPhone}>
+          <BrandField label="Company phone" error={fieldErrors.companyPhone}>
             <input
               type="tel"
               inputMode="tel"
@@ -641,7 +642,7 @@ export default function Settings() {
             />
           </BrandField>
 
-          <BrandField label="Company email" optional error={fieldErrors.companyEmail}>
+          <BrandField label="Company email" error={fieldErrors.companyEmail}>
             <input
               type="email"
               inputMode="email"
@@ -653,7 +654,7 @@ export default function Settings() {
             />
           </BrandField>
 
-          <BrandField label="Company website" optional error={fieldErrors.companyWebsite}>
+          <BrandField label="Company website" error={fieldErrors.companyWebsite}>
             <input
               type="url"
               inputMode="url"
@@ -665,7 +666,7 @@ export default function Settings() {
             />
           </BrandField>
 
-          <BrandField label="Company address" optional hint="One line or several. Shown on cover pages.">
+          <BrandField label="Company address" hint="One line or several. Shown on cover pages.">
             <textarea
               rows={2}
               autoComplete="street-address"
@@ -676,7 +677,7 @@ export default function Settings() {
             />
           </BrandField>
 
-          <BrandField label="License number" optional>
+          <BrandField label="License number">
             <input
               type="text"
               value={licenseNumber}
@@ -686,7 +687,7 @@ export default function Settings() {
             />
           </BrandField>
 
-          <BrandField label="Insurance / insured text" optional hint="Short line shown in quote trust block.">
+          <BrandField label="Insurance / insured text" hint="Short line shown in quote trust block.">
             <input
               type="text"
               value={insuredText}
@@ -696,7 +697,7 @@ export default function Settings() {
             />
           </BrandField>
 
-          <BrandField label="Default warranty text" optional hint="Default workmanship warranty paragraph for new quotes.">
+          <BrandField label="Default warranty text" hint="Default workmanship warranty paragraph for new quotes.">
             <textarea
               rows={3}
               value={warrantyDefault}
@@ -706,7 +707,7 @@ export default function Settings() {
             />
           </BrandField>
 
-          <BrandField label="Default payment terms" optional hint="Your new quotes start with these, and you can still change them on any quote. Left blank, a quote prints the standard schedule: 50% deposit, 40% at delivery or midpoint, 10% at completion.">
+          <BrandField label="Default payment terms" hint="Your new quotes start with these, and you can still change them on any quote. Left blank, a quote prints the standard schedule: 50% deposit, 40% at delivery or midpoint, 10% at completion.">
             <textarea
               rows={3}
               value={quoteTermsDefault}
@@ -716,7 +717,7 @@ export default function Settings() {
             />
           </BrandField>
 
-          <BrandField label="Quotes expire after (days)" optional error={fieldErrors.quoteExpiresDays} hint="Your new quotes get an expiry date this many days out. Left blank, a quote has no expiry until you set one.">
+          <BrandField label="Quotes expire after (days)" error={fieldErrors.quoteExpiresDays} hint="Your new quotes get an expiry date this many days out. Left blank, a quote has no expiry until you set one.">
             <input
               type="text"
               inputMode="numeric"
@@ -729,7 +730,6 @@ export default function Settings() {
 
           <BrandField
             label="Brand accent color"
-            optional
             hint="The accent color on your customer documents: quotes, invoices and statements. Leave blank to use the default."
           >
             <BrandColorEditor
@@ -818,7 +818,7 @@ export default function Settings() {
         sub="Paste a payment link you already use, such as Venmo, Zelle, Square, PayPal or a Stripe Payment Link. It becomes a “Pay now” button on every invoice and statement you send. Leave blank to keep collecting the way you do now."
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <BrandField label="Payment link" optional error={fieldErrors.paymentLink} hint="The page customers land on to pay you. We don't touch the money. It goes straight to your account.">
+          <BrandField label="Payment link" error={fieldErrors.paymentLink} hint="The page customers land on to pay you. We don't touch the money. It goes straight to your account.">
             <input
               type="url"
               inputMode="url"
@@ -830,7 +830,7 @@ export default function Settings() {
             />
           </BrandField>
 
-          <BrandField label="Payment instructions" optional hint="Shown under the button: who checks are payable to, a mailing address, or a Zelle email or phone.">
+          <BrandField label="Payment instructions" hint="Shown under the button: who checks are payable to, a mailing address, or a Zelle email or phone.">
             <textarea
               rows={3}
               value={paymentInstructions}
@@ -1271,14 +1271,24 @@ function Meta({ label, value }: any) {
 // the label above, a paper field with the strong edge, the help below. A
 // single input, textarea or select child becomes the labelled control and
 // takes the field class, so a field added here needs no styles of its own.
-function BrandField({ label, hint, optional, error, children }: any) {
+//
+// The Field's rules hold here too. A field the profile cannot save without
+// (required) says Required at the right of its label and nothing marks an
+// optional one (forms-16). The keyboard capitalises each word of a name or
+// an address and offers the email, phone or web keys, from the label and
+// type (forms-21). A phone reads (615) 555-0142 when it is not being typed
+// in (forms-15); Settings' own check, which takes a number in letters,
+// says when one is wrong.
+function BrandField({ label, hint, required, error, children }: any) {
   const autoId = useId()
+  const [typing, setTyping] = useState(false)
   const isDirectField = ['input', 'textarea', 'select'].includes(children?.type)
   const labelId = `${autoId}label`
   const controlId = children?.props?.id ?? `${autoId}field`
   const messageId = `${autoId}message`
   const hasError = Boolean(error) && isDirectField
-  const labelText = <><span>{label}</span>{optional && <> <span className="fh-settings-optional">Optional</span></>}</>
+  const labelText = <span>{label}</span>
+  const mark = required ? <span className="fhc-field__required" aria-hidden="true">Required</span> : null
   // An error replaces the help, as in the design system Field, and is read
   // out politely when it appears after a save.
   const message = (
@@ -1291,21 +1301,33 @@ function BrandField({ label, hint, optional, error, children }: any) {
   if (!isDirectField) {
     return (
       <div role="group" aria-labelledby={labelId} className="fhc-field">
-        <span id={labelId} className="fhc-field__label">{labelText}</span>
+        {mark ? <div className="fhc-field__head"><span id={labelId} className="fhc-field__label">{labelText}</span>{mark}</div>
+          : <span id={labelId} className="fhc-field__label">{labelText}</span>}
         {children}
         {message}
       </div>
     )
   }
+  const own = children.props
+  const hints = children.type === 'select' ? {} : keyboardHints(own.type, label) as Record<string, unknown>
+  const tel = children.type === 'input' && own.type === 'tel'
   const control = cloneElement(children, {
+    ...Object.fromEntries(Object.entries(hints).filter(([key]) => own[key] === undefined)),
+    ...(tel ? {
+      value: typing ? own.value : phoneAtRest(own.value),
+      onFocus: (e: any) => { setTyping(true); own.onFocus?.(e) },
+      onBlur: (e: any) => { setTyping(false); own.onBlur?.(e) }
+    } : null),
     id: controlId,
-    className: cx('fhc-field__control', children.type === 'textarea' && 'fhc-field__control--multiline', children.props.className),
+    className: cx('fhc-field__control', children.type === 'textarea' && 'fhc-field__control--multiline', own.className),
+    'aria-required': required ? true : undefined,
     'aria-invalid': hasError || undefined,
-    'aria-describedby': cx(children.props['aria-describedby'], hint || hasError ? messageId : undefined) || undefined,
+    'aria-describedby': cx(own['aria-describedby'], hint || hasError ? messageId : undefined) || undefined,
   })
+  const labelEl = <label className="fhc-field__label" htmlFor={controlId}>{labelText}</label>
   return (
     <div className={cx('fhc-field', hasError && 'is-invalid')}>
-      <label className="fhc-field__label" htmlFor={controlId}>{labelText}</label>
+      {mark ? <div className="fhc-field__head">{labelEl}{mark}</div> : labelEl}
       {control}
       {message}
     </div>

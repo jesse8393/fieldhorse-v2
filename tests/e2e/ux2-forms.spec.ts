@@ -274,3 +274,49 @@ test.describe('the customer edit is the New customer form', () => {
     expect(sent.filter((w) => w.startsWith('PATCH'))).toEqual([])
   })
 })
+
+// forms-4, forms-6, forms-15, forms-16 and forms-21 in Settings.
+test.describe('Settings fields follow the form rules', () => {
+  test('rates are money fields: a $ in the field and 8.00 at rest, never a number spinner', async ({ context, page }) => {
+    await signIn(context)
+    await page.goto('/settings?section=rates', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const concrete = page.getByRole('group', { name: 'Concrete rates', exact: true })
+    const low = concrete.getByRole('textbox', { name: 'Concrete low price', exact: true })
+    await expect(low).toBeVisible({ timeout: 30_000 })
+    await expect(low).toHaveAttribute('inputmode', 'decimal')
+    await expect(low).toHaveValue('8.00')
+    await expect(concrete.getByRole('textbox', { name: 'Concrete high price', exact: true })).toHaveValue('12.00')
+    await expect(concrete.locator('.fhc-field__prefix')).toHaveCount(2)
+    await expect(page.getByRole('spinbutton')).toHaveCount(0)
+  })
+
+  test('Required on the company name, nothing on optional fields', async ({ context, page }) => {
+    await signIn(context)
+    await page.goto('/settings?section=business', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const name = page.getByRole('textbox', { name: 'Company name', exact: true })
+    await expect(name).toBeVisible({ timeout: 30_000 })
+    await expect(name).toHaveAttribute('aria-required', 'true')
+    await expect(page.locator('.fhc-field__required')).toHaveText(['Required'])
+    await page.goto('/settings?section=documents', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.getByRole('textbox', { name: 'Company phone', exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('main').getByText('Optional', { exact: true })).toHaveCount(0)
+  })
+
+  test('Display name and Company name capitalise each word', async ({ context, page }) => {
+    await signIn(context)
+    await page.goto('/settings?section=business', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.getByRole('textbox', { name: 'Display name', exact: true })).toHaveAttribute('autocapitalize', 'words', { timeout: 30_000 })
+    await expect(page.getByRole('textbox', { name: 'Company name', exact: true })).toHaveAttribute('autocapitalize', 'words')
+  })
+
+  test('Company phone reads (615) 555-0100 once left', async ({ context, page }) => {
+    await signIn(context)
+    await page.goto('/settings?section=documents', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const phone = page.getByRole('textbox', { name: 'Company phone', exact: true })
+    await phone.fill('6155550100')
+    await phone.blur()
+    await expect(phone).toHaveValue('(615) 555-0100')
+    await phone.focus()
+    await expect(phone).toHaveValue('6155550100')
+  })
+})
