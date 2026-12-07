@@ -827,3 +827,45 @@ test.describe('states-13: Today starts its reads once the org is known', () => {
     expect(Math.abs(first('api:org-timesheets-list') - orgName), `the shifts start with the org's name: ${log}`).toBeLessThan(700)
   })
 })
+
+// flows-sales-4, what was left: on a normal day, with Needs an answer
+// already full, a lead saved a minute earlier (Pat Lindqvist) was not on
+// Today; it sat fourth, behind a lead 29 days old, and showed only after
+// See all.
+test.describe('flows-sales-4: a new lead with no next step shows on a normal day too', () => {
+  test('the lead added a minute ago is among the first rows, ahead of one 29 days old', async ({ context, page }, testInfo) => {
+    const nine = central(9)
+    const jeff = { id: 'cl-jeff', user_id: 'qa-user-1', name: 'Jeff Roy', phone: '555-0101', email: 'jeff@roy.example.com', address: '412 Burkitt Station Rd', company_name: null, created_at: central(9, 0, -60).toISOString() }
+    const pat = { id: 'cl-pat', user_id: 'qa-user-1', name: 'Pat Lindqvist', phone: null, email: null, address: null, company_name: null, created_at: new Date(nine.getTime() - 60_000).toISOString() }
+    const lead = (id: string, client: typeof jeff | typeof pat, title: string, created: Date, extra: Record<string, unknown> = {}) => ({
+      id, user_id: 'qa-user-1', org_id: 'org-1', client_id: client.id, status: 'open', title, job_type: null, source: null, referred_by: null,
+      notes: null, last_contact: null, quote_id: null, follow_up_on: null, origin_contact_id: null,
+      created_at: created.toISOString(), updated_at: created.toISOString(), fh_clients: client, ...extra,
+    })
+    const changes = {
+      id: 'q-change', user_id: 'qa-user-1', org_id: 'org-1', client_id: 'cl-jeff', title: 'Kitchen renovation', amount: 18400, status: 'changes_requested',
+      change_request_note: 'Please separate the cabinet allowance.', change_requested_at: central(7).toISOString(), sent_at: central(9, 0, -5).toISOString(),
+      created_at: central(9, 0, -27).toISOString(), updated_at: central(7).toISOString(), job_id: null, lead_id: null, fh_clients: jeff,
+    }
+    await signIn(context, {
+      tables: {
+        ...TODAY_TABLES,
+        fh_clients: [...TODAY_CLIENTS, jeff, pat],
+        fh_leads: [
+          lead('l-due', jeff, 'Vintage Burkitt Station Drainage', central(9, 0, -30), { follow_up_on: '2026-11-21' }),
+          lead('l-old', jeff, 'Retaining wall and pad', central(9, 0, -29)),
+          lead('l-pat', pat, 'Basement slab', new Date(nine.getTime() - 60_000)),
+        ],
+        fh_quotes: [changes],
+      },
+    })
+    await serveTimesheets(context, FOUR)
+    await openTodayAt(context, page, '/', nine, isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    const answers = page.getByRole('region', { name: 'Needs an answer' })
+    await expect(answers.getByText('Pat Lindqvist has no next step')).toBeVisible({ timeout: 30_000 })
+    const titles = await answers.locator('.fhc-row__title').allTextContents()
+    expect(titles.length, JSON.stringify(titles)).toBe(3)
+    expect(titles[0], JSON.stringify(titles)).toBe('Pat Lindqvist has no next step')
+    await expect(answers.getByRole('link', { name: 'Schedule, Pat Lindqvist has no next step' })).toBeVisible()
+  })
+})

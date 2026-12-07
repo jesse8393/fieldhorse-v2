@@ -48,8 +48,12 @@ const OPEN_QUOTE_STATUSES = ['draft', 'sent', 'viewed', 'changes_requested', 'ap
 // A quote waiting on the customer.
 const QUOTE_OUT_STATUSES = ['sent', 'viewed']
 // The most leads with no next step that Needs an answer lists at once,
-// oldest first, so a run of new leads does not bury the rest.
+// newest first, so a run of old ones does not bury the lead that came in
+// a minute ago (flows-sales-4).
 export const NEW_LEADS_LISTED = 3
+// A lead this fresh with no next step is the most urgent ask after a yes:
+// it came in today or yesterday, and speed wins the job.
+const FRESH_LEAD_DAYS = 2
 
 /**
  * Open leads with nothing planned so far: no follow up date, no quote made
@@ -713,13 +717,15 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
   }
 
   // A lead with no visit, no quote and no follow up date has no next step.
-  // Only when the visits were read; the oldest few, after the follow ups due.
+  // Only when the visits were read; the newest few. One that came in today
+  // or yesterday ranks right after a yes; an older one after the follow
+  // ups due (flows-sales-4).
   if (source.leadIdsWithVisit) {
     const visited = new Set(source.leadIdsWithVisit)
     const unplanned = new Set(leadsWithoutPlan(openLeads, source.quotes ?? []))
     const waiting = openLeads
       .filter((lead) => unplanned.has(lead.id) && !visited.has(lead.id))
-      .sort((a, b) => latestMs(a.created_at) - latestMs(b.created_at))
+      .sort((a, b) => latestMs(b.created_at) - latestMs(a.created_at))
       .slice(0, NEW_LEADS_LISTED)
     for (const lead of waiting) {
       const addedMs = latestMs(lead.created_at) || now.getTime()
@@ -742,7 +748,8 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
         detail: lead.title?.trim() || '',
         urgencyLabel: 'New lead',
         urgencyTone: 'warn',
-        urgency: 6 + 1 / (1 + ageDays),
+        // Newest first in both bands.
+        urgency: ageDays < FRESH_LEAD_DAYS ? -0.5 + ageDays / 100 : 6 + Math.min(ageDays, 365) / 1000,
         intent: 'schedule_estimate',
       })
     }

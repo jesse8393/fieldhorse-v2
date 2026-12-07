@@ -408,7 +408,11 @@ describe('what waits on the owner after a yes, and a lead with no next step', ()
     expect(bundle.nextActionsTotal).toBe(3)
   })
 
-  it('lists a lead with no visit, no quote and no follow up date, oldest first, at most three', () => {
+  // flows-sales-4, what was left: on a normal day the lead saved a minute
+  // ago sat fourth, behind one 29 days old, and only showed after See all.
+  // The newest lead most needs speed: the three newest are listed, newest
+  // first, and one that came in today or yesterday ranks right after a yes.
+  it('lists a lead with no visit, no quote and no follow up date, newest first, at most three', () => {
     const leads = [
       lead({ id: 'lead-new', created_at: '2026-06-18T10:00:00.000Z', fh_clients: { name: 'Pat Lindqvist' } }),
       lead({ id: 'lead-old', created_at: '2026-06-01T10:00:00.000Z', fh_clients: { name: 'Old lead' } }),
@@ -426,8 +430,30 @@ describe('what waits on the owner after a yes, and a lead with no next step', ()
       leadIdsWithVisit: ['lead-visit'],
     }))
     const rows = bundle.nextActions.filter((a) => a.kind === 'lead-new')
-    expect(rows.map((a) => a.recordId)).toEqual(['lead-old', 'lead-mid', 'lead-mid2'])
-    expect(rows[0]).toMatchObject({ recordKind: 'lead', contactName: 'Old lead', verb: 'Schedule', detail: 'Driveway' })
+    expect(rows.map((a) => a.recordId)).toEqual(['lead-new', 'lead-mid2', 'lead-mid'])
+    expect(rows[0]).toMatchObject({ recordKind: 'lead', contactName: 'Pat Lindqvist', verb: 'Schedule', detail: 'Driveway' })
+  })
+
+  it('ranks a lead that came in today right after a yes, ahead of older asks, and an old lead after the follow ups due', () => {
+    const bundle = buildHomeDashboardBundle(baseSource({
+      leads: [
+        lead({ id: 'lead-old', created_at: '2026-05-20T10:00:00.000Z', fh_clients: { name: 'Jeff Roy' } }),
+        lead({ id: 'lead-due', created_at: '2026-05-01T10:00:00.000Z', follow_up_on: '2026-06-08', fh_clients: { name: 'Jeff Roy', phone: '555-0101' } }),
+        lead({ id: 'lead-new', created_at: '2026-06-18T11:59:00.000Z', fh_clients: { name: 'Pat Lindqvist' } }),
+      ],
+      quotes: [
+        quote({ id: 'quote-changes', status: 'changes_requested', change_requested_at: '2026-06-18T10:00:00.000Z' }),
+        quote({ id: 'quote-yes', status: 'approved', updated_at: '2026-06-17T15:00:00.000Z' }),
+      ],
+      leadIdsWithVisit: [],
+    }))
+    expect(bundle.nextActions.map((a) => a.id)).toEqual([
+      'quote-approved-quote-yes',
+      'lead-new-lead-new',
+      'quote-changes-quote-changes',
+      'followup-due-lead-due',
+      'lead-new-lead-old',
+    ])
   })
 
   it('lists no lead as without a next step when the visits were not read', () => {
