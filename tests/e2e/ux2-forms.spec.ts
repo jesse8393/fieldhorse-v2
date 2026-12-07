@@ -6,6 +6,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
 import { isReadOnlyRpc } from './helpers/readRpc.ts'
+import { contrastOf } from './helpers/contrast.ts'
 
 /** Every write the page sends to the mock, as "METHOD table body". */
 function writes(page: Page) {
@@ -348,3 +349,19 @@ test('the change order form marks Title and Amount Required and nothing optional
   await expect(page.locator('main').getByText(/\(optional\)/i)).toHaveCount(0)
   await expect(page.locator('main .fhc-field__required')).toHaveText(['Required', 'Required'])
 })
+
+// a11y-3, what the rescore left on a core screen: the Notes history filters
+// had the faint 1.48 to 1 edge of the older field style, where a field's
+// edge needs 3 to 1 in Day and Night.
+for (const mode of ['day', 'night'] as const) {
+  test(`the Notes history filters have field edges you can see, ${mode}`, async ({ context, page }) => {
+    await signIn(context, { mode })
+    await page.goto('/notes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const search = page.getByRole('searchbox', { name: 'Search notes', exact: true })
+    await expect(search).toBeVisible({ timeout: 30_000 })
+    const filters = [search, page.getByRole('combobox', { name: 'Job link', exact: true }), page.getByLabel('From date', { exact: true }), page.getByLabel('Through date', { exact: true })]
+    // Polled: the screen fades in as it opens.
+    for (const filter of filters) await expect.poll(() => contrastOf(filter, 'border'), { message: String(filter) }).toBeGreaterThanOrEqual(3)
+  })
+}
+

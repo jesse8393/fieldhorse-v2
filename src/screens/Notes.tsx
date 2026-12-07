@@ -318,8 +318,9 @@ export default function Notes() {
     else next.delete(key)
     setSearchParams(next, { replace: true })
   }
+  // The design system field's edge, 3 to 1 or more in Day and Night (a11y-3).
   const historyControl = { width: '100%', minHeight: 44, padding: 12, fontSize: 16, borderRadius: 10,
-    background: 'var(--v3-surface)', color: 'var(--v3-text)', border: '1px solid var(--v3-border-strong)' }
+    background: 'var(--v3-surface)', color: 'var(--v3-text)', border: '1px solid var(--fh-edge-strong)' }
   const historySearch = <div style={{ margin: '12px 0', fontSize: 14 }}>
     <p style={{ color: 'var(--v3-text-muted)', lineHeight: 1.5 }}>Your note history. Includes notes you captured, with dates in your local time.</p>
     <label style={{ display: 'grid', gap: 8 }}>
