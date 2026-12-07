@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 const SnowClientDetailBuild = lazy(() => import('../components/desktop/SnowClientDetailBuild.tsx'))
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
+import { useNavAccess } from '../lib/useNavAccess.ts'
 import { useOnline } from '../lib/connection.ts'
 import {
   ChevronLeft, Pencil, X as XIcon, Save as SaveIcon,
@@ -117,12 +118,18 @@ export default function ClientDetail() {
   const deleteTap = useSecondTap()
   const [deleting, setDeleting] = useState(false)
   // Back returns where the person came from (a lead, a quote, Search);
-  // opened from a link with no history, it goes to Customers (S19).
+  // opened from a link with no history, it goes to Customers (S19). A
+  // manager cannot open Customers and reaches a customer from Money, so
+  // for them Back says Money and goes there (nav-copy-8).
+  const { canSee } = useNavAccess()
+  const parent = canSee('/clients')
+    ? { to: '/clients', label: 'Customers', back: 'Back to customers' }
+    : { to: '/invoices', label: 'Money', back: 'Back to Money' }
   function goBack() {
     hapticTap()
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
     if (idx > 0) navigate(-1)
-    else navigate('/clients')
+    else navigate(parent.to)
   }
   // The statement is its own screen, every open invoice in one document.
   const openStatement = () => navigate(`/clients/${id}/statement`)
@@ -276,7 +283,7 @@ export default function ClientDetail() {
   if (loading && (!listed || isDesktop)) {
     return (
       <div className="v3-screen" style={{ background: 'var(--v3-bg)' }}>
-        <RecordLoading noun="client" id={id} backLabel="Customers" onBack={goBack} onRetry={() => { void refetch() }} />
+        <RecordLoading noun="client" id={id} backLabel={parent.label} onBack={goBack} onRetry={() => { void refetch() }} />
       </div>
     )
   }
@@ -286,7 +293,7 @@ export default function ClientDetail() {
   if (isError && !bundle) {
     return (
       <div className="v3-screen" style={{ padding: '24px 24px 48px', background: 'var(--v3-bg)' }}>
-        <button type="button" onClick={() => navigate('/clients')} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--v3-primary-text)', fontWeight: 700, cursor: 'pointer' }}>← Back to customers</button>
+        <button type="button" onClick={() => navigate(parent.to)} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--v3-primary-text)', fontWeight: 700, cursor: 'pointer' }}>← {parent.back}</button>
         <div style={{ marginTop: 12 }}>
           <DataErrorState
             title="Couldn't load this customer"
@@ -301,7 +308,7 @@ export default function ClientDetail() {
   if (!shownClient) {
     return (
       <div className="v3-screen" style={{ padding: '24px 24px 48px', background: 'var(--v3-bg)' }}>
-        <button type="button" onClick={() => navigate('/clients')} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--v3-primary-text)', fontWeight: 700, cursor: 'pointer' }}>← Back to customers</button>
+        <button type="button" onClick={() => navigate(parent.to)} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--v3-primary-text)', fontWeight: 700, cursor: 'pointer' }}>← {parent.back}</button>
         <p style={{ color: 'var(--v3-text-muted)', marginTop: 12 }}>Customer not found.</p>
       </div>
     )
@@ -355,6 +362,7 @@ export default function ClientDetail() {
           activeTab={tab}
           onTabChange={setTab}
           onBack={goBack}
+          back={parent}
           onEdit={() => setIsEditing(!isEditing)}
           onDelete={() => { void requestDelete() }}
           deleteArmed={deleteTap.armed}
@@ -379,7 +387,7 @@ export default function ClientDetail() {
 
       {/* TOP BAR, back chevron + edit + delete in the chrome row */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '8px 24px 12px' }}>
-        <IconBtn onClick={goBack} ariaLabel="Back to customers">
+        <IconBtn onClick={goBack} ariaLabel={parent.back}>
           <ChevronLeft size={18} />
         </IconBtn>
         <div style={{ display: 'flex', gap: 8 }}>

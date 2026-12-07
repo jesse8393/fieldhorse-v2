@@ -32,6 +32,8 @@ type Props = {
   activeTab: string
   onTabChange: (id: string) => void
   onBack: () => void
+  /** Where Back goes with nothing behind it: Customers, or Money for a manager (nav-copy-8). */
+  back?: { label: string; back: string }
   onEdit?: () => void
   onDelete?: () => void
   /** The delete button was tapped once; the next tap deletes (D57). */
@@ -108,7 +110,7 @@ export default function SnowClientDetailBuild(props: Props) {
   const {
     client, lifetime, outstanding, activeCount, status, jobs = [],
     tabs, activeTab, onTabChange,
-    onBack, onEdit, onDelete, deleteArmed = false, onNewDeal, onStatement, isEditing, children,
+    onBack, back = { label: 'Customers', back: 'Back to customers' }, onEdit, onDelete, deleteArmed = false, onNewDeal, onStatement, isEditing, children,
   } = props
 
   // Open value = sum of amount on active jobs (not invoiced/closed)
@@ -141,8 +143,8 @@ export default function SnowClientDetailBuild(props: Props) {
   return (
     <div className="fh-build-page fh-build-detail fh-client-workspace" data-build-screen="SnowClientDetailBuild">
       <header className="fh-build-topbar fh-build-topbar--detail">
-        <button type="button" className="fh-build-back" onClick={onBack} aria-label="Back to customers">
-          <ChevronLeft size={16} /> Customers
+        <button type="button" className="fh-build-back" onClick={onBack} aria-label={back.back}>
+          <ChevronLeft size={16} /> {back.label}
         </button>
         <button
           type="button"

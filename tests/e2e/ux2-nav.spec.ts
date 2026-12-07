@@ -226,3 +226,31 @@ test.describe('the Timesheets row counts the shifts waiting (nav-copy-17)', () =
     await expect(row.locator('.fhws-row__count')).toHaveCount(0)
   })
 })
+
+// nav-copy-8, the leak the rescore still found: a manager on a customer
+// page opened straight from a link was offered Back to customers, which
+// landed on Today with no word why, since a manager cannot open the
+// Customers list. A manager reaches a customer from Money, so Back says
+// Money and goes there.
+test.describe('a manager\'s Back from a customer (nav-copy-8)', () => {
+  test('says Money and goes to Money, never to a list the manager cannot open', async ({ context, page }, testInfo) => {
+    await page.setViewportSize(isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    await signIn(context, { role: 'manager' })
+    await open(page, '/clients/cl-1')
+    await expect(page.getByRole('heading', { level: 1, name: 'Jeff Roy' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('button', { name: /customers/i })).toHaveCount(0)
+    const back = page.getByRole('button', { name: 'Back to Money', exact: true })
+    await expect(back).toBeVisible()
+    await back.click()
+    await expect(page).toHaveURL(/\/invoices$/)
+  })
+
+  test('an owner\'s Back still goes to Customers', async ({ context, page }, testInfo) => {
+    await page.setViewportSize(isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    await signIn(context)
+    await open(page, '/clients/cl-1')
+    await expect(page.getByRole('heading', { level: 1, name: 'Jeff Roy' })).toBeVisible({ timeout: 30_000 })
+    await page.getByRole('button', { name: 'Back to customers', exact: true }).click()
+    await expect(page).toHaveURL(/\/clients$/)
+  })
+})
