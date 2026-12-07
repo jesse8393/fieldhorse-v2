@@ -361,3 +361,90 @@ test.describe('A secondary button has an edge you can see (craft-phone-25)', () 
     })
   }
 })
+
+function reminderSwitch(page: Page) {
+  return page.getByRole('switch', { name: 'Set a reminder when a quote is sent' })
+}
+
+/** Waits until the control and every box around it are fully opaque (a screen fades in as it arrives). */
+async function opaque(control: Locator) {
+  await expect.poll(() => control.evaluate((el) => {
+    let opacity = 1
+    for (let node: Element | null = el; node; node = node.parentElement) opacity *= Number(getComputedStyle(node).opacity)
+    return opacity
+  })).toBe(1)
+}
+
+/** A switch's track and thumb fills, once its colours stop moving. */
+function switchLook(control: Locator) {
+  return control.evaluate(async (el) => {
+    await Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished))
+    const thumb = el.querySelector('[data-slot="switch-thumb"]')!
+    return { track: getComputedStyle(el).backgroundColor, edge: getComputedStyle(el).borderTopColor, thumb: getComputedStyle(thumb).backgroundColor, state: el.getAttribute('data-state') }
+  })
+}
+
+// a11y-r2: an off switch was a #DEDEDE track on the #F5F5F5 row, 1.23 to
+// 1, and an on switch at night was copper on dark at 2.45 to 1. Both
+// states now draw an edge at 3 to 1 against the row, and the thumb stands
+// out from its track, in Day and Night.
+test.describe('A switch can be found in either state (a11y-r2)', () => {
+  for (const mode of MODES) {
+    test(`Settings reminder switch in ${mode}`, async ({ context, page }, testInfo) => {
+      phoneOnly(testInfo)
+      await page.setViewportSize(PHONE)
+      await signIn(context, { mode })
+      await open(page, '/settings?section=preferences')
+      const control = reminderSwitch(page)
+      await expect(control).toBeVisible()
+      await opaque(control)
+      for (const step of [0, 1]) {
+        if (step) await control.click()
+        const look = await switchLook(control)
+        // Its outline against the row: the edge, or the fill where it is stronger.
+        const row = await control.evaluate((el) => getComputedStyle(el.parentElement!).backgroundColor)
+        const outline = Math.max(await contrastOf(control, 'border'), ratio(look.track, row))
+        expect(outline, `outline against the row, ${look.state}`).toBeGreaterThanOrEqual(3)
+        expect(ratio(look.thumb, look.track), `thumb on track, ${look.state}`).toBeGreaterThanOrEqual(3)
+      }
+    })
+  }
+})
+
+// a11y-m6: in forced colours (Windows high contrast) the chosen Jobs tab,
+// the chosen sort chip and the switch drew no chosen state at all: the
+// system paints every fill alike, so the copper line and tints vanished.
+test.describe('Chosen states show in forced colours (a11y-m6)', () => {
+  test('Jobs tabs and sort chips', async ({ context, page }, testInfo) => {
+    phoneOnly(testInfo)
+    await page.setViewportSize(PHONE)
+    await page.emulateMedia({ forcedColors: 'active' })
+    await signIn(context)
+    await open(page, '/jobs')
+    const fill = (l: Locator) => l.evaluate((el) => getComputedStyle(el).backgroundColor)
+    const chosenTab = page.locator('.fhjl-tab[aria-selected="true"]')
+    const otherTab = page.locator('.fhjl-tab[aria-selected="false"]').first()
+    await expect(chosenTab).toBeVisible()
+    expect(await fill(chosenTab)).not.toBe(await fill(otherTab))
+    const chosenChip = page.locator('.fhjl-chip[role="radio"][aria-checked="true"]')
+    const otherChip = page.locator('.fhjl-chip[role="radio"][aria-checked="false"]').first()
+    await expect(chosenChip).toBeVisible()
+    expect(await fill(chosenChip)).not.toBe(await fill(otherChip))
+  })
+
+  test('the Settings switch, off and on', async ({ context, page }, testInfo) => {
+    phoneOnly(testInfo)
+    await page.setViewportSize(PHONE)
+    await page.emulateMedia({ forcedColors: 'active' })
+    await signIn(context)
+    await open(page, '/settings?section=preferences')
+    const control = reminderSwitch(page)
+    await expect(control).toBeVisible()
+    const first = await switchLook(control)
+    await control.click()
+    const second = await switchLook(control)
+    expect(second.state).not.toBe(first.state)
+    for (const look of [first, second]) expect(look.thumb, `thumb shows, ${look.state}`).not.toBe(look.track)
+    expect(second.track).not.toBe(first.track)
+  })
+})

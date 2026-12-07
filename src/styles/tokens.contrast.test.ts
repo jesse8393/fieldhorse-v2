@@ -148,6 +148,25 @@ describe('redesign token contrast (spec section 12)', () => {
     check(onyxDay, onyxPairs)
   })
 
+  it('draws a switch, a secondary edge and an armed button that can be seen (a11y-r2, craft-phone-25, flows-ops-r1)', () => {
+    const controls: Pair[] = [
+      // A switch off: its edge against a paper or tray row, its thumb on the paper track.
+      ['--fh-edge-strong', '--fh-tray', UI],
+      ['--fh-edge-strong', '--fh-paper', UI],
+      ['--fh-ink-3', '--fh-paper', UI],
+      // A switch on: the copper ink edge against the row, the thumb on the copper.
+      ['--fh-gold-ink', '--fh-tray', UI],
+      ['--fh-gold-ink', '--fh-paper', UI],
+      ['--fh-on-gold', '--fh-gold', UI],
+      // A secondary button's edge on its paper fill and the grounds around it.
+      ['--fh-edge-strong', '--fh-plaster', UI],
+      // An armed button's words on its danger fill.
+      ['--fh-danger-ink', '--fh-danger-fill', TEXT]
+    ]
+    check(day, controls)
+    check(night, controls)
+  })
+
   it('night stage is lighter than the night ground', () => {
     const stage = resolve(night, '--fh-stage')
     const ground = resolve(night, '--fh-plaster')

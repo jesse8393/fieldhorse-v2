@@ -1785,6 +1785,112 @@ p.fhc-recload__name {
 }
 
 /* ================================================================
+   Switch (components/ui/switch.tsx)
+   ================================================================ */
+
+/* Off: a paper track with the strong edge (3.4 to 1 on a tray row by
+   day, 3.9 at night) and a dark thumb. On: the copper track edged in the
+   copper ink (5.4 to 1 by day, 7.1 at night, where the copper fill alone
+   was 2.45) with a white thumb at 5.9 to 1 (a11y-r2). */
+.fhc-switch {
+  border-color: var(--fh-edge-strong);
+  background: var(--fh-paper);
+  box-shadow: none;
+}
+
+.fhc-switch[data-state='checked'] {
+  border-color: var(--fh-gold-ink);
+  background: var(--fh-gold);
+}
+
+.fhc-switch__thumb {
+  background: var(--fh-ink-3);
+}
+
+.fhc-switch[data-state='checked'] .fhc-switch__thumb {
+  background: var(--fh-on-gold);
+}
+
+/* ================================================================
+   Forced colours (Windows high contrast)
+   ================================================================ */
+
+/* The system paints every fill and line in its own few colours, so the
+   copper underline of a chosen tab, the tint of a chosen chip and the
+   thumb of a switch all vanished (a11y-m6). A chosen tab, chip, segment
+   or dock tab takes the system's Highlight; a switch draws its thumb in
+   ButtonText, and on, its track in Highlight. Screen rules that give a
+   switch its own look are overruled here, hence important. */
+@media (forced-colors: active) {
+  :is(
+    [role='tab'][aria-selected='true'],
+    button[role='radio'][aria-checked='true'],
+    button[role='switch'][aria-checked='true']:not([data-slot='switch']),
+    button[aria-pressed='true'],
+    .fh-job-sections__link[aria-current='page'],
+    .fh-settings-nav a[aria-current='page'],
+    .fhs-dock__item[aria-current='page']
+  ) {
+    forced-color-adjust: none;
+    border-color: Highlight !important;
+    background: Highlight !important;
+    color: HighlightText !important;
+  }
+
+  /* What sits inside it, and its own underline or dot, take the same two colours. */
+  :is(
+    [role='tab'][aria-selected='true'],
+    button[role='radio'][aria-checked='true'],
+    button[role='switch'][aria-checked='true']:not([data-slot='switch']),
+    button[aria-pressed='true'],
+    .fh-job-sections__link[aria-current='page'],
+    .fh-settings-nav a[aria-current='page'],
+    .fhs-dock__item[aria-current='page']
+  ) :is(*, ::before, ::after),
+  :is(
+    [role='tab'][aria-selected='true'],
+    button[role='radio'][aria-checked='true'],
+    button[role='switch'][aria-checked='true']:not([data-slot='switch']),
+    button[aria-pressed='true'],
+    .fh-job-sections__link[aria-current='page'],
+    .fh-settings-nav a[aria-current='page'],
+    .fhs-dock__item[aria-current='page']
+  )::before,
+  :is(
+    [role='tab'][aria-selected='true'],
+    button[role='radio'][aria-checked='true'],
+    button[role='switch'][aria-checked='true']:not([data-slot='switch']),
+    button[aria-pressed='true'],
+    .fh-job-sections__link[aria-current='page'],
+    .fh-settings-nav a[aria-current='page'],
+    .fhs-dock__item[aria-current='page']
+  )::after {
+    background: transparent !important;
+    color: inherit !important;
+  }
+
+  .fhc-switch {
+    border-color: ButtonText !important;
+    background: Canvas !important;
+  }
+
+  .fhc-switch__thumb {
+    forced-color-adjust: none;
+    background: ButtonText !important;
+  }
+
+  .fhc-switch[data-state='checked'] {
+    forced-color-adjust: none;
+    border-color: Highlight !important;
+    background: Highlight !important;
+  }
+
+  .fhc-switch[data-state='checked'] .fhc-switch__thumb {
+    background: HighlightText !important;
+  }
+}
+
+/* ================================================================
    Pressed (native-feel-7)
    ================================================================ */
 
