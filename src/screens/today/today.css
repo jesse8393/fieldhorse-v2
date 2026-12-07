@@ -199,11 +199,12 @@
   z-index: 1;
 }
 
-/* On a phone each button keeps its label on one line; where both do not
-   fit side by side they stack, instead of "Open" over "job" at 320 px. */
+/* On a phone the buttons start from their labels' full width: where both
+   do not fit side by side they stack, each label on one line, instead of
+   "Open" over "job" at 320 px. Only a window too narrow for one label
+   (a zoomed phone) breaks it between words. */
 .fht .fht-next .fh-next-actions > * {
   flex: 1 1 auto;
-  white-space: nowrap;
 }
 
 /* Loading: the card's tray and frame, empty, the size of the compact band
