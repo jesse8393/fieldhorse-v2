@@ -70,14 +70,14 @@
    ================================================================ */
 
 .fhc-btn {
-  --fhc-radius: 12px;
+  --fhc-radius: var(--fh-r-control);
   position: relative;
   isolation: isolate;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   max-width: 100%;
-  height: 48px;
+  height: var(--fh-control-height);
   margin: 0;
   padding: 0 20px;
   border: 0;
@@ -134,25 +134,22 @@
 .fhc-btn:active::after { opacity: 0.12; }
 .fhc-btn:active { transform: translateY(1px); }
 
-/* Sizes. A main action (lg or md) keeps every word of its label: when the
-   label is wider than the room it has (zoom, or the phone's text made
-   bigger) it wraps onto another line and the button grows to hold it.
-   One line keeps the usual height. Mini buttons stay on one line. */
+/* Sizes (craft-phone-15): md is the control height, 44; lg is the primary
+   in a bottom bar, 52. Both use the control radius and the same 16 / 600
+   words. A main action keeps every word of its label: when the label is
+   wider than the room it has (zoom, or the phone's text made bigger) it
+   wraps onto another line and the button grows to hold it. One line keeps
+   the usual height. Mini buttons stay on one line. */
 .fhc-btn--lg {
-  --fhc-radius: 14px;
   height: auto;
-  min-height: 56px;
+  min-height: var(--fh-control-height-bar);
   padding: 8px 24px;
-  font-family: var(--fh-font-display);
-  font-size: 20px;
-  line-height: 24px;
   white-space: normal;
 }
 
 .fhc-btn--md {
-  --fhc-radius: 12px;
   height: auto;
-  min-height: 48px;
+  min-height: var(--fh-control-height);
   padding-block: 8px;
   white-space: normal;
 }
@@ -165,7 +162,6 @@
 }
 
 .fhc-btn--mini {
-  --fhc-radius: 12px;
   height: 36px;
   min-width: 44px;
   padding: 0 12px;
@@ -346,7 +342,7 @@
 }
 
 .fhc-iconbtn--square {
-  --fhc-radius: 12px;
+  --fhc-radius: var(--fh-r-control);
 }
 
 .fhc-iconbtn::after {
@@ -439,13 +435,13 @@
 }
 
 .fhc-field__control {
-  --fhc-radius: 12px;
+  --fhc-radius: var(--fh-r-control);
   display: block;
   width: 100%;
   min-width: 0;
-  min-height: 48px;
+  min-height: var(--fh-control-height);
   margin: 0;
-  padding: 12px 16px;
+  padding: 8px 16px;
   border: 1px solid var(--fh-edge-strong);
   border-radius: var(--fhc-radius);
   box-sizing: border-box;
@@ -467,6 +463,7 @@
 
 .fhc-field__control--multiline {
   min-height: 96px;
+  padding-block: 12px;
   resize: vertical;
 }
 
@@ -558,7 +555,7 @@
   gap: 4px;
   min-height: 24px;
   padding: 4px 8px;
-  border-radius: 7px;
+  border-radius: var(--fh-r-pill);
   box-sizing: border-box;
   font-family: var(--fh-font-body);
   font-size: 13px;

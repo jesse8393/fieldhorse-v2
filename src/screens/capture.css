@@ -79,7 +79,7 @@
   display: grid;
   gap: 16px;
   padding: 16px;
-  border-radius: 14px;
+  border-radius: var(--fh-r-card);
   background: var(--fh-tray);
   color: var(--fh-ink);
 }

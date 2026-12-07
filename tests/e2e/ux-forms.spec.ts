@@ -342,7 +342,7 @@ test.describe('Save stays in view on a phone', () => {
         expect(at.bottom, `${path}: ${JSON.stringify(at)}`).toBeLessThanOrEqual(at.dockTop!)
         expect(at.bottom, `${path}: Save is not washed out by the dock's fade, ${JSON.stringify(at)}`).toBeLessThanOrEqual(at.fadeTop)
         expect(at.top, path).toBeGreaterThan(0)
-        expect(at.height, path).toBe(56)
+        expect(at.height, path).toBe(52)
         expect(at.clear, `${path}: nothing is painted over Save, ${JSON.stringify(at)}`).toBe(true)
       }
     })

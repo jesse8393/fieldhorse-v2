@@ -121,15 +121,22 @@
   --fh-section-above: 24px;
   --fh-section-below: 4px;
 
-  /* ---- Shape, depth (spec 5.7) ---- */
+  /* ---- Shape, depth (spec 5.7) ----
+     The one look kit (craft-phone-15): one radius for every control (a
+     button, a field, a search box), one for every card, round ends for a
+     chip and a Segmented control, and two heights: 44 for a button or a
+     field, 52 for the primary in a bottom bar. Button and Field read them;
+     a screen never sets a corner or a control height of its own. */
+  --fh-r-control: 12px;
+  --fh-r-control-lg: var(--fh-r-control);
+  --fh-r-card: 12px;
+  --fh-r-pill: 999px;
+  --fh-control-height: 44px;
+  --fh-control-height-bar: 52px;
+  /* A small square mark, such as a checkbox. Chips are pills. */
   --fh-r-chip: 7px;
   --fh-r-hairline: 2px;
   --fh-tracking-title: -.035em;
-  --fh-r-control: 8px;
-  --fh-r-control-lg: 10px;
-  --fh-r-card: 12px;
-  /* Round ends: a chip, a Segmented track and its thumb. */
-  --fh-r-pill: 999px;
   --fh-r-photo: 18px;
   --fh-r-vault: 22px;
   --fh-r-sheet: 22px;

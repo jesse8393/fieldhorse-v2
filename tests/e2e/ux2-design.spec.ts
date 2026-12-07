@@ -1026,3 +1026,79 @@ test.describe('One status wears one colour everywhere (craft-phone-r1)', () => {
     await expect(quote).toHaveClass(/fhc-chip--info/)
   })
 })
+
+// craft-phone-15: the same control had different corners and heights from
+// screen to screen: filled primaries 44, 48 and 56 tall at radii 8, 10, 12
+// and 14 with 14, 16 or 20 px words; fields at radii 8, 10 and 12; cards at
+// 8, 10, 12 and 14. Tokens now hold one control radius, one card radius,
+// round chips, and two heights: 44 for a button or a field, 52 for the
+// primary in a bottom bar. Button and Field read them.
+test.describe('One radius and two heights for controls (craft-phone-15)', () => {
+  type Box = { cls: string, text: string, height: number, radius: number, size: string }
+  const boxes = (scope: Locator, selector: string) => scope.locator(selector).evaluateAll((list) => list
+    .filter((el) => el.getBoundingClientRect().width > 0)
+    .map((el) => ({
+      cls: String((el as HTMLElement).className),
+      text: (el.textContent ?? '').trim().slice(0, 30),
+      height: Math.round(el.getBoundingClientRect().height),
+      radius: parseFloat(getComputedStyle(el).borderTopLeftRadius),
+      size: getComputedStyle(el).fontSize
+    })))
+
+  test('the tokens, and the sheet built on them', async ({ page }, testInfo) => {
+    const day = await sheet(page, testInfo.project.name.startsWith('mobile') ? 390 : 1440)
+    const tokens = await page.evaluate(() => {
+      const root = getComputedStyle(document.documentElement)
+      return ['--fh-r-control', '--fh-r-card', '--fh-r-pill', '--fh-control-height', '--fh-control-height-bar'].map((t) => root.getPropertyValue(t).trim())
+    })
+    expect(tokens).toEqual(['12px', '12px', '999px', '44px', '52px'])
+    const one = (b: Box) => !/fhc-ds__grow/.test(b.cls) && b.text.length < 26
+    for (const b of (await boxes(day, '.fhc-btn--md')).filter(one)) {
+      expect(b.height, `${b.text} is 44`).toBe(44)
+      expect(b.radius, b.text).toBe(12)
+      expect(b.size, b.text).toBe('16px')
+    }
+    for (const b of (await boxes(day, '.fhc-btn--lg')).filter(one)) {
+      expect(b.height, `${b.text} is 52`).toBe(52)
+      expect(b.radius, b.text).toBe(12)
+      expect(b.size, b.text).toBe('16px')
+    }
+    for (const b of await boxes(day, '.fhc-btn--mini')) {
+      expect(b.height, b.text).toBe(36)
+      expect(b.radius, b.text).toBe(12)
+    }
+    for (const b of await boxes(day, '.fhc-field__control:not(.fhc-field__control--multiline)')) {
+      expect(b.height, 'a field is as tall as a button').toBe(44)
+      expect(b.radius).toBe(12)
+    }
+    for (const b of await boxes(day, '.fhc-chip')) expect(b.radius, `${b.text} is round`).toBeGreaterThanOrEqual(b.height / 2)
+  })
+
+  test('a lead, Tasks and Capture use them', async ({ context, page }, testInfo) => {
+    phoneOnly(testInfo)
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    await open(page, '/leads/l-lead1')
+    const main = page.locator('#fh-main')
+    await expect(main.locator('.fhl-actions .fhc-btn--lg').first()).toBeVisible({ timeout: 30_000 })
+    for (const b of await boxes(main, '.fhl-actions .fhc-btn--lg')) {
+      expect(b.height, b.text).toBe(52)
+      expect(b.radius, b.text).toBe(12)
+      expect(b.size, b.text).toBe('16px')
+    }
+    for (const b of await boxes(main, '.fhc-field__control:not(.fhc-field__control--multiline)')) expect(b.height).toBe(44)
+
+    await open(page, '/tasks')
+    const add = page.locator('#fh-main').getByRole('button', { name: 'New task' })
+    await expect(add).toBeVisible({ timeout: 30_000 })
+    // Read once the screen has settled (it draws its header twice as it loads).
+    await expect.poll(() => add.evaluate((el) => [el.getBoundingClientRect().height, getComputedStyle(el).borderTopLeftRadius])).toEqual([44, '12px'])
+
+    await open(page, '/capture')
+    const panel = page.locator('.fh-capture__panel').first()
+    await expect(panel).toBeVisible({ timeout: 30_000 })
+    expect(await panel.evaluate((el) => getComputedStyle(el).borderTopLeftRadius), 'a card at the card radius').toBe('12px')
+    const file = page.getByRole('button', { name: 'File it' })
+    expect(await file.evaluate((el) => [Math.round(el.getBoundingClientRect().height), getComputedStyle(el).borderTopLeftRadius])).toEqual([52, '12px'])
+  })
+})
