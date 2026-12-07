@@ -788,7 +788,8 @@ test.describe('first-impression-12 and nav-copy-m2: onboarding is short and in p
       expect(await page.evaluate(() => window.scrollY)).toBe(0)
       const box = await boxOf(main)
       expect(box.y + box.height, 'the main button ends inside the first screen').toBeLessThanOrEqual(size.height)
-      expect(box.height).toBeGreaterThanOrEqual(56)
+      // The main action is the bar primary, 52 tall (craft-phone-15).
+      expect(box.height).toBeGreaterThanOrEqual(52)
       const ownBox = await boxOf(own)
       expect(ownBox.y + ownBox.height).toBeLessThanOrEqual(size.height)
       expect(ownBox.height).toBeGreaterThanOrEqual(44)

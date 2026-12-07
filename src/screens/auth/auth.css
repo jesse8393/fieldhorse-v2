@@ -348,7 +348,8 @@ html:has(.fha) {
   top: 26px;
   right: 0;
   min-width: 72px;
-  height: 48px;
+  /* As tall as the field it sits in (the control height, craft-phone-15). */
+  height: var(--fh-control-height);
   padding: 0 16px;
   border: 0;
   border-radius: 0 12px 12px 0;
