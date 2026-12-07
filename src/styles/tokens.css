@@ -137,6 +137,9 @@
   --fh-shadow-soft: 0 1px 2px rgba(20, 20, 20, 0.06), 0 8px 24px -12px rgba(20, 20, 20, 0.18);
   --fh-gutter: 20px;
   --fh-gutter-desktop: 28px;
+  /* The page's one left edge: the phone gutter, and the desktop gutter
+     from 900 px wide. PageHeader and Tabs draw it themselves. */
+  --fh-page-gutter: var(--fh-gutter);
   --fh-sidebar-w: 232px;
   /* Neutral wash for icon buttons and skeleton bars. */
   --fh-wash: rgba(32, 32, 32, 0.05);
@@ -394,6 +397,10 @@
 
 @media (max-width: 899px) {
   :root { --fh-header-h: calc(64px + var(--fh-safe-top)); }
+}
+
+@media (min-width: 900px) {
+  :root { --fh-page-gutter: var(--fh-gutter-desktop); }
 }
 
 /* ---- Night (spec 5.5). Only --fh- values change; the legacy names

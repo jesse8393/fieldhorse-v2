@@ -684,3 +684,118 @@ test.describe('One type scale (craft-phone-10)', () => {
     expect(new Set(below).size, `space below: ${below}`).toBe(1)
   })
 })
+
+// craft-phone-5: the page title and its bar were drawn seven ways, in
+// sizes 36, 30, 24 and 14, starting at x 20, 24, 60 or 96. PageHeader is
+// the one way: Back at the gutter, the title (30 / 600) under it, a status
+// line under the title, at most one trailing action, one left edge.
+test.describe('One page header (craft-phone-5)', () => {
+  /** Where the parts of the PageHeader specimen sit inside its frame. */
+  async function layoutOf(frame: Locator) {
+    return frame.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      const head = el.querySelector('.fhc-pagehead')!
+      const back = head.querySelector<HTMLElement>('.fhc-pagehead__back')
+      const title = head.querySelector('h1')!
+      const status = head.querySelector('.fhc-pagehead__status')
+      const action = head.querySelector<HTMLElement>('.fhc-pagehead__action > *')
+      const css = getComputedStyle(title)
+      const rect = (node: Element | null | undefined) => node ? node.getBoundingClientRect() : null
+      const range = document.createRange()
+      range.selectNodeContents(title)
+      const ink = range.getBoundingClientRect()
+      const actionIcon = action?.classList.contains('fhc-iconbtn') ? action.querySelector('svg') : null
+      return {
+        gutter: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fh-page-gutter')),
+        frameLeft: box.left,
+        frameRight: box.right,
+        back: back ? { ...back.getBoundingClientRect().toJSON(), icon: rect(back.querySelector('svg'))!.toJSON(), label: back.getAttribute('aria-label') } : null,
+        title: { left: ink.left, top: ink.top, size: css.fontSize, weight: css.fontWeight, tracking: css.letterSpacing },
+        status: status ? rect(status)!.toJSON() : null,
+        action: action ? { ...rect(action)!.toJSON(), iconRight: actionIcon ? actionIcon.getBoundingClientRect().right : null } : null,
+        h1s: head.querySelectorAll('h1').length
+      }
+    })
+  }
+
+  for (const width of [390, 1440]) {
+    test(`Back at the gutter, the title under it, one action, at ${width} px`, async ({ page }, testInfo) => {
+      test.skip(testInfo.project.name.startsWith('mobile') && width > 900, 'The desktop width runs on the desktop')
+      test.skip(testInfo.project.name.startsWith('desktop') && width < 900, 'The phone width runs on the phone')
+      const day = await sheet(page, width)
+      const gutter = width < 900 ? 20 : 28
+
+      const record = await layoutOf(day.locator('[data-pagehead="record"]'))
+      expect(record.gutter).toBe(gutter)
+      expect(record.h1s).toBe(1)
+      expect(record.back, 'a record has Back').not.toBeNull()
+      expect(record.back!.label).toBe('Back')
+      expect(record.back!.width).toBe(44)
+      expect(record.back!.height).toBe(44)
+      // One left edge: Back's chevron box and the title both start on the gutter.
+      expect(Math.round(record.back!.icon.left - record.frameLeft)).toBe(gutter)
+      expect(Math.round(record.title.left - record.frameLeft)).toBeLessThanOrEqual(gutter + 2)
+      expect(Math.round(record.title.left - record.frameLeft)).toBeGreaterThanOrEqual(gutter)
+      // The title sits under Back, in the title step.
+      expect(record.title.top).toBeGreaterThanOrEqual(record.back!.bottom)
+      expect(record.title.size).toBe('30px')
+      expect(record.title.weight).toBe('600')
+      expect(record.title.tracking).toBe('-1.05px')
+      // The status line sits under the title.
+      expect(record.status).not.toBeNull()
+      expect(record.status!.top).toBeGreaterThan(record.title.top)
+      // The one action, an icon button, ends its icon on the right gutter.
+      expect(record.action).not.toBeNull()
+      expect(Math.round(record.frameRight - record.action!.iconRight!)).toBe(gutter)
+
+      const root = await layoutOf(day.locator('[data-pagehead="root"]'))
+      expect(root.back, 'a dock root has no Back').toBeNull()
+      expect(Math.round(root.title.left - root.frameLeft)).toBeLessThanOrEqual(gutter + 2)
+      expect(Math.round(root.title.left - root.frameLeft)).toBeGreaterThanOrEqual(gutter)
+      expect(root.title.size).toBe('30px')
+      // A filled create button ends on the right gutter.
+      expect(Math.round(root.frameRight - root.action!.right)).toBe(gutter)
+      expect(root.action!.height).toBeGreaterThanOrEqual(44)
+    })
+  }
+
+  test('Compose on a phone wears it', async ({ context, page }, testInfo) => {
+    phoneOnly(testInfo)
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    await open(page, '/compose')
+    const head = page.locator('#fh-main .fhc-pagehead')
+    await expect(head).toBeVisible()
+    await expect(head.getByRole('heading', { level: 1, name: 'Compose' })).toBeVisible()
+    const look = await head.evaluate((el) => {
+      const title = el.querySelector('h1')!
+      const range = document.createRange()
+      range.selectNodeContents(title)
+      return {
+        titleLeft: range.getBoundingClientRect().left,
+        size: getComputedStyle(title).fontSize,
+        icon: el.querySelector('.fhc-pagehead__back svg')!.getBoundingClientRect().left,
+        back: el.querySelector('.fhc-pagehead__back')!.getBoundingClientRect().width
+      }
+    })
+    expect(look.size).toBe('30px')
+    expect(Math.round(look.icon)).toBe(20)
+    expect(Math.round(look.titleLeft)).toBeGreaterThanOrEqual(20)
+    expect(Math.round(look.titleLeft)).toBeLessThanOrEqual(22)
+    expect(look.back).toBe(44)
+  })
+
+  // The shared page title (page-system.css) drew 24 px under 900 px wide,
+  // so Settings, Team and Timesheets read smaller than every rebuilt screen.
+  for (const [path, selector] of [['/settings', '#fh-main h1'], ['/team', '.fh-build-title']] as const) {
+    test(`${path}'s title is 30 px on a phone too`, async ({ context, page }, testInfo) => {
+      phoneOnly(testInfo)
+      await page.setViewportSize(PHONE)
+      await signIn(context)
+      await open(page, path)
+      const title = page.locator(selector).first()
+      await expect(title).toBeVisible({ timeout: 30_000 })
+      expect(await title.evaluate((el) => getComputedStyle(el).fontSize)).toBe('30px')
+    })
+  }
+})

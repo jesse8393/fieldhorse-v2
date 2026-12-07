@@ -1824,6 +1824,82 @@ p.fhc-recload__name {
 }
 
 /* ================================================================
+   PageHeader
+   ================================================================ */
+
+/* Back, the title under it, a status line, one action, all on the page
+   gutter it draws itself. */
+.fhc-pagehead {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px var(--fh-page-gutter) 12px;
+}
+
+.fhc-pagehead__bar {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+/* The 44 px button reaches 10 px past the gutter, so its 24 px chevron
+   box starts on it, in line with the title. */
+.fhc-pagehead__back {
+  margin-left: -10px;
+}
+
+.fhc-pagehead__main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.fhc-pagehead__text {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fhc-pagehead__title {
+  margin: 0;
+  font: var(--fh-text-title);
+  letter-spacing: var(--fh-text-title-tracking);
+  color: var(--fh-ink);
+  overflow-wrap: anywhere;
+}
+
+.fhc-pagehead__title:focus {
+  outline: none;
+}
+
+.fhc-pagehead__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  font: var(--fh-text-meta);
+  letter-spacing: var(--fh-text-meta-tracking);
+  color: var(--fh-ink-2);
+}
+
+/* Centred on the title's first line. */
+.fhc-pagehead__action {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-top: calc((var(--fh-text-title-line) - var(--fh-control-height)) / 2);
+}
+
+/* An icon button ends its icon on the right gutter, as Back starts its
+   chevron on the left one. */
+.fhc-pagehead__action > .fhc-iconbtn--44 {
+  margin-right: -11px;
+}
+
+/* ================================================================
    SectionHead
    ================================================================ */
 
@@ -2148,6 +2224,16 @@ p.fhc-recload__name {
   line-height: 16px;
   font-weight: 500;
   color: var(--fh-ink-3);
+}
+
+/* A page wide frame: it reaches out over the column's padding to the
+   column's edge, so a part that draws the page gutter itself (PageHeader,
+   Tabs) shows it as it would on a screen. */
+.fhc-ds__bleed {
+  min-width: 0;
+  margin: 0 calc(-1 * var(--fh-page-gutter));
+  border-block: 1px solid var(--fh-hairline);
+  background: var(--fh-plaster);
 }
 
 .fhc-ds__type {

@@ -5,7 +5,7 @@ import CommunicationHistory from '../components/CommunicationHistory.tsx'
 import { emailDraft, plainDraft as stripMarkdown } from '../lib/composeDraft.ts'
 import { motion } from 'framer-motion'
 import { Sparkles, Copy, Check, MessageSquare, Mail, Mic, Send, PenLine, RotateCw, ChevronLeft } from 'lucide-react'
-import { IconButton } from '../components/fh'
+import { IconButton, PageHeader } from '../components/fh'
 import { recordRoute } from '../lib/records.ts'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
 import BuildTopbar from '../components/desktop/BuildTopbar.tsx'
@@ -318,6 +318,9 @@ export default function Compose() {
 
   const { stagger, item } = useFhMotion()
   const isDesktop = useIsDesktop()
+  // On a phone the panels keep the page gutter, the left edge the page
+  // header's title stands on (craft-phone-5).
+  const side = isDesktop ? '24px' : 'var(--fh-gutter)'
   // Copy and Send need real text; a blank or whitespace draft can't go out.
   const hasText = !!draft.trim()
   const canEmail = !!contact?.email && !!emailDraft(draft, '').body.trim()
@@ -351,15 +354,11 @@ export default function Compose() {
           </div>
         </div>
       )}
-      {!isDesktop && (
-        <header className="fhnew-head">
-          <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
-          <h1 className="fhnew-title">Compose</h1>
-        </header>
-      )}
+      {/* The one page header (craft-phone-5): Back on the gutter, the title under it. */}
+      {!isDesktop && <PageHeader title="Compose" onBack={goBack} />}
       {/* INPUT COCKPIT, black-glass panel: header eyebrow + channel pills
           + intent + contact + context chips + CTA */}
-      <motion.div className="fh-compose-workspace__input" variants={item} style={{ padding: '8px 24px 12px' }}>
+      <motion.div className="fh-compose-workspace__input" variants={item} style={{ padding: `8px ${side} 12px` }}>
         <div style={{
           padding: '12px 16px',
           borderRadius: 10,
@@ -578,7 +577,7 @@ export default function Compose() {
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
-            style={{ padding: '0 24px 24px' }}
+            style={{ padding: `0 ${side} 24px` }}
           >
             <div style={{
               padding: '12px 16px',
@@ -823,7 +822,7 @@ export default function Compose() {
             key="empty"
             className="fh-compose-workspace__output"
             variants={item}
-            style={{ padding: '4px 24px 24px' }}
+            style={{ padding: `4px ${side} 24px` }}
           >
             <div style={{
               padding: '24px 16px',
@@ -840,8 +839,8 @@ export default function Compose() {
             </div>
           </motion.div>
         )}
-      {contact && <div style={{ gridColumn: '1 / -1', padding: '0 24px 24px' }}><CommunicationHistory contactId={contact.id} clientId={contact.client_id} refreshKey={historyVersion} /></div>}
-      {!isDesktop && <Link to="/inbox?view=history" className="fh-build-outline-btn" style={{ margin: '0 24px', minHeight: 44 }}>Communication history</Link>}
+      {contact && <div style={{ gridColumn: '1 / -1', padding: `0 ${side} 24px` }}><CommunicationHistory contactId={contact.id} clientId={contact.client_id} refreshKey={historyVersion} /></div>}
+      {!isDesktop && <Link to="/inbox?view=history" className="fh-build-outline-btn" style={{ margin: `0 ${side}`, minHeight: 44 }}>Communication history</Link>}
     </motion.div>
   )
 }

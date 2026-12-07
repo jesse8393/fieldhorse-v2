@@ -23,6 +23,7 @@ import {
   IconButton,
   KeyCap,
   OnyxStage,
+  PageHeader,
   PhotoCard,
   Row,
   SectionHead,
@@ -326,6 +327,34 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
         </Spec>
         <Spec label="Meta, 13 / 500. A status line, a time, a count.">
           <p className="fhc-type-meta fhc-ds__type fhc-ds__type--meta" data-type-step="meta">Sent yesterday, follow up Oct 12</p>
+        </Spec>
+      </Group>
+
+      {/* ---------------- Page header ---------------- */}
+      <Group
+        id={id('pagehead')}
+        title="PageHeader"
+        note="The one way a screen draws its title. Back on the gutter, the title under it, a status line under the title, at most one action. The five dock roots have no Back; every other screen has one. The header draws the page gutter itself, 20 px on a phone and 28 px on a desktop."
+      >
+        <Spec label="A record: Back, the title, its status, one icon action" wide>
+          <div className="fhc-ds__bleed" data-pagehead="record">
+            <PageHeader
+              back="/design"
+              title="Parking lot repour"
+              status={<><Chip tone="info" label="Sent" /><span>Sent yesterday, follow up Oct 12</span></>}
+              action={<IconButton aria-label="More actions" icon={Ellipsis} size={44} />}
+            />
+          </div>
+        </Spec>
+        <Spec label="A dock root: no Back, the filled create button" wide>
+          <div className="fhc-ds__bleed" data-pagehead="root">
+            <PageHeader title="Quotes" action={<Button variant="primary" icon={Plus} to="/design">New quote</Button>} />
+          </div>
+        </Spec>
+        <Spec label="Back and the title alone" wide>
+          <div className="fhc-ds__bleed" data-pagehead="plain">
+            <PageHeader back="/design" title="Compose" />
+          </div>
         </Spec>
       </Group>
 

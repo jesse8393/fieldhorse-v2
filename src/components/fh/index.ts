@@ -66,8 +66,11 @@ export type { EmptyStateProps } from './EmptyState.tsx'
 export { default as KeyCap } from './KeyCap.tsx'
 export type { KeyCapProps } from './KeyCap.tsx'
 
-// The one look kit (wave 2): one type scale, one section head. The
-// component sheet (/design) is their living reference.
+// The one look kit (wave 2): one type scale, one page header, one section
+// head. The component sheet (/design) is their living reference.
+export { default as PageHeader, backStep } from './PageHeader.tsx'
+export type { PageHeaderProps } from './PageHeader.tsx'
+
 export { default as SectionHead } from './SectionHead.tsx'
 export type { SectionHeadProps } from './SectionHead.tsx'
 
