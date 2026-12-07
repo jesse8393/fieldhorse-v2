@@ -519,6 +519,7 @@ export default function DailyLogsSection({ jobId, userId }: any) {
             <Field
               label="Crew on site"
               type="number"
+              inputMode="numeric"
               min="0"
               value={crewCount}
               onChange={(e) => setCrewCount(e.target.value)}

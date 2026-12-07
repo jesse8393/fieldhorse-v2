@@ -320,3 +320,15 @@ test.describe('Settings fields follow the form rules', () => {
     await expect(phone).toHaveValue('6155550100')
   })
 })
+
+// forms-4, what the rescore left: the daily log's crew count was a number
+// field with no keyboard hint, so an iPhone opened the full number and
+// punctuation keyboard for a count of people.
+test('the daily log asks for the number pad for Crew on site', async ({ context, page }) => {
+  await signIn(context)
+  await page.goto('/jobs/c-job1?tab=logs', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await page.locator('main').getByRole('button', { name: /New log/ }).first().click({ timeout: 30_000 })
+  const crew = page.getByLabel('Crew on site', { exact: true })
+  await expect(crew).toBeVisible()
+  await expect(crew).toHaveAttribute('inputmode', 'numeric')
+})
