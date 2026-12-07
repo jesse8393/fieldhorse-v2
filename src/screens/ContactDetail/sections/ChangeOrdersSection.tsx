@@ -472,6 +472,18 @@ function Row({ co, readOnly, busy = false, onEdit, onApprove, onGetSignature, on
   )
 }
 
+// A label for a field the change order cannot be saved without: Required
+// at its right, as on every form (forms-16). The word is hidden from screen
+// readers, which hear "required" from the field's aria-required.
+function RequiredLabel({ children }: { children: string }) {
+  return (
+    <span className="fhc-field__head">
+      <span style={labelStyle}>{children}</span>
+      <span className="fhc-field__required" aria-hidden="true">Required</span>
+    </span>
+  )
+}
+
 function Editor({ initial, isNew, onSave, onCancel }: any) {
   // An approved change order holds the customer's sign off (their typed
   // signature, or the approval the contractor recorded) on its title and
@@ -521,9 +533,10 @@ function Editor({ initial, isNew, onSave, onCancel }: any) {
     <div style={{ padding: 16, background: 'var(--v3-surface-2)', borderTop: isNew ? 'none' : '1px solid var(--v3-border)' }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 12 }}>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span style={labelStyle}>Title</span>
+          <RequiredLabel>Title</RequiredLabel>
           <input
             type="text"
+            aria-required={!locked || undefined}
             value={form.title}
             onChange={(e) => set('title', e.target.value)}
             disabled={locked}
@@ -533,12 +546,13 @@ function Editor({ initial, isNew, onSave, onCancel }: any) {
           />
         </label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span style={labelStyle}>Amount</span>
+          <RequiredLabel>Amount</RequiredLabel>
           <div style={{ position: 'relative' }}>
-            <span style={{ position: 'absolute', left: 10, top: 9, color: 'var(--v3-text-muted)', fontSize: 14 }}>$</span>
+            <span aria-hidden="true" style={{ position: 'absolute', left: 10, top: 9, color: 'var(--v3-text-muted)', fontSize: 14 }}>$</span>
             <input
               type="text"
               inputMode="decimal"
+              aria-required={!locked || undefined}
               value={form.amount}
               // Like the draws editor, keep only digits and the decimal
               // point with two decimals at most (M-22), plus a leading minus
@@ -559,7 +573,7 @@ function Editor({ initial, isNew, onSave, onCancel }: any) {
         </div>
       )}
       <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 10 }}>
-        <span style={labelStyle}>Description (optional)</span>
+        <span style={labelStyle}>Description</span>
         <textarea
           rows={2}
           // An approved change order only takes a new description.

@@ -332,3 +332,19 @@ test('the daily log asks for the number pad for Crew on site', async ({ context,
   await expect(crew).toBeVisible()
   await expect(crew).toHaveAttribute('inputmode', 'numeric')
 })
+
+// forms-16, what the rescore left in this lane: the change order form wrote
+// "Description (optional)" in its label and did not mark the title and
+// amount it cannot be saved without.
+test('the change order form marks Title and Amount Required and nothing optional', async ({ context, page }) => {
+  await signIn(context)
+  await page.goto('/jobs/c-job1?tab=change_orders', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await page.locator('main').getByRole('button', { name: 'Add', exact: true }).first().click({ timeout: 30_000 })
+  const title = page.getByRole('textbox', { name: 'Title', exact: true })
+  await expect(title).toBeVisible()
+  await expect(title).toHaveAttribute('aria-required', 'true')
+  await expect(page.getByRole('textbox', { name: 'Amount', exact: true })).toHaveAttribute('aria-required', 'true')
+  await expect(page.getByRole('textbox', { name: 'Description', exact: true })).toBeVisible()
+  await expect(page.locator('main').getByText(/\(optional\)/i)).toHaveCount(0)
+  await expect(page.locator('main .fhc-field__required')).toHaveText(['Required', 'Required'])
+})
