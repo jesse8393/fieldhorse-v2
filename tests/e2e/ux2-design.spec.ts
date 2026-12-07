@@ -267,3 +267,97 @@ test.describe('Settings keeps focus clear of the header and the bar (a11y-x1)', 
     }
   }
 })
+
+// The contrast of two opaque CSS colours, "rgb(r, g, b)".
+function ratio(a: string, b: string) {
+  const lum = (css: string) => {
+    const [r, g, bl] = (css.match(/\d+(\.\d+)?/g) ?? []).slice(0, 3).map(Number)
+    return [r, g, bl].map((v) => {
+      const s = v / 255
+      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+    }).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
+  }
+  const [x, y] = [lum(a), lum(b)]
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+}
+
+/** A token's colour as the page resolves it. */
+function tokenColour(page: Page, token: string) {
+  return page.evaluate((token) => {
+    const probe = document.createElement('span')
+    probe.style.backgroundColor = `var(${token})`
+    document.querySelector('#fh-main')!.appendChild(probe)
+    const colour = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    return colour
+  }, token)
+}
+
+/** A button's fill, and the colour of its 1 px inset edge (null without one). */
+function buttonLook(button: Locator) {
+  return button.evaluate((el) => {
+    const look = getComputedStyle(el)
+    const edge = /^(rgba?\([^)]*\)) 0px 0px 0px 1px inset$/.exec(look.boxShadow.trim())?.[1] ?? null
+    return { fill: look.backgroundColor, edge, shadow: look.boxShadow }
+  })
+}
+
+// craft-phone-19: the glass theme filled every disabled button with the
+// tray colour, so on a tray panel one melted into it. Capture had a scoped
+// fix; every tray now gets it from the shared rule.
+test.describe('A disabled button keeps its shape on a tray (craft-phone-19)', () => {
+  for (const mode of MODES) {
+    test(`in ${mode}`, async ({ context, page }, testInfo) => {
+      phoneOnly(testInfo)
+      await page.setViewportSize(PHONE)
+      await signIn(context, { mode })
+      await open(page, '/')
+      await buttonRow(page, '--fh-tray', [
+        { cls: 'fhc-btn--primary', disabled: true },
+        { cls: 'fhc-btn--secondary', disabled: true },
+        { cls: 'fhc-btn--destructive', disabled: true },
+        { cls: 'fhc-btn--quiet', disabled: true }
+      ])
+      const paper = await tokenColour(page, '--fh-paper')
+      const edge = await tokenColour(page, '--fh-edge')
+      const tray = await tokenColour(page, '--fh-tray')
+      for (const i of [0, 1, 2]) {
+        const look = await buttonLook(page.locator(`[data-test-button="${i}"]`))
+        expect(look.fill, `button ${i + 1} fill`).toBe(paper)
+        expect(look.fill).not.toBe(tray)
+        expect(look.edge, `button ${i + 1} edge`).toBe(edge)
+      }
+      // A quiet button stays bare when disabled: no tray fill, no edge.
+      const quiet = await buttonLook(page.locator('[data-test-button="3"]'))
+      expect(quiet.fill).toBe('rgba(0, 0, 0, 0)')
+      expect(quiet.shadow).toBe('none')
+    })
+  }
+})
+
+// craft-phone-25: the secondary button's edge was --fh-edge, 1.5 to 1 on
+// paper by day, so Money patched two of them locally. The shared Button
+// draws an edge at 3 to 1 or more now, in Day and Night, on any ground.
+test.describe('A secondary button has an edge you can see (craft-phone-25)', () => {
+  for (const mode of MODES) {
+    test(`in ${mode}`, async ({ context, page }, testInfo) => {
+      await page.setViewportSize(testInfo.project.name.startsWith('mobile') ? PHONE : { width: 1440, height: 900 })
+      await signIn(context, { mode })
+      await open(page, '/')
+      for (const ground of ['--fh-plaster', '--fh-paper', '--fh-tray']) {
+        await buttonRow(page, ground, [{ cls: 'fhc-btn--secondary' }])
+        const look = await buttonLook(page.locator('[data-test-button="0"]'))
+        const behind = await tokenColour(page, ground)
+        expect(look.edge, `edge on ${ground}`).not.toBeNull()
+        expect(ratio(look.edge!, look.fill), `edge against its fill on ${ground}`).toBeGreaterThanOrEqual(3)
+        expect(ratio(look.edge!, behind), `edge against ${ground}`).toBeGreaterThanOrEqual(3)
+      }
+      // Money's own secondary buttons, with their local patch gone.
+      await open(page, '/invoices')
+      const link = page.locator('.fhm-head__link, .fhmd-toolbar__link').first()
+      await expect(link).toBeVisible()
+      const money = await buttonLook(link)
+      expect(ratio(money.edge!, money.fill)).toBeGreaterThanOrEqual(3)
+    })
+  }
+})

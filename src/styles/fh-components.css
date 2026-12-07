@@ -192,9 +192,11 @@
   color: var(--fh-on-gold);
 }
 
+/* The edge is --fh-edge-strong: 3.7 to 1 on paper by day and 4.3 at
+   night, so it reads as a button on any ground (craft-phone-25). */
 .fhc-btn--secondary {
   background: var(--fh-paper);
-  box-shadow: inset 0 0 0 1px var(--fh-edge);
+  box-shadow: inset 0 0 0 1px var(--fh-edge-strong);
   color: var(--fh-ink);
 }
 
@@ -238,12 +240,14 @@
   font-weight: 600;
 }
 
-/* Disabled */
+/* Disabled: paper with a soft edge, so a button that waits keeps its
+   shape on any ground, a tray panel included, and never takes the
+   tray's own fill (craft-phone-19). A quiet button stays bare. */
 .fhc-btn:disabled,
 .fhc-btn.is-disabled {
   cursor: not-allowed;
-  background: var(--fh-tray);
-  box-shadow: inset 0 0 0 1px var(--fh-hairline);
+  background: var(--fh-paper);
+  box-shadow: inset 0 0 0 1px var(--fh-edge);
   color: var(--fh-ink-3);
 }
 
