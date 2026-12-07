@@ -2439,6 +2439,25 @@ p.fhc-recload__name {
   flex-wrap: nowrap;
 }
 
+.fhc-ds__row--end {
+  align-items: flex-end;
+}
+
+/* A field keeps 8 px under its input for a message, so a button beside
+   it stands that much higher to line up with the input. */
+.fhc-ds__row--end > .fhc-btn {
+  margin-bottom: 8px;
+}
+
+.fhc-ds__card {
+  display: grid;
+  gap: 4px;
+  padding: 16px;
+  border-radius: var(--fh-r-card);
+  background: var(--fh-paper);
+  box-shadow: inset 0 0 0 1px var(--fh-hairline);
+}
+
 .fhc-ds__stack {
   display: grid;
   gap: 12px;

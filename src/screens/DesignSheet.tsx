@@ -431,18 +431,41 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
         </Spec>
       </Group>
 
+      {/* ---------------- Shape and size ---------------- */}
+      <Group
+        id={id('shape')}
+        title="Shape and size"
+        note="One radius for every control and one for every card (both 12), round ends for a chip and a Segmented control, and two heights: 44 for a button or a field, 52 for the primary in a bottom bar. Button and Field read them; a screen never sets its own."
+      >
+        <Spec label="A field and a button side by side, both 44 tall at the control radius" wide>
+          <div className="fhc-ds__row fhc-ds__row--end fhc-ds__row--nowrap">
+            <Field label="Find a job" placeholder="Name or address" className="fhc-ds__grow" />
+            <Button>Find</Button>
+          </div>
+        </Spec>
+        <Spec label="A card at the card radius">
+          <div className="fhc-ds__card">
+            <p className="fhc-type-label fhc-ds__type">Next visit</p>
+            <p className="fhc-type-meta fhc-ds__type fhc-ds__type--meta">Thursday 7:30, Whitcomb garage slab</p>
+          </div>
+        </Spec>
+        <Spec label="The primary in a bottom bar, 52 tall">
+          <Button variant="primary" size="lg" block>Collect payment</Button>
+        </Spec>
+      </Group>
+
       {/* ---------------- Buttons ---------------- */}
       <Group
         id={id('buttons')}
         title="Button"
         note="Hover lays a faint wash of the label color. Pressed moves down 1 px and darkens. Keyboard focus draws a 2 px ring in the focus color."
       >
-        <Spec label="Primary, lg. One per screen.">
+        <Spec label="Primary, lg, 52 tall: the primary in a bottom bar. One per screen.">
           <div className="fhc-ds__row">
             <Button variant="primary" size="lg">Create invoice</Button>
           </div>
         </Spec>
-        <Spec label="Primary, md: default, loading, disabled">
+        <Spec label="Primary, md, 44 tall: default, loading, disabled">
           <div className="fhc-ds__row">
             <Button variant="primary">Save</Button>
             <Button variant="primary" loading>Send for approval</Button>
