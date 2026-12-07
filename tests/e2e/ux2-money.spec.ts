@@ -12,12 +12,15 @@
 //   flows-sales-m3 the deposit an approved quote asks for shows on the job
 //   flows-ops-x2   every send to a customer takes the same second tap, which
 //                  names the address before anything goes
+//   native-feel-r1 inside the phone app, the invoice's and the statement's
+//                  Share and PDF say they open the share sheet
 //
 // The data is the audit's (scratchpad/uiux/flows-ops/lib.mjs): a concrete
 // and roofing company on Tuesday, December 1, 2026, 6:30 am in Tulsa.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
 import { contrastOf } from './helpers/contrast.ts'
+import { SHELL_FEATURES, bootstrapScript } from '../../mobile/lib/shell.ts'
 
 test.use({ timezoneId: 'America/Chicago' })
 
@@ -449,6 +452,64 @@ test.describe('every send to a customer takes the same second tap', () => {
         await expect.poll(() => contrastOf(words), `${mode} ${path}`).toBeGreaterThanOrEqual(4.5)
       }
     }
+  })
+})
+
+/* ---------------- native-feel-r1 ---------------- */
+
+/** Plays the iPhone app with today's features (share, pull), and records what the page posts to it. */
+async function asTheApp(context: BrowserContext) {
+  await context.addInitScript(() => {
+    const w = window as unknown as { __posted: unknown[]; ReactNativeWebView: { postMessage: (text: string) => void } }
+    w.__posted = []
+    w.ReactNativeWebView = { postMessage: (text: string) => { w.__posted.push(JSON.parse(text)) } }
+  })
+  await context.addInitScript(bootstrapScript({ platform: 'ios', version: '1.1.0', features: [...SHELL_FEATURES] }))
+}
+
+const postedTypes = (page: Page) => page.evaluate(() => ((window as unknown as { __posted: { type: string }[] }).__posted || []).map((m) => m.type))
+const toastWords = (page: Page) => page.locator('[data-sonner-toast]').allInnerTexts()
+
+/** What a row in the invoice's list says under its title. */
+function rowSub(page: Page, title: string) {
+  return page.locator('.fhinv-list .fhc-row').filter({ has: page.locator('.fhc-row__title', { hasText: new RegExp(`^${title}$`) }) }).locator('.fhc-row__sub')
+}
+
+test.describe('inside the app, Share and PDF say what they do there', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile-chrome', 'The phone app')
+    await page.setViewportSize(PHONE)
+  })
+
+  test('the invoice says its link and its PDF open the share sheet', async ({ context, page }) => {
+    await asTheApp(context)
+    await open(context, page, '/invoices/inv-tuttle-2')
+    await expect(rowSub(page, 'Share link')).toHaveText("Opens your phone's share sheet.", { timeout: 30_000 })
+    await expect(rowSub(page, 'PDF')).toHaveText("Opens your phone's share sheet to save, print or send it.")
+    await expect(page.locator('.fhinv-list')).not.toContainText(/Copies|Saves a copy/)
+  })
+
+  test('the statement says Share the PDF and Share link, and its PDF is not called downloaded', async ({ context, page }) => {
+    await asTheApp(context)
+    await open(context, page, '/clients/cl-oak/statement')
+    const actions = page.locator('.fhcs-actions')
+    await expect(actions.getByRole('button', { name: 'Share the PDF', exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(actions.getByRole('button', { name: 'Share link', exact: true })).toBeVisible()
+    await expect(actions).not.toContainText(/Download|Copy share link/)
+    await actions.getByRole('button', { name: 'Share the PDF', exact: true }).click()
+    await expect.poll(() => postedTypes(page), { timeout: 30_000 }).toContain('file:save')
+    await page.waitForTimeout(800)
+    expect((await toastWords(page)).join(' ')).not.toMatch(/download/i)
+  })
+
+  test('a browser keeps Copy and Download, which is what they do there', async ({ context, page }) => {
+    await open(context, page, '/invoices/inv-tuttle-2')
+    await expect(rowSub(page, 'Share link')).toHaveText('Copies a link the customer can open.', { timeout: 30_000 })
+    await expect(rowSub(page, 'PDF')).toHaveText('Saves a copy to this device.')
+    await go(page, '/clients/cl-oak/statement')
+    const actions = page.locator('.fhcs-actions')
+    await expect(actions.getByRole('button', { name: 'Download', exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(actions.getByRole('button', { name: 'Copy share link', exact: true })).toBeVisible()
   })
 })
 

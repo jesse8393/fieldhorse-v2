@@ -5,7 +5,10 @@
 // as a link. Each sent invoice still owed on is a row with its number,
 // what it is for, when it was sent and is due, how late it is, its
 // amount, what was paid and its balance, and it opens the invoice
-// (flows-ops-23). The figures come from the same gatherStatement the PDF,
+// (flows-ops-23). Inside the phone app the PDF and the link go to its share
+// sheet, so the buttons read Share the PDF and Share link there, and no
+// toast calls the PDF downloaded (native-feel-r1). The figures come from
+// the same gatherStatement the PDF,
 // the email, the customer link and Money's Who owes you use, to the cent:
 // Total due is what is owed on issued invoices (invoices billed to the
 // client directly included), and contract money not yet invoiced is
@@ -33,6 +36,7 @@ import { hapticTap } from '../../lib/haptics.ts'
 import { sendKey, startSend, useSendInFlight } from '../../lib/invoiceSends.ts'
 import { recordRoute } from '../../lib/records.ts'
 import { useSecondTap } from '../../lib/secondTap.ts'
+import { isNativeShell, nativeCan } from '../../lib/nativeShell.ts'
 import { customerMoneyFigures } from '../../lib/moneyView.ts'
 import MoneyStrip from '../../components/money/MoneyStrip.tsx'
 import './client-statement.css'
@@ -109,6 +113,9 @@ export default function ClientStatement() {
   const recipientEmail = (client?.email || '').trim()
   const title = client?.company_name || client?.name || 'customer'
   const home = recordRoute('client', id || '')
+  // The phone app's share sheet takes the PDF and the link (native-feel-r1).
+  const inApp = isNativeShell()
+  const sharesLink = nativeCan('share')
 
   function goBack() {
     hapticTap()
@@ -122,7 +129,8 @@ export default function ClientStatement() {
     setBusy('download')
     try {
       await downloadStatement({ company: await loadCompany(), client, data })
-      toastSuccess('Statement downloaded', `${money(data.totalDue)} across ${invoices.length} invoice${invoices.length === 1 ? '' : 's'}`)
+      // In the phone app the share sheet that opened says it all.
+      if (!inApp) toastSuccess('Statement downloaded', `${money(data.totalDue)} across ${invoices.length} invoice${invoices.length === 1 ? '' : 's'}`)
     } catch (e: any) {
       toast('Could not generate the statement', { description: plainError(e, 'Try again.') })
     } finally {
@@ -153,7 +161,10 @@ export default function ClientStatement() {
       } else if (res.reason === 'no_email') {
         toast('No email on file', { description: 'Add an email to this customer first, or download and send manually.' })
       } else if (res.reason === 'sender_not_configured') {
-        toastInfo('Email not set up, downloaded instead', 'The statement PDF was saved to your device.')
+        toastInfo(
+          inApp ? 'Email not set up' : 'Email not set up, downloaded instead',
+          inApp ? 'The statement PDF opened in the share sheet, so you can send it yourself.' : 'The statement PDF was saved to your device.'
+        )
         goBack()
       } else {
         toast("Couldn't send the statement", { description: res.message || 'The statement was not sent. Try again.' })
@@ -273,10 +284,10 @@ export default function ClientStatement() {
                   {emailTap.armed && recipientEmail ? `Tap again to email ${recipientEmail}` : 'Email statement'}
                 </Button>
                 <Button variant="secondary" size="lg" onClick={handleDownload} loading={busy === 'download'} disabled={!!busy && busy !== 'download'}>
-                  Download
+                  {inApp ? 'Share the PDF' : 'Download'}
                 </Button>
                 <Button variant="quiet" size="lg" onClick={handleShareLink} loading={busy === 'link'} disabled={!!busy && busy !== 'link'}>
-                  Copy share link
+                  {sharesLink ? 'Share link' : 'Copy share link'}
                 </Button>
               </div>
             </>

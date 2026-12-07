@@ -16,7 +16,9 @@ import { invoiceReference } from '../../lib/invoiceReference.ts'
 // every other send to a customer (flows-ops-x2): the first tap reads "Tap
 // again to email lena@example.com", the second sends it there. Remind sends the same email again from its own
 // screen (decision D6); PDF downloads it; Share link mints a customer
-// link. Void sits last on the screen and confirms with a second tap on
+// link. Inside the phone app both go to its share sheet, and their rows say
+// so (native-feel-r1), as the quote screen's do; a browser copies the link
+// and saves the PDF. Void sits last on the screen and confirms with a second tap on
 // the same button while it waits (D57, a11y-1); the confirming tap shows it is
 // working at once, and the toast offers Undo, which puts the status back
 // (states-18): voiding changes nothing else, so it can be undone
@@ -57,7 +59,7 @@ import { supabase } from '../../lib/supabase.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
 import { shareOrCopyLink } from '../../lib/shareLink.ts'
-import { isNativeShell } from '../../lib/nativeShell.ts'
+import { isNativeShell, nativeCan } from '../../lib/nativeShell.ts'
 import { toastVoided } from './voidUndo.ts'
 import { takeBackPayment } from './paymentUndo.ts'
 import { invalidateAfterPayment } from '../jobs/jobScreen.tsx'
@@ -354,6 +356,10 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
   const jobTitle = record.job?.job_title?.trim() || ''
   const voidLabel = voidArmed ? 'Tap again to void' : 'Void'
   const sendArmed = sendTap.armed && to.email ? `Tap again to email ${to.email}` : ''
+  // What PDF and Share link do here: the phone app's share sheet, or a
+  // download and a copy in a browser (native-feel-r1).
+  const inApp = isNativeShell()
+  const sharesLink = nativeCan('share')
   // The client's own screen, where an email is added.
   const clientId = record.client?.id || invoice.client_id || record.job?.client_id || ''
   const clientHref = clientId ? `/clients/${clientId}` : ''
@@ -459,14 +465,14 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
           )}
           <ActionRow
             title="PDF"
-            sub={downloading ? 'Building the PDF' : 'Saves a copy to this device.'}
-            tooltip="Download the invoice as a PDF"
+            sub={downloading ? 'Building the PDF' : inApp ? "Opens your phone's share sheet to save, print or send it." : 'Saves a copy to this device.'}
+            tooltip={inApp ? 'Share the invoice as a PDF' : 'Download the invoice as a PDF'}
             busy={downloading}
             onClick={() => void handleDownload()}
           />
           <ActionRow
             title="Share link"
-            sub={sharing ? 'Making the link' : 'Copies a link the customer can open.'}
+            sub={sharing ? 'Making the link' : sharesLink ? "Opens your phone's share sheet." : 'Copies a link the customer can open.'}
             tooltip="Makes a link the customer can open on any phone or computer"
             busy={sharing}
             onClick={() => void handleShare()}
