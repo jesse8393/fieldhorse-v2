@@ -592,3 +592,95 @@ test.describe('No square patches at night (craft-phone-13)', () => {
     }
   })
 })
+
+// ---------------------------------------------------------------------------
+// Part 2: the one look kit. The parts are built, documented on the
+// component sheet (/design, Day and Night side by side) and measured here;
+// the screens move onto them in wave 2b.
+// ---------------------------------------------------------------------------
+
+/** The component sheet's Day column. */
+async function sheet(page: Page, width = 390) {
+  await page.setViewportSize({ width, height: 900 })
+  await page.goto('/design', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByRole('heading', { name: 'Component sheet' })).toBeVisible({ timeout: 30_000 })
+  await page.evaluate(() => document.fonts.ready)
+  return page.locator('.fhc-ds__col:not(.fhc-ds__col--night)')
+}
+
+/** The sheet's Night column. */
+const nightOf = (page: Page) => page.locator('.fhc-ds__col--night')
+
+// craft-phone-10: fifteen font sizes and six weights were in use, up to
+// ten sizes on one screen, and section heads came in ten styles.
+test.describe('One type scale (craft-phone-10)', () => {
+  const STEPS = {
+    title: { size: 30, weight: 600 },
+    section: { size: 20, weight: 600 },
+    body: { size: 16, weight: 400 },
+    label: { size: 14, weight: 600 },
+    meta: { size: 13, weight: 500 },
+    figure: { size: 20, weight: 600 }
+  } as const
+
+  test('six steps in three weights, in the body face, the same on a phone and a desktop', async ({ page }, testInfo) => {
+    const day = await sheet(page, testInfo.project.name.startsWith('mobile') ? 390 : 1440)
+    const weights = new Set<number>()
+    for (const [step, want] of Object.entries(STEPS)) {
+      const specimen = day.locator(`[data-type-step="${step}"]`)
+      await expect(specimen, step).toBeVisible()
+      const look = await specimen.evaluate((el) => {
+        const css = getComputedStyle(el)
+        const root = getComputedStyle(document.documentElement)
+        return {
+          size: parseFloat(css.fontSize),
+          weight: Number(css.fontWeight),
+          family: css.fontFamily,
+          tracking: css.letterSpacing,
+          numeric: css.fontVariantNumeric,
+          token: root.getPropertyValue(`--fh-text-${el.getAttribute('data-type-step')}-size`).trim()
+        }
+      })
+      expect(look.size, step).toBe(want.size)
+      expect(look.weight, step).toBe(want.weight)
+      expect(look.token, `${step} has its token`).toBe(`${want.size}px`)
+      expect(look.family, step).toMatch(/^"?Manrope"?,/)
+      expect(look.family, step).not.toMatch(/mono|courier|menlo|consolas/i)
+      if (step === 'figure') expect(look.numeric, 'figures line up').toContain('tabular-nums')
+      weights.add(look.weight)
+    }
+    expect([...weights].sort()).toEqual([400, 500, 600])
+  })
+
+  test('a section head is one style, with one space above and below it', async ({ page }, testInfo) => {
+    const day = await sheet(page, testInfo.project.name.startsWith('mobile') ? 390 : 1440)
+    const heads = day.locator('.fhc-sectionhead')
+    await expect(heads).toHaveCount(3)
+    const looks = await heads.evaluateAll((list) => list.map((head) => {
+      const title = head.querySelector('h2, h3')!
+      const css = getComputedStyle(title)
+      const box = head.getBoundingClientRect()
+      const before = head.previousElementSibling?.getBoundingClientRect()
+      const after = head.nextElementSibling?.getBoundingClientRect()
+      return {
+        size: css.fontSize,
+        weight: css.fontWeight,
+        tracking: css.letterSpacing,
+        height: box.height,
+        above: before ? Math.round(box.top - before.bottom) : null,
+        below: after ? Math.round(after.top - box.bottom) : null
+      }
+    }))
+    for (const look of looks) {
+      expect(look.size).toBe('20px')
+      expect(look.weight).toBe('600')
+      expect(look.tracking).toBe(looks[0].tracking)
+      // The row is 44 tall with an action or without, so the rhythm holds.
+      expect(look.height).toBe(44)
+    }
+    const above = looks.map((l) => l.above).filter((v) => v != null)
+    const below = looks.map((l) => l.below).filter((v) => v != null)
+    expect(new Set(above).size, `space above: ${above}`).toBe(1)
+    expect(new Set(below).size, `space below: ${below}`).toBe(1)
+  })
+})

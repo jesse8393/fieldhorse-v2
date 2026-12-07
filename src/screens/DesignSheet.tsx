@@ -25,6 +25,7 @@ import {
   OnyxStage,
   PhotoCard,
   Row,
+  SectionHead,
   Skeleton,
   SkeletonRows,
   SpineEntry,
@@ -302,6 +303,46 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
 
   return (
     <div className="fhc-ds__board">
+      {/* ---------------- Type scale ---------------- */}
+      <Group
+        id={id('type')}
+        title="Type scale"
+        note="Six steps in three weights, all in the body face, the same on a phone and a desktop. Set type with these classes or the text tokens in tokens.css, never with sizes of your own."
+      >
+        <Spec label="Title, 30 / 600. The page title, one per screen." wide>
+          <p className="fhc-type-title fhc-ds__type" data-type-step="title">Whitcomb garage slab</p>
+        </Spec>
+        <Spec label="Section, 20 / 600. A section head.">
+          <p className="fhc-type-section fhc-ds__type" data-type-step="section">Open tasks</p>
+        </Spec>
+        <Spec label="Figure, 20 / 600, tabular. An amount that is the point.">
+          <p className="fhc-type-figure fhc-ds__type" data-type-step="figure">$12,375.00</p>
+        </Spec>
+        <Spec label="Body, 16 / 400. Reading text and what is typed in a field.">
+          <p className="fhc-type-body fhc-ds__type" data-type-step="body">Forms and rebar in. Inspector signed off at 7:12.</p>
+        </Spec>
+        <Spec label="Label, 14 / 600. A control's words, a tab, a field label.">
+          <p className="fhc-type-label fhc-ds__type" data-type-step="label">Send for approval</p>
+        </Spec>
+        <Spec label="Meta, 13 / 500. A status line, a time, a count.">
+          <p className="fhc-type-meta fhc-ds__type fhc-ds__type--meta" data-type-step="meta">Sent yesterday, follow up Oct 12</p>
+        </Spec>
+      </Group>
+
+      {/* ---------------- Section head ---------------- */}
+      <Group id={id('sectionhead')} title="SectionHead" note="The section step, one optional action at the right, and one room above and below. The row is 44 tall with an action or without.">
+        <Spec label="With an action, without, and under it a section's rows" wide>
+          <div className="fhc-ds__list">
+            <SectionHead title="Open tasks" action={<Button size="mini">Add</Button>} />
+            <Row to="/design" title="Order 4.5 yards for Friday" subline="Whitcomb garage slab" />
+            <SectionHead title="Activity" />
+            <Row to="/design" title="Inspector signed off" subline="Today at 7:12" />
+            <SectionHead title="Photos" action={<Button variant="quiet" size="mini" to="/design">See all</Button>} />
+            <Row to="/design" title="14 photos" subline="Last added today" />
+          </div>
+        </Spec>
+      </Group>
+
       {/* ---------------- Buttons ---------------- */}
       <Group
         id={id('buttons')}

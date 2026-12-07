@@ -72,6 +72,55 @@
   --fh-font-display: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --fh-font-wordmark: var(--fh-font-body);
 
+  /* ---- Type scale, the one look kit (craft-phone-10) ----
+     Six steps in three weights (400, 500, 600), all in the body face and
+     never a monospace one. A step is the same on a phone and a desktop.
+     Each has a size, a line, a weight and its own tracking, and a font
+     shorthand (--fh-text-title and so on); the classes .fhc-type-title
+     and so on in fh-components.css set the shorthand and the tracking.
+       title    30 / 36  600  the page title, one per screen
+       section  20 / 26  600  a section head (SectionHead)
+       body     16 / 24  400  reading text, field input
+       label    14 / 20  600  a control's words, a tab, a field label
+       meta     13 / 18  500  a status line, a time, a count, a chip
+       figure   20 / 26  600  an amount or a count that is the point,
+                              with tabular-nums so digits line up
+     The component sheet (/design) shows each step in Day and Night. */
+  --fh-text-title-size: 30px;
+  --fh-text-title-line: 36px;
+  --fh-text-title-weight: 600;
+  --fh-text-title-tracking: -0.035em;
+  --fh-text-title: var(--fh-text-title-weight) var(--fh-text-title-size) / var(--fh-text-title-line) var(--fh-font-body);
+  --fh-text-section-size: 20px;
+  --fh-text-section-line: 26px;
+  --fh-text-section-weight: 600;
+  --fh-text-section-tracking: -0.015em;
+  --fh-text-section: var(--fh-text-section-weight) var(--fh-text-section-size) / var(--fh-text-section-line) var(--fh-font-body);
+  --fh-text-body-size: 16px;
+  --fh-text-body-line: 24px;
+  --fh-text-body-weight: 400;
+  --fh-text-body-tracking: 0em;
+  --fh-text-body: var(--fh-text-body-weight) var(--fh-text-body-size) / var(--fh-text-body-line) var(--fh-font-body);
+  --fh-text-label-size: 14px;
+  --fh-text-label-line: 20px;
+  --fh-text-label-weight: 600;
+  --fh-text-label-tracking: 0em;
+  --fh-text-label: var(--fh-text-label-weight) var(--fh-text-label-size) / var(--fh-text-label-line) var(--fh-font-body);
+  --fh-text-meta-size: 13px;
+  --fh-text-meta-line: 18px;
+  --fh-text-meta-weight: 500;
+  --fh-text-meta-tracking: 0.01em;
+  --fh-text-meta: var(--fh-text-meta-weight) var(--fh-text-meta-size) / var(--fh-text-meta-line) var(--fh-font-body);
+  --fh-text-figure-size: 20px;
+  --fh-text-figure-line: 26px;
+  --fh-text-figure-weight: 600;
+  --fh-text-figure-tracking: -0.01em;
+  --fh-text-figure: var(--fh-text-figure-weight) var(--fh-text-figure-size) / var(--fh-text-figure-line) var(--fh-font-body);
+  /* A section head's room: this much above it (none as the first thing in
+     its column) and this much below, around a row 44 tall. */
+  --fh-section-above: 24px;
+  --fh-section-below: 4px;
+
   /* ---- Shape, depth (spec 5.7) ---- */
   --fh-r-chip: 7px;
   --fh-r-hairline: 2px;

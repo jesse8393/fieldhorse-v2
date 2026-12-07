@@ -1785,6 +1785,83 @@ p.fhc-recload__name {
 }
 
 /* ================================================================
+   Type scale (the one look kit, craft-phone-10)
+   ================================================================ */
+
+/* One class per step of the scale in tokens.css: the step's font and its
+   tracking. A screen sets type with these, or with the tokens themselves,
+   never with sizes of its own. */
+.fhc-type-title {
+  font: var(--fh-text-title);
+  letter-spacing: var(--fh-text-title-tracking);
+}
+
+.fhc-type-section {
+  font: var(--fh-text-section);
+  letter-spacing: var(--fh-text-section-tracking);
+}
+
+.fhc-type-body {
+  font: var(--fh-text-body);
+  letter-spacing: var(--fh-text-body-tracking);
+}
+
+.fhc-type-label {
+  font: var(--fh-text-label);
+  letter-spacing: var(--fh-text-label-tracking);
+}
+
+.fhc-type-meta {
+  font: var(--fh-text-meta);
+  letter-spacing: var(--fh-text-meta-tracking);
+}
+
+/* The font shorthand resets the numeral style, so tabular-nums comes after. */
+.fhc-type-figure {
+  font: var(--fh-text-figure);
+  letter-spacing: var(--fh-text-figure-tracking);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ================================================================
+   SectionHead
+   ================================================================ */
+
+/* The head of a section: the section step, an optional trailing action,
+   and one room above and below. The row is 44 tall with an action or
+   without, so a mini button's hit area fits and the rhythm never moves. */
+.fhc-sectionhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  min-height: 44px;
+  margin: var(--fh-section-above) 0 var(--fh-section-below);
+}
+
+.fhc-sectionhead:first-child {
+  margin-top: 0;
+}
+
+.fhc-sectionhead__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: var(--fh-text-section);
+  letter-spacing: var(--fh-text-section-tracking);
+  color: var(--fh-ink);
+  overflow-wrap: anywhere;
+}
+
+.fhc-sectionhead__action {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ================================================================
    Switch (components/ui/switch.tsx)
    ================================================================ */
 
@@ -2071,6 +2148,16 @@ p.fhc-recload__name {
   line-height: 16px;
   font-weight: 500;
   color: var(--fh-ink-3);
+}
+
+.fhc-ds__type {
+  margin: 0;
+  color: var(--fh-ink);
+  overflow-wrap: anywhere;
+}
+
+.fhc-ds__type--meta {
+  color: var(--fh-ink-2);
 }
 
 .fhc-ds__row {
