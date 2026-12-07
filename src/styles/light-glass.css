@@ -321,8 +321,11 @@ body:has(.fh-app--glass) .fh-app-header.fh-glass-header {
 .fh-job-contact-disclosure > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; list-style: none; padding: 8px 0; min-height: 44px; font-size: 13px; cursor: pointer; }
 .fh-job-contact-disclosure > summary::-webkit-details-marker { display: none; }
 .fh-job-contact-disclosure[open] > summary svg { transform: rotate(180deg); }
-.fh-app--glass :is(.fhc-btn--primary, .v3-btn--primary) { background: var(--fh-gold); box-shadow: none; }
-.fh-app--glass .fhc-btn--primary:not(:disabled):not([aria-disabled="true"]):hover { background: var(--fh-gold-lo); }
+/* A primary button armed by its first tap keeps the armed look of
+   fh-components.css (the danger fill, edge and ink), never the copper
+   under the danger ink (flows-ops-r1). */
+.fh-app--glass :is(.fhc-btn--primary, .v3-btn--primary):not([data-armed='true']) { background: var(--fh-gold); box-shadow: none; }
+.fh-app--glass .fhc-btn--primary:not(:disabled):not([aria-disabled="true"]):not([data-armed='true']):hover { background: var(--fh-gold-lo); }
 .fh-app--glass :is(.fhtd-stage, .fht-stage).fhc-stage--paper,
 .fh-app--glass .fhc-photo--paper { box-shadow: none; background-image: none; }
 body:has(.fh-app--glass) :is(.fhs-dock, .fhj-capsule) { border-radius: var(--fh-r-control); box-shadow: 0 0 0 1px var(--fh-hairline); }
