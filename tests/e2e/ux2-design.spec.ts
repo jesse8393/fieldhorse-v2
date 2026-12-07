@@ -218,3 +218,52 @@ test.describe('A touch shows where it landed (native-feel-7)', () => {
     })
   }
 })
+
+// How much of the focused control a person can see: 9 points across its
+// box, each one showing the control itself, not what covers it.
+async function focusShows(page: Page) {
+  return page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null
+    if (!el || el === document.body) return null
+    const box = el.getBoundingClientRect()
+    let seen = 0
+    for (const fx of [0.1, 0.5, 0.9]) for (const fy of [0.1, 0.5, 0.9]) {
+      const x = box.left + box.width * fx
+      const y = box.top + box.height * fy
+      if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue
+      const hit = document.elementFromPoint(x, y)
+      if (hit && (hit === el || el.contains(hit) || hit.contains(el))) seen++
+    }
+    const name = (el.getAttribute('aria-label') || el.innerText || el.id || el.tagName).trim().slice(0, 40)
+    return { name, top: Math.round(box.top), seen }
+  })
+}
+
+// a11y-x1: on desktop Settings the sticky section bar stuck 12 px from the
+// top, under the 76 px app header, so its section links were hidden when
+// they took focus, and Shift+Tab landed on fields hidden under the bar.
+test.describe('Settings keeps focus clear of the header and the bar (a11y-x1)', () => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1366, height: 768 }]) {
+    for (const section of ['documents', 'business']) {
+      test(`${section} at ${viewport.width}x${viewport.height}`, async ({ context, page }, testInfo) => {
+        desktopOnly(testInfo)
+        await page.setViewportSize(viewport)
+        await signIn(context)
+        await open(page, `/settings?section=${section}`)
+        await expect(page.locator('.fh-settings-tools')).toBeVisible()
+        for (let i = 0; i < 40; i++) await page.keyboard.press('Tab')
+        // The bar sits below the header.
+        const header = await page.locator('.fh-glass-header').boundingBox()
+        const bar = await page.locator('.fh-settings-tools').boundingBox()
+        expect(bar!.y).toBeGreaterThanOrEqual(header!.y + header!.height)
+        const hidden: string[] = []
+        for (let i = 0; i < 45; i++) {
+          await page.keyboard.press('Shift+Tab')
+          const stop = await focusShows(page)
+          if (stop && stop.seen === 0) hidden.push(`${stop.name} at ${stop.top}`)
+        }
+        expect(hidden).toEqual([])
+      })
+    }
+  }
+})

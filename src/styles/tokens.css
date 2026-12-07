@@ -210,6 +210,11 @@
      these to their own width, so they are unchanged upright. */
   --fh-safe-left: max(env(safe-area-inset-left, 0px), var(--fh-native-inset-left, 0px));
   --fh-safe-right: max(env(safe-area-inset-right, 0px), var(--fh-native-inset-right, 0px));
+  /* The sticky app header's height (light-glass.css): 76 px from 900 px
+     wide, 64 px on a phone, under the status bar. Anything that sticks
+     below the header, or keeps a focused control clear of it, reads this
+     (a11y-x1). */
+  --fh-header-h: calc(76px + var(--fh-safe-top));
 
   /* Motion */
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -336,6 +341,10 @@
      brand copper instead of the browser's stock blue. It inherits, and
      Night's --fh-gold resolves here too, so one rule covers both themes. */
   accent-color: var(--fh-gold);
+}
+
+@media (max-width: 899px) {
+  :root { --fh-header-h: calc(64px + var(--fh-safe-top)); }
 }
 
 /* ---- Night (spec 5.5). Only --fh- values change; the legacy names
