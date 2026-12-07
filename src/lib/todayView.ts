@@ -30,6 +30,13 @@ export type TodayNextStop = {
   title: string
   jobTitle?: string
   startAt: string
+  endAt: string | null
+  /**
+   * True from the visit's start until its end: the visit under way, which
+   * the card calls Now, as the job page's visit summary calls it Current
+   * visit (nav-copy-r4). False for one that has not started.
+   */
+  now: boolean
   address: string | null
   photoUrl: string | null
 }
@@ -251,6 +258,8 @@ export function buildTodayView({ bundle, now, lat, lon, weather, timesheets }: T
   // booked on, so a visit for nothing or with no start time stays in the
   // day list only.
   const next = day.find((item) => visitRoute(item) && item.startAt && !isOver(item, nowMs))
+  // Not over and already started: the visit under way.
+  const underWay = !!next && parse(next.startAt) <= nowMs
   let nextStop: TodayNextStop | null = null
   if (next?.contactId) {
     nextStop = {
@@ -260,6 +269,8 @@ export function buildTodayView({ bundle, now, lat, lon, weather, timesheets }: T
       title: next.clientName || next.title,
       ...(next.jobTitle ? { jobTitle: next.jobTitle } : {}),
       startAt: next.startAt as string,
+      endAt: next.endAt ?? null,
+      now: underWay,
       address: next.address ?? null,
       photoUrl: bundle.photoUrlByJob?.[next.contactId] ?? null
     }
@@ -272,6 +283,8 @@ export function buildTodayView({ bundle, now, lat, lon, weather, timesheets }: T
       title: next.clientName || next.title,
       ...(detail ? { jobTitle: detail } : {}),
       startAt: next.startAt as string,
+      endAt: next.endAt ?? null,
+      now: underWay,
       address: next.address ?? null,
       photoUrl: null
     }

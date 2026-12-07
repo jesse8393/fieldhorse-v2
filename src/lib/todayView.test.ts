@@ -187,11 +187,28 @@ describe('buildTodayView', () => {
       path: '/jobs/job-1',
       title: 'Whitcomb garage slab',
       startAt: today[0].startAt,
+      endAt: today[0].endAt,
+      now: false,
       address: '2210 Ridgecrest Dr',
       photoUrl: 'https://example.test/slab.jpg'
     })
     expect(view.day.map((row) => row.id)).toEqual(['v1', 'v2', 'v3'])
     expect(view.done).toEqual([])
+  })
+
+  // nav-copy-r4: the card under "On site since 12:30 pm." said Next visit
+  // for the visit under way. It is the visit now until it ends.
+  it('marks the card\'s visit as now from its start until its end, and next before', () => {
+    const today = threeStops()
+    const before = buildTodayView({ bundle: bundle({ todayOnSite: today }), now: at(13), lat: LAT, lon: LON })
+    expect(before.nextStop).toMatchObject({ jobId: 'job-2', now: false, startAt: today[1].startAt, endAt: today[1].endAt })
+    const during = buildTodayView({ bundle: bundle({ todayOnSite: today }), now: at(14), lat: LAT, lon: LON })
+    expect(during.nextStop).toMatchObject({ jobId: 'job-2', now: true })
+    expect(during.title[1]).toBe('On site since 1:30 pm.')
+    const atStart = buildTodayView({ bundle: bundle({ todayOnSite: today }), now: at(13, 30), lat: LAT, lon: LON })
+    expect(atStart.nextStop?.now).toBe(true)
+    const gap = buildTodayView({ bundle: bundle({ todayOnSite: today }), now: at(16, 10), lat: LAT, lon: LON })
+    expect(gap.nextStop).toMatchObject({ jobId: 'job-3', now: false })
   })
 
   it('at 3:00 pm with the first stop finished, the second is next and the first is done', () => {
@@ -307,6 +324,8 @@ describe('buildTodayView', () => {
       title: 'Dana Whitfield',
       jobTitle: 'Estimate, Driveway replacement',
       startAt: estimate.startAt,
+      endAt: estimate.endAt,
+      now: false,
       address: '88 Mill Creek Rd, Smyrna',
       photoUrl: null
     })

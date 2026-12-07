@@ -669,3 +669,22 @@ test.describe('craft-phone-x2: at 320 nothing else on Today is squeezed to a wor
     await nothingRunsOffTheSide(page, 'Today at 320')
   })
 })
+
+// nav-copy-r4 (and the card half of flows-ops-7): while the 12:30 to 4:00
+// visit was under way, the headline said "On site since 12:30 pm." and the
+// card under it said "Next visit, 12:30 pm".
+test.describe('nav-copy-r4: the visit under way is Now, not Next visit', () => {
+  test('the card says Now with the visit\'s hours while it is on, and Next visit before it starts', async ({ context, page }, testInfo) => {
+    await signIn(context, { tables: TODAY_TABLES })
+    await openTodayAt(context, page, '/', central(14), isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    await expect(page.locator('#fht-title')).toHaveText(/On site since 12:30 pm\./, { timeout: 30_000 })
+    const card = page.getByRole('region', { name: 'Visit now' })
+    await expect(card).toContainText('Now, 12:30 pm to 4:00 pm')
+    await expect(card).toContainText('Kessler Farm Supply')
+    await expect(page.getByText(/Next visit, 12:30/)).toHaveCount(0)
+
+    await page.clock.setFixedTime(central(11, 50))
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(page.getByRole('region', { name: 'Next visit' })).toContainText('Next visit, 12:30 pm', { timeout: 30_000 })
+  })
+})

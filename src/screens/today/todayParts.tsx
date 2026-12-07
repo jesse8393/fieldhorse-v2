@@ -189,13 +189,30 @@ export function StageLine({ view, loading, hasLocation, forecast, forecastError,
 
 /* ---------------- Next stop ---------------- */
 
+/** "7:30\u00a0am": a no break space keeps the time whole in a narrow column. */
+function wholeTime(iso: string | null | undefined): string | null {
+  const time = stopTime(iso)
+  return time ? `${time.time}\u00a0${time.suffix}` : null
+}
+
+/**
+ * The card's eyebrow: "Next visit, 12:30 pm" before the visit starts, and
+ * "Now, 12:30 pm to 4:00 pm" while it is under way, under a headline that
+ * says "On site since 12:30 pm." (nav-copy-r4).
+ */
+export function nextStopEyebrow(next: Pick<TodayNextStop, 'startAt' | 'endAt' | 'now'>): string {
+  const start = wholeTime(next.startAt)
+  if (next.now) {
+    const end = wholeTime(next.endAt)
+    return start ? `Now, ${start}${end ? ` to ${end}` : ''}` : 'Now'
+  }
+  return start ? `Next visit, ${start}` : 'Next visit'
+}
+
 export function NextStopCard({ next, maps, ratio }: { next: TodayNextStop; maps: (address: string) => string; ratio?: string }) {
-  const time = stopTime(next.startAt)
   const shared = {
     emptyTone: 'paper' as const,
-    // A no break space keeps "7:30 am" together where the photo's text
-    // column is narrow, instead of "Next stop, 7:30" over "am".
-    eyebrow: time ? `Next visit, ${time.time}\u00a0${time.suffix}` : 'Next visit',
+    eyebrow: nextStopEyebrow(next),
     title: (
       <Link className="fht-next__link" to={next.path}>
         {next.title}
@@ -211,7 +228,7 @@ export function NextStopCard({ next, maps, ratio }: { next: TodayNextStop; maps:
     </div>
   }
   return (
-    <section className="fht-card fht-next" aria-label="Next visit">
+    <section className="fht-card fht-next" aria-label={next.now ? 'Visit now' : 'Next visit'}>
       {next.photoUrl
         ? <PhotoCard {...shared} src={next.photoUrl} alt={`Latest photo from ${next.title}`} />
         : <PhotoCard {...shared} />}
