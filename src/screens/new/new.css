@@ -442,8 +442,8 @@ body:has(form.fhnew) .fh-app__main::after {
   min-width: 0;
   margin: 0;
   font-family: var(--fh-font-display);
-  font-size: 22px;
-  line-height: 28px;
+  font-size: 20px;
+  line-height: 24px;
   font-weight: 600;
   color: var(--fh-ink);
   scroll-margin-top: 96px;
