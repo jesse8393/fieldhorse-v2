@@ -5,7 +5,9 @@ another app. The tokens live in `src/styles/tokens.css`, the parts in
 `src/components/fh`, their styles in `src/styles/fh-components.css`. The
 component sheet at `/design` (development builds) shows every part in Day
 and Night side by side and is the living reference. `src/styles/page-system.css`
-maps the older `fh-build` and `v3` pages onto the same tokens.
+maps the older `fh-build` and `v3` pages onto the same tokens. Public
+quotes, PDFs and image based feature stages keep their task specific
+composition.
 
 1. Type. Six steps in three weights (400, 500, 600), all in the body face,
    never a monospace one, the same on a phone and a desktop: title 30 / 600,
@@ -40,6 +42,18 @@ maps the older `fh-build` and `v3` pages onto the same tokens.
 8. Secondary text uses the measured secondary ink token at full opacity.
    Text meets 4.5 to 1 and edges, icons and the chosen state 3 to 1, in Day
    and Night. Controls are 44 px or more, without invisible hit regions.
+9. Global search remains in the desktop topbar. The primary page action is
+   PageHeader's action, beside the title, or sits beside search. Row
+   actions stay inside their row.
+10. Settings use six URL views: Business, Documents, Payments, Rates,
+    Preferences and Account. A view saves only its own profile fields.
+    Switching views retains drafts and marks their navigation entries.
+    Rate, logo, location, theme and device notification controls save with
+    their own actions. Existing template, rate and location links remain
+    valid.
+11. Preserve responsive task differences such as the Today feature stage,
+    schedule grid and financial table. Match their reading hierarchy and
+    controls rather than forcing every task into one card arrangement.
 
 Verification: `tests/e2e/ux2-design.spec.ts` measures each part on the
 component sheet and on the screens that use it, and the unit tests beside
