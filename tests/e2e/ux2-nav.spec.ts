@@ -82,3 +82,33 @@ test.describe('search offers only what the menu offers (nav-copy-r1)', () => {
     await expect(row.locator('.fhsr-row__sub')).not.toHaveText('')
   })
 })
+
+// nav-copy-r2: the phone search's Go to list showed the palette's pitch
+// and database words, with names the rename pass retired: Every deal,
+// lead to done; Pour window and capacity; Notes and field intelligence;
+// Owner queue; Roles and operators; Vendors and trades; CSV and webhooks.
+// The palette reads the same table.
+const PITCH = /\b(deals?|vendors?|pour window|capacity|intelligence|operators?|queue|reconcile|csv|webhooks?|ai|pipeline|scope to number)\b/i
+
+test.describe('one plain line under each place (nav-copy-r2)', () => {
+  for (const role of ['owner', 'crew']) {
+    test(`the ${role}'s search and palette lines use plain words`, async ({ context, page }, testInfo) => {
+      await signIn(context, { role })
+      let lines: string[]
+      if (isPhone(testInfo.project.name)) {
+        await page.setViewportSize(PHONE)
+        await open(page, '/search')
+        await goToRows(page)
+        lines = await page.getByRole('region', { name: 'Go to' }).locator('.fhsr-row__sub').allInnerTexts()
+      } else {
+        await page.setViewportSize(DESKTOP)
+        await open(page, '/schedule')
+        const palette = await openPalette(page)
+        await expect(palette.getByRole('option', { name: /^Schedule/ })).toBeVisible()
+        lines = await palette.locator('.fhp-item__sub').allInnerTexts()
+      }
+      expect(lines.length).toBeGreaterThan(4)
+      expect(lines.filter((line) => PITCH.test(line))).toEqual([])
+    })
+  }
+})

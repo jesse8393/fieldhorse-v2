@@ -25,8 +25,12 @@ describe('search places (nav-copy-7)', () => {
     expect(labels(matchPlaces('new', all))).toEqual(['New lead', 'New quote', 'New job', 'New invoice', 'New customer'])
     expect(labels(matchPlaces('new lead', all))[0]).toBe('New lead')
     expect(labels(matchPlaces('cust', all))[0]).toBe('Customers')
-    // A hint counts as whole words only.
+    // An old name still finds its screen, though no line shows it.
     expect(labels(matchPlaces('pour', all))).toContain('Forecast')
+    expect(labels(matchPlaces('vendors', all))).toEqual(['Subs'])
+    // A hint counts as whole words only.
+    expect(labels(matchPlaces('spreadsheet', all))).toEqual(['Import'])
+    expect(matchPlaces('spread', all)).toEqual([])
     expect(labels(matchPlaces('newe', all))).toEqual([])
     expect(matchPlaces('Kessler', all)).toEqual([])
     expect(matchPlaces('  ', all)).toEqual([])
@@ -78,6 +82,24 @@ describe('search places (nav-copy-7)', () => {
   it('uses the owner\'s words in the lines under the names', () => {
     const retired = /\b(proposals?|estimates?|clients?|events?|stops?|field reports?)\b/i
     for (const place of [...COMMANDS, ...SCREENS]) expect(place.hint, place.label).not.toMatch(retired)
+  })
+
+  // nav-copy-r2: the phone search showed the palette's pitch and database
+  // words under each place (Every deal, lead to done; Pour window and
+  // capacity; Owner queue; Vendors and trades; CSV and webhooks).
+  it('says each place in one plain line, with no pitch words or old names', () => {
+    const pitch = /\b(deals?|vendors?|pour window|capacity|intelligence|operators?|queue|reconcile|csv|webhooks?|ai|pipeline|scope to number)\b/i
+    for (const place of [...COMMANDS, ...SCREENS]) {
+      expect(place.hint, place.label).not.toMatch(pitch)
+      expect(place.hint, place.label).not.toMatch(/[–—!]/)
+    }
+    // Every screen says what it is, in a line shorter than a phone row.
+    for (const place of SCREENS) {
+      expect(place.hint, place.label).not.toBe('')
+      expect(place.hint.length, place.label).toBeLessThanOrEqual(40)
+    }
+    // Crew see Jobs too, with no leads or quotes in it.
+    expect(SCREENS.find((s) => s.to === '/jobs')?.hint).not.toMatch(/\b(leads?|quotes?)\b/i)
   })
 
   it('gates a create screen by the screen it belongs to', () => {

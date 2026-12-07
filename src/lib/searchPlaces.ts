@@ -37,56 +37,62 @@ export const COMMANDS: SearchPlace[] = [
   { id: 'newJob', label: 'New job', hint: 'Work that is on', icon: Briefcase, to: '/jobs/new', kind: 'command', words: 'add create' },
   { id: 'newInvoice', label: 'New invoice', hint: 'Bill a customer', icon: Receipt, to: '/invoices/new', kind: 'command', words: 'add create bill' },
   { id: 'newCustomer', label: 'New customer', hint: 'Name, phone, and address', icon: UserPlus, to: '/clients/new', kind: 'command', words: 'add create client' },
-  { id: 'followups', label: 'Work follow ups', hint: 'Deals due for a touch, up top', icon: Target, to: '/leads', kind: 'command' },
+  { id: 'followups', label: 'Work follow ups', hint: 'Leads due for a follow up', icon: Target, to: '/leads', kind: 'command' },
   { id: 'collect', label: 'Collect money', hint: 'Invoices and balances', icon: Receipt, to: '/invoices', kind: 'command', words: 'payments' },
-  { id: 'compose', label: 'Draft message', hint: 'AI compose for customers', icon: MessageSquare, to: '/compose', kind: 'command', words: 'text email write' },
+  { id: 'compose', label: 'Draft message', hint: 'A text or email to a customer', icon: MessageSquare, to: '/compose', kind: 'command', words: 'text email write' },
   // The list of keys the app answers (craft-wide-9).
   { id: 'shortcuts', label: 'Keyboard shortcuts', hint: 'Every key the app answers', icon: Keyboard, to: '/shortcuts', kind: 'command', words: 'keys help' },
 ]
 
-// The short line under each screen, by route. A screen without one shows
-// its name alone.
+// The one plain line under each screen, by route, in the glossary's words
+// (docs/design/naming.md): what a person finds there, true for every role
+// that is offered it. The phone search and the palette both read it
+// (nav-copy-r2).
 const SCREEN_HINTS: Record<string, string> = {
   '/': 'What needs you today',
-  '/jobs': 'Every deal, lead to done, one list',
-  '/clients': 'Customer profiles',
-  '/schedule': 'Day, week, and month planning',
-  '/invoices': 'Collect and reconcile',
-  '/inbox': 'Customer messages',
-  '/analytics': 'Pipeline and margin',
-  '/bid': 'Scope to number',
-  '/pour-window': 'Pour window and capacity',
-  '/notes': 'Notes and field intelligence',
+  '/jobs': 'Every job by stage',
+  '/clients': 'Everyone you work for',
+  '/schedule': 'Visits by day, week or month',
+  '/invoices': 'Invoices, payments and what is owed',
+  '/inbox': 'Texts and emails with customers',
+  '/analytics': 'Job value, payments and costs',
+  '/bid': 'Build and reuse quotes',
+  '/pour-window': 'Weather for the days ahead',
+  '/notes': 'What you wrote on site',
   '/crew': 'Your day and the time clock',
-  '/tasks': 'Owner queue',
+  '/tasks': 'Open work across your jobs',
   '/timesheets': 'Hours to approve',
-  '/team': 'Roles and operators',
-  '/subs': 'Vendors and trades',
+  '/team': 'Who works with you',
+  '/subs': 'Crews you hire for part of a job',
   '/partners': 'Companies you share jobs with',
   '/sub-portal': 'Jobs you work on for others',
   '/activity': 'What happened, newest first',
   '/compose': 'Draft a message to a customer',
-  '/import': 'CSV and webhooks',
-  '/settings': 'Profile, templates, payments',
+  '/import': 'Bring in a spreadsheet',
+  '/settings': 'Your company, templates and payments',
   '/leads': 'People who called',
   '/quotes': 'Quotes out and waiting',
   '/notifications': 'Alerts and updates',
   '/waiting': 'What an agent needs you to answer',
 }
 
+// Other words a person may type for a screen, never shown: the old names
+// among them, so a habit still finds the place.
 const SCREEN_WORDS: Record<string, string> = {
   '/': 'home dashboard',
   '/jobs': 'work pipeline',
   '/clients': 'clients',
   '/invoices': 'invoices payments',
-  '/analytics': 'analytics',
+  '/analytics': 'analytics margin',
   '/bid': 'bid estimate',
-  '/pour-window': 'weather',
+  '/pour-window': 'weather pour',
   '/notes': 'notes field reports',
   '/crew': 'clock',
+  '/tasks': 'todo',
   '/timesheets': 'hours time',
-  '/team': 'teammates members invite',
-  '/subs': 'subcontractors',
+  '/team': 'teammates members invite roles',
+  '/subs': 'subcontractors vendors trades',
+  '/import': 'csv',
   '/settings': 'preferences account profile',
 }
 
