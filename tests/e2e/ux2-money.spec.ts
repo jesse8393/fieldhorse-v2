@@ -14,6 +14,7 @@
 //                  names the address before anything goes
 //   native-feel-r1 inside the phone app, the invoice's and the statement's
 //                  Share and PDF say they open the share sheet
+//   flows-ops-x3   the miles logged on a job show on its Expenses tab
 //
 // The data is the audit's (scratchpad/uiux/flows-ops/lib.mjs): a concrete
 // and roofing company on Tuesday, December 1, 2026, 6:30 am in Tulsa.
@@ -510,6 +511,32 @@ test.describe('inside the app, Share and PDF say what they do there', () => {
     const actions = page.locator('.fhcs-actions')
     await expect(actions.getByRole('button', { name: 'Download', exact: true })).toBeVisible({ timeout: 30_000 })
     await expect(actions.getByRole('button', { name: 'Copy share link', exact: true })).toBeVisible()
+  })
+})
+
+/* ---------------- flows-ops-x3 ---------------- */
+
+/** 42 miles to Marisol Avery's driveway today, and a drive on another job. */
+function drives(): Tables {
+  const t = auditTables()
+  t.fh_mileage = [
+    { id: 'mi-avery', user_id: 'qa-user-1', contact_id: 'c-avery', miles: 42, drove_on: dateOnly(0), purpose: null, created_at: at(0) },
+    { id: 'mi-kessler', user_id: 'qa-user-1', contact_id: 'c-kessler', miles: 10, drove_on: dateOnly(0), purpose: null, created_at: at(0) }
+  ]
+  return t
+}
+
+test.describe('miles logged on a job show on that job', () => {
+  test("the job's Expenses tab lists the drive, its IRS figure, and that it is not job cost", async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    await open(context, page, '/jobs/c-avery?tab=expenses', drives())
+    const line = page.getByRole('group', { name: 'Miles on this job' })
+    await expect(line).toBeVisible({ timeout: 30_000 })
+    await expect(line).toContainText('42 miles driven')
+    await expect(line).toContainText('$31.92')
+    await expect(line).toContainText('1 drive, Dec 1, 2026 · at the IRS rate, not in job cost')
+    // Only this job's drives.
+    await expect(line).not.toContainText('52')
   })
 })
 

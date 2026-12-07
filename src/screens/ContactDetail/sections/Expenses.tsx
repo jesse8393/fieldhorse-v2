@@ -12,6 +12,7 @@ import { Button, Field } from '../../../components/fh'
 import { Choices, moneyInput } from '../../../screens/new/CreateShell.tsx'
 import { Eyebrow } from '../../../components/v3'
 import { plainError } from '../../../lib/serviceErrors.ts'
+import { jobMiles, milesSubline, milesTitle, type Drive, type JobMiles } from './jobMiles.ts'
 
 const EXPENSE_CATEGORIES = [
   { value: 'Materials', label: 'Materials' },
@@ -28,7 +29,9 @@ function money(n: any) {
 
 /**
  * Expenses section, fh_expenses CRUD. Every mutation calls recalcCost so
- * the job's cost number stays accurate across the app.
+ * the job's cost number stays accurate across the app. The drives logged
+ * to the job (Log miles) show here too, at the IRS rate, marked as not in
+ * job cost (flows-ops-x3): they are a tax deduction, not a cost.
  */
 export default function ExpensesSection({ contact, expenses = [], userId, fetchAll }: any) {
   const [open, setOpen] = useState(false)
@@ -62,6 +65,17 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
     crewLaborForContact(contact?.id, userId).then((cl) => { if (alive) setCrewLabor(cl) })
     return () => { alive = false }
   }, [contact?.id, userId, expenses.length])
+
+  // The drives Log miles filed to this job, read fresh each time the tab
+  // opens. Any member of the company can read them (org RLS).
+  const [miles, setMiles] = useState<JobMiles | null>(null)
+  useEffect(() => {
+    let alive = true
+    if (!contact?.id) return
+    supabase.from('fh_mileage').select('miles, drove_on').eq('contact_id', contact.id)
+      .then(({ data, error }) => { if (alive && !error) setMiles(jobMiles((data ?? []) as Drive[])) })
+    return () => { alive = false }
+  }, [contact?.id])
 
   useEffect(() => {
     if (!open) setAmountError('')
@@ -173,6 +187,33 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
           }}>
             {money(crewLabor.cost)}
           </span>
+        </div>
+      )}
+
+      {/* Miles driven for this job, at the IRS rate. Not part of job cost,
+          and the line says so (flows-ops-x3). */}
+      {miles && (
+        <div role="group" aria-label="Miles on this job" style={{
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+          padding: '12px 12px', borderRadius: 10,
+          background: 'var(--v3-surface-2)', border: '1px solid var(--v3-border)'
+        }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, color: 'var(--v3-text)' }}>
+              {milesTitle(miles)}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--v3-text-muted)', marginTop: 2 }}>
+              {milesSubline(miles)}
+            </div>
+          </div>
+          {miles.deduction != null && (
+            <span style={{
+              fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 700,
+              color: 'var(--v3-text)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'
+            }}>
+              {money(miles.deduction)}
+            </span>
+          )}
         </div>
       )}
 
