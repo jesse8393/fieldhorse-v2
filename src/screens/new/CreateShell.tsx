@@ -140,7 +140,9 @@ type Props = {
  * form gains room below so its last fields can still be scrolled up clear
  * of the band. The band never covers the field being typed in: when focus
  * lands on a field behind it, or the keyboard lifts the band onto one, the
- * page moves up by what is hidden.
+ * page moves up by what is hidden. The same goes for a button or a link
+ * reached with the keyboard (a11y-r1); one pressed with a finger or a mouse
+ * stays where it is, so the press is not moved from under it.
  */
 export function useSaveBand(formRef: RefObject<HTMLFormElement | null>) {
   const bandRef = useRef<HTMLDivElement>(null)
@@ -154,7 +156,7 @@ export function useSaveBand(formRef: RefObject<HTMLFormElement | null>) {
       const field = document.activeElement
       const bar = bandRef.current
       if (!bar || !form || !(field instanceof HTMLElement) || !form.contains(field) || bar.contains(field)) return
-      if (!field.matches('input, textarea, select')) return
+      if (!field.matches('input, textarea, select') && !field.matches(':focus-visible')) return
       // Every field comes before the bar, so one whose end is not above
       // the bar's top is behind it. 20 px keeps the focus ring out of the
       // bar's fade.

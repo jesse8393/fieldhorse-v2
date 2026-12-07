@@ -531,3 +531,44 @@ test('All day books the working day from its start, whatever time was set', asyn
   const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' })
   expect([clock(sent[0].start_at), clock(sent[0].end_at)]).toEqual(['7:00 AM', '3:00 PM'])
 })
+
+// a11y-r1: on a desktop the crew section's Try again sat behind the sticky
+// Save visit bar and the cover under it when it took the keyboard focus,
+// and the page did not move to show it. Every stop now comes clear of the
+// bar.
+test.describe('keyboard focus is never hidden under the Save band', () => {
+  test.skip(({ isMobile }) => isMobile, 'Desktop keyboard')
+
+  for (const size of [{ width: 1440, height: 900 }, { width: 1366, height: 768 }]) {
+    for (const mode of ['day', 'night'] as const) {
+      test(`on Add visit at ${size.width}x${size.height}, ${mode}`, async ({ context, page }) => {
+        await signIn(context, { mode, tables: { fh_schedule: [] } })
+        await context.route('**/api/org-members-list', (route) => route.fulfill({ status: 500, json: { ok: false } }))
+        await page.setViewportSize(size)
+        await page.goto('/schedule/new', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+        const retry = page.locator('.fhev-crew').getByRole('button', { name: 'Try again', exact: true })
+        await expect(retry).toBeVisible({ timeout: 30_000 })
+        await page.getByRole('heading', { level: 1, name: 'Add visit' }).focus()
+        const stops: string[] = []
+        let reachedRetry = false
+        for (let i = 0; i < 80 && !reachedRetry; i += 1) {
+          await page.keyboard.press('Tab')
+          const at = await page.evaluate(() => {
+            const el = document.activeElement as HTMLElement
+            const form = document.querySelector('form.fhnew')!
+            const band = form.querySelector('.fhnew-save')!
+            if (!form.contains(el) || band.contains(el)) return null
+            const r = el.getBoundingClientRect()
+            const bar = band.getBoundingClientRect()
+            return { name: (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 30), top: Math.round(r.top), bottom: Math.round(r.bottom), barTop: Math.round(bar.top), retry: el.closest('.fhev-crew') !== null && el.textContent?.trim() === 'Try again' }
+          })
+          if (!at) continue
+          stops.push(`${at.name} ${at.top}-${at.bottom} bar ${at.barTop}`)
+          expect(at.bottom, `${at.name} is clear of the Save band: ${stops.join(' | ')}`).toBeLessThanOrEqual(at.barTop)
+          reachedRetry = at.retry
+        }
+        expect(reachedRetry, stops.join(' | ')).toBe(true)
+      })
+    }
+  }
+})

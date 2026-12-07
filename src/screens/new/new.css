@@ -384,6 +384,15 @@ body:has(form.fhnew) .fh-app__main::after {
 .fhnew-select { appearance: auto; -webkit-appearance: auto; margin-bottom: 12px; }
 .fhnew :is(input, textarea, select, .fhnew-error) { scroll-margin-block: 96px; }
 
+/* Whatever takes the keyboard focus on a create form, a button or a link
+   as much as a field, is brought into view clear of the Save band and the
+   cover under it, never behind them (a11y-r1, WCAG 2.4.11). The page
+   leaves room at its foot as tall as the band (8 px over a 56 px button),
+   its fade and the cover: the dock's height and 32 px on a phone. */
+html:has(form.fhnew) {
+  scroll-padding-bottom: calc(var(--fh-mobile-dock-height) + 32px + 64px + 16px);
+}
+
 /* ---- Desktop: one column, like the phone, in the shell ---- */
 @media (min-width: 900px) {
   .fhnew {
@@ -403,6 +412,11 @@ body:has(form.fhnew) .fh-app__main::after {
 
   .fhnew-save::after {
     height: 64px;
+  }
+
+  /* The cover, the band and its fade. */
+  html:has(form.fhnew) {
+    scroll-padding-bottom: 144px;
   }
 
   body:has(form.fhnew) [data-sonner-toaster] {
