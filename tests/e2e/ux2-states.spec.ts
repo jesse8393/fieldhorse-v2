@@ -401,3 +401,45 @@ test.describe('a first visit off the dock (states-6)', () => {
   })
 })
 
+// ---- states-9: a messaging setting that cannot be read is not "off" ----
+
+const ENGINE_ON = {
+  fh_org_settings: [{ engine_enabled: true }],
+  fh_v_inbox: [{
+    org_id: 'org-1', company_name: null, last_channel: 'sms', unread_count: 1, pending_drafts: 0, held_messages: 0,
+    starred: false, status: 'open', snoozed_until: null, email: null, phone: '555-0142',
+    conversation_id: 'conv-ana', client_id: 'cl-ana', client_name: 'Ana Whitlock',
+    last_preview: 'Can we push to 11:30?', last_message_at: iso(NOW - 3600e3), latest_stage: 'job'
+  }]
+}
+
+test.describe('the messaging setting cannot be read (states-9)', () => {
+  test('a phone that has seen the Inbox keeps it in the dock, and the screen says it could not check', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'the dock is the phone\'s')
+    await signIn(context, { tables: ENGINE_ON })
+    await page.goto('/inbox', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const dock = page.getByRole('navigation', { name: 'Primary' })
+    await expect(page.getByText('Ana Whitlock')).toBeVisible({ timeout: 30_000 })
+    await expect(dock.getByRole('link', { name: 'Inbox' })).toBeVisible()
+
+    // A fresh start whose saved data is gone, with the setting read failing.
+    await context.route((url) => url.pathname.endsWith('/rest/v1/fh_org_settings'), (route) =>
+      route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'upstream timeout' }) }))
+    await page.evaluate(async () => {
+      const dbs = await indexedDB.databases()
+      await Promise.all(dbs.map((db) => new Promise((resolve) => { const req = indexedDB.deleteDatabase(db.name!); req.onsuccess = req.onerror = req.onblocked = () => resolve(null) })))
+    })
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(page.getByText("Couldn't load the inbox")).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByText('Inbox turns on with messaging')).toHaveCount(0)
+    await expect(dock.getByRole('link', { name: 'Inbox' })).toBeVisible()
+    await expect(dock.getByRole('link', { name: 'Schedule' })).toHaveCount(0)
+  })
+
+  test('with messaging off the Inbox offers no New message', async ({ context, page }) => {
+    await signIn(context)
+    await page.goto('/inbox', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.getByText('Inbox turns on with messaging', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('#fh-main').getByRole('link', { name: 'New message' })).toHaveCount(0)
+  })
+})
