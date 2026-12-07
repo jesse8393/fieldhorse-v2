@@ -175,6 +175,9 @@
 .fhev-crew__error { margin-top: 12px; border-left: 3px solid var(--v3-danger); padding: 0 12px; }
 .fhev-crew__error button { min-height: 44px; background: var(--fh-tray); color: var(--fh-ink); border: 1px solid var(--fh-edge-strong); padding: 8px 12px; border-radius: var(--fh-r-control); font: inherit; font-size: 14px; }
 .fhev-crew__error li { margin: 8px 0; font-size: 14px; overflow-wrap: anywhere; }
+/* Someone ticked is on another visit at this time: a warning, not a
+   refusal (flows-ops-19). */
+.fhev-crew .fhev-crew__warn { margin: 12px 0 0; padding: 0 12px; border-left: 3px solid var(--fh-gold); color: var(--fh-ink); }
 
 /* A week is an agenda on narrow screens; no text is squeezed into date cells. */
 .fhev-agenda { display: grid; gap: 8px; }

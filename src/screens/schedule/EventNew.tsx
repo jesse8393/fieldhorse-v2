@@ -22,7 +22,7 @@ import DraftRestored from '../../components/DraftRestored.tsx'
 import RecordPicker from '../../components/RecordPicker.tsx'
 import CrewAllocation from './CrewAllocation.tsx'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
-import { eventAssignees, canAllocateCrew, allocationConflicts, fetchAllocationEvents, allocationWriteError } from '../../lib/scheduleAllocation.ts'
+import { eventAssignees, canAllocateCrew, allocationConflicts, fetchAllocationEvents, allocationWriteError, type AllocationConflict } from '../../lib/scheduleAllocation.ts'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { supabase } from '../../lib/supabase.ts'
 import { useOrgScope } from '../../lib/orgScope.ts'
@@ -152,6 +152,11 @@ export default function EventNew() {
   return <EventForm key={`${orgScope || 'personal'}:${eventState.row?.id ?? 'new'}`} event={eventState.row} />
 }
 
+/** One person on one visit in the way, for one visit of this form's series. */
+function clashKey(conflict: AllocationConflict): string {
+  return `${conflict.userId}|${conflict.eventId}|${conflict.occurrence}`
+}
+
 /** The same words, whatever the case and the spaces around them. */
 function sameWords(a: string, b: string): boolean {
   return a.trim().toLowerCase() === b.trim().toLowerCase()
@@ -250,6 +255,11 @@ function EventForm({ event }: { event: EventRow | null }) {
   // Open when a kept draft already has crew or a series in it.
   const [extrasOpen, setExtrasOpen] = useState(() => !salesVisit || assignedIds.length > 0 || repeat === 'series')
   const crewRef = useRef<HTMLDivElement>(null)
+  // The visits in the way the crew list has shown. Someone booked on one of
+  // them is booked on both when Save is tapped (flows-ops-19); one the list
+  // has not shown, booked since it was read, is named before anything saves.
+  const seenClashes = useRef(new Set<string>())
+  const [crewRefresh, setCrewRefresh] = useState(0)
   const [errors, setErrors] = useState<{ title?: string; when?: string; duration?: string; recurrence?: string; save?: string }>({})
 
   // The record the saved visit is for, one tap away (OPS-17). It follows
@@ -415,9 +425,18 @@ function EventForm({ event }: { event: EventRow | null }) {
         if (!mayAllocate) throw new Error('Only an owner, admin or manager can change an assigned visit.')
         if (!orgScope) throw new Error('Choose a company before assigning crew.')
         const latest = await fetchAllocationEvents(orgScope, visitPreview)
-        // Never a bare refusal: name the visit in the way (flows-ops-19).
-        const clash = allocationConflicts(visitPreview, assignedIds, latest, event?.id)[0]
-        if (clash) throw new Error(`Someone on this visit is already booked on ${clash.title} at this time. Change the time or take them off this visit.`)
+        // A warning, never a refusal: the crew list names each visit in the
+        // way, and Save books the person on both (flows-ops-19). A visit in
+        // the way that the list has not shown yet is named first, and the
+        // list is read again to show it; the next Save goes through.
+        const unseen = allocationConflicts(visitPreview, assignedIds, latest, event?.id)
+          .filter((conflict) => conflict.eventId && !seenClashes.current.has(clashKey(conflict)))
+        if (unseen.length) {
+          for (const conflict of unseen) seenClashes.current.add(clashKey(conflict))
+          setCrewRefresh((n) => n + 1)
+          setErrors({ save: `Someone on this visit was just booked on ${unseen[0].title} at this time. Save again to book them on both.` })
+          return
+        }
       }
       if (event) {
         // Update one row with the selected duration. Matched
@@ -597,7 +616,8 @@ function EventForm({ event }: { event: EventRow | null }) {
       )}
       {extrasOpen && <div ref={crewRef} tabIndex={-1} className="fhev-extras">
       {orgScope && <CrewAllocation orgId={orgScope} visits={visitPreview} assignedIds={assignedIds} onChange={(ids) => set('assignedIds', ids)} editingId={event?.id} disabled={saving} readOnly={!mayAllocate}
-        onStartAt={(next) => set('time', next)} />}
+        onStartAt={(next) => set('time', next)} refresh={crewRefresh}
+        onConflicts={(shown) => { for (const conflict of shown) seenClashes.current.add(clashKey(conflict)) }} />}
       {!editing && (
         <>
           <Choices label="Repeat" options={REPEAT} value={repeat} onChange={(v) => set('repeat', v === 'series' ? 'series' : 'once')} />

@@ -89,7 +89,7 @@ test('slow workspace loading cannot erase a new event draft', async ({ context, 
   expect(written.every((row) => row.org_id === 'org-1' && row.assigned_user_ids.join(',') === 'crew-alice,crew-riley')).toBe(true)
 })
 
-test('a new conflict found while saving prevents all writes', async ({ context, page }) => {
+test('a new conflict found while saving is named before anything is written, and the next Save books them on both', async ({ context, page }) => {
   await setup(context, page)
   await page.getByRole('checkbox', { name: /Alice Crew/ }).check()
   let posts = 0
@@ -98,10 +98,14 @@ test('a new conflict found while saving prevents all writes', async ({ context, 
     return route.fulfill({ json: [{ id: 'other-visit', org_id: 'org-1', title: 'Other site', assigned_to: 'crew-alice', assigned_user_ids: ['crew-alice'], start_at: '2026-10-28T13:00:00Z', end_at: '2026-10-28T14:00:00Z' }] })
   })
   await page.getByRole('button', { name: 'Save visit', exact: true }).click()
-  // The refusal names the visit in the way (flows-ops-19).
-  await expect(page.getByText('Someone on this visit is already booked on Other site at this time. Change the time or take them off this visit.').first()).toBeVisible()
+  // The first Save names the visit in the way, which the crew list had not
+  // shown, and writes nothing (flows-ops-19).
+  await expect(page.getByText('Someone on this visit was just booked on Other site at this time. Save again to book them on both.').first()).toBeVisible()
   expect(posts).toBe(0)
   await expect(page).toHaveURL(/\/schedule\/new$/)
+  // Warned, not refused: the next Save books them on both.
+  await page.getByRole('button', { name: 'Save visit', exact: true }).click()
+  await expect.poll(() => posts).toBe(1)
 })
 
 const isAvailabilityRead = (url: string) => /\/rest\/v1\/fh_schedule/.test(url) && (new URL(url).searchParams.get('select') || '').includes('assigned_user_ids')

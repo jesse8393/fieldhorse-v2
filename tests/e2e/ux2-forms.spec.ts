@@ -695,3 +695,48 @@ test.describe('one tap dates on a lead follow up and a new task', () => {
     await expect(picks.getByRole('button', { name: 'Tomorrow', exact: true })).toHaveAttribute('aria-pressed', 'true')
   })
 })
+
+// flows-ops-19, what the rescore left: the visit in the way was named, but
+// someone already on a visit at that time could not be ticked, so an owner
+// on every job, or a small crew doing two short visits at one site, could
+// not be put on the schedule truthfully. The box ticks now, the clash stays
+// named with a link, and Save books them on both.
+test('someone on another visit at that time can be ticked, and Save books them on both', async ({ context, page }) => {
+  const pour = {
+    id: 'v-pour', user_id: 'qa-user-1', org_id: 'org-1', contact_id: null, lead_id: null, quote_id: null, title: 'Pour driveway, crew A',
+    description: null, recurring: null, status: 'scheduled', assigned_to: 'u-luis', assigned_user_ids: ['u-luis'],
+    // 7:00 to 11:30 am in Central time.
+    start_at: '2026-12-10T13:00:00.000Z', end_at: '2026-12-10T17:30:00.000Z', created_at: '2026-12-01T12:00:00.000Z'
+  }
+  await signIn(context, { tables: { fh_schedule: [pour] } })
+  await context.route('**/api/org-members-list', (route) => route.fulfill({ json: { ok: true, org_id: 'org-1', caller_role: 'owner', invites: [], members: [
+    { id: 'm1', user_id: 'qa-user-1', name: 'Dana Whitfield', email: 'dana@example.test', role: 'owner' },
+    { id: 'm2', user_id: 'u-luis', name: 'Luis Ortega', email: 'luis@example.test', role: 'foreman' }
+  ] } }))
+  const posted: { assigned_user_ids?: string[] }[] = []
+  await context.route('**/rest/v1/fh_schedule*', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    const rows = route.request().postDataJSON() as { id: string; assigned_user_ids?: string[] }[]
+    posted.push(...rows)
+    return route.fulfill({ status: 201, json: rows.map((row) => ({ id: row.id })) })
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/schedule/new?date=2026-12-10', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const form = page.locator('form.fhnew')
+  await form.getByLabel('Title', { exact: true }).fill('Set forms', { timeout: 30_000 })
+  await expect(form.getByLabel('Time', { exact: true })).toHaveValue('08:00')
+  const crew = form.getByRole('region', { name: 'Crew allocation' })
+  const luis = crew.locator('.fhev-crew__member').filter({ hasText: 'Luis Ortega' })
+  await expect(luis).toContainText('Booked 7 to 11:30 am on Pour driveway, crew A')
+  await expect(luis.getByRole('link', { name: 'Pour driveway, crew A' })).toHaveAttribute('href', '/schedule/v-pour/edit')
+  const box = luis.getByRole('checkbox')
+  await expect(box).toBeEnabled()
+  await box.check()
+  await expect(box).toBeChecked()
+  await expect(crew).toContainText('1 assigned')
+  await expect(crew.getByRole('status').filter({ hasText: 'Luis Ortega is on another visit at this time. Save books them on both.' })).toBeVisible()
+  await form.getByRole('button', { name: 'Save visit', exact: true }).click()
+  await expect.poll(() => posted.length).toBe(1)
+  expect(posted[0].assigned_user_ids).toEqual(['u-luis'])
+  await expect(page).toHaveURL(/\/schedule(\?|$)/)
+})
