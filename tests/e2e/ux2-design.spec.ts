@@ -448,3 +448,76 @@ test.describe('Chosen states show in forced colours (a11y-m6)', () => {
     expect(second.track).not.toBe(first.track)
   })
 })
+
+/**
+ * How many pixels around a control change by 3 to 1 or more when it takes
+ * keyboard focus: a screenshot focused and one after blur, caret hidden.
+ */
+async function ringPixels(page: Page, control: Locator, around: Locator = control) {
+  await page.addStyleTag({ content: '* { caret-color: transparent !important; }' })
+  await control.scrollIntoViewIfNeeded()
+  await page.keyboard.press('Shift')
+  await control.focus()
+  await expect(control).toBeFocused()
+  await page.waitForTimeout(250)
+  const box = (await around.boundingBox())!
+  const clip = { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 8), width: box.width + 16, height: box.height + 16 }
+  const focused = (await page.screenshot({ clip })).toString('base64')
+  await control.evaluate((el) => (el as HTMLElement).blur())
+  await page.waitForTimeout(250)
+  const resting = (await page.screenshot({ clip })).toString('base64')
+  return page.evaluate(async ([a, b]) => {
+    const pixels = async (src: string) => {
+      const img = new Image()
+      img.src = `data:image/png;base64,${src}`
+      await img.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = img.width
+      canvas.height = img.height
+      const ctx = canvas.getContext('2d')!
+      ctx.drawImage(img, 0, 0)
+      return ctx.getImageData(0, 0, img.width, img.height).data
+    }
+    const [x, y] = [await pixels(a), await pixels(b)]
+    const lum = (d: Uint8ClampedArray, i: number) => [0, 1, 2].map((k) => {
+      const s = d[i + k] / 255
+      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+    }).reduce((sum, v, k) => sum + v * [0.2126, 0.7152, 0.0722][k], 0)
+    let count = 0
+    for (let i = 0; i < x.length; i += 4) {
+      const [p, q] = [lum(x, i), lum(y, i)]
+      if ((Math.max(p, q) + 0.05) / (Math.min(p, q) + 0.05) >= 3) count++
+    }
+    return count
+  }, [focused, resting])
+}
+
+// a11y-x2: these controls showed no visible keyboard focus: the Import
+// disclosure (its ring clipped by the details box), the Settings brand
+// colour picker (its input is clear), the Quote builder's margin slider,
+// its scope and job type at night, and the Notes text box.
+test.describe('Every control shows keyboard focus (a11y-x2)', () => {
+  const cases: { what: string, path: string, control: (page: Page) => Locator, around?: (page: Page) => Locator }[] = [
+    { what: 'Import disclosure', path: '/import', control: (page) => page.locator('.fh-importer-build__intake summary') },
+    { what: 'brand colour picker', path: '/settings?section=documents', control: (page) => page.locator('input[type="color"]'), around: (page) => page.locator('label:has(> input[type="color"])') },
+    { what: 'margin slider', path: '/bid', control: (page) => page.locator('#estimate-target-margin') },
+    { what: 'quote scope', path: '/bid', control: (page) => page.getByRole('textbox', { name: 'Quote scope' }) },
+    { what: 'job type', path: '/bid', control: (page) => page.locator('#estimate-job-type') },
+    { what: 'Notes text box', path: '/notes', control: (page) => page.locator('.fh-build-capture__textarea') }
+  ]
+  for (const mode of MODES) {
+    for (const c of cases) {
+      test(`${c.what} in ${mode}`, async ({ context, page }, testInfo) => {
+        desktopOnly(testInfo)
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await signIn(context, { mode })
+        await open(page, c.path)
+        const control = c.control(page)
+        await expect(control).toBeAttached()
+        await opaque(c.around?.(page) ?? control)
+        const changed = await ringPixels(page, control, c.around?.(page) ?? control)
+        expect(changed, `${c.what}: pixels that change by 3 to 1 with focus`).toBeGreaterThanOrEqual(60)
+      })
+    }
+  }
+})

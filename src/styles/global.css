@@ -24,6 +24,20 @@ select:focus-visible,
   border-radius: 10px;
 }
 
+/* A disclosure that clips its corners (overflow hidden, as Import's)
+   would cut a ring drawn outside its summary, so a summary's ring sits
+   just inside its edge (a11y-x2). */
+summary:focus-visible {
+  outline-offset: -2px;
+}
+
+/* A colour picker is a clear input over its swatch, so the swatch that
+   holds it draws the ring (Settings, brand colour; a11y-x2). */
+label:has(> input[type='color']:focus-visible) {
+  outline: 2px solid var(--fh-focus);
+  outline-offset: 2px;
+}
+
 /* Skip to content (a11y-m3): white on the copper, 5.9 to 1, at 16 px. It
    waits above the page and, with focus, takes a row of its own at the
    top, so it covers neither the logo nor anything else. */
@@ -3868,6 +3882,11 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
     border-color: color-mix(in srgb, var(--v3-primary) 55%, transparent);
     background: rgba(20, 20, 20,.40);
   }
+  /* The caret alone said where focus was (a11y-x2). */
+  .fh-build-capture__textarea:focus-visible {
+    outline: 2px solid var(--fh-focus);
+    outline-offset: 2px;
+  }
   .fh-build-capture__textarea::placeholder { color: var(--v3-text-faint); }
 
   .fh-build-capture__row {
@@ -4644,6 +4663,15 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
     outline: none !important;
     border-color: color-mix(in srgb, var(--v3-primary) 55%, transparent) !important;
     background: rgba(20, 20, 20,.40) !important;
+  }
+  /* From the keyboard, the design system ring: the faint copper edge
+     alone read at 1.15 to 1 at night, and the margin slider showed
+     nothing (a11y-x2). */
+  .fh-build-utility input:focus-visible,
+  .fh-build-utility textarea:focus-visible,
+  .fh-build-utility select:focus-visible {
+    outline: 2px solid var(--fh-focus) !important;
+    outline-offset: 2px;
   }
 
   /* Dark slim scrollbar everywhere inside utility surfaces. */
