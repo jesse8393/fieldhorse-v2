@@ -678,7 +678,7 @@ function EditFieldsCard({ contact, patch, onExitEdit, userId, canEditAmount = fa
       onSave={save}
       onCancel={exitEdit}
       onRefused={check}
-      focusOnOpen
+      onOpen="focus"
       notice={draft.restored && <DraftRestored onDiscard={draft.discard} />}
     >
       {canLinkClients ? (

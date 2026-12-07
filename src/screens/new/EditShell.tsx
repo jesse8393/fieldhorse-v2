@@ -37,8 +37,12 @@ type Props = {
    * checks then, so every correction shows at once, not one per Save.
    */
   onRefused?: () => void
-  /** The heading takes focus, and comes to the top, when the editor opens. */
-  focusOnOpen?: boolean
+  /**
+   * When the editor opens, its heading comes to the top of the screen
+   * ('scroll'), and takes the focus too ('focus'), so the fields are in
+   * view at once and not under the page above them.
+   */
+  onOpen?: 'focus' | 'scroll'
   headingRef?: Ref<HTMLHeadingElement>
   /** Above the fields: a restored draft's notice, a status line. */
   notice?: ReactNode
@@ -48,7 +52,7 @@ type Props = {
 
 export default function EditShell({
   title, saveLabel = 'Save changes', saving = false, saveDisabled = false, error, onSave, onCancel, onRefused,
-  focusOnOpen = false, headingRef, notice, className, children
+  onOpen, headingRef, notice, className, children
 }: Props) {
   const formRef = useRef<HTMLFormElement>(null)
   const ownHeading = useRef<HTMLHeadingElement | null>(null)
@@ -58,13 +62,14 @@ export default function EditShell({
   useHideDock()
 
   useEffect(() => {
-    if (!focusOnOpen) return
+    if (!onOpen) return
     const frame = requestAnimationFrame(() => {
-      ownHeading.current?.focus({ preventScroll: true })
+      if (onOpen === 'focus') ownHeading.current?.focus({ preventScroll: true })
       ownHeading.current?.scrollIntoView({ block: 'start' })
     })
     return () => cancelAnimationFrame(frame)
-  }, [focusOnOpen])
+    // Once, as the editor opens.
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // After a refused save the first correction takes focus, in view; a
   // failed save's message takes it instead, so it is read out.

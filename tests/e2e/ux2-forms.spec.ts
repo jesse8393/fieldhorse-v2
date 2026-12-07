@@ -26,6 +26,13 @@ async function editJob(page: Page) {
   return form
 }
 
+async function editCustomer(page: Page) {
+  await page.goto('/clients/cl-1?edit=contact', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const main = page.locator('main')
+  await expect(main.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible({ timeout: 30_000 })
+  return main
+}
+
 /** Each control in a form: its tag, type, class and outline colour. */
 function controls(form: Locator) {
   return form.locator('input:not([type=hidden]), textarea, select').evaluateAll((els) => els.map((el) => {
@@ -206,5 +213,64 @@ test.describe('Save changes stays in view on a phone', () => {
       expect(at.fieldTop, `${label}: the field is on screen, ${JSON.stringify(at)}`).toBeGreaterThanOrEqual(at.visibleTop)
       await keyboardDown(page)
     }
+  })
+
+  test('on the customer edit, on open', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    const form = await editCustomer(page)
+    await page.waitForTimeout(400)
+    const at = await buttonInView(form.getByRole('button', { name: 'Save changes', exact: true }))
+    expect(at.bottom, JSON.stringify(at)).toBeLessThanOrEqual(at.screen)
+    expect(at.clear, `nothing is painted over Save, ${JSON.stringify(at)}`).toBe(true)
+  })
+})
+
+// forms-11, forms-15, forms-16 and forms-21 on the customer edit: grey
+// fields, Address as a box of several lines where New customer has one,
+// a phone that took words, and no marks.
+test.describe('the customer edit is the New customer form', () => {
+  test('design system fields with New customer labels, Address on one line', async ({ context, page }) => {
+    await signIn(context)
+    const form = await editCustomer(page)
+    for (const label of ['Name', 'Company', 'Phone', 'Email', 'Address']) {
+      await expect(form.getByRole('textbox', { name: label, exact: true }), label).toBeVisible()
+    }
+    expect(await form.getByRole('textbox', { name: 'Address', exact: true }).evaluate((el) => el.tagName)).toBe('INPUT')
+    for (const control of await controls(form)) {
+      expect(control.designSystem, `${control.label} is a design system field`).toBe(true)
+      expect(control.edge, `${control.label} edge`).toBe('rgb(133, 133, 133)')
+    }
+    expect(await requiredLabels(form)).toEqual(['Name'])
+    await expect(form.getByRole('form', { name: 'Edit customer details', exact: true })).toBeVisible()
+    await expect(form.getByRole('textbox', { name: 'Company', exact: true })).toHaveAttribute('autocapitalize', 'words')
+    await expect(form.getByRole('textbox', { name: 'Address', exact: true })).toHaveAttribute('autocapitalize', 'words')
+  })
+
+  test('Phone reads (615) 555-0142 once left, and words are refused without a save', async ({ context, page }) => {
+    await signIn(context)
+    const sent = writes(page)
+    const form = await editCustomer(page)
+    const phone = form.getByRole('textbox', { name: 'Phone', exact: true })
+    await phone.fill('6155550142')
+    await phone.blur()
+    await expect(phone).toHaveValue('(615) 555-0142')
+    await phone.fill('call after 5')
+    await form.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await expect(form.getByText(/^Enter a phone number, such as 615 555 0142\./)).toBeVisible()
+    await page.waitForTimeout(400)
+    expect(sent.filter((w) => w.startsWith('PATCH'))).toEqual([])
+  })
+
+  test('a cleared name says so under the field, not in a toast', async ({ context, page }) => {
+    await signIn(context)
+    const sent = writes(page)
+    const form = await editCustomer(page)
+    await form.getByRole('textbox', { name: 'Name', exact: true }).fill('')
+    await form.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await expect(form.getByText('Enter a name.')).toBeVisible()
+    await expect(form.getByRole('textbox', { name: 'Name', exact: true })).toBeFocused()
+    await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
+    expect(sent.filter((w) => w.startsWith('PATCH'))).toEqual([])
   })
 })
