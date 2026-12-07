@@ -1,5 +1,5 @@
 import { Camera, ChevronRight, Hand, Plus, Search } from 'lucide-react'
-import { useMemo } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useProfile } from '../contexts/ProfileContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
@@ -27,6 +27,38 @@ function openSearch() {
 // The workspace menu is the screen /workspace (D57); the shell navigates.
 function openWorkspaceMenu() {
   window.dispatchEvent(new CustomEvent('fh:open-menu'))
+}
+
+// The More crumb sits out of the flow beside More, so the tabs never shift
+// when it shows. Where it would still reach the actions (a long name, an
+// extra tab, a narrow window, a shift's clock) it steps back rather than
+// run under them (craft-wide-r1). It keeps its box while hidden, so it is
+// measured the same way whether it shows or not.
+function useCrumbRoom(key: string | undefined) {
+  const header = useRef<HTMLElement | null>(null)
+  const crumb = useRef<HTMLSpanElement | null>(null)
+  const actions = useRef<HTMLDivElement | null>(null)
+  const [fits, setFits] = useState(true)
+  useLayoutEffect(() => {
+    const bar = header.current
+    const name = crumb.current
+    const group = actions.current
+    if (!key || !bar || !name || !group) return
+    const check = () => {
+      if (getComputedStyle(name).display === 'none') return
+      const shown = Array.from(group.children, (el) => el.getBoundingClientRect()).filter((box) => box.width > 0)
+      const start = shown.length ? Math.min(...shown.map((box) => box.left)) : group.getBoundingClientRect().right
+      setFits(name.getBoundingClientRect().right + 8 <= start)
+    }
+    check()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(check)
+    observer.observe(bar)
+    observer.observe(group)
+    observer.observe(name)
+    return () => observer.disconnect()
+  }, [key])
+  return { header, crumb, actions, fits }
 }
 
 /** Shared glass navigation. The workspace menu retains every role-filtered
@@ -68,9 +100,10 @@ export default function AppHeader() {
   // A tab clicked before its screen's code is in lights at once (states-6).
   const pendingRoute = usePendingRoute()
   const lit = (item: (typeof primary)[number]) => (pendingRoute ? pendingRoute === item.to : isActive(item, pathname))
+  const room = useCrumbRoom(here?.to)
 
   return (
-    <header className="fh-app-header fhs-header fh-glass-header">
+    <header ref={room.header} className="fh-app-header fhs-header fh-glass-header">
       <Link className="fh-glass-wordmark" to={home} aria-label="Fieldhorse home"><svg className="fh-wordmark-symbol" viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M5 25V4h20M10 25V10h15" stroke="currentColor" strokeWidth="2.5" /></svg><span className="fh-wordmark-text">fieldhorse<span aria-hidden="true">.</span></span></Link>
       <nav className="fh-glass-nav" aria-label="Primary">
         {primary.map(item => <Link key={item.to} to={item.to} aria-current={lit(item) ? 'page' : undefined}
@@ -87,11 +120,11 @@ export default function AppHeader() {
         {canMenu && (
           <Link to="/workspace" aria-current={inMenu && !pendingRoute ? 'page' : undefined}>
             More
-            {here && <span className="fh-glass-nav__here"><Icon icon={ChevronRight} size={18} />{here.label}</span>}
+            {here && <span ref={room.crumb} className={`fh-glass-nav__here${room.fits ? '' : ' is-crowded'}`}><Icon icon={ChevronRight} size={18} />{here.label}</span>}
           </Link>
         )}
       </nav>
-      <div className="fhs-header__actions">
+      <div ref={room.actions} className="fhs-header__actions">
         <OnTheClock />
         {canSee('/capture') && (
           <button type="button" className="fh-glass-capture" aria-label={`Capture (${captureKeys.spoken})`} aria-keyshortcuts={captureKeys.combo} onClick={() => openCapture()} title={`Capture a note, photo, or update (${captureKeys.keys})`}>

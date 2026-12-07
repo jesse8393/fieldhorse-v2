@@ -112,3 +112,58 @@ test.describe('The dock keeps its words on a narrow phone (craft-phone-x1)', () 
     }
   }
 })
+
+// A shift the signed in owner has running, on a job, so the header shows
+// On the clock.
+function runningShift() {
+  const started = new Date(Date.now() - 2 * 3_600_000 - 14 * 60_000).toISOString()
+  return {
+    id: 'tp-running', user_id: 'qa-user-1', contact_id: 'c-job1',
+    punch_in_at: started, punch_out_at: null,
+    punch_in_lat: null, punch_in_lon: null, punch_in_accuracy_m: null,
+    punch_out_lat: null, punch_out_lon: null, punch_out_accuracy_m: null,
+    hourly_rate: null, break_minutes: 0, notes: null, flagged: false, flag_reason: null,
+    approved_at: null, approved_by: null, created_at: started, updated_at: started
+  }
+}
+
+// craft-wide-r1: from 1280 px the More crumb ("More > Timesheets") sits out
+// of the flow beside More, and with a shift running it ran into the On the
+// clock chip on 1280 to 1360 px screens, so neither could be read.
+test.describe('The More crumb clears the clock (craft-wide-r1)', () => {
+  for (const width of [1280, 1340, 1366, 1440]) {
+    test(`at ${width} px with a shift running`, async ({ context, page }, testInfo) => {
+      desktopOnly(testInfo)
+      await page.setViewportSize({ width, height: 800 })
+      await signIn(context, { tables: { fh_time_punches: [runningShift()] } })
+      for (const path of ['/timesheets', '/clients', '/bid', '/settings']) {
+        await open(page, path)
+        const chip = page.locator('.fh-onclock')
+        await expect(chip, path).toBeVisible()
+        const crumb = page.locator('.fh-glass-nav__here')
+        await expect(crumb, path).toBeVisible()
+        const gap = await page.evaluate(() => {
+          const here = document.querySelector('.fh-glass-nav__here')!
+          const range = document.createRange()
+          range.selectNodeContents(here)
+          const end = Math.max(...Array.from(range.getClientRects(), (r) => r.right))
+          return document.querySelector('.fh-onclock')!.getBoundingClientRect().left - end
+        })
+        expect(gap, `${path}: room between the crumb and the clock`).toBeGreaterThanOrEqual(8)
+      }
+    })
+  }
+
+  test('with no room left, the crumb steps back instead of running under the actions', async ({ context, page }, testInfo) => {
+    desktopOnly(testInfo)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await signIn(context, { tables: { fh_time_punches: [runningShift()] } })
+    await open(page, '/timesheets')
+    await expect(page.locator('.fh-onclock')).toBeVisible()
+    await expect(page.locator('.fh-glass-nav__here')).toBeVisible()
+    // The chip's words forced back on, as a wider actions group would be.
+    await page.addStyleTag({ content: '.fh-glass-header .fh-onclock__label { display: inline !important; }' })
+    await expect(page.locator('.fh-glass-nav__here')).toHaveClass(/is-crowded/)
+    await expect(page.locator('.fh-glass-nav__here')).toBeHidden()
+  })
+})

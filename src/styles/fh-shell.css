@@ -176,6 +176,8 @@
     white-space: nowrap;
     transform: translateY(-50%);
   }
+  /* AppHeader found no room for it before the actions (craft-wide-r1). */
+  .fh-glass-nav__here.is-crowded { visibility: hidden; }
 }
 /* New and the bell sit outside the bar, so each marks its own screen the
    way the bar marks its tabs: brighter, with the copper line under it
