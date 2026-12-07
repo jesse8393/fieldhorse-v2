@@ -357,6 +357,15 @@ body:has(form.fhnew) .fh-app__main::after {
   height: 0;
 }
 
+/* A record picker's matches (Link to on Add visit) sit in the form under
+   their field, as the customer matches do, instead of a layer over the
+   page that covered the Save band (forms-5). */
+:is(.fhnew, .fhedit) .fh-record-picker__results {
+  position: static;
+  z-index: auto;
+  box-shadow: none;
+}
+
 .fhnew-select { appearance: auto; -webkit-appearance: auto; margin-bottom: 12px; }
 .fhnew :is(input, textarea, select, .fhnew-error) { scroll-margin-block: 96px; }
 

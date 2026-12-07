@@ -216,6 +216,29 @@ test.describe('Save changes stays in view on a phone', () => {
     }
   })
 
+  // The rescore's one miss on a create form: the Link to picker on Add
+  // visit opened its list as a layer over the page, on top of Save.
+  test('on Add visit, with Link to open above the keyboard', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/schedule/new', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const link = page.getByRole('combobox', { name: 'Link to', exact: true })
+    await link.click({ timeout: 30_000 })
+    await keyboardUp(page)
+    await expect(page.getByRole('option').first()).toBeVisible()
+    const at = await page.evaluate(() => {
+      const vv = window.visualViewport!
+      const save = document.querySelector('form.fhnew button[type=submit]')!
+      const r = save.getBoundingClientRect()
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+      return { saveTop: Math.round(r.top), saveBottom: Math.round(r.bottom), visibleTop: Math.round(vv.offsetTop), visibleBottom: Math.round(vv.offsetTop + vv.height), onSave: !!hit && save.contains(hit) }
+    })
+    expect(at.saveBottom, JSON.stringify(at)).toBeLessThanOrEqual(at.visibleBottom)
+    expect(at.saveTop, JSON.stringify(at)).toBeGreaterThanOrEqual(at.visibleTop)
+    expect(at.onSave, `nothing is painted over Save, ${JSON.stringify(at)}`).toBe(true)
+    await keyboardDown(page)
+  })
+
   test('on the customer edit, on open', async ({ context, page }) => {
     await signIn(context)
     await page.setViewportSize({ width: 390, height: 844 })
