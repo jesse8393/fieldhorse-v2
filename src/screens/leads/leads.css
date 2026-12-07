@@ -210,12 +210,6 @@
   .fhl-quick {
     max-width: 480px;
   }
-
-  /* On a wide screen Edit details stays beside its title. */
-  .fhl-section__head {
-    justify-content: flex-start;
-    gap: 16px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -279,6 +273,15 @@
 .fhl-section__edit {
   flex: none;
   margin: -10px -12px -10px 0;
+}
+
+/* On a wide screen Edit details stays beside its title, not at the far
+   edge of the page. After the rule above, so it wins. */
+@media (min-width: 900px) {
+  .fhl-section__head {
+    justify-content: flex-start;
+    gap: 16px;
+  }
 }
 
 .fhl-section__title {

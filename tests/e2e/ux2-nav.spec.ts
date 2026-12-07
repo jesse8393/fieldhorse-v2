@@ -324,6 +324,22 @@ test.describe('the lead\'s contact block (craft-phone-r3)', () => {
     const box = (await main.boundingBox())!
     expect(box.y).toBeLessThan(470)
   })
+
+  // Edit details moved onto its section title's line. On a wide screen it
+  // stays beside the title, not 1,200 px away at the far edge of the page.
+  test('on a desktop Edit details sits beside What they need', async ({ context, page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'The desktop layout')
+    await page.setViewportSize(DESKTOP)
+    await signIn(context, { tables: { fh_leads: [HILL_LEAD] } })
+    await open(page, '/leads/l-hill')
+    const title = page.getByRole('heading', { level: 2, name: 'What they need' })
+    const edit = page.getByRole('button', { name: 'Edit details', exact: true })
+    await expect(edit).toBeVisible({ timeout: 30_000 })
+    const t = (await title.boundingBox())!
+    const e = (await edit.boundingBox())!
+    expect(Math.abs((e.y + e.height / 2) - (t.y + t.height / 2))).toBeLessThanOrEqual(4)
+    expect(e.x - (t.x + t.width)).toBeLessThanOrEqual(40)
+  })
 })
 
 // nav-copy-10, what the rescore found left: Back on the Forecast opened
