@@ -235,7 +235,7 @@ test.describe('The visit screens', () => {
       ? route.fulfill({ status: 500, json: { message: 'Temporarily unavailable' } })
       : route.fallback())
     await open(context, page, '/schedule/s-pour/edit', { isMobile, routes })
-    await expect(page.getByText(/^Couldn't load the /)).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText(/^Couldn't load this /)).toBeVisible({ timeout: 30_000 })
     await expectVisitWords(page)
   })
 
