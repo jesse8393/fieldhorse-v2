@@ -106,7 +106,7 @@ export default function TodayPhone({
   const [params] = useSearchParams()
   const showAllAnswers = params.get('answers') === 'all'
 
-  const weather = hasLocation ? todayWeather(forecast, services) : null
+  const weather = hasLocation ? todayWeather(forecast, services, now) : null
   const view = bundle ? buildTodayView({ bundle, now, lat, lon, weather, timesheets }) : null
   const evening = view?.evening ?? false
 

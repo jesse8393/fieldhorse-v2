@@ -688,3 +688,58 @@ test.describe('nav-copy-r4: the visit under way is Now, not Next visit', () => {
     await expect(page.getByRole('region', { name: 'Next visit' })).toContainText('Next visit, 12:30 pm', { timeout: 30_000 })
   })
 })
+
+/** The rescore's forecast: read at 6:30 am, a cool morning warming to the mid 50s by 1 pm. */
+function morningForecast() {
+  const hours = Array.from({ length: 7 * 24 }, (_, i) => i)
+  const slot = (i: number) => `2026-12-${String(1 + Math.floor(i / 24)).padStart(2, '0')}T${String(i % 24).padStart(2, '0')}:00`
+  return {
+    timezone: 'America/Chicago',
+    current: { time: '2026-12-01T06:30', temperature_2m: 44, relative_humidity_2m: 58, precipitation: 0, wind_speed_10m: 5, weather_code: 1, is_day: 1 },
+    hourly: {
+      time: hours.map(slot),
+      temperature_2m: hours.map((i) => 42 + Math.round(12 * Math.sin(Math.PI * Math.max(0, (i % 24) - 6) / 14))),
+      precipitation_probability: hours.map(() => 5), precipitation: hours.map(() => 0), wind_speed_10m: hours.map(() => 6),
+      relative_humidity_2m: hours.map(() => 55), weather_code: hours.map(() => 1),
+    },
+    daily: { time: Array.from({ length: 7 }, (_, d) => `2026-12-${String(1 + d).padStart(2, '0')}`), temperature_2m_max: [56, 58, 57, 54, 59, 60, 58] },
+  }
+}
+
+// flows-ops-7, what was left: at 1 pm and 5 pm the weather line under the
+// headline still read "Tight window until 10 am", from the forecast read at
+// 6:30 am; and once the last visit was over the headline said "Two things
+// before tomorrow." while four shifts waited for approval.
+test.describe('flows-ops-7: Today follows the clock to the end of the day', () => {
+  test('the weather line is read for the hour on the clock, not the hour the forecast was fetched', async ({ context, page }, testInfo) => {
+    await signIn(context, { tables: TODAY_TABLES })
+    await context.route('https://api.open-meteo.com/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(morningForecast()) }))
+    await page.setViewportSize(isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    await page.clock.setFixedTime(central(13))
+    await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const line = page.locator('.fht-line').first()
+    await expect(line).toContainText('°', { timeout: 30_000 })
+    await expect(line).not.toContainText('until 10 am')
+    await expect(line).toContainText('54° and mostly clear.')
+  })
+
+  test('after the last visit, before sunset, it names the shifts to approve and turns to tomorrow\'s first visit', async ({ context, page }, testInfo) => {
+    // Only the morning pour today; tomorrow's two visits as before.
+    const tables = { ...TODAY_TABLES, fh_schedule: TODAY_SCHEDULE.filter((v) => v.id !== 's-3' && v.id !== 's-4') }
+    await signIn(context, { tables })
+    await serveTimesheets(context, FOUR)
+    await openTodayAt(context, page, '/', central(13), isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    await expect(page.locator('#fht-title')).toHaveText('One visit done. Four shifts to approve, one reminder to send.', { timeout: 30_000 })
+    await expect(page.locator('.fht-line').first()).toHaveText('Tomorrow, Pour shop slab at 6:30 am, then Saw cut joints at 2:00 pm.')
+    const answers = page.getByRole('region', { name: 'Needs an answer' })
+    await expect(answers.getByRole('link', { name: 'Review, 4 shifts waiting for approval' })).toHaveAttribute('href', '/timesheets?window=all')
+  })
+
+  test('in the evening it says the same, with tomorrow\'s times in am and pm', async ({ context, page }, testInfo) => {
+    await signIn(context, { tables: TODAY_TABLES })
+    await serveTimesheets(context, FOUR)
+    await openTodayAt(context, page, '/', central(18, 15), isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    await expect(page.locator('#fht-title')).toHaveText('Three visits done. Four shifts to approve, one reminder to send.', { timeout: 30_000 })
+    await expect(page.locator('.fht-line').first()).toContainText('Pour shop slab at 6:30 am, then Saw cut joints at 2:00 pm.')
+  })
+})

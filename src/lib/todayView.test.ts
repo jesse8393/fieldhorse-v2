@@ -196,6 +196,36 @@ describe('buildTodayView', () => {
     expect(view.done).toEqual([])
   })
 
+  // flows-ops-7: once the last visit is over, the headline says what is
+  // left by name, and the line under it turns to tomorrow without waiting
+  // for sunset.
+  it('wraps up by naming the shifts to approve and the reminders to send', () => {
+    const dec = (hours: number, minutes = 0) => new Date(2026, 11, 1, hours, minutes)
+    const today = [
+      visit('w1', 'job-1', dec(7), dec(9), { title: 'Pour driveway, crew A' }),
+      visit('w2', 'job-2', dec(10), dec(12), { title: 'Set forms and rebar' })
+    ]
+    const overdue = action(1, { id: 'inv-overdue-inv-1', kind: 'inv-overdue', urgency: 96 })
+    const input = {
+      bundle: bundle({ todayOnSite: today, nextActions: [overdue], nextActionsTotal: 1 }),
+      lat: 35.84,
+      lon: -86.36,
+      timesheets: { count: 4, minutes: 2182, cost: 1018, flagged: 1, invalid: 0 }
+    }
+    const during = buildTodayView({ ...input, now: dec(11) })
+    expect(during.wrapUp).toBe(false)
+    const after = buildTodayView({ ...input, now: dec(13) })
+    expect(after.evening).toBe(false)
+    expect(after.wrapUp).toBe(true)
+    expect(after.title).toEqual(['Two visits done.', 'Four shifts to approve, one reminder to send.'])
+    const night = buildTodayView({ ...input, now: dec(18) })
+    expect(night.evening).toBe(true)
+    expect(night.wrapUp).toBe(true)
+    expect(night.title).toEqual(['Two visits done.', 'Four shifts to approve, one reminder to send.'])
+    // A day with no visits has nothing to wrap up.
+    expect(buildTodayView({ ...input, bundle: bundle(), now: dec(13) }).wrapUp).toBe(false)
+  })
+
   // nav-copy-r4: the card under "On site since 12:30 pm." said Next visit
   // for the visit under way. It is the visit now until it ends.
   it('marks the card\'s visit as now from its start until its end, and next before', () => {
@@ -662,6 +692,19 @@ function forecast({ rainFrom }: { rainFrom?: number } = {}) {
 }
 
 describe('forecastWindow and todayWeather', () => {
+  // flows-ops-7: a forecast read at 6:45 am still said "until 3 pm" at 4 pm,
+  // and "Tight window until 10 am" at 1 pm and 5 pm. With the clock given,
+  // the window and the conditions are read from the hour it is now.
+  it('reads the window and the conditions from the hour on the clock, once it is past the forecast\'s own', () => {
+    const rainy = forecast({ rainFrom: 15 })
+    expect(forecastWindow(rainy, ['concrete'], at(13))).toEqual({ status: 'go', label: 'Clear to work until 3 pm' })
+    expect(forecastWindow(rainy, ['concrete'], at(16))).toEqual({ status: 'stop', label: 'Stand down all day' })
+    expect(todayWeather(rainy, ['concrete'], at(16))).toMatchObject({ tempF: 68, code: 2 })
+    // Before the forecast's own hour, or with no clock, its current reading stands.
+    expect(todayWeather(rainy, ['concrete'], at(6, 50))).toMatchObject({ tempF: 71, code: 2, window: { label: 'Clear to work until 3 pm' } })
+    expect(todayWeather(rainy, ['concrete'])).toMatchObject({ tempF: 71 })
+  })
+
   it('says how long the window holds today', () => {
     expect(forecastWindow(forecast({ rainFrom: 15 }), ['concrete'])).toEqual({ status: 'go', label: 'Clear to work until 3 pm' })
   })
@@ -721,11 +764,12 @@ describe('tomorrowLine', () => {
   ]
 
   it('gives the weather and the first two stops', () => {
-    expect(tomorrowLine(tomorrowStops().slice(0, 2), forecast())).toBe('Tomorrow 68° and clear. Final slab inspection at 9:00, then Castellanos site measure at 1:00.')
+    // With am or pm, as every other time on Today (flows-ops-7, formats-12).
+    expect(tomorrowLine(tomorrowStops().slice(0, 2), forecast())).toBe('Tomorrow 68° and clear. Final slab inspection at 9:00 am, then Castellanos site measure at 1:00 pm.')
   })
 
   it('counts the rest', () => {
-    expect(tomorrowLine(tomorrowStops(), null)).toBe('Tomorrow, Final slab inspection at 9:00, then Castellanos site measure at 1:00, and 1 more.')
+    expect(tomorrowLine(tomorrowStops(), null)).toBe('Tomorrow, Final slab inspection at 9:00 am, then Castellanos site measure at 1:00 pm, and 1 more.')
   })
 
   it('says when tomorrow is clear', () => {

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
+  CalendarDays,
   ChevronRight,
   Cloud,
   CloudLightning,
@@ -143,14 +144,16 @@ type StageLineProps = {
 }
 
 /**
- * The line under the hero: tomorrow in the evening, the forecast prompt
- * with no location, the weather and work window, or the forecast on its way.
+ * The line under the hero: tomorrow once the day's visits are over (in the
+ * evening, and before it once the last visit has ended, flows-ops-7), the
+ * forecast prompt with no location, the weather and work window, or the
+ * forecast on its way.
  */
 export function StageLine({ view, loading, hasLocation, forecast, forecastError, weather, onPinLocation }: StageLineProps) {
-  if (view?.evening) {
+  if (view?.evening || view?.wrapUp) {
     return (
       <p className="fht-line">
-        <Icon icon={Moon} size={22} />
+        <Icon icon={view.evening ? Moon : CalendarDays} size={22} />
         <span>{tomorrowLine(view.tomorrow, hasLocation ? forecast : null)}</span>
       </p>
     )

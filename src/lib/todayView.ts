@@ -7,7 +7,7 @@
 // evening view shows in Day mode after sunset, once no visit is left.
 
 import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite, PendingTimesheets } from './homeDashboard.ts'
-import { clockTime, dayHeadline, nightHeadline } from './todayHeadline.ts'
+import { clockTime, dayHeadline, nightHeadline, type LeftToDo } from './todayHeadline.ts'
 import { dayWindows, resolveTheme } from './themeMode.ts'
 import { hourlyStrip, weatherLabel, workWindow } from './weather.ts'
 import { moneyCents } from './format.ts'
@@ -53,6 +53,11 @@ export type GetStartedStep = {
 
 export type TodayView = {
   evening: boolean
+  /**
+   * Every visit of the day is over: the headline wraps up and the line
+   * under it turns to tomorrow, in the evening and before it (flows-ops-7).
+   */
+  wrapUp: boolean
   title: [string, string]
   weatherLine: string | null
   nextStop: TodayNextStop | null
@@ -302,12 +307,20 @@ export function buildTodayView({ bundle, now, lat, lon, weather, timesheets }: T
   // ahead or under way, so the headline and the next stop card say so.
   const visitsLeft = day.some((item) => item.startAt && !isOver(item, nowMs))
   const evening = isEvening(now, lat, lon) && !visitsLeft
+  // What is left once the visits are over, by name (flows-ops-7).
+  const left: LeftToDo = {
+    openAnswers: answersTotal,
+    shifts: hours ? timesheets?.count ?? 0 : 0,
+    invoices: listed.filter((action) => action.kind === 'invoice').length,
+    reminders: listed.filter((action) => action.kind === 'inv-overdue').length
+  }
   const title = evening
-    ? nightHeadline({ stopsToday: done.length, openAnswers: answersTotal }).title
-    : dayHeadline(day.map((item) => ({ startAt: item.startAt ?? '', endAt: item.endAt, title: item.title })), now, { openAnswers: answersTotal }).title
+    ? nightHeadline({ ...left, stopsToday: done.length }).title
+    : dayHeadline(day.map((item) => ({ startAt: item.startAt ?? '', endAt: item.endAt, title: item.title })), now, left).title
 
   return {
     evening,
+    wrapUp: day.length > 0 && done.length === day.length && !visitsLeft,
     title,
     weatherLine: weatherLine(weather),
     nextStop,
@@ -451,37 +464,76 @@ function trades(services: string[] | null | undefined): string[] {
   return (services ?? []).map((service) => String(service).toLowerCase())
 }
 
+/** "2026-10-08T16": a moment's local hour, as Open Meteo writes its hours. */
+function localHour(date: Date): string {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}T${pad2(date.getHours())}`
+}
+
+/**
+ * The conditions to read as now. The forecast's own current reading, or,
+ * once the clock is past the hour it was read in, its hourly reading for
+ * the hour on the clock, so a forecast fetched at 6:45 am does not say
+ * "Tight window until 10 am" at 1 pm (flows-ops-7).
+ */
+function readingNow(f: Forecast, now?: Date): ForecastSnapshot | null {
+  const current = f.current
+  if (!current) return null
+  const fetched = (current.time ?? '').slice(0, 13)
+  if (!now || Number.isNaN(now.getTime()) || !fetched) return current
+  const hour = localHour(now)
+  if (hour <= fetched) return current
+  const hourly = (f.hourly ?? {}) as Record<string, unknown>
+  const index = (f.hourly?.time ?? []).findIndex((slot) => String(slot).slice(0, 13) === hour)
+  if (index < 0) return current
+  const at = (key: keyof ForecastSnapshot) => {
+    const values = hourly[key]
+    const value = Array.isArray(values) ? values[index] : null
+    return finite(value) ? value : null
+  }
+  return {
+    time: `${hour}:00`,
+    temperature_2m: at('temperature_2m'),
+    weather_code: at('weather_code'),
+    precipitation: at('precipitation'),
+    wind_speed_10m: at('wind_speed_10m'),
+    relative_humidity_2m: at('relative_humidity_2m')
+  }
+}
+
 /**
  * The work window right now for the company's trades, and how long it
- * holds today: "Clear to work until 3 pm", "Stand down all day".
+ * holds today: "Clear to work until 3 pm", "Stand down all day". With the
+ * clock, "now" is the hour on the clock once it is past the forecast's own.
  */
-export function forecastWindow(forecast: unknown, services?: string[] | null): TodayWorkWindow | null {
+export function forecastWindow(forecast: unknown, services?: string[] | null, now?: Date): TodayWorkWindow | null {
   const f = asForecast(forecast)
-  if (!f?.current) return null
+  const reading = f ? readingNow(f, now) : null
+  if (!f || !reading) return null
   const picked = trades(services)
-  const current = workWindow(f.current, picked)
-  const strip = hourlyStrip(f.hourly, picked, 24, f.current.time ?? Date.now())
-  const today = (f.current.time ?? strip[0]?.time ?? '').slice(0, 10)
+  const current = workWindow(reading, picked)
+  const strip = hourlyStrip(f.hourly, picked, 24, reading.time ?? Date.now())
+  const today = (reading.time ?? strip[0]?.time ?? '').slice(0, 10)
   const change = strip.slice(1).find((slot) => slot.time.slice(0, 10) === today && slot.status !== current.status)
   return { status: current.status, label: change ? `${current.label} until ${hourLabel(change.time)}` : `${current.label} all day` }
 }
 
-/** The current conditions for the day view's weather line. */
-export function todayWeather(forecast: unknown, services?: string[] | null): TodayWeather | null {
+/** The conditions now for the day view's weather line, read as forecastWindow reads them. */
+export function todayWeather(forecast: unknown, services?: string[] | null, now?: Date): TodayWeather | null {
   const f = asForecast(forecast)
-  const window = forecastWindow(f, services)
-  if (!f?.current || !window) return null
+  const window = forecastWindow(f, services, now)
+  const reading = f ? readingNow(f, now) : null
+  if (!reading || !window) return null
   return {
-    tempF: finite(f.current.temperature_2m) ? f.current.temperature_2m : null,
-    code: finite(f.current.weather_code) ? f.current.weather_code : null,
+    tempF: finite(reading.temperature_2m) ? reading.temperature_2m : null,
+    code: finite(reading.weather_code) ? reading.weather_code : null,
     window
   }
 }
 
 /**
- * The evening line under the headline: tomorrow's high and sky, then the
- * first two stops. "Tomorrow 68° and clear. Final slab inspection at
- * 9:00, then Castellanos site measure at 1:00."
+ * The wrap up's line under the headline: tomorrow's high and sky, then
+ * the first two visits. "Tomorrow 68° and clear. Final slab inspection at
+ * 9:00 am, then Castellanos site measure at 1:00 pm."
  */
 export function tomorrowLine(tomorrow: HomeTodayOnSite[], forecast?: unknown): string {
   const f = asForecast(forecast)
@@ -494,9 +546,10 @@ export function tomorrowLine(tomorrow: HomeTodayOnSite[], forecast?: unknown): s
     sky = label ? `Tomorrow ${Math.round(high)}° and ${label}.` : `Tomorrow ${Math.round(high)}°.`
   }
 
+  // With am or pm, as every other time on Today (formats-12).
   const stops = tomorrow.slice(0, 2).map((item) => {
     const start = stopTime(item.startAt)
-    return start ? `${item.title} at ${start.time}` : item.title
+    return start ? `${item.title} at ${start.time} ${start.suffix}` : item.title
   })
   const more = tomorrow.length - stops.length
   const plan = stops.length ? `${stops.join(', then ')}${more > 0 ? `, and ${more} more` : ''}.` : ''
