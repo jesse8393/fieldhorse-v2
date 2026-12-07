@@ -660,11 +660,11 @@ test.describe('the mouse wheel over a number field', () => {
     }
   }
 
-  test('scrolls the job edit form and leaves Amount as it was', async ({ context, page }) => {
+  test('scrolls the job edit form and leaves Price as it was', async ({ context, page }) => {
     await signIn(context)
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/jobs/c-job1?edit=1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const amount = page.getByRole('form', { name: 'Edit job details' }).getByLabel('Amount', { exact: true })
+    const amount = page.getByRole('form', { name: 'Edit job details' }).getByLabel('Price', { exact: true })
     await expect(amount).toBeVisible({ timeout: 30_000 })
     await amount.click()
     await expect(amount).toBeFocused()

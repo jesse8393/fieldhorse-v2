@@ -400,6 +400,109 @@ body:has(form.fhnew) .fh-app__main::after {
   }
 }
 
+/* ---- An editor inside a record's page (EditShell.tsx) ----
+   The create form's column and fields, in place: 640 px at most, from the
+   page's left edge, on the page's own ground. Cancel and Save sit in a
+   band that sticks to the bottom of the screen while the form is on it,
+   and rests at the form's end once that comes into view. */
+.fhedit {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 0 24px;
+}
+
+.fhedit-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.fhedit-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.fhedit-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--fh-font-display);
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+  color: var(--fh-ink);
+  scroll-margin-top: 96px;
+}
+
+.fhedit-title:focus {
+  outline: none;
+}
+
+.fhedit-error {
+  padding-inline: 0;
+}
+
+/* Use customer info, under Customer. */
+.fhedit-fill {
+  margin: -4px 0 12px;
+}
+
+.fhedit :is(input, textarea, select, .fhnew-error) {
+  scroll-margin-block: 96px;
+}
+
+.fhedit-save {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 8px;
+  margin-top: 16px;
+  padding: 8px 0 max(12px, var(--fh-safe-bottom));
+  background: var(--fh-plaster);
+}
+
+/* A short fade above the band lets the fields pass behind it. */
+.fhedit-save::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 16px;
+  background: linear-gradient(180deg, transparent, var(--fh-plaster));
+  pointer-events: none;
+}
+
+/* Riding on the keyboard, the home indicator's room is not needed. */
+.fhedit-save.is-lifted {
+  padding-bottom: 8px;
+}
+
+.fhedit-save .fhc-btn {
+  width: 100%;
+}
+
+/* A job's action capsule steps aside while its details are edited, as
+   the dock does (useHideDock in EditShell): Cancel and Save take its
+   place at the bottom of the screen. */
+body:has(form.fhedit) .fhj-capsule {
+  display: none;
+}
+
+@media (min-width: 900px) {
+  .fhedit-save {
+    padding-bottom: 16px;
+  }
+}
+
 /* New lead: a typed phone or name that matches another client (S06). */
 .fhnew-match {
   margin: 0 0 16px;

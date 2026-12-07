@@ -1,0 +1,210 @@
+// Wave 2 of the forms lane: the edit forms on the one Field. Editing a job
+// or a customer used to be a different form from making one, with other
+// labels, grey fields, a number spinner for money and a Save at the far
+// end of the page. These check that the edit forms now match the create
+// forms, and that Settings follows the same rules.
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { signIn } from './helpers/signIn.ts'
+import { isReadOnlyRpc } from './helpers/readRpc.ts'
+
+/** Every write the page sends to the mock, as "METHOD table body". */
+function writes(page: Page) {
+  const sent: string[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (!url.pathname.startsWith('/rest/v1/') || ['GET', 'HEAD', 'OPTIONS'].includes(request.method())) return
+    if (isReadOnlyRpc(request.url())) return
+    sent.push(`${request.method()} ${url.pathname.replace('/rest/v1/', '')} ${request.postData() ?? ''}`)
+  })
+  return sent
+}
+
+async function editJob(page: Page) {
+  await page.goto('/jobs/c-job1?edit=1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const form = page.getByRole('form', { name: 'Edit job details', exact: true })
+  await expect(form).toBeVisible({ timeout: 30_000 })
+  return form
+}
+
+/** Each control in a form: its tag, type, class and outline colour. */
+function controls(form: Locator) {
+  return form.locator('input:not([type=hidden]), textarea, select').evaluateAll((els) => els.map((el) => {
+    const cs = getComputedStyle(el)
+    const r = el.getBoundingClientRect()
+    return {
+      label: el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent?.trim() ?? '' : '',
+      tag: el.tagName.toLowerCase(),
+      type: el.getAttribute('type'),
+      designSystem: el.classList.contains('fhc-field__control'),
+      edge: cs.borderTopColor,
+      fill: cs.backgroundColor,
+      width: Math.round(r.width)
+    }
+  }))
+}
+
+/** The labels in a form that carry the Required mark. */
+function requiredLabels(form: Locator) {
+  return form.locator('.fhc-field__head').evaluateAll((heads) => heads
+    .filter((head) => head.querySelector('.fhc-field__required'))
+    .map((head) => head.querySelector('label')?.textContent?.trim() ?? ''))
+}
+
+// A phone keyboard, as iOS Safari and Chrome on Android draw it: the page
+// keeps its height and only the visual viewport shrinks (the same way
+// tests/e2e/ux-forms.spec.ts does).
+async function keyboardUp(page: Page) {
+  const height = page.viewportSize()!.height
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: height / Math.round(height * 0.55) })
+  await page.waitForTimeout(400)
+  await page.evaluate(() => {
+    const el = document.activeElement as HTMLElement
+    const vv = window.visualViewport!
+    const r = el.getBoundingClientRect()
+    if (r.top < vv.offsetTop || r.bottom > vv.offsetTop + vv.height) el.scrollIntoView({ block: 'center', inline: 'nearest' })
+  })
+  await page.waitForTimeout(400)
+}
+
+async function keyboardDown(page: Page) {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 })
+  await page.waitForTimeout(200)
+}
+
+/** Where a button is, and whether a press at its top, middle and bottom lands on it. */
+function buttonInView(button: Locator) {
+  return button.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    const x = r.left + r.width / 2
+    const hit = (y: number) => y >= 0 && y < window.innerHeight && el.contains(document.elementFromPoint(x, y))
+    return { top: Math.round(r.top), bottom: Math.round(r.bottom), screen: window.innerHeight, clear: hit(r.top + 2) && hit(r.top + r.height / 2) && hit(r.bottom - 2) }
+  })
+}
+
+// forms-11: Edit job details was its own form: Linked customer, Name, Job
+// title, Scope notes, a free text Job type, Amount as a number spinner and
+// Referred by, in grey fields with no outline, two columns 1310 px wide on
+// a desktop. It now has New job's labels and controls in the same column.
+test.describe('Edit job details is the New job form', () => {
+  test('the same labels and controls as New job, on the design system field', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    const form = await editJob(page)
+    await expect(form.getByRole('combobox', { name: 'Customer', exact: true })).toBeVisible()
+    await expect(form.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('Slab + trench')
+    await expect(form.getByRole('textbox', { name: 'Address', exact: true })).toBeVisible()
+    const jobType = form.getByRole('combobox', { name: 'Job type', exact: true })
+    await expect(jobType.locator('option')).toHaveText(['Not selected', 'New build', 'Renovation', 'Addition', 'Kitchen', 'Bath', 'Concrete', 'Outdoor living', 'Insurance', 'Roofing'])
+    await expect(form.getByRole('textbox', { name: 'Price', exact: true })).toBeVisible()
+    await expect(form.getByRole('textbox', { name: 'Scope', exact: true })).toBeVisible()
+    await expect(form.getByRole('combobox', { name: 'Source', exact: true }).locator('option')).toHaveText(['Not selected', 'Referral', 'Google', 'Website', 'Repeat customer', 'Drive by', 'Other'])
+    for (const old of ['Linked customer', 'Name', 'Job title', 'Scope notes', 'Amount', 'Referred by']) {
+      await expect(form.getByLabel(old, { exact: true }), old).toHaveCount(0)
+    }
+    for (const control of await controls(form)) {
+      expect(control.designSystem, `${control.label} is a design system field`).toBe(true)
+      // The strong edge, never the grey fill with a hairline.
+      expect(control.edge, `${control.label} edge`).toBe('rgb(133, 133, 133)')
+      expect(control.fill, `${control.label} fill`).not.toBe('rgb(245, 245, 245)')
+    }
+  })
+
+  test('on a desktop the form is one 640 px column', async ({ context, page, isMobile }) => {
+    test.skip(isMobile, 'Desktop width')
+    await signIn(context)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const form = await editJob(page)
+    expect((await form.boundingBox())!.width).toBeLessThanOrEqual(640)
+    for (const control of await controls(form)) expect(control.width, control.label).toBeLessThanOrEqual(640)
+  })
+
+  // forms-4 and forms-6: the price was a number spinner that read 33100.
+  test('Price is a money field: a $ in the field, 33,100.00 at rest, the plain figure while typing', async ({ context, page }) => {
+    await signIn(context)
+    const sent = writes(page)
+    const form = await editJob(page)
+    const price = form.getByRole('textbox', { name: 'Price', exact: true })
+    await expect(price).toHaveAttribute('type', 'text')
+    await expect(price).toHaveAttribute('inputmode', 'decimal')
+    await expect(price).toHaveValue('33,100.00')
+    await expect(form.locator('.fhc-field__prefix')).toHaveText('$')
+    await price.fill('35250.5')
+    await price.blur()
+    await expect(price).toHaveValue('35,250.50')
+    await form.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await expect(form).toHaveCount(0)
+    expect(sent.filter((w) => w.startsWith('PATCH fh_contacts'))).toEqual([expect.stringContaining('"amount":35250.5')])
+  })
+
+  // forms-16 and forms-21: Customer and Title are what a job cannot be
+  // saved without, marked Required at the right as on New job; nothing
+  // else is marked. Names and addresses capitalise each word.
+  test('Required on Customer and Title only, and word capitals on the customer and the address', async ({ context, page }) => {
+    await signIn(context)
+    const form = await editJob(page)
+    expect(await requiredLabels(form)).toEqual(['Customer', 'Title'])
+    await expect(form.getByText('Optional', { exact: true })).toHaveCount(0)
+    await expect(form.getByRole('combobox', { name: 'Customer', exact: true })).toHaveAttribute('autocapitalize', 'words')
+    await expect(form.getByRole('textbox', { name: 'Address', exact: true })).toHaveAttribute('autocapitalize', 'words')
+    await form.getByRole('textbox', { name: 'Title', exact: true }).fill('')
+    await form.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await expect(form.getByText('Enter a title, such as Driveway replacement.')).toBeVisible()
+  })
+
+  // forms-15: the job's phone took "call after 5" and never formatted.
+  test('Phone reads (615) 555-0142 once left, and words are refused without a save', async ({ context, page }) => {
+    await signIn(context)
+    const sent = writes(page)
+    const form = await editJob(page)
+    const phone = form.getByRole('textbox', { name: 'Phone', exact: true })
+    await phone.fill('6155550142')
+    await phone.blur()
+    await expect(phone).toHaveValue('(615) 555-0142')
+    await phone.fill('call after 5')
+    await form.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await expect(form.getByText(/^Enter a phone number, such as 615 555 0142\./)).toBeVisible()
+    await expect(phone).toBeFocused()
+    await page.waitForTimeout(400)
+    expect(sent.filter((w) => w.startsWith('PATCH'))).toEqual([])
+  })
+})
+
+// forms-5: Save changes sat at the end of the page, 1276 px down on a
+// phone, under the job's action bar. It is now in a band that stays in
+// view while the form is on screen and rides above the keyboard.
+test.describe('Save changes stays in view on a phone', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone layout')
+
+  test('on Edit job details, on open and above the keyboard for every field', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    const form = await editJob(page)
+    await page.waitForTimeout(400)
+    const save = form.getByRole('button', { name: 'Save changes', exact: true })
+    const opened = await buttonInView(save)
+    expect(opened.bottom, JSON.stringify(opened)).toBeLessThanOrEqual(opened.screen)
+    expect(opened.top, JSON.stringify(opened)).toBeGreaterThan(0)
+    expect(opened.clear, `nothing is painted over Save, ${JSON.stringify(opened)}`).toBe(true)
+    for (const label of ['Title', 'Address', 'Price', 'Scope', 'Phone', 'Email', 'Notes']) {
+      await form.getByLabel(label, { exact: true }).click()
+      await keyboardUp(page)
+      const at = await page.evaluate(() => {
+        const vv = window.visualViewport!
+        const save = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Save changes')!.getBoundingClientRect()
+        const field = document.activeElement!.getBoundingClientRect()
+        return {
+          visibleTop: Math.round(vv.offsetTop), visibleBottom: Math.round(vv.offsetTop + vv.height),
+          saveTop: Math.round(save.top), saveBottom: Math.round(save.bottom),
+          fieldTop: Math.round(field.top), fieldBottom: Math.round(field.bottom)
+        }
+      })
+      expect(at.saveBottom, `${label}: Save above the keyboard, ${JSON.stringify(at)}`).toBeLessThanOrEqual(at.visibleBottom)
+      expect(at.saveTop, `${label}: Save on screen, ${JSON.stringify(at)}`).toBeGreaterThanOrEqual(at.visibleTop)
+      expect(at.fieldBottom, `${label}: the field is above Save, ${JSON.stringify(at)}`).toBeLessThanOrEqual(at.saveTop)
+      expect(at.fieldTop, `${label}: the field is on screen, ${JSON.stringify(at)}`).toBeGreaterThanOrEqual(at.visibleTop)
+      await keyboardDown(page)
+    }
+  })
+})

@@ -9,7 +9,7 @@
 // The storage, and who each draft belongs to, is lib/drafts.ts.
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
+import type { FormEvent, KeyboardEvent, ReactNode, RefObject } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
 import { Button, IconButton } from '../../components/fh'
@@ -132,28 +132,27 @@ type Props = {
   children: ReactNode
 }
 
-export default function CreateShell({ title, saveLabel, saving = false, saveDisabled = false, error, backTo = '/new', onSave, onRefused, children }: Props) {
-  const navigate = useNavigate()
-  const titleRef = useRef<HTMLHeadingElement>(null)
-  const formRef = useRef<HTMLFormElement>(null)
-  const saveRef = useRef<HTMLDivElement>(null)
-  const [submitAttempt, setSubmitAttempt] = useState(0)
-  // Save is a bar that stays in view (new.css). With a phone keyboard up it
-  // rides above the keyboard instead of staying at the dock's height, which
-  // would leave it underneath, and the form gains room below so its last
-  // fields can still be scrolled up clear of the bar.
+/**
+ * The Save band a form keeps in view (new.css), shared by the create
+ * screens and the editors that open inside a record's page (EditShell).
+ * With a phone keyboard up the band rides above the keyboard instead of
+ * staying at the dock's height, which would leave it underneath, and the
+ * form gains room below so its last fields can still be scrolled up clear
+ * of the band. The band never covers the field being typed in: when focus
+ * lands on a field behind it, or the keyboard lifts the band onto one, the
+ * page moves up by what is hidden.
+ */
+export function useSaveBand(formRef: RefObject<HTMLFormElement | null>) {
+  const bandRef = useRef<HTMLDivElement>(null)
   const keyboardOpen = useKeyboardOpen()
   const keyboardInset = useKeyboardInset()
-  // The bar never covers the field being typed in: when focus lands on a
-  // field behind it, or the keyboard lifts the bar onto one, the page
-  // moves up by what is hidden.
   useEffect(() => {
     const form = formRef.current
     if (!form) return
     let frame = 0
     function clearOfBar() {
       const field = document.activeElement
-      const bar = saveRef.current
+      const bar = bandRef.current
       if (!bar || !form || !(field instanceof HTMLElement) || !form.contains(field) || bar.contains(field)) return
       if (!field.matches('input, textarea, select')) return
       // Every field comes before the bar, so one whose end is not above
@@ -167,7 +166,16 @@ export default function CreateShell({ title, saveLabel, saving = false, saveDisa
     later()
     form.addEventListener('focusin', later)
     return () => { cancelAnimationFrame(frame); form.removeEventListener('focusin', later) }
-  }, [keyboardOpen, keyboardInset])
+  }, [formRef, keyboardOpen, keyboardInset])
+  return { bandRef, keyboardOpen, keyboardInset }
+}
+
+export default function CreateShell({ title, saveLabel, saving = false, saveDisabled = false, error, backTo = '/new', onSave, onRefused, children }: Props) {
+  const navigate = useNavigate()
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  const [submitAttempt, setSubmitAttempt] = useState(0)
+  const { bandRef: saveRef, keyboardOpen, keyboardInset } = useSaveBand(formRef)
   // The heading takes focus only when no field asked for it: a screen's
   // autoFocus field (the name on New lead) keeps it, so typing starts at
   // once (S20).
