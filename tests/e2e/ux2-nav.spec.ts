@@ -360,3 +360,59 @@ test.describe('Back from a screen opened first stays in the app and never return
     })
   }
 })
+
+// nav-copy-m1, what the rescore found left: a job and a lead that are gone
+// say so plainly with one way to their list, but a customer said Customer
+// not found. with no heading, a visit said This visit is gone above Save
+// changes, a job's payment screen said This job is gone above Record
+// payment, and a quote had no heading. Four wordings for one state. Each
+// now shows the job's: Back, a heading with the record's word, one line,
+// one button to its list, and no form button and no Try again under it.
+test.describe('a record that is gone reads the same on every screen (nav-copy-m1)', () => {
+  const cases = [
+    { path: '/clients/cl-gone', noun: 'customer', list: 'Customers', href: '/clients', form: null },
+    { path: '/schedule/s-gone/edit', noun: 'visit', list: 'Schedule', href: '/schedule', form: 'Save changes' },
+    { path: '/jobs/c-gone/payment', noun: 'job', list: 'Jobs', href: '/jobs', form: 'Record payment' },
+    { path: '/jobs/c-gone/complete', noun: 'job', list: 'Jobs', href: '/jobs', form: 'Mark complete' },
+    { path: '/quotes/q-gone', noun: 'quote', list: 'Quotes', href: '/quotes', form: null },
+  ]
+  for (const c of cases) {
+    test(`${c.path} says this ${c.noun} is not here any more`, async ({ context, page }, testInfo) => {
+      await page.setViewportSize(isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+      await signIn(context)
+      await open(page, c.path)
+      const main = page.locator('#fh-main')
+      await expect(main.getByRole('heading', { level: 1, name: `This ${c.noun} is not here any more` })).toBeVisible({ timeout: 30_000 })
+      await expect(main.getByText('It may have been deleted.', { exact: false })).toBeVisible()
+      await expect(main.getByRole('link', { name: `Open ${c.list}`, exact: true })).toHaveAttribute('href', c.href)
+      await expect(main.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
+      // One heading, and none of the old words.
+      await expect(main.locator('h1')).toHaveCount(1)
+      await expect(main).not.toContainText(/not found|Contact|is gone|←/)
+      // A record that does not exist will not come back by trying again,
+      // and there is nothing to save.
+      await expect(main.getByRole('button', { name: /Try again|Retry/ })).toHaveCount(0)
+      if (c.form) await expect(main.getByRole('button', { name: c.form })).toHaveCount(0)
+      // On the record's own screen the tab says the same, as on the job.
+      if (!c.form) await expect(page).toHaveTitle(new RegExp(`^This ${c.noun} is not here any more`))
+    })
+  }
+
+  test('a customer that could not be read offers Try again, which reads it again', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'One layout is enough for the read')
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    let refuse = true
+    await context.route((url) => url.pathname === '/rest/v1/fh_clients', (route) => refuse && route.request().method() === 'GET'
+      ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'unavailable' }) })
+      : route.fallback())
+    await open(page, '/clients/cl-1')
+    const main = page.locator('#fh-main')
+    await expect(main.getByText("Couldn't load this customer", { exact: true })).toBeVisible({ timeout: 45_000 })
+    await expect(main.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
+    await expect(main).not.toContainText(/not here any more|←/)
+    refuse = false
+    await main.getByRole('button', { name: 'Try again', exact: true }).click()
+    await expect(main.getByRole('heading', { level: 1, name: 'Jeff Roy' })).toBeVisible({ timeout: 30_000 })
+  })
+})

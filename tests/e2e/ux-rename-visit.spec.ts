@@ -263,7 +263,7 @@ test.describe('The visit screens', () => {
 
   test('a visit that is gone', async ({ context, page, isMobile }) => {
     await open(context, page, '/schedule/s-missing/edit', { isMobile })
-    await expect(page.getByText(/ is gone\./)).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('heading', { level: 1, name: 'This visit is not here any more' })).toBeVisible({ timeout: 30_000 })
     await expectVisitWords(page)
   })
 })

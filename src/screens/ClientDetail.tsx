@@ -16,7 +16,7 @@ import {
 import { hapticTap, hapticMedium, hapticError } from '../lib/haptics.ts'
 import RecordLoading from '../components/RecordLoading.tsx'
 import { SkeletonRows } from '../components/fh'
-import DataErrorState from '../components/DataErrorState.tsx'
+import RecordGone from './ContactDetail/RecordGone.tsx'
 import CustomerBlockers, { customerVisitsQuery } from '../components/CustomerBlockers.tsx'
 import { SegmentedTabs, Eyebrow, StampNumber } from '../components/v3'
 import { tabPanelProps } from '../lib/tabs.ts'
@@ -286,29 +286,19 @@ export default function ClientDetail() {
     )
   }
 
-  // A failed load is not a missing client: say so and offer a retry
-  // instead of "Client not found."
-  if (isError && !bundle) {
+  // A customer that is gone says so in the words every record uses, with
+  // Back and one way to its list (nav-copy-m1). A failed read is not proof
+  // it is gone, so that offers Try again instead.
+  if ((isError && !bundle) || !shownClient) {
     return (
-      <div className="v3-screen" style={{ padding: '24px 24px 48px', background: 'var(--v3-bg)' }}>
-        <button type="button" onClick={() => navigate(parent.to)} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--v3-primary-text)', fontWeight: 700, cursor: 'pointer' }}>← {parent.back}</button>
-        <div style={{ marginTop: 12 }}>
-          <DataErrorState
-            title="Couldn't load this customer"
-            message="Check your connection and retry. Nothing was lost."
-            onRetry={() => { void refetch() }}
-          />
-        </div>
-      </div>
-    )
-  }
-
-  if (!shownClient) {
-    return (
-      <div className="v3-screen" style={{ padding: '24px 24px 48px', background: 'var(--v3-bg)' }}>
-        <button type="button" onClick={() => navigate(parent.to)} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--v3-primary-text)', fontWeight: 700, cursor: 'pointer' }}>← {parent.back}</button>
-        <p style={{ color: 'var(--v3-text-muted)', marginTop: 12 }}>Customer not found.</p>
-      </div>
+      <RecordGone
+        noun="customer"
+        listName={parent.label}
+        listPath={parent.to}
+        onBack={goBack}
+        failed={isError && !bundle}
+        onRetry={() => { void refetch() }}
+      />
     )
   }
 
