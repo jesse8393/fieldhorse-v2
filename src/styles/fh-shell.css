@@ -248,9 +248,11 @@
    capsule and runs to the bottom edge, so rows read as passing behind
    it rather than being covered. It sits just under the dock, never
    takes a tap, and goes away whenever the dock is hidden (keyboard
-   open, or a screen with its own action capsule). */
+   open, or a screen with its own action capsule). A document's white
+   paper (a quote preview) passes behind the dock with no fade: the
+   night ground's fade darkened it (craft-phone-13). */
 @media (max-width: 899px) {
-  body:has(.fhs-dock:not(.is-hidden))::after {
+  body:has(.fhs-dock:not(.is-hidden)):not(:has(#fh-main .fh-doc-shell))::after {
     content: '';
     position: fixed;
     left: 0;

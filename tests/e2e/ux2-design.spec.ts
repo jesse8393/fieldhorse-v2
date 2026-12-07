@@ -537,3 +537,58 @@ test.describe('Compose names who it is for, readably (a11y-r3)', () => {
     })
   }
 })
+
+/** A surface's fill against the page ground, and its corner. */
+function surfaceOf(surface: Locator) {
+  return surface.evaluate((el) => {
+    const look = getComputedStyle(el)
+    const ground = getComputedStyle(document.querySelector('.fh-app')!).backgroundColor
+    return { fill: look.backgroundColor, ground, radius: parseFloat(look.borderTopLeftRadius) }
+  })
+}
+
+// craft-phone-13: at night Settings' section block and Crew's Recent shifts
+// were square grey patches (paper on the darker ground, radius 0) that are
+// invisible by day, and the dock's fade darkened the bottom of the white
+// quote preview.
+test.describe('No square patches at night (craft-phone-13)', () => {
+  const surfaces: { what: string, path: string, role?: string, surface: (page: Page) => Locator }[] = [
+    { what: "Settings' section block", path: '/settings', surface: (page) => page.locator('.fh-settings-tools') },
+    { what: 'Crew, Recent shifts', path: '/crew', role: 'crew', surface: (page) => page.locator('section[aria-label="Recent shifts"]') }
+  ]
+  for (const s of surfaces) {
+    test(s.what, async ({ context, page }, testInfo) => {
+      phoneOnly(testInfo)
+      await page.setViewportSize(PHONE)
+      await signIn(context, { mode: 'night', role: s.role })
+      await open(page, s.path)
+      const surface = s.surface(page)
+      await expect(surface).toBeVisible()
+      const look = await surfaceOf(surface)
+      // It lies on the page (no fill of its own), or it is a real card.
+      const onPage = look.fill === 'rgba(0, 0, 0, 0)' || look.fill === look.ground
+      expect(onPage || look.radius >= 12, `${s.what}: ${look.fill} on ${look.ground}, radius ${look.radius}`).toBe(true)
+    })
+  }
+
+  test('the quote preview paper is not darkened by the dock fade', async ({ context, page }, testInfo) => {
+    phoneOnly(testInfo)
+    await page.setViewportSize(PHONE)
+    await signIn(context, { mode: 'night' })
+    await open(page, '/quotes/q-quote/preview')
+    const paper = page.locator('.fh-doc-shell').first()
+    await expect(paper).toBeVisible()
+    for (const at of [400, 900]) {
+      await page.evaluate((y) => window.scrollTo(0, y), at)
+      await page.waitForTimeout(200)
+      const over = await page.evaluate(() => {
+        const fade = getComputedStyle(document.body, '::after')
+        if (fade.content === 'none' || fade.display === 'none') return 0
+        const top = innerHeight - parseFloat(fade.height)
+        const sheet = document.querySelector('.fh-doc-shell')!.getBoundingClientRect()
+        return Math.max(0, Math.min(sheet.bottom, innerHeight) - top)
+      })
+      expect(over, `px of paper under the fade at ${at}`).toBe(0)
+    }
+  })
+})

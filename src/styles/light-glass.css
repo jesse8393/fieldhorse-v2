@@ -663,7 +663,9 @@ body:has(.fh-app--glass) .fhj-capsule .fhc-btn { background-image: none; box-sha
 .fh-app--glass .fh-build-page[data-build-screen] .fh-build-topbar { border: 0; box-shadow: none; }
 .fh-app--glass .fh-build-topbar > .fh-build-icon-btn[aria-label="Open activity"] { display: none; }
 .fh-app--glass :is([data-build-screen="SnowNotesBuild"], [data-build-screen="Team"], [data-build-screen="Crew"]) > .fh-build-topbar { display: none; }
-.fh-app--glass .fh-build-page[data-build-screen] :is(.fh-build-card, .fh-build-rail-card) { border-radius: 0; border: 0; border-top: 1px solid var(--fh-hairline); box-shadow: none; }
+/* A ruled section on the page, with no fill of its own: paper on the
+   night ground drew a square patch that day never showed (craft-phone-13). */
+.fh-app--glass .fh-build-page[data-build-screen] :is(.fh-build-card, .fh-build-rail-card) { border-radius: 0; border: 0; border-top: 1px solid var(--fh-hairline); box-shadow: none; background: transparent; }
 .fh-app--glass .fh-build-page[data-build-screen] .fh-build-focus { background: transparent; border: 0; border-radius: 0; box-shadow: none; }
 .fh-app--glass .fh-build-page[data-build-screen] .fh-build-hero-row--page { min-height: 0; align-items: start; margin-bottom: 28px; }
 .fh-app--glass .fh-build-primary-btn:not(:disabled) { background: var(--fh-gold); color: var(--fh-on-gold); border-color: var(--fh-gold); box-shadow: none; min-height: 44px; }
@@ -694,9 +696,12 @@ body:has(.fh-app--glass) .fhj-capsule .fhc-btn { background-image: none; box-sha
 .fh-app--glass .fh-build-page[data-build-screen] .fh-build-rail--page > .fh-build-rail-card {
   padding: 20px 0; border-radius: 0; background: transparent;
 }
+/* The section block lies on the page: the page's own ground, which also
+   covers what scrolls under it while it sticks on a desktop, never a
+   square of paper that shows only at night (craft-phone-13). */
 .fh-app--glass .fh-settings .fh-settings-tools {
   padding: 0 0 16px; border: 0; border-bottom: 1px solid var(--fh-hairline);
-  border-radius: 0; background: var(--fh-paper); box-shadow: none;
+  border-radius: 0; background: var(--fh-plaster); box-shadow: none;
 }
 .fh-app--glass .fh-settings-nav { gap: 8px 24px; }
 .fh-app--glass .fh-settings-nav a {
