@@ -16,6 +16,8 @@
 //                  Share and PDF say they open the share sheet
 //   flows-ops-x3   the miles logged on a job show on its Expenses tab
 //   nav-copy-x3    a money row says a title the job and invoice share once
+//   nav-copy-m1    an invoice that is gone says so the way a job does, with
+//                  one way to Money, and Try again only when a read failed
 //
 // The data is the audit's (scratchpad/uiux/flows-ops/lib.mjs): a concrete
 // and roofing company on Tuesday, December 1, 2026, 6:30 am in Tulsa.
@@ -553,3 +555,35 @@ test.describe('a money row says a repeated title once', () => {
   })
 })
 
+/* ---------------- nav-copy-m1 ---------------- */
+
+test.describe('an invoice that is gone says so, like a job or a lead', () => {
+  for (const size of [PHONE, { width: 1440, height: 900 }]) {
+    test(`/invoices/inv-gone at ${size.width}`, async ({ context, page, isMobile }) => {
+      test.skip(isMobile !== (size.width < 600), 'one size per project')
+      await page.setViewportSize(size)
+      await open(context, page, '/invoices/inv-gone')
+      const main = page.locator('#fh-main')
+      await expect(main.getByRole('heading', { level: 1, name: 'This invoice is not here any more' })).toBeVisible({ timeout: 30_000 })
+      await expect(main.getByText('It may have been deleted. The Money list has the rest.')).toBeVisible()
+      await expect(main.getByRole('link', { name: 'Open Money' })).toHaveAttribute('href', '/invoices')
+      // Nothing a retry could help, and no screen of an invoice under it.
+      await expect(main.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+      await expect(main).not.toContainText(/Couldn't load|Collect payment|Void/)
+    })
+  }
+
+  test('a read that failed offers Try again instead', async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    await signIn(context, { tables: auditTables(), mode: 'day' })
+    await context.route('**/rest/v1/fh_invoices**', (route) => route.request().method() === 'GET'
+      ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'upstream unavailable' }) })
+      : route.fallback())
+    await page.clock.setFixedTime(MORNING)
+    await go(page, '/invoices/inv-tuttle-2')
+    const main = page.locator('#fh-main')
+    await expect(main.getByText("Couldn't load this invoice")).toBeVisible({ timeout: 30_000 })
+    await expect(main.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await expect(main).not.toContainText('not here any more')
+  })
+})

@@ -38,6 +38,10 @@ import { invoiceReference } from '../../lib/invoiceReference.ts'
 // payment could not be removed anywhere. Delete reopens the invoice, and
 // the job, when what is left no longer covers them.
 //
+// An invoice that is not here any more (deleted, or a link that was never
+// right) shows the plain gone state the job and the lead show, with one
+// way to Money; Try again is only for a read that failed (nav-copy-m1).
+//
 // The Payments list also names each payment logged against the whole job
 // that the headline counts toward this invoice, and how much of it
 // (flows-ops-x1): "Paid on the job, applied to this invoice". Those rows
@@ -51,6 +55,7 @@ import { Button, Chip, Field, IconButton, Row, SkeletonRows, formatMoney } from 
 import type { ChipTone } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import RecordLoading from '../../components/RecordLoading.tsx'
+import RecordGone from '../ContactDetail/RecordGone.tsx'
 import InvoiceBillingReview from '../../components/InvoiceBillingReview.tsx'
 import ActionRow from './ActionRow.tsx'
 import { buildInvoicePdf, setInvoiceStatus } from '../../lib/invoices.ts'
@@ -314,6 +319,10 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
   const heroAmount = !figures ? '' : figures.standing.status === 'paid' ? 'Paid' : figures.standing.status === 'void' ? 'Void' : formatMoney(figures.due)
   const heroAmountRef = useFitWidth<HTMLParagraphElement>(heroAmount)
 
+  if (query.isError && query.error?.message === 'Invoice not found') {
+    return <RecordGone noun="invoice" listName="Money" listPath="/invoices" onBack={back} />
+  }
+
   if (query.isError) {
     return (
       <div className="v3-screen fhinv">
@@ -324,7 +333,7 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
         <div className="fhinv-state">
           <DataErrorState
             title="Couldn't load this invoice"
-            message={query.error?.message === 'Invoice not found' ? 'The invoice may have been removed.' : 'Check your connection and try again.'}
+            message="Check your connection and try again. Nothing was changed."
             actionLabel="Try again"
             onRetry={() => void query.refetch()}
           />
