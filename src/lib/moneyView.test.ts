@@ -716,3 +716,34 @@ describe('Contract value not yet issued', () => {
     expect(groups.find((g) => g.id === 'unbilled')!.total).toBe(3000.25)
   })
 })
+
+// nav-copy-x3: a row glued the job title to the invoice title, so an
+// invoice named after its job read the same words twice ("Metal roof
+// coating, building C, roof coating, building C"). Said once now.
+describe('a money row says a repeated title once', () => {
+  const north = job({ id: 'j1', job_title: 'Metal roof coating, building C' })
+
+  it('a paid row whose invoice title is inside the job title', () => {
+    const view = build(bundle({
+      jobs: [north],
+      invoices: [invoice({ id: 'i1', title: 'Roof coating, building C', status: 'paid' })],
+      payments: [payment({ id: 'p1', invoice_id: 'i1' })]
+    }))
+    expect(view.paid[0].subline).toBe('Metal roof coating, building C')
+  })
+
+  it('an open row whose invoice title is inside the job title', () => {
+    const view = build(bundle({ jobs: [north], invoices: [invoice({ id: 'i1', due_at: '2026-10-07', title: 'Roof coating, building C' })] }))
+    expect(view.overdue[0].subline).toBe('Metal roof coating, building C · INV-J1-01')
+  })
+
+  it('an invoice title that holds the whole job title is said alone', () => {
+    const view = build(bundle({ invoices: [invoice({ id: 'i1', due_at: '2026-10-07', title: 'Driveway replacement, final balance' })] }))
+    expect(view.overdue[0].subline).toBe('Driveway replacement, final balance · INV-J1-01')
+  })
+
+  it('different titles still read job first, then what the invoice is for', () => {
+    const view = build(bundle({ invoices: [invoice({ id: 'i1', due_at: '2026-10-07', title: 'Mobilization and materials' })] }))
+    expect(view.overdue[0].subline).toBe('Driveway replacement, mobilization and materials · INV-J1-01')
+  })
+})

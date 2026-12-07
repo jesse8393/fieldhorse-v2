@@ -15,6 +15,7 @@
 //   native-feel-r1 inside the phone app, the invoice's and the statement's
 //                  Share and PDF say they open the share sheet
 //   flows-ops-x3   the miles logged on a job show on its Expenses tab
+//   nav-copy-x3    a money row says a title the job and invoice share once
 //
 // The data is the audit's (scratchpad/uiux/flows-ops/lib.mjs): a concrete
 // and roofing company on Tuesday, December 1, 2026, 6:30 am in Tulsa.
@@ -537,6 +538,18 @@ test.describe('miles logged on a job show on that job', () => {
     await expect(line).toContainText('1 drive, Dec 1, 2026 · at the IRS rate, not in job cost')
     // Only this job's drives.
     await expect(line).not.toContainText('52')
+  })
+})
+
+/* ---------------- nav-copy-x3 ---------------- */
+
+test.describe('a money row says a repeated title once', () => {
+  test("Money's Paid row names Northgate's roof job once", async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    await open(context, page, '/invoices')
+    const main = page.locator('main')
+    await expect(main.getByText('Metal roof coating, building C').first()).toBeVisible({ timeout: 30_000 })
+    await expect(main).not.toContainText(/building C, roof coating, building C/i)
   })
 })
 

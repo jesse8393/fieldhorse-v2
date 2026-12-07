@@ -122,6 +122,28 @@ function lowerFirst(text: string): string {
   return /^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text
 }
 
+/** Lower case words with the punctuation between them dropped, for comparing titles. */
+function words(text: string): string {
+  return ` ${text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `
+}
+
+/**
+ * The job, then what the invoice or payment is for ("Driveway replacement,
+ * final balance"), said once when one title holds the other (nav-copy-x3):
+ * an invoice named after its job read "Metal roof coating, building C,
+ * roof coating, building C". The longer title then stands alone, as typed.
+ */
+function jobAndWhat(jobTitle: string, what: string): string {
+  const job = jobTitle.trim()
+  const thing = what.trim()
+  if (!job || !thing) return job || thing
+  const a = words(job)
+  const b = words(thing)
+  if (a.includes(b)) return job
+  if (b.includes(a)) return thing
+  return `${job}, ${lowerFirst(thing)}`
+}
+
 type Customer = { name?: string | null; email?: string | null } | null | undefined
 
 function customerName(
@@ -298,7 +320,7 @@ function classify(inv: Invoice, ctx: Context): Classified {
   const row: MoneyInvoiceRow = {
     id: inv.id,
     title: customerName(job, client),
-    subline: `${job?.job_title ? `${job.job_title}, ${lowerFirst(title)}` : title} · ${invoiceReference(inv, ctx.companyName)}${reminded ? ` · reminded ${shortDate(reminded, ctx.now)}` : ''}`,
+    subline: `${jobAndWhat(job?.job_title || '', title)} · ${invoiceReference(inv, ctx.companyName)}${reminded ? ` · reminded ${shortDate(reminded, ctx.now)}` : ''}`,
     amount: owed,
     note,
     chip,
@@ -326,14 +348,14 @@ function paidRow(p: Payment, day: Date, ctx: Context, invoices: Map<string, Invo
   const job = p.contact_id ? ctx.jobs.get(p.contact_id) : undefined
   const invoice = p.invoice_id ? invoices.get(p.invoice_id) : undefined
   const kind = (p.kind || '').trim().toLowerCase()
-  const what = invoice ? lowerFirst(titleOf(invoice)) : kind && kind !== 'other' ? kind : ''
+  const what = invoice ? titleOf(invoice) : kind && kind !== 'other' ? kind : ''
   const jobTitle = (job?.job_title || '').trim()
   return {
     id: p.id,
     // A payment on an invoice that bills the client directly (no job)
     // names that client and opens the invoice, not an empty job route.
     title: customerName(job, invoice?.fh_clients),
-    subline: jobTitle && what && jobTitle.toLocaleLowerCase() !== what.toLocaleLowerCase() ? `${jobTitle}, ${what}` : jobTitle || what,
+    subline: jobTitle ? jobAndWhat(jobTitle, what) : lowerFirst(what),
     amount: Number(p.amount) || 0,
     note: '',
     chip: { label: `Paid ${shortDate(day, ctx.now)}`, tone: 'success' },
