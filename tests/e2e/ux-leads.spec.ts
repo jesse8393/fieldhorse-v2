@@ -155,7 +155,7 @@ test.describe('a lead is quick to correct (flows-sales-7, forms-10)', () => {
       fh_leads: [lead({ id: 'l-pat' })]
     })
     await open(page, '/leads/l-pat')
-    const link = page.getByRole('region', { name: 'Customer' }).getByRole('link', { name: 'Open the customer' })
+    const link = page.getByRole('link', { name: 'Open the customer' })
     await expect(link).toHaveAttribute('href', '/clients/cl-pat', { timeout: 30_000 })
     const box = await link.boundingBox()
     expect(box!.height).toBeGreaterThanOrEqual(44)

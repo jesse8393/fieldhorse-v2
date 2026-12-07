@@ -837,10 +837,12 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
 
         {/* Correcting the contact and the rest of the customer (its name,
             other work, what it owes) sit here, under the next step, not
-            above it (craft-phone-r3). */}
+            above it (craft-phone-r3). The heading names it; the section
+            takes no label of its own, so nothing on the lead is labelled
+            Customer as the create screens' customer field is. */}
         {lead.client_id && (
-          <section className="fhl-section" aria-labelledby="fhl-customer-title">
-            <h2 className="fhl-section__title" id="fhl-customer-title">Customer</h2>
+          <section className="fhl-section">
+            <h2 className="fhl-section__title">Customer</h2>
             <span className="fhl-line__actions">
               {!editingContact && <Button variant="secondary" size="md" onClick={() => editContact('phone', () => titleRef.current)}>Edit contact</Button>}
               <Button variant="secondary" size="md" to={recordRoute('client', lead.client_id)}>Open the customer</Button>
