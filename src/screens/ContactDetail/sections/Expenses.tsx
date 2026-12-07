@@ -219,6 +219,7 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
           <Field
             ref={amountRef}
             label="Amount"
+            required
             inputMode="decimal"
             value={form.amount}
             placeholder="0.00"

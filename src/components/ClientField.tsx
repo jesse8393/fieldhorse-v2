@@ -62,6 +62,10 @@ const BAND_FADE = 16
 // Less room than this under the field, and the page moves up to make it,
 // so the list is never a sliver.
 const LIST_ROOM = 136
+// How near the top of what shows the field may go when the page moves up:
+// clear of the app's header, as the create forms keep their fields
+// (scroll-margin-block in new.css).
+const FIELD_TOP = 96
 const SEARCH_COLUMNS = ['name', 'company_name', 'email', 'phone']
 const SEARCH_LIMIT = 25
 const SEARCH_DELAY_MS = 250
@@ -432,8 +436,8 @@ function useListRoom(shown: boolean, listRef: RefObject<HTMLUListElement | null>
     const measure = () => {
       const space = Math.floor(band.getBoundingClientRect().top - list.getBoundingClientRect().top - BAND_FADE)
       if (space < LIST_ROOM && !moved) {
-        // The field's label stays in view, under the top of what shows.
-        const top = (window.visualViewport?.offsetTop ?? 0) + 8
+        // The field's label stays in view, clear of the app's header.
+        const top = (window.visualViewport?.offsetTop ?? 0) + FIELD_TOP
         const by = Math.min(LIST_ROOM - space, Math.floor(box.getBoundingClientRect().top - top))
         if (by > 0) {
           moved = true

@@ -646,6 +646,9 @@ test.describe('the job section forms say what is missing under the field', () =>
     await expect(description).toHaveAttribute('aria-invalid', 'true')
     await expect.poll(() => messageOf(description)).toBe('Enter what it was for, such as Rebar and ties.')
     await expect(description).toBeFocused()
+    // Both fields it cannot be saved without say Required at the right.
+    await expect(form.locator('.fhc-field__required')).toHaveText(['Required', 'Required'])
+    await expect(form.getByRole('textbox', { name: 'Amount', exact: true })).toHaveAttribute('aria-required', 'true')
     await page.waitForTimeout(300)
     expect(sent.filter((w) => w.includes('fh_expenses'))).toEqual([])
   })
