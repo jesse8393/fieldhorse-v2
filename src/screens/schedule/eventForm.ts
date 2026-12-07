@@ -32,17 +32,6 @@ export function newVisitStart(picked: string | null, time: string | null, now: D
   return { date: today, time: `${String(next).padStart(2, '0')}:00` }
 }
 
-/** The one tap dates under Date, in calendar days from today. */
-export const QUICK_DATES: readonly { days: number; label: string }[] = [
-  { days: 0, label: 'Today' },
-  { days: 1, label: 'Tomorrow' },
-  { days: 7, label: 'Next week' }
-]
-
-export function quickDate(days: number, now: Date = new Date()): string {
-  return addDaysYmd(todayYmd(now), days) as string
-}
-
 /**
  * The lengths a visit is picked from, each from the time set. All day and
  * Other come after them: Other takes an exact end time.

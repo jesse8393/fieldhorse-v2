@@ -651,3 +651,47 @@ test.describe('the job section forms say what is missing under the field', () =>
   })
 })
 
+/** A day from today in the browser's own zone, as a date field holds it. */
+function dayFromToday(page: Page, days: number) {
+  return page.evaluate((n) => {
+    const d = new Date()
+    d.setDate(d.getDate() + n)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }, days)
+}
+
+// forms-12, what the rescore left: Add visit and Set follow up have one tap
+// dates, but a lead's Follow up on and New task's Due date were bare date
+// fields, a picker to open for tomorrow.
+test.describe('one tap dates on a lead follow up and a new task', () => {
+  test('a lead follows up tomorrow with one tap', async ({ context, page }) => {
+    await signIn(context)
+    const sent = writes(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/leads/l-lead1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const field = page.getByLabel('Follow up on', { exact: true })
+    await expect(field).toBeVisible({ timeout: 30_000 })
+    const picks = page.getByRole('group', { name: 'Quick dates' })
+    await expect(picks.getByRole('button')).toHaveText(['Tomorrow', 'In 3 days', 'Next week'])
+    for (const chip of await picks.getByRole('button').all()) expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    const tomorrow = await dayFromToday(page, 1)
+    await picks.getByRole('button', { name: 'Tomorrow', exact: true }).click()
+    // The tap saves the day, as picking it in the field does. (The mock
+    // keeps no write, so the lead read again shows the day it had.)
+    await expect.poll(() => sent.filter((w) => w.startsWith('PATCH fh_leads') && w.includes(`"follow_up_on":"${tomorrow}"`)).length).toBe(1)
+  })
+
+  test('a new task is due tomorrow with one tap', async ({ context, page }) => {
+    await signIn(context)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/tasks', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('button', { name: 'New task', exact: true }).click({ timeout: 30_000 })
+    const form = page.getByRole('form', { name: 'New task' })
+    const picks = form.getByRole('group', { name: 'Quick dates' })
+    await expect(picks.getByRole('button')).toHaveText(['Today', 'Tomorrow', 'Next week'])
+    for (const chip of await picks.getByRole('button').all()) expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    await picks.getByRole('button', { name: 'Tomorrow', exact: true }).click()
+    await expect(form.getByLabel('Due date', { exact: true })).toHaveValue(await dayFromToday(page, 1))
+    await expect(picks.getByRole('button', { name: 'Tomorrow', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  })
+})

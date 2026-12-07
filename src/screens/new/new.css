@@ -226,6 +226,31 @@ form.fhnew {
   box-shadow: 0 0 0 2px var(--fh-focus);
 }
 
+/* One tap dates under a date field (DateChips.tsx): Today, Tomorrow,
+   Next week, or a follow up's own picks. */
+.fhnew-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+/* A date field with its chips under it, kept as one cell of a grid. */
+.fhnew-dated {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.fhnew-dated > .fhnew-dates {
+  margin: 0;
+}
+
+.fhnew-choice:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
 /* ---- The invoice's job list: one job picked, or none ---- */
 .fhnew-jobs {
   margin: 0 0 12px;

@@ -37,7 +37,8 @@ import { localDateTimeMs, eventDurationMs, scheduleOccurrences } from '../../lib
 import { isMovedStage } from '../../lib/stages.ts'
 import { jobLabel } from '../../lib/scheduleBoard.ts'
 import { leadName } from '../../lib/leadsView.ts'
-import { ALL_DAY, LENGTHS, QUICK_DATES, allDayLine, endsLine, endsOnAnotherDay, isAllDay, lengthLabel, minutesBetween, newVisitStart, quickDate, timeAfter, visitLinkOptions } from './eventForm.ts'
+import { ALL_DAY, LENGTHS, allDayLine, endsLine, endsOnAnotherDay, isAllDay, lengthLabel, minutesBetween, newVisitStart, timeAfter, visitLinkOptions } from './eventForm.ts'
+import DateChips from '../new/DateChips.tsx'
 import { hapticMedium } from '../../lib/haptics.ts'
 import { countNoun } from '../../lib/format.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
@@ -533,17 +534,7 @@ function EventForm({ event }: { event: EventRow | null }) {
         <Field label="Time" type="time" value={time} error={errors.when} onChange={(e) => set('time', e.target.value)} />
       </div>
       {/* One tap dates, to book or to move a visit (forms-12, flows-ops-20). */}
-      <div className="fhev-quick" role="group" aria-label="Quick dates">
-        {QUICK_DATES.map((pick) => {
-          const day = quickDate(pick.days)
-          const on = date === day
-          return (
-            <button key={pick.label} type="button" className={`fhnew-choice${on ? ' is-on' : ''}`} aria-pressed={on} onClick={() => set('date', day)}>
-              {pick.label}
-            </button>
-          )
-        })}
-      </div>
+      <DateChips className="fhev-quick" label="Quick dates" value={date} onPick={(day) => set('date', day)} />
       <fieldset className="fhnew-choices fhev-length">
         <legend className="fhnew-choices__label">Length</legend>
         <div className="fhnew-choices__row">

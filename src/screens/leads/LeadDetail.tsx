@@ -41,6 +41,8 @@ import { isEmail } from '../../lib/clients.ts'
 import { homeDashboardKey } from '../../lib/homeDashboard.ts'
 import { JOB_TYPES } from '../../lib/jobTypes.ts'
 import { Choices, LEAD_SOURCES } from '../new/CreateShell.tsx'
+import DateChips from '../new/DateChips.tsx'
+import { FOLLOW_UP_PRESETS } from '../../lib/followUp.ts'
 import { jobsByLead, leadName, leadNeed, leadStage, pickLeadVisit, scheduleEstimateRoute, visitDay, visitTime, type LeadVisitWhen, type QuoteLink } from '../../lib/leadsView.ts'
 import { newRecordRoute, recordRoute } from '../../lib/records.ts'
 import { navigateHrefHere } from '../../lib/todayView.ts'
@@ -803,6 +805,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
               value={lead.follow_up_on ?? ''}
               onChange={(e) => { void patchLead({ follow_up_on: e.target.value || null }) }}
             />
+            <DateChips label="Quick dates" picks={FOLLOW_UP_PRESETS} value={lead.follow_up_on ?? ''} disabled={busy} onPick={(day) => { hapticTap(); void patchLead({ follow_up_on: day }) }} />
             {lead.follow_up_on && (
               <span className="fhl-line__actions">
                 <Button

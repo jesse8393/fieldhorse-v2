@@ -25,8 +25,6 @@
   .fhev-when { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* Today, Tomorrow and Next week, right under the date. */
-.fhev-quick { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
 /* The length chips, and the line that says when the visit ends. */
 .fhev-length .fhev-length__end { margin-top: 12px; }
 /* Scoped to the group, so the helper's own margin: 0 below never wins. */

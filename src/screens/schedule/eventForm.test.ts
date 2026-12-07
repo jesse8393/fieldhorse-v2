@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ALL_DAY, allDayLine, endsLine, endsOnAnotherDay, isAllDay, lengthLabel, minutesBetween, newVisitStart, quickDate, timeAfter, visitLinkOptions } from './eventForm.ts'
+import { ALL_DAY, allDayLine, endsLine, endsOnAnotherDay, isAllDay, lengthLabel, minutesBetween, newVisitStart, timeAfter, visitLinkOptions } from './eventForm.ts'
 
 // Local times: the tests run in whatever zone the machine has, so every
 // instant here is built from local parts.
@@ -35,15 +35,6 @@ describe('newVisitStart (flows-sales-11)', () => {
     expect(newVisitStart('2026-12-05', '14:00', local(2026, 12, 1, 9, 10))).toEqual({ date: '2026-12-05', time: '14:00' })
     expect(newVisitStart('2026-11-29', '07:00', local(2026, 12, 1, 9, 10))).toEqual({ date: '2026-11-29', time: '07:00' })
     expect(newVisitStart('2026-12-05', '25:00', local(2026, 12, 1, 9, 10))).toEqual({ date: '2026-12-05', time: '08:00' })
-  })
-})
-
-describe('quick dates (forms-12)', () => {
-  it('counts calendar days from today', () => {
-    const now = local(2026, 12, 31, 15)
-    expect(quickDate(0, now)).toBe('2026-12-31')
-    expect(quickDate(1, now)).toBe('2027-01-01')
-    expect(quickDate(7, now)).toBe('2027-01-07')
   })
 })
 
