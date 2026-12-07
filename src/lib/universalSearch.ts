@@ -42,6 +42,7 @@ import { timeOfDay } from './dates.ts'
 import { orgMembersList, type OrgMember } from './orgApi.ts'
 import type { RecentRecord } from './recentRecords.ts'
 import type { ChipTone } from '../components/fh/Chip.tsx'
+import { statusTone } from './statusTone.ts'
 
 const PER_KIND = 6
 
@@ -94,17 +95,15 @@ function statusWord(status: unknown) {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : null
 }
 
-// The chip tone a status word travels with (Chip.tsx): green for done or
-// paid, red only for late money, blue for work under way, gray otherwise.
-const SUCCESS = new Set(['paid', 'approved', 'accepted', 'won', 'closed', 'done', 'completed'])
-const UNDER_WAY = new Set(['sent', 'viewed', 'open', 'new', 'scheduled', 'job', 'invoice', 'partial', 'partially paid', 'in progress', 'active'])
-
-/** A status as its chip: the word, and the tone it travels with. */
+/**
+ * A status as its chip: the word, and the tone the one table gives it
+ * (lib/statusTone.ts), so a record looks the same here as on its own list.
+ * A record kind such as Job is plain (craft-phone-r1).
+ */
 export function searchStatus(status: unknown): SearchStatus | undefined {
   const label = statusWord(status)
   if (!label) return undefined
-  const key = label.toLowerCase()
-  const tone: ChipTone = SUCCESS.has(key) ? 'success' : key === 'overdue' ? 'danger' : UNDER_WAY.has(key) ? 'info' : 'neutral'
+  const tone: ChipTone = statusTone(label)
   return { label, tone }
 }
 

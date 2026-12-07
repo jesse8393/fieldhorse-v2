@@ -59,15 +59,17 @@ describe('deriveStatus', () => {
 describe('statusChip', () => {
   it('gives each state a tone and keeps the word', () => {
     expect(statusChip({ label: 'Draft' })).toEqual({ label: 'Draft', tone: 'neutral' })
-    expect(statusChip({ label: 'Sent' })).toEqual({ label: 'Sent', tone: 'neutral' })
+    expect(statusChip({ label: 'Sent' })).toEqual({ label: 'Sent', tone: 'info' })
     expect(statusChip({ label: 'Viewed' })).toEqual({ label: 'Viewed', tone: 'info' })
     expect(statusChip({ label: 'Changes requested' })).toEqual({ label: 'Changes requested', tone: 'info' })
     expect(statusChip({ label: 'Approved' })).toEqual({ label: 'Approved', tone: 'success' })
-    expect(statusChip({ label: 'Expired' })).toEqual({ label: 'Expired', tone: 'neutral' })
+    expect(statusChip({ label: 'Expired' })).toEqual({ label: 'Expired', tone: 'danger' })
   })
 
-  it('never uses red for a quote', () => {
-    for (const label of ['Draft', 'Sent', 'Viewed', 'Changes requested', 'Approved', 'Expired', 'Rejected']) {
+  // One table for every list (craft-phone-r1): a quote that ran out is red,
+  // as on Jobs and Money, and no other quote is.
+  it('uses red only for a quote that ran out', () => {
+    for (const label of ['Draft', 'Sent', 'Viewed', 'Changes requested', 'Approved', 'Rejected']) {
       expect(statusChip({ label }).tone).not.toBe('danger')
     }
   })

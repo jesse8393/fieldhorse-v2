@@ -951,3 +951,78 @@ test.describe('Two ways to show a choice (craft-phone-8)', () => {
     expect(await fill(radios.and(day.locator('[aria-checked="true"]')))).not.toBe(await fill(radios.and(day.locator('[aria-checked="false"]')).first()))
   })
 })
+
+// craft-phone-r1 (a wave 1 regression): once the chips had colour, one
+// status wore different colours on different lists. Sent was blue on Jobs
+// and plain on Quotes, Money and the invoice; Changes requested was red on
+// Jobs and blue on Quotes; Inbox and Search coloured record kinds (Job,
+// Quote) as if they were statuses. One table (src/lib/statusTone.ts) now
+// gives every status its tone, and a record kind is always plain.
+test.describe('One status wears one colour everywhere (craft-phone-r1)', () => {
+  /** The tone class and the colours of the chip reading `word` on the screen. */
+  async function chipOn(page: Page, path: string, word: string, within = '#fh-main') {
+    await open(page, path)
+    const chip = page.locator(`${within} .fhc-chip`).filter({ hasText: new RegExp(`^${word}$`) }).first()
+    await expect(chip, `${word} on ${path}`).toBeVisible({ timeout: 30_000 })
+    return chip.evaluate((el) => ({
+      tone: [...el.classList].find((c) => c.startsWith('fhc-chip--')),
+      fill: getComputedStyle(el).backgroundColor,
+      ink: getComputedStyle(el).color
+    }))
+  }
+
+  for (const mode of MODES) {
+    test(`Sent and Changes requested look the same on every list in ${mode}`, async ({ context, page }, testInfo) => {
+      phoneOnly(testInfo)
+      await page.setViewportSize(PHONE)
+      await signIn(context, { mode })
+      const sent = [
+        await chipOn(page, '/jobs', 'Sent'),
+        await chipOn(page, '/quotes', 'Sent'),
+        await chipOn(page, '/invoices?panel=invoices', 'Sent'),
+        await chipOn(page, '/invoices/inv1', 'Sent')
+      ]
+      for (const look of sent) expect(look, 'Sent waits on the customer: blue').toEqual({ ...sent[0], tone: 'fhc-chip--info' })
+      const asked = [await chipOn(page, '/jobs', 'Changes requested'), await chipOn(page, '/quotes', 'Changes requested')]
+      expect(asked[1]).toEqual(asked[0])
+    })
+  }
+
+  test('Inbox draws a record kind plain', async ({ context, page }, testInfo) => {
+    phoneOnly(testInfo)
+    await page.setViewportSize(PHONE)
+    const row = (name: string, record: string, stage: string | null) => ({
+      conversation_id: `conv-${name}`, client_id: `cl-${name}`, client_name: name, org_id: 'org-1', company_name: null,
+      last_channel: 'sms', unread_count: 0, pending_drafts: 0, held_messages: 0, starred: false, status: 'open',
+      snoozed_until: null, email: null, phone: '555-0142', last_preview: 'Hello', last_message_at: '2026-10-10T13:14:00Z',
+      latest_record: record, latest_record_id: `${record}-${name}`, latest_stage: stage
+    })
+    await signIn(context, {
+      tables: {
+        fh_org_settings: [{ engine_enabled: true }],
+        fh_v_inbox: [row('Avery Lund', 'quote', null), row('Brook Hale', 'job', 'job'), row('Cass Ortiz', 'lead', null), row('Dana Fyfe', 'invoice', null)]
+      }
+    })
+    await open(page, '/inbox')
+    for (const kind of ['Quote', 'Job', 'Lead', 'Invoice']) {
+      const chip = page.locator('#fh-main .fhc-chip').filter({ hasText: new RegExp(`^${kind}$`) }).first()
+      await expect(chip, kind).toBeVisible({ timeout: 30_000 })
+      await expect(chip, kind).toHaveClass(/fhc-chip--neutral/)
+    }
+  })
+
+  test('Search draws a job plain and a sent quote blue', async ({ context, page }, testInfo) => {
+    phoneOnly(testInfo)
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    await open(page, '/search')
+    await page.getByRole('searchbox').fill('Plumbing')
+    const job = page.locator('#fh-main .fhc-chip').filter({ hasText: /^Job$/ }).first()
+    await expect(job).toBeVisible({ timeout: 30_000 })
+    await expect(job).toHaveClass(/fhc-chip--neutral/)
+    await page.getByRole('searchbox').fill('Parking')
+    const quote = page.locator('#fh-main .fhc-chip').filter({ hasText: /^Sent$/ }).first()
+    await expect(quote).toBeVisible({ timeout: 30_000 })
+    await expect(quote).toHaveClass(/fhc-chip--info/)
+  })
+})

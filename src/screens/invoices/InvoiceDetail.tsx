@@ -78,7 +78,7 @@ function methodLabel(m: string | null | undefined): string {
 function statusChip(standing: { status: string; daysLate: number }): { label: string; tone: ChipTone } {
   switch (standing.status) {
     case 'overdue': return { label: `${standing.daysLate} ${standing.daysLate === 1 ? 'day' : 'days'} overdue`, tone: 'danger' }
-    case 'sent': return { label: 'Sent', tone: 'neutral' }
+    case 'sent': return { label: 'Sent', tone: 'info' }
     case 'paid': return { label: 'Paid', tone: 'success' }
     case 'void': return { label: 'Void', tone: 'neutral' }
     default: return { label: 'Draft', tone: 'neutral' }

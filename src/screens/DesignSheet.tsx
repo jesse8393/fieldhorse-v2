@@ -567,7 +567,7 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
       </Group>
 
       {/* ---------------- Chips ---------------- */}
-      <Group id={id('chips')} title="Chip" note="Every status color travels with a word. Red only for late money or failed safety.">
+      <Group id={id('chips')} title="Chip" note="Every status color travels with a word, and takes its tone from one table (lib/statusTone.ts), the same on every list. A record's kind is always plain. Red only for late money, a lapsed quote or failed safety.">
         <Spec label="Success">
           <div className="fhc-ds__row">
             <Chip tone="success" label="Paid Sep 30" />
@@ -577,14 +577,15 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
         </Spec>
         <Spec label="Info">
           <div className="fhc-ds__row">
-            <Chip tone="info" label="Starts Mon" />
+            <Chip tone="info" label="Sent yesterday" />
+            <Chip tone="info" label="Changes requested" />
             <Chip tone="info" dot label="Truck 7:10" />
-            <Chip tone="info" label="New" />
           </div>
         </Spec>
         <Spec label="Danger">
           <div className="fhc-ds__row">
             <Chip tone="danger" label="6 days overdue" />
+            <Chip tone="danger" label="Expired" />
             <Chip tone="danger" dot label="Inspection failed" />
           </div>
         </Spec>
@@ -592,7 +593,8 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
           <div className="fhc-ds__row">
             <Chip label="Draft" />
             <Chip dot label="Lead" />
-            <Chip label="Sent yesterday" />
+            <Chip label="Job" />
+            <Chip label="Closed" />
           </div>
         </Spec>
       </Group>

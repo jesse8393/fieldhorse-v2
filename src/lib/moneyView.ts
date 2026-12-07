@@ -271,7 +271,7 @@ function classify(inv: Invoice, ctx: Context): Classified {
       note = dueDay ? `Due ${shortDate(dueDay, ctx.now)}` : ''
       break
     case 'sent':
-      chip = { label: 'Sent', tone: 'neutral' }
+      chip = { label: 'Sent', tone: 'info' }
       note = dueDay ? (until === 0 ? 'Due today' : `Due ${shortDate(dueDay, ctx.now)}`) : ''
       break
     case 'paid':
