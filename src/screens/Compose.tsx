@@ -379,12 +379,15 @@ export default function Compose() {
               <PenLine size={11} aria-hidden="true" />
               AI compose
             </Eyebrow>
-            <Eyebrow as="div" style={{ alignSelf: 'flex-start', maxWidth: '100%', padding: '4px 8px', borderRadius: 10, background: 'var(--v3-surface-2)', border: '1px solid var(--v3-border)', opacity: contact ? 1 : 0.75 }}>
+            {/* No customer picked yet reads quieter by its words, not by
+                fading the line: at 75 percent opacity the To label fell to
+                3.3 to 1 (a11y-r3). */}
+            <Eyebrow as="div" style={{ alignSelf: 'flex-start', maxWidth: '100%', padding: '4px 8px', borderRadius: 10, background: 'var(--v3-surface-2)', border: '1px solid var(--v3-border)' }}>
               <span style={{ color: 'var(--v3-text-muted)' }}>To</span>
               <span aria-hidden="true" style={{ color: 'var(--v3-text-faint, var(--v3-text-muted))' }}>·</span>
               <span
                 style={{
-                  color: 'var(--v3-text)',
+                  color: contact ? 'var(--v3-text)' : 'var(--v3-text-secondary)',
                   letterSpacing: 0,
                   textTransform: 'none',
                   fontWeight: 600,

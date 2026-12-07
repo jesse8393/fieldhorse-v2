@@ -521,3 +521,19 @@ test.describe('Every control shows keyboard focus (a11y-x2)', () => {
     }
   }
 })
+
+// a11y-r3: the "To" label on Compose sat in a recipient line drawn at 75
+// percent opacity until a customer was picked, so it read at 3.27 to 1 by
+// day and 4.21 at night.
+test.describe('Compose names who it is for, readably (a11y-r3)', () => {
+  for (const mode of MODES) {
+    test(`the To label in ${mode}`, async ({ context, page }, testInfo) => {
+      await page.setViewportSize(testInfo.project.name.startsWith('mobile') ? PHONE : { width: 1440, height: 900 })
+      await signIn(context, { mode })
+      await open(page, '/compose')
+      const label = page.locator('.fh-compose-workspace__input span').filter({ hasText: /^To$/ })
+      await expect(label).toBeVisible()
+      await expect.poll(() => contrastOf(label, 'text'), { timeout: 5_000 }).toBeGreaterThanOrEqual(4.5)
+    })
+  }
+})
