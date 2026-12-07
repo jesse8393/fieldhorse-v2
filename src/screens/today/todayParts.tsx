@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
@@ -17,6 +18,7 @@ import type { LucideIcon } from 'lucide-react'
 import { Button, Chip, Icon, PhotoCard, Row, Skeleton } from '../../components/fh/index.ts'
 import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite, PendingTimesheets } from '../../lib/homeDashboard.ts'
 import { detailRoute } from '../../lib/stages.ts'
+import { recordRoute } from '../../lib/records.ts'
 import { isOwnerOrAdmin } from '../../lib/permissions.ts'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
 import {
@@ -26,7 +28,8 @@ import {
   saleVisitDetail,
   stopTime,
   tomorrowLine,
-  visitRoute
+  visitRoute,
+  waitingCopy
 } from '../../lib/todayView.ts'
 import type { GetStartedStep, TodayNextStop, TodayView, TodayWeather } from '../../lib/todayView.ts'
 import './today.css'
@@ -57,6 +60,8 @@ export type TodayScreenProps = {
   actionPath: (action: HomeNextAction) => string
   /** Shifts waiting for approval, for those who approve them; null when not read. */
   timesheets?: PendingTimesheets | null
+  /** People on the team, for Invite your crew; null when not known yet. */
+  teamSize?: number | null
 }
 
 /* ---------------- Small pieces ---------------- */
@@ -289,33 +294,101 @@ export function AnswersMore({ view, showAll }: { view: TodayView; showAll: boole
 
 /* ---------------- First steps ---------------- */
 
+// Not now on Invite your crew, kept on this device: a contractor who works
+// alone should not be asked again on every quiet day.
+const CREW_LATER_KEY = 'fh:today:crew-step-later'
+
+function readCrewLater(): boolean {
+  try {
+    return window.localStorage.getItem(CREW_LATER_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function saveCrewLater() {
+  try {
+    window.localStorage.setItem(CREW_LATER_KEY, '1')
+  } catch {
+    // Private mode: the step leaves for this visit only.
+  }
+}
+
 /**
  * A new company's first steps on an empty day (first-impression-21): add a
- * customer or import them, make a quote, add a job. Each row leaves once
- * its record exists and the card leaves with the last. For the owner and
- * admins, who set the company up.
+ * customer or import them, make a quote, add a job, invite the crew. Each
+ * row leaves once its record exists, or the second person joins, and the
+ * card leaves with the last. Invite your crew has Not now for someone who
+ * works alone. For the owner and admins, who set the company up.
  */
-export function GetStarted({ steps }: { steps: GetStartedStep[] }) {
+export function GetStarted({ steps, total = 3 }: { steps: GetStartedStep[]; total?: number }) {
   const { role } = useMembership()
-  if (steps.length === 0 || !isOwnerOrAdmin(role)) return null
+  const [crewLater, setCrewLater] = useState(readCrewLater)
+  const skipped = crewLater && steps.some((step) => step.key === 'crew')
+  const shown = skipped ? steps.filter((step) => step.key !== 'crew') : steps
+  const all = skipped ? total - 1 : total
+  if (shown.length === 0 || !isOwnerOrAdmin(role)) return null
   return (
     <section className="fht-section fht-section--start" aria-labelledby="fht-start">
-      <SectionHead id="fht-start" title="Get started" end={<span className="fht-head__count">{`${3 - steps.length} of 3 done`}</span>} />
+      <SectionHead id="fht-start" title="Get started" end={<span className="fht-head__count">{`${all - shown.length} of ${all} done`}</span>} />
       <ul className="fht-list">
-        {steps.map((step) => (
+        {shown.map((step) => (
           <Row
             key={step.key}
             as="li"
             to={step.path}
             title={step.title}
             subline={step.subline}
-            next={step.action ? undefined : <Icon icon={ChevronRight} size={18} className="fht-start__chevron" />}
-            action={step.action && (
-              <Button size="mini" to={step.action.path} aria-label={step.action.ariaLabel}>{step.action.label}</Button>
-            )}
+            next={step.action || step.key === 'crew' ? undefined : <Icon icon={ChevronRight} size={18} className="fht-start__chevron" />}
+            action={step.key === 'crew'
+              ? (
+                  <Button size="mini" onClick={() => { saveCrewLater(); setCrewLater(true) }} aria-label="Not now, invite your crew later">
+                    Not now
+                  </Button>
+                )
+              : step.action && (
+                  <Button size="mini" to={step.action.path} aria-label={step.action.ariaLabel}>{step.action.label}</Button>
+                )}
           />
         ))}
       </ul>
+    </section>
+  )
+}
+
+/* ---------------- Waiting on customers ---------------- */
+
+/**
+ * The quotes out with a customer and not answered yet, on a day with no
+ * visits (first-impression-x1): "Deck rebuild, $18,500.00, Sent today,
+ * waiting on Dana Whitfield". Each row opens its quote.
+ */
+export function WaitingOn({ view, now }: { view: TodayView; now: Date }) {
+  if (view.waiting.length === 0) return null
+  return (
+    <section className="fht-section" aria-labelledby="fht-waiting">
+      <SectionHead id="fht-waiting" title="Waiting on customers" end={<span className="fht-head__count">{view.waitingTotal}</span>} />
+      <ul className="fht-list">
+        {view.waiting.map((quote) => {
+          const copy = waitingCopy(quote, now)
+          return (
+            <Row
+              key={quote.id}
+              as="li"
+              to={recordRoute('quote', quote.id)}
+              dot="info"
+              title={copy.title}
+              subline={copy.subline}
+              money={quote.amount}
+            />
+          )
+        })}
+      </ul>
+      {view.waitingTotal > view.waiting.length && (
+        <div className="fht-more">
+          <Button variant="quiet" size="mini" to="/quotes">All quotes</Button>
+        </div>
+      )}
     </section>
   )
 }

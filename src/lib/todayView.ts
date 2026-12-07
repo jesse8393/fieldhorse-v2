@@ -6,7 +6,7 @@
 // display mode: Night mode at noon still shows the day view, and the
 // evening view shows in Day mode after sunset, once no visit is left.
 
-import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite, PendingTimesheets } from './homeDashboard.ts'
+import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite, HomeWaitingQuote, PendingTimesheets } from './homeDashboard.ts'
 import { clockTime, dayHeadline, nightHeadline, type LeftToDo } from './todayHeadline.ts'
 import { dayWindows, resolveTheme } from './themeMode.ts'
 import { hourlyStrip, weatherLabel, workWindow } from './weather.ts'
@@ -43,7 +43,7 @@ export type TodayNextStop = {
 
 /** One first step a new company has not taken yet (first-impression-21). */
 export type GetStartedStep = {
-  key: 'customers' | 'quote' | 'job'
+  key: 'customers' | 'quote' | 'job' | 'crew'
   title: string
   subline: string
   path: string
@@ -72,8 +72,16 @@ export type TodayView = {
   tomorrow: HomeTodayOnSite[]
   /** On a day with no visits, the first steps the company has not taken. */
   getStarted: GetStartedStep[]
-  /** Whether Plan the week has anything to plan: a job, an open lead or quote. */
+  /** How many first steps there are in all, done or not: 4 with the crew, else 3. */
+  getStartedTotal: number
+  /** Whether Plan the week has anything to plan: a job (first-impression-x1). */
   planWeek: boolean
+  /**
+   * On a day with no visits, the first three quotes waiting on a customer's
+   * answer (first-impression-x1), and how many wait in all.
+   */
+  waiting: HomeWaitingQuote[]
+  waitingTotal: number
 }
 
 const FIRST_STEPS: GetStartedStep[] = [
@@ -88,11 +96,20 @@ const FIRST_STEPS: GetStartedStep[] = [
   { key: 'job', title: 'Add your first job', subline: 'Work you have already won, with its price.', path: '/jobs/new' }
 ]
 
+// Ticks off once a second person is on the team (first-impression-21).
+const CREW_STEP: GetStartedStep = {
+  key: 'crew',
+  title: 'Invite your crew',
+  subline: 'So they can clock in and see their visits.',
+  path: '/team/invite'
+}
+
 /**
  * The first steps still to take, on a day with no visits so they never push
- * the day's stops down. A bundle cached before it knew them shows none.
+ * the day's visits down. A bundle cached before it knew them shows none.
+ * Invite your crew is a step once the team's size is known.
  */
-function firstSteps(bundle: HomeDashboardBundle, dayIsEmpty: boolean): GetStartedStep[] {
+function firstSteps(bundle: HomeDashboardBundle, dayIsEmpty: boolean, teamSize: number | null | undefined): GetStartedStep[] {
   const setup = bundle.setup
   if (!setup || !dayIsEmpty) return []
   const done = { customers: setup.customers, quote: setup.quotes, job: setup.jobs }
@@ -100,19 +117,54 @@ function firstSteps(bundle: HomeDashboardBundle, dayIsEmpty: boolean): GetStarte
   // with the customer and price already there, not typed again on a blank
   // job form. Make job in Needs an answer goes to the same place.
   const yes = (bundle.nextActions ?? []).find((action) => action.kind === 'quote-approved' && action.recordId)
-  return FIRST_STEPS.filter((step) => !done[step.key]).map((step) => step.key === 'job' && yes
+  const steps = FIRST_STEPS.filter((step) => !done[step.key as keyof typeof done]).map((step) => step.key === 'job' && yes
     ? {
         ...step,
         subline: `${yes.contactName.trim() || 'Your customer'} said yes. Make it a job.`,
         path: recordRoute('quote', yes.recordId)
       }
     : step)
+  return knownTeam(teamSize) && teamSize < 2 ? [...steps, CREW_STEP] : steps
 }
 
-/** Something to put on the schedule: a job, or an open lead or quote. */
+function knownTeam(teamSize: number | null | undefined): teamSize is number {
+  return typeof teamSize === 'number' && Number.isFinite(teamSize) && teamSize > 0
+}
+
+/**
+ * Something to put on the schedule: a job. A lead or a sent quote is not
+ * yet work to plan (first-impression-x1). A bundle cached before it knew
+ * the first steps keeps Plan the week.
+ */
 function hasWorkToPlan(bundle: HomeDashboardBundle): boolean {
-  if (!bundle.setup || bundle.setup.jobs) return true
-  return (bundle.stageRail ?? []).some((stage) => (stage.key === 'lead' || stage.key === 'quote' || stage.key === 'job') && stage.count > 0)
+  return !bundle.setup || bundle.setup.jobs
+}
+
+/** When a quote went out, by local calendar day: "today", "yesterday", "3 days ago". */
+function sentAgo(iso: string, now: Date): string | null {
+  const ms = parse(iso)
+  if (Number.isNaN(ms)) return null
+  const sent = new Date(ms)
+  const days = Math.max(0, Math.round((
+    new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+    - new Date(sent.getFullYear(), sent.getMonth(), sent.getDate()).getTime()
+  ) / DAY_MS))
+  if (days === 0) return 'sent today'
+  if (days === 1) return 'sent yesterday'
+  return `sent ${days} days ago`
+}
+
+/**
+ * A quote waiting on the customer, in the screen's words: what it is for
+ * (or who), and "Sent today, waiting on Dana Whitfield" (first-impression-x1).
+ * The money prints on the row's right, in cents.
+ */
+export function waitingCopy(quote: HomeWaitingQuote, now: Date): { title: string; subline: string } {
+  const sent = quote.sentAt ? sentAgo(quote.sentAt, now) : null
+  return {
+    title: quote.title.trim() || quote.clientName,
+    subline: sentence([sent, quote.viewed && 'opened', `waiting on ${quote.clientName}`])
+  }
 }
 
 export type TodayViewInput = {
@@ -123,6 +175,8 @@ export type TodayViewInput = {
   weather?: TodayWeather | null
   /** Shifts waiting for approval, for those who approve them; null when not read. */
   timesheets?: PendingTimesheets | null
+  /** People on the team, for Invite your crew; null or missing when not known. */
+  teamSize?: number | null
 }
 
 /** After sunset at the location (7 pm without one), and past noon. */
@@ -254,7 +308,7 @@ export function answerTimesheetsPath(action: HomeNextAction): string | null {
   return action.kind === 'timesheets' ? '/timesheets?window=all' : null
 }
 
-export function buildTodayView({ bundle, now, lat, lon, weather, timesheets }: TodayViewInput): TodayView {
+export function buildTodayView({ bundle, now, lat, lon, weather, timesheets, teamSize }: TodayViewInput): TodayView {
   const nowMs = now.getTime()
   const { day, tomorrow } = placeByDay(bundle, now)
   const done = day.filter((item) => isOver(item, nowMs))
@@ -330,8 +384,12 @@ export function buildTodayView({ bundle, now, lat, lon, weather, timesheets }: T
     day,
     done,
     tomorrow,
-    getStarted: firstSteps(bundle, day.length === 0),
-    planWeek: hasWorkToPlan(bundle)
+    getStarted: firstSteps(bundle, day.length === 0, teamSize),
+    getStartedTotal: FIRST_STEPS.length + (knownTeam(teamSize) ? 1 : 0),
+    planWeek: hasWorkToPlan(bundle),
+    // A bundle cached by an older build has none.
+    waiting: day.length === 0 ? (bundle.waitingQuotes ?? []).slice(0, 3) : [],
+    waitingTotal: day.length === 0 ? Math.max(bundle.waitingQuotesTotal ?? 0, (bundle.waitingQuotes ?? []).length) : 0
   }
 }
 

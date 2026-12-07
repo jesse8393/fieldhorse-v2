@@ -453,6 +453,31 @@ describe('first steps', () => {
   })
 })
 
+// first-impression-x1: once the first quote was sent, Today forgot it:
+// nothing said it was waiting on the customer.
+describe('quotes waiting on the customer', () => {
+  it('lists the quotes out with the customer, newest first, less those quiet a week that ask for a follow up', () => {
+    const bundle = buildHomeDashboardBundle(baseSource({
+      quotes: [
+        quote({ id: 'q-seen', status: 'viewed', amount: 900, title: 'Patio', sent_at: '2026-06-15T15:00:00.000Z', updated_at: '2026-06-16T15:00:00.000Z' }),
+        quote({ id: 'q-deck', status: 'sent', amount: 18500, title: 'Deck rebuild', sent_at: '2026-06-18T10:00:00.000Z', updated_at: '2026-06-18T10:00:00.000Z', fh_clients: { name: 'Dana Whitfield' } }),
+        quote({ id: 'q-quiet', status: 'sent', sent_at: '2026-06-01T10:00:00.000Z' }),
+        quote({ id: 'q-draft', status: 'draft' }),
+        quote({ id: 'q-yes', status: 'approved', sent_at: '2026-06-17T10:00:00.000Z' }),
+        quote({ id: 'q-made', status: 'sent', job_id: 'job-1', sent_at: '2026-06-17T10:00:00.000Z' }),
+      ],
+    }))
+    expect(bundle.waitingQuotes?.map((q) => q.id)).toEqual(['q-deck', 'q-seen'])
+    expect(bundle.waitingQuotes?.[0]).toEqual({
+      id: 'q-deck', title: 'Deck rebuild', amount: 18500, sentAt: '2026-06-18T10:00:00.000Z', clientName: 'Dana Whitfield', viewed: false,
+    })
+    expect(bundle.waitingQuotes?.[1]).toMatchObject({ clientName: 'Quote client', viewed: true })
+    expect(bundle.waitingQuotesTotal).toBe(2)
+    // The quiet one asks for a follow up in Needs an answer instead.
+    expect(bundle.nextActions.map((a) => a.id)).toContain('followup-q-quiet')
+  })
+})
+
 // nav-copy-17: crew hours waiting for approval showed nowhere until the
 // owner opened Timesheets.
 describe('pendingTimesheetsSummary', () => {

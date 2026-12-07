@@ -252,9 +252,31 @@ export type HomeDashboardBundle = {
    * customer, a quote, a job. Missing on a bundle cached by an older build.
    */
   setup?: HomeSetup
+  /**
+   * Quotes sent and not answered yet, newest first, less those quiet a
+   * week, which ask for a follow up in nextActions. Missing on a bundle
+   * cached by an older build.
+   */
+  waitingQuotes?: HomeWaitingQuote[]
+  /** How many quotes wait on a customer in all. */
+  waitingQuotesTotal?: number
 }
 
 export type HomeSetup = { customers: boolean; quotes: boolean; jobs: boolean }
+
+/** A quote out with the customer, not yet answered (first-impression-x1). */
+export type HomeWaitingQuote = {
+  id: string
+  title: string
+  amount: number
+  sentAt: string | null
+  clientName: string
+  /** The customer opened it. */
+  viewed: boolean
+}
+
+// The most waiting quotes the bundle keeps; Today lists three of them.
+const WAITING_QUOTES_KEPT = 10
 
 export type HomeDashboardSource = {
   now: Date
@@ -745,6 +767,20 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
     { key: 'invoice', count: invoicesDue.length, total: invoicesDue.reduce((sum, owed) => sum + owed, 0) },
   ]
 
+  // Out with the customer and not quiet yet: Today says who it waits on.
+  const quiet = new Set(quietQuotes.map((quote) => quote.id))
+  const waitingQuotes: HomeWaitingQuote[] = openQuotes
+    .filter((quote) => QUOTE_OUT_STATUSES.includes(quote.status) && !quiet.has(quote.id))
+    .sort((a, b) => latestMs(b.sent_at, b.created_at) - latestMs(a.sent_at, a.created_at))
+    .map((quote) => ({
+      id: quote.id,
+      title: quote.title?.trim() || '',
+      amount: Number(quote.amount || 0),
+      sentAt: quote.sent_at ?? null,
+      clientName: clientName(quote, 'your customer'),
+      viewed: quote.status === 'viewed',
+    }))
+
   const quotesAttention = quietQuotes.length + changedQuotes.length
   const followUps = dueLeads.length
 
@@ -864,6 +900,8 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
     tomorrowOnSite,
     nextActions: actions,
     nextActionsTotal: actions.length,
+    waitingQuotes: waitingQuotes.slice(0, WAITING_QUOTES_KEPT),
+    waitingQuotesTotal: waitingQuotes.length,
     photoUrlByJob: source.photoUrlByJob,
     // Every lead, quote and job has a client, so any of them means a customer.
     ...(source.hasCustomer === undefined ? {} : {

@@ -18,6 +18,7 @@ import {
   todayWeather,
   tomorrowLine,
   visitRoute,
+  waitingCopy,
   weatherLine,
   weekBounds,
   weekStrip
@@ -374,8 +375,9 @@ describe('buildTodayView', () => {
   })
 
   // first-impression-21: the first real steps, not "Plan the week" with
-  // nothing to plan.
-  it('offers the first steps not yet done on an empty day, and Plan the week only with work to plan', () => {
+  // nothing to plan. A sent quote is not a job to plan (first-impression-x1):
+  // Plan the week waits for the first job.
+  it('offers the first steps not yet done on an empty day, and Plan the week only once a job exists', () => {
     const fresh = buildTodayView({ bundle: bundle({ setup: { customers: false, quotes: false, jobs: false } }), now: at(8) })
     expect(fresh.getStarted.map((step) => step.key)).toEqual(['customers', 'quote', 'job'])
     expect(fresh.getStarted[0]).toMatchObject({ path: '/clients/new', action: { label: 'Import', path: '/import' } })
@@ -388,11 +390,50 @@ describe('buildTodayView', () => {
       now: at(8)
     })
     expect(quoted.getStarted.map((step) => step.key)).toEqual(['job'])
-    expect(quoted.planWeek).toBe(true)
+    expect(quoted.planWeek).toBe(false)
 
     const done = buildTodayView({ bundle: bundle({ setup: { customers: true, quotes: true, jobs: true } }), now: at(8) })
     expect(done.getStarted).toEqual([])
     expect(done.planWeek).toBe(true)
+  })
+
+  // first-impression-21: Get started gains Invite your crew, which ticks
+  // off once a second person is on the team. Unknown team, no step.
+  it('asks to invite the crew until a second person is on the team', () => {
+    const setup = { customers: true, quotes: true, jobs: false }
+    const solo = buildTodayView({ bundle: bundle({ setup }), now: at(8), teamSize: 1 })
+    expect(solo.getStarted.map((step) => step.key)).toEqual(['job', 'crew'])
+    expect(solo.getStarted[1]).toMatchObject({ title: 'Invite your crew', path: '/team/invite' })
+    expect(solo.getStartedTotal).toBe(4)
+    const team = buildTodayView({ bundle: bundle({ setup }), now: at(8), teamSize: 2 })
+    expect(team.getStarted.map((step) => step.key)).toEqual(['job'])
+    expect(team.getStartedTotal).toBe(4)
+    const unknown = buildTodayView({ bundle: bundle({ setup }), now: at(8) })
+    expect(unknown.getStarted.map((step) => step.key)).toEqual(['job'])
+    expect(unknown.getStartedTotal).toBe(3)
+  })
+
+  // first-impression-x1: once the first quote was sent, Today said nothing
+  // about it. On a day with no visits it lists the quotes waiting on a yes.
+  it('lists the quotes waiting on the customer on a day with no visits, three at most', () => {
+    const waiting = ['q-1', 'q-2', 'q-3', 'q-4'].map((id, i) => ({
+      id, title: `Quote ${i + 1}`, amount: 1000 * (i + 1), sentAt: at(9, 0, -i).toISOString(), clientName: `Customer ${i + 1}`, viewed: false
+    }))
+    const empty = buildTodayView({ bundle: bundle({ waitingQuotes: waiting, waitingQuotesTotal: 5 }), now: at(8) })
+    expect(empty.waiting.map((q) => q.id)).toEqual(['q-1', 'q-2', 'q-3'])
+    expect(empty.waitingTotal).toBe(5)
+    const busy = buildTodayView({ bundle: bundle({ waitingQuotes: waiting, waitingQuotesTotal: 5, todayOnSite: threeStops() }), now: at(8) })
+    expect(busy.waiting).toEqual([])
+    // A bundle cached before it knew them lists none.
+    expect(buildTodayView({ bundle: bundle(), now: at(8) }).waiting).toEqual([])
+  })
+
+  it('says when a waiting quote went out, whether it was opened, and who it waits on', () => {
+    const quote = { id: 'q-deck', title: 'Deck rebuild', amount: 18500, sentAt: at(7, 10).toISOString(), clientName: 'Dana Whitfield', viewed: false }
+    expect(waitingCopy(quote, at(9))).toEqual({ title: 'Deck rebuild', subline: 'Sent today, waiting on Dana Whitfield' })
+    expect(waitingCopy({ ...quote, sentAt: at(16, 0, -1).toISOString(), viewed: true }, at(9))).toEqual({ title: 'Deck rebuild', subline: 'Sent yesterday, opened, waiting on Dana Whitfield' })
+    expect(waitingCopy({ ...quote, title: '', sentAt: at(9, 0, -3).toISOString() }, at(9))).toEqual({ title: 'Dana Whitfield', subline: 'Sent 3 days ago, waiting on Dana Whitfield' })
+    expect(waitingCopy({ ...quote, sentAt: null }, at(9)).subline).toBe('Waiting on Dana Whitfield')
   })
 
   // A yes from a customer is the first job, made from its quote, not typed

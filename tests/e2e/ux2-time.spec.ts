@@ -743,3 +743,54 @@ test.describe('flows-ops-7: Today follows the clock to the end of the day', () =
     await expect(page.locator('.fht-line').first()).toContainText('Pour shop slab at 6:30 am, then Saw cut joints at 2:00 pm.')
   })
 })
+
+// first-impression-x1 and first-impression-21: a new owner sent the first
+// quote, $18,500 to Dana Whitfield, and Today forgot it: nothing said it was
+// waiting on her, and the filled button read Plan the week with no job to
+// plan. Get started had no step for the crew.
+const DANA = { id: 'cl-dana', user_id: 'qa-user-1', name: 'Dana Whitfield', phone: '615-555-0142', email: 'dana.whitfield@example.com', address: '88 Mill Creek Rd, Smyrna, TN', company_name: null, created_at: central(8, 0).toISOString() }
+const FIRST_QUOTE = {
+  id: 'q-deck', user_id: 'qa-user-1', org_id: 'org-1', client_id: 'cl-dana', title: 'Deck rebuild', amount: 18500, status: 'sent',
+  sent_at: central(8, 10).toISOString(), created_at: central(8, 0).toISOString(), updated_at: central(8, 10).toISOString(),
+  job_id: null, lead_id: null, scope_text: null, terms_text: null, exclusions_text: null, job_type: null, expires_at: null,
+  change_request_note: null, change_requested_at: null, approved_version_id: null, fh_clients: DANA,
+}
+const NEW_OWNER = { fh_clients: [DANA], fh_quotes: [FIRST_QUOTE], fh_contacts: [], fh_leads: [], fh_schedule: [], fh_invoices: [], fh_payments: [], fh_change_orders: [], fh_notes: [] }
+const OWNER_ROW = { id: 'm1', org_id: 'org-1', user_id: 'qa-user-1', role: 'owner', revoked_at: null, joined_at: central(7, 0).toISOString(), default_hourly_rate: null, status: 'active' }
+
+test.describe('first-impression-x1 and 21: after the first quote, Today says who it waits on, and asks for the crew', () => {
+  test('the sent quote is waiting on Dana, Plan the week waits for a job, and Invite your crew is a step', async ({ context, page }, testInfo) => {
+    await signIn(context, { tables: { ...NEW_OWNER, org_members: [OWNER_ROW] } })
+    await openTodayAt(context, page, '/', central(9), isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    const waiting = page.getByRole('region', { name: 'Waiting on customers' })
+    const row = waiting.getByRole('link', { name: /Deck rebuild/ })
+    await expect(row).toBeVisible({ timeout: 30_000 })
+    await expect(row).toHaveAttribute('href', '/quotes/q-deck')
+    await expect(row).toContainText('$18,500.00')
+    await expect(row).toContainText('Sent today, waiting on Dana Whitfield')
+    await expect(page.getByRole('link', { name: 'Plan the week' })).toHaveCount(0)
+
+    const start = page.getByRole('region', { name: 'Get started' })
+    await expect(start).toContainText('2 of 4 done')
+    await expect(start.getByRole('link', { name: /Add your first job/ })).toBeVisible()
+    await expect(start.getByRole('link', { name: /Invite your crew/ })).toHaveAttribute('href', '/team/invite')
+
+    // Someone who works alone says Not now once, and is not asked again here.
+    await start.getByRole('button', { name: 'Not now, invite your crew later' }).click()
+    await expect(start.getByRole('link', { name: /Invite your crew/ })).toHaveCount(0)
+    await expect(start).toContainText('2 of 3 done')
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(page.getByRole('region', { name: 'Get started' })).toContainText('2 of 3 done', { timeout: 30_000 })
+    await expect(page.getByRole('link', { name: /Invite your crew/ })).toHaveCount(0)
+  })
+
+  test('Invite your crew ticks off once a second person is on the team, and Plan the week comes with the first job', async ({ context, page }, testInfo) => {
+    const crew = { ...OWNER_ROW, id: 'm2', user_id: 'crew-jo', role: 'crew', default_hourly_rate: 28 }
+    const job = { ...todayJob('c-deck', 'cl-avery', 'Deck rebuild', 18500) }
+    await signIn(context, { tables: { ...NEW_OWNER, fh_clients: [DANA, ...TODAY_CLIENTS], fh_contacts: [job], org_members: [OWNER_ROW, crew] } })
+    await openTodayAt(context, page, '/', central(9), isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    await expect(page.getByRole('link', { name: 'Plan the week' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('region', { name: 'Get started' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: /Invite your crew/ })).toHaveCount(0)
+  })
+})
