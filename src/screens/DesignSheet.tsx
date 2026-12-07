@@ -27,12 +27,15 @@ import {
   PhotoCard,
   Row,
   SectionHead,
+  Segmented,
   Skeleton,
   SkeletonRows,
   SpineEntry,
   StageRail,
   SyncPill,
-  VaultCard
+  Tabs,
+  VaultCard,
+  tabId
 } from '../components/fh/index.ts'
 
 // Development only (/design, registered in App.tsx under import.meta.env.DEV).
@@ -299,8 +302,29 @@ function ListHead({ title, meta }: { title: string; meta: string }) {
    One column of specimens
    ------------------------------------------------------------------ */
 
+const JOB_VIEWS = [
+  { id: 'jobs', label: 'Jobs', count: 12 },
+  { id: 'quotes', label: 'Quotes', count: 4 },
+  { id: 'closed', label: 'Closed' }
+]
+
+const CALENDAR_VIEWS = [
+  { id: 'day', label: 'Day' },
+  { id: 'week', label: 'Week' },
+  { id: 'month', label: 'Month' }
+]
+
+const SORTS = [
+  { id: 'next', label: 'Next step' },
+  { id: 'amount', label: 'Amount' }
+]
+
 function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null }) {
   const id = (name: string) => `fhc-ds-${theme}-${name}`
+  const [jobView, setJobView] = useState('jobs')
+  const [calendar, setCalendar] = useState('week')
+  const [sort, setSort] = useState('next')
+  const panel = id('jobs-panel')
 
   return (
     <div className="fhc-ds__board">
@@ -369,6 +393,41 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
             <SectionHead title="Photos" action={<Button variant="quiet" size="mini" to="/design">See all</Button>} />
             <Row to="/design" title="14 photos" subline="Last added today" />
           </div>
+        </Spec>
+      </Group>
+
+      {/* ---------------- Selection ---------------- */}
+      <Group
+        id={id('selection')}
+        title="Tabs and Segmented"
+        note="The two ways to show a choice. Tabs, an underline bar, for the views of one list or one record. Segmented, one pill control, for two to four modes or sorts. Nothing else draws a chosen option."
+      >
+        <Spec label="Tabs: the views of a list, with counts" wide>
+          <div className="fhc-ds__bleed" data-kit="tabs">
+            <Tabs label="Jobs views" items={JOB_VIEWS} value={jobView} onChange={setJobView} panelId={panel} />
+            <div role="tabpanel" id={panel} aria-labelledby={tabId(panel, jobView)} className="fhc-ds__panel">
+              Showing {JOB_VIEWS.find((view) => view.id === jobView)?.label.toLowerCase()}.
+            </div>
+          </div>
+        </Spec>
+        <Spec label="Tabs as links: a record's views that are routes of their own" wide>
+          <div className="fhc-ds__bleed" data-kit="tabs-links">
+            <Tabs
+              label="Job sections"
+              value="overview"
+              items={[
+                { id: 'overview', label: 'Overview', to: '/design' },
+                { id: 'visits', label: 'Visits', to: '/design' },
+                { id: 'money', label: 'Money', to: '/design' }
+              ]}
+            />
+          </div>
+        </Spec>
+        <Spec label="Segmented: a mode">
+          <Segmented label="Calendar view" options={CALENDAR_VIEWS} value={calendar} onChange={setCalendar} />
+        </Spec>
+        <Spec label="Segmented: a sort, the width of its column">
+          <Segmented label="Sort jobs" options={SORTS} value={sort} onChange={setSort} block />
         </Spec>
       </Group>
 

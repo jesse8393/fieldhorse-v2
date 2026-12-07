@@ -799,3 +799,155 @@ test.describe('One page header (craft-phone-5)', () => {
     })
   }
 })
+
+// craft-phone-8: the chosen option was drawn seven ways (a filled copper
+// button, a copper underline, an ink underline, a copper chip, a copper
+// tint, an old gold tint and a grey fill). Two patterns are left: Tabs, an
+// underline bar for the views of one list or record, and Segmented, one
+// pill control for two to four modes or sorts.
+test.describe('Two ways to show a choice (craft-phone-8)', () => {
+  const columns = { day: (page: Page) => page.locator('.fhc-ds__col:not(.fhc-ds__col--night)'), night: nightOf }
+
+  for (const mode of MODES) {
+    test(`Tabs: a copper underline and words that read, in ${mode}`, async ({ page }, testInfo) => {
+      await sheet(page, testInfo.project.name.startsWith('mobile') ? 390 : 1440)
+      const bar = columns[mode](page).locator('[data-kit="tabs"]')
+      const tabs = bar.getByRole('tab')
+      await expect(tabs).toHaveCount(3)
+      await expect(bar.getByRole('tablist', { name: 'Jobs views' })).toBeVisible()
+      const look = await bar.evaluate((el) => {
+        const frame = el.getBoundingClientRect()
+        const ground = getComputedStyle(el.querySelector('.fhc-tabs')!.parentElement!).backgroundColor
+        const gutter = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fh-page-gutter'))
+        const tabs = [...el.querySelectorAll('[role="tab"]')].map((tab) => {
+          const label = tab.querySelector('.fhc-tab__label')!
+          const line = getComputedStyle(label, '::after')
+          const range = document.createRange()
+          range.selectNodeContents(label)
+          return {
+            selected: tab.getAttribute('aria-selected'),
+            box: tab.getBoundingClientRect().toJSON(),
+            words: range.getBoundingClientRect().left,
+            ink: getComputedStyle(tab).color,
+            size: getComputedStyle(tab).fontSize,
+            weight: getComputedStyle(tab).fontWeight,
+            line: line.backgroundColor,
+            lineHeight: parseFloat(line.height)
+          }
+        })
+        return { tabs, ground, gutter, frameLeft: frame.left }
+      })
+      const chosen = look.tabs.filter((t) => t.selected === 'true')
+      expect(chosen).toHaveLength(1)
+      expect(chosen[0].lineHeight, 'a 2 px underline').toBe(2)
+      expect(ratio(chosen[0].line, look.ground), 'the underline against the page').toBeGreaterThanOrEqual(3)
+      for (const tab of look.tabs) {
+        expect(ratio(tab.ink, look.ground), 'the words').toBeGreaterThanOrEqual(4.5)
+        expect(tab.box.height).toBeGreaterThanOrEqual(44)
+        expect(tab.box.width).toBeGreaterThanOrEqual(44)
+        // One step of the type scale: the label step.
+        expect(tab.size).toBe('14px')
+        expect(tab.weight).toBe('600')
+        if (tab.selected !== 'true') expect(tab.line, 'only the chosen tab is underlined').toBe('rgba(0, 0, 0, 0)')
+      }
+      // The first tab's words start on the page's left edge.
+      expect(Math.round(look.tabs[0].words - look.frameLeft - look.gutter)).toBeLessThanOrEqual(1)
+      expect(Math.round(look.tabs[0].words - look.frameLeft - look.gutter)).toBeGreaterThanOrEqual(-1)
+    })
+
+    test(`Segmented: a paper thumb with an edge, and words that read, in ${mode}`, async ({ page }, testInfo) => {
+      await sheet(page, testInfo.project.name.startsWith('mobile') ? 390 : 1440)
+      const group = columns[mode](page).getByRole('radiogroup', { name: 'Calendar view' })
+      await expect(group.getByRole('radio')).toHaveCount(3)
+      const look = await group.evaluate((el) => {
+        const track = getComputedStyle(el).backgroundColor
+        return {
+          track,
+          height: el.getBoundingClientRect().height,
+          options: [...el.querySelectorAll('[role="radio"]')].map((opt) => {
+            const thumb = getComputedStyle(opt, '::before')
+            const edge = /(rgba?\([^)]*\)) 0px 0px 0px 1px inset/.exec(thumb.boxShadow)?.[1] ?? null
+            return {
+              checked: opt.getAttribute('aria-checked'),
+              ink: getComputedStyle(opt).color,
+              fill: thumb.backgroundColor,
+              edge,
+              box: opt.getBoundingClientRect().toJSON(),
+              tabIndex: (opt as HTMLElement).tabIndex
+            }
+          })
+        }
+      })
+      expect(look.height).toBe(44)
+      const checked = look.options.filter((o) => o.checked === 'true')
+      expect(checked).toHaveLength(1)
+      expect(checked[0].edge, 'the thumb has an edge').not.toBeNull()
+      expect(ratio(checked[0].edge!, look.track), 'the thumb edge against the track').toBeGreaterThanOrEqual(3)
+      expect(ratio(checked[0].ink, checked[0].fill), 'the chosen words on the thumb').toBeGreaterThanOrEqual(4.5)
+      for (const opt of look.options) {
+        expect(opt.box.height).toBe(44)
+        expect(opt.box.width).toBeGreaterThanOrEqual(44)
+        if (opt.checked !== 'true') {
+          expect(ratio(opt.ink, look.track), 'the other words on the track').toBeGreaterThanOrEqual(4.5)
+          expect(opt.fill).toBe('rgba(0, 0, 0, 0)')
+        }
+      }
+      // One stop for the Tab key: the chosen option.
+      expect(look.options.map((o) => o.tabIndex)).toEqual(look.options.map((o) => (o.checked === 'true' ? 0 : -1)))
+    })
+  }
+
+  test('Tabs: arrows, Home and End move the choice', async ({ page }, testInfo) => {
+    phoneOnly(testInfo)
+    const day = await sheet(page)
+    const bar = day.getByRole('tablist', { name: 'Jobs views' })
+    const tabs = bar.getByRole('tab')
+    await tabs.nth(0).click()
+    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('ArrowRight')
+    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true')
+    await expect(tabs.nth(1)).toBeFocused()
+    await expect(day.locator('[data-kit="tabs"] [role="tabpanel"]')).toHaveAttribute('aria-labelledby', (await tabs.nth(1).getAttribute('id'))!)
+    await page.keyboard.press('End')
+    await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('ArrowRight')
+    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true')
+    await expect(tabs.nth(0)).toBeFocused()
+    await page.keyboard.press('ArrowLeft')
+    await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('Home')
+    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true')
+    expect(await tabs.evaluateAll((list) => list.map((t) => (t as HTMLElement).tabIndex))).toEqual([0, -1, -1])
+  })
+
+  test('Segmented: arrows move the choice and keep focus on it', async ({ page }, testInfo) => {
+    phoneOnly(testInfo)
+    const day = await sheet(page)
+    const group = day.getByRole('radiogroup', { name: 'Calendar view' })
+    const radios = group.getByRole('radio')
+    await radios.nth(1).click()
+    await expect(radios.nth(1)).toHaveAttribute('aria-checked', 'true')
+    await page.keyboard.press('ArrowRight')
+    await expect(radios.nth(2)).toHaveAttribute('aria-checked', 'true')
+    await expect(radios.nth(2)).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(radios.nth(0)).toHaveAttribute('aria-checked', 'true')
+    await page.keyboard.press('ArrowUp')
+    await expect(radios.nth(2)).toHaveAttribute('aria-checked', 'true')
+    await page.keyboard.press('Home')
+    await expect(radios.nth(0)).toHaveAttribute('aria-checked', 'true')
+  })
+
+  test('both show the choice in forced colours', async ({ page }, testInfo) => {
+    phoneOnly(testInfo)
+    await page.emulateMedia({ forcedColors: 'active' })
+    const day = await sheet(page)
+    const fill = (l: Locator) => l.evaluate((el) => getComputedStyle(el).backgroundColor)
+    const tabs = day.locator('[data-kit="tabs"] [role="tab"]')
+    expect(await fill(tabs.and(day.locator('[aria-selected="true"]')))).not.toBe(await fill(tabs.and(day.locator('[aria-selected="false"]')).first()))
+    const links = day.locator('[data-kit="tabs-links"] a')
+    expect(await fill(links.and(day.locator('[aria-current="page"]')))).not.toBe(await fill(links.and(day.locator(':not([aria-current])')).first()))
+    const radios = day.getByRole('radiogroup', { name: 'Calendar view' }).getByRole('radio')
+    expect(await fill(radios.and(day.locator('[aria-checked="true"]')))).not.toBe(await fill(radios.and(day.locator('[aria-checked="false"]')).first()))
+  })
+})
