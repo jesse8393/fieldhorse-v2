@@ -3,6 +3,7 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
 import { contrastOf } from './helpers/contrast.ts'
+import { nothingRunsOffTheSide } from './helpers/overflow.ts'
 
 // The mock company is on Central time. The clock is fixed at Tuesday,
 // December 1, 2026, 9:00 am Central.
@@ -535,5 +536,136 @@ test.describe('states-4: the tasks tick and Follow up done are kept on the phone
     expect(String(patches[0].query)).toContain('id=eq.l-dana')
     expect(patches[0]).toMatchObject({ follow_up_on: null })
     expect(typeof patches[0].last_contact).toBe('string')
+  })
+})
+
+// ---- Part 2: Today ----------------------------------------------------------
+
+// Tuesday 1 December 2026 in Central time: an hour and minute of that day,
+// or of a day after it.
+const central = (hour: number, minute = 0, dayOffset = 0) => new Date(Date.UTC(2026, 11, 1 + dayOffset, hour + 6, minute))
+const TODAY_CLIENTS = [
+  { id: 'cl-avery', name: 'Marisol Avery', phone: '918-555-0117', email: 'marisol.avery@example.com', address: '1408 Willow Bend Dr, Broken Arrow, OK' },
+  { id: 'cl-kessler', name: 'Kessler Farm Supply', phone: '918-555-0163', email: 'orders@kesslerfarm.example.com', address: '9800 E 71st St, Tulsa, OK' },
+  { id: 'cl-oak', name: 'Oak Hollow Community Church', phone: '918-555-0124', email: 'facilities@oakhollow.example.org', address: '3300 S Memorial Dr, Tulsa, OK' },
+].map((c) => ({ ...c, user_id: 'qa-user-1', company_name: null, created_at: central(9, 0, -90).toISOString() }))
+const todayJob = (id: string, clientId: string, jobTitle: string, amount: number) => {
+  const client = TODAY_CLIENTS.find((c) => c.id === clientId)!
+  return {
+    id, user_id: 'qa-user-1', client_id: clientId, stage: 'job', name: client.name, phone: client.phone, email: client.email, address: client.address,
+    job_title: jobTitle, amount, notes: null, scope_text: null, milestones: [], proposal_status: 'approved', follow_up_on: null, completed_at: null,
+    invoice_no: null, client_name: client.name, fh_clients: client, created_at: central(9, 0, -20).toISOString(), updated_at: central(9, 0, -1).toISOString(),
+  }
+}
+const TODAY_JOBS = [
+  todayJob('c-avery', 'cl-avery', 'Driveway tear out and repour', 18450),
+  todayJob('c-kessler', 'cl-kessler', 'Shop slab, 40 by 60 with thickened edges', 31800),
+  todayJob('c-oak', 'cl-oak', 'Parking lot patch and curb repair', 46200),
+]
+const visitFor = (id: string, jobId: string, title: string, start: Date, end: Date) => {
+  const job = TODAY_JOBS.find((j) => j.id === jobId)!
+  return {
+    id, user_id: 'qa-user-1', contact_id: jobId, lead_id: null, quote_id: null, title, description: null,
+    start_at: start.toISOString(), end_at: end.toISOString(), created_at: central(9, 0, -5).toISOString(),
+    assigned_to: null, assigned_user_ids: ['qa-user-1'], recurring: null, weather_locked: null,
+    fh_contacts: { name: job.name, stage: job.stage, address: job.address, job_title: job.job_title },
+  }
+}
+const TODAY_SCHEDULE = [
+  visitFor('s-1', 'c-avery', 'Pour driveway, crew A', central(7), central(11, 30)),
+  visitFor('s-3', 'c-kessler', 'Set forms and rebar, shop slab', central(12, 30), central(16)),
+  visitFor('s-4', 'c-oak', 'Walk the lot with the facilities team', central(16, 30), central(17, 15)),
+  visitFor('s-5', 'c-kessler', 'Pour shop slab', central(6, 30, 1), central(13, 0, 1)),
+  visitFor('s-6', 'c-avery', 'Saw cut joints', central(14, 0, 1), central(15, 30, 1)),
+]
+// Oak Hollow's first bill, four days past due.
+const OAK_INVOICE = {
+  id: 'inv-oak-1', user_id: 'qa-user-1', client_id: 'cl-oak', contact_id: 'c-oak', title: 'Mobilization and materials', amount: 13860, status: 'sent',
+  sequence_number: 1049, issued_at: central(9, 0, -19).toISOString(), due_at: '2026-11-27', created_at: central(9, 0, -19).toISOString(),
+  updated_at: central(9, 0, -1).toISOString(), description: null, notes: null, last_reminded_at: null, fh_clients: TODAY_CLIENTS[2],
+}
+const TODAY_TABLES = {
+  fh_clients: TODAY_CLIENTS, fh_contacts: TODAY_JOBS, fh_schedule: TODAY_SCHEDULE, fh_leads: [], fh_quotes: [],
+  fh_invoices: [OAK_INVOICE], fh_payments: [], fh_change_orders: [], fh_notes: [], fh_time_punches: [], fh_job_todos: [],
+}
+const AVERY = '1408 Willow Bend Dr, Broken Arrow, OK'
+
+/** Opens a screen with the clock fixed at `at`, the forecast away. */
+async function openTodayAt(context: BrowserContext, page: Page, path: string, at: Date, viewport = PHONE) {
+  await context.route('https://api.open-meteo.com/**', (route) => route.abort('internetdisconnected'))
+  await page.setViewportSize(viewport)
+  await page.clock.setFixedTime(at)
+  await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+}
+
+/**
+ * How many lines an element's text takes: its text boxes, grouped by where
+ * they sit, so "7:00" and a smaller "am" on one line count once.
+ */
+function linesIn(locator: Locator) {
+  return locator.evaluate((el) => {
+    const boxes: DOMRect[] = []
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      boxes.push(...Array.from(range.getClientRects()).filter((r) => r.width > 0))
+    }
+    boxes.sort((a, b) => a.top - b.top)
+    let lines = 0
+    let bottom = -Infinity
+    for (const box of boxes) {
+      if (box.top >= bottom - 2) lines += 1
+      bottom = Math.max(box.top >= bottom - 2 ? box.bottom : bottom, box.bottom)
+    }
+    return lines
+  })
+}
+
+// craft-phone-x2: a visit row on crew home and Today squeezed the address
+// into a narrow column beside Navigate, three lines at 390 and six at 320
+// (1408 / Willow / Bend Dr, / Broken / Arrow, / OK), and the time split
+// into 7:00 over a separate am.
+test.describe('craft-phone-x2: a visit row gives its address the width and keeps its time whole', () => {
+  for (const [role, path, region] of [['owner', '/', 'Your day'], ['crew', '/crew', "Today's schedule"]] as const) {
+    for (const size of [{ width: 320, height: 568 }, PHONE]) {
+      test(`on ${path} at ${size.width} the first address takes at most two lines and the time one`, async ({ context, page }, testInfo) => {
+        test.skip(!isPhone(testInfo.project.name), 'the phone rows')
+        await signIn(context, { role, tables: TODAY_TABLES })
+        await openTodayAt(context, page, path, central(6, 30), size)
+        const day = page.getByRole('region', { name: region })
+        const navigate = day.getByRole('link', { name: `Navigate to ${AVERY}` })
+        await expect(navigate).toBeVisible({ timeout: 30_000 })
+        const row = day.locator('.fht-visit').filter({ has: page.getByRole('link', { name: `Navigate to ${AVERY}` }) })
+        const address = row.locator('.fht-visit__address')
+        await expect(address).toHaveText(AVERY)
+        const at = `${path} at ${size.width}`
+        expect(await linesIn(address), `the address at ${at}`).toBeLessThanOrEqual(2)
+        expect(await linesIn(row.locator('.fht-visit__time')), `7:00 am at ${at}`).toBe(1)
+        await expect(row.locator('.fht-visit__time')).toHaveText(/^7:00\s?am$/)
+        const box = (await navigate.boundingBox())!
+        expect(box.height, `Navigate is a 44 px target at ${at}`).toBeGreaterThanOrEqual(44)
+        expect(box.width, `Navigate is a 44 px target at ${at}`).toBeGreaterThanOrEqual(44)
+        await nothingRunsOffTheSide(page, at)
+      })
+    }
+  }
+})
+
+test.describe('craft-phone-x2: at 320 nothing else on Today is squeezed to a word a line', () => {
+  test('the overdue invoice title is not crushed beside Remind, and Open job keeps one line', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'the phone rows')
+    await signIn(context, { tables: TODAY_TABLES })
+    await openTodayAt(context, page, '/', central(6, 30), { width: 320, height: 568 })
+    const answers = page.getByRole('region', { name: 'Needs an answer' })
+    const title = answers.locator('.fhc-row__title', { hasText: 'Oak Hollow Community Church invoice is 4 days overdue' })
+    await expect(title).toBeVisible({ timeout: 30_000 })
+    // Five lines in 119 px beside Remind before.
+    expect(await linesIn(title)).toBeLessThanOrEqual(3)
+    const remind = answers.getByRole('link', { name: /^Remind,/ })
+    expect((await remind.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    const open = page.locator('.fht-next').getByRole('link', { name: 'Open job' })
+    expect(await linesIn(open), 'Open job, not Open over job').toBe(1)
+    await nothingRunsOffTheSide(page, 'Today at 320')
   })
 })

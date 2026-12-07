@@ -329,7 +329,8 @@ export function Visit({ item, variant, over, maps }: { item: HomeTodayOnSite; va
         {time ? (
           <>
             <span className="fht-visit__clock">{time.time}</span>
-            {variant !== 'done' && <span className="fht-visit__ampm">{time.suffix}</span>}
+            {/* A no break space keeps "7:00 am" on one line (craft-phone-x2). */}
+            {variant !== 'done' && <>{'\u00a0'}<span className="fht-visit__ampm">{time.suffix}</span></>}
           </>
         ) : (
           <span className="fht-visit__ampm">Any time</span>
