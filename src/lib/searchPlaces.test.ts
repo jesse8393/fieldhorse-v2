@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { COMMANDS, SCREENS, matchPlaces, placeAllowed, placesFor, type PlaceAccess } from './searchPlaces.ts'
-import { MENU_GROUPS, MENU_ITEMS, SIDEBAR_MORE, SIDEBAR_PRIMARY } from './navItems.ts'
+import { MENU_GROUPS, MENU_ITEMS, SIDEBAR_MORE, SIDEBAR_PRIMARY, WAITING, menuGroups } from './navItems.ts'
+import { ORG_ROLES, canViewRoute, type OrgRole } from './permissions.ts'
 
 const owner: PlaceAccess = { role: 'owner', pending: false, isPartner: false, engineEnabled: false }
 const crew: PlaceAccess = { ...owner, role: 'crew' }
@@ -83,5 +84,44 @@ describe('search places (nav-copy-7)', () => {
     expect(placeAllowed('/leads/new', { ...owner, role: 'manager' })).toBe(true)
     expect(placeAllowed('/leads/new', crew)).toBe(false)
     expect(COMMANDS.every((c) => c.to.startsWith('/'))).toBe(true)
+  })
+})
+
+// nav-copy-r1: search and the palette offered Activity to crew and foremen,
+// and Waits for you to a company without agents, though the menu hides
+// both. Go to now offers what the menu offers, role by role.
+describe('search offers what the menu offers (nav-copy-r1)', () => {
+  const menuFor = (role: OrgRole, agentsOn: boolean) =>
+    menuGroups(agentsOn).flatMap((g) => g.items).filter((it) => canViewRoute(role, it.to) && (!it.offeredTo || it.offeredTo(role)))
+
+  it('never offers a menu screen the role\'s menu hides', () => {
+    for (const role of ORG_ROLES) {
+      for (const agentsOn of [false, true]) {
+        const offered = new Set(menuFor(role, agentsOn).map((it) => it.to))
+        const hidden = MENU_GROUPS.flatMap((g) => [WAITING, ...g.items]).filter((it) => !offered.has(it.to)).map((it) => it.to)
+        const { screens } = placesFor({ ...owner, role, agentsOn })
+        expect(screens.map((s) => s.to).filter((to) => hidden.includes(to)), `${role}, agents ${agentsOn ? 'on' : 'off'}`).toEqual([])
+      }
+    }
+  })
+
+  it('keeps Activity from crew and foremen, as the menu does', () => {
+    for (const role of ['crew', 'foreman'] as const) {
+      const { commands, screens } = placesFor({ ...owner, role })
+      expect(screens.map((s) => s.to), role).not.toContain('/activity')
+      expect(matchPlaces('activity', [...commands, ...screens]), role).toEqual([])
+    }
+    for (const role of ['owner', 'admin', 'manager'] as const) {
+      expect(placesFor({ ...owner, role }).screens.map((s) => s.to), role).toContain('/activity')
+    }
+  })
+
+  it('offers Waits for you only with agents on, and says what it is', () => {
+    expect(placesFor({ ...owner, agentsOn: false }).screens.map((s) => s.to)).not.toContain('/waiting')
+    expect(placesFor({ ...owner, agentsOn: undefined }).screens.map((s) => s.to)).not.toContain('/waiting')
+    const waits = placesFor({ ...owner, agentsOn: true }).screens.find((s) => s.to === '/waiting')
+    expect(waits?.label).toBe('Waits for you')
+    expect(waits?.hint).not.toBe('')
+    expect(placesFor({ ...crew, agentsOn: true }).screens.map((s) => s.to)).not.toContain('/waiting')
   })
 })

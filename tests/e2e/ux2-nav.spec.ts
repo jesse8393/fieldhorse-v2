@@ -1,0 +1,84 @@
+// Wave 2 of the UI and UX fixes, lane nav: search, the menu and roles.
+// Each block names the finding it holds to.
+import { expect, test, type Page } from '@playwright/test'
+import { signIn } from './helpers/signIn.ts'
+
+const PHONE = { width: 390, height: 844 }
+const DESKTOP = { width: 1440, height: 900 }
+const isPhone = (name: string) => name.startsWith('mobile')
+
+async function open(page: Page, path: string) {
+  await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await expect(page.locator('.fh-app')).toBeVisible({ timeout: 30_000 })
+}
+
+/** The rows of the phone search's Go to group before anything is typed. */
+async function goToRows(page: Page) {
+  const group = page.getByRole('region', { name: 'Go to' })
+  await expect(group).toBeVisible({ timeout: 30_000 })
+  return group.locator('.fhsr-row__title').allInnerTexts()
+}
+
+async function openPalette(page: Page) {
+  await page.keyboard.press('Control+k')
+  const palette = page.getByRole('dialog', { name: 'Command palette' })
+  await expect(palette).toBeVisible()
+  return palette
+}
+
+// nav-copy-r1 (and the first leak nav-copy-8 still named): search and the
+// palette offered Activity to crew and foremen, and Waits for you to a
+// company without agents, though the menu hides both.
+test.describe('search offers only what the menu offers (nav-copy-r1)', () => {
+  for (const role of ['crew', 'foreman']) {
+    test(`a ${role}'s phone search lists no Activity`, async ({ context, page }, testInfo) => {
+      test.skip(!isPhone(testInfo.project.name), 'The phone search')
+      await page.setViewportSize(PHONE)
+      await signIn(context, { role })
+      await open(page, '/search')
+      const rows = await goToRows(page)
+      expect(rows).toContain('Schedule')
+      expect(rows).not.toContain('Activity')
+      await page.getByRole('searchbox', { name: 'Search' }).fill('activity')
+      // The search has answered: a count or Nothing matched, not Searching.
+      await expect(page.locator('.fhsr-body > [role="status"]')).toHaveText(/results?$|^Nothing matched/, { timeout: 15_000 })
+      await expect(page.getByRole('region', { name: 'Go to' })).toHaveCount(0)
+    })
+  }
+
+  test('a crew member\'s desktop palette lists no Activity', async ({ context, page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'The desktop palette')
+    await page.setViewportSize(DESKTOP)
+    await signIn(context, { role: 'crew' })
+    await open(page, '/schedule')
+    const palette = await openPalette(page)
+    await expect(palette.getByRole('option', { name: /^Schedule/ })).toBeVisible()
+    await expect(palette.getByRole('option', { name: /^Activity/ })).toHaveCount(0)
+  })
+
+  test('an owner without agents finds no Waits for you', async ({ context, page }, testInfo) => {
+    await page.setViewportSize(isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    await signIn(context)
+    if (isPhone(testInfo.project.name)) {
+      await open(page, '/search')
+      const rows = await goToRows(page)
+      expect(rows).toContain('Activity')
+      expect(rows).not.toContain('Waits for you')
+    } else {
+      await open(page, '/schedule')
+      const palette = await openPalette(page)
+      await expect(palette.getByRole('option', { name: /^Activity/ })).toBeVisible()
+      await expect(palette.getByRole('option', { name: /^Waits for you/ })).toHaveCount(0)
+    }
+  })
+
+  test('with agents on, Waits for you is offered with a line that says what it is', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'The phone search')
+    await page.setViewportSize(PHONE)
+    await signIn(context, { tables: { fh_org_settings: [{ engine_enabled: true, owner_alert_phone: '+16155550142' }] } })
+    await open(page, '/search')
+    const row = page.getByRole('region', { name: 'Go to' }).getByRole('button', { name: /^Waits for you/ })
+    await expect(row).toBeVisible({ timeout: 30_000 })
+    await expect(row.locator('.fhsr-row__sub')).not.toHaveText('')
+  })
+})

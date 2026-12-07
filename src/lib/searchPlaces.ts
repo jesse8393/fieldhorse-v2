@@ -10,7 +10,7 @@
 
 import type { LucideIcon } from 'lucide-react'
 import { Bell, Briefcase, FileText, Keyboard, MessageSquare, Mic, Plus, Receipt, Target, UserPlus } from 'lucide-react'
-import { INBOX, MENU_ITEMS, SIDEBAR_MORE, sidebarPrimary, type NavItem } from './navItems.ts'
+import { INBOX, MENU_ITEMS, SIDEBAR_MORE, offeredIn, sidebarPrimary, type NavItem } from './navItems.ts'
 import { canViewRoute, permissionRouteForPath, type OrgRole } from './permissions.ts'
 
 export type SearchPlace = {
@@ -24,6 +24,8 @@ export type SearchPlace = {
   kind: 'command' | 'screen'
   /** Other words a person may type for it. */
   words?: string
+  /** The menu's own role rule for the screen (navItems, offeredTo). */
+  offeredTo?: NavItem['offeredTo']
 }
 
 // The palette's quick actions. The New items open the create screens
@@ -69,6 +71,7 @@ const SCREEN_HINTS: Record<string, string> = {
   '/leads': 'People who called',
   '/quotes': 'Quotes out and waiting',
   '/notifications': 'Alerts and updates',
+  '/waiting': 'What an agent needs you to answer',
 }
 
 const SCREEN_WORDS: Record<string, string> = {
@@ -104,6 +107,7 @@ function screen(item: NavItem): SearchPlace {
     to: item.to,
     kind: 'screen',
     words: SCREEN_WORDS[item.to],
+    offeredTo: item.offeredTo,
   }
 }
 
@@ -133,6 +137,8 @@ export type PlaceAccess = {
   isPartner: boolean
   /** The company's messaging engine is on, so Inbox exists. */
   engineEnabled: boolean | undefined
+  /** The company has agents on (waiting.ts, useAgentsOn), so Waits for you exists. */
+  agentsOn?: boolean | undefined
 }
 
 /**
@@ -149,7 +155,16 @@ export function placeAllowed(to: string, access: PlaceAccess): boolean {
 }
 
 /**
- * The commands and the screens this person may open. Today sends crew and
+ * Whether search offers this place: the person may open it, and the menu
+ * offers it to them (navItems, offeredIn), so Go to never lists a place
+ * the menu hides, such as Activity to crew (nav-copy-r1).
+ */
+export function placeOffered(place: SearchPlace, access: PlaceAccess): boolean {
+  return placeAllowed(place.to, access) && offeredIn(place, access.role, access.agentsOn)
+}
+
+/**
+ * The commands and the screens this person is offered. Today sends crew and
  * foremen on to their crew screen (screens/Home.tsx), so for them the two
  * are one place: it is offered once, as Crew (its menu name, nav-copy-15),
  * and typing today finds it.
@@ -157,9 +172,9 @@ export function placeAllowed(to: string, access: PlaceAccess): boolean {
 export function placesFor(access: PlaceAccess, extra: SearchPlace[] = []): { commands: SearchPlace[]; screens: SearchPlace[] } {
   const homeIsCrew = access.role === 'crew' || access.role === 'foreman'
   return {
-    commands: [...COMMANDS, ...extra].filter((p) => placeAllowed(p.to, access)),
+    commands: [...COMMANDS, ...extra].filter((p) => placeOffered(p, access)),
     screens: SCREENS
-      .filter((p) => placeAllowed(p.to, access) && !(homeIsCrew && p.to === '/'))
+      .filter((p) => placeOffered(p, access) && !(homeIsCrew && p.to === '/'))
       .map((p) => (homeIsCrew && p.to === '/crew' ? { ...p, words: [p.words, 'today home'].filter(Boolean).join(' ') } : p)),
   }
 }

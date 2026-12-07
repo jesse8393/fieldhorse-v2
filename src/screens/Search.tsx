@@ -49,6 +49,7 @@ import IconButton from '../components/fh/IconButton.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
 import { matchPlaces, placeAllowed, placesFor, type SearchPlace } from '../lib/searchPlaces.ts'
 import { useEngineEnabled } from '../lib/inbox.ts'
+import { useAgentsOn } from '../lib/waiting.ts'
 import { hapticTap } from '../lib/haptics.ts'
 import './search.css'
 
@@ -88,6 +89,8 @@ export default function Search() {
   const companyName = useDocumentCompanyName(orgScope)
   const { role, isPartner, loading: membershipLoading, error: membershipError, refresh: refreshMembership } = useMembership()
   const engineEnabled = useEngineEnabled()
+  // Waits for you is offered only where the menu offers it (nav-copy-r1).
+  const agentsOn = useAgentsOn()
   const [query, setQueryState] = useState(() => searchParams.get('q') ?? '')
   // null while idle, a result set once a query has been answered.
   const [snapshot, setSnapshotState] = useState<Answer | null>(() => (lastAnswer && lastAnswer.query === query.trim() ? lastAnswer : null))
@@ -188,7 +191,7 @@ export default function Search() {
 
   const q = query.trim()
   // The screens and commands this person may open, and those whose name matches.
-  const access = { role, pending: membershipLoading || Boolean(membershipError), isPartner, engineEnabled }
+  const access = { role, pending: membershipLoading || Boolean(membershipError), isPartner, engineEnabled, agentsOn }
   const places = placesFor(access)
   const placeHits = q ? matchPlaces(q, [...places.commands, ...places.screens]) : []
   const canAddCustomer = placeAllowed('/clients/new', access)

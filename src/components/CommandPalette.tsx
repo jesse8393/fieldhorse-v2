@@ -75,6 +75,7 @@ import { useDocumentCompanyName } from '../lib/companyBranding.ts'
 import type { OrgRole } from '../lib/permissions.ts'
 import { matchPlaces, placeAllowed, placesFor, type SearchPlace } from '../lib/searchPlaces.ts'
 import { useEngineEnabled } from '../lib/inbox.ts'
+import { useAgentsOn } from '../lib/waiting.ts'
 import DataErrorState from './DataErrorState.tsx'
 import '../styles/command-palette.css'
 import { plainError } from '../lib/serviceErrors.ts'
@@ -184,6 +185,8 @@ export default function CommandPalette() {
   const companyName = useDocumentCompanyName(orgScope)
   const { canCreateFinancialDocs, role, isPartner, loading: membershipLoading, error: membershipError, refresh: refreshMembership } = useMembership()
   const engineEnabled = useEngineEnabled()
+  // Waits for you is offered only where the menu offers it (nav-copy-r1).
+  const agentsOn = useAgentsOn()
   // Old-company rows disappear in the render that changes workspace, before
   // the next request starts. Late answers are also rejected by effect cleanup.
   const results = !membershipLoading && !membershipError && resultSnapshot && resultSnapshot.userId === user?.id && resultSnapshot.scope === orgScope && resultSnapshot.role === role && resultSnapshot.query === query.trim()
@@ -371,7 +374,7 @@ export default function CommandPalette() {
   const hasQuery = query.trim().length > 0
   // The commands and screens this person may open (the same rule the shell
   // applies before it draws a screen), and those the typed text matches.
-  const access = { role, pending: membershipLoading || Boolean(membershipError), isPartner, engineEnabled }
+  const access = { role, pending: membershipLoading || Boolean(membershipError), isPartner, engineEnabled, agentsOn }
   const places = placesFor(access)
   const placeHits = hasQuery ? matchPlaces(query, [...places.commands, ...places.screens]) : []
   const found = results.total + placeHits.length

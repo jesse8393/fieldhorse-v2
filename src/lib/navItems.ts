@@ -141,6 +141,18 @@ export function menuGroups(agentsOn: boolean | undefined): NavGroup[] {
   return MENU_GROUPS.map((g, i) => (i === 0 ? { ...g, items: [WAITING, ...g.items] } : g))
 }
 
+/**
+ * Whether the menu offers this entry to a role in this company, beyond
+ * the route rule: its own role rule (offeredTo), and Waits for you only
+ * with agents on (menuGroups). Search and the palette ask the same, so
+ * they never offer a place the menu hides (nav-copy-r1).
+ */
+export function offeredIn(item: Pick<NavItem, 'to' | 'offeredTo'>, role: string | null | undefined, agentsOn: boolean | undefined): boolean {
+  if (item.offeredTo && !item.offeredTo(role)) return false
+  if (item.to === WAITING.to && agentsOn !== true) return false
+  return true
+}
+
 /** The desktop sidebar's main list (spec 8.3). */
 export const SIDEBAR_PRIMARY: NavItem[] = [TODAY, SCHEDULE, JOBS, MONEY, CUSTOMERS, REPORTS]
 
