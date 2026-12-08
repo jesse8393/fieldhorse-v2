@@ -82,7 +82,7 @@ export default async (request) => {
     .not('punch_out_at', 'is', null)
   if (pendingErr) {
     console.error('[org-punch-approve] punch lookup failed', pendingErr)
-    return json({ error: 'approve_failed', message: 'Could not approve these punches. Try again.' }, 500)
+    return json({ error: 'approve_failed', message: 'Could not approve these shifts. Try again.' }, 500)
   }
   const { approvable, invalidIds, selfIds, flaggedIds } = partitionApprovablePunches(pending, {
     callerId: authUserId,
@@ -141,8 +141,8 @@ export default async (request) => {
     return json({
       error: 'rate_required',
       message: unratedIds.length === 1
-        ? 'This punch has no hourly rate, so it was not approved. Set a rate for the worker on the Team screen, then approve again.'
-        : 'These punches have no hourly rate, so they were not approved. Set a rate for each worker on the Team screen, then approve again.',
+        ? 'This shift has no hourly rate, so it was not approved. Set a rate for the worker on the Team screen, then approve again.'
+        : 'These shifts have no hourly rate, so they were not approved. Set a rate for each worker on the Team screen, then approve again.',
       skipped_ids: invalidIds,
       self_skipped: selfIds,
       flagged_skipped: flaggedIds,
@@ -168,7 +168,7 @@ export default async (request) => {
 
   if (updErr) {
     console.error('[org-punch-approve] update failed', updErr)
-    return json({ error: 'approve_failed', message: 'Could not approve these punches. Try again.' }, 500)
+    return json({ error: 'approve_failed', message: 'Could not approve these shifts. Try again.' }, 500)
   }
 
   return json({

@@ -293,6 +293,59 @@ describe('time handlers', () => {
     })
   })
 
+  // nav-copy-r3: Timesheets shows these messages as they come, and the
+  // screen says shift, never punch (docs/design/naming.md).
+  describe('every message a person reads says shift', () => {
+    const flagIds = async (token: string, ids: string[], flagged: boolean) => {
+      const res = await flag(post('/api/org-punch-flag', token, { punch_ids: ids, flagged, org_id: ORG }))
+      return { status: res.status, body: await res.json() }
+    }
+    const saysShift = (message: unknown) => {
+      expect(message).toEqual(expect.any(String))
+      expect(message as string).not.toMatch(/punch/i)
+      expect(message as string).toMatch(/shift/i)
+    }
+
+    it('when no rate is set, for one shift and for several', async () => {
+      punchRows().push(shift('p-norate', NORATE, 3), shift('p-norate2', NORATE, 4))
+      const one = await approveIds('tok-owner', ['p-norate'])
+      expect(one.status).toBe(409)
+      saysShift(one.body.message)
+      expect(one.body.message).toMatch(/^This shift has no hourly rate/)
+      const two = await approveIds('tok-owner', ['p-norate', 'p-norate2'])
+      saysShift(two.body.message)
+      expect(two.body.message).toMatch(/^These shifts have no hourly rate/)
+    })
+
+    it('when an approval cannot be read or saved', async () => {
+      state.failReads = { fh_time_punches: 'boom' }
+      saysShift((await approveIds('tok-owner', ['p-2'])).body.message)
+      state.failReads = {}
+      // A rate already stamped, so the write that fails is the approval.
+      punchRows().push(shift('p-rated', CREW, 7, { hourly_rate: 28 }))
+      state.failWrites = { fh_time_punches: 'boom' }
+      const saved = await approveIds('tok-owner', ['p-rated'])
+      expect(saved.status).toBe(500)
+      saysShift(saved.body.message)
+    })
+
+    it('when a flag cannot be set, or is on the caller\'s own time', async () => {
+      punchRows().push(shift('p-mgr', MANAGER, 3, { hourly_rate: 40 }))
+      const own = await flagIds('tok-manager', ['p-mgr'], true)
+      expect(own.status).toBe(403)
+      saysShift(own.body.message)
+      state.failWrites = { fh_time_punches: 'boom' }
+      const saved = await flagIds('tok-owner', ['p-2'], true)
+      expect(saved.status).toBe(500)
+      saysShift(saved.body.message)
+      state.failWrites = {}
+      state.failReads = { fh_time_punches: 'boom' }
+      const read = await flagIds('tok-manager', ['p-2'], true)
+      expect(read.status).toBe(500)
+      saysShift(read.body.message)
+    })
+  })
+
   describe('who sees pay rates on the timesheet list', () => {
     it('owners and admins see each rate and cost', async () => {
       state.tables.org_members.find((m) => m.user_id === MANAGER)!.role = 'admin'
