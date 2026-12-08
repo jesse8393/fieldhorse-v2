@@ -505,6 +505,49 @@ test.describe('flows-ops-m2: a missed shift can be added, and crew can ask for a
     await expect(sunday).toContainText('Asked for a correction')
   })
 
+  // Review of flows-ops-m2: the ask wrote back the whole notes column from
+  // the copy the phone loaded, so a line Edit times wrote after that ("Times
+  // changed by ... Was ...") was written over and lost. The ask now goes on
+  // the end of the notes as they are on the server, and is written only over
+  // the row it read: a change after that leaves it matching nothing.
+  test('an ask for a fix keeps the line Edit times wrote after the crew home loaded', async ({ context, page }, testInfo) => {
+    const phone = isPhone(testInfo.project.name)
+    const own = {
+      id: 'tp-own', org_id: 'org-1', user_id: 'qa-user-1', contact_id: 'c-job1', punch_in_at: '2026-11-29T12:55:00Z', punch_out_at: '2026-11-30T01:40:00Z',
+      break_minutes: 0, hourly_rate: 28, notes: null, flagged: false, flag_reason: null, approved_at: null, approved_by: null,
+      created_at: '2026-11-29T12:55:00Z', updated_at: '2026-11-30T01:40:00Z',
+    }
+    // While Jo's phone shows the shift, the owner corrects it with Edit times.
+    const trail = 'Times changed by Dana Whitfield on Dec 1, 2026. Was 6:55 am to 7:40 pm.'
+    const edited = { ...own, notes: trail, updated_at: '2026-12-01T14:30:00.000Z' }
+    let ownerEdited = false
+    await signIn(context, { role: 'crew', tables: { fh_time_punches: [own] } })
+    const patches: Record<string, unknown>[] = []
+    await context.route((url) => url.pathname === '/rest/v1/fh_time_punches', (route) => {
+      const request = route.request()
+      const query = decodeURIComponent(new URL(request.url()).search)
+      if (request.method() === 'GET' && ownerEdited && query.includes('id=eq.tp-own')) {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([edited]) })
+      }
+      if (request.method() !== 'PATCH') return route.fallback()
+      const body = request.postDataJSON() as Record<string, unknown>
+      patches.push({ query, ...body })
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ ...edited, ...body }]) })
+    })
+    await openAt(context, page, '/crew', phone ? PHONE : DESKTOP)
+    const sunday = page.getByRole('region', { name: 'Recent shifts' }).getByRole('listitem').filter({ hasText: '6:55 am' })
+    const ask = sunday.getByRole('button', { name: 'Ask for a fix' })
+    await expect(ask).toBeVisible({ timeout: 30_000 })
+    ownerEdited = true
+    await ask.click()
+    await sunday.getByLabel('What should it be?').fill('I left at 3:30, not 7:40')
+    await sunday.getByRole('button', { name: 'Send' }).click()
+    await expect.poll(() => patches.length).toBe(1)
+    expect(patches[0].notes).toBe(`${trail}\nAsked for a correction on Dec 1, 2026: I left at 3:30, not 7:40.`)
+    expect(String(patches[0].query)).toContain('id=eq.tp-own')
+    expect(String(patches[0].query)).toContain('updated_at=eq.2026-12-01T14:30:00.000Z')
+  })
+
   test('on Timesheets a shift with a correction asked says so, and is left out of Approve all', async ({ context, page }, testInfo) => {
     await signIn(context)
     const asked = { ...JO_LONG, flagged: false, flag_reason: null, notes: 'Asked for a correction on Dec 1, 2026: I left at 3:30, not 7:40.' }

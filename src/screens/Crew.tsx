@@ -912,8 +912,31 @@ function ShiftFix({ punch, userId, onSaved }: { punch: TimePunch; userId: string
     setSaving(true)
     const day = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
     const line = `Asked for a correction on ${day}: ${/[.?]$/.test(what) ? what : `${what}.`}`
-    const notes = `${punch.notes ? `${punch.notes}\n` : ''}${line}`.slice(-4000)
-    const { error: saveError, queued } = await resilientUpdate('fh_time_punches', { id: punch.id }, { notes }, { userId })
+    // The ask goes on the end of the notes as they are on the server now:
+    // Edit times writes its trail there, and the copy this list loaded may
+    // be older. With no signal, the copy on the phone.
+    let base: Pick<TimePunch, 'notes' | 'updated_at'> = punch
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      const { data: fresh, error: readError } = await supabase
+        .from('fh_time_punches').select('notes, updated_at, approved_at').eq('id', punch.id).maybeSingle()
+      if (readError && !isNetworkError(readError)) {
+        setSaving(false)
+        setError(plainError(readError, 'Could not send it. Try again.'))
+        return
+      }
+      if (fresh?.approved_at) {
+        setSaving(false)
+        setError('This shift was just approved. Ask your manager to change it.')
+        return
+      }
+      if (fresh) base = fresh
+    }
+    const notes = `${base.notes ? `${base.notes}\n` : ''}${line}`.slice(-4000)
+    // Written only over the row it read: if the shift changed after that,
+    // here or while the ask waited on the phone for a signal, the write
+    // matches nothing and is reported, and nothing is written over.
+    const match = base.updated_at ? { id: punch.id, updated_at: base.updated_at } : { id: punch.id }
+    const { error: saveError, queued } = await resilientUpdate('fh_time_punches', match, { notes }, { userId })
     setSaving(false)
     if (saveError) {
       setError(plainError(saveError, 'Could not send it. If the shift was just approved, ask your manager.'))
