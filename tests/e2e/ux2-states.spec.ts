@@ -3,6 +3,7 @@
 // signal shows at once, and an error that is on screen holds still.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
+import { restResponse } from '../../scripts/qa-mock.mjs'
 
 const isPhone = (project: string) => project.startsWith('mobile')
 
@@ -343,6 +344,53 @@ test.describe('a screen that cannot reach the server (states-r2)', () => {
     dead.on = false
     await expect(main.getByText('Plumbing Bellevue').first()).toBeVisible({ timeout: 20_000 })
     await expect(card).toHaveCount(0)
+  })
+
+  test('a list on screen whose refresh died takes the server\'s answer once it is back', async ({ context, page }) => {
+    test.slow()
+    await signIn(context)
+    // The jobs list as the server has it, with a job added while it could not be reached.
+    const server = { dead: false, added: false }
+    await context.route((url) => (url.hostname.endsWith('supabase.co') && url.pathname.startsWith('/rest/v1/')) || url.pathname.startsWith('/api/'), async (route) => {
+      const request = route.request()
+      const method = request.method()
+      if (server.dead && (method === 'GET' || method === 'HEAD')) return route.abort('internetdisconnected')
+      if (!server.added || method !== 'GET' || !/\/rest\/v1\/fh_contacts\?.*limit=2000/.test(request.url())) return route.fallback()
+      const answer = restResponse(request.url(), { method, headers: request.headers() })
+      const rows = JSON.parse(answer.body) as unknown[]
+      rows.unshift({
+        ...(rows[0] as Record<string, unknown>), id: 'c-copper', stage: 'job', name: 'Copper Ridge', job_title: 'Copper Ridge footings',
+        amount: 8800, created_at: iso(Date.now()), updated_at: iso(Date.now())
+      })
+      return route.fulfill({ status: answer.status, contentType: 'application/json', headers: answer.headers, body: JSON.stringify(rows) })
+    })
+    await openToday(page)
+    await spaGo(page, '/jobs')
+    const main = page.locator('#fh-main')
+    await expect(main.getByText('Plumbing Bellevue').first()).toBeVisible({ timeout: 30_000 })
+    await page.waitForLoadState('networkidle').catch(() => {})
+
+    // The phone still says online, but no read is answered. The list goes
+    // stale in the pocket, and its refresh on return dies.
+    server.dead = true
+    await page.waitForTimeout(31_000)
+    const visibility = (state: 'hidden' | 'visible') => page.evaluate((s) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => s })
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => s === 'hidden' })
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+    }, state)
+    await visibility('hidden')
+    await page.waitForTimeout(300)
+    await visibility('visible')
+    const failed = main.getByRole('alert').filter({ hasText: /Couldn.t (refresh|load)/ })
+    await expect(failed.first()).toBeVisible({ timeout: 20_000 })
+    await expect(main.getByText('Plumbing Bellevue').first()).toBeVisible()
+
+    // The server answers again, with the job added meanwhile: no tap needed.
+    server.added = true
+    server.dead = false
+    await expect(main.getByText(/Copper Ridge/).first()).toBeVisible({ timeout: 20_000 })
+    await expect(failed).toHaveCount(0)
   })
 })
 

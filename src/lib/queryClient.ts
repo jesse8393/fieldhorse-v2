@@ -82,13 +82,15 @@ export const queryClient = new QueryClient({
 // by hand (not through a query) hears the moment reads are answered again
 // as the "fh:refresh" event (lib/refreshOnReturn.ts).
 //
-// These reads are quiet. Sent again the usual way, a read with nothing to
-// show goes back to loading, so every 17 seconds the error card and its
-// Try again turned back into gray rows, then came back (UI and UX rescore,
+// A read with nothing to show is read quietly. Sent again the usual way it
+// goes back to loading, so every 17 seconds the error card and its Try
+// again turned back into gray rows, then came back (UI and UX rescore,
 // states-r2). A quiet read runs the query's own read beside the query: a
 // failure changes nothing on screen, and an answer replaces the card. Only
 // the person's own Try again shows loading again. Coming back to the app
-// and the signal returning read such a query quietly too.
+// and the signal returning read such a query quietly too. A read that has
+// rows on screen is sent again the usual way: it never goes back to
+// loading, and its answer must replace the rows (states-r2 review).
 
 const RETRY_EVERY_MS = 10_000
 let retryTimer: ReturnType<typeof setTimeout> | null = null
@@ -132,7 +134,8 @@ function retryStuckReads() {
   if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
   if (!onlineManager.isOnline()) return
   const stuck = queryClient.getQueryCache().findAll({ type: 'active', predicate: isStuck })
-  void Promise.all(stuck.map(retryQuietly)).then(scheduleStuckRetry)
+  const withRows = queryClient.refetchQueries({ type: 'active', predicate: (query) => isStuck(query) && !failedEmpty(query) }).catch(() => {})
+  void Promise.all([withRows, ...stuck.filter(failedEmpty).map(retryQuietly)]).then(scheduleStuckRetry)
 }
 
 /** Every error card on screen reads again quietly: the app is back in front, or the signal is. */
