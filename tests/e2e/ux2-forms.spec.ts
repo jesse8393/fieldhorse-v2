@@ -434,7 +434,9 @@ test.describe('Settings fields follow the form rules', () => {
   test('Company phone reads (615) 555-0100 once left', async ({ context, page }) => {
     await signIn(context)
     await page.goto('/settings?section=documents', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const phone = page.getByRole('textbox', { name: 'Company phone', exact: true })
+    // By the start of its label, so the code before this lane, where the
+    // label also said Optional, fails on the number and not on the name.
+    const phone = page.getByLabel(/^Company phone/)
     await phone.fill('6155550100')
     await phone.blur()
     await expect(phone).toHaveValue('(615) 555-0100')
