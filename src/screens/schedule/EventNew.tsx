@@ -22,7 +22,7 @@ import DraftRestored from '../../components/DraftRestored.tsx'
 import RecordPicker from '../../components/RecordPicker.tsx'
 import CrewAllocation from './CrewAllocation.tsx'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
-import { eventAssignees, canAllocateCrew, allocationConflicts, fetchAllocationEvents, allocationWriteError, BOOKED_DURING_VISIT, doubleBookingStillRefused, type AllocationConflict } from '../../lib/scheduleAllocation.ts'
+import { eventAssignees, canAllocateCrew, allocationConflicts, fetchAllocationEvents, allocationWriteError, refusedAsBookedDuringVisit, doubleBookingStillRefused, type AllocationConflict } from '../../lib/scheduleAllocation.ts'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { supabase } from '../../lib/supabase.ts'
 import { useOrgScope } from '../../lib/orgScope.ts'
@@ -492,7 +492,8 @@ function EventForm({ event }: { event: EventRow | null }) {
       toastSuccess('Visit scheduled', 'Added to schedule')
       goBack(date)
     } catch (e) {
-      const message = e instanceof Error && e.message === BOOKED_DURING_VISIT && doubleBooked.current.length
+      const stillRefused = doubleBooked.current.length > 0 && refusedAsBookedDuringVisit(e)
+      const message = stillRefused
         ? doubleBookingStillRefused(doubleBooked.current)
         : plainError(e, 'The visit was not saved. Try again.', { kept: true })
       setErrors({ save: message })
