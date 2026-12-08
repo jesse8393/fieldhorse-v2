@@ -122,7 +122,7 @@ export default function DocumentShell({
         </header>
 
         {/* ─── Hero summary band (template-owned) ─────────── */}
-        {project?.title && <section className="fh-doc-project-lead"><p>Project</p><h2>{project.title}</h2>{project.address && <span>{project.address}</span>}</section>}
+        {project?.title && <section className="fh-doc-project-lead fh-doc-repeat"><p>Project</p><h2>{project.title}</h2>{project.address && <span>{project.address}</span>}</section>}
         {hero}
 
         {/* ─── Parties ─────────────────────────────────────── */}
@@ -178,6 +178,7 @@ function CompanyIdentity({ company, trustLine }: any) {
     <div className="fh-doc-identity" style={{ minWidth: 0, display: 'flex', gap: 12, alignItems: 'flex-start' }}>
       {company?.logo_url && (
         <DocumentLogo
+          className="fh-doc-repeat"
           loading="lazy"
           src={company.logo_url}
           alt=""
@@ -187,6 +188,7 @@ function CompanyIdentity({ company, trustLine }: any) {
       )}
       <div style={{ minWidth: 0 }}>
         <div
+          className="fh-doc-repeat"
           style={{
             fontFamily: DOC_FONTS.body,
             fontSize: 20,

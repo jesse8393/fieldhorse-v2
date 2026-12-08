@@ -231,6 +231,8 @@ export type PortalView = {
   steps: string[]
   approved: { name: string | null; date: string | null } | null
   payUrl: string | null
+  /** The company's own payment details from Settings, or null when none are set. */
+  payInstructions: string | null
 }
 
 const MONTHS = [
@@ -354,16 +356,54 @@ function trustLineFor(company: PublicDocCompany): string | null {
 }
 
 /**
- * The sentence under the total: the deposit to pay now, a plain "no
- * deposit", or that payment follows the terms when they name no deposit.
- * When and how the rest is paid is in the steps and the terms, never a
- * fixed line here.
+ * Where the quote stands for the sentence under the total: approved or
+ * not, and how the page can take the money (flows-sales-r1).
  */
-export function depositSentence(deposit: QuoteDeposit): string {
+export type DepositWay = {
+  /** The customer has approved the quote. */
+  approved?: boolean
+  /** The company's payment link, which becomes a Pay button once approved. */
+  payUrl?: string | null
+  /** The company's own payment details, which the page shows once approved. */
+  payInstructions?: string | null
+  /** Who sends the payment details when the page has neither. */
+  companyName?: string
+}
+
+// How a deposit is paid, as far as the page can say before approval:
+// through the payment link once approved (`linked`), by the company's own
+// details, which show once approved (`due`), or by the details the company
+// will send.
+function beforeApproval(way: DepositWay, linked: string, due: string): string {
+  if (way.payUrl) return linked
+  if (way.payInstructions) return due
+  return `${due} ${way.companyName || FALLBACK_COMPANY} will send payment details.`
+}
+
+/**
+ * The sentence under the total: the deposit and when it is due, a plain
+ * "no deposit", or that payment follows the terms when they name no
+ * deposit. It never says to pay now unless a way to pay sits right under
+ * it (flows-sales-r1, first-impression-r1): before approval the page takes
+ * no payment, so it says the deposit is paid after approving (a payment
+ * link), due when the customer approves (the company's details show then),
+ * or due then with the company sending the details. Once approved it reads
+ * as the card under the letter does, "Deposit due now", with the Pay
+ * button or the payment details under it. When and how the rest is paid is
+ * in the steps and the terms, never a fixed line here.
+ */
+export function depositSentence(deposit: QuoteDeposit, way: DepositWay = {}): string {
   if (deposit.kind === 'none') return 'No deposit is due. Payment follows the terms below.'
   if (deposit.kind === 'per_terms') return 'Payment follows the terms below.'
   if (!(deposit.amount > 0)) return ''
-  return `Pay ${moneyCents(deposit.amount)} now to reserve your start date.`
+  const amount = moneyCents(deposit.amount)
+  if (way.approved) return `Deposit due now: ${amount}.`
+  return beforeApproval(way, `Deposit ${amount}, paid after you approve.`, `Deposit ${amount} due when you approve.`)
+}
+
+// What the page knows about paying, for depositSentence.
+function depositWay(pv: PortalView): DepositWay {
+  return { approved: Boolean(pv.approved), payUrl: pv.payUrl, payInstructions: pv.payInstructions, companyName: pv.companyName }
 }
 
 /**
@@ -371,7 +411,8 @@ export function depositSentence(deposit: QuoteDeposit): string {
  * nothing on an expired or closed quote or once the job is finished, that
  * nothing is due while the customer waits on a revised proposal, the
  * deposit received, what is still owed of it after a partial payment, else
- * the plain deposit sentence.
+ * the plain deposit sentence. Once approved, what is still owed reads as
+ * the card under the letter says it (afterApproval).
  */
 export function depositNote(pv: PortalView): string {
   if (pv.expired || pv.closed || pv.jobFinished) return ''
@@ -379,9 +420,18 @@ export function depositNote(pv: PortalView): string {
   const due = (pv.deposit.kind === 'percent' || pv.deposit.kind === 'amount') && pv.deposit.amount > 0
   if (due && pv.paid.depositReceived) return `Deposit of ${moneyCents(pv.deposit.amount)} received.`
   if (due && pv.paid.total > 0 && pv.paid.depositRemaining > 0) {
-    return `${moneyCents(pv.paid.total)} paid so far. Pay the remaining ${moneyCents(pv.paid.depositRemaining)} to reserve your start date.`
+    const paid = `${moneyCents(pv.paid.total)} paid so far.`
+    const left = moneyCents(pv.paid.depositRemaining)
+    if (pv.approved) return `${paid} ${depositStillDue(left)}`
+    return `${paid} ${beforeApproval(depositWay(pv), `The remaining ${left} of the deposit is paid after you approve.`, `The remaining ${left} of the deposit is due when you approve.`)}`
   }
-  return depositSentence(pv.deposit)
+  return depositSentence(pv.deposit, depositWay(pv))
+}
+
+// What is left of a deposit after a partial payment, in the words the card
+// under the letter and the sentence under the total share.
+function depositStillDue(left: string): string {
+  return `Deposit still due: ${left}.`
 }
 
 /** What the Approved capsule says and offers. */
@@ -476,8 +526,8 @@ export function afterApproval(pv: PortalView, company: PublicDocCompany | null |
   const owed = (pv.deposit.kind === 'percent' || pv.deposit.kind === 'amount') && pv.deposit.amount > 0 && !pv.paid.depositReceived
   const partial = owed && pv.paid.total > 0 && pv.paid.depositRemaining > 0
   const due = pv.jobFinished ? ''
-    : partial ? `Deposit still due: ${moneyCents(pv.paid.depositRemaining)}.`
-    : owed ? `Deposit due now: ${moneyCents(pv.deposit.amount)}.`
+    : partial ? depositStillDue(moneyCents(pv.paid.depositRemaining))
+    : owed ? depositSentence(pv.deposit, { approved: true })
     : pv.deposit.kind === 'none' ? 'No deposit is due. Payment follows the payment terms above.'
     : pv.deposit.kind === 'per_terms' ? 'Payment follows the payment terms above.'
     : ''
@@ -672,6 +722,7 @@ export function buildPortalView(payload: PublicDocPayload, now: Date): PortalVie
       : isApproved ? stepsAfterApproval(steps, depositOwed)
       : steps,
     approved,
-    payUrl: safePayUrl(company.payment_link) || null
+    payUrl: safePayUrl(company.payment_link) || null,
+    payInstructions: text(company.payment_instructions) || null
   }
 }

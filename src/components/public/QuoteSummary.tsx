@@ -14,12 +14,26 @@
 // the phone first Fieldhorse theme draws, so the two never disagree about
 // the total or the deposit.
 
+import { useState } from 'react'
 import { depositNote, type PortalView, type PublicDocCompany } from '../../lib/portalView.ts'
 import { money } from '../documents/format.ts'
+import DocumentLogo from '../documents/DocumentLogo.tsx'
 import { useFitWidth } from '../../lib/useFitWidth.ts'
 import { ApprovedSummary } from './ApprovedNext.tsx'
 import type { ApprovalJump } from './useApprovalJump.ts'
 import './customer-page.css'
+
+// Who the quote is from: the contractor's logo when one is on file, named
+// for a screen reader, else the name in text. The logo leads the card, and
+// the letter under it does not repeat it (first-impression-x2). A logo that
+// does not load gives way to the name.
+function From({ pv }: { pv: PortalView }) {
+  const [failed, setFailed] = useState<string | null>(null)
+  if (pv.logoUrl && failed !== pv.logoUrl) {
+    return <DocumentLogo className="pd-summary__logo" src={pv.logoUrl} alt={pv.companyName} onError={() => setFailed(pv.logoUrl)} />
+  }
+  return <span>{pv.companyName}</span>
+}
 
 /** Where the quote stands for the customer, when it is not simply waiting on them. */
 export type SummaryStanding = { label: string; good?: boolean } | null
@@ -47,7 +61,7 @@ export default function QuoteSummary({ pv, company, job, address, standing = nul
     <section className="pd-summary" aria-label="Summary">
       <div>
         <p className="pd-summary__from">
-          <span>{pv.companyName}</span>
+          <From pv={pv} />
           {standing && <span className={standing.good ? 'pd-chip pd-chip--good' : 'pd-chip'}>{standing.label}</span>}
         </p>
         <h1 className="pd-summary__job">{job}</h1>

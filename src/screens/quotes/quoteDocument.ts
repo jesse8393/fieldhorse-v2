@@ -166,12 +166,15 @@ export type SendOutcome = { kind: 'sent' } | { kind: 'sender_not_configured'; re
  * the first try uploaded, so after an unclear failure the server's
  * provider key is the same and the customer gets one email.
  */
-export async function sendQuoteByEmail(input: BuildInput & { preferences: unknown }): Promise<SendOutcome> {
+export async function sendQuoteByEmail(input: BuildInput & { preferences: unknown; message?: string }): Promise<SendOutcome> {
   const { quote, userId, recipientEmail } = input
+  // The owner's note from the Preview, if any, goes into the email; a new
+  // note is a new email, so it is part of what keeps a retry the same send.
+  const message = String(input.message ?? '').trim()
   if (!recipientEmail) throw new Error('Add a customer email first so we know where to send.')
   const items = await readQuoteItems(quote.id)
   const key = sendKey.quote(quote.id)
-  const intent = sendIntent(key, JSON.stringify([quote.updated_at, quote.scope_text, quote.terms_text, quote.exclusions_text, quote.expires_at, recipientEmail, items]))
+  const intent = sendIntent(key, JSON.stringify([quote.updated_at, quote.scope_text, quote.terms_text, quote.exclusions_text, quote.expires_at, recipientEmail, items, message]))
   let result: any = null
   let file = intent.upload
   if (!file) {
@@ -191,7 +194,8 @@ export async function sendQuoteByEmail(input: BuildInput & { preferences: unknow
       storage_path: file.path,
       filename: file.filename,
       send_id: intent.id,
-      follow_up_on: quoteFollowUpDate(input.preferences)
+      follow_up_on: quoteFollowUpDate(input.preferences),
+      ...(message ? { sender_message: message } : {})
     })
   })
   const body = await res.json().catch(() => ({}))
