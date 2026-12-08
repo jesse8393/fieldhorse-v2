@@ -55,6 +55,9 @@ const MARKED_SENT = ['Quote marked as sent', 'Recorded that you shared the quote
 // itself, so a send that waited on the company read spun with no word and
 // went out later with no new tap.
 export const NO_SIGNAL = 'No signal. The quote is not sent. Send it when the signal is back.'
+// Send again on a quote that is already out: it was sent before, so the
+// line under "Sent 2d ago" says only that this send did not go.
+export const NO_SIGNAL_AGAIN = 'No signal. Nothing went out this time. Send it again when the signal is back.'
 
 export type QuoteBusy = 'send' | 'mark' | 'unmark' | 'text' | 'share' | 'pdf' | 'download' | 'esign' | 'job' | 'delete' | 'revise' | 'lost' | 'reopen' | 'duplicate' | 'customer' | null
 
@@ -201,12 +204,15 @@ export function useQuoteNextStep({ quote, refresh, userId, runner, documentProfi
   // A send tapped with no signal says so beside the button and is not
   // started: the button stays ready, and only a new tap sends.
   const online = useOnline()
-  const [noSignal, setNoSignal] = useState(false)
-  useEffect(() => { if (online) setNoSignal(false) }, [online])
+  const [noSignal, setNoSignal] = useState<string | null>(null)
+  useEffect(() => { if (online) setNoSignal(null) }, [online])
+  // A draft or a revision goes out for the first time; anything else is
+  // already with the customer and is sent again.
+  const firstSend = step.state === 'draft' || step.state === 'changes_requested'
 
   const onSend = () => {
-    if (!onlineManager.isOnline()) { setNoSignal(true); return }
-    setNoSignal(false)
+    if (!onlineManager.isOnline()) { setNoSignal(firstSend ? NO_SIGNAL : NO_SIGNAL_AGAIN); return }
+    setNoSignal(null)
     if (hasEmail) return void run('send', () => sendTo(recipientEmail), "Couldn't send quote")
     const typed = emailDraft.trim().toLowerCase()
     if (!isEmail(typed)) {
@@ -440,7 +446,7 @@ export function QuoteNextStepCard({ api }: { api: QuoteNextStepApi }) {
         </Button>
       )}
       {/* Right under the send that was tapped. */}
-      {api.noSignal && <p className="fhqt-next__alert" role="alert">{NO_SIGNAL}</p>}
+      {api.noSignal && <p className="fhqt-next__alert" role="alert">{api.noSignal}</p>}
       {api.textHref && (
         <Button variant="secondary" size="md" block icon={MessageSquare} href={api.textHref} disabled={blocked} loading={busy === 'text'} onClick={api.onText}>
           Text the link

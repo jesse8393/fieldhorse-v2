@@ -242,6 +242,36 @@ test.describe('states-x2: with no signal, Send for approval says so and never se
     await expect(chip(page)).toHaveText('Sent')
   })
 
+  // Review of states-x2: Send again with no signal said "The quote is not
+  // sent." right under "Sent 2d ago. Waiting on Dana.", so the two lines
+  // said opposite things.
+  test('Send again with no signal says nothing went out this time, under the line that says when it was sent', async ({ context, page }, info) => {
+    await phone(page, info)
+    const out = iso(NOW - 2 * DAY)
+    const w = await world(context, { fh_quotes: [quote({ status: 'sent', sent_at: out, updated_at: out })], fh_clients: [client()], fh_quote_items: ITEMS })
+    await openQuote(page)
+    await expect(lines(page).getByText('Pump truck')).toBeVisible()
+    await expect(next(page)).toContainText('Waiting on Dana.')
+
+    await context.setOffline(true)
+    await page.waitForTimeout(1000)
+    await capsule(page).getByRole('button', { name: 'Send again' }).click()
+    // A second tap within half a second is taken as a bounce.
+    await page.waitForTimeout(700)
+    await capsule(page).getByRole('button', { name: 'Tap again to send it again' }).click()
+    const said = next(page).getByRole('alert')
+    await expect(said).toHaveText('No signal. Nothing went out this time. Send it again when the signal is back.', { timeout: 1500 })
+    await expect(next(page)).toContainText('Waiting on Dana.')
+    await expect(next(page)).not.toContainText('The quote is not sent')
+    await look(page, 'states-x2-send-again', info)
+
+    // The signal comes back: still nothing goes out without a new tap.
+    await context.setOffline(false)
+    await page.waitForTimeout(3000)
+    expect(w.sends).toHaveLength(0)
+    await expect(said).toHaveCount(0)
+  })
+
   test('the words read in Day and in Night', async ({ context, page }, info) => {
     await phone(page, info)
     for (const mode of ['day', 'night'] as const) {
