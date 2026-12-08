@@ -874,6 +874,40 @@ test.describe('states-13: Today starts its reads once the org is known', () => {
     expect(Math.abs(first('fh_contacts?') - orgName), `the dashboard starts with the org's name: ${log}`).toBeLessThan(700)
     expect(Math.abs(first('api:org-timesheets-list') - orgName), `the shifts start with the org's name: ${log}`).toBeLessThan(700)
   })
+
+  // Review of states-13: the later visits and the lead visits need only the
+  // past visits, the leads and the quotes, all in by the second round, yet
+  // they waited for the settled invoices and took a round of their own.
+  test('the later visits and the lead visits are read in the same round as the settled invoices', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'one cold open is enough')
+    const pat = { id: 'cl-pat', user_id: 'qa-user-1', name: 'Pat Lindqvist', phone: null, email: null, address: null, company_name: null, created_at: central(8).toISOString() }
+    const newLead = {
+      id: 'l-pat', user_id: 'qa-user-1', org_id: 'org-1', client_id: 'cl-pat', status: 'open', title: 'Basement slab', job_type: null, source: null, referred_by: null,
+      notes: null, last_contact: null, quote_id: null, follow_up_on: null, origin_contact_id: null,
+      created_at: central(8).toISOString(), updated_at: central(8).toISOString(), fh_clients: pat,
+    }
+    // Yesterday's visit at Avery's, so the later visits are read.
+    const yesterday = visitFor('s-past', 'c-avery', 'Form the driveway', central(7, 0, -1), central(15, 0, -1))
+    await signIn(context, { tables: { ...TODAY_TABLES, fh_clients: [...TODAY_CLIENTS, pat], fh_leads: [newLead], fh_schedule: [yesterday, ...TODAY_SCHEDULE] } })
+    await serveTimesheets(context, FOUR)
+    const starts: { url: string; at: number }[] = []
+    const t0 = Date.now()
+    await context.route((url) => url.hostname === 'qa-mock.supabase.co' && url.pathname.startsWith('/rest/v1/'), async (route) => {
+      starts.push({ url: decodeURIComponent(route.request().url().split('/rest/v1/')[1]), at: Date.now() - t0 })
+      await new Promise((resolve) => setTimeout(resolve, 1_500))
+      return route.fallback()
+    })
+    await openTodayAt(context, page, '/', central(9))
+    await expect(page.locator('#fht-title')).toContainText('Three visits', { timeout: 30_000 })
+    const first = (match: (url: string) => boolean) => starts.find((s) => match(s.url))?.at ?? Infinity
+    const settled = first((url) => url.startsWith('fh_invoices?') && url.includes('status=in.(draft,paid,void)'))
+    const later = first((url) => url.startsWith('fh_schedule?select=contact_id&') && url.includes('contact_id=in.'))
+    const leadVisits = first((url) => url.startsWith('fh_schedule?select=lead_id&'))
+    const log = JSON.stringify(starts.map((s) => `${s.at} ${s.url.slice(0, 60)}`))
+    for (const at of [settled, later, leadVisits]) expect(at, log).toBeLessThan(Infinity)
+    expect(Math.abs(later - settled), `the later visits start with the settled invoices: ${log}`).toBeLessThan(700)
+    expect(Math.abs(leadVisits - settled), `the lead visits start with the settled invoices: ${log}`).toBeLessThan(700)
+  })
 })
 
 // flows-sales-4, what was left: on a normal day, with Needs an answer

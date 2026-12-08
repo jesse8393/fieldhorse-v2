@@ -1098,6 +1098,39 @@ export async function fetchHomeDashboard(
     return parts.flat()
   })
 
+  // Of the jobs with a past visit, the ones that also have a visit from
+  // today on are on track. Read only for those jobs, as soon as the past
+  // visits are in. The builder is turned into one promise first, since
+  // each then on it would send the read again.
+  const overdueSchedulePromise = Promise.resolve(overdueScheduleQuery)
+  const laterPartsPromise = overdueSchedulePromise.then((overdueSchedRes) => {
+    assertOk('overdue schedule', overdueSchedRes)
+    const pastJobIds = [...new Set(((overdueSchedRes.data ?? []) as Pick<ScheduleRow, 'contact_id'>[]).map((row) => row.contact_id).filter((id): id is string => !!id))]
+    return Promise.all(chunkIds(pastJobIds).map(async (chunk) => {
+      const res = await (orgId
+        ? supabase.from('fh_schedule').select('contact_id').eq('org_id', orgId)
+        : supabase.from('fh_schedule').select('contact_id').eq('user_id', userId)
+      ).in('contact_id', chunk).gte('start_at', todayStart.toISOString())
+      assertOk('later schedule', res)
+      return ((res.data ?? []) as Pick<ScheduleRow, 'contact_id'>[]).map((row) => row.contact_id).filter((id): id is string => !!id)
+    }))
+  })
+  // Of the open leads with nothing else planned, the ones with a visit
+  // booked, read for those leads alone once the leads and quotes are in.
+  // Neither read waits for the settled invoices: on a slow signal that
+  // was a round of its own before Today showed (states-13).
+  const visitedPartsPromise = Promise.all([leadsPromise, quotesPromise]).then(([leadRows, quoteRows]) => {
+    const unplannedLeadIds = leadsWithoutPlan(leadRows.filter((lead) => lead.status === 'open'), quoteRows)
+    return Promise.all(chunkIds(unplannedLeadIds).map(async (chunk) => {
+      const res = await (orgId
+        ? supabase.from('fh_schedule').select('lead_id').eq('org_id', orgId)
+        : supabase.from('fh_schedule').select('lead_id').eq('user_id', userId)
+      ).in('lead_id', chunk)
+      assertOk('lead visits', res)
+      return ((res.data ?? []) as { lead_id: string | null }[]).map((row) => row.lead_id).filter((id): id is string => !!id)
+    }))
+  })
+
   const [
     contacts,
     overdueSchedRes,
@@ -1111,9 +1144,11 @@ export async function fetchHomeDashboard(
     settledInvoices,
     quotes,
     customerRes,
+    laterParts,
+    visitedParts,
   ] = await Promise.all([
     contactsPromise,
-    overdueScheduleQuery,
+    overdueSchedulePromise,
     paymentsPromise,
     todayScheduleQuery,
     leadsPromise,
@@ -1124,36 +1159,14 @@ export async function fetchHomeDashboard(
     settledInvoicesPromise,
     quotesPromise,
     customerQuery,
+    laterPartsPromise,
+    visitedPartsPromise,
   ])
 
   assertOk('overdue schedule', overdueSchedRes)
   assertOk('today schedule', todaySchedRes)
   assertOk('tomorrow schedule', tomorrowSchedRes)
   assertOk('customers', customerRes)
-
-  // Of the jobs with a past visit, the ones that also have a visit from
-  // today on are on track. Read only for those jobs.
-  const pastJobIds = [...new Set(((overdueSchedRes.data ?? []) as Pick<ScheduleRow, 'contact_id'>[]).map((row) => row.contact_id).filter((id): id is string => !!id))]
-  const laterPartsPromise = Promise.all(chunkIds(pastJobIds).map(async (chunk) => {
-    const res = await (orgId
-      ? supabase.from('fh_schedule').select('contact_id').eq('org_id', orgId)
-      : supabase.from('fh_schedule').select('contact_id').eq('user_id', userId)
-    ).in('contact_id', chunk).gte('start_at', todayStart.toISOString())
-    assertOk('later schedule', res)
-    return ((res.data ?? []) as Pick<ScheduleRow, 'contact_id'>[]).map((row) => row.contact_id).filter((id): id is string => !!id)
-  }))
-  // Of the open leads with nothing else planned, the ones with a visit
-  // booked, read for those leads alone.
-  const unplannedLeadIds = leadsWithoutPlan(leads.filter((lead) => lead.status === 'open'), quotes)
-  const visitedPartsPromise = Promise.all(chunkIds(unplannedLeadIds).map(async (chunk) => {
-    const res = await (orgId
-      ? supabase.from('fh_schedule').select('lead_id').eq('org_id', orgId)
-      : supabase.from('fh_schedule').select('lead_id').eq('user_id', userId)
-    ).in('lead_id', chunk)
-    assertOk('lead visits', res)
-    return ((res.data ?? []) as { lead_id: string | null }[]).map((row) => row.lead_id).filter((id): id is string => !!id)
-  }))
-  const [laterParts, visitedParts] = await Promise.all([laterPartsPromise, visitedPartsPromise])
 
   return buildHomeDashboardBundle({
     now,
