@@ -326,6 +326,28 @@ test.describe('Save changes stays in view on a phone', () => {
   })
 })
 
+// forms-11, from the review: on a 320 px phone the editors' band cut
+// Cancel to "Can…" and broke Save changes over two lines. Every label in
+// the band is whole, on one line.
+test('at 320 px the editor band says Cancel and Save changes in full, each on one line', async ({ context, page }) => {
+  await signIn(context)
+  await page.setViewportSize({ width: 320, height: 640 })
+  for (const open of [editJob, editCustomer]) {
+    const form = await open(page)
+    const band = form.locator('.fhedit-save')
+    await expect(band.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible()
+    const labels = await band.locator('.fhc-btn').evaluateAll((buttons) => buttons.map((button) => {
+      const text = button.querySelector<HTMLElement>('.fhc-btn__text') || button
+      const lines = Math.round(text.getBoundingClientRect().height / parseFloat(getComputedStyle(text).lineHeight))
+      return { label: text.textContent?.trim(), whole: text.scrollWidth <= text.clientWidth, lines }
+    }))
+    for (const label of labels) {
+      expect(label.whole, JSON.stringify(labels)).toBe(true)
+      expect(label.lines, JSON.stringify(labels)).toBe(1)
+    }
+  }
+})
+
 // forms-11, forms-15, forms-16 and forms-21 on the customer edit: grey
 // fields, Address as a box of several lines where New customer has one,
 // a phone that took words, and no marks.

@@ -568,6 +568,20 @@ body:has(form.fhedit) .fhj-capsule {
   }
 }
 
+/* A phone under 360 px: Cancel takes only the room its word needs and
+   both buttons have slimmer sides, so Cancel and Save changes stay whole,
+   each on one line, where the usual columns and 24 px sides cut Cancel to
+   "Can..." and broke Save changes over two lines. */
+@media (max-width: 359px) {
+  .fhedit-save {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .fhedit-save .fhc-btn--lg {
+    padding-inline: 12px;
+  }
+}
+
 /* New lead: a typed phone or name that matches another client (S06). */
 .fhnew-match {
   margin: 0 0 16px;
