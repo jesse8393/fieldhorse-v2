@@ -210,8 +210,10 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
   const chip = statusChip(status)
   const approved = status.label === 'Approved'
   const changesRequested = status.label === 'Changes requested'
-  // The customer's number, to call or text back about a change request.
+  // The customer's number and whole name, to call or text back about a
+  // change request.
   const callBack = dialable(client?.phone)
+  const callName = String(client?.name ?? '').trim()
   // An expired quote goes nowhere until it has a new date (flows-sales-m2).
   const expired = step.state === 'expired'
   const expiredLine = `It expired${quote.expires_at ? ` ${shortDate(quote.expires_at)}` : ''}. Set a new date first.`
@@ -461,11 +463,13 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
             Update the quote, then send it again. Approval stays paused until the revision is sent.
           </p>
           {/* Many requests are answered by a call before the quote is
-              touched, so the customer's number is right here (flows-sales-m7). */}
+              touched, so the customer's number is right here (flows-sales-m7).
+              The panel is about this customer, so the buttons say Call and
+              Text, which fit at 320; a screen reader hears the whole name. */}
           {callBack && (
             <div className="fhqt-panel__action fhqt-panel__reach">
-              <Button variant="secondary" size="md" icon={Phone} href={`tel:${callBack}`}>{who === 'customer' ? 'Call' : `Call ${who}`}</Button>
-              <Button variant="secondary" size="md" icon={MessageSquare} href={`sms:${callBack}`}>{who === 'customer' ? 'Text' : `Text ${who}`}</Button>
+              <Button variant="secondary" size="md" icon={Phone} href={`tel:${callBack}`} aria-label={callName ? `Call ${callName}` : undefined}>Call</Button>
+              <Button variant="secondary" size="md" icon={MessageSquare} href={`sms:${callBack}`} aria-label={callName ? `Text ${callName}` : undefined}>Text</Button>
             </div>
           )}
         </section>

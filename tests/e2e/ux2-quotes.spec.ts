@@ -574,6 +574,38 @@ test.describe('flows-sales-m7: a customer who asked for changes can be called or
     await expect.poll(() => handoffs(page)).toEqual(['tel:6155550142'])
   })
 
+  // Review of flows-sales-m7: the buttons read "Call Christoph..." at 390
+  // and "Call Chris..." at 320, grew to 56 px, and a company read "Call
+  // Oak". The panel is about this customer already: the buttons say Call
+  // and Text on one line, and a screen reader hears the whole name.
+  test('a long name or a company never cuts Call and Text short, at 320 or 390', async ({ context, page }, info) => {
+    test.skip(!isPhone(info), 'Phone layout')
+    for (const name of ['Christopher Vanderberg', 'Oak Hollow Facilities']) {
+      await page.goto('about:blank')
+      await world(context, { fh_quotes: [asked()], fh_clients: [client({ name })], fh_quote_items: ITEMS })
+      for (const [width, height] of [[320, 640], [390, 844]]) {
+        await page.setViewportSize({ width, height })
+        await openQuote(page)
+        const panel = page.getByRole('region', { name: 'Customer requested changes' })
+        for (const [verb, href] of [['Call', 'tel:6155550142'], ['Text', 'sms:6155550142']]) {
+          const link = panel.locator(`a[href="${href}"]`)
+          await expect(link, `${name} at ${width}`).toBeVisible({ timeout: 30_000 })
+          const label = await link.locator('.fhc-btn__text').evaluate((el) => {
+            const range = document.createRange()
+            range.selectNodeContents(el)
+            const tops = new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top)))
+            return { lines: tops.size, fits: el.scrollWidth <= el.clientWidth }
+          })
+          expect(label, `${verb}, ${name} at ${width}`).toEqual({ lines: 1, fits: true })
+          expect(Math.round((await link.boundingBox())!.height), `${verb}, ${name} at ${width}`).toBe(48)
+          await expect(link).toHaveText(verb)
+          await expect(panel.getByRole('link', { name: `${verb} ${name}`, exact: true })).toHaveAttribute('href', href)
+        }
+        if (name.startsWith('Christopher')) await look(page, `flows-sales-m7-long-name-${width}`, info)
+      }
+    }
+  })
+
   test('no phone on file: no Call or Text, and the panel says to contact the customer', async ({ context, page }) => {
     await world(context, { fh_quotes: [asked({ change_request_note: null })], fh_clients: [client({ phone: null })], fh_quote_items: ITEMS })
     await openQuote(page)
