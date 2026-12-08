@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  buildLeadRows, buildQuoteRows, followUpLine, jobsByLead, leadChip, leadFromText, leadStage, listedLeads, listedQuotes, nextVisitByLead, pickLeadVisit, sortLeads,
-  visitDay, visitTime
+  buildLeadRows, buildQuoteRows, followUpLine, jobsByLead, leadChip, leadFromText, leadStage, listedLeads, listedQuotes, nextVisitByLead, pickLeadVisit, quoteChip,
+  sortLeads, visitDay, visitTime
 } from './leadsView.ts'
 import type { LeadRow, QuoteRow } from './queries.ts'
 import { formatPhone } from './utils.ts'
@@ -116,9 +116,13 @@ describe('buildQuoteRows orders and words quotes as the Quotes list does', () =>
     expect(byId.get('tomorrow')?.subline).toBe('Runs out tomorrow · Sent 6 days ago · Expires tomorrow')
     expect(byId.get('twenty')?.subline).toBe('Sent twenty days ago · Sent 20 days ago')
     expect(byId.get('draft')?.subline).toBe('Fresh draft')
-    expect(byId.get('ran-out')?.chip).toEqual({ label: 'Expired', tone: 'neutral' })
+    // The label is what this lane sets; the tone is the chip table's own,
+    // whatever the design lane makes it.
+    expect(byId.get('ran-out')?.chip?.label).toBe('Expired')
+    expect(byId.get('ran-out')?.chip).toEqual(quoteChip({ status: 'expired' }))
     expect(byId.get('ran-out')?.subline).toMatch(/^Ran out · Sent 32 days ago · Expired /)
-    expect(byId.get('yesterday')?.chip).toEqual({ label: 'Sent', tone: 'info' })
+    expect(byId.get('yesterday')?.chip?.label).toBe('Sent')
+    expect(byId.get('yesterday')?.chip).toEqual(quoteChip({ status: 'sent' }))
   })
 })
 

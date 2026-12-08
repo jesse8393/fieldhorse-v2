@@ -634,7 +634,10 @@ test.describe('native-feel-r1: inside the app the quote\'s Share and PDF rows sa
     })
     await context.addInitScript(bootstrapScript({ platform: 'ios', version: '1.1.0', features: [...SHELL_FEATURES] }))
   }
-  const row = (page: Page, name: RegExp) => page.getByRole('list', { name: 'Share or download' }).getByRole('button', { name })
+  // The section is Share or download in a browser. Inside the app the
+  // native-feel-13 fix of the auth lane names it Share, so either is found.
+  const shareList = (page: Page) => page.getByRole('list', { name: /^Share( or download)?$/ })
+  const row = (page: Page, name: RegExp) => shareList(page).getByRole('button', { name })
 
   test('in the app both rows say what they do there', async ({ context, page }, info) => {
     await phone(page, info)
@@ -644,7 +647,7 @@ test.describe('native-feel-r1: inside the app the quote\'s Share and PDF rows sa
     await expect(lines(page).getByText('Pump truck')).toBeVisible()
     await expect(row(page, /^Share a link/)).toContainText("Opens your phone's share sheet.")
     await expect(row(page, /^Share the PDF/)).toContainText("Opens your phone's share sheet")
-    const said = await page.getByRole('list', { name: 'Share or download' }).innerText()
+    const said = await shareList(page).innerText()
     expect(said).not.toMatch(/\bcop(y|ies)\b|download|this device|new tab/i)
     await row(page, /^Share the PDF/).scrollIntoViewIfNeeded()
     await look(page, 'native-feel-r1-app', info)
@@ -657,6 +660,6 @@ test.describe('native-feel-r1: inside the app the quote\'s Share and PDF rows sa
     await expect(lines(page).getByText('Pump truck')).toBeVisible()
     await expect(row(page, /^Copy a share link/)).toContainText('Makes a customer link.')
     await expect(row(page, /^Download the PDF/)).toContainText('Saves a copy to this device.')
-    await expect(page.getByRole('list', { name: 'Share or download' })).not.toContainText('share sheet')
+    await expect(shareList(page)).not.toContainText('share sheet')
   })
 })
