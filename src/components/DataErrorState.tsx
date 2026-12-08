@@ -22,6 +22,17 @@ type DataErrorStateProps = {
 }
 
 const NEUTRAL = 'Try again in a moment.'
+// Nothing answered, yet the phone says it has a signal. The line under the
+// header then says "Can't reach Fieldhorse", so the card names the same
+// cause, not a lost signal (states-r2 review). With no signal at all it
+// says so, as before.
+const NO_SIGNAL = kindSentence('offline')
+const UNREACHABLE = "Can't reach Fieldhorse right now. Try again in a moment."
+
+function oneCause(said: string): string {
+  const phoneOnline = typeof navigator === 'undefined' || navigator.onLine !== false
+  return said === NO_SIGNAL && phoneOnline ? UNREACHABLE : said
+}
 // A sentence that only guesses at the signal, which the kind can replace.
 const GUESSES_SIGNAL = /check your connection|couldn.t reach|could not reach/i
 
@@ -48,7 +59,7 @@ export default function DataErrorState({
 }: DataErrorStateProps) {
   // Titles read one way across the app.
   const heading = title.replace(/^Could not\b/, "Couldn't")
-  const said = sentence(heading, message, error)
+  const said = oneCause(sentence(heading, message, error))
   return (
     <div
       className={`fh-data-error${compact ? ' fh-data-error--compact' : ''}${className ? ` ${className}` : ''}`}

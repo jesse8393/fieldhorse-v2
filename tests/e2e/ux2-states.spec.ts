@@ -414,6 +414,9 @@ test.describe('a screen that cannot reach the server (states-r2)', () => {
     const line = page.getByTestId('connection-line')
     await expect(line).toContainText("Can't reach Fieldhorse. Still trying.")
     await expect(line.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+    // One cause in the line and in the card: the phone says it has a signal.
+    await expect(card).toContainText("Can't reach Fieldhorse right now.")
+    await expect(card).not.toContainText('No signal')
     // It was still trying all along.
     expect(attempts).toBeGreaterThan(triesBefore)
 
