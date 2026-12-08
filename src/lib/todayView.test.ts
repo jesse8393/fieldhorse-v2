@@ -413,6 +413,15 @@ describe('buildTodayView', () => {
     expect(unknown.getStartedTotal).toBe(3)
   })
 
+  // Review of first-impression-21: a company of one that has long had its
+  // customers, quotes and jobs got a Get started card for the crew alone on
+  // every day with no visits, on every device it had not said Not now on.
+  // The crew step goes with the other first steps, not on its own.
+  it('does not ask a company of one with its first steps done to invite a crew', () => {
+    const settled = buildTodayView({ bundle: bundle({ setup: { customers: true, quotes: true, jobs: true } }), now: at(8), teamSize: 1 })
+    expect(settled.getStarted).toEqual([])
+  })
+
   // first-impression-x1: once the first quote was sent, Today said nothing
   // about it. On a day with no visits it lists the quotes waiting on a yes.
   it('lists the quotes waiting on the customer on a day with no visits, three at most', () => {

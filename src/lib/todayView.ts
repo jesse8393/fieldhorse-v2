@@ -107,7 +107,8 @@ const CREW_STEP: GetStartedStep = {
 /**
  * The first steps still to take, on a day with no visits so they never push
  * the day's visits down. A bundle cached before it knew them shows none.
- * Invite your crew is a step once the team's size is known.
+ * Invite your crew is a step once the team's size is known, while another
+ * first step is still open.
  */
 function firstSteps(bundle: HomeDashboardBundle, dayIsEmpty: boolean, teamSize: number | null | undefined): GetStartedStep[] {
   const setup = bundle.setup
@@ -124,7 +125,10 @@ function firstSteps(bundle: HomeDashboardBundle, dayIsEmpty: boolean, teamSize: 
         path: recordRoute('quote', yes.recordId)
       }
     : step)
-  return knownTeam(teamSize) && teamSize < 2 ? [...steps, CREW_STEP] : steps
+  // The crew step comes with the other first steps, never alone: a company
+  // of one that has had its customers, quotes and jobs for a while is not
+  // asked on every quiet day, on every device.
+  return steps.length > 0 && knownTeam(teamSize) && teamSize < 2 ? [...steps, CREW_STEP] : steps
 }
 
 function knownTeam(teamSize: number | null | undefined): teamSize is number {
