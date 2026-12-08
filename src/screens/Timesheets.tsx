@@ -11,7 +11,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Bell, Check, CheckCheck, ChevronRight, CircleCheckBig, Clock, Pencil, Search, AlertTriangle, Users } from 'lucide-react'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import { orgPunchApprove, orgPunchFlag, orgTimesheetsList, type PendingPunch } from '../lib/orgApi.ts'
-import { keptRead } from '../lib/queryClient.ts'
+import { keptRead, updateKept } from '../lib/queryClient.ts'
 import { recalcCost } from '../lib/stages.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { toastSuccess, toastError, toastInfo } from '../lib/toast.ts'
@@ -148,6 +148,14 @@ export default function Timesheets() {
     }
   }
 
+  // What the screen shows and the copy kept for no signal change together,
+  // once the server took the change, so an approved punch never shows as
+  // waiting again offline (states-3).
+  const showPunches = (change: (cur: PendingPunch[]) => PendingPunch[]) => {
+    setPunches(change)
+    updateKept<{ punches?: PendingPunch[] }>(['timesheets', orgId ?? null], (copy) => ({ ...copy, punches: change(copy.punches || []) }))
+  }
+
   async function approve(ids: string[]) {
     if (ids.length === 0) return
     setApproving((m) => Object.fromEntries([...Object.entries(m), ...ids.map((id) => [id, true] as const)]))
@@ -169,7 +177,7 @@ export default function Timesheets() {
         )
       }
       // Optimistic: drop the approved rows.
-      setPunches((cur) => cur.filter((p) => !res.approved_ids.includes(p.id)))
+      showPunches((cur) => cur.filter((p) => !res.approved_ids.includes(p.id)))
       recalcAffected(res.approved_ids || ids)
     } catch (e: any) {
       toastError('Approve failed', plainError(e, 'Try again.'))
@@ -191,7 +199,7 @@ export default function Timesheets() {
     try {
       await orgPunchFlag([id], true, reason.trim())
       toastSuccess('Punch flagged')
-      setPunches((cur) => cur.map((p) => p.id === id ? { ...p, flagged: true, flag_reason: reason.trim() || null } : p))
+      showPunches((cur) => cur.map((p) => p.id === id ? { ...p, flagged: true, flag_reason: reason.trim() || null } : p))
       recalcAffected([id])
     } catch (e: any) {
       toastError('Flag failed', plainError(e, 'Try again.'))
@@ -205,7 +213,7 @@ export default function Timesheets() {
     try {
       await orgPunchFlag([id], false)
       toastSuccess('Flag cleared')
-      setPunches((cur) => cur.map((p) => p.id === id ? { ...p, flagged: false, flag_reason: null } : p))
+      showPunches((cur) => cur.map((p) => p.id === id ? { ...p, flagged: false, flag_reason: null } : p))
       recalcAffected([id])
     } catch (e: any) {
       toastError('Failed', plainError(e, 'Try again.'))

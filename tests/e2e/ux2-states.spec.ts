@@ -274,6 +274,47 @@ test.describe('the team screens with no signal (states-3)', () => {
   }
 })
 
+test.describe('the team screens keep what was done with a signal (states-3)', () => {
+  test('a task completed and a punch approved stay done when the screens open with no signal', async ({ context, page }) => {
+    test.slow()
+    await signIn(context, { tables: { fh_job_todos: TASKS } })
+    await context.route('**/api/org-members-list', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(TEAM) }))
+    let approved = false
+    await context.route('**/api/org-timesheets-list', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...PUNCHES, punches: approved ? [] : PUNCHES.punches }) }))
+    await context.route('**/api/org-punch-approve', (route) => {
+      approved = true
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, approved_count: 1, approved_ids: ['p-1'], skipped_ids: [], self_skipped: [] }) })
+    })
+    await openToday(page)
+    const main = page.locator('#fh-main')
+
+    // With a signal: a task done, and Jo's punch approved.
+    await spaGo(page, '/tasks')
+    await main.getByRole('checkbox', { name: 'Complete Order rebar for the footings' }).click({ timeout: 30_000 })
+    await expect(main.getByText('Order rebar for the footings')).toHaveCount(0)
+    await page.waitForLoadState('networkidle').catch(() => {})
+    await spaGo(page, '/timesheets')
+    await expect(main.getByText('Jo Pruitt').first()).toBeVisible({ timeout: 30_000 })
+    await main.getByRole('button', { name: /^Approve/ }).first().click()
+    await expect.poll(() => approved).toBe(true)
+    await expect(main.getByText('Jo Pruitt')).toHaveCount(0)
+    await page.waitForLoadState('networkidle').catch(() => {})
+    await spaGo(page, '/')
+    await expect(page.locator('#fh-main h1').first()).toBeVisible()
+
+    // No signal: each screen shows what is true, not the work as it was before.
+    await cutSignal(context)
+    await spaGo(page, '/tasks')
+    await expect(main.getByText('Call the pump truck')).toBeVisible({ timeout: 10_000 })
+    await expect(main.getByText('Order rebar for the footings')).toHaveCount(0)
+    await spaGo(page, '/timesheets')
+    await expect(page.getByRole('heading', { level: 1, name: 'Timesheets' })).toBeVisible({ timeout: 10_000 })
+    await page.waitForTimeout(1_500)
+    await expect(main.getByText('Jo Pruitt')).toHaveCount(0)
+    await expect(main.getByRole('button', { name: /^Approve/ })).toHaveCount(0)
+  })
+})
+
 test.describe('Jobs opened with no signal when only Today was opened (states-3)', () => {
   test('says the list is not saved on this phone yet, never gray rows for good or tabs that count 0', async ({ context, page }, testInfo) => {
     await signIn(context)

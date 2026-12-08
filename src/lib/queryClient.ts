@@ -185,3 +185,17 @@ export async function keptRead<T>(key: readonly unknown[], read: () => Promise<T
     throw error
   }
 }
+
+/**
+ * Change the kept copy the way the screen changed what it shows, once the
+ * server has taken the change. A screen that changes its rows in place (a
+ * task done, a punch approved) and does not read again would otherwise
+ * bring the old rows back with no signal, as if the work were not done
+ * (states-3 review). The copy keeps the time it was read.
+ */
+export function updateKept<T>(key: readonly unknown[], change: (copy: T) => T): void {
+  const queryKey = ['kept', ...key]
+  const state = queryClient.getQueryState<T>(queryKey)
+  if (state?.data === undefined) return
+  queryClient.setQueryData<T>(queryKey, change(state.data), { updatedAt: state.dataUpdatedAt })
+}

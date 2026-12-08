@@ -24,7 +24,7 @@ import { useMembership } from '../contexts/MembershipContext.tsx'
 import { supabase } from '../lib/supabase.ts'
 import { fetchAllRows, chunkIds, scoped } from '../lib/queries.ts'
 import { orgMembersList, type OrgMember } from '../lib/orgApi.ts'
-import { keptRead } from '../lib/queryClient.ts'
+import { keptRead, updateKept } from '../lib/queryClient.ts'
 import { toastError, toastSuccess, toastUndo } from '../lib/toast.ts'
 import { Button } from '../ui/index.ts'
 import { Button as FhButton, EmptyState, Skeleton, SkeletonRows } from '../components/fh'
@@ -210,6 +210,11 @@ export default function Tasks() {
     return buckets
   }, [filteredTasks, openId, openBucket])
 
+  // The copy kept for no signal follows each change the server took, so a
+  // task done here never shows as open again offline (states-3).
+  const keepTasks = (change: (list: TaskRow[]) => TaskRow[]) =>
+    updateKept<{ list: TaskRow[] }>(['tasks', user?.id, orgId ?? null], (copy) => ({ ...copy, list: change(copy.list) }))
+
   async function completeTask(rowId: string) {
     const snapshot = tasks.find(task => task.id === rowId)
     if (!snapshot) return
@@ -225,6 +230,7 @@ export default function Tasks() {
       void load()
       return
     }
+    keepTasks((list) => list.filter((t) => t.id !== rowId))
     toastUndo('Task completed', {
       description: snapshot.text,
       onUndo: async () => {
@@ -244,6 +250,7 @@ export default function Tasks() {
     setTasks((cur) => cur.map((t) => t.id === rowId ? { ...t, assigned_to: assignee } : t))
     const { data, error } = await supabase.from('fh_job_todos').update({ assigned_to: assignee }).eq('id', rowId).select('id')
     if (error || !data?.length) { toastError("Couldn't reassign", plainError(error, 'This task could not be updated. Refresh and try again.')); void load() }
+    else keepTasks((list) => list.map((t) => t.id === rowId ? { ...t, assigned_to: assignee } : t))
   }
 
   // A new due date from the open task. Optimistic, as the assignee is.
@@ -251,6 +258,7 @@ export default function Tasks() {
     setTasks((cur) => cur.map((t) => t.id === rowId ? { ...t, due_at: dueAt } : t))
     const { data, error } = await supabase.from('fh_job_todos').update({ due_at: dueAt }).eq('id', rowId).select('id')
     if (error || !data?.length) { toastError("Couldn't change the due date", plainError(error, 'This task could not be updated. Refresh and try again.')); void load() }
+    else keepTasks((list) => list.map((t) => t.id === rowId ? { ...t, due_at: dueAt } : t))
   }
 
   /** Back to a task's row, when its editor closes with Escape. */
@@ -265,6 +273,7 @@ export default function Tasks() {
     headingRef.current?.focus({ preventScroll: true })
     const { data, error } = await supabase.from('fh_job_todos').delete().eq('id', rowId).select('*')
     if (error || !data?.length) { toastError("Couldn't delete", plainError(error, 'This task could not be deleted. Refresh and try again.')); void load(); return }
+    keepTasks((list) => list.filter((t) => t.id !== rowId))
     const snapshot = data[0]
     toastUndo('Task deleted', {
       description: snapshot?.text || 'Tap Undo to restore',
