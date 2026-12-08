@@ -489,8 +489,10 @@ export default function ClientDetail() {
                   <CockpitMetric label="Lifetime" tone="gold" size="lg" pending={pending}>
                     {money(lifetime)}
                   </CockpitMetric>
+                  {/* What is left on the contracts, in the word every money
+                      screen uses for it (flows-ops-8). */}
                   <CockpitMetric
-                    label="Contract balance"
+                    label="Balance"
                     tone={outstanding > 0 ? 'danger' : 'default'}
                     size="md"
                     pending={pending}

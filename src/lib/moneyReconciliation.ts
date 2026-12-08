@@ -12,13 +12,13 @@ const cents = (value: number) => Math.round(value * 100)
 /** Buckets sum the exact rows they open. Contract balances and receivables overlap and are never added together. */
 export function buildMoneyReconciliation(bundle: InvoicesBundle, balances: JobBalanceRow[], now: Date, companyName?: string | null): ReconciliationGroup[] {
   const groups: ReconciliationGroup[] = [
-    { id: 'receivables', label: 'Issued invoice balance', explanation: 'Issued invoices less allocated payments. Drafts, paid and void invoices excluded. Includes invoices billed directly to customers.', rows: [], total: 0 },
-    { id: 'overdue', label: 'Overdue invoice balance', explanation: 'The part of issued invoice balance whose due day has ended. Due today is not overdue.', rows: [], total: 0 },
-    { id: 'unbilled', label: 'Contract value not yet issued', explanation: 'Contract plus approved changes less issued or paid invoice face amounts. Drafts remain unissued. This is planned billing, not a collection balance.', rows: [], total: 0 },
-    { id: 'drafts', label: 'Draft invoice value', explanation: 'Unsent invoice face amounts, including drafts older than the main invoice list. Review drafts before sending. Drafts may overlap unissued contract value.', rows: [], total: 0 },
-    { id: '0-30', label: 'Contract balance: up to 30 days', explanation: 'Remaining contract value by reference age. Oldest open invoice due or issue date, otherwise job creation date. This is not invoice delinquency.', rows: [], total: 0 },
-    { id: '31-60', label: 'Contract balance: 31 to 60 days', explanation: 'Remaining contract value using the same reference date as Job balances. This includes work not yet invoiced.', rows: [], total: 0 },
-    { id: '60+', label: 'Contract balance: over 60 days', explanation: 'Remaining contract value using the same reference date as Job balances. This includes work not yet invoiced.', rows: [], total: 0 }
+    { id: 'receivables', label: 'Due on invoices', explanation: 'What sent invoices still ask for, after the payments applied to them. Drafts, paid and void invoices excluded. Includes invoices billed directly to customers.', rows: [], total: 0 },
+    { id: 'overdue', label: 'Overdue', explanation: 'The part due on invoices whose due day has ended. Due today is not overdue.', rows: [], total: 0 },
+    { id: 'unbilled', label: 'Not invoiced yet', explanation: 'Contract plus approved changes less sent or paid invoices and money collected without one. A draft is not invoiced yet. This is planned billing, not a collection balance.', rows: [], total: 0 },
+    { id: 'drafts', label: 'Draft invoice value', explanation: 'Unsent invoice face amounts, including drafts older than the main invoice list. Review drafts before sending. A draft is still part of what is not invoiced yet.', rows: [], total: 0 },
+    { id: '0-30', label: 'Balance: up to 30 days', explanation: 'Contract less payments by reference age. Oldest open invoice due or issue date, otherwise job creation date. This is not invoice delinquency.', rows: [], total: 0 },
+    { id: '31-60', label: 'Balance: 31 to 60 days', explanation: 'Contract less payments, using the same reference date as Job balances. This includes work not yet invoiced.', rows: [], total: 0 },
+    { id: '60+', label: 'Balance: over 60 days', explanation: 'Contract less payments, using the same reference date as Job balances. This includes work not yet invoiced.', rows: [], total: 0 }
   ]
   const byId = new Map(groups.map(g => [g.id, g]))
   const jobs = new Map(bundle.jobs.map(j => [j.id, j]))
@@ -40,7 +40,7 @@ export function buildMoneyReconciliation(bundle: InvoicesBundle, balances: JobBa
   }
   for (const row of balances) {
     if (!row.isOutstanding) continue
-    byId.get(row.bucket)?.rows.push({ id: row.job.id, title: row.job.name || 'Job', detail: row.job.job_title || 'Remaining contract value', amount: row.balance, to: `/jobs/${row.job.id}?tab=financials` })
+    byId.get(row.bucket)?.rows.push({ id: row.job.id, title: row.job.name || 'Job', detail: row.job.job_title || 'Balance', amount: row.balance, to: `/jobs/${row.job.id}?tab=financials` })
   }
   for (const job of bundle.jobs) {
     if (job.stage === 'lost') continue
@@ -53,7 +53,7 @@ export function buildMoneyReconciliation(bundle: InvoicesBundle, balances: JobBa
     // two is what the customer has already been billed for.
     const collectedCents = sumCents(bundle.payments.filter(p => p.contact_id === job.id), p => p.amount)
     const unissued = fromCents(Math.max(0, toCents(contract) - Math.max(issuedCents, collectedCents)))
-    if (unissued > 0) byId.get('unbilled')!.rows.push({ id: job.id, title: job.name || 'Job', detail: job.job_title || 'Contract value not yet issued', amount: unissued, to: `/jobs/${job.id}?tab=financials` })
+    if (unissued > 0) byId.get('unbilled')!.rows.push({ id: job.id, title: job.name || 'Job', detail: job.job_title || 'Not invoiced yet', amount: unissued, to: `/jobs/${job.id}?tab=financials` })
   }
   for (const group of groups) group.total = group.rows.reduce((sum, row) => sum + cents(row.amount), 0) / 100
   return groups

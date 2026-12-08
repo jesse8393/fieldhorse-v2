@@ -418,3 +418,66 @@ describe('a job with no price and an approved change order', () => {
   })
 })
 
+
+// flows-ops-x1: a payment logged against the whole job is applied to the
+// job's open invoices by allocateInvoiceDue. Every screen that shows an
+// invoice's figure names the job payments behind it, by the same rule.
+describe('jobPaymentsOn', () => {
+  it('names the job payment an invoice headline counts', async () => {
+    const { jobPaymentsOn } = await import('./invoiceSettlement.ts')
+    const invoices = [bill('dep', 1, 9540, '2026-12-12')]
+    const payments = [{ id: 'p1', amount: 2000, invoice_id: null, paid_on: '2026-12-04' }]
+    const applied = jobPaymentsOn({ invoices, payments, contractTotal: 31800, invoiceId: 'dep' })
+    expect(applied).toEqual([{ payment: payments[0], amount: 2000 }])
+    // The same rule the headline uses.
+    expect(allocateInvoiceDue({ invoices, payments, contractTotal: 31800 }).get('dep')).toBe(7540)
+  })
+
+  it('splits one job payment across two bills, oldest first, and leaves linked money out', async () => {
+    const { jobPaymentsOn } = await import('./invoiceSettlement.ts')
+    const invoices = [bill('a', 1, 3000, '2026-11-01'), bill('b', 2, 5000, '2026-11-20')]
+    const payments = [
+      { id: 'linked', amount: 500, invoice_id: 'b', paid_on: '2026-11-02' },
+      { id: 'job', amount: 4000, invoice_id: null, paid_on: '2026-11-05' }
+    ]
+    expect(jobPaymentsOn({ invoices, payments, contractTotal: 10000, invoiceId: 'a' })).toEqual([{ payment: payments[1], amount: 3000 }])
+    expect(jobPaymentsOn({ invoices, payments, contractTotal: 10000, invoiceId: 'b' })).toEqual([{ payment: payments[1], amount: 1000 }])
+    const due = allocateInvoiceDue({ invoices, payments, contractTotal: 10000 })
+    expect(due.get('a')).toBe(0)
+    expect(due.get('b')).toBe(3500)
+  })
+
+  it('leaves out job money that already paid a bill marked paid', async () => {
+    const { jobPaymentsOn } = await import('./invoiceSettlement.ts')
+    // The deposit was paid by an older job payment and marked paid; a later
+    // $1,000 is the only money the final bill counts.
+    const invoices = [bill('dep', 1, 3870, '2026-10-01', 'paid'), bill('fin', 2, 9030, '2026-12-10')]
+    const payments = [
+      { id: 'old', amount: 3870, invoice_id: null, paid_on: '2026-10-02' },
+      { id: 'new', amount: 1000, invoice_id: null, paid_on: '2026-11-30' }
+    ]
+    expect(jobPaymentsOn({ invoices, payments, contractTotal: 12900, invoiceId: 'fin' })).toEqual([{ payment: payments[1], amount: 1000 }])
+    expect(allocateInvoiceDue({ invoices, payments, contractTotal: 12900 }).get('fin')).toBe(8030)
+  })
+})
+
+describe('whereJobPaymentGoes', () => {
+  it('says which open bill a whole job payment counts toward before it is saved', async () => {
+    const { whereJobPaymentGoes } = await import('./invoiceSettlement.ts')
+    const invoices = [bill('dep', 1, 9540, '2026-12-12')]
+    expect(whereJobPaymentGoes({ invoices, payments: [], contractTotal: 31800, amount: 2000 })).toEqual({
+      invoices: [{ invoice: invoices[0], amount: 2000, left: 7540 }],
+      rest: 0
+    })
+    expect(whereJobPaymentGoes({ invoices, payments: [], contractTotal: 31800, amount: 12000 })).toEqual({
+      invoices: [{ invoice: invoices[0], amount: 9540, left: 0 }],
+      rest: 2460
+    })
+  })
+
+  it('goes to the job balance alone when no bill is open', async () => {
+    const { whereJobPaymentGoes } = await import('./invoiceSettlement.ts')
+    expect(whereJobPaymentGoes({ invoices: [bill('dep', 1, 9540, '2026-12-12', 'paid')], payments: [{ amount: 9540, invoice_id: 'dep' }], contractTotal: 31800, amount: 1000 }))
+      .toEqual({ invoices: [], rest: 1000 })
+  })
+})

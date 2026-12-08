@@ -23,13 +23,14 @@ import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams } from 'react-router-dom'
 import { logPayment } from '../../lib/stages.ts'
-import { knownContractTotal } from '../../lib/invoiceSettlement.ts'
+import { knownContractTotal, whereJobPaymentGoes } from '../../lib/invoiceSettlement.ts'
 import { invoiceRecordKey } from '../../lib/queries.ts'
 import { invoiceAmountDue, jobInvoicesKey, readJobInvoices } from '../../lib/invoices.ts'
 import { JobScreenFallback, invalidateAfterPayment, useJobScreen } from './jobScreen.tsx'
 import PaymentForm, { PAYMENT_TITLE, type PaymentFor, type PaymentInput } from '../invoices/PaymentForm.tsx'
 import { invoiceTitle } from '../invoices/useInvoiceScreen.ts'
 import { takeBackPayment } from '../invoices/paymentUndo.ts'
+import { jobPaymentWords } from '../invoices/jobPaymentWords.ts'
 
 // An invoice that has gone out and is not settled. A draft has not been
 // sent, so nothing is waiting on it yet.
@@ -62,7 +63,11 @@ export default function JobPayment() {
   const invoices = invoicesQuery.data ?? []
   // A job with no price has no balance to owe against.
   const contract = knownContractTotal({ amount: contact.amount, changeOrders: data.changeOrders })
-  const whole: PaymentFor = { key: 'job', invoiceId: null, owed: contract == null ? null : Number(data.balance || 0), name: null, noun: 'job', label: 'Whole job balance' }
+  // Saved against the job, it counts toward the open invoices oldest first,
+  // as Money, the statement and each invoice's screen read it; the form says
+  // where before Record is tapped (flows-ops-x1).
+  // Said only while an invoice is out to count it toward.
+  const goes = (amount: number) => jobPaymentWords(whereJobPaymentGoes({ invoices, payments: data.payments, contractTotal: contract, amount }))
   // Oldest first (readJobInvoices orders by number), each with what it
   // still owes by the allocator the invoice's own screen and Money use.
   const open: PaymentFor[] = invoices
@@ -70,6 +75,7 @@ export default function JobPayment() {
     .map((inv) => ({ inv, due: invoiceAmountDue({ invoice: inv, contact, payments: data.payments, changeOrders: data.changeOrders, invoices }) }))
     .filter(({ due }) => due > 0)
     .map(({ inv, due }) => ({ key: inv.id, invoiceId: inv.id, owed: due, name: inv.title, noun: 'invoice', label: invoiceTitle(inv) }))
+  const whole: PaymentFor = { key: 'job', invoiceId: null, owed: contract == null ? null : Number(data.balance || 0), name: null, noun: 'job', label: 'Whole job balance', goes: open.length > 0 ? goes : undefined }
 
   async function save(input: PaymentInput) {
     return logPayment(contact, { id: input.id, amount: input.amount, method: input.method, kind: input.kind, reference: input.reference, paid_on: input.paid_on, invoice_id: input.invoiceId })

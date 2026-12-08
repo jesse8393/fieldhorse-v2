@@ -52,7 +52,7 @@ export function fitMoneyLine(list: HTMLElement): void {
   }
 }
 
-export default function JobMoneyLine({ items }: { items: MoneyLineItem[] }) {
+export default function JobMoneyLine({ items, label = 'Money on this job' }: { items: MoneyLineItem[]; label?: string }) {
   const ref = useRef<HTMLUListElement | null>(null)
   const text = items.map((item) => item.value ?? '').join('|')
   useIsomorphicLayoutEffect(() => {
@@ -80,7 +80,7 @@ export default function JobMoneyLine({ items }: { items: MoneyLineItem[] }) {
     }
   }, [text])
   return (
-    <ul className="fhj-moneyline" aria-label="Money on this job" ref={ref}>
+    <ul className="fhj-moneyline" aria-label={label} ref={ref}>
       {items.map((item) => <MoneyCell key={item.label} item={item} />)}
     </ul>
   )

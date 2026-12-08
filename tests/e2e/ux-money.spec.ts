@@ -257,7 +257,8 @@ test.describe('money figures stay whole on a phone', () => {
       await expect(facts).toContainText('$8,888,887.89')
       await page.evaluate(() => document.fonts.ready)
       const complete = await moneyBreaks(page, '.fhja-facts')
-      expect(complete.checked).toBe(3)
+      // Contract, Invoiced, Paid and Balance (flows-ops-8).
+      expect(complete.checked).toBe(4)
       expect(complete.broken).toEqual([])
     })
 

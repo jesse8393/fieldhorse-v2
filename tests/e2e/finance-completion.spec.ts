@@ -36,8 +36,8 @@ test.beforeEach(async ({ context, page }) => { await signIn(context, { tables })
 test('billing categories open exact contributing records', async ({ page }, testInfo) => {
   await page.goto('/invoices')
   const summary = page.getByRole('region', { name: 'Billing reconciliation', exact: true })
-  await expect(summary.getByRole('link', { name: 'Issued invoice balance $3,000.00' })).toBeVisible()
-  await summary.getByRole('link', { name: 'Issued invoice balance $3,000.00' }).click()
+  await expect(summary.getByRole('link', { name: 'Due on invoices $3,000.00' })).toBeVisible()
+  await summary.getByRole('link', { name: 'Due on invoices $3,000.00' }).click()
   const ledger = page.getByRole('region', { name: 'Contributing billing records' })
   await expect(ledger.getByText('$3,000.00', { exact: true }).first()).toBeVisible()
   await expect(ledger.locator('a[href="/invoices/issued-finance"]')).toBeVisible()
@@ -97,7 +97,8 @@ test('customer context stays factual and its actions open working destinations',
   // a blank: Rosa's job was last updated on October 1.
   await expect(page.getByText('Last touch Oct 1', { exact: true })).toBeVisible()
   await expect(page.getByText('Cooling', { exact: true })).toHaveCount(0)
-  await expect(page.getByText('Remaining contract value', { exact: true })).toHaveCount(1)
+  // What is left on the contracts, in the money screens' word (flows-ops-8).
+  await expect(page.locator('.fh-build-mini').filter({ hasText: /^\$[\d,.]+\s*Balance$/ })).toHaveCount(1)
 
   const context = page.getByRole('complementary', { name: 'Customer context' })
   await context.getByRole('button', { name: 'Review contract balance', exact: true }).click()

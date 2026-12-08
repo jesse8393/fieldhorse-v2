@@ -346,6 +346,9 @@ test.describe('flows-ops-3: a new invoice always has a due date', () => {
     await expect(hero).not.toContainText('Nov 29')
 
     await page.getByRole('button', { name: 'Send invoice', exact: true }).click()
+    // Every send to a customer asks for a second tap that names the address (flows-ops-x2).
+    await page.waitForTimeout(600)
+    await page.getByRole('button', { name: /^Tap again to email/ }).click()
     await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
     await expect(hero.getByText('Sent Dec 1, due Dec 1', { exact: true })).toBeVisible({ timeout: 30_000 })
     await expect(hero.locator('.fhc-chip')).toHaveText('Sent')
@@ -396,6 +399,9 @@ test.describe('flows-ops-12 and craft-phone-18: the invoice screen has one main 
     expect(sends).toHaveLength(0)
 
     await page.getByRole('button', { name: 'Send invoice', exact: true }).click()
+    // Every send to a customer asks for a second tap that names the address (flows-ops-x2).
+    await page.waitForTimeout(600)
+    await page.getByRole('button', { name: /^Tap again to email/ }).click()
     await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
     expect(sends[0].recipient_email).toBe('colin.brennan@example.com')
   })
@@ -841,6 +847,9 @@ test.describe('flows-ops-11: a reminder leaves a mark', () => {
     // A draft made yesterday due in 14 days: its term counts from the send.
     await expect(page.locator('.fhinv-hero').getByText('Due 14 days after it is sent', { exact: true })).toBeVisible({ timeout: 30_000 })
     await page.getByRole('button', { name: 'Send invoice', exact: true }).click()
+    // Every send to a customer asks for a second tap that names the address (flows-ops-x2).
+    await page.waitForTimeout(600)
+    await page.getByRole('button', { name: /^Tap again to email/ }).click()
     await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
     await expect(page.locator('.fhinv-hero').getByText(/^Sent Dec 1, due Dec 15$/)).toBeVisible({ timeout: 30_000 })
     await expect(page.locator('.fhinv-hero')).not.toContainText(/reminded/i)

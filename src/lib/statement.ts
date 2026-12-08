@@ -32,7 +32,7 @@ import { createUuid } from './uuid.ts'
 // critical path. downloadPdf is fetched alongside generateStatement.
 const loadPdf = () => import('./pdf.js')
 
-import { amountsDueByInvoice, isOpenInvoice, knownContractTotal, type DueInvoice } from './invoiceSettlement.ts'
+import { amountsDueByInvoice, invoiceDueDate, isOpenInvoice, knownContractTotal, type DueInvoice } from './invoiceSettlement.ts'
 import { parseDateOnly } from './dates.ts'
 import { invoiceReference } from './invoiceReference.ts'
 import { plainError } from './serviceErrors.ts'
@@ -268,7 +268,9 @@ function gatherFromInvoices(
       clientId: inv.client_id ?? null,
       issuedAt: inv.issued_at ?? null,
       createdAt: inv.created_at ?? null,
-      dueAt: inv.due_at ?? null,
+      // A sent invoice with no due date is due the day it went out
+      // (flows-ops-3), so it reads late here as on Money and Today.
+      dueAt: invoiceDueDate(inv),
       amount: amount / 100,
       paid: Math.max(0, amount - owed) / 100,
       balance: owed / 100

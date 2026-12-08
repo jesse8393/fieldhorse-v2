@@ -8,17 +8,22 @@
 //   description, so a screen reader hears both and the name stays short;
 // * it can be busy while an email, a PDF or a link is on its way: it
 //   keeps focus, says so (aria-busy) and ignores taps until that is done;
-// * it can carry a tooltip.
+// * it can carry a tooltip;
+// * it can be armed by a first tap that asks for a second (lib/secondTap):
+//   its name is then the question alone ("Tap again to email ..."), which
+//   is what the confirm says aloud.
 //
 // With `to` it is a link to a screen; with `onClick` it is a button.
 
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronRight } from 'lucide-react'
 import { Icon } from '../../components/fh'
 
 type Props = {
   title: string
+  /** What the title slot shows, when it is laid out rather than one line (ArmedEmail); the name stays `title`. */
+  label?: ReactNode
   /** The line under the title: what the tap does, or what it is doing now. */
   sub?: string
   to?: string
@@ -29,9 +34,11 @@ type Props = {
   tooltip?: string
   /** The id of a line elsewhere on the screen that says why the row waits. */
   describedBy?: string
+  /** Waiting for the second tap; the title is the question. */
+  armed?: boolean
 }
 
-export default function ActionRow({ title, sub, to, onClick, disabled = false, busy = false, tooltip, describedBy }: Props) {
+export default function ActionRow({ title, label, sub, to, onClick, disabled = false, busy = false, tooltip, describedBy, armed = false }: Props) {
   const id = useId()
   const titleId = `${id}-title`
   const subId = `${id}-sub`
@@ -39,7 +46,7 @@ export default function ActionRow({ title, sub, to, onClick, disabled = false, b
   const body = (
     <>
       <span className="fhc-row__body">
-        <span className="fhc-row__title" id={titleId}>{title}</span>
+        <span className="fhc-row__title" id={titleId}>{label ?? title}</span>
         {sub && <span className="fhc-row__sub" id={subId}>{sub}</span>}
       </span>
       <span className="fhc-row__end">
@@ -49,7 +56,9 @@ export default function ActionRow({ title, sub, to, onClick, disabled = false, b
   )
   const shared = {
     className: 'fhc-row__main is-interactive',
-    'aria-labelledby': titleId,
+    // Armed, the name is the question in one line (aria-label below): the
+    // laid out title would read with gaps between its pieces.
+    'aria-labelledby': armed ? undefined : titleId,
     'aria-describedby': description,
     title: tooltip
   }
@@ -67,6 +76,7 @@ export default function ActionRow({ title, sub, to, onClick, disabled = false, b
           disabled={disabled}
           aria-busy={busy ? true : undefined}
           aria-disabled={busy ? true : undefined}
+          aria-label={armed ? title : undefined}
           onClick={() => { if (!busy) onClick?.() }}
         >
           {body}

@@ -183,6 +183,19 @@ export function isOpenInvoice(inv: { status?: string | null } | null | undefined
 }
 
 /**
+ * When an invoice is due, as every reader counts it (flows-ops-3): its due
+ * date, or, for a sent invoice with none (an old or imported row), the day
+ * it was sent, so it still turns overdue and is chased. The invoice's own
+ * screen, Money, Today, the statement, its PDF and Who owes you all read
+ * this. A draft, paid or void invoice with no due date has none.
+ */
+export function invoiceDueDate(inv: { status?: string | null; due_at?: string | null; issued_at?: string | null } | null | undefined): string | null {
+  if (!inv) return null
+  if (inv.due_at) return inv.due_at
+  return isOpenInvoice(inv) ? inv.issued_at ?? null : null
+}
+
+/**
  * The job's contract for the allocator's cap, in dollars: the job amount
  * plus approved change orders, or null when it is unknown. A job billed
  * without a recorded amount has nothing to cap at, whatever its change
@@ -245,6 +258,38 @@ export function allocateInvoiceDue({ invoices, payments, contractTotal = null, a
   contractTotal?: number | null
   applyUnlinked?: boolean
 }): Map<string, number> {
+  const { issued, rest } = settleJob({ invoices, payments, contractTotal, applyUnlinked })
+  return new Map(issued.map((inv) => [inv.id, (rest.get(inv.id) || 0) / 100]))
+}
+
+/** A payment as the job payment lists read it: its amount, the invoice it names, when it was paid. */
+export type JobPayment = SettlePayment & {
+  id?: string | null
+  paid_on?: string | null
+  created_at?: string | null
+}
+
+type Settled<T extends DueInvoice> = {
+  /** The bills money can go to, unsent drafts included, in settle order. */
+  open: T[]
+  /** The issued ones allocateInvoiceDue answers for. */
+  issued: T[]
+  /** Cents still owed on each open bill, after the contract cap. */
+  rest: Map<string, number>
+  /** Cents of the job's unlinked money each open bill took (step 2). */
+  fromJob: Map<string, number>
+  /** Unlinked money, in cents, that paid earlier bills (or a row marked paid) and so pays none of these. */
+  spent: number
+}
+
+// allocateInvoiceDue's three steps, kept apart so the job payment lists
+// below read exactly the money the figure counts.
+function settleJob<T extends DueInvoice>({ invoices, payments, contractTotal, applyUnlinked }: {
+  invoices: T[] | null | undefined
+  payments: SettlePayment[] | null | undefined
+  contractTotal: number | null
+  applyUnlinked: boolean
+}): Settled<T> {
   const voidIds = new Set((invoices || []).filter((inv) => inv?.id && statusOf(inv) === 'void').map((inv) => inv.id))
   const live = liveInSettleOrder(invoices)
   const liveIds = new Set(live.map((inv) => inv.id))
@@ -273,16 +318,20 @@ export function allocateInvoiceDue({ invoices, payments, contractTotal = null, a
   }
 
   const rest = new Map(open.map((inv) => [inv.id, Math.max(0, toCents(inv.amount) - (linked.get(inv.id) || 0))]))
+  const fromJob = new Map<string, number>()
+  let spent = unlinked
 
   if (applyUnlinked) {
     const openOwed = open.reduce((sum, inv) => sum + (rest.get(inv.id) || 0), 0)
     const billedCap = contractTotal == null ? invoicedTotal : Math.min(toCents(contractTotal), invoicedTotal)
     const owedOnBills = Math.max(0, billedCap - paidTotal)
     let pool = Math.min(unlinked, Math.max(0, openOwed - owedOnBills))
+    spent = unlinked - pool
     for (const inv of open) {
       if (pool <= 0) break
       const take = Math.min(pool, rest.get(inv.id) || 0)
       rest.set(inv.id, (rest.get(inv.id) || 0) - take)
+      if (take > 0) fromJob.set(inv.id, take)
       pool -= take
     }
   }
@@ -296,7 +345,88 @@ export function allocateInvoiceDue({ invoices, payments, contractTotal = null, a
     }
   }
 
-  return new Map(issued.map((inv) => [inv.id, (rest.get(inv.id) || 0) / 100]))
+  return { open, issued, rest, fromJob, spent }
+}
+
+function paidOrder(a: JobPayment, b: JobPayment): number {
+  const day = String(a.paid_on || a.created_at || '').localeCompare(String(b.paid_on || b.created_at || ''))
+  if (day !== 0) return day
+  const made = String(a.created_at || '').localeCompare(String(b.created_at || ''))
+  return made !== 0 ? made : String(a.id || '').localeCompare(String(b.id || ''))
+}
+
+/**
+ * The payments logged against the whole job (no invoice named) that
+ * allocateInvoiceDue counts toward one invoice, with how much of each
+ * (flows-ops-x1). Job money pays the open bills oldest first, in settle
+ * order, and the oldest money is the money that paid earlier bills, so a
+ * payment that already paid a bill marked paid is not listed again. The
+ * invoice screen lists these under Payments, so its headline and its list
+ * tell one story: "$2,000.00 paid on the job, applied to this invoice".
+ */
+export function jobPaymentsOn<P extends JobPayment>({ invoices, payments, contractTotal = null, invoiceId }: {
+  invoices: DueInvoice[] | null | undefined
+  payments: P[] | null | undefined
+  contractTotal?: number | null
+  invoiceId: string
+}): { payment: P; amount: number }[] {
+  const { open, fromJob, spent } = settleJob({ invoices, payments, contractTotal, applyUnlinked: true })
+  if (!fromJob.get(invoiceId)) return []
+  const voidIds = new Set((invoices || []).filter((inv) => inv?.id && statusOf(inv) === 'void').map((inv) => inv.id))
+  // Job money, oldest first: every payment that names no live invoice.
+  const sources = (payments || [])
+    .filter((p) => !p?.invoice_id || voidIds.has(p.invoice_id))
+    .slice()
+    .sort(paidOrder)
+    .map((payment) => ({ payment, left: Math.max(0, toCents(payment.amount)) }))
+  // Skip the money that paid earlier bills.
+  let skip = spent
+  for (const s of sources) {
+    const used = Math.min(skip, s.left)
+    s.left -= used
+    skip -= used
+  }
+  const out: { payment: P; amount: number }[] = []
+  for (const inv of open) {
+    let need = fromJob.get(inv.id) || 0
+    for (const s of sources) {
+      if (need <= 0) break
+      const take = Math.min(need, s.left)
+      if (take <= 0) continue
+      s.left -= take
+      need -= take
+      if (inv.id === invoiceId) out.push({ payment: s.payment, amount: take / 100 })
+    }
+    if (inv.id === invoiceId) break
+  }
+  return out
+}
+
+/**
+ * Where a payment logged against the whole job would go, before it is
+ * saved (flows-ops-x1): which open bills it counts toward, in settle
+ * order, how much of it each takes and what each still owes after, and
+ * what is left over for the work not invoiced yet. It runs the same rule
+ * as allocateInvoiceDue, with and without the new money.
+ */
+export function whereJobPaymentGoes<T extends DueInvoice>({ invoices, payments, contractTotal = null, amount }: {
+  invoices: T[] | null | undefined
+  payments: SettlePayment[] | null | undefined
+  contractTotal?: number | null
+  amount: number
+}): { invoices: { invoice: T; amount: number; left: number }[]; rest: number } {
+  const cents = Math.max(0, toCents(amount))
+  const before = settleJob({ invoices, payments, contractTotal, applyUnlinked: true })
+  const after = settleJob({ invoices, payments: [...(payments || []), { amount: cents / 100, invoice_id: null }], contractTotal, applyUnlinked: true })
+  const out: { invoice: T; amount: number; left: number }[] = []
+  let placed = 0
+  for (const inv of after.open) {
+    const took = (after.fromJob.get(inv.id) || 0) - (before.fromJob.get(inv.id) || 0)
+    if (took <= 0) continue
+    placed += took
+    out.push({ invoice: inv, amount: took / 100, left: (after.rest.get(inv.id) || 0) / 100 })
+  }
+  return { invoices: out, rest: Math.max(0, cents - placed) / 100 }
 }
 
 /**

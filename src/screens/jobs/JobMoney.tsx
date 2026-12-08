@@ -18,7 +18,12 @@ import { reviewInvoice } from '../../lib/invoiceReview.js'
 import { billTo, companyFromProfile, fetchInvoicesForContact, createInvoice, invoiceAmountDue, invoiceDescription, jobInvoicesKey, readJobInvoices, sendInvoiceEmail } from '../../lib/invoices.ts'
 import { useDocumentProfile } from '../../lib/companyBranding.ts'
 import { endSendIntent, sendIntent, sendKey, startInvoiceSend, startSend, useSendInFlight, type SendIntent } from '../../lib/invoiceSends.ts'
-import { pickBalanceInvoice } from '../../lib/invoiceSettlement.ts'
+import { invoiceDueDate, knownContractTotal, pickBalanceInvoice } from '../../lib/invoiceSettlement.ts'
+import { jobMoneyFigures } from '../../lib/moneyView.ts'
+import { useNow } from '../../lib/useNow.ts'
+import MoneyStrip from '../../components/money/MoneyStrip.tsx'
+import ArmedEmail, { armedEmailWords } from '../../components/money/ArmedEmail.tsx'
+import { Button, Skeleton } from '../../components/fh'
 import { moneyExact } from '../../lib/format.ts'
 import { deletePayment } from '../../lib/stages.ts'
 import { parseDateOnly } from '../../lib/dates.ts'
@@ -33,12 +38,11 @@ import { shareOrCopyLink } from '../../lib/shareLink.ts'
 import { isNativeShell } from '../../lib/nativeShell.ts'
 import { mintPublicLink } from '../../lib/publicLink.ts'
 import { hapticTap } from '../../lib/haptics.ts'
-import { useArmedId } from '../../lib/secondTap.ts'
+import { useArmedId, useSecondTap } from '../../lib/secondTap.ts'
 import { handleTablistKeyDown } from '../../lib/tabs.ts'
 import { useMediaQuery } from '../../lib/useMediaQuery.ts'
-import { useFitWidth } from '../../lib/useFitWidth.ts'
 import { useFhMotion } from '../../lib/motion.ts'
-import { Eyebrow, StampNumber } from '../../components/v3'
+import { Eyebrow } from '../../components/v3'
 import { InvoiceTemplate } from '../../components/documents'
 import { plainError } from '../../lib/serviceErrors.ts'
 
@@ -75,19 +79,6 @@ function fmtMoney(n: any) {
   return Number(n || 0).toLocaleString(undefined, {
     style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2
   })
-}
-
-// The 56 px balance on the money card, whole and on one line: the same fit
-// to width hook as the invoice hero and the client page (useFitWidth).
-function BalanceFigure({ tone, children }: { tone: 'success' | 'default'; children: string }) {
-  const ref = useFitWidth<HTMLDivElement>(children)
-  return (
-    <div ref={ref} style={{ whiteSpace: 'nowrap', minWidth: 0 }}>
-      <StampNumber size="2xl" tone={tone} style={{ display: 'block', lineHeight: 0.95, fontSize: 'calc(56px * var(--fh-fit, 1))' }}>
-        {children}
-      </StampNumber>
-    </div>
-  )
 }
 
 function fmtDate(iso: any) {
@@ -157,11 +148,15 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
   // no due_at column, the real issue/due dates, invoice number, and the
   // billing schedule all live on these rows, so the on-screen document
   // and the emailed PDF stay in sync with the public link.
-  const { data: invoiceRows = [] } = useQuery({
+  const invoicesQuery = useQuery({
     queryKey: jobInvoicesKey(id),
     queryFn: () => readJobInvoices(id as string),
     enabled: !!id
   })
+  const invoiceRows = useMemo(() => invoicesQuery.data ?? [], [invoicesQuery.data])
+  // Until the invoices are read (or when the read failed), nothing on this
+  // screen may read as nothing invoiced or nothing overdue.
+  const invoicesRead = !!invoicesQuery.data
 
   // What this screen bills: the oldest still-open ISSUED draw (sent or
   // overdue; rows arrive in sequence order), the same draw the Draws tab
@@ -217,6 +212,11 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
   const quietIconsOnly = useMediaQuery('(max-width: 599px)')
   // Each quiet action's name, shown as its text or, icon only, as its
   // aria-label, so the two can never drift apart.
+  // Email asks with the second tap every send to a customer takes
+  // (flows-ops-x2): the first tap names the address on the button, even
+  // where the quiet actions are icons, and the second sends it there.
+  const emailTap = useSecondTap()
+  const emailArmed = emailTap.armed && !sending && !sent
   const emailLabel = sent ? 'Sent' : sending ? 'Sending…' : 'Email'
   const shareLabel = sharing ? 'Making the link' : 'Share link'
   // Inside the phone app the PDF goes to the share sheet, not a download.
@@ -260,13 +260,31 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
     return { amount, paid, balance, ageDays, bucket, isPaid, isClosed, pctPaid }
   }, [contact, payments, changeOrders, billingDraw])
 
+  // The job's money in the words every money screen uses (flows-ops-8):
+  // Contract, Invoiced, Paid, Balance, and the parts of the balance. The
+  // job page's own money line reads the same figures.
+  // Contract, Paid and Balance come from the job and its payments, so they
+  // show before the invoices are read when the contract is known; Invoiced,
+  // the parts of the balance and Overdue wait for the invoices.
+  const now = useNow()
+  const contractKnown = knownContractTotal({ amount: contact?.amount, changeOrders })
+  const figures = useMemo(() => (invoicesRead || contractKnown != null) ? jobMoneyFigures({
+    contract: contractKnown,
+    invoices: invoiceRows,
+    payments,
+    now
+  }) : null, [contractKnown, invoicesRead, invoiceRows, payments, now])
+
   const status = useMemo(() => {
     // Computed status, no stored invoice_status column today. The four
     // visible buckets cover the common cases without inventing schema.
+    // Open or Overdue is said once the invoices are read, never guessed.
     if (totals.isClosed) return { label: 'Closed', tone: 'muted' }
     if (totals.isPaid) return { label: 'Paid', tone: 'good' }
-    return { label: 'Remaining', tone: 'gold' }
-  }, [totals])
+    if (!invoicesRead || !figures) return null
+    if (figures.overdue > 0.005) return { label: 'Overdue', tone: 'danger' }
+    return { label: 'Open', tone: 'gold' }
+  }, [totals, figures, invoicesRead])
 
   // The job's own company, whoever builds its documents (DATA-06): what is
   // known now for the preview, read again for each document.
@@ -320,7 +338,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
         taxRate: 0,
         notes: '',
         dueDate: '',
-        dueDateIso: billingDraw?.due_at || null,
+        dueDateIso: invoiceDueDate(billingDraw),
         invoiceId: contact.id,
         payments,
         // Null, not 0, when the job has no price: the PDF then leaves the
@@ -505,7 +523,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
         taxRate: 0,
         notes: '',
         dueDate: '',
-        dueDateIso: billingDraw?.due_at || null,
+        dueDateIso: invoiceDueDate(billingDraw),
         invoiceId: contact.id,
         payments,
         // Null, not 0, when the job has no price: the PDF then leaves the
@@ -709,7 +727,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
           background: 'var(--v3-surface-glass)',
           backdropFilter: 'blur(14px) saturate(1.1)',
           WebkitBackdropFilter: 'blur(14px) saturate(1.1)',
-          border: status.tone === 'danger'
+          border: status?.tone === 'danger'
             ? '1px solid color-mix(in srgb, var(--v3-danger) 40%, transparent)'
             : '1px solid var(--v3-border)',
           boxShadow: '0 1px 0 var(--v3-glass-tint) inset, 0 8px 22px rgba(20, 20, 20, 0.40)',
@@ -717,7 +735,11 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
         }}>
           {/* Status pill + age */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-            <StatusPill status={status} />
+            {status
+              ? <StatusPill status={status} />
+              : invoicesQuery.isError
+                ? <span />
+                : <Skeleton width={72} height={26} />}
             {!totals.isClosed && !totals.isPaid && billingDraw && (
               <span style={{
                 display: 'inline-flex', alignItems: 'center', gap: 4,
@@ -754,29 +776,31 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
             )}
           </div>
 
-          {/* Balance / Total. One line, scaled down to fit its card when
-              it is wider than the card (flows-ops-5): $12,915.00 ran 38 px
-              past a 320 px screen at a fixed 56 px. */}
-          <div>
-            <BalanceFigure tone={totals.isPaid ? 'success' : 'default'}>
-              {totals.isPaid ? 'Paid' : fmtMoney(totals.balance)}
-            </BalanceFigure>
-            <Eyebrow as="div" style={{ marginTop: 6 }}>
-              {totals.isPaid ? `${fmtMoney(totals.amount)} fully paid` : `Remaining contract value · ${fmtMoney(totals.amount)} total`}
-            </Eyebrow>
-          </div>
+          {/* Contract, Invoiced, Paid and Balance, in the words of every
+              money screen (flows-ops-8), with the parts of the balance. The
+              strip carries the balance, so the card no longer prints it a
+              second time as a big figure above it. Its own name keeps it
+              apart from the job page's strip for a screen reader. */}
+          <MoneyStrip figures={figures} invoicesRead={invoicesRead} label="Money on this job, Contract balance tab" />
+          {invoicesQuery.isError && !invoicesRead && (
+            <div role="status" className="fh-job-money__unread" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ fontFamily: 'var(--font-body)', fontSize: 14, lineHeight: '20px', color: 'var(--v3-text)' }}>
+                The invoices on this job did not load.
+              </span>
+              <Button variant="secondary" size="md" onClick={() => { void invoicesQuery.refetch() }}>Try again</Button>
+            </div>
+          )}
 
           {/* Paid progress */}
           <div>
             <div style={{
-              display: 'flex', justifyContent: 'space-between',
+              display: 'flex', justifyContent: 'flex-end',
               fontSize: 12, color: 'var(--v3-text-muted)',
               fontFamily: 'var(--font-body)', marginBottom: 5,
               fontVariantNumeric: 'tabular-nums'
             }}>
-              <span>{fmtMoney(totals.paid)} paid of {fmtMoney(totals.amount)}</span>
               <span style={{ color: 'var(--v3-text)' }}>
-                {Math.round(totals.pctPaid)}%
+                {`${Math.round(totals.pctPaid)}% paid`}
               </span>
             </div>
             <div style={{
@@ -848,7 +872,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
           fontFamily: 'var(--font-body)', fontSize: 12,
           color: 'var(--v3-text-muted)', lineHeight: 1.4
         }}>
-          This balance includes work not yet invoiced. Issued invoice amounts and due dates appear under Draws; they can differ from the remaining contract value.
+          Balance is the contract less what has been paid, work not invoiced yet included. Each invoice, what it asks for and when it is due is under Invoices.
         </div>
       </motion.div>
 
@@ -947,7 +971,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
         className="fh-job-money__actions"
         style={{
           padding: '12px 16px 24px',
-          display: 'flex', gap: 8
+          display: 'flex', flexWrap: 'wrap', gap: 8
         }}
       >
         <button
@@ -963,24 +987,27 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
               )
               return
             }
-            handleSendInvoice()
+            emailTap.tap(() => { void handleSendInvoice() })
           }}
           disabled={sending}
-          aria-label={quietIconsOnly ? emailLabel : undefined}
-          title="Email the invoice"
+          aria-label={emailArmed ? armedEmailWords(resolved.email) : quietIconsOnly ? emailLabel : undefined}
+          title={emailArmed ? undefined : 'Email the invoice. Asks for a second tap first.'}
           style={{
-            ...(quietIconsOnly ? { flex: '0 0 48px', padding: 0 } : { flex: 1, padding: '12px 12px' }),
+            // Armed, it takes the whole row so the address reads in full;
+            // the other actions move under it, away from the finger.
+            ...(emailArmed ? { flex: '1 1 100%', padding: '12px 12px' } : quietIconsOnly ? { flex: '0 0 48px', padding: 0 } : { flex: 1, padding: '12px 12px' }),
             minHeight: 48,
             borderRadius: 10,
             background: sent
               ? 'linear-gradient(180deg, var(--v3-success-bright) 0%, var(--v3-success) 100%)'
-              : 'var(--v3-surface-2)',
+              : emailArmed ? 'var(--fh-danger-fill)' : 'var(--v3-surface-2)',
             border: sent
               ? '1px solid color-mix(in srgb, var(--v3-success) 55%, transparent)'
-              : '1px solid var(--v3-border-strong)',
+              : emailArmed ? '2px solid var(--fh-danger)' : '1px solid var(--v3-border-strong)',
             color: sent
               ? '#141414'
-              : sending ? 'var(--v3-text-muted)' : 'var(--v3-text)',
+              : emailArmed ? 'var(--fh-danger-ink)' : sending ? 'var(--v3-text-muted)' : 'var(--v3-text)',
+            overflowWrap: 'anywhere',
             fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 600,
             cursor: sending ? 'wait' : 'pointer',
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8,
@@ -990,8 +1017,8 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
             transition: 'background 200ms ease, border-color 200ms ease, color 200ms ease'
           }}
         >
-          {sent ? <CheckCircle2 size={quietIconsOnly ? 18 : 14} aria-hidden="true" /> : <Send size={quietIconsOnly ? 18 : 14} aria-hidden="true" />}
-          {!quietIconsOnly && emailLabel}
+          {sent ? <CheckCircle2 size={quietIconsOnly ? 18 : 14} aria-hidden="true" /> : <Send size={quietIconsOnly && !emailArmed ? 18 : 14} aria-hidden="true" />}
+          {emailArmed ? <ArmedEmail email={resolved.email} /> : !quietIconsOnly && emailLabel}
         </button>
         <button
           type="button"
@@ -1137,7 +1164,7 @@ function DocumentPreviewPane({ company, contact, resolved, payments, totals, sta
           // the current fh_invoices draw, falling back to job created_at
           // for the issue date and no due date when there is no draw.
           issuedAt: currentInvoice?.issued_at || contact.created_at,
-          dueDate: currentInvoice?.due_at || null
+          dueDate: invoiceDueDate(currentInvoice)
         }}
         status={docStatus}
         insurance={insurance}
@@ -1243,7 +1270,7 @@ function StatusPill({ status }: any) {
   })()
   return (
     <Eyebrow style={{ padding: '4px 12px', borderRadius: 10, background: palette.bg, border: `1px solid ${palette.border}`, color: palette.color }}>
-      Contract balance · {status.label}
+      {status.label}
     </Eyebrow>
   )
 }

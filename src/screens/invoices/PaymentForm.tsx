@@ -61,6 +61,12 @@ export type PaymentFor = {
   noun: 'invoice' | 'job'
   /** How the choice reads when there is more than one, such as the invoice's title. */
   label: string
+  /**
+   * For the whole job: where an amount would go, in words, said under the
+   * amount before Record (flows-ops-x1). Money logged against the job counts
+   * toward its open invoices, oldest first.
+   */
+  goes?: (amount: number) => string
 }
 
 export type PaymentInput = {
@@ -138,6 +144,8 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
   const kindFromName = startKind !== 'other' && kind === startKind
 
   const nothingOwed = `Nothing is owed on this ${noun}.`
+  // Where money on the whole job goes, said before Record (flows-ops-x1).
+  const goesWords = numeric > 0 ? target?.goes?.(numeric) || '' : ''
   const helper = blocked
     ? blocked
     : owed == null
@@ -150,7 +158,9 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
           )
         : owed <= 0
           ? nothingOwed
-          : `${moneyExact(owed)} still owed on this ${noun}.`
+          : goesWords
+            ? <><span>{`${moneyExact(owed)} still owed on this ${noun}.`}</span>{' '}<span>{goesWords}</span></>
+            : `${moneyExact(owed)} still owed on this ${noun}.`
 
   // Picking what the payment is for starts the amount and Kind over from it.
   function pick(option: PaymentFor) {

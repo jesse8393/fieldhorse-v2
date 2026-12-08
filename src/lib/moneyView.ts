@@ -20,7 +20,8 @@
 import type { InvoicesBundle, QuoteRow } from './queries.ts'
 import { inActiveCompany, type ActiveCompany } from './activeCompany.ts'
 import { invoiceAmountDue } from './invoices.ts'
-import { amountsDueByInvoice, isOpenInvoice, knownContractTotal, type DueInvoice } from './invoiceSettlement.ts'
+import { allocateInvoiceDue, amountsDueByInvoice, invoiceDueDate, isOpenInvoice, knownContractTotal, type DueInvoice, type DuePayment } from './invoiceSettlement.ts'
+import { toCents } from './cents.ts'
 import { avgMargin } from './rollups.ts'
 import { parseDateOnly } from './dates.ts'
 import { detailRoute } from './stages.ts'
@@ -119,6 +120,28 @@ function parseInstant(value: string | null | undefined): Date | null {
 // retainer" keeps its capitals.
 function lowerFirst(text: string): string {
   return /^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text
+}
+
+/** Lower case words with the punctuation between them dropped, for comparing titles. */
+function words(text: string): string {
+  return ` ${text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `
+}
+
+/**
+ * The job, then what the invoice or payment is for ("Driveway replacement,
+ * final balance"), said once when one title holds the other (nav-copy-x3):
+ * an invoice named after its job read "Metal roof coating, building C,
+ * roof coating, building C". The longer title then stands alone, as typed.
+ */
+function jobAndWhat(jobTitle: string, what: string): string {
+  const job = jobTitle.trim()
+  const thing = what.trim()
+  if (!job || !thing) return job || thing
+  const a = words(job)
+  const b = words(thing)
+  if (a.includes(b)) return job
+  if (b.includes(a)) return thing
+  return `${job}, ${lowerFirst(thing)}`
 }
 
 type Customer = { name?: string | null; email?: string | null } | null | undefined
@@ -234,8 +257,8 @@ export function classifyInvoice(
   const raw = String(inv.status || 'draft').toLowerCase()
   const issued = isOpenInvoice(inv)
   // An issued bill with no due date is due the day it was sent, so it
-  // still turns overdue and is chased (flows-ops-3).
-  const due = parseDateOnly(inv.due_at ?? null) ?? (issued ? parseDateOnly(inv.issued_at ?? null) : null)
+  // still turns overdue and is chased (flows-ops-3, invoiceDueDate).
+  const due = parseDateOnly(invoiceDueDate(inv))
   const dueDay = due ? startOfDay(due) : null
   const until = dueDay ? dayDiff(startOfDay(now), dueDay) : null
   const daysLate = until != null && until < 0 ? -until : 0
@@ -297,7 +320,7 @@ function classify(inv: Invoice, ctx: Context): Classified {
   const row: MoneyInvoiceRow = {
     id: inv.id,
     title: customerName(job, client),
-    subline: `${job?.job_title ? `${job.job_title}, ${lowerFirst(title)}` : title} · ${invoiceReference(inv, ctx.companyName)}${reminded ? ` · reminded ${shortDate(reminded, ctx.now)}` : ''}`,
+    subline: `${jobAndWhat(job?.job_title || '', title)} · ${invoiceReference(inv, ctx.companyName)}${reminded ? ` · reminded ${shortDate(reminded, ctx.now)}` : ''}`,
     amount: owed,
     note,
     chip,
@@ -325,14 +348,14 @@ function paidRow(p: Payment, day: Date, ctx: Context, invoices: Map<string, Invo
   const job = p.contact_id ? ctx.jobs.get(p.contact_id) : undefined
   const invoice = p.invoice_id ? invoices.get(p.invoice_id) : undefined
   const kind = (p.kind || '').trim().toLowerCase()
-  const what = invoice ? lowerFirst(titleOf(invoice)) : kind && kind !== 'other' ? kind : ''
+  const what = invoice ? titleOf(invoice) : kind && kind !== 'other' ? kind : ''
   const jobTitle = (job?.job_title || '').trim()
   return {
     id: p.id,
     // A payment on an invoice that bills the client directly (no job)
     // names that client and opens the invoice, not an empty job route.
     title: customerName(job, invoice?.fh_clients),
-    subline: jobTitle && what && jobTitle.toLocaleLowerCase() !== what.toLocaleLowerCase() ? `${jobTitle}, ${what}` : jobTitle || what,
+    subline: jobTitle ? jobAndWhat(jobTitle, what) : lowerFirst(what),
     amount: Number(p.amount) || 0,
     note: '',
     chip: { label: `Paid ${shortDate(day, ctx.now)}`, tone: 'success' },
@@ -497,6 +520,8 @@ export type WhoOwesRow = {
   daysOverdue: number
   /** How late the money is, or when the first of it falls due. */
   chip: MoneyChip | null
+  /** The customer's money in the words every money screen uses (flows-ops-8). */
+  figures: MoneyFigures
 }
 
 /**
@@ -545,12 +570,9 @@ export function buildWhoOwes({ bundle, now }: { bundle: InvoicesBundle; now: Dat
   for (const [cid, invoices] of invoicesByClient) {
     const jobs = jobsByClient.get(cid) ?? []
     const jobIds = new Set(jobs.map((j) => j.id))
-    const statement = gatherStatement(
-      jobs,
-      paymentsByClient.get(cid) ?? [],
-      bundle.changeOrders.filter((co) => co.contact_id && jobIds.has(co.contact_id)),
-      { invoices }
-    )
+    const customerPayments = paymentsByClient.get(cid) ?? []
+    const customerChangeOrders = bundle.changeOrders.filter((co) => co.contact_id && jobIds.has(co.contact_id))
+    const statement = gatherStatement(jobs, customerPayments, customerChangeOrders, { invoices })
     const lines = statement.invoices ?? []
     if (statement.totalDue <= 0.005 || lines.length === 0) continue
 
@@ -582,7 +604,8 @@ export function buildWhoOwes({ bundle, now }: { bundle: InvoicesBundle; now: Dat
       invoiceCount: lines.length,
       notInvoiced: statement.notInvoicedTotal,
       daysOverdue,
-      chip
+      chip,
+      figures: customerMoneyFigures({ jobs, invoices, payments: customerPayments, changeOrders: customerChangeOrders, now })
     })
   }
   return out.sort((a, b) => b.daysOverdue - a.daysOverdue || b.total - a.total)
@@ -611,4 +634,130 @@ export function invoiceDueNow(bundle: InvoicesBundle, invoiceId: string): number
     changeOrders: bundle.changeOrders.filter((c) => c.contact_id === job.id),
     invoices: invoices.filter((inv) => inv.contact_id === job.id)
   })
+}
+
+/* ---------------- One set of money words (flows-ops-8) ---------------- */
+
+/**
+ * A job's or a customer's money in the words every money screen uses, in
+ * this order: Contract, Invoiced, Paid, Balance, and the two parts of the
+ * balance, what sent invoices ask for (due) and what no invoice asks for
+ * yet (notInvoiced), with Overdue when it applies. MoneyStrip prints them.
+ */
+export type MoneyFigures = {
+  /** The job amount plus approved change orders. */
+  contract: number
+  /** Sent and paid invoices. A draft has not been sent, so it is not invoiced yet; a void one never counts. */
+  invoiced: number
+  paid: number
+  /** Contract less paid: everything still to collect, invoiced or not. */
+  balance: number
+  /** What sent invoices still ask for (allocateInvoiceDue): the statement's Total due. */
+  due: number
+  /** The part of the balance no sent invoice asks for yet. */
+  notInvoiced: number
+  /** What sent invoices past their due day still ask for. */
+  overdue: number
+}
+
+const INVOICED = new Set(['sent', 'viewed', 'overdue', 'paid'])
+
+/** What has been invoiced: sent and paid invoices, never a draft or a void one. The job page's money line reads this too. */
+export function invoicedAmount(invoices: readonly { id?: string | null; amount?: number | string | null; status?: string | null }[]): number {
+  const seen = new Set<string>()
+  let cents = 0
+  for (const inv of invoices) {
+    if (inv?.id && seen.has(inv.id)) continue
+    if (inv?.id) seen.add(inv.id)
+    if (INVOICED.has(String(inv?.status || '').toLowerCase())) cents += toCents(inv.amount)
+  }
+  return cents / 100
+}
+
+/**
+ * One job's money. `contract` is knownContractTotal (null when the job has
+ * no price: its balance is then what its invoices ask for). What each sent
+ * invoice asks for comes from the one allocator Money, the statement and
+ * the invoice's own screen use, so a payment logged against the whole job
+ * counts here as it does there.
+ */
+/** An invoice as the figures read it: the allocator's fields and when it was sent. */
+export type FigureInvoice = DueInvoice & { issued_at?: string | null }
+
+export function jobMoneyFigures({ contract, invoices, payments, now }: {
+  contract: number | null
+  invoices: FigureInvoice[]
+  payments: DuePayment[]
+  now: Date
+}): MoneyFigures {
+  const owed = allocateInvoiceDue({ invoices, payments, contractTotal: contract })
+  const invoiced = toCents(invoicedAmount(invoices))
+  let due = 0
+  let overdue = 0
+  const seen = new Set<string>()
+  for (const inv of invoices) {
+    if (!inv?.id || seen.has(inv.id)) continue
+    seen.add(inv.id)
+    if (!isOpenInvoice(inv)) continue
+    const asks = owed.get(inv.id) ?? 0
+    due += toCents(asks)
+    if (classifyInvoice(inv, asks, now).status === 'overdue') overdue += toCents(asks)
+  }
+  const paid = payments.reduce((sum, p) => sum + toCents(p?.amount), 0)
+  const contractCents = contract == null ? 0 : toCents(contract)
+  const balance = contract == null ? due : Math.max(0, contractCents - paid)
+  return {
+    contract: contractCents / 100,
+    invoiced: invoiced / 100,
+    paid: paid / 100,
+    balance: balance / 100,
+    due: due / 100,
+    notInvoiced: Math.max(0, balance - due) / 100,
+    overdue: overdue / 100
+  }
+}
+
+/** Several jobs' or customers' money added up, to the cent. */
+export function addMoneyFigures(list: MoneyFigures[]): MoneyFigures {
+  const keys = ['contract', 'invoiced', 'paid', 'balance', 'due', 'notInvoiced', 'overdue'] as const
+  const out = { contract: 0, invoiced: 0, paid: 0, balance: 0, due: 0, notInvoiced: 0, overdue: 0 }
+  for (const key of keys) out[key] = list.reduce((sum, f) => sum + toCents(f[key]), 0) / 100
+  return out
+}
+
+// Stages that carry a contract: the statement's (lib/statement.ts).
+const BILLING_STAGES = new Set(['job', 'invoice', 'closed'])
+
+/**
+ * A customer's money: their jobs that carry a contract, each by
+ * jobMoneyFigures, and each bill straight to the customer (no job) as a
+ * contract of its own amount, as the statement reads it.
+ */
+export function customerMoneyFigures({ jobs, invoices, payments, changeOrders, now }: {
+  jobs: { id: string; amount?: number | string | null; stage?: string | null }[]
+  invoices: FigureInvoice[]
+  payments: DuePayment[]
+  changeOrders: { contact_id?: string | null; amount?: number | string | null; status?: string | null }[]
+  now: Date
+}): MoneyFigures {
+  const list: MoneyFigures[] = []
+  for (const j of jobs) {
+    if (j.stage && !BILLING_STAGES.has(j.stage)) continue
+    list.push(jobMoneyFigures({
+      contract: knownContractTotal({ amount: j.amount, changeOrders: changeOrders.filter((co) => co.contact_id === j.id) }),
+      invoices: invoices.filter((inv) => inv.contact_id === j.id),
+      payments: payments.filter((p) => p.contact_id === j.id),
+      now
+    }))
+  }
+  for (const inv of invoices) {
+    if (inv.contact_id || !INVOICED.has(String(inv.status || '').toLowerCase())) continue
+    list.push(jobMoneyFigures({
+      contract: toCents(inv.amount) / 100,
+      invoices: [inv],
+      payments: payments.filter((p) => !p.contact_id && p.invoice_id === inv.id),
+      now
+    }))
+  }
+  return addMoneyFigures(list)
 }

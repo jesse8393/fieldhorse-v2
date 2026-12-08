@@ -1,0 +1,8 @@
+/* MoneyStrip (flows-ops-8): the job page's money line, then the parts of
+   the balance on one quiet line under it. Overdue says so in words and in
+   the danger ink, never by color alone. */
+.fh-moneystrip { min-width: 0; }
+.fh-moneystrip .fhj-moneyline { margin: 0; }
+.fh-moneystrip__parts { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 4px 0 0; font-size: 13px; line-height: 18px; color: var(--fh-ink-2); font-variant-numeric: tabular-nums; }
+.fh-moneystrip__parts > span { white-space: nowrap; }
+.fh-moneystrip__parts > .is-overdue { color: var(--fh-danger-ink); font-weight: 600; }

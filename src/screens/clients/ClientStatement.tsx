@@ -5,7 +5,10 @@
 // as a link. Each sent invoice still owed on is a row with its number,
 // what it is for, when it was sent and is due, how late it is, its
 // amount, what was paid and its balance, and it opens the invoice
-// (flows-ops-23). The figures come from the same gatherStatement the PDF,
+// (flows-ops-23). Inside the phone app the PDF and the link go to its share
+// sheet, so the buttons read Share the PDF and Share link there, and no
+// toast calls the PDF downloaded (native-feel-r1). The figures come from
+// the same gatherStatement the PDF,
 // the email, the customer link and Money's Who owes you use, to the cent:
 // Total due is what is owed on issued invoices (invoices billed to the
 // client directly included), and contract money not yet invoiced is
@@ -32,6 +35,11 @@ import { moneyExact } from '../../lib/format.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { sendKey, startSend, useSendInFlight } from '../../lib/invoiceSends.ts'
 import { recordRoute } from '../../lib/records.ts'
+import { useSecondTap } from '../../lib/secondTap.ts'
+import { isNativeShell, nativeCan } from '../../lib/nativeShell.ts'
+import { customerMoneyFigures } from '../../lib/moneyView.ts'
+import MoneyStrip from '../../components/money/MoneyStrip.tsx'
+import ArmedEmail, { armedEmailWords } from '../../components/money/ArmedEmail.tsx'
 import './client-statement.css'
 import { plainError } from '../../lib/serviceErrors.ts'
 
@@ -60,6 +68,9 @@ export default function ClientStatement() {
   // leave the statement while it is still going out and come back, and it
   // is still busy.
   const emailOut = useSendInFlight(id ? sendKey.statement(id) : null)
+  // Email statement asks with the second tap every send to a customer
+  // takes (flows-ops-x2): the first names the address, the second sends.
+  const emailTap = useSecondTap()
   const titleRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => { titleRef.current?.focus({ preventScroll: true }) }, [])
@@ -83,6 +94,18 @@ export default function ClientStatement() {
   const moneyReady = !!moneyQuery.data
   const invoices = data.invoices ?? []
   const now = useNow()
+  // The customer's money in the words every money screen uses
+  // (flows-ops-8): Contract, Invoiced, Paid and Balance, and the parts of
+  // the balance. What is due on invoices is this statement's Total due.
+  const figures = useMemo(() => moneyQuery.data
+    ? customerMoneyFigures({
+        jobs: (bundle?.jobs ?? []) as any,
+        invoices: moneyQuery.data.invoices,
+        payments: moneyQuery.data.payments,
+        changeOrders: (bundle?.changeOrders ?? []) as any,
+        now
+      })
+    : null, [bundle, moneyQuery.data, now])
   // The client's own company, whoever builds the statement (DATA-06).
   const documentProfile = useDocumentProfile(client?.org_id)
   // Invoice numbers as the customer reads them on the PDF (formats-1).
@@ -91,6 +114,9 @@ export default function ClientStatement() {
   const recipientEmail = (client?.email || '').trim()
   const title = client?.company_name || client?.name || 'customer'
   const home = recordRoute('client', id || '')
+  // The phone app's share sheet takes the PDF and the link (native-feel-r1).
+  const inApp = isNativeShell()
+  const sharesLink = nativeCan('share')
 
   function goBack() {
     hapticTap()
@@ -104,12 +130,21 @@ export default function ClientStatement() {
     setBusy('download')
     try {
       await downloadStatement({ company: await loadCompany(), client, data })
-      toastSuccess('Statement downloaded', `${money(data.totalDue)} across ${invoices.length} invoice${invoices.length === 1 ? '' : 's'}`)
+      // In the phone app the share sheet that opened says it all.
+      if (!inApp) toastSuccess('Statement downloaded', `${money(data.totalDue)} across ${invoices.length} invoice${invoices.length === 1 ? '' : 's'}`)
     } catch (e: any) {
       toast('Could not generate the statement', { description: plainError(e, 'Try again.') })
     } finally {
       setBusy(null)
     }
+  }
+
+  function onEmailTap() {
+    if (busy || emailOut) return
+    // With no email on file there is nothing to confirm: the send says so.
+    if (!recipientEmail) { void handleEmail(); return }
+    hapticTap()
+    emailTap.tap(() => { void handleEmail() })
   }
 
   async function handleEmail() {
@@ -127,7 +162,10 @@ export default function ClientStatement() {
       } else if (res.reason === 'no_email') {
         toast('No email on file', { description: 'Add an email to this customer first, or download and send manually.' })
       } else if (res.reason === 'sender_not_configured') {
-        toastInfo('Email not set up, downloaded instead', 'The statement PDF was saved to your device.')
+        toastInfo(
+          inApp ? 'Email not set up' : 'Email not set up, downloaded instead',
+          inApp ? 'The statement PDF opened in the share sheet, so you can send it yourself.' : 'The statement PDF was saved to your device.'
+        )
         goBack()
       } else {
         toast("Couldn't send the statement", { description: res.message || 'The statement was not sent. Try again.' })
@@ -204,6 +242,9 @@ export default function ClientStatement() {
 
       {client && moneyReady && (
         <div className="fhcs-body">
+          {figures && (figures.contract > 0 || figures.invoiced > 0) && (
+            <MoneyStrip className="fhcs-strip" figures={figures} label={`Money with ${title}`} />
+          )}
           {invoices.length === 0 && (
             <p className="fhcs-empty">
               Nothing outstanding for this customer right now. Statements roll up what is owed on sent invoices across every property.
@@ -231,21 +272,24 @@ export default function ClientStatement() {
                     : <>No email on file. <Link className="fhcs-to__add" to={home}>Add an email</Link></>}
                 </p>
                 <Button
-                  variant="primary"
+                  // Armed, it is a question rather than the gold next step
+                  // (flows-ops-x2), in the armed look.
+                  variant={emailTap.armed && recipientEmail ? 'secondary' : 'primary'}
                   size="lg"
-                  onClick={handleEmail}
+                  onClick={onEmailTap}
                   loading={busy === 'email' || emailOut}
                   disabled={!!busy && busy !== 'email'}
                   title={recipientEmail ? `Email to ${recipientEmail}` : 'No customer email on file'}
                   aria-describedby="fhcs-to"
+                  aria-label={emailTap.armed && recipientEmail ? armedEmailWords(recipientEmail) : undefined}
                 >
-                  Email statement
+                  {emailTap.armed && recipientEmail ? <ArmedEmail email={recipientEmail} /> : 'Email statement'}
                 </Button>
                 <Button variant="secondary" size="lg" onClick={handleDownload} loading={busy === 'download'} disabled={!!busy && busy !== 'download'}>
-                  Download
+                  {inApp ? 'Share the PDF' : 'Download'}
                 </Button>
                 <Button variant="quiet" size="lg" onClick={handleShareLink} loading={busy === 'link'} disabled={!!busy && busy !== 'link'}>
-                  Copy share link
+                  {sharesLink ? 'Share link' : 'Copy share link'}
                 </Button>
               </div>
             </>
