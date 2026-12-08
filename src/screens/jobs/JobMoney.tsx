@@ -18,7 +18,7 @@ import { reviewInvoice } from '../../lib/invoiceReview.js'
 import { billTo, companyFromProfile, fetchInvoicesForContact, createInvoice, invoiceAmountDue, invoiceDescription, jobInvoicesKey, readJobInvoices, sendInvoiceEmail } from '../../lib/invoices.ts'
 import { useDocumentProfile } from '../../lib/companyBranding.ts'
 import { endSendIntent, sendIntent, sendKey, startInvoiceSend, startSend, useSendInFlight, type SendIntent } from '../../lib/invoiceSends.ts'
-import { knownContractTotal, pickBalanceInvoice } from '../../lib/invoiceSettlement.ts'
+import { invoiceDueDate, knownContractTotal, pickBalanceInvoice } from '../../lib/invoiceSettlement.ts'
 import { jobMoneyFigures } from '../../lib/moneyView.ts'
 import { useNow } from '../../lib/useNow.ts'
 import MoneyStrip from '../../components/money/MoneyStrip.tsx'
@@ -352,7 +352,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
         taxRate: 0,
         notes: '',
         dueDate: '',
-        dueDateIso: billingDraw?.due_at || null,
+        dueDateIso: invoiceDueDate(billingDraw),
         invoiceId: contact.id,
         payments,
         // Null, not 0, when the job has no price: the PDF then leaves the
@@ -537,7 +537,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
         taxRate: 0,
         notes: '',
         dueDate: '',
-        dueDateIso: billingDraw?.due_at || null,
+        dueDateIso: invoiceDueDate(billingDraw),
         invoiceId: contact.id,
         payments,
         // Null, not 0, when the job has no price: the PDF then leaves the
@@ -1187,7 +1187,7 @@ function DocumentPreviewPane({ company, contact, resolved, payments, totals, sta
           // the current fh_invoices draw, falling back to job created_at
           // for the issue date and no due date when there is no draw.
           issuedAt: currentInvoice?.issued_at || contact.created_at,
-          dueDate: currentInvoice?.due_at || null
+          dueDate: invoiceDueDate(currentInvoice)
         }}
         status={docStatus}
         insurance={insurance}

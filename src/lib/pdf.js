@@ -21,6 +21,7 @@ import { safePayUrl } from './payLink.ts'
 import { installWinAnsiText } from './pdfText.ts'
 import { isNativeShell, saveFileNatively } from './nativeShell.ts'
 import { toCents, fromCents, sumCents } from './cents.ts'
+import { invoiceDueDate } from './invoiceSettlement.ts'
 import { signoffOnRecord } from './closeoutSignoff.ts'
 import {
   invoiceNumber as docInvoiceNumber,
@@ -756,7 +757,7 @@ function drawBillingSchedule(doc, { startY, margin, pageHeight, bottom, brandRGB
       return [
         marked ? `${label}  (this invoice)` : label,
         shortDocDate(inv.issued_at || inv.created_at),
-        isPaid ? '' : shortDocDate(inv.due_at),
+        isPaid ? '' : shortDocDate(invoiceDueDate(inv)),
         money(Number(inv.amount || 0)),
         isPaid ? 'Paid' : 'Due'
       ]
@@ -1014,7 +1015,7 @@ export async function generateInvoice({
   // Real dates. Due prefers the raw ISO / currentInvoice.due_at (parsed
   // as a LOCAL calendar day), then any pre-formatted human string.
   const issuedAt = currentInvoice?.issued_at || new Date()
-  const dueRaw = dueDateIso || currentInvoice?.due_at || null
+  const dueRaw = dueDateIso || invoiceDueDate(currentInvoice)
   const dueDisplay = dueRaw ? formatDocDate(dueRaw) : (dueDate || '')
 
   // 1. Letterhead (premium company-name chrome + Issued/Due meta)

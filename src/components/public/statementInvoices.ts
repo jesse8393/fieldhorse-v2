@@ -12,7 +12,7 @@
 
 import { invoiceNumberFromSequence } from '../documents/numbers.ts'
 import { longDate } from '../documents/format.ts'
-import { isOpenInvoice } from '../../lib/invoiceSettlement.ts'
+import { invoiceDueDate, isOpenInvoice } from '../../lib/invoiceSettlement.ts'
 import { parseDateOnly } from '../../lib/dates.ts'
 
 type Invoice = {
@@ -25,6 +25,7 @@ type Invoice = {
   amount_due?: number | null
   status?: string | null
   due_at?: string | null
+  issued_at?: string | null
 }
 
 export type StatementInvoiceRow = {
@@ -43,10 +44,14 @@ const cents = (n: unknown) => {
   return Number.isFinite(v) ? v : 0
 }
 
-/** Past due from the day after the due day, by calendar day where the customer is, as the invoice page counts it. */
-export function isPastDue(inv: Pick<Invoice, 'status' | 'due_at'>, today: Date = new Date()): boolean {
+/**
+ * Past due from the day after the due day, by calendar day where the
+ * customer is, as the invoice page counts it. A sent invoice with no due
+ * date is due the day it was sent (invoiceDueDate, flows-ops-3).
+ */
+export function isPastDue(inv: Pick<Invoice, 'status' | 'due_at' | 'issued_at'>, today: Date = new Date()): boolean {
   if (String(inv.status || '').toLowerCase() === 'overdue') return true
-  const due = parseDateOnly(inv.due_at ?? null)
+  const due = parseDateOnly(invoiceDueDate(inv))
   if (!due) return false
   return new Date(due.getFullYear(), due.getMonth(), due.getDate()).getTime()
     < new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()
@@ -76,7 +81,8 @@ export function statementInvoices({ lineId, lineName, invoices, companyName, cli
       const title = String(inv.title || '').trim()
       const says = title && title.toLowerCase() !== String(lineName || '').trim().toLowerCase()
       const pastDue = isPastDue(inv, today)
-      const date = inv.due_at ? longDate(inv.due_at, timeZone) : ''
+      const dueAt = invoiceDueDate(inv)
+      const date = dueAt ? longDate(dueAt, timeZone) : ''
       return {
         id: inv.id,
         label: says ? `${number}, ${title}` : number,

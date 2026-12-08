@@ -395,8 +395,8 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
         }
       ],
       notes: draw.notes || '',
-      dueDate: outgoing.due_at ? shortDate(outgoing.due_at) : '',
-      dueDateIso: outgoing.due_at || null,
+      dueDate: invoiceDueDate(outgoing) ? shortDate(invoiceDueDate(outgoing)) : '',
+      dueDateIso: invoiceDueDate(outgoing),
       invoiceId: draw.id,
       currentInvoice: outgoing,
       invoices: draws,

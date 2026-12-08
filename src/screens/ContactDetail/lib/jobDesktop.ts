@@ -19,6 +19,7 @@ import type { RailSegmentId } from '../../../lib/stageRail.ts'
 import { moneyCents } from '../../../lib/format.ts'
 import { recordRoute } from '../../../lib/records.ts'
 import { invoiceReference } from '../../../lib/invoiceReference.ts'
+import { invoiceDueDate } from '../../../lib/invoiceSettlement.ts'
 import { spineDay } from './spine.ts'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -225,7 +226,7 @@ export function documentRows({ contact, invoices, files, canSeeMoney, now, compa
       const number = invoiceReference({ ...inv, contact_id: contact?.id }, companyName)
       const label = title ? `${number}, ${title}` : number
       const word = statusWord(inv.status)
-      const due = shortDate(inv.due_at, now)
+      const due = shortDate(invoiceDueDate(inv), now)
       const detail = word && due && clean(inv.status).toLowerCase() !== 'paid' ? `${word}, due ${due}` : word
       rows.push({ id: `invoice:${inv.id}`, label, detail, tab: 'financials', to: recordRoute('invoice', inv.id) })
     }
