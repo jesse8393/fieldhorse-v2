@@ -448,8 +448,13 @@ test.describe('a screen that cannot reach the server (states-r2)', () => {
     await openToday(page)
     await spaGo(page, '/jobs')
     const main = page.locator('#fh-main')
-    await expect(main.getByText('Plumbing Bellevue').first()).toBeVisible({ timeout: 30_000 })
-    await page.waitForLoadState('networkidle').catch(() => {})
+    // The Jobs list itself, with every read answered: Today names the same
+    // job, and is still drawn for a moment after the tap.
+    await expect(page).toHaveURL(/\/jobs$/)
+    await expect(main.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible({ timeout: 30_000 })
+    await expect(main.locator('.fhjl-tab[aria-selected="true"] .fhjl-tab__count')).toBeVisible({ timeout: 30_000 })
+    const listed = main.getByRole('tabpanel').getByText('Plumbing Bellevue').first()
+    await expect(listed).toBeVisible()
 
     // The phone still says online, but no read is answered. The list goes
     // stale in the pocket, and its refresh on return dies.
@@ -465,7 +470,7 @@ test.describe('a screen that cannot reach the server (states-r2)', () => {
     await visibility('visible')
     const failed = main.getByRole('alert').filter({ hasText: /Couldn.t (refresh|load)/ })
     await expect(failed.first()).toBeVisible({ timeout: 20_000 })
-    await expect(main.getByText('Plumbing Bellevue').first()).toBeVisible()
+    await expect(listed).toBeVisible()
 
     // The server answers again, with the job added meanwhile: no tap needed.
     server.added = true
