@@ -108,5 +108,7 @@
   margin-top: 8px;
 }
 .fh-ts-window-row > .fh-build-view-toggle { margin-top: 0; }
+/* The summary line keeps the room the rebuilt screens leave under a control. */
+.fh-build-focus > .fh-ts-window-row + p.fh-ts-summary { margin-top: 12px; }
 /* A worker's ask for a fix reads like the flag: it holds the shift. */
 .fh-ts-asked { color: var(--v3-primary-text); font-weight: 600; }

@@ -505,6 +505,19 @@ test.describe('flows-ops-m2: a missed shift can be added, and crew can ask for a
     await expect(sunday).toContainText('Asked for a correction')
   })
 
+  // Review of flows-ops-m2: on a phone the summary line sat about 4 px
+  // under Add a missed shift, where the rebuilt screens leave 12 to 16.
+  test('the summary line has room under the window switch and Add a missed shift', async ({ context, page }, testInfo) => {
+    await signIn(context)
+    await serveTimesheets(context, FOUR)
+    await openAt(context, page, '/timesheets', isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    const summary = page.locator(SUMMARY)
+    await expect(summary).toContainText('4 shifts waiting', { timeout: 30_000 })
+    const controls = (await page.locator('.fh-ts-window-row').boundingBox())!
+    const line = (await summary.boundingBox())!
+    expect(line.y - (controls.y + controls.height)).toBeGreaterThanOrEqual(12)
+  })
+
   // Review of flows-ops-m2: the ask wrote back the whole notes column from
   // the copy the phone loaded, so a line Edit times wrote after that ("Times
   // changed by ... Was ...") was written over and lost. The ask now goes on
