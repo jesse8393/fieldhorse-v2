@@ -640,12 +640,15 @@ function EditFieldsCard({ contact, patch, onExitEdit, userId, canEditAmount = fa
     setSaving(true)
     try {
       let values = form
-      // A customer typed and not picked is checked against the customers,
-      // and added as one when none matches, as on New job (D59).
+      // A customer typed and not picked is checked against the customers by
+      // name, and added as one when none matches, as on New job (D59). Not
+      // by the job's phone or email: those are usually the old customer's,
+      // copied when the job was made, and matching on them saved the old
+      // customer over the name typed.
       const customerTyped = canLinkClients && !form.client_id
         && (form.name.trim() !== saved.name.trim() || !!saved.client_id)
       if (customerTyped && userId) {
-        const picked = await resolveClientId({ text: form.name, picked: null }, { userId, orgId }, { phone: form.phone, email: form.email, address: form.address })
+        const picked = await resolveClientId({ text: form.name, picked: null }, { userId, orgId }, { address: form.address })
         if (picked) {
           values = { ...form, name: picked.name, client_id: picked.id, ...fillFrom(picked) }
           draft.patch({ name: picked.name, client_id: picked.id })

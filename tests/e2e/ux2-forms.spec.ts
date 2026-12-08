@@ -161,6 +161,38 @@ test.describe('Edit job details is the New job form', () => {
     await expect(form.getByText('Enter a title, such as Driveway replacement.')).toBeVisible()
   })
 
+  // forms-11, from the review: a new customer typed on Edit job details was
+  // thrown away when the job's phone was its customer's, which it usually
+  // is. Save kept the old customer, renamed the job to that customer and
+  // said Saved. A typed customer is checked against the book by name, as
+  // on New job, so the name typed is the name saved.
+  test('a customer typed in is the customer saved, when the job has its old customer\'s phone', async ({ context, page }) => {
+    // The default job has Jeff Roy's phone, 555-0101, and is linked to him.
+    await signIn(context)
+    const sent = writes(page)
+    const created = { id: 'cl-maria', user_id: 'qa-user-1', org_id: 'org-1', name: 'Maria Lopez', company_name: null, phone: null, email: null, address: '412 Burkitt Station Rd' }
+    // The mock keeps no rows it is sent: the new customer is answered here.
+    await context.route(/\/rest\/v1\/fh_clients(?:\?|$)/, (route) => {
+      const request = route.request()
+      const object = request.headers()['accept']?.includes('vnd.pgrst.object')
+      if (request.method() === 'POST') return route.fulfill({ json: object ? { id: created.id } : [{ id: created.id }] })
+      if (request.method() === 'GET' && new URL(request.url()).searchParams.get('id') === `eq.${created.id}`) return route.fulfill({ json: object ? created : [created] })
+      return route.fallback()
+    })
+    const form = await editJob(page)
+    await expect(form.getByText('Saves to Jeff Roy.')).toBeVisible()
+    await expect(form.getByRole('textbox', { name: 'Phone', exact: true })).toHaveValue('555-0101')
+    await form.getByRole('combobox', { name: 'Customer', exact: true }).fill('Maria Lopez')
+    await form.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await expect(form).toHaveCount(0)
+    const made = sent.filter((w) => w.startsWith('POST fh_clients'))
+    expect(made, sent.join('\n')).toEqual([expect.stringContaining('"name":"Maria Lopez"')])
+    const patches = sent.filter((w) => w.startsWith('PATCH fh_contacts'))
+    expect(patches, sent.join('\n')).toHaveLength(1)
+    expect(JSON.parse(patches[0].slice('PATCH fh_contacts '.length))).toMatchObject({ name: 'Maria Lopez', client_id: 'cl-maria' })
+    expect(patches[0]).not.toContain('Jeff Roy')
+  })
+
   // forms-15: the job's phone took "call after 5" and never formatted.
   test('Phone reads (615) 555-0142 once left, and words are refused without a save', async ({ context, page }) => {
     await signIn(context)
