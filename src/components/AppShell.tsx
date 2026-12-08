@@ -164,9 +164,13 @@ export default function AppShell() {
       if (document.body.style.position === 'fixed') return
       scrollByEntry.set(key, window.scrollY)
     }
+    // A tab or filter change replaces the entry in place: it is where the
+    // page is now, even if nothing scrolls before the next screen opens,
+    // so Back to it returns there (nav-copy-1).
+    if (navigationType === 'REPLACE' && lastPathname.current === location.pathname) remember()
     window.addEventListener('scroll', remember, { passive: true })
     return () => window.removeEventListener('scroll', remember)
-  }, [location.key])
+  }, [location.key, location.pathname, navigationType])
 
   // A passive effect on purpose: effect cleanups that scroll (a screen
   // leaving) run before this.

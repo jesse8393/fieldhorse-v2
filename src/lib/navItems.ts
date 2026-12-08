@@ -2,6 +2,7 @@ import {
   Activity,
   BarChart3,
   Banknote,
+  BookOpen,
   Briefcase,
   Calculator,
   CalendarDays,
@@ -14,9 +15,11 @@ import {
   Hand,
   Handshake,
   Inbox,
+  LifeBuoy,
   MessageSquare,
   PlayCircle,
   Settings,
+  ShieldCheck,
   Sun,
   Upload,
   Users,
@@ -112,6 +115,21 @@ export const MENU_GROUPS: NavGroup[] = [
   { label: 'Office', items: [SUBS, PARTNERS, SUB_PORTAL, ACTIVITY, COMPOSE, IMPORT] }
 ]
 
+/**
+ * Help, the policies and the version, for every role, where a phone app
+ * keeps them (App Review 1.5 and 5.1.1): Workspace's Help group. Each is a
+ * full page outside the app's bar and dock. Search finds Support and the
+ * quick guides by these names (nav-copy-x1).
+ */
+export const SUPPORT: NavItem = { to: '/support', label: 'Support', icon: LifeBuoy }
+export const GUIDES: NavItem = { to: '/learn', label: 'Quick guides', icon: BookOpen }
+export const HELP_ITEMS: NavItem[] = [
+  SUPPORT,
+  GUIDES,
+  { to: '/privacy', label: 'Privacy policy', icon: ShieldCheck },
+  { to: '/terms', label: 'Terms of service', icon: FileText }
+]
+
 /** Every screen a More (Workspace) row opens: Settings, Waits for you (agents on), then the groups. */
 export const MENU_ITEMS: NavItem[] = [SETTINGS, WAITING, ...MENU_GROUPS.flatMap((g) => g.items)]
 
@@ -139,6 +157,18 @@ export function menuItemFor(pathname: string, shown: NavItem[]): NavItem | null 
 export function menuGroups(agentsOn: boolean | undefined): NavGroup[] {
   if (agentsOn !== true) return MENU_GROUPS
   return MENU_GROUPS.map((g, i) => (i === 0 ? { ...g, items: [WAITING, ...g.items] } : g))
+}
+
+/**
+ * Whether the menu offers this entry to a role in this company, beyond
+ * the route rule: its own role rule (offeredTo), and Waits for you only
+ * with agents on (menuGroups). Search and the palette ask the same, so
+ * they never offer a place the menu hides (nav-copy-r1).
+ */
+export function offeredIn(item: Pick<NavItem, 'to' | 'offeredTo'>, role: string | null | undefined, agentsOn: boolean | undefined): boolean {
+  if (item.offeredTo && !item.offeredTo(role)) return false
+  if (item.to === WAITING.to && agentsOn !== true) return false
+  return true
 }
 
 /** The desktop sidebar's main list (spec 8.3). */

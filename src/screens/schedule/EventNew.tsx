@@ -17,7 +17,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import { ChevronRight, Plus } from 'lucide-react'
 import { Button, Field, Icon, Row, SkeletonRows } from '../../components/fh'
 import CreateShell, { Choices } from '../new/CreateShell.tsx'
-import DataErrorState from '../../components/DataErrorState.tsx'
+import RecordGone from '../ContactDetail/RecordGone.tsx'
 import DraftRestored from '../../components/DraftRestored.tsx'
 import RecordPicker from '../../components/RecordPicker.tsx'
 import CrewAllocation from './CrewAllocation.tsx'
@@ -42,6 +42,7 @@ import { hapticMedium } from '../../lib/haptics.ts'
 import { countNoun } from '../../lib/format.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
 import { leaveScheduleJump } from './scheduleJump.ts'
+import { useGoBack } from '../../lib/useGoBack.ts'
 import { syncClientContact } from '../../lib/clients.ts'
 import './schedule-event.css'
 import { plainError } from '../../lib/serviceErrors.ts'
@@ -112,6 +113,7 @@ export default function EventNew() {
     () => ({ status: eventId ? 'loading' : 'ready', row: null })
   )
   const [attempt, setAttempt] = useState(0)
+  const goBack = useGoBack('/schedule')
 
   useEffect(() => {
     if (!eventId || !user?.id || orgScope === undefined) return
@@ -122,6 +124,22 @@ export default function EventNew() {
       .catch(() => { if (alive) setEventState({ status: 'failed', row: null }) })
     return () => { alive = false }
   }, [eventId, attempt, user?.id, orgScope])
+
+  // A visit that is gone says so in the words every record uses, with Back
+  // and one way to the Schedule, and no form under it (nav-copy-m1). A
+  // failed read is not proof it is gone, so that offers Try again.
+  if (orgScope !== undefined && eventId && (eventState.status === 'missing' || eventState.status === 'failed')) {
+    return (
+      <RecordGone
+        noun="visit"
+        listName="Schedule"
+        listPath="/schedule"
+        onBack={goBack}
+        failed={eventState.status === 'failed'}
+        onRetry={() => setAttempt((n) => n + 1)}
+      />
+    )
+  }
 
   // Do not mount a writable form under a temporary personal scope. Its
   // workspace key would change when membership resolves and erase input.
@@ -134,16 +152,7 @@ export default function EventNew() {
         saveDisabled
         onSave={() => {}}
       >
-        {orgScope === undefined || eventState.status === 'loading' ? (
-          <SkeletonRows rows={4} label={orgScope === undefined ? 'Loading your workspace' : 'Loading the visit'} />
-        ) : (
-          <DataErrorState
-            title="Couldn't load the visit"
-            message={eventState.status === 'missing' ? 'This visit is gone.' : 'Check your connection and try again.'}
-            actionLabel={eventState.status === 'missing' ? '' : 'Try again'}
-            onRetry={() => setAttempt((n) => n + 1)}
-          />
-        )}
+        <SkeletonRows rows={4} label={orgScope === undefined ? 'Loading your workspace' : 'Loading the visit'} />
       </CreateShell>
     )
   }

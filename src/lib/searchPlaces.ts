@@ -10,7 +10,7 @@
 
 import type { LucideIcon } from 'lucide-react'
 import { Bell, Briefcase, FileText, Keyboard, MessageSquare, Mic, Plus, Receipt, Target, UserPlus } from 'lucide-react'
-import { INBOX, MENU_ITEMS, SIDEBAR_MORE, sidebarPrimary, type NavItem } from './navItems.ts'
+import { GUIDES, INBOX, MENU_ITEMS, SIDEBAR_MORE, SUPPORT, offeredIn, sidebarPrimary, type NavItem } from './navItems.ts'
 import { canViewRoute, permissionRouteForPath, type OrgRole } from './permissions.ts'
 
 export type SearchPlace = {
@@ -24,6 +24,10 @@ export type SearchPlace = {
   kind: 'command' | 'screen'
   /** Other words a person may type for it. */
   words?: string
+  /** The menu's own role rule for the screen (navItems, offeredTo). */
+  offeredTo?: NavItem['offeredTo']
+  /** Of use only with a hardware keyboard: offered where one is likely. */
+  keyboard?: boolean
 }
 
 // The palette's quick actions. The New items open the create screens
@@ -35,56 +39,68 @@ export const COMMANDS: SearchPlace[] = [
   { id: 'newJob', label: 'New job', hint: 'Work that is on', icon: Briefcase, to: '/jobs/new', kind: 'command', words: 'add create' },
   { id: 'newInvoice', label: 'New invoice', hint: 'Bill a customer', icon: Receipt, to: '/invoices/new', kind: 'command', words: 'add create bill' },
   { id: 'newCustomer', label: 'New customer', hint: 'Name, phone, and address', icon: UserPlus, to: '/clients/new', kind: 'command', words: 'add create client' },
-  { id: 'followups', label: 'Work follow ups', hint: 'Deals due for a touch, up top', icon: Target, to: '/leads', kind: 'command' },
+  { id: 'followups', label: 'Work follow ups', hint: 'Leads due for a follow up', icon: Target, to: '/leads', kind: 'command' },
   { id: 'collect', label: 'Collect money', hint: 'Invoices and balances', icon: Receipt, to: '/invoices', kind: 'command', words: 'payments' },
-  { id: 'compose', label: 'Draft message', hint: 'AI compose for customers', icon: MessageSquare, to: '/compose', kind: 'command', words: 'text email write' },
-  // The list of keys the app answers (craft-wide-9).
-  { id: 'shortcuts', label: 'Keyboard shortcuts', hint: 'Every key the app answers', icon: Keyboard, to: '/shortcuts', kind: 'command', words: 'keys help' },
+  { id: 'compose', label: 'Draft message', hint: 'A text or email to a customer', icon: MessageSquare, to: '/compose', kind: 'command', words: 'text email write' },
+  // The list of keys the app answers (craft-wide-9), where a keyboard is
+  // likely: a phone has none of those keys (nav-copy-x1).
+  { id: 'shortcuts', label: 'Keyboard shortcuts', hint: 'Every key the app answers', icon: Keyboard, to: '/shortcuts', kind: 'command', words: 'keys help', keyboard: true },
 ]
 
-// The short line under each screen, by route. A screen without one shows
-// its name alone.
+// The one plain line under each screen, by route, in the glossary's words
+// (docs/design/naming.md): what a person finds there, true for every role
+// that is offered it. The phone search and the palette both read it
+// (nav-copy-r2).
 const SCREEN_HINTS: Record<string, string> = {
   '/': 'What needs you today',
-  '/jobs': 'Every deal, lead to done, one list',
-  '/clients': 'Customer profiles',
-  '/schedule': 'Day, week, and month planning',
-  '/invoices': 'Collect and reconcile',
-  '/inbox': 'Customer messages',
-  '/analytics': 'Pipeline and margin',
-  '/bid': 'Scope to number',
-  '/pour-window': 'Pour window and capacity',
-  '/notes': 'Notes and field intelligence',
+  '/jobs': 'Every job by stage',
+  '/clients': 'Everyone you work for',
+  '/schedule': 'Visits by day, week or month',
+  '/invoices': 'Invoices, payments and what is owed',
+  '/inbox': 'Texts and emails with customers',
+  '/analytics': 'Job value, payments and costs',
+  '/bid': 'Build and reuse quotes',
+  '/pour-window': 'Weather for the days ahead',
+  '/notes': 'What you wrote on site',
   '/crew': 'Your day and the time clock',
-  '/tasks': 'Owner queue',
+  '/tasks': 'Open work across your jobs',
   '/timesheets': 'Hours to approve',
-  '/team': 'Roles and operators',
-  '/subs': 'Vendors and trades',
+  '/team': 'Who works with you',
+  '/subs': 'Crews you hire for part of a job',
   '/partners': 'Companies you share jobs with',
   '/sub-portal': 'Jobs you work on for others',
   '/activity': 'What happened, newest first',
   '/compose': 'Draft a message to a customer',
-  '/import': 'CSV and webhooks',
-  '/settings': 'Profile, templates, payments',
+  '/import': 'Bring in a spreadsheet',
+  '/settings': 'Your company, templates and payments',
   '/leads': 'People who called',
   '/quotes': 'Quotes out and waiting',
   '/notifications': 'Alerts and updates',
+  '/waiting': 'What an agent needs you to answer',
+  '/support': 'Email a person for help',
+  '/learn': 'Short guides for everyday work',
 }
 
+// Other words a person may type for a screen, never shown: the old names
+// among them, so a habit still finds the place.
 const SCREEN_WORDS: Record<string, string> = {
   '/': 'home dashboard',
   '/jobs': 'work pipeline',
   '/clients': 'clients',
   '/invoices': 'invoices payments',
-  '/analytics': 'analytics',
+  '/analytics': 'analytics margin',
   '/bid': 'bid estimate',
-  '/pour-window': 'weather',
+  '/pour-window': 'weather pour',
   '/notes': 'notes field reports',
   '/crew': 'clock',
+  '/tasks': 'todo',
   '/timesheets': 'hours time',
-  '/team': 'teammates members invite',
-  '/subs': 'subcontractors',
+  '/team': 'teammates members invite roles',
+  '/subs': 'subcontractors vendors trades',
+  '/import': 'csv',
   '/settings': 'preferences account profile',
+  '/support': 'help contact email question problem',
+  '/learn': 'help learn how tutorial video',
 }
 
 // Screens the menus reach in other ways (the Jobs tabs, the bell), named
@@ -104,10 +120,11 @@ function screen(item: NavItem): SearchPlace {
     to: item.to,
     kind: 'screen',
     words: SCREEN_WORDS[item.to],
+    offeredTo: item.offeredTo,
   }
 }
 
-/** Every screen once, in the sidebar's order, then the menu's, then the rest. */
+/** Every screen once, in the sidebar's order, then the menu's, then the rest, then Help. */
 export const SCREENS: SearchPlace[] = (() => {
   const seen = new Set<string>()
   const out: SearchPlace[] = []
@@ -117,6 +134,9 @@ export const SCREENS: SearchPlace[] = (() => {
     // Settings, then the groups: Settings sits above them (nav-copy-3).
     ...MENU_ITEMS,
     ...MORE_SCREENS,
+    // Workspace's Help group: Support and the quick guides (nav-copy-x1).
+    SUPPORT,
+    GUIDES,
   ]
   for (const item of items) {
     if (seen.has(item.to)) continue
@@ -133,7 +153,18 @@ export type PlaceAccess = {
   isPartner: boolean
   /** The company's messaging engine is on, so Inbox exists. */
   engineEnabled: boolean | undefined
+  /** The company has agents on (waiting.ts, useAgentsOn), so Waits for you exists. */
+  agentsOn?: boolean | undefined
+  /** A hardware keyboard is likely: not a touch only screen (TOUCH_ONLY). */
+  keyboard?: boolean
 }
+
+/**
+ * A screen with touch and nothing else, such as a phone or an iPad with
+ * no keyboard: the palette hides its key hints by the same query
+ * (command-palette.css), and search offers no Keyboard shortcuts there.
+ */
+export const TOUCH_ONLY = '(hover: none) and (pointer: coarse)'
 
 /**
  * Whether this person may open `to`: the same rule the app shell applies
@@ -149,7 +180,17 @@ export function placeAllowed(to: string, access: PlaceAccess): boolean {
 }
 
 /**
- * The commands and the screens this person may open. Today sends crew and
+ * Whether search offers this place: the person may open it, and the menu
+ * offers it to them (navItems, offeredIn), so Go to never lists a place
+ * the menu hides, such as Activity to crew (nav-copy-r1).
+ */
+export function placeOffered(place: SearchPlace, access: PlaceAccess): boolean {
+  if (place.keyboard && access.keyboard !== true) return false
+  return placeAllowed(place.to, access) && offeredIn(place, access.role, access.agentsOn)
+}
+
+/**
+ * The commands and the screens this person is offered. Today sends crew and
  * foremen on to their crew screen (screens/Home.tsx), so for them the two
  * are one place: it is offered once, as Crew (its menu name, nav-copy-15),
  * and typing today finds it.
@@ -157,9 +198,9 @@ export function placeAllowed(to: string, access: PlaceAccess): boolean {
 export function placesFor(access: PlaceAccess, extra: SearchPlace[] = []): { commands: SearchPlace[]; screens: SearchPlace[] } {
   const homeIsCrew = access.role === 'crew' || access.role === 'foreman'
   return {
-    commands: [...COMMANDS, ...extra].filter((p) => placeAllowed(p.to, access)),
+    commands: [...COMMANDS, ...extra].filter((p) => placeOffered(p, access)),
     screens: SCREENS
-      .filter((p) => placeAllowed(p.to, access) && !(homeIsCrew && p.to === '/'))
+      .filter((p) => placeOffered(p, access) && !(homeIsCrew && p.to === '/'))
       .map((p) => (homeIsCrew && p.to === '/crew' ? { ...p, words: [p.words, 'today home'].filter(Boolean).join(' ') } : p)),
   }
 }

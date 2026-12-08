@@ -103,8 +103,122 @@
   outline: none;
 }
 
-/* A fact with its actions: the phone with Call and Message, the address
-   with Navigate. The actions wrap under the text on a narrow phone. */
+/* What is on file under the name: the phone, the email and the address,
+   one to a line. A long address wraps between words; the email keeps one
+   line and ends in an ellipsis when the phone is too narrow for it, so it
+   never breaks inside a word (craft-phone-r3). */
+.fhl-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fhl-fact {
+  margin: 0;
+  min-width: 0;
+  font-family: var(--fh-font-body);
+  font-size: 16px;
+  line-height: 22px;
+  color: var(--fh-ink);
+  overflow-wrap: break-word;
+}
+
+.fhl-fact--one {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Call, Text, Email and Directions: one row of four, an icon over its
+   word, drawn like the job's contact actions. Each is the whole cell, at
+   least 64 px tall, so a thumb lands on it at 320 px too. */
+.fhl-quick {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fhl-quick > li {
+  display: flex;
+  min-width: 0;
+}
+
+.fhl-quick__action {
+  flex: 1;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 64px;
+  margin: 0;
+  padding: 12px 0;
+  border: 1px solid var(--fh-edge);
+  border-radius: 12px;
+  background: var(--fh-paper);
+  color: var(--fh-ink);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform var(--dur-instant) var(--ease-mechanical), background-color var(--dur-fast) var(--ease);
+}
+
+.fhl-quick__action:hover {
+  background: var(--fh-tray);
+}
+
+.fhl-quick__action:active {
+  transform: translateY(1px);
+  background: var(--fh-tray);
+}
+
+.fhl-quick__action:focus-visible {
+  outline: 2px solid var(--fh-focus);
+  outline-offset: 2px;
+}
+
+/* Add address wraps between its words on a 320 phone; a single word
+   such as Directions fits whole. */
+.fhl-quick__label {
+  max-width: 100%;
+  overflow: hidden;
+  font-family: var(--fh-font-body);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--fh-ink);
+  text-align: center;
+}
+
+.fhl-quick__action:disabled {
+  border-color: var(--fh-hairline);
+  background: transparent;
+  color: var(--fh-ink-3);
+  cursor: not-allowed;
+}
+
+.fhl-quick__action:disabled .fhl-quick__label {
+  color: var(--fh-ink-3);
+}
+
+@media (min-width: 900px) {
+  .fhl-quick {
+    max-width: 480px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fhl-quick__action {
+    transition: none;
+  }
+}
+
+/* A fact with its actions, such as the editor's Save and Cancel. */
 .fhl-line {
   display: flex;
   align-items: center;
@@ -143,6 +257,31 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* A section title with its one quiet control at the end of the line, such
+   as Edit details. The control keeps its 44 px reach without making the
+   line taller than the title. */
+.fhl-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 16px;
+}
+
+.fhl-section__edit {
+  flex: none;
+  margin: -10px -12px -10px 0;
+}
+
+/* On a wide screen Edit details stays beside its title, not at the far
+   edge of the page. After the rule above, so it wins. */
+@media (min-width: 900px) {
+  .fhl-section__head {
+    justify-content: flex-start;
+    gap: 16px;
+  }
 }
 
 .fhl-section__title {

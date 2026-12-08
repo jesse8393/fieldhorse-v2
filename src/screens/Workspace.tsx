@@ -9,7 +9,7 @@
 // Open it from anywhere with: window.dispatchEvent(new CustomEvent('fh:open-menu'))
 
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { BookOpen, ChevronLeft, ChevronRight, FileText, LifeBuoy, LogOut, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { ChevronLeft, ChevronRight, LogOut } from 'lucide-react'
 import Icon from '../components/fh/Icon.tsx'
 import IconButton from '../components/fh/IconButton.tsx'
 import Monogram from '../components/fh/Monogram.tsx'
@@ -19,24 +19,19 @@ import DeleteAccountRow from '../components/DeleteAccount.tsx'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useProfile } from '../contexts/ProfileContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
-import { SETTINGS, WAITING, isActive, menuGroups } from '../lib/navItems.ts'
+import { HELP_ITEMS, SETTINGS, WAITING, isActive, menuGroups } from '../lib/navItems.ts'
 import { useAgentsOn, useWaiting } from '../lib/waiting.ts'
+import { usePendingTimesheets } from '../lib/homeDashboard.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
 import { hapticTap } from '../lib/haptics.ts'
+import { useGoBack } from '../lib/useGoBack.ts'
 import { headerFullName, profileCompanyIsWorkspace } from '../lib/headerName.ts'
 import { nativeShell } from '../lib/nativeShell.ts'
 import './workspace.css'
 
 declare const __FH_BUILD_SHA__: string
 
-// Help, the policies and the version, for every role, where a phone app
-// keeps them (App Review 1.5 and 5.1.1): each opens a full page.
-const HELP: { to: string; label: string; icon: LucideIcon }[] = [
-  { to: '/support', label: 'Support', icon: LifeBuoy },
-  { to: '/learn', label: 'Quick guides', icon: BookOpen },
-  { to: '/privacy', label: 'Privacy policy', icon: ShieldCheck },
-  { to: '/terms', label: 'Terms of service', icon: FileText }
-]
+const TIMESHEETS_PATH = '/timesheets'
 
 /** "Version 1.0.0, build 9b27f7c" in the app, "Build 9b27f7c" in a browser. */
 function versionLine() {
@@ -50,7 +45,7 @@ export default function Workspace() {
   const { pathname } = useLocation()
   const { signOut, user } = useAuth()
   const { profile } = useProfile()
-  const { memberships, orgName, isOwner } = useMembership()
+  const { memberships, orgName, isOwner, orgId, loading: membershipLoading, canApproveTimesheets } = useMembership()
   const { canSee, offers, hasCrew } = useNavAccess()
 
   // Waits for you leads the menu for a company with agents on (Parker leads
@@ -59,6 +54,15 @@ export default function Workspace() {
   const canWaiting = agentsOn === true && canSee(WAITING.to)
   const waiting = useWaiting({ enabled: canWaiting })
   const waitingCount = canWaiting ? waiting.data?.length ?? 0 : 0
+
+  // The shifts waiting for approval end the Timesheets row, for those who
+  // approve them: the read Today's Needs an answer uses (nav-copy-17).
+  const canApprove = !membershipLoading && canApproveTimesheets && canSee(TIMESHEETS_PATH)
+  const shiftsWaiting = usePendingTimesheets(orgId, canApprove).data?.count ?? 0
+  const counts: Record<string, { count: number; what: string }> = {
+    [WAITING.to]: { count: waitingCount, what: 'waiting' },
+    [TIMESHEETS_PATH]: { count: canApprove ? shiftsWaiting : 0, what: shiftsWaiting === 1 ? 'shift waiting' : 'shifts waiting' }
+  }
 
   const groups = menuGroups(agentsOn)
     .filter((g) => !g.crewOnly || hasCrew)
@@ -69,12 +73,7 @@ export default function Workspace() {
   const ownCompany = profileCompanyIsWorkspace({ orgName, companyName: profile?.company_name, ownsWorkspace: isOwner, workspacesOwned: memberships.filter(m => m.role === 'owner').length })
 
   // Back to the screen the monogram was tapped on.
-  function goBack() {
-    hapticTap()
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
-    if (idx > 0) navigate(-1)
-    else navigate('/', { replace: true })
-  }
+  const goBack = useGoBack('/')
 
   async function handleSignOut() {
     await signOut()
@@ -123,6 +122,7 @@ export default function Workspace() {
               <ul className="fhws-list">
                 {g.items.map((it) => {
                   const active = isActive(it, pathname)
+                  const count = counts[it.to]
                   return (
                     <li key={it.to}>
                       <button
@@ -133,10 +133,10 @@ export default function Workspace() {
                       >
                         <Icon icon={it.icon} size={22} className="fhws-row__icon" />
                         <span className="fhws-row__label">{it.label}</span>
-                        {it === WAITING && waitingCount > 0 && (
+                        {count && count.count > 0 && (
                           <span className="fhws-row__count">
-                            {waitingCount}
-                            <span className="fhc-vh"> waiting</span>
+                            {count.count}
+                            <span className="fhc-vh"> {count.what}</span>
                           </span>
                         )}
                         <Icon icon={ChevronRight} size={18} className="fhws-row__chevron" />
@@ -162,7 +162,8 @@ export default function Workspace() {
           <section className="fhws-group fhws-help" aria-labelledby="fhws-help">
             <h2 className="fhws-group__title" id="fhws-help">Help</h2>
             <ul className="fhws-list">
-              {HELP.map((it) => (
+              {/* Help, the policies and the version, for every role (lib/navItems.ts). */}
+              {HELP_ITEMS.map((it) => (
                 <li key={it.to}>
                   {/* Unlike the rows above, these pages sit outside the app's
                       bar and dock, so Workspace stays in history: Back from

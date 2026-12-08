@@ -3,19 +3,12 @@
 // chip on the quote itself). The title under it belongs to each screen.
 
 import type { ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
 import { IconButton } from '../../components/fh'
+import { useGoBack } from '../../lib/useGoBack.ts'
 
-/** Back goes to the previous screen, or to `home` when this is the first one. */
-export function useGoBack(home: string) {
-  const navigate = useNavigate()
-  return () => {
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
-    if (idx > 0) navigate(-1)
-    else navigate(home, { replace: true })
-  }
-}
+/** Back goes to the previous screen, or to `home` when this is the first one. Shared by every screen (lib/useGoBack.ts). */
+export { useGoBack }
 
 export default function QuoteHeader({ kicker, home, end }: { kicker: string; home: string; end?: ReactNode }) {
   const goBack = useGoBack(home)

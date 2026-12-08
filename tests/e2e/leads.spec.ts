@@ -1,6 +1,6 @@
 // The lead list and the lead screen (PHASE9_PLAN Task 9, SPEC D53, D55,
 // D57, D60, D65). A lead lives on fh_leads and points at a client. Its
-// screen shows who and what, Call, Message and Navigate, notes saved in
+// screen shows who and what, Call, Text, Email and Directions, notes saved in
 // place, the two buttons Schedule visit and Quote this, the next
 // estimate visit, Mark lost with a second tap and the notes left on the
 // old contact row under Earlier notes. The mock (scripts/qa-mock.mjs) has
@@ -47,8 +47,8 @@ test.describe('the lead screen', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Jeff Roy' })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText('Vintage Burkitt Station Drainage')).toBeVisible()
     await expect(page.getByRole('link', { name: 'Call' })).toHaveAttribute('href', 'tel:555-0101')
-    await expect(page.getByRole('link', { name: 'Message' })).toHaveAttribute('href', 'sms:555-0101')
-    await expect(page.getByRole('link', { name: 'Navigate' })).toHaveAttribute('href', /412%20Burkitt%20Station%20Rd/)
+    await expect(page.getByRole('link', { name: 'Text' })).toHaveAttribute('href', 'sms:555-0101')
+    await expect(page.getByRole('link', { name: 'Directions' })).toHaveAttribute('href', /412%20Burkitt%20Station%20Rd/)
     await expect(page.getByRole('link', { name: 'Schedule visit' })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Quote this' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Mark lost' })).toBeVisible()

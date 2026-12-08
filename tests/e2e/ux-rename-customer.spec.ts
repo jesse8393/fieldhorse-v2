@@ -178,7 +178,7 @@ test.describe('the Customers screens say customer', () => {
 
   test('a customer that is not there', async ({ context, page }) => {
     await signedIn(context)
-    await open(page, '/clients/cl-gone', (p) => p.getByText(/not found|could not|couldn't/i))
+    await open(page, '/clients/cl-gone', (p) => p.getByText(/not here any more|could not|couldn't/i))
     await expectCustomerWords(page, 'A customer that is not there')
   })
 

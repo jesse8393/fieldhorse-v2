@@ -43,6 +43,8 @@ import { toastError, toastSuccess } from '../../lib/toast.ts'
 import { useQuoteItems } from '../ContactDetail/sections/QuoteItems.tsx'
 import { shortDate, statusChip } from '../ContactDetail/lib/quoteStatus.ts'
 import QuoteHeader from './QuoteHeader.tsx'
+import RecordGone from '../ContactDetail/RecordGone.tsx'
+import { useGoBack } from '../../lib/useGoBack.ts'
 import QuoteLines, { type QuoteLinesChange } from './QuoteLines.tsx'
 import QuoteCustomer from './QuoteCustomer.tsx'
 import { useQuote } from './useQuote.ts'
@@ -124,13 +126,10 @@ function OlderRecordOr({ id, fallback }: { id: string; fallback: ReactNode }) {
   return older === 'yes' ? <>{fallback}</> : <QuoteGone />
 }
 
+// In the words every record that is gone uses, with a heading (nav-copy-m1).
 function QuoteGone() {
-  return (
-    <div className="fhqt-page">
-      <QuoteHeader kicker="Quote" home="/quotes" />
-      <DataErrorState title="This quote is gone" message="It may have been deleted. The Quotes list has the rest." actionLabel="" />
-    </div>
-  )
+  const goBack = useGoBack('/quotes')
+  return <RecordGone noun="quote" listName="Quotes" listPath="/quotes" onBack={goBack} />
 }
 
 type ScreenProps = {

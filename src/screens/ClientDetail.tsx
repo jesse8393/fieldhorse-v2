@@ -4,6 +4,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 const SnowClientDetailBuild = lazy(() => import('../components/desktop/SnowClientDetailBuild.tsx'))
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
+import { useNavAccess } from '../lib/useNavAccess.ts'
+import { goBackOr, useGoBack } from '../lib/useGoBack.ts'
 import { useOnline } from '../lib/connection.ts'
 import {
   ChevronLeft, Pencil, X as XIcon, Save as SaveIcon,
@@ -14,7 +16,7 @@ import {
 import { hapticTap, hapticMedium, hapticError } from '../lib/haptics.ts'
 import RecordLoading from '../components/RecordLoading.tsx'
 import { SkeletonRows } from '../components/fh'
-import DataErrorState from '../components/DataErrorState.tsx'
+import RecordGone from './ContactDetail/RecordGone.tsx'
 import CustomerBlockers, { customerVisitsQuery } from '../components/CustomerBlockers.tsx'
 import { SegmentedTabs, Eyebrow, StampNumber } from '../components/v3'
 import { tabPanelProps } from '../lib/tabs.ts'
@@ -70,7 +72,7 @@ export default function ClientDetail() {
   const orgId = useOrgScope(user?.id)
   const companyName = useDocumentCompanyName(orgId)
   const navigate = useNavigate()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
 
   const { data: bundle, isPending: loading, isError, refetch } = useClientDetail(id, user?.id)
   const invalidateClientDetail = useInvalidateClientDetail()
@@ -104,7 +106,17 @@ export default function ClientDetail() {
   const online = useOnline()
   const away = pending && !online
   const shownClient = client ?? listed?.client ?? null
-  const [tab, setTab] = useState('overview')
+  // The tab lives in the address (?tab=projects), replaced in place, so
+  // Back from a job opened on Projects returns to Projects, at the place
+  // it was left, not to Overview (nav-copy-1).
+  const asked = searchParams.get('tab')
+  const tab = TABS.some((t) => t.id === asked) ? (asked as string) : 'overview'
+  const setTab = (next: string) => setSearchParams((now) => {
+    const params = new URLSearchParams(now)
+    if (next === 'overview') params.delete('tab')
+    else params.set('tab', next)
+    return params
+  }, { replace: true })
   // Every row on the Projects tab opens its own record (D53).
   const openRecord = (kind: RecordKind, recordId: string) => navigate(recordRoute(kind, recordId))
   // An edit left open with changes in it opens again (D23), when those
@@ -117,13 +129,15 @@ export default function ClientDetail() {
   const deleteTap = useSecondTap()
   const [deleting, setDeleting] = useState(false)
   // Back returns where the person came from (a lead, a quote, Search);
-  // opened from a link with no history, it goes to Customers (S19).
-  function goBack() {
-    hapticTap()
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
-    if (idx > 0) navigate(-1)
-    else navigate('/clients')
-  }
+  // opened from a link with no history, it goes to Customers (S19), in
+  // this page's place, so Back on Customers never returns here
+  // (nav-copy-10). A manager cannot open Customers and reaches a customer
+  // from Money, so for them Back says Money and goes there (nav-copy-8).
+  const { canSee } = useNavAccess()
+  const parent = canSee('/clients')
+    ? { to: '/clients', label: 'Customers', back: 'Back to customers' }
+    : { to: '/invoices', label: 'Money', back: 'Back to Money' }
+  const goBack = useGoBack(parent.to)
   // The statement is its own screen, every open invoice in one document.
   const openStatement = () => navigate(`/clients/${id}/statement`)
 
@@ -231,7 +245,8 @@ export default function ClientDetail() {
     }
     toastInfo('Customer deleted', 'Its jobs stay, with no customer.')
     void invalidateClients()
-    navigate('/clients')
+    // Back past the customer that is gone, so no Back lands on it.
+    goBackOr(navigate, parent.to)
   }
 
   // Save from OverviewEdit. A failed save keeps the editor open with the
@@ -276,34 +291,24 @@ export default function ClientDetail() {
   if (loading && (!listed || isDesktop)) {
     return (
       <div className="v3-screen" style={{ background: 'var(--v3-bg)' }}>
-        <RecordLoading noun="client" id={id} backLabel="Customers" onBack={goBack} onRetry={() => { void refetch() }} />
+        <RecordLoading noun="client" id={id} backLabel={parent.label} onBack={goBack} onRetry={() => { void refetch() }} />
       </div>
     )
   }
 
-  // A failed load is not a missing client: say so and offer a retry
-  // instead of "Client not found."
-  if (isError && !bundle) {
+  // A customer that is gone says so in the words every record uses, with
+  // Back and one way to its list (nav-copy-m1). A failed read is not proof
+  // it is gone, so that offers Try again instead.
+  if ((isError && !bundle) || !shownClient) {
     return (
-      <div className="v3-screen" style={{ padding: '24px 24px 48px', background: 'var(--v3-bg)' }}>
-        <button type="button" onClick={() => navigate('/clients')} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--v3-primary-text)', fontWeight: 700, cursor: 'pointer' }}>← Back to customers</button>
-        <div style={{ marginTop: 12 }}>
-          <DataErrorState
-            title="Couldn't load this customer"
-            message="Check your connection and retry. Nothing was lost."
-            onRetry={() => { void refetch() }}
-          />
-        </div>
-      </div>
-    )
-  }
-
-  if (!shownClient) {
-    return (
-      <div className="v3-screen" style={{ padding: '24px 24px 48px', background: 'var(--v3-bg)' }}>
-        <button type="button" onClick={() => navigate('/clients')} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--v3-primary-text)', fontWeight: 700, cursor: 'pointer' }}>← Back to customers</button>
-        <p style={{ color: 'var(--v3-text-muted)', marginTop: 12 }}>Customer not found.</p>
-      </div>
+      <RecordGone
+        noun="customer"
+        listName={parent.label}
+        listPath={parent.to}
+        onBack={goBack}
+        failed={isError && !bundle}
+        onRetry={() => { void refetch() }}
+      />
     )
   }
 
@@ -355,6 +360,7 @@ export default function ClientDetail() {
           activeTab={tab}
           onTabChange={setTab}
           onBack={goBack}
+          back={parent}
           onEdit={() => setIsEditing(!isEditing)}
           onDelete={() => { void requestDelete() }}
           deleteArmed={deleteTap.armed}
@@ -379,7 +385,7 @@ export default function ClientDetail() {
 
       {/* TOP BAR, back chevron + edit + delete in the chrome row */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '8px 24px 12px' }}>
-        <IconBtn onClick={goBack} ariaLabel="Back to customers">
+        <IconBtn onClick={goBack} ariaLabel={parent.back}>
           <ChevronLeft size={18} />
         </IconBtn>
         <div style={{ display: 'flex', gap: 8 }}>

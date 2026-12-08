@@ -1,8 +1,9 @@
 // The lead screen, /leads/:id (PHASE9_PLAN Task 9, SPEC D53, D55, D57,
 // D60). A lead is information from a customer who has no quote yet. The
-// screen shows who (the client's name and phone with Call and Message),
-// where (the address with Navigate), each corrected in place and saved to
-// the client they live on, what they need, notes saved in place
+// screen shows who and where (the client's name, phone, email and address,
+// with one row of Call, Text, Email and Directions under them), each
+// corrected in place and saved to the client they live on, what they
+// need, notes saved in place
 // (on blur, after a pause in typing, and when the screen or page goes away)
 // with the sync pill, the lead's visit (the next one, or the one under way
 // or last done, with Change, and Cancel visit on a second tap while it is
@@ -24,11 +25,11 @@
 // phone call, and Take over (LeadAgents.tsx). Every other company, and
 // every other role, sees the screen as before.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarPlus, ChevronLeft, FileText, HardHat, Mail, MessageSquare, Navigation, Phone } from 'lucide-react'
-import { Button, Chip, Field, IconButton, SyncPill } from '../../components/fh'
+import { CalendarPlus, ChevronLeft, FileText, HardHat, Mail, MessageSquare, Navigation, Phone, type LucideIcon } from 'lucide-react'
+import { Button, Chip, Field, Icon, IconButton, SyncPill } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import RecordLoading from '../../components/RecordLoading.tsx'
 import DraftRestored from '../../components/DraftRestored.tsx'
@@ -52,6 +53,7 @@ import { useEditDraft } from '../../lib/useEditDraft.ts'
 import { useInlineEditor } from './useInlineEditor.ts'
 import { formatPhone } from '../../lib/utils.ts'
 import { hapticTap } from '../../lib/haptics.ts'
+import { goBackOr, useGoBack } from '../../lib/useGoBack.ts'
 import { sonnerToast, toastInfo } from '../../lib/toast.ts'
 import './leads.css'
 import { plainError } from '../../lib/serviceErrors.ts'
@@ -133,6 +135,38 @@ function SteadyLabel({ armed, rest, armedLabel }: { armed: boolean; rest: string
       <span className="fhl-steady__room" aria-hidden="true">{armedLabel}</span>
     </span>
   )
+}
+
+/**
+ * One of the lead's contact actions under its name: an icon over its word
+ * (craft-phone-r3). A link while there is a number, an email or an address
+ * on file. With nothing on file, a button that opens the contact editor at
+ * that field (`add`), or, when the lead has no customer to save it to, a
+ * tile that cannot be pressed and says why.
+ */
+function ContactTile({ icon, label, href, external, missing, add }: {
+  icon: LucideIcon
+  label: string
+  href?: string
+  external?: boolean
+  missing: string
+  add?: { label: string; ref: Ref<HTMLButtonElement>; onClick: () => void }
+}) {
+  const body = (words: string) => (
+    <>
+      <Icon icon={icon} size={22} />
+      <span className="fhl-quick__label">{words}</span>
+    </>
+  )
+  if (href) {
+    return (
+      <a className="fhl-quick__action" href={href} onClick={() => hapticTap()} {...(external ? { target: '_blank', rel: 'noreferrer' } : {})}>
+        {body(label)}
+      </a>
+    )
+  }
+  if (add) return <button ref={add.ref} type="button" className="fhl-quick__action" onClick={add.onClick}>{body(add.label)}</button>
+  return <button type="button" className="fhl-quick__action" disabled aria-label={missing}>{body(label)}</button>
 }
 
 function noteDay(iso: string | null): string {
@@ -370,9 +404,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
     // so no entry for the gone lead is left behind and no second Leads is
     // stacked on the first; opened first, the Leads list takes its place.
     queryClient.setQueriesData<LeadRow[]>({ queryKey: ['leads'] }, (rows) => rows?.filter((row) => row.id !== lead.id))
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
-    if (idx > 0) navigate(-1)
-    else navigate('/leads', { replace: true })
+    goBackOr(navigate, '/leads')
     invalidateLeads()
     invalidateVisitReads(queryClient)
     void queryClient.invalidateQueries({ queryKey: ['clientDetail', lead.client_id] })
@@ -397,12 +429,7 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   // first screen opened (a notification, a shared link) there is none, so
   // it goes to the Leads list in this screen's place: pushed instead, the
   // list's own Back would return here and the two would loop (nav-copy-10).
-  function goBack() {
-    hapticTap()
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
-    if (idx > 0) navigate(-1)
-    else navigate('/leads', { replace: true })
-  }
+  const goBack = useGoBack('/leads')
 
   // Keeping the lead up to date (S13): Reopen a lost lead, mark the follow
   // up done or move it, and edit what they need, the job type and the
@@ -479,17 +506,22 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
   const emailField = useRef<HTMLInputElement>(null)
   const addressField = useRef<HTMLInputElement>(null)
   const addPhoneButton = useRef<HTMLButtonElement>(null)
+  const addEmailButton = useRef<HTMLButtonElement>(null)
   const addAddressButton = useRef<HTMLButtonElement>(null)
-  const editContactButton = useRef<HTMLButtonElement>(null)
-  function editContact(field: 'phone' | 'address', from: () => HTMLElement | null) {
+  const contactFields = { phone: phoneField, email: emailField, address: addressField }
+  function editContact(field: keyof typeof contactFields, from: () => HTMLElement | null) {
     hapticTap()
-    contactEditor.openAt(() => (field === 'address' ? addressField.current : phoneField.current), from)
+    contactEditor.openAt(() => contactFields[field].current, from)
   }
+  // Closed, focus goes back to the Add tile that opened the editor. When
+  // that tile is gone (a number was added, so it is Call now) or the
+  // editor came from Edit contact further down, it goes to the lead's
+  // name, just above what was saved, rather than scrolling away from it.
   function closeContact(settle: () => void) {
     setEmailError('')
     // Saved, or cancelled: either way nothing of it is left unsaved.
     saySaveWorked('contact')
-    contactEditor.close({ settle, fallback: () => editContactButton.current })
+    contactEditor.close({ settle, fallback: () => titleRef.current })
   }
   async function saveContact() {
     if (!lead?.client_id || savingContact) return
@@ -630,61 +662,44 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
             </div>
           ) : (
             <>
-              {phone ? (
-                <div className="fhl-line">
-                  <span className="fhl-line__text">{formatPhone(phone)}</span>
-                  <span className="fhl-line__actions">
-                    <Button variant="secondary" size="mini" icon={Phone} href={`tel:${phone}`}>Call</Button>
-                    <Button variant="secondary" size="mini" icon={MessageSquare} href={`sms:${phone}`}>Message</Button>
-                  </span>
-                </div>
-              ) : (
-                <div className="fhl-line">
-                  <p className="fhl-muted">No phone number yet.</p>
-                  {lead.client_id && (
-                    <Button ref={addPhoneButton} variant="secondary" size="mini" onClick={() => editContact('phone', () => addPhoneButton.current)}>Add phone</Button>
-                  )}
-                </div>
-              )}
-              {email && (
-                <div className="fhl-line">
-                  <span className="fhl-line__text">{email}</span>
-                  <span className="fhl-line__actions">
-                    <Button variant="secondary" size="mini" icon={Mail} href={`mailto:${email}`}>Email</Button>
-                  </span>
-                </div>
-              )}
-              {address ? (
-                <div className="fhl-line">
-                  <span className="fhl-line__text">{address}</span>
-                  <span className="fhl-line__actions">
-                    <Button
-                      variant="secondary"
-                      size="mini"
-                      trailingIcon={Navigation}
-                      href={navigateHrefHere(address)}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Navigate
-                    </Button>
-                  </span>
-                </div>
-              ) : (
-                <div className="fhl-line">
-                  <p className="fhl-muted">No address yet.</p>
-                  {lead.client_id && (
-                    <Button ref={addAddressButton} variant="secondary" size="mini" onClick={() => editContact('address', () => addAddressButton.current)}>Add address</Button>
-                  )}
-                </div>
-              )}
-              {lead.client_id && (
-                <span className="fhl-line__actions">
-                  <Button ref={editContactButton} variant="secondary" size="mini" onClick={() => editContact('phone', () => editContactButton.current)}>Edit contact</Button>
-                  {/* The rest of the customer (its name, other work, what it owes) is one tap away. */}
-                  <Button variant="secondary" size="mini" to={recordRoute('client', lead.client_id)}>Open the customer</Button>
-                </span>
-              )}
+              {/* What is on file, one fact a line. The email never breaks
+                  inside a word: too long for the phone, it ends in an
+                  ellipsis (craft-phone-r3). */}
+              <div className="fhl-facts">
+                {phone
+                  ? <p className="fhl-fact">{formatPhone(phone)}</p>
+                  : <p className="fhl-muted">No phone number yet.</p>}
+                {email && <p className="fhl-fact fhl-fact--one" title={email}>{email}</p>}
+                {address
+                  ? <p className="fhl-fact">{address}</p>
+                  : <p className="fhl-muted">No address yet.</p>}
+              </div>
+              {/* Call, Text, Email and Directions: one row of icons with
+                  their words, as on the job, so the next step stays on the
+                  first screen. With nothing on file a tile adds it here. */}
+              <ul className="fhl-quick" aria-label="Contact">
+                <li>
+                  <ContactTile
+                    icon={Phone} label="Call" href={phone ? `tel:${phone}` : undefined} missing="Call, no phone on file"
+                    add={lead.client_id ? { label: 'Add phone', ref: addPhoneButton, onClick: () => editContact('phone', () => addPhoneButton.current) } : undefined}
+                  />
+                </li>
+                <li>
+                  <ContactTile icon={MessageSquare} label="Text" href={phone ? `sms:${phone}` : undefined} missing="Text, no phone on file" />
+                </li>
+                <li>
+                  <ContactTile
+                    icon={Mail} label="Email" href={email ? `mailto:${email}` : undefined} missing="Email, no email on file"
+                    add={lead.client_id ? { label: 'Add email', ref: addEmailButton, onClick: () => editContact('email', () => addEmailButton.current) } : undefined}
+                  />
+                </li>
+                <li>
+                  <ContactTile
+                    icon={Navigation} label="Directions" href={address ? navigateHrefHere(address) : undefined} external missing="Directions, no address on file"
+                    add={lead.client_id ? { label: 'Add address', ref: addAddressButton, onClick: () => editContact('address', () => addAddressButton.current) } : undefined}
+                  />
+                </li>
+              </ul>
             </>
           )}
         </section>
@@ -692,7 +707,12 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
         {agents && <CallOutcome {...agents} onLeadChanged={() => invalidateLeads(lead.id)} />}
 
         <section className="fhl-section" aria-labelledby="fhl-need-title">
-          <h2 className="fhl-section__title" id="fhl-need-title">What they need</h2>
+          <div className="fhl-section__head">
+            <h2 className="fhl-section__title" id="fhl-need-title">What they need</h2>
+            {/* On the heading's line, as a quiet word, so it adds no row of
+                its own between the contact and the next step. */}
+            {!editing && <Button ref={editDetailsButton} variant="quiet" size="mini" className="fhl-section__edit" onClick={startEditing}>Edit details</Button>}
+          </div>
           {editing ? (
             <div className="fhl-edit">
               {detailsDraft.restored && <DraftRestored onDiscard={cancelEditing} />}
@@ -714,9 +734,6 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
                     .join('. ')}
                 </p>
               )}
-              <span className="fhl-line__actions">
-                <Button ref={editDetailsButton} variant="secondary" size="mini" onClick={startEditing}>Edit details</Button>
-              </span>
             </>
           )}
         </section>
@@ -815,6 +832,21 @@ export default function LeadDetail({ id, fallback }: LeadDetailProps) {
                 </Button>
               </span>
             )}
+          </section>
+        )}
+
+        {/* Correcting the contact and the rest of the customer (its name,
+            other work, what it owes) sit here, under the next step, not
+            above it (craft-phone-r3). The heading names it; the section
+            takes no label of its own, so nothing on the lead is labelled
+            Customer as the create screens' customer field is. */}
+        {lead.client_id && (
+          <section className="fhl-section">
+            <h2 className="fhl-section__title">Customer</h2>
+            <span className="fhl-line__actions">
+              {!editingContact && <Button variant="secondary" size="md" onClick={() => editContact('phone', () => titleRef.current)}>Edit contact</Button>}
+              <Button variant="secondary" size="md" to={recordRoute('client', lead.client_id)}>Open the customer</Button>
+            </span>
           </section>
         )}
 
