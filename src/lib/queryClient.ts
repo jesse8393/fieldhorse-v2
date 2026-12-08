@@ -172,18 +172,62 @@ if (typeof window !== 'undefined') {
 
 export async function keptRead<T>(key: readonly unknown[], read: () => Promise<T>): Promise<T> {
   const queryKey = ['kept', ...key]
+  const path = screenPath()
   const saved = () => queryClient.getQueryData<T>(queryKey)
   const before = saved()
-  if (!onlineManager.isOnline() && before !== undefined) return before
+  if (!onlineManager.isOnline() && before !== undefined) {
+    showKept(queryKey, path)
+    return before
+  }
   try {
     const fresh = await read()
     queryClient.setQueryData(queryKey, fresh)
+    showKept(queryKey, null)
     return fresh
   } catch (error) {
     const copy = saved()
-    if (copy !== undefined && errorKind(error) === 'offline') return copy
+    const offline = copy !== undefined && errorKind(error) === 'offline'
+    showKept(queryKey, offline ? path : null)
+    if (offline) return copy
     throw error
   }
+}
+
+// The kept copies on show in place of a read, by the screen that showed
+// them. No query on screen holds them, so the line under the header said
+// only "Offline." there; it now says when they were read, as it does on
+// every other screen (states-3 review). A read that lands takes its copy
+// off, and a copy no longer in the cache (signed out) counts for nothing.
+const keptOnShow = new Map<string, { queryKey: readonly unknown[]; path: string }>()
+const keptListeners = new Set<() => void>()
+
+function screenPath(): string {
+  return typeof window === 'undefined' ? '' : window.location.pathname
+}
+
+function showKept(queryKey: readonly unknown[], path: string | null) {
+  const id = JSON.stringify(queryKey)
+  if (path === null) {
+    if (!keptOnShow.delete(id)) return
+  } else keptOnShow.set(id, { queryKey, path })
+  keptListeners.forEach((listener) => listener())
+}
+
+/** When the oldest kept copy on show at this path was read, or null. */
+export function keptSavedAt(path: string): number | null {
+  let oldest: number | null = null
+  for (const shown of keptOnShow.values()) {
+    if (shown.path !== path) continue
+    const at = queryClient.getQueryState(shown.queryKey)?.dataUpdatedAt
+    if (at && (oldest === null || at < oldest)) oldest = at
+  }
+  return oldest
+}
+
+/** Hear when a kept copy goes on show or comes off. */
+export function subscribeKept(listener: () => void): () => void {
+  keptListeners.add(listener)
+  return () => { keptListeners.delete(listener) }
 }
 
 /**

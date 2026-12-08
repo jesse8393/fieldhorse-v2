@@ -287,7 +287,8 @@ test.describe('the team screens with no signal (states-3)', () => {
         await expect(main.getByText(/Couldn.t load/)).toHaveCount(0)
         await expect(main.locator('[aria-busy="true"]')).toHaveCount(0)
       }
-      await expect(page.getByTestId('connection-line')).toContainText('Offline.')
+      // And when what it shows was read, as every other screen says.
+      await expect(page.getByTestId('connection-line')).toContainText(/Offline\. Showing what was saved (at|yesterday at|on) /)
     })
   }
 })
