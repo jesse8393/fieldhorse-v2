@@ -542,7 +542,8 @@ test.describe('flows-sales-5 and first-impression-7: a client with no email is n
     expect(marks.length).toBe(1)
     expect(marks[0].body).toMatchObject({ status: 'sent' })
     await expect(chip(page)).toHaveText('Sent')
-    await expect(next(page)).toContainText('Sent today. Waiting on Dana.')
+    // Said, with a way back while Messages may not have sent it (flows-sales-x1).
+    await expect(next(page)).toContainText('Marked as sent when Messages opened.')
     await expect(page.getByRole('button', { name: 'Mark as sent' })).toHaveCount(0)
   })
 

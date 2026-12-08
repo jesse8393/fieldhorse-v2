@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  buildLeadRows, buildQuoteRows, followUpLine, jobsByLead, leadChip, leadFromText, leadStage, listedLeads, listedQuotes, nextVisitByLead, pickLeadVisit, sortLeads,
-  visitDay, visitTime
+  buildLeadRows, buildQuoteRows, followUpLine, jobsByLead, leadChip, leadFromText, leadStage, listedLeads, listedQuotes, nextVisitByLead, pickLeadVisit, quoteChip,
+  sortLeads, visitDay, visitTime
 } from './leadsView.ts'
 import type { LeadRow, QuoteRow } from './queries.ts'
 import { formatPhone } from './utils.ts'
@@ -89,6 +89,40 @@ describe('buildLeadRows and buildQuoteRows', () => {
     expect(shown).toHaveLength(1)
     expect(shown[0]).toMatchObject({ to: '/quotes/a', money: '$46,200.00', chip: { label: 'Sent', tone: 'info' } })
     expect(buildQuoteRows(quotes, { showMoney: false })[0].money).toBeNull()
+  })
+})
+
+// flows-sales-13: the Quotes tab on Jobs reads like the Quotes list: what
+// needs the owner first, then the longest wait, with how long it has
+// waited, and a quote whose date has passed is Expired, never Sent.
+describe('buildQuoteRows orders and words quotes as the Quotes list does', () => {
+  const day = 24 * 3600e3
+  const at = (days: number) => new Date(NOW.getTime() - days * day).toISOString()
+  const rows = [
+    quote({ id: 'yesterday', title: 'Sent yesterday', status: 'sent', sent_at: at(1), updated_at: at(1) }),
+    quote({ id: 'twenty', title: 'Sent twenty days ago', status: 'viewed', sent_at: at(20), updated_at: at(18) }),
+    quote({ id: 'tomorrow', title: 'Runs out tomorrow', status: 'sent', sent_at: at(6), expires_at: at(-1), updated_at: at(6) }),
+    quote({ id: 'draft', title: 'Fresh draft', status: 'draft', updated_at: at(0) }),
+    quote({ id: 'ran-out', title: 'Ran out', status: 'sent', sent_at: at(32), expires_at: at(2), updated_at: at(32) }),
+    quote({ id: 'asked', title: 'Asked for changes', status: 'changes_requested', sent_at: at(5), change_requested_at: at(0.1), updated_at: at(0.1) })
+  ]
+
+  it('puts what needs the owner first, then the longest wait, then drafts', () => {
+    expect(buildQuoteRows(rows, { showMoney: true, now: NOW }).map((r) => r.id)).toEqual(['asked', 'tomorrow', 'ran-out', 'twenty', 'yesterday', 'draft'])
+  })
+
+  it('says how long it has waited and when it runs out, and names an expired quote Expired', () => {
+    const byId = new Map(buildQuoteRows(rows, { showMoney: true, now: NOW }).map((r) => [r.id, r]))
+    expect(byId.get('tomorrow')?.subline).toBe('Runs out tomorrow · Sent 6 days ago · Expires tomorrow')
+    expect(byId.get('twenty')?.subline).toBe('Sent twenty days ago · Sent 20 days ago')
+    expect(byId.get('draft')?.subline).toBe('Fresh draft')
+    // The label is what this lane sets; the tone is the chip table's own,
+    // whatever the design lane makes it.
+    expect(byId.get('ran-out')?.chip?.label).toBe('Expired')
+    expect(byId.get('ran-out')?.chip).toEqual(quoteChip({ status: 'expired' }))
+    expect(byId.get('ran-out')?.subline).toMatch(/^Ran out · Sent 32 days ago · Expired /)
+    expect(byId.get('yesterday')?.chip?.label).toBe('Sent')
+    expect(byId.get('yesterday')?.chip).toEqual(quoteChip({ status: 'sent' }))
   })
 })
 

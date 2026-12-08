@@ -32,7 +32,7 @@ export function buildWorkList(input: WorkListInput): JobsList {
   const tab = input.fieldView && (input.tab === 'leads' || input.tab === 'quotes') ? 'all' : input.tab
   const contacts = buildJobsList({ ...input, jobs, tab })
   const leads = input.fieldView ? [] : buildLeadRows(input.leads, { search: input.search, visits: input.leadVisits, now: input.now, quotes: input.quotes })
-  const quotes = input.fieldView ? [] : buildQuoteRows(input.quotes, { search: input.search, showMoney: input.showMoney })
+  const quotes = input.fieldView ? [] : buildQuoteRows(input.quotes, { search: input.search, showMoney: input.showMoney, now: input.now })
   if (input.sort === 'amount' && input.showMoney) {
     const amounts = new Map(input.quotes.map((quote) => [quote.id, quote.amount]))
     quotes.sort((a, b) => (amounts.get(b.id) ?? 0) - (amounts.get(a.id) ?? 0))

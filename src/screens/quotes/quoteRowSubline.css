@@ -1,0 +1,19 @@
+/* A quote's row in a list (Quotes, and the Quotes tab on Jobs): how long
+   it has waited, under its title. One that runs out within three days, or
+   has, reads in the danger tone. */
+.fhqt-wait__what,
+.fhqt-wait {
+  display: block;
+}
+
+.fhqt-wait {
+  margin-top: 4px;
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--fh-ink-2);
+}
+
+.fhqt-wait.is-soon {
+  color: var(--fh-danger-ink);
+  font-weight: 600;
+}

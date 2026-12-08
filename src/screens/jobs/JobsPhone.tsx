@@ -29,6 +29,8 @@ import { handleTablistKeyDown, tabId, tabPanelId, tabPanelProps } from '../../li
 import { buildWorkList } from '../../lib/workList.ts'
 import { todayYmd } from '../../lib/dates.ts'
 import { hapticTap } from '../../lib/haptics.ts'
+import { useNow } from '../../lib/useNow.ts'
+import QuoteRowSubline from '../quotes/QuoteRowSubline.tsx'
 import './jobs.css'
 
 export type JobsPhoneProps = {
@@ -148,10 +150,14 @@ export default function JobsPhone({
   const leadsQuery = useLeads(fieldView ? undefined : user?.id)
   const quotesQuery = useQuotes(fieldView ? undefined : user?.id)
   const { data: leadVisits } = useLeadVisits(fieldView ? undefined : user?.id)
+  const now = useNow()
   const view = useMemo(() => buildWorkList({
     jobs, leads: fieldView ? [] : leadsQuery.data ?? [], quotes: fieldView ? [] : quotesQuery.data ?? [],
-    leadVisits, visits, tab, showLost, showMoney, fieldView, search, sort, now: new Date()
-  }), [jobs, fieldView, leadsQuery.data, quotesQuery.data, leadVisits, visits, tab, showLost, showMoney, search, sort])
+    leadVisits, visits, tab, showLost, showMoney, fieldView, search, sort, now
+  }), [jobs, fieldView, leadsQuery.data, quotesQuery.data, leadVisits, visits, tab, showLost, showMoney, search, sort, now])
+  // A quote row says what the Quotes list says under the customer: the
+  // work, how long it has waited and when it runs out (flows-sales-13).
+  const quotesById = useMemo(() => new Map((quotesQuery.data ?? []).map((q) => [q.id, q])), [quotesQuery.data])
   const salesPending = !fieldView && (leadsQuery.isPending || quotesQuery.isPending)
   const leadsFailed = !fieldView && leadsQuery.isError
   const quotesFailed = !fieldView && quotesQuery.isError
@@ -332,13 +338,14 @@ export default function JobsPhone({
             {g.rows.map((r) => {
               const custom = (g.id === 'jobs' || g.id === 'done' || g.id === 'lost') ? renderJobRow?.(r) : null
               if (custom) return <li key={r.to} className="fhjl-desktop-job">{custom}</li>
+              const quote = g.id === 'quotes' ? quotesById.get(r.id) : undefined
               return (
               <Row
                 key={r.to}
                 as="li"
                 to={r.to}
                 title={r.title}
-                subline={r.subline || undefined}
+                subline={quote ? <QuoteRowSubline quote={quote} now={now.getTime()} /> : r.subline || undefined}
                 money={r.money}
                 next={rowEnd(r)}
               />

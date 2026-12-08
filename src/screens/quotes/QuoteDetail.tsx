@@ -21,7 +21,7 @@ import { isNativeShell, nativeCan, saveFileNatively, shareNatively } from '../..
 import { copyLink } from '../../lib/shareLink.ts'
 import type { ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, MessageSquare, Phone } from 'lucide-react'
 import { Button, Chip, Icon, Row, SkeletonRows } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
@@ -50,7 +50,8 @@ import { quoteTitle, type QuoteWithClient } from './quoteShape.ts'
 import {
   buildQuotePdf, canMarkSent, companyFromProfile, downloadQuotePdf, isIosStandalone, mintQuoteLink, quoteLinksKey, sendQuoteForSignature
 } from './quoteDocument.ts'
-import { LINES_FAILED, QuoteNextStepCard, useQuoteNextStep, useQuoteRun } from './QuoteNextStep.tsx'
+import { LINES_FAILED, QuoteNextStepCard, loadDocumentCompany, useQuoteNextStep, useQuoteRun } from './QuoteNextStep.tsx'
+import { dialable } from './quoteNextStep.ts'
 import './quotes.css'
 
 const NEEDS_A_LINE = 'Add at least one line.'
@@ -179,7 +180,8 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
   // is known now for the number on screen, read again for each document.
   const documentProfile = useDocumentProfile(quote.org_id)
   const company = useMemo(() => companyFromProfile(documentProfile.profile), [documentProfile.profile])
-  const loadCompany = async () => companyFromProfile(await documentProfile.load())
+  // Read now, or refused with no signal: never parked to run later (states-x2).
+  const loadCompany = () => loadDocumentCompany(documentProfile)
   const runner = useQuoteRun(userId, settling)
   const { busy, run } = runner
 
@@ -208,6 +210,10 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
   const chip = statusChip(status)
   const approved = status.label === 'Approved'
   const changesRequested = status.label === 'Changes requested'
+  // The customer's number and whole name, to call or text back about a
+  // change request.
+  const callBack = dialable(client?.phone)
+  const callName = String(client?.name ?? '').trim()
   // An expired quote goes nowhere until it has a new date (flows-sales-m2).
   const expired = step.state === 'expired'
   const expiredLine = `It expired${quote.expires_at ? ` ${shortDate(quote.expires_at)}` : ''}. Set a new date first.`
@@ -456,6 +462,16 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
           <p className="fhqt-panel__note">
             Update the quote, then send it again. Approval stays paused until the revision is sent.
           </p>
+          {/* Many requests are answered by a call before the quote is
+              touched, so the customer's number is right here (flows-sales-m7).
+              The panel is about this customer, so the buttons say Call and
+              Text, which fit at 320; a screen reader hears the whole name. */}
+          {callBack && (
+            <div className="fhqt-panel__action fhqt-panel__reach">
+              <Button variant="secondary" size="md" icon={Phone} href={`tel:${callBack}`} aria-label={callName ? `Call ${callName}` : undefined}>Call</Button>
+              <Button variant="secondary" size="md" icon={MessageSquare} href={`sms:${callBack}`} aria-label={callName ? `Text ${callName}` : undefined}>Text</Button>
+            </div>
+          )}
         </section>
       )}
 
@@ -549,9 +565,10 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
         <ul className="fhqt-rows" aria-label="Share or download">
           <Row as="li" title={sharesLink ? 'Share a link' : 'Copy a share link'} subline={needsLines ? linesLine : expired ? expiredLine : sharesLink ? "Opens your phone's share sheet. Sharing does not change the quote status." : 'Makes a customer link. Copying does not change the quote status.'} next={chevron} disabled={waiting || needsLines || expired} onClick={onShare} />
           {canMarkSent(quote.status) && !quote.job_id && <Row as="li" title="Mark as sent" subline={expired ? expiredLine : 'Use after you have shared the quote with the customer.'} next={chevron} disabled={waiting || needsLines || expired} onClick={next.onMarkSent} />}
-          {/* The phone app has no tabs: one row opens its share sheet. */}
+          {/* The phone app has no tabs: one row opens its share sheet, and
+              says so, as the share row does (native-feel-r1). */}
           {!isNativeShell() && <Row as="li" title="Open the PDF" subline={needsLines ? linesLine : 'Builds the quote and opens it in a new tab.'} next={chevron} disabled={waiting || needsLines} onClick={onOpenPdf} />}
-          <Row as="li" title={isNativeShell() ? 'Share the PDF' : 'Download the PDF'} subline={needsLines ? linesLine : isNativeShell() ? 'Save it to Files, print it or send it.' : 'Saves a copy to this device.'} next={chevron} disabled={waiting || needsLines} onClick={onDownload} />
+          <Row as="li" title={isNativeShell() ? 'Share the PDF' : 'Download the PDF'} subline={needsLines ? linesLine : isNativeShell() ? "Opens your phone's share sheet to save, print or send it." : 'Saves a copy to this device.'} next={chevron} disabled={waiting || needsLines} onClick={onDownload} />
           <Row as="li" title="Send for electronic signature" subline={esignLine} next={chevron} disabled={waiting || needsLines || expired || !hasEmail} onClick={onEsign} />
         </ul>
       </section>

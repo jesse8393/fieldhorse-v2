@@ -155,6 +155,13 @@
   margin-top: 12px;
 }
 
+/* Call and Text the customer, side by side. */
+.fhqt-panel__reach {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
 /* ================================================================
    Lines: hairline rows, the plus row, one row opened into the editor
    ================================================================ */
@@ -650,6 +657,23 @@ body:has(.fhs-dock:not(.is-hidden)) .fhqt-edit .fhqt-form {
   color: var(--fh-ink-3);
 }
 
+/* Not sent yet, under the line that says Text the link marked it sent:
+   quiet, and lined up with the words above it. */
+.fhqt-next__undo {
+  justify-self: start;
+  margin: -8px 0 0 -16px;
+}
+
+/* A send that did not start, said beside the button that stays ready. */
+.fhqt-next__alert {
+  margin: -4px 0 0;
+  text-align: center;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--fh-danger-ink);
+}
+
 /* ================================================================
    The rows that keep the rest of the quote reachable
    ================================================================ */
@@ -660,6 +684,13 @@ body:has(.fhs-dock:not(.is-hidden)) .fhqt-edit .fhqt-form {
   list-style: none;
   border-top: 1px solid var(--fh-hairline);
   border-bottom: 1px solid var(--fh-hairline);
+}
+
+/* New quote: Start from the last quote, under the customer it is for. It
+   keeps the form's own rhythm: the column's gap above it, and below it the
+   8 px a field keeps under its box, so 12 px each side, as between fields. */
+.fhqt-rows.fhqt-from-last {
+  margin: 0 0 8px;
 }
 
 .fhqt-rows .fhc-row__end {
@@ -831,24 +862,5 @@ body:has(.fhs-dock:not(.is-hidden)) .fhqt-edit .fhqt-form {
   .fhqt-page {
     padding: 24px var(--fh-gutter-desktop) 48px;
   }
-}
-
-/* The Quotes list: how long a quote has waited, under its title. One that
-   runs out within three days, or has, reads in the danger tone. */
-.fhqt-wait__what,
-.fhqt-wait {
-  display: block;
-}
-
-.fhqt-wait {
-  margin-top: 4px;
-  font-size: 14px;
-  line-height: 18px;
-  color: var(--fh-ink-2);
-}
-
-.fhqt-wait.is-soon {
-  color: var(--fh-danger-ink);
-  font-weight: 600;
 }
 

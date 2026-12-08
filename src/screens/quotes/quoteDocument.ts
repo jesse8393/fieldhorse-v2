@@ -265,6 +265,35 @@ export async function markQuoteSent(quoteId: string, expectedStatus: string | nu
   return data
 }
 
+/** What a Mark as sent changed, so it can be taken back: the status and send date before it, and the send date it wrote. */
+export type SentMark = { status: string; sentAtBefore: string | null; sentAt: string }
+
+/**
+ * Takes back a Mark as sent: the quote goes back to the status and send
+ * date it had. Text the link marks a quote sent as Messages opens, and the
+ * person may close Messages without sending (flows-sales-x1). It applies
+ * only while the quote is still the sent quote that mark made, so a view,
+ * an approval or a later send by the customer or another device wins.
+ */
+export async function unmarkQuoteSent(quoteId: string, mark: SentMark) {
+  const status = String(mark.status || '').toLowerCase()
+  if (!quoteId || !canMarkSent(status)) throw new Error('This quote cannot be marked as not sent.')
+  const { data, error } = await supabase
+    .from('fh_quotes')
+    .update({ status, sent_at: mark.sentAtBefore })
+    .eq('id', quoteId)
+    .eq('status', 'sent')
+    .eq('sent_at', mark.sentAt)
+    .is('job_id', null)
+    .select('id,status')
+    .maybeSingle()
+  if (error) throw new Error(error.message || 'The quote could not be updated.')
+  if (!data || data.id !== quoteId || data.status !== status) {
+    throw new Error('This quote has changed. Review its current status before marking it as not sent.')
+  }
+  return data
+}
+
 /** An iPhone running the app from the home screen, where the share sheet hands a link on. */
 export function isIosStandalone(): boolean {
   if (typeof window === 'undefined') return false

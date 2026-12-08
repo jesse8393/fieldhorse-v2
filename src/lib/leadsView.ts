@@ -13,6 +13,7 @@ import { moneyCents } from './format.ts'
 import { formatPhone } from './utils.ts'
 import { recordRoute } from './records.ts'
 import type { JobsRowView } from './jobsList.ts'
+import { orderQuotes, quoteRowWhat, quoteWaitLine, shownQuoteStatus } from './quoteListView.ts'
 
 export type LeadChip = { label: string; tone: ChipTone }
 
@@ -326,24 +327,26 @@ export function buildLeadRows(
 }
 
 /**
- * The Quotes tab: every open quote (not lost, not yet a job), the latest
- * touched first, with its amount when the role may see money and a chip
- * for its status.
+ * The Quotes tab: every open quote (not lost, not yet a job) in the order
+ * and with the words of the Quotes list (lib/quoteListView.ts): what needs
+ * the owner first, then the longest wait, each saying how long it has
+ * waited and when it runs out (flows-sales-13). Its amount shows when the
+ * role may see money, and its chip names an expired quote Expired.
  */
 export function buildQuoteRows(
   quotes: QuoteRow[],
-  { search = '', showMoney }: { search?: string; showMoney: boolean }
+  { search = '', showMoney, now = new Date() }: { search?: string; showMoney: boolean; now?: Date }
 ): JobsRowView[] {
-  return listedQuotes(quotes)
-    .filter((q) => matches(search, [q.fh_clients?.name, q.title, q.job_type, q.fh_clients?.phone, q.fh_clients?.address]))
-    .sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : a.id < b.id ? -1 : 1))
+  const at = now.getTime()
+  return orderQuotes(listedQuotes(quotes)
+    .filter((q) => matches(search, [q.fh_clients?.name, q.title, q.job_type, q.fh_clients?.phone, q.fh_clients?.address])), at)
     .map((q) => ({
       id: q.id,
       title: q.fh_clients?.name?.trim() || 'Unnamed quote',
-      subline: q.title?.trim() || q.job_type?.trim() || 'Untitled quote',
+      subline: [quoteRowWhat(q), quoteWaitLine(q, at)?.text].filter(Boolean).join(' · '),
       money: showMoney && q.amount > 0 ? moneyCents(q.amount) : null,
       next: null,
-      chip: quoteChip(q),
+      chip: quoteChip({ status: shownQuoteStatus(q, at) }),
       to: recordRoute('quote', q.id)
     }))
 }
