@@ -2233,8 +2233,10 @@ p.fhc-recload__name {
    alike. It wins over each screen's resting look (hence important) only
    while the finger is down. Buttons (fhc-btn), icon buttons and Row keep
    their own state layer, and the Switch its own track. The dock and the
-   job's capsule are drawn outside .fh-app (portals into the body). */
-:is(.fh-app, .fhs-dock, .fhj-capsule) :is(a[href], button, summary, [role='tab'], [role='radio'], [role='switch']):not(.fhc-btn, .fhc-iconbtn, .fhc-row__main, [data-slot='switch'], [aria-disabled='true']):active:not(:disabled) {
+   job's capsule are drawn outside .fh-app (portals into the body); the
+   kit's Tabs, Segmented and chip switches take it wherever they are. */
+:is(.fh-app, .fhs-dock, .fhj-capsule) :is(a[href], button, summary):not(.fhc-btn, .fhc-iconbtn, .fhc-row__main, [data-slot='switch'], [aria-disabled='true']):active:not(:disabled),
+:is([role='tab'], [role='radio'], [role='switch'], .fhc-tab):not(.fhc-btn, .fhc-iconbtn, .fhc-row__main, [data-slot='switch'], [aria-disabled='true']):active:not(:disabled) {
   box-shadow: inset 0 0 0 100vmax var(--fh-wash-2) !important;
 }
 
