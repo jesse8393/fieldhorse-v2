@@ -336,13 +336,24 @@ test.describe('the deposit an approved quote asks for reaches the job', () => {
 
 /* ---------------- flows-ops-x2 ---------------- */
 
+/** Northgate's roof job, closed, with its closeout on file. */
+function closedWithCloseout(): Tables {
+  const t = auditTables()
+  t.fh_closeouts = [{
+    id: 'co-north', user_id: 'qa-user-1', contact_id: 'c-north', warranty_months: 12, warranty_start_date: dateOnly(-16),
+    signoff_method: 'verbal', signoff_name: 'Ray Ostrander', notes: 'Walkthrough done.', final_amount: 22400, created_at: at(-16)
+  }]
+  t.fh_job_files = []
+  return t
+}
+
 /**
  * Opens a screen with every email a test could start answered here, and
  * counts what reached the send function. Registered after the mock, so
  * these answer first.
  */
-async function openCountingSends(context: BrowserContext, page: Page, path: string) {
-  await signIn(context, { tables: auditTables(), mode: 'day' })
+async function openCountingSends(context: BrowserContext, page: Page, path: string, tables: Tables = auditTables()) {
+  await signIn(context, { tables, mode: 'day' })
   const sends = await countSends(context)
   await page.clock.setFixedTime(MORNING)
   await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
@@ -350,7 +361,7 @@ async function openCountingSends(context: BrowserContext, page: Page, path: stri
 }
 
 async function countSends(context: BrowserContext) {
-  const sends = { invoice: 0, statement: 0 }
+  const sends = { invoice: 0, statement: 0, certificate: 0 }
   await context.route('**/storage/v1/object/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"Key":"job-files/qa.pdf"}' }))
   await context.route('**/api/send-invoice', async (route) => {
     sends.invoice++
@@ -358,6 +369,10 @@ async function countSends(context: BrowserContext) {
   })
   await context.route('**/api/send-statement', async (route) => {
     sends.statement++
+    await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' })
+  })
+  await context.route('**/api/send-certificate', async (route) => {
+    sends.certificate++
     await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' })
   })
   return sends
@@ -431,17 +446,30 @@ test.describe('every send to a customer takes the same second tap', () => {
     await expect.poll(() => sends.invoice, { timeout: 30_000 }).toBe(1)
   })
 
+  test('Send certificate on Mark complete names the address and sends on the second tap', async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    const sends = await openCountingSends(context, page, '/jobs/c-north/complete', closedWithCloseout())
+    const send = page.getByRole('button', { name: 'Send certificate', exact: true })
+    await expect(send).toBeEnabled({ timeout: 30_000 })
+    await send.click()
+    await oneTapSendsNothing(page, () => sends.certificate, 'Tap again to email manager@northgate.example.com')
+    await readsWhole(page, 'Tap again to email manager@northgate.example.com')
+    await page.getByRole('button', { name: 'Tap again to email manager@northgate.example.com' }).click()
+    await expect.poll(() => sends.certificate, { timeout: 30_000 }).toBe(1)
+  })
+
   test('the armed sends read in Day and Night', async ({ context, page, isMobile }) => {
     test.skip(!isMobile, 'The phone, where the sends are tapped outdoors')
     await page.setViewportSize(PHONE)
     for (const mode of ['day', 'night'] as const) {
-      await open(context, page, '/invoices/inv-brennan-1', auditTables(), mode)
+      await open(context, page, '/invoices/inv-brennan-1', closedWithCloseout(), mode)
       await page.evaluate((m) => localStorage.setItem('fh:theme-mode', m), mode)
       for (const [path, button] of [
         ['/invoices/inv-brennan-1', 'Send invoice'],
         ['/invoices/inv-tuttle-2', 'Resend'],
         ['/clients/cl-oak/statement', 'Email statement'],
-        ['/jobs/c-tuttle?tab=financials', 'Email']
+        ['/jobs/c-tuttle?tab=financials', 'Email'],
+        ['/jobs/c-north/complete', 'Send certificate']
       ] as const) {
         await go(page, path)
         const resting = page.locator('#fh-main').getByRole('button', { name: button, exact: true })

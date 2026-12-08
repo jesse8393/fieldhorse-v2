@@ -88,6 +88,12 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
   const certificateOut = useSendInFlight(sendKey.certificate(contact.id))
   const [error, setError] = useState<string | undefined>()
   const reopenTap = useSecondTap()
+  // Send certificate emails the customer, so it asks with the second tap
+  // every send to a customer takes (flows-ops-x2): the first tap names the
+  // address on the button, the second sends it there.
+  const certTap = useSecondTap()
+  const recipientEmail = (contact.email || '').trim()
+  const certArmed = certTap.armed && !!recipientEmail && !certificateOut
 
   useEffect(() => {
     let alive = true
@@ -226,9 +232,20 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
     }
   }
 
+  // With no address on file the tap says so at once; with one, the first
+  // tap names it and the second sends.
+  function onCertificateTap() {
+    if (!onFile || busy || !userId) return
+    if (!recipientEmail) {
+      void sendCertificate()
+      return
+    }
+    certTap.tap(() => { void sendCertificate() })
+  }
+
   async function sendCertificate() {
     if (!onFile || busy || !userId) return
-    const recipient = (contact.email || '').trim()
+    const recipient = recipientEmail
     if (!recipient) {
       hapticError()
       toastError('Add a customer email first', 'Open the customer to add an email, then send again.')
@@ -365,9 +382,19 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
       <Field label="Closing note" multiline rows={3} value={notes} placeholder="Punch list done, keys handed over" onChange={(e) => closing.set('notes', e.target.value)} />
       {onFile && (
         <>
-          <div className="fhja-pair">
+          {/* Armed, Send certificate takes the whole row so the address
+              reads in full, and Download moves under it. */}
+          <div className={`fhja-pair${certArmed ? ' is-armed' : ''}`}>
             <Button variant="secondary" disabled={busy || certificateOut} onClick={() => { void downloadCertificate() }}>Download certificate</Button>
-            <Button variant="secondary" disabled={busy} loading={certificateOut} onClick={() => { void sendCertificate() }}>Send certificate</Button>
+            <Button
+              variant="secondary"
+              disabled={busy}
+              loading={certificateOut}
+              title={recipientEmail ? `Email to ${recipientEmail}. Asks for a second tap first.` : 'No customer email on file'}
+              onClick={onCertificateTap}
+            >
+              {certArmed ? `Tap again to email ${recipientEmail}` : 'Send certificate'}
+            </Button>
           </div>
           <div className="fhja-danger">
             <Button variant="destructive" block disabled={busy} onClick={reopen}>

@@ -1138,7 +1138,10 @@ test('leaving the closeout while the certificate emails and coming back does not
   await page.goto('/jobs/c-done/complete', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   const send = page.getByRole('button', { name: 'Send certificate' })
   await expect(send).toBeEnabled({ timeout: 30_000 })
+  // The first tap names the address, the second sends (flows-ops-x2).
   await send.click()
+  await page.waitForTimeout(600) // a second tap within 500 ms is ignored (OPS-02)
+  await page.getByRole('button', { name: 'Tap again to email x@y.com' }).click()
   await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
   await goInApp(page, '/jobs/c-done')
   await page.waitForTimeout(800)
