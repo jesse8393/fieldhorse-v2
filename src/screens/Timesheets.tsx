@@ -11,6 +11,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Bell, Check, CheckCheck, ChevronRight, CircleCheckBig, Clock, Pencil, Plus, Search, AlertTriangle, Undo2, Users } from 'lucide-react'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import { orgPunchApprove, orgPunchFlag, orgPunchUnapprove, orgTimesheetsList, type PendingPunch } from '../lib/orgApi.ts'
+import { keptRead, updateKept } from '../lib/queryClient.ts'
 import { recalcCost } from '../lib/stages.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { toastSuccess, toastError, toastInfo, toastUndo } from '../lib/toast.ts'
@@ -148,7 +149,7 @@ export default function Timesheets() {
     setLoading(true)
     setFailed(false)
     try {
-      const res = await orgTimesheetsList()
+      const res = await keptRead(['timesheets', orgId ?? null], () => orgTimesheetsList())
       setPunches(res.punches || [])
       setRatesVisible(res.rates_visible !== false)
     } catch (e) {
@@ -161,7 +162,7 @@ export default function Timesheets() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [orgId])
 
   // Reload when the workspace changes, not only when membership first loads.
   useEffect(() => { if (!memLoading) load() }, [memLoading, load, orgId])
@@ -213,6 +214,14 @@ export default function Timesheets() {
     }
   }
 
+  // What the screen shows and the copy kept for no signal change together,
+  // once the server took the change, so an approved punch never shows as
+  // waiting again offline (states-3).
+  const showPunches = (change: (cur: PendingPunch[]) => PendingPunch[]) => {
+    setPunches(change)
+    updateKept<{ punches?: PendingPunch[] }>(['timesheets', orgId ?? null], (copy) => ({ ...copy, punches: change(copy.punches || []) }))
+  }
+
   // Approve one shift, or a person's batch. A flagged shift is sent with
   // confirmFlagged only from the second tap on its own row; the server holds
   // it back otherwise. `leftOut` are the rows of a batch that were not sent,
@@ -246,7 +255,7 @@ export default function Timesheets() {
         toastInfo('Nothing approved', leftLine)
       }
       // Optimistic: drop the approved rows.
-      setPunches((cur) => cur.filter((p) => !approvedIds.includes(p.id)))
+      showPunches((cur) => cur.filter((p) => !approvedIds.includes(p.id)))
       recalcAffected(approvedIds.length ? approvedIds : ids)
     } catch (e: any) {
       toastError('Approve failed', plainError(e, 'Try again.'))
@@ -269,7 +278,7 @@ export default function Timesheets() {
       const back = res.reopened_ids || []
       const rows = approvedRef.current.filter((a) => back.includes(a.id))
       rememberApproved(approvedRef.current.filter((a) => !back.includes(a.id)))
-      setPunches((cur) => {
+      showPunches((cur) => {
         const known = new Set(cur.map((p) => p.id))
         const returned = rows.filter((r) => !known.has(r.id)).map(({ approvedAt: _approvedAt, ...p }) => p)
         return [...cur, ...returned].sort((a, b) => a.punch_in_at.localeCompare(b.punch_in_at))
@@ -293,7 +302,7 @@ export default function Timesheets() {
     try {
       await orgPunchFlag([id], true, reason.trim())
       toastSuccess('Shift flagged')
-      setPunches((cur) => cur.map((p) => p.id === id ? { ...p, flagged: true, flag_reason: reason.trim() || null } : p))
+      showPunches((cur) => cur.map((p) => p.id === id ? { ...p, flagged: true, flag_reason: reason.trim() || null } : p))
       recalcAffected([id])
     } catch (e: any) {
       toastError('Flag failed', plainError(e, 'Try again.'))
@@ -307,7 +316,7 @@ export default function Timesheets() {
     try {
       await orgPunchFlag([id], false)
       toastSuccess('Flag cleared')
-      setPunches((cur) => cur.map((p) => p.id === id ? { ...p, flagged: false, flag_reason: null } : p))
+      showPunches((cur) => cur.map((p) => p.id === id ? { ...p, flagged: false, flag_reason: null } : p))
       recalcAffected([id])
     } catch (e: any) {
       toastError('Failed', plainError(e, 'Try again.'))

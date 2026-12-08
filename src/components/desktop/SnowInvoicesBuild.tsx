@@ -40,6 +40,7 @@ import { PANEL_TITLES, plural } from '../../screens/money/MoneyPanels.tsx'
 import { useMoneyPanel } from '../../screens/money/useMoneyPanel.ts'
 import type { JobBalanceRow, MoneyScreenProps } from '../../screens/money/types.ts'
 import GroupTable from './money/GroupTable.tsx'
+import { useOnline } from '../../lib/connection.ts'
 import { AgingSummary, BalancesTable, InvoicesTable, StatementsTable } from './money/DeskPanels.tsx'
 import '../../screens/money/money.css'
 import './money/money-desktop.css'
@@ -69,7 +70,10 @@ export default function SnowInvoicesBuild({
   const quotesQuery = useQuotes(user?.id)
   const { panel, titleRef, panelHref, openPanel, closePanel } = useMoneyPanel()
 
-  const waiting = loading || quotesQuery.isPending || !company
+  // With no signal the quotes are not waited for: a saved bundle shows
+  // without them, and with no bundle saved the screen says so (states-3).
+  const online = useOnline()
+  const waiting = loading || (quotesQuery.isPending && online) || !company
   const view = useMemo(
     () => (bundle ? buildMoneyView({ bundle, quotes: quotesQuery.data ?? [], company, now, companyName }) : null),
     [bundle, quotesQuery.data, company, now, companyName]
@@ -88,6 +92,8 @@ export default function SnowInvoicesBuild({
   // The aging summary and the link strip wait with the rest: nothing on
   // the page reads $0.00 or "0 open" before the money is here.
   const pending = waiting || !view
+  // Nothing saved and no signal: the placeholders give way to one line that says so.
+  const away = pending && !online
 
   if (panel) {
     return (
@@ -102,7 +108,7 @@ export default function SnowInvoicesBuild({
             // even asked for while the company is unknown: no empty table
             // and no $0.00 total stands in for it.
             <div className="fhmd-state">
-              <SkeletonRows rows={6} label="Loading money" />
+              <SkeletonRows rows={6} label="Loading money" away />
             </div>
           ) : (
             <>
@@ -143,7 +149,7 @@ export default function SnowInvoicesBuild({
         <div className="fhmd-top">
           <div className="fhmd-vault">
             {waiting || !view ? (
-              <Skeleton shape="block" height={222} className="fhmd-vault__skel" />
+              !away && <Skeleton shape="block" height={222} className="fhmd-vault__skel" />
             ) : (
               <VaultCard
                 tone="paper"
@@ -159,7 +165,7 @@ export default function SnowInvoicesBuild({
             {!pending && view && <p className="fhmd-quiet">{view.marginNote}. Untracked costs excluded.</p>}
           </div>
           {pending ? (
-            <Skeleton shape="block" height={222} className="fhmd-aging__skel" />
+            !away && <Skeleton shape="block" height={222} className="fhmd-aging__skel" />
           ) : (
             <AgingSummary totals={totals} />
           )}
@@ -167,7 +173,7 @@ export default function SnowInvoicesBuild({
 
         {!pending && <ReconciliationLinks groups={reconciliation} />}
         {pending ? (
-          <div className="fhmd-more" aria-hidden="true">
+          !away && <div className="fhmd-more" aria-hidden="true">
             {['statements', 'invoices', 'balances'].map((id) => (
               <div key={id} className="fhmd-link fhmd-link--skel">
                 <Skeleton width={104} height={14} />
@@ -199,7 +205,7 @@ export default function SnowInvoicesBuild({
 
         {waiting || !view ? (
           <div className="fhmd-state">
-            <SkeletonRows rows={5} label="Loading money" />
+            <SkeletonRows rows={5} label="Loading money" away />
           </div>
         ) : (
           <>

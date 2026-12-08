@@ -204,6 +204,16 @@ export async function pendingWritesFor(table: string, userId: string | undefined
   return (await allEntries()).filter(e => e.table === table && entryOwner(e) === userId)
 }
 
+/**
+ * Photos taken on one job that are waiting to upload, the screen's own
+ * user's only, oldest first. The job's Photos draw them from the phone
+ * until they are up (states-r1).
+ */
+export async function pendingPhotosFor(jobId: string | undefined, userId: string | undefined): Promise<OutboxEntry[]> {
+  if (!jobId || !userId || (await outboxSize()) === 0) return []
+  return (await allEntries()).filter(e => e.kind === 'photo' && e.row?.job_id === jobId && !!e.blob && entryOwner(e) === userId)
+}
+
 // ----------------------------------------------------- offline detect
 
 // Supabase-js surfaces transport failures as "TypeError: Failed to

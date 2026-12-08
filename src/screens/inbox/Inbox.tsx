@@ -165,7 +165,10 @@ export default function Inbox() {
   }, [clientConversation, navigate])
 
   const title = <h1 className="fhi-title" ref={titleRef} tabIndex={-1}>Inbox</h1>
-  const header = <header className="fhi-head">{title}<Link className="fhi-new" to="/compose" aria-label="New message" title="New message"><SquarePen size={20} aria-hidden="true" /></Link></header>
+  // New message on the conversations only while messaging is on: with it
+  // off, or not known, it offered a thread the Inbox cannot hold
+  // (states-9). Communication history records messages either way.
+  const header = <header className="fhi-head">{title}{(engine === true || historyView) && <Link className="fhi-new" to="/compose" aria-label="New message" title="New message"><SquarePen size={20} aria-hidden="true" /></Link>}</header>
   const navigation = <nav className="fhi-history-nav" aria-label="Messaging views">
     <Link to="/inbox" aria-current={!historyView ? 'page' : undefined}>Conversations</Link>
     <Link to="/inbox?view=history" aria-label="Communication history" aria-current={historyView ? 'page' : undefined}>History</Link>

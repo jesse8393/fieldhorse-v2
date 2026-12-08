@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { sourceFiles } from '../lib/visibleCopyTestUtils.ts'
 import DataErrorState from './DataErrorState.tsx'
 
@@ -121,5 +121,30 @@ describe('a failed read title', () => {
   it('draws a title that still says Could not as Couldn\'t', () => {
     const html = renderToStaticMarkup(<DataErrorState title="Could not load this view" message="Check your connection and try again." />)
     expect(html).toContain('<strong>Couldn&#x27;t load this view</strong>')
+  })
+})
+
+// The line under the header says "Can't reach Fieldhorse" while the phone
+// says it has a signal and nothing answers. The card under it names the
+// same cause, not a lost signal (states-r2 review).
+describe('a read that got no answer', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+  const failedFetch = new TypeError('Failed to fetch')
+  const sentenceOf = (html: string) => html.replace(/<[^>]+>/g, '|').split('|').filter(Boolean)
+
+  it('says Fieldhorse could not be reached while the phone says it has a signal', () => {
+    vi.stubGlobal('navigator', { onLine: true })
+    const withError = sentenceOf(renderToStaticMarkup(<DataErrorState title="Couldn't load your jobs" error={failedFetch} />))
+    expect(withError).toContain("Can&#x27;t reach Fieldhorse right now. Try again in a moment.")
+    expect(withError.join(' ')).not.toMatch(/signal/i)
+    // A screen that words the failure itself, as Today does.
+    const worded = sentenceOf(renderToStaticMarkup(<DataErrorState title="Couldn't load Today" message="No signal right now. Try again when the signal is back." />))
+    expect(worded).toContain("Can&#x27;t reach Fieldhorse right now. Try again in a moment.")
+  })
+
+  it('says there is no signal when the phone says so', () => {
+    vi.stubGlobal('navigator', { onLine: false })
+    const html = renderToStaticMarkup(<DataErrorState title="Couldn't load your jobs" error={failedFetch} />)
+    expect(sentenceOf(html)).toContain('No signal right now. Try again when the signal is back.')
   })
 })

@@ -14,7 +14,7 @@
 // A query or a save that fails is reported to /api/client-error (see
 // reportClientError.ts), so a failure in production is seen by someone.
 
-import { MutationCache, QueryCache, QueryClient, onlineManager } from '@tanstack/react-query'
+import { MutationCache, QueryCache, QueryClient, focusManager, onlineManager, type Query } from '@tanstack/react-query'
 import { reportClientError } from './reportClientError.ts'
 import { errorKind } from './serviceErrors.ts'
 import { readHealth } from './readHealth.ts'
@@ -28,6 +28,16 @@ import { REFRESH_EVENT } from './refreshOnReturn.ts'
 // instead: the saved data stays as it is, and they run when the "online"
 // event comes.
 if (typeof navigator !== 'undefined' && navigator.onLine === false) onlineManager.setOnline(false)
+
+/**
+ * A read that failed with nothing to show: the screen shows its error
+ * card. Read again the usual way it goes back to loading, gray rows with
+ * no Try again, until it fails again (states-r2), so the app reads it
+ * again quietly instead (retryQuietly below).
+ */
+function failedEmpty(query: { state: { status: string; data: unknown } }): boolean {
+  return query.state.status === 'error' && query.state.data === undefined
+}
 
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({ onError: (error) => reportClientError('query', error) }),
@@ -48,8 +58,10 @@ export const queryClient = new QueryClient({
       // (UI and UX audit, states-7). The read is tried again in the
       // background instead, see retryStuckReads below.
       retry: (failureCount, error) => failureCount < 1 && errorKind(error) !== 'offline',
-      refetchOnWindowFocus: true,
-      refetchOnReconnect: true
+      // Coming back and reconnecting read again, except a read whose error
+      // card is on screen: that one is read again quietly (below).
+      refetchOnWindowFocus: (query) => !failedEmpty(query),
+      refetchOnReconnect: (query) => !failedEmpty(query)
     },
     mutations: {
       retry: 0
@@ -69,12 +81,51 @@ export const queryClient = new QueryClient({
 // read that never reaches the server costs it nothing. A screen that reads
 // by hand (not through a query) hears the moment reads are answered again
 // as the "fh:refresh" event (lib/refreshOnReturn.ts).
+//
+// A read with nothing to show is read quietly. Sent again the usual way it
+// goes back to loading, so every 17 seconds the error card and its Try
+// again turned back into gray rows, then came back (UI and UX rescore,
+// states-r2). A quiet read runs the query's own read beside the query: a
+// failure changes nothing on screen, and an answer replaces the card. Only
+// the person's own Try again shows loading again. Coming back to the app
+// and the signal returning read such a query quietly too. A read that has
+// rows on screen is sent again the usual way: it never goes back to
+// loading, and its answer must replace the rows (states-r2 review).
 
 const RETRY_EVERY_MS = 10_000
 let retryTimer: ReturnType<typeof setTimeout> | null = null
+const quietReads = new Set<string>()
 
 function isStuck(query: { state: { status: string; fetchStatus: string; error: unknown }; isActive: () => boolean }): boolean {
   return query.state.status === 'error' && query.state.fetchStatus === 'idle' && query.isActive() && errorKind(query.state.error) === 'offline'
+}
+
+/** Read a query again without putting it back to loading. Never throws. */
+async function retryQuietly(query: Query): Promise<void> {
+  const read = query.options.queryFn
+  // A list read page by page is read again the usual way.
+  if (typeof read !== 'function' || (query.options as { behavior?: unknown }).behavior) {
+    await queryClient.refetchQueries({ queryKey: query.queryKey, exact: true, type: 'active' }).catch(() => {})
+    return
+  }
+  if (quietReads.has(query.queryHash)) return
+  quietReads.add(query.queryHash)
+  try {
+    const context = { client: queryClient, queryKey: query.queryKey, meta: query.meta, signal: new AbortController().signal }
+    const data = await (read as (context: unknown) => unknown)(context)
+    // The person's own Try again may have landed first: it decides.
+    if (data !== undefined && query.state.data === undefined) queryClient.setQueryData(query.queryKey, data)
+  } catch {
+    // The card stays as it is.
+  } finally {
+    quietReads.delete(query.queryHash)
+  }
+}
+
+function scheduleStuckRetry() {
+  if (retryTimer !== null) return
+  if (queryClient.getQueryCache().findAll({ type: 'active', predicate: isStuck }).length === 0) return
+  retryTimer = setTimeout(retryStuckReads, RETRY_EVERY_MS)
 }
 
 function retryStuckReads() {
@@ -82,13 +133,21 @@ function retryStuckReads() {
   // Hidden or offline: coming back or reconnecting reads again anyway.
   if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
   if (!onlineManager.isOnline()) return
-  void queryClient.refetchQueries({ type: 'active', predicate: isStuck })
+  const stuck = queryClient.getQueryCache().findAll({ type: 'active', predicate: isStuck })
+  const withRows = queryClient.refetchQueries({ type: 'active', predicate: (query) => isStuck(query) && !failedEmpty(query) }).catch(() => {})
+  void Promise.all([withRows, ...stuck.filter(failedEmpty).map(retryQuietly)]).then(scheduleStuckRetry)
+}
+
+/** Every error card on screen reads again quietly: the app is back in front, or the signal is. */
+function retryFailedQuietly() {
+  if (!onlineManager.isOnline()) return
+  for (const query of queryClient.getQueryCache().findAll({ type: 'active', predicate: failedEmpty })) void retryQuietly(query)
 }
 
 if (typeof window !== 'undefined') {
   queryClient.getQueryCache().subscribe((event) => {
-    if (event.type !== 'updated' || retryTimer !== null || !isStuck(event.query)) return
-    retryTimer = setTimeout(retryStuckReads, RETRY_EVERY_MS)
+    if (event.type !== 'updated' || !isStuck(event.query)) return
+    scheduleStuckRetry()
   })
   // The server is answering again: do not wait out the gap.
   readHealth.onRecovered(() => {
@@ -96,4 +155,91 @@ if (typeof window !== 'undefined') {
     retryStuckReads()
     window.dispatchEvent(new Event(REFRESH_EVENT))
   })
+  focusManager.subscribe((focused) => { if (focused) retryFailedQuietly() })
+  onlineManager.subscribe((online) => { if (online) retryFailedQuietly() })
+}
+
+// ---- Screens that read by hand keep their last answer ----
+//
+// Tasks, Team and Timesheets read by hand, not through a query, so the
+// offline cache never had them: with no signal they shimmered and then
+// said they could not load, while every other screen showed what it had
+// read (UI and UX rescore, states-3). keptRead keeps each answer in this
+// client under ['kept', ...key], which the offline cache saves like any
+// other read. With no signal it hands back that copy at once, and a read
+// that dies for lack of signal hands it back too; any other failure is
+// still the screen's to show. Sign out clears it with the rest of the cache.
+
+export async function keptRead<T>(key: readonly unknown[], read: () => Promise<T>): Promise<T> {
+  const queryKey = ['kept', ...key]
+  const path = screenPath()
+  const saved = () => queryClient.getQueryData<T>(queryKey)
+  const before = saved()
+  if (!onlineManager.isOnline() && before !== undefined) {
+    showKept(queryKey, path)
+    return before
+  }
+  try {
+    const fresh = await read()
+    queryClient.setQueryData(queryKey, fresh)
+    showKept(queryKey, null)
+    return fresh
+  } catch (error) {
+    const copy = saved()
+    const offline = copy !== undefined && errorKind(error) === 'offline'
+    showKept(queryKey, offline ? path : null)
+    if (offline) return copy
+    throw error
+  }
+}
+
+// The kept copies on show in place of a read, by the screen that showed
+// them. No query on screen holds them, so the line under the header said
+// only "Offline." there; it now says when they were read, as it does on
+// every other screen (states-3 review). A read that lands takes its copy
+// off, and a copy no longer in the cache (signed out) counts for nothing.
+const keptOnShow = new Map<string, { queryKey: readonly unknown[]; path: string }>()
+const keptListeners = new Set<() => void>()
+
+function screenPath(): string {
+  return typeof window === 'undefined' ? '' : window.location.pathname
+}
+
+function showKept(queryKey: readonly unknown[], path: string | null) {
+  const id = JSON.stringify(queryKey)
+  if (path === null) {
+    if (!keptOnShow.delete(id)) return
+  } else keptOnShow.set(id, { queryKey, path })
+  keptListeners.forEach((listener) => listener())
+}
+
+/** When the oldest kept copy on show at this path was read, or null. */
+export function keptSavedAt(path: string): number | null {
+  let oldest: number | null = null
+  for (const shown of keptOnShow.values()) {
+    if (shown.path !== path) continue
+    const at = queryClient.getQueryState(shown.queryKey)?.dataUpdatedAt
+    if (at && (oldest === null || at < oldest)) oldest = at
+  }
+  return oldest
+}
+
+/** Hear when a kept copy goes on show or comes off. */
+export function subscribeKept(listener: () => void): () => void {
+  keptListeners.add(listener)
+  return () => { keptListeners.delete(listener) }
+}
+
+/**
+ * Change the kept copy the way the screen changed what it shows, once the
+ * server has taken the change. A screen that changes its rows in place (a
+ * task done, a punch approved) and does not read again would otherwise
+ * bring the old rows back with no signal, as if the work were not done
+ * (states-3 review). The copy keeps the time it was read.
+ */
+export function updateKept<T>(key: readonly unknown[], change: (copy: T) => T): void {
+  const queryKey = ['kept', ...key]
+  const state = queryClient.getQueryState<T>(queryKey)
+  if (state?.data === undefined) return
+  queryClient.setQueryData<T>(queryKey, change(state.data), { updatedAt: state.dataUpdatedAt })
 }

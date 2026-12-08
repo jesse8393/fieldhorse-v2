@@ -1204,7 +1204,7 @@ test.describe('a failed read is said one way (states-16)', () => {
     await expect(toast).not.toContainText(/check your connection/i)
   })
 
-  test('with no answer at all it names the signal', async ({ context, page }, testInfo) => {
+  test('with no answer at all it names the cause', async ({ context, page }, testInfo) => {
     test.skip(!isPhone(testInfo.project.name), 'one check, on the phone')
     test.setTimeout(90_000)
     await signIn(context)
@@ -1214,7 +1214,9 @@ test.describe('a failed read is said one way (states-16)', () => {
     await goInApp(page, '/leads')
     const state = page.locator('#fh-main .fh-data-error')
     await expect(state).toBeVisible({ timeout: 45_000 })
-    await expect(state).toContainText('No signal right now.')
+    // The phone says it has a signal, so it is Fieldhorse that did not
+    // answer, as the line under the header says (states-r2 review).
+    await expect(state).toContainText("Can't reach Fieldhorse right now.")
     await expect(state.getByRole('button', { name: 'Try again', exact: true })).toBeVisible()
   })
 })

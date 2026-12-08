@@ -15,6 +15,7 @@ import {
   orgInviteRevoke, orgMembersList, orgMemberRemove, orgMemberRole, orgMemberRate,
   type OrgInvitePending, type OrgMember,
 } from '../lib/orgApi.ts'
+import { keptRead } from '../lib/queryClient.ts'
 import type { OrgRole } from '../lib/permissions.ts'
 import { ORG_ROLES } from '../lib/permissions.ts'
 import { toastSuccess, toastError } from '../lib/toast.ts'
@@ -80,7 +81,7 @@ export default function Team() {
     setReadOnly(false)
     setInvitesAvailable(false)
     try {
-      const res = await orgMembersList(orgId)
+      const res = await keptRead(['team', orgId ?? null], () => orgMembersList(orgId))
       if (request !== requestId.current) return
       if (orgId && res.org_id !== orgId) throw new Error('workspace_mismatch')
       setMembers(res.members || [])

@@ -28,6 +28,7 @@ import { jobsVisitWindow, JOBS_TABS, type JobsRowView, type JobsSort, type JobsT
 import { handleTablistKeyDown, tabId, tabPanelId, tabPanelProps } from '../../lib/tabs.ts'
 import { buildWorkList } from '../../lib/workList.ts'
 import { todayYmd } from '../../lib/dates.ts'
+import { useOnline } from '../../lib/connection.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { useNow } from '../../lib/useNow.ts'
 import QuoteRowSubline from '../quotes/QuoteRowSubline.tsx'
@@ -131,6 +132,7 @@ export default function JobsPhone({
   const showLost = stageParam === 'lost' || searchParams.get('lost') === '1'
   const sort: JobsSort = searchParams.get('sort') === 'amount' ? 'amount' : 'next'
   const [searchOpen, setSearchOpen] = useState(() => search !== '')
+  const online = useOnline()
 
   const tabs = useMemo(
     () => (fieldView ? JOBS_TABS.filter((t) => t.id !== 'leads' && t.id !== 'quotes') : JOBS_TABS),
@@ -278,9 +280,11 @@ export default function JobsPhone({
   let body: ReactNode
   // All mixes jobs with leads and quotes, which land later (they wait on
   // the company). It keeps its skeleton until all three are in, so rows
-  // never move under a thumb as the sales records arrive above them.
-  if ((loading || tabLoading) && (!hasRows || tab === 'all')) {
-    body = <SkeletonRows rows={6} label="Loading jobs" />
+  // never move under a thumb as the sales records arrive above them. With
+  // no signal nothing more will arrive: the rows saved on the phone show,
+  // and with none the list says it is not saved here yet (states-3).
+  if ((loading || tabLoading) && (!hasRows || (tab === 'all' && online))) {
+    body = <SkeletonRows rows={6} label="Loading jobs" away={!hasRows} />
   } else if (salesError && !hasRows) {
     body = <DataErrorState title={`Couldn't load your ${failedWords}`} onRetry={retryFailed} actionLabel={retryLabel} />
   } else if (loadError && !hasRows && tab !== 'leads' && tab !== 'quotes') {

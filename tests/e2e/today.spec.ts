@@ -560,7 +560,9 @@ test("Today's error card says what to do in plain words", async ({ context, page
   await page.clock.setFixedTime(MORNING)
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   const card = page.getByRole('alert').filter({ hasText: "Couldn't load Today" })
-  await expectPlain(card, 'No signal right now. Try again when the signal is back.')
+  // The phone says it has a signal, so the card names what the line under
+  // the header names: Fieldhorse did not answer (states-r2 review).
+  await expectPlain(card, "Can't reach Fieldhorse right now. Try again in a moment.")
   await expect(card.getByRole('button', { name: 'Try again' })).toBeVisible()
 })
 

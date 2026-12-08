@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Receipt, Plus, Pencil, Trash2, ChevronUp, ChevronDown, Check, X as XIcon } from 'lucide-react'
 import { supabase } from '../../../lib/supabase.ts'
@@ -12,7 +13,9 @@ import { Eyebrow } from '../../../components/v3'
 import { planReorder } from './quoteItemOrder.ts'
 import { keepFocusOnRetry } from '../../../lib/retryFocus.ts'
 import { lineTotal, roundCents } from '../../../lib/quoteMoney.ts'
-import { plainError } from '../../../lib/serviceErrors.ts'
+import { errorKind, plainError } from '../../../lib/serviceErrors.ts'
+import { isEditingNow, useRefreshOnReturn } from '../../../lib/refreshOnReturn.ts'
+import { keptQuoteLines } from '../../quotes/quoteLinesCache.ts'
 
 /**
  * Quote items section, fh_quote_items CRUD editor.
@@ -336,10 +339,14 @@ export function useQuoteItems({ jobId, quoteId, userId, onContactRefresh, onLoad
   // The latest read of the lines failed. The lines an earlier read brought
   // stay on screen; with none, the screens show the error, not "No lines".
   const [failed, setFailed] = useState(false)
-  // A read of this job's lines has worked. The ref is for addItem, which
-  // may run from a sheet opened a render ago.
+  const failedRef = useRef(false)
+  failedRef.current = failed
+  // A read of this job's lines has worked, or a quote's saved lines stand
+  // in for one (below). The ref is for addItem, which may run from a sheet
+  // opened a render ago.
   const [loaded, setLoaded] = useState(false)
   const loadedRef = useRef(false)
+  const queryClient = useQueryClient()
   // Each read takes the next number and sets state only while it is the
   // latest: an older read that lands after a newer one, its failure
   // included, never undoes what the newer one brought.
@@ -359,7 +366,9 @@ export function useQuoteItems({ jobId, quoteId, userId, onContactRefresh, onLoad
   // used after every add/edit/delete so rapid multi-item entry stays
   // smooth instead of blinking on each write (the "glitchy" complaint).
   // Only the initial load shows the skeleton.
-  const fetchRows = useCallback(async (opts?: { silent?: boolean }) => {
+  // `quiet` is a read nobody asked for (the signal came back): a failure
+  // changes nothing and says nothing.
+  const fetchRows = useCallback(async (opts?: { silent?: boolean; quiet?: boolean }) => {
     if (!scopeId || !userId) return
     const seq = ++readSeq.current
     if (!opts?.silent) setLoading(true)
@@ -372,11 +381,24 @@ export function useQuoteItems({ jobId, quoteId, userId, onContactRefresh, onLoad
     // A newer read has gone out since: it decides.
     if (seq !== readSeq.current) return
     if (error) {
+      // No read has worked on this visit and there is no signal: a quote's
+      // lines as it showed them last (quoteLinesCache.ts) stay on screen,
+      // as they do when the signal drops with the quote open. They used to
+      // be swapped for an error card seven seconds in, under a line that
+      // said it was showing what was saved (states-x1). A server that
+      // answered with an error still says so.
+      const saved = quoteId && !loadedRef.current && errorKind(error) === 'offline' ? keptQuoteLines(queryClient, quoteId) : undefined
+      if (saved) {
+        setRows(saved)
+        sortRef.current = saved.length ? Math.max(...saved.map((r: any) => Number(r.sort_order) || 0)) + 1 : 0
+        loadedRef.current = true
+        setLoaded(true)
+      }
       // Keep the lines on screen and the sort counter: wiping them read as
       // "No lines yet." and let the next line take sort order 0.
       setFailed(true)
       setLoading(false)
-      if (opts?.silent && loadedRef.current) {
+      if (opts?.silent && !opts.quiet && loadedRef.current) {
         toastError("Couldn't refresh the lines", 'The lines on screen may be out of date. Check your connection and try again.')
       }
       return
@@ -393,7 +415,7 @@ export function useQuoteItems({ jobId, quoteId, userId, onContactRefresh, onLoad
     setLoaded(true)
     setLoading(false)
     onLoadedRef.current?.()
-  }, [scopeColumn, scopeId, userId])
+  }, [scopeColumn, scopeId, userId, quoteId, queryClient])
 
   // Another job's lines never stand in for this one's, nor does a read of
   // them still out.
@@ -407,6 +429,12 @@ export function useQuoteItems({ jobId, quoteId, userId, onContactRefresh, onLoad
   }, [scopeId])
 
   useEffect(() => { fetchRows() }, [fetchRows])
+
+  // The last read failed: the signal coming back, or the app coming back to
+  // the front, reads the lines again, quietly, unless one is being edited.
+  useRefreshOnReturn(() => {
+    if (failedRef.current && !isEditingNow()) void fetchRows({ silent: true, quiet: true })
+  })
 
   // Tell the Quote tab what this editor knows, so Send and Approve follow
   // the lines on screen; null once the editor goes (the desktop Document view).

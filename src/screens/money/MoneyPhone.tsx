@@ -26,6 +26,7 @@ import { Link } from 'react-router-dom'
 import { ChevronRight, Receipt } from 'lucide-react'
 import { Button, Chip, EmptyState, Row, Skeleton, SkeletonRows, VaultCard, formatMoney } from '../../components/fh'
 import { useAuth } from '../../contexts/AuthContext.tsx'
+import { useOnline } from '../../lib/connection.ts'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import ListMore from '../../components/ListMore.tsx'
 import { useListWindow } from '../../lib/useListWindow.ts'
@@ -137,7 +138,10 @@ export default function MoneyPhone({
   const quotesQuery = useQuotes(user?.id)
   const { panel, titleRef, panelHref, openPanel, closePanel } = useMoneyPanel()
 
-  const waiting = loading || quotesQuery.isPending || !company
+  // With no signal the quotes are not waited for: a saved bundle shows
+  // without them, and with no bundle saved the screen says so (states-3).
+  const online = useOnline()
+  const waiting = loading || (quotesQuery.isPending && online) || !company
   const view = useMemo(
     () => (bundle ? buildMoneyView({ bundle, quotes: quotesQuery.data ?? [], company, now, companyName }) : null),
     [bundle, quotesQuery.data, company, now, companyName]
@@ -157,7 +161,7 @@ export default function MoneyPhone({
             // even asked for while the company is unknown: no empty list
             // and no $0.00 total stands in for it.
             <div className="fhm-state">
-              <SkeletonRows rows={6} label="Loading money" />
+              <SkeletonRows rows={6} label="Loading money" away />
             </div>
           ) : (
             <>
@@ -200,7 +204,7 @@ export default function MoneyPhone({
 
       <div className="fhm-vault">
         {waiting || !view ? (
-          <Skeleton shape="block" height={212} className="fhm-vault__skel" />
+          online && <Skeleton shape="block" height={212} className="fhm-vault__skel" />
         ) : (
           <VaultCard
             tone="paper"
@@ -217,7 +221,7 @@ export default function MoneyPhone({
 
       {waiting || !view ? (
         <div className="fhm-state">
-          <SkeletonRows rows={5} label="Loading money" />
+          <SkeletonRows rows={5} label="Loading money" away />
         </div>
       ) : (
         <>
