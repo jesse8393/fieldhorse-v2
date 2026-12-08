@@ -7,6 +7,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase.ts'
+import { useMediaQuery } from '../../lib/useMediaQuery.ts'
 import { moneyCents } from '../../lib/format.ts'
 import { termsDeposit, type TermsDeposit } from './invoiceAmounts.ts'
 
@@ -30,9 +31,11 @@ export function jobDepositDue({ contractTotal, termsText, fromQuote, invoices }:
 /**
  * "$3,577.50 deposit, 30% due at approval" on the Invoices tab. Short, under
  * the gold Invoice the deposit, which already says deposit: "$3,577.50, 30%
- * due at approval", one line on a phone.
+ * due at approval", one line on a phone. Narrow, under Invoice deposit on a
+ * phone under 360 px wide: "$3,577.50, 30%", still one line.
  */
-export function depositWords(deposit: TermsDeposit, { short = false }: { short?: boolean } = {}): string {
+export function depositWords(deposit: TermsDeposit, { short = false, narrow = false }: { short?: boolean; narrow?: boolean } = {}): string {
+  if (short && narrow) return deposit.pct != null ? `${moneyCents(deposit.amount)}, ${deposit.pct}%` : moneyCents(deposit.amount)
   if (short) return deposit.pct != null ? `${moneyCents(deposit.amount)}, ${deposit.pct}% due at approval` : `${moneyCents(deposit.amount)} due at approval`
   return deposit.pct != null
     ? `${moneyCents(deposit.amount)} deposit, ${deposit.pct}% due at approval`
@@ -57,4 +60,22 @@ export function useJobDeposit(job: { id?: string | null; terms_text?: string | n
     }
   })
   return jobDepositDue({ contractTotal, termsText: job?.terms_text, fromQuote: !!fromQuote.data, invoices })
+}
+
+/** Below this width the gold button and the line under it take the short words. */
+const NARROW_PHONE = '(max-width: 359px)'
+
+/**
+ * The job page's gold button when a deposit is owed first: Invoice the
+ * deposit, with the amount under it. On a phone under 360 px wide the
+ * words are shorter, so each takes one line beside the capsule's two round
+ * buttons: Invoice deposit, "$3,577.50, 30%".
+ */
+export function useDepositButton(deposit: TermsDeposit | null): { label: string; hint: string } | null {
+  const narrow = useMediaQuery(NARROW_PHONE)
+  if (!deposit) return null
+  return {
+    label: narrow ? 'Invoice deposit' : 'Invoice the deposit',
+    hint: depositWords(deposit, { short: true, narrow })
+  }
 }

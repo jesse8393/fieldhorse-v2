@@ -36,5 +36,8 @@ describe('depositWords', () => {
     expect(depositWords({ amount: 3577.5, pct: 30 })).toBe('$3,577.50 deposit, 30% due at approval')
     expect(depositWords({ amount: 2500, pct: null })).toBe('$2,500.00 deposit due at approval')
     expect(depositWords({ amount: 3577.5, pct: 30 }, { short: true })).toBe('$3,577.50, 30% due at approval')
+    // Under the gold button on a phone narrower than 360 px, one line.
+    expect(depositWords({ amount: 3577.5, pct: 30 }, { short: true, narrow: true })).toBe('$3,577.50, 30%')
+    expect(depositWords({ amount: 2500, pct: null }, { short: true, narrow: true })).toBe('$2,500.00')
   })
 })

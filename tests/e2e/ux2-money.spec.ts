@@ -366,6 +366,24 @@ test.describe('the deposit an approved quote asks for reaches the job', () => {
     await expect(page.getByRole('textbox', { name: /Amount/ })).toHaveValue(/3,?577\.50/, { timeout: 30_000 })
   })
 
+  test('on a 320 px phone the gold button and the deposit under it take a line each', async ({ context, page, isMobile }) => {
+    test.skip(!isMobile, 'The phone capsule')
+    await page.setViewportSize({ width: 320, height: 640 })
+    await open(context, page, '/jobs/c-drive', jobFromQuote())
+    const capsule = page.locator('.fhj-capsule')
+    const gold = capsule.locator('.fhj-capsule__primary')
+    await expect(gold).toHaveText(/deposit/, { timeout: 30_000 })
+    await expect(capsule.locator('.fhj-capsule__hint')).toContainText('$3,577.50')
+    const lines = await capsule.evaluate((c) => {
+      const count = (el: Element | null) => el ? Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)) : 0
+      return { label: count(c.querySelector('.fhj-capsule__primary .fhc-btn__text')), hint: count(c.querySelector('.fhj-capsule__hint')) }
+    })
+    expect(lines).toEqual({ label: 1, hint: 1 })
+    // It still opens New invoice on the deposit.
+    await gold.click()
+    await expect(page).toHaveURL(/\/invoices\/new\?job=c-drive/)
+  })
+
   test("the job's Invoices tab names the deposit and opens it in one tap", async ({ context, page, isMobile }) => {
     if (isMobile) await page.setViewportSize(PHONE)
     await open(context, page, '/jobs/c-drive?tab=draws', jobFromQuote())
