@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
 import { kindSentence, plainError } from '../lib/serviceErrors.ts'
 import { lastReadProblem } from '../lib/readProblem.ts'
@@ -29,9 +30,20 @@ const NEUTRAL = 'Try again in a moment.'
 const NO_SIGNAL = kindSentence('offline')
 const UNREACHABLE = "Can't reach Fieldhorse right now. Try again in a moment."
 
-function oneCause(said: string): string {
-  const phoneOnline = typeof navigator === 'undefined' || navigator.onLine !== false
+function oneCause(said: string, phoneOnline: boolean): string {
   return said === NO_SIGNAL && phoneOnline ? UNREACHABLE : said
+}
+
+// What the phone says of its signal, kept current, so the card changes its
+// words when the signal goes or comes back, as the line above it does.
+const phoneSaysOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false
+function hearSignal(listener: () => void): () => void {
+  window.addEventListener('online', listener)
+  window.addEventListener('offline', listener)
+  return () => {
+    window.removeEventListener('online', listener)
+    window.removeEventListener('offline', listener)
+  }
 }
 // A sentence that only guesses at the signal, which the kind can replace.
 const GUESSES_SIGNAL = /check your connection|couldn.t reach|could not reach/i
@@ -59,7 +71,8 @@ export default function DataErrorState({
 }: DataErrorStateProps) {
   // Titles read one way across the app.
   const heading = title.replace(/^Could not\b/, "Couldn't")
-  const said = oneCause(sentence(heading, message, error))
+  const phoneOnline = useSyncExternalStore(hearSignal, phoneSaysOnline, phoneSaysOnline)
+  const said = oneCause(sentence(heading, message, error), phoneOnline)
   return (
     <div
       className={`fh-data-error${compact ? ' fh-data-error--compact' : ''}${className ? ` ${className}` : ''}`}

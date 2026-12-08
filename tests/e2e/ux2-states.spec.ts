@@ -473,6 +473,31 @@ test.describe('a screen that cannot reach the server (states-r2)', () => {
     await expect(main.getByText(/Copper Ridge/).first()).toBeVisible({ timeout: 20_000 })
     await expect(failed).toHaveCount(0)
   })
+
+  test('the card names the cause the line names when the signal goes and comes back', async ({ context, page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'one check, on the phone')
+    test.slow()
+    await signIn(context)
+    await openToday(page)
+    // Leads gets no answer while the phone says it has a signal.
+    await context.route((url) => url.pathname === '/rest/v1/fh_leads', (route) => route.abort('connectionrefused'))
+    await spaGo(page, '/leads')
+    const card = page.locator('#fh-main .fh-data-error')
+    const line = page.getByTestId('connection-line')
+    await expect(card).toBeVisible({ timeout: 45_000 })
+    await expect(card).toContainText("Can't reach Fieldhorse right now.")
+
+    // The signal goes: the line says Offline, and the card says no signal with it.
+    await context.setOffline(true)
+    await expect(line).toContainText('Offline.')
+    await expect(card).toContainText('No signal right now.', { timeout: 3_000 })
+    await expect(card).not.toContainText("Can't reach Fieldhorse")
+
+    // The signal is back and Fieldhorse still does not answer: both say so.
+    await context.setOffline(false)
+    await expect(card).toContainText("Can't reach Fieldhorse right now.", { timeout: 3_000 })
+    await expect(card).not.toContainText('No signal')
+  })
 })
 
 // ---- states-6: off the dock, a screen whose code is on its way answers at once ----
