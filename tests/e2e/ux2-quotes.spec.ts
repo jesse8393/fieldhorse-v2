@@ -597,7 +597,11 @@ test.describe('flows-sales-m7: a customer who asked for changes can be called or
             return { lines: tops.size, fits: el.scrollWidth <= el.clientWidth }
           })
           expect(label, `${verb}, ${name} at ${width}`).toEqual({ lines: 1, fits: true })
-          expect(Math.round((await link.boundingBox())!.height), `${verb}, ${name} at ${width}`).toBe(48)
+          // One line keeps the button at its own control height (48 now, 44
+          // once the design lane's control height lands), never taller.
+          const box = await link.evaluate((el) => ({ height: Math.round(el.getBoundingClientRect().height), min: Math.round(parseFloat(getComputedStyle(el).minHeight)) }))
+          expect(box.height, `${verb}, ${name} at ${width}`).toBeGreaterThanOrEqual(44)
+          expect(box.height, `${verb}, ${name} at ${width}`).toBe(box.min)
           await expect(link).toHaveText(verb)
           await expect(panel.getByRole('link', { name: `${verb} ${name}`, exact: true })).toHaveAttribute('href', href)
         }
