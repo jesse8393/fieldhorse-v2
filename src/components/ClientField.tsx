@@ -11,17 +11,17 @@
 // lead) turns that off, and its list waits for the first letter.
 //
 // The list never reaches under the form's Save band: it ends above the
-// band, with or without a keyboard, and scrolls inside itself when it holds
-// more than fits (forms-r1).
+// band, with or without a keyboard, as typing changes it, and scrolls
+// inside itself when it holds more than fits (listRoom.ts, forms-r1).
 //
 // The company's 200 most recently active clients are read once and
 // matched here, so the list answers every keystroke without a request.
 // Older clients are found by a server search as the person types (as
 // ClientPicker does), so a client outside those 200 is still suggested.
 
-import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { RefObject } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Field } from './fh'
+import { useListRoom } from './listRoom.ts'
 import DataErrorState from './DataErrorState.tsx'
 import { supabase } from '../lib/supabase.ts'
 import { useOrgScope } from '../lib/orgScope.ts'
@@ -56,16 +56,6 @@ const COLUMNS = 'id, name, company_name, phone, email, address'
 const LIMIT = 200
 const SHOWN = 6
 const RECENT = 3
-// The fade over the fields above the Save band (new.css). The list ends
-// above it, so no row is half hidden or covered by the band.
-const BAND_FADE = 16
-// Less room than this under the field, and the page moves up to make it,
-// so the list is never a sliver.
-const LIST_ROOM = 136
-// How near the top of what shows the field may go when the page moves up:
-// clear of the app's header, as the create forms keep their fields
-// (scroll-margin-block in new.css).
-const FIELD_TOP = 96
 const SEARCH_COLUMNS = ['name', 'company_name', 'email', 'phone']
 const SEARCH_LIMIT = 25
 const SEARCH_DELAY_MS = 250
@@ -329,13 +319,14 @@ export default function ClientField({ userId, value, onChange, label = 'Customer
 
   // Typing again after a pick clears it, so "Saves to" is the one sign
   // of a picked client and the field stays one control.
+  // While matches are listed the list says what to do by itself: a line
+  // between the field and the list pushed the rows down under Save, and on
+  // a small phone with the keyboard up left no room for a row (forms-r1).
   const helper = value.picked
     ? `Saves to ${value.picked.name}.`
     : isNew && !showList
       ? 'Checks for an existing customer when saving. Adds a customer only if no match exists.'
-      : isNew && showList
-        ? 'Pick a matching customer below, or keep typing. Existing customers are checked when saving.'
-        : undefined
+      : undefined
 
   return (
     <div className="fhnew-client" ref={boxRef}>
@@ -431,60 +422,4 @@ export default function ClientField({ userId, value, onChange, label = 'Customer
       )}
     </div>
   )
-}
-
-/**
- * The height the list may take: from its top to the top of the form's Save
- * band, less the band's fade, so no row sits behind the band where a press
- * would land on Save (forms-r1). Measured again as the page scrolls and as
- * a phone keyboard opens or closes and moves the band. With too little room
- * under the field, the page moves up once to make some, as far as the field
- * itself can go up. Null when there is no band to keep clear of.
- */
-function useListRoom(shown: boolean, listRef: RefObject<HTMLUListElement | null>, boxRef: RefObject<HTMLDivElement | null>): number | null {
-  const [room, setRoom] = useState<number | null>(null)
-  useLayoutEffect(() => {
-    if (!shown) { setRoom(null); return }
-    const list = listRef.current
-    const box = boxRef.current
-    const band = box?.closest('form')?.querySelector<HTMLElement>('.fhnew-save, .fhedit-save')
-    if (!list || !box || !band) return
-    let frame = 0
-    let moved = false
-    const measure = () => {
-      const space = Math.floor(band.getBoundingClientRect().top - list.getBoundingClientRect().top - BAND_FADE)
-      if (space < LIST_ROOM && !moved) {
-        // The field's label stays in view, clear of the app's header.
-        const top = (window.visualViewport?.offsetTop ?? 0) + FIELD_TOP
-        const by = Math.min(LIST_ROOM - space, Math.floor(box.getBoundingClientRect().top - top))
-        if (by > 0) {
-          moved = true
-          window.scrollBy({ top: by, behavior: 'instant' })
-          frame = requestAnimationFrame(measure)
-          return
-        }
-      }
-      setRoom(Math.max(space, 0))
-    }
-    const later = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure) }
-    measure()
-    const vv = window.visualViewport
-    // The band is lifted onto a keyboard, or set down again, by a change
-    // to its own style once the screen has drawn the keyboard's height.
-    const lifted = new MutationObserver(later)
-    lifted.observe(band, { attributes: true, attributeFilter: ['style', 'class'] })
-    window.addEventListener('scroll', later, { passive: true })
-    window.addEventListener('resize', later)
-    vv?.addEventListener('resize', later)
-    vv?.addEventListener('scroll', later)
-    return () => {
-      cancelAnimationFrame(frame)
-      lifted.disconnect()
-      window.removeEventListener('scroll', later)
-      window.removeEventListener('resize', later)
-      vv?.removeEventListener('resize', later)
-      vv?.removeEventListener('scroll', later)
-    }
-  }, [shown, listRef, boxRef])
-  return room
 }

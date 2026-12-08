@@ -587,3 +587,12 @@ body:has(form.fhedit) .fhj-capsule {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* On a small phone with the keyboard up, a list of choices under a field
+   (the customer matches, Link to) can have less than a row of room above
+   the Save band. While it is open the band steps down behind the keyboard
+   and the list takes that room; the band is back once the list closes
+   (listRoom.ts). */
+form[data-list-room='keyboard'] :is(.fhnew-save, .fhedit-save) {
+  visibility: hidden;
+}

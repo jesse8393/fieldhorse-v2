@@ -493,6 +493,52 @@ test.describe('the recent customers never crowd the form', () => {
     })
   }
 
+  // From the review: once a letter was typed, the line under the field
+  // pushed the list down, nothing measured it again, and its last rows ran
+  // under the Save band, where a press landed on Save. On a 320 px phone
+  // with the keyboard up the list was a 19 px sliver no row could be read in.
+  for (const size of [{ width: 390, height: 844, rows: 2 }, { width: 320, height: 568, rows: 1 }]) {
+    for (const [path, label, heading] of [['/jobs/new', 'Customer', 'New job'], ['/leads/new', 'Name', 'New lead']] as const) {
+      test(`typed matches on ${heading} at ${size.width}x${size.height} with the keyboard up: every row shown takes its own press`, async ({ context, page }) => {
+        await context.addInitScript(fakeKeyboard)
+        await signIn(context, { tables: { fh_clients: SEVEN } })
+        await page.setViewportSize({ width: size.width, height: size.height })
+        await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+        await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible({ timeout: 30_000 })
+        const field = page.getByRole('combobox', { name: label, exact: true })
+        await field.tap()
+        await page.evaluate(() => (window as unknown as { __kb: (h: number) => void }).__kb(336))
+        await page.waitForTimeout(400)
+        await field.pressSequentially('a')
+        await expect(page.getByRole('listbox', { name: 'Matching customers' }).getByRole('option').first()).toBeAttached()
+        await page.waitForTimeout(600)
+        const at = await page.evaluate(() => {
+          const band = document.querySelector('form.fhnew .fhnew-save')!
+          const bandShown = getComputedStyle(band).visibility !== 'hidden'
+          const vv = window.visualViewport!
+          const box = document.querySelector('[role=listbox]')!
+          const list = box.getBoundingClientRect()
+          // Inside the list's edge: what scrolls out of it is reached by scrolling the list.
+          const inner = { top: list.top + box.clientTop, bottom: list.top + box.clientTop + box.clientHeight }
+          const rows = [...document.querySelectorAll('[role=listbox] [role=option]')].map((row) => {
+            const r = row.getBoundingClientRect()
+            const top = Math.max(r.top, inner.top)
+            const bottom = Math.min(r.bottom, inner.bottom)
+            const x = r.left + 40
+            const lands = (y: number) => { const hit = document.elementFromPoint(x, y); return !!hit && row.contains(hit) }
+            // A row with a few px showing at the list's edge is a sign of more, not a target.
+            return { name: row.querySelector('.fhnew-client__name')?.textContent, shown: Math.max(0, Math.round(bottom - top)), onRow: bottom - top < 8 || (lands(top + 2) && lands((top + bottom) / 2) && lands(bottom - 2)) }
+          })
+          return { bandShown, bandTop: Math.round(band.getBoundingClientRect().top), visibleBottom: Math.round(vv.offsetTop + vv.height), list: [Math.round(list.top), Math.round(list.bottom)], rows }
+        })
+        // The list ends above Save, or above the keyboard while Save has stepped aside for it.
+        expect(at.list[1], JSON.stringify(at)).toBeLessThanOrEqual(at.bandShown ? at.bandTop : at.visibleBottom)
+        for (const row of at.rows) expect(row.onRow, `${row.name} takes its own press, ${JSON.stringify(at)}`).toBe(true)
+        expect(at.rows.filter((row) => row.shown >= 44).length, `whole rows shown, ${JSON.stringify(at)}`).toBeGreaterThanOrEqual(size.rows)
+      })
+    }
+  }
+
   // Most callers on New lead are new, so the list waits for a first letter.
   test('on New lead the list waits for the first letter', async ({ context, page }) => {
     await signIn(context, { tables: { fh_clients: SEVEN } })
