@@ -355,6 +355,23 @@ test.describe('flows-ops-r2: approving is deliberate, says what it left, and can
     expect(posts.approve[1]).not.toHaveProperty('confirm_flagged')
   })
 
+  // Review of flows-ops-r2: the reason typed with a flag went into the
+  // toast in lower case, names and all ("clocked in at kessler, check with
+  // jo"), and its commas ran into the list of reasons. The row says the
+  // reason; the toast says flagged.
+  test('a shift flagged with a typed reason is left as flagged, without the typed words lower cased', async ({ context, page }, testInfo) => {
+    await signIn(context)
+    const typed = punch('tp-5', 'crew-jo', 'Jo Pruitt', '2026-11-28T13:00:00Z', '2026-11-28T21:00:00Z', { flagged: true, flag_reason: 'Clocked in at Kessler, check with Jo.' })
+    const posts = await serveTimesheetsWithState(context, [JO, typed])
+    await openAt(context, page, '/timesheets', isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    await expect(page.locator(SHIFT_ROW, { hasText: 'Clocked in at Kessler, check with Jo.' })).toBeVisible({ timeout: 30_000 })
+    await tapTwice(page, page.locator('.fh-ts-group', { hasText: 'Jo Pruitt' }).locator('.fh-ts-group__all'))
+    await expect.poll(() => posts.approve.length).toBe(1)
+    const toast = page.locator('[data-sonner-toast]', { hasText: '1 shift approved' })
+    await expect(toast).toContainText('1 left for you to check: flagged.')
+    await expect(toast).not.toContainText(/kessler/i)
+  })
+
   test('what was approved stays in a folded list at the bottom, and Undo puts it back', async ({ context, page }, testInfo) => {
     await signIn(context)
     const posts = await serveTimesheetsWithState(context, FOUR)

@@ -71,7 +71,9 @@ function leftReason(p: PendingPunch | undefined, own: boolean): string {
   if (own) return 'your own hours'
   if (!p) return 'not approved'
   if (p.invalid) return 'no worked time'
-  if (p.flagged) return (p.flag_reason || 'flagged').replace(/\.$/, '').toLowerCase()
+  // The row says the reason typed with a flag. Here it is one word, so a
+  // typed name keeps its capital and its commas do not run into the list.
+  if (p.flagged) return p.minutes > LONG_SHIFT_MINUTES ? 'over 12 hours' : 'flagged'
   if (correctionAsked(p)) return 'asked for a correction'
   if (p.minutes > LONG_SHIFT_MINUTES) return 'over 12 hours'
   return 'not approved'
