@@ -155,6 +155,12 @@
   grid-column: 1 / -1;
 }
 
+/* Job balances: the money strip leads the card and carries the balance,
+   so the card is one column and says the balance once (flows-ops-8). */
+.fhmd-main > .fhmd-aging--strip {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .fhmd-aging__head {
   display: grid;
   gap: 4px;
@@ -689,4 +695,9 @@ button.fhmd-name:hover {
 .fhmd-aging .fh-moneystrip {
   max-width: 720px;
   margin: 8px 0 12px;
+}
+
+/* Leading the Job balances card, it starts at the card's top. */
+.fhmd-aging--strip .fh-moneystrip {
+  margin-top: 0;
 }

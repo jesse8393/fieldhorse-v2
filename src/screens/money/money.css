@@ -319,28 +319,6 @@
   box-shadow: inset 0 0 0 1px var(--fh-hairline);
 }
 
-.fhm-aging__label {
-  margin: 0;
-  font-family: var(--fh-font-body);
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 500;
-  color: var(--fh-ink-2);
-}
-
-.fhm-aging__total {
-  margin: 4px 0 0;
-  font-family: var(--fh-font-display);
-  line-height: 36px;
-  font-weight: 600;
-  letter-spacing: 0;
-  font-variant-numeric: tabular-nums;
-  color: var(--fh-ink);
-  /* One line, scaled down by useFitWidth when it is wider than the card. */
-  font-size: calc(34px * var(--fh-fit, 1));
-  white-space: nowrap;
-}
-
 /* The three age buckets. On a phone they are rows, the label on the left
    and the amount on the right, so three seven figure amounts never share
    one 256 px line; from 600 px they sit side by side (flows-ops-5). */
@@ -451,12 +429,12 @@
 .fhm-reconciliation__nav a { display: flex; align-items: center; min-height: 44px; padding: 8px 12px; color: var(--v3-text); border: 1px solid var(--v3-border); border-radius: var(--fh-r-control); text-decoration: none; font-size: 14px; }
 .fhm-reconciliation__nav a[aria-current] { background: var(--v3-surface-2); border-color: var(--v3-text); font-weight: 700; }
 
-/* The money strip (flows-ops-8): over Who owes you, and under the balance
-   on Job balances. */
+/* The money strip (flows-ops-8): over Who owes you, and leading the card
+   on Job balances, where it carries the balance. */
 .fhm-panel > .fh-moneystrip {
   margin: 8px 0 12px;
 }
 
 .fhm-aging .fh-moneystrip {
-  margin: 12px 0 8px;
+  margin: 0 0 8px;
 }

@@ -47,17 +47,25 @@ import type {
 
 /* ---------------- Aging summary ---------------- */
 
-/** Outstanding by age: the total, then Current, Late and Overdue, each with its range. */
+/**
+ * Outstanding by age: the total, then Current, Late and Overdue, each with
+ * its range. On Job balances the money strip leads instead of the total: it
+ * carries the balance, so the card says it once.
+ */
 export function AgingSummary({ totals, pace, figures }: { totals: AgingTotals; pace?: CollectionPace; figures?: MoneyFigures | null }) {
+  const strip = figures !== undefined
   return (
-    <section className="fhmd-aging" aria-label="Balances by reference age">
-      <div className="fhmd-aging__head">
-        <p className="fhmd-aging__label">Balance</p>
-        <p className="fhmd-aging__total">{formatMoney(totals.total)}</p>
-      </div>
-      {/* On Job balances: Contract, Invoiced, Paid and Balance, the words of
-          every money screen (flows-ops-8). */}
-      {figures !== undefined && <MoneyStrip figures={figures} label="Money on these jobs" />}
+    <section className={cx('fhmd-aging', strip && 'fhmd-aging--strip')} aria-label="Balances by reference age">
+      {strip ? (
+        // Contract, Invoiced, Paid and Balance, the words of every money
+        // screen (flows-ops-8).
+        <MoneyStrip figures={figures} label="Money on these jobs" />
+      ) : (
+        <div className="fhmd-aging__head">
+          <p className="fhmd-aging__label">Balance</p>
+          <p className="fhmd-aging__total">{formatMoney(totals.total)}</p>
+        </div>
+      )}
       <p className="fhmd-intro">{BALANCES_INTRO}</p>
       <dl className="fhmd-aging__facts">
         {AGING.map((b) => (

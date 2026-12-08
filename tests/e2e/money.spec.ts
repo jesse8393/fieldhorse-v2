@@ -761,15 +761,17 @@ async function expectPanelsWaitForTheCompany(context: BrowserContext, page: Page
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText('$0.00', { exact: true })).toHaveCount(0)
     await expect(page.getByText(empty, { exact: true })).toHaveCount(0)
-    await expect(page.locator('.fhm-aging__label, .fhmd-aging__label')).toHaveCount(0)
+    // Neither the balance by age nor the money strip that leads it on Job
+    // balances stands in for the money.
+    await expect(page.locator('.fhm-aging__label, .fhmd-aging__label, .fhm-aging .fh-moneystrip, .fhmd-aging .fh-moneystrip')).toHaveCount(0)
     await expect(page.getByText('Loading money', { exact: true })).toBeAttached()
   }
 
   // The membership arrives, and Job balances shows what is really owed.
   release()
   const aging = page.getByRole('region', { name: 'Balances by reference age' })
-  await expect(aging.locator('.fhm-aging__label, .fhmd-aging__label')).toHaveText('Balance', { timeout: 15_000 })
-  await expect(aging.locator('.fhm-aging__total, .fhmd-aging__total')).toHaveText('$21,792.00')
+  // The money strip leads the card and carries the balance (flows-ops-8).
+  await expect(aging.getByRole('list', { name: 'Money on these jobs', exact: true })).toContainText(/Balance\s*\$21,792\.00/, { timeout: 15_000 })
   await expect(page.getByText('Loading money', { exact: true })).toHaveCount(0)
 }
 
@@ -1159,7 +1161,7 @@ test.describe('money on a phone', () => {
     for (const label of ['Up to 30 days', '31 to 60 days', 'Over 60 days']) {
       await expect(aging.getByText(label, { exact: true })).toBeVisible()
     }
-    await expect(aging.locator('.fhm-aging__label, .fhmd-aging__label')).toHaveText('Balance')
+    await expect(aging.getByRole('list', { name: 'Money on these jobs', exact: true })).toContainText(/Balance\s*\$[\d,]+\.\d\d/)
     await expect(page.getByRole('link', { name: /Rosa Delgado/ })).toHaveAttribute('href', '/jobs/c-rosa?tab=financials')
   })
 
@@ -1499,7 +1501,7 @@ test.describe('money on a desktop', () => {
     for (const label of ['Up to 30 days', '31 to 60 days', 'Over 60 days']) {
       await expect(aging.getByText(label, { exact: true })).toBeVisible()
     }
-    await expect(aging.locator('.fhm-aging__label, .fhmd-aging__label')).toHaveText('Balance')
+    await expect(aging.getByRole('list', { name: 'Money on these jobs', exact: true })).toContainText(/Balance\s*\$[\d,]+\.\d\d/)
     await expect(page.getByRole('link', { name: 'Rosa Delgado', exact: true })).toHaveAttribute('href', '/jobs/c-rosa?tab=financials')
     await page.getByRole('button', { name: 'Sort by Balance' }).click()
     await page.getByRole('button', { name: 'Collect payment for Rosa Delgado' }).click()

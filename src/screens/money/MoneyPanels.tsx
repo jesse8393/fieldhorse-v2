@@ -7,7 +7,6 @@ import type { ChipTone } from '../../components/fh'
 import { addMoneyFigures, invoiceCountLine, invoiceCounts, isOutstandingInvoiceRow, type MoneyFigures, type MoneyInvoiceRow } from '../../lib/moneyView.ts'
 import MoneyStrip from '../../components/money/MoneyStrip.tsx'
 import { useInfiniteRender } from '../../lib/useInfiniteRender.ts'
-import { useFitWidth } from '../../lib/useFitWidth.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import type {
   AgingTotals,
@@ -248,17 +247,15 @@ export function BalancesPanel({
   onFilterChange: (next: MoneyFilter) => void
 }) {
   const { visible, sentinelRef, hasMore } = useInfiniteRender(rows, filter)
-  // One line, scaled down when a large total is wider than the card.
-  const totalText = formatMoney(totals.total)
-  const totalRef = useFitWidth<HTMLParagraphElement>(totalText)
 
   return (
     <div className="fhm-panel">
       <section className="fhm-aging" aria-label="Balances by reference age">
-        <p className="fhm-aging__label">Balance</p>
-        <p className="fhm-aging__total" ref={totalRef}>{totalText}</p>
         {/* Contract, Invoiced, Paid and Balance, the words of every money
-            screen (flows-ops-8), with the parts of the balance. */}
+            screen (flows-ops-8), with the parts of the balance. The strip
+            leads the card and carries the balance, so it is not printed a
+            second time as a big figure above it; the ages below break it
+            down. */}
         <MoneyStrip figures={balancesFigures(rows)} label="Money on these jobs" />
         <p className="fhm-panel__intro">{BALANCES_INTRO}</p>
         <dl className="fhm-aging__facts">

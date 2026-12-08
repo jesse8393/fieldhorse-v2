@@ -315,13 +315,32 @@ test.describe('one set of money words on every money screen', () => {
 
     await go(page, '/invoices?panel=balances')
     const aging = page.getByRole('region', { name: 'Balances by reference age' })
-    await expect(aging.locator('.fhm-aging__label, .fhmd-aging__label')).toHaveText('Balance', { timeout: 30_000 })
+    await expect(aging.getByRole('list', { name: 'Money on these jobs', exact: true })).toContainText(/Balance\s*\$[\d,]+\.\d\d/, { timeout: 30_000 })
     expect(await stripFigures(page, 'Money on these jobs')).toMatchObject({ Contract: expect.stringMatching(/^\$/), Invoiced: expect.stringMatching(/^\$/) })
     await expect(page.locator('main')).not.toContainText(OLD_WORDS)
 
     await go(page, '/invoices')
     await expect(page.getByText('Not invoiced yet', { exact: true })).toBeVisible({ timeout: 30_000 })
     await expect(page.locator('main')).not.toContainText(OLD_WORDS)
+  })
+
+  test('Job balances says its Balance once, in the strip, over the ages', async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    await open(context, page, '/invoices?panel=balances', oakPaid())
+    const aging = page.getByRole('region', { name: 'Balances by reference age' })
+    const figures = await stripFigures(page, 'Money on these jobs')
+    // Oak, Kessler, Brennan, Avery and Tuttle still owe on their contracts.
+    expect(figures.Balance).toBe('$114,795.00')
+    // The strip carries the balance; nothing above it says it a second time.
+    const text = await aging.innerText()
+    const said = text.match(new RegExp(`Balance\\s*${figures.Balance.replace(/[$.]/g, '\\$&')}`, 'g')) || []
+    expect(said.length, text).toBe(1)
+    // The ages still break that balance down, each with its amount.
+    await expect(aging.getByRole('link', { name: `Up to 30 days, ${figures.Balance}` })).toBeVisible()
+    // The strip leads the card, from its top left corner.
+    const box = await aging.boundingBox()
+    const strip = await aging.getByRole('list', { name: 'Money on these jobs', exact: true }).boundingBox()
+    expect(strip && box && { top: strip.y - box.y < 40, left: strip.x - box.x < 40 }).toEqual({ top: true, left: true })
   })
 
   test('the parts of the balance read in Day and Night', async ({ context, page, isMobile }) => {
