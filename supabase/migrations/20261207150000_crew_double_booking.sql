@@ -18,6 +18,19 @@
 --
 -- Additive and reversible: running 20261027170430 again puts both functions
 -- back as they were. Safe to run twice.
+--
+-- It reverses the guard the owner approved on 2026-12-03, so it waits for
+-- the owner's written yes before it is applied. Until then the visit form
+-- warns, and the database still refuses; the form then says so.
+--
+-- Before a rollback by running 20261027170430 again, write the
+-- reservation rows again. While this file is in force they are not kept:
+-- a visit moved or recrewed in that time still holds its old times in
+-- private.fh_schedule_allocations, and the old guard would refuse other
+-- visits against those times. Clear that table and fill it again from
+-- public.fh_schedule, one row per visit and assigned person, from its start
+-- to its end. Two visits that by then book one person at the same time are
+-- refused that rewrite until one of them moves.
 
 create or replace function private.fh_guard_schedule_allocation()
 returns trigger

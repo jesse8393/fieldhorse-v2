@@ -958,3 +958,34 @@ test('every visit in the way of someone ticked is named, with its link, day and 
   // A warning, not an alert: Save still books them on both.
   await expect(crew.getByRole('alert')).toHaveCount(0)
 })
+
+// flows-ops-19, from the review: until the owner applies the migration
+// that lets one person be on two visits at once, the database still
+// refuses it. The form said "Save books them on both", and the refusal
+// then said to refresh availability, which contradicted it. The refusal
+// now says what is true and what to do.
+test('a database that still refuses double booking says so, naming who to take off', async ({ context, page }) => {
+  const pour = {
+    id: 'v-pour', user_id: 'qa-user-1', org_id: 'org-1', contact_id: null, lead_id: null, quote_id: null, title: 'Pour driveway, crew A',
+    description: null, recurring: null, status: 'scheduled', assigned_to: 'u-luis', assigned_user_ids: ['u-luis'],
+    start_at: '2026-12-10T13:00:00.000Z', end_at: '2026-12-10T17:30:00.000Z', created_at: '2026-12-01T12:00:00.000Z'
+  }
+  await signIn(context, { tables: { fh_schedule: [pour] } })
+  await context.route('**/api/org-members-list', (route) => route.fulfill({ json: { ok: true, org_id: 'org-1', caller_role: 'owner', invites: [], members: [
+    { id: 'm1', user_id: 'qa-user-1', name: 'Dana Whitfield', email: 'dana@example.test', role: 'owner' },
+    { id: 'm2', user_id: 'u-luis', name: 'Luis Ortega', email: 'luis@example.test', role: 'foreman' }
+  ] } }))
+  await context.route('**/rest/v1/fh_schedule*', (route) => route.request().method() === 'POST'
+    ? route.fulfill({ status: 409, json: { code: '23P01', message: 'conflicting key value violates exclusion constraint "fh_schedule_allocations_scope_id_member_id_during_excl"', details: null, hint: null } })
+    : route.fallback())
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/schedule/new?date=2026-12-10', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const form = page.locator('form.fhnew')
+  await form.getByLabel('Title', { exact: true }).fill('Set forms', { timeout: 30_000 })
+  const crew = form.getByRole('region', { name: 'Crew allocation' })
+  await crew.locator('.fhev-crew__member').filter({ hasText: 'Luis Ortega' }).getByRole('checkbox').check()
+  await expect(crew.getByRole('status').filter({ hasText: 'Save books them on both.' })).toBeVisible()
+  await form.getByRole('button', { name: 'Save visit', exact: true }).click()
+  await expect(form.getByText('This company still refuses double booking. Take Luis Ortega off this visit or change the time.')).toBeVisible()
+  await expect(page.getByText(/Refresh availability/)).toHaveCount(0)
+})

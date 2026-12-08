@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { orgMembersList, type OrgMember } from '../../lib/orgApi.ts'
-import { allocationConflicts, fetchAllocationEvents, CrewAssignmentUnavailableError, type AllocationConflict, type AllocationEvent, type VisitWindow } from '../../lib/scheduleAllocation.ts'
+import { allocationConflicts, fetchAllocationEvents, namesInWords, CrewAssignmentUnavailableError, type AllocationConflict, type AllocationEvent, type VisitWindow } from '../../lib/scheduleAllocation.ts'
 import { dateAndTime, timeOfDay, toYmd } from '../../lib/dates.ts'
 import { timeRangeLabel } from '../../lib/scheduleBoard.ts'
 
@@ -16,6 +16,8 @@ type Props = {
   onConflicts?: (conflicts: AllocationConflict[]) => void
   /** Changed to read who is booked again, such as after Save found a new visit in the way. */
   refresh?: number
+  /** Told the names of the people ticked who are on another visit at this time. */
+  onDoubleBooked?: (names: string[]) => void
 }
 
 /**
@@ -40,8 +42,7 @@ function bookedWhen(conflict: AllocationConflict, visits: VisitWindow[]): string
  * both." (flows-ops-19).
  */
 function doubleBookedLine(names: string[]): string {
-  const who = names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
-  return `${who} ${names.length === 1 ? 'is' : 'are'} on another visit at this time. Save books them on both.`
+  return `${namesInWords(names)} ${names.length === 1 ? 'is' : 'are'} on another visit at this time. Save books them on both.`
 }
 
 /** A visit in the way, for the list under the warning: its day, then its times. */
@@ -61,7 +62,7 @@ function startAfter(busy: AllocationConflict[], visits: VisitWindow[]): string |
   return `${String(end.getHours()).padStart(2, '0')}:${String(end.getMinutes()).padStart(2, '0')}`
 }
 
-export default function CrewAllocation({ orgId, visits, assignedIds, onChange, editingId, disabled, readOnly, onStartAt, onConflicts, refresh = 0 }: Props) {
+export default function CrewAllocation({ orgId, visits, assignedIds, onChange, editingId, disabled, readOnly, onStartAt, onConflicts, refresh = 0, onDoubleBooked }: Props) {
   const [members, setMembers] = useState<OrgMember[]>([])
   const [events, setEvents] = useState<AllocationEvent[]>([])
   const [rosterState, setRosterState] = useState<'loading' | 'ready' | 'failed'>('loading')
@@ -104,6 +105,10 @@ export default function CrewAllocation({ orgId, visits, assignedIds, onChange, e
   const selectedConflicts = availability === 'ready' ? conflicts.filter((conflict) => assignedIds.includes(conflict.userId)) : []
   const nameOf = (userId: string) => members.find((member) => member.user_id === userId)?.name || 'Someone on this visit'
   const doubleBooked = [...new Set(selectedConflicts.map((conflict) => conflict.userId))].map(nameOf)
+  const bookedTwice = useRef(onDoubleBooked)
+  bookedTwice.current = onDoubleBooked
+  const doubleBookedKey = doubleBooked.join('|')
+  useEffect(() => { bookedTwice.current?.(doubleBookedKey ? doubleBookedKey.split('|') : []) }, [doubleBookedKey])
   const unavailable = rosterState === 'failed' || availability === 'failed'
 
   // Nobody to assign: a company of one (unless an old assignment needs

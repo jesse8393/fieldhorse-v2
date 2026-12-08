@@ -22,7 +22,7 @@ import DraftRestored from '../../components/DraftRestored.tsx'
 import RecordPicker from '../../components/RecordPicker.tsx'
 import CrewAllocation from './CrewAllocation.tsx'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
-import { eventAssignees, canAllocateCrew, allocationConflicts, fetchAllocationEvents, allocationWriteError, type AllocationConflict } from '../../lib/scheduleAllocation.ts'
+import { eventAssignees, canAllocateCrew, allocationConflicts, fetchAllocationEvents, allocationWriteError, BOOKED_DURING_VISIT, doubleBookingStillRefused, type AllocationConflict } from '../../lib/scheduleAllocation.ts'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { supabase } from '../../lib/supabase.ts'
 import { useOrgScope } from '../../lib/orgScope.ts'
@@ -259,6 +259,9 @@ function EventForm({ event }: { event: EventRow | null }) {
   // them is booked on both when Save is tapped (flows-ops-19); one the list
   // has not shown, booked since it was read, is named before anything saves.
   const seenClashes = useRef(new Set<string>())
+  // Who is ticked while on another visit at this time, as the crew list
+  // names them, for a database that still refuses it.
+  const doubleBooked = useRef<string[]>([])
   const [crewRefresh, setCrewRefresh] = useState(0)
   const [errors, setErrors] = useState<{ title?: string; when?: string; duration?: string; recurrence?: string; save?: string }>({})
 
@@ -489,7 +492,9 @@ function EventForm({ event }: { event: EventRow | null }) {
       toastSuccess('Visit scheduled', 'Added to schedule')
       goBack(date)
     } catch (e) {
-      const message = plainError(e, 'The visit was not saved. Try again.', { kept: true })
+      const message = e instanceof Error && e.message === BOOKED_DURING_VISIT && doubleBooked.current.length
+        ? doubleBookingStillRefused(doubleBooked.current)
+        : plainError(e, 'The visit was not saved. Try again.', { kept: true })
       setErrors({ save: message })
       toastError(event ? "Couldn't update the visit" : "Couldn't save the visit", message)
     } finally {
@@ -617,7 +622,8 @@ function EventForm({ event }: { event: EventRow | null }) {
       {extrasOpen && <div ref={crewRef} tabIndex={-1} className="fhev-extras">
       {orgScope && <CrewAllocation orgId={orgScope} visits={visitPreview} assignedIds={assignedIds} onChange={(ids) => set('assignedIds', ids)} editingId={event?.id} disabled={saving} readOnly={!mayAllocate}
         onStartAt={(next) => set('time', next)} refresh={crewRefresh}
-        onConflicts={(shown) => { for (const conflict of shown) seenClashes.current.add(clashKey(conflict)) }} />}
+        onConflicts={(shown) => { for (const conflict of shown) seenClashes.current.add(clashKey(conflict)) }}
+        onDoubleBooked={(names) => { doubleBooked.current = names }} />}
       {!editing && (
         <>
           <Choices label="Repeat" options={REPEAT} value={repeat} onChange={(v) => set('repeat', v === 'series' ? 'series' : 'once')} />
