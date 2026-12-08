@@ -97,6 +97,12 @@ describe('warmOffDockScreens', () => {
     expect(asked).toContain('/notifications')
   })
 
+  it('fetches Quick guides and Support for every role, since Today and the Inbox link to them', () => {
+    const asked: string[] = []
+    warmOffDockScreens(() => false, { enabled: true, prefetch: (to) => { asked.push(to) } })
+    expect(asked).toEqual(['/learn', '/support'])
+  })
+
   it('does nothing on the dev server', () => {
     const prefetch = vi.fn()
     expect(warmOffDockScreens(() => true, { enabled: false, prefetch })).toBe(0)

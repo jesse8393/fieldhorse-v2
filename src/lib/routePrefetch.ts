@@ -50,7 +50,11 @@ const ROUTE_CHUNKS: Record<string, () => Promise<unknown>> = {
   '/sub-portal':  () => import('../screens/SubPortal.tsx'),
   '/import':      () => import('../screens/Importer.tsx'),
   '/workspace':   () => import('../screens/Workspace.tsx'),
-  '/waiting':     () => import('../screens/waiting/WaitingList.tsx')
+  '/waiting':     () => import('../screens/waiting/WaitingList.tsx'),
+  // Pages outside the shell that open from inside it: Today's Quick
+  // guides and the Support page the Inbox and Menu link to.
+  '/learn':       () => import('../screens/Learn.tsx'),
+  '/support':     () => import('../screens/Support.tsx')
 }
 
 const warmed = new Set<string>()
@@ -164,7 +168,10 @@ export const FIELD_SCREENS: Array<() => Promise<unknown>> = [
 // Search and Menu, and from Menu, Settings, Team and Tasks. Their code was
 // fetched on the tap, so the first one in a visit waited on it (states-6).
 // Once the app is up they are fetched in the background, after the dock's.
-export const OFF_DOCK_SCREENS = ['/notifications', '/new', '/search', '/workspace', '/settings', '/team', '/tasks'] as const
+// Quick guides and Support are pages outside the shell that open from it;
+// every role may open them (states-6 review).
+export const OFF_DOCK_SCREENS = ['/notifications', '/new', '/search', '/workspace', '/settings', '/team', '/tasks', '/learn', '/support'] as const
+const OPEN_TO_ALL = new Set<string>(['/learn', '/support'])
 
 /**
  * Fetch the code of the off dock screens this person may open. Skipped on
@@ -178,7 +185,7 @@ export function warmOffDockScreens(
   if (!enabled) return 0
   let asked = 0
   for (const path of OFF_DOCK_SCREENS) {
-    if (!canOpen(path)) continue
+    if (!OPEN_TO_ALL.has(path) && !canOpen(path)) continue
     prefetch(path)
     asked += 1
   }

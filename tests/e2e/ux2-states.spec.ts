@@ -534,6 +534,32 @@ test.describe('a first visit off the dock (states-6)', () => {
   })
 })
 
+test.describe('a page outside the shell opened from Today (states-6)', () => {
+  test('answers the tap at once with the page\'s name, not the app\'s splash over the dock', async ({ context, page }) => {
+    await signIn(context)
+    const release = await holdCode(context, /\/src\/screens\/Learn\.tsx/)
+    await openToday(page)
+    await page.locator('#fh-main').getByRole('link', { name: 'Quick guides' }).click()
+    const seen = await page.evaluate(() => new Promise<{ title: string | null; splash: boolean; dock: boolean }>((resolve) => {
+      const started = performance.now()
+      const shown = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector)).some((el) => el.getClientRects().length > 0)
+      const check = () => {
+        const title = document.querySelector('.fh-page-loading__title')?.textContent ?? null
+        const splash = shown('[data-fh-boot]')
+        const dock = shown('.fhs-dock')
+        if ((title && !splash && !dock) || performance.now() - started > 150) resolve({ title, splash, dock })
+        else requestAnimationFrame(check)
+      }
+      check()
+    }))
+    expect(seen).toEqual({ title: 'Quick guides', splash: false, dock: false })
+    await expect(page).toHaveURL(/\/learn$/)
+    release()
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Small steps', { timeout: 30_000 })
+    await expect(page.locator('.fh-page-loading')).toHaveCount(0)
+  })
+})
+
 // ---- states-9: a messaging setting that cannot be read is not "off" ----
 
 const ENGINE_ON = {
