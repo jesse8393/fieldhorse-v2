@@ -545,7 +545,8 @@ export default function Notes() {
             resize: 'vertical',
             minHeight: 110,
             background: 'var(--v3-surface)',
-            border: '1px solid var(--v3-border-strong)',
+            // A field's edge, 3 to 1 in Day and Night (a11y-3).
+            border: '1px solid var(--fh-edge-strong)',
             color: 'var(--v3-text)',
             fontFamily: 'var(--font-body)',
             fontSize: 16,

@@ -451,14 +451,15 @@ test('the change order form marks Title and Amount Required and nothing optional
 
 // a11y-3, what the rescore left on a core screen: the Notes history filters
 // had the faint 1.48 to 1 edge of the older field style, where a field's
-// edge needs 3 to 1 in Day and Night.
+// edge needs 3 to 1 in Day and Night. The review found the Note box itself,
+// the main field on the screen, still on the same faint edge.
 for (const mode of ['day', 'night'] as const) {
-  test(`the Notes history filters have field edges you can see, ${mode}`, async ({ context, page }) => {
+  test(`the Note box and the Notes history filters have field edges you can see, ${mode}`, async ({ context, page }) => {
     await signIn(context, { mode })
     await page.goto('/notes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
     const search = page.getByRole('searchbox', { name: 'Search notes', exact: true })
     await expect(search).toBeVisible({ timeout: 30_000 })
-    const filters = [search, page.getByRole('combobox', { name: 'Job link', exact: true }), page.getByLabel('From date', { exact: true }), page.getByLabel('Through date', { exact: true })]
+    const filters = [page.getByRole('textbox', { name: 'Note', exact: true }), search, page.getByRole('combobox', { name: 'Job link', exact: true }), page.getByLabel('From date', { exact: true }), page.getByLabel('Through date', { exact: true })]
     // Polled: the screen fades in as it opens.
     for (const filter of filters) await expect.poll(() => contrastOf(filter, 'border'), { message: String(filter) }).toBeGreaterThanOrEqual(3)
   })
