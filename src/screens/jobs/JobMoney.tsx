@@ -22,6 +22,7 @@ import { knownContractTotal, pickBalanceInvoice } from '../../lib/invoiceSettlem
 import { jobMoneyFigures } from '../../lib/moneyView.ts'
 import { useNow } from '../../lib/useNow.ts'
 import MoneyStrip from '../../components/money/MoneyStrip.tsx'
+import { Button, Skeleton } from '../../components/fh'
 import { moneyExact } from '../../lib/format.ts'
 import { deletePayment } from '../../lib/stages.ts'
 import { parseDateOnly } from '../../lib/dates.ts'
@@ -160,11 +161,15 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
   // no due_at column, the real issue/due dates, invoice number, and the
   // billing schedule all live on these rows, so the on-screen document
   // and the emailed PDF stay in sync with the public link.
-  const { data: invoiceRows = [] } = useQuery({
+  const invoicesQuery = useQuery({
     queryKey: jobInvoicesKey(id),
     queryFn: () => readJobInvoices(id as string),
     enabled: !!id
   })
+  const invoiceRows = useMemo(() => invoicesQuery.data ?? [], [invoicesQuery.data])
+  // Until the invoices are read (or when the read failed), nothing on this
+  // screen may read as nothing invoiced or nothing overdue.
+  const invoicesRead = !!invoicesQuery.data
 
   // What this screen bills: the oldest still-open ISSUED draw (sent or
   // overdue; rows arrive in sequence order), the same draw the Draws tab
@@ -271,22 +276,28 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
   // The job's money in the words every money screen uses (flows-ops-8):
   // Contract, Invoiced, Paid, Balance, and the parts of the balance. The
   // job page's own money line reads the same figures.
+  // Contract, Paid and Balance come from the job and its payments, so they
+  // show before the invoices are read when the contract is known; Invoiced,
+  // the parts of the balance and Overdue wait for the invoices.
   const now = useNow()
-  const figures = useMemo(() => jobMoneyFigures({
-    contract: knownContractTotal({ amount: contact?.amount, changeOrders }),
-    invoices: invoiceRows || [],
+  const contractKnown = knownContractTotal({ amount: contact?.amount, changeOrders })
+  const figures = useMemo(() => (invoicesRead || contractKnown != null) ? jobMoneyFigures({
+    contract: contractKnown,
+    invoices: invoiceRows,
     payments,
     now
-  }), [contact, changeOrders, invoiceRows, payments, now])
+  }) : null, [contractKnown, invoicesRead, invoiceRows, payments, now])
 
   const status = useMemo(() => {
     // Computed status, no stored invoice_status column today. The four
     // visible buckets cover the common cases without inventing schema.
+    // Open or Overdue is said once the invoices are read, never guessed.
     if (totals.isClosed) return { label: 'Closed', tone: 'muted' }
     if (totals.isPaid) return { label: 'Paid', tone: 'good' }
+    if (!invoicesRead || !figures) return null
     if (figures.overdue > 0.005) return { label: 'Overdue', tone: 'danger' }
     return { label: 'Open', tone: 'gold' }
-  }, [totals, figures])
+  }, [totals, figures, invoicesRead])
 
   // The job's own company, whoever builds its documents (DATA-06): what is
   // known now for the preview, read again for each document.
@@ -729,7 +740,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
           background: 'var(--v3-surface-glass)',
           backdropFilter: 'blur(14px) saturate(1.1)',
           WebkitBackdropFilter: 'blur(14px) saturate(1.1)',
-          border: status.tone === 'danger'
+          border: status?.tone === 'danger'
             ? '1px solid color-mix(in srgb, var(--v3-danger) 40%, transparent)'
             : '1px solid var(--v3-border)',
           boxShadow: '0 1px 0 var(--v3-glass-tint) inset, 0 8px 22px rgba(20, 20, 20, 0.40)',
@@ -737,7 +748,11 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
         }}>
           {/* Status pill + age */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-            <StatusPill status={status} />
+            {status
+              ? <StatusPill status={status} />
+              : invoicesQuery.isError
+                ? <span />
+                : <Skeleton width={72} height={26} />}
             {!totals.isClosed && !totals.isPaid && billingDraw && (
               <span style={{
                 display: 'inline-flex', alignItems: 'center', gap: 4,
@@ -788,7 +803,15 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
 
           {/* Contract, Invoiced, Paid and Balance, in the words of every
               money screen (flows-ops-8), with the parts of the balance. */}
-          <MoneyStrip figures={figures} />
+          <MoneyStrip figures={figures} invoicesRead={invoicesRead} />
+          {invoicesQuery.isError && !invoicesRead && (
+            <div role="status" className="fh-job-money__unread" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ fontFamily: 'var(--font-body)', fontSize: 14, lineHeight: '20px', color: 'var(--v3-text)' }}>
+                The invoices on this job did not load.
+              </span>
+              <Button variant="secondary" size="md" onClick={() => { void invoicesQuery.refetch() }}>Try again</Button>
+            </div>
+          )}
 
           {/* Paid progress */}
           <div>

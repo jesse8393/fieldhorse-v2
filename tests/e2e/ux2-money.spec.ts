@@ -204,6 +204,47 @@ test.describe('one set of money words on every money screen', () => {
     await expect(page.locator('main')).toContainText('under Invoices')
   })
 
+  test("the Contract balance tab's strip waits for the invoices, and says so when they do not come", async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    await signIn(context, { tables: oakPaid(), mode: 'day' })
+    // The job's invoices are held back, then refused.
+    let release: () => void = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    let refuse = false
+    await context.route('**/rest/v1/fh_invoices**', async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback()
+      if (refuse) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'upstream unavailable' }) })
+      await held
+      return route.fallback()
+    })
+    await page.clock.setFixedTime(MORNING)
+    await go(page, '/jobs/c-oak?tab=financials')
+    const hero = page.locator('.fh-job-money .fh-invoice-detail__hero')
+    const tabStrip = page.getByRole('list', { name: 'Money on this job' }).nth(1)
+    // What the payments say is there at once; what the invoices say is not guessed.
+    await expect(tabStrip).toContainText('$46,200.00', { timeout: 30_000 })
+    await page.waitForTimeout(1500)
+    await expect(tabStrip.locator('.is-loading')).toHaveCount(1)
+    await expect(hero).not.toContainText(/\$0\.00|not invoiced yet|due on invoices|Open/)
+    // Then the invoices come, and the tab reads what the job page reads.
+    release()
+    expect(await stripFigures(page, 'Money on this job', 1)).toEqual(OAK)
+    await expect(hero).toContainText('Overdue')
+    for (const part of OAK_PARTS) await expect(hero).toContainText(part)
+
+    // A read that fails says so, with Try again, and still guesses nothing.
+    refuse = true
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(hero.getByText("The invoices on this job did not load.")).toBeVisible({ timeout: 30_000 })
+    await expect(hero.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await expect(hero).not.toContainText(/\$0\.00|not invoiced yet|due on invoices|Open/)
+    await expect(tabStrip).toContainText('$46,200.00')
+    refuse = false
+    await hero.getByRole('button', { name: 'Try again' }).click()
+    expect(await stripFigures(page, 'Money on this job', 1)).toEqual(OAK)
+    await expect(hero).toContainText('Overdue')
+  })
+
   test('a draft is not invoiced yet, on the job page strip and its Invoices tab alike', async ({ context, page, isMobile }) => {
     if (isMobile) await page.setViewportSize(PHONE)
     await open(context, page, '/jobs/c-brennan?tab=draws')

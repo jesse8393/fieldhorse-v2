@@ -30,9 +30,16 @@ export function balanceParts(f: MoneyFigures): { text: string; overdue?: boolean
   return parts
 }
 
-export default function MoneyStrip({ figures, label = 'Money on this job', onOpen, className }: {
+export default function MoneyStrip({ figures, invoicesRead = true, label = 'Money on this job', onOpen, className }: {
   /** Null while the figures are still being read: the strip holds its place. */
   figures: MoneyFigures | null
+  /**
+   * False while the invoices are still being read, or when the read failed:
+   * Contract, Paid and Balance come from the job and its payments, so they
+   * show, but Invoiced and the parts of the balance hold their place rather
+   * than read as nothing invoiced.
+   */
+  invoicesRead?: boolean
   /** What the strip is the money of, for a screen reader. */
   label?: string
   /** A figure that opens the section behind it. */
@@ -41,10 +48,10 @@ export default function MoneyStrip({ figures, label = 'Money on this job', onOpe
 }) {
   const items: MoneyLineItem[] = WORDS.map(([key, word]) => ({
     label: word,
-    value: figures ? moneyCents(figures[key]) : null,
+    value: figures && (invoicesRead || key !== 'invoiced') ? moneyCents(figures[key]) : null,
     onOpen: onOpen?.[key]
   }))
-  const parts = figures ? balanceParts(figures) : []
+  const parts = figures && invoicesRead ? balanceParts(figures) : []
   return (
     <div className={`fh-moneystrip${className ? ` ${className}` : ''}`}>
       <JobMoneyLine items={items} label={label} />
