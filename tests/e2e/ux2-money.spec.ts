@@ -305,6 +305,15 @@ test.describe('one set of money words on every money screen', () => {
     }
   })
 
+  test("the customer page calls what is left on the contracts Balance, as every money screen does", async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    await open(context, page, '/clients/cl-oak', oakPaid())
+    const main = page.locator('main')
+    // Phone: "Balance $43,200.00" under Lifetime. Desktop: "$43,200.00 Balance".
+    await expect(main).toContainText(/Balance\s*\$43,200\.00|\$43,200\.00\s*Balance/, { timeout: 30_000 })
+    await expect(main).not.toContainText(/Contract balance\s*\$|Remaining contract value/)
+  })
+
   test('Mark complete says what has been invoiced', async ({ context, page, isMobile }) => {
     if (isMobile) await page.setViewportSize(PHONE)
     await open(context, page, '/jobs/c-oak/complete', oakPaid())

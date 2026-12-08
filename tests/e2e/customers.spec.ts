@@ -318,12 +318,14 @@ test.describe('the customer page', () => {
       }
     })
     await open(page, '/clients/cl-direct')
-    // Phone: "Lifetime $1,300.00", "Contract balance $500.00". Desktop:
-    // "$1,300.00 Lifetime value", "$500.00 Remaining contract value". Both
-    // read $0 before, and a rounded "$1.3K" until formats-4.
+    // Phone: "Lifetime $1,300.00", "Balance $500.00". Desktop: "$1,300.00
+    // Lifetime value", "$500.00 Balance". Both read $0 before, and a rounded
+    // "$1.3K" until formats-4. What is left on the contracts is called
+    // Balance, as on every money screen (flows-ops-8); it was "Contract
+    // balance" here and "Remaining contract value" on a desktop.
     const main = page.locator('main')
     await expect(main).toContainText(/Lifetime\s*\$1,300\.00|\$1,300\.00\s*Lifetime value/, { timeout: 30_000 })
-    await expect(main).toContainText(/Contract balance\s*\$500\.00|\$500\.00\s*Remaining contract value/)
+    await expect(main).toContainText(/Balance\s*\$500\.00|\$500\.00\s*Balance/)
   })
 
   test('Map opens the map app for this device, not Apple Maps on Android (S25)', async ({ context, page }) => {
@@ -582,7 +584,7 @@ test('the customer page and Customers show a customer\'s money to the cent', asy
   const balance = await drawn('$11,345.00')
   const apart = lifetime.x + lifetime.width <= balance.x || balance.x + balance.width <= lifetime.x ||
     lifetime.y + lifetime.height <= balance.y || balance.y + balance.height <= lifetime.y
-  expect(apart, 'Lifetime and Contract balance do not overlap').toBe(true)
+  expect(apart, 'Lifetime and Balance do not overlap').toBe(true)
   await open(page, '/clients')
   await expect(page.getByText(/\$11,345\.00/).filter({ visible: true }).first()).toBeVisible({ timeout: 30_000 })
   expect(await page.locator('main').innerText()).not.toMatch(/\$\d+(\.\d)?K\b/)

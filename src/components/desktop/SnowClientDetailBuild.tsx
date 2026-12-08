@@ -203,7 +203,7 @@ export default function SnowClientDetailBuild(props: Props) {
             <MiniMetric label="Lifetime value" value={lifetimeText} accent />
             <MiniMetric label="Open value" value={openText} />
             <MiniMetric label="Active jobs" value={activeText} />
-            <MiniMetric label="Remaining contract value" value={remainingText} />
+            <MiniMetric label="Balance" value={remainingText} />
           </div>
         </section>
 
