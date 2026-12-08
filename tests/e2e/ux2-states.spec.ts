@@ -337,6 +337,24 @@ test.describe('Jobs opened with no signal when only Today was opened (states-3)'
   })
 })
 
+test.describe('Money opened with no signal when only Today was opened (states-3)', () => {
+  test('says it is not saved here yet, with no gray placeholders left standing', async ({ context, page }) => {
+    await signIn(context)
+    await openToday(page)
+    // Money's code is on the device, its figures were never read.
+    await page.evaluate(() => Promise.all([`${'/src/screens/Invoices.tsx'}`, `${'/src/components/desktop/SnowInvoicesBuild.tsx'}`]
+      .map((file) => import(/* @vite-ignore */ file).then(() => true, () => false))))
+    await cutSignal(context)
+    await spaGo(page, '/invoices')
+    await expect(page.getByRole('heading', { level: 1, name: 'Money' })).toBeVisible({ timeout: 10_000 })
+    const main = page.locator('#fh-main')
+    await expect(main.locator('.fhc-skel-away').first()).toContainText(/No signal\. This is not saved on this (phone|computer) yet\./, { timeout: 3_000 })
+    await page.waitForTimeout(3_000)
+    await expect(main.locator('.fhc-skel, .fhc-skel-row')).toHaveCount(0)
+    await expect(main.locator('[aria-busy="true"]')).toHaveCount(0)
+  })
+})
+
 // ---- states-r2: an error card stays while the app keeps trying ----
 
 test.describe('a screen that cannot reach the server (states-r2)', () => {
