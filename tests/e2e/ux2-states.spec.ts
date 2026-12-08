@@ -176,6 +176,24 @@ test.describe('a job photo taken with no signal (states-r1)', () => {
   })
 })
 
+test.describe('a job photo added with no signal on a computer (states-r1)', () => {
+  test.skip(({ isMobile }) => isMobile, 'The phone says phone, above')
+
+  test('says it is saved on this computer', async ({ context, page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await signIn(context)
+    await photoServer(context)
+    await page.goto('/jobs/c-job1?tab=files', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const panel = page.locator('#fh-job-files-panel-photos')
+    await expect(panel.getByText('0 photos')).toBeVisible({ timeout: 30_000 })
+    await page.waitForLoadState('networkidle').catch(() => {})
+    await cutSignal(context)
+    await panel.locator('input[type="file"]').first().setInputFiles({ name: 'slab.png', mimeType: 'image/png', buffer: PHOTO })
+    await expect(panel.getByRole('img', { name: /waiting to upload/i })).toHaveCount(1, { timeout: 5_000 })
+    await expect(panel.getByText('Saved on this computer. It will upload when the signal is back.')).toBeVisible()
+  })
+})
+
 test.describe('a job\'s Photos opened with no signal (states-r1)', () => {
   test.skip(({ isMobile }) => !isMobile, 'The phone job page reads its photos for its header')
 

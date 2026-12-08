@@ -15,7 +15,7 @@ import { compressImageToBlob, compressImageToDataUrl, captionPhoto } from '../..
 import { toastError, toastSuccess } from '../../../lib/toast.ts'
 import { hapticTap, hapticSuccess } from '../../../lib/haptics.ts'
 import { queuePhoto, drainOutcome, pendingPhotosFor, subscribeOutbox } from '../../../lib/outbox.ts'
-import { useOnline } from '../../../lib/connection.ts'
+import { deviceWord, useOnline } from '../../../lib/connection.ts'
 import { useRefreshOnReturn } from '../../../lib/refreshOnReturn.ts'
 import Icon from '../../../components/fh/Icon.tsx'
 import { SkeletonList } from '../../../components/Skeleton.tsx'
@@ -658,7 +658,7 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
       {loading && !loaded && <SkeletonList rows={2} card={false} />}
       {stillWaiting > 0 && (
         <p role="status" style={{ margin: 0, fontFamily: 'var(--font-body)', fontSize: 14, lineHeight: 1.4, color: 'var(--v3-text)' }}>
-          Saved on this phone. {stillWaiting === 1 ? 'It' : 'They'} will upload {online ? 'in a moment.' : 'when the signal is back.'}
+          Saved on this {deviceWord()}. {stillWaiting === 1 ? 'It' : 'They'} will upload {online ? 'in a moment.' : 'when the signal is back.'}
         </p>
       )}
       {/* With no signal a failed read is not an error to retry: the line
