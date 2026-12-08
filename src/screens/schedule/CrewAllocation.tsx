@@ -44,6 +44,14 @@ function doubleBookedLine(names: string[]): string {
   return `${who} ${names.length === 1 ? 'is' : 'are'} on another visit at this time. Save books them on both.`
 }
 
+/** A visit in the way, for the list under the warning: its day, then its times. */
+function clashWhen(conflict: AllocationConflict): string {
+  const start = new Date(conflict.start_at)
+  const end = new Date(conflict.end_at)
+  if (toYmd(start) !== toYmd(end)) return `${dateAndTime(start, { weekday: true })} to ${dateAndTime(end, { weekday: true })}`
+  return `${start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}, ${timeRangeLabel(start, end)}`
+}
+
 /** "11:30" when the visits in the way all end later the same day as a one time visit starts, so it can start after them. */
 function startAfter(busy: AllocationConflict[], visits: VisitWindow[]): string | null {
   if (visits.length !== 1 || !busy.length || busy.some((conflict) => !conflict.eventId)) return null
@@ -93,9 +101,9 @@ export default function CrewAllocation({ orgId, visits, assignedIds, onChange, e
   useEffect(() => { conflictsSeen.current?.(availability === 'ready' ? conflicts : []) }, [conflicts, availability])
   const shown = members.filter((member) => [member.name, member.email, member.role].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   const missing = assignedIds.filter((id) => !members.some((member) => member.user_id === id))
-  const selectedConflicts = conflicts.filter((conflict) => assignedIds.includes(conflict.userId))
-  const doubleBooked = [...new Set(selectedConflicts.map((conflict) => conflict.userId))]
-    .map((userId) => members.find((member) => member.user_id === userId)?.name || 'Someone on this visit')
+  const selectedConflicts = availability === 'ready' ? conflicts.filter((conflict) => assignedIds.includes(conflict.userId)) : []
+  const nameOf = (userId: string) => members.find((member) => member.user_id === userId)?.name || 'Someone on this visit'
+  const doubleBooked = [...new Set(selectedConflicts.map((conflict) => conflict.userId))].map(nameOf)
   const unavailable = rosterState === 'failed' || availability === 'failed'
 
   // Nobody to assign: a company of one (unless an old assignment needs
@@ -150,8 +158,15 @@ export default function CrewAllocation({ orgId, visits, assignedIds, onChange, e
         </div>
       </>}
       {missing.length > 0 && rosterState === 'ready' && <div className="fhev-crew__error"><p>{missing.length} assigned {missing.length === 1 ? 'person is' : 'people are'} absent from the current roster. Check before saving.</p>{!readOnly && <button type="button" disabled={disabled} onClick={() => onChange(assignedIds.filter((id) => !missing.includes(id)))}>Remove unavailable members</button>}</div>}
-      {/* A warning, not a refusal: the rows above name each visit in the way. */}
-      {doubleBooked.length > 0 && availability === 'ready' && <p className="fhev-crew__warn" role="status">{doubleBookedLine(doubleBooked)}</p>}
+      {/* A warning, not a refusal. Under it, every visit in the way of
+          someone ticked, with its link, day and time: a row above names
+          only the first (flows-ops-19). */}
+      {doubleBooked.length > 0 && <div className="fhev-crew__warn">
+        <p role="status">{doubleBookedLine(doubleBooked)}</p>
+        <ul aria-label="Visits in the way">{selectedConflicts.map((conflict, index) => <li key={`${conflict.userId}-${conflict.eventId}-${conflict.occurrence}-${index}`}>
+          {nameOf(conflict.userId)}: {conflict.eventId ? <Link to={`/schedule/${encodeURIComponent(conflict.eventId)}/edit`}>{conflict.title}</Link> : conflict.title}, {clashWhen(conflict)}
+        </li>)}</ul>
+      </div>}
       {availability === 'loading' && visits.length > 0 && <p role="status">Checking all visit dates</p>}
     </section>
   )

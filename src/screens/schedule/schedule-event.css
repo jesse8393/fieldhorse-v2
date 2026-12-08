@@ -178,6 +178,10 @@
 /* Someone ticked is on another visit at this time: a warning, not a
    refusal (flows-ops-19). */
 .fhev-crew .fhev-crew__warn { margin: 12px 0 0; padding: 0 12px; border-left: 3px solid var(--fh-gold); color: var(--fh-ink); }
+.fhev-crew .fhev-crew__warn p { margin: 0; color: var(--fh-ink); }
+.fhev-crew__warn ul { margin: 8px 0 0; padding-left: 20px; }
+.fhev-crew__warn li { margin: 4px 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.fhev-crew__warn a { color: var(--fh-gold-ink); font-weight: 600; text-underline-offset: 2px; }
 
 /* A week is an agenda on narrow screens; no text is squeezed into date cells. */
 .fhev-agenda { display: grid; gap: 8px; }

@@ -920,3 +920,41 @@ test('someone on another visit at that time can be ticked, and Save books them o
   expect(posted[0].assigned_user_ids).toEqual(['u-luis'])
   await expect(page).toHaveURL(/\/schedule(\?|$)/)
 })
+
+// flows-ops-19, from the review: someone ticked on several visits at that
+// time had only the first named in their row, then "and 1 more". The
+// alert this replaced listed every visit in the way, each with its link,
+// day and time. The list under the warning does that again.
+test('every visit in the way of someone ticked is named, with its link, day and time', async ({ context, page }) => {
+  const visit = (id: string, title: string, start_at: string, end_at: string) => ({
+    id, user_id: 'qa-user-1', org_id: 'org-1', contact_id: null, lead_id: null, quote_id: null, title,
+    description: null, recurring: null, status: 'scheduled', assigned_to: 'u-luis', assigned_user_ids: ['u-luis'],
+    start_at, end_at, created_at: '2026-12-01T12:00:00.000Z'
+  })
+  // 7:00 to 11:30 am and 8:00 to 9:00 am in Central time.
+  const pour = visit('v-pour', 'Pour driveway, crew A', '2026-12-10T13:00:00.000Z', '2026-12-10T17:30:00.000Z')
+  const strip = visit('v-strip', 'Strip forms, crew B', '2026-12-10T14:00:00.000Z', '2026-12-10T15:00:00.000Z')
+  await signIn(context, { tables: { fh_schedule: [pour, strip] } })
+  await context.route('**/api/org-members-list', (route) => route.fulfill({ json: { ok: true, org_id: 'org-1', caller_role: 'owner', invites: [], members: [
+    { id: 'm1', user_id: 'qa-user-1', name: 'Dana Whitfield', email: 'dana@example.test', role: 'owner' },
+    { id: 'm2', user_id: 'u-luis', name: 'Luis Ortega', email: 'luis@example.test', role: 'foreman' }
+  ] } }))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/schedule/new?date=2026-12-10', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const form = page.locator('form.fhnew')
+  await form.getByLabel('Title', { exact: true }).fill('Set forms', { timeout: 30_000 })
+  const crew = form.getByRole('region', { name: 'Crew allocation' })
+  const luis = crew.locator('.fhev-crew__member').filter({ hasText: 'Luis Ortega' })
+  await luis.getByRole('checkbox').check()
+  await expect(crew.getByRole('status').filter({ hasText: 'Luis Ortega is on another visit at this time.' })).toBeVisible()
+  const clashes = crew.getByRole('list', { name: 'Visits in the way' }).getByRole('listitem')
+  await expect(clashes).toHaveCount(2)
+  await expect(clashes.nth(0)).toContainText('Luis Ortega')
+  await expect(clashes.nth(0).getByRole('link', { name: 'Pour driveway, crew A' })).toHaveAttribute('href', '/schedule/v-pour/edit')
+  await expect(clashes.nth(0)).toContainText('Dec 10')
+  await expect(clashes.nth(0)).toContainText('7 to 11:30 am')
+  await expect(clashes.nth(1).getByRole('link', { name: 'Strip forms, crew B' })).toHaveAttribute('href', '/schedule/v-strip/edit')
+  await expect(clashes.nth(1)).toContainText('Dec 10')
+  // A warning, not an alert: Save still books them on both.
+  await expect(crew.getByRole('alert')).toHaveCount(0)
+})
