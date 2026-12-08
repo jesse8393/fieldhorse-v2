@@ -359,7 +359,10 @@ test.describe('flows-ops-r2: approving is deliberate, says what it left, and can
     await signIn(context)
     const posts = await serveTimesheetsWithState(context, FOUR)
     await openAt(context, page, '/timesheets', isPhone(testInfo.project.name) ? PHONE : DESKTOP)
-    await page.locator(SHIFT_ROW, { hasText: '7:00 am' }).getByRole('button', { name: 'Approve shift' }).click({ timeout: 30_000 })
+    // Found by its class, which the row's Approve had before this change
+    // too, so on the old screen the approve happens and the test fails on
+    // the missing list and Undo, not on a renamed label.
+    await page.locator(SHIFT_ROW, { hasText: '7:00 am' }).locator('.fh-ts-approve').click({ timeout: 30_000 })
     await expect(page.locator(SHIFT_ROW, { hasText: '7:00 am' })).toHaveCount(0)
 
     const done = page.locator('details.fh-ts-approved')
