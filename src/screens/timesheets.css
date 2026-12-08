@@ -19,11 +19,24 @@
   line-height: 18px;
 }
 .fh-ts-actions > .fhc-btn.fh-ts-approve[data-armed='true'] .fhc-btn__label > svg { display: none; }
-/* The armed batch says how many and how long: it takes the whole row. */
+/* The armed batch says how many and how long, and stays under the finger:
+   on the header line with its right edge where it was, it grows to the
+   left into the room beside it (the sum gives way on a phone), its words
+   on two lines when they need them. Its basis is under its resting width,
+   so it never wraps to a line of its own, and a second tap in the same
+   place lands on it. */
 .fh-ts-group__head > .fh-ts-group__all[data-armed='true'] {
-  flex: 1 1 100%;
-  justify-content: center;
+  flex: 1 1 120px;
+  max-width: min(260px, 60%);
+  height: auto;
+  align-self: stretch;
+  padding: 4px 12px;
+  font-size: 14px;
+  line-height: 18px;
+  text-align: center;
+  white-space: normal;
 }
+.fh-ts-group__head > .fh-ts-group__all[data-armed='true'] > svg { display: none; }
 
 /* What was approved today, folded under the waiting shifts. */
 .fh-ts-approved {

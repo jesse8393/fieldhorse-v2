@@ -286,6 +286,54 @@ test.describe('flows-ops-r2: approving is deliberate, says what it left, and can
     await expect(toast.getByRole('button', { name: 'Undo' })).toBeVisible()
   })
 
+  // A finger stays where it tapped. The armed Approve all used to jump to
+  // a line of its own under the header, so the second tap in the same place
+  // hit the header, disarmed it and approved nothing (review of flows-ops-r2).
+  test('the armed Approve all stays under the finger, so a second tap in the same place approves', async ({ context, page }, testInfo) => {
+    const phone = isPhone(testInfo.project.name)
+    await signIn(context)
+    const posts = await serveTimesheetsWithState(context, FOUR)
+    const sizes = phone ? [PHONE, { width: 320, height: 640 }] : [{ width: 820, height: 1180 }, DESKTOP]
+    await openAt(context, page, '/timesheets', sizes[0])
+    for (const size of sizes) {
+      posts.approve.length = 0
+      await page.setViewportSize(size)
+      const all = page.locator('.fh-ts-group', { hasText: 'Luis Ortega' }).locator('.fh-ts-group__all')
+      await expect(all).toBeEnabled({ timeout: 30_000 })
+      // In the middle of the screen, clear of the sticky top bar, and still.
+      await all.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      let rest = (await all.boundingBox())!
+      await expect.poll(async () => {
+        const now = (await all.boundingBox())!
+        const still = now.y === rest.y && now.x === rest.x
+        rest = now
+        return still
+      }).toBe(true)
+      const x = rest.x + rest.width / 2
+      const y = rest.y + rest.height / 2
+      const tapAt = () => (phone ? page.touchscreen.tap(x, y) : page.mouse.click(x, y))
+      await tapAt()
+      await expect(all).toHaveText('Tap again to approve 1 shift, 7:45')
+      const armed = (await all.boundingBox())!
+      expect(Math.abs(armed.x + armed.width - (rest.x + rest.width)), `at ${size.width} the right edge stays put`).toBeLessThanOrEqual(1)
+      expect(armed.y, `at ${size.width} it stays on the header line`).toBeLessThanOrEqual(rest.y + 1)
+      expect(armed.y + armed.height).toBeGreaterThanOrEqual(rest.y + rest.height - 1)
+      expect(armed.width, `at ${size.width} it is a button, not a bar`).toBeLessThanOrEqual(260)
+      const label = await all.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize))
+      expect(label, 'its words are at least 14 px').toBeGreaterThanOrEqual(14)
+      expect(posts.approve, 'the first tap sends nothing').toHaveLength(0)
+      await page.waitForTimeout(650)
+      await tapAt()
+      await expect.poll(() => posts.approve.length, { message: `at ${size.width} the second tap in place approves` }).toBe(1)
+      expect(posts.approve[0].punch_ids).toEqual(['tp-1'])
+      await expect(page.locator(SHIFT_ROW, { hasText: '7:00 am' })).toHaveCount(0)
+      // Put Luis's shift back for the next size.
+      await page.locator('details.fh-ts-approved summary').click()
+      await page.locator('details.fh-ts-approved').getByRole('button', { name: 'Undo approval' }).click()
+      await expect(page.locator(SHIFT_ROW, { hasText: '7:00 am' })).toBeVisible()
+    }
+  })
+
   test('a shift over 12 hours that no one flagged is held the same way, and says why on its row', async ({ context, page }, testInfo) => {
     await signIn(context)
     // Jo's Sunday ran 6:55 am to 7:40 pm and no one flagged it yet.
