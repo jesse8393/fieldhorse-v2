@@ -1177,4 +1177,44 @@ test.describe('One radius and two heights for controls (craft-phone-15)', () => 
     const file = page.getByRole('button', { name: 'File it' })
     expect(await file.evaluate((el) => [Math.round(el.getBoundingClientRect().height), getComputedStyle(el).borderTopLeftRadius])).toEqual([52, '12px'])
   })
+
+  // Public quotes keep their own composition (docs/design/page-patterns.md).
+  // When the kit's lg button went to 16 px words, the customer's Approve
+  // button kept the page's own 56 px height but lost its 20 px words and
+  // its 14 px corners: neither its own look nor the kit's.
+  test("the customer's quote page keeps its own big buttons", async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await context.route((url) => url.pathname.startsWith('/api/'), (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"ok":false}' }))
+    await context.route(/supabase\.co/, (route) => route.abort())
+    await context.route((url) => url.pathname === '/api/public-link' && url.searchParams.get('token') === 't1', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ok: true,
+        kind: 'proposal',
+        contact: {
+          id: 'c-portal', name: 'Rosa Delgado', address: '18 Lantern Way', phone: '555 0101', email: 'rosa@example.com',
+          job_title: 'Patio pour', stage: 'quote', proposal_status: 'sent', amount: 9400,
+          created_at: '2026-10-01T12:00:00.000Z', quote_sent_at: '2026-10-02T12:00:00.000Z', terms_text: ''
+        },
+        company: {
+          name: 'Brightline Concrete', phone: '555 0100', email: 'office@brightline.example', insured_text: 'Licensed and insured',
+          license_number: '', logo_url: null, estimate_template: 'fieldhorse', payment_link: ''
+        },
+        items: [{ id: 'i1', section: 'Concrete', description: '4 in slab, broom finish', qty: 1, rate: 9400, amount: 9400, is_optional: false, is_excluded: false, sort_order: 1 }],
+        payments: [], changeOrders: [], insurance: null, invoices: [], photos: []
+      })
+    }))
+    await page.goto('/p/t1', { waitUntil: 'domcontentloaded' })
+    const approve = page.getByRole('button', { name: 'Approve this quote' })
+    await expect(approve).toBeVisible({ timeout: 30_000 })
+    const look = await approve.evaluate((el) => {
+      const s = getComputedStyle(el)
+      return { height: el.getBoundingClientRect().height, radius: s.borderTopLeftRadius, size: s.fontSize, line: s.lineHeight }
+    })
+    expect(look.height).toBeGreaterThanOrEqual(56)
+    expect(look.radius).toBe('14px')
+    expect(look.size).toBe('20px')
+    expect(look.line).toBe('24px')
+  })
 })
