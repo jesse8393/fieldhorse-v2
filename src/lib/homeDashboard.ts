@@ -717,9 +717,11 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
   }
 
   // A lead with no visit, no quote and no follow up date has no next step.
-  // Only when the visits were read; the newest few. One that came in today
-  // or yesterday ranks right after a yes; an older one after the follow
-  // ups due (flows-sales-4).
+  // Only when the visits were read; the newest few. The newest, when it
+  // came in today or yesterday, ranks right after a yes. The others come
+  // after the follow ups due and the invoices past due (urgency up to 99),
+  // newest first, so a morning of web leads does not push the money owed
+  // off the rows Today shows (flows-sales-4).
   if (source.leadIdsWithVisit) {
     const visited = new Set(source.leadIdsWithVisit)
     const unplanned = new Set(leadsWithoutPlan(openLeads, source.quotes ?? []))
@@ -727,7 +729,7 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
       .filter((lead) => unplanned.has(lead.id) && !visited.has(lead.id))
       .sort((a, b) => latestMs(b.created_at) - latestMs(a.created_at))
       .slice(0, NEW_LEADS_LISTED)
-    for (const lead of waiting) {
+    for (const [index, lead] of waiting.entries()) {
       const addedMs = latestMs(lead.created_at) || now.getTime()
       const ageDays = Math.max(0, (now.getTime() - addedMs) / 86400000)
       const name = clientName(lead, 'Unnamed lead')
@@ -749,7 +751,7 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
         urgencyLabel: 'New lead',
         urgencyTone: 'warn',
         // Newest first in both bands.
-        urgency: ageDays < FRESH_LEAD_DAYS ? -0.5 + ageDays / 100 : 6 + Math.min(ageDays, 365) / 1000,
+        urgency: index === 0 && ageDays < FRESH_LEAD_DAYS ? -0.5 + ageDays / 100 : 100 + Math.min(ageDays, 365) / 1000,
         intent: 'schedule_estimate',
       })
     }

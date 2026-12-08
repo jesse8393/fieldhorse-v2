@@ -456,6 +456,28 @@ describe('what waits on the owner after a yes, and a lead with no next step', ()
     ])
   })
 
+  // Review of flows-sales-4: three web leads in one morning each ranked
+  // right after a yes, so they filled all three rows Today shows and an
+  // overdue invoice dropped behind See all. Only the newest jumps the queue.
+  it('puts only the newest fresh lead ahead of the money, so three new leads do not fill the rows Today shows', () => {
+    const job = { id: 'job-1', name: 'Rosa Delgado', amount: 10000, stage: 'job', created_at: '2026-06-01T12:00:00.000Z', updated_at: '2026-06-01T12:00:00.000Z', completed_at: null, follow_up_on: null, proposal_status: null }
+    const bundle = buildHomeDashboardBundle(baseSource({
+      contacts: [job],
+      openInvoices: [{ id: 'i1', contact_id: 'job-1', title: 'Deposit', amount: 5000, due_at: '2026-06-10', status: 'sent', sequence_number: 1, created_at: '2026-06-01T12:00:00.000Z' }],
+      leads: [
+        lead({ id: 'web-1', created_at: '2026-06-18T08:00:00.000Z', fh_clients: { name: 'Pat Lindqvist' } }),
+        lead({ id: 'web-2', created_at: '2026-06-18T09:00:00.000Z', fh_clients: { name: 'Ana Ruiz' } }),
+        lead({ id: 'web-3', created_at: '2026-06-18T11:30:00.000Z', fh_clients: { name: 'Lee Park' } }),
+      ],
+      leadIdsWithVisit: [],
+    }))
+    const shown = bundle.nextActions.slice(0, 3).map((a) => a.id)
+    expect(shown).toContain('inv-overdue-i1')
+    expect(shown[0]).toBe('lead-new-web-3')
+    // The other two still show, newest first, after the money.
+    expect(bundle.nextActions.map((a) => a.id)).toEqual(['lead-new-web-3', 'inv-overdue-i1', 'lead-new-web-2', 'lead-new-web-1'])
+  })
+
   it('lists no lead as without a next step when the visits were not read', () => {
     const bundle = buildHomeDashboardBundle(baseSource({ leads: [lead({ id: 'lead-new' })] }))
     expect(bundle.nextActions.filter((a) => a.kind === 'lead-new')).toEqual([])
