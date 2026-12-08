@@ -857,6 +857,23 @@ test.describe('one tap dates on a lead follow up and a new task', () => {
     await expect(form.getByLabel('Due date', { exact: true })).toHaveValue(await dayFromToday(page, 1))
     await expect(picks.getByRole('button', { name: 'Tomorrow', exact: true })).toHaveAttribute('aria-pressed', 'true')
   })
+
+  // From the review: wrapped with its chips, the Due date label lost the
+  // composer's label style, and read 16 px in the brighter ink beside
+  // Task, Job and Assigned to at 14 px in the softer one.
+  test('the Due date label looks like the other labels on New task, in Night', async ({ context, page }) => {
+    await signIn(context, { mode: 'night' })
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto('/tasks', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await page.getByRole('button', { name: 'New task', exact: true }).click({ timeout: 30_000 })
+    const form = page.getByRole('form', { name: 'New task' })
+    const look = (text: string) => form.locator('label').filter({ hasText: text }).first().evaluate((el) => {
+      const cs = getComputedStyle(el)
+      return `${cs.fontSize} ${cs.color}`
+    })
+    await expect.poll(() => look('Due date')).toBe(await look('Assigned to'))
+    expect(await look('Task')).toBe(await look('Assigned to'))
+  })
 })
 
 // flows-ops-19, what the rescore left: the visit in the way was named, but

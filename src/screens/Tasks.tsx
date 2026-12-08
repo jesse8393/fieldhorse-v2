@@ -529,7 +529,7 @@ function TaskComposer({ jobs, members, onCancel, onCreate }: {
         {members.map(member => <option key={member.user_id} value={member.user_id}>{memberName(member)}</option>)}
       </select></label>
       <div className="fhnew-dated">
-        <label>Due date<input type="date" value={due} onChange={e => setDue(e.target.value)} /></label>
+        <label className="fh-task-composer__field">Due date<input type="date" value={due} onChange={e => setDue(e.target.value)} /></label>
         <DateChips label="Quick dates" value={due} onPick={setDue} />
       </div>
       {!jobs.length && <p>Add a job before creating tasks. <Link to="/jobs/new">New job</Link></p>}
