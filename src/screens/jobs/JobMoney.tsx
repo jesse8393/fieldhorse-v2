@@ -41,9 +41,8 @@ import { hapticTap } from '../../lib/haptics.ts'
 import { useArmedId, useSecondTap } from '../../lib/secondTap.ts'
 import { handleTablistKeyDown } from '../../lib/tabs.ts'
 import { useMediaQuery } from '../../lib/useMediaQuery.ts'
-import { useFitWidth } from '../../lib/useFitWidth.ts'
 import { useFhMotion } from '../../lib/motion.ts'
-import { Eyebrow, StampNumber } from '../../components/v3'
+import { Eyebrow } from '../../components/v3'
 import { InvoiceTemplate } from '../../components/documents'
 import { plainError } from '../../lib/serviceErrors.ts'
 
@@ -80,19 +79,6 @@ function fmtMoney(n: any) {
   return Number(n || 0).toLocaleString(undefined, {
     style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2
   })
-}
-
-// The 56 px balance on the money card, whole and on one line: the same fit
-// to width hook as the invoice hero and the client page (useFitWidth).
-function BalanceFigure({ tone, children }: { tone: 'success' | 'default'; children: string }) {
-  const ref = useFitWidth<HTMLDivElement>(children)
-  return (
-    <div ref={ref} style={{ whiteSpace: 'nowrap', minWidth: 0 }}>
-      <StampNumber size="2xl" tone={tone} style={{ display: 'block', lineHeight: 0.95, fontSize: 'calc(56px * var(--fh-fit, 1))' }}>
-        {children}
-      </StampNumber>
-    </div>
-  )
 }
 
 function fmtDate(iso: any) {
@@ -790,21 +776,12 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
             )}
           </div>
 
-          {/* Balance / Total. One line, scaled down to fit its card when
-              it is wider than the card (flows-ops-5): $12,915.00 ran 38 px
-              past a 320 px screen at a fixed 56 px. */}
-          <div>
-            <BalanceFigure tone={totals.isPaid ? 'success' : 'default'}>
-              {totals.isPaid ? 'Paid' : fmtMoney(totals.balance)}
-            </BalanceFigure>
-            <Eyebrow as="div" style={{ marginTop: 6 }}>
-              {totals.isPaid ? `${fmtMoney(totals.amount)} fully paid` : 'Balance'}
-            </Eyebrow>
-          </div>
-
           {/* Contract, Invoiced, Paid and Balance, in the words of every
-              money screen (flows-ops-8), with the parts of the balance. */}
-          <MoneyStrip figures={figures} invoicesRead={invoicesRead} />
+              money screen (flows-ops-8), with the parts of the balance. The
+              strip carries the balance, so the card no longer prints it a
+              second time as a big figure above it. Its own name keeps it
+              apart from the job page's strip for a screen reader. */}
+          <MoneyStrip figures={figures} invoicesRead={invoicesRead} label="Money on this job, Contract balance tab" />
           {invoicesQuery.isError && !invoicesRead && (
             <div role="status" className="fh-job-money__unread" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <span style={{ fontFamily: 'var(--font-body)', fontSize: 14, lineHeight: '20px', color: 'var(--v3-text)' }}>

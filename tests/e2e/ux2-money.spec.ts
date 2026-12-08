@@ -203,7 +203,7 @@ const OAK_PARTS = ['$10,860.00 due on invoices', '$32,340.00 not invoiced yet', 
 
 /** The figures of a money strip, by its words, in the order it shows them. */
 async function stripFigures(page: Page, name: string, nth = 0) {
-  const list = page.getByRole('list', { name }).nth(nth)
+  const list = page.getByRole('list', { name, exact: true }).nth(nth)
   await expect(list).toBeVisible({ timeout: 30_000 })
   await expect(list.locator('.is-loading')).toHaveCount(0)
   const cells = await list.locator('li').allInnerTexts()
@@ -217,19 +217,32 @@ test.describe('one set of money words on every money screen', () => {
     if (isMobile) await page.setViewportSize(PHONE)
     await open(context, page, '/jobs/c-oak?tab=draws', oakPaid())
     const draws = page.locator('.fh-draws')
-    expect(await stripFigures(page, 'Money on this job', 1)).toEqual(OAK)
+    expect(await stripFigures(page, 'Money on this job, Invoices tab')).toEqual(OAK)
     for (const part of OAK_PARTS) await expect(draws).toContainText(part)
     // The job page's own strip, above the tabs, reads the same.
-    expect(await stripFigures(page, 'Money on this job', 0)).toEqual(OAK)
+    expect(await stripFigures(page, 'Money on this job')).toEqual(OAK)
     await expect(page.locator('main')).not.toContainText(OLD_WORDS)
 
     await go(page, '/jobs/c-oak?tab=financials')
     const hero = page.locator('.fh-job-money .fh-invoice-detail__hero')
     await expect(hero).toContainText('Overdue', { timeout: 30_000 })
-    expect(await stripFigures(page, 'Money on this job', 1)).toEqual(OAK)
+    expect(await stripFigures(page, 'Money on this job, Contract balance tab')).toEqual(OAK)
     for (const part of OAK_PARTS) await expect(hero).toContainText(part)
     await expect(page.locator('main')).not.toContainText(OLD_WORDS)
     await expect(page.locator('main')).toContainText('under Invoices')
+  })
+
+  test('the Contract balance tab says its Balance once, and each strip on the job has its own name', async ({ context, page, isMobile }) => {
+    if (isMobile) await page.setViewportSize(PHONE)
+    await open(context, page, '/jobs/c-oak?tab=financials', oakPaid())
+    expect(await stripFigures(page, 'Money on this job, Contract balance tab')).toEqual(OAK)
+    const hero = page.locator('.fh-job-money .fh-invoice-detail__hero')
+    const heroText = await hero.innerText()
+    expect(heroText.split(OAK.Balance).length - 1, heroText).toBe(1)
+    await go(page, '/jobs/c-oak?tab=draws')
+    expect(await stripFigures(page, 'Money on this job, Invoices tab')).toEqual(OAK)
+    // The job page's own strip keeps its name, once.
+    await expect(page.getByRole('list', { name: 'Money on this job', exact: true })).toHaveCount(1)
   })
 
   test("the Contract balance tab's strip waits for the invoices, and says so when they do not come", async ({ context, page, isMobile }) => {
@@ -248,7 +261,7 @@ test.describe('one set of money words on every money screen', () => {
     await page.clock.setFixedTime(MORNING)
     await go(page, '/jobs/c-oak?tab=financials')
     const hero = page.locator('.fh-job-money .fh-invoice-detail__hero')
-    const tabStrip = page.getByRole('list', { name: 'Money on this job' }).nth(1)
+    const tabStrip = page.getByRole('list', { name: 'Money on this job, Contract balance tab', exact: true })
     // What the payments say is there at once; what the invoices say is not guessed.
     await expect(tabStrip).toContainText('$46,200.00', { timeout: 30_000 })
     await page.waitForTimeout(1500)
@@ -256,7 +269,7 @@ test.describe('one set of money words on every money screen', () => {
     await expect(hero).not.toContainText(/\$0\.00|not invoiced yet|due on invoices|Open/)
     // Then the invoices come, and the tab reads what the job page reads.
     release()
-    expect(await stripFigures(page, 'Money on this job', 1)).toEqual(OAK)
+    expect(await stripFigures(page, 'Money on this job, Contract balance tab')).toEqual(OAK)
     await expect(hero).toContainText('Overdue')
     for (const part of OAK_PARTS) await expect(hero).toContainText(part)
 
@@ -269,7 +282,7 @@ test.describe('one set of money words on every money screen', () => {
     await expect(tabStrip).toContainText('$46,200.00')
     refuse = false
     await hero.getByRole('button', { name: 'Try again' }).click()
-    expect(await stripFigures(page, 'Money on this job', 1)).toEqual(OAK)
+    expect(await stripFigures(page, 'Money on this job, Contract balance tab')).toEqual(OAK)
     await expect(hero).toContainText('Overdue')
   })
 
@@ -277,8 +290,8 @@ test.describe('one set of money words on every money screen', () => {
     if (isMobile) await page.setViewportSize(PHONE)
     await open(context, page, '/jobs/c-brennan?tab=draws')
     const brennan = { Contract: '$17,850.00', Invoiced: '$0.00', Paid: '$0.00', Balance: '$17,850.00' }
-    expect(await stripFigures(page, 'Money on this job', 1)).toEqual(brennan)
-    expect(await stripFigures(page, 'Money on this job', 0)).toEqual(brennan)
+    expect(await stripFigures(page, 'Money on this job, Invoices tab')).toEqual(brennan)
+    expect(await stripFigures(page, 'Money on this job')).toEqual(brennan)
     await expect(page.locator('.fh-draws')).toContainText('$17,850.00 not invoiced yet')
   })
 

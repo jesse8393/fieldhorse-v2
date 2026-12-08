@@ -744,7 +744,8 @@ function Summary({ figures }: { figures: MoneyFigures | null }) {
   // Contract total, Invoiced so far, Paid to date and Unbilled.
   return (
     <div className="fh-draws-summary" style={{ padding: '12px 16px', borderBottom: '1px solid var(--v3-border)' }}>
-      <MoneyStrip figures={figures} />
+      {/* Its own name, apart from the job page's strip above the tabs. */}
+      <MoneyStrip figures={figures} label="Money on this job, Invoices tab" />
     </div>
   )
 }
