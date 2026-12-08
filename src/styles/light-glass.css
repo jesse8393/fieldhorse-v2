@@ -666,6 +666,12 @@ body:has(.fh-app--glass) .fhj-capsule .fhc-btn { background-image: none; box-sha
 /* A ruled section on the page, with no fill of its own: paper on the
    night ground drew a square patch that day never showed (craft-phone-13). */
 .fh-app--glass .fh-build-page[data-build-screen] :is(.fh-build-card, .fh-build-rail-card) { border-radius: 0; border: 0; border-top: 1px solid var(--fh-hairline); box-shadow: none; background: transparent; }
+/* With no fill or edge left, an inner indent has nothing to explain it: on
+   a phone a ruled section starts on the title's edge (Crew's Recent shifts
+   sat 16 px in, craft-phone-13). */
+@media (max-width: 899px) {
+  .fh-app--glass .fh-build-page[data-build-screen] :is(.fh-build-card, .fh-build-rail-card) { padding-inline: 0; }
+}
 .fh-app--glass .fh-build-page[data-build-screen] .fh-build-focus { background: transparent; border: 0; border-radius: 0; box-shadow: none; }
 .fh-app--glass .fh-build-page[data-build-screen] .fh-build-hero-row--page { min-height: 0; align-items: start; margin-bottom: 28px; }
 .fh-app--glass .fh-build-primary-btn:not(:disabled) { background: var(--fh-gold); color: var(--fh-on-gold); border-color: var(--fh-gold); box-shadow: none; min-height: 44px; }

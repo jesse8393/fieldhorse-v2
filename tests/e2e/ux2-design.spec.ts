@@ -589,6 +589,36 @@ test.describe('No square patches at night (craft-phone-13)', () => {
     })
   }
 
+  // With its fill gone, Recent shifts kept the old card's 16 px of inner
+  // padding, so its rows started 16 px in from the title with nothing to
+  // explain the step. A ruled section on a phone starts on the title's edge.
+  for (const mode of MODES) {
+    for (const width of [390, 320]) {
+      test(`Crew's ruled sections start on the title's edge at ${width} in ${mode}`, async ({ context, page }, testInfo) => {
+        phoneOnly(testInfo)
+        await page.setViewportSize({ width, height: 844 })
+        await signIn(context, { mode, role: 'crew' })
+        await open(page, '/crew')
+        const title = page.locator('#fh-main h1').first()
+        await expect(title).toBeVisible({ timeout: 30_000 })
+        const sections = page.locator('[data-build-screen] :is(.fh-build-card, .fh-build-rail-card)')
+        await expect(sections.first()).toBeVisible({ timeout: 30_000 })
+        const titleLeft = (await title.boundingBox())!.x
+        const edges = await sections.evaluateAll((list) => list
+          .filter((el) => el.getBoundingClientRect().width > 0 && getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)')
+          .map((el) => {
+            const look = getComputedStyle(el)
+            return {
+              what: (el.getAttribute('aria-label') || el.querySelector('h2, h3')?.textContent || el.className).trim().slice(0, 30),
+              content: el.getBoundingClientRect().left + parseFloat(look.borderLeftWidth) + parseFloat(look.paddingLeft)
+            }
+          }))
+        expect(edges.length).toBeGreaterThan(0)
+        for (const e of edges) expect(Math.abs(e.content - titleLeft), `${e.what} starts at ${e.content}, the title at ${titleLeft}`).toBeLessThanOrEqual(1)
+      })
+    }
+  }
+
   test('the quote preview paper is not darkened by the dock fade', async ({ context, page }, testInfo) => {
     phoneOnly(testInfo)
     await page.setViewportSize(PHONE)
