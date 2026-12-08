@@ -52,7 +52,11 @@ export default function Home() {
   const dashboard = useHomeDashboard(user?.id, membership.orgId)
   useHomeDashboardRealtime(user?.id, membership.orgId)
   // Shifts waiting for approval, for those who approve them (nav-copy-17).
-  const pendingTimesheets = usePendingTimesheets(membership.orgId, !membership.loading && membership.canApproveTimesheets).data ?? null
+  // The member row names the org and the role a round before the
+  // membership settles, so this read starts with the dashboard (states-13).
+  const pendingTimesheets = usePendingTimesheets(membership.orgId, !!membership.orgId && membership.canApproveTimesheets).data ?? null
+  // People on the team, for Invite your crew; unknown until the count is read.
+  const teamSize = !membership.loading && membership.memberCount > 0 ? membership.memberCount : null
   const dashboardData = dashboard.data
   // The thrown message names the query for the logs; the card says what
   // to do in plain words (raw-errors-5).
@@ -118,6 +122,7 @@ export default function Home() {
           onPinLocation={pinLocation}
           actionPath={nextActionPath}
           timesheets={pendingTimesheets}
+          teamSize={teamSize}
         />
       </Suspense>
     )
@@ -142,6 +147,7 @@ export default function Home() {
       onPinLocation={pinLocation}
       actionPath={nextActionPath}
       timesheets={pendingTimesheets}
+      teamSize={teamSize}
     />
   )
 }

@@ -477,7 +477,8 @@ test.describe('the time clock near the top of the job', () => {
       await expect(clockOut).toBeVisible({ timeout: 15_000 })
       const outBox = (await clockOut.boundingBox())!
       expect(Math.abs(outBox.y - box.y), 'Clock out takes the same spot').toBeLessThan(24)
-      await expect(page.getByText(/^\d+m \d{2}s$/)).toBeVisible()
+      // The meter in hours, minutes and seconds, as every shift is written (nav-copy-r3).
+      await expect(page.getByText(/^\d+:\d{2}:\d{2}$/)).toBeVisible()
     })
   }
 })

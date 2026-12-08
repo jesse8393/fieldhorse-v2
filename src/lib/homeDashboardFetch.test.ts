@@ -135,5 +135,9 @@ describe('fetchHomeDashboard', () => {
     const bundle = await fetchHomeDashboard('qa-user-1', NOW, ORG)
     expect(bundle.jobsBehind).toBe(1)
     expect(bundle.nextActions.filter((a) => a.kind === 'reschedule').map((a) => a.contactId)).toEqual(['c-late'])
+    // The past visits are read once, though the later visits now start
+    // from that read before the rest of the bundle is in (states-13).
+    expect(mock.requests.filter((u) => u.includes('/rest/v1/fh_schedule?select=contact_id,end_at,start_at'))).toHaveLength(1)
+    expect(mock.requests.filter((u) => u.includes('/rest/v1/fh_schedule?select=contact_id&'))).toHaveLength(1)
   })
 })

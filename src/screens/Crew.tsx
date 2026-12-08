@@ -35,7 +35,7 @@ import {
   type TimePunch,
 } from '../lib/timePunches.ts'
 import { clockIn, clockOut, noSignal, queuedClockIns, queuedIds, queuedPunchWrites, reopenPunch, withQueuedPunches } from '../lib/punchQueue.ts'
-import { isNetworkError, subscribeOutbox } from '../lib/outbox.ts'
+import { isNetworkError, resilientUpdate, subscribeOutbox } from '../lib/outbox.ts'
 import { toastSuccess, toastError } from '../lib/toast.ts'
 import { plainError } from '../lib/serviceErrors.ts'
 import { recalcCost } from '../lib/stages.ts'
@@ -43,7 +43,7 @@ import OrgSwitcher from '../components/OrgSwitcher.tsx'
 import PaletteKeyCap, { paletteShortcut } from '../components/desktop/PaletteKeyCap.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
 import LoadingValue from '../components/LoadingValue.tsx'
-import { SkeletonRows } from '../components/fh'
+import { Button as FhButton, Field, SkeletonRows } from '../components/fh'
 import { eventAssignees } from '../lib/scheduleAllocation.ts'
 import { keepFocusOnRetry } from '../lib/retryFocus.ts'
 import { timeOfDay } from '../lib/dates.ts'
@@ -788,6 +788,16 @@ export default function Crew() {
                         <span style={{ textAlign: 'right', color: 'var(--v3-text)', fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
                           {fmtMinutes(workedMinutes(p))}
                         </span>
+                        {/* A clocked out shift not yet approved: the worker
+                            can ask for a fix, which the approver sees on
+                            Timesheets (flows-ops-m2). */}
+                        {p.punch_out_at && !p.approved_at && user && (
+                          <ShiftFix
+                            punch={p}
+                            userId={user.id}
+                            onSaved={(notes) => setRecentPunches((cur) => cur ? cur.map((r) => r.id === p.id ? { ...r, notes } : r) : cur)}
+                          />
+                        )}
                       </li>
                     )
                   })}
@@ -862,6 +872,109 @@ export default function Crew() {
           </aside>
         </section>
       </div>
+    </div>
+  )
+}
+
+/** The worker's own ask for a fix on a shift, the last one in its notes. */
+function askedLine(notes: string | null | undefined): string | null {
+  return (notes || '').split('\n').reverse().find((line) => line.startsWith('Asked for a correction')) || null
+}
+
+/**
+ * Ask for a fix on one of your own shifts that is waiting for approval: an
+ * editor that opens inside the row, not a pop up. What is typed goes on the
+ * end of the shift's notes, which the worker may change until the shift is
+ * approved, and Timesheets holds the shift and shows the line to whoever
+ * approves it (flows-ops-m2). Saved on this phone when there is no signal.
+ */
+function ShiftFix({ punch, userId, onSaved }: { punch: TimePunch; userId: string; onSaved: (notes: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | undefined>()
+  const askRef = useRef<HTMLButtonElement>(null)
+  const fieldRef = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (open) fieldRef.current?.focus() }, [open])
+  const asked = askedLine(punch.notes)
+
+  function close() {
+    setOpen(false)
+    setText('')
+    setError(undefined)
+    requestAnimationFrame(() => askRef.current?.focus())
+  }
+
+  async function send() {
+    const what = text.replace(/\s+/g, ' ').trim().slice(0, 300)
+    if (!what) { setError('Say what the times should be.'); return }
+    if (saving) return
+    setSaving(true)
+    const day = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+    const line = `Asked for a correction on ${day}: ${/[.?]$/.test(what) ? what : `${what}.`}`
+    // The ask goes on the end of the notes as they are on the server now:
+    // Edit times writes its trail there, and the copy this list loaded may
+    // be older. With no signal, the copy on the phone.
+    let base: Pick<TimePunch, 'notes' | 'updated_at'> = punch
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      const { data: fresh, error: readError } = await supabase
+        .from('fh_time_punches').select('notes, updated_at, approved_at').eq('id', punch.id).maybeSingle()
+      if (readError && !isNetworkError(readError)) {
+        setSaving(false)
+        setError(plainError(readError, 'Could not send it. Try again.'))
+        return
+      }
+      if (fresh?.approved_at) {
+        setSaving(false)
+        setError('This shift was just approved. Ask your manager to change it.')
+        return
+      }
+      if (fresh) base = fresh
+    }
+    const notes = `${base.notes ? `${base.notes}\n` : ''}${line}`.slice(-4000)
+    // Written only over the row it read: if the shift changed after that,
+    // here or while the ask waited on the phone for a signal, the write
+    // matches nothing and is reported, and nothing is written over.
+    const match = base.updated_at ? { id: punch.id, updated_at: base.updated_at } : { id: punch.id }
+    const { error: saveError, queued } = await resilientUpdate('fh_time_punches', match, { notes }, { userId })
+    setSaving(false)
+    if (saveError) {
+      setError(plainError(saveError, 'Could not send it. If the shift was just approved, ask your manager.'))
+      return
+    }
+    onSaved(notes)
+    toastSuccess('Asked for a fix', queued ? 'Saved on this phone. It will send when the signal is back.' : 'Your manager sees it on Timesheets.')
+    close()
+  }
+
+  return (
+    <div className="fh-crew-shift__fix" style={{ gridColumn: '1 / -1', display: 'grid', gap: 8 }}>
+      {asked && <span style={{ color: 'var(--v3-text-muted)', fontSize: 14, overflowWrap: 'anywhere' }}>{asked}</span>}
+      {open ? (
+        <form
+          onSubmit={(e) => { e.preventDefault(); void send() }}
+          onKeyDown={(e) => { if (e.key === 'Escape') close() }}
+          style={{ display: 'grid', gap: 8 }}
+        >
+          <Field
+            ref={fieldRef}
+            label="What should it be?"
+            value={text}
+            maxLength={300}
+            placeholder="Such as I left at 3:30, not 7:40"
+            error={error}
+            onChange={(e) => { setText(e.target.value); setError(undefined) }}
+          />
+          <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <FhButton type="submit" size="md" loading={saving}>Send</FhButton>
+            <FhButton size="md" variant="quiet" onClick={close}>Cancel</FhButton>
+          </span>
+        </form>
+      ) : (
+        <span>
+          <FhButton ref={askRef} size="md" onClick={() => setOpen(true)}>Ask for a fix</FhButton>
+        </span>
+      )}
     </div>
   )
 }

@@ -106,6 +106,7 @@ describe('dayHeadline through the day', () => {
 
   it('once every stop is over, wraps up the day before sunset', () => {
     expect(dayHeadline(day, now(18, 5), { openAnswers: 2 }).title).toEqual(['Three visits done.', 'Two things before tomorrow.'])
+    expect(dayHeadline(day, now(18, 5), { openAnswers: 2, shifts: 4, reminders: 1 }).title).toEqual(['Three visits done.', 'Four shifts to approve, one reminder to send.'])
     expect(dayHeadline(day, now(18, 5), { openAnswers: 0 }).title).toEqual(['Three visits done.', 'Nothing waiting on you.'])
   })
 
@@ -142,6 +143,23 @@ describe('nightHeadline', () => {
 
   it('uses the singular for one', () => {
     expect(nightHeadline({ stopsToday: 1, openAnswers: 1 }).title).toEqual(['One visit done.', 'One thing before tomorrow.'])
+  })
+
+  // flows-ops-7: once the day's visits are over, the second line says what
+  // is left by name: crew time to approve, invoices and reminders to send.
+  it('names the shifts to approve and the invoices and reminders to send', () => {
+    expect(nightHeadline({ stopsToday: 3, openAnswers: 2, shifts: 4, reminders: 1 }).title).toEqual(['Three visits done.', 'Four shifts to approve, one reminder to send.'])
+    expect(nightHeadline({ stopsToday: 3, openAnswers: 1, shifts: 1 }).title).toEqual(['Three visits done.', 'One shift to approve.'])
+    expect(nightHeadline({ stopsToday: 1, openAnswers: 1, invoices: 1 }).title).toEqual(['One visit done.', 'One invoice to send.'])
+    expect(nightHeadline({ stopsToday: 2, openAnswers: 3, invoices: 2, reminders: 1 }).title).toEqual(['Two visits done.', 'Two invoices and one reminder to send.'])
+  })
+
+  it('counts what it does not name as more things', () => {
+    // One row for the four shifts, two other rows.
+    expect(nightHeadline({ stopsToday: 3, openAnswers: 3, shifts: 4 }).title).toEqual(['Three visits done.', 'Four shifts to approve and two more things.'])
+    // Two named kinds and one more row: the first by name, the rest counted.
+    expect(nightHeadline({ stopsToday: 3, openAnswers: 3, shifts: 2, reminders: 1 }).title).toEqual(['Three visits done.', 'Two shifts to approve and two more things.'])
+    expect(nightHeadline({ stopsToday: 0, openAnswers: 2 }).title).toEqual(['Quiet day.', 'Two things before tomorrow.'])
   })
 
   it('mixes a quiet day with open answers', () => {

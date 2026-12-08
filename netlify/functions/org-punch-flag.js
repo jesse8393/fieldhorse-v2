@@ -63,7 +63,7 @@ export default async (request) => {
       .in('id', punchIds).eq('org_id', myMember.org_id).eq('user_id', authUserId)
     if (ownErr) {
       console.error('[org-punch-flag] own punch lookup failed', ownErr)
-      return json({ error: 'flag_failed', message: 'Could not update these punches. Try again.' }, 500)
+      return json({ error: 'flag_failed', message: 'Could not update these shifts. Try again.' }, 500)
     }
     selfIds = (own || []).map((r) => r.id)
   }
@@ -71,7 +71,7 @@ export default async (request) => {
   if (targetIds.length === 0) {
     return json({
       error: 'own_punch',
-      message: 'Another owner, admin or manager has to flag or clear your own punches.',
+      message: 'Another owner, admin or manager has to flag or clear your own shifts.',
       self_skipped: selfIds
     }, 403)
   }
@@ -84,7 +84,7 @@ export default async (request) => {
   const { data: updated, error: updErr } = await update.select('id')
   if (updErr) {
     console.error('[org-punch-flag] update failed', updErr)
-    return json({ error: 'flag_failed', message: 'Could not update these punches. Try again.' }, 500)
+    return json({ error: 'flag_failed', message: 'Could not update these shifts. Try again.' }, 500)
   }
 
   return json({ ok: true, count: (updated || []).length, ids: (updated || []).map((r) => r.id), self_skipped: selfIds })

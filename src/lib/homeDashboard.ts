@@ -5,10 +5,12 @@ import { ACTIVE_STAGES, MOVED_STAGE_FILTER } from './stages.ts'
 import { fetchCoverPhotos, freshCoverUrls } from './photos.ts'
 import { chunkIds, fetchAllRows } from './queries.ts'
 import { useOrgScope } from './orgScope.ts'
+import { useMembership } from '../contexts/MembershipContext.tsx'
 import { OPEN_INVOICE_STATUSES, amountsDueByInvoice, knownContractTotal } from './invoiceSettlement.ts'
 import { classifyInvoice } from './moneyView.ts'
 import { moneyExact } from './format.ts'
-import { orgTimesheetsList, type PendingPunch } from './orgApi.ts'
+import { orgTimesheetsList } from './orgApi.ts'
+import { summarizeShifts, type ShiftForSummary, type ShiftSummary } from './shiftSummary.ts'
 import type { RecordKind } from './records.ts'
 import type { Database } from './database.types.ts'
 
@@ -46,8 +48,12 @@ const OPEN_QUOTE_STATUSES = ['draft', 'sent', 'viewed', 'changes_requested', 'ap
 // A quote waiting on the customer.
 const QUOTE_OUT_STATUSES = ['sent', 'viewed']
 // The most leads with no next step that Needs an answer lists at once,
-// oldest first, so a run of new leads does not bury the rest.
+// newest first, so a run of old ones does not bury the lead that came in
+// a minute ago (flows-sales-4).
 export const NEW_LEADS_LISTED = 3
+// A lead this fresh with no next step is the most urgent ask after a yes:
+// it came in today or yesterday, and speed wins the job.
+const FRESH_LEAD_DAYS = 2
 
 /**
  * Open leads with nothing planned so far: no follow up date, no quote made
@@ -251,9 +257,31 @@ export type HomeDashboardBundle = {
    * customer, a quote, a job. Missing on a bundle cached by an older build.
    */
   setup?: HomeSetup
+  /**
+   * Quotes sent and not answered yet, newest first, less those quiet a
+   * week, which ask for a follow up in nextActions. Missing on a bundle
+   * cached by an older build.
+   */
+  waitingQuotes?: HomeWaitingQuote[]
+  /** How many quotes wait on a customer in all. */
+  waitingQuotesTotal?: number
 }
 
 export type HomeSetup = { customers: boolean; quotes: boolean; jobs: boolean }
+
+/** A quote out with the customer, not yet answered (first-impression-x1). */
+export type HomeWaitingQuote = {
+  id: string
+  title: string
+  amount: number
+  sentAt: string | null
+  clientName: string
+  /** The customer opened it. */
+  viewed: boolean
+}
+
+// The most waiting quotes the bundle keeps; Today lists three of them.
+const WAITING_QUOTES_KEPT = 10
 
 export type HomeDashboardSource = {
   now: Date
@@ -294,17 +322,14 @@ export type HomeDashboardSource = {
 }
 
 /** Shifts clocked out and waiting for approval, and their hours. */
-export type PendingTimesheets = { count: number; minutes: number }
+export type PendingTimesheets = ShiftSummary
 
 /**
- * Every shift waiting counts; the hours are those of the shifts that are
- * neither flagged nor zero length, as the Timesheets total reads them.
+ * Every shift waiting counts, with all of its hours and cost, flagged ones
+ * included, as the Timesheets line and its groups read them (flows-ops-r3).
  */
-export function pendingTimesheetsSummary(punches: Pick<PendingPunch, 'minutes' | 'flagged' | 'invalid'>[]): PendingTimesheets {
-  const minutes = punches
-    .filter((punch) => !punch.flagged && !punch.invalid)
-    .reduce((sum, punch) => sum + Number(punch.minutes || 0), 0)
-  return { count: punches.length, minutes }
+export function pendingTimesheetsSummary(punches: readonly ShiftForSummary[]): PendingTimesheets {
+  return summarizeShifts(punches)
 }
 
 /**
@@ -692,15 +717,19 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
   }
 
   // A lead with no visit, no quote and no follow up date has no next step.
-  // Only when the visits were read; the oldest few, after the follow ups due.
+  // Only when the visits were read; the newest few. The newest, when it
+  // came in today or yesterday, ranks right after a yes. The others come
+  // after the follow ups due and the invoices past due (urgency up to 99),
+  // newest first, so a morning of web leads does not push the money owed
+  // off the rows Today shows (flows-sales-4).
   if (source.leadIdsWithVisit) {
     const visited = new Set(source.leadIdsWithVisit)
     const unplanned = new Set(leadsWithoutPlan(openLeads, source.quotes ?? []))
     const waiting = openLeads
       .filter((lead) => unplanned.has(lead.id) && !visited.has(lead.id))
-      .sort((a, b) => latestMs(a.created_at) - latestMs(b.created_at))
+      .sort((a, b) => latestMs(b.created_at) - latestMs(a.created_at))
       .slice(0, NEW_LEADS_LISTED)
-    for (const lead of waiting) {
+    for (const [index, lead] of waiting.entries()) {
       const addedMs = latestMs(lead.created_at) || now.getTime()
       const ageDays = Math.max(0, (now.getTime() - addedMs) / 86400000)
       const name = clientName(lead, 'Unnamed lead')
@@ -721,7 +750,8 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
         detail: lead.title?.trim() || '',
         urgencyLabel: 'New lead',
         urgencyTone: 'warn',
-        urgency: 6 + 1 / (1 + ageDays),
+        // Newest first in both bands.
+        urgency: index === 0 && ageDays < FRESH_LEAD_DAYS ? -0.5 + ageDays / 100 : 100 + Math.min(ageDays, 365) / 1000,
         intent: 'schedule_estimate',
       })
     }
@@ -746,6 +776,20 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
     { key: 'job', count: jobsUnderWay.length, total: jobsUnderWay.reduce((sum, contact) => sum + Number(contact.amount || 0), 0) },
     { key: 'invoice', count: invoicesDue.length, total: invoicesDue.reduce((sum, owed) => sum + owed, 0) },
   ]
+
+  // Out with the customer and not quiet yet: Today says who it waits on.
+  const quiet = new Set(quietQuotes.map((quote) => quote.id))
+  const waitingQuotes: HomeWaitingQuote[] = openQuotes
+    .filter((quote) => QUOTE_OUT_STATUSES.includes(quote.status) && !quiet.has(quote.id))
+    .sort((a, b) => latestMs(b.sent_at, b.created_at) - latestMs(a.sent_at, a.created_at))
+    .map((quote) => ({
+      id: quote.id,
+      title: quote.title?.trim() || '',
+      amount: Number(quote.amount || 0),
+      sentAt: quote.sent_at ?? null,
+      clientName: clientName(quote, 'your customer'),
+      viewed: quote.status === 'viewed',
+    }))
 
   const quotesAttention = quietQuotes.length + changedQuotes.length
   const followUps = dueLeads.length
@@ -866,6 +910,8 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
     tomorrowOnSite,
     nextActions: actions,
     nextActionsTotal: actions.length,
+    waitingQuotes: waitingQuotes.slice(0, WAITING_QUOTES_KEPT),
+    waitingQuotesTotal: waitingQuotes.length,
     photoUrlByJob: source.photoUrlByJob,
     // Every lead, quote and job has a client, so any of them means a customer.
     ...(source.hasCustomer === undefined ? {} : {
@@ -1054,6 +1100,39 @@ export async function fetchHomeDashboard(
     return parts.flat()
   })
 
+  // Of the jobs with a past visit, the ones that also have a visit from
+  // today on are on track. Read only for those jobs, as soon as the past
+  // visits are in. The builder is turned into one promise first, since
+  // each then on it would send the read again.
+  const overdueSchedulePromise = Promise.resolve(overdueScheduleQuery)
+  const laterPartsPromise = overdueSchedulePromise.then((overdueSchedRes) => {
+    assertOk('overdue schedule', overdueSchedRes)
+    const pastJobIds = [...new Set(((overdueSchedRes.data ?? []) as Pick<ScheduleRow, 'contact_id'>[]).map((row) => row.contact_id).filter((id): id is string => !!id))]
+    return Promise.all(chunkIds(pastJobIds).map(async (chunk) => {
+      const res = await (orgId
+        ? supabase.from('fh_schedule').select('contact_id').eq('org_id', orgId)
+        : supabase.from('fh_schedule').select('contact_id').eq('user_id', userId)
+      ).in('contact_id', chunk).gte('start_at', todayStart.toISOString())
+      assertOk('later schedule', res)
+      return ((res.data ?? []) as Pick<ScheduleRow, 'contact_id'>[]).map((row) => row.contact_id).filter((id): id is string => !!id)
+    }))
+  })
+  // Of the open leads with nothing else planned, the ones with a visit
+  // booked, read for those leads alone once the leads and quotes are in.
+  // Neither read waits for the settled invoices: on a slow signal that
+  // was a round of its own before Today showed (states-13).
+  const visitedPartsPromise = Promise.all([leadsPromise, quotesPromise]).then(([leadRows, quoteRows]) => {
+    const unplannedLeadIds = leadsWithoutPlan(leadRows.filter((lead) => lead.status === 'open'), quoteRows)
+    return Promise.all(chunkIds(unplannedLeadIds).map(async (chunk) => {
+      const res = await (orgId
+        ? supabase.from('fh_schedule').select('lead_id').eq('org_id', orgId)
+        : supabase.from('fh_schedule').select('lead_id').eq('user_id', userId)
+      ).in('lead_id', chunk)
+      assertOk('lead visits', res)
+      return ((res.data ?? []) as { lead_id: string | null }[]).map((row) => row.lead_id).filter((id): id is string => !!id)
+    }))
+  })
+
   const [
     contacts,
     overdueSchedRes,
@@ -1067,9 +1146,11 @@ export async function fetchHomeDashboard(
     settledInvoices,
     quotes,
     customerRes,
+    laterParts,
+    visitedParts,
   ] = await Promise.all([
     contactsPromise,
-    overdueScheduleQuery,
+    overdueSchedulePromise,
     paymentsPromise,
     todayScheduleQuery,
     leadsPromise,
@@ -1080,36 +1161,14 @@ export async function fetchHomeDashboard(
     settledInvoicesPromise,
     quotesPromise,
     customerQuery,
+    laterPartsPromise,
+    visitedPartsPromise,
   ])
 
   assertOk('overdue schedule', overdueSchedRes)
   assertOk('today schedule', todaySchedRes)
   assertOk('tomorrow schedule', tomorrowSchedRes)
   assertOk('customers', customerRes)
-
-  // Of the jobs with a past visit, the ones that also have a visit from
-  // today on are on track. Read only for those jobs.
-  const pastJobIds = [...new Set(((overdueSchedRes.data ?? []) as Pick<ScheduleRow, 'contact_id'>[]).map((row) => row.contact_id).filter((id): id is string => !!id))]
-  const laterPartsPromise = Promise.all(chunkIds(pastJobIds).map(async (chunk) => {
-    const res = await (orgId
-      ? supabase.from('fh_schedule').select('contact_id').eq('org_id', orgId)
-      : supabase.from('fh_schedule').select('contact_id').eq('user_id', userId)
-    ).in('contact_id', chunk).gte('start_at', todayStart.toISOString())
-    assertOk('later schedule', res)
-    return ((res.data ?? []) as Pick<ScheduleRow, 'contact_id'>[]).map((row) => row.contact_id).filter((id): id is string => !!id)
-  }))
-  // Of the open leads with nothing else planned, the ones with a visit
-  // booked, read for those leads alone.
-  const unplannedLeadIds = leadsWithoutPlan(leads.filter((lead) => lead.status === 'open'), quotes)
-  const visitedPartsPromise = Promise.all(chunkIds(unplannedLeadIds).map(async (chunk) => {
-    const res = await (orgId
-      ? supabase.from('fh_schedule').select('lead_id').eq('org_id', orgId)
-      : supabase.from('fh_schedule').select('lead_id').eq('user_id', userId)
-    ).in('lead_id', chunk)
-    assertOk('lead visits', res)
-    return ((res.data ?? []) as { lead_id: string | null }[]).map((row) => row.lead_id).filter((id): id is string => !!id)
-  }))
-  const [laterParts, visitedParts] = await Promise.all([laterPartsPromise, visitedPartsPromise])
 
   return buildHomeDashboardBundle({
     now,
@@ -1131,12 +1190,25 @@ export async function fetchHomeDashboard(
   })
 }
 
+/**
+ * The org Today reads as soon as it is known. The membership names its org
+ * from the member row, a round before the org's own row settles it; on a
+ * first open with no org remembered, Today's reads start then instead of a
+ * round later (states-13). Not for crew or foremen, who are sent to Crew.
+ */
+export function useTodayScope(userId: string | undefined) {
+  const scope = useOrgScope(userId)
+  const { loading, orgId, role } = useMembership()
+  if (scope !== undefined) return scope
+  return loading && orgId && role !== 'crew' && role !== 'foreman' ? orgId : undefined
+}
+
 // The second argument is accepted for compatibility and ignored: the
-// tenant scope comes from MembershipContext via useOrgScope. Home passes
+// tenant scope comes from MembershipContext via useTodayScope. Home passes
 // membership.orgId, which reads null while membership loads, and that
 // used to fire a user scoped bundle first and an org scoped one after.
 export function useHomeDashboard(userId: string | undefined, _orgId?: string | null) {
-  const orgId = useOrgScope(userId)
+  const orgId = useTodayScope(userId)
   const bundleQuery = {
     queryKey: homeDashboardKey(userId, orgId),
     queryFn: () => fetchHomeDashboard(userId as string, new Date(), orgId),

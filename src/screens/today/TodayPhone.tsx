@@ -24,6 +24,7 @@ import {
   StageHero,
   StageLine,
   Visit,
+  WaitingOn,
   WeekLink,
   deviceMaps,
   eveningDate,
@@ -99,15 +100,16 @@ export default function TodayPhone({
   hasLocation,
   onPinLocation,
   actionPath,
-  timesheets
+  timesheets,
+  teamSize
 }: TodayPhoneProps) {
   const stageRef = useRef<HTMLDivElement>(null)
   const headerMode = useHeaderOverStage(stageRef)
   const [params] = useSearchParams()
   const showAllAnswers = params.get('answers') === 'all'
 
-  const weather = hasLocation ? todayWeather(forecast, services) : null
-  const view = bundle ? buildTodayView({ bundle, now, lat, lon, weather, timesheets }) : null
+  const weather = hasLocation ? todayWeather(forecast, services, now) : null
+  const view = bundle ? buildTodayView({ bundle, now, lat, lon, weather, timesheets, teamSize }) : null
   const evening = view?.evening ?? false
 
   const maps = deviceMaps()
@@ -239,7 +241,8 @@ export default function TodayPhone({
         )}
         <TodayQuickActions />
         {answersSection}
-        <GetStarted steps={view.getStarted} />
+        <GetStarted steps={view.getStarted} total={view.getStartedTotal} />
+        <WaitingOn view={view} now={now} />
         {daySections}
         <WorkspaceHelp topic="today" />
       </div>

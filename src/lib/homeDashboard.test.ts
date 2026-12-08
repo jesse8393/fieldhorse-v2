@@ -408,7 +408,11 @@ describe('what waits on the owner after a yes, and a lead with no next step', ()
     expect(bundle.nextActionsTotal).toBe(3)
   })
 
-  it('lists a lead with no visit, no quote and no follow up date, oldest first, at most three', () => {
+  // flows-sales-4, what was left: on a normal day the lead saved a minute
+  // ago sat fourth, behind one 29 days old, and only showed after See all.
+  // The newest lead most needs speed: the three newest are listed, newest
+  // first, and one that came in today or yesterday ranks right after a yes.
+  it('lists a lead with no visit, no quote and no follow up date, newest first, at most three', () => {
     const leads = [
       lead({ id: 'lead-new', created_at: '2026-06-18T10:00:00.000Z', fh_clients: { name: 'Pat Lindqvist' } }),
       lead({ id: 'lead-old', created_at: '2026-06-01T10:00:00.000Z', fh_clients: { name: 'Old lead' } }),
@@ -426,8 +430,52 @@ describe('what waits on the owner after a yes, and a lead with no next step', ()
       leadIdsWithVisit: ['lead-visit'],
     }))
     const rows = bundle.nextActions.filter((a) => a.kind === 'lead-new')
-    expect(rows.map((a) => a.recordId)).toEqual(['lead-old', 'lead-mid', 'lead-mid2'])
-    expect(rows[0]).toMatchObject({ recordKind: 'lead', contactName: 'Old lead', verb: 'Schedule', detail: 'Driveway' })
+    expect(rows.map((a) => a.recordId)).toEqual(['lead-new', 'lead-mid2', 'lead-mid'])
+    expect(rows[0]).toMatchObject({ recordKind: 'lead', contactName: 'Pat Lindqvist', verb: 'Schedule', detail: 'Driveway' })
+  })
+
+  it('ranks a lead that came in today right after a yes, ahead of older asks, and an old lead after the follow ups due', () => {
+    const bundle = buildHomeDashboardBundle(baseSource({
+      leads: [
+        lead({ id: 'lead-old', created_at: '2026-05-20T10:00:00.000Z', fh_clients: { name: 'Jeff Roy' } }),
+        lead({ id: 'lead-due', created_at: '2026-05-01T10:00:00.000Z', follow_up_on: '2026-06-08', fh_clients: { name: 'Jeff Roy', phone: '555-0101' } }),
+        lead({ id: 'lead-new', created_at: '2026-06-18T11:59:00.000Z', fh_clients: { name: 'Pat Lindqvist' } }),
+      ],
+      quotes: [
+        quote({ id: 'quote-changes', status: 'changes_requested', change_requested_at: '2026-06-18T10:00:00.000Z' }),
+        quote({ id: 'quote-yes', status: 'approved', updated_at: '2026-06-17T15:00:00.000Z' }),
+      ],
+      leadIdsWithVisit: [],
+    }))
+    expect(bundle.nextActions.map((a) => a.id)).toEqual([
+      'quote-approved-quote-yes',
+      'lead-new-lead-new',
+      'quote-changes-quote-changes',
+      'followup-due-lead-due',
+      'lead-new-lead-old',
+    ])
+  })
+
+  // Review of flows-sales-4: three web leads in one morning each ranked
+  // right after a yes, so they filled all three rows Today shows and an
+  // overdue invoice dropped behind See all. Only the newest jumps the queue.
+  it('puts only the newest fresh lead ahead of the money, so three new leads do not fill the rows Today shows', () => {
+    const job = { id: 'job-1', name: 'Rosa Delgado', amount: 10000, stage: 'job', created_at: '2026-06-01T12:00:00.000Z', updated_at: '2026-06-01T12:00:00.000Z', completed_at: null, follow_up_on: null, proposal_status: null }
+    const bundle = buildHomeDashboardBundle(baseSource({
+      contacts: [job],
+      openInvoices: [{ id: 'i1', contact_id: 'job-1', title: 'Deposit', amount: 5000, due_at: '2026-06-10', status: 'sent', sequence_number: 1, created_at: '2026-06-01T12:00:00.000Z' }],
+      leads: [
+        lead({ id: 'web-1', created_at: '2026-06-18T08:00:00.000Z', fh_clients: { name: 'Pat Lindqvist' } }),
+        lead({ id: 'web-2', created_at: '2026-06-18T09:00:00.000Z', fh_clients: { name: 'Ana Ruiz' } }),
+        lead({ id: 'web-3', created_at: '2026-06-18T11:30:00.000Z', fh_clients: { name: 'Lee Park' } }),
+      ],
+      leadIdsWithVisit: [],
+    }))
+    const shown = bundle.nextActions.slice(0, 3).map((a) => a.id)
+    expect(shown).toContain('inv-overdue-i1')
+    expect(shown[0]).toBe('lead-new-web-3')
+    // The other two still show, newest first, after the money.
+    expect(bundle.nextActions.map((a) => a.id)).toEqual(['lead-new-web-3', 'inv-overdue-i1', 'lead-new-web-2', 'lead-new-web-1'])
   })
 
   it('lists no lead as without a next step when the visits were not read', () => {
@@ -453,17 +501,44 @@ describe('first steps', () => {
   })
 })
 
+// first-impression-x1: once the first quote was sent, Today forgot it:
+// nothing said it was waiting on the customer.
+describe('quotes waiting on the customer', () => {
+  it('lists the quotes out with the customer, newest first, less those quiet a week that ask for a follow up', () => {
+    const bundle = buildHomeDashboardBundle(baseSource({
+      quotes: [
+        quote({ id: 'q-seen', status: 'viewed', amount: 900, title: 'Patio', sent_at: '2026-06-15T15:00:00.000Z', updated_at: '2026-06-16T15:00:00.000Z' }),
+        quote({ id: 'q-deck', status: 'sent', amount: 18500, title: 'Deck rebuild', sent_at: '2026-06-18T10:00:00.000Z', updated_at: '2026-06-18T10:00:00.000Z', fh_clients: { name: 'Dana Whitfield' } }),
+        quote({ id: 'q-quiet', status: 'sent', sent_at: '2026-06-01T10:00:00.000Z' }),
+        quote({ id: 'q-draft', status: 'draft' }),
+        quote({ id: 'q-yes', status: 'approved', sent_at: '2026-06-17T10:00:00.000Z' }),
+        quote({ id: 'q-made', status: 'sent', job_id: 'job-1', sent_at: '2026-06-17T10:00:00.000Z' }),
+      ],
+    }))
+    expect(bundle.waitingQuotes?.map((q) => q.id)).toEqual(['q-deck', 'q-seen'])
+    expect(bundle.waitingQuotes?.[0]).toEqual({
+      id: 'q-deck', title: 'Deck rebuild', amount: 18500, sentAt: '2026-06-18T10:00:00.000Z', clientName: 'Dana Whitfield', viewed: false,
+    })
+    expect(bundle.waitingQuotes?.[1]).toMatchObject({ clientName: 'Quote client', viewed: true })
+    expect(bundle.waitingQuotesTotal).toBe(2)
+    // The quiet one asks for a follow up in Needs an answer instead.
+    expect(bundle.nextActions.map((a) => a.id)).toContain('followup-q-quiet')
+  })
+})
+
 // nav-copy-17: crew hours waiting for approval showed nowhere until the
 // owner opened Timesheets.
 describe('pendingTimesheetsSummary', () => {
-  it('counts every shift waiting, and the hours of the ones that count, as Timesheets does', () => {
+  // flows-ops-r3: the flagged shift was counted but its hours were not, so
+  // Today said 4 shifts and 23 h 37 min for four shifts of 36:22.
+  it('counts every shift waiting with all of its hours, and says how many are held, as Timesheets does', () => {
     expect(pendingTimesheetsSummary([
       { minutes: 480, flagged: false, invalid: false },
       { minutes: 510, flagged: false },
       { minutes: 120, flagged: true },
       { minutes: 0, flagged: false, invalid: true },
-    ])).toEqual({ count: 4, minutes: 990 })
-    expect(pendingTimesheetsSummary([])).toEqual({ count: 0, minutes: 0 })
+    ])).toEqual({ count: 4, minutes: 1110, cost: null, flagged: 1, invalid: 1 })
+    expect(pendingTimesheetsSummary([])).toEqual({ count: 0, minutes: 0, cost: null, flagged: 0, invalid: 0 })
   })
 })
 
