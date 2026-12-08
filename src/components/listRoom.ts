@@ -23,7 +23,7 @@ import { KEYBOARD_MIN_PX } from '../lib/useKeyboardOpen.ts'
 // The fade over the fields above the band (new.css).
 const FADE = 16
 // Two rows of a list with a second line under each name: the room worth
-// moving the page for.
+// moving the page for, unless a list asks for more.
 const WANT = 136
 // One row: the least a list is any use with.
 const ROW = 48
@@ -33,12 +33,13 @@ const GAP = 8
 /**
  * The height the list may take, or null while it is not shown or there is
  * no Save band to keep clear of. `boxRef` is the field and its list: what
- * the page moves up.
+ * the page moves up. `wanted` is the room worth moving the page for.
  */
 export function useListRoom(
   shown: boolean,
   listRef: RefObject<HTMLElement | null>,
-  boxRef: RefObject<HTMLElement | null>
+  boxRef: RefObject<HTMLElement | null>,
+  wanted = WANT
 ): number | null {
   const [room, setRoom] = useState<number | null>(null)
   useLayoutEffect(() => {
@@ -59,7 +60,7 @@ export function useListRoom(
       if (now !== shape) { shape = now; mayMove = true }
       const vv = window.visualViewport
       const viewTop = vv?.offsetTop ?? 0
-      const want = Math.min(WANT, list.scrollHeight)
+      const want = Math.min(wanted, list.scrollHeight)
       if (mayMove && space() < want) {
         const header = document.querySelector('.fh-app-header')?.getBoundingClientRect().bottom ?? 0
         const by = Math.min(want - space(), Math.floor(box.getBoundingClientRect().top - Math.max(viewTop, header) - GAP))
@@ -91,9 +92,9 @@ export function useListRoom(
     lifted.observe(band, { attributes: true, attributeFilter: ['style', 'class'] })
     // The field and the list change size: the line under the field, an
     // error, rows that come and go. measure() tells these from its own cap.
-    const resized = new ResizeObserver(scrolled)
-    resized.observe(box)
-    resized.observe(list)
+    const resized = typeof ResizeObserver === 'function' ? new ResizeObserver(scrolled) : null
+    resized?.observe(box)
+    resized?.observe(list)
     window.addEventListener('scroll', scrolled, { passive: true })
     window.addEventListener('resize', moved)
     vv?.addEventListener('resize', moved)
@@ -101,13 +102,13 @@ export function useListRoom(
     return () => {
       cancelAnimationFrame(frame)
       lifted.disconnect()
-      resized.disconnect()
+      resized?.disconnect()
       window.removeEventListener('scroll', scrolled)
       window.removeEventListener('resize', moved)
       vv?.removeEventListener('resize', moved)
       vv?.removeEventListener('scroll', scrolled)
       delete form.dataset.listRoom
     }
-  }, [shown, listRef, boxRef])
+  }, [shown, listRef, boxRef, wanted])
   return room
 }

@@ -399,7 +399,8 @@ body:has(form.fhnew) .fh-app__main::after {
 
 /* A record picker's matches (Link to on Add visit) sit in the form under
    their field, as the customer matches do, instead of a layer over the
-   page that covered the Save band (forms-5). */
+   page that covered the Save band. Their height ends above the band, so
+   no choice is behind it (listRoom.ts, forms-5). */
 :is(.fhnew, .fhedit) .fh-record-picker__results {
   position: static;
   z-index: auto;

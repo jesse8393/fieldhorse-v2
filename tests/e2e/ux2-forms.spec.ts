@@ -91,6 +91,36 @@ function buttonInView(button: Locator) {
   })
 }
 
+/**
+ * Opens Link to on Add visit and says, for each choice, how much of it shows
+ * inside the list and whether a press at its top, middle and bottom lands on
+ * it (forms-5).
+ */
+async function linkToChoices(page: Page, keyboard: boolean) {
+  await page.goto('/schedule/new', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const link = page.getByRole('combobox', { name: 'Link to', exact: true })
+  await expect(link).toBeVisible({ timeout: 30_000 })
+  await link.click()
+  if (keyboard) await page.evaluate(() => (window as unknown as { __kb: (h: number) => void }).__kb(336))
+  await expect(page.getByRole('listbox', { name: 'Link to' }).getByRole('option').first()).toBeAttached()
+  await page.waitForTimeout(600)
+  return page.evaluate(() => {
+    const box = document.querySelector('.fh-record-picker__list')!
+    const list = box.getBoundingClientRect()
+    const inner = { top: list.top + box.clientTop, bottom: list.top + box.clientTop + box.clientHeight }
+    const band = document.querySelector('form.fhnew .fhnew-save')!
+    const rows = [...box.querySelectorAll('[role=option]')].map((row) => {
+      const r = row.getBoundingClientRect()
+      const top = Math.max(r.top, inner.top)
+      const bottom = Math.min(r.bottom, inner.bottom)
+      const x = r.left + 40
+      const lands = (y: number) => { const hit = document.elementFromPoint(x, y); return !!hit && row.contains(hit) }
+      return { name: row.textContent?.trim().slice(0, 24), shown: Math.max(0, Math.round(bottom - top)), onRow: bottom - top < 8 || (lands(top + 2) && lands((top + bottom) / 2) && lands(bottom - 2)) }
+    })
+    return { bandTop: Math.round(band.getBoundingClientRect().top), bandShown: getComputedStyle(band).visibility !== 'hidden', list: [Math.round(list.top), Math.round(list.bottom)], rows }
+  })
+}
+
 // forms-11: Edit job details was its own form: Linked customer, Name, Job
 // title, Scope notes, a free text Job type, Amount as a number spinner and
 // Referred by, in grey fields with no outline, two columns 1310 px wide on
@@ -270,6 +300,20 @@ test.describe('Save changes stays in view on a phone', () => {
     expect(at.onSave, `nothing is painted over Save, ${JSON.stringify(at)}`).toBe(true)
     await keyboardDown(page)
   })
+
+  // From the review: with the Link to results in the form, Save was clear,
+  // but the results sat behind the band, so 0 to 2 of 8 choices could be
+  // pressed. Every choice shown now takes its own press.
+  for (const keyboard of [false, true]) {
+    test(`Link to on Add visit${keyboard ? ' with the keyboard up' : ''}: every choice shown takes its own press`, async ({ context, page }) => {
+      if (keyboard) await context.addInitScript(fakeKeyboard)
+      await signIn(context)
+      await page.setViewportSize({ width: 390, height: 844 })
+      const at = await linkToChoices(page, keyboard)
+      for (const row of at.rows) expect(row.onRow, `${row.name} takes its own press, ${JSON.stringify(at)}`).toBe(true)
+      expect(at.rows.filter((row) => row.shown >= 44).length, `whole choices shown, ${JSON.stringify(at)}`).toBeGreaterThanOrEqual(keyboard ? 2 : 3)
+    })
+  }
 
   test('on the customer edit, on open', async ({ context, page }) => {
     await signIn(context)
@@ -648,6 +692,21 @@ test.describe('keyboard focus is never hidden under the Save band', () => {
         expect(reachedRetry, stops.join(' | ')).toBe(true)
       })
     }
+  }
+})
+
+// forms-5, from the review, on a desktop: Link to showed only None above
+// the Save bar at 1366x768, with the other seven choices behind it.
+test.describe('Link to on a desktop', () => {
+  test.skip(({ isMobile }) => isMobile, 'Desktop layout')
+  for (const size of [{ width: 1366, height: 768 }, { width: 1440, height: 900 }]) {
+    test(`at ${size.width}x${size.height} every choice shown takes its own press`, async ({ context, page }) => {
+      await signIn(context)
+      await page.setViewportSize(size)
+      const at = await linkToChoices(page, false)
+      for (const row of at.rows) expect(row.onRow, `${row.name} takes its own press, ${JSON.stringify(at)}`).toBe(true)
+      expect(at.rows.filter((row) => row.shown >= 44).length, `whole choices shown, ${JSON.stringify(at)}`).toBeGreaterThanOrEqual(3)
+    })
   }
 })
 
