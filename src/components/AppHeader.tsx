@@ -15,7 +15,7 @@ import { useEngineEnabled } from '../lib/inbox.ts'
 import { useAgentsOn, useWaiting } from '../lib/waiting.ts'
 import { beginRouteSwitch, isPlainClick, prefetchRoute, usePendingRoute } from '../lib/routePrefetch.ts'
 import { openCapture } from '../lib/captureAttach.ts'
-import { browserEnv, desktopShortcut } from '../lib/shortcutKeys.ts'
+import { browserEnv, desktopShortcut, keysCombo, withKeys } from '../lib/shortcutKeys.ts'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
 
 // Single entry point for search. CommandPalette opens at 900px and up; below
@@ -127,7 +127,7 @@ export default function AppHeader() {
       <div ref={room.actions} className="fhs-header__actions">
         <OnTheClock />
         {canSee('/capture') && (
-          <button type="button" className="fh-glass-capture" aria-label={`Capture (${captureKeys.spoken})`} aria-keyshortcuts={captureKeys.combo} onClick={() => openCapture()} title={`Capture a note, photo, or update (${captureKeys.keys})`}>
+          <button type="button" className="fh-glass-capture" aria-label={withKeys('Capture', captureKeys, 'spoken')} aria-keyshortcuts={keysCombo(captureKeys)} onClick={() => openCapture()} title={withKeys('Capture a note, photo, or update', captureKeys)}>
             <Icon icon={Camera} size={18} /><span>Capture</span>
           </button>
         )}
@@ -141,7 +141,7 @@ export default function AppHeader() {
           </Link>
         )}
         {canSee('/search') && (
-          <button type="button" className="fhs-icon-btn" aria-label="Search everything" aria-keyshortcuts={searchKeys.combo} title={`Search (${searchKeys.keys})`} onClick={openSearch}>
+          <button type="button" className="fhs-icon-btn" aria-label="Search everything" aria-keyshortcuts={keysCombo(searchKeys)} title={withKeys('Search', searchKeys)} onClick={openSearch}>
             <Icon icon={Search} size={22} />
           </button>
         )}

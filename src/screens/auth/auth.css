@@ -40,6 +40,24 @@ html:has(.fha) {
   overflow-x: hidden;
 }
 
+/* Behind the status bar in the app, a strip of onyx stays put while a
+   taller form scrolls, so no field passes under the clock, as on the app's
+   own screens, whose header runs up behind it (native-feel-x3). It is as
+   tall as the status bar, so a browser, which reports none, has no strip.
+   Over the photo the status bar keeps the picture behind it. It sits over
+   the grain, so it takes the grain's lift instead (about 1.5 percent of
+   linen), and no seam shows where it ends. */
+.fha:not(.fha--photo)::before {
+  content: '';
+  position: fixed;
+  z-index: 3;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: var(--fh-safe-top);
+  background: color-mix(in srgb, var(--fh-onyx) 98.5%, var(--fh-linen));
+}
+
 /* ---- Photo: the top 55 percent, fading into onyx ----
    As wide as the window, not the page: a classic scrollbar that appears
    (an alert line on a short window) only covers its right edge, and the
@@ -98,7 +116,13 @@ html:has(.fha) {
    scroll, a classic scrollbar takes its width from the page, and a column
    centered on the page moved half that width to the left. Measured from
    the window, its left edge never moves, and the right padding gives the
-   scrollbar its room. Without a scrollbar the two are the same. */
+   scrollbar its room. Without a scrollbar the two are the same.
+
+   The status bar and the home indicator or system buttons come from
+   --fh-safe-top and --fh-safe-bottom, as the app header's do, so the
+   column keeps clear of them in the Android app too, where the WebView
+   may report no safe areas and the app passes their sizes on
+   (native-feel-m2). */
 .fha__col {
   --fha-top: max(32px, calc((100vh - 560px) / 2));
   --fha-top: max(32px, calc((100dvh - 560px) / 2));
@@ -107,9 +131,9 @@ html:has(.fha) {
   isolation: isolate;
   box-sizing: border-box;
   width: 100%;
-  padding-top: calc(var(--fha-top) + env(safe-area-inset-top));
+  padding-top: calc(var(--fha-top) + var(--fh-safe-top));
   padding-right: max(var(--fh-gutter), calc(100% - 380px - var(--fha-left)));
-  padding-bottom: calc(32px + env(safe-area-inset-bottom) + var(--fha-kbd, 0px));
+  padding-bottom: calc(32px + var(--fh-safe-bottom) + var(--fha-kbd, 0px));
   padding-left: var(--fha-left);
 }
 
@@ -375,8 +399,8 @@ html:has(.fha) {
 /* ---- Under the buttons ----
    Sign in: Forgot password and Get help share one row, so the column is no
    taller than it was with Forgot password alone. Create account: the
-   agreement line, with Terms, Privacy policy and Get help inside it, so
-   the way to ask costs no extra row. */
+   agreement, with Terms and Privacy policy inside it, and Get help at the
+   end of its last line, so the way to ask costs no extra row. */
 .fha-more {
   display: flex;
   flex-wrap: wrap;
@@ -384,7 +408,21 @@ html:has(.fha) {
   gap: 0 8px;
 }
 
+/* The sentence opens on a line with no link in it. The links follow on
+   lines 44 px tall, each link as tall as its line, so a link's target
+   never reaches into the line above or below it. A target that reached
+   past a 20 px line covered half of the link under it: a tap on Terms
+   opened Get help on most phones (native-feel-x2). The links' first line
+   tucks 12 px under the sentence, so the two read as one paragraph, and
+   Get help sits at the end of that line when it fits, so the whole is
+   only 12 px taller than two lines of text. Each link keeps the words
+   before it and moves to the next line with them. */
 .fha-agree {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  column-gap: 12px;
   margin: 0 8px;
   font-family: var(--fh-font-body);
   font-size: 15px;
@@ -393,16 +431,44 @@ html:has(.fha) {
   color: var(--fh-ink-2);
 }
 
-/* Links inside the sentence keep its 20 px line, and reach 44 px tall to
-   the touch through padding the line does not grow for. */
+.fha-agree__text {
+  margin: 0;
+}
+
+.fha-agree__lead {
+  display: block;
+  text-wrap: balance;
+}
+
+.fha-agree__links {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: .25em;
+  margin-top: -12px;
+}
+
+.fha-agree__links > span {
+  white-space: nowrap;
+  line-height: 44px;
+}
+
+/* As wide as its word and 4 px either side, which the words around it
+   do not move for: Terms reaches 44 px wide without a gap after it. */
 .fha-agree a {
   display: inline-block;
-  padding-block: 12px;
-  margin-block: -12px;
+  padding-inline: 4px;
+  margin-inline: -4px;
+  line-height: 44px;
+  vertical-align: top;
   color: var(--fh-linen);
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* Get help keeps to the right, as on sign in, on its own line too. */
+.fha-agree > a {
+  margin-left: auto;
 }
 
 .fha-agree a:focus-visible {

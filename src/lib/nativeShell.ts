@@ -203,6 +203,15 @@ export function applyNativeInsets(insets: NativeInsets | null, root: StyleRoot |
   }
 }
 
+/**
+ * The line after an email could not go out and the PDF was handed over
+ * instead: a download in a browser, the share sheet in the app, where
+ * nothing is downloaded (native-feel-13).
+ */
+export function pdfHandedOverLine(): string {
+  return isNativeShell() ? 'Opened the PDF to share, so you can send it yourself.' : 'Downloaded the PDF so you can email it manually.'
+}
+
 /** A link into this site, the only kind the app agrees to share. */
 function isOwnLink(url: string): boolean {
   try {

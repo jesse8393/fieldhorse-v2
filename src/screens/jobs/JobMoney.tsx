@@ -35,7 +35,7 @@ async function loadPdf(): Promise<any> {
 }
 import { toastSuccess, toastError } from '../../lib/toast.ts'
 import { shareOrCopyLink } from '../../lib/shareLink.ts'
-import { isNativeShell } from '../../lib/nativeShell.ts'
+import { isNativeShell, pdfHandedOverLine } from '../../lib/nativeShell.ts'
 import { mintPublicLink } from '../../lib/publicLink.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { useArmedId, useSecondTap } from '../../lib/secondTap.ts'
@@ -474,8 +474,8 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
       toastError(
         "Email not sent, sender isn't configured",
         wasDraft
-          ? 'Downloaded the PDF so you can email it manually. The invoice is saved as a draft.'
-          : 'Downloaded the PDF so you can email it manually.'
+          ? `${pdfHandedOverLine()} The invoice is saved as a draft.`
+          : pdfHandedOverLine()
       )
     } else {
       throw new Error(res.message || 'Send failed')
@@ -591,7 +591,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
       if (sendRes.status === 503 && sendBody?.error === 'sender_not_configured') {
         toastError(
           "Email not sent, sender isn't configured",
-          'Downloaded the PDF so you can email it manually.'
+          pdfHandedOverLine()
         )
         downloadPdf(result ?? await buildPdf())
         return
@@ -1048,7 +1048,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
           onClick={() => { hapticTap(); handleGeneratePDF() }}
           disabled={generating}
           aria-label={quietIconsOnly ? downloadLabel : undefined}
-          title="Download the invoice as a PDF"
+          title={isNativeShell() ? 'Share the invoice as a PDF' : 'Download the invoice as a PDF'}
           style={{
             ...(quietIconsOnly ? { flex: '0 0 48px', padding: 0 } : { flex: 1, padding: '12px 12px' }),
             minHeight: 48,

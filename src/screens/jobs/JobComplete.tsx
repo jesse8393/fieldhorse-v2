@@ -31,6 +31,7 @@ import { jobInvoicesKey, readJobInvoices } from '../../lib/invoices.ts'
 import { invoicedAmount } from '../../lib/moneyView.ts'
 import { plainError } from '../../lib/serviceErrors.ts'
 import ArmedEmail, { armedEmailWords } from '../../components/money/ArmedEmail.tsx'
+import { isNativeShell } from '../../lib/nativeShell.ts'
 
 // The pdf chunk is large and only needed for a certificate.
 async function loadPdf(): Promise<any> {
@@ -386,7 +387,7 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
           {/* Armed, Send certificate takes the whole row so the address
               reads in full, and Download moves under it. */}
           <div className={`fhja-pair${certArmed ? ' is-armed' : ''}`}>
-            <Button variant="secondary" disabled={busy || certificateOut} onClick={() => { void downloadCertificate() }}>Download certificate</Button>
+            <Button variant="secondary" disabled={busy || certificateOut} onClick={() => { void downloadCertificate() }}>{isNativeShell() ? 'Share certificate' : 'Download certificate'}</Button>
             <Button
               variant="secondary"
               disabled={busy}

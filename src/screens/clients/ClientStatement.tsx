@@ -160,7 +160,7 @@ export default function ClientStatement() {
         toastSuccess(`Statement sent to ${res.recipient}`, `${money(data.totalDue)} due`)
         goBack()
       } else if (res.reason === 'no_email') {
-        toast('No email on file', { description: 'Add an email to this customer first, or download and send manually.' })
+        toast('No email on file', { description: isNativeShell() ? 'Add an email to this customer first, or share the PDF yourself.' : 'Add an email to this customer first, or download and send manually.' })
       } else if (res.reason === 'sender_not_configured') {
         toastInfo(
           inApp ? 'Email not set up' : 'Email not set up, downloaded instead',

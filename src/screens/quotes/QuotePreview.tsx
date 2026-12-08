@@ -103,7 +103,7 @@ function Preview({ quote, home, refresh }: { quote: QuoteWithClient; home: strin
     await downloadQuotePdf(result)
     // Inside the phone app the share sheet is the answer: nothing was downloaded.
     if (!isNativeShell()) toastSuccess('Quote downloaded', result.filename)
-  }, "Couldn't download")
+  }, isNativeShell() ? "Couldn't share the PDF" : "Couldn't download")
 
   return (
     <div className="fhqt-page">

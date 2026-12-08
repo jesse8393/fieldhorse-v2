@@ -71,7 +71,7 @@ eas init                      # links the project and writes its id into app.jso
 
 `.github/workflows/eas-build.yml` builds on a `mobile-v*` tag and runs without prompts, so commit the project id that `eas init` writes, or that workflow cannot run. The Apple ID in `eas.json` is better kept out of the repo: set it as the `EXPO_APPLE_ID` secret instead.
 
-Give production builds their Supabase keys, since EAS cloud builds do not read your local `.env`. The site address, `EXPO_PUBLIC_API_BASE_URL`, is not secret and is set in every build profile in `eas.json`; change it there to point a build at another site:
+Give production builds their Supabase keys, since EAS cloud builds do not read your local `.env`. The site address, `EXPO_PUBLIC_API_BASE_URL`, is not secret and is set in every build profile in `eas.json`; change it there to point a build at another site, and put that site's host under `WKAppBoundDomains` in `app.json` too. On an iPhone the WebView runs the web app's service worker, which is what lets the app open with no signal, only for a site listed there (`lib/shell.ts`, `appBoundDomains`). A build pointed at a site that is not listed still opens, but without the offline start, and WebKit then also holds back the app's own script and messages on that site (sign in still works; push, the share sheet and the status bar colour do not):
 
 ```bash
 eas env:create --environment production --name EXPO_PUBLIC_SUPABASE_URL --value "https://pnmhblvslftdzfcdezbw.supabase.co"

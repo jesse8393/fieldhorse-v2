@@ -41,7 +41,7 @@ import { useAuth } from '../../../contexts/AuthContext.tsx'
 // of the service worker precache and of the Financials tab's own chunk.
 const loadPdf = () => import('../../../lib/pdf.js')
 import { toastSuccess, toastError } from '../../../lib/toast.ts'
-import { isNativeShell } from '../../../lib/nativeShell.ts'
+import { isNativeShell, pdfHandedOverLine } from '../../../lib/nativeShell.ts'
 import { toastVoided } from '../../invoices/voidUndo.ts'
 // Cents aware: whole amounts print as "$1,250", amounts with cents keep
 // them, so a generated $1,249.75 draw never reads "$1,250".
@@ -569,7 +569,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
         // can email manually while they set up Resend env.
         toastError(
           "Email not sent, sender isn't configured",
-          'Downloaded the PDF so you can email it manually.'
+          pdfHandedOverLine()
         )
         const { downloadPdf } = await loadPdf()
         downloadPdf(result ?? await buildDrawPdf(draw, to))
@@ -819,7 +819,7 @@ function Row({ draw, standing, number, busy, readOnly, onDownload, onSend, onMar
         </RowBtn>
       )}
       {!isVoid && (
-        <RowBtn onClick={onDownload} disabled={busy} title="Download PDF" aria-label={`PDF ${name}`}>
+        <RowBtn onClick={onDownload} disabled={busy} title={isNativeShell() ? 'Share PDF' : 'Download PDF'} aria-label={`PDF ${name}`}>
           PDF
         </RowBtn>
       )}

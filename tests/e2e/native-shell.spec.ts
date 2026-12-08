@@ -78,7 +78,8 @@ test.describe('inside the phone app', () => {
     let downloads = 0
     page.on('download', () => { downloads += 1 })
     await page.goto('/quotes/q-quote', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const pdf = page.getByRole('list', { name: 'Share or download' }).getByRole('button', { name: /Share the PDF/ })
+    // In the app nothing downloads, so the list is named Share (native-feel-13).
+    const pdf = page.getByRole('list', { name: 'Share', exact: true }).getByRole('button', { name: /Share the PDF/ })
     await expect(pdf).toBeEnabled({ timeout: 30_000 })
     await pdf.click()
     await expect.poll(async () => (await posted(page)).filter((m) => m.type === 'file:save').length, { timeout: 30_000 }).toBe(1)

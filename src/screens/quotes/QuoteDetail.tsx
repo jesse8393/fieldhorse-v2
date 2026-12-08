@@ -282,7 +282,7 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
     await downloadQuotePdf(result)
     // In the phone app the share sheet that opened says it all.
     if (!isNativeShell()) toastSuccess('Quote downloaded', result.filename)
-  }, "Couldn't download")
+  }, isNativeShell() ? "Couldn't share the PDF" : "Couldn't download")
 
   const onEsign = () => run('esign', async () => {
     const end = startSend(sendKey.quoteSignature(quote.id))
@@ -560,8 +560,8 @@ function QuoteScreen({ quote, refresh, patch }: ScreenProps) {
       </ul>
 
       <section className="fhqt-share" aria-labelledby="fhqt-share-title">
-        <h2 className="fhqt-share__title" id="fhqt-share-title">Share or download</h2>
-        <ul className="fhqt-rows" aria-label="Share or download">
+        <h2 className="fhqt-share__title" id="fhqt-share-title">{isNativeShell() ? 'Share' : 'Share or download'}</h2>
+        <ul className="fhqt-rows" aria-label={isNativeShell() ? 'Share' : 'Share or download'}>
           <Row as="li" title={sharesLink ? 'Share a link' : 'Copy a share link'} subline={needsLines ? linesLine : expired ? expiredLine : sharesLink ? "Opens your phone's share sheet. Sharing does not change the quote status." : 'Makes a customer link. Copying does not change the quote status.'} next={chevron} disabled={waiting || needsLines || expired} onClick={onShare} />
           {canMarkSent(quote.status) && !quote.job_id && <Row as="li" title="Mark as sent" subline={expired ? expiredLine : 'Use after you have shared the quote with the customer.'} next={chevron} disabled={waiting || needsLines || expired} onClick={next.onMarkSent} />}
           {/* The phone app has no tabs: one row opens its share sheet, and
