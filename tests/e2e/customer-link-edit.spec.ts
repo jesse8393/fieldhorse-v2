@@ -93,6 +93,13 @@ test('keyboard customer selection wraps through the matches without losing focus
     await input.press(key)
     await expect(active).toContainText(name)
     await expect(input).toBeFocused()
+    // toBeVisible does not account for clipping by the scrolling list.
+    await expect.poll(() => active.evaluate(option => {
+      const bounds = option.getBoundingClientRect()
+      const list = option.closest('.fhnew-client__list')!.getBoundingClientRect()
+      const hit = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2)
+      return bounds.top >= list.top && bounds.bottom <= list.bottom + 1 && option.contains(hit)
+    })).toBe(true)
   }
   await input.press('Enter')
   await expect(form.getByText('Saves to Customer 06.')).toBeVisible()

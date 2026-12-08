@@ -279,6 +279,24 @@ export default function ClientField({ userId, value, onChange, label = 'Customer
   const listRef = useRef<HTMLUListElement>(null)
   const room = useListRoom(showList, listRef, boxRef)
   const activeClient = showList ? matches[activeIndex] : undefined
+  // The list scrolls inside itself, so the customer the arrow keys mark is
+  // brought into it, never left out of sight under its edge. Only the list
+  // moves; the page moves too only when the list itself is out of view.
+  const activeId = activeClient ? `${listId}-${activeClient.id}` : null
+  useEffect(() => {
+    const list = listRef.current
+    const option = activeId ? document.getElementById(activeId) : null
+    if (!list || !option) return
+    const at = option.getBoundingClientRect()
+    const top = list.getBoundingClientRect().top + list.clientTop
+    const bottom = top + list.clientHeight
+    if (at.top < top) list.scrollTop -= top - at.top
+    else if (at.bottom > bottom) list.scrollTop += at.bottom - bottom
+    const shown = option.getBoundingClientRect()
+    const vv = window.visualViewport
+    const viewTop = vv?.offsetTop ?? 0
+    if (shown.top < viewTop || shown.bottom > viewTop + (vv?.height ?? window.innerHeight)) option.scrollIntoView({ block: 'nearest' })
+  }, [activeId, room])
   const listedRef = useRef(onListed)
   listedRef.current = onListed
   useEffect(() => { listedRef.current?.(showList) }, [showList])
