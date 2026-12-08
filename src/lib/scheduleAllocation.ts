@@ -90,9 +90,32 @@ export async function fetchAllocationEvents(orgId: string, visits: VisitWindow[]
   }
 }
 
+/** What the database's refusal of one person on two visits at once says. */
+export const BOOKED_DURING_VISIT = 'Someone was booked during this visit. Refresh availability and choose another time or crew.'
+
+/** True for a save refused with BOOKED_DURING_VISIT, a sentence this file wrote. */
+export function refusedAsBookedDuringVisit(error: unknown): boolean {
+  return error instanceof Error && error.message === BOOKED_DURING_VISIT
+}
+
+/** "Luis Ortega", "Luis Ortega and Mia Chen", "Luis Ortega, Mia Chen and Sam Ray". */
+export function namesInWords(names: string[]): string {
+  return names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+/**
+ * The same refusal after the visit form warned and the person saved anyway:
+ * until the owner applies 20261207150000_crew_double_booking.sql the
+ * database still refuses it, so the form's "Save books them on both" is
+ * not yet true. Says so, and who to take off (flows-ops-19).
+ */
+export function doubleBookingStillRefused(names: string[]): string {
+  return `This company still refuses double booking. Take ${namesInWords(names)} off this visit or change the time.`
+}
+
 export function allocationWriteError(error: { code?: string; message?: string }): string {
   if (error.code === '40P01' || error.code === '40001') return 'Another schedule change happened at the same time. Refresh availability and try again.'
-  if (error.code === '23P01' || error.message?.includes('schedule_allocation_conflict')) return 'Someone was booked during this visit. Refresh availability and choose another time or crew.'
+  if (error.code === '23P01' || error.message?.includes('schedule_allocation_conflict')) return BOOKED_DURING_VISIT
   if (error.message?.includes('schedule_allocation_permission')) return 'Only an owner, admin or manager can change crew assignments or move an assigned visit.'
   if (error.message?.includes('schedule_allocation_member')) return 'A selected crew member no longer belongs to this company. Refresh the roster.'
   return 'The visit could not be saved. Refresh the schedule and try again.'

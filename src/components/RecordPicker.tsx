@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 import { KEYBOARD_MIN_PX } from '../lib/useKeyboardOpen.ts'
+import { useListRoom } from './listRoom.ts'
 import './record-picker.css'
 
 // About three results: the least room the open list should have.
@@ -33,6 +34,12 @@ export default function RecordPicker({ id, label, value, onChange, options, plac
   const [active, setActive] = useState(0)
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
+  const root = useRef<HTMLDivElement>(null)
+  // On a form with a Save band (Link to on Add visit) the results sit in
+  // the form under the field, and their room ends above the band, so no
+  // choice is behind it (listRoom.ts, forms-5). The page moves up to show
+  // about three results with their second line.
+  const room = useListRoom(open, list, root, 3 * 68)
   const selected = options.find((option) => option.value === value)
   const filtered = useMemo(() => filterRecordOptions(options, query), [options, query])
   const shown = allowClear && !query.trim() ? [{ value: '', label: clearLabel }, ...filtered] : filtered
@@ -46,7 +53,7 @@ export default function RecordPicker({ id, label, value, onChange, options, plac
   useEffect(() => {
     const vv = window.visualViewport
     const box = list.current
-    if (!open || !vv || !box) return
+    if (!open || !vv || !box || box.closest('form')?.querySelector('.fhnew-save, .fhedit-save')) return
     const fit = () => {
       if (window.innerHeight - vv.height <= KEYBOARD_MIN_PX) {
         box.style.removeProperty('max-height')
@@ -90,7 +97,7 @@ export default function RecordPicker({ id, label, value, onChange, options, plac
   }
 
   return (
-    <div className="fh-record-picker" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) { setOpen(false); setQuery('') } }}>
+    <div ref={root} className="fh-record-picker" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) { setOpen(false); setQuery('') } }}>
       <label htmlFor={inputId}>{label}</label>
       <div className="fh-record-picker__field">
         <input ref={input} id={inputId} role="combobox" type="text" autoComplete="off"
@@ -115,7 +122,8 @@ export default function RecordPicker({ id, label, value, onChange, options, plac
       {open && (
         <div className="fh-record-picker__results">
           <div role="status" className="fh-record-picker__status">{loading ? 'Loading records' : `${filtered.length} ${filtered.length === 1 ? 'record' : 'records'} found`}</div>
-          <div id={listId} ref={list} role="listbox" aria-label={label} className="fh-record-picker__list">
+          <div id={listId} ref={list} role="listbox" aria-label={label} className="fh-record-picker__list"
+            style={room != null ? { maxHeight: `min(280px, 40vh, ${room}px)` } : undefined}>
             {shown.map((option, index) => (
               <div key={option.value} id={`${listId}-${index}`} role="option" aria-selected={option.value === value}
                 className={`fh-record-picker__option${index === current ? ' is-active' : ''}`}

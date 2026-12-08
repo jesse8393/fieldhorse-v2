@@ -681,7 +681,7 @@ test('a customer being edited keeps the typed notes through a reload', async ({ 
   const words = 'Saw cut joints at 10 ft, broom finish, no curing compound'
   await signIn(context)
   await open(page, '/clients/cl-1?edit=contact')
-  const notes = () => page.locator('label', { hasText: 'Notes' }).locator('textarea')
+  const notes = () => page.getByRole('textbox', { name: 'Notes', exact: true })
   await expect(notes()).toBeVisible({ timeout: 30_000 })
   await notes().fill(words)
   await page.reload()
@@ -695,7 +695,7 @@ test('a customer edit left with changes opens again, and a stale one does not', 
   const words = 'Gate code 4411, dog in the yard'
   await signIn(context)
   await open(page, '/clients/cl-1?edit=contact')
-  const notes = () => page.locator('label', { hasText: 'Notes' }).locator('textarea')
+  const notes = () => page.getByRole('textbox', { name: 'Notes', exact: true })
   await expect(notes()).toBeVisible({ timeout: 30_000 })
   await notes().fill(words)
   await page.waitForTimeout(600)

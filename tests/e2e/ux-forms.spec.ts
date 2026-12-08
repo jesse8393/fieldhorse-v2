@@ -660,11 +660,11 @@ test.describe('the mouse wheel over a number field', () => {
     }
   }
 
-  test('scrolls the job edit form and leaves Amount as it was', async ({ context, page }) => {
+  test('scrolls the job edit form and leaves Price as it was', async ({ context, page }) => {
     await signIn(context)
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/jobs/c-job1?edit=1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const amount = page.getByRole('form', { name: 'Edit job details' }).getByLabel('Amount', { exact: true })
+    const amount = page.getByRole('form', { name: 'Edit job details' }).getByLabel('Price', { exact: true })
     await expect(amount).toBeVisible({ timeout: 30_000 })
     await amount.click()
     await expect(amount).toBeFocused()
@@ -679,7 +679,7 @@ test.describe('the mouse wheel over a number field', () => {
     await signIn(context)
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/settings#rates', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const low = page.getByRole('region', { name: 'Your rates.' }).getByRole('spinbutton', { name: 'Concrete low price ($)', exact: true })
+    const low = page.getByRole('region', { name: 'Your rates.' }).getByRole('textbox', { name: 'Concrete low price', exact: true })
     await expect(low).toBeVisible({ timeout: 30_000 })
     await low.click()
     const before = await low.inputValue()
@@ -1381,8 +1381,9 @@ test.describe('the client field', () => {
     await open(page, '/jobs/new', 'New job')
     await press(page.getByRole('combobox', { name: 'Customer', exact: true }), isMobile)
     const recent = page.getByRole('listbox', { name: 'Recent customers' }).getByRole('option')
-    await expect(recent).toHaveCount(5)
-    for (let i = 0; i < 5; i += 1) {
+    // Three at most, so the list never crowds the form (forms-r1).
+    await expect(recent).toHaveCount(3)
+    for (let i = 0; i < 3; i += 1) {
       const number = `(615) 555-01${10 + i}`
       await expect(recent.nth(i)).toContainText(number)
       const lines = await recent.nth(i).evaluate((row, text) => {
@@ -1402,14 +1403,15 @@ test.describe('the client field', () => {
     }
   })
 
-  test('lists the five most recent clients before anything is typed, and a pick moves on to Title', async ({ context, page, isMobile }) => {
+  test('lists the three most recent clients before anything is typed, and a pick moves on to Title', async ({ context, page, isMobile }) => {
     await signIn(context, { tables: recentTables })
     await page.setViewportSize({ width: 390, height: 844 })
     await open(page, '/jobs/new', 'New job')
     const client = page.getByRole('combobox', { name: 'Customer', exact: true })
     await press(client, isMobile)
     const recent = page.getByRole('listbox', { name: 'Recent customers' }).getByRole('option')
-    await expect(recent).toHaveCount(5)
+    // Three at most, so the list never crowds the form (forms-r1).
+    await expect(recent).toHaveCount(3)
     await expect(recent.first()).toContainText('Avery Lane')
     await expect(recent.first()).toContainText('(615) 555-0110')
     await expect(client).toHaveAttribute('aria-expanded', 'true')

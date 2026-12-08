@@ -3,8 +3,8 @@ import type { ChangeEvent, FocusEvent, InputHTMLAttributes, MouseEvent, ReactNod
 import { CircleAlert } from 'lucide-react'
 import Icon from './Icon.tsx'
 import { cx } from './cx.ts'
-import { groupMoney, holdsNumber, keyboardHints, moneyTyped, selectAll } from './fieldInput.ts'
-import { formatPhone, isPhoneNumber } from '../../lib/utils.ts'
+import { groupMoney, holdsNumber, keyboardHints, moneyTyped, phoneAtRest, selectAll } from './fieldInput.ts'
+import { isPhoneNumber } from '../../lib/utils.ts'
 
 // Text field (spec section 7): label above, a 16 px input outlined in
 // --fh-edge-strong (3.6 to 1 on paper) with radius 12, helper below.
@@ -145,7 +145,7 @@ const Field = forwardRef<HTMLInputElement | HTMLTextAreaElement, FieldProps>(fun
   const [focused, setFocused] = useState(false)
   const shown = !controlled || focused ? input.value
     : money ? groupMoney(plain)
-    : tel && isPhoneNumber(plain) ? formatPhone(plain)
+    : tel ? phoneAtRest(plain)
     : input.value
 
   // A phone field's own check, once it has been left or the form saved.

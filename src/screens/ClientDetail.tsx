@@ -15,8 +15,9 @@ import {
 } from 'lucide-react'
 import { hapticTap, hapticMedium, hapticError } from '../lib/haptics.ts'
 import RecordLoading from '../components/RecordLoading.tsx'
-import { SkeletonRows } from '../components/fh'
+import { Field, SkeletonRows } from '../components/fh'
 import RecordGone from './ContactDetail/RecordGone.tsx'
+import EditShell from './new/EditShell.tsx'
 import CustomerBlockers, { customerVisitsQuery } from '../components/CustomerBlockers.tsx'
 import { SegmentedTabs, Eyebrow, StampNumber } from '../components/v3'
 import { tabPanelProps } from '../lib/tabs.ts'
@@ -34,7 +35,7 @@ import { useSecondTap } from '../lib/secondTap.ts'
 import { draftWaiting } from '../lib/drafts.ts'
 import { useEditDraft } from '../lib/useEditDraft.ts'
 import DraftRestored from '../components/DraftRestored.tsx'
-import { clientDeleteBlockers, describeDeleteBlockers } from '../lib/clients.ts'
+import { clientDeleteBlockers, describeDeleteBlockers, isEmail } from '../lib/clients.ts'
 import { gatherStatement, statementMoneyQuery } from '../lib/statement.ts'
 import { rollupJobs } from '../lib/rollups.ts'
 // Apple Maps on iPhone and iPad, Google Maps everywhere else (S25).
@@ -250,14 +251,15 @@ export default function ClientDetail() {
   }
 
   // Save from OverviewEdit. A failed save keeps the editor open with the
-  // typed values (it used to close as if saved and show the old ones).
-  async function saveClientEdits(patch: any) {
-    if (!client?.id) return
+  // typed values (it used to close as if saved and show the old ones), and
+  // says why above its Save, where a toast would cover the band. Returns
+  // that sentence, or nothing once saved.
+  async function saveClientEdits(patch: any): Promise<string | undefined> {
+    if (!client?.id) return 'This customer is still loading. Try again in a moment.'
     const { data, error } = await supabase.from('fh_clients').update(patch).eq('id', client.id).select('id')
     if (error || !data?.length) {
       hapticError()
-      toastError("Couldn't save", plainError(error, 'This customer may have been removed. Refresh and try again.'))
-      return false
+      return `Couldn't save. ${plainError(error, 'This customer may have been removed. Refresh and try again.')}`
     }
     await fetchClient()
     void invalidateClients()
@@ -268,7 +270,7 @@ export default function ClientDetail() {
       void queryClient.invalidateQueries({ queryKey: homeDashboardKey(user.id, orgId) })
     }
     setIsEditing(false)
-    return true
+    return undefined
   }
 
   // New for this client (SPEC D58): the New screen, with this client
@@ -864,105 +866,76 @@ function clientEditBase(client: any) {
   return Object.fromEntries(CLIENT_EDITABLE.map((k) => [k, client[k] ?? null]))
 }
 
+// The customer's details, edited in place: New customer's form, on the
+// fh Field in the same column, with Cancel and Save in a band that stays
+// in view (EditShell; forms-11, forms-5). A phone that holds words is
+// refused at the field, as on New customer (forms-15).
 function OverviewEdit({ client, onCommit, onCancel }: any) {
   // What is typed stays on the device until it is saved or cancelled, so a
   // reload keeps it (D23).
   const draft = useEditDraft<Record<string, any>>(clientEditKind(client.id), clientEditBase(client))
   const form = draft.form
   const [saving, setSaving] = useState(false)
-  function set(k: any, v: any) { draft.set(k, v) }
+  const [errors, setErrors] = useState<{ name?: string; email?: string }>({})
+  const [saveError, setSaveError] = useState('')
+  function set(k: string, v: string) {
+    if (k === 'name' || k === 'email') setErrors((e) => ({ ...e, [k]: undefined }))
+    draft.set(k, v)
+  }
   function cancel() {
     draft.discard()
     onCancel()
   }
-  const fieldStyle: import('react').CSSProperties = {
-    width: '100%', boxSizing: 'border-box',
-    padding: '12px 12px', borderRadius: 10,
-    background: 'var(--v3-surface-2)', border: '1px solid var(--v3-border-strong)',
-    color: 'var(--v3-text)', fontFamily: 'var(--font-body)',
-    fontSize: 16, minWidth: 0
-  }
-  const labelStyle: import('react').CSSProperties = {
-    fontFamily: 'var(--font-body)',
-    fontSize: 12, fontWeight: 700,
-    letterSpacing: 0,
-    color: 'var(--v3-text-muted)'
+  // What this form checks itself; also run when a wrong phone stops the
+  // save, so every correction shows at once.
+  function check() {
+    const next: typeof errors = {}
+    // fh_clients.name is required; a cleared name always failed to save.
+    if (!String(form.name ?? '').trim()) next.name = 'Enter a name.'
+    const email = String(form.email ?? '').trim()
+    if (email && !isEmail(email)) next.email = 'Enter an email like name@example.com.'
+    setErrors(next)
+    return !next.name && !next.email
   }
   async function commit() {
-    // fh_clients.name is required; a cleared name always failed to save.
-    if (!String(form.name ?? '').trim()) {
+    setSaveError('')
+    if (!check()) {
       hapticError()
-      toastError('Add a name', 'A customer needs a name before you can save.')
       return
     }
     const patch: Record<string, any> = {}
     for (const k of CLIENT_EDITABLE) {
       const next = form[k]
       const prev = client[k]
-      if ((next ?? null) !== (prev ?? null)) patch[k] = next === '' ? null : next
+      if ((next ?? null) !== (prev ?? null)) patch[k] = next === '' ? null : k === 'email' && next ? String(next).trim().toLowerCase() : next
     }
     if (Object.keys(patch).length === 0) { cancel(); return }
     setSaving(true)
-    const saved = await onCommit(patch)
+    const failed = await onCommit(patch)
     setSaving(false)
-    if (saved) draft.done()
+    if (failed) setSaveError(failed)
+    else draft.done()
   }
+  const value = (k: string) => String(form[k] ?? '')
   return (
-    <div style={{
-      padding: '16px 0',
-      background: 'transparent',
-      display: 'flex', flexDirection: 'column', gap: 12,
-      margin: '12px 0 24px'
-    }}>
-      {draft.restored && <DraftRestored onDiscard={draft.discard} />}
-      <label style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <span style={labelStyle}>Name</span>
-        <input style={fieldStyle} value={form.name || ''} onChange={(e) => set('name', e.target.value)} />
-      </label>
-      <label style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <span style={labelStyle}>Company</span>
-        <input style={fieldStyle} value={form.company_name || ''} onChange={(e) => set('company_name', e.target.value)} />
-      </label>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 12 }}>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <span style={labelStyle}>Phone</span>
-          <input type="tel" inputMode="tel" style={fieldStyle} value={form.phone || ''} onChange={(e) => set('phone', e.target.value)} />
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <span style={labelStyle}>Email</span>
-          <input type="email" inputMode="email" style={fieldStyle} value={form.email || ''} onChange={(e) => set('email', e.target.value)} />
-        </label>
-      </div>
-      <label style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <span style={labelStyle}>Address</span>
-        <textarea rows={2} style={{ ...fieldStyle, resize: 'vertical' }} value={form.address || ''} onChange={(e) => set('address', e.target.value)} />
-      </label>
-      <label style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <span style={labelStyle}>Notes</span>
-        <textarea rows={4} style={{ ...fieldStyle, resize: 'vertical' }} value={form.notes || ''} onChange={(e) => set('notes', e.target.value)} />
-      </label>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: 12, marginTop: 4 }}>
-        <button type="button" onClick={cancel} disabled={saving} style={{
-          padding: '12px 12px', borderRadius: 10,
-          background: 'var(--v3-surface-2)', border: '1px solid var(--v3-border-strong)',
-          color: 'var(--v3-text)', fontFamily: 'var(--font-body)',
-          fontSize: 14, fontWeight: 700, cursor: 'pointer'
-        }}>
-          Cancel
-        </button>
-        <motion.button type="button" whileTap={{ scale: 0.98 }} onClick={commit} disabled={saving} style={{
-          padding: '12px 12px', borderRadius: 10, border: 'none',
-          background: 'var(--v3-primary)', color: 'var(--v3-on-primary)',
-          fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 700,
-          letterSpacing: 0,
-          cursor: saving ? 'wait' : 'pointer',
-          boxShadow: 'var(--v3-gold-glow)',
-          opacity: saving ? 0.7 : 1
-        }}>
-          {saving ? 'Saving…' : 'Save changes'}
-        </motion.button>
-      </div>
-    </div>
+    <EditShell
+      title="Edit customer details"
+      saving={saving}
+      error={saveError}
+      onSave={commit}
+      onCancel={cancel}
+      onRefused={check}
+      className="fh-client-edit"
+      onOpen="scroll"
+      notice={draft.restored && <DraftRestored onDiscard={draft.discard} />}
+    >
+      <Field label="Name" required autoComplete="off" value={value('name')} error={errors.name} onChange={(e) => set('name', e.target.value)} />
+      <Field label="Company" autoComplete="off" value={value('company_name')} onChange={(e) => set('company_name', e.target.value)} />
+      <Field label="Phone" type="tel" autoComplete="off" value={value('phone')} onChange={(e) => set('phone', e.target.value)} />
+      <Field label="Email" type="email" autoComplete="off" value={value('email')} error={errors.email} onChange={(e) => set('email', e.target.value)} />
+      <Field label="Address" autoComplete="off" value={value('address')} onChange={(e) => set('address', e.target.value)} />
+      <Field label="Notes" multiline value={value('notes')} onChange={(e) => set('notes', e.target.value)} />
+    </EditShell>
   )
 }
 

@@ -29,6 +29,7 @@ import { toastError, toastSuccess, toastUndo } from '../lib/toast.ts'
 import { Button } from '../ui/index.ts'
 import { Button as FhButton, EmptyState, Skeleton, SkeletonRows } from '../components/fh'
 import DataErrorState from '../components/DataErrorState.tsx'
+import DateChips from './new/DateChips.tsx'
 import './tasks.css'
 import { plainError } from '../lib/serviceErrors.ts'
 import { useRefreshOnReturn } from '../lib/refreshOnReturn.ts'
@@ -540,7 +541,10 @@ function TaskComposer({ jobs, members, onCancel, onCreate }: {
         <option value="">Unassigned</option>
         {members.map(member => <option key={member.user_id} value={member.user_id}>{memberName(member)}</option>)}
       </select></label>
-      <label>Due date<input type="date" value={due} onChange={e => setDue(e.target.value)} /></label>
+      <div className="fhnew-dated">
+        <label className="fh-task-composer__field">Due date<input type="date" value={due} onChange={e => setDue(e.target.value)} /></label>
+        <DateChips label="Quick dates" value={due} onPick={setDue} />
+      </div>
       {!jobs.length && <p>Add a job before creating tasks. <Link to="/jobs/new">New job</Link></p>}
       <div className="fh-task-composer__actions">
         <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>

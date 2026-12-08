@@ -1202,7 +1202,8 @@ test.describe('flows-ops-19: a booked crew member says which visit is in the way
     const luis = crew.locator('.fhev-crew__member').filter({ hasText: 'Luis Ortega' })
     await expect(luis).toContainText('Booked 7 to 11:30 am on Pour driveway, crew A')
     await expect(luis.getByRole('link', { name: 'Pour driveway, crew A' })).toHaveAttribute('href', '/schedule/s-1/edit')
-    await expect(luis.getByRole('checkbox')).toBeDisabled()
+    // A booked person can be ticked; Save books them on both (flows-ops-19).
+    await expect(luis.getByRole('checkbox')).toBeEnabled()
     const after = luis.getByRole('button', { name: 'Start at 11:30 am', exact: true })
     expect((await after.boundingBox())!.height).toBeGreaterThanOrEqual(44)
     await after.click()

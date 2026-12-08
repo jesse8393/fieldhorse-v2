@@ -46,6 +46,8 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
   // puts focus there instead of booking $0.00.
   const [amountError, setAmountError] = useState('')
   const amountRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null)
+  const [descriptionError, setDescriptionError] = useState('')
+  const descriptionRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null)
   // Closing the form gives focus back to the button that opened it (a11y-4).
   const openButtonRef = useRef<HTMLButtonElement>(null)
   const wasOpen = useRef(false)
@@ -78,7 +80,7 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
   }, [contact?.id])
 
   useEffect(() => {
-    if (!open) setAmountError('')
+    if (!open) { setAmountError(''); setDescriptionError('') }
     if (!open) setForm({
       description: '',
       amount: '',
@@ -88,7 +90,13 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
   }, [open])
 
   async function save() {
-    if (!form.description.trim() || saving) return
+    if (saving) return
+    // Save stays live and says what is missing under the field (forms-r2).
+    if (!form.description.trim()) {
+      setDescriptionError('Enter what it was for, such as Rebar and ties.')
+      descriptionRef.current?.focus()
+      return
+    }
     const amount = Number(form.amount)
     if (!form.amount.trim() || !Number.isFinite(amount) || amount <= 0) {
       setAmountError('Enter an amount, such as 84.50.')
@@ -241,16 +249,18 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
       {open && (
         <form
           aria-label="New expense"
+          noValidate
           onSubmit={(e) => { e.preventDefault(); void save() }}
           style={{
             display: 'grid', gap: 4, padding: 16, borderRadius: 10,
             background: 'var(--v3-surface)', border: '1px solid var(--v3-border)'
           }}
         >
-          <Field label="Description" autoFocus value={form.description} placeholder="What was bought" autoComplete="off" onChange={(e) => setForm({ ...form, description: e.target.value })} />
+          <Field ref={descriptionRef} label="Description" required autoFocus value={form.description} placeholder="What was bought" autoComplete="off" error={descriptionError || undefined} onChange={(e) => { setForm({ ...form, description: e.target.value }); setDescriptionError('') }} />
           <Field
             ref={amountRef}
             label="Amount"
+            required
             inputMode="decimal"
             value={form.amount}
             placeholder="0.00"
@@ -259,7 +269,7 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
           />
           <Choices label="Category" options={EXPENSE_CATEGORIES} value={form.category} onChange={(v) => setForm({ ...form, category: v || form.category })} />
           <Field label="Date" type="date" value={form.expense_date} onChange={(e) => setForm({ ...form, expense_date: e.target.value })} />
-          <Button type="submit" variant="secondary" size="lg" block loading={saving} disabled={!form.description.trim()}>Save expense</Button>
+          <Button type="submit" variant="secondary" size="lg" block loading={saving}>Save expense</Button>
         </form>
       )}
 

@@ -116,6 +116,10 @@ export default function MaterialsSection({ jobId, userId }: any) {
   const bulkButtonRef = useRef<HTMLButtonElement>(null)
   const notesButtonRef = useRef<HTMLButtonElement>(null)
   const [draft, setDraft] = useState({ name: '', qty: '1', unit: 'EA', supplier: '', unit_cost: '' })
+  // Add stays live; with no material named it says so under Material and
+  // puts the focus there, as the create forms do (forms-r2).
+  const [nameError, setNameError] = useState('')
+  const nameRef = useRef<HTMLInputElement>(null)
   // One add at a time. A second tap while a write is still out did the
   // write again, so a double tap made two lines. The ref is read at once;
   // the state shows the Add buttons as working until the write settles.
@@ -153,7 +157,11 @@ export default function MaterialsSection({ jobId, userId }: any) {
 
   async function addOne() {
     const name = draft.name.trim()
-    if (!name) return
+    if (!name) {
+      setNameError('Enter a material, such as 2x4 studs.')
+      nameRef.current?.focus()
+      return
+    }
     const qty = Number(draft.qty || '1') || 1
     // A lone "." typed in the cost box is no cost.
     const cost = Number(draft.unit_cost)
@@ -282,10 +290,13 @@ export default function MaterialsSection({ jobId, userId }: any) {
         border: '1px solid var(--v3-border)',
       }}>
         <Field
+          ref={nameRef}
           label="Material"
+          required
           className="fh-material-composer__wide"
           value={draft.name}
-          onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+          error={nameError}
+          onChange={(e) => { setDraft({ ...draft, name: e.target.value }); setNameError('') }}
           onKeyDown={(e) => { if (e.key === 'Enter') addOne() }}
           placeholder="2x4 studs"
           autoComplete="off"
@@ -309,12 +320,12 @@ export default function MaterialsSection({ jobId, userId }: any) {
           className="fh-material-composer__wide"
           value={draft.supplier}
           onChange={(e) => setDraft({ ...draft, supplier: e.target.value })}
-          placeholder="Optional"
+          placeholder="Supply house"
           autoComplete="off"
         />
         <Field
-          label="Unit cost ($)"
-          inputMode="decimal"
+          label="Unit cost"
+          money
           value={draft.unit_cost}
           onChange={(e) => setDraft({ ...draft, unit_cost: moneyInput(e.target.value) })}
           placeholder="12.50"
@@ -324,8 +335,8 @@ export default function MaterialsSection({ jobId, userId }: any) {
           onClick={addOne}
           aria-label="Add material"
           aria-busy={adding || undefined}
-          disabled={!draft.name.trim() || adding}
-          style={{ ...primaryBtn(!draft.name.trim() || adding), minHeight: 48 }}
+          disabled={adding}
+          style={{ ...primaryBtn(adding), minHeight: 48 }}
         >
           <Plus size={12} aria-hidden="true" /> {adding ? 'Adding…' : 'Add'}
         </button>

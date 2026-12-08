@@ -1,6 +1,8 @@
 // How a Field's input behaves, kept apart from the component so it can be
 // tested without a browser. Field.tsx reads these; screens never need to.
 
+import { formatPhone, isPhoneNumber } from '../../lib/utils.ts'
+
 /** A field that holds a number: an amount, a count, a length in minutes. */
 export function holdsNumber(type: string | undefined, inputMode: string | undefined): boolean {
   return type === 'number' || inputMode === 'decimal' || inputMode === 'numeric'
@@ -42,6 +44,17 @@ export function moneyTyped(raw: string): string {
   const cleaned = raw.replace(/[^0-9.]/g, '')
   const point = cleaned.indexOf('.')
   return sign + (point < 0 ? cleaned : cleaned.slice(0, point + 1) + cleaned.slice(point + 1).replace(/\./g, ''))
+}
+
+/**
+ * A phone number as a phone field shows it when it is not being typed in:
+ * 6155550142 reads (615) 555-0142, through the app's one phone formatter.
+ * Anything that is not a phone number shows as typed, for the field's
+ * check to name.
+ */
+export function phoneAtRest(raw: unknown): string {
+  const text = raw == null ? '' : String(raw)
+  return isPhoneNumber(text) ? formatPhone(text) || text : text
 }
 
 export type KeyboardHints = {

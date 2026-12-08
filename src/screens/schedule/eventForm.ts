@@ -32,28 +32,37 @@ export function newVisitStart(picked: string | null, time: string | null, now: D
   return { date: today, time: `${String(next).padStart(2, '0')}:00` }
 }
 
-/** The one tap dates under Date, in calendar days from today. */
-export const QUICK_DATES: readonly { days: number; label: string }[] = [
-  { days: 0, label: 'Today' },
-  { days: 1, label: 'Tomorrow' },
-  { days: 7, label: 'Next week' }
-]
-
-export function quickDate(days: number, now: Date = new Date()): string {
-  return addDaysYmd(todayYmd(now), days) as string
-}
-
-/** The lengths a visit is picked from. Other takes an exact end time. */
+/**
+ * The lengths a visit is picked from, each from the time set. All day and
+ * Other come after them: Other takes an exact end time.
+ */
 export const LENGTHS: readonly { minutes: number; label: string }[] = [
   { minutes: 30, label: '30 min' },
   { minutes: 60, label: '1 hr' },
   { minutes: 120, label: '2 hr' },
-  { minutes: 240, label: 'Half day' },
-  { minutes: 480, label: 'All day' }
+  { minutes: 240, label: 'Half day' }
 ]
 
 export function lengthLabel(minutes: number): string | null {
   return LENGTHS.find((length) => length.minutes === minutes)?.label ?? null
+}
+
+/**
+ * All day is the working day, 7:00 am to 3:00 pm, the hours the board
+ * opens on, not eight hours from whatever time is set: a 3 pm visit made
+ * All day ran to 11 pm (forms-x1). Picking it moves the start to 7:00.
+ */
+export const ALL_DAY = { label: 'All day', start: '07:00', minutes: 480 } as const
+
+/** True when a start and a length are the working day. */
+export function isAllDay(time: string, minutes: number): boolean {
+  return time === ALL_DAY.start && minutes === ALL_DAY.minutes
+}
+
+/** The line under the length while All day is picked: "Starts 7:00 am, ends 3:00 pm". */
+export function allDayLine(): string {
+  const clock = (hhmm: string) => timeOfDay(new Date(`2000-01-01T${hhmm}:00`))
+  return `Starts ${clock(ALL_DAY.start)}, ends ${clock(timeAfter(ALL_DAY.start, ALL_DAY.minutes))}`
 }
 
 function clockMinutes(time: string): number | null {

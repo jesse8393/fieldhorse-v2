@@ -22,7 +22,7 @@ import DraftRestored from '../../components/DraftRestored.tsx'
 import RecordPicker from '../../components/RecordPicker.tsx'
 import CrewAllocation from './CrewAllocation.tsx'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
-import { eventAssignees, canAllocateCrew, allocationConflicts, fetchAllocationEvents, allocationWriteError } from '../../lib/scheduleAllocation.ts'
+import { eventAssignees, canAllocateCrew, allocationConflicts, fetchAllocationEvents, allocationWriteError, refusedAsBookedDuringVisit, doubleBookingStillRefused, type AllocationConflict } from '../../lib/scheduleAllocation.ts'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { supabase } from '../../lib/supabase.ts'
 import { useOrgScope } from '../../lib/orgScope.ts'
@@ -37,7 +37,8 @@ import { localDateTimeMs, eventDurationMs, scheduleOccurrences } from '../../lib
 import { isMovedStage } from '../../lib/stages.ts'
 import { jobLabel } from '../../lib/scheduleBoard.ts'
 import { leadName } from '../../lib/leadsView.ts'
-import { LENGTHS, QUICK_DATES, endsLine, endsOnAnotherDay, lengthLabel, minutesBetween, newVisitStart, quickDate, timeAfter, visitLinkOptions } from './eventForm.ts'
+import { ALL_DAY, LENGTHS, allDayLine, endsLine, endsOnAnotherDay, isAllDay, lengthLabel, minutesBetween, newVisitStart, timeAfter, visitLinkOptions } from './eventForm.ts'
+import DateChips from '../new/DateChips.tsx'
 import { hapticMedium } from '../../lib/haptics.ts'
 import { countNoun } from '../../lib/format.ts'
 import { useEditDraft } from '../../lib/useEditDraft.ts'
@@ -160,6 +161,11 @@ export default function EventNew() {
   return <EventForm key={`${orgScope || 'personal'}:${eventState.row?.id ?? 'new'}`} event={eventState.row} />
 }
 
+/** One person on one visit in the way, for one visit of this form's series. */
+function clashKey(conflict: AllocationConflict): string {
+  return `${conflict.userId}|${conflict.eventId}|${conflict.occurrence}`
+}
+
 /** The same words, whatever the case and the spaces around them. */
 function sameWords(a: string, b: string): boolean {
   return a.trim().toLowerCase() === b.trim().toLowerCase()
@@ -250,13 +256,22 @@ function EventForm({ event }: { event: EventRow | null }) {
   // A length is picked from chips (forms-12); one that is no chip's length
   // shows its exact end time under Other.
   const minutes = Number(duration)
-  const otherLength = !!lengthOther || !lengthLabel(minutes)
+  const allDay = !lengthOther && isAllDay(time, minutes)
+  const otherLength = !!lengthOther || (!allDay && !lengthLabel(minutes))
   const pastDate = !!date && date < todayYmd()
   const { set, follow } = form
   const [saving, setSaving] = useState(false)
   // Open when a kept draft already has crew or a series in it.
   const [extrasOpen, setExtrasOpen] = useState(() => !salesVisit || assignedIds.length > 0 || repeat === 'series')
   const crewRef = useRef<HTMLDivElement>(null)
+  // The visits in the way the crew list has shown. Someone booked on one of
+  // them is booked on both when Save is tapped (flows-ops-19); one the list
+  // has not shown, booked since it was read, is named before anything saves.
+  const seenClashes = useRef(new Set<string>())
+  // Who is ticked while on another visit at this time, as the crew list
+  // names them, for a database that still refuses it.
+  const doubleBooked = useRef<string[]>([])
+  const [crewRefresh, setCrewRefresh] = useState(0)
   const [errors, setErrors] = useState<{ title?: string; when?: string; duration?: string; recurrence?: string; save?: string }>({})
 
   // The record the saved visit is for, one tap away (OPS-17). It follows
@@ -422,9 +437,18 @@ function EventForm({ event }: { event: EventRow | null }) {
         if (!mayAllocate) throw new Error('Only an owner, admin or manager can change an assigned visit.')
         if (!orgScope) throw new Error('Choose a company before assigning crew.')
         const latest = await fetchAllocationEvents(orgScope, visitPreview)
-        // Never a bare refusal: name the visit in the way (flows-ops-19).
-        const clash = allocationConflicts(visitPreview, assignedIds, latest, event?.id)[0]
-        if (clash) throw new Error(`Someone on this visit is already booked on ${clash.title} at this time. Change the time or take them off this visit.`)
+        // A warning, never a refusal: the crew list names each visit in the
+        // way, and Save books the person on both (flows-ops-19). A visit in
+        // the way that the list has not shown yet is named first, and the
+        // list is read again to show it; the next Save goes through.
+        const unseen = allocationConflicts(visitPreview, assignedIds, latest, event?.id)
+          .filter((conflict) => conflict.eventId && !seenClashes.current.has(clashKey(conflict)))
+        if (unseen.length) {
+          for (const conflict of unseen) seenClashes.current.add(clashKey(conflict))
+          setCrewRefresh((n) => n + 1)
+          setErrors({ save: `Someone on this visit was just booked on ${unseen[0].title} at this time. Save again to book them on both.` })
+          return
+        }
       }
       if (event) {
         // Update one row with the selected duration. Matched
@@ -477,7 +501,10 @@ function EventForm({ event }: { event: EventRow | null }) {
       toastSuccess('Visit scheduled', 'Added to schedule')
       goBack(date)
     } catch (e) {
-      const message = plainError(e, 'The visit was not saved. Try again.', { kept: true })
+      const stillRefused = doubleBooked.current.length > 0 && refusedAsBookedDuringVisit(e)
+      const message = stillRefused
+        ? doubleBookingStillRefused(doubleBooked.current)
+        : plainError(e, 'The visit was not saved. Try again.', { kept: true })
       setErrors({ save: message })
       toastError(event ? "Couldn't update the visit" : "Couldn't save the visit", message)
     } finally {
@@ -541,22 +568,12 @@ function EventForm({ event }: { event: EventRow | null }) {
         <Field label="Time" type="time" value={time} error={errors.when} onChange={(e) => set('time', e.target.value)} />
       </div>
       {/* One tap dates, to book or to move a visit (forms-12, flows-ops-20). */}
-      <div className="fhev-quick" role="group" aria-label="Quick dates">
-        {QUICK_DATES.map((pick) => {
-          const day = quickDate(pick.days)
-          const on = date === day
-          return (
-            <button key={pick.label} type="button" className={`fhnew-choice${on ? ' is-on' : ''}`} aria-pressed={on} onClick={() => set('date', day)}>
-              {pick.label}
-            </button>
-          )
-        })}
-      </div>
+      <DateChips className="fhev-quick" label="Quick dates" value={date} onPick={(day) => set('date', day)} />
       <fieldset className="fhnew-choices fhev-length">
         <legend className="fhnew-choices__label">Length</legend>
         <div className="fhnew-choices__row">
           {LENGTHS.map((length) => {
-            const on = !otherLength && minutes === length.minutes
+            const on = !otherLength && !allDay && minutes === length.minutes
             return (
               <button key={length.minutes} type="button" className={`fhnew-choice${on ? ' is-on' : ''}`} aria-pressed={on}
                 onClick={() => form.patch({ duration: String(length.minutes), lengthOther: false })}>
@@ -564,6 +581,11 @@ function EventForm({ event }: { event: EventRow | null }) {
               </button>
             )
           })}
+          {/* The working day, from its start (forms-x1). */}
+          <button type="button" className={`fhnew-choice${allDay ? ' is-on' : ''}`} aria-pressed={allDay}
+            onClick={() => form.patch({ time: ALL_DAY.start, duration: String(ALL_DAY.minutes), lengthOther: false })}>
+            {ALL_DAY.label}
+          </button>
           <button type="button" className={`fhnew-choice${otherLength ? ' is-on' : ''}`} aria-pressed={otherLength} onClick={() => form.patch({ lengthOther: true })}>
             Other
           </button>
@@ -578,7 +600,7 @@ function EventForm({ event }: { event: EventRow | null }) {
         {/* When the visit ends. Under Other the Ends field says it, and the
             line only adds the day when that is another one (flows-ops-20). */}
         {visitPreview[0] && (!otherLength || endsOnAnotherDay(visitPreview[0].start_at, visitPreview[0].end_at)) && (
-          <p className="fhev-pick__helper fhev-length__ends">{endsLine(visitPreview[0].start_at, visitPreview[0].end_at)}</p>
+          <p className="fhev-pick__helper fhev-length__ends">{allDay ? allDayLine() : endsLine(visitPreview[0].start_at, visitPreview[0].end_at)}</p>
         )}
       </fieldset>
       <RecordPicker id="fhev-link" label="Link to" value={linkValue(link)} onChange={(value) => set('link', parseLink(value))}
@@ -609,7 +631,9 @@ function EventForm({ event }: { event: EventRow | null }) {
       )}
       {extrasOpen && <div ref={crewRef} tabIndex={-1} className="fhev-extras">
       {orgScope && <CrewAllocation orgId={orgScope} visits={visitPreview} assignedIds={assignedIds} onChange={(ids) => set('assignedIds', ids)} editingId={event?.id} disabled={saving} readOnly={!mayAllocate}
-        onStartAt={(next) => set('time', next)} />}
+        onStartAt={(next) => set('time', next)} refresh={crewRefresh}
+        onConflicts={(shown) => { for (const conflict of shown) seenClashes.current.add(clashKey(conflict)) }}
+        onDoubleBooked={(names) => { doubleBooked.current = names }} />}
       {!editing && (
         <>
           <Choices label="Repeat" options={REPEAT} value={repeat} onChange={(v) => set('repeat', v === 'series' ? 'series' : 'once')} />
