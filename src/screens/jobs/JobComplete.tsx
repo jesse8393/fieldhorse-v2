@@ -30,6 +30,7 @@ import { useQuery } from '@tanstack/react-query'
 import { jobInvoicesKey, readJobInvoices } from '../../lib/invoices.ts'
 import { invoicedAmount } from '../../lib/moneyView.ts'
 import { plainError } from '../../lib/serviceErrors.ts'
+import ArmedEmail, { armedEmailWords } from '../../components/money/ArmedEmail.tsx'
 
 // The pdf chunk is large and only needed for a certificate.
 async function loadPdf(): Promise<any> {
@@ -391,9 +392,10 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
               disabled={busy}
               loading={certificateOut}
               title={recipientEmail ? `Email to ${recipientEmail}. Asks for a second tap first.` : 'No customer email on file'}
+              aria-label={certArmed ? armedEmailWords(recipientEmail) : undefined}
               onClick={onCertificateTap}
             >
-              {certArmed ? `Tap again to email ${recipientEmail}` : 'Send certificate'}
+              {certArmed ? <ArmedEmail email={recipientEmail} /> : 'Send certificate'}
             </Button>
           </div>
           <div className="fhja-danger">

@@ -54,6 +54,7 @@ import { reviewInvoice } from '../../../lib/invoiceReview.js'
 import { billTo, invoiceAmountDue, invoiceDescription, jobInvoicesKey, readJobInvoices, retryOnce } from '../../../lib/invoices.ts'
 import { invoiceDueDate, invoicesPaidInFull, knownContractTotal } from '../../../lib/invoiceSettlement.ts'
 import MoneyStrip from '../../../components/money/MoneyStrip.tsx'
+import ArmedEmail, { armedEmailWords } from '../../../components/money/ArmedEmail.tsx'
 import { Button } from '../../../components/fh'
 import { depositWords, useJobDeposit } from '../../invoices/jobDeposit.ts'
 import { drawsFromTerms } from '../../../lib/paymentSchedule.ts'
@@ -812,8 +813,8 @@ function Row({ draw, standing, number, busy, readOnly, onDownload, onSend, onMar
   const actions = !readOnly && (
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: narrow ? 'flex-start' : 'flex-end', gridColumn: '1 / -1' }}>
       {!isVoid && (
-        <RowBtn onClick={onSend} disabled={busy} armed={!!sendArmedTo} title={sendArmedTo ? `Tap again to email ${sendArmedTo}` : 'Email to the customer. Asks for a second tap first.'} aria-label={sendArmedTo ? `Tap again to email ${sendArmedTo}` : `Email ${name}`}>
-          {sendArmedTo ? `Tap again to email ${sendArmedTo}` : 'Email'}
+        <RowBtn onClick={onSend} disabled={busy} armed={!!sendArmedTo} title={sendArmedTo ? armedEmailWords(sendArmedTo) : 'Email to the customer. Asks for a second tap first.'} aria-label={sendArmedTo ? armedEmailWords(sendArmedTo) : `Email ${name}`}>
+          {sendArmedTo ? <ArmedEmail email={sendArmedTo} /> : 'Email'}
         </RowBtn>
       )}
       {!isVoid && (

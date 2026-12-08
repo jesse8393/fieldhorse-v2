@@ -438,6 +438,38 @@ async function readsWhole(page: Page, name: string) {
   expect(cut, `${name} is cut off`).toBe(false)
 }
 
+/**
+ * The address on an armed control as it is laid out: its lines joined with
+ * a newline, read from where each character sits on the screen.
+ */
+async function addressLines(page: Page, name: string, address: string) {
+  const armed = page.getByRole('button', { name, exact: true })
+  await expect(armed).toBeVisible()
+  return armed.evaluate((el, addr) => {
+    const chars: { ch: string; top: number }[] = []
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      const text = node.textContent || ''
+      for (let i = 0; i < text.length; i++) {
+        if (!text[i].trim()) continue
+        const range = document.createRange()
+        range.setStart(node, i)
+        range.setEnd(node, i + 1)
+        const rect = range.getBoundingClientRect()
+        if (rect.width > 0) chars.push({ ch: text[i], top: Math.round(rect.top) })
+      }
+    }
+    const start = chars.map((c) => c.ch).join('').lastIndexOf(addr)
+    if (start < 0) return ''
+    let out = ''
+    for (let i = start; i < start + addr.length; i++) {
+      if (i > start && chars[i].top > chars[i - 1].top + 4) out += '\n'
+      out += chars[i].ch
+    }
+    return out
+  }, address)
+}
+
 test.describe('every send to a customer takes the same second tap', () => {
   test('Resend on the invoice names the address and sends on the second tap', async ({ context, page, isMobile }) => {
     if (isMobile) await page.setViewportSize(PHONE)
@@ -497,6 +529,34 @@ test.describe('every send to a customer takes the same second tap', () => {
     await readsWhole(page, 'Tap again to email manager@northgate.example.com')
     await page.getByRole('button', { name: 'Tap again to email manager@northgate.example.com' }).click()
     await expect.poll(() => sends.certificate, { timeout: 30_000 }).toBe(1)
+  })
+
+  test('on a 320 px phone an armed address breaks only after the @, never inside a word', async ({ context, page, isMobile }) => {
+    test.skip(!isMobile, 'The narrowest phone')
+    await page.setViewportSize({ width: 320, height: 640 })
+    await openCountingSends(context, page, '/clients/cl-oak/statement', closedWithCloseout())
+    for (const [path, rest, address] of [
+      ['/clients/cl-oak/statement', 'Email statement', 'facilities@oakhollow.example.org'],
+      ['/jobs/c-north/complete', 'Send certificate', 'manager@northgate.example.com'],
+      ['/invoices/inv-tuttle-2', 'Resend', 'lena.tuttle@example.com'],
+      ['/jobs/c-tuttle?tab=financials', 'Email', 'lena.tuttle@example.com']
+    ] as const) {
+      await go(page, path)
+      const resting = page.locator('#fh-main').getByRole('button', { name: rest, exact: true })
+      await expect(resting).toBeEnabled({ timeout: 30_000 })
+      await resting.click()
+      const name = `Tap again to email ${address}`
+      await readsWhole(page, name)
+      const lines = (await addressLines(page, name, address)).split('\n')
+      // A break, when the line needs one, comes only after the @: the name,
+      // then the whole domain.
+      expect(lines.slice(0, -1).every((line) => line.endsWith('@')), `${rest} at 320: ${lines.join(' | ')}`).toBe(true)
+      expect(lines.length, `${rest} at 320: ${lines.join(' | ')}`).toBeLessThanOrEqual(2)
+      if (address.length > 30) expect(lines, `${rest} at 320`).toEqual(['facilities@', 'oakhollow.example.org'])
+      // The armed control stays on the screen.
+      const box = await page.getByRole('button', { name, exact: true }).boundingBox()
+      expect((box?.x ?? 0) + (box?.width ?? 0), `${rest} fits 320`).toBeLessThanOrEqual(320)
+    }
   })
 
   test('the armed sends read in Day and Night', async ({ context, page, isMobile }) => {

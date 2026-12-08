@@ -39,6 +39,7 @@ import { useSecondTap } from '../../lib/secondTap.ts'
 import { isNativeShell, nativeCan } from '../../lib/nativeShell.ts'
 import { customerMoneyFigures } from '../../lib/moneyView.ts'
 import MoneyStrip from '../../components/money/MoneyStrip.tsx'
+import ArmedEmail, { armedEmailWords } from '../../components/money/ArmedEmail.tsx'
 import './client-statement.css'
 import { plainError } from '../../lib/serviceErrors.ts'
 
@@ -280,8 +281,9 @@ export default function ClientStatement() {
                   disabled={!!busy && busy !== 'email'}
                   title={recipientEmail ? `Email to ${recipientEmail}` : 'No customer email on file'}
                   aria-describedby="fhcs-to"
+                  aria-label={emailTap.armed && recipientEmail ? armedEmailWords(recipientEmail) : undefined}
                 >
-                  {emailTap.armed && recipientEmail ? `Tap again to email ${recipientEmail}` : 'Email statement'}
+                  {emailTap.armed && recipientEmail ? <ArmedEmail email={recipientEmail} /> : 'Email statement'}
                 </Button>
                 <Button variant="secondary" size="lg" onClick={handleDownload} loading={busy === 'download'} disabled={!!busy && busy !== 'download'}>
                   {inApp ? 'Share the PDF' : 'Download'}

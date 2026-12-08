@@ -1,0 +1,21 @@
+/* The armed send's words (ArmedEmail.tsx): the question, then the address
+   on its own line. The address breaks only at the gaps the markup leaves,
+   after the @ and, inside a domain wider than its line, after a dot; a
+   single piece wider than the whole line still wraps rather than being
+   cut off. */
+.fh-armed-email {
+  display: block;
+  min-width: 0;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.fh-armed-email__ask,
+.fh-armed-email__to {
+  display: block;
+}
+
+.fh-armed-email__domain {
+  display: inline-block;
+  max-width: 100%;
+}

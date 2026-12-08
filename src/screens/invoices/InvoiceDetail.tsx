@@ -58,6 +58,7 @@ import RecordLoading from '../../components/RecordLoading.tsx'
 import RecordGone from '../ContactDetail/RecordGone.tsx'
 import InvoiceBillingReview from '../../components/InvoiceBillingReview.tsx'
 import ActionRow from './ActionRow.tsx'
+import ArmedEmail, { armedEmailWords } from '../../components/money/ArmedEmail.tsx'
 import { buildInvoicePdf, setInvoiceStatus } from '../../lib/invoices.ts'
 import { mintPublicLink } from '../../lib/publicLink.ts'
 import { supabase } from '../../lib/supabase.ts'
@@ -364,7 +365,7 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
   const canRemind = standing.issued && !settled
   const jobTitle = record.job?.job_title?.trim() || ''
   const voidLabel = voidArmed ? 'Tap again to void' : 'Void'
-  const sendArmed = sendTap.armed && to.email ? `Tap again to email ${to.email}` : ''
+  const sendArmed = sendTap.armed && to.email ? armedEmailWords(to.email) : ''
   // What PDF and Share link do here: the phone app's share sheet, or a
   // download and a copy in a browser (native-feel-r1).
   const inApp = isNativeShell()
@@ -428,9 +429,10 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
             loading={sendingBusy}
             disabled={!to.email}
             aria-describedby={to.email ? undefined : noEmailId}
+            aria-label={sendArmed || undefined}
             onClick={onSendTap}
           >
-            {sendArmed || 'Send invoice'}
+            {sendArmed ? <ArmedEmail email={to.email} /> : 'Send invoice'}
           </Button>
         )}
         {!settled && !isDraft && (
@@ -459,6 +461,7 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
           {!settled && !isDraft && (
             <ActionRow
               title={sendArmed || 'Resend'}
+              label={sendArmed ? <ArmedEmail email={to.email} /> : undefined}
               sub={sendingBusy ? 'Sending' : sendArmed ? 'Sends the invoice and its PDF again.' : to.email ? `Emails it again to ${to.email}.` : 'Add an email first.'}
               busy={sendingBusy}
               armed={!!sendArmed}

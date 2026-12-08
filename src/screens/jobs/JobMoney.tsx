@@ -22,6 +22,7 @@ import { knownContractTotal, pickBalanceInvoice } from '../../lib/invoiceSettlem
 import { jobMoneyFigures } from '../../lib/moneyView.ts'
 import { useNow } from '../../lib/useNow.ts'
 import MoneyStrip from '../../components/money/MoneyStrip.tsx'
+import ArmedEmail, { armedEmailWords } from '../../components/money/ArmedEmail.tsx'
 import { Button, Skeleton } from '../../components/fh'
 import { moneyExact } from '../../lib/format.ts'
 import { deletePayment } from '../../lib/stages.ts'
@@ -1012,7 +1013,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
             emailTap.tap(() => { void handleSendInvoice() })
           }}
           disabled={sending}
-          aria-label={quietIconsOnly && !emailArmed ? emailLabel : undefined}
+          aria-label={emailArmed ? armedEmailWords(resolved.email) : quietIconsOnly ? emailLabel : undefined}
           title={emailArmed ? undefined : 'Email the invoice. Asks for a second tap first.'}
           style={{
             // Armed, it takes the whole row so the address reads in full;
@@ -1040,7 +1041,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
           }}
         >
           {sent ? <CheckCircle2 size={quietIconsOnly ? 18 : 14} aria-hidden="true" /> : <Send size={quietIconsOnly && !emailArmed ? 18 : 14} aria-hidden="true" />}
-          {emailArmed ? `Tap again to email ${resolved.email}` : !quietIconsOnly && emailLabel}
+          {emailArmed ? <ArmedEmail email={resolved.email} /> : !quietIconsOnly && emailLabel}
         </button>
         <button
           type="button"
