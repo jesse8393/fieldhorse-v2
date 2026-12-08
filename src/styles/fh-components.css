@@ -2221,32 +2221,21 @@ p.fhc-recload__name {
    Pressed (native-feel-7)
    ================================================================ */
 
-/* One pressed look for the rows, tabs, chips, dock tabs and text buttons
-   that have no state layer of their own: the wash a phone's lists and tab
-   bars show at touch down. It is drawn as an image over the control's
-   own fill, so a bare control gains the wash and a filled one (the day
-   that is today, a chosen chip) darkens a step, in Day and Night alike.
-   It wins over each screen's resting fill (hence important) only while
-   the finger is down. Buttons (fhc-btn), icon buttons and Row keep their
-   own state layer. */
-:is(
-  .fhs-dock__item,
-  [role='tab'],
-  button[role='radio'],
-  button[role='switch']:not([data-slot='switch']),
-  button[aria-pressed],
-  .fh-job-sections__link,
-  .fh-settings-nav a,
-  .fhc-tab,
-  .fh-customer-row,
-  .fh-client-recent,
-  .fh-client-next,
-  .fh-work-task-open,
-  .fh-job-back,
-  .fh-work-link,
-  .fh-build-back
-):active:not(:disabled) {
-  background-image: linear-gradient(var(--fh-wash-2), var(--fh-wash-2)) !important;
+/* One pressed look for every link and button in the signed in app that
+   has no state layer of its own (rows, tabs, chips, dock tabs, text
+   buttons, shortcuts, links): the wash a phone's lists and tab bars show
+   at touch down. A list of classes kept missing new screens' controls
+   (Today's shortcuts, Sign out, the customer page, the invoice's job
+   link), so it covers them all. It is drawn as an inset shadow over the
+   control's own fill, so a bare control gains the wash and a filled one
+   (the day that is today, a chosen chip, a copper fill drawn as a
+   gradient) darkens a step without losing its fill, in Day and Night
+   alike. It wins over each screen's resting look (hence important) only
+   while the finger is down. Buttons (fhc-btn), icon buttons and Row keep
+   their own state layer, and the Switch its own track. The dock and the
+   job's capsule are drawn outside .fh-app (portals into the body). */
+:is(.fh-app, .fhs-dock, .fhj-capsule) :is(a[href], button, summary, [role='tab'], [role='radio'], [role='switch']):not(.fhc-btn, .fhc-iconbtn, .fhc-row__main, [data-slot='switch'], [aria-disabled='true']):active:not(:disabled) {
+  box-shadow: inset 0 0 0 100vmax var(--fh-wash-2) !important;
 }
 
 /* ================================================================

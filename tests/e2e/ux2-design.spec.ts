@@ -183,12 +183,30 @@ async function paintOf(control: Locator) {
 // native-feel-7: with :active forced, nothing changed on the dock tab, the
 // Jobs tabs and chips, a customer row, the Schedule day and view switch, the
 // job's Back, its section tabs and Add task, so a touch gave no sign that
-// it landed. They share one pressed wash now.
+// it landed. They share one pressed wash now. The review then found the
+// rest of the finding's list still unchanged when pressed: Today's
+// shortcuts and Quick guides, Workspace Sign out, the customer page's
+// address link, Call, Email and Back, a customer row's Call link and the
+// invoice's job link. The wash now reaches every link and button in the
+// app that has no pressed look of its own.
 test.describe('A touch shows where it landed (native-feel-7)', () => {
   const controls: Record<string, [string, string][]> = {
-    '/': [['.fhs-dock__item:not(.is-active)', 'dock tab']],
+    '/': [
+      ['.fhs-dock__item:not(.is-active)', 'dock tab'],
+      ['.fh-today-actions__items > button', "Today's Capture update"],
+      ['.fh-today-actions__items > a', "Today's shortcut link"],
+      ['.fh-today-actions__heading > a', 'Quick guides']
+    ],
     '/jobs': [['.fhjl-tab:not([aria-selected="true"])', 'Jobs filter tab'], ['.fhjl-chip', 'Jobs chip']],
-    '/clients': [['.fh-customer-row', 'customer row']],
+    '/clients': [['.fh-customer-row', 'customer row'], ['#fh-main a[href^="tel:"]', "a customer row's Call link"]],
+    '/clients/cl-1': [
+      ['.fh-client-directions', 'the address link'],
+      ['.fh-client-detail__hero a[href^="tel:"]', 'Call'],
+      ['.fh-client-detail__hero a[href^="mailto:"]', 'Email'],
+      ['button[aria-label="Back to customers"]', 'Back to customers']
+    ],
+    '/invoices/inv1': [['a.fhinv-hero__job', "the invoice's job link"]],
+    '/workspace': [['.fhws-signout', 'Sign out']],
     '/schedule': [['.dispatch-day', 'Schedule day'], ['.dispatch-state__opt:not(.is-on)', 'view switch']],
     '/jobs/c-job1': [['.fh-job-back', "the job's Back"], ['.fh-job-sections__link:not(.is-active)', 'job section tab'], ['.fh-work-link', 'Add task']]
   }
