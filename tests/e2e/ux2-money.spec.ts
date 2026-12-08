@@ -149,6 +149,34 @@ test.describe('a payment on the whole job is named where it counts', () => {
     await expect(row).toContainText('of $9,540.00')
   })
 
+  test("on a 320 px phone the invoice row's title, amount and marks do not run into each other", async ({ context, page, isMobile }) => {
+    test.skip(!isMobile, 'The narrowest phone')
+    await page.setViewportSize({ width: 320, height: 640 })
+    await open(context, page, '/jobs/c-oak?tab=draws', oakPaid())
+    const row = page.locator('.fh-draws-row').filter({ hasText: 'Mobilization and materials' })
+    await expect(row).toContainText('Partly paid', { timeout: 30_000 })
+    await expect(row).toContainText('of $13,860.00')
+    const found = await row.evaluate((el) => {
+      const box = (r: DOMRect) => ({ l: r.left, r: r.right, t: r.top, b: r.bottom })
+      const meet = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) => a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1
+      const glyphs = (node: Element) => {
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        return Array.from(range.getClientRects()).filter((r) => r.width > 0).map(box)
+      }
+      const [number, content, amount] = Array.from(el.children)
+      const title = content.children[0]
+      const amounts = Array.from(amount.children).flatMap(glyphs)
+      const words = [...glyphs(title), ...glyphs(number)]
+      const overlaps = words.filter((w) => amounts.some((a) => meet(w, a))).length
+      const marks = Array.from(content.querySelectorAll('span')).filter((s) => /overdue|Partly paid/.test(s.textContent || '') && s.children.length === 0)
+      const wrapped = marks.filter((m) => new Set(Array.from(m.getClientRects()).map((r) => Math.round(r.top))).size > 1).map((m) => m.textContent)
+      const offScreen = [...words, ...amounts].filter((w) => w.r > window.innerWidth + 0.5).length
+      return { overlaps, wrapped, offScreen }
+    })
+    expect(found).toEqual({ overlaps: 0, wrapped: [], offScreen: 0 })
+  })
+
   test('Whole job balance says where the money will go before Record', async ({ context, page, isMobile }) => {
     if (isMobile) await page.setViewportSize(PHONE)
     await open(context, page, '/jobs/c-kessler/payment')

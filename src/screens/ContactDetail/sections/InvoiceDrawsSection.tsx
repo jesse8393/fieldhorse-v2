@@ -849,16 +849,20 @@ function Row({ draw, standing, number, busy, readOnly, onDownload, onSend, onMar
     </div>
   )
 
+  // Below 600 px the number sits over the title, so the title has the
+  // width beside the amount and a long word such as "Mobilization" never
+  // runs under it (review of flows-ops-x1, 320 px).
   return (
-    <div className="fh-draws-row" style={{ display: 'grid', gridTemplateColumns: narrow ? 'max-content minmax(0, 1fr) auto' : 'max-content 1fr auto', gap: narrow ? 8 : 12, padding: '12px 16px', alignItems: 'flex-start' }}>
+    <div className="fh-draws-row" style={{ display: 'grid', gridTemplateColumns: narrow ? 'minmax(0, 1fr) auto' : 'max-content 1fr auto', gap: narrow ? '4px 12px' : 12, padding: '12px 16px', alignItems: 'flex-start' }}>
       <div style={{
         fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 700,
         letterSpacing: 0, color: 'var(--v3-primary-text)',
-        fontVariantNumeric: 'tabular-nums', paddingTop: 4, whiteSpace: 'nowrap'
+        fontVariantNumeric: 'tabular-nums', paddingTop: narrow ? 0 : 4, whiteSpace: 'nowrap',
+        ...(narrow ? { gridColumn: 1, gridRow: 1 } : null)
       }}>
         {number}
       </div>
-      <div style={{ minWidth: 0 }}>
+      <div style={{ minWidth: 0, overflowWrap: 'break-word', ...(narrow ? { gridColumn: 1, gridRow: 2 } : null) }}>
         <div style={{
           fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 600,
           color: isVoid ? 'var(--v3-text-muted)' : 'var(--v3-text)',
@@ -899,7 +903,7 @@ function Row({ draw, standing, number, busy, readOnly, onDownload, onSend, onMar
           </Link>
         </div>
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8, ...(narrow ? { gridColumn: 2, gridRow: '1 / span 2' } : null) }}>
         <div style={{
           fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 700,
           color: isVoid ? 'var(--v3-text-muted)' : 'var(--v3-text)',
@@ -928,7 +932,7 @@ function Tag({ tone, children }: any) {
     red:   { bg: 'rgba(192, 57, 43, 0.10)', fg: 'var(--v3-danger-text)', br: 'rgba(192, 57, 43, 0.30)' }
   } as Record<string, any>)[tone] || { bg: 'var(--v3-glass-tint)', fg: 'var(--v3-text-muted)', br: 'var(--v3-border-mid)' }
   return (
-    <Eyebrow style={{ padding: '4px 8px', borderRadius: 10, background: palette.bg, border: `1px solid ${palette.br}`, color: palette.fg }}>
+    <Eyebrow style={{ padding: '4px 8px', borderRadius: 10, background: palette.bg, border: `1px solid ${palette.br}`, color: palette.fg, whiteSpace: 'nowrap' }}>
       {children}
     </Eyebrow>
   )
