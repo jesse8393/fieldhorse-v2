@@ -1342,13 +1342,18 @@ test('a line under a field leaves the same room before the next label as a field
   await page.getByRole('option', { name: /Jeff Roy/ }).click()
   const saves = page.locator('.fhc-field__helper', { hasText: 'Saves to Jeff Roy.' })
   await expect(saves).toBeVisible()
-  // The next label down the form, whatever it is.
-  const below = await saves.evaluate((el) => {
+  // The next block down the form, whatever it is. Jeff Roy has been quoted
+  // before, so the Start from the last quote row now follows the customer
+  // line (flows-sales-14); with no earlier quote it is the next label. The
+  // row keeps the same room before the label under it.
+  await expect(page.locator('form.fhnew ul.fhqt-from-last')).toBeVisible()
+  const next = (from: ReturnType<Page['locator']>) => from.evaluate((el) => {
     const bottom = el.getBoundingClientRect().bottom
-    const next = Array.from(document.querySelectorAll('form.fhnew label')).find((l) => l.getBoundingClientRect().top > bottom)
-    return next ? Math.round(next.getBoundingClientRect().top - bottom) : null
+    const block = Array.from(document.querySelectorAll('form.fhnew label, form.fhnew ul.fhqt-from-last')).find((l) => l.getBoundingClientRect().top > bottom)
+    return block ? Math.round(block.getBoundingClientRect().top - bottom) : null
   })
-  expect(below).toBe(plain)
+  expect(await next(saves)).toBe(plain)
+  expect(await next(page.locator('form.fhnew ul.fhqt-from-last'))).toBe(plain)
 })
 
 // forms-18: the Client field showed nobody until a name was typed, and a

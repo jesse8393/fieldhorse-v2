@@ -686,9 +686,11 @@ body:has(.fhs-dock:not(.is-hidden)) .fhqt-edit .fhqt-form {
   border-bottom: 1px solid var(--fh-hairline);
 }
 
-/* New quote: Start from the last quote, under the customer it is for. */
+/* New quote: Start from the last quote, under the customer it is for. It
+   keeps the form's own rhythm: the column's gap above it, and below it the
+   8 px a field keeps under its box, so 12 px each side, as between fields. */
 .fhqt-rows.fhqt-from-last {
-  margin: 8px 0 16px;
+  margin: 0 0 8px;
 }
 
 .fhqt-rows .fhc-row__end {

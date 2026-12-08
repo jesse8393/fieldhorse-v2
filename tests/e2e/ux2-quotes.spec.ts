@@ -518,6 +518,26 @@ test.describe('flows-sales-14: New quote starts from the last quote for the cust
     expect(w.T.fh_quotes.find((q) => q.id === id)).toMatchObject({ title: 'Second driveway', scope_text: 'Tear out and repour the driveway.' })
   })
 
+  // Review of flows-sales-14: the row kept 20 px above and below itself,
+  // where the form keeps 12 px from one field to the next label, so it
+  // floated apart from the customer it is for.
+  test('the row keeps the form\'s own room above and below it', async ({ context, page }, info) => {
+    await phone(page, info)
+    await world(context, { fh_quotes: book(), fh_clients: [client()], fh_quote_items: ITEMS })
+    await page.goto('/quotes/new?client=cl-dana', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.getByLabel('Customer', { exact: true })).toHaveValue('Dana Whitfield', { timeout: 30_000 })
+    const start = page.getByRole('list', { name: 'Start from' })
+    await expect(start).toBeVisible()
+    const room = (above: ReturnType<Page['locator']>, below: ReturnType<Page['locator']>) => Promise.all([above.boundingBox(), below.boundingBox()])
+      .then(([a, b]) => Math.round(b!.y - (a!.y + a!.height)))
+    const label = (name: string) => page.locator('label.fhc-field__label', { hasText: new RegExp(`^${name}$`) })
+    const plain = await room(page.getByLabel('Title', { exact: true }), label('Job type'))
+    expect(plain).toBeGreaterThanOrEqual(12)
+    expect(await room(page.locator('.fhc-field__helper', { hasText: 'Saves to Dana Whitfield.' }), start), 'above the row').toBe(plain)
+    expect(await room(start, label('Title')), 'below the row').toBe(plain)
+    await look(page, 'flows-sales-14-room', info)
+  })
+
   test('a customer with no quote yet is offered nothing to start from', async ({ context, page }, info) => {
     await phone(page, info)
     await world(context, { fh_quotes: book(), fh_clients: [client(), rosa()], fh_quote_items: ITEMS })
