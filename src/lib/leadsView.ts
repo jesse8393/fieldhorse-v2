@@ -7,6 +7,7 @@
 
 import type { LeadRow, LeadVisit, QuoteRow } from './queries.ts'
 import type { ChipTone } from '../components/fh/Chip.tsx'
+import { statusTone } from './statusTone.ts'
 import { parseDateOnly, timeOfDay } from './dates.ts'
 import { moneyCents } from './format.ts'
 import { formatPhone } from './utils.ts'
@@ -161,9 +162,10 @@ export function followUpLine(lead: Pick<LeadRow, 'follow_up_on'>, now: Date): st
  * than an estimate on the books, so it wins when both are true.
  */
 export function leadChip(lead: Pick<LeadRow, 'status'>, visit: Date | undefined): LeadChip | null {
-  if (lead.status === 'lost') return { label: 'Lost', tone: 'neutral' }
-  if (lead.status === 'quoted') return { label: 'Quoted', tone: 'success' }
-  if (visit) return { label: 'Visit booked', tone: 'info' }
+  const chip = (label: string): LeadChip => ({ label, tone: statusTone(label) })
+  if (lead.status === 'lost') return chip('Lost')
+  if (lead.status === 'quoted') return chip('Quoted')
+  if (visit) return chip('Visit booked')
   return null
 }
 
@@ -177,16 +179,20 @@ export function leadNeed(lead: Pick<LeadRow, 'title' | 'job_type'>): string {
   return lead.title?.trim() || lead.job_type?.trim() || 'Nothing written down yet'
 }
 
-const QUOTE_CHIPS: Record<string, LeadChip> = {
-  draft: { label: 'Draft', tone: 'neutral' },
-  sent: { label: 'Sent', tone: 'info' },
-  viewed: { label: 'Viewed', tone: 'info' },
-  changes_requested: { label: 'Changes requested', tone: 'danger' },
-  approved: { label: 'Approved', tone: 'success' },
-  rejected: { label: 'Rejected', tone: 'neutral' },
-  expired: { label: 'Expired', tone: 'neutral' },
-  lost: { label: 'Lost', tone: 'neutral' }
-}
+// Each word's tone comes from the one table (statusTone.ts), so a quote's
+// chip here matches the Quotes list and the quote itself (craft-phone-r1).
+const QUOTE_CHIPS: Record<string, LeadChip> = Object.fromEntries(
+  Object.entries({
+    draft: 'Draft',
+    sent: 'Sent',
+    viewed: 'Viewed',
+    changes_requested: 'Changes requested',
+    approved: 'Approved',
+    rejected: 'Rejected',
+    expired: 'Expired',
+    lost: 'Lost'
+  }).map(([status, label]) => [status, { label, tone: statusTone(label) }])
+)
 
 /** The chip on a quote row, from its status. Unknown statuses get no chip. */
 export function quoteChip(quote: Pick<QuoteRow, 'status'>): LeadChip | null {

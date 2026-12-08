@@ -365,7 +365,7 @@ export function groupByDay(items: ThreadItem[], now: Date = new Date()): ThreadD
 export function stageChip(stage: string | null | undefined): { label: string; tone: ChipTone } | null {
   switch (String(stage ?? '').toLowerCase()) {
     case 'job':
-    case 'invoice': return { label: 'Job', tone: 'success' }
+    case 'invoice': return { label: 'Job', tone: 'neutral' }
     case 'closed': return { label: 'Closed', tone: 'neutral' }
     case 'lost': return { label: 'Lost', tone: 'neutral' }
     default: return null
@@ -382,8 +382,8 @@ export function recordChip(
 ): { label: string; tone: ChipTone } | null {
   switch (String(row?.latest_record ?? '').toLowerCase()) {
     case 'lead': return { label: 'Lead', tone: 'neutral' }
-    case 'quote': return { label: 'Quote', tone: 'info' }
-    case 'invoice': return { label: 'Invoice', tone: 'info' }
+    case 'quote': return { label: 'Quote', tone: 'neutral' }
+    case 'invoice': return { label: 'Invoice', tone: 'neutral' }
     default: return stageChip(row?.latest_stage)
   }
 }

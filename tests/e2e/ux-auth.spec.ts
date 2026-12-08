@@ -79,7 +79,7 @@ test.describe('first-impression-20: the sign up screen', () => {
       await expect(create).toBeVisible()
       await expect(other).toBeVisible()
       expect((await boxOf(other)).height, 'the second button is as tall as the first, one line').toBe((await boxOf(create)).height)
-      expect((await boxOf(other)).height).toBe(56)
+      expect((await boxOf(other)).height).toBe(52)
 
       // The rule is on screen, and tied to the field, before anything is typed.
       const password = page.getByLabel('Password', { exact: true })
@@ -355,11 +355,11 @@ test.describe('first-impression-8: an invited teammate joins in one pass', () =>
       const have = page.getByRole('button', { name: 'I have an account', exact: true })
       await expect(create).toBeVisible()
       await expect(have).toBeVisible()
-      expect((await boxOf(create)).height).toBe(56)
-      expect((await boxOf(have)).height, 'the second button is one line, as tall as the first').toBe(56)
+      expect((await boxOf(create)).height).toBe(52)
+      expect((await boxOf(have)).height, 'the second button is one line, as tall as the first').toBe(52)
       await have.click()
       for (const name of ['Sign in and join', 'Create account instead']) {
-        expect((await boxOf(page.getByRole('button', { name, exact: true }))).height, name).toBe(56)
+        expect((await boxOf(page.getByRole('button', { name, exact: true }))).height, name).toBe(52)
       }
     })
   }
@@ -788,7 +788,8 @@ test.describe('first-impression-12 and nav-copy-m2: onboarding is short and in p
       expect(await page.evaluate(() => window.scrollY)).toBe(0)
       const box = await boxOf(main)
       expect(box.y + box.height, 'the main button ends inside the first screen').toBeLessThanOrEqual(size.height)
-      expect(box.height).toBeGreaterThanOrEqual(56)
+      // The main action is the bar primary, 52 tall (craft-phone-15).
+      expect(box.height).toBeGreaterThanOrEqual(52)
       const ownBox = await boxOf(own)
       expect(ownBox.y + ownBox.height).toBeLessThanOrEqual(size.height)
       expect(ownBox.height).toBeGreaterThanOrEqual(44)

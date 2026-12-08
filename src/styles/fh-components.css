@@ -70,14 +70,14 @@
    ================================================================ */
 
 .fhc-btn {
-  --fhc-radius: 12px;
+  --fhc-radius: var(--fh-r-control);
   position: relative;
   isolation: isolate;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   max-width: 100%;
-  height: 48px;
+  height: var(--fh-control-height);
   margin: 0;
   padding: 0 20px;
   border: 0;
@@ -134,25 +134,22 @@
 .fhc-btn:active::after { opacity: 0.12; }
 .fhc-btn:active { transform: translateY(1px); }
 
-/* Sizes. A main action (lg or md) keeps every word of its label: when the
-   label is wider than the room it has (zoom, or the phone's text made
-   bigger) it wraps onto another line and the button grows to hold it.
-   One line keeps the usual height. Mini buttons stay on one line. */
+/* Sizes (craft-phone-15): md is the control height, 44; lg is the primary
+   in a bottom bar, 52. Both use the control radius and the same 16 / 600
+   words. A main action keeps every word of its label: when the label is
+   wider than the room it has (zoom, or the phone's text made bigger) it
+   wraps onto another line and the button grows to hold it. One line keeps
+   the usual height. Mini buttons stay on one line. */
 .fhc-btn--lg {
-  --fhc-radius: 14px;
   height: auto;
-  min-height: 56px;
+  min-height: var(--fh-control-height-bar);
   padding: 8px 24px;
-  font-family: var(--fh-font-display);
-  font-size: 20px;
-  line-height: 24px;
   white-space: normal;
 }
 
 .fhc-btn--md {
-  --fhc-radius: 12px;
   height: auto;
-  min-height: 48px;
+  min-height: var(--fh-control-height);
   padding-block: 8px;
   white-space: normal;
 }
@@ -165,7 +162,6 @@
 }
 
 .fhc-btn--mini {
-  --fhc-radius: 12px;
   height: 36px;
   min-width: 44px;
   padding: 0 12px;
@@ -192,9 +188,11 @@
   color: var(--fh-on-gold);
 }
 
+/* The edge is --fh-edge-strong: 3.7 to 1 on paper by day and 4.3 at
+   night, so it reads as a button on any ground (craft-phone-25). */
 .fhc-btn--secondary {
   background: var(--fh-paper);
-  box-shadow: inset 0 0 0 1px var(--fh-edge);
+  box-shadow: inset 0 0 0 1px var(--fh-edge-strong);
   color: var(--fh-ink);
 }
 
@@ -238,12 +236,14 @@
   font-weight: 600;
 }
 
-/* Disabled */
+/* Disabled: paper with a soft edge, so a button that waits keeps its
+   shape on any ground, a tray panel included, and never takes the
+   tray's own fill (craft-phone-19). A quiet button stays bare. */
 .fhc-btn:disabled,
 .fhc-btn.is-disabled {
   cursor: not-allowed;
-  background: var(--fh-tray);
-  box-shadow: inset 0 0 0 1px var(--fh-hairline);
+  background: var(--fh-paper);
+  box-shadow: inset 0 0 0 1px var(--fh-edge);
   color: var(--fh-ink-3);
 }
 
@@ -342,7 +342,7 @@
 }
 
 .fhc-iconbtn--square {
-  --fhc-radius: 12px;
+  --fhc-radius: var(--fh-r-control);
 }
 
 .fhc-iconbtn::after {
@@ -435,13 +435,13 @@
 }
 
 .fhc-field__control {
-  --fhc-radius: 12px;
+  --fhc-radius: var(--fh-r-control);
   display: block;
   width: 100%;
   min-width: 0;
-  min-height: 48px;
+  min-height: var(--fh-control-height);
   margin: 0;
-  padding: 12px 16px;
+  padding: 8px 16px;
   border: 1px solid var(--fh-edge-strong);
   border-radius: var(--fhc-radius);
   box-sizing: border-box;
@@ -463,6 +463,7 @@
 
 .fhc-field__control--multiline {
   min-height: 96px;
+  padding-block: 12px;
   resize: vertical;
 }
 
@@ -554,7 +555,7 @@
   gap: 4px;
   min-height: 24px;
   padding: 4px 8px;
-  border-radius: 7px;
+  border-radius: var(--fh-r-pill);
   box-sizing: border-box;
   font-family: var(--fh-font-body);
   font-size: 13px;
@@ -1781,6 +1782,465 @@ p.fhc-recload__name {
 }
 
 /* ================================================================
+   Type scale (the one look kit, craft-phone-10)
+   ================================================================ */
+
+/* One class per step of the scale in tokens.css: the step's font and its
+   tracking. A screen sets type with these, or with the tokens themselves,
+   never with sizes of its own. */
+.fhc-type-title {
+  font: var(--fh-text-title);
+  letter-spacing: var(--fh-text-title-tracking);
+}
+
+.fhc-type-section {
+  font: var(--fh-text-section);
+  letter-spacing: var(--fh-text-section-tracking);
+}
+
+.fhc-type-body {
+  font: var(--fh-text-body);
+  letter-spacing: var(--fh-text-body-tracking);
+}
+
+.fhc-type-label {
+  font: var(--fh-text-label);
+  letter-spacing: var(--fh-text-label-tracking);
+}
+
+.fhc-type-meta {
+  font: var(--fh-text-meta);
+  letter-spacing: var(--fh-text-meta-tracking);
+}
+
+/* The font shorthand resets the numeral style, so tabular-nums comes after. */
+.fhc-type-figure {
+  font: var(--fh-text-figure);
+  letter-spacing: var(--fh-text-figure-tracking);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ================================================================
+   PageHeader
+   ================================================================ */
+
+/* Back, the title under it, a status line, one action, all on the page
+   gutter it draws itself. */
+.fhc-pagehead {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px var(--fh-page-gutter) 12px;
+}
+
+.fhc-pagehead__bar {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+/* The 44 px button reaches 10 px past the gutter, so its 24 px chevron
+   box starts on it, in line with the title. */
+.fhc-pagehead__back {
+  margin-left: -10px;
+}
+
+.fhc-pagehead__main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.fhc-pagehead__text {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fhc-pagehead__title {
+  margin: 0;
+  font: var(--fh-text-title);
+  letter-spacing: var(--fh-text-title-tracking);
+  color: var(--fh-ink);
+  overflow-wrap: anywhere;
+}
+
+.fhc-pagehead__title:focus {
+  outline: none;
+}
+
+.fhc-pagehead__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  font: var(--fh-text-meta);
+  letter-spacing: var(--fh-text-meta-tracking);
+  color: var(--fh-ink-2);
+}
+
+/* Centred on the title's first line. */
+.fhc-pagehead__action {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-top: calc((var(--fh-text-title-line) - var(--fh-control-height)) / 2);
+}
+
+/* An icon button ends its icon on the right gutter, as Back starts its
+   chevron on the left one. */
+.fhc-pagehead__action > .fhc-iconbtn--44 {
+  margin-right: -11px;
+}
+
+/* ================================================================
+   SectionHead
+   ================================================================ */
+
+/* The head of a section: the section step, an optional trailing action,
+   and one room above and below. The row is 44 tall with an action or
+   without, so a mini button's hit area fits and the rhythm never moves. */
+.fhc-sectionhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  min-height: 44px;
+  margin: var(--fh-section-above) 0 var(--fh-section-below);
+}
+
+.fhc-sectionhead:first-child {
+  margin-top: 0;
+}
+
+.fhc-sectionhead__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: var(--fh-text-section);
+  letter-spacing: var(--fh-text-section-tracking);
+  color: var(--fh-ink);
+  overflow-wrap: anywhere;
+}
+
+.fhc-sectionhead__action {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ================================================================
+   Tabs and Segmented: the two ways to show a choice (craft-phone-8)
+   ================================================================ */
+
+/* Tabs: the bar draws the page gutter and a hairline under it, edge to
+   edge. Each tab is 44 by 44 or more with 12 px of room each side of its
+   words; the list reaches 12 px past the gutter so the first tab's words
+   start on it. */
+.fhc-tabs {
+  min-width: 0;
+  padding: 0 var(--fh-page-gutter);
+  box-shadow: inset 0 -1px 0 var(--fh-hairline);
+}
+
+.fhc-tabs--flush {
+  padding: 0;
+}
+
+.fhc-tabs__list {
+  display: flex;
+  margin: 0 -12px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.fhc-tabs__list::-webkit-scrollbar {
+  display: none;
+}
+
+.fhc-tab {
+  --fhc-radius: var(--fh-r-control);
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fh-ink-2);
+  font: var(--fh-text-label);
+  letter-spacing: var(--fh-text-label-tracking);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.fhc-tab__label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.fhc-tab__count {
+  font: var(--fh-text-meta);
+  letter-spacing: var(--fh-text-meta-tracking);
+  font-variant-numeric: tabular-nums;
+  color: var(--fh-ink-3);
+}
+
+/* The underline sits under the words, on the bar's hairline. Copper ink:
+   5.2 to 1 on the day ground, 9.2 at night. */
+.fhc-tab__label::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  border-radius: var(--fh-r-pill) var(--fh-r-pill) 0 0;
+  background: transparent;
+}
+
+.fhc-tab:is([aria-selected='true'], [aria-current='page']) {
+  color: var(--fh-ink);
+}
+
+.fhc-tab:is([aria-selected='true'], [aria-current='page']) .fhc-tab__count {
+  color: var(--fh-ink-2);
+}
+
+.fhc-tab:is([aria-selected='true'], [aria-current='page']) .fhc-tab__label::after {
+  background: var(--fh-gold-ink);
+}
+
+.fhc-tab:hover:not(:is([aria-selected='true'], [aria-current='page'])) {
+  color: var(--fh-ink);
+}
+
+/* Inside the tab, where the list's scrolling cannot clip it. */
+.fhc-tab:focus-visible {
+  outline: 2px solid var(--fh-focus) !important;
+  outline-offset: -2px;
+  border-radius: var(--fhc-radius);
+}
+
+/* Segmented: a tray track, the chosen option on a paper thumb with the
+   strong edge (3.4 to 1 on the track by day, 4.0 at night). Options share
+   the width; each is 44 tall. */
+.fhc-seg {
+  display: inline-grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  justify-self: start;
+  max-width: 100%;
+  min-width: 0;
+  border-radius: var(--fh-r-pill);
+  background: var(--fh-tray);
+  box-shadow: inset 0 0 0 1px var(--fh-hairline);
+}
+
+.fhc-seg--block {
+  display: grid;
+  justify-self: stretch;
+  width: 100%;
+}
+
+.fhc-seg__opt {
+  --fhc-radius: var(--fh-r-pill);
+  position: relative;
+  isolation: isolate;
+  min-width: 44px;
+  min-height: var(--fh-control-height);
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--fhc-radius);
+  background: transparent;
+  color: var(--fh-ink-2);
+  font: var(--fh-text-label);
+  letter-spacing: var(--fh-text-label-tracking);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.fhc-seg__opt::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  z-index: -1;
+  border-radius: inherit;
+  background: transparent;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.fhc-seg__opt[aria-checked='true'] {
+  color: var(--fh-ink);
+}
+
+.fhc-seg__opt[aria-checked='true']::before {
+  background: var(--fh-paper);
+  box-shadow: inset 0 0 0 1px var(--fh-edge-strong), 0 1px 2px rgba(20, 20, 20, 0.08);
+}
+
+.fhc-seg__opt:hover:not([aria-checked='true']) {
+  color: var(--fh-ink);
+}
+
+.fhc-seg__opt:focus-visible {
+  outline: 2px solid var(--fh-focus) !important;
+  outline-offset: -2px;
+  border-radius: var(--fhc-radius);
+}
+
+/* ================================================================
+   Switch (components/ui/switch.tsx)
+   ================================================================ */
+
+/* Off: a paper track with the strong edge (3.4 to 1 on a tray row by
+   day, 3.9 at night) and a dark thumb. On: the copper track edged in the
+   copper ink (5.4 to 1 by day, 7.1 at night, where the copper fill alone
+   was 2.45) with a white thumb at 5.9 to 1 (a11y-r2). */
+.fhc-switch {
+  border-color: var(--fh-edge-strong);
+  background: var(--fh-paper);
+  box-shadow: none;
+}
+
+.fhc-switch[data-state='checked'] {
+  border-color: var(--fh-gold-ink);
+  background: var(--fh-gold);
+}
+
+.fhc-switch__thumb {
+  background: var(--fh-ink-3);
+}
+
+.fhc-switch[data-state='checked'] .fhc-switch__thumb {
+  background: var(--fh-on-gold);
+}
+
+/* ================================================================
+   Forced colours (Windows high contrast)
+   ================================================================ */
+
+/* The system paints every fill and line in its own few colours, so the
+   copper underline of a chosen tab, the tint of a chosen chip and the
+   thumb of a switch all vanished (a11y-m6). A chosen tab, chip, segment
+   or dock tab takes the system's Highlight; a switch draws its thumb in
+   ButtonText, and on, its track in Highlight. Screen rules that give a
+   switch its own look are overruled here, hence important. */
+@media (forced-colors: active) {
+  :is(
+    [role='tab'][aria-selected='true'],
+    button[role='radio'][aria-checked='true'],
+    button[role='switch'][aria-checked='true']:not([data-slot='switch']),
+    button[aria-pressed='true'],
+    .fh-job-sections__link[aria-current='page'],
+    .fh-settings-nav a[aria-current='page'],
+    .fhs-dock__item[aria-current='page'],
+    .fhc-tab[aria-current='page']
+  ) {
+    forced-color-adjust: none;
+    border-color: Highlight !important;
+    background: Highlight !important;
+    color: HighlightText !important;
+  }
+
+  /* What sits inside it, and its own underline or dot, take the same two colours. */
+  :is(
+    [role='tab'][aria-selected='true'],
+    button[role='radio'][aria-checked='true'],
+    button[role='switch'][aria-checked='true']:not([data-slot='switch']),
+    button[aria-pressed='true'],
+    .fh-job-sections__link[aria-current='page'],
+    .fh-settings-nav a[aria-current='page'],
+    .fhs-dock__item[aria-current='page'],
+    .fhc-tab[aria-current='page']
+  ) :is(*, ::before, ::after),
+  :is(
+    [role='tab'][aria-selected='true'],
+    button[role='radio'][aria-checked='true'],
+    button[role='switch'][aria-checked='true']:not([data-slot='switch']),
+    button[aria-pressed='true'],
+    .fh-job-sections__link[aria-current='page'],
+    .fh-settings-nav a[aria-current='page'],
+    .fhs-dock__item[aria-current='page'],
+    .fhc-tab[aria-current='page']
+  )::before,
+  :is(
+    [role='tab'][aria-selected='true'],
+    button[role='radio'][aria-checked='true'],
+    button[role='switch'][aria-checked='true']:not([data-slot='switch']),
+    button[aria-pressed='true'],
+    .fh-job-sections__link[aria-current='page'],
+    .fh-settings-nav a[aria-current='page'],
+    .fhs-dock__item[aria-current='page'],
+    .fhc-tab[aria-current='page']
+  )::after {
+    background: transparent !important;
+    color: inherit !important;
+  }
+
+  .fhc-switch {
+    border-color: ButtonText !important;
+    background: Canvas !important;
+  }
+
+  .fhc-switch__thumb {
+    forced-color-adjust: none;
+    background: ButtonText !important;
+  }
+
+  .fhc-switch[data-state='checked'] {
+    forced-color-adjust: none;
+    border-color: Highlight !important;
+    background: Highlight !important;
+  }
+
+  .fhc-switch[data-state='checked'] .fhc-switch__thumb {
+    background: HighlightText !important;
+  }
+}
+
+/* ================================================================
+   Pressed (native-feel-7)
+   ================================================================ */
+
+/* One pressed look for every link and button in the signed in app that
+   has no state layer of its own (rows, tabs, chips, dock tabs, text
+   buttons, shortcuts, links): the wash a phone's lists and tab bars show
+   at touch down. A list of classes kept missing new screens' controls
+   (Today's shortcuts, Sign out, the customer page, the invoice's job
+   link), so it covers them all. It is drawn as an inset shadow over the
+   control's own fill, so a bare control gains the wash and a filled one
+   (the day that is today, a chosen chip, a copper fill drawn as a
+   gradient) darkens a step without losing its fill, in Day and Night
+   alike. It wins over each screen's resting look (hence important) only
+   while the finger is down. Buttons (fhc-btn), icon buttons and Row keep
+   their own state layer, and the Switch its own track. The dock and the
+   job's capsule are drawn outside .fh-app (portals into the body); the
+   kit's Tabs, Segmented and chip switches take it wherever they are. */
+:is(.fh-app, .fhs-dock, .fhj-capsule) :is(a[href], button, summary):not(.fhc-btn, .fhc-iconbtn, .fhc-row__main, [data-slot='switch'], [aria-disabled='true']):active:not(:disabled),
+:is([role='tab'], [role='radio'], [role='switch'], .fhc-tab):not(.fhc-btn, .fhc-iconbtn, .fhc-row__main, [data-slot='switch'], [aria-disabled='true']):active:not(:disabled) {
+  box-shadow: inset 0 0 0 100vmax var(--fh-wash-2) !important;
+}
+
+/* ================================================================
    Reduced motion: fades only, shimmer and pulse hold still
    ================================================================ */
 
@@ -1932,6 +2392,32 @@ p.fhc-recload__name {
   color: var(--fh-ink-3);
 }
 
+/* A page wide frame: it reaches out over the column's padding to the
+   column's edge, so a part that draws the page gutter itself (PageHeader,
+   Tabs) shows it as it would on a screen. */
+.fhc-ds__bleed {
+  min-width: 0;
+  margin: 0 calc(-1 * var(--fh-page-gutter));
+  border-block: 1px solid var(--fh-hairline);
+  background: var(--fh-plaster);
+}
+
+.fhc-ds__panel {
+  padding: 12px var(--fh-page-gutter);
+  color: var(--fh-ink-2);
+  font: var(--fh-text-body);
+}
+
+.fhc-ds__type {
+  margin: 0;
+  color: var(--fh-ink);
+  overflow-wrap: anywhere;
+}
+
+.fhc-ds__type--meta {
+  color: var(--fh-ink-2);
+}
+
 .fhc-ds__row {
   display: flex;
   flex-wrap: wrap;
@@ -1942,6 +2428,25 @@ p.fhc-recload__name {
 
 .fhc-ds__row--nowrap {
   flex-wrap: nowrap;
+}
+
+.fhc-ds__row--end {
+  align-items: flex-end;
+}
+
+/* A field keeps 8 px under its input for a message, so a button beside
+   it stands that much higher to line up with the input. */
+.fhc-ds__row--end > .fhc-btn {
+  margin-bottom: 8px;
+}
+
+.fhc-ds__card {
+  display: grid;
+  gap: 4px;
+  padding: 16px;
+  border-radius: var(--fh-r-card);
+  background: var(--fh-paper);
+  box-shadow: inset 0 0 0 1px var(--fh-hairline);
 }
 
 .fhc-ds__stack {

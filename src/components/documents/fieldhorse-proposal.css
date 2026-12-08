@@ -581,10 +581,17 @@
   white-space: normal;
 }
 
+/* The customer's quote page keeps its own composition (docs/design/
+   page-patterns.md): its big buttons keep their 20 px words and 14 px
+   corners, which the app's lg button no longer carries. */
 .fhp .fhp-actions .fhc-btn--lg {
+  --fhc-radius: 14px;
   min-height: 56px;
   padding-top: 16px;
   padding-bottom: 16px;
+  font-family: var(--fh-font-display);
+  font-size: 20px;
+  line-height: 24px;
 }
 
 .fhp .fhp-actions .fhc-btn--md {

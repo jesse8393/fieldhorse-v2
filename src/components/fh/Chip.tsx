@@ -1,14 +1,16 @@
 import type { HTMLAttributes } from 'react'
 import { cx } from './cx.ts'
 
-// Status chip (spec 5.4): jewel tone fill and ink, radius 7, 13/16 500.
-// Every status color travels with a word, so the label is required and
-// is plain text. Red is only for late money or failed safety.
+// Status chip (spec 5.4): jewel tone fill and ink, 13/16 500. Every
+// status color travels with a word, so the label is required and is plain
+// text. A record's status takes its tone from the one table,
+// lib/statusTone.ts (statusTone(label)), so it looks the same on every
+// list; a record's kind (Lead, Quote, Job) is always neutral.
 //
 //   success  On site, Paid, Passed, Approved, Done
-//   info     Scheduled, New, Starts Mon, Truck 7:10
-//   danger   6 days overdue, Inspection failed
-//   neutral  Lead, Draft, Sent yesterday
+//   info     Sent, Viewed, Changes requested, Scheduled, Starts Mon
+//   danger   6 days overdue, Expired, Inspection failed
+//   neutral  Lead, Job, Draft, Closed, Lost
 
 export type ChipTone = 'success' | 'info' | 'danger' | 'neutral'
 

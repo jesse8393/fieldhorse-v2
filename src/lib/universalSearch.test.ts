@@ -198,7 +198,7 @@ describe('search tasks, teammates and status', () => {
 
   it('gives each record its status as a chip', async () => {
     const result = await universalSearch('Site', 'user-1', 'org-1', 'owner')
-    expect(result.jobs[0].status).toEqual({ label: 'Job', tone: 'info' })
+    expect(result.jobs[0].status).toEqual({ label: 'Job', tone: 'neutral' })
     expect(result.quotes[0].status).toEqual({ label: 'Sent', tone: 'info' })
     expect(result.jobs[0].sub).not.toContain('Job')
   })

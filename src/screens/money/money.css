@@ -48,13 +48,6 @@
   color: var(--fh-ink-2);
 }
 
-/* Quotes and Reports beside the filled New invoice: outlined with an edge
-   that reads at 3 to 1, so they look like the buttons they are
-   (craft-phone-25). */
-.fhm .fhm-head__link.fhc-btn--secondary {
-  box-shadow: inset 0 0 0 1px var(--fh-edge-strong);
-}
-
 /* ---- Vault card ---- */
 .fhm-vault {
   padding: 8px var(--fh-gutter) 8px;

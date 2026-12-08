@@ -23,14 +23,19 @@ import {
   IconButton,
   KeyCap,
   OnyxStage,
+  PageHeader,
   PhotoCard,
   Row,
+  SectionHead,
+  Segmented,
   Skeleton,
   SkeletonRows,
   SpineEntry,
   StageRail,
   SyncPill,
-  VaultCard
+  Tabs,
+  VaultCard,
+  tabId
 } from '../components/fh/index.ts'
 
 // Development only (/design, registered in App.tsx under import.meta.env.DEV).
@@ -297,23 +302,171 @@ function ListHead({ title, meta }: { title: string; meta: string }) {
    One column of specimens
    ------------------------------------------------------------------ */
 
+const JOB_VIEWS = [
+  { id: 'jobs', label: 'Jobs', count: 12 },
+  { id: 'quotes', label: 'Quotes', count: 4 },
+  { id: 'closed', label: 'Closed' }
+]
+
+const CALENDAR_VIEWS = [
+  { id: 'day', label: 'Day' },
+  { id: 'week', label: 'Week' },
+  { id: 'month', label: 'Month' }
+]
+
+const SORTS = [
+  { id: 'next', label: 'Next step' },
+  { id: 'amount', label: 'Amount' }
+]
+
 function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null }) {
   const id = (name: string) => `fhc-ds-${theme}-${name}`
+  const [jobView, setJobView] = useState('jobs')
+  const [calendar, setCalendar] = useState('week')
+  const [sort, setSort] = useState('next')
+  const panel = id('jobs-panel')
 
   return (
     <div className="fhc-ds__board">
+      {/* ---------------- Type scale ---------------- */}
+      <Group
+        id={id('type')}
+        title="Type scale"
+        note="Six steps in three weights, all in the body face, the same on a phone and a desktop. Set type with these classes or the text tokens in tokens.css, never with sizes of your own."
+      >
+        <Spec label="Title, 30 / 600. The page title, one per screen." wide>
+          <p className="fhc-type-title fhc-ds__type" data-type-step="title">Whitcomb garage slab</p>
+        </Spec>
+        <Spec label="Section, 20 / 600. A section head.">
+          <p className="fhc-type-section fhc-ds__type" data-type-step="section">Open tasks</p>
+        </Spec>
+        <Spec label="Figure, 20 / 600, tabular. An amount that is the point.">
+          <p className="fhc-type-figure fhc-ds__type" data-type-step="figure">$12,375.00</p>
+        </Spec>
+        <Spec label="Body, 16 / 400. Reading text and what is typed in a field.">
+          <p className="fhc-type-body fhc-ds__type" data-type-step="body">Forms and rebar in. Inspector signed off at 7:12.</p>
+        </Spec>
+        <Spec label="Label, 14 / 600. A tab, a segment, a mini button. Button words are 16 / 600.">
+          <p className="fhc-type-label fhc-ds__type" data-type-step="label">Send for approval</p>
+        </Spec>
+        <Spec label="Meta, 13 / 500. A status line, a time, a count.">
+          <p className="fhc-type-meta fhc-ds__type fhc-ds__type--meta" data-type-step="meta">Sent yesterday, follow up Oct 12</p>
+        </Spec>
+      </Group>
+
+      {/* ---------------- Page header ---------------- */}
+      <Group
+        id={id('pagehead')}
+        title="PageHeader"
+        note="The one way a screen draws its title. Back on the gutter, the title under it, a status line under the title, at most one action. The five dock roots have no Back; every other screen has one. The header draws the page gutter itself, 20 px on a phone and 28 px on a desktop."
+      >
+        <Spec label="A record: Back, the title, its status, one icon action" wide>
+          <div className="fhc-ds__bleed" data-pagehead="record">
+            <PageHeader
+              back="/design"
+              title="Parking lot repour"
+              status={<><Chip tone="info" label="Sent" /><span>Sent yesterday, follow up Oct 12</span></>}
+              action={<IconButton aria-label="More actions" icon={Ellipsis} size={44} />}
+            />
+          </div>
+        </Spec>
+        <Spec label="A dock root: no Back, the filled create button" wide>
+          <div className="fhc-ds__bleed" data-pagehead="root">
+            <PageHeader title="Quotes" action={<Button variant="primary" icon={Plus} to="/design">New quote</Button>} />
+          </div>
+        </Spec>
+        <Spec label="Back and the title alone" wide>
+          <div className="fhc-ds__bleed" data-pagehead="plain">
+            <PageHeader back="/design" title="Compose" />
+          </div>
+        </Spec>
+      </Group>
+
+      {/* ---------------- Section head ---------------- */}
+      <Group id={id('sectionhead')} title="SectionHead" note="The section step, one optional action at the right, and one room above and below. The row is 44 tall with an action or without.">
+        <Spec label="With an action, without, and under it a section's rows" wide>
+          <div className="fhc-ds__list">
+            <SectionHead title="Open tasks" action={<Button size="mini">Add</Button>} />
+            <Row to="/design" title="Order 4.5 yards for Friday" subline="Whitcomb garage slab" />
+            <SectionHead title="Activity" />
+            <Row to="/design" title="Inspector signed off" subline="Today at 7:12" />
+            <SectionHead title="Photos" action={<Button variant="quiet" size="mini" to="/design">See all</Button>} />
+            <Row to="/design" title="14 photos" subline="Last added today" />
+          </div>
+        </Spec>
+      </Group>
+
+      {/* ---------------- Selection ---------------- */}
+      <Group
+        id={id('selection')}
+        title="Tabs and Segmented"
+        note="The two ways to show a choice. Tabs, an underline bar, for the views of one list or one record. Segmented, one pill control, for two to four modes or sorts. Nothing else draws a chosen option."
+      >
+        <Spec label="Tabs: the views of a list, with counts" wide>
+          <div className="fhc-ds__bleed" data-kit="tabs">
+            <Tabs label="Jobs views" items={JOB_VIEWS} value={jobView} onChange={setJobView} panelId={panel} />
+            <div role="tabpanel" id={panel} aria-labelledby={tabId(panel, jobView)} className="fhc-ds__panel">
+              Showing {JOB_VIEWS.find((view) => view.id === jobView)?.label.toLowerCase()}.
+            </div>
+          </div>
+        </Spec>
+        <Spec label="Tabs as links: a record's views that are routes of their own" wide>
+          <div className="fhc-ds__bleed" data-kit="tabs-links">
+            <Tabs
+              label="Job sections"
+              value="overview"
+              items={[
+                { id: 'overview', label: 'Overview', to: '/design' },
+                { id: 'visits', label: 'Visits', to: '/design' },
+                { id: 'money', label: 'Money', to: '/design' }
+              ]}
+            />
+            <div className="fhc-ds__panel">Showing the overview.</div>
+          </div>
+        </Spec>
+        <Spec label="Segmented: a mode">
+          <Segmented label="Calendar view" options={CALENDAR_VIEWS} value={calendar} onChange={setCalendar} />
+        </Spec>
+        <Spec label="Segmented: a sort, the width of its column">
+          <Segmented label="Sort jobs" options={SORTS} value={sort} onChange={setSort} block />
+        </Spec>
+      </Group>
+
+      {/* ---------------- Shape and size ---------------- */}
+      <Group
+        id={id('shape')}
+        title="Shape and size"
+        note="One radius for every control and one for every card (both 12), round ends for a chip and a Segmented control, and two heights: 44 for a button or a field, 52 for the primary in a bottom bar. Button and Field read them; a screen never sets its own."
+      >
+        <Spec label="A field and a button side by side, both 44 tall at the control radius" wide>
+          <div className="fhc-ds__row fhc-ds__row--end fhc-ds__row--nowrap">
+            <Field label="Find a job" placeholder="Name or address" className="fhc-ds__grow" />
+            <Button>Find</Button>
+          </div>
+        </Spec>
+        <Spec label="A card at the card radius">
+          <div className="fhc-ds__card">
+            <p className="fhc-type-label fhc-ds__type">Next visit</p>
+            <p className="fhc-type-meta fhc-ds__type fhc-ds__type--meta">Thursday 7:30, Whitcomb garage slab</p>
+          </div>
+        </Spec>
+        <Spec label="The primary in a bottom bar, 52 tall">
+          <Button variant="primary" size="lg" block>Collect payment</Button>
+        </Spec>
+      </Group>
+
       {/* ---------------- Buttons ---------------- */}
       <Group
         id={id('buttons')}
         title="Button"
         note="Hover lays a faint wash of the label color. Pressed moves down 1 px and darkens. Keyboard focus draws a 2 px ring in the focus color."
       >
-        <Spec label="Primary, lg. One per screen.">
+        <Spec label="Primary, lg, 52 tall: the primary in a bottom bar. One per screen.">
           <div className="fhc-ds__row">
             <Button variant="primary" size="lg">Create invoice</Button>
           </div>
         </Spec>
-        <Spec label="Primary, md: default, loading, disabled">
+        <Spec label="Primary, md, 44 tall: default, loading, disabled">
           <div className="fhc-ds__row">
             <Button variant="primary">Save</Button>
             <Button variant="primary" loading>Send for approval</Button>
@@ -438,7 +591,7 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
       </Group>
 
       {/* ---------------- Chips ---------------- */}
-      <Group id={id('chips')} title="Chip" note="Every status color travels with a word. Red only for late money or failed safety.">
+      <Group id={id('chips')} title="Chip" note="Every status color travels with a word, and takes its tone from one table (lib/statusTone.ts), the same on every list. A record's kind is always plain. Red only for late money, a lapsed quote or failed safety.">
         <Spec label="Success">
           <div className="fhc-ds__row">
             <Chip tone="success" label="Paid Sep 30" />
@@ -448,14 +601,15 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
         </Spec>
         <Spec label="Info">
           <div className="fhc-ds__row">
-            <Chip tone="info" label="Starts Mon" />
+            <Chip tone="info" label="Sent yesterday" />
+            <Chip tone="info" label="Changes requested" />
             <Chip tone="info" dot label="Truck 7:10" />
-            <Chip tone="info" label="New" />
           </div>
         </Spec>
         <Spec label="Danger">
           <div className="fhc-ds__row">
             <Chip tone="danger" label="6 days overdue" />
+            <Chip tone="danger" label="Expired" />
             <Chip tone="danger" dot label="Inspection failed" />
           </div>
         </Spec>
@@ -463,7 +617,8 @@ function Board({ theme, photos }: { theme: Theme; photos: SamplePhotos | null })
           <div className="fhc-ds__row">
             <Chip label="Draft" />
             <Chip dot label="Lead" />
-            <Chip label="Sent yesterday" />
+            <Chip label="Job" />
+            <Chip label="Closed" />
           </div>
         </Spec>
       </Group>

@@ -66,4 +66,19 @@ export type { EmptyStateProps } from './EmptyState.tsx'
 export { default as KeyCap } from './KeyCap.tsx'
 export type { KeyCapProps } from './KeyCap.tsx'
 
+// The one look kit (wave 2): one type scale, one page header, one section
+// head, and two ways to show a choice (Tabs for views, Segmented for modes
+// and sorts). The component sheet (/design) is their living reference.
+export { default as PageHeader, backStep } from './PageHeader.tsx'
+export type { PageHeaderProps } from './PageHeader.tsx'
+
+export { default as SectionHead } from './SectionHead.tsx'
+export type { SectionHeadProps } from './SectionHead.tsx'
+
+export { default as Tabs, tabId } from './Tabs.tsx'
+export type { TabsProps, TabItem } from './Tabs.tsx'
+
+export { default as Segmented } from './Segmented.tsx'
+export type { SegmentedProps, SegmentedOption } from './Segmented.tsx'
+
 export { formatMoney } from './money.ts'

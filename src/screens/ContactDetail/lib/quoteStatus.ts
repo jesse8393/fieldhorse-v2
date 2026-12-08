@@ -1,4 +1,5 @@
 import { formatFollowUpDate } from '../../../lib/quoteFollowUp.ts'
+import { statusTone } from '../../../lib/statusTone.ts'
 
 // The quote's status as the Quote tab shows it: a label, a tone and a
 // short line ("Sent yesterday, follow up Oct 12"). Moved out of
@@ -100,12 +101,11 @@ export function shortDate(iso: any) {
 export type QuoteChip = { label: string; tone: 'success' | 'info' | 'danger' | 'neutral' }
 
 /**
- * The phone's status chip (spec 5.4): the derived label with a jewel tone.
- * Approved is green, a customer's reply (viewed, changes requested) is
- * blue, and everything else is neutral. Red stays for late money.
+ * The phone's status chip (spec 5.4): the derived label with the tone the
+ * one table gives it (lib/statusTone.ts), the same on Jobs, Quotes and the
+ * quote (craft-phone-r1): Approved green, Sent, Viewed and Changes
+ * requested blue, Expired red, Draft and Rejected plain.
  */
 export function statusChip(status: { label: string }): QuoteChip {
-  if (status.label === 'Approved') return { label: status.label, tone: 'success' }
-  if (status.label === 'Viewed' || status.label === 'Changes requested') return { label: status.label, tone: 'info' }
-  return { label: status.label, tone: 'neutral' }
+  return { label: status.label, tone: statusTone(status.label) }
 }

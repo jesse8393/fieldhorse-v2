@@ -525,7 +525,7 @@ describe('buildInvoiceList', () => {
     const rows = buildInvoiceList({ bundle: all, now: NOW })
     const label = (id: string) => rows.find((r) => r.id === id)?.chip
     expect(label('draft')).toEqual({ label: 'Draft', tone: 'neutral' })
-    expect(label('sent')).toEqual({ label: 'Sent', tone: 'neutral' })
+    expect(label('sent')).toEqual({ label: 'Sent', tone: 'info' })
     expect(label('late')).toEqual({ label: '2 days overdue', tone: 'danger' })
     expect(label('paid')).toEqual({ label: 'Paid', tone: 'success' })
     expect(label('void')).toEqual({ label: 'Void', tone: 'neutral' })
