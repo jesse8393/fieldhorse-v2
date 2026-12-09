@@ -46,6 +46,26 @@
   font-weight: 700;
 }
 
+.pd-summary__logo {
+  display: block;
+  height: 48px;
+  width: auto;
+  max-width: min(220px, 70%);
+  object-fit: contain;
+  object-position: left center;
+  margin-bottom: 8px;
+}
+
+/* The card above the letter says who, what and how much, so on screen the
+   letter under it does not say it again: its logo and name, the project
+   heading and the total band are left out there (first-impression-x2). A
+   printed copy is the letter alone and keeps every one of them. */
+@media screen {
+  .pd-quote .fh-doc-repeat {
+    display: none !important;
+  }
+}
+
 .pd-summary__job {
   margin-top: 4px;
   font-size: 24px;
@@ -237,6 +257,13 @@
   letter-spacing: 0;
 }
 
+/* It takes focus once the customer approves on this page (a11y-x3). */
+.pd-approved__title:focus-visible {
+  outline: 2px solid #141414;
+  outline-offset: 4px;
+  border-radius: 7px;
+}
+
 .pd-approved__text {
   font-size: 15px;
   line-height: 22px;
@@ -278,6 +305,22 @@
 .pd-quote > .pd-jump-target {
   max-width: var(--pd-width);
   margin: 0 auto;
+}
+
+/* The approval card, or what replaced it, inside the letter right after the
+   totals (first-impression-3): the letter's column sets its width and the
+   letter's own gaps its spacing. A printed copy is the letter alone; its
+   Acceptance section carries the approval. */
+.fh-doc-after-totals > *,
+.fh-doc-after-totals > .pd-jump-target > * {
+  margin: 0 !important;
+  max-width: none !important;
+}
+
+@media print {
+  .fh-doc-after-totals {
+    display: none !important;
+  }
 }
 
 /* A laptop or an iPad: who and what on the left, the money and the action

@@ -26,6 +26,7 @@ import ChangeOrdersBlock from './ChangeOrdersBlock.tsx'
 import { DOC_COLORS, DOC_FONTS, resolveBrandGold } from './tokens.ts'
 import { money, longDate, shortDate } from './format.ts'
 import { parseDateOnly } from '../../lib/dates.ts'
+import { invoiceDueDate } from '../../lib/invoiceSettlement.ts'
 import { invoiceNumber, invoiceNumberFromSequence } from './numbers.ts'
 import { howToPay, paidOn } from './howToPay.ts'
 
@@ -58,7 +59,7 @@ export default function InvoiceTemplate({
     || (currentInvoice?.sequence_number
       ? invoiceNumberFromSequence(company?.name, currentInvoice.sequence_number, contact?.id)
       : invoiceNumber(company?.name, contact?.id, issuedAt))
-  const dueDate = meta.dueDate || currentInvoice?.due_at || null
+  const dueDate = meta.dueDate || invoiceDueDate(currentInvoice)
   const brand = resolveBrandGold(company)
 
   const approvedCOAdjustment = (changeOrders || [])
@@ -370,7 +371,7 @@ function BillingSchedule({ invoices, currentId, company, brand, jobSeed }: any) 
                 )}
               </td>
               <td data-label="Issued" style={{ ...cell(), color: DOC_COLORS.inkMuted, whiteSpace: 'nowrap' }}>{shortDate(inv.issued_at || inv.created_at, company?.timezone)}</td>
-              <td data-label="Due" style={{ ...cell(), color: DOC_COLORS.inkMuted, whiteSpace: 'nowrap' }}>{paid ? '\u2003' : shortDate(inv.due_at, company?.timezone) || '\u2003'}</td>
+              <td data-label="Due" style={{ ...cell(), color: DOC_COLORS.inkMuted, whiteSpace: 'nowrap' }}>{paid ? '\u2003' : shortDate(invoiceDueDate(inv), company?.timezone) || '\u2003'}</td>
               <td data-label="Amount" style={{ ...cell(), textAlign: 'right', fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                 {money(Number(inv.amount || 0), { cents: true })}
               </td>

@@ -178,7 +178,7 @@ test.describe('the Customers screens say customer', () => {
 
   test('a customer that is not there', async ({ context, page }) => {
     await signedIn(context)
-    await open(page, '/clients/cl-gone', (p) => p.getByText(/not found|could not|couldn't/i))
+    await open(page, '/clients/cl-gone', (p) => p.getByText(/not here any more|could not|couldn't/i))
     await expectCustomerWords(page, 'A customer that is not there')
   })
 
@@ -258,9 +258,9 @@ test.describe('every form with a customer field says customer', () => {
 
   test('editing a job linked to a customer, and the job menu', async ({ context, page }) => {
     await signedIn(context)
-    await open(page, '/jobs/c-avery?edit=1', (p) => p.getByText(/^Linked (client|customer)$/))
+    await open(page, '/jobs/c-avery?edit=1', (p) => p.getByRole('combobox', { name: 'Customer', exact: true }))
     await expectCustomerWords(page, 'Editing a job')
-    await expect(page.getByRole('button', { name: 'Unlink customer' })).toBeVisible()
+    await expect(page.getByText(/^Saves to /)).toBeVisible()
     await open(page, '/jobs/c-avery/more', (p) => p.getByText(/^Open the (client|customer)$/))
     await expectCustomerWords(page, 'The job menu')
     await expect(page.getByText('Open the customer')).toBeVisible()

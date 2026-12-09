@@ -36,6 +36,9 @@ const ROUTE_CHUNKS: Record<string, () => Promise<unknown>> = {
   '/analytics':   () => import('../screens/Analytics.tsx'),
   '/invoices':    () => import('../screens/Invoices.tsx'),
   '/inbox':       () => import('../screens/inbox/Inbox.tsx'),
+  '/notifications': () => import('../screens/Notifications.tsx'),
+  '/search':      () => import('../screens/Search.tsx'),
+  '/new':         () => import('../screens/New.tsx'),
   '/settings':    () => import('../screens/Settings.tsx'),
   '/pour-window': () => import('../screens/PourWindow.tsx'),
   '/subs':        () => import('../screens/Subs.tsx'),
@@ -47,7 +50,11 @@ const ROUTE_CHUNKS: Record<string, () => Promise<unknown>> = {
   '/sub-portal':  () => import('../screens/SubPortal.tsx'),
   '/import':      () => import('../screens/Importer.tsx'),
   '/workspace':   () => import('../screens/Workspace.tsx'),
-  '/waiting':     () => import('../screens/waiting/WaitingList.tsx')
+  '/waiting':     () => import('../screens/waiting/WaitingList.tsx'),
+  // Pages outside the shell that open from inside it: Today's Quick
+  // guides and the Support page the Inbox and Menu link to.
+  '/learn':       () => import('../screens/Learn.tsx'),
+  '/support':     () => import('../screens/Support.tsx')
 }
 
 const warmed = new Set<string>()
@@ -80,6 +87,11 @@ export function prefetchRoute(to: string) {
   if (!load) return
   warmed.add(path)
   void loadAhead(load).then((ok) => { if (ok) ready.add(path); else warmed.delete(path) })
+}
+
+/** Whether a destination's screen loads its code on demand. */
+export function hasRouteChunk(to: string): boolean {
+  return Boolean(ROUTE_CHUNKS[pathOf(to)])
 }
 
 /** Whether the screen at this destination can show without waiting for code. */
@@ -151,6 +163,34 @@ export const FIELD_SCREENS: Array<() => Promise<unknown>> = [
   () => import('../screens/Clients.tsx'),
   () => import('../screens/ClientDetail.tsx')
 ]
+
+// The screens off the dock a person opens most: the header's bell, New,
+// Search and Menu, and from Menu, Settings, Team and Tasks. Their code was
+// fetched on the tap, so the first one in a visit waited on it (states-6).
+// Once the app is up they are fetched in the background, after the dock's.
+// Quick guides and Support are pages outside the shell that open from it;
+// every role may open them (states-6 review).
+export const OFF_DOCK_SCREENS = ['/notifications', '/new', '/search', '/workspace', '/settings', '/team', '/tasks', '/learn', '/support'] as const
+const OPEN_TO_ALL = new Set<string>(['/learn', '/support'])
+
+/**
+ * Fetch the code of the off dock screens this person may open. Skipped on
+ * the dev server, which would compile them on every page load. Returns how
+ * many were asked for, for the tests.
+ */
+export function warmOffDockScreens(
+  canOpen: (path: string) => boolean,
+  { enabled = import.meta.env.PROD, prefetch = prefetchRoute }: { enabled?: boolean; prefetch?: (to: string) => void } = {}
+): number {
+  if (!enabled) return 0
+  let asked = 0
+  for (const path of OFF_DOCK_SCREENS) {
+    if (!OPEN_TO_ALL.has(path) && !canOpen(path)) continue
+    prefetch(path)
+    asked += 1
+  }
+  return asked
+}
 
 const WARM_AFTER_MS = 3000
 let warming = false

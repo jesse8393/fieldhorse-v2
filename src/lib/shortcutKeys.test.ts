@@ -145,3 +145,27 @@ describe('single key shortcuts setting', () => {
     vi.unstubAllGlobals()
   })
 })
+
+// native-feel-13: inside the phone app there is no keyboard to press, so
+// a label that names the keys talks about a computer.
+describe('labels that name the keys', () => {
+  const MAC_KEYS = desktopShortcut('K', { userAgent: MAC })
+
+  it('name the keys in a browser', async () => {
+    vi.stubGlobal('window', {})
+    const { withKeys, keysCombo } = await import('./shortcutKeys.ts')
+    expect(withKeys('Search', MAC_KEYS)).toBe('Search (⌘K)')
+    expect(withKeys('Capture', desktopShortcut('J', { userAgent: MAC }), 'spoken')).toBe('Capture (Command J)')
+    expect(keysCombo(MAC_KEYS)).toBe('Meta+K')
+    vi.unstubAllGlobals()
+  })
+
+  it('leave them out inside the phone app', async () => {
+    vi.stubGlobal('window', { FieldhorseNative: { platform: 'ios', version: '1.1.0' } })
+    const { withKeys, keysCombo } = await import('./shortcutKeys.ts')
+    expect(withKeys('Search', MAC_KEYS)).toBe('Search')
+    expect(withKeys('Capture', MAC_KEYS, 'spoken')).toBe('Capture')
+    expect(keysCombo(MAC_KEYS)).toBeUndefined()
+    vi.unstubAllGlobals()
+  })
+})

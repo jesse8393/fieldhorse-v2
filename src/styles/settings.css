@@ -105,15 +105,34 @@
   .fh-rate-editor__fields > label:first-child { grid-column: 1 / -1; }
 }
 @media (min-width: 900px) {
+  /* The section bar sticks right below the app header, never under it, and
+     a section or a focused field below it lands clear of both: the header,
+     the bar (126 px with one status line, room kept for two more) and 12 px
+     of air each side (a11y-x1). A text box brings only its caret into
+     view, which the field's own margin does not move, so while focus is in
+     the form the page holds the same room at its top. Focus in the header
+     or on the bar's own links leaves the page still. */
+  :root {
+    --fh-settings-tools-h: 176px;
+    --fh-settings-clear: calc(var(--fh-header-h) + 12px + var(--fh-settings-tools-h) + 12px);
+  }
+  html:has(.fh-build-settings-main > :not(.fh-settings-tools) :focus-visible) {
+    scroll-padding-top: var(--fh-settings-clear);
+  }
   .fh-build-settings-main > .fh-settings-tools {
     position: sticky;
-    top: 12px;
+    top: var(--fh-header-h);
     z-index: 10;
     margin: 0;
     box-shadow: var(--fh-shadow-soft);
   }
+  /* Its 12 px of air below the header is its own, so nothing scrolls
+     into view between the two. */
+  .fh-app--glass .fh-settings .fh-build-settings-main > .fh-settings-tools { padding-top: 12px; }
   .fh-settings-save-bar { position: static; }
-  .fh-settings-section { scroll-margin-top: 172px; }
+  .fh-settings-section { scroll-margin-top: var(--fh-settings-clear); }
+  /* The page's room replaces the shell's 88 px margin, rather than adding to it. */
+  .fh-app--glass #fh-main .fh-build-settings-main > :not(.fh-settings-tools) :focus-visible { scroll-margin-top: 0; }
   .fh-settings .fh-build-focus .fh-settings-help { font-size: 14px; }
   .fh-settings .fh-build-rail-card > span,
   .fh-settings .fh-build-rail-list__title { font-size: 14px; line-height: 1.5; }

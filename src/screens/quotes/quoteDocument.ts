@@ -166,12 +166,15 @@ export type SendOutcome = { kind: 'sent' } | { kind: 'sender_not_configured'; re
  * the first try uploaded, so after an unclear failure the server's
  * provider key is the same and the customer gets one email.
  */
-export async function sendQuoteByEmail(input: BuildInput & { preferences: unknown }): Promise<SendOutcome> {
+export async function sendQuoteByEmail(input: BuildInput & { preferences: unknown; message?: string }): Promise<SendOutcome> {
   const { quote, userId, recipientEmail } = input
+  // The owner's note from the Preview, if any, goes into the email; a new
+  // note is a new email, so it is part of what keeps a retry the same send.
+  const message = String(input.message ?? '').trim()
   if (!recipientEmail) throw new Error('Add a customer email first so we know where to send.')
   const items = await readQuoteItems(quote.id)
   const key = sendKey.quote(quote.id)
-  const intent = sendIntent(key, JSON.stringify([quote.updated_at, quote.scope_text, quote.terms_text, quote.exclusions_text, quote.expires_at, recipientEmail, items]))
+  const intent = sendIntent(key, JSON.stringify([quote.updated_at, quote.scope_text, quote.terms_text, quote.exclusions_text, quote.expires_at, recipientEmail, items, message]))
   let result: any = null
   let file = intent.upload
   if (!file) {
@@ -191,7 +194,8 @@ export async function sendQuoteByEmail(input: BuildInput & { preferences: unknow
       storage_path: file.path,
       filename: file.filename,
       send_id: intent.id,
-      follow_up_on: quoteFollowUpDate(input.preferences)
+      follow_up_on: quoteFollowUpDate(input.preferences),
+      ...(message ? { sender_message: message } : {})
     })
   })
   const body = await res.json().catch(() => ({}))
@@ -261,6 +265,35 @@ export async function markQuoteSent(quoteId: string, expectedStatus: string | nu
   if (error) throw new Error(error.message || 'The quote could not be updated.')
   if (!data || data.id !== quoteId || data.status !== 'sent' || !data.sent_at || Date.parse(data.sent_at) !== Date.parse(sentAt)) {
     throw new Error('This quote has changed. Review its current status before marking it as sent.')
+  }
+  return data
+}
+
+/** What a Mark as sent changed, so it can be taken back: the status and send date before it, and the send date it wrote. */
+export type SentMark = { status: string; sentAtBefore: string | null; sentAt: string }
+
+/**
+ * Takes back a Mark as sent: the quote goes back to the status and send
+ * date it had. Text the link marks a quote sent as Messages opens, and the
+ * person may close Messages without sending (flows-sales-x1). It applies
+ * only while the quote is still the sent quote that mark made, so a view,
+ * an approval or a later send by the customer or another device wins.
+ */
+export async function unmarkQuoteSent(quoteId: string, mark: SentMark) {
+  const status = String(mark.status || '').toLowerCase()
+  if (!quoteId || !canMarkSent(status)) throw new Error('This quote cannot be marked as not sent.')
+  const { data, error } = await supabase
+    .from('fh_quotes')
+    .update({ status, sent_at: mark.sentAtBefore })
+    .eq('id', quoteId)
+    .eq('status', 'sent')
+    .eq('sent_at', mark.sentAt)
+    .is('job_id', null)
+    .select('id,status')
+    .maybeSingle()
+  if (error) throw new Error(error.message || 'The quote could not be updated.')
+  if (!data || data.id !== quoteId || data.status !== status) {
+    throw new Error('This quote has changed. Review its current status before marking it as not sent.')
   }
   return data
 }

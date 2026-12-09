@@ -221,7 +221,7 @@ export default function SnowNotesBuild(props: Props) {
                   onChange={(e) => setDraft(e.target.value)}
                   placeholder="What happened on site? Speak or type, and AI will pull out action items, risks, and materials."
                   rows={4}
-                  style={{ background: 'var(--v3-surface)', border: '1px solid var(--v3-border-strong)', fontSize: 16 }}
+                  style={{ background: 'var(--v3-surface)', border: '1px solid var(--fh-edge-strong)', fontSize: 16 }}
                 />
 
                 <div className="fh-build-capture__row">

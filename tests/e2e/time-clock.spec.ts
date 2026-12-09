@@ -194,9 +194,11 @@ test('a double tap on Clock in on the job card makes one punch and no false erro
   const clockIn = page.getByRole('button', { name: 'Clock in', exact: true })
   await expect(clockIn).toBeVisible({ timeout: 15_000 })
   await twoTaps(page, clockIn)
-  // While the punch is out the button says so and takes no tap.
-  const busy = page.getByRole('button', { name: 'Clocking in…', exact: true })
-  const busyWhileOut = (await busy.count()) === 1 && await busy.isDisabled()
+  // While the punch is out the button says so and takes no tap: the design
+  // system's loading state, which keeps the label and the width so the card
+  // never wraps at 320 (craft-phone-r2).
+  const busy = page.locator('button[aria-busy="true"]', { hasText: 'Clock in' })
+  const busyWhileOut = (await busy.count()) === 1 && (await busy.getAttribute('aria-disabled')) === 'true'
   await expect(page.getByRole('button', { name: 'Clock out', exact: true })).toBeVisible({ timeout: 15_000 })
   await page.waitForTimeout(1500)
   expect(posts.length, 'one tap, one punch').toBe(1)
@@ -224,7 +226,8 @@ test('the owner clocking out at $42.50 an hour sees and books money with cents',
   await expect(page.getByText('$127.50', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Log time', exact: true }).click()
   const toast = page.getByText('Time logged', { exact: true }).locator('xpath=..')
-  await expect(toast).toContainText('3.00 hrs · $127.50')
+  // Hours and minutes, as every shift is written (nav-copy-r3).
+  await expect(toast).toContainText('3:00 worked · $127.50')
   await expect.poll(() => posted.length).toBe(1)
   expect(posted[0].description).toBe('Labor, 3.00 hrs @ $42.50/hr')
 })

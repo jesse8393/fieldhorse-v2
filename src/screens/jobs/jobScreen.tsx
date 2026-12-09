@@ -4,16 +4,16 @@ import { moneyExact } from '../../lib/format.ts'
 // or when it is gone, and Back that returns to the job when there is no
 // history behind the screen.
 
-import type { ReactNode } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { SkeletonRows } from '../../components/fh'
-import DataErrorState from '../../components/DataErrorState.tsx'
 import CreateShell from '../new/CreateShell.tsx'
+import RecordGone from '../ContactDetail/RecordGone.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { useJobData } from '../ContactDetail/hooks/useJobData.ts'
 import { recordRoute } from '../../lib/records.ts'
 import { hapticTap } from '../../lib/haptics.ts'
+import { goBackOr } from '../../lib/useGoBack.ts'
 import './job-actions.css'
 
 export type JobData = ReturnType<typeof useJobData>
@@ -26,28 +26,35 @@ export function useJobScreen(id: string | undefined) {
   const navigate = useNavigate()
   function goBack() {
     hapticTap()
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
-    if (idx > 0) navigate(-1)
-    else navigate(home, { replace: true })
+    goBackOr(navigate, home)
   }
   return { user, data, home, goBack }
 }
 
-/** The screen while the job loads, or when it could not be read. */
+/**
+ * The screen while the job loads, or when it is gone or could not be read.
+ * Gone, it is the job page's own state (nav-copy-m1): Back, what happened
+ * and one way to Jobs, with no form under it. Back goes the way the person
+ * came, or else to Jobs, never to the job that is gone; after a failed
+ * read, to the job, which may well be there.
+ */
 export function JobScreenFallback({ title, saveLabel, data, home }: { title: string; saveLabel: string; data: JobData; home: string }) {
-  const body: ReactNode = data.loading ? (
-    <SkeletonRows rows={4} label="Loading the job" />
-  ) : (
-    <DataErrorState
-      title={data.isError ? "Couldn't load this job" : 'This job is gone'}
-      message={data.isError ? 'Check your connection and try again. Nothing was changed.' : 'It may have been deleted.'}
-      actionLabel={data.isError ? 'Try again' : ''}
-      onRetry={() => { void data.fetchAll() }}
-    />
-  )
+  const navigate = useNavigate()
+  if (!data.loading && !data.contact) {
+    return (
+      <RecordGone
+        noun="job"
+        listName="Jobs"
+        listPath="/jobs"
+        onBack={() => { hapticTap(); goBackOr(navigate, data.isError ? home : '/jobs') }}
+        failed={!!data.isError}
+        onRetry={() => { void data.fetchAll() }}
+      />
+    )
+  }
   return (
     <CreateShell title={title} saveLabel={saveLabel} saveDisabled backTo={home} onSave={() => {}}>
-      {body}
+      <SkeletonRows rows={4} label="Loading the job" />
     </CreateShell>
   )
 }

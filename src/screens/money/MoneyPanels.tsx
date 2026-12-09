@@ -4,9 +4,9 @@ import type { ReactNode } from 'react'
 import { ArrowLeft, Check, Receipt } from 'lucide-react'
 import { Button, Chip, EmptyState, IconButton, Row, formatMoney } from '../../components/fh'
 import type { ChipTone } from '../../components/fh'
-import { invoiceCountLine, invoiceCounts, isOutstandingInvoiceRow, type MoneyInvoiceRow } from '../../lib/moneyView.ts'
+import { addMoneyFigures, invoiceCountLine, invoiceCounts, isOutstandingInvoiceRow, type MoneyFigures, type MoneyInvoiceRow } from '../../lib/moneyView.ts'
+import MoneyStrip from '../../components/money/MoneyStrip.tsx'
 import { useInfiniteRender } from '../../lib/useInfiniteRender.ts'
-import { useFitWidth } from '../../lib/useFitWidth.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import type {
   AgingTotals,
@@ -60,6 +60,15 @@ export function plural(n: number, one: string, many: string): string {
 
 /* ---------------- Shared pieces ---------------- */
 
+/** The money of the jobs Job balances counts (the outstanding ones), added up for the strip (flows-ops-8). */
+export function balancesFigures(rows: JobBalanceRow[]): MoneyFigures | null {
+  const list = rows.filter((r) => r.isOutstanding && r.figures).map((r) => r.figures as MoneyFigures)
+  return rows.some((r) => r.isOutstanding && !r.figures) ? null : addMoneyFigures(list)
+}
+
+/** What Balance means, under the strip on Job balances. */
+export const BALANCES_INTRO = 'Balance is the contract less payments, work not invoiced yet included. Reference age uses the oldest open invoice date, otherwise the job creation date.'
+
 export function PanelShell({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
   // A page opened from a link that has just gone: put focus on its heading,
   // the way a route change does, so a screen reader starts at the title.
@@ -109,7 +118,7 @@ export function FilterControl({ value, onChange, label }: { value: MoneyFilter; 
 /* ---------------- Who owes you ---------------- */
 
 export const WHO_OWES_INTRO =
-  'Customers with sent invoices still unpaid, the most overdue first. Each amount is that customer’s statement total. Work not invoiced yet is listed under the name and is not in the amount.'
+  'Customers with sent invoices still unpaid, the most overdue first. Each amount is what that customer’s sent invoices ask for, their statement total. Work not invoiced yet is listed under the name and is not in the amount.'
 
 /** "1 invoice, $32,340.00 not invoiced yet": what the amount covers, then what it leaves out. */
 export function whoOwesSubline(g: ClientBalanceGroup): string {
@@ -126,6 +135,9 @@ export function StatementsPanel({
 }) {
   return (
     <div className="fhm-panel">
+      {/* The money of everyone listed, in the words of every money screen
+          (flows-ops-8): what is due on invoices is the amounts below. */}
+      {groups.length > 0 && <MoneyStrip figures={addMoneyFigures(groups.map((g) => g.figures))} label="Money with these customers" />}
       <p className="fhm-panel__intro">{WHO_OWES_INTRO}</p>
       {groups.length === 0 ? (
         <EmptyState icon={Check} title="Nobody owes you right now." />
@@ -235,16 +247,17 @@ export function BalancesPanel({
   onFilterChange: (next: MoneyFilter) => void
 }) {
   const { visible, sentinelRef, hasMore } = useInfiniteRender(rows, filter)
-  // One line, scaled down when a large total is wider than the card.
-  const totalText = formatMoney(totals.total)
-  const totalRef = useFitWidth<HTMLParagraphElement>(totalText)
 
   return (
     <div className="fhm-panel">
-      <section className="fhm-aging" aria-label="Contract balances by reference age">
-        <p className="fhm-aging__label">Remaining contract value</p>
-        <p className="fhm-aging__total" ref={totalRef}>{totalText}</p>
-        <p className="fhm-panel__intro">Contract value less payments, including unbilled work. Reference age uses the oldest open invoice date, otherwise the job creation date. Overdue invoices appear separately on Money.</p>
+      <section className="fhm-aging" aria-label="Balances by reference age">
+        {/* Contract, Invoiced, Paid and Balance, the words of every money
+            screen (flows-ops-8), with the parts of the balance. The strip
+            leads the card and carries the balance, so it is not printed a
+            second time as a big figure above it; the ages below break it
+            down. */}
+        <MoneyStrip figures={balancesFigures(rows)} label="Money on these jobs" />
+        <p className="fhm-panel__intro">{BALANCES_INTRO}</p>
         <dl className="fhm-aging__facts">
           {AGING.map((b) => (
             <div key={b.id} className="fhm-aging__fact">

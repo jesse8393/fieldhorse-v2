@@ -90,6 +90,8 @@ export async function duplicateQuote(input: {
   /** The company's defaults for a new quote (newQuoteDefaults). */
   defaults: { termsText: string | null; expiresAt: string | null }
   id?: string
+  /** The lead the new quote is for, when New quote was opened from one. */
+  leadId?: string | null
 }): Promise<QuoteRow> {
   const { source } = input
   const read = await supabase
@@ -106,6 +108,7 @@ export async function duplicateQuote(input: {
     userId: input.userId,
     orgId: input.orgId,
     clientId: source.client_id,
+    leadId: input.leadId ?? null,
     title: source.title,
     scopeText: source.scope_text,
     exclusionsText: source.exclusions_text,
@@ -115,6 +118,12 @@ export async function duplicateQuote(input: {
     ...(pricedByLines ? {} : { amount: source.amount })
   })
   if (lines.length === 0) return copy
+  // A tap tried again after its answer was lost finds the copy already
+  // made, lines and all: it is that copy, never a second set of lines.
+  if (input.id) {
+    const made = await supabase.from('fh_quote_items').select('id').eq('quote_id', copy.id).limit(1)
+    if (!made.error && (made.data?.length ?? 0) > 0) return copy
+  }
   const { error } = await supabase.from('fh_quote_items').insert(lines.map((line, index) => ({
     user_id: input.userId,
     quote_id: copy.id,
@@ -141,6 +150,20 @@ export async function duplicateQuote(input: {
     if (!priced.error && priced.data) return priced.data as QuoteRow
   }
   return copy
+}
+
+/**
+ * The customer's last quote, the one New quote offers to start from
+ * (flows-sales-14): the most recently made, whatever became of it, so a
+ * repeat job starts from the work and the prices last quoted.
+ */
+export function lastQuoteFor<T extends Pick<QuoteRow, 'client_id' | 'created_at' | 'id'>>(quotes: readonly T[], clientId: string): T | null {
+  let last: T | null = null
+  for (const quote of quotes) {
+    if (!clientId || quote.client_id !== clientId) continue
+    if (!last || quote.created_at > last.created_at || (quote.created_at === last.created_at && quote.id > last.id)) last = quote
+  }
+  return last
 }
 
 /**

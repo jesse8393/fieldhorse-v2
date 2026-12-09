@@ -235,7 +235,7 @@ test.describe('The visit screens', () => {
       ? route.fulfill({ status: 500, json: { message: 'Temporarily unavailable' } })
       : route.fallback())
     await open(context, page, '/schedule/s-pour/edit', { isMobile, routes })
-    await expect(page.getByText(/^Couldn't load the /)).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText(/^Couldn't load this /)).toBeVisible({ timeout: 30_000 })
     await expectVisitWords(page)
   })
 
@@ -248,8 +248,10 @@ test.describe('The visit screens', () => {
     await page.getByLabel('Date', { exact: true }).fill('2026-10-08')
     await page.getByLabel('Time', { exact: true }).fill('08:00')
     // Alice is booked then, on a visit with no title, which her row names.
+    // Once her availability is read she can still be ticked, with that
+    // warning; the box is only off while it is being read (flows-ops-19).
     const crew = page.getByRole('region', { name: 'Crew allocation' })
-    await expect(crew.getByRole('checkbox', { name: /Alice Crew/ })).toBeDisabled({ timeout: 30_000 })
+    await expect(crew.getByRole('checkbox', { name: /Alice Crew/ })).toBeEnabled({ timeout: 30_000 })
     await expect(crew.getByRole('link', { name: /^Scheduled \w+$/ })).toBeVisible()
     await expectVisitWords(page)
   })
@@ -263,7 +265,7 @@ test.describe('The visit screens', () => {
 
   test('a visit that is gone', async ({ context, page, isMobile }) => {
     await open(context, page, '/schedule/s-missing/edit', { isMobile })
-    await expect(page.getByText(/ is gone\./)).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('heading', { level: 1, name: 'This visit is not here any more' })).toBeVisible({ timeout: 30_000 })
     await expectVisitWords(page)
   })
 })

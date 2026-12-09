@@ -198,7 +198,8 @@ test.describe('share link', () => {
     for (const app of [{}, false] as const) {
       const { context, page } = await phone(browser, { app, tables: { fh_clients: [noEmail] } })
       await open(page, '/quotes/q-quote')
-      const rows = page.getByRole('list', { name: 'Share or download' })
+      // In the app nothing downloads, so the list is named Share (native-feel-13).
+      const rows = page.getByRole('list', { name: app ? 'Share' : 'Share or download', exact: true })
       const total = page.locator('.fhqt-total')
       await expect(rows.getByRole('button', { name: app ? /^Share a link/ : /^Copy a share link/ })).toBeEnabled({ timeout: 30_000 })
       await expect(page.getByRole('button', { name: /approval link/ })).toHaveCount(0)
@@ -1219,7 +1220,8 @@ test.describe('words that talk about a browser', () => {
   test('the quote has one PDF row in the app, Share the PDF, and no new tab', async ({ browser }) => {
     const { context, page } = await phone(browser, true)
     await open(page, '/quotes/q-quote')
-    const rows = page.getByRole('list', { name: 'Share or download' })
+    // In the app nothing downloads, so the list is named Share (native-feel-13).
+    const rows = page.getByRole('list', { name: 'Share', exact: true })
     await expect(rows.getByRole('button', { name: /Share the PDF/ })).toBeVisible({ timeout: 30_000 })
     await expect(rows.getByRole('button', { name: /PDF/ })).toHaveCount(1)
     expect(await rows.innerText()).not.toMatch(/new tab|this device/i)

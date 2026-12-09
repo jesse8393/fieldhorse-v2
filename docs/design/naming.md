@@ -20,6 +20,15 @@ push and in app notifications, and the App Store listing.
 - Add visit, Today's visits, Next visit, Schedule visit (from a lead).
 - Notes, Save note, Search notes, Read the full note.
 
+## Time on the clock
+
+A shift is one clocked stretch of work, from Clock in to Clock out. Say
+shift, never punch or time entry: 4 shifts waiting, Approve shift, Recent
+shifts. Write how long it was as hours and minutes with a colon, 7:45 or
+36:22 total, on Today, Timesheets, the crew home and the job's clock
+(src/lib/shiftSummary.ts). tests/e2e/ux2-time.spec.ts checks Timesheets
+for the old word.
+
 ## Keep
 
 - Estimate as a verb or an approximation: estimated hours, a rough

@@ -110,6 +110,43 @@ export const WEB_VIEW_BEHAVIOR = {
   allowsLinkPreview: false,
 } as const
 
+/**
+ * App bound sites (iOS). An iPhone's WebView runs a service worker only
+ * for a site the app names under WKAppBoundDomains in its Info.plist
+ * (app.json, ios.infoPlist), and only while the WebView limits its
+ * navigations to those sites. With both, the web app's worker keeps the
+ * app shell and the last data, so the app opens with no signal the way
+ * the same web app does in Safari, instead of showing No signal.
+ *
+ * Only the web app itself is bound: it is the one site the WebView
+ * shows. The page's calls to Supabase and the weather are requests, not
+ * navigations, and need no binding. Every other site opens in the in-app
+ * browser (routeNavigation), and leaving it unbound means WebKit itself
+ * refuses to show it inside the app's frame. Apple takes at most ten.
+ */
+export const APP_BOUND_DOMAINS_MAX = 10
+
+/** The bound sites in an Expo config (app.json's expo, or Constants.expoConfig). */
+export function appBoundDomains(config: unknown): string[] {
+  const list = (config as { ios?: { infoPlist?: { WKAppBoundDomains?: unknown } } } | null | undefined)?.ios?.infoPlist?.WKAppBoundDomains
+  if (!Array.isArray(list)) return []
+  return list.filter((host): host is string => typeof host === 'string' && host.length > 0)
+}
+
+/**
+ * Whether the WebView limits itself to the bound sites: only when the site
+ * it shows is one of them. A build pointed at another site (a computer on
+ * the same network, a staging site) is not limited, because a limited
+ * WebView refuses every unbound site and would show nothing at all.
+ */
+export function limitsToAppBoundDomains(appUrl: string, bound: readonly string[]): boolean {
+  try {
+    return bound.includes(new URL(appUrl).hostname)
+  } catch {
+    return false
+  }
+}
+
 /** File types the page may hand over to save or share. */
 export const SAVE_TYPES: Record<string, { ext: string; uti: string }> = {
   'application/pdf': { ext: 'pdf', uti: 'com.adobe.pdf' },

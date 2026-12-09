@@ -34,6 +34,7 @@ import {
   StageHero,
   StageLine,
   Visit,
+  WaitingOn,
   WeekLink,
   deviceMaps,
   eveningDate,
@@ -116,13 +117,14 @@ export default function SnowHomeBuild({
   hasLocation,
   onPinLocation,
   actionPath,
-  timesheets
+  timesheets,
+  teamSize
 }: TodayScreenProps) {
   const [params] = useSearchParams()
   const showAllAnswers = params.get('answers') === 'all'
 
-  const weather = hasLocation ? todayWeather(forecast, services) : null
-  const view = bundle ? buildTodayView({ bundle, now, lat, lon, weather, timesheets }) : null
+  const weather = hasLocation ? todayWeather(forecast, services, now) : null
+  const view = bundle ? buildTodayView({ bundle, now, lat, lon, weather, timesheets, teamSize }) : null
   const evening = view?.evening ?? false
   const maps = deviceMaps()
 
@@ -277,7 +279,8 @@ export default function SnowHomeBuild({
         <div className="fhtd-main">
           {stage}
           {next && <NextStopCard next={next} maps={maps} ratio="21 / 8" />}
-          <GetStarted steps={view.getStarted} />
+          <GetStarted steps={view.getStarted} total={view.getStartedTotal} />
+          <WaitingOn view={view} now={now} />
           {daySections}
         </div>
         {side}

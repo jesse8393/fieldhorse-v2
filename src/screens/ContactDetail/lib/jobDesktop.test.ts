@@ -194,6 +194,17 @@ describe('documentRows', () => {
     expect(rows.map((r) => r.to ?? null)).toEqual([null, '/invoices/i1', '/invoices/i2', null, null])
   })
 
+  // flows-ops-3: a sent invoice with no due date is due the day it was sent.
+  it('dates a sent invoice with no due date from the day it was sent', () => {
+    const rows = documentRows({
+      contact: quoted,
+      invoices: [{ id: 'old', sequence_number: 1, title: 'Old bill', status: 'sent', due_at: null, issued_at: '2026-10-02T15:00:00Z' }],
+      canSeeMoney: true,
+      now: NOW
+    })
+    expect(rows.find((r) => r.id === 'invoice:old')?.detail).toBe('Sent, due Oct 2')
+  })
+
   it('leaves the quote and invoices to money roles', () => {
     const rows = documentRows({
       contact: quoted,

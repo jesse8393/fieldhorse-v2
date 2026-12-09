@@ -224,6 +224,8 @@ export async function orgTimesheetsList(
 
 export function orgPunchApprove(
   punchIds: string[],
+  /** True only from the second tap on a flagged shift, which named its hours (flows-ops-r2). */
+  { confirmFlagged = false }: { confirmFlagged?: boolean } = {},
 ): Promise<{
   ok: true
   approved_count: number
@@ -232,10 +234,25 @@ export function orgPunchApprove(
   skipped_ids?: string[]
   /** The caller's own punches, left for another approver unless the caller is an owner. */
   self_skipped?: string[]
+  /** Flagged shifts held back because the request did not say the flag was seen. */
+  flagged_skipped?: string[]
   /** Punches left pending because neither the punch nor the worker has an hourly rate. */
   unrated_skipped?: string[]
 }> {
-  return callJson('/api/org-punch-approve', withOrg({ punch_ids: punchIds }))
+  return callJson('/api/org-punch-approve', withOrg({ punch_ids: punchIds, ...(confirmFlagged ? { confirm_flagged: true } : {}) }))
+}
+
+/**
+ * Take back approvals the caller made in the last 12 hours: the shifts go
+ * back to waiting, and each one's notes say who approved it and when it
+ * was taken back.
+ */
+export function orgPunchUnapprove(
+  punchIds: string[],
+): Promise<{ ok: true; reopened_ids: string[]; skipped_ids: string[] }> {
+  let tz: string | undefined
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone } catch { tz = undefined }
+  return callJson('/api/org-punch-unapprove', withOrg({ punch_ids: punchIds, tz }))
 }
 
 export function orgPunchFlag(
@@ -274,6 +291,35 @@ export function orgPunchEdit(
     punch_out_at: times.punchOutAt,
     break_minutes: times.breakMinutes,
     note: times.note,
+    tz,
+  }))
+}
+
+/**
+ * Add a shift someone forgot to clock (owner, admin or manager). It is
+ * added clocked out and waiting for approval; the server writes who added
+ * it and the note into the shift's notes.
+ */
+export function orgPunchAdd(shift: {
+  userId: string
+  contactId: string | null
+  punchInAt: string
+  punchOutAt: string
+  breakMinutes?: number
+  note?: string
+}): Promise<{
+  ok: true
+  punch: { id: string; user_id: string; contact_id: string | null; punch_in_at: string; punch_out_at: string; break_minutes: number; minutes: number; notes: string | null }
+}> {
+  let tz: string | undefined
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone } catch { tz = undefined }
+  return callJson('/api/org-punch-add', withOrg({
+    user_id: shift.userId,
+    contact_id: shift.contactId,
+    punch_in_at: shift.punchInAt,
+    punch_out_at: shift.punchOutAt,
+    break_minutes: shift.breakMinutes,
+    note: shift.note,
     tz,
   }))
 }

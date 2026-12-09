@@ -287,9 +287,13 @@ test('on a laptop the summary and the approval card are as wide as the letter an
   await jump.click()
   const approve = page.getByRole('button', { name: 'Approve & notify contractor' })
   await expect(approve).toBeInViewport()
+  // Since wave 2 the card sits in the letter right after the totals
+  // (first-impression-3), so it lines up with the letter's text column: the
+  // line items table above it.
   const card = (await page.locator('#approve').boundingBox())!
-  expect(Math.abs(card.x - letter.x)).toBeLessThanOrEqual(1)
-  expect(Math.abs(card.width - letter.width)).toBeLessThanOrEqual(1)
+  const column = (await page.locator('.fh-doc-shell table.fh-doc-items').first().boundingBox())!
+  expect(Math.abs(card.x - column.x)).toBeLessThanOrEqual(1)
+  expect(Math.abs(card.width - column.width)).toBeLessThanOrEqual(1)
   // Inside the wide card the form keeps to a readable column: no field,
   // button or consent line runs the width of the letter.
   for (const control of [approve, page.getByLabel('Your full name'), page.getByLabel('Note for the contractor (optional)'), page.locator('label').filter({ has: page.getByRole('checkbox') })]) {
@@ -745,7 +749,8 @@ test('the approval card asks the customer, by first name, and the status reads f
   await page.getByLabel('Changes needed').fill('Can the stairs move to the left side?')
   await page.getByRole('button', { name: 'Send request' }).click()
   await expect.poll(() => spies.requestChanges.length).toBe(1)
-  await expect(letter.getByText('Changes requested', { exact: true })).toBeVisible()
+  // The chip in the letterhead; the approval card inside the letter says it too.
+  await expect(letter.locator('header').getByText('Changes requested', { exact: true })).toBeVisible()
   await expect(page.getByText('Awaiting your approval', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Summary' }).getByText('Changes requested', { exact: true })).toBeVisible()
   // The confirmation the customer just got stays where it was.

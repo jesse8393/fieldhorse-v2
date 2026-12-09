@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { motion } from 'framer-motion'
-import { Plus, X as XIcon, ShieldCheck, Receipt, RotateCcw, ChevronDown, Camera, ArrowUpRight } from 'lucide-react'
+import { Plus, ShieldCheck, Receipt, RotateCcw, ChevronDown, Camera, ArrowUpRight } from 'lucide-react'
 import { supabase } from '../../../lib/supabase.ts'
 import { toYmd } from '../../../lib/dates.ts'
 import { markComplete, reopen } from '../../../lib/pipeline.ts'
@@ -13,15 +12,19 @@ import {
   NextActionCard,
   HealthDonut,
   ProgressMeter,
-  Button,
-  Eyebrow
+  Button
 } from '../../../components/v3'
 import DraftRestored from '../../../components/DraftRestored.tsx'
 import { useEditDraft } from '../../../lib/useEditDraft.ts'
 import { computeJobHealth, showsJobHealth } from '../lib/jobHealth.ts'
 import ActivityLog from '../sections/ActivityLog.tsx'
 import { resolvePrimaryAction, resolveNextAction, type JobNextAction } from '../lib/jobNextAction.ts'
-import ClientPicker from '../../../components/ClientPicker.tsx'
+import { Button as FhButton, Field } from '../../../components/fh'
+import ClientField, { resolveClientId, type ClientFieldValue, type ClientPick } from '../../../components/ClientField.tsx'
+import EditShell from '../../new/EditShell.tsx'
+import { Choices, LEAD_SOURCES, moneyInput } from '../../new/CreateShell.tsx'
+import { JOB_TYPES } from '../../../lib/jobTypes.ts'
+import { isEmail } from '../../../lib/clients.ts'
 import { countNoun } from '../../../lib/format.ts'
 import SpineList from '../phone/SpineList.tsx'
 import TodosSection from '../sections/Todos.tsx'
@@ -496,70 +499,66 @@ const STAGE_FN_MAP: Record<string, any> = {
 }
 
 /* ============================================================
-   EditFieldsCard, controlled form for the editable fh_contacts
-   fields. Save patches only the diff (matches legacy commit() behavior
-   so we don't write fields the user didn't touch). Cancel exits edit
-   mode without saving.
-
-   Rebuilt v3 from the legacy OverviewEditForm at lines 776-888 of the
-   pre-Drop-3 ContactDetail.jsx (since deleted in Drop 3.3).
+   EditFieldsCard, Edit job details. New job's form in place (forms-11):
+   the same labels, the same fh Field rows and the same 640 px column,
+   with Cancel and Save in a band that stays in view (EditShell, forms-5).
+   Customer, Title, Address, Job type, Price and Scope as on New job; then
+   the Source list, and the job's own Phone, Email and Notes. Save patches
+   only what changed, so a field nobody touched is never written.
    ============================================================ */
 
-const EDITABLE_FIELDS = [
-  { key: 'name',        label: 'Name',        kind: 'text',     placeholder: 'Customer or job name', col: 1 },
-  { key: 'phone',       label: 'Phone',       kind: 'tel',      placeholder: '(555) 555-5555',    col: 2 },
-  { key: 'email',       label: 'Email',       kind: 'email',    placeholder: 'name@example.com',  col: 1 },
-  { key: 'address',     label: 'Address',     kind: 'text',     placeholder: 'Job site address',  col: 1 },
-  { key: 'job_title',   label: 'Job title',   kind: 'text',     placeholder: 'e.g. Bath remodel', col: 1 },
-  { key: 'scope_text',  label: 'Scope notes', kind: 'textarea', placeholder: 'Scope, timing, constraints, requirements...', col: 1 },
-  { key: 'job_type',    label: 'Job type',    kind: 'text',     placeholder: 'e.g. Concrete',     col: 2 },
-  { key: 'amount',      label: 'Amount',      kind: 'number',   placeholder: '0',                 col: 1 },
-  { key: 'referred_by', label: 'Referred by', kind: 'text',     placeholder: 'Source',            col: 2 },
-  { key: 'notes',       label: 'Notes',       kind: 'textarea', placeholder: 'Anything else…',    col: 1 }
-]
+// The job's columns the form edits. The draft (D23) keeps them by these
+// names. Source is referred_by, where a job has always kept where it came
+// from (the jobs list reads it there).
+const EDITABLE_KEYS = ['name', 'client_id', 'phone', 'email', 'address', 'job_title', 'scope_text', 'job_type', 'amount', 'referred_by', 'notes'] as const
+type EditKey = typeof EDITABLE_KEYS[number]
+type EditForm = Record<EditKey, string>
+
+/** A list of choices that keeps a saved value the list does not have, so opening the form never drops it. */
+function withSaved(options: { value: string; label: string }[], saved: string) {
+  return saved && !options.some((o) => o.value === saved) ? [...options, { value: saved, label: saved }] : options
+}
 
 function EditFieldsCard({ contact, patch, onExitEdit, userId, canEditAmount = false }: any) {
   // The row's values until the operator changes one; from then on the
   // edits are a draft kept on the device per job (D23), so a tap on
   // another section, a reload or a realtime refetch never wipes them. The
   // parent keys this card by job id.
-  const draft = useEditDraft<Record<string, any>>(`edit:job-details:${contact?.id}`, buildForm(contact))
+  const saved = buildForm(contact)
+  const draft = useEditDraft<EditForm>(`edit:job-details:${contact?.id}`, saved)
   const form = draft.form
-  const setForm = draft.update
-  const [saving, setSaving] = useState(false)
-  const [clientCreating, setClientCreating] = useState(false)
-  const clientCreatingRef = useRef(false)
-  const [saveError, setSaveError] = useState('')
-  const [saveAttempt, setSaveAttempt] = useState(0)
-  const savingRef = useRef(false)
-  const errorRef = useRef<HTMLDivElement>(null)
-  const headingRef = useRef<HTMLHeadingElement>(null)
-  const { canViewRoute } = useMembership()
+  const { orgId, canViewRoute } = useMembership()
+  // Field roles never read the customer book: their Customer is the name
+  // the job shows, typed.
   const canLinkClients = canViewRoute('/clients')
-  // The contract amount is money: field roles edit everything else.
-  const fields = canEditAmount ? EDITABLE_FIELDS : EDITABLE_FIELDS.filter((f) => f.key !== 'amount')
+  const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
+  const [saveError, setSaveError] = useState('')
+  const [errors, setErrors] = useState<{ customer?: string; title?: string; email?: string }>({})
   const recordNoun = contact?.stage === 'lead' ? 'lead'
     : contact?.stage === 'quote' ? 'quote'
     : 'job'
-  // Linked fh_clients row used for the "Pull from client" button. Loaded
-  // only when contact has a client_id + caller is the owner (RLS on
-  // fh_clients denies partner reads, owner-only by design).
-  const [linkedClient, setLinkedClient] = useState<any>(null)
-  const [hydrating, setHydrating] = useState(false)
-  // Pending client_id change tracked separately so the diff at commit()
-  // time can include it without polluting the EDITABLE_FIELDS form
-  // shape. null = no change, '' = explicit unlink, uuid = new link.
-  const [pendingClientId, setPendingClientId] = useState<any>(null)
+  // The linked customer as saved: the line under Customer names it, and
+  // Use customer info fills from it. Read only by a role that may read
+  // customers.
+  const [linkedClient, setLinkedClient] = useState<ClientPick | null>(null)
+  const linked = linkedClient && linkedClient.id === form.client_id ? linkedClient : null
 
   useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      headingRef.current?.focus({ preventScroll: true })
-      headingRef.current?.scrollIntoView({ block: 'start' })
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [])
-
-  useEffect(() => { if (saveError) errorRef.current?.focus() }, [saveError, saveAttempt])
+    if (!canLinkClients || !form.client_id || !userId || linked) return
+    let cancelled = false
+    ;(async () => {
+      try {
+        const { data } = await supabase
+          .from('fh_clients')
+          .select('id, name, company_name, phone, email, address')
+          .eq('id', form.client_id)
+          .maybeSingle()
+        if (!cancelled && data) setLinkedClient(data as ClientPick)
+      } catch { /* No line under Customer: the job saves as it is. */ }
+    })()
+    return () => { cancelled = true }
+  }, [form.client_id, userId, canLinkClients]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function exitEdit() {
     // Cancelled, or saved: the edits are no longer needed.
@@ -571,315 +570,155 @@ function EditFieldsCard({ contact, patch, onExitEdit, userId, canEditAmount = fa
     })
   }
 
-  // Lazy-load the linked client when present. Skips silently when the
-  // contact has no client link or RLS denies (partner viewer).
-  useEffect(() => {
-    let cancelled = false
-    // A late read of the original customer must never replace a manual
-    // unlink or a newly selected customer while this form remains open.
-    if (!canLinkClients) { setLinkedClient(null); return }
-    if (pendingClientId !== null) return
-    if (!contact?.client_id || !userId) { setLinkedClient(null); return }
-    ;(async () => {
-      try {
-        const { data } = await supabase
-          .from('fh_clients')
-          .select('id, name, company_name, phone, email, address')
-          .eq('id', contact.client_id)
-          .maybeSingle()
-        if (!cancelled) setLinkedClient(data || null)
-      } catch {
-        if (!cancelled) setLinkedClient(null)
-      }
-    })()
-    return () => { cancelled = true }
-  }, [contact?.client_id, userId, pendingClientId, canLinkClients])
-
-  function set(key: any, value: any) {
-    setForm((f) => ({ ...f, [key]: value }))
+  function set(key: EditKey, value: string) {
+    draft.set(key, value)
   }
 
-  // Pull from the linked client, fills empty form fields with the
-  // client's values. Never clobbers anything the user has typed on
-  // the form. Surfaces only when there's at least one field to fill.
-  function hydrateFromClient() {
-    if (!canLinkClients || !linkedClient) return
-    setHydrating(true)
-    setForm((prev) => {
-      const next = { ...prev }
-      const mapping = {
-        name:    linkedClient.name,
-        phone:   linkedClient.phone,
-        email:   linkedClient.email,
-        address: linkedClient.address
-      }
-      for (const [k, v] of Object.entries(mapping)) {
-        const cur = (prev[k] || '').toString().trim()
-        if (!cur && v) next[k] = v
-      }
-      return next
-    })
-    setTimeout(() => setHydrating(false), 250)
-  }
-
-  // Which fields would actually change if the user tapped "Pull from
-  // client"? Drives whether the button surfaces at all.
-  const fieldsToFill = (() => {
-    if (!canLinkClients || !linkedClient) return []
-    const fields = []
-    const checks = [
-      ['name',    linkedClient.name],
-      ['phone',   linkedClient.phone],
-      ['email',   linkedClient.email],
-      ['address', linkedClient.address]
-    ]
-    for (const [k, v] of checks) {
-      const cur = (form[k] || '').toString().trim()
-      if (!cur && v) fields.push(k)
+  // A customer's phone, email and address fill the job's empty ones, never
+  // what is typed there.
+  function fillFrom(client: ClientPick, from: Partial<EditForm> = form) {
+    const fill: Partial<EditForm> = {}
+    for (const key of ['phone', 'email', 'address'] as const) {
+      if (!String(from[key] || '').trim() && client[key]) fill[key] = String(client[key])
     }
-    return fields
-  })()
+    return fill
+  }
+  const toFill = linked ? Object.keys(fillFrom(linked)).length : 0
 
-  async function commit() {
-    if (savingRef.current || clientCreatingRef.current) return
-    setSaveError('')
-    // Diff: only patch keys whose value differs from the contact row.
+  const customer: ClientFieldValue = {
+    text: form.name,
+    picked: form.client_id ? { ...linked, id: form.client_id, name: linked?.name || form.name } : null
+  }
+
+  function onCustomer(next: ClientFieldValue) {
+    setErrors((e) => ({ ...e, customer: undefined }))
+    draft.patch({ name: next.text, client_id: next.picked?.id || '' })
+  }
+
+  function onPick(client: ClientPick) {
+    setLinkedClient(client)
+    draft.patch({ name: client.name, client_id: client.id, ...fillFrom(client) })
+  }
+
+  // What this form checks itself; also run when a wrong phone stops the
+  // save, so every correction shows at once.
+  function check() {
+    const next: typeof errors = {}
+    if (!form.name.trim()) next.customer = 'Enter a customer.'
+    if (!form.job_title.trim()) next.title = 'Enter a title, such as Driveway replacement.'
+    if (form.email.trim() && !isEmail(form.email)) next.email = 'Enter an email like name@example.com.'
+    setErrors(next)
+    return !next.customer && !next.title && !next.email
+  }
+
+  /** What differs from the saved job, as the columns take it. */
+  function changes(values: EditForm) {
     const diff: Record<string, any> = {}
-    for (const f of fields) {
-      const next = f.kind === 'number' ? (form[f.key] === '' ? null : Number(form[f.key])) : form[f.key]
-      const cur = contact[f.key]
-      const normalizedCur = cur ?? (f.kind === 'number' ? null : '')
-      const normalizedNext = next ?? (f.kind === 'number' ? null : '')
-      if (normalizedNext !== normalizedCur) diff[f.key] = next
+    for (const key of EDITABLE_KEYS) {
+      const now = values[key] ?? ''
+      if (key === 'amount') {
+        if (!canEditAmount) continue
+        const next = now.trim() === '' ? null : Number(now)
+        if (next !== (saved.amount === '' ? null : Number(saved.amount))) diff.amount = next
+      } else if (key === 'client_id') {
+        if (canLinkClients && now !== saved.client_id) diff.client_id = now || null
+      } else if (key === 'name' || key === 'email') {
+        const next = key === 'email' ? now.trim().toLowerCase() : now.trim()
+        if (next !== saved[key].trim()) diff[key] = next || null
+      } else if (now !== saved[key]) {
+        diff[key] = now.trim() === '' ? null : now
+      }
     }
-    // Client link change rides the same diff. Sentinel "" → null (unlink).
-    if (canLinkClients && pendingClientId !== null) {
-      const cleaned = pendingClientId || null
-      if (cleaned !== (contact.client_id || null)) diff.client_id = cleaned
-    }
-    if (Object.keys(diff).length === 0) {
-      exitEdit()
-      return
-    }
+    return diff
+  }
+
+  async function save() {
+    if (savingRef.current) return
+    setSaveError('')
+    if (!check()) return
     savingRef.current = true
     setSaving(true)
     try {
+      let values = form
+      // A customer typed and not picked is checked against the customers by
+      // name, and added as one when none matches, as on New job (D59). Not
+      // by the job's phone or email: those are usually the old customer's,
+      // copied when the job was made, and matching on them saved the old
+      // customer over the name typed.
+      const customerTyped = canLinkClients && !form.client_id
+        && (form.name.trim() !== saved.name.trim() || !!saved.client_id)
+      if (customerTyped && userId) {
+        const picked = await resolveClientId({ text: form.name, picked: null }, { userId, orgId }, { address: form.address })
+        if (picked) {
+          values = { ...form, name: picked.name, client_id: picked.id, ...fillFrom(picked) }
+          draft.patch({ name: picked.name, client_id: picked.id })
+        }
+      }
+      const diff = changes(values)
+      if (Object.keys(diff).length === 0) {
+        exitEdit()
+        return
+      }
       const res = await patch(diff)
       if (res?.error) {
         setSaveError('Changes could not be saved. Your edits remain here.')
         return
       }
       exitEdit()
-    } catch {
-      setSaveError('Changes could not be saved. Your edits remain here.')
+    } catch (e) {
+      setSaveError(plainError(e, 'Changes could not be saved. Your edits remain here.'))
     } finally {
       savingRef.current = false
       setSaving(false)
-      setSaveAttempt(attempt => attempt + 1)
     }
-  }
-
-  // Called when the operator picks (or clears) a client via the
-  // ClientPicker below. Auto-hydrates empty form fields with the
-  // picked client's values, same merge policy as the lead screen's
-  // handleClientChange. User-typed values are never clobbered.
-  function handleClientLink(picked: any) {
-    if (!picked) {
-      setPendingClientId('') // sentinel for explicit unlink
-      setLinkedClient(null)
-      return
-    }
-    setPendingClientId(picked.id)
-    setLinkedClient(picked)
-    setForm((prev) => ({
-      ...prev,
-      name:    prev.name?.trim()    ? prev.name    : picked.name    || '',
-      phone:   prev.phone?.trim()   ? prev.phone   : picked.phone   || '',
-      email:   prev.email?.trim()   ? prev.email   : picked.email   || '',
-      address: prev.address?.trim() ? prev.address : picked.address || ''
-    }))
   }
 
   return (
-    <form aria-label={`Edit ${recordNoun} details`} onSubmit={event => { event.preventDefault(); void commit() }} style={{
-      padding: '16px 16px 16px',
-      borderRadius: 10,
-      background: 'var(--v3-surface)',
-      border: '1px solid color-mix(in srgb, var(--v3-primary) 35%, transparent)',
-      display: 'flex', flexDirection: 'column', gap: 12
-    }}>
-      <fieldset disabled={saving} style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0, padding: 0, margin: 0, border: 0 }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <h2 ref={headingRef} tabIndex={-1} style={{ margin: 0, fontSize: 20, lineHeight: 1.4, scrollMarginTop: 96 }}>Edit {recordNoun} details</h2>
-        <div style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          {fieldsToFill.length > 0 && (
-            <button
-              type="button"
-              onClick={hydrateFromClient}
-              disabled={hydrating}
-              title={`Fill ${fieldsToFill.length} empty field${fieldsToFill.length === 1 ? '' : 's'} from the linked customer (${linkedClient?.name || 'customer'})`}
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: 4,
-                minHeight: 44, padding: '8px 12px', borderRadius: 10,
-                background: 'color-mix(in srgb, var(--v3-primary) 14%, transparent)',
-                border: '1px solid color-mix(in srgb, var(--v3-primary) 55%, transparent)',
-                color: 'var(--v3-primary-text)',
-                fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 700,
-                letterSpacing: 0, cursor: 'pointer'
-              }}
-            >
-              {hydrating ? 'Filling…' : `Use customer info · ${fieldsToFill.length}`}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={exitEdit}
-            aria-label="Cancel edit"
-            style={{
-              width: 44, height: 44, borderRadius: 10,
-              background: 'transparent', border: '1px solid var(--v3-border)',
-              color: 'var(--v3-text-muted)', cursor: 'pointer',
-              display: 'grid', placeItems: 'center'
-            }}
-          >
-            <XIcon size={14} aria-hidden="true" />
-          </button>
+    <EditShell
+      title={`Edit ${recordNoun} details`}
+      saving={saving}
+      error={saveError}
+      onSave={save}
+      onCancel={exitEdit}
+      onRefused={check}
+      onOpen="focus"
+      notice={draft.restored && <DraftRestored onDiscard={draft.discard} />}
+    >
+      {canLinkClients ? (
+        <ClientField userId={userId} value={customer} onChange={onCustomer} onPick={onPick} error={errors.customer} required />
+      ) : (
+        <Field label="Customer" required autoComplete="off" value={form.name} error={errors.customer}
+          onChange={(e) => { setErrors((x) => ({ ...x, customer: undefined })); set('name', e.target.value) }} />
+      )}
+      {toFill > 0 && linked && (
+        <div className="fhedit-fill">
+          <FhButton type="button" variant="secondary" size="mini" onClick={() => draft.patch(fillFrom(linked))}>
+            Use customer info
+          </FhButton>
         </div>
-      </div>
-
-      {/* LINKED CLIENT, controlled ClientPicker. Picks auto-hydrate
-          empty fields on the form (same merge policy as the lead screen)
-          and commit the new client_id alongside the regular field
-          diff. Clearing the picker queues an unlink. */}
-      {canLinkClients && <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <ClientPicker
-          userId={userId}
-          value={pendingClientId === null ? linkedClient || (contact?.client_id ? { id: contact.client_id, name: '' } : null) : linkedClient}
-          onChange={handleClientLink}
-          onCreatingChange={creating => {
-            clientCreatingRef.current = creating
-            setClientCreating(creating)
-          }}
-        />
-        <span style={{
-          fontFamily: 'var(--font-body)', fontSize: 12,
-          color: 'var(--v3-text-muted)', lineHeight: 1.4
-        }}>
-          Picking a customer fills any empty fields below. Your typed values are preserved.
-        </span>
-      </div>}
-
-      {draft.restored && <DraftRestored onDiscard={draft.discard} />}
-      {saveError && <div ref={errorRef} tabIndex={-1} role="alert" style={{ borderLeft: '3px solid var(--v3-danger)', padding: '8px 12px', scrollMarginTop: 96 }}>{saveError}</div>}
-      {clientCreating && <p role="status" style={{ margin: 0 }}>Adding customer. Save changes will be available when this finishes.</p>}
-
-      <div className="v3-edit-grid">
-        {fields.map((f) => (
-          <EditField
-            key={f.key}
-            label={f.key === 'job_title' && recordNoun !== 'job' ? 'Project / scope' : f.label}
-            value={form[f.key]}
-            onChange={(v: any) => set(f.key, v)}
-            kind={f.kind}
-            placeholder={f.placeholder}
-            spanFull={f.kind === 'textarea' || f.key === 'address'}
-          />
-        ))}
-      </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: 8, marginTop: 4 }}>
-        <button
-          type="button"
-          onClick={exitEdit}
-          style={{
-            padding: '12px', borderRadius: 10,
-            background: 'var(--v3-surface-2)', border: '1px solid var(--v3-border)',
-            color: 'var(--v3-text)', cursor: 'pointer',
-            fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 600
-          }}
-        >
-          Cancel
-        </button>
-        <motion.button
-          type="submit"
-          whileTap={{ scale: 0.98 }}
-          disabled={saving || clientCreating}
-          style={{
-            padding: '12px', borderRadius: 10, border: 'none',
-            background: 'var(--v3-primary)',
-            color: 'var(--v3-on-primary)',
-            cursor: saving ? 'wait' : 'pointer', opacity: saving ? 0.7 : 1,
-            fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 700,
-            letterSpacing: 0,
-            boxShadow: 'var(--v3-gold-glow)',
-            WebkitTapHighlightColor: 'transparent'
-          }}
-        >
-          {saving ? 'Saving…' : 'Save changes'}
-        </motion.button>
-      </div>
-      </fieldset>
-
-      <style>{`
-        .v3-edit-grid {
-          display: grid;
-          grid-template-columns: 1fr;
-          gap: 12px;
-        }
-        @media (min-width: 540px) {
-          .v3-edit-grid {
-            grid-template-columns: 1fr 1fr;
-          }
-          .v3-edit-grid > .v3-edit-field--full {
-            grid-column: 1 / -1;
-          }
-        }
-      `}</style>
-    </form>
+      )}
+      <Field label="Title" required placeholder="Driveway replacement" value={form.job_title} error={errors.title}
+        onChange={(e) => { setErrors((x) => ({ ...x, title: undefined })); set('job_title', e.target.value) }} />
+      <Field label="Address" autoComplete="off" value={form.address} onChange={(e) => set('address', e.target.value)} />
+      <Choices label="Job type" options={withSaved(JOB_TYPES, form.job_type)} value={form.job_type} onChange={(v) => set('job_type', v)} />
+      {canEditAmount && (
+        <Field label="Price" money inputMode="decimal" placeholder="0.00" value={form.amount} onChange={(e) => set('amount', moneyInput(e.target.value))} />
+      )}
+      <Field label="Scope" multiline placeholder="What the price covers" value={form.scope_text} onChange={(e) => set('scope_text', e.target.value)} />
+      <Choices label="Source" options={withSaved(LEAD_SOURCES, form.referred_by)} value={form.referred_by} onChange={(v) => set('referred_by', v)} />
+      <Field label="Phone" type="tel" autoComplete="off" value={form.phone} onChange={(e) => set('phone', e.target.value)} />
+      <Field label="Email" type="email" autoComplete="off" value={form.email} error={errors.email}
+        onChange={(e) => { setErrors((x) => ({ ...x, email: undefined })); set('email', e.target.value) }} />
+      <Field label="Notes" multiline value={form.notes} onChange={(e) => set('notes', e.target.value)} />
+    </EditShell>
   )
 }
 
-function buildForm(contact: any) {
-  const out: Record<string, any> = {}
-  for (const f of EDITABLE_FIELDS) {
-    const v = contact?.[f.key]
-    out[f.key] = v == null ? '' : String(v)
+function buildForm(contact: any): EditForm {
+  const out = {} as EditForm
+  for (const key of EDITABLE_KEYS) {
+    const v = contact?.[key]
+    out[key] = v == null ? '' : String(v)
   }
   return out
-}
-
-function EditField({ label, value, onChange, kind, placeholder, spanFull }: any) {
-  const className = spanFull ? 'v3-edit-field--full' : ''
-  const sharedInputStyle: React.CSSProperties = {
-    width: '100%', boxSizing: 'border-box',
-    padding: '12px 12px', borderRadius: 10,
-    background: 'var(--v3-surface-2)', border: '1px solid var(--v3-border)',
-    color: 'var(--v3-text)',
-    fontFamily: 'var(--font-body)', fontSize: 16,
-    outline: 'none'
-  }
-  return (
-    <label className={className} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <Eyebrow>{label}</Eyebrow>
-      {kind === 'textarea' ? (
-        <textarea
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          rows={3}
-          style={{ ...sharedInputStyle, resize: 'vertical', minHeight: 64 }}
-        />
-      ) : (
-        <input
-          type={kind === 'number' ? 'number' : kind === 'tel' ? 'tel' : kind === 'email' ? 'email' : 'text'}
-          step={kind === 'number' ? 'any' : undefined}
-          inputMode={kind === 'number' ? 'decimal' : undefined}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          style={sharedInputStyle}
-        />
-      )}
-    </label>
-  )
 }

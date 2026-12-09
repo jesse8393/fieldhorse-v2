@@ -8,10 +8,14 @@
 // person who just read the proposal sends it from here instead of going
 // Back to find the button. It is the same component over the same state as
 // the quote's capsule, so the two can never send the same quote twice.
+//
+// While the next step is an email, an optional note for the customer sits
+// above it and goes into the email, after the greeting and above the
+// total (first-impression-22). Left empty, the email reads as it always did.
 
 import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { Button, SkeletonRows } from '../../components/fh'
+import { Button, Field, SkeletonRows } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { useLinkedClientEmail } from '../../lib/queries.ts'
@@ -85,17 +89,21 @@ function Preview({ quote, home, refresh }: { quote: QuoteWithClient; home: strin
   // The quote's next step, the same one its capsule shows.
   const runner = useQuoteRun(userId)
   const canSend = useMemo(() => buildQuoteView(items.rows).canSend, [items.rows])
+  const [note, setNote] = useState('')
   const next = useQuoteNextStep({
     quote, refresh, userId, runner, documentProfile,
-    lines: { rows: items.rows, loading: items.loading, failed: linesFailed, canSend, lineSaving: false, switchSaving: false }
+    lines: { rows: items.rows, loading: items.loading, failed: linesFailed, canSend, lineSaving: false, switchSaving: false },
+    message: note
   })
+  // The note shows only while the next step sends the quote by email.
+  const emails = next.step.canGoOut && (next.step.primary?.action === 'send' || next.step.quiet?.action === 'send')
 
   const download = () => runner.run('download', async () => {
     const result = await buildQuotePdf({ quote, company: companyFromProfile(await documentProfile.load()), userId: userId as string, recipientEmail: email })
     await downloadQuotePdf(result)
     // Inside the phone app the share sheet is the answer: nothing was downloaded.
     if (!isNativeShell()) toastSuccess('Quote downloaded', result.filename)
-  }, "Couldn't download")
+  }, isNativeShell() ? "Couldn't share the PDF" : "Couldn't download")
 
   return (
     <div className="fhqt-page">
@@ -115,6 +123,18 @@ function Preview({ quote, home, refresh }: { quote: QuoteWithClient; home: strin
         />
       </div>
       <div className="fhqt-foot">
+        {emails && (
+          <Field
+            multiline
+            rows={3}
+            maxLength={2000}
+            label="Note for the customer (optional)"
+            helper="Goes in the email, above the total and the link."
+            value={note}
+            disabled={next.waiting}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        )}
         <QuoteNextStepCard api={next} />
         <Button variant="secondary" size="md" block loading={runner.busy === 'download'} disabled={next.waiting || linesFailed} onClick={() => void download()}>
           {isNativeShell() ? 'Share the PDF' : 'Download the PDF'}

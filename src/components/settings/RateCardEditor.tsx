@@ -23,6 +23,8 @@ import {
   loadUserRateCard, upsertRate, resetRate
 } from '../../lib/rateCard.ts'
 import { Eyebrow } from '../v3'
+import { Field } from '../fh'
+import { moneyInput } from '../../screens/new/CreateShell.tsx'
 import '../../styles/settings.css'
 import { plainError } from '../../lib/serviceErrors.ts'
 
@@ -281,7 +283,9 @@ export default function RateCardEditor() {
               </div>
 
               {/* Row 2, unit / low / high inputs */}
-              <div className="fh-rate-editor__fields">
+              {/* Tops line up: the price fields keep their room for a
+                  line under them, as every Field does. */}
+              <div className="fh-rate-editor__fields" style={{ alignItems: 'start' }}>
                 <label htmlFor={`${fieldId}-unit`}>
                   <span>Unit</span>
                 <select
@@ -297,40 +301,30 @@ export default function RateCardEditor() {
                   {RATE_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
                 </select>
                 </label>
-                <label htmlFor={`${fieldId}-low`}>
-                  <span>Low price ($)</span>
-                <input
+                {/* Money fields, as everywhere a price is typed (forms-4,
+                    forms-6): a $ in the field, 8.00 at rest, the plain
+                    figure while typing, and text, so a mouse wheel over a
+                    focused price scrolls the page instead of changing it. */}
+                <Field
                   id={`${fieldId}-low`}
-                  aria-label={`${tradeLabel} low price ($)`}
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  step="0.5"
+                  label="Low price"
+                  aria-label={`${tradeLabel} low price`}
+                  money
                   value={d.rate_low}
-                  onChange={(e) => setField(row.key, 'rate_low', e.target.value)}
+                  onChange={(e) => setField(row.key, 'rate_low', moneyInput(e.target.value))}
                   disabled={d.saving}
-                  placeholder="Low"
-                  className="fhc-field__control"
-                  style={cellInput}
+                  placeholder="0.00"
                 />
-                </label>
-                <label htmlFor={`${fieldId}-high`}>
-                  <span>High price ($)</span>
-                <input
+                <Field
                   id={`${fieldId}-high`}
-                  aria-label={`${tradeLabel} high price ($)`}
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  step="0.5"
+                  label="High price"
+                  aria-label={`${tradeLabel} high price`}
+                  money
                   value={d.rate_high}
-                  onChange={(e) => setField(row.key, 'rate_high', e.target.value)}
+                  onChange={(e) => setField(row.key, 'rate_high', moneyInput(e.target.value))}
                   disabled={d.saving}
-                  placeholder="High"
-                  className="fhc-field__control"
-                  style={cellInput}
+                  placeholder="0.00"
                 />
-                </label>
                 <div className="fh-rate-editor__actions">
                   {d.dirty && (
                     <motion.button
@@ -464,6 +458,8 @@ const cellInput: import('react').CSSProperties = {
 
 const cellSelect: import('react').CSSProperties = {
   ...cellInput,
+  // As tall as the price fields beside it.
+  minHeight: 48,
   padding: '8px 8px',
   cursor: 'pointer'
 }

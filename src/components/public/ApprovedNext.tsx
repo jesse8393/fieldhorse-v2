@@ -11,7 +11,7 @@
 // approval card was a moment ago. Every word and figure comes from
 // afterApproval in lib/portalView.ts.
 
-import { useId } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import { afterApproval, type PortalView, type PublicDocCompany } from '../../lib/portalView.ts'
 import './customer-page.css'
 
@@ -57,15 +57,25 @@ export function ApprovedSummary({ pv, company }: { pv: PortalView; company: Publ
   )
 }
 
-/** The full form, under the letter. */
-export default function ApprovedNext({ pv, company }: { pv: PortalView; company: PublicDocCompany | null | undefined }) {
+/**
+ * The full form, where the approval card was. `focusOnShow` is set when the
+ * customer has just approved on this page: the card they pressed Approve in
+ * is gone, so focus moves to this heading and the next swipe or Tab goes on
+ * from the result, not from the top of the page (a11y-x3). A customer who
+ * comes back to an approved quote keeps their place.
+ */
+export default function ApprovedNext({ pv, company, focusOnShow = false }: { pv: PortalView; company: PublicDocCompany | null | undefined; focusOnShow?: boolean }) {
   const stepsId = useId()
+  const headingRef = useRef<HTMLHeadingElement | null>(null)
   const after = afterApproval(pv, company)
+  // Once, when the result first shows.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (focusOnShow) headingRef.current?.focus() }, [])
   if (!after) return null
   return (
     <section className="pd-approved" aria-label="Approved">
       <p className="pd-approved__eyebrow">Quote approved</p>
-      <h2 className="pd-approved__title">{after.title}</h2>
+      <h2 className="pd-approved__title" ref={headingRef} tabIndex={-1}>{after.title}</h2>
       <p className="pd-approved__text">{after.text}</p>
       {after.due && <p className="pd-approved__due">{after.due}</p>}
       <Pay pv={pv} label={after.payLabel} />

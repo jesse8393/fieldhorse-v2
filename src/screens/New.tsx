@@ -5,11 +5,11 @@
 // ?client= in the query string (from a client's own page) rides along to
 // every row.
 
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
 import { IconButton, Row } from '../components/fh'
 import { newRecordRoute, type RecordKind } from '../lib/records.ts'
-import { hapticTap } from '../lib/haptics.ts'
+import { useGoBack } from '../lib/useGoBack.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
 import './new/new.css'
 
@@ -22,7 +22,6 @@ const ROWS: { kind: RecordKind; title: string; subline: string }[] = [
 ]
 
 export default function New() {
-  const navigate = useNavigate()
   const [params] = useSearchParams()
   const clientId = params.get('client')
   // Only what this role may create: a manager has no Client row, since the
@@ -30,12 +29,9 @@ export default function New() {
   const { canSee } = useNavAccess()
   const rows = ROWS.filter((r) => canSee(newRecordRoute(r.kind)))
 
-  function goBack() {
-    hapticTap()
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
-    if (idx > 0) navigate(-1)
-    else navigate('/')
-  }
+  // Opened first, Today takes this screen's place, so a phone's Back from
+  // Today does not return here (nav-copy-10).
+  const goBack = useGoBack('/')
 
   return (
     <div className="fhnew">

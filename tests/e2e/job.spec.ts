@@ -1138,7 +1138,10 @@ test('leaving the closeout while the certificate emails and coming back does not
   await page.goto('/jobs/c-done/complete', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   const send = page.getByRole('button', { name: 'Send certificate' })
   await expect(send).toBeEnabled({ timeout: 30_000 })
+  // The first tap names the address, the second sends (flows-ops-x2).
   await send.click()
+  await page.waitForTimeout(600) // a second tap within 500 ms is ignored (OPS-02)
+  await page.getByRole('button', { name: 'Tap again to email x@y.com' }).click()
   await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
   await goInApp(page, '/jobs/c-done')
   await page.waitForTimeout(800)
@@ -1162,7 +1165,10 @@ test('whole amounts keep .00 on Log payment and the Invoices tab', async ({ cont
   await expect(page.getByText(/^\$6,400\.00 still owed on this /)).toBeVisible({ timeout: 30_000 })
   await expect(page.getByRole('button', { name: 'Record $6,400.00' })).toBeVisible()
   await page.goto('/jobs/c-job2?tab=draws', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-  await expect(page.getByText(/Unbilled/).first()).toBeVisible({ timeout: 30_000 })
+  // The Invoices tab's money strip (flows-ops-8), in place of its old
+  // Unbilled figure, with every figure read.
+  await expect(page.locator('.fh-draws .fhj-moneyline__value').first()).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('.fh-draws .fhj-moneyline__value.is-loading')).toHaveCount(0)
   const text = await page.locator('main').innerText()
   expect(text).toContain('$6,400.00')
   expect(text).not.toMatch(/\$[\d,]+(?![\d,]*\.\d\d)\b/)
@@ -1337,12 +1343,12 @@ test.describe('typed words in edit job details', () => {
     await signIn(context)
     await openJob(page, '/jobs/c-job1?edit=1')
     const form = page.getByRole('form', { name: 'Edit job details' })
-    await form.getByLabel('Scope notes').fill(WORDS)
+    await form.getByLabel('Scope', { exact: true }).fill(WORDS)
     await sections(page).selectOption('tasks')
     await sections(page).selectOption('overview')
-    await expect(page.getByRole('form', { name: 'Edit job details' }).getByLabel('Scope notes')).toHaveValue(WORDS)
+    await expect(page.getByRole('form', { name: 'Edit job details' }).getByLabel('Scope', { exact: true })).toHaveValue(WORDS)
     await page.reload()
-    await expect(page.getByRole('form', { name: 'Edit job details' }).getByLabel('Scope notes')).toHaveValue(WORDS)
+    await expect(page.getByRole('form', { name: 'Edit job details' }).getByLabel('Scope', { exact: true })).toHaveValue(WORDS)
     await expect(page.getByText('Unsaved changes restored')).toBeVisible()
     // Cancel closes the edit and forgets it.
     await page.getByRole('form', { name: 'Edit job details' }).getByRole('button', { name: 'Cancel', exact: true }).click()

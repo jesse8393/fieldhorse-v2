@@ -7,11 +7,13 @@
 
 import type { LeadRow, LeadVisit, QuoteRow } from './queries.ts'
 import type { ChipTone } from '../components/fh/Chip.tsx'
+import { statusTone } from './statusTone.ts'
 import { parseDateOnly, timeOfDay } from './dates.ts'
 import { moneyCents } from './format.ts'
 import { formatPhone } from './utils.ts'
 import { recordRoute } from './records.ts'
 import type { JobsRowView } from './jobsList.ts'
+import { orderQuotes, quoteRowWhat, quoteWaitLine, shownQuoteStatus } from './quoteListView.ts'
 
 export type LeadChip = { label: string; tone: ChipTone }
 
@@ -161,9 +163,10 @@ export function followUpLine(lead: Pick<LeadRow, 'follow_up_on'>, now: Date): st
  * than an estimate on the books, so it wins when both are true.
  */
 export function leadChip(lead: Pick<LeadRow, 'status'>, visit: Date | undefined): LeadChip | null {
-  if (lead.status === 'lost') return { label: 'Lost', tone: 'neutral' }
-  if (lead.status === 'quoted') return { label: 'Quoted', tone: 'success' }
-  if (visit) return { label: 'Visit booked', tone: 'info' }
+  const chip = (label: string): LeadChip => ({ label, tone: statusTone(label) })
+  if (lead.status === 'lost') return chip('Lost')
+  if (lead.status === 'quoted') return chip('Quoted')
+  if (visit) return chip('Visit booked')
   return null
 }
 
@@ -177,16 +180,20 @@ export function leadNeed(lead: Pick<LeadRow, 'title' | 'job_type'>): string {
   return lead.title?.trim() || lead.job_type?.trim() || 'Nothing written down yet'
 }
 
-const QUOTE_CHIPS: Record<string, LeadChip> = {
-  draft: { label: 'Draft', tone: 'neutral' },
-  sent: { label: 'Sent', tone: 'info' },
-  viewed: { label: 'Viewed', tone: 'info' },
-  changes_requested: { label: 'Changes requested', tone: 'danger' },
-  approved: { label: 'Approved', tone: 'success' },
-  rejected: { label: 'Rejected', tone: 'neutral' },
-  expired: { label: 'Expired', tone: 'neutral' },
-  lost: { label: 'Lost', tone: 'neutral' }
-}
+// Each word's tone comes from the one table (statusTone.ts), so a quote's
+// chip here matches the Quotes list and the quote itself (craft-phone-r1).
+const QUOTE_CHIPS: Record<string, LeadChip> = Object.fromEntries(
+  Object.entries({
+    draft: 'Draft',
+    sent: 'Sent',
+    viewed: 'Viewed',
+    changes_requested: 'Changes requested',
+    approved: 'Approved',
+    rejected: 'Rejected',
+    expired: 'Expired',
+    lost: 'Lost'
+  }).map(([status, label]) => [status, { label, tone: statusTone(label) }])
+)
 
 /** The chip on a quote row, from its status. Unknown statuses get no chip. */
 export function quoteChip(quote: Pick<QuoteRow, 'status'>): LeadChip | null {
@@ -320,24 +327,26 @@ export function buildLeadRows(
 }
 
 /**
- * The Quotes tab: every open quote (not lost, not yet a job), the latest
- * touched first, with its amount when the role may see money and a chip
- * for its status.
+ * The Quotes tab: every open quote (not lost, not yet a job) in the order
+ * and with the words of the Quotes list (lib/quoteListView.ts): what needs
+ * the owner first, then the longest wait, each saying how long it has
+ * waited and when it runs out (flows-sales-13). Its amount shows when the
+ * role may see money, and its chip names an expired quote Expired.
  */
 export function buildQuoteRows(
   quotes: QuoteRow[],
-  { search = '', showMoney }: { search?: string; showMoney: boolean }
+  { search = '', showMoney, now = new Date() }: { search?: string; showMoney: boolean; now?: Date }
 ): JobsRowView[] {
-  return listedQuotes(quotes)
-    .filter((q) => matches(search, [q.fh_clients?.name, q.title, q.job_type, q.fh_clients?.phone, q.fh_clients?.address]))
-    .sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : a.id < b.id ? -1 : 1))
+  const at = now.getTime()
+  return orderQuotes(listedQuotes(quotes)
+    .filter((q) => matches(search, [q.fh_clients?.name, q.title, q.job_type, q.fh_clients?.phone, q.fh_clients?.address])), at)
     .map((q) => ({
       id: q.id,
       title: q.fh_clients?.name?.trim() || 'Unnamed quote',
-      subline: q.title?.trim() || q.job_type?.trim() || 'Untitled quote',
+      subline: [quoteRowWhat(q), quoteWaitLine(q, at)?.text].filter(Boolean).join(' · '),
       money: showMoney && q.amount > 0 ? moneyCents(q.amount) : null,
       next: null,
-      chip: quoteChip(q),
+      chip: quoteChip({ status: shownQuoteStatus(q, at) }),
       to: recordRoute('quote', q.id)
     }))
 }

@@ -34,6 +34,7 @@ import {
 } from '../lib/notifications.ts'
 import { countNoun } from '../lib/format.ts'
 import { hapticTap } from '../lib/haptics.ts'
+import { useGoBack } from '../lib/useGoBack.ts'
 import { toastError } from '../lib/toast.ts'
 import { useRefreshOnReturn } from '../lib/refreshOnReturn.ts'
 import { fetchOpenReminders, groupRemindersByClient, type OpenReminder, type ReminderGroup } from '../lib/reminders.ts'
@@ -174,12 +175,8 @@ export default function Notifications() {
     return () => { supabase.removeChannel(channel) }
   }, [user, load])
 
-  function goBack() {
-    hapticTap()
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
-    if (idx > 0) navigate(-1)
-    else navigate('/')
-  }
+  // Opened first, Today takes this screen's place (nav-copy-10).
+  const goBack = useGoBack('/')
 
   useEffect(() => { shown.current = Math.max(PAGE, rows.length) }, [rows.length])
 

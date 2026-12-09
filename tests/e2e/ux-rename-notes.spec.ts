@@ -275,7 +275,7 @@ test.describe('the rest of the app calls them notes', () => {
   test('search finds the Notes screen by its name', async ({ context, page }) => {
     await signIn(context)
     await open(page, '/search?q=notes')
-    await expect(page.getByText('Notes and field intelligence').first()).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText('What you wrote on site').first()).toBeVisible({ timeout: 30_000 })
     await expectNotes(page, '/search notes')
   })
 })

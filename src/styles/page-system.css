@@ -2,13 +2,14 @@
    on one hierarchy. Customer documents and onyx feature stages keep their
    own composition; this file governs workspace reading and controls. */
 :root {
-  --fh-type-page: 30px;
-  --fh-type-section: var(--type-20);
+  /* The page title is the title step of the type scale (tokens.css), the
+     same 30 px on a phone as on a desktop (craft-phone-5). */
+  --fh-type-page: var(--fh-text-title-size);
+  --fh-type-section: var(--fh-text-section-size);
   --fh-type-body: 16px;
   --fh-type-help: 14px;
   --fh-type-label: 14px;
   --fh-page-gap: 24px;
-  --fh-control-height: 44px;
 }
 
 .fh-build-page .fh-build-title,
@@ -16,9 +17,9 @@
 .v3-h1 {
   font-family: var(--fh-font-display);
   font-size: var(--fh-type-page);
-  font-weight: 600;
-  line-height: 1.12;
-  letter-spacing: 0;
+  font-weight: var(--fh-text-title-weight);
+  line-height: var(--fh-text-title-line);
+  letter-spacing: var(--fh-text-title-tracking);
 }
 
 .fh-build-page :is(.fh-build-good, .fh-build-eyebrow, .fh-build-mini > span, .fh-build-rel, .fh-build-table__head),
@@ -75,7 +76,7 @@
   .fh-build-page .fh-build-hero-row--page { gap: var(--fh-page-gap); margin-bottom: var(--fh-page-gap); }
 }
 @media (max-width: 899px) {
-  :root { --fh-type-page: var(--type-24); --fh-page-gap: 20px; }
+  :root { --fh-page-gap: 20px; }
   .fh-build-page .fh-build-title { overflow-wrap: anywhere; }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -35,6 +35,13 @@ async function openInvoice(page: Page, id = 'inv1') {
 
 // Collect payment is a link to its screen; the rest are rows that act as
 // buttons, each named by its title alone.
+// Every send to a customer asks for a second tap that names the address
+// (flows-ops-x2): after the first tap, the tap that sends.
+async function confirmSend(page: Page) {
+  await page.waitForTimeout(600)
+  await page.getByRole('button', { name: /^Tap again to email/ }).click()
+}
+
 function action(page: Page, name: string) {
   const bar = page.locator('.fhinv-actions')
   return name === 'Collect payment'
@@ -315,6 +322,7 @@ test('Resend waits for the saved description and uses its returned revision', as
   await openInvoice(page, 'inv-1')
   await page.getByLabel('Description, shows on the invoice').fill('Gravel base and drainage')
   await action(page, 'Resend').click()
+  await confirmSend(page)
   try {
     await expect.poll(() => saves).toBe(1)
     await expect(action(page, 'Resend')).toHaveAttribute('aria-busy', 'true')
@@ -368,6 +376,7 @@ for (const name of ['PDF', 'Resend', 'Share link']) {
     const field = page.getByLabel('Description, shows on the invoice')
     await field.fill('Keep these unsaved words')
     await action(page, name).click()
+    if (name === 'Resend') await confirmSend(page)
     try {
       await expect.poll(() => saves).toBe(1)
       await expect(action(page, name)).toHaveAttribute('aria-busy', 'true')
@@ -442,6 +451,7 @@ test("Resend on a job's invoice goes to the client's current email", async ({ pa
   const sends = await captureInvoiceSends(context)
   await openInvoice(page, 'inv-1')
   await action(page, 'Resend').click()
+  await confirmSend(page)
   await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
   expect(sends[0].recipient_email).toBe('jeff@roy.com')
 })
@@ -453,6 +463,7 @@ test("Email on the job's money view goes to the client's current email", async (
   const email = page.getByRole('button', { name: 'Email', exact: true })
   await expect(email).toBeVisible({ timeout: 30_000 })
   await email.click()
+  await confirmSend(page)
   await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
   expect(sends[0].recipient_email).toBe('jeff@roy.com')
 })
@@ -467,10 +478,12 @@ test('a refused send says in plain words that the email did not go out', async (
   await openInvoice(page, 'inv-1')
   const toasts = page.locator('[data-sonner-toaster]')
   await action(page, 'Resend').click()
+  await confirmSend(page)
   await expectPlain(toasts, 'The email did not go out. Try again, or download the PDF and send it yourself.')
   await expect(page.getByText(/resend\.com|gmail\.com/)).toHaveCount(0)
   answer = { status: 401, json: { error: 'invalid_token' } }
   await action(page, 'Resend').click()
+  await confirmSend(page)
   await expectPlain(toasts, 'Your sign in ran out. Sign in again, then try again.')
 })
 
@@ -484,6 +497,7 @@ test("Email on the job's money view with no email sender says what to do", async
   const email = page.getByRole('button', { name: 'Email', exact: true })
   await expect(email).toBeVisible({ timeout: 30_000 })
   await email.click()
+  await confirmSend(page)
   await expectPlain(page.locator('[data-sonner-toaster]'), 'Downloaded the PDF so you can email it manually.')
 })
 
@@ -915,6 +929,7 @@ test.describe('an invoice email going out is busy on every screen', () => {
     const email = page.getByRole('button', { name: /^(Email|Sending…)$/ })
     await expect(email).toBeEnabled({ timeout: 30_000 })
     await email.click()
+    await confirmSend(page)
     await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
   }
 
@@ -991,6 +1006,7 @@ test.describe('Email on a job with nothing billed makes one Balance due', () => 
     await context.route('**/api/send-invoice', (route) => route.fulfill({ status: 200, json: { ok: true } }))
     await page.goto('/jobs/c-job1?tab=financials', { waitUntil: 'domcontentloaded', timeout: 20_000 })
     await (await emailButton(page)).click()
+    await confirmSend(page)
     await expect.poll(() => inserts.length, { timeout: 20_000 }).toBe(1)
     await goInApp(page, '/jobs/c-job1?tab=overview')
     await page.waitForTimeout(600)
@@ -1023,8 +1039,10 @@ test.describe('Email on a job with nothing billed makes one Balance due', () => 
     await context.route('**/api/send-invoice', (route) => route.fulfill({ status: 200, json: { ok: true } }))
     await page.goto('/jobs/c-job1?tab=financials', { waitUntil: 'domcontentloaded', timeout: 20_000 })
     await (await emailButton(page)).click()
+    await confirmSend(page)
     await expect(page.getByText("Couldn't send invoice", { exact: true })).toBeVisible({ timeout: 20_000 })
     await (await emailButton(page)).click()
+    await confirmSend(page)
     await expect.poll(() => sends.length, { timeout: 20_000 }).toBe(1)
     expect(ids).toHaveLength(2)
     expect(ids[0], 'the new invoice has a client made id').toMatch(/^[0-9a-f-]{36}$/)
@@ -1102,9 +1120,11 @@ test('Resend after "the customer will not get a second email" repeats the same s
   await openInvoice(page)
   const resend = action(page, 'Resend')
   await resend.click()
+  await confirmSend(page)
   await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'second email' })).toBeVisible({ timeout: 30_000 })
   await page.waitForTimeout(1500) // past the settle window
   await resend.click()
+  await confirmSend(page)
   await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(2)
   const [first, retry] = sends.map((r) => r.postDataJSON())
   const key = (b: Record<string, unknown>) => documentSendKey('send-invoice', `invoice:${b.invoice_id}`, b, String(b.recipient_email).toLowerCase().trim())

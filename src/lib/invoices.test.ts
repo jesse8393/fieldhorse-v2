@@ -219,6 +219,25 @@ describe('buildInvoicePdf', () => {
   })
 })
 
+// flows-ops-3: the PDF of a sent invoice with no due date says it was due
+// the day it was sent, as the invoice screen and Money do.
+describe('invoicePdfInput due date', () => {
+  const company = { name: 'Parker Construction Co.', address: '100 Main St', phone: '', email: 'admin@example.com' }
+  const contact = { id: '6f1c9b1e-0000-4000-8000-000000000001', name: 'Rosa Delgado', amount: 10000, job_title: 'Patio pour', email: 'rosa@example.com' }
+  const old = { id: 'old', contact_id: contact.id, title: 'Progress', amount: 4000, status: 'sent', sequence_number: 1, due_at: null, issued_at: '2026-10-02T15:00:00Z', notes: null, description: null } as any
+
+  it('dates a sent invoice with no due date from the day it was sent', () => {
+    const input = invoicePdfInput({ invoice: old, contact, company, payments: [], invoices: [old] }) as any
+    expect(input.dueDateIso).toBe('2026-10-02T15:00:00Z')
+    expect(input.dueDate).not.toBe('')
+  })
+
+  it('keeps a due date on file as it is', () => {
+    const input = invoicePdfInput({ invoice: { ...old, due_at: '2026-10-16' }, contact, company, payments: [], invoices: [old] }) as any
+    expect(input.dueDateIso).toBe('2026-10-16')
+  })
+})
+
 describe('invoiceDescription', () => {
   it("prefers the invoice's own description over the job title", () => {
     expect(invoiceDescription({ description: '  Deposit for the shed slab ' } as any, { job_title: 'Slab + trench' } as any))

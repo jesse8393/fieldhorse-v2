@@ -12,6 +12,7 @@ import { Button, Field } from '../../../components/fh'
 import { Choices, moneyInput } from '../../../screens/new/CreateShell.tsx'
 import { Eyebrow } from '../../../components/v3'
 import { plainError } from '../../../lib/serviceErrors.ts'
+import { jobMiles, milesSubline, milesTitle, type Drive, type JobMiles } from './jobMiles.ts'
 
 const EXPENSE_CATEGORIES = [
   { value: 'Materials', label: 'Materials' },
@@ -28,7 +29,9 @@ function money(n: any) {
 
 /**
  * Expenses section, fh_expenses CRUD. Every mutation calls recalcCost so
- * the job's cost number stays accurate across the app.
+ * the job's cost number stays accurate across the app. The drives logged
+ * to the job (Log miles) show here too, at the IRS rate, marked as not in
+ * job cost (flows-ops-x3): they are a tax deduction, not a cost.
  */
 export default function ExpensesSection({ contact, expenses = [], userId, fetchAll }: any) {
   const [open, setOpen] = useState(false)
@@ -43,6 +46,8 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
   // puts focus there instead of booking $0.00.
   const [amountError, setAmountError] = useState('')
   const amountRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null)
+  const [descriptionError, setDescriptionError] = useState('')
+  const descriptionRef = useRef<HTMLInputElement | HTMLTextAreaElement>(null)
   // Closing the form gives focus back to the button that opened it (a11y-4).
   const openButtonRef = useRef<HTMLButtonElement>(null)
   const wasOpen = useRef(false)
@@ -63,8 +68,19 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
     return () => { alive = false }
   }, [contact?.id, userId, expenses.length])
 
+  // The drives Log miles filed to this job, read fresh each time the tab
+  // opens. Any member of the company can read them (org RLS).
+  const [miles, setMiles] = useState<JobMiles | null>(null)
   useEffect(() => {
-    if (!open) setAmountError('')
+    let alive = true
+    if (!contact?.id) return
+    supabase.from('fh_mileage').select('miles, drove_on').eq('contact_id', contact.id)
+      .then(({ data, error }) => { if (alive && !error) setMiles(jobMiles((data ?? []) as Drive[])) })
+    return () => { alive = false }
+  }, [contact?.id])
+
+  useEffect(() => {
+    if (!open) { setAmountError(''); setDescriptionError('') }
     if (!open) setForm({
       description: '',
       amount: '',
@@ -74,7 +90,13 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
   }, [open])
 
   async function save() {
-    if (!form.description.trim() || saving) return
+    if (saving) return
+    // Save stays live and says what is missing under the field (forms-r2).
+    if (!form.description.trim()) {
+      setDescriptionError('Enter what it was for, such as Rebar and ties.')
+      descriptionRef.current?.focus()
+      return
+    }
     const amount = Number(form.amount)
     if (!form.amount.trim() || !Number.isFinite(amount) || amount <= 0) {
       setAmountError('Enter an amount, such as 84.50.')
@@ -176,6 +198,33 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
         </div>
       )}
 
+      {/* Miles driven for this job, at the IRS rate. Not part of job cost,
+          and the line says so (flows-ops-x3). */}
+      {miles && (
+        <div role="group" aria-label="Miles on this job" style={{
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+          padding: '12px 12px', borderRadius: 10,
+          background: 'var(--v3-surface-2)', border: '1px solid var(--v3-border)'
+        }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, color: 'var(--v3-text)' }}>
+              {milesTitle(miles)}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--v3-text-muted)', marginTop: 2 }}>
+              {milesSubline(miles)}
+            </div>
+          </div>
+          {miles.deduction != null && (
+            <span style={{
+              fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 700,
+              color: 'var(--v3-text)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap'
+            }}>
+              {money(miles.deduction)}
+            </span>
+          )}
+        </div>
+      )}
+
       <motion.button
         ref={openButtonRef}
         type="button"
@@ -200,16 +249,18 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
       {open && (
         <form
           aria-label="New expense"
+          noValidate
           onSubmit={(e) => { e.preventDefault(); void save() }}
           style={{
             display: 'grid', gap: 4, padding: 16, borderRadius: 10,
             background: 'var(--v3-surface)', border: '1px solid var(--v3-border)'
           }}
         >
-          <Field label="Description" autoFocus value={form.description} placeholder="What was bought" autoComplete="off" onChange={(e) => setForm({ ...form, description: e.target.value })} />
+          <Field ref={descriptionRef} label="Description" required autoFocus value={form.description} placeholder="What was bought" autoComplete="off" error={descriptionError || undefined} onChange={(e) => { setForm({ ...form, description: e.target.value }); setDescriptionError('') }} />
           <Field
             ref={amountRef}
             label="Amount"
+            required
             inputMode="decimal"
             value={form.amount}
             placeholder="0.00"
@@ -218,7 +269,7 @@ export default function ExpensesSection({ contact, expenses = [], userId, fetchA
           />
           <Choices label="Category" options={EXPENSE_CATEGORIES} value={form.category} onChange={(v) => setForm({ ...form, category: v || form.category })} />
           <Field label="Date" type="date" value={form.expense_date} onChange={(e) => setForm({ ...form, expense_date: e.target.value })} />
-          <Button type="submit" variant="secondary" size="lg" block loading={saving} disabled={!form.description.trim()}>Save expense</Button>
+          <Button type="submit" variant="secondary" size="lg" block loading={saving}>Save expense</Button>
         </form>
       )}
 

@@ -20,7 +20,7 @@
 // 'inbox' key is saved to the offline cache (lib/queryPersistence.ts), and
 // every thread read is scoped to the active company.
 
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { onlineManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from './supabase.ts'
 import { timeOfDay } from './dates.ts'
@@ -365,7 +365,7 @@ export function groupByDay(items: ThreadItem[], now: Date = new Date()): ThreadD
 export function stageChip(stage: string | null | undefined): { label: string; tone: ChipTone } | null {
   switch (String(stage ?? '').toLowerCase()) {
     case 'job':
-    case 'invoice': return { label: 'Job', tone: 'success' }
+    case 'invoice': return { label: 'Job', tone: 'neutral' }
     case 'closed': return { label: 'Closed', tone: 'neutral' }
     case 'lost': return { label: 'Lost', tone: 'neutral' }
     default: return null
@@ -382,8 +382,8 @@ export function recordChip(
 ): { label: string; tone: ChipTone } | null {
   switch (String(row?.latest_record ?? '').toLowerCase()) {
     case 'lead': return { label: 'Lead', tone: 'neutral' }
-    case 'quote': return { label: 'Quote', tone: 'info' }
-    case 'invoice': return { label: 'Invoice', tone: 'info' }
+    case 'quote': return { label: 'Quote', tone: 'neutral' }
+    case 'invoice': return { label: 'Invoice', tone: 'neutral' }
     default: return stageChip(row?.latest_stage)
   }
 }
@@ -489,7 +489,29 @@ const STALE_MS = 10_000
  */
 export type EngineSetting = 'loading' | 'on' | 'off' | 'unknown'
 
-export function useEngineSetting(): { setting: EngineSetting; retry: () => void } {
+// The last answer read for each company, kept on the phone apart from the
+// saved query cache, which a full clear or a new install can lose. The dock
+// and the header use it while the setting cannot be read, so a company with
+// messaging keeps its Inbox tab instead of swapping it for Schedule
+// (states-9). Only on or off is kept, never a message.
+const ENGINE_SEEN = 'fh:messaging-on:'
+
+function rememberEngine(orgId: string, on: boolean) {
+  try { localStorage.setItem(ENGINE_SEEN + orgId, on ? '1' : '0') } catch { /* storage blocked: nothing kept */ }
+}
+
+/** The last answer this phone read for the company, or null. */
+export function rememberedEngine(orgId: string | null | undefined): boolean | null {
+  if (!orgId) return null
+  try {
+    const seen = localStorage.getItem(ENGINE_SEEN + orgId)
+    return seen === '1' ? true : seen === '0' ? false : null
+  } catch {
+    return null
+  }
+}
+
+export function useEngineSetting(): { setting: EngineSetting; retry: () => void; remembered: boolean | null } {
   const { user } = useAuth()
   const { error: membershipError, refresh: refreshMembership } = useMembership()
   const orgId = useOrgScope(user?.id)
@@ -518,18 +540,27 @@ export function useEngineSetting(): { setting: EngineSetting; retry: () => void 
   else if (orgId === null) setting = membershipError ? 'unknown' : 'off'
   else if (query.data !== undefined) setting = query.data ? 'on' : 'off'
   else setting = query.isError ? 'unknown' : 'loading'
-  return { setting, retry }
+  const known = typeof orgId === 'string' && query.data !== undefined ? query.data : undefined
+  useEffect(() => {
+    if (typeof orgId === 'string' && known !== undefined) rememberEngine(orgId, known)
+  }, [orgId, known])
+  const remembered = useMemo(() => rememberedEngine(typeof orgId === 'string' ? orgId : null), [orgId])
+  return { setting, retry, remembered }
 }
 
 /**
- * Whether the dock and the header show the Inbox: undefined while the
- * setting loads, and off when it could not be read, so the Inbox never
- * shows up by accident. The Inbox screen itself reads useEngineSetting,
- * which tells a failed read apart from off.
+ * Whether the dock and the header show the Inbox. While the setting loads,
+ * or when it could not be read, the last answer this phone read for the
+ * company stands (states-9): with none, undefined while it loads and off
+ * when it could not be read, so the Inbox never shows up by accident. The
+ * Inbox screen itself reads useEngineSetting, which tells a failed read
+ * apart from off.
  */
 export function useEngineEnabled(): boolean | undefined {
-  const { setting } = useEngineSetting()
-  return setting === 'loading' ? undefined : setting === 'on'
+  const { setting, remembered } = useEngineSetting()
+  if (setting === 'loading') return remembered ?? undefined
+  if (setting === 'unknown') return remembered === true
+  return setting === 'on'
 }
 
 const INBOX_COLUMNS =

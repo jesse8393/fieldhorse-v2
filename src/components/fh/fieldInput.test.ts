@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupMoney, holdsNumber, keyboardHints, moneyTyped } from './fieldInput.ts'
+import { groupMoney, holdsNumber, keyboardHints, moneyTyped, phoneAtRest } from './fieldInput.ts'
 
 describe('holdsNumber', () => {
   it('is true for number fields and number keyboards only', () => {
@@ -78,5 +78,21 @@ describe('keyboardHints', () => {
   it('asks nothing of dates, numbers and the like', () => {
     expect(keyboardHints('date', 'Date')).toEqual({})
     expect(keyboardHints('number', 'Name')).toEqual({})
+  })
+})
+
+describe('phoneAtRest', () => {
+  it('shows a phone number the one way the app writes it', () => {
+    expect(phoneAtRest('6155550142')).toBe('(615) 555-0142')
+    expect(phoneAtRest('+1 615 555 0142')).toBe('(615) 555-0142')
+    expect(phoneAtRest('615.555.0142')).toBe('(615) 555-0142')
+  })
+
+  it('leaves what it cannot format as typed', () => {
+    expect(phoneAtRest('555-0101')).toBe('555-0101')
+    expect(phoneAtRest('(615) 555-PAVE')).toBe('(615) 555-PAVE')
+    expect(phoneAtRest('call after 5')).toBe('call after 5')
+    expect(phoneAtRest('')).toBe('')
+    expect(phoneAtRest(null)).toBe('')
   })
 })

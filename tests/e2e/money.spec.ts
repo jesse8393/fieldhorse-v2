@@ -223,6 +223,13 @@ async function backToMoney(page: Page) {
 
 // Taps a button that shows it is busy. A plain click would wait for it to
 // be ready, so the tap is forced.
+// Every send to a customer asks for a second tap that names the address
+// (flows-ops-x2): after the first tap, the tap that sends.
+async function confirmSend(page: Page) {
+  await page.waitForTimeout(600)
+  await page.getByRole('button', { name: /^Tap again to email/ }).click()
+}
+
 async function tapBusy(button: Locator) {
   await expect(button).toBeInViewport({ ratio: 1 })
   await button.click({ force: true })
@@ -600,9 +607,12 @@ async function remindTapsThroughTheLanding(page: Page, phone: boolean, sends: He
 // one email. The invoice screen stays; its button simply frees.
 async function resendTapsThroughTheLanding(page: Page, phone: boolean, sends: HeldSend[]) {
   await openInvoiceRow(page, 'Overdue', /^Rosa Delgado/, 'i-rosa')
-  const resend = page.getByRole('button', { name: 'Resend', exact: true })
+  // Resend, or Resend asking for its second tap (flows-ops-x2): a tap that
+  // lands as the email does arms it, and sends nothing.
+  const resend = page.locator('.fhinv-actions').getByRole('button', { name: /^(Resend|Tap again to email)/ })
   await expect(resend).toBeInViewport({ ratio: 1 })
   await resend.click()
+  await confirmSend(page)
   await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
   await tapThroughTheLanding(page, phone, resend, sends[0], false)
   await expect(page.getByText('Invoice sent to rosa@example.com', { exact: false }).first()).toBeVisible({ timeout: 15_000 })
@@ -624,6 +634,7 @@ async function otherScreenSettlesWhenTheEmailLands(page: Page, phone: boolean, s
   const resend = page.getByRole('button', { name: 'Resend', exact: true })
   await expect(resend).toBeInViewport({ ratio: 1 })
   await resend.click()
+  await confirmSend(page)
   await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
   await backToMoney(page)
   await openRemind(page, 'Rosa Delgado', 'i-rosa')
@@ -641,7 +652,8 @@ async function otherScreenSettlesWhenTheEmailLands(page: Page, phone: boolean, s
   await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(2)
   await backToMoney(page)
   await openInvoiceRow(page, 'Overdue', /^Lorraine Beasley/, 'i-lorraine')
-  const lorraineResend = page.getByRole('button', { name: 'Resend', exact: true })
+  // Resend, or Resend asking for its second tap (flows-ops-x2).
+  const lorraineResend = page.locator('.fhinv-actions').getByRole('button', { name: /^(Resend|Tap again to email)/ })
   await tapThroughTheLanding(page, phone, lorraineResend, sends[1], false)
   await expect(page.getByText('Reminder sent to jeff@roy.com', { exact: false }).first()).toBeVisible({ timeout: 15_000 })
   await page.waitForTimeout(1_000)
@@ -701,6 +713,7 @@ async function payAndVoidWaitForTheEmail(page: Page, sends: HeldSend[]) {
   await resend.scrollIntoViewIfNeeded()
   await expect(resend).toBeInViewport({ ratio: 1 })
   await resend.click()
+  await confirmSend(page)
   await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(2)
   await expect(resend).toHaveAttribute('aria-busy', 'true')
   await expect(collect).toHaveAttribute('aria-disabled', 'true')
@@ -748,15 +761,17 @@ async function expectPanelsWaitForTheCompany(context: BrowserContext, page: Page
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible({ timeout: 30_000 })
     await expect(page.getByText('$0.00', { exact: true })).toHaveCount(0)
     await expect(page.getByText(empty, { exact: true })).toHaveCount(0)
-    await expect(page.getByText('Remaining contract value', { exact: true })).toHaveCount(0)
+    // Neither the balance by age nor the money strip that leads it on Job
+    // balances stands in for the money.
+    await expect(page.locator('.fhm-aging__label, .fhmd-aging__label, .fhm-aging .fh-moneystrip, .fhmd-aging .fh-moneystrip')).toHaveCount(0)
     await expect(page.getByText('Loading money', { exact: true })).toBeAttached()
   }
 
   // The membership arrives, and Job balances shows what is really owed.
   release()
-  const aging = page.getByRole('region', { name: 'Contract balances by reference age' })
-  await expect(aging.getByText('Remaining contract value', { exact: true })).toBeVisible({ timeout: 15_000 })
-  await expect(aging.getByText('$21,792.00', { exact: true })).toBeVisible()
+  const aging = page.getByRole('region', { name: 'Balances by reference age' })
+  // The money strip leads the card and carries the balance (flows-ops-8).
+  await expect(aging.getByRole('list', { name: 'Money on these jobs', exact: true })).toContainText(/Balance\s*\$21,792\.00/, { timeout: 15_000 })
   await expect(page.getByText('Loading money', { exact: true })).toHaveCount(0)
 }
 
@@ -1074,6 +1089,7 @@ test.describe('money on a phone', () => {
     expect(sends).toHaveLength(0)
     const resend = page.locator('.fhinv-actions').getByRole('button', { name: 'Resend', exact: true })
     await resend.click()
+    await confirmSend(page)
     await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
     await expect(page.getByText('Invoice sent to', { exact: false }).first()).toBeVisible({ timeout: 15_000 })
     await expect(resend).not.toHaveAttribute('aria-busy', 'true')
@@ -1141,11 +1157,11 @@ test.describe('money on a phone', () => {
     // Job balances: the aging summary and a link to each job's money tab.
     await page.getByRole('link', { name: /^Job balances/ }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'Job balances' })).toBeVisible()
-    const aging = page.getByRole('region', { name: 'Contract balances by reference age' })
+    const aging = page.getByRole('region', { name: 'Balances by reference age' })
     for (const label of ['Up to 30 days', '31 to 60 days', 'Over 60 days']) {
       await expect(aging.getByText(label, { exact: true })).toBeVisible()
     }
-    await expect(aging.getByText('Remaining contract value', { exact: true })).toBeVisible()
+    await expect(aging.getByRole('list', { name: 'Money on these jobs', exact: true })).toContainText(/Balance\s*\$[\d,]+\.\d\d/)
     await expect(page.getByRole('link', { name: /Rosa Delgado/ })).toHaveAttribute('href', '/jobs/c-rosa?tab=financials')
   })
 
@@ -1448,7 +1464,8 @@ test.describe('money on a desktop', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Who owes you' })).toBeVisible()
     // Who owes you lists sent invoices unpaid (flows-ops-2), so the second
     // column counts invoices, not properties with contract money left.
-    for (const name of ['Customer', 'Invoices', 'Status', 'Balance', 'Action']) {
+    // The amount is what sent invoices ask for, never the contract Balance (flows-ops-8).
+    for (const name of ['Customer', 'Invoices', 'Status', 'Due on invoices', 'Action']) {
       await expect(page.getByRole('columnheader', { name, exact: true })).toBeVisible()
     }
     await page.getByRole('button', { name: /^Statement for/ }).first().click()
@@ -1480,11 +1497,11 @@ test.describe('money on a desktop', () => {
     // balance, Log payment, and the CSV export.
     await page.getByRole('link', { name: /^Job balances/ }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'Job balances' })).toBeVisible()
-    const aging = page.getByRole('region', { name: 'Contract balances by reference age' })
+    const aging = page.getByRole('region', { name: 'Balances by reference age' })
     for (const label of ['Up to 30 days', '31 to 60 days', 'Over 60 days']) {
       await expect(aging.getByText(label, { exact: true })).toBeVisible()
     }
-    await expect(aging.getByText('Remaining contract value', { exact: true })).toBeVisible()
+    await expect(aging.getByRole('list', { name: 'Money on these jobs', exact: true })).toContainText(/Balance\s*\$[\d,]+\.\d\d/)
     await expect(page.getByRole('link', { name: 'Rosa Delgado', exact: true })).toHaveAttribute('href', '/jobs/c-rosa?tab=financials')
     await page.getByRole('button', { name: 'Sort by Balance' }).click()
     await page.getByRole('button', { name: 'Collect payment for Rosa Delgado' }).click()
@@ -1596,14 +1613,14 @@ test.describe('money on a desktop', () => {
     expect(await page.locator('.fhc-skel').count()).toBeGreaterThan(3)
     // No number and no count stands in for data that has not arrived.
     await expect(page.getByText('$0.00', { exact: true })).toHaveCount(0)
-    await expect(page.getByText('Remaining contract value', { exact: true })).toHaveCount(0)
+    await expect(page.locator('.fhm-aging__label, .fhmd-aging__label')).toHaveCount(0)
     await expect(page.getByText('Nobody owes you', { exact: true })).toHaveCount(0)
     await expect(page.getByText('0 open', { exact: true })).toHaveCount(0)
     await expect(page.getByText('0 jobs with a balance', { exact: true })).toHaveCount(0)
 
     release()
-    const aging = page.getByRole('region', { name: 'Contract balances by reference age' })
-    await expect(aging.getByText('Remaining contract value', { exact: true })).toBeVisible({ timeout: 15_000 })
+    const aging = page.getByRole('region', { name: 'Balances by reference age' })
+    await expect(aging.locator('.fhm-aging__label, .fhmd-aging__label')).toHaveText('Balance', { timeout: 15_000 })
     // Four sent and unpaid, and the draft under its own word (nav-copy-m4).
     await expect(page.getByRole('link', { name: /^All invoices/ })).toContainText('4 open, 1 draft')
     await expect(page.getByRole('link', { name: /^Statements/ })).toContainText('1 customer owes you')
@@ -1616,7 +1633,7 @@ test.describe('money on a desktop', () => {
 test('each contract balance link names its age bucket', async ({ context, page }) => {
   await openMoney(context, page)
   await page.goto('/invoices?panel=balances', { waitUntil: 'domcontentloaded' })
-  const links = page.getByRole('region', { name: 'Contract balances by reference age' }).getByRole('link', { name: /\$/ })
+  const links = page.getByRole('region', { name: 'Balances by reference age' }).getByRole('link', { name: /\$/ })
   await expect(links).toHaveCount(3)
   const names = await links.evaluateAll(els => els.map(el => el.getAttribute('aria-label') || (el as HTMLElement).innerText))
   expect(new Set(names).size, names.join(' | ')).toBe(3)

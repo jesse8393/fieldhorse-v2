@@ -114,6 +114,42 @@ export function textField(value) {
   return typeof value === 'string' ? value.trim() : ''
 }
 
+// WCAG relative luminance of a '#RRGGBB' color.
+function luminance(hex) {
+  const n = parseInt(String(hex).slice(1), 16)
+  const lin = (c) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 }
+  return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255)
+}
+
+/** WCAG contrast ratio of two '#RRGGBB' colors, 1 to 21. */
+export function contrastRatio(a, b) {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+const EMAIL_INK = '#141414'
+const EMAIL_WHITE = '#FFFFFF'
+
+// A button in the contractor's accent ('#RRGGBB', resolved by the caller
+// the way the customer page resolves it): white text when it reads at 4.5
+// to 1 or better, else ink text when that does, else an ink button with
+// white text, since some middle tones carry neither (first-impression-22).
+export function accentButton(accent) {
+  const hex = /^#[0-9a-f]{6}$/i.test(String(accent || '').trim()) ? String(accent).trim().toUpperCase() : EMAIL_INK
+  if (contrastRatio(hex, EMAIL_WHITE) >= 4.5) return { background: hex, color: EMAIL_WHITE }
+  if (contrastRatio(hex, EMAIL_INK) >= 4.5) return { background: hex, color: EMAIL_INK }
+  return { background: EMAIL_INK, color: EMAIL_WHITE }
+}
+
+// A logo an email can show: a plain https address with nothing in it that
+// could end the attribute. Anything else is left out and the company name
+// stands in for it.
+export function emailLogoUrl(value) {
+  const url = textField(value)
+  if (!/^https:\/\/[^\s"'<>]+$/i.test(url)) return ''
+  try { return new URL(url).protocol === 'https:' ? url : '' } catch { return '' }
+}
+
 // Plain text to HTML paragraphs: a blank line starts a new paragraph and a
 // single newline becomes <br>. Paragraphs are spaced 14px apart with no
 // margin after the last one. `safe` is the caller's HTML escaper.

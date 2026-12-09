@@ -321,8 +321,11 @@ body:has(.fh-app--glass) .fh-app-header.fh-glass-header {
 .fh-job-contact-disclosure > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; list-style: none; padding: 8px 0; min-height: 44px; font-size: 13px; cursor: pointer; }
 .fh-job-contact-disclosure > summary::-webkit-details-marker { display: none; }
 .fh-job-contact-disclosure[open] > summary svg { transform: rotate(180deg); }
-.fh-app--glass :is(.fhc-btn--primary, .v3-btn--primary) { background: var(--fh-gold); box-shadow: none; }
-.fh-app--glass .fhc-btn--primary:not(:disabled):not([aria-disabled="true"]):hover { background: var(--fh-gold-lo); }
+/* A primary button armed by its first tap keeps the armed look of
+   fh-components.css (the danger fill, edge and ink), never the copper
+   under the danger ink (flows-ops-r1). */
+.fh-app--glass :is(.fhc-btn--primary, .v3-btn--primary):not([data-armed='true']) { background: var(--fh-gold); box-shadow: none; }
+.fh-app--glass .fhc-btn--primary:not(:disabled):not([aria-disabled="true"]):not([data-armed='true']):hover { background: var(--fh-gold-lo); }
 .fh-app--glass :is(.fhtd-stage, .fht-stage).fhc-stage--paper,
 .fh-app--glass .fhc-photo--paper { box-shadow: none; background-image: none; }
 body:has(.fh-app--glass) :is(.fhs-dock, .fhj-capsule) { border-radius: var(--fh-r-control); box-shadow: 0 0 0 1px var(--fh-hairline); }
@@ -464,7 +467,7 @@ body:has(.fh-app--glass) .fhj-capsule .fhc-btn { background-image: none; box-sha
   body:has(.fh-app--glass .fhi-thread) .fh-app-header.fh-glass-header { display: none !important; }
   body:has(.fh-app--glass) .fhj-capsule:not(.fhj-capsule--total) { padding: 8px; gap: 8px; flex-wrap: wrap; }
   body:has(.fh-app--glass) .fhj-capsule:not(.fhj-capsule--total) .fhj-capsule__round { width: 44px; height: 44px; min-width: 44px; }
-  body:has(.fh-app--glass) .fhj-capsule:not(.fhj-capsule--total) .fhj-capsule__primary { min-height: 56px; min-width: min-content; padding: 8px 16px; font-size: 16px; border-radius: var(--fh-r-control); }
+  body:has(.fh-app--glass) .fhj-capsule:not(.fhj-capsule--total) .fhj-capsule__primary { min-height: var(--fh-control-height-bar); min-width: min-content; padding: 8px 16px; font-size: 16px; border-radius: var(--fh-r-control); }
   .fh-app--glass .fhm > .fhm-reconciliation { margin-inline: 20px; }
   .fh-work-task-open { padding-block: 4px; }
   .fh-work-task-open small { margin-top: 4px; }
@@ -596,9 +599,18 @@ body:has(.fh-app--glass) .fhj-capsule .fhc-btn { background-image: none; box-sha
   .fh-app--glass .fh-client-workspace .fh-build-rail--page { padding-left: 20px; }
 }
 
-/* A disabled action must read as unavailable in the glass theme. */
+/* A disabled action must read as unavailable in the glass theme, and keep
+   its shape on any ground, a tray panel included: the paper fill and the
+   soft edge of fh-components.css, never the tray's own fill. A quiet
+   button stays bare (craft-phone-19). */
 .fh-app--glass .fhc-btn:is(:disabled, .is-disabled) {
-  background: var(--fh-tray); color: var(--fh-ink-3); border-color: var(--fh-hairline); box-shadow: none;
+  color: var(--fh-ink-3); border-color: var(--fh-hairline);
+}
+.fh-app--glass .fhc-btn:not(.fhc-btn--quiet):is(:disabled, .is-disabled) {
+  background: var(--fh-paper); box-shadow: inset 0 0 0 1px var(--fh-edge);
+}
+.fh-app--glass .fhc-btn--quiet:is(:disabled, .is-disabled) {
+  background: transparent; box-shadow: none;
 }
 /* Today uses the page itself as the reading surface, with actions close by. */
 .fh-app--glass .fht .fht-stage.fhc-stage--paper {
@@ -651,7 +663,15 @@ body:has(.fh-app--glass) .fhj-capsule .fhc-btn { background-image: none; box-sha
 .fh-app--glass .fh-build-page[data-build-screen] .fh-build-topbar { border: 0; box-shadow: none; }
 .fh-app--glass .fh-build-topbar > .fh-build-icon-btn[aria-label="Open activity"] { display: none; }
 .fh-app--glass :is([data-build-screen="SnowNotesBuild"], [data-build-screen="Team"], [data-build-screen="Crew"]) > .fh-build-topbar { display: none; }
-.fh-app--glass .fh-build-page[data-build-screen] :is(.fh-build-card, .fh-build-rail-card) { border-radius: 0; border: 0; border-top: 1px solid var(--fh-hairline); box-shadow: none; }
+/* A ruled section on the page, with no fill of its own: paper on the
+   night ground drew a square patch that day never showed (craft-phone-13). */
+.fh-app--glass .fh-build-page[data-build-screen] :is(.fh-build-card, .fh-build-rail-card) { border-radius: 0; border: 0; border-top: 1px solid var(--fh-hairline); box-shadow: none; background: transparent; }
+/* With no fill or edge left, an inner indent has nothing to explain it: on
+   a phone a ruled section starts on the title's edge (Crew's Recent shifts
+   sat 16 px in, craft-phone-13). */
+@media (max-width: 899px) {
+  .fh-app--glass .fh-build-page[data-build-screen] :is(.fh-build-card, .fh-build-rail-card) { padding-inline: 0; }
+}
 .fh-app--glass .fh-build-page[data-build-screen] .fh-build-focus { background: transparent; border: 0; border-radius: 0; box-shadow: none; }
 .fh-app--glass .fh-build-page[data-build-screen] .fh-build-hero-row--page { min-height: 0; align-items: start; margin-bottom: 28px; }
 .fh-app--glass .fh-build-primary-btn:not(:disabled) { background: var(--fh-gold); color: var(--fh-on-gold); border-color: var(--fh-gold); box-shadow: none; min-height: 44px; }
@@ -682,9 +702,12 @@ body:has(.fh-app--glass) .fhj-capsule .fhc-btn { background-image: none; box-sha
 .fh-app--glass .fh-build-page[data-build-screen] .fh-build-rail--page > .fh-build-rail-card {
   padding: 20px 0; border-radius: 0; background: transparent;
 }
+/* The section block lies on the page: the page's own ground, which also
+   covers what scrolls under it while it sticks on a desktop, never a
+   square of paper that shows only at night (craft-phone-13). */
 .fh-app--glass .fh-settings .fh-settings-tools {
   padding: 0 0 16px; border: 0; border-bottom: 1px solid var(--fh-hairline);
-  border-radius: 0; background: var(--fh-paper); box-shadow: none;
+  border-radius: 0; background: var(--fh-plaster); box-shadow: none;
 }
 .fh-app--glass .fh-settings-nav { gap: 8px 24px; }
 .fh-app--glass .fh-settings-nav a {

@@ -21,8 +21,10 @@ import { cx } from './cx.ts'
 // * destructive: danger ink text and a faint danger outline. Keep it
 //   apart from the other actions in the layout.
 //
-// Sizes: lg 56 tall (radius 14), md 48 (radius 12), mini 36 with a
-// 44 px hit area. Loading draws a skeleton bar in place of the label,
+// Sizes (the one look kit, craft-phone-15): md 44 tall, the control
+// height; lg 52, the primary in a bottom bar; mini 36 with a 44 px hit
+// area. All three use the control radius (--fh-r-control), and md and lg
+// the same 16 / 600 words. Loading draws a skeleton bar in place of the label,
 // never a spinner, keeps the button's width and sets aria-busy.
 // With `to` it renders a react-router Link, with `href` a plain <a>.
 

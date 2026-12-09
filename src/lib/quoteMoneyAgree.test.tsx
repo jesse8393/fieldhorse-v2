@@ -80,9 +80,9 @@ function capsuleMoney(contact: ReturnType<typeof contactWith>, rows: typeof ROWS
 }
 
 const CASES: Array<{ terms: string; capsuleNote: string; sentence: string }> = [
-  { terms: '', capsuleNote: 'Deposit $5,000.00 at approval', sentence: 'Pay $5,000.00 now to reserve your start date.' },
-  { terms: '30% deposit on signing, 70% on completion.', capsuleNote: 'Deposit $3,000.00 at approval', sentence: 'Pay $3,000.00 now to reserve your start date.' },
-  { terms: '$2,500 deposit due at signing.', capsuleNote: 'Deposit $2,500.00 at approval', sentence: 'Pay $2,500.00 now to reserve your start date.' },
+  { terms: '', capsuleNote: 'Deposit $5,000.00 at approval', sentence: 'Deposit $5,000.00 due when you approve. Parker Construction will send payment details.' },
+  { terms: '30% deposit on signing, 70% on completion.', capsuleNote: 'Deposit $3,000.00 at approval', sentence: 'Deposit $3,000.00 due when you approve. Parker Construction will send payment details.' },
+  { terms: '$2,500 deposit due at signing.', capsuleNote: 'Deposit $2,500.00 at approval', sentence: 'Deposit $2,500.00 due when you approve. Parker Construction will send payment details.' },
   { terms: 'No deposit required. Net 30 after completion.', capsuleNote: 'No deposit', sentence: 'No deposit is due. Payment follows the terms below.' },
   { terms: '50% down at rough in, 50% at completion.', capsuleNote: 'Payment follows the terms', sentence: 'Payment follows the terms below.' }
 ]
@@ -104,7 +104,7 @@ describe('the capsule, the preview and the customer page agree', () => {
       // the preview and the customer page.
       expect(capsule.note).toBe(capsuleNote)
       if (portal.deposit.amount > 0) expect(capsule.note).toBe(`Deposit ${moneyCents(portal.deposit.amount)} at approval`)
-      expect(depositSentence(portal.deposit)).toBe(sentence)
+      expect(depositSentence(portal.deposit, { companyName: COMPANY.name })).toBe(sentence)
       expect(preview.note).toBe(sentence)
       expect(preview.steps).toEqual(portal.steps)
     })
@@ -115,7 +115,7 @@ describe('the capsule, the preview and the customer page agree', () => {
     const unpriced = ROWS.map((r) => ({ ...r, amount: 0, rate: 0 }))
     expect(capsuleMoney(contact, unpriced)).toEqual({ amount: '$10,000.00', note: 'Deposit $3,000.00 at approval' })
     expect(previewMoney(contact, unpriced).amount).toBe('$10,000.00')
-    expect(previewMoney(contact, unpriced).note).toBe('Pay $3,000.00 now to reserve your start date.')
+    expect(previewMoney(contact, unpriced).note).toBe('Deposit $3,000.00 due when you approve. Parker Construction will send payment details.')
     expect(portalMoney(contact, unpriced).total).toBe(10000)
   })
 })
@@ -236,7 +236,7 @@ describe('the Fieldhorse preview waits for the job\'s payments', () => {
     expect(paid).toContain('Deposit received')
     expect(paid).not.toContain('You pay the deposit.')
     const none = render(COMPANY, { payments: [] })
-    expect(none).toContain('Pay $5,000.00 now to reserve your start date.')
+    expect(none).toContain('Deposit due now: $5,000.00.')
     expect(none).toContain('You pay the deposit.')
   })
 

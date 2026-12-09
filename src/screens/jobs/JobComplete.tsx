@@ -26,7 +26,12 @@ import { useFitWidth } from '../../lib/useFitWidth.ts'
 import { useSecondTap } from '../../lib/secondTap.ts'
 import { endSendIntent, sendIntent, sendKey, startSend, useSendInFlight } from '../../lib/invoiceSends.ts'
 import { JobScreenFallback, money, useJobScreen } from './jobScreen.tsx'
+import { useQuery } from '@tanstack/react-query'
+import { jobInvoicesKey, readJobInvoices } from '../../lib/invoices.ts'
+import { invoicedAmount } from '../../lib/moneyView.ts'
 import { plainError } from '../../lib/serviceErrors.ts'
+import ArmedEmail, { armedEmailWords } from '../../components/money/ArmedEmail.tsx'
+import { isNativeShell } from '../../lib/nativeShell.ts'
 
 // The pdf chunk is large and only needed for a certificate.
 async function loadPdf(): Promise<any> {
@@ -85,6 +90,12 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
   const certificateOut = useSendInFlight(sendKey.certificate(contact.id))
   const [error, setError] = useState<string | undefined>()
   const reopenTap = useSecondTap()
+  // Send certificate emails the customer, so it asks with the second tap
+  // every send to a customer takes (flows-ops-x2): the first tap names the
+  // address on the button, the second sends it there.
+  const certTap = useSecondTap()
+  const recipientEmail = (contact.email || '').trim()
+  const certArmed = certTap.armed && !!recipientEmail && !certificateOut
 
   useEffect(() => {
     let alive = true
@@ -116,6 +127,11 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
   }, [userId, contact.id])
 
   const onFile = !!existing
+  // What has been invoiced, the job's invoices read under the job page's own
+  // key, so the closeout reads Contract, Invoiced, Paid and Balance as every
+  // money screen does (flows-ops-8).
+  const invoicesQuery = useQuery({ queryKey: jobInvoicesKey(contact.id), queryFn: () => readJobInvoices(contact.id) })
+  const invoiced = invoicesQuery.data ? money(invoicedAmount(invoicesQuery.data)) : invoicesQuery.isError ? 'Not loaded' : 'Loading'
   const contractTotal = Number(contact.amount || 0) + Number(totals.approvedCO || 0)
   const balance = closeoutBalance(contact.amount, totals.approvedCO, totals.paid)
   const title = onFile ? 'Closeout on file' : 'Mark this job complete'
@@ -218,9 +234,20 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
     }
   }
 
+  // With no address on file the tap says so at once; with one, the first
+  // tap names it and the second sends.
+  function onCertificateTap() {
+    if (!onFile || busy || !userId) return
+    if (!recipientEmail) {
+      void sendCertificate()
+      return
+    }
+    certTap.tap(() => { void sendCertificate() })
+  }
+
   async function sendCertificate() {
     if (!onFile || busy || !userId) return
-    const recipient = (contact.email || '').trim()
+    const recipient = recipientEmail
     if (!recipient) {
       hapticError()
       toastError('Add a customer email first', 'Open the customer to add an email, then send again.')
@@ -310,6 +337,7 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
       </p>
       <dl className="fhja-facts">
         <Fact label="Contract" value={money(contractTotal)} />
+        <Fact label="Invoiced" value={invoiced} />
         <Fact label="Paid" value={money(totals.paid)} />
         {balance > 0
           ? <Fact label="Balance" value={money(balance)} owed />
@@ -356,9 +384,20 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
       <Field label="Closing note" multiline rows={3} value={notes} placeholder="Punch list done, keys handed over" onChange={(e) => closing.set('notes', e.target.value)} />
       {onFile && (
         <>
-          <div className="fhja-pair">
-            <Button variant="secondary" disabled={busy || certificateOut} onClick={() => { void downloadCertificate() }}>Download certificate</Button>
-            <Button variant="secondary" disabled={busy} loading={certificateOut} onClick={() => { void sendCertificate() }}>Send certificate</Button>
+          {/* Armed, Send certificate takes the whole row so the address
+              reads in full, and Download moves under it. */}
+          <div className={`fhja-pair${certArmed ? ' is-armed' : ''}`}>
+            <Button variant="secondary" disabled={busy || certificateOut} onClick={() => { void downloadCertificate() }}>{isNativeShell() ? 'Share certificate' : 'Download certificate'}</Button>
+            <Button
+              variant="secondary"
+              disabled={busy}
+              loading={certificateOut}
+              title={recipientEmail ? `Email to ${recipientEmail}. Asks for a second tap first.` : 'No customer email on file'}
+              aria-label={certArmed ? armedEmailWords(recipientEmail) : undefined}
+              onClick={onCertificateTap}
+            >
+              {certArmed ? <ArmedEmail email={recipientEmail} /> : 'Send certificate'}
+            </Button>
           </div>
           <div className="fhja-danger">
             <Button variant="destructive" block disabled={busy} onClick={reopen}>

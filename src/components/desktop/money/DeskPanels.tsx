@@ -34,7 +34,9 @@ import { invoiceCountLine, invoiceCounts, isOutstandingInvoiceRow, type MoneyInv
 import { buildCsv, downloadCsv } from '../../../lib/csv.ts'
 import { useInfiniteRender } from '../../../lib/useInfiniteRender.ts'
 import { useCompactMoneyTable } from './useCompactMoneyTable.ts'
-import { AGING, FilterControl, WHO_OWES_INTRO, agingLabel, plural, whoOwesSubline } from '../../../screens/money/MoneyPanels.tsx'
+import { AGING, BALANCES_INTRO, FilterControl, WHO_OWES_INTRO, agingLabel, balancesFigures, plural, whoOwesSubline } from '../../../screens/money/MoneyPanels.tsx'
+import MoneyStrip from '../../money/MoneyStrip.tsx'
+import { addMoneyFigures, type MoneyFigures } from '../../../lib/moneyView.ts'
 import type {
   AgingTotals,
   ClientBalanceGroup,
@@ -45,15 +47,26 @@ import type {
 
 /* ---------------- Aging summary ---------------- */
 
-/** Outstanding by age: the total, then Current, Late and Overdue, each with its range. */
-export function AgingSummary({ totals, pace }: { totals: AgingTotals; pace?: CollectionPace }) {
+/**
+ * Outstanding by age: the total, then Current, Late and Overdue, each with
+ * its range. On Job balances the money strip leads instead of the total: it
+ * carries the balance, so the card says it once.
+ */
+export function AgingSummary({ totals, pace, figures }: { totals: AgingTotals; pace?: CollectionPace; figures?: MoneyFigures | null }) {
+  const strip = figures !== undefined
   return (
-    <section className="fhmd-aging" aria-label="Contract balances by reference age">
-      <div className="fhmd-aging__head">
-        <p className="fhmd-aging__label">Remaining contract value</p>
-        <p className="fhmd-aging__total">{formatMoney(totals.total)}</p>
-      </div>
-      <p className="fhmd-intro">Contract value less payments, including unbilled work. Reference age uses the oldest open invoice date, otherwise the job creation date. Overdue invoices appear separately below.</p>
+    <section className={cx('fhmd-aging', strip && 'fhmd-aging--strip')} aria-label="Balances by reference age">
+      {strip ? (
+        // Contract, Invoiced, Paid and Balance, the words of every money
+        // screen (flows-ops-8).
+        <MoneyStrip figures={figures} label="Money on these jobs" />
+      ) : (
+        <div className="fhmd-aging__head">
+          <p className="fhmd-aging__label">Balance</p>
+          <p className="fhmd-aging__total">{formatMoney(totals.total)}</p>
+        </div>
+      )}
+      <p className="fhmd-intro">{BALANCES_INTRO}</p>
       <dl className="fhmd-aging__facts">
         {AGING.map((b) => (
           <div key={b.id} className="fhmd-aging__fact">
@@ -96,6 +109,9 @@ export function StatementsTable({
   }
   return (
     <>
+      {/* The money of everyone listed, in the words of every money screen
+          (flows-ops-8): what is due on invoices is the amounts below. */}
+      <MoneyStrip className="fhmd-strip" figures={addMoneyFigures(groups.map((g) => g.figures))} label="Money with these customers" />
       <p className="fhmd-intro">{WHO_OWES_INTRO}</p>
       <table className={cx('fhmd-table fhmd-table--panel', compact && 'fhmd-table--compact')} aria-label="Who owes you">
         <colgroup>
@@ -110,7 +126,8 @@ export function StatementsTable({
             <th scope="col">Customer</th>
             {!compact && <th scope="col">Invoices</th>}
             <th scope="col">Status</th>
-            <th scope="col" className="fhmd-num">Balance</th>
+            {/* What sent invoices ask for, not the contract Balance (flows-ops-8). */}
+            <th scope="col" className="fhmd-num">Due on invoices</th>
             <th scope="col" className="fhmd-end">Action</th>
           </tr>
         </thead>
@@ -327,7 +344,7 @@ export function BalancesTable({
 
   return (
     <>
-      <AgingSummary totals={totals} pace={pace} />
+      <AgingSummary totals={totals} pace={pace} figures={balancesFigures(rows)} />
 
       <div className="fhmd-tools">
         <div className="fhmd-tools__filter">

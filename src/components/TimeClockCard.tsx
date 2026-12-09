@@ -9,6 +9,8 @@ import { laborBooksAsExpense } from '../lib/labor.ts'
 import { toastSuccess, toastError } from '../lib/toast.ts'
 import { hapticTap, hapticSuccess } from '../lib/haptics.ts'
 import { Eyebrow } from './v3'
+import { Button as FhButton } from './fh'
+import { workedTime } from '../lib/shiftSummary.ts'
 import { countNoun, moneyCents } from '../lib/format.ts'
 import { plainError } from '../lib/serviceErrors.ts'
 
@@ -65,14 +67,13 @@ function writePreferredRate(r: any) {
   try { window.localStorage.setItem(HOURLY_RATE_KEY, String(r)) } catch {}
 }
 
+// The running meter in hours, minutes and seconds, 1:05:03, the way a
+// shift's length is written everywhere else as hours and minutes (7:45,
+// lib/shiftSummary.ts), with the seconds that show it is running.
 function fmtElapsed(ms: any) {
   if (ms < 0) ms = 0
   const totalSec = Math.floor(ms / 1000)
-  const h = Math.floor(totalSec / 3600)
-  const m = Math.floor((totalSec % 3600) / 60)
-  const s = totalSec % 60
-  if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m ${String(s).padStart(2, '0')}s`
-  return `${m}m ${String(s).padStart(2, '0')}s`
+  return `${workedTime(Math.floor(totalSec / 60))}:${String(totalSec % 60).padStart(2, '0')}`
 }
 
 export default function TimeClockCard({ contact, userId, onLogged }: any) {
@@ -281,7 +282,7 @@ export default function TimeClockCard({ contact, userId, onLogged }: any) {
       hapticSuccess()
       toastSuccess(
         'Time logged',
-        `${hours.toFixed(2)} ${countNoun(hours, 'hr')}${bookAsExpense ? ` · ${moneyCents(billable)}` : ''}`
+        `${workedTime(elapsedMs / 60_000)} worked${bookAsExpense ? ` · ${moneyCents(billable)}` : ''}`
           + (endedElsewhere ? '. The shift had already been clocked out elsewhere, so its end time stays as it was.' : '')
       )
       // Refresh job cost / margin
@@ -301,6 +302,7 @@ export default function TimeClockCard({ contact, userId, onLogged }: any) {
   return (
     <div
       ref={cardRef}
+      className="fh-time-card"
       style={{
         padding: 12,
         borderRadius: 10,
@@ -313,40 +315,47 @@ export default function TimeClockCard({ contact, userId, onLogged }: any) {
         gap: 12
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-          <span aria-hidden="true" style={{ width: 32, height: 32, borderRadius: 10, display: 'grid', placeItems: 'center', background: start ? 'rgba(45, 122, 79,0.18)' : 'rgba(201,150,58,0.12)', border: start ? '1px solid rgba(45, 122, 79,0.35)' : '1px solid rgba(201,150,58,0.3)', color: start ? 'var(--v3-success-text)' : 'var(--v3-primary-text)' }}>
+      <div className="fh-time-card__row">
+        <div className="fh-time-card__what">
+          <span aria-hidden="true" className="fh-time-card__icon" style={{ background: start ? 'rgba(45, 122, 79,0.18)' : 'rgba(201,150,58,0.12)', border: start ? '1px solid rgba(45, 122, 79,0.35)' : '1px solid rgba(201,150,58,0.3)', color: start ? 'var(--v3-success-text)' : 'var(--v3-primary-text)' }}>
             <Clock size={14} />
           </span>
-          <div>
-            <Eyebrow as="div" style={{ color: 'var(--ink-muted)' }}>
+          <div className="fh-time-card__text">
+            <Eyebrow as="div" className="fh-time-card__label" style={{ display: 'block', color: 'var(--ink-muted)' }}>
               Time on this job
             </Eyebrow>
-            <div style={{ fontFamily: 'var(--font-display)', fontSize: 20, lineHeight: 1, marginTop: 4, color: start ? 'var(--v3-success-text)' : 'var(--ink-strong)' }}>
+            <div className="fh-time-card__status" style={{ color: start ? 'var(--v3-success-text)' : 'var(--ink-strong)' }}>
               {start ? fmtElapsed(elapsedMs) : 'Not clocked in'}
             </div>
           </div>
         </div>
+        {/* The design system's secondary button at the shared 44 px: the
+            job page keeps one filled action, its stage action in the capsule
+            (craft-phone-r2, flows-ops-r4). While the clock in is out the
+            button keeps its width and draws its loading bar. */}
         {!start && (
-          <button
-            type="button"
+          <FhButton
+            variant="secondary"
+            size="md"
+            icon={Play}
+            className="fh-time-card__btn"
             onClick={handleClockIn}
-            disabled={clockingIn}
-            aria-busy={clockingIn || undefined}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '12px 12px', borderRadius: 10, border: 'none', minHeight: 44, background: 'var(--fh-gold)', color: 'var(--fh-on-gold)', fontFamily: 'var(--font-display)', fontSize: 12, letterSpacing: 0, cursor: clockingIn ? 'wait' : 'pointer', opacity: clockingIn ? 0.7 : 1 }}
+            loading={clockingIn}
           >
-            <Play size={12} /> {clockingIn ? 'Clocking in…' : 'Clock in'}
-          </button>
+            Clock in
+          </FhButton>
         )}
         {start && !confirming && (
-          <button
-            type="button"
+          <FhButton
+            variant="secondary"
+            size="md"
+            icon={Square}
+            className="fh-time-card__btn"
             data-clock-out
             onClick={handleStopRequest}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '12px 12px', borderRadius: 10, border: 'none', minHeight: 44, background: 'var(--alert-red)', color: '#F2EDE4', fontFamily: 'var(--font-display)', fontSize: 12, letterSpacing: 0, cursor: 'pointer' }}
           >
-            <Square size={12} /> Clock out
-          </button>
+            Clock out
+          </FhButton>
         )}
       </div>
 

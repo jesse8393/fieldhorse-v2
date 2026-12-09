@@ -1,6 +1,6 @@
 import { supabaseServiceConfig } from './lib/serviceConfig.js'
 // Netlify Function — Approve one or many time punches.
-// POST /api/org-punch-approve  { punch_ids: string[], org_id? }
+// POST /api/org-punch-approve  { punch_ids: string[], confirm_flagged?: true, org_id? }
 // Authorization: Bearer <supabase access token>
 //
 // Caller must be owner/admin/manager of the punches' org (the acting org
@@ -16,6 +16,9 @@ import { supabaseServiceConfig } from './lib/serviceConfig.js'
 //   self_skipped: the caller's own punches when the caller is not an
 //                 owner, so a manager or admin cannot sign off their own
 //                 hours
+//   flagged_skipped: flagged punches, unless confirm_flagged is true: the
+//                 Timesheets screen sends it only from the second tap on a
+//                 flagged row, which names the hours (flows-ops-r2)
 //   unrated_skipped: punches with no rate stamped and no rate on the
 //                 member, so approval can never freeze time that prices
 //                 at nothing. When that leaves nothing to approve the
@@ -72,21 +75,22 @@ export default async (request) => {
   // these rows in JS and only the approvable ids reach the UPDATE below.
   const { data: pending, error: pendingErr } = await admin
     .from('fh_time_punches')
-    .select('id, user_id, punch_in_at, punch_out_at, break_minutes, hourly_rate')
+    .select('id, user_id, punch_in_at, punch_out_at, break_minutes, hourly_rate, flagged')
     .in('id', punchIds)
     .eq('org_id', myMember.org_id)
     .is('approved_at', null)
     .not('punch_out_at', 'is', null)
   if (pendingErr) {
     console.error('[org-punch-approve] punch lookup failed', pendingErr)
-    return json({ error: 'approve_failed', message: 'Could not approve these punches. Try again.' }, 500)
+    return json({ error: 'approve_failed', message: 'Could not approve these shifts. Try again.' }, 500)
   }
-  const { approvable, invalidIds, selfIds } = partitionApprovablePunches(pending, {
+  const { approvable, invalidIds, selfIds, flaggedIds } = partitionApprovablePunches(pending, {
     callerId: authUserId,
     callerRole: myMember.role,
+    confirmFlagged: body?.confirm_flagged === true,
   })
   if (approvable.length === 0) {
-    return json({ ok: true, approved_count: 0, approved_ids: [], skipped_ids: invalidIds, self_skipped: selfIds, unrated_skipped: [] })
+    return json({ ok: true, approved_count: 0, approved_ids: [], skipped_ids: invalidIds, self_skipped: selfIds, flagged_skipped: flaggedIds, unrated_skipped: [] })
   }
 
   // Freeze the rate on approval: any punch still missing an
@@ -137,10 +141,11 @@ export default async (request) => {
     return json({
       error: 'rate_required',
       message: unratedIds.length === 1
-        ? 'This punch has no hourly rate, so it was not approved. Set a rate for the worker on the Team screen, then approve again.'
-        : 'These punches have no hourly rate, so they were not approved. Set a rate for each worker on the Team screen, then approve again.',
+        ? 'This shift has no hourly rate, so it was not approved. Set a rate for the worker on the Team screen, then approve again.'
+        : 'These shifts have no hourly rate, so they were not approved. Set a rate for each worker on the Team screen, then approve again.',
       skipped_ids: invalidIds,
       self_skipped: selfIds,
+      flagged_skipped: flaggedIds,
       unrated_skipped: unratedIds,
     }, 409)
   }
@@ -163,7 +168,7 @@ export default async (request) => {
 
   if (updErr) {
     console.error('[org-punch-approve] update failed', updErr)
-    return json({ error: 'approve_failed', message: 'Could not approve these punches. Try again.' }, 500)
+    return json({ error: 'approve_failed', message: 'Could not approve these shifts. Try again.' }, 500)
   }
 
   return json({
@@ -172,6 +177,7 @@ export default async (request) => {
     approved_ids: (updated || []).map((r) => r.id),
     skipped_ids: invalidIds,
     self_skipped: selfIds,
+    flagged_skipped: flaggedIds,
     unrated_skipped: unratedIds,
   })
 }

@@ -9,7 +9,6 @@
 // column.
 
 import { useMemo } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { ChevronLeft, Plus, Users } from 'lucide-react'
 import { Button, Chip, EmptyState, IconButton, Row, SkeletonRows } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
@@ -20,13 +19,12 @@ import {
   followUpLine, leadChip, leadName, leadNeed, listedLeads, nextVisitByLead, sortLeads
 } from '../../lib/leadsView.ts'
 import { newRecordRoute, recordRoute } from '../../lib/records.ts'
-import { hapticTap } from '../../lib/haptics.ts'
+import { useGoBack } from '../../lib/useGoBack.ts'
 import { useListWindow } from '../../lib/useListWindow.ts'
 import './leads.css'
 
 export default function LeadsList() {
   const { user } = useAuth()
-  const navigate = useNavigate()
   const leadsQuery = useLeads(user?.id)
   const visitsQuery = useLeadVisits(user?.id)
   // The quotes say which leads became jobs. The list waits for them, so a
@@ -47,12 +45,7 @@ export default function LeadsList() {
 
   // With nothing to go back to, Back opens Jobs in this screen's place,
   // so it always leads out and never returns to where it started.
-  function goBack() {
-    hapticTap()
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
-    if (idx > 0) navigate(-1)
-    else navigate('/jobs', { replace: true })
-  }
+  const goBack = useGoBack('/jobs')
 
   let body
   if (pending) {

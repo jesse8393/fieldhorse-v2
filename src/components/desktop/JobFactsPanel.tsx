@@ -21,6 +21,7 @@ import { formatPhone } from '../../lib/utils.ts'
 import { initialsFor } from '../fh/Monogram.tsx'
 import { moneyCents } from '../../lib/format.ts'
 import { navigateHrefHere } from '../../lib/todayView.ts'
+import { isNativeShell } from '../../lib/nativeShell.ts'
 import type { JobMoney } from '../../screens/ContactDetail/lib/spine.ts'
 import { documentRows, MAX_FILE_ROWS } from '../../screens/ContactDetail/lib/jobDesktop.ts'
 import { useDocumentCompanyName } from '../../lib/companyBranding.ts'
@@ -194,7 +195,7 @@ export default function JobFactsPanel({
                 (Phase 8, Task 15): Apple Maps on an iPhone or iPad, which
                 gets this page in landscape, Google Maps everywhere else. */}
             <a className="fhd-link fhd-nav" href={navigateHrefHere(address)} target="_blank" rel="noopener noreferrer">
-              Navigate<span className="fhc-vh"> to {address}, opens in a new tab</span>
+              Navigate<span className="fhc-vh"> to {address}, {isNativeShell() ? 'opens in Maps' : 'opens in a new tab'}</span>
             </a>
           </>
         ) : (

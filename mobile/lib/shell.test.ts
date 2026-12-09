@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { DEFAULT_API_BASE } from './apiBase'
 import {
+  APP_BOUND_DOMAINS_MAX,
   CLEAR_BOOT_PAINT,
   SHELL_FEATURES,
   SPLASH_AFTER_LOAD_MS,
   SPLASH_GUARD_MS,
   WEB_VIEW_BEHAVIOR,
+  appBoundDomains,
   bootstrapScript,
   deliverScript,
+  limitsToAppBoundDomains,
   notificationPath,
   pageInsets,
   pageTextScale,
@@ -404,5 +411,64 @@ describe('scripts injected into the page', () => {
     const detail = { type: 'navigate', path: "/jobs/a'); alert('x" }
     new Function('window', 'CustomEvent', deliverScript(detail))(win, CustomEvent)
     expect(events).toEqual([{ type: 'fieldhorse-native', detail }])
+  })
+})
+
+// native-feel-4: an iPhone's WebView runs a service worker only for an app
+// bound site, one named under WKAppBoundDomains in the app's Info.plist and
+// kept to by a WebView that limits its navigations to those sites. Without
+// both, the app could not open with no signal, while the same web app in
+// Safari opens offline from what its worker kept.
+describe('the WebView keeps to the web app, so it opens with no signal', () => {
+  const MOBILE = join(dirname(fileURLToPath(import.meta.url)), '..')
+  const appJson = JSON.parse(readFileSync(join(MOBILE, 'app.json'), 'utf8'))
+  const eas = JSON.parse(readFileSync(join(MOBILE, 'eas.json'), 'utf8'))
+  const bound = appBoundDomains(appJson.expo)
+
+  it('names the web app the app shows as an app bound site', () => {
+    expect(appJson.expo.ios.infoPlist.WKAppBoundDomains).toEqual(bound)
+    expect(bound).toContain(new URL(DEFAULT_API_BASE).hostname)
+    // Every build points at a site it binds.
+    for (const [profile, config] of Object.entries(eas.build) as [string, { env?: Record<string, string> }][]) {
+      const site = config.env?.EXPO_PUBLIC_WEB_APP_URL || config.env?.EXPO_PUBLIC_API_BASE_URL || DEFAULT_API_BASE
+      expect(bound, profile).toContain(new URL(site).hostname)
+    }
+  })
+
+  it('binds only sites the app shows itself: other sites keep opening in the in-app browser', () => {
+    // Apple takes at most ten, each a bare host.
+    expect(bound.length).toBeGreaterThan(0)
+    expect(bound.length).toBeLessThanOrEqual(APP_BOUND_DOMAINS_MAX)
+    for (const host of bound) {
+      expect(host).toMatch(/^[a-z0-9.-]+$/)
+      expect(routeNavigation(`https://${host}/jobs`, APP)).toBe('app')
+    }
+    // Payment pages, Google sign in and stored files are not bound, so
+    // WebKit itself would refuse to show them inside the app's frame.
+    for (const outside of ['https://buy.stripe.com/x', 'https://accounts.google.com/o/oauth2', 'https://abc.supabase.co/storage/v1/object/a.pdf']) {
+      expect(bound).not.toContain(new URL(outside).hostname)
+      expect(routeNavigation(outside, APP)).toBe('browser')
+    }
+  })
+
+  it('limits the WebView to those sites when the site it shows is one of them', () => {
+    expect(limitsToAppBoundDomains(APP, bound)).toBe(true)
+    expect(limitsToAppBoundDomains(`${APP}/`, bound)).toBe(true)
+  })
+
+  it('does not limit a build pointed at a site the app does not bind, which would leave it blank', () => {
+    expect(limitsToAppBoundDomains('http://192.168.1.20:5173', bound)).toBe(false)
+    expect(limitsToAppBoundDomains('https://staging.example.test', bound)).toBe(false)
+    expect(limitsToAppBoundDomains('not a url', bound)).toBe(false)
+    expect(limitsToAppBoundDomains(APP, [])).toBe(false)
+    expect(appBoundDomains(undefined)).toEqual([])
+    expect(appBoundDomains({ ios: { infoPlist: { WKAppBoundDomains: 'one.example' } } })).toEqual([])
+    expect(appBoundDomains({ ios: { infoPlist: { WKAppBoundDomains: ['one.example', 7, ''] } } })).toEqual(['one.example'])
+  })
+
+  it('the WebView is given the limit, read from the app config it was built with', () => {
+    const shell = readFileSync(join(MOBILE, 'app', 'index.tsx'), 'utf8')
+    expect(shell).toMatch(/limitsToAppBoundDomains\(WEB_APP_URL, appBoundDomains\(Constants\.expoConfig\)\)/)
+    expect(shell).toMatch(/limitsNavigationsToAppBoundDomains=\{APP_BOUND\}/)
   })
 })

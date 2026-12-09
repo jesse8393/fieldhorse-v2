@@ -266,7 +266,9 @@ test('shows the headline, the address and the total with cents', async ({ page, 
   await expect(page.getByRole('region', { name: 'Total' }).getByText('$18,458.00', { exact: true })).toBeVisible()
   // Empty terms: the default schedule's 50 percent, with no fixed promise
   // about a walkthrough the schedule never mentions (decision D31).
-  await expect(page.getByText('Pay $9,229.00 now to reserve your start date.', { exact: true })).toBeVisible()
+  // No payment link: the deposit is due at approval, and nothing asks to
+  // pay now on a page that cannot take it (flows-sales-r1).
+  await expect(page.getByText('Deposit $9,229.00 due when you approve. Parker Construction will send payment details.', { exact: true })).toBeVisible()
   await expect(page.getByText(/walkthrough/)).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Call Parker Construction' })).toHaveAttribute('href', 'tel:6155550100')
   // Included rows are priced, optional and excluded items are not in them.
@@ -552,7 +554,7 @@ test('a deposit the terms name as an amount is the amount asked for', async ({ p
   await mockPortal(context, proposalPayload({ contact: { terms_text: '$2,500 deposit on signing, balance after the final walkthrough.' } }))
   await openPortal(page)
 
-  await expect(page.getByText('Pay $2,500.00 now to reserve your start date.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Deposit $2,500.00 due when you approve. Parker Construction will send payment details.', { exact: true })).toBeVisible()
   // The terms mention the walkthrough, so the last step does too.
   await expect(page.getByRole('list', { name: 'What happens next' }).getByRole('listitem')).toHaveText([
     'You approve and pay the deposit.',
@@ -711,7 +713,7 @@ test('a partial payment keeps a pay button for the rest of the deposit', async (
   await expect(pay).toBeVisible()
   await expect(pay).toHaveAttribute('href', 'https://venmo.com/u/parker')
   await expect(page.getByRole('region', { name: 'Total' })
-    .getByText('$5,000.00 paid so far. Pay the remaining $4,229.00 to reserve your start date.', { exact: true })).toBeVisible()
+    .getByText('$5,000.00 paid so far. Deposit still due: $4,229.00.', { exact: true })).toBeVisible()
 })
 
 test('shows the quote number, the issue date and valid until, and leaves out what the payload lacks', async ({ page, context }) => {
@@ -773,7 +775,7 @@ test('after approval the deposit note and the pay button stay past the valid unt
 
   await expect(page.getByText('Valid until October 5', { exact: true })).toBeVisible()
   await expect(page.getByText(/^Expired/)).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Total' }).getByText('Pay $9,229.00 now to reserve your start date.')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Total' }).getByText('Deposit due now: $9,229.00.')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Pay deposit $9,229.00' })).toBeVisible()
   await expect(page.getByRole('region', { name: 'Quote expired' })).toHaveCount(0)
 
@@ -1009,7 +1011,7 @@ test('terms changed with the same total stop the approval and show the new terms
   const spies = await mockPortal(context, proposalPayload())
   await openPortal(page)
   const total = page.getByRole('region', { name: 'Total' })
-  await expect(total.getByText('Pay $9,229.00 now to reserve your start date.', { exact: true })).toBeVisible()
+  await expect(total.getByText('Deposit $9,229.00 due when you approve. Parker Construction will send payment details.', { exact: true })).toBeVisible()
   await fillApproval(page)
 
   // The contractor changes the deposit to 30 percent; no line changes.
@@ -1019,7 +1021,7 @@ test('terms changed with the same total stop the approval and show the new terms
   await expect(page.getByRole('alert')).toHaveText('This quote was just updated. Please review it before approving.')
   expect(spies.approve).toHaveLength(0)
   await expect(total.getByText('$18,458.00', { exact: true })).toBeVisible()
-  await expect(total.getByText('Pay $5,537.40 now to reserve your start date.', { exact: true })).toBeVisible()
+  await expect(total.getByText('Deposit $5,537.40 due when you approve. Parker Construction will send payment details.', { exact: true })).toBeVisible()
 
   // Reviewed: the next tap approves the quote as it now reads.
   await page.getByRole('button', { name: 'Approve this quote' }).click()

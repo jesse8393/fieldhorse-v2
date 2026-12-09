@@ -12,9 +12,13 @@ import { invoiceReference } from '../../lib/invoiceReference.ts'
 // row in the list under it. Send (Resend once it has gone out) emails the
 // invoice with its PDF, and the address it goes to is printed under the
 // customer's name before any tap; with no email on file that line says so
-// and links to the client. Remind sends the same email again from its own
+// and links to the client. Send and Resend ask with the same second tap as
+// every other send to a customer (flows-ops-x2): the first tap reads "Tap
+// again to email lena@example.com", the second sends it there. Remind sends the same email again from its own
 // screen (decision D6); PDF downloads it; Share link mints a customer
-// link. Void sits last on the screen and confirms with a second tap on
+// link. Inside the phone app both go to its share sheet, and their rows say
+// so (native-feel-r1), as the quote screen's do; a browser copies the link
+// and saves the PDF. Void sits last on the screen and confirms with a second tap on
 // the same button while it waits (D57, a11y-1); the confirming tap shows it is
 // working at once, and the toast offers Undo, which puts the status back
 // (states-18): voiding changes nothing else, so it can be undone
@@ -33,6 +37,15 @@ import { invoiceReference } from '../../lib/invoiceReference.ts'
 // toast's Undo was the only way back, and once it was closed a mistaken
 // payment could not be removed anywhere. Delete reopens the invoice, and
 // the job, when what is left no longer covers them.
+//
+// An invoice that is not here any more (deleted, or a link that was never
+// right) shows the plain gone state the job and the lead show, with one
+// way to Money; Try again is only for a read that failed (nav-copy-m1).
+//
+// The Payments list also names each payment logged against the whole job
+// that the headline counts toward this invoice, and how much of it
+// (flows-ops-x1): "Paid on the job, applied to this invoice". Those rows
+// open the job, where the payment lives.
 
 import { useEffect, useId, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -42,15 +55,17 @@ import { Button, Chip, Field, IconButton, Row, SkeletonRows, formatMoney } from 
 import type { ChipTone } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import RecordLoading from '../../components/RecordLoading.tsx'
+import RecordGone from '../ContactDetail/RecordGone.tsx'
 import InvoiceBillingReview from '../../components/InvoiceBillingReview.tsx'
 import ActionRow from './ActionRow.tsx'
+import ArmedEmail, { armedEmailWords } from '../../components/money/ArmedEmail.tsx'
 import { buildInvoicePdf, setInvoiceStatus } from '../../lib/invoices.ts'
 import { mintPublicLink } from '../../lib/publicLink.ts'
 import { supabase } from '../../lib/supabase.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { toastError, toastSuccess } from '../../lib/toast.ts'
 import { shareOrCopyLink } from '../../lib/shareLink.ts'
-import { isNativeShell } from '../../lib/nativeShell.ts'
+import { isNativeShell, nativeCan } from '../../lib/nativeShell.ts'
 import { toastVoided } from './voidUndo.ts'
 import { takeBackPayment } from './paymentUndo.ts'
 import { invalidateAfterPayment } from '../jobs/jobScreen.tsx'
@@ -78,7 +93,7 @@ function methodLabel(m: string | null | undefined): string {
 function statusChip(standing: { status: string; daysLate: number }): { label: string; tone: ChipTone } {
   switch (standing.status) {
     case 'overdue': return { label: `${standing.daysLate} ${standing.daysLate === 1 ? 'day' : 'days'} overdue`, tone: 'danger' }
-    case 'sent': return { label: 'Sent', tone: 'neutral' }
+    case 'sent': return { label: 'Sent', tone: 'info' }
     case 'paid': return { label: 'Paid', tone: 'success' }
     case 'void': return { label: 'Void', tone: 'neutral' }
     default: return { label: 'Draft', tone: 'neutral' }
@@ -113,6 +128,9 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
   const [voiding, setVoiding] = useState(false)
   // Delete on a payment row takes a second tap on the same button.
   const paymentTap = useArmedId()
+  // Send and Resend: the first tap names the address, the second sends
+  // (flows-ops-x2), as Email on the job's invoice rows and the statement do.
+  const sendTap = useSecondTap()
   const [removingId, setRemovingId] = useState<string | null>(null)
 
   // The description as typed; saved when the field loses focus.
@@ -176,6 +194,16 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
       preparingSendRef.current = false
       setPreparingSend(false)
     }
+  }
+
+  // With no email on file, or a draft whose billing needs a look first,
+  // there is nothing to confirm yet: the send says what to do.
+  function onSendTap() {
+    if (sending || preparingSendRef.current) return
+    const reviewFirst = !!figures?.isDraft && !!billingReview && (billingReview.excess > 0 || (billingReview.duplicates.length > 0 && !duplicateReviewed))
+    if (!figures?.to.email || reviewFirst) { void handleSend(); return }
+    hapticTap()
+    sendTap.tap(() => { void handleSend() })
   }
 
   async function handleDownload() {
@@ -292,6 +320,10 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
   const heroAmount = !figures ? '' : figures.standing.status === 'paid' ? 'Paid' : figures.standing.status === 'void' ? 'Void' : formatMoney(figures.due)
   const heroAmountRef = useFitWidth<HTMLParagraphElement>(heroAmount)
 
+  if (query.isError && query.error?.message === 'Invoice not found') {
+    return <RecordGone noun="invoice" listName="Money" listPath="/invoices" onBack={back} />
+  }
+
   if (query.isError) {
     return (
       <div className="v3-screen fhinv">
@@ -302,7 +334,7 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
         <div className="fhinv-state">
           <DataErrorState
             title="Couldn't load this invoice"
-            message={query.error?.message === 'Invoice not found' ? 'The invoice may have been removed.' : 'Check your connection and try again.'}
+            message="Check your connection and try again. Nothing was changed."
             actionLabel="Try again"
             onRetry={() => void query.refetch()}
           />
@@ -325,12 +357,19 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
     )
   }
 
-  const { to, standing, settled, isDraft, linkedPayments, dates } = figures
+  const { to, standing, settled, isDraft, linkedPayments, jobPayments, dates } = figures
   const chip = statusChip(standing)
-  const paidOnIt = linkedPayments.reduce((s, p) => s + Number(p.amount || 0), 0)
+  // Money linked to the invoice and money logged against the job that the
+  // headline counts toward it (flows-ops-x1), so the facts add up.
+  const paidOnIt = (sumCents(linkedPayments, (p) => p.amount) + sumCents(jobPayments, (j) => j.amount)) / 100
   const canRemind = standing.issued && !settled
   const jobTitle = record.job?.job_title?.trim() || ''
   const voidLabel = voidArmed ? 'Tap again to void' : 'Void'
+  const sendArmed = sendTap.armed && to.email ? armedEmailWords(to.email) : ''
+  // What PDF and Share link do here: the phone app's share sheet, or a
+  // download and a copy in a browser (native-feel-r1).
+  const inApp = isNativeShell()
+  const sharesLink = nativeCan('share')
   // The client's own screen, where an email is added.
   const clientId = record.client?.id || invoice.client_id || record.job?.client_id || ''
   const clientHref = clientId ? `/clients/${clientId}` : ''
@@ -381,16 +420,19 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
         {/* The one gold button: the likely next step for this status. */}
         {isDraft && (
           <Button
-            variant="primary"
+            // Armed, it is a question rather than the gold next step, and
+            // takes the armed look (flows-ops-x2).
+            variant={sendArmed ? 'secondary' : 'primary'}
             size="lg"
             block
             icon={Send}
             loading={sendingBusy}
             disabled={!to.email}
             aria-describedby={to.email ? undefined : noEmailId}
-            onClick={() => void handleSend()}
+            aria-label={sendArmed || undefined}
+            onClick={onSendTap}
           >
-            Send invoice
+            {sendArmed ? <ArmedEmail email={to.email} /> : 'Send invoice'}
           </Button>
         )}
         {!settled && !isDraft && (
@@ -418,10 +460,12 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
           )}
           {!settled && !isDraft && (
             <ActionRow
-              title="Resend"
-              sub={sendingBusy ? 'Sending' : to.email ? `Emails it again to ${to.email}.` : 'Add an email first.'}
+              title={sendArmed || 'Resend'}
+              label={sendArmed ? <ArmedEmail email={to.email} /> : undefined}
+              sub={sendingBusy ? 'Sending' : sendArmed ? 'Sends the invoice and its PDF again.' : to.email ? `Emails it again to ${to.email}.` : 'Add an email first.'}
               busy={sendingBusy}
-              onClick={() => void handleSend()}
+              armed={!!sendArmed}
+              onClick={onSendTap}
             />
           )}
           {canRemind && (
@@ -433,14 +477,14 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
           )}
           <ActionRow
             title="PDF"
-            sub={downloading ? 'Building the PDF' : 'Saves a copy to this device.'}
-            tooltip="Download the invoice as a PDF"
+            sub={downloading ? 'Building the PDF' : inApp ? "Opens your phone's share sheet to save, print or send it." : 'Saves a copy to this device.'}
+            tooltip={inApp ? 'Share the invoice as a PDF' : 'Download the invoice as a PDF'}
             busy={downloading}
             onClick={() => void handleDownload()}
           />
           <ActionRow
             title="Share link"
-            sub={sharing ? 'Making the link' : 'Copies a link the customer can open.'}
+            sub={sharing ? 'Making the link' : sharesLink ? "Opens your phone's share sheet." : 'Copies a link the customer can open.'}
             tooltip="Makes a link the customer can open on any phone or computer"
             busy={sharing}
             onClick={() => void handleShare()}
@@ -476,7 +520,7 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
 
       <section className="fhinv-section" aria-labelledby="fhinv-payments-title">
         <h2 className="fhinv-section__title" id="fhinv-payments-title">Payments</h2>
-        {linkedPayments.length === 0 ? (
+        {linkedPayments.length === 0 && jobPayments.length === 0 ? (
           <p className="fhinv-quiet">
             {settled ? 'No payment is linked to this invoice.' : 'No payments on this invoice yet. Collect payment logs cash, a check or a transfer.'}
           </p>
@@ -504,6 +548,25 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
                       {armed ? 'Tap again to delete' : 'Delete'}
                     </Button>
                   }
+                />
+              )
+            })}
+            {/* Money logged against the whole job that the headline counts
+                here (flows-ops-x1). It is the job's payment, so the row opens
+                the job, where it can be changed or deleted. */}
+            {record.job && jobPayments.map(({ payment: p, amount }) => {
+              const whole = Number(p.amount) || 0
+              const day = shortDate(p.paid_on || (parseDateOnly(p.created_at) ? p.created_at : null), now)
+              const how = `${methodLabel(p.method)}${p.reference ? ` ${p.reference}` : ''}`
+              const share = toCents(amount) < toCents(whole) ? `${formatMoney(amount)} of ${formatMoney(whole)} applied to this invoice` : 'applied to this invoice'
+              return (
+                <Row
+                  key={`job:${p.id}`}
+                  as="li"
+                  to={`/jobs/${record.job?.id}?tab=financials`}
+                  title="Paid on the job"
+                  subline={[day, how, share].filter(Boolean).join(', ')}
+                  money={amount}
                 />
               )
             })}

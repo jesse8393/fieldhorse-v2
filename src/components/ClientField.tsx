@@ -4,10 +4,15 @@
 // as a new client when it saves. Nothing opens over the page: the matches
 // are a list under the input and go away once a client is picked.
 //
-// With nothing typed, the field lists the five most recently active
+// With nothing typed, the field lists the three most recently active
 // clients as soon as it has focus, so a repeat customer is one tap. A pick
 // moves straight on to the next field, inside the same tap, so a phone
-// keeps its keyboard up (forms-18).
+// keeps its keyboard up (forms-18). A screen where most names are new (New
+// lead) turns that off, and its list waits for the first letter.
+//
+// The list never reaches under the form's Save band: it ends above the
+// band, with or without a keyboard, as typing changes it, and scrolls
+// inside itself when it holds more than fits (listRoom.ts, forms-r1).
 //
 // The company's 200 most recently active clients are read once and
 // matched here, so the list answers every keystroke without a request.
@@ -15,7 +20,9 @@
 // ClientPicker does), so a client outside those 200 is still suggested.
 
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { Button, Field } from './fh'
+import { Field } from './fh'
+import { useListRoom } from './listRoom.ts'
+import DataErrorState from './DataErrorState.tsx'
 import { supabase } from '../lib/supabase.ts'
 import { useOrgScope } from '../lib/orgScope.ts'
 import { findOrCreateClient } from '../lib/clients.ts'
@@ -48,7 +55,7 @@ export function restoredClientValue(text: string, id: string): ClientFieldValue 
 const COLUMNS = 'id, name, company_name, phone, email, address'
 const LIMIT = 200
 const SHOWN = 6
-const RECENT = 5
+const RECENT = 3
 const SEARCH_COLUMNS = ['name', 'company_name', 'email', 'phone']
 const SEARCH_LIMIT = 25
 const SEARCH_DELAY_MS = 250
@@ -176,9 +183,11 @@ type Props = {
   onPick?: (client: ClientPick) => void
   /** Told whether matching clients are listed under the field. */
   onListed?: (listed: boolean) => void
+  /** List the recent customers before anything is typed. On by default. */
+  recent?: boolean
 }
 
-export default function ClientField({ userId, value, onChange, label = 'Customer', placeholder = 'Type a name', error, autoFocus, required, onPick, onListed }: Props) {
+export default function ClientField({ userId, value, onChange, label = 'Customer', placeholder = 'Type a name', error, autoFocus, required, onPick, onListed, recent: listRecent = true }: Props) {
   const orgScope = useOrgScope(userId)
   const scope = JSON.stringify([userId, orgScope === undefined ? 'unresolved' : orgScope])
   const [read, setRead] = useState<{ scope: string; retry: number; rows: ClientPick[]; failed: boolean } | null>(null)
@@ -254,10 +263,30 @@ export default function ClientField({ userId, value, onChange, label = 'Customer
   const typedMatches = useMemo(() => (value.picked ? [] : matchClients(known, typed)), [known, typed, value.picked])
   const exact = useMemo(() => (value.picked ? null : exactClient(known, typed)), [known, typed, value.picked])
   const isNew = !value.picked && typed.trim() !== '' && !exact
-  const recent = !value.picked && !term && browsing
+  const recent = listRecent && !value.picked && !term && browsing
   const matches = recent ? (rows || []).slice(0, RECENT) : typedMatches
   const showList = matches.length > 0 && !dismissed
+  const listRef = useRef<HTMLUListElement>(null)
+  const room = useListRoom(showList, listRef, boxRef)
   const activeClient = showList ? matches[activeIndex] : undefined
+  // The list scrolls inside itself, so the customer the arrow keys mark is
+  // brought into it, never left out of sight under its edge. Only the list
+  // moves; the page moves too only when the list itself is out of view.
+  const activeId = activeClient ? `${listId}-${activeClient.id}` : null
+  useEffect(() => {
+    const list = listRef.current
+    const option = activeId ? document.getElementById(activeId) : null
+    if (!list || !option) return
+    const at = option.getBoundingClientRect()
+    const top = list.getBoundingClientRect().top + list.clientTop
+    const bottom = top + list.clientHeight
+    if (at.top < top) list.scrollTop -= top - at.top
+    else if (at.bottom > bottom) list.scrollTop += at.bottom - bottom
+    const shown = option.getBoundingClientRect()
+    const vv = window.visualViewport
+    const viewTop = vv?.offsetTop ?? 0
+    if (shown.top < viewTop || shown.bottom > viewTop + (vv?.height ?? window.innerHeight)) option.scrollIntoView({ block: 'nearest' })
+  }, [activeId, room])
   const listedRef = useRef(onListed)
   listedRef.current = onListed
   useEffect(() => { listedRef.current?.(showList) }, [showList])
@@ -290,13 +319,14 @@ export default function ClientField({ userId, value, onChange, label = 'Customer
 
   // Typing again after a pick clears it, so "Saves to" is the one sign
   // of a picked client and the field stays one control.
+  // While matches are listed the list says what to do by itself: a line
+  // between the field and the list pushed the rows down under Save, and on
+  // a small phone with the keyboard up left no room for a row (forms-r1).
   const helper = value.picked
     ? `Saves to ${value.picked.name}.`
     : isNew && !showList
       ? 'Checks for an existing customer when saving. Adds a customer only if no match exists.'
-      : isNew && showList
-        ? 'Pick a matching customer below, or keep typing. Existing customers are checked when saving.'
-        : undefined
+      : undefined
 
   return (
     <div className="fhnew-client" ref={boxRef}>
@@ -354,15 +384,24 @@ export default function ClientField({ userId, value, onChange, label = 'Customer
           }
         }}
       />
-      {(current?.failed || searched?.failed) && <div role="alert">
-        <p>Customer suggestions could not load. Retry, or type a name to check when saving.</p>
-        <Button type="button" variant="secondary" onClick={() => {
-          inputRef.current?.focus({ preventScroll: true })
-          setRetry(attempt => attempt + 1)
-        }}>Retry customer suggestions</Button>
-      </div>}
+      {/* Said only when nothing is listed: customers that did load (the
+          recent ones, with no signal for the search of older ones) are
+          what the person needs, not a failure above them (states-x3). */}
+      {(current?.failed || searched?.failed) && !showList && (
+        <DataErrorState
+          compact
+          className="fhnew-client__error"
+          title="Couldn't load customer suggestions"
+          message="Type the name. It is checked against your customers when you save."
+          onRetry={() => {
+            inputRef.current?.focus({ preventScroll: true })
+            setRetry(attempt => attempt + 1)
+          }}
+        />
+      )}
       {showList && (
-        <ul id={listId} className="fhnew-client__list" role="listbox" aria-label={recent ? 'Recent customers' : 'Matching customers'}>
+        <ul ref={listRef} id={listId} className="fhnew-client__list" role="listbox" aria-label={recent ? 'Recent customers' : 'Matching customers'}
+          style={room != null ? { maxHeight: room } : undefined}>
           {matches.map((c, index) => (
             <li key={c.id} className="fhnew-client__item" role="presentation">
               <button id={`${listId}-${c.id}`} type="button" role="option" tabIndex={-1} aria-selected={activeIndex === index} className="fhnew-client__pick" onClick={() => {

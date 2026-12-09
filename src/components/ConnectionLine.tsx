@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { useLocation } from 'react-router-dom'
 import { SignalMedium, WifiOff } from 'lucide-react'
 import type { QueryClient } from '@tanstack/react-query'
 import Button from './fh/Button.tsx'
@@ -7,6 +8,7 @@ import Icon from './fh/Icon.tsx'
 import { useSyncInput } from './fh/SyncPill.tsx'
 import { connectionMessage, oldestSavedAt } from '../lib/connection.ts'
 import { readHealth } from '../lib/readHealth.ts'
+import { keptSavedAt, subscribeKept } from '../lib/queryClient.ts'
 import { REFRESH_EVENT } from '../lib/refreshOnReturn.ts'
 
 // One quiet line under the header, on every screen, that says what the
@@ -75,7 +77,28 @@ export default function ConnectionLine() {
     read()
     return client.getQueryCache().subscribe(read)
   }, [health, client])
-  const message = connectionMessage({ online, queued, savedAt, now: Date.now(), health, hasData })
+  // Tasks, Team and Timesheets show a copy they kept by hand (keptRead),
+  // which no query on screen holds: its time counts too (states-3 review).
+  const { pathname } = useLocation()
+  const keptAt = useSyncExternalStore(subscribeKept, () => keptSavedAt(pathname), () => null)
+  const shownAt = savedAt === null ? keptAt : keptAt === null ? savedAt : Math.min(savedAt, keptAt)
+  const message = connectionMessage({ online, queued, savedAt: shownAt, now: Date.now(), health, hasData })
+
+  // While the screen shows its own error card with Try again, the line
+  // keeps its words and leaves the button to the card: one Try again on
+  // the screen, not two (states-r2).
+  const [cardRetry, setCardRetry] = useState(false)
+  useEffect(() => {
+    const main = document.getElementById('fh-main')
+    if (health !== 'failing' || !main) { setCardRetry(false); return }
+    const read = () => setCardRetry(main.querySelector('.fh-data-error__retry') !== null)
+    read()
+    if (typeof MutationObserver === 'undefined') return
+    const observer = new MutationObserver(read)
+    observer.observe(main, { childList: true, subtree: true })
+    return () => observer.disconnect()
+  }, [health])
+  const offerRetry = Boolean(message?.retry) && !(message?.kind === 'failing' && cardRetry)
 
   // Ask afresh for whatever is still loading or has failed. A read that is
   // stuck on a dead connection often lands when it is simply sent again.
@@ -100,7 +123,7 @@ export default function ConnectionLine() {
         <span className="fhc-connline__text">
           <Icon icon={message.kind === 'slow' ? SignalMedium : WifiOff} size={18} />{message.text}
         </span>
-        {message.retry && <Button variant="quiet" size="mini" onClick={tryAgain}>Try again</Button>}
+        {offerRetry && <Button variant="quiet" size="mini" onClick={tryAgain}>Try again</Button>}
       </>
     )}</div>
   )

@@ -41,22 +41,32 @@ function BackToApp() {
 export default function LegalLayout({ title, updated, children }: { title: string; updated: string; children: ReactNode }) {
   return (
     // .fh-legal lets global.css retint the inline gold mailto links in
-    // Privacy and Terms for the light theme. The top padding adds the
-    // status bar's height in the app, so Back sits below the clock.
+    // Privacy and Terms for the light theme.
+    //
+    // The way back stays at the top while the page scrolls, as a pushed
+    // page's bar does in an app, on the page's colour that runs up behind
+    // the status bar, so no line of the page passes under the clock
+    // (native-feel-x3). Its top padding adds the status bar's height and
+    // the page's bottom the home indicator's or the system buttons'. Both
+    // come from --fh-safe-top and --fh-safe-bottom, as the app header's
+    // do, so the Android app's own sizes count when its WebView reports
+    // none (native-feel-m2).
     <div
       className="fh-legal"
       style={{
         minHeight: '100vh',
         background: BG,
         color: INK,
-        padding: 'calc(12px + env(safe-area-inset-top)) 24px calc(32px + env(safe-area-inset-bottom))'
+        padding: '0 24px calc(32px + var(--fh-safe-bottom))'
       }}
     >
-      <div style={{ maxWidth: 760, margin: '0 auto' }}>
-        {/* Landmarks: the way back, the page itself, and the small print. */}
-        <header>
+      {/* Landmarks: the way back, the page itself, and the small print. */}
+      <header style={{ position: 'sticky', top: 0, zIndex: 1, margin: '0 -24px', padding: 'calc(12px + var(--fh-safe-top)) 24px 0', background: BG }}>
+        <div style={{ maxWidth: 760, margin: '0 auto' }}>
           <BackToApp />
-        </header>
+        </div>
+      </header>
+      <div style={{ maxWidth: 760, margin: '0 auto' }}>
         <main>
           <h1 style={{ fontSize: 24, fontWeight: 800, letterSpacing: 0, marginTop: 12, marginBottom: 4 }}>{title}</h1>
           <p style={{ color: MUTED, fontSize: 14, marginTop: 0, marginBottom: 28 }}>Last updated: {updated}</p>

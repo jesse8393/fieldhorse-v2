@@ -18,6 +18,7 @@ import {
   todayWeather,
   tomorrowLine,
   visitRoute,
+  waitingCopy,
   weatherLine,
   weekBounds,
   weekStrip
@@ -187,11 +188,58 @@ describe('buildTodayView', () => {
       path: '/jobs/job-1',
       title: 'Whitcomb garage slab',
       startAt: today[0].startAt,
+      endAt: today[0].endAt,
+      now: false,
       address: '2210 Ridgecrest Dr',
       photoUrl: 'https://example.test/slab.jpg'
     })
     expect(view.day.map((row) => row.id)).toEqual(['v1', 'v2', 'v3'])
     expect(view.done).toEqual([])
+  })
+
+  // flows-ops-7: once the last visit is over, the headline says what is
+  // left by name, and the line under it turns to tomorrow without waiting
+  // for sunset.
+  it('wraps up by naming the shifts to approve and the reminders to send', () => {
+    const dec = (hours: number, minutes = 0) => new Date(2026, 11, 1, hours, minutes)
+    const today = [
+      visit('w1', 'job-1', dec(7), dec(9), { title: 'Pour driveway, crew A' }),
+      visit('w2', 'job-2', dec(10), dec(12), { title: 'Set forms and rebar' })
+    ]
+    const overdue = action(1, { id: 'inv-overdue-inv-1', kind: 'inv-overdue', urgency: 96 })
+    const input = {
+      bundle: bundle({ todayOnSite: today, nextActions: [overdue], nextActionsTotal: 1 }),
+      lat: 35.84,
+      lon: -86.36,
+      timesheets: { count: 4, minutes: 2182, cost: 1018, flagged: 1, invalid: 0 }
+    }
+    const during = buildTodayView({ ...input, now: dec(11) })
+    expect(during.wrapUp).toBe(false)
+    const after = buildTodayView({ ...input, now: dec(13) })
+    expect(after.evening).toBe(false)
+    expect(after.wrapUp).toBe(true)
+    expect(after.title).toEqual(['Two visits done.', 'Four shifts to approve, one reminder to send.'])
+    const night = buildTodayView({ ...input, now: dec(18) })
+    expect(night.evening).toBe(true)
+    expect(night.wrapUp).toBe(true)
+    expect(night.title).toEqual(['Two visits done.', 'Four shifts to approve, one reminder to send.'])
+    // A day with no visits has nothing to wrap up.
+    expect(buildTodayView({ ...input, bundle: bundle(), now: dec(13) }).wrapUp).toBe(false)
+  })
+
+  // nav-copy-r4: the card under "On site since 12:30 pm." said Next visit
+  // for the visit under way. It is the visit now until it ends.
+  it('marks the card\'s visit as now from its start until its end, and next before', () => {
+    const today = threeStops()
+    const before = buildTodayView({ bundle: bundle({ todayOnSite: today }), now: at(13), lat: LAT, lon: LON })
+    expect(before.nextStop).toMatchObject({ jobId: 'job-2', now: false, startAt: today[1].startAt, endAt: today[1].endAt })
+    const during = buildTodayView({ bundle: bundle({ todayOnSite: today }), now: at(14), lat: LAT, lon: LON })
+    expect(during.nextStop).toMatchObject({ jobId: 'job-2', now: true })
+    expect(during.title[1]).toBe('On site since 1:30 pm.')
+    const atStart = buildTodayView({ bundle: bundle({ todayOnSite: today }), now: at(13, 30), lat: LAT, lon: LON })
+    expect(atStart.nextStop?.now).toBe(true)
+    const gap = buildTodayView({ bundle: bundle({ todayOnSite: today }), now: at(16, 10), lat: LAT, lon: LON })
+    expect(gap.nextStop).toMatchObject({ jobId: 'job-3', now: false })
   })
 
   it('at 3:00 pm with the first stop finished, the second is next and the first is done', () => {
@@ -307,6 +355,8 @@ describe('buildTodayView', () => {
       title: 'Dana Whitfield',
       jobTitle: 'Estimate, Driveway replacement',
       startAt: estimate.startAt,
+      endAt: estimate.endAt,
+      now: false,
       address: '88 Mill Creek Rd, Smyrna',
       photoUrl: null
     })
@@ -325,8 +375,9 @@ describe('buildTodayView', () => {
   })
 
   // first-impression-21: the first real steps, not "Plan the week" with
-  // nothing to plan.
-  it('offers the first steps not yet done on an empty day, and Plan the week only with work to plan', () => {
+  // nothing to plan. A sent quote is not a job to plan (first-impression-x1):
+  // Plan the week waits for the first job.
+  it('offers the first steps not yet done on an empty day, and Plan the week only once a job exists', () => {
     const fresh = buildTodayView({ bundle: bundle({ setup: { customers: false, quotes: false, jobs: false } }), now: at(8) })
     expect(fresh.getStarted.map((step) => step.key)).toEqual(['customers', 'quote', 'job'])
     expect(fresh.getStarted[0]).toMatchObject({ path: '/clients/new', action: { label: 'Import', path: '/import' } })
@@ -339,11 +390,59 @@ describe('buildTodayView', () => {
       now: at(8)
     })
     expect(quoted.getStarted.map((step) => step.key)).toEqual(['job'])
-    expect(quoted.planWeek).toBe(true)
+    expect(quoted.planWeek).toBe(false)
 
     const done = buildTodayView({ bundle: bundle({ setup: { customers: true, quotes: true, jobs: true } }), now: at(8) })
     expect(done.getStarted).toEqual([])
     expect(done.planWeek).toBe(true)
+  })
+
+  // first-impression-21: Get started gains Invite your crew, which ticks
+  // off once a second person is on the team. Unknown team, no step.
+  it('asks to invite the crew until a second person is on the team', () => {
+    const setup = { customers: true, quotes: true, jobs: false }
+    const solo = buildTodayView({ bundle: bundle({ setup }), now: at(8), teamSize: 1 })
+    expect(solo.getStarted.map((step) => step.key)).toEqual(['job', 'crew'])
+    expect(solo.getStarted[1]).toMatchObject({ title: 'Invite your crew', path: '/team/invite' })
+    expect(solo.getStartedTotal).toBe(4)
+    const team = buildTodayView({ bundle: bundle({ setup }), now: at(8), teamSize: 2 })
+    expect(team.getStarted.map((step) => step.key)).toEqual(['job'])
+    expect(team.getStartedTotal).toBe(4)
+    const unknown = buildTodayView({ bundle: bundle({ setup }), now: at(8) })
+    expect(unknown.getStarted.map((step) => step.key)).toEqual(['job'])
+    expect(unknown.getStartedTotal).toBe(3)
+  })
+
+  // Review of first-impression-21: a company of one that has long had its
+  // customers, quotes and jobs got a Get started card for the crew alone on
+  // every day with no visits, on every device it had not said Not now on.
+  // The crew step goes with the other first steps, not on its own.
+  it('does not ask a company of one with its first steps done to invite a crew', () => {
+    const settled = buildTodayView({ bundle: bundle({ setup: { customers: true, quotes: true, jobs: true } }), now: at(8), teamSize: 1 })
+    expect(settled.getStarted).toEqual([])
+  })
+
+  // first-impression-x1: once the first quote was sent, Today said nothing
+  // about it. On a day with no visits it lists the quotes waiting on a yes.
+  it('lists the quotes waiting on the customer on a day with no visits, three at most', () => {
+    const waiting = ['q-1', 'q-2', 'q-3', 'q-4'].map((id, i) => ({
+      id, title: `Quote ${i + 1}`, amount: 1000 * (i + 1), sentAt: at(9, 0, -i).toISOString(), clientName: `Customer ${i + 1}`, viewed: false
+    }))
+    const empty = buildTodayView({ bundle: bundle({ waitingQuotes: waiting, waitingQuotesTotal: 5 }), now: at(8) })
+    expect(empty.waiting.map((q) => q.id)).toEqual(['q-1', 'q-2', 'q-3'])
+    expect(empty.waitingTotal).toBe(5)
+    const busy = buildTodayView({ bundle: bundle({ waitingQuotes: waiting, waitingQuotesTotal: 5, todayOnSite: threeStops() }), now: at(8) })
+    expect(busy.waiting).toEqual([])
+    // A bundle cached before it knew them lists none.
+    expect(buildTodayView({ bundle: bundle(), now: at(8) }).waiting).toEqual([])
+  })
+
+  it('says when a waiting quote went out, whether it was opened, and who it waits on', () => {
+    const quote = { id: 'q-deck', title: 'Deck rebuild', amount: 18500, sentAt: at(7, 10).toISOString(), clientName: 'Dana Whitfield', viewed: false }
+    expect(waitingCopy(quote, at(9))).toEqual({ title: 'Deck rebuild', subline: 'Sent today, waiting on Dana Whitfield' })
+    expect(waitingCopy({ ...quote, sentAt: at(16, 0, -1).toISOString(), viewed: true }, at(9))).toEqual({ title: 'Deck rebuild', subline: 'Sent yesterday, opened, waiting on Dana Whitfield' })
+    expect(waitingCopy({ ...quote, title: '', sentAt: at(9, 0, -3).toISOString() }, at(9))).toEqual({ title: 'Dana Whitfield', subline: 'Sent 3 days ago, waiting on Dana Whitfield' })
+    expect(waitingCopy({ ...quote, sentAt: null }, at(9)).subline).toBe('Waiting on Dana Whitfield')
   })
 
   // A yes from a customer is the first job, made from its quote, not typed
@@ -382,20 +481,22 @@ describe('buildTodayView', () => {
   // the owner, with the count, and they open Timesheets on what is waiting.
   it('lists the shifts waiting for approval among what needs an answer, and counts them', () => {
     const actions = [action(1, { urgency: -1, id: 'yes' }), action(2, { urgency: 3 })]
-    const view = buildTodayView({ bundle: bundle({ nextActions: actions, nextActionsTotal: 2 }), now: at(8), timesheets: { count: 3, minutes: 1470 } })
+    const view = buildTodayView({ bundle: bundle({ nextActions: actions, nextActionsTotal: 2 }), now: at(8), timesheets: { count: 3, minutes: 1470, cost: 686, flagged: 1, invalid: 0 } })
     expect(view.answersTotal).toBe(3)
     expect(view.answers.map((a) => a.id)).toEqual(['yes', 'timesheets', 'a-2'])
     const row = view.answers[1]
-    expect(answerCopy(row, at(8))).toMatchObject({ title: '3 shifts waiting for approval', subline: '24 h 30 min of crew time', actionLabel: 'Review' })
+    // The line Timesheets prints under its count, in its words (flows-ops-r3, nav-copy-r3).
+    expect(answerCopy(row, at(8))).toMatchObject({ title: '3 shifts waiting for approval', subline: '24:30 total · $686 · 1 flagged', actionLabel: 'Review' })
     expect(answerTimesheetsPath(row)).toBe('/timesheets?window=all')
     expect(answerTimesheetsPath(actions[0])).toBeNull()
   })
 
   it('says nothing about timesheets when none wait, or they were not read', () => {
-    expect(buildTodayView({ bundle: bundle(), now: at(8), timesheets: { count: 0, minutes: 0 } }).answersTotal).toBe(0)
+    expect(buildTodayView({ bundle: bundle(), now: at(8), timesheets: { count: 0, minutes: 0, cost: null, flagged: 0, invalid: 0 } }).answersTotal).toBe(0)
     expect(buildTodayView({ bundle: bundle(), now: at(8), timesheets: null }).answersTotal).toBe(0)
-    const one = buildTodayView({ bundle: bundle(), now: at(8), timesheets: { count: 1, minutes: 45 } }).answers[0]
-    expect(answerCopy(one, at(8))).toMatchObject({ title: '1 shift waiting for approval', subline: '45 min of crew time' })
+    // A manager reads no pay, so the line has no cost.
+    const one = buildTodayView({ bundle: bundle(), now: at(8), timesheets: { count: 1, minutes: 45, cost: null, flagged: 0, invalid: 0 } }).answers[0]
+    expect(answerCopy(one, at(8))).toMatchObject({ title: '1 shift waiting for approval', subline: '0:45 total' })
   })
 
   it('treats a visit with no end as over once it starts', () => {
@@ -641,6 +742,19 @@ function forecast({ rainFrom }: { rainFrom?: number } = {}) {
 }
 
 describe('forecastWindow and todayWeather', () => {
+  // flows-ops-7: a forecast read at 6:45 am still said "until 3 pm" at 4 pm,
+  // and "Tight window until 10 am" at 1 pm and 5 pm. With the clock given,
+  // the window and the conditions are read from the hour it is now.
+  it('reads the window and the conditions from the hour on the clock, once it is past the forecast\'s own', () => {
+    const rainy = forecast({ rainFrom: 15 })
+    expect(forecastWindow(rainy, ['concrete'], at(13))).toEqual({ status: 'go', label: 'Clear to work until 3 pm' })
+    expect(forecastWindow(rainy, ['concrete'], at(16))).toEqual({ status: 'stop', label: 'Stand down all day' })
+    expect(todayWeather(rainy, ['concrete'], at(16))).toMatchObject({ tempF: 68, code: 2 })
+    // Before the forecast's own hour, or with no clock, its current reading stands.
+    expect(todayWeather(rainy, ['concrete'], at(6, 50))).toMatchObject({ tempF: 71, code: 2, window: { label: 'Clear to work until 3 pm' } })
+    expect(todayWeather(rainy, ['concrete'])).toMatchObject({ tempF: 71 })
+  })
+
   it('says how long the window holds today', () => {
     expect(forecastWindow(forecast({ rainFrom: 15 }), ['concrete'])).toEqual({ status: 'go', label: 'Clear to work until 3 pm' })
   })
@@ -700,11 +814,12 @@ describe('tomorrowLine', () => {
   ]
 
   it('gives the weather and the first two stops', () => {
-    expect(tomorrowLine(tomorrowStops().slice(0, 2), forecast())).toBe('Tomorrow 68° and clear. Final slab inspection at 9:00, then Castellanos site measure at 1:00.')
+    // With am or pm, as every other time on Today (flows-ops-7, formats-12).
+    expect(tomorrowLine(tomorrowStops().slice(0, 2), forecast())).toBe('Tomorrow 68° and clear. Final slab inspection at 9:00 am, then Castellanos site measure at 1:00 pm.')
   })
 
   it('counts the rest', () => {
-    expect(tomorrowLine(tomorrowStops(), null)).toBe('Tomorrow, Final slab inspection at 9:00, then Castellanos site measure at 1:00, and 1 more.')
+    expect(tomorrowLine(tomorrowStops(), null)).toBe('Tomorrow, Final slab inspection at 9:00 am, then Castellanos site measure at 1:00 pm, and 1 more.')
   })
 
   it('says when tomorrow is clear', () => {

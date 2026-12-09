@@ -158,6 +158,7 @@ export default function LeadNew() {
         value={client}
         onChange={onClient}
         autoFocus
+        recent={false}
         onPick={(c) => patch({ phone: form.phone || c.phone || '', email: form.email || c.email || '', address: form.address || c.address || '' })}
       />
       <Field label="Phone" type="tel" inputMode="tel" autoComplete="off" value={form.phone} onChange={(e) => { setConflict(null); set('phone', e.target.value) }} />

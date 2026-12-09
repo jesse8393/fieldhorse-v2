@@ -7,7 +7,7 @@ import { createUuid } from './uuid.ts'
 
 import type { QueryClient } from '@tanstack/react-query'
 import { supabase, authHeaders } from './supabase.ts'
-import { allocateInvoiceDue, invoicesPaidInFull, knownContractTotal, type DueInvoice } from './invoiceSettlement.ts'
+import { allocateInvoiceDue, invoiceDueDate, invoicesPaidInFull, knownContractTotal, type DueInvoice } from './invoiceSettlement.ts'
 import { toCents, sumCents } from './cents.ts'
 import { todayYmd } from './dates.ts'
 import type { Database } from './database.types.ts'
@@ -444,10 +444,11 @@ export function invoicePdfInput({ invoice: stored, contact, client = null, compa
     // only wraps when it actually runs out of room.
     lineItems: [{ description: title, notes: description, qty: 1, rate: invoice.amount, amount: invoice.amount }],
     notes: invoice.notes || '',
-    dueDate: invoice.due_at
-      ? new Date(invoice.due_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+    // A sent invoice with no due date is due the day it was sent (flows-ops-3).
+    dueDate: invoiceDueDate(invoice)
+      ? new Date(invoiceDueDate(invoice) as string).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
       : '',
-    dueDateIso: invoice.due_at || null,
+    dueDateIso: invoiceDueDate(invoice),
     invoiceId: invoice.id,
     // The fh_invoices row this PDF bills, gives the PDF the same real
     // sequence number, issue date, and due date the web link shows, so

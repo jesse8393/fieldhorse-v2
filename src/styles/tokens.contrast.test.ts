@@ -148,6 +148,50 @@ describe('redesign token contrast (spec section 12)', () => {
     check(onyxDay, onyxPairs)
   })
 
+  it('draws a switch, a secondary edge and an armed button that can be seen (a11y-r2, craft-phone-25, flows-ops-r1)', () => {
+    const controls: Pair[] = [
+      // A switch off: its edge against a paper or tray row, its thumb on the paper track.
+      ['--fh-edge-strong', '--fh-tray', UI],
+      ['--fh-edge-strong', '--fh-paper', UI],
+      ['--fh-ink-3', '--fh-paper', UI],
+      // A switch on: the copper ink edge against the row, the thumb on the copper.
+      ['--fh-gold-ink', '--fh-tray', UI],
+      ['--fh-gold-ink', '--fh-paper', UI],
+      ['--fh-on-gold', '--fh-gold', UI],
+      // A secondary button's edge on its paper fill and the grounds around it.
+      ['--fh-edge-strong', '--fh-plaster', UI],
+      // An armed button's words on its danger fill.
+      ['--fh-danger-ink', '--fh-danger-fill', TEXT]
+    ]
+    check(day, controls)
+    check(night, controls)
+  })
+
+  it('draws the Switch from the tokens measured above (a11y-r2)', () => {
+    // The switch pairs above hold only while the Switch is painted with
+    // them: its classes in components/ui/switch.tsx, and their rules in
+    // fh-components.css naming those tokens. Before, the Switch drew its
+    // own #DEDEDE track, 1.23 to 1 on its row.
+    const componentsCss = readFileSync(join(stylesDir, 'fh-components.css'), 'utf8')
+    const switchTsx = readFileSync(join(process.cwd(), 'src', 'components', 'ui', 'switch.tsx'), 'utf8')
+    expect(switchTsx).toMatch(/"fhc-switch\s/)
+    expect(switchTsx).toMatch(/"fhc-switch__thumb\s/)
+    // The first rule written for exactly this selector, at the top level
+    // (the forced colours rules sit indented inside their @media).
+    const rule = (selector: string) => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const found = componentsCss.match(new RegExp(`^${escaped} \\{([^}]*)\\}`, 'm'))
+      if (!found) throw new Error(`No ${selector} rule`)
+      const decls: Record<string, string> = {}
+      for (const m of found[1].replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([a-z-]+)\s*:\s*([^;]+);/g)) decls[m[1]] = m[2].trim()
+      return decls
+    }
+    expect(rule('.fhc-switch')).toMatchObject({ 'border-color': 'var(--fh-edge-strong)', background: 'var(--fh-paper)' })
+    expect(rule(".fhc-switch[data-state='checked']")).toMatchObject({ 'border-color': 'var(--fh-gold-ink)', background: 'var(--fh-gold)' })
+    expect(rule('.fhc-switch__thumb')).toMatchObject({ background: 'var(--fh-ink-3)' })
+    expect(rule(".fhc-switch[data-state='checked'] .fhc-switch__thumb")).toMatchObject({ background: 'var(--fh-on-gold)' })
+  })
+
   it('night stage is lighter than the night ground', () => {
     const stage = resolve(night, '--fh-stage')
     const ground = resolve(night, '--fh-plaster')

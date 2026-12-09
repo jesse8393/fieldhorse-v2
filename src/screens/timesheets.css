@@ -1,0 +1,114 @@
+/* Timesheets pieces added in wave 2 (flows-ops-r2). The screen's base rules
+   (groups, rows, actions) are in styles/global.css. */
+
+/* A held shift's Approve and a person's Approve all, armed by the first
+   tap: the shared armed look (fh-components.css), over the copper edge and
+   the filled copper these two carry at rest. */
+.fh-ts-actions > .fhc-btn.fh-ts-approve[data-armed='true'],
+.fh-ts-group__head > .fh-ts-group__all[data-armed='true'] {
+  background: var(--fh-danger-fill);
+  box-shadow: inset 0 0 0 2px var(--fh-danger);
+  color: var(--fh-danger-ink);
+}
+/* The armed row button keeps close to its resting size, so nothing beside
+   it moves under the second tap and the table's columns stay clear: its
+   words go to two lines at 14 px, without the icon. */
+.fh-ts-actions > .fhc-btn.fh-ts-approve[data-armed='true'] {
+  max-width: 128px;
+  font-size: 14px;
+  line-height: 18px;
+}
+.fh-ts-actions > .fhc-btn.fh-ts-approve[data-armed='true'] .fhc-btn__label > svg { display: none; }
+/* The armed batch says how many and how long, and stays under the finger:
+   on the header line with its right edge where it was, it grows to the
+   left into the room beside it (the sum gives way on a phone), its words
+   on two lines when they need them. Its basis is under its resting width,
+   so it never wraps to a line of its own, and a second tap in the same
+   place lands on it. */
+.fh-ts-group__head > .fh-ts-group__all[data-armed='true'] {
+  flex: 1 1 120px;
+  max-width: min(260px, 60%);
+  height: auto;
+  align-self: stretch;
+  padding: 4px 12px;
+  font-size: 14px;
+  line-height: 18px;
+  text-align: center;
+  white-space: normal;
+}
+.fh-ts-group__head > .fh-ts-group__all[data-armed='true'] > svg { display: none; }
+
+/* What was approved today, folded under the waiting shifts. */
+.fh-ts-approved {
+  margin-bottom: 16px;
+}
+.fh-ts-approved > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  color: var(--fh-ink);
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+  cursor: pointer;
+}
+.fh-ts-approved > summary::-webkit-details-marker { display: none; }
+.fh-ts-approved > summary > svg {
+  flex: none;
+  color: var(--fh-ink-2);
+  transition: transform var(--dur-fast, 150ms) var(--ease, ease);
+}
+.fh-ts-approved[open] > summary > svg { transform: rotate(90deg); }
+.fh-ts-approved > summary:focus-visible {
+  outline: 2px solid var(--fh-focus);
+  outline-offset: 2px;
+  border-radius: var(--fh-r-control);
+}
+.fh-ts-approved__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fh-ts-approved__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "who     hours"
+    "when    when"
+    "action  action";
+  align-items: center;
+  gap: 4px 12px;
+  padding: 16px 0;
+  border-top: 1px solid var(--fh-hairline);
+  color: var(--fh-ink-2);
+  font-size: 14px;
+}
+.fh-ts-approved__who { grid-area: who; min-width: 0; color: var(--fh-ink); font-weight: 600; overflow-wrap: anywhere; }
+.fh-ts-approved__when { grid-area: when; min-width: 0; overflow-wrap: anywhere; }
+.fh-ts-approved__hours { grid-area: hours; color: var(--fh-ink); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fh-ts-approved__row > .fhc-btn { grid-area: action; justify-self: start; margin-top: 8px; }
+@media (min-width: 900px) {
+  .fh-ts-approved__row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto auto;
+    grid-template-areas: "who when hours action";
+  }
+  .fh-ts-approved__row > .fhc-btn { margin-top: 0; }
+}
+
+/* The window switch with Add a missed shift beside it, or under it when
+   the line is too narrow (flows-ops-m2). */
+.fh-ts-window-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+.fh-ts-window-row > .fh-build-view-toggle { margin-top: 0; }
+/* The summary line keeps the room the rebuilt screens leave under a control. */
+.fh-build-focus > .fh-ts-window-row + p.fh-ts-summary { margin-top: 12px; }
+/* A worker's ask for a fix reads like the flag: it holds the shift. */
+.fh-ts-asked { color: var(--v3-primary-text); font-weight: 600; }

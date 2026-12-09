@@ -9,6 +9,8 @@
 // plus Option on a Mac, Alt elsewhere. The older desktop search bars
 // print their K the same way (components/desktop/PaletteKeyCap.tsx).
 
+import { isNativeShell } from './nativeShell.ts'
+
 export type ShortcutEnv = { userAgent?: string }
 
 export type DesktopShortcut = {
@@ -36,6 +38,21 @@ export function desktopShortcut(letter: string, env: ShortcutEnv = {}): DesktopS
   return isMacLike(env)
     ? { keys: `⌘${key}`, spoken: `Command ${key}`, combo: `Meta+${key}` }
     : { keys: `Ctrl ${key}`, spoken: `Control ${key}`, combo: `Control+${key}` }
+}
+
+/**
+ * A label with its keys, such as "Search (⌘K)", or with `form` 'spoken'
+ * "Capture (Command J)". Inside the phone app it is the label alone: there
+ * is no keyboard to press them on, and a phone that names a computer's
+ * keys reads as a web page (native-feel-13).
+ */
+export function withKeys(label: string, shortcut: DesktopShortcut, form: 'keys' | 'spoken' = 'keys'): string {
+  return isNativeShell() ? label : `${label} (${shortcut[form]})`
+}
+
+/** The aria-keyshortcuts value, or none inside the phone app (see withKeys). */
+export function keysCombo(shortcut: DesktopShortcut): string | undefined {
+  return isNativeShell() ? undefined : shortcut.combo
 }
 
 // Input types that take no typing; a shortcut pressed on one still runs.

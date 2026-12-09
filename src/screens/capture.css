@@ -79,18 +79,9 @@
   display: grid;
   gap: 16px;
   padding: 16px;
-  border-radius: 14px;
+  border-radius: var(--fh-r-card);
   background: var(--fh-tray);
   color: var(--fh-ink);
-}
-
-/* A button that waits on the tray keeps its shape: the paper fill and an
-   edge, never the tray's own fill, so it never reads as a caption
-   (craft-phone-19). */
-.fh-capture__panel .fhc-btn:not(.fhc-btn--quiet):disabled,
-.fh-capture__panel .fhc-btn:not(.fhc-btn--quiet).is-disabled {
-  background: var(--fh-paper);
-  box-shadow: inset 0 0 0 1px var(--fh-edge);
 }
 
 /* What File it is waiting for, right under it. */

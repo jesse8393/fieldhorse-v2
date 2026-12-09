@@ -4,7 +4,7 @@
 // the same numbers.
 
 import type { InvoicesBundle } from '../../lib/queries.ts'
-import type { WhoOwesRow } from '../../lib/moneyView.ts'
+import type { MoneyFigures, WhoOwesRow } from '../../lib/moneyView.ts'
 
 export type MoneyJob = InvoicesBundle['jobs'][number]
 export type MoneyInvoice = InvoicesBundle['invoices'][number]
@@ -19,6 +19,8 @@ export type JobBalanceRow = {
   ageDays: number
   bucket: string
   isOutstanding: boolean
+  /** The job's money in the words every money screen uses (flows-ops-8). */
+  figures?: MoneyFigures
 }
 
 /** Outstanding money by age under '0-30', '31-60' and '60+', plus `total` and `count` (how many jobs). */

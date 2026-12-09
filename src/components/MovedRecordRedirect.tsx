@@ -12,6 +12,7 @@ import { ChevronLeft } from 'lucide-react'
 import { IconButton } from './fh'
 import { findMovedRecord, findRecordTitle, type MovedRecord, type RecordTitle } from '../lib/movedRecord.ts'
 import { recordRoute } from '../lib/records.ts'
+import { goBackOr } from '../lib/useGoBack.ts'
 
 type State =
   | { status: 'looking' }
@@ -60,11 +61,7 @@ export function NewRecordRoute({ kind, id, fallback }: { kind: MovedRecord['kind
   if (state.status === 'elsewhere') return <>{fallback}</>
 
   const noun = kind === 'lead' ? 'Lead' : 'Quote'
-  const goBack = () => {
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
-    if (idx > 0) navigate(-1)
-    else navigate('/jobs')
-  }
+  const goBack = () => goBackOr(navigate, '/jobs')
   return (
     <div style={{ padding: '12px 16px 24px', minHeight: '100%', background: 'var(--v3-bg)' }}>
       <header style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

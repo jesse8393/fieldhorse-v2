@@ -114,7 +114,7 @@ async function coldOpen(context: BrowserContext, page: Page) {
   await page.clock.setSystemTime(LAST_NIGHT)
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   await expect(page.getByRole('region', { name: 'Tomorrow' }).getByRole('listitem')).toHaveCount(2, { timeout: 30_000 })
-  await expect(page.getByText('Tomorrow 68° and clear. Final slab inspection at 9:00, then Castellanos site measure at 1:00.')).toBeVisible()
+  await expect(page.getByText('Tomorrow 68° and clear. Final slab inspection at 9:00 am, then Castellanos site measure at 1:00 pm.')).toBeVisible()
   // The cache is saved a moment after the screen settles, the forecast
   // with it.
   await expect.poll(() => savedCache(page), { timeout: 20_000 }).toContain('Castellanos site measure')
@@ -321,7 +321,7 @@ test.describe('today on a phone', () => {
   })
 
   test('empty day', async ({ context, page }) => {
-    await setUp(context, page, { at: MORNING, tables: { fh_schedule: [], fh_contacts: [] } })
+    await setUp(context, page, { at: MORNING, tables: { fh_schedule: [] } })
     await expect(page.getByText('Clear day.')).toBeVisible()
     await expect(page.getByText('Nothing on the schedule.')).toBeVisible()
     await expect(page.getByText('Nothing scheduled today')).toBeVisible()
@@ -368,7 +368,7 @@ test.describe('today on a phone', () => {
     await expect(page.getByRole('heading', { name: 'Tomorrow', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Three visits done\./)
     await expect(page.getByText('Thursday, 7:40 pm')).toBeVisible()
-    await expect(page.getByText('Tomorrow 68° and clear. Final slab inspection at 9:00.')).toBeVisible()
+    await expect(page.getByText('Tomorrow 68° and clear. Final slab inspection at 9:00 am.')).toBeVisible()
     await expect(page.getByRole('region', { name: 'Today, done' }).getByText('Done', { exact: true })).toHaveCount(3)
     // The evening shows in Day mode too, and the next stop card is gone.
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
@@ -502,7 +502,7 @@ test.describe('today on a desktop', () => {
   })
 
   test('empty day', async ({ context, page }) => {
-    await setUp(context, page, { at: MORNING, tables: { fh_schedule: [], fh_contacts: [] } })
+    await setUp(context, page, { at: MORNING, tables: { fh_schedule: [] } })
     await expect(page.getByText('Clear day.')).toBeVisible()
     await expect(page.getByText('Nothing on the schedule.')).toBeVisible()
     await expect(page.getByText('Nothing scheduled today')).toBeVisible()
@@ -520,7 +520,7 @@ test.describe('today on a desktop', () => {
     await expect(page.getByRole('heading', { name: 'Tomorrow', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Three visits done\./)
     await expect(page.getByText('Thursday, 7:40 pm')).toBeVisible()
-    await expect(page.getByText('Tomorrow 68° and clear. Final slab inspection at 9:00.')).toBeVisible()
+    await expect(page.getByText('Tomorrow 68° and clear. Final slab inspection at 9:00 am.')).toBeVisible()
     await expect(page.getByRole('region', { name: 'Today, done' }).getByText('Done', { exact: true })).toHaveCount(3)
     await expect(page.getByRole('region', { name: 'Next visit' })).toHaveCount(0)
     await expect(page.getByRole('region', { name: 'This week' })).toBeVisible()
@@ -560,7 +560,9 @@ test("Today's error card says what to do in plain words", async ({ context, page
   await page.clock.setFixedTime(MORNING)
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   const card = page.getByRole('alert').filter({ hasText: "Couldn't load Today" })
-  await expectPlain(card, 'No signal right now. Try again when the signal is back.')
+  // The phone says it has a signal, so the card names what the line under
+  // the header names: Fieldhorse did not answer (states-r2 review).
+  await expectPlain(card, "Can't reach Fieldhorse right now. Try again in a moment.")
   await expect(card.getByRole('button', { name: 'Try again' })).toBeVisible()
 })
 

@@ -24,10 +24,13 @@ import { useMembership } from '../contexts/MembershipContext.tsx'
 import { supabase } from '../lib/supabase.ts'
 import { fetchAllRows, chunkIds, scoped } from '../lib/queries.ts'
 import { orgMembersList, type OrgMember } from '../lib/orgApi.ts'
+import { resilientUpdate } from '../lib/outbox.ts'
+import { keptRead, updateKept } from '../lib/queryClient.ts'
 import { toastError, toastSuccess, toastUndo } from '../lib/toast.ts'
 import { Button } from '../ui/index.ts'
 import { Button as FhButton, EmptyState, Skeleton, SkeletonRows } from '../components/fh'
 import DataErrorState from '../components/DataErrorState.tsx'
+import DateChips from './new/DateChips.tsx'
 import './tasks.css'
 import { plainError } from '../lib/serviceErrors.ts'
 import { useRefreshOnReturn } from '../lib/refreshOnReturn.ts'
@@ -146,22 +149,26 @@ export default function Tasks() {
       setError(null)
     }
     try {
-      const [list, membersRes, activeJobs] = await Promise.all([
-        fetchAllRows<TaskRow>((from, to) => scoped(supabase.from('fh_job_todos')
-          .select('id, text, job_id, assigned_to, user_id, due_at, done, completed_at, created_at'), user.id, orgId)
-          .eq('done', false).order('due_at', { ascending: true, nullsFirst: false }).order('id').range(from, to)),
-        orgMembersList(),
-        fetchAllRows<{ id: string; name: string; job_title: string | null }>((from, to) => scoped(supabase.from('fh_contacts')
-          .select('id, name, job_title'), user.id, orgId).in('stage', ['quote', 'job', 'invoice'])
-          .order('updated_at', { ascending: false }).order('id').range(from, to)),
-      ])
-      const jobNames: Record<string, string> = {}
-      const jobIds = Array.from(new Set(list.map(t => t.job_id).filter(Boolean)))
-      for (const ids of chunkIds(jobIds)) {
-        const { data, error } = await scoped(supabase.from('fh_contacts').select('id, name'), user.id, orgId).in('id', ids)
-        if (error) throw error
-        for (const job of data || []) jobNames[job.id] = job.name || 'Untitled job'
-      }
+      // The last answer is kept for no signal (states-3).
+      const { list, membersRes, activeJobs, jobNames } = await keptRead(['tasks', user.id, orgId ?? null], async () => {
+        const [list, membersRes, activeJobs] = await Promise.all([
+          fetchAllRows<TaskRow>((from, to) => scoped(supabase.from('fh_job_todos')
+            .select('id, text, job_id, assigned_to, user_id, due_at, done, completed_at, created_at'), user.id, orgId)
+            .eq('done', false).order('due_at', { ascending: true, nullsFirst: false }).order('id').range(from, to)),
+          orgMembersList(),
+          fetchAllRows<{ id: string; name: string; job_title: string | null }>((from, to) => scoped(supabase.from('fh_contacts')
+            .select('id, name, job_title'), user.id, orgId).in('stage', ['quote', 'job', 'invoice'])
+            .order('updated_at', { ascending: false }).order('id').range(from, to)),
+        ])
+        const jobNames: Record<string, string> = {}
+        const jobIds = Array.from(new Set(list.map(t => t.job_id).filter(Boolean)))
+        for (const ids of chunkIds(jobIds)) {
+          const { data, error } = await scoped(supabase.from('fh_contacts').select('id, name'), user.id, orgId).in('id', ids)
+          if (error) throw error
+          for (const job of data || []) jobNames[job.id] = job.name || 'Untitled job'
+        }
+        return { list, membersRes, activeJobs, jobNames }
+      })
       if (revision !== loadRevision.current) return
       setTasks(list)
       setMembers(membersRes.members || [])
@@ -205,28 +212,47 @@ export default function Tasks() {
     return buckets
   }, [filteredTasks, openId, openBucket])
 
+  // The copy kept for no signal follows each change the server took, so a
+  // task done here never shows as open again offline (states-3).
+  const keepTasks = (change: (list: TaskRow[]) => TaskRow[]) =>
+    updateKept<{ list: TaskRow[] }>(['tasks', user?.id, orgId ?? null], (copy) => ({ ...copy, list: change(copy.list) }))
+
+  // The tick goes through the same offline queue as a job's own task list
+  // (states-4): with no signal it is kept on the phone and sent when the
+  // signal is back, and the Undo after it is queued behind it.
   async function completeTask(rowId: string) {
     const snapshot = tasks.find(task => task.id === rowId)
     if (!snapshot) return
     setTasks((cur) => cur.filter((t) => t.id !== rowId))
     headingRef.current?.focus({ preventScroll: true })
-    const { data, error } = await supabase
-      .from('fh_job_todos')
-      .update({ done: true, completed_at: new Date().toISOString() })
-      .eq('id', rowId)
-      .select('id')
-    if (error || !data?.length) {
+    const { error, queued } = await resilientUpdate(
+      'fh_job_todos',
+      { id: rowId },
+      { done: true, completed_at: new Date().toISOString() },
+      { userId: user?.id }
+    )
+    if (error) {
       toastError("Couldn't complete", plainError(error, 'This task could not be updated. Refresh and try again.'))
       void load()
       return
     }
-    toastUndo('Task completed', {
-      description: snapshot.text,
+    keepTasks((list) => list.filter((t) => t.id !== rowId))
+    toastUndo(queued ? 'Task saved offline' : 'Task completed', {
+      description: queued ? `${snapshot.text}. Waiting to sync.` : snapshot.text,
       onUndo: async () => {
-        const { data: restored, error: restoreError } = await supabase.from('fh_job_todos')
-          .update({ done: snapshot.done, completed_at: snapshot.completed_at }).eq('id', rowId).select('id')
-        if (restoreError || !restored?.length) {
+        const { error: restoreError, queued: restoreQueued } = await resilientUpdate(
+          'fh_job_todos',
+          { id: rowId },
+          { done: snapshot.done, completed_at: snapshot.completed_at },
+          { userId: user?.id }
+        )
+        if (restoreError) {
           toastError("Couldn't undo", plainError(restoreError, 'This task could not be restored. Refresh and try again.'))
+          return
+        }
+        if (restoreQueued) {
+          setTasks((cur) => cur.some((t) => t.id === rowId) ? cur : [...cur, snapshot])
+          keepTasks((list) => list.some((t) => t.id === rowId) ? list : [...list, snapshot])
           return
         }
         await load()
@@ -239,6 +265,7 @@ export default function Tasks() {
     setTasks((cur) => cur.map((t) => t.id === rowId ? { ...t, assigned_to: assignee } : t))
     const { data, error } = await supabase.from('fh_job_todos').update({ assigned_to: assignee }).eq('id', rowId).select('id')
     if (error || !data?.length) { toastError("Couldn't reassign", plainError(error, 'This task could not be updated. Refresh and try again.')); void load() }
+    else keepTasks((list) => list.map((t) => t.id === rowId ? { ...t, assigned_to: assignee } : t))
   }
 
   // A new due date from the open task. Optimistic, as the assignee is.
@@ -246,6 +273,7 @@ export default function Tasks() {
     setTasks((cur) => cur.map((t) => t.id === rowId ? { ...t, due_at: dueAt } : t))
     const { data, error } = await supabase.from('fh_job_todos').update({ due_at: dueAt }).eq('id', rowId).select('id')
     if (error || !data?.length) { toastError("Couldn't change the due date", plainError(error, 'This task could not be updated. Refresh and try again.')); void load() }
+    else keepTasks((list) => list.map((t) => t.id === rowId ? { ...t, due_at: dueAt } : t))
   }
 
   /** Back to a task's row, when its editor closes with Escape. */
@@ -260,6 +288,7 @@ export default function Tasks() {
     headingRef.current?.focus({ preventScroll: true })
     const { data, error } = await supabase.from('fh_job_todos').delete().eq('id', rowId).select('*')
     if (error || !data?.length) { toastError("Couldn't delete", plainError(error, 'This task could not be deleted. Refresh and try again.')); void load(); return }
+    keepTasks((list) => list.filter((t) => t.id !== rowId))
     const snapshot = data[0]
     toastUndo('Task deleted', {
       description: snapshot?.text || 'Tap Undo to restore',
@@ -527,7 +556,10 @@ function TaskComposer({ jobs, members, onCancel, onCreate }: {
         <option value="">Unassigned</option>
         {members.map(member => <option key={member.user_id} value={member.user_id}>{memberName(member)}</option>)}
       </select></label>
-      <label>Due date<input type="date" value={due} onChange={e => setDue(e.target.value)} /></label>
+      <div className="fhnew-dated">
+        <label className="fh-task-composer__field">Due date<input type="date" value={due} onChange={e => setDue(e.target.value)} /></label>
+        <DateChips label="Quick dates" value={due} onPick={setDue} />
+      </div>
       {!jobs.length && <p>Add a job before creating tasks. <Link to="/jobs/new">New job</Link></p>}
       <div className="fh-task-composer__actions">
         <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>

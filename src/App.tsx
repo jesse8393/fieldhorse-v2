@@ -10,6 +10,7 @@ import { lazyWithRetry as lazy } from './lib/lazyWithRetry.ts'
 import { isNativeShell } from './lib/nativeShell.ts'
 import AppShell from './components/AppShell.tsx'
 import { DocumentLoadingPage } from './components/public/DocumentLoading.tsx'
+import PublicPageLoading from './components/PublicPageLoading.tsx'
 
 // Eager, must be in main bundle
 //   Login: gates everything; can't lazy-load the login screen
@@ -31,6 +32,7 @@ const Team           = lazy(() => import('./screens/Team.tsx'))
 const Crew           = lazy(() => import('./screens/Crew.tsx'))
 const Timesheets     = lazy(() => import('./screens/Timesheets.tsx'))
 const TimesheetEdit  = lazy(() => import('./screens/TimesheetEdit.tsx'))
+const TimesheetAdd   = lazy(() => import('./screens/TimesheetAdd.tsx'))
 const Tasks          = lazy(() => import('./screens/Tasks.tsx'))
 const SubPortal      = lazy(() => import('./screens/SubPortal.tsx'))
 const Privacy        = lazy(() => import('./screens/Privacy.tsx'))
@@ -153,6 +155,16 @@ function PublicFallback() {
   // while its code loads (first-impression-4).
   if (window.location.pathname.startsWith('/p/')) return <DocumentLoadingPage />
   return <AppLoading label="Loading Fieldhorse" />
+}
+
+// A page outside the shell, opened from inside the app (Today's Quick
+// guides, the Inbox's Support page), answers the tap at once with its own
+// name while its code loads. Under the app's own boundary the splash
+// covered the app and left its dock up with Today lit (states-6 review).
+// Signed out, the splash stays as it was.
+function PublicPage({ name, children }: { name: string; children: ReactNode }) {
+  const { session } = useAuth()
+  return <Suspense fallback={session ? <PublicPageLoading title={name} /> : <PublicFallback />}>{children}</Suspense>
 }
 
 function AppLoading({ label }: { label: string }) {
@@ -301,10 +313,10 @@ export default function App() {
         <Route path="/partner-invite/:token" element={<PartnerInvite />} />
         <Route path="/invite/:token" element={<OrgInvite />} />
         <Route path="/p/:token" element={<PublicDoc />} />
-        <Route path="/privacy" element={<Privacy />} />
-        <Route path="/terms" element={<Terms />} />
-        <Route path="/support" element={<Support />} />
-        <Route path="/learn" element={<Learn />} />
+        <Route path="/privacy" element={<PublicPage name="Privacy policy"><Privacy /></PublicPage>} />
+        <Route path="/terms" element={<PublicPage name="Terms of service"><Terms /></PublicPage>} />
+        <Route path="/support" element={<PublicPage name="Support"><Support /></PublicPage>} />
+        <Route path="/learn" element={<PublicPage name="Quick guides"><Learn /></PublicPage>} />
         {DesignSheet && <Route path="/design" element={<DesignSheet />} />}
         <Route
           path="/onboarding"
@@ -364,6 +376,7 @@ export default function App() {
           <Route path="/crew" element={<Crew />} />
           <Route path="/timesheets" element={<Timesheets />} />
           <Route path="/timesheets/:id/edit" element={<TimesheetEdit />} />
+          <Route path="/timesheets/new" element={<TimesheetAdd />} />
           <Route path="/tasks" element={<Tasks />} />
           <Route path="/sub-portal" element={<SubPortal />} />
           <Route path="/sub-portal/profile" element={<SubPortalProfile />} />

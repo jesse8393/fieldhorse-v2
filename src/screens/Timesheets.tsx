@@ -6,14 +6,16 @@
 // re-checks the role gate; hiding the UI from foreman/crew is a
 // courtesy.
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Bell, Check, CheckCheck, ChevronRight, CircleCheckBig, Clock, Pencil, Search, AlertTriangle, Users } from 'lucide-react'
+import { Bell, Check, CheckCheck, ChevronRight, CircleCheckBig, Clock, Pencil, Plus, Search, AlertTriangle, Undo2, Users } from 'lucide-react'
 import { useMembership } from '../contexts/MembershipContext.tsx'
-import { orgPunchApprove, orgPunchFlag, orgTimesheetsList, type PendingPunch } from '../lib/orgApi.ts'
+import { orgPunchApprove, orgPunchFlag, orgPunchUnapprove, orgTimesheetsList, type PendingPunch } from '../lib/orgApi.ts'
+import { keptRead, updateKept } from '../lib/queryClient.ts'
 import { recalcCost } from '../lib/stages.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
-import { toastSuccess, toastError, toastInfo } from '../lib/toast.ts'
+import { toastSuccess, toastError, toastInfo, toastUndo } from '../lib/toast.ts'
+import { useArmedId } from '../lib/secondTap.ts'
 import TopbarWeather from '../components/desktop/TopbarWeather.tsx'
 import { startOfWeek, SCHEDULE_WEEK_START } from '../lib/scheduleDates.ts'
 import { Button as FhButton, EmptyState, Skeleton, SkeletonRows } from '../components/fh'
@@ -21,16 +23,12 @@ import DataErrorState from '../components/DataErrorState.tsx'
 import PaletteKeyCap, { paletteShortcut } from '../components/desktop/PaletteKeyCap.tsx'
 import { plainError } from '../lib/serviceErrors.ts'
 import { timeOfDay } from '../lib/dates.ts'
+import { shiftCount, shiftTotalsLine, summarizeShifts, workedTime, wholeDollars } from '../lib/shiftSummary.ts'
+import './timesheets.css'
 
-// HH:MM format, see comment in screens/Crew.tsx. Bebas Neue
-// (the display font on duration metrics) is uppercase-only, so
-// "1h 30m" rendered as "1H 30M" which read as wrong. Digits +
-// colon survive any case.
-function fmtMinutes(min: number): string {
-  const h = Math.floor(min / 60)
-  const m = min % 60
-  return `${h}:${String(m).padStart(2, '0')}`
-}
+// Hours and minutes, 7:45, as Today, the crew clock and Edit times write
+// a shift (lib/shiftSummary.ts).
+const fmtMinutes = workedTime
 function fmtDate(iso: string): string {
   try {
     return new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
@@ -43,7 +41,63 @@ function fmtTime(iso: string): string {
 }
 function fmtMoney(n: number | null): string {
   if (n == null) return '\u2003'
-  return `$${Math.round(n).toLocaleString()}`
+  return wholeDollars(n)
+}
+
+// The last line of a shift's notes that starts a certain way: the trail
+// org-punch-edit writes ("Times changed by"), or a crew member's ask from
+// Recent shifts ("Asked for a correction", flows-ops-m2).
+function lastNote(p: PendingPunch, start: string): string | null {
+  return (p.notes || '').split('\n').reverse().find((line) => line.startsWith(start)) || null
+}
+/** The worker asked for a fix and no one has changed the times since. */
+function correctionAsked(p: PendingPunch): string | null {
+  const lines = (p.notes || '').split('\n')
+  const asked = lines.map((line, i) => [line, i] as const).reverse().find(([line]) => line.startsWith('Asked for a correction'))
+  if (!asked) return null
+  return lines.slice(asked[1] + 1).some((line) => line.startsWith('Times changed by')) ? null : asked[0]
+}
+
+// A shift held for a look before it is approved: flagged, longer than a
+// working day (most often a forgotten clock out), or one its worker asked
+// to have fixed (flows-ops-r2, flows-ops-m2). Its Approve takes a second
+// tap that names the hours, and Approve all leaves it on its row.
+const LONG_SHIFT_MINUTES = 12 * 60
+function heldForALook(p: PendingPunch): boolean {
+  return p.flagged || p.minutes > LONG_SHIFT_MINUTES || !!correctionAsked(p)
+}
+
+/** Why a shift was left out of an approval, in a few words: "over 12 hours". */
+function leftReason(p: PendingPunch | undefined, own: boolean): string {
+  if (own) return 'your own hours'
+  if (!p) return 'not approved'
+  if (p.invalid) return 'no worked time'
+  // The row says the reason typed with a flag. Here it is one word, so a
+  // typed name keeps its capital and its commas do not run into the list.
+  if (p.flagged) return p.minutes > LONG_SHIFT_MINUTES ? 'over 12 hours' : 'flagged'
+  if (correctionAsked(p)) return 'asked for a correction'
+  if (p.minutes > LONG_SHIFT_MINUTES) return 'over 12 hours'
+  return 'not approved'
+}
+
+// What was approved on this screen today, kept on this device for this
+// visit, since the list the server sends holds only shifts still waiting.
+// An approval can be taken back for 12 hours (org-punch-unapprove).
+type ApprovedShift = PendingPunch & { approvedAt: string }
+const UNDO_WINDOW_MS = 12 * 3600_000
+const approvedKey = (orgId: string | null | undefined) => `fh:timesheets:approved:${orgId || 'none'}`
+function readApproved(orgId: string | null | undefined): ApprovedShift[] {
+  try {
+    const raw = window.sessionStorage.getItem(approvedKey(orgId))
+    const list = raw ? (JSON.parse(raw) as ApprovedShift[]) : []
+    const today = new Date().toDateString()
+    return Array.isArray(list)
+      ? list.filter((a) => a && a.id && new Date(a.approvedAt).toDateString() === today && Date.now() - Date.parse(a.approvedAt) < UNDO_WINDOW_MS)
+      : []
+  } catch { return [] }
+}
+function keepApproved(orgId: string | null | undefined, list: ApprovedShift[]) {
+  try { window.sessionStorage.setItem(approvedKey(orgId), JSON.stringify(list)) } catch { /* private mode: kept for this screen only */ }
 }
 
 
@@ -61,6 +115,19 @@ export default function Timesheets() {
   const [approving, setApproving] = useState<Record<string, boolean>>({})
   // The punch whose flag reason is being typed on its row (no prompt box).
   const [flagDraft, setFlagDraft] = useState<{ id: string; reason: string } | null>(null)
+  // A held shift's Approve, and each person's Approve all, wait for a
+  // second tap that says what it will approve (flows-ops-r2).
+  const rowTap = useArmedId()
+  const groupTap = useArmedId()
+  const [approvedToday, setApprovedToday] = useState<ApprovedShift[]>(() => readApproved(orgId))
+  // The Undo on a toast runs after later renders: it reads the list here.
+  const approvedRef = useRef(approvedToday)
+  useEffect(() => { approvedRef.current = readApproved(orgId); setApprovedToday(approvedRef.current) }, [orgId])
+  function rememberApproved(next: ApprovedShift[]) {
+    approvedRef.current = next
+    setApprovedToday(next)
+    keepApproved(orgId, next)
+  }
   // Filter window in the URL (?window=) so it survives refresh and is
   // shareable (UI audit #30). The screen opens on everything that is
   // waiting: it used to open on this week, and on a Monday morning said
@@ -82,7 +149,7 @@ export default function Timesheets() {
     setLoading(true)
     setFailed(false)
     try {
-      const res = await orgTimesheetsList()
+      const res = await keptRead(['timesheets', orgId ?? null], () => orgTimesheetsList())
       setPunches(res.punches || [])
       setRatesVisible(res.rates_visible !== false)
     } catch (e) {
@@ -95,7 +162,7 @@ export default function Timesheets() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [orgId])
 
   // Reload when the workspace changes, not only when membership first loads.
   useEffect(() => { if (!memLoading) load() }, [memLoading, load, orgId])
@@ -147,29 +214,49 @@ export default function Timesheets() {
     }
   }
 
-  async function approve(ids: string[]) {
+  // What the screen shows and the copy kept for no signal change together,
+  // once the server took the change, so an approved punch never shows as
+  // waiting again offline (states-3).
+  const showPunches = (change: (cur: PendingPunch[]) => PendingPunch[]) => {
+    setPunches(change)
+    updateKept<{ punches?: PendingPunch[] }>(['timesheets', orgId ?? null], (copy) => ({ ...copy, punches: change(copy.punches || []) }))
+  }
+
+  // Approve one shift, or a person's batch. A flagged shift is sent with
+  // confirmFlagged only from the second tap on its own row; the server holds
+  // it back otherwise. `leftOut` are the rows of a batch that were not sent,
+  // so the result can say what is left and why.
+  async function approve(ids: string[], { confirmFlagged = false, leftOut = [] as PendingPunch[] } = {}) {
     if (ids.length === 0) return
     setApproving((m) => Object.fromEntries([...Object.entries(m), ...ids.map((id) => [id, true] as const)]))
     try {
-      const res = await orgPunchApprove(ids)
-      if (res.approved_count > 0) toastSuccess(`${res.approved_count} approved`)
-      const selfCount = res.self_skipped?.length || 0
-      const invalidCount = res.skipped_ids?.length || 0
-      if (selfCount > 0) {
-        toastInfo(
-          selfCount === 1 ? 'One of these is your own punch' : `${selfCount} of these are your own punches`,
-          'Another owner, admin or manager has to approve your hours.',
-        )
-      }
-      if (invalidCount > 0) {
-        toastInfo(
-          invalidCount === 1 ? 'One punch has no worked time' : `${invalidCount} punches have no worked time`,
-          'They were not approved. Edit the times to fix them.',
-        )
+      const res = await orgPunchApprove(ids, { confirmFlagged })
+      const approvedIds = res.approved_ids || []
+      const byId = new Map(punches.map((p) => [p.id, p]))
+      // What is left for the approver to check, with the reason for each.
+      const self = new Set(res.self_skipped || [])
+      const left = [
+        ...leftOut.map((p) => ({ id: p.id, reason: leftReason(p, needsOtherApprover(p)) })),
+        ...[...(res.self_skipped || []), ...(res.skipped_ids || []), ...(res.flagged_skipped || []), ...(res.unrated_skipped || [])]
+          .map((id) => ({ id, reason: (res.unrated_skipped || []).includes(id) ? 'no hourly rate' : leftReason(byId.get(id), self.has(id)) })),
+      ]
+      const reasons = Array.from(new Set(left.map((l) => l.reason)))
+      const leftLine = left.length > 0 ? `${left.length} left for you to check: ${reasons.join(', ')}.` : undefined
+      if (approvedIds.length > 0) {
+        const shifts = approvedIds.map((id) => byId.get(id)).filter((p): p is PendingPunch => !!p)
+        const at = new Date().toISOString()
+        rememberApproved([...shifts.map((p) => ({ ...p, approvedAt: at })), ...approvedRef.current.filter((a) => !approvedIds.includes(a.id))])
+        const one = shifts.length === 1 ? shifts[0] : null
+        toastUndo(`${shiftCount(approvedIds.length)} approved`, {
+          description: leftLine || (one ? `${one.user_name || one.user_email || 'Teammate'}, ${fmtMinutes(one.minutes)}` : undefined),
+          onUndo: () => unapprove(approvedIds),
+        })
+      } else if (leftLine) {
+        toastInfo('Nothing approved', leftLine)
       }
       // Optimistic: drop the approved rows.
-      setPunches((cur) => cur.filter((p) => !res.approved_ids.includes(p.id)))
-      recalcAffected(res.approved_ids || ids)
+      showPunches((cur) => cur.filter((p) => !approvedIds.includes(p.id)))
+      recalcAffected(approvedIds.length ? approvedIds : ids)
     } catch (e: any) {
       toastError('Approve failed', plainError(e, 'Try again.'))
     } finally {
@@ -181,6 +268,31 @@ export default function Timesheets() {
     }
   }
 
+  // Take back approvals made here (the toast's Undo, or Undo approval in
+  // the list at the bottom): the shifts go back to waiting, and the server
+  // writes who approved them and when they were taken back.
+  async function unapprove(ids: string[]) {
+    if (ids.length === 0) return
+    try {
+      const res = await orgPunchUnapprove(ids)
+      const back = res.reopened_ids || []
+      const rows = approvedRef.current.filter((a) => back.includes(a.id))
+      rememberApproved(approvedRef.current.filter((a) => !back.includes(a.id)))
+      showPunches((cur) => {
+        const known = new Set(cur.map((p) => p.id))
+        const returned = rows.filter((r) => !known.has(r.id)).map(({ approvedAt: _approvedAt, ...p }) => p)
+        return [...cur, ...returned].sort((a, b) => a.punch_in_at.localeCompare(b.punch_in_at))
+      })
+      recalcAffected(back)
+      // A shift this screen no longer holds (another tab approved it) is read again.
+      if (rows.length < back.length) void load()
+      if (back.length > 0) toastSuccess(`${shiftCount(back.length)} waiting again`)
+      if (res.skipped_ids?.length) toastInfo('Some approvals stay', 'Only an approval you made in the last 12 hours can be taken back here.')
+    } catch (e: any) {
+      toastError("Couldn't take back the approval", plainError(e, 'Try again.'))
+    }
+  }
+
   // Flag / reject a punch with the reason typed on its row, marks it
   // flagged (and clears any approval on the server). Keeps the row visible
   // so it can be resolved; the "Flagged" KPI now reflects reality.
@@ -189,8 +301,8 @@ export default function Timesheets() {
     setApproving((m) => ({ ...m, [id]: true }))
     try {
       await orgPunchFlag([id], true, reason.trim())
-      toastSuccess('Punch flagged')
-      setPunches((cur) => cur.map((p) => p.id === id ? { ...p, flagged: true, flag_reason: reason.trim() || null } : p))
+      toastSuccess('Shift flagged')
+      showPunches((cur) => cur.map((p) => p.id === id ? { ...p, flagged: true, flag_reason: reason.trim() || null } : p))
       recalcAffected([id])
     } catch (e: any) {
       toastError('Flag failed', plainError(e, 'Try again.'))
@@ -204,7 +316,7 @@ export default function Timesheets() {
     try {
       await orgPunchFlag([id], false)
       toastSuccess('Flag cleared')
-      setPunches((cur) => cur.map((p) => p.id === id ? { ...p, flagged: false, flag_reason: null } : p))
+      showPunches((cur) => cur.map((p) => p.id === id ? { ...p, flagged: false, flag_reason: null } : p))
       recalcAffected([id])
     } catch (e: any) {
       toastError('Failed', plainError(e, 'Try again.'))
@@ -213,15 +325,11 @@ export default function Timesheets() {
     }
   }
 
-  // KPI snapshot. Flagged punches are excluded from hours/cost, they
-  // don't bill the job while disputed (lib/labor.ts skips them), so
-  // counting them here made the approval screen disagree with job cost.
-  // Zero-length punches (invalid) count as needing attention too, the
-  // audit found 0:00 shifts sitting approvable with FLAGGED reading 0.
-  const unflagged = shown.filter((p) => !p.flagged && !p.invalid)
-  const totalMinutes = unflagged.reduce((s, p) => s + p.minutes, 0)
-  const totalCost    = unflagged.reduce((s, p) => s + (p.cost ?? 0), 0)
-  const flaggedCount = shown.filter((p) => p.flagged || p.invalid).length
+  // What is waiting, counted the way Today counts it and each group below
+  // adds up (flows-ops-r3): every shift, with all of its hours and cost,
+  // and how many are flagged or have no worked time. Leaving the flagged
+  // hours out made the page total read less than one group under it.
+  const summary = summarizeShifts(shown)
 
   // Role-gate the entire screen at first paint; backend re-checks anyway.
   if (!memLoading && !canApproveTimesheets) {
@@ -281,24 +389,32 @@ export default function Timesheets() {
 
           <div className="fh-build-focus">
             <div className="fh-build-eyebrow" id="fh-ts-window">Window</div>
-            {/* The choice that is on is said, not only coloured (a11y-m5). */}
-            <div className="fh-build-view-toggle fh-build-view-toggle--inline" role="group" aria-labelledby="fh-ts-window">
-              <button
-                type="button"
-                className={windowMode === 'all' ? 'is-active' : ''}
-                aria-pressed={windowMode === 'all'}
-                onClick={() => setWindowMode('all')}
-              >
-                All pending
-              </button>
-              <button
-                type="button"
-                className={windowMode === 'week' ? 'is-active' : ''}
-                aria-pressed={windowMode === 'week'}
-                onClick={() => setWindowMode('week')}
-              >
-                This week
-              </button>
+            {/* The window switch, and beside it where there is room (under
+                it on a phone) Add a missed shift: a shift someone forgot to
+                clock is added on its own screen and waits here like any
+                other (flows-ops-m2). On one line, the shifts start as high
+                as they did. */}
+            <div className="fh-ts-window-row">
+              {/* The choice that is on is said, not only coloured (a11y-m5). */}
+              <div className="fh-build-view-toggle fh-build-view-toggle--inline" role="group" aria-labelledby="fh-ts-window">
+                <button
+                  type="button"
+                  className={windowMode === 'all' ? 'is-active' : ''}
+                  aria-pressed={windowMode === 'all'}
+                  onClick={() => setWindowMode('all')}
+                >
+                  All pending
+                </button>
+                <button
+                  type="button"
+                  className={windowMode === 'week' ? 'is-active' : ''}
+                  aria-pressed={windowMode === 'week'}
+                  onClick={() => setWindowMode('week')}
+                >
+                  This week
+                </button>
+              </div>
+              <FhButton size="md" icon={Plus} to="/timesheets/new" className="fh-ts-add">Add a missed shift</FhButton>
             </div>
             {/* One line carries what four tiles used to: on a phone the
                 tiles pushed every shift below the first screen. */}
@@ -312,12 +428,10 @@ export default function Timesheets() {
             )}
             {!loading && !failed && shown.length > 0 && (
               <p className="fh-ts-summary">
-                {shown.length} {shown.length === 1 ? 'punch' : 'punches'} waiting ·
-                {' '}{fmtMinutes(totalMinutes)} total
-                {ratesVisible && totalCost > 0 ? ` · ${fmtMoney(totalCost)}` : ''}
-                {flaggedCount > 0 ? ` · ${flaggedCount} flagged or invalid` : ''}
+                {`${shiftCount(summary.count)} waiting · ${shiftTotalsLine(summary, { cost: ratesVisible })}`}
               </p>
             )}
+
           </div>
         </section>
 
@@ -331,7 +445,7 @@ export default function Timesheets() {
           // This week is clear, but that is not an all clear.
           <EmptyState
             icon={Clock}
-            title={`Nothing from this week. ${olderCount} older ${olderCount === 1 ? 'punch is' : 'punches are'} waiting.`}
+            title={`Nothing from this week. ${olderCount} older ${olderCount === 1 ? 'shift is' : 'shifts are'} waiting.`}
             action={<FhButton size="md" onClick={() => setWindowMode('all')}>Review all pending</FhButton>}
           />
         )}
@@ -345,8 +459,7 @@ export default function Timesheets() {
         )}
 
         {!loading && !failed && groups.map((g) => {
-          const groupMinutes = g.rows.reduce((s, r) => s + r.minutes, 0)
-          const groupCost    = g.rows.reduce((s, r) => s + (r.cost ?? 0), 0)
+          const groupSummary = summarizeShifts(g.rows)
           return (
             <section key={g.user_id} className="fh-build-card fh-ts-group">
               <header className="fh-build-card-head fh-ts-group__head">
@@ -355,22 +468,29 @@ export default function Timesheets() {
                   {g.email && <div className="fh-ts-group__email">{g.email}</div>}
                 </div>
                 <span className="fh-ts-group__sum">
-                  {g.rows.length} punch{g.rows.length === 1 ? '' : 'es'} ·
-                  {' '}{fmtMinutes(groupMinutes)}
-                  {groupCost > 0 ? ` · ${fmtMoney(groupCost)}` : ''}
+                  {`${shiftCount(groupSummary.count)} · ${shiftTotalsLine(groupSummary, { cost: ratesVisible })}`}
                 </span>
-                <button
-                  type="button"
-                  className="fh-build-primary-btn fh-ts-group__all"
-                  // Flagged AND zero-length rows stay OUT of "Approve
-                  // all", disputed or invalid punches must be resolved
-                  // (or explicitly approved) on their own row, not
-                  // swept through with the batch.
-                  onClick={() => approve(g.rows.filter((r) => !r.flagged && !r.invalid && !needsOtherApprover(r)).map((r) => r.id))}
-                  disabled={g.rows.every((r) => r.flagged || r.invalid || needsOtherApprover(r)) || g.rows.some((r) => approving[r.id])}
-                >
-                  <CheckCheck size={13} /> Approve all
-                </button>
+{/* Held shifts (flagged, over 12 hours, a fix asked), zero length
+                    and own rows stay out of Approve all:
+                    they are settled on their own row. The batch takes a
+                    second tap that says how many and how long, and the
+                    result says what it left and why (flows-ops-r2). */}
+                {(() => {
+                  const sendable = g.rows.filter((r) => !heldForALook(r) && !r.invalid && !needsOtherApprover(r))
+                  const leftOut = g.rows.filter((r) => !sendable.includes(r))
+                  const armed = groupTap.armedId === g.user_id
+                  const armedLabel = `Tap again to approve ${shiftCount(sendable.length)}, ${fmtMinutes(summarizeShifts(sendable).minutes)}`
+                  return (
+                    <button
+                      type="button"
+                      className="fh-build-primary-btn fh-ts-group__all"
+                      onClick={() => { rowTap.disarm(); groupTap.tap(g.user_id, () => { void approve(sendable.map((r) => r.id), { leftOut }) }) }}
+                      disabled={sendable.length === 0 || g.rows.some((r) => approving[r.id])}
+                    >
+                      <CheckCheck size={13} /> {armed ? armedLabel : 'Approve all'}
+                    </button>
+                  )
+                })()}
               </header>
 
               <div className="fh-build-table__head is-timesheet">
@@ -392,10 +512,15 @@ export default function Timesheets() {
                     ? 'Clock out is not after clock in, so this cannot be approved. Edit the times to fix it.'
                     : needsOtherApprover(r)
                       ? 'Another owner, admin or manager has to approve your own hours.'
-                      : null
+                      : r.minutes > LONG_SHIFT_MINUTES
+                        ? 'Over 12 hours. Check the clock out before you approve it.'
+                        : null
                 // The last time an approver corrected this shift: who, when
-                // and what the times were, as org-punch-edit wrote it.
-                const changed = (r.notes || '').split('\n').reverse().find((line) => line.startsWith('Times changed by')) || null
+                // and what the times were, as org-punch-edit wrote it; or
+                // who added it (org-punch-add); and the worker's own ask for
+                // a fix while no one has changed the times since.
+                const changed = lastNote(r, 'Times changed by') || lastNote(r, 'Added by')
+                const asked = correctionAsked(r)
                 return (
                 <Fragment key={r.id}>
                 {/* One row, two shapes (the Timesheets rules in global.css):
@@ -429,9 +554,10 @@ export default function Timesheets() {
                       <span className="fh-build-dot is-neutral">Pending</span>
                     )}
                   </span>
-                  {(held || changed) && (
+                  {(held || changed || asked) && (
                     <span className="fh-ts-held">
                       {held && <span>{held}</span>}
+                      {asked && <span className="fh-ts-asked">{asked}</span>}
                       {changed && <span>{changed}</span>}
                     </span>
                   )}
@@ -454,21 +580,34 @@ export default function Timesheets() {
                           : setFlagDraft((d) => d?.id === r.id ? null : { id: r.id, reason: '' })}
                         disabled={!!approving[r.id]}
                         aria-expanded={r.flagged ? undefined : flagDraft?.id === r.id}
-                        aria-label={r.flagged ? 'Clear flag' : 'Flag punch'}
+                        aria-label={r.flagged ? 'Clear flag' : 'Flag shift'}
                       >
                         {r.flagged ? 'Clear flag' : 'Flag'}
                       </FhButton>
                     )}
-                    <FhButton
-                      size="md"
-                      icon={Check}
-                      className="fh-ts-approve"
-                      onClick={() => approve([r.id])}
-                      disabled={!!approving[r.id] || r.invalid || needsOtherApprover(r)}
-                      aria-label="Approve punch"
-                    >
-                      Approve
-                    </FhButton>
+                    {/* A held shift (flagged, or over 12 hours) takes a
+                        second tap that names its hours; only that tap says
+                        the flag was seen (flows-ops-r2). */}
+                    {(() => {
+                      const armed = rowTap.armedId === r.id
+                      const armedLabel = `Tap again to approve ${fmtMinutes(r.minutes)}`
+                      return (
+                        <FhButton
+                          size="md"
+                          icon={Check}
+                          className="fh-ts-approve"
+                          onClick={() => {
+                            groupTap.disarm()
+                            if (!heldForALook(r)) { rowTap.disarm(); void approve([r.id]); return }
+                            rowTap.tap(r.id, () => { void approve([r.id], { confirmFlagged: r.flagged }) })
+                          }}
+                          disabled={!!approving[r.id] || r.invalid || needsOtherApprover(r)}
+                          aria-label={armed ? armedLabel : 'Approve shift'}
+                        >
+                          {armed ? armedLabel : 'Approve'}
+                        </FhButton>
+                      )
+                    })()}
                   </span>
                 </div>
                 {flagDraft?.id === r.id && (
@@ -495,6 +634,37 @@ export default function Timesheets() {
             </section>
           )
         })}
+
+        {/* What was approved here today, folded under the waiting shifts,
+            so a slip can be seen and taken back (flows-ops-r2). */}
+        {!loading && approvedToday.length > 0 && (() => {
+          const done = summarizeShifts(approvedToday)
+          return (
+            <details className="fh-build-card fh-ts-approved">
+              <summary>
+                <span>{`Approved today · ${shiftCount(done.count)} · ${fmtMinutes(done.minutes)}`}</span>
+                <ChevronRight size={16} aria-hidden="true" />
+              </summary>
+              <ul className="fh-ts-approved__list">
+                {approvedToday.map((a) => (
+                  <li key={a.id} className="fh-ts-approved__row">
+                    <span className="fh-ts-approved__who">{a.user_name || a.user_email || 'Teammate'}</span>
+                    <span className="fh-ts-approved__when">
+                      {`${fmtDate(a.punch_in_at)}, ${fmtTime(a.punch_in_at)} to ${fmtTime(a.punch_out_at)}`}
+                      {a.contact_name ? `, ${a.contact_name}` : ''}
+                    </span>
+                    <span className="fh-ts-approved__hours">
+                      {fmtMinutes(a.minutes)}{ratesVisible && a.cost != null ? ` · ${fmtMoney(a.cost)}` : ''}
+                    </span>
+                    <FhButton size="md" icon={Undo2} onClick={() => { void unapprove([a.id]) }}>
+                      Undo approval
+                    </FhButton>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )
+        })()}
       </div>
     </div>
   )

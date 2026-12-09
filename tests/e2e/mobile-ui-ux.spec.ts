@@ -43,9 +43,9 @@ test('missing records have no unnamed retry controls or endless saving indicator
   await signIn(context)
   await page.setViewportSize({ width: 320, height: 844 })
   for (const [path, message] of [
-    ['/jobs/missing-job/payment', 'This job is gone'],
+    ['/jobs/missing-job/payment', 'This job is not here any more'],
     ['/jobs/missing-job/more', 'This job is not here any more'],
-    ['/schedule/missing-event/edit', 'This visit is gone.'],
+    ['/schedule/missing-event/edit', 'This visit is not here any more'],
     ['/clients/missing-client/statement', 'This customer is gone'],
     ['/quotes/missing-quote/terms', 'This quote is gone.'],
   ]) {
@@ -53,8 +53,9 @@ test('missing records have no unnamed retry controls or endless saving indicator
     await expect(page.getByText(message, { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '', exact: true })).toHaveCount(0)
     await expect(page.locator('button[aria-busy="true"]')).toHaveCount(0)
-    if (path.endsWith('/payment')) await expect(page.getByRole('button', { name: 'Record payment', exact: true })).toBeDisabled()
-    if (path.endsWith('/edit')) await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeDisabled()
+    // A job or visit that is gone has no form under it (nav-copy-m1).
+    if (path.endsWith('/payment')) await expect(page.getByRole('button', { name: 'Record payment', exact: true })).toHaveCount(0)
+    if (path.endsWith('/edit')) await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toHaveCount(0)
     await nothingRunsOffTheSide(page)
   }
 })

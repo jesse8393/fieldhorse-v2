@@ -41,7 +41,7 @@ import { useAuth } from '../../../contexts/AuthContext.tsx'
 // of the service worker precache and of the Financials tab's own chunk.
 const loadPdf = () => import('../../../lib/pdf.js')
 import { toastSuccess, toastError } from '../../../lib/toast.ts'
-import { isNativeShell } from '../../../lib/nativeShell.ts'
+import { isNativeShell, pdfHandedOverLine } from '../../../lib/nativeShell.ts'
 import { toastVoided } from '../../invoices/voidUndo.ts'
 // Cents aware: whole amounts print as "$1,250", amounts with cents keep
 // them, so a generated $1,249.75 draw never reads "$1,250".
@@ -52,10 +52,14 @@ import { Eyebrow } from '../../../components/v3'
 import { countNoun } from '../../../lib/format.ts'
 import { reviewInvoice } from '../../../lib/invoiceReview.js'
 import { billTo, invoiceAmountDue, invoiceDescription, jobInvoicesKey, readJobInvoices, retryOnce } from '../../../lib/invoices.ts'
-import { invoicesPaidInFull } from '../../../lib/invoiceSettlement.ts'
+import { invoiceDueDate, invoicesPaidInFull, knownContractTotal } from '../../../lib/invoiceSettlement.ts'
+import MoneyStrip from '../../../components/money/MoneyStrip.tsx'
+import ArmedEmail, { armedEmailWords } from '../../../components/money/ArmedEmail.tsx'
+import { Button } from '../../../components/fh'
+import { depositWords, useJobDeposit } from '../../invoices/jobDeposit.ts'
 import { drawsFromTerms } from '../../../lib/paymentSchedule.ts'
 import { asIfSentNow, draftDueWords, termDays } from '../../../lib/invoiceTerms.ts'
-import { classifyInvoice } from '../../../lib/moneyView.ts'
+import { classifyInvoice, jobMoneyFigures, type MoneyFigures } from '../../../lib/moneyView.ts'
 import { useNow } from '../../../lib/useNow.ts'
 import { quoteMoney } from '../../../lib/quoteMoney.ts'
 import { useMembership } from '../../../contexts/MembershipContext.tsx'
@@ -128,8 +132,6 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
   const contractTotal = Number(contact?.amount || 0) + approvedCOAdjustment
   const previouslyPaid = (payments || []).reduce((s: any, p: any) => s + Number(p.amount || 0), 0)
   const liveDraws = draws.filter((d) => d.status !== 'void')
-  const drawsIssued = liveDraws.reduce((s, d) => s + Number(d.amount || 0), 0)
-  const unbilled = Math.max(0, contractTotal - drawsIssued)
 
   const fetchDraws = useCallback(async () => {
     if (!contactId) return
@@ -330,6 +332,20 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
   const now = useNow()
   const standingOf = (draw: any) => classifyInvoice(draw, drawAmountDue(draw), now)
 
+  // The deposit the approved terms ask for while nothing is invoiced
+  // (flows-sales-m3), the amount New invoice starts on.
+  const deposit = useJobDeposit(contact, contractTotal > 0 ? contractTotal : null, loading || loadFailed ? null : draws)
+
+  // The job's money in the words every money screen uses (flows-ops-8),
+  // the same figures as the job page's own money line. Held back while the
+  // invoices are still being read, so no figure leaves them out.
+  const figures: MoneyFigures | null = loading || loadFailed ? null : jobMoneyFigures({
+    contract: knownContractTotal({ amount: contact?.amount, changeOrders }),
+    invoices: draws,
+    payments: payments || [],
+    now
+  })
+
   // Who the draw bills, by the rule every invoice uses (billTo): the email
   // and phone of the linked client as it is now, read fresh, since the job
   // row keeps the copy from when the job was made (DATA-05). A client this
@@ -379,8 +395,8 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
         }
       ],
       notes: draw.notes || '',
-      dueDate: outgoing.due_at ? shortDate(outgoing.due_at) : '',
-      dueDateIso: outgoing.due_at || null,
+      dueDate: invoiceDueDate(outgoing) ? shortDate(invoiceDueDate(outgoing)) : '',
+      dueDateIso: invoiceDueDate(outgoing),
       invoiceId: draw.id,
       currentInvoice: outgoing,
       invoices: draws,
@@ -553,7 +569,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
         // can email manually while they set up Resend env.
         toastError(
           "Email not sent, sender isn't configured",
-          'Downloaded the PDF so you can email it manually.'
+          pdfHandedOverLine()
         )
         const { downloadPdf } = await loadPdf()
         downloadPdf(result ?? await buildDrawPdf(draw, to))
@@ -596,7 +612,7 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
     return (
       <Shell>
         <Header count={draws.length} />
-        <Summary contractTotal={contractTotal} drawsIssued={drawsIssued} previouslyPaid={previouslyPaid} unbilled={unbilled} />
+        <Summary figures={figures} />
         <List draws={draws} drawNumber={drawNumber} standingOf={standingOf} readOnly />
       </Shell>
     )
@@ -611,12 +627,15 @@ export default function InvoiceDrawsSection({ contact, payments = [], changeOrde
         onGenerate={handleGenerateFromTerms}
         generating={busyId === '__generate__'}
       />
-      <Summary
-        contractTotal={contractTotal}
-        drawsIssued={drawsIssued}
-        previouslyPaid={previouslyPaid}
-        unbilled={unbilled}
-      />
+      <Summary figures={figures} />
+      {deposit && (
+        <div className="fh-draws-deposit" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '12px 16px', borderBottom: '1px solid var(--v3-border)' }}>
+          <p style={{ margin: 0, fontFamily: 'var(--font-body)', fontSize: 14, lineHeight: '20px', color: 'var(--v3-text)' }}>
+            {`${depositWords(deposit)}. Nothing is invoiced yet.`}
+          </p>
+          <Button variant="secondary" size="md" to={`/invoices/new?job=${contact.id}`}>Invoice the deposit</Button>
+        </div>
+      )}
       {loading ? (
         <div style={{ padding: 16, textAlign: 'center', color: 'var(--v3-text-muted)', fontSize: 12 }}>
           Loading…
@@ -719,41 +738,14 @@ function Header({ count, newInvoiceHref, canGenerate, onGenerate, generating }: 
   )
 }
 
-function Summary({ contractTotal, drawsIssued, previouslyPaid, unbilled }: any) {
-  // Four KPIs in a row at the top of the section so the contractor
-  // sees what they're working with at a glance. Numbers wrap on
-  // narrow widths via responsive flex; desktop CSS forces a single
-  // row + larger type via the .fh-draws-summary class.
-  const cells = [
-    { label: 'Contract total', value: money(contractTotal) },
-    { label: 'Invoiced so far', value: money(drawsIssued) },
-    { label: 'Paid to date',   value: money(previouslyPaid), color: 'var(--v3-success-text)' },
-    { label: 'Unbilled',       value: money(unbilled),       color: 'var(--v3-primary-text)' }
-  ]
+function Summary({ figures }: { figures: MoneyFigures | null }) {
+  // Contract, Invoiced, Paid and Balance, then the parts of the balance:
+  // the strip every money screen uses (flows-ops-8). It used to say
+  // Contract total, Invoiced so far, Paid to date and Unbilled.
   return (
-    <div className="fh-draws-summary" style={{
-      display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))',
-      gap: 12, padding: '12px 16px', borderBottom: '1px solid var(--v3-border)',
-      background: 'rgba(20, 20, 20, 0.18)'
-    }}>
-      {cells.map((c) => (
-        <div key={c.label} className="fh-draws-summary__cell">
-          <div className="fh-draws-summary__label" style={{
-            fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 700,
-            letterSpacing: 0, color: 'var(--v3-text-muted)',
-          }}>
-            {c.label}
-          </div>
-          <div className="fh-draws-summary__value" style={{
-            marginTop: 4,
-            fontFamily: 'var(--font-body)', fontSize: 16, fontWeight: 700,
-            color: c.color || 'var(--v3-text)',
-            fontVariantNumeric: 'tabular-nums'
-          }}>
-            {c.value}
-          </div>
-        </div>
-      ))}
+    <div className="fh-draws-summary" style={{ padding: '12px 16px', borderBottom: '1px solid var(--v3-border)' }}>
+      {/* Its own name, apart from the job page's strip above the tabs. */}
+      <MoneyStrip figures={figures} label="Money on this job, Invoices tab" />
     </div>
   )
 }
@@ -801,6 +793,12 @@ function Row({ draw, standing, number, busy, readOnly, onDownload, onSend, onMar
   // What the chip says: the status the invoice's own screen shows.
   const shown = standing?.status ?? draw.status
   const daysLate = standing?.daysLate ?? 0
+  // A sent invoice that payments have partly paid, those logged against the
+  // whole job included, shows what is still due on it, as its own screen,
+  // Money and the statement do (flows-ops-x1).
+  const face = Number(draw.amount) || 0
+  const due = standing?.issued ? Math.max(0, standing.owed) : face
+  const partly = !!standing?.issued && due > 0.005 && face - due > 0.005
   // A draft says its term, which counts from the day it is sent.
   const term = draw.status === 'draft' ? termDays(draw.created_at, draw.due_at) : null
   // Below 600 px the buttons take a row of their own (OPS-14): beside the
@@ -816,12 +814,12 @@ function Row({ draw, standing, number, busy, readOnly, onDownload, onSend, onMar
   const actions = !readOnly && (
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: narrow ? 'flex-start' : 'flex-end', gridColumn: '1 / -1' }}>
       {!isVoid && (
-        <RowBtn onClick={onSend} disabled={busy} armed={!!sendArmedTo} title={sendArmedTo ? `Tap again to email ${sendArmedTo}` : 'Email to the customer. Asks for a second tap first.'} aria-label={sendArmedTo ? `Tap again to email ${sendArmedTo}` : `Email ${name}`}>
-          {sendArmedTo ? `Tap again to email ${sendArmedTo}` : 'Email'}
+        <RowBtn onClick={onSend} disabled={busy} armed={!!sendArmedTo} title={sendArmedTo ? armedEmailWords(sendArmedTo) : 'Email to the customer. Asks for a second tap first.'} aria-label={sendArmedTo ? armedEmailWords(sendArmedTo) : `Email ${name}`}>
+          {sendArmedTo ? <ArmedEmail email={sendArmedTo} /> : 'Email'}
         </RowBtn>
       )}
       {!isVoid && (
-        <RowBtn onClick={onDownload} disabled={busy} title="Download PDF" aria-label={`PDF ${name}`}>
+        <RowBtn onClick={onDownload} disabled={busy} title={isNativeShell() ? 'Share PDF' : 'Download PDF'} aria-label={`PDF ${name}`}>
           PDF
         </RowBtn>
       )}
@@ -852,16 +850,20 @@ function Row({ draw, standing, number, busy, readOnly, onDownload, onSend, onMar
     </div>
   )
 
+  // Below 600 px the number sits over the title, so the title has the
+  // width beside the amount and a long word such as "Mobilization" never
+  // runs under it (review of flows-ops-x1, 320 px).
   return (
-    <div className="fh-draws-row" style={{ display: 'grid', gridTemplateColumns: narrow ? 'max-content minmax(0, 1fr) auto' : 'max-content 1fr auto', gap: narrow ? 8 : 12, padding: '12px 16px', alignItems: 'flex-start' }}>
+    <div className="fh-draws-row" style={{ display: 'grid', gridTemplateColumns: narrow ? 'minmax(0, 1fr) auto' : 'max-content 1fr auto', gap: narrow ? '4px 12px' : 12, padding: '12px 16px', alignItems: 'flex-start' }}>
       <div style={{
         fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 700,
         letterSpacing: 0, color: 'var(--v3-primary-text)',
-        fontVariantNumeric: 'tabular-nums', paddingTop: 4, whiteSpace: 'nowrap'
+        fontVariantNumeric: 'tabular-nums', paddingTop: narrow ? 0 : 4, whiteSpace: 'nowrap',
+        ...(narrow ? { gridColumn: 1, gridRow: 1 } : null)
       }}>
         {number}
       </div>
-      <div style={{ minWidth: 0 }}>
+      <div style={{ minWidth: 0, overflowWrap: 'break-word', ...(narrow ? { gridColumn: 1, gridRow: 2 } : null) }}>
         <div style={{
           fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 600,
           color: isVoid ? 'var(--v3-text-muted)' : 'var(--v3-text)',
@@ -871,9 +873,11 @@ function Row({ draw, standing, number, busy, readOnly, onDownload, onSend, onMar
         </div>
         <div style={{ marginTop: 4, display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 12, color: 'var(--v3-text-muted)' }}>
           {draw.issued_at && <span style={{ whiteSpace: 'nowrap' }}>Issued {shortDate(draw.issued_at)}</span>}
+          {/* A sent invoice with no due date is due the day it went out
+              (flows-ops-3), as its overdue chip counts it. */}
           {term != null
             ? <span>{draftDueWords(term)}</span>
-            : draw.due_at && <span style={{ whiteSpace: 'nowrap' }}>Due {shortDate(draw.due_at)}</span>}
+            : invoiceDueDate(draw) && <span style={{ whiteSpace: 'nowrap' }}>Due {shortDate(invoiceDueDate(draw))}</span>}
           {/* When it was last emailed again after it first went out (flows-ops-11). */}
           {draw.last_reminded_at && !isVoid && <span style={{ whiteSpace: 'nowrap' }}>Reminded {shortDate(draw.last_reminded_at)}</span>}
           {draw.notes && <span style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>· {draw.notes}</span>}
@@ -883,7 +887,8 @@ function Row({ draw, standing, number, busy, readOnly, onDownload, onSend, onMar
           {shown === 'void' && <Tag tone="muted">Void</Tag>}
           {shown === 'overdue' && <Tag tone="red">{daysLate > 0 ? `${daysLate} ${daysLate === 1 ? 'day' : 'days'} overdue` : 'Overdue'}</Tag>}
           {shown === 'draft' && <Tag tone="muted">Draft</Tag>}
-          {shown === 'sent' && <Tag tone="gold">Sent</Tag>}
+          {shown === 'sent' && !partly && <Tag tone="gold">Sent</Tag>}
+          {partly && <Tag tone="gold">Partly paid</Tag>}
           {/* Each draw is an invoice of its own with a screen at /invoices/:id (D62). */}
           <Link
             to={`/invoices/${draw.id}`}
@@ -899,7 +904,7 @@ function Row({ draw, standing, number, busy, readOnly, onDownload, onSend, onMar
           </Link>
         </div>
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8, ...(narrow ? { gridColumn: 2, gridRow: '1 / span 2' } : null) }}>
         <div style={{
           fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 700,
           color: isVoid ? 'var(--v3-text-muted)' : 'var(--v3-text)',
@@ -907,8 +912,13 @@ function Row({ draw, standing, number, busy, readOnly, onDownload, onSend, onMar
           textDecoration: isVoid ? 'line-through' : 'none',
           whiteSpace: 'nowrap'
         }}>
-          {money(draw.amount)}
+          {money(partly ? due : draw.amount)}
         </div>
+        {partly && (
+          <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--v3-text-muted)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+            {`of ${money(draw.amount)}`}
+          </div>
+        )}
       </div>
       {actions}
     </div>
@@ -923,7 +933,7 @@ function Tag({ tone, children }: any) {
     red:   { bg: 'rgba(192, 57, 43, 0.10)', fg: 'var(--v3-danger-text)', br: 'rgba(192, 57, 43, 0.30)' }
   } as Record<string, any>)[tone] || { bg: 'var(--v3-glass-tint)', fg: 'var(--v3-text-muted)', br: 'var(--v3-border-mid)' }
   return (
-    <Eyebrow style={{ padding: '4px 8px', borderRadius: 10, background: palette.bg, border: `1px solid ${palette.br}`, color: palette.fg }}>
+    <Eyebrow style={{ padding: '4px 8px', borderRadius: 10, background: palette.bg, border: `1px solid ${palette.br}`, color: palette.fg, whiteSpace: 'nowrap' }}>
       {children}
     </Eyebrow>
   )

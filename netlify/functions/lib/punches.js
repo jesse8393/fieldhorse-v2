@@ -23,16 +23,22 @@ export function netPunchMinutes(punch) {
  *   selfIds:    the caller's own punches, unless the caller is an owner
  *               (an admin or manager needs someone else to sign off their
  *               own hours; an owner approving their own time is normal)
+ *   flaggedIds: flagged punches, unless the request says the approver saw
+ *               the flag (confirmFlagged, sent only by the second tap on a
+ *               flagged row), so a forgotten clock out flagged Over 12
+ *               hours is never booked to payroll by one tap (flows-ops-r2)
  */
-export function partitionApprovablePunches(punches, { callerId, callerRole }) {
+export function partitionApprovablePunches(punches, { callerId, callerRole, confirmFlagged = false }) {
   const approvable = []
   const invalidIds = []
   const selfIds = []
+  const flaggedIds = []
   for (const punch of punches || []) {
     if (!punch?.id) continue
     if (netPunchMinutes(punch) <= 0) invalidIds.push(punch.id)
     else if (callerRole !== 'owner' && punch.user_id === callerId) selfIds.push(punch.id)
+    else if (punch.flagged && confirmFlagged !== true) flaggedIds.push(punch.id)
     else approvable.push(punch)
   }
-  return { approvable, invalidIds, selfIds }
+  return { approvable, invalidIds, selfIds, flaggedIds }
 }

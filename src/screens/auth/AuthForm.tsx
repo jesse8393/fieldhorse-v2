@@ -5,6 +5,7 @@ import { supabase } from '../../lib/supabase.ts'
 import { plainError } from '../../lib/serviceErrors.ts'
 import { Button, Field } from '../../components/fh'
 import PasswordField from './PasswordField.tsx'
+import { forgetTyped, keepTyped, readTyped } from './keptTyping.ts'
 import { PASSWORD_MIN_LENGTH, PASSWORD_RULE, PASSWORD_TOO_SHORT, looksLikeEmail } from './authRules.ts'
 
 export type AuthMode = 'signin' | 'signup'
@@ -75,6 +76,10 @@ function codeOf(error: unknown): string {
 // password reset), the form gives way to its own state on the same stage:
 // Check your email, the address, what to do next, Send it again, and a way
 // back. No password form until the person comes back through the link.
+//
+// What was typed waits while the person reads the Terms, the Privacy
+// policy or Get help and comes back, by the page's Back or the phone's
+// (keptTyping.ts: the email for the session, the password in memory only).
 export default function AuthForm({
   titleId,
   mode,
@@ -92,8 +97,10 @@ export default function AuthForm({
   children
 }: AuthFormProps) {
   const { sendPasswordReset } = useAuth()
-  const [email, setEmail] = useState(fixedEmail ?? '')
-  const [password, setPassword] = useState('')
+  const typedFor = fixedEmail == null ? titleId : `${titleId}:${fixedEmail}`
+  const [typed] = useState(() => readTyped(typedFor))
+  const [email, setEmail] = useState(fixedEmail ?? typed.email)
+  const [password, setPassword] = useState(typed.password)
   const [errors, setErrors] = useState<Errors>({})
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState<Sent | null>(null)
@@ -104,6 +111,10 @@ export default function AuthForm({
   const pendingFocus = useRef<FocusTarget | null>(null)
   const isSignIn = mode === 'signin'
   const address = (fixedEmail ?? email).trim()
+
+  useEffect(() => {
+    keepTyped(typedFor, { email: fixedEmail == null ? email : '', password })
+  }, [typedFor, fixedEmail, email, password])
 
   // Focus after the render that marks the field, so a screen reader reads
   // the field with its message.
@@ -171,6 +182,7 @@ export default function AuthForm({
     try {
       const outcome = await onSubmit(mode, address, password)
       if (outcome === 'confirm') linkSent({ kind: 'signup', email: address })
+      else forgetTyped()
     } catch (err) {
       const message = plainError(err, isSignIn ? 'Could not sign in. Try again.' : 'Could not make your account. Try again.')
       const code = codeOf(err)
@@ -316,10 +328,19 @@ export default function AuthForm({
             </Button>
           </div>
         ) : (
-          <p className="fha-agree">
-            By creating an account you agree to the <Link to="/terms">Terms</Link> and
-            the <Link to="/privacy">Privacy policy</Link>. Questions? <Link to="/support">Get help</Link>.
-          </p>
+          // The links sit on lines of their own, 44 px tall, so no link's
+          // target reaches over another's. Get help ends the row, where it
+          // sits on sign in (auth.css).
+          <div className="fha-agree">
+            <p className="fha-agree__text">
+              <span className="fha-agree__lead">By creating an account you agree to</span>{' '}
+              <span className="fha-agree__links">
+                <span>the <Link to="/terms">Terms</Link></span>{' '}
+                <span>and the <Link to="/privacy">Privacy policy</Link>.</span>
+              </span>
+            </p>
+            <Link to="/support">Get help</Link>
+          </div>
         )}
       </form>
 

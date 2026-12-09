@@ -8,6 +8,7 @@ import { getWeather, weatherLabel, reverseGeocode, WEATHER_FRESH_MS } from '../l
 import { assessWorkWindow, assessTrade, assessedHourlyStrip } from '../lib/forecastAssessment.ts'
 import ForecastBasis from '../components/ForecastBasis.tsx'
 import { hapticTap, hapticMedium } from '../lib/haptics.ts'
+import { useGoBack } from '../lib/useGoBack.ts'
 import { isNativeShell } from '../lib/nativeShell.ts'
 import { useFhMotion } from '../lib/motion.ts'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
@@ -77,6 +78,10 @@ export default function PourWindow() {
   const { profile, loading: profileLoading, upsertProfile, refresh } = useProfile()
   const { canEditSettings } = useMembership()
   const navigate = useNavigate()
+  // Opened first (a link, a notification), there is nothing behind the
+  // Forecast: Back opens Today in its place rather than leaving the app
+  // (nav-copy-10).
+  const goBack = useGoBack('/')
   const [weather, setWeather] = useState<any>(null)
   const [receivedAt, setReceivedAt] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
@@ -243,7 +248,7 @@ useEffect(() => {
         <div style={{ minWidth: 0, flex: 1 }}>
           <button
             type="button"
-            onClick={() => { hapticTap(); navigate(-1) }}
+            onClick={goBack}
             aria-label="Back"
             style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, gap: 4, padding: '8px 12px 8px 8px', marginLeft: -8, marginBottom: 4, borderRadius: 10, background: 'transparent', border: 'none', color: 'var(--ink-muted)', fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
           >

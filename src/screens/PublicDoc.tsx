@@ -42,6 +42,7 @@ import PayCard from '../components/public/PayCard.tsx'
 import KeepCopy from '../components/public/KeepCopy.tsx'
 import { documentTitle } from '../components/public/documentTitle.ts'
 import { useApprovalJump } from '../components/public/useApprovalJump.ts'
+import type { ReactNode } from 'react'
 import type { ProposalPortal } from '../components/documents/proposalThemes.tsx'
 import '../components/documents/fieldhorse-proposal.css'
 import { buildPortalView, portalStatus, quoteFingerprint, type PublicDocPayload } from '../lib/portalView.ts'
@@ -329,6 +330,8 @@ export default function PublicDoc() {
           portal={{
             payload: data,
             onAsk: canAsk ? onAsk : undefined,
+            // Approved on this page: the Approved capsule takes focus (a11y-x3).
+            focusResult: Boolean(approvedHere),
             // Not once an approval or a question went out from this page,
             // even when the read after it failed and the quote looks open.
             jump: approvable(data, new Date()) && !finished ? jump : undefined,
@@ -385,43 +388,48 @@ export default function PublicDoc() {
             // even when the read after it failed and the quote looks open.
             jump={approvable(data, new Date()) && !approvedHere && !askedHere ? jump : null}
           />
-          <ProposalView data={data} />
-          {(approvable(data, new Date()) || (askedHere && proposalStatus === 'changes_requested')) && (
-            <div id={jump.targetId} ref={jump.target} tabIndex={-1} className="pd-jump-target">
-              <ApproveProposalBar
-                token={token}
-                companyName={data.company?.name || ''}
-                contactName={data.contact?.name || ''}
-                contractTotal={Number(data.contact?.amount || 0) || null}
-                initialName={data.contact?.name || ''}
-                onBeforeApprove={checkBeforeApprove}
-                onApproved={afterApproval}
-                // Read the link again once a request is sent, so the chip
-                // on the letter and the summary say Changes requested.
-                onRequested={afterRequest}
-                onStale={reload}
-                expected={shownProposal(data)}
+          {/* The approval card, and what replaces it once the quote is
+              decided, sits in the letter right after the totals, before the
+              terms: Approve was three or four screens down under them
+              (first-impression-3). */}
+          <ProposalView data={data} afterTotals={<>
+            {(approvable(data, new Date()) || (askedHere && proposalStatus === 'changes_requested')) && (
+              <div id={jump.targetId} ref={jump.target} tabIndex={-1} className="pd-jump-target">
+                <ApproveProposalBar
+                  token={token}
+                  companyName={data.company?.name || ''}
+                  contactName={data.contact?.name || ''}
+                  contractTotal={Number(data.contact?.amount || 0) || null}
+                  initialName={data.contact?.name || ''}
+                  onBeforeApprove={checkBeforeApprove}
+                  onApproved={afterApproval}
+                  // Read the link again once a request is sent, so the chip
+                  // on the letter and the summary say Changes requested.
+                  onRequested={afterRequest}
+                  onStale={reload}
+                  expected={shownProposal(data)}
+                />
+              </div>
+            )}
+            {proposalStatus === 'approved' && (
+              <ApprovedNext pv={buildPortalView(data, new Date())} company={data.company} focusOnShow={Boolean(approvedHere)} />
+            )}
+            {proposalStatus !== 'approved' && proposalStatus !== 'changes_requested' && !approvable(data, new Date()) && (
+              <NotOpenNote
+                companyName={data.company?.name}
+                phone={data.company?.phone}
+                docLabel="quote"
+                expired={buildPortalView(data, new Date()).expired}
               />
-            </div>
-          )}
-          {proposalStatus === 'approved' && (
-            <ApprovedNext pv={buildPortalView(data, new Date())} company={data.company} />
-          )}
-          {proposalStatus !== 'approved' && proposalStatus !== 'changes_requested' && !approvable(data, new Date()) && (
-            <NotOpenNote
-              companyName={data.company?.name}
-              phone={data.company?.phone}
-              docLabel="quote"
-              expired={buildPortalView(data, new Date()).expired}
-            />
-          )}
-          {proposalStatus === 'changes_requested' && !askedHere && (
-            <ChangesRequestedNote
-              companyName={data.company?.name}
-              requestedNote={data.contact?.quote_change_request_note}
-              requestedAt={data.contact?.quote_change_requested_at}
-            />
-          )}
+            )}
+            {proposalStatus === 'changes_requested' && !askedHere && (
+              <ChangesRequestedNote
+                companyName={data.company?.name}
+                requestedNote={data.contact?.quote_change_request_note}
+                requestedAt={data.contact?.quote_change_requested_at}
+              />
+            )}
+          </>} />
         </div>
       )}
       {!loading && data && data.kind === 'invoice'  && <InvoiceView  data={data} />}
@@ -720,7 +728,7 @@ function ErrorState({ message, onRetry, contractor, askForNew = false }: {
   )
 }
 
-function ProposalView({ data, portal }: { data: PublicDocPayload; portal?: ProposalPortal }) {
+function ProposalView({ data, portal, afterTotals }: { data: PublicDocPayload; portal?: ProposalPortal; afterTotals?: ReactNode }) {
   const { contact, company, items, changeOrders, insurance, photos } = data
   const mapped = mapItemsToScope(items ?? undefined)
   const exclusionsArray = [
@@ -765,6 +773,7 @@ function ProposalView({ data, portal }: { data: PublicDocPayload; portal?: Propo
       status={portal ? (portalStatus(data) || 'sent') : customerStatus(data, new Date())}
       approval={approval}
       portal={portal}
+      afterTotals={afterTotals}
     />
   )
 }

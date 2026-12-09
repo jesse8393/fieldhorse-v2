@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
+  CalendarDays,
   ChevronRight,
   Cloud,
   CloudLightning,
@@ -16,6 +18,7 @@ import type { LucideIcon } from 'lucide-react'
 import { Button, Chip, Icon, PhotoCard, Row, Skeleton } from '../../components/fh/index.ts'
 import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite, PendingTimesheets } from '../../lib/homeDashboard.ts'
 import { detailRoute } from '../../lib/stages.ts'
+import { recordRoute } from '../../lib/records.ts'
 import { isOwnerOrAdmin } from '../../lib/permissions.ts'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
 import {
@@ -25,7 +28,8 @@ import {
   saleVisitDetail,
   stopTime,
   tomorrowLine,
-  visitRoute
+  visitRoute,
+  waitingCopy
 } from '../../lib/todayView.ts'
 import type { GetStartedStep, TodayNextStop, TodayView, TodayWeather } from '../../lib/todayView.ts'
 import './today.css'
@@ -56,6 +60,8 @@ export type TodayScreenProps = {
   actionPath: (action: HomeNextAction) => string
   /** Shifts waiting for approval, for those who approve them; null when not read. */
   timesheets?: PendingTimesheets | null
+  /** People on the team, for Invite your crew; null when not known yet. */
+  teamSize?: number | null
 }
 
 /* ---------------- Small pieces ---------------- */
@@ -143,14 +149,16 @@ type StageLineProps = {
 }
 
 /**
- * The line under the hero: tomorrow in the evening, the forecast prompt
- * with no location, the weather and work window, or the forecast on its way.
+ * The line under the hero: tomorrow once the day's visits are over (in the
+ * evening, and before it once the last visit has ended, flows-ops-7), the
+ * forecast prompt with no location, the weather and work window, or the
+ * forecast on its way.
  */
 export function StageLine({ view, loading, hasLocation, forecast, forecastError, weather, onPinLocation }: StageLineProps) {
-  if (view?.evening) {
+  if (view?.evening || view?.wrapUp) {
     return (
       <p className="fht-line">
-        <Icon icon={Moon} size={22} />
+        <Icon icon={view.evening ? Moon : CalendarDays} size={22} />
         <span>{tomorrowLine(view.tomorrow, hasLocation ? forecast : null)}</span>
       </p>
     )
@@ -189,13 +197,30 @@ export function StageLine({ view, loading, hasLocation, forecast, forecastError,
 
 /* ---------------- Next stop ---------------- */
 
+/** "7:30\u00a0am": a no break space keeps the time whole in a narrow column. */
+function wholeTime(iso: string | null | undefined): string | null {
+  const time = stopTime(iso)
+  return time ? `${time.time}\u00a0${time.suffix}` : null
+}
+
+/**
+ * The card's eyebrow: "Next visit, 12:30 pm" before the visit starts, and
+ * "Now, 12:30 pm to 4:00 pm" while it is under way, under a headline that
+ * says "On site since 12:30 pm." (nav-copy-r4).
+ */
+export function nextStopEyebrow(next: Pick<TodayNextStop, 'startAt' | 'endAt' | 'now'>): string {
+  const start = wholeTime(next.startAt)
+  if (next.now) {
+    const end = wholeTime(next.endAt)
+    return start ? `Now, ${start}${end ? ` to ${end}` : ''}` : 'Now'
+  }
+  return start ? `Next visit, ${start}` : 'Next visit'
+}
+
 export function NextStopCard({ next, maps, ratio }: { next: TodayNextStop; maps: (address: string) => string; ratio?: string }) {
-  const time = stopTime(next.startAt)
   const shared = {
     emptyTone: 'paper' as const,
-    // A no break space keeps "7:30 am" together where the photo's text
-    // column is narrow, instead of "Next stop, 7:30" over "am".
-    eyebrow: time ? `Next visit, ${time.time}\u00a0${time.suffix}` : 'Next visit',
+    eyebrow: nextStopEyebrow(next),
     title: (
       <Link className="fht-next__link" to={next.path}>
         {next.title}
@@ -211,7 +236,7 @@ export function NextStopCard({ next, maps, ratio }: { next: TodayNextStop; maps:
     </div>
   }
   return (
-    <section className="fht-card fht-next" aria-label="Next visit">
+    <section className="fht-card fht-next" aria-label={next.now ? 'Visit now' : 'Next visit'}>
       {next.photoUrl
         ? <PhotoCard {...shared} src={next.photoUrl} alt={`Latest photo from ${next.title}`} />
         : <PhotoCard {...shared} />}
@@ -269,33 +294,101 @@ export function AnswersMore({ view, showAll }: { view: TodayView; showAll: boole
 
 /* ---------------- First steps ---------------- */
 
+// Not now on Invite your crew, kept on this device: a contractor who works
+// alone should not be asked again on every quiet day.
+const CREW_LATER_KEY = 'fh:today:crew-step-later'
+
+function readCrewLater(): boolean {
+  try {
+    return window.localStorage.getItem(CREW_LATER_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function saveCrewLater() {
+  try {
+    window.localStorage.setItem(CREW_LATER_KEY, '1')
+  } catch {
+    // Private mode: the step leaves for this visit only.
+  }
+}
+
 /**
  * A new company's first steps on an empty day (first-impression-21): add a
- * customer or import them, make a quote, add a job. Each row leaves once
- * its record exists and the card leaves with the last. For the owner and
- * admins, who set the company up.
+ * customer or import them, make a quote, add a job, invite the crew. Each
+ * row leaves once its record exists, or the second person joins, and the
+ * card leaves with the last. Invite your crew has Not now for someone who
+ * works alone. For the owner and admins, who set the company up.
  */
-export function GetStarted({ steps }: { steps: GetStartedStep[] }) {
+export function GetStarted({ steps, total = 3 }: { steps: GetStartedStep[]; total?: number }) {
   const { role } = useMembership()
-  if (steps.length === 0 || !isOwnerOrAdmin(role)) return null
+  const [crewLater, setCrewLater] = useState(readCrewLater)
+  const skipped = crewLater && steps.some((step) => step.key === 'crew')
+  const shown = skipped ? steps.filter((step) => step.key !== 'crew') : steps
+  const all = skipped ? total - 1 : total
+  if (shown.length === 0 || !isOwnerOrAdmin(role)) return null
   return (
     <section className="fht-section fht-section--start" aria-labelledby="fht-start">
-      <SectionHead id="fht-start" title="Get started" end={<span className="fht-head__count">{`${3 - steps.length} of 3 done`}</span>} />
+      <SectionHead id="fht-start" title="Get started" end={<span className="fht-head__count">{`${all - shown.length} of ${all} done`}</span>} />
       <ul className="fht-list">
-        {steps.map((step) => (
+        {shown.map((step) => (
           <Row
             key={step.key}
             as="li"
             to={step.path}
             title={step.title}
             subline={step.subline}
-            next={step.action ? undefined : <Icon icon={ChevronRight} size={18} className="fht-start__chevron" />}
-            action={step.action && (
-              <Button size="mini" to={step.action.path} aria-label={step.action.ariaLabel}>{step.action.label}</Button>
-            )}
+            next={step.action || step.key === 'crew' ? undefined : <Icon icon={ChevronRight} size={18} className="fht-start__chevron" />}
+            action={step.key === 'crew'
+              ? (
+                  <Button size="mini" onClick={() => { saveCrewLater(); setCrewLater(true) }} aria-label="Not now, invite your crew later">
+                    Not now
+                  </Button>
+                )
+              : step.action && (
+                  <Button size="mini" to={step.action.path} aria-label={step.action.ariaLabel}>{step.action.label}</Button>
+                )}
           />
         ))}
       </ul>
+    </section>
+  )
+}
+
+/* ---------------- Waiting on customers ---------------- */
+
+/**
+ * The quotes out with a customer and not answered yet, on a day with no
+ * visits (first-impression-x1): "Deck rebuild, $18,500.00, Sent today,
+ * waiting on Dana Whitfield". Each row opens its quote.
+ */
+export function WaitingOn({ view, now }: { view: TodayView; now: Date }) {
+  if (view.waiting.length === 0) return null
+  return (
+    <section className="fht-section" aria-labelledby="fht-waiting">
+      <SectionHead id="fht-waiting" title="Waiting on customers" end={<span className="fht-head__count">{view.waitingTotal}</span>} />
+      <ul className="fht-list">
+        {view.waiting.map((quote) => {
+          const copy = waitingCopy(quote, now)
+          return (
+            <Row
+              key={quote.id}
+              as="li"
+              to={recordRoute('quote', quote.id)}
+              dot="info"
+              title={copy.title}
+              subline={copy.subline}
+              money={quote.amount}
+            />
+          )
+        })}
+      </ul>
+      {view.waitingTotal > view.waiting.length && (
+        <div className="fht-more">
+          <Button variant="quiet" size="mini" to="/quotes">All quotes</Button>
+        </div>
+      )}
     </section>
   )
 }
@@ -329,7 +422,8 @@ export function Visit({ item, variant, over, maps }: { item: HomeTodayOnSite; va
         {time ? (
           <>
             <span className="fht-visit__clock">{time.time}</span>
-            {variant !== 'done' && <span className="fht-visit__ampm">{time.suffix}</span>}
+            {/* A no break space keeps "7:00 am" on one line (craft-phone-x2). */}
+            {variant !== 'done' && <>{'\u00a0'}<span className="fht-visit__ampm">{time.suffix}</span></>}
           </>
         ) : (
           <span className="fht-visit__ampm">Any time</span>

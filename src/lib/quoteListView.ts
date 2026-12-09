@@ -72,6 +72,11 @@ function factsOf(row: QuoteWithClient, now: number): Facts {
   return { status, waiting, attention, soon, stale, expires, sent: instant(row.sent_at) }
 }
 
+/** What a quote's row names under the customer: its title, else its job type. */
+export function quoteRowWhat(row: Pick<QuoteWithClient, 'title' | 'job_type'>): string {
+  return row.title?.trim() || row.job_type?.trim() || 'Untitled quote'
+}
+
 /**
  * What a quote's row says about the wait, under its title: "Sent 9 days
  * ago · Expires tomorrow", "Approved, no job yet". `soon` is the danger
@@ -119,10 +124,31 @@ function sortKey(row: QuoteWithClient, f: Facts): [number, number, number] {
   return [3, 0, -updated]
 }
 
+type Keyed<T> = { row: T; key: [number, number, number] }
+const byKey = <T>(a: Keyed<T>, b: Keyed<T>) => a.key[0] - b.key[0] || a.key[1] - b.key[1] || a.key[2] - b.key[2]
+
+/**
+ * Quotes in the order the Quotes list shows them, for any other list of
+ * quotes (the Quotes tab on Jobs), so the two never disagree about who
+ * has waited longest (flows-sales-13).
+ */
+export function orderQuotes<T extends QuoteWithClient>(rows: T[], now = Date.now()): T[] {
+  return rows.map((row) => ({ row, key: sortKey(row, factsOf(row, now)) })).sort(byKey).map((k) => k.row)
+}
+
+/**
+ * The status a quote's chip names in a list: "expired" once its date has
+ * passed while it was still open, as the Quotes list says, otherwise the
+ * stored status.
+ */
+export function shownQuoteStatus(row: QuoteWithClient, now = Date.now()): string {
+  return factsOf(row, now).status === 'expired' ? 'expired' : String(row.status || 'draft')
+}
+
 export function quoteListView(rows: QuoteWithClient[], query: string, filter: QuoteFilter, now = Date.now()) {
   const counts: Record<QuoteFilter, number> = { all: rows.length, draft: 0, waiting: 0, approved: 0, attention: 0 }
   const needle = query.trim().toLocaleLowerCase()
-  const keyed: { row: QuoteWithClient; key: [number, number, number] }[] = []
+  const keyed: Keyed<QuoteWithClient>[] = []
   for (const row of rows) {
     const f = factsOf(row, now)
     // A quote can need the owner and still wait on the customer (it runs
@@ -139,6 +165,6 @@ export function quoteListView(rows: QuoteWithClient[], query: string, filter: Qu
       keyed.push({ row, key: sortKey(row, f) })
     }
   }
-  keyed.sort((a, b) => a.key[0] - b.key[0] || a.key[1] - b.key[1] || a.key[2] - b.key[2])
+  keyed.sort(byKey)
   return { counts, visible: keyed.map((k) => k.row) }
 }
