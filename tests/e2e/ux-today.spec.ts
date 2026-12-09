@@ -372,7 +372,10 @@ test('a change request row says Revise and opens the quote with the customer\'s 
   await expect(revise).toHaveAttribute('href', '/quotes/q-asked')
   await revise.click()
   await expect(page).toHaveURL(/\/quotes\/q-asked$/)
-  await expect(page.getByText('Please separate the railing allowance.')).toBeVisible({ timeout: 30_000 })
+  // The note is in the change request panel. The next step line repeats
+  // it, so the check looks in the panel, not anywhere on the page.
+  const panel = page.getByRole('region', { name: 'Customer requested changes' })
+  await expect(panel.getByText('Please separate the railing allowance.')).toBeVisible({ timeout: 30_000 })
 })
 
 // craft-phone-23: the Next stop card and the Needs an answer card sit one
