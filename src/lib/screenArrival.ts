@@ -163,12 +163,29 @@ export function useScreenArrival(pathname: string, pop: boolean, entry = ''): st
     // takes its place once the record is read: until the wait is over,
     // focus follows when what it was put on leaves the page.
     let settled: HTMLElement | null = null
+    let settledAt = 0
     const settle = (el: HTMLElement) => {
       focused = true
       settled = el
+      settledAt = performance.now()
       if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1')
       el.focus({ preventScroll: true })
     }
+
+    // On Back, a screen that still puts focus on its own heading as it
+    // mounts (an older copy of this rule) can do so just after the row has
+    // it. For a moment after, focus goes back to the row then, unless the
+    // person has moved on.
+    const keepRow = (e: FocusEvent) => {
+      const row = settled
+      const to = e.target
+      if (!row || row.tagName === 'H1' || theirs || performance.now() - settledAt > ROW_WAIT_MS) return
+      if (!(to instanceof HTMLElement) || to.tagName !== 'H1' || !main.contains(to)) return
+      queueMicrotask(() => {
+        if (document.activeElement === to && row.isConnected && onShow(row)) row.focus({ preventScroll: true })
+      })
+    }
+    if (back) document.addEventListener('focusin', keepRow)
 
     let watched: HTMLElement | null = null
     const check = () => {
@@ -233,6 +250,7 @@ export function useScreenArrival(pathname: string, pop: boolean, entry = ''): st
       observer.disconnect()
       window.removeEventListener('pointerdown', yours, true)
       window.removeEventListener('keydown', yours, true)
+      document.removeEventListener('focusin', keepRow)
       if (raf) cancelAnimationFrame(raf)
       timers.forEach((t) => window.clearTimeout(t))
     }
