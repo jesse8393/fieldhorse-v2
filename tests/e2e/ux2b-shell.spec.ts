@@ -356,6 +356,86 @@ test.describe('every control is at least 44 px (native-feel-23)', () => {
   }
 })
 
+// native-feel-23, links inside a sentence: each takes a tap 44 px tall on
+// every line it spans, its sentence keeps its lines, and its keyboard ring
+// still sits close around its words instead of across the lines beside it.
+const INLINE_LINKS = [
+  { path: '/privacy', name: 'the support email', find: (p: Page) => p.locator('.fh-legal main a[href^="mailto:"]').first() },
+  { path: '/inbox', name: 'the Support page link', find: (p: Page) => p.locator('#fh-main').getByRole('link', { name: 'Support page' }) },
+  { path: '/import', name: 'the Open customers link', find: (p: Page) => p.locator('#fh-main').getByRole('link', { name: 'Open customers' }) }
+]
+
+type Rect = { top: number; bottom: number; left: number; right: number }
+
+test.describe('a link inside a sentence takes a 44 px tap and keeps a close ring (native-feel-23)', () => {
+  for (const { path, name, find } of INLINE_LINKS) {
+    test(`${name} on ${path}`, async ({ context, page }, testInfo) => {
+      await page.setViewportSize(isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+      await signIn(context)
+      await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      const link = find(page)
+      await expect(link).toBeVisible({ timeout: 30_000 })
+      await link.scrollIntoViewIfNeeded()
+
+      // The sentence's lines and words sit where they would with no band:
+      // a class on the link turns the band off.
+      const layout = () => link.evaluate((el) => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        const words = range.getBoundingClientRect()
+        const block = el.closest('p, li')!.getBoundingClientRect()
+        return [words.left - block.left, words.top - block.top, block.width, block.height].map((n) => Math.round(n * 10) / 10)
+      })
+      const withBand = await layout()
+      await link.evaluate((el) => el.classList.add('no-band'))
+      const without = await layout()
+      await link.evaluate((el) => { el.removeAttribute('class') })
+      expect(withBand, 'nothing moves').toEqual(without)
+
+      // A keyboard focus, so the ring shows.
+      await link.focus()
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Tab')
+      const ring = await link.evaluate((el) => {
+        const s = getComputedStyle(el)
+        const reach = parseFloat(s.outlineOffset) + parseFloat(s.outlineWidth)
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        const words = [...range.getClientRects()].filter((r) => r.width > 0)
+        // One ring per line the link spans, around that line's box.
+        return {
+          focusVisible: el.matches(':focus-visible'),
+          lines: [...el.getClientRects()].map((box) => {
+            const mid = (box.top + box.bottom) / 2
+            const on = words.filter((w) => w.top < mid && w.bottom > mid)
+            const text: Rect = {
+              top: Math.min(...on.map((w) => w.top)),
+              bottom: Math.max(...on.map((w) => w.bottom)),
+              left: Math.min(...on.map((w) => w.left)),
+              right: Math.max(...on.map((w) => w.right))
+            }
+            return {
+              width: box.width,
+              height: box.height,
+              // How far the ring's outer edge reaches past the words on each side.
+              past: [text.top - (box.top - reach), (box.bottom + reach) - text.bottom, text.left - (box.left - reach), (box.right + reach) - text.right]
+            }
+          })
+        }
+      })
+      expect(ring.focusVisible).toBe(true)
+      expect(ring.lines.length).toBeGreaterThan(0)
+      for (const line of ring.lines) {
+        expect(line.height, 'tap height on each line').toBeGreaterThanOrEqual(44)
+        expect(line.width, 'tap width on each line').toBeGreaterThanOrEqual(44)
+        // 2 px off the words and 2 px of ring, with a pixel to spare: never
+        // across the line above or below.
+        for (const past of line.past) expect(past, 'the ring reaches past the words by').toBeLessThanOrEqual(5)
+      }
+    })
+  }
+})
+
 // a11y-5 (what was left): Back to Quotes, to the phone's Customers and to
 // the Schedule put focus on the page heading, not on the row the person
 // opened the next screen with.

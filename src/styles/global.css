@@ -6880,13 +6880,24 @@ select[style*="outline"]:focus-visible,
 .fh-build-table__head .fh-build-sort:hover .fh-build-sort__hint { opacity: 0.65; }
 
 /* A link inside a sentence (native-feel-23) keeps the sentence's look and
-   lines and takes a tap 44 px tall: padding above and below an inline box
-   widens what takes the tap without moving a line. The band is pulled back
-   out again for a link drawn as a box, so nothing moves there either. The
-   amount follows the text size (a line box about 1.2 em tall). */
+   lines and takes a tap 44 px tall: padding around an inline box widens
+   what takes the tap without moving a line. The same band is pulled back
+   out as margin, so nothing moves at its ends or for a link drawn as a
+   box either. The amount follows the text size (a line box about 1.2 em
+   tall). The keyboard ring is pulled back by the band too, so it still
+   sits 2 px around the words and never crosses the lines beside them; a
+   link that wraps gives each line its own band, so each ring fits. */
 :is(#fh-main, .fh-legal, .fh-landing) :is(p, li) a[href]:not([class]) {
-  padding-block: calc(22px - 0.6em);
-  margin-block: calc(0.6em - 22px);
+  padding: calc(22px - 0.6em);
+  margin: calc(0.6em - 22px);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+:is(#fh-main, .fh-legal, .fh-landing) :is(p, li) a[href]:not([class]):focus-visible {
+  outline-offset: calc(0.6em - 20px);
+  /* The ring's corners round as every ring's do (12 px, the 10 px radius
+     plus its 2 px offset), measured from the band's edge. */
+  border-radius: calc(32px - 0.6em);
 }
 
 /* Legal pages (Privacy, Terms). Their mailto links carry an inline
