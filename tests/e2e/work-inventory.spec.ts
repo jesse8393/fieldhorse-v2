@@ -17,11 +17,11 @@ test.describe('one work inventory across layouts', () => {
       expect(await panel.locator(`a[href^="/${stage}/"]`).evaluateAll((links) => links.map((link) => link.getAttribute('href')).sort())).toEqual(small)
       await expect(page.getByRole('tab', { selected: true }).locator('.fhjl-tab__count')).toHaveText(count)
       await expect(page).toHaveURL(new RegExp(`stage=${stage}$`))
+      // Wide, the search field stands in the band itself, with no button
+      // to open it (craft-wide-2).
       const search = page.getByRole('searchbox', { name: 'Search jobs', exact: true })
-      const searchButton = page.getByRole('button', { name: 'Search jobs', exact: true })
-      await searchButton.click()
-      await expect(search).toBeFocused()
-      await expect(searchButton).not.toHaveAttribute('aria-expanded')
+      await expect(search).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Search jobs', exact: true })).toHaveCount(0)
     }
   })
   test('All contains sales records, not just their badge counts', async ({ context, page }) => {

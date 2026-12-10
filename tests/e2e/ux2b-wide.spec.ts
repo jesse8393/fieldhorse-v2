@@ -1,0 +1,223 @@
+// Wave 2b, lane wide (part 1): the Jobs and Customers lists on a phone and
+// on a wide screen. A book the size of a small company: 24 customers, 18
+// jobs, 8 leads, 8 quotes, invoices and the week's visits, all invented.
+import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import { signIn } from './helpers/signIn.ts'
+
+const isPhone = (project: string) => project.startsWith('mobile')
+
+const USER_ID = 'qa-user-1'
+const NOW = Date.now()
+const DAY = 86_400_000
+const at = (ms: number) => new Date(NOW + ms).toISOString()
+const dateOnly = (ms: number) => at(ms).slice(0, 10)
+
+const BASE_CLIENTS = [
+  { id: 'cl-avery', name: 'Marisol Avery', phone: '918-555-0117', email: 'marisol.avery@example.com', address: '1408 Willow Bend Dr, Broken Arrow, OK' },
+  { id: 'cl-kessler', name: 'Kessler Farm Supply', phone: '918-555-0163', email: 'orders@kesslerfarm.example.com', address: '9800 E 71st St, Tulsa, OK' },
+  { id: 'cl-tuttle', name: 'Graham and Lena Tuttle', phone: '918-555-0188', email: 'lena.tuttle@example.com', address: '57 Ridgecrest Ct, Jenks, OK' },
+  { id: 'cl-oak', name: 'Oak Hollow Community Church', phone: '918-555-0124', email: 'facilities@oakhollow.example.org', address: '3300 S Memorial Dr, Tulsa, OK' },
+  { id: 'cl-raman', name: 'Priya Raman', phone: '918-555-0179', email: 'priya.raman@example.com', address: '822 Larkspur Ln, Bixby, OK' },
+  { id: 'cl-hill', name: 'Hillside Dental Group', phone: '918-555-0136', email: 'office@hillsidedental.example.com', address: '4510 S Harvard Ave, Tulsa, OK' },
+  { id: 'cl-brennan', name: 'Colin Brennan', phone: '918-555-0151', email: 'colin.brennan@example.com', address: '19 Sandstone Pl, Owasso, OK' },
+  { id: 'cl-north', name: 'Northgate Self Storage', phone: '918-555-0195', email: 'manager@northgate.example.com', address: '7600 N Garnett Rd, Owasso, OK' }
+]
+const EXTRA_NAMES = ['Abel Thornton', 'Bea Lindqvist', 'Caldwell Auto Body', 'Dmitri Sokolov', 'Elm Street Bakery', 'Fiona Castellanos',
+  'Garrison Veterinary Clinic', 'Hattie Nakamura', 'Ivo Marchetti', 'Juniper Ridge Homeowners Association', 'Kofi Mensah',
+  'Lark and Finch Realty', 'Mateo Villanueva', 'Nell Abernathy', 'Osage County Fairgrounds', 'Paloma Reyes']
+const CLIENTS = [
+  ...BASE_CLIENTS,
+  ...EXTRA_NAMES.map((name, i) => ({ id: `cl-x${i}`, name, phone: `918-555-02${String(10 + i)}`, email: `contact${i}@example.com`, address: `${100 + i * 37} Cedar Ave, Tulsa, OK` }))
+]
+const client = (id: string) => CLIENTS.find((c) => c.id === id)!
+
+function job(p: Record<string, unknown> & { client_id: string }) {
+  const c = client(p.client_id)
+  return {
+    user_id: USER_ID, phone: c.phone, email: c.email, address: c.address, name: c.name, notes: null, scope_text: null,
+    milestones: [], created_at: at(-40 * DAY), updated_at: at(-DAY), proposal_status: 'approved', follow_up_on: null,
+    completed_at: null, invoice_no: null, cost: null, job_type: 'Concrete', referred_by: null, client_name: c.name, fh_clients: c, ...p
+  }
+}
+const EXTRA_JOB_TITLES = ['Garage floor grind and seal', 'Loading dock apron', 'Sidewalk trip hazard repair', 'Hail damage reroof, 22 squares',
+  'Dumpster pad and bollards', 'Back patio extension', 'Flat roof membrane patch', 'Barn slab, 30 by 50', 'Curb and gutter, north lot',
+  'Chimney flashing repair', 'Pool deck resurface', 'Retaining wall footing']
+const JOBS = [
+  job({ id: 'c-avery', client_id: 'cl-avery', stage: 'job', job_title: 'Driveway tear out and repour', amount: 18450, created_at: at(-21 * DAY) }),
+  job({ id: 'c-kessler', client_id: 'cl-kessler', stage: 'job', job_title: 'Shop slab, 40 by 60 with thickened edges', amount: 31800, created_at: at(-18 * DAY) }),
+  job({ id: 'c-tuttle', client_id: 'cl-tuttle', stage: 'invoice', job_title: 'Stamped patio and front walk', amount: 12900, created_at: at(-35 * DAY) }),
+  job({ id: 'c-oak', client_id: 'cl-oak', stage: 'job', job_title: 'Parking lot patch and curb repair', amount: 46200, created_at: at(-12 * DAY) }),
+  job({ id: 'c-brennan', client_id: 'cl-brennan', stage: 'job', job_type: 'Roofing', job_title: 'Storm damage reroof, 28 squares', amount: 17850, created_at: at(-9 * DAY) }),
+  job({ id: 'c-north', client_id: 'cl-north', stage: 'closed', job_type: 'Roofing', job_title: 'Metal roof coating, building C', amount: 22400, completed_at: at(-16 * DAY), created_at: at(-60 * DAY) }),
+  ...EXTRA_JOB_TITLES.map((t, i) => job({
+    id: `c-x${i}`, client_id: `cl-x${i}`, stage: i % 5 === 4 ? 'closed' : i % 3 === 2 ? 'invoice' : 'job', job_title: t,
+    amount: 4200 + i * 2350, completed_at: i % 5 === 4 ? at(-(5 + i) * DAY) : null, created_at: at(-(6 + i * 3) * DAY)
+  }))
+]
+const LEADS = [
+  { id: 'l-hill', client_id: 'cl-hill', title: 'ADA ramp and sidewalk replacement', job_type: 'Concrete', source: 'Website', referred_by: 'Website', follow_up_on: dateOnly(0), created_at: at(-3 * DAY), updated_at: at(-DAY) },
+  { id: 'l-north2', client_id: 'cl-north', title: 'Gutter and downspout replacement', job_type: 'Roofing', source: 'Repeat customer', referred_by: 'Repeat customer', follow_up_on: dateOnly(DAY), created_at: at(-2 * DAY), updated_at: at(-2 * DAY) },
+  ...['Stamped walkway', 'Roof leak over the kitchen', 'New shop floor', 'Driveway widening', 'Carport slab', 'Skylight replacement'].map((t, i) => ({
+    id: `l-x${i}`, client_id: `cl-x${i + 6}`, title: t, job_type: 'Concrete', source: 'Referral', referred_by: 'Referral',
+    follow_up_on: dateOnly((i + 2) * DAY), created_at: at(-(4 + i) * DAY), updated_at: at(-(1 + i) * DAY)
+  }))
+].map((l) => ({ user_id: USER_ID, status: 'open', notes: null, last_contact: null, quote_id: null, origin_contact_id: null, fh_clients: client(l.client_id), ...l }))
+const QUOTES = [
+  { id: 'q-raman', client_id: 'cl-raman', title: 'Architectural shingle reroof', job_type: 'Roofing', amount: 21640, status: 'sent', sent_at: at(-2 * DAY), expires_at: dateOnly(28 * DAY), created_at: at(-4 * DAY), updated_at: at(-2 * DAY) },
+  { id: 'q-hill', client_id: 'cl-hill', title: 'ADA ramp and sidewalk replacement', job_type: 'Concrete', amount: 9875, status: 'draft', sent_at: null, created_at: at(-DAY), updated_at: at(-DAY) },
+  ...['Stamped walkway', 'Kitchen roof leak repair', 'Shop floor, 24 by 36', 'Driveway widening', 'Carport slab'].map((t, i) => ({
+    id: `q-x${i}`, client_id: `cl-x${i + 6}`, title: t, job_type: 'Concrete', amount: 3200 + i * 4100, status: ['sent', 'draft', 'sent', 'viewed', 'sent'][i],
+    sent_at: i === 1 ? null : at(-(2 + i) * DAY), created_at: at(-(5 + i) * DAY), updated_at: at(-(1 + i) * DAY)
+  }))
+].map((q) => ({
+  user_id: USER_ID, origin_contact_id: null, lead_id: null, job_id: null, terms_text: null, exclusions_text: null, change_request_note: null,
+  change_requested_at: null, approved_version_id: null, scope_text: null, expires_at: null, fh_clients: client(q.client_id), ...q
+}))
+const INVOICES = [
+  { id: 'inv-tuttle-2', client_id: 'cl-tuttle', contact_id: 'c-tuttle', title: 'Final balance', amount: 9030, status: 'sent', sequence_number: 1052, issued_at: at(-5 * DAY), due_at: dateOnly(5 * DAY) },
+  { id: 'inv-oak-1', client_id: 'cl-oak', contact_id: 'c-oak', title: 'Mobilization and materials', amount: 13860, status: 'sent', sequence_number: 1049, issued_at: at(-19 * DAY), due_at: dateOnly(-4 * DAY) },
+  { id: 'inv-kessler-1', client_id: 'cl-kessler', contact_id: 'c-kessler', title: 'Deposit, shop slab', amount: 9540, status: 'sent', sequence_number: 1053, issued_at: at(-3 * DAY), due_at: dateOnly(6 * DAY) }
+].map((i) => ({ user_id: USER_ID, description: null, notes: null, created_at: i.issued_at, updated_at: at(-DAY), fh_clients: client(i.client_id), ...i }))
+const SCHEDULE = [
+  { id: 's-1', contact_id: 'c-avery', title: 'Pour driveway, crew A', start_at: at(2 * 3600e3), end_at: at(5 * 3600e3) },
+  { id: 's-3', contact_id: 'c-kessler', title: 'Set forms and rebar, shop slab', start_at: at(DAY), end_at: at(DAY + 3 * 3600e3) },
+  { id: 's-2', contact_id: 'c-brennan', title: 'Tear off and dry in', start_at: at(2 * DAY), end_at: at(2 * DAY + 6 * 3600e3) },
+  { id: 's-7', contact_id: 'c-oak', title: 'Patch and curb repair', start_at: at(3 * DAY), end_at: at(3 * DAY + 4 * 3600e3) }
+].map((s) => ({ user_id: USER_ID, description: null, created_at: at(-5 * DAY), lead_id: null, quote_id: null, ...s }))
+
+const BOOK = {
+  fh_contacts: JOBS,
+  fh_leads: LEADS,
+  fh_quotes: QUOTES,
+  fh_clients: CLIENTS.map((c) => ({ ...c, user_id: USER_ID, company_name: null, created_at: at(-90 * DAY) })),
+  fh_invoices: INVOICES,
+  fh_payments: [],
+  fh_schedule: SCHEDULE
+}
+
+async function openJobs(page: Page, path = '/jobs') {
+  await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible({ timeout: 30_000 })
+}
+
+async function signInWide(context: BrowserContext, page: Page, size: { width: number; height: number }, options: Parameters<typeof signIn>[1] = {}) {
+  await page.setViewportSize(size)
+  await signIn(context, { tables: BOOK, ...options })
+}
+
+const jobsTable = (page: Page) => page.getByRole('table', { name: 'Jobs' })
+const bodyRows = (table: Locator) => table.locator('[role="row"]:not(:has([role="columnheader"]))')
+
+// ---- craft-wide-2: from 744 px the Jobs list is a dense table ----
+
+test.describe('the Jobs list on a wide screen is a table (craft-wide-2)', () => {
+  test.beforeEach(async ({ page: _page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'Wide screens')
+  })
+
+  test('at 1440 by 900 it fits about 14 jobs under one band, in columns', async ({ context, page }) => {
+    test.slow()
+    await signInWide(context, page, { width: 1440, height: 900 })
+    await openJobs(page)
+    const table = jobsTable(page)
+    await expect(table).toBeVisible({ timeout: 30_000 })
+    await expect(bodyRows(table).first()).toBeVisible({ timeout: 30_000 })
+
+    const heads = (await table.getByRole('columnheader').allInnerTexts()).map((t) => t.trim()).filter(Boolean)
+    expect(heads.slice(0, 6)).toEqual(['Customer', 'Job', 'Address', 'Next visit', 'Status', 'Amount'])
+
+    const m = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('[role="table"][aria-label="Jobs"] [role="row"]')]
+        .filter((r) => !r.querySelector('[role="columnheader"]'))
+      const boxes = rows.map((r) => r.getBoundingClientRect())
+      const full = boxes.filter((b) => b.top >= 0 && b.bottom <= window.innerHeight).length
+      const amount = rows[0]?.querySelector('[data-col="amount"]') as HTMLElement | null
+      const s = amount ? getComputedStyle(amount) : null
+      return {
+        firstTop: Math.round(boxes[0]?.top ?? 0),
+        full,
+        heights: [...new Set(boxes.slice(0, 12).map((b) => Math.round(b.height)))],
+        amountAlign: s?.textAlign,
+        amountNums: s?.fontVariantNumeric,
+        pageHeight: document.documentElement.scrollHeight
+      }
+    })
+    // The first row starts near 200 px, under the top bar and one band.
+    expect(m.firstTop).toBeLessThanOrEqual(240)
+    expect(m.full).toBeGreaterThanOrEqual(13)
+    for (const h of m.heights) {
+      expect(h).toBeGreaterThanOrEqual(44)
+      expect(h).toBeLessThanOrEqual(48)
+    }
+    expect(m.amountAlign).toBe('right')
+    expect(m.amountNums).toContain('tabular-nums')
+
+    // The next visit the phone row shows is in its own column.
+    const avery = bodyRows(table).filter({ hasText: 'Marisol Avery' })
+    await expect(avery.locator('[data-col="visit"]')).not.toHaveText(/^\s*$/)
+    await expect(avery.locator('[data-col="address"]')).toContainText('1408 Willow Bend Dr')
+    await expect(avery.locator('[data-col="amount"]')).toHaveText('$18,450.00')
+  })
+
+  test('a row washes under the mouse, the band stays under the top bar, and a heading sorts', async ({ context, page }) => {
+    test.slow()
+    await signInWide(context, page, { width: 1440, height: 900 })
+    await openJobs(page)
+    const table = jobsTable(page)
+    const rows = bodyRows(table)
+    await expect(rows.first()).toBeVisible({ timeout: 30_000 })
+
+    const second = rows.nth(1)
+    const before = await second.evaluate((el) => getComputedStyle(el).backgroundColor)
+    // The row's link covers it, so the pointer goes to the address's place.
+    const cell = await second.locator('[data-col="address"]').boundingBox()
+    await page.mouse.move(cell!.x + cell!.width / 2, cell!.y + cell!.height / 2)
+    await expect.poll(() => second.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(before)
+
+    // Scrolled well down, the title, search, tabs and column heads hold
+    // their place under the top bar.
+    const headTop = () => page.getByRole('columnheader', { name: /Customer/ }).evaluate((el) => Math.round(el.getBoundingClientRect().top))
+    const resting = await headTop()
+    await page.mouse.wheel(0, 900)
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(400)
+    await expect.poll(headTop).toBe(resting)
+    await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeInViewport()
+    await expect(page.getByRole('searchbox', { name: 'Search jobs' })).toBeInViewport()
+    await page.evaluate(() => window.scrollTo(0, 0))
+
+    // Customer sorts A to Z, then Z to A.
+    const customer = table.getByRole('columnheader', { name: /Customer/ })
+    await customer.getByRole('button').click()
+    await expect(customer).toHaveAttribute('aria-sort', 'ascending')
+    const names = await rows.locator('[data-col="customer"]').allInnerTexts()
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)))
+    await customer.getByRole('button').click()
+    await expect(customer).toHaveAttribute('aria-sort', 'descending')
+    const back = await rows.locator('[data-col="customer"]').allInnerTexts()
+    expect(back).toEqual([...back].sort((a, b) => b.localeCompare(a)))
+
+    // Amount sorts biggest first, and the sort is kept in the address.
+    const amount = table.getByRole('columnheader', { name: /Amount/ })
+    await amount.getByRole('button').click()
+    await expect(amount).toHaveAttribute('aria-sort', 'descending')
+    await expect(page).toHaveURL(/[?&]sort=amount\b/)
+    const amounts = (await rows.locator('[data-col="amount"]').allInnerTexts()).map((t) => Number(t.replace(/[^0-9.]/g, '')) || 0)
+    expect(amounts).toEqual([...amounts].sort((a, b) => b - a))
+  })
+
+  test('the tablet tier from 744 px is the table too, and below it the phone list stays', async ({ context, page }) => {
+    test.slow()
+    await signInWide(context, page, { width: 820, height: 1180 })
+    await openJobs(page)
+    await expect(bodyRows(jobsTable(page)).first()).toBeVisible({ timeout: 30_000 })
+    const tablet = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('[role="table"][aria-label="Jobs"] [role="row"]')].filter((r) => !r.querySelector('[role="columnheader"]'))
+      return rows.filter((r) => { const b = r.getBoundingClientRect(); return b.top >= 0 && b.bottom <= window.innerHeight - 80 }).length
+    })
+    expect(tablet).toBeGreaterThanOrEqual(16)
+
+    await page.setViewportSize({ width: 743, height: 1000 })
+    await expect(jobsTable(page)).toHaveCount(0)
+    await expect(page.locator('.fhjl-rows > li').first()).toBeVisible()
+  })
+})

@@ -116,12 +116,13 @@ async function openJobs(page: Page) {
   await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible({ timeout: 30_000 })
 }
 
-/** Lost jobs stay out of All until the operator enables the explicit filter. */
+/** Lost jobs stay out of All until the operator enables the explicit filter.
+ *  On a wide screen each job is a row of the Jobs table (craft-wide-2). */
 async function openLostDealCard(page: Page) {
   await openJobs(page)
-  const card = page.getByRole('article').filter({ hasText: 'Old Mill HOA' })
+  const card = page.getByRole('table', { name: 'Jobs' }).getByRole('row').filter({ hasText: 'Old Mill HOA' })
   await expect(card).toHaveCount(0)
-  const lost = page.getByRole('group', { name: 'Filter and sort' }).getByRole('switch', { name: 'Show lost jobs' })
+  const lost = page.getByRole('switch', { name: 'Show lost jobs' })
   await expect(lost).toHaveAttribute('aria-checked', 'false')
   await lost.click()
   await expect(lost).toHaveAttribute('aria-checked', 'true')
@@ -225,8 +226,8 @@ const NO_LOCATION_PROFILE = [{
 }]
 
 test.describe('Reopen asks first, like Mark lost', () => {
-  test('the deal card asks with a second tap, and leaving it alone writes nothing', async ({ context, page }, testInfo) => {
-    test.skip(isPhone(testInfo.project.name), 'Desktop deal cards')
+  test('a job row asks with a second tap, and leaving it alone writes nothing', async ({ context, page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'The wide Jobs table')
     await signIn(context, { tables: { fh_stage_transitions: LOST_JOB_HISTORY } })
     // The shared REST mock acknowledges PATCH without saving it. Keep this
     // context's contact rows mutable so the post-save refetch can prove the
@@ -265,7 +266,7 @@ test.describe('Reopen asks first, like Mark lost', () => {
     await expect.poll(() => patches.length).toBe(1)
     expect(JSON.parse(patches[0])).toEqual({ stage: 'job' })
     // Back in Jobs, its ⋯ is a link to the job's More screen.
-    await expect(page.getByRole('region', { name: 'Jobs', exact: true }).getByRole('link', { name: 'Actions for Old Mill HOA', exact: true })).toBeVisible()
+    await expect(page.getByRole('table', { name: 'Jobs' }).getByRole('link', { name: 'Actions for Old Mill HOA', exact: true })).toBeVisible()
   })
 
   test('the job page asks before it reopens a lost job', async ({ context, page }, testInfo) => {
@@ -310,7 +311,7 @@ test.describe('Reopen asks first, like Mark lost', () => {
       await card.getByRole('button', { name: 'Reopen', exact: true }).click()
       await page.waitForTimeout(600) // a second tap within 500 ms is ignored (OPS-02)
       await card.getByRole('button', { name: 'Tap again to reopen', exact: true }).click()
-      await expect(page.getByRole('region', { name: 'Lost', exact: true }).getByRole('article').filter({ hasText: 'Old Mill HOA' })).toBeVisible()
+      await expect(card.getByRole('cell').filter({ hasText: /^Lost$/ })).toBeVisible()
     }
     await expect(page.getByText('This record has no previous job. Review its lead or quote before reopening.', { exact: true })).toBeVisible()
     expect(patches).toEqual([])
@@ -331,10 +332,10 @@ test.describe('Reopen asks first, like Mark lost', () => {
     expect(JSON.parse(patches[0])).toEqual({ stage: 'job' })
   })
 
-  // The armed button replaces the card's Reopen button, so it has to take
-  // focus, or a screen reader never hears the question and focus is lost.
-  test('from the keyboard, the deal card Tap again button takes focus and Enter answers it', async ({ context, page }, testInfo) => {
-    test.skip(isPhone(testInfo.project.name), 'Desktop deal cards')
+  // The armed button takes the place of the row's Reopen button, so it has
+  // to take focus, or a screen reader never hears the question and focus is lost.
+  test('from the keyboard, the job row Tap again button takes focus and Enter answers it', async ({ context, page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'The wide Jobs table')
     await signIn(context, { tables: { fh_stage_transitions: LOST_JOB_HISTORY } })
     const patches = watchPatches(page, 'fh_contacts')
     const card = await openLostDealCard(page)
@@ -357,7 +358,7 @@ test.describe('Reopen asks first, like Mark lost', () => {
   })
 
   test('by mouse, Enter then answers the Tap again button', async ({ context, page }, testInfo) => {
-    test.skip(isPhone(testInfo.project.name), 'Desktop deal cards')
+    test.skip(isPhone(testInfo.project.name), 'The wide Jobs table')
     await signIn(context, { tables: { fh_stage_transitions: LOST_JOB_HISTORY } })
     const patches = watchPatches(page, 'fh_contacts')
     const card = await openLostDealCard(page)

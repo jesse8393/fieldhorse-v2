@@ -4,7 +4,7 @@ import { nothingRunsOffTheSide } from './helpers/overflow.ts'
 
 const routes = [
   { name: 'home', path: '/', ready: '[data-build-screen="SnowHomeBuild"]' },
-  { name: 'work', path: '/work', ready: '.fhjl--desktop' },
+  { name: 'work', path: '/work', ready: '.fhjl--wide' },
   // Leads and quotes live in fh_leads and fh_quotes. Until Tasks 9 and 10
   // build their screens, the route shows the record's title.
   { name: 'lead-detail', path: '/leads/l-lead1', ready: 'h1.fhl-title:has-text("Jeff Roy")' },
@@ -194,9 +194,16 @@ test('a focused control is never hidden under the sticky header or the phone doc
   await installMock(page.context(), { tables: { fh_contacts: jobs } })
   await page.goto('/jobs?stage=active', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   const main = page.locator('#fh-main')
-  await expect(main.locator('.fhjl-rows > li')).toHaveCount(40, { timeout: 30_000 })
-  const rows = main.locator('.fhjl-rows > li')
-  const headerBottom = await page.locator('.fh-glass-header').evaluate(el => el.getBoundingClientRect().bottom)
+  // A phone lists the jobs as rows; a wide screen as a table whose band and
+  // headings stay pinned under the header (craft-wide-2), so a row must
+  // come clear of those too.
+  const rows = isMobile
+    ? main.locator('.fhjl-rows > li')
+    : main.getByRole('table', { name: 'Jobs' }).locator('[role="row"]:not(:has([role="columnheader"]))')
+  await expect(rows).toHaveCount(40, { timeout: 30_000 })
+  const headerBottom = isMobile
+    ? await page.locator('.fh-glass-header').evaluate(el => el.getBoundingClientRect().bottom)
+    : await main.getByRole('columnheader').first().evaluate(el => el.getBoundingClientRect().bottom)
   const dockTop = isMobile
     ? await page.locator('.fhs-dock').evaluate(el => el.getBoundingClientRect().top)
     : await page.evaluate(() => window.innerHeight)

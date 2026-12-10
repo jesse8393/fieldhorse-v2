@@ -1,19 +1,22 @@
 import WorkspaceHelp from '../../components/experience/WorkspaceHelp.tsx'
-// Jobs on a phone (spec 9.3, render base/jobs.jpg). Below 900 px Work.tsx
-// renders this in place of the deal cards: a condensed "Jobs" title with
-// New lead (for the roles that sell, never crew or a foreman), search and
-// filter beside it, text tabs with counts (All, Leads, Quotes, Jobs, Done,
-// decision D3), then grouped hairline rows.
-// Lost jobs sit behind the filter sheet. Each row links to its job,
-// where the stage actions live.
+// Jobs (spec 9.3, render base/jobs.jpg). On a phone: a condensed "Jobs"
+// title with New lead (for the roles that sell, never crew or a foreman),
+// search and filter beside it, text tabs with counts (All, Leads, Quotes,
+// Jobs, Done, decision D3), then grouped hairline rows. From 744 px wide
+// (wide): one band under the top bar with the title, search, the create
+// buttons, the tabs and the lost switch, over a table of the same rows
+// (JobsTable.tsx, craft-wide-2).
+// Lost jobs sit behind the "Show lost jobs" switch. Each row links to its
+// job, where the stage actions live.
 //
-// The list itself comes from buildJobsList (lib/jobsList.ts); this file
-// only owns the view state: the tab (kept in ?stage= so old links land
-// right), the lost switch (?lost=1), the sort (?sort=amount) and the
-// search field. Keeping them in the address means Back from a job and a
-// reload bring the list back as it was left.
+// The list itself comes from buildWorkList (lib/workList.ts) and, wide,
+// buildJobsTable (lib/jobsTable.ts); this file only owns the view state:
+// the tab (kept in ?stage= so old links land right), the lost switch
+// (?lost=1), the sort (?sort=amount, or a column and ?dir= on the table)
+// and the search field. Keeping them in the address means Back from a job
+// and a reload bring the list back as it was left.
 
-import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import { HardHat, Plus, Search, SearchX } from 'lucide-react'
@@ -32,13 +35,22 @@ import { useOnline } from '../../lib/connection.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { useNow } from '../../lib/useNow.ts'
 import QuoteRowSubline from '../quotes/QuoteRowSubline.tsx'
+import { buildJobsTable, nextJobsTableSort, readJobsTableSort, sortJobsTable, type JobsColumn } from '../../lib/jobsTable.ts'
+import JobsTable from './JobsTable.tsx'
 import './jobs.css'
 
 export type JobsPhoneProps = {
   /** Rows the viewer may see, already narrowed to the search. */
   jobs: JobRow[]
-  desktop?: boolean
-  renderJobRow?: (row: JobsRowView) => ReactNode
+  /** 744 px and wider: one band over a table in place of the grouped rows (craft-wide-2). */
+  wide?: boolean
+  /** Roles that may move a job's stage: Reopen on a done or lost job in the table. */
+  canReopen?: boolean
+  /** The job whose stage is moving, so its Reopen waits. */
+  busyId?: string | null
+  onReopen?: (id: string) => void
+  /** The pointer is over a job: its page may be read ahead. */
+  onHover?: (id: string) => void
   loading: boolean
   /** Empty when the last load worked. */
   loadError: string
@@ -116,8 +128,11 @@ export default function JobsPhone({
   showMoney,
   fieldView,
   onNewLead,
-  desktop = false,
-  renderJobRow
+  wide = false,
+  canReopen = false,
+  busyId = null,
+  onReopen,
+  onHover
 }: JobsPhoneProps) {
   const { user } = useAuth()
   const { canSee } = useNavAccess()
@@ -130,7 +145,10 @@ export default function JobsPhone({
 
   // An old ?stage=lost link turns the switch on too.
   const showLost = stageParam === 'lost' || searchParams.get('lost') === '1'
-  const sort: JobsSort = searchParams.get('sort') === 'amount' ? 'amount' : 'next'
+  const sortParam = searchParams.get('sort')
+  const sort: JobsSort = sortParam === 'amount' ? 'amount' : 'next'
+  // The table sorts by its headings, from the address too (D18).
+  const tableSort = useMemo(() => readJobsTableSort(sortParam, searchParams.get('dir')), [sortParam, searchParams])
   const [searchOpen, setSearchOpen] = useState(() => search !== '')
   const online = useOnline()
 
@@ -155,8 +173,13 @@ export default function JobsPhone({
   const now = useNow()
   const view = useMemo(() => buildWorkList({
     jobs, leads: fieldView ? [] : leadsQuery.data ?? [], quotes: fieldView ? [] : quotesQuery.data ?? [],
-    leadVisits, visits, tab, showLost, showMoney, fieldView, search, sort, now
-  }), [jobs, fieldView, leadsQuery.data, quotesQuery.data, leadVisits, visits, tab, showLost, showMoney, search, sort, now])
+    leadVisits, visits, tab, showLost, showMoney, fieldView, search, sort: wide ? 'next' : sort, now
+  }), [jobs, fieldView, leadsQuery.data, quotesQuery.data, leadVisits, visits, tab, showLost, showMoney, search, sort, wide, now])
+  // The same rows in columns, sorted by the heading chosen (craft-wide-2).
+  const tableRows = useMemo(() => wide ? sortJobsTable(buildJobsTable(view.groups, {
+    jobs, leads: fieldView ? [] : leadsQuery.data ?? [], quotes: fieldView ? [] : quotesQuery.data ?? [],
+    visits, leadVisits, showMoney, now
+  }), tableSort) : [], [wide, view.groups, jobs, fieldView, leadsQuery.data, quotesQuery.data, visits, leadVisits, showMoney, now, tableSort])
   // A quote row says what the Quotes list says under the customer: the
   // work, how long it has waited and when it runs out (flows-sales-13).
   const quotesById = useMemo(() => new Map((quotesQuery.data ?? []).map((q) => [q.id, q])), [quotesQuery.data])
@@ -226,7 +249,27 @@ export default function JobsPhone({
     writeParams({ lost: next ? '1' : null, ...(!next && stageParam === 'lost' ? { stage: null } : {}) })
   }
 
-  const setSort = (next: JobsSort) => writeParams({ sort: next === 'amount' ? 'amount' : null })
+  const setSort = (next: JobsSort) => writeParams({ sort: next === 'amount' ? 'amount' : null, dir: null })
+  const sortByColumn = (column: JobsColumn) => writeParams(nextJobsTableSort(tableSort, column))
+
+  // The band over the table holds its place under the top bar, and the
+  // table's headings hold theirs under it: the band's height is read here
+  // so the headings know where to stop, and so a row the keyboard reaches
+  // is brought into view below them.
+  const bandRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const band = bandRef.current
+    if (!wide || !band) return
+    const root = document.documentElement
+    const write = () => root.style.setProperty('--fhjl-band-h', `${Math.ceil(band.getBoundingClientRect().height)}px`)
+    write()
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(write)
+    watch?.observe(band)
+    return () => {
+      watch?.disconnect()
+      root.style.removeProperty('--fhjl-band-h')
+    }
+  }, [wide])
 
   const toggleSearch = () => {
     if (searchOpen) {
@@ -250,7 +293,7 @@ export default function JobsPhone({
 
   // Long lists draw 40 rows at a time, across the groups in order.
   const { count: windowCount, showMore } = useListWindow(`jobs:${user?.id || ''}`)
-  const totalRows = view.groups.reduce((sum, g) => sum + g.rows.length, 0)
+  const totalRows = wide ? tableRows.length : view.groups.reduce((sum, g) => sum + g.rows.length, 0)
   let budget = windowCount
   const shownGroups = view.groups
     .map((g) => {
@@ -329,6 +372,23 @@ export default function JobsPhone({
         />
       )
     }
+  } else if (wide) {
+    const shown = tableRows.slice(0, windowCount)
+    body = (
+      <>
+        <JobsTable
+          rows={shown}
+          sort={tableSort}
+          onSort={sortByColumn}
+          showMoney={showMoney}
+          canReopen={canReopen}
+          busyId={busyId}
+          onReopen={onReopen}
+          onHover={onHover}
+        />
+        <ListMore shown={shown.length} total={totalRows} noun="jobs" onMore={showMore} />
+      </>
+    )
   } else {
     body = shownGroups.map((g) => {
       const headingId = `${idBase}-group-${g.id}`
@@ -340,8 +400,6 @@ export default function JobsPhone({
           </div>
           <ul className="fhjl-rows">
             {g.rows.map((r) => {
-              const custom = (g.id === 'jobs' || g.id === 'done' || g.id === 'lost') ? renderJobRow?.(r) : null
-              if (custom) return <li key={r.to} className="fhjl-desktop-job">{custom}</li>
               const quote = g.id === 'quotes' ? quotesById.get(r.id) : undefined
               return (
               <Row
@@ -362,104 +420,137 @@ export default function JobsPhone({
     body = <>{body}<ListMore shown={Math.min(windowCount, totalRows)} total={totalRows} noun="jobs" onMore={showMore} /></>
   }
 
+  const newJob = canSee('/jobs/new') && !noRecords && <Button variant="primary" size="mini" icon={Plus} to="/jobs/new">New job</Button>
+  const newLead = onNewLead && !(noRecords && tab === 'leads') && (
+    <Button variant="secondary" size="mini" icon={Plus} onClick={onNewLead}>
+      New lead
+    </Button>
+  )
+  const lostSwitch = (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={showLost}
+      className={`fhjl-chip${showLost ? ' is-on' : ''}`}
+      onClick={() => { hapticTap(); changeShowLost(!showLost) }}
+    >
+      Show lost jobs
+    </button>
+  )
+  const searchField = (
+    <div className="fhjl-search">
+      <Field
+        ref={searchRef}
+        id={searchFieldId}
+        label="Search jobs"
+        type="search"
+        value={search}
+        onChange={(e) => onSearchChange(e.target.value)}
+        onKeyDown={onSearchKeyDown}
+        placeholder={wide ? 'Search jobs' : 'Names, numbers, addresses'}
+        autoComplete="off"
+        enterKeyHint="search"
+        helper={searchDegraded && query.length >= 2
+          ? 'Showing recent jobs only. Full history search is out of reach right now.'
+          : undefined}
+      />
+    </div>
+  )
+  const tabBar = (
+    <div className="fhjl-tabs" role="tablist" aria-label="Job stages" onKeyDown={handleTablistKeyDown}>
+      {tabs.map((t) => {
+        const selected = t.id === tab
+        return (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            id={tabId(idBase, t.id)}
+            aria-selected={selected}
+            aria-label={countFailed[t.id] ? `${t.label}, count unavailable` : undefined}
+            aria-controls={tabPanelId(idBase, t.id)}
+            tabIndex={selected ? 0 : -1}
+            className="fhjl-tab"
+            onClick={() => { if (!selected) selectTab(t.id) }}
+          >
+            <span className="fhjl-tab__label">{t.label}</span>
+            {!countPending[t.id] && !countFailed[t.id] && <span className="fhjl-tab__count">{view.counts[t.id]}</span>}
+          </button>
+        )
+      })}
+    </div>
+  )
+
   return (
-    <div className={`v3-screen fhjl${desktop ? ' v3-screen--jobs fhjl--desktop' : ''}`}>
-      <div className="fhjl-head">
-        <h1 className="fhjl-title">Jobs</h1>
-        <div className="fhjl-head__actions">
-          {canSee('/jobs/new') && !noRecords && <Button variant="primary" size="mini" icon={Plus} to="/jobs/new">New job</Button>}
-          {onNewLead && !(noRecords && tab === 'leads') && (
-            <Button variant="secondary" size="mini" icon={Plus} onClick={onNewLead}>
-              New lead
-            </Button>
-          )}
-          {!noRecords && (
-            <IconButton
-              aria-label="Search jobs"
-              icon={Search}
-              size={44}
-              aria-expanded={desktop ? undefined : searchOpen}
-              aria-controls={desktop || searchOpen ? searchFieldId : undefined}
-              onClick={desktop ? () => searchRef.current?.focus() : toggleSearch}
-            />
-          )}
-        </div>
-      </div>
-
-      <p className="fh-workspace-note">Your work, from first conversation to completion.</p>
-      {/* The filter and the sort are chips under the title (D57): lost
-          jobs show at the end of the list and never count toward the tabs;
-          sorting by amount is offered only to roles that may see money. */}
-      {!noRecords && <div className="fhjl-chips" role="group" aria-label={filterTitle}>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={showLost}
-          className={`fhjl-chip${showLost ? ' is-on' : ''}`}
-          onClick={() => { hapticTap(); changeShowLost(!showLost) }}
-        >
-          Show lost jobs
-        </button>
-        {showMoney && (
-          <div className="fhjl-chips__sort" role="radiogroup" aria-label="Sort by">
-            {JOBS_SORTS.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                role="radio"
-                aria-checked={sort === s.id}
-                className={`fhjl-chip${sort === s.id ? ' is-on' : ''}`}
-                onClick={() => { hapticTap(); setSort(s.id) }}
-              >
-                {s.label}
-              </button>
-            ))}
+    <div className={`v3-screen fhjl${wide ? ' v3-screen--jobs fhjl--wide' : ''}`}>
+      {wide ? (
+        // One band under the top bar: the title, search and the create
+        // buttons, then the tabs and the lost switch (craft-wide-2).
+        <div ref={bandRef} className="fhjl-band">
+          <div className="fhjl-head">
+            <h1 className="fhjl-title">Jobs</h1>
+            <div className="fhjl-head__actions">
+              {!noRecords && searchField}
+              {newLead}
+              {newJob}
+            </div>
           </div>
-        )}
-      </div>}
-
-      {(searchOpen || desktop) && !noRecords && (
-        <div className="fhjl-search">
-          <Field
-            ref={searchRef}
-            id={searchFieldId}
-            label="Search jobs"
-            type="search"
-            value={search}
-            onChange={(e) => onSearchChange(e.target.value)}
-            onKeyDown={onSearchKeyDown}
-            placeholder="Names, numbers, addresses"
-            autoComplete="off"
-            enterKeyHint="search"
-            helper={searchDegraded && query.length >= 2
-              ? 'Showing recent jobs only. Full history search is out of reach right now.'
-              : undefined}
-          />
+          {!noRecords && (
+            <div className="fhjl-bar">
+              {tabBar}
+              <div className="fhjl-chips" role="group" aria-label="Filter">{lostSwitch}</div>
+            </div>
+          )}
         </div>
-      )}
+      ) : (
+        <>
+          <div className="fhjl-head">
+            <h1 className="fhjl-title">Jobs</h1>
+            <div className="fhjl-head__actions">
+              {newJob}
+              {newLead}
+              {!noRecords && (
+                <IconButton
+                  aria-label="Search jobs"
+                  icon={Search}
+                  size={44}
+                  aria-expanded={searchOpen}
+                  aria-controls={searchOpen ? searchFieldId : undefined}
+                  onClick={toggleSearch}
+                />
+              )}
+            </div>
+          </div>
 
-      {!noRecords && <div className="fhjl-tabs" role="tablist" aria-label="Job stages" onKeyDown={handleTablistKeyDown}>
-        {tabs.map((t) => {
-          const selected = t.id === tab
-          return (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              id={tabId(idBase, t.id)}
-              aria-selected={selected}
-              aria-label={countFailed[t.id] ? `${t.label}, count unavailable` : undefined}
-              aria-controls={tabPanelId(idBase, t.id)}
-              tabIndex={selected ? 0 : -1}
-              className="fhjl-tab"
-              onClick={() => { if (!selected) selectTab(t.id) }}
-            >
-              <span className="fhjl-tab__label">{t.label}</span>
-              {!countPending[t.id] && !countFailed[t.id] && <span className="fhjl-tab__count">{view.counts[t.id]}</span>}
-            </button>
-          )
-        })}
-      </div>}
+          <p className="fh-workspace-note">Your work, from first conversation to completion.</p>
+          {/* The filter and the sort are chips under the title (D57): lost
+              jobs show at the end of the list and never count toward the tabs;
+              sorting by amount is offered only to roles that may see money. */}
+          {!noRecords && <div className="fhjl-chips" role="group" aria-label={filterTitle}>
+            {lostSwitch}
+            {showMoney && (
+              <div className="fhjl-chips__sort" role="radiogroup" aria-label="Sort by">
+                {JOBS_SORTS.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={sort === s.id}
+                    className={`fhjl-chip${sort === s.id ? ' is-on' : ''}`}
+                    onClick={() => { hapticTap(); setSort(s.id) }}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>}
+
+          {searchOpen && !noRecords && searchField}
+
+          {!noRecords && tabBar}
+        </>
+      )}
 
       <p className="fhc-vh" role="status">{searchStatus}</p>
       <div className="fhjl-list" {...(noRecords ? {} : tabPanelProps(idBase, tab))}>
