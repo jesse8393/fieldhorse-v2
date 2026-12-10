@@ -66,7 +66,8 @@ const BIG_BOOK = { ...BOOK, fh_contacts: [job('c-big', 'cl-avery', 'job', 'Distr
 
 async function openList(page: Page) {
   await page.goto('/clients', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-  await expect(page.getByRole('list').getByRole('button', { name: /^Marisol Avery/ })).toBeVisible({ timeout: 30_000 })
+  // Each row is the kit's row, a link to the customer (craft-phone-6).
+  await expect(page.getByRole('list').getByRole('link', { name: /^Marisol Avery/ })).toBeVisible({ timeout: 30_000 })
 }
 
 /** How many line boxes the text inside an element takes. */
@@ -117,12 +118,12 @@ test('craft-phone-3: a small phone shows three customers on the first screen', a
   await page.setViewportSize({ width: 375, height: 667 })
   await openList(page)
   await page.evaluate(() => document.fonts.ready)
-  await expect.poll(() => page.evaluate(() => getComputedStyle(document.querySelector('.fh-clients__list')!).transform)).toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/)
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.querySelector('.fh-customers-list')!).transform)).toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/)
   const shape = await page.evaluate(() => {
     const dockTop = document.querySelector('.fhs-dock')!.getBoundingClientRect().top
-    const rows = [...document.querySelectorAll('.fh-customer-list [role="listitem"]')].map((r) => r.getBoundingClientRect())
-    const search = document.querySelector('input[aria-label="Search customers"]')!.getBoundingClientRect()
-    const filters = [...document.querySelectorAll('[aria-label="Customer filters"] button')].map((b) => Math.round(b.getBoundingClientRect().top))
+    const rows = [...document.querySelectorAll('.fh-customers-rows > li')].map((r) => r.getBoundingClientRect())
+    const search = document.querySelector('.fh-customers-search input')!.getBoundingClientRect()
+    const filters = [...document.querySelectorAll('[role="tablist"][aria-label="Customer views"] [role="tab"]')].map((b) => Math.round(b.getBoundingClientRect().top))
     return { dockTop, rowsOnFirstScreen: rows.filter((r) => r.bottom <= dockTop).length, searchBottom: search.bottom, filterRows: new Set(filters).size }
   })
   expect(shape.rowsOnFirstScreen, 'customers that end above the dock').toBeGreaterThanOrEqual(3)
@@ -130,7 +131,7 @@ test('craft-phone-3: a small phone shows three customers on the first screen', a
   expect(shape.filterRows, 'the filters are one row').toBe(1)
   // The guide card sits after the list, as on Jobs, Quotes and Today.
   const help = page.locator('summary', { hasText: 'Keep customer details together' })
-  const lastRow = page.locator('.fh-customer-list [role="listitem"]').last()
+  const lastRow = page.locator('.fh-customers-rows > li').last()
   expect((await help.boundingBox())!.y).toBeGreaterThan((await lastRow.boundingBox())!.y)
 
   // Every name is whole, the thing a person scans the list for: never cut
@@ -138,7 +139,7 @@ test('craft-phone-3: a small phone shows three customers on the first screen', a
   for (const [width, height] of [[375, 667], [390, 844]]) {
     await page.setViewportSize({ width, height })
     await nextFrame(page)
-    const cut = await page.locator('.fh-customer-row__name').evaluateAll((names) => names
+    const cut = await page.locator('.fh-customers-rows .fhc-row__title').evaluateAll((names) => names
       .filter((n) => n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1)
       .map((n) => n.textContent))
     expect(cut, `names cut short at ${width} px`).toEqual([])
@@ -153,7 +154,7 @@ test('craft-phone-3: a 320 px phone shows two customers on the first screen, New
   await openList(page)
   await page.evaluate(() => document.fonts.ready)
   // Measure once the list has finished sliding in.
-  await expect.poll(() => page.evaluate(() => getComputedStyle(document.querySelector('.fh-clients__list')!).transform)).toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/)
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.querySelector('.fh-customers-list')!).transform)).toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/)
   const create = page.getByRole('button', { name: 'New customer', exact: true })
   const [title, button] = [await page.getByRole('heading', { level: 1, name: 'Customers' }).boundingBox(), await create.boundingBox()]
   // New customer stays beside the title, a 44 px target.
@@ -163,7 +164,7 @@ test('craft-phone-3: a 320 px phone shows two customers on the first screen, New
   expect(Math.round(button!.height)).toBeGreaterThanOrEqual(44)
   const shape = await page.evaluate(() => {
     const dockTop = document.querySelector('.fhs-dock')!.getBoundingClientRect().top
-    const rows = [...document.querySelectorAll('.fh-customer-list [role="listitem"]')].map((r) => r.getBoundingClientRect())
+    const rows = [...document.querySelectorAll('.fh-customers-rows > li')].map((r) => r.getBoundingClientRect())
     return { rowsOnFirstScreen: rows.filter((r) => r.bottom <= dockTop).length, wide: document.documentElement.scrollWidth }
   })
   expect(shape.rowsOnFirstScreen, 'customers that end above the dock').toBeGreaterThanOrEqual(2)
@@ -233,7 +234,7 @@ for (const [label, extra, lifetime] of OPEN_CASES) test(`states-13: a customer o
   await page.goto('/clients/cl-kessler', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   await expect(page.getByRole('heading', { level: 1, name: 'Kessler Farm Supply' })).toBeVisible({ timeout: 30_000 })
   await page.getByRole('button', { name: 'Back to customers' }).click()
-  await expect(page.getByRole('list').getByRole('button', { name: /^Graham and Lena Tuttle/ })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('list').getByRole('link', { name: /^Graham and Lena Tuttle/ })).toBeVisible({ timeout: 30_000 })
   await page.waitForTimeout(500)
 
   // Every answer from here on takes 1.5 s, as on a weak signal.
@@ -247,7 +248,7 @@ for (const [label, extra, lifetime] of OPEN_CASES) test(`states-13: a customer o
   })
 
   const tapped = Date.now()
-  await page.getByRole('list').getByRole('button', { name: /^Graham and Lena Tuttle/ }).click()
+  await page.getByRole('list').getByRole('link', { name: /^Graham and Lena Tuttle/ }).click()
   // The name and Call come from the list already on the phone, before any answer.
   await expect(page.getByRole('heading', { level: 1, name: 'Graham and Lena Tuttle' })).toBeVisible({ timeout: ANSWER_MS - 300 })
   await expect(page.getByRole('link', { name: 'Call' })).toHaveAttribute('href', 'tel:918-555-0188', { timeout: 100 })
@@ -356,13 +357,14 @@ test('flows-sales-21: the Customers list and the customer page agree on a person
 
   if (isPhone(testInfo)) {
     await openList(page)
-    const rosa = page.getByRole('list').getByRole('button', { name: /^Rosa Delgado/ })
+    // Each row is a link to the customer, and the views are Tabs (craft-phone-6).
+    const rosa = page.getByRole('list').getByRole('link', { name: /^Rosa Delgado/ })
     await expect(rosa).toContainText('Last activity Today')
-    await expect(page.getByRole('list').getByRole('button', { name: /^Owen Pratt/ })).toContainText('Last activity 4mo ago')
+    await expect(page.getByRole('list').getByRole('link', { name: /^Owen Pratt/ })).toContainText('Last activity 4mo ago')
     // Recent holds the person who called today, and not the one gone quiet.
-    await page.getByRole('button', { name: /^Recent/ }).click()
+    await page.getByRole('tab', { name: /^Recent/ }).click()
     await expect(rosa).toBeVisible()
-    await expect(page.getByRole('list').getByRole('button', { name: /^Owen Pratt/ })).toHaveCount(0)
+    await expect(page.getByRole('list').getByRole('link', { name: /^Owen Pratt/ })).toHaveCount(0)
     await rosa.click()
     await expect(page.getByRole('heading', { level: 1, name: 'Rosa Delgado' })).toBeVisible()
     await expect(page.locator('.fh-client-detail__hero')).not.toContainText(/Inactive|Dormant/)

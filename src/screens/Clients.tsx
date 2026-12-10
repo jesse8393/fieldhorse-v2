@@ -1,27 +1,24 @@
 import WorkspaceHelp from '../components/experience/WorkspaceHelp.tsx'
 import { phoneMatches } from '../lib/searchFilter.ts'
-import { lazy, Suspense, useCallback, useMemo } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
-import { motion, AnimatePresence } from 'framer-motion'
-import { Plus, Search, AlertTriangle, Phone, Users } from 'lucide-react'
+import { lazy, Suspense, useCallback, useId, useMemo } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Plus, AlertTriangle, Phone, SearchX, Users } from 'lucide-react'
 import { hapticTap, hapticMedium } from '../lib/haptics.ts'
-import { SkeletonRows } from '../components/fh/Skeleton.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
 import LoadingValue from '../components/LoadingValue.tsx'
 import { useHistoryEntryState } from '../lib/useHistoryEntryState.ts'
-import { useFhMotion } from '../lib/motion.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useClientsBundle, useInvalidateClients } from '../lib/queries.ts'
 import { rollupByClient } from '../lib/rollups.ts'
 import { findDuplicateClusters, loadNotDuplicates } from '../lib/clientMerge.ts'
 import { rosterStatus, touchedRecently, type ClientStatus } from '../lib/clientStatus.ts'
-import { FilterPill, Eyebrow } from '../components/v3'
-import { Button, EmptyState } from '../components/fh'
+import { Button, EmptyState, Field, IconButton, PageHeader, Row, SkeletonRows, Tabs, tabId } from '../components/fh'
 const SnowClients = lazy(() => import('../components/desktop/SnowClientsBuild.tsx'))
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
 import { keepFocusOnRetry } from '../lib/retryFocus.ts'
 import { countNoun, moneyCents } from '../lib/format.ts'
 import { useFitWidth } from '../lib/useFitWidth.ts'
+import './customers.css'
 
 // A customer's money to the cent, never "$12K" (formats-4).
 const money = moneyCents
@@ -61,8 +58,6 @@ export default function Clients() {
   }
   // New customer is a full screen (SPEC D57); nothing opens over the list.
   const openNew = () => navigate('/clients/new')
-  // Reviewing duplicates is the screen /clients/merge (D57).
-  const openMerge = () => navigate('/clients/merge')
 
   // Rollups computed live from jobs + payments instead of trusting the
   // stale fh_clients.total_lifetime_value / active_jobs_count columns.
@@ -170,7 +165,7 @@ export default function Clients() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, rollupMap])
 
-  // Per-filter counts so FilterPills can render their badge.
+  // Per-filter counts for the views and their counts.
   const filterCounts = useMemo(() => {
     const now = Date.now()
     const all = rows.length
@@ -196,8 +191,8 @@ export default function Clients() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtered, rollupMap])
 
-  const { stagger, item } = useFhMotion()
   const isDesktop = useIsDesktop()
+  const panelId = `${useId()}-customers`
 
   // A failed load must not fall through to the "No accounts yet" empty state :
   // that would tell a contractor with a full book of business it's empty.
@@ -222,7 +217,7 @@ export default function Clients() {
   // Phase 7, desktop-first composition. At >=900px DesktopClientsDirectory
   // renders the real KPI strip + list+detail directory using the same
   // rows / jobs / rollups / handlers the mobile branch consumes. Below
-  // 900px the existing motion.div.v3-screen--clients flow renders verbatim.
+  // 900px the phone list below renders.
   if (isDesktop) {
     return (
       <>
@@ -245,7 +240,6 @@ export default function Clients() {
             duplicateClusters={duplicateClusters}
             duplicateCount={duplicateCount}
             onNewClient={() => openNew()}
-            onReviewDuplicates={openMerge}
           />
         </Suspense>
       </>
@@ -256,121 +250,75 @@ export default function Clients() {
   // nothing to show, so the shared empty state alone shows, with New
   // customer once (craft-phone-m3, states-17).
   const noCustomers = !loading && rows.length === 0
+  const query = q.trim()
+  // A screen reader hears how many customers match a search, or that none
+  // do, through one line that is always in the page (a11y-8).
+  const searchStatus = !query || loading ? ''
+    : filtered.length > 0 ? `${filtered.length} ${countNoun(filtered.length, 'customer')} matching your search`
+    : `No customers match "${query}".`
+  const views = [
+    { id: 'all', label: 'All', count: loading ? undefined : filterCounts.all },
+    { id: 'active', label: 'Active', count: loading ? undefined : filterCounts.active },
+    { id: 'recent', label: 'Recent', count: loading ? undefined : filterCounts.recent }
+  ]
 
+  // On a phone the list is on the one look kit (craft-phone-6): the page
+  // header, search, the views as Tabs, then the kit's rows, every edge on
+  // the page gutter. The records come first (craft-phone-3): the two
+  // totals, in ink and whole, and the guide wait below the list.
   return (
-    <motion.div className="v3-screen v3-screen--clients" variants={stagger} initial="hidden" animate="show" style={{ paddingBottom: 48, position: 'relative', background: 'var(--v3-bg)' }}>
-      {/* The list comes first (craft-phone-3): the title shares its row with
-          New customer, the two totals are one compact row, and the guide
-          card waits below the list as it does on Jobs and Quotes. */}
-      <motion.div className="fh-clients__cockpit" variants={item}>
-        <header className="fh-customers-heading">
-          <div className="fh-customers-heading__title">
-            <h1>Customers</h1>
-            {!noCustomers && <p>{loading ? <LoadingValue label="Loading your customers" width={72} height={16} /> : `${rows.length} ${rows.length === 1 ? 'customer' : 'customers'} on file`}</p>}
+    <div className="v3-screen v3-screen--clients fh-customers">
+      {/* The count is the All tab's; the header holds the title and New
+          customer alone, so the list starts higher (craft-phone-3). */}
+      <PageHeader
+        title="Customers"
+        action={!noCustomers && (
+          <Button variant="primary" size="mini" icon={Plus} onClick={() => { hapticMedium(); openNew() }}>
+            New customer
+          </Button>
+        )}
+      />
+
+      {!noCustomers && (
+        <>
+          <div className="fh-customers-search">
+            <Field
+              label="Search customers"
+              data-focus-key="customer-search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search customers"
+              autoComplete="off"
+              enterKeyHint="search"
+            />
           </div>
-          {!noCustomers && (
-            <Button variant="primary" size="mini" icon={Plus} onClick={() => { hapticMedium(); openNew() }}>
-              New customer
-            </Button>
-          )}
-        </header>
-        {!noCustomers && <section className="fh-customers-metrics" aria-label="Customer totals">
-          <CustomerTotal label="Won contract value" loading={loading} value={money(totalLifetime)} />
-          <CustomerTotal label="Contract balance" loading={loading} value={money(screenStats.outstanding)} />
-        </section>}
-      </motion.div>
-
-      {/* Search + filter row, unified gutter, FilterPill primitive */}
-      {!noCustomers && <motion.div className="fh-clients__filters" variants={item} style={{ padding: '0 24px 4px' }}>
-        <div style={{ position: 'relative' }}>
-          <Search size={14} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--v3-text-muted)', pointerEvents: 'none' }} />
-          <input
-            aria-label="Search customers"
-            data-focus-key="customer-search"
-            className="fh-clients__search"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search customers"
-            style={{ width: '100%', padding: '12px 12px 12px 32px', borderRadius: 10, background: 'var(--v3-surface)', border: '1px solid var(--fh-edge-strong)', color: 'var(--v3-text)', fontFamily: 'var(--font-body)', fontSize: 16, boxSizing: 'border-box' }}
+          <Tabs
+            label="Customer views"
+            items={views}
+            value={filter}
+            onChange={(id) => { hapticTap(); setFilter(id) }}
+            panelId={panelId}
           />
-        </div>
-        <div className="fh-customer-filters" aria-label="Customer filters">
-          {[
-            { id: 'all', label: 'All', count: filterCounts.all },
-            { id: 'active', label: 'Active', count: filterCounts.active },
-            { id: 'recent', label: 'Recent', count: filterCounts.recent }
-          ].map((f) => (
-            <FilterPill
-              key={f.id}
-              size="sm"
-              active={filter === f.id}
-              count={loading ? undefined : f.count}
-              onClick={() => { hapticTap(); setFilter(f.id) }}
-            >
-              {f.label}
-            </FilterPill>
-          ))}
-        </div>
-      </motion.div>}
-
-      {/* DUPLICATES BANNER, only when clusters detected. Tapping opens
-          the merge screen. */}
-      {!loading && duplicateClusters.length > 0 && (
-        <motion.div variants={item} style={{ padding: '0 24px 12px' }}>
-          <button
-            type="button"
-            onClick={() => { hapticMedium(); openMerge() }}
-            style={{
-              width: '100%',
-              display: 'flex', alignItems: 'center', gap: 12,
-              padding: '12px 12px',
-              borderRadius: 10,
-              background: 'color-mix(in srgb, var(--v3-primary) 10%, var(--v3-surface))',
-              border: '1px solid color-mix(in srgb, var(--v3-primary) 40%, transparent)',
-              color: 'var(--v3-text)',
-              textAlign: 'left',
-              cursor: 'pointer',
-              WebkitTapHighlightColor: 'transparent'
-            }}
-          >
-            <span aria-hidden="true" style={{
-              width: 32, height: 32, borderRadius: 10,
-              background: 'var(--v3-primary-soft)',
-              border: '1px solid color-mix(in srgb, var(--v3-primary) 35%, transparent)',
-              color: 'var(--v3-primary-text)',
-              display: 'grid', placeItems: 'center', flexShrink: 0
-            }}>
-              <AlertTriangle size={14} />
-            </span>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{
-                fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 700,
-                color: 'var(--v3-text)', lineHeight: 1.2
-              }}>
-                {duplicateCount} possible {duplicateCount === 1 ? 'duplicate' : 'duplicates'} found
-              </div>
-              <div style={{
-                marginTop: 2,
-                fontFamily: 'var(--font-body)', fontSize: 14,
-                color: 'var(--v3-text-muted)'
-              }}>
-                {duplicateClusters.length} {duplicateClusters.length === 1 ? 'cluster' : 'clusters'} sharing a phone or email
-              </div>
-            </div>
-            <Eyebrow tone="gold">
-              Review →
-            </Eyebrow>
-          </button>
-        </motion.div>
+        </>
       )}
 
-      {/* Open customer rows share one gutter with search and totals. */}
-      <motion.div
-        className="fh-clients__list"
-        variants={item}
-        style={{
-          padding: '0 var(--v3-gutter) 24px'
-        }}
+      <p className="fhc-vh" role="status">{searchStatus}</p>
+
+      {/* Possible duplicates open the merge screen (D57). */}
+      {!loading && duplicateClusters.length > 0 && (
+        <Link className="fh-customers-dupes" to="/clients/merge" onClick={() => hapticMedium()}>
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>
+            <strong>{duplicateCount} possible {duplicateCount === 1 ? 'duplicate' : 'duplicates'}</strong>
+            <span>{duplicateClusters.length} {duplicateClusters.length === 1 ? 'group shares' : 'groups share'} a phone or email</span>
+          </span>
+          <span className="fh-customers-dupes__go">Review</span>
+        </Link>
+      )}
+
+      <div
+        className="fh-customers-list"
+        {...(noCustomers ? {} : { id: panelId, role: 'tabpanel', 'aria-labelledby': tabId(panelId, filter) })}
       >
         {loading && <SkeletonRows rows={5} label="Loading customers" />}
         {noCustomers && (
@@ -382,41 +330,47 @@ export default function Clients() {
           />
         )}
         {!loading && rows.length > 0 && filtered.length === 0 && (
-          <div className="v3-empty">
-            No customers match these filters.
-          </div>
+          <EmptyState
+            icon={SearchX}
+            title={query ? 'No customers match that search.' : 'No customers in this view.'}
+            action={query
+              ? <Button variant="secondary" size="md" onClick={() => setQ('')}>Clear search</Button>
+              : <Button variant="secondary" size="md" onClick={() => setFilter('all')}>Show all</Button>}
+          />
         )}
         {!loading && filtered.length > 0 && (
-          <div
-            role="list"
-            className="fh-customer-list"
-          >
-            {visibleClients.map((c) => {
-              const r = rollupFor(c.id)
-              const lastActivity = statusFor(c.id).lastTouch
-              const lastActivityRel = lastActivity ? formatRelative(new Date(lastActivity)) : null
-              return (
+          <>
+            <ul className="fh-customers-rows">
+              {visibleClients.map((c) => (
                 <ClientRow
                   key={c.id}
                   client={c}
-                  rollup={r}
-                  lastActivityRel={lastActivityRel}
-                  isTop={filter === 'all' && !q.trim() && c.id === topClientId}
-                  onOpen={() => navigate(`/clients/${c.id}`)}
+                  rollup={rollupFor(c.id)}
+                  lastTouch={statusFor(c.id).lastTouch}
                 />
-              )
-            })}
-            <div className="fh-customer-list-footer">
-              <p aria-live="polite" style={{ fontSize: 14 }}>Showing {visibleClients.length} of {filtered.length} {countNoun(filtered.length, 'customer')}.</p>
-              {clientsHasMore && <button type="button" className="fh-build-secondary-btn" style={{ minHeight: 44 }}
-                onClick={() => setVisibleCount(count => count + 40)}>Load more customers</button>}
+              ))}
+            </ul>
+            <div className="fh-customers-more">
+              <p>Showing {visibleClients.length} of {filtered.length} {countNoun(filtered.length, 'customer')}.</p>
+              {clientsHasMore && (
+                <Button variant="secondary" size="md" onClick={() => setVisibleCount((count) => count + 40)}>
+                  Load more customers
+                </Button>
+              )}
             </div>
-          </div>
+          </>
         )}
-      </motion.div>
+      </div>
 
-      <div style={{ margin: '0 24px 20px' }}><WorkspaceHelp topic="customers" /></div>
-    </motion.div>
+      {!noCustomers && (
+        <section className="fh-customers-totals" aria-label="Customer totals">
+          <CustomerTotal label="Won contract value" loading={loading} value={money(totalLifetime)} />
+          <CustomerTotal label="Contract balance" loading={loading} value={money(screenStats.outstanding)} />
+        </section>
+      )}
+
+      <div className="fh-customers-help"><WorkspaceHelp topic="customers" /></div>
+    </div>
   )
 }
 
@@ -433,7 +387,7 @@ function CustomerTotal({ label, value, loading }: { label: string; value: string
   )
 }
 
-function formatRelative(date: any) {
+function formatRelative(date: Date) {
   const ms = Date.now() - date.getTime()
   const days = Math.floor(ms / 86400000)
   if (days === 0) return 'Today'
@@ -444,37 +398,41 @@ function formatRelative(date: any) {
   return `${Math.floor(days / 365)}y ago`
 }
 
-function ClientRow({ client: c, rollup: r, lastActivityRel, isTop, onOpen }: any) {
+type Rollup = { lifetime: number; outstanding: number; activeCount: number }
+
+// One customer as the kit's row (craft-phone-6): the name, what stands
+// with them, their won value in ink and when they were last in touch. The
+// row is one link to the customer, and Call sits beside it, so finding a
+// customer and calling them is one tap from the list (S20).
+function ClientRow({ client: c, rollup: r, lastTouch }: { client: any; rollup: Rollup; lastTouch: string | number | null }) {
   const subline = r.outstanding > 0
     ? `Contract balance ${money(r.outstanding)}`
     : r.activeCount > 0
       ? `${r.activeCount} active work ${r.activeCount === 1 ? 'item' : 'items'}`
       : c.company_name || 'No active work'
-
-  // Call sits beside the row, so finding a customer and calling them is
-  // one tap from the list (S20). Like the Jobs and Quotes rows, the row has
-  // no chevron: the name has that width instead.
+  const name = c.name || 'Unnamed customer'
   return (
-    <div role="listitem" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-      <button type="button" className="fh-customer-row" style={{ flex: 1, minWidth: 0 }} onClick={() => { hapticTap(); onOpen() }}>
-        <span className="fh-customer-row__name">{c.name || 'Unnamed customer'}</span>
-        <span className="fh-customer-row__value">{money(r.lifetime)}</span>
-        <span className="fh-customer-row__context">{subline}</span>
-        {/* One line under the context, so every row is the same height. */}
-        <span className="fh-customer-row__meta">{isTop ? 'Highest contract value · ' : ''}{r.activeCount > 0 && r.outstanding > 0
-          ? `${r.activeCount} active work ${r.activeCount === 1 ? 'item' : 'items'}`
-          : lastActivityRel ? `Last activity ${lastActivityRel}` : 'Activity date unavailable'}</span>
-      </button>
-      {c.phone && (
-        <a
-          href={`tel:${c.phone}`}
-          aria-label={`Call ${c.name || 'this customer'}`}
+    <Row
+      as="li"
+      to={`/clients/${encodeURIComponent(c.id)}`}
+      onClick={() => hapticTap()}
+      title={name}
+      subline={subline}
+      money={money(r.lifetime)}
+      next={lastTouch ? (
+        <span className="fhc-row__next"><span className="fhc-vh">Last activity </span>{formatRelative(new Date(lastTouch))}</span>
+      ) : undefined}
+      action={c.phone ? (
+        <IconButton
+          aria-label={`Call ${name}`}
+          icon={Phone}
+          iconSize={18}
+          size={44}
+          variant="paper"
+          to={`tel:${c.phone}`}
           onClick={() => hapticTap()}
-          style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', width: 44, height: 44, borderRadius: 12, border: '1px solid var(--fh-edge)', color: 'var(--fh-ink)' }}
-        >
-          <Phone size={18} aria-hidden="true" />
-        </a>
-      )}
-    </div>
+        />
+      ) : undefined}
+    />
   )
 }

@@ -364,6 +364,33 @@ test.describe('the Customers table at 1024 by 1366 (craft-wide-x1)', () => {
 
 // ---- The phone: Jobs and Customers on the one look kit ----
 
+/** Where a list's first record starts and how many sit above the dock. */
+async function recordsFirst(page: Page, labels: string[]) {
+  return page.evaluate((names) => {
+    const main = document.querySelector('#fh-main')!
+    const dockTop = document.querySelector('.fhs-dock')?.getBoundingClientRect().top ?? window.innerHeight
+    const headerBottom = document.querySelector('.fhs-header')?.getBoundingClientRect().bottom ?? 0
+    const found: { top: number; bottom: number }[] = []
+    for (const name of names) {
+      const walk = document.createTreeWalker(main, NodeFilter.SHOW_TEXT)
+      let node: Node | null
+      while ((node = walk.nextNode())) {
+        if (node.textContent?.trim() !== name) continue
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        const r = range.getBoundingClientRect()
+        if (r.width > 0) { found.push({ top: r.top, bottom: r.bottom }); break }
+      }
+    }
+    found.sort((a, b) => a.top - b.top)
+    return {
+      share: found.length ? (found[0].top - headerBottom) / (dockTop - headerBottom) : 1,
+      shown: found.filter((f) => f.bottom <= dockTop).length,
+      of: found.length
+    }
+  }, labels)
+}
+
 /** The page's copper, as the browser paints it. */
 const copperFilled = (page: Page, within: string) => page.evaluate((sel) => {
   const probe = document.createElement('span')
@@ -435,4 +462,86 @@ test.describe('Jobs on a phone (craft-phone-14, craft-phone-9)', () => {
       expect(await copperFilled(page, '#fh-main')).toEqual(['New job'])
     })
   }
+})
+
+test.describe('Customers on a phone (craft-phone-6, craft-phone-3, a11y-8)', () => {
+  test.beforeEach(async ({ page: _page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'Phone screens')
+  })
+
+  async function openCustomers(page: Page) {
+    await page.goto('/clients', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.getByRole('heading', { level: 1, name: 'Customers' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('#fh-main').getByText('Marisol Avery', { exact: true })).toBeVisible({ timeout: 30_000 })
+  }
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`the list is on the kit, on the gutter, with whole totals in ink, in ${mode}`, async ({ context, page }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await signIn(context, { tables: BOOK, mode })
+      await openCustomers(page)
+      const main = page.locator('#fh-main')
+      await expect(main.locator('.fhc-pagehead h1')).toHaveText('Customers')
+      const views = main.getByRole('tablist', { name: 'Customer views' })
+      for (const name of ['All', 'Active', 'Recent']) await expect(views.getByRole('tab', { name: new RegExp(`^${name}`) })).toBeVisible()
+      // Each row is the kit's row, one link to the customer.
+      const rows = main.locator('.fhc-row')
+      expect(await rows.count()).toBeGreaterThanOrEqual(8)
+      await expect(rows.first().locator('a.fhc-row__main')).toHaveAttribute('href', /^\/clients\/cl-/)
+      const m = await page.evaluate(() => {
+        const ink = (() => {
+          const probe = document.createElement('span')
+          probe.style.color = 'var(--fh-ink)'
+          document.querySelector('.fh-app')!.appendChild(probe)
+          const c = getComputedStyle(probe).color
+          probe.remove()
+          return c
+        })()
+        const figures = [...document.querySelectorAll('#fh-main .fh-customers-totals strong')] as HTMLElement[]
+        const title = document.querySelector('#fh-main .fhc-pagehead__title')!
+        const range = document.createRange()
+        range.selectNodeContents(title)
+        return {
+          ink,
+          figures: figures.map((f) => ({ text: f.innerText, color: getComputedStyle(f).color, cut: f.scrollWidth > f.clientWidth + 1 })),
+          titleLeft: range.getBoundingClientRect().left,
+          rowLeft: document.querySelector('#fh-main .fhc-row__title')!.getBoundingClientRect().left,
+          searchLeft: document.querySelector('#fh-main .fh-customers-search input')!.getBoundingClientRect().left
+        }
+      })
+      // Nothing is paid in this book, so the balance is the whole won value.
+      expect(m.figures.map((f) => f.text)).toEqual(['$355,100.00', '$355,100.00'])
+      for (const f of m.figures) {
+        expect(f.color).toBe(m.ink)
+        expect(f.cut).toBe(false)
+      }
+      expect(Math.round(m.titleLeft)).toBe(20)
+      expect(Math.round(m.rowLeft)).toBe(20)
+      expect(Math.round(m.searchLeft)).toBe(20)
+    })
+  }
+
+  test('at 375 by 667 the first customer is a third of the way down and three show', async ({ context, page }) => {
+    await page.setViewportSize({ width: 375, height: 667 })
+    await signIn(context, { tables: BOOK })
+    await openCustomers(page)
+    const m = await recordsFirst(page, ['Marisol Avery', 'Colin Brennan', 'Hillside Dental Group', 'Kessler Farm Supply', 'Northgate Self Storage'])
+    expect(m.share).toBeLessThanOrEqual(0.35)
+    expect(m.shown).toBeGreaterThanOrEqual(3)
+  })
+
+  test('the search says how many match, or that none do, through one status line', async ({ context, page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await signIn(context, { tables: BOOK })
+    await openCustomers(page)
+    const status = page.locator('#fh-main [role="status"]')
+    // One line, in the page before anything is typed.
+    await expect(status).toHaveCount(1)
+    const search = page.getByRole('textbox', { name: 'Search customers' })
+    await search.fill('avery')
+    await expect(status).toHaveText('1 customer matching your search')
+    await search.fill('zzzzqq')
+    await expect(status).toHaveText('No customers match "zzzzqq".')
+    await expect(status).toHaveCount(1)
+  })
 })

@@ -198,7 +198,7 @@ test.describe('A touch shows where it landed (native-feel-7)', () => {
       ['.fh-today-actions__heading > a', 'Quick guides']
     ],
     '/jobs': [['.fhjl-tab:not([aria-selected="true"])', 'Jobs filter tab'], ['.fhjl-chip', 'Jobs chip']],
-    '/clients': [['.fh-customer-row', 'customer row'], ['#fh-main a[href^="tel:"]', "a customer row's Call link"]],
+    '/clients': [['#fh-main .fhc-row__main', 'customer row'], ['#fh-main a[href^="tel:"]', "a customer row's Call link"]],
     '/clients/cl-1': [
       ['.fh-client-directions', 'the address link'],
       ['.fh-client-detail__hero a[href^="tel:"]', 'Call'],

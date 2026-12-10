@@ -756,8 +756,10 @@ test.describe('Customers', () => {
     await signIn(context)
     const read = await hold(context, 'fh_clients')
     if (isPhone(testInfo.project.name)) {
-      await open(page, '/clients', '.fh-clients__cockpit')
-      const cockpit = page.locator('.fh-clients__cockpit')
+      // The screen's header and its totals (craft-phone-6: the totals sit
+      // under the list now).
+      await open(page, '/clients', '.fh-customers')
+      const cockpit = page.locator('.fh-customers')
       await expect.poll(() => read.held.length).toBeGreaterThan(0)
       await holds(async () => {
         await expect(cockpit.getByText('Won contract value', { exact: true })).toBeVisible()
@@ -767,7 +769,8 @@ test.describe('Customers', () => {
       })
       read.release()
       await expect(cockpit).toContainText('1 customer')
-      await expect(cockpit.getByRole('status')).toHaveCount(0)
+      // No value still loading; the search's own status line stays, empty.
+      await expect(cockpit.locator('[role="status"][aria-busy="true"]')).toHaveCount(0)
       return
     }
     await open(page, '/clients', '[data-build-screen="SnowClientsBuild"]')
@@ -807,7 +810,7 @@ test.describe('Customers', () => {
     await retryFromKeyboard(page, error.getByRole('button', { name: 'Try again', exact: true }))
     await expect(error).toHaveCount(0)
     if (isPhone(testInfo.project.name)) {
-      await expect(page.locator('.fh-clients__cockpit')).toContainText('1 customer')
+      await expect(page.locator('.fh-customers')).toContainText('1 customer')
     } else {
       await expect(page.locator('.fh-build-topbar__meta')).toContainText('1 customer on file')
     }

@@ -66,7 +66,6 @@ type Props = {
   duplicateClusters?: any[]
   duplicateCount: number
   onNewClient: () => void
-  onReviewDuplicates: () => void
 }
 
 // A cell with nothing in it says so, to the eye and to a screen reader,
@@ -154,7 +153,7 @@ export default function SnowClientsBuild(props: Props) {
   const {
     rows, filtered, loading, q, setQ, filter, setFilter, filterCounts,
     rollupFor, statusFor, screenStats, totalLifetime,
-    duplicateCount, onNewClient, onReviewDuplicates,
+    duplicateCount, onNewClient,
   } = props
 
   // Derived right-rail metrics, memoized so they don't re-scan the whole
@@ -279,12 +278,13 @@ export default function SnowClientsBuild(props: Props) {
           </div>
         </section>
 
+        {/* Reviewing duplicates is its own screen (D57), so this is a link. */}
         {duplicateCount > 0 && (
-          <button type="button" className="fh-build-banner is-warn" onClick={onReviewDuplicates}>
+          <Link className="fh-build-banner is-warn" to="/clients/merge">
             <AlertTriangle size={14} />
             <span><strong>{duplicateCount}</strong> potential duplicate{duplicateCount === 1 ? '' : 's'} detected</span>
             <span className="fh-build-banner__cta">Review →</span>
-          </button>
+          </Link>
         )}
 
         <div className="fh-build-filterbar">

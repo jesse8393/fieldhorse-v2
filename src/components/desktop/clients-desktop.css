@@ -13,6 +13,11 @@
   inset: 0;
 }
 
+/* The duplicates banner opens its screen, so it is a link (D57). */
+.fh-client-index .fh-build-banner {
+  text-decoration: none;
+}
+
 /* A long name wraps to a second line rather than being cut (craft-wide-x1). */
 .fh-client-index .fh-build-table__row.is-clients > [role='cell']:first-child {
   white-space: normal;

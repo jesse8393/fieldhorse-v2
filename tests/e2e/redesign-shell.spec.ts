@@ -91,7 +91,7 @@ test.describe('phone shell', () => {
     for (const path of ['/invoices', '/clients']) {
       await open(page, path)
       // Measure the loaded records, not the immediately available header action.
-      await expect(path === '/invoices' ? page.getByRole('navigation', { name: 'More on money' }) : page.locator('.fh-customer-list')).toBeVisible()
+      await expect(path === '/invoices' ? page.getByRole('navigation', { name: 'More on money' }) : page.locator('.fh-customers-rows')).toBeVisible()
       for (const expanded of [false, true]) {
         if (expanded) {
           await page.locator('.fh-workspace-help > summary').click()
