@@ -97,8 +97,9 @@
 .fhev-head__meta { margin: 0; min-height: 16px; font-family: var(--fh-font-body); font-size: 13px; line-height: 16px; font-weight: 500; color: var(--fh-ink-2); font-variant-numeric: tabular-nums; }
 
 /* The week: seven cells of one height, with room held for the day's high. */
-.dispatch-strip.fhev-week-strip { display: grid; grid-template-columns: repeat(7, minmax(44px, 1fr)); gap: 4px; margin: 8px 0 0; padding: 0 16px; overflow-x: auto; }
-.fhev-week-strip .dispatch-day { width: 100%; min-width: 0; min-height: 60px; padding: 4px 0; gap: 0; justify-content: center; }
+.dispatch-strip.fhev-week-strip { display: grid; grid-template-columns: repeat(7, minmax(44px, 1fr)); gap: 4px; margin: 4px 0 0; padding: 0 16px; overflow-x: auto; }
+/* 56 tall: the day, its date and its high, centred (craft-phone-3). */
+.fhev-week-strip .dispatch-day { width: 100%; min-width: 0; min-height: 56px; padding: 0; gap: 0; justify-content: center; }
 .fhev-week-strip .dispatch-day__dow { line-height: 14px; }
 .fhev-week-strip .dispatch-day__num { line-height: 24px; }
 .dispatch-day__temp { display: inline-flex; align-items: center; gap: 4px; min-height: 14px; font-family: var(--fh-font-body); font-size: 12px; line-height: 14px; font-weight: 600; color: var(--fh-ink-3); font-variant-numeric: tabular-nums; }
@@ -106,7 +107,7 @@
 .fhev-week-strip .dispatch-day__pip { margin-top: 0; }
 
 /* Day, Week, Month on the left; back, Today and forward on the right. */
-.fhev-view-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px var(--fh-gutter) 0; }
+.fhev-view-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 4px var(--fh-gutter) 0; }
 .fhev-view-controls .dispatch-state,
 .fhev-list .dispatch-state { margin: 0; padding: 0; max-width: 100%; }
 .fhev-list .dispatch-state { margin: 4px 0; }
@@ -127,7 +128,7 @@
 }
 
 /* The list, and its loading shape: rows the size of a visit row. */
-.fhev-list { padding: 4px var(--fh-gutter) 24px; }
+.fhev-list { padding: 0 var(--fh-gutter) 24px; }
 /* Month: a 12 px edge, so seven columns clear 44 px on a 360 px phone. */
 .fhev-list--month { padding-left: 12px; padding-right: 12px; }
 /* Its notice keeps the column of the controls above it, not the grid's. */

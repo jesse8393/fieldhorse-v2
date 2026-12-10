@@ -361,7 +361,6 @@ test.describe('the Customers table at 1024 by 1366 (craft-wide-x1)', () => {
   })
 })
 
-
 // ---- The phone: Jobs and Customers on the one look kit ----
 
 /** Where a list's first record starts and how many sit above the dock. */
@@ -543,5 +542,30 @@ test.describe('Customers on a phone (craft-phone-6, craft-phone-3, a11y-8)', () 
     await search.fill('zzzzqq')
     await expect(status).toHaveText('No customers match "zzzzqq".')
     await expect(status).toHaveCount(1)
+  })
+})
+
+test.describe('Schedule on a small phone (craft-phone-3)', () => {
+  test.beforeEach(async ({ page: _page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'Phone screens')
+  })
+
+  test('at 375 by 667 the first visit is a third of the way down and three show', async ({ context, page }) => {
+    await page.setViewportSize({ width: 375, height: 667 })
+    // Tuesday, May 12, 2026, 6:40 in the morning in Central time, with three visits that day.
+    const day = (h: number, m: number) => new Date(Date.UTC(2026, 4, 12, h + 5, m)).toISOString()
+    const visits = [
+      { id: 's-a', contact_id: 'c-avery', title: 'Pour driveway, crew A', start_at: day(7, 0), end_at: day(11, 30) },
+      { id: 's-b', contact_id: 'c-kessler', title: 'Set forms and rebar, shop slab', start_at: day(12, 30), end_at: day(16, 0) },
+      { id: 's-c', contact_id: 'c-oak', title: 'Walk the lot with the facilities team', start_at: day(16, 30), end_at: day(17, 15) }
+    ].map((s) => ({ user_id: USER_ID, description: null, created_at: day(0, 0), lead_id: null, quote_id: null, ...s }))
+    await signIn(context, { tables: { ...BOOK, fh_schedule: visits } })
+    await page.clock.install({ time: new Date(Date.UTC(2026, 4, 12, 11, 40)) })
+    await page.goto('/schedule', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.locator('#fh-main').getByText('Pour driveway, crew A', { exact: true })).toBeVisible({ timeout: 30_000 })
+    const m = await recordsFirst(page, visits.map((v) => v.title))
+    expect(m.of).toBe(3)
+    expect(m.share).toBeLessThanOrEqual(0.35)
+    expect(m.shown).toBe(3)
   })
 })
