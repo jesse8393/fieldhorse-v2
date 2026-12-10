@@ -35,7 +35,7 @@ let drawn: (() => void) | null = null
 export function markBack() {
   backNext = true
   // A Back control moves at once; one that did not move leaves no mark.
-  window.setTimeout(() => { backNext = false }, 0)
+  if (typeof window !== 'undefined') window.setTimeout(() => { backNext = false }, 0)
 }
 
 /** The shell calls this once the screen a move led to has been drawn. */
