@@ -434,8 +434,10 @@ test('a11y-11: the desktop Customers table is a table to a screen reader', async
   await expect(first.getByRole('link')).toBeFocused()
   expect(await first.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid')
 
-  // The whole row still opens the customer for the mouse.
-  await cells.nth(4).click()
+  // The whole row still opens the customer for the mouse: the name's link
+  // covers the row (craft-wide-10), so the pointer goes to a cell's place.
+  const cell = (await cells.nth(4).boundingBox())!
+  await page.mouse.click(cell.x + cell.width / 2, cell.y + cell.height / 2)
   await expect(page).toHaveURL(/\/clients\/cl-tuttle$/)
 })
 

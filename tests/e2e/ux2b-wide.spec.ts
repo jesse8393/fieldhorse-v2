@@ -221,3 +221,104 @@ test.describe('the Jobs list on a wide screen is a table (craft-wide-2)', () => 
     await expect(page.locator('.fhjl-rows > li').first()).toBeVisible()
   })
 })
+
+// ---- craft-wide-10: a row that opens a record is a link ----
+
+/**
+ * The point at the middle of `cell` belongs to a link to `href`, and
+ * Command or Control click and a middle click there open that link in a
+ * new tab while this one stays where it is.
+ */
+async function opensInNewTab(page: Page, context: BrowserContext, cell: Locator, href: RegExp) {
+  await cell.scrollIntoViewIfNeeded()
+  const box = (await cell.boundingBox())!
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  const under = await page.evaluate(([px, py]) => (document.elementFromPoint(px, py)?.closest('a[href]') as HTMLAnchorElement | null)?.getAttribute('href') ?? null, [x, y])
+  expect(under, 'a link lies under the row').toMatch(href)
+  const here = page.url()
+  for (const how of ['command', 'middle'] as const) {
+    const opened = context.waitForEvent('page', { timeout: 10_000 })
+    if (how === 'command') {
+      await page.keyboard.down('ControlOrMeta')
+      await page.mouse.click(x, y)
+      await page.keyboard.up('ControlOrMeta')
+    } else {
+      await page.mouse.click(x, y, { button: 'middle' })
+    }
+    const tab = await opened
+    await expect.poll(() => tab.url()).toMatch(href)
+    await tab.close()
+    expect(page.url()).toBe(here)
+  }
+  return { x, y }
+}
+
+test.describe('a row that opens a record is a link (craft-wide-10)', () => {
+  test.beforeEach(async ({ page: _page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'Wide screens')
+  })
+
+  test('a Jobs row, and its More link stays its own', async ({ context, page }) => {
+    test.slow()
+    await signInWide(context, page, { width: 1440, height: 900 })
+    await openJobs(page)
+    const row = bodyRows(jobsTable(page)).filter({ hasText: 'Marisol Avery' })
+    await opensInNewTab(page, context, row.locator('[data-col="address"]'), /\/jobs\/c-avery$/)
+    await opensInNewTab(page, context, row.getByRole('link', { name: 'Actions for Marisol Avery' }), /\/jobs\/c-avery\/more$/)
+    // A plain click opens the job here, as before.
+    const box = (await row.locator('[data-col="status"]').boundingBox())!
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    await expect(page).toHaveURL(/\/jobs\/c-avery$/)
+  })
+
+  test('a Customers row', async ({ context, page }) => {
+    test.slow()
+    await signInWide(context, page, { width: 1440, height: 900 })
+    await page.goto('/clients', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const row = page.getByRole('table', { name: 'Customers' }).getByRole('row').filter({ hasText: 'Marisol Avery' })
+    await expect(row).toBeVisible({ timeout: 30_000 })
+    const { x, y } = await opensInNewTab(page, context, row.getByRole('cell').nth(2), /\/clients\/cl-avery$/)
+    await page.mouse.click(x, y)
+    await expect(page).toHaveURL(/\/clients\/cl-avery$/)
+  })
+
+  test('a Money invoice row, with Remind still its own', async ({ context, page }) => {
+    test.slow()
+    await signInWide(context, page, { width: 1440, height: 900 })
+    await page.goto('/invoices', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const overdue = page.getByRole('region', { name: 'Overdue' })
+    const row = overdue.getByRole('row').filter({ hasText: 'Oak Hollow Community Church' })
+    await expect(row).toBeVisible({ timeout: 30_000 })
+    await opensInNewTab(page, context, row.getByRole('cell').nth(1), /\/invoices\/inv-oak-1$/)
+    await opensInNewTab(page, context, row.getByRole('link', { name: /^Remind/ }), /\/invoices\/inv-oak-1\/remind$/)
+    const soon = page.getByRole('region', { name: 'Due soon' }).getByRole('row').filter({ hasText: 'Graham and Lena Tuttle' })
+    const { x, y } = await opensInNewTab(page, context, soon.getByRole('cell').nth(2), /\/invoices\/inv-tuttle-2$/)
+    await page.mouse.click(x, y)
+    await expect(page).toHaveURL(/\/invoices\/inv-tuttle-2$/)
+  })
+
+  test('a visit on the Schedule board', async ({ context, page }) => {
+    test.slow()
+    await signInWide(context, page, { width: 1440, height: 900 })
+    await page.goto('/schedule', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const visit = page.locator('.fhsch-event').filter({ hasText: 'Pour driveway, crew A' })
+    await expect(visit).toBeVisible({ timeout: 30_000 })
+    const { x, y } = await opensInNewTab(page, context, visit, /\/schedule\/s-1\/edit$/)
+    await page.mouse.click(x, y)
+    await expect(page).toHaveURL(/\/schedule\/s-1\/edit$/)
+  })
+
+  test('a row of the list beside a job at 1700 px', async ({ context, page }) => {
+    test.slow()
+    await signInWide(context, page, { width: 1700, height: 1000 })
+    await page.goto('/jobs/c-avery', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const rail = page.getByRole('navigation', { name: 'Jobs list' })
+    const row = rail.getByRole('listitem').filter({ hasText: 'Kessler Farm Supply' })
+    await expect(row).toBeVisible({ timeout: 30_000 })
+    const { x, y } = await opensInNewTab(page, context, row, /\/jobs\/c-kessler$/)
+    await page.mouse.click(x, y)
+    await expect(page).toHaveURL(/\/jobs\/c-kessler$/)
+  })
+})
+

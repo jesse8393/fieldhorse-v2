@@ -444,6 +444,21 @@
   cursor: pointer;
 }
 
+/* Each cell but Action is covered by a link to the row's record
+   (craft-wide-10): the name's own box, or an empty cover link laid over
+   the cell's words, so a click anywhere on the row is a click on a link
+   and the words read as they always did. */
+.fhmd-table td.fhmd-linkcell {
+  position: relative;
+}
+
+.fhmd-cell-cover,
+.fhmd-cover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
 .fhmd-row.is-click:hover td {
   background: var(--fh-wash);
 }

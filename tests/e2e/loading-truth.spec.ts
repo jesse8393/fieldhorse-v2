@@ -138,8 +138,8 @@ test.describe('desktop Schedule', () => {
       await expect(upNext(page).getByText('Nothing scheduled in the next 7 days.')).toHaveCount(0)
     })
     read.release()
-    await expect(upNext(page).getByRole('button', { name: /Pour slab, crew A/ })).toBeVisible()
-    await expect(upNext(page).getByRole('button', { name: /Driveway forms/ })).toBeVisible()
+    await expect(upNext(page).getByRole('link', { name: /Pour slab, crew A/ })).toBeVisible()
+    await expect(upNext(page).getByRole('link', { name: /Driveway forms/ })).toBeVisible()
     await expect(upNext(page).getByRole('status')).toHaveCount(0)
   })
 
@@ -159,7 +159,7 @@ test.describe('desktop Schedule', () => {
     await expect(upNext(page).getByText('Nothing scheduled in the next 7 days.')).toHaveCount(0)
     failing.on = false
     await retryFromKeyboard(page, upNext(page).getByRole('button', { name: 'Try again', exact: true }))
-    await expect(upNext(page).getByRole('button', { name: /Pour slab, crew A/ })).toBeVisible()
+    await expect(upNext(page).getByRole('link', { name: /Pour slab, crew A/ })).toBeVisible()
     await expect(upNext(page).getByRole('alert')).toHaveCount(0)
     await expect(upNext(page)).toBeFocused()
   })
@@ -168,7 +168,7 @@ test.describe('desktop Schedule', () => {
     await signIn(context, { tables: { fh_schedule: VISITS } })
     const read = await hold(context, 'fh_schedule', nextWeekRead)
     await openSchedule(page)
-    await expect(board(page).getByRole('button', { name: /Pour slab, crew A/ })).toBeVisible()
+    await expect(board(page).getByRole('link', { name: /Pour slab, crew A/ })).toBeVisible()
     await nextWeek(page).click()
     await expect(page.getByText('Oct 11 to 17, 2026', { exact: true })).toBeVisible()
     await expect.poll(() => read.held.length).toBeGreaterThan(0)
@@ -177,7 +177,7 @@ test.describe('desktop Schedule', () => {
       await expect(emptyHint(page)).toHaveCount(0)
     })
     read.release()
-    await expect(board(page).getByRole('button', { name: /Driveway forms/ })).toBeVisible()
+    await expect(board(page).getByRole('link', { name: /Driveway forms/ })).toBeVisible()
     await expect(board(page).getByRole('status')).toHaveCount(0)
     await expect(emptyHint(page)).toHaveCount(0)
   })
@@ -200,7 +200,7 @@ test.describe('desktop Schedule', () => {
     await expect(emptyHint(page)).toHaveCount(0)
     failing.on = false
     await retryFromKeyboard(page, board(page).getByRole('button', { name: 'Try again', exact: true }))
-    await expect(board(page).getByRole('button', { name: /Driveway forms/ })).toBeVisible()
+    await expect(board(page).getByRole('link', { name: /Driveway forms/ })).toBeVisible()
     await expect(board(page).getByRole('alert')).toHaveCount(0)
     await expect(emptyHint(page)).toHaveCount(0)
     await expect(board(page)).toBeFocused()
@@ -218,7 +218,7 @@ test.describe('desktop Schedule', () => {
     await openSchedule(page)
     await page.locator('.fhsch-seg').getByRole('button', { name: 'Day', exact: true }).click()
     await expect(page.locator('.fhsch-board[data-view="day"]')).toBeVisible()
-    await expect(board(page).getByRole('button', { name: /Pour slab, crew A/ })).toBeVisible()
+    await expect(board(page).getByRole('link', { name: /Pour slab, crew A/ })).toBeVisible()
   }
 
   test('Day view shows its loading state while the next day loads, never the empty hint', async ({ context, page }) => {
@@ -234,7 +234,7 @@ test.describe('desktop Schedule', () => {
       await expect(board(page).getByRole('alert')).toHaveCount(0)
     })
     read.release()
-    await expect(board(page).getByRole('button', { name: /Friday walkthrough/ })).toBeVisible()
+    await expect(board(page).getByRole('link', { name: /Friday walkthrough/ })).toBeVisible()
     await expect(board(page).getByRole('status')).toHaveCount(0)
     await expect(emptyHint(page)).toHaveCount(0)
   })
@@ -250,7 +250,7 @@ test.describe('desktop Schedule', () => {
     await expect(emptyHint(page)).toHaveCount(0)
     failing.on = false
     await retryFromKeyboard(page, error.getByRole('button', { name: 'Try again', exact: true }))
-    await expect(board(page).getByRole('button', { name: /Friday walkthrough/ })).toBeVisible()
+    await expect(board(page).getByRole('link', { name: /Friday walkthrough/ })).toBeVisible()
     await expect(board(page).getByRole('alert')).toHaveCount(0)
     await expect(emptyHint(page)).toHaveCount(0)
     await expect(board(page)).toBeFocused()

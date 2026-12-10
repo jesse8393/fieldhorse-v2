@@ -244,7 +244,6 @@ export default function Clients() {
             totalLifetime={totalLifetime}
             duplicateClusters={duplicateClusters}
             duplicateCount={duplicateCount}
-            onOpenClient={(id: any) => navigate(`/clients/${id}`)}
             onNewClient={() => openNew()}
             onReviewDuplicates={openMerge}
           />

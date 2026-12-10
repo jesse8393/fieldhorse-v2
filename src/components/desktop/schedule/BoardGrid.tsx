@@ -5,7 +5,8 @@ import { eventAssignees } from '../../../lib/scheduleAllocation.ts'
 // for the Unscheduled tray's cards (@dnd-kit/core), and a click or a tap
 // on one adds a visit at that day and hour (craft-wide-11).
 
-import { useMemo, useRef, type CSSProperties } from 'react'
+import { useMemo, useRef, type CSSProperties, type MouseEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { useDroppable } from '@dnd-kit/core'
 import { Button, Chip, Skeleton } from '../../fh'
 import {
@@ -31,6 +32,17 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 function sameDay(a: Date, b: Date) {
   return ymdKey(a) === ymdKey(b)
+}
+
+// A plain click: no key held, the main button. Any other click is the
+// browser's (a new tab, a new window, the link's menu).
+function plainClick(e: MouseEvent): boolean {
+  return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
+}
+
+/** Where a visit opens: its own screen, as the Schedule's plain click does. */
+export function visitHref(event: Pick<BoardEvent, 'id'>): string {
+  return `/schedule/${encodeURIComponent(String(event.id))}/edit`
 }
 
 function Slot({ day, hour, past, onAdd }: { day: Date; hour: number; past: boolean; onAdd?: () => void }) {
@@ -62,12 +74,14 @@ type BoardGridProps = {
   onRetry?: () => void
   now: Date
   onOpenEvent?: (event: BoardEvent) => void
+  /** The address a visit opens, for a new tab or a copied link. Its own screen unless given. */
+  eventHref?: (event: BoardEvent) => string
   onOpenDay: (day: Date) => void
   /** A click or a tap on an empty hour: add a visit then. */
   onAddAt?: (day: Date, hour: number) => void
 }
 
-export default function BoardGrid({ days, view, events, loading, failed = false, offline = false, onRetry, now, onOpenEvent, onOpenDay, onAddAt }: BoardGridProps) {
+export default function BoardGrid({ days, view, events, loading, failed = false, offline = false, onRetry, now, onOpenEvent, eventHref = visitHref, onOpenDay, onAddAt }: BoardGridProps) {
   const { first, last } = useMemo(() => boardHours(days, events), [days, events])
   const hours = useMemo(() => Array.from({ length: last - first }, (_, i) => first + i), [first, last])
 
@@ -165,10 +179,14 @@ export default function BoardGrid({ days, view, events, loading, failed = false,
                   const job = event.fh_contacts?.name?.trim()
                   // A lead's estimate or a quote's visit has no job behind it (D60).
                   const kind = event.lead_id ? 'Lead' : event.quote_id ? 'Quote' : null
+                  // A visit is a link (craft-wide-10): a plain click does what
+                  // the Schedule asks, and Command click, a middle click and
+                  // Open in new tab open the visit's screen in a new tab.
                   return (
-                    <button
+                    <Link
                       key={item.id}
-                      type="button"
+                      to={eventHref(event)}
+                      state={{ fromSchedule: true }}
                       className={`fhsch-event fhsch-event--${status.tone}${item.height < 56 ? ' is-short' : item.height >= 80 ? ' is-tall' : ''}`}
                       style={{
                         top: item.top,
@@ -178,7 +196,11 @@ export default function BoardGrid({ days, view, events, loading, failed = false,
                       }}
                       aria-label={`${title}, ${status.word}, ${range}${job && job !== title ? `, ${job}` : ''}${kind ? `, ${kind.toLowerCase()}` : ''}${assignedCount ? `, ${assignedCount} crew assigned` : ''}`}
                       title={`${title}, ${status.word}, ${range}`}
-                      onClick={() => onOpenEvent?.(event)}
+                      onClick={(e) => {
+                        if (!onOpenEvent || !plainClick(e)) return
+                        e.preventDefault()
+                        onOpenEvent(event)
+                      }}
                     >
                       <span className="fhsch-event__title">
                         {title}
@@ -190,7 +212,7 @@ export default function BoardGrid({ days, view, events, loading, failed = false,
                         <span className="fhsch-event__time">{range}</span>
                       </span>
                       {assignedCount > 0 && item.height >= 80 && <span className="fhsch-event__meta">{assignedCount} crew assigned</span>}
-                    </button>
+                    </Link>
                   )
                 })}
                 {more.map((link) => (

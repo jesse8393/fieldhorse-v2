@@ -434,6 +434,8 @@
   font-family: var(--fh-font-body);
   letter-spacing: 0;
   text-align: left;
+  /* A visit is a link (craft-wide-10); it reads as the block it was. */
+  text-decoration: none;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   transition: box-shadow var(--dur-fast) var(--ease);
@@ -906,6 +908,7 @@
   color: var(--fh-ink);
   font-family: var(--fh-font-body);
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
 }
 

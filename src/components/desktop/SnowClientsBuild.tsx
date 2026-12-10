@@ -38,6 +38,7 @@ import MiniMetric from '../MiniMetric.tsx'
 import LoadingValue from '../LoadingValue.tsx'
 import TopbarWeather from './TopbarWeather.tsx'
 import { Button, EmptyState } from '../fh'
+import './clients-desktop.css'
 
 type Rollup = {
   activeCount: number
@@ -64,7 +65,6 @@ type Props = {
   totalLifetime?: number
   duplicateClusters?: any[]
   duplicateCount: number
-  onOpenClient: (id: string) => void
   onNewClient: () => void
   onReviewDuplicates: () => void
 }
@@ -154,7 +154,7 @@ export default function SnowClientsBuild(props: Props) {
   const {
     rows, filtered, loading, q, setQ, filter, setFilter, filterCounts,
     rollupFor, statusFor, screenStats, totalLifetime,
-    duplicateCount, onOpenClient, onNewClient, onReviewDuplicates,
+    duplicateCount, onNewClient, onReviewDuplicates,
   } = props
 
   // Derived right-rail metrics, memoized so they don't re-scan the whole
@@ -318,8 +318,10 @@ export default function SnowClientsBuild(props: Props) {
             {/* A table to a screen reader as well as to the eye (a11y-11): a
                 header row whose column headers are named for their column and
                 say how they are sorted (aria-sort), and a row per customer
-                whose cells read in order, with one link, the name. The whole
-                row still opens the customer for the mouse. */}
+                whose cells read in order, with one link, the name. The link's
+                box covers the whole row, so a click anywhere on it, Command
+                click and a middle click included, opens the customer as any
+                link does (craft-wide-10). */}
             <div role="table" aria-label="Customers">
             <div role="row" className="fh-build-table__head is-clients">
               {table.getFlatHeaders().map((header) => {
@@ -346,13 +348,6 @@ export default function SnowClientsBuild(props: Props) {
                   key={r.id}
                   role="row"
                   className="fh-build-table__row is-clients"
-                  onClick={(event) => {
-                    // The name is a link and opens the customer itself, and
-                    // a drag to copy a figure is not a tap on the row.
-                    if ((event.target as HTMLElement).closest('a')) return
-                    if (window.getSelection()?.toString()) return
-                    onOpenClient(r.id)
-                  }}
                 >
                   <span role="cell" className="fh-build-truncate">
                     <Link to={`/clients/${encodeURIComponent(r.id)}`} className="fh-build-row-link" title={r.name}><strong>{r.name || 'Unnamed'}</strong></Link>

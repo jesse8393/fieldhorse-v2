@@ -1,0 +1,15 @@
+/*
+ * The Customers table on a wide screen (SnowClientsBuild). The rest of its
+ * look is in global.css under .fh-build-*; this file holds what the wave
+ * 2b wide lane changed.
+ */
+
+/* Each row is one link (craft-wide-10): the name's link box stretches over
+   the whole row, which global.css already positions, so a click anywhere
+   on the row is a click on the link. */
+.fh-client-index .fh-build-table__row.is-clients .fh-build-row-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
