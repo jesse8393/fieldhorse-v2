@@ -565,8 +565,8 @@ export default function Analytics() {
                   style={{
                     display: 'inline-flex',
                     minHeight: 44,
-                    padding: '3px 0',
-                    margin: '-3px 0',
+                    padding: '4px 0',
+                    margin: '-4px 0',
                     border: 0,
                     background: 'transparent',
                     cursor: 'pointer',
