@@ -758,3 +758,30 @@
 @media (max-width: 899px) and (max-height: 480px) {
   html:has(.fh-settings-save-bar) { scroll-padding-bottom: calc(var(--fh-mobile-dock-height) + 16px + 48px + 12px); }
 }
+
+/* ---- Moving between screens on a phone (native-feel-25,
+   lib/screenMotion.ts). A push brings the new screen in from the right,
+   a fifth of the width, while the old one moves a little left; Back runs
+   the other way. 180 ms. The bar and the dock are pictured on their own,
+   so they stay put and only their contents cross fade. The pictures never
+   take a tap: it reaches the new screen beneath them. Off under Reduce
+   Motion and from 900 px wide (the script skips it there too). ---- */
+@media (max-width: 899px) and (prefers-reduced-motion: no-preference) {
+  :root[data-screen-motion] .fh-app-header { view-transition-name: fh-app-bar; }
+  :root[data-screen-motion] .fhs-dock { view-transition-name: fh-dock; }
+  :root[data-screen-motion]::view-transition { pointer-events: none; }
+  :root[data-screen-motion]::view-transition-group(*) { animation-duration: 180ms; }
+  :root[data-screen-motion]::view-transition-old(root),
+  :root[data-screen-motion]::view-transition-new(root) {
+    animation-duration: 180ms;
+    animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  }
+  :root[data-screen-motion='forward']::view-transition-old(root) { animation-name: fh-screen-out-left; }
+  :root[data-screen-motion='forward']::view-transition-new(root) { animation-name: fh-screen-in-right; }
+  :root[data-screen-motion='back']::view-transition-old(root) { animation-name: fh-screen-out-right; }
+  :root[data-screen-motion='back']::view-transition-new(root) { animation-name: fh-screen-in-left; }
+}
+@keyframes fh-screen-in-right { from { transform: translateX(20%); opacity: 0; } }
+@keyframes fh-screen-out-left { to { transform: translateX(-6%); opacity: 0; } }
+@keyframes fh-screen-in-left { from { transform: translateX(-6%); opacity: 0; } }
+@keyframes fh-screen-out-right { to { transform: translateX(20%); opacity: 0; } }

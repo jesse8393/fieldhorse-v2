@@ -5,6 +5,7 @@ import IconButton from './IconButton.tsx'
 import { cx } from './cx.ts'
 import { AppBarContext } from '../../lib/appBar.ts'
 import { useIsDesktop } from '../../lib/useMediaQuery.ts'
+import { markBack } from '../../lib/screenMotion.ts'
 
 // The one page header (the one look kit, craft-phone-5). Every screen draws
 // its title this way:
@@ -83,6 +84,8 @@ export default function PageHeader({
   const inBar = hasBack && appBar !== null && !isDesktop
 
   function goBack() {
+    // Back slides back, even where it opens the parent in this screen's place.
+    markBack()
     if (onBack) {
       onBack()
       return

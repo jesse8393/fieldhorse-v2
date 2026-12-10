@@ -195,3 +195,112 @@ test.describe('Workspace leads with what people open most (nav-copy-3)', () => {
     await expect(menu.getByRole('button', { name: 'Schedule', exact: true })).toBeVisible({ timeout: 30_000 })
   })
 })
+
+// native-feel-25: screens swapped with no movement, so going deeper and
+// coming back looked the same.
+type Slide = { direction: string | undefined; at: string }
+
+/** Notes each view transition the page starts, and the way it slides. */
+async function watchSlides(context: import('@playwright/test').BrowserContext, { noApi = false } = {}) {
+  await context.addInitScript((remove) => {
+    const w = window as unknown as { __slides: Slide[] }
+    w.__slides = []
+    const start = document.startViewTransition?.bind(document)
+    if (remove || !start) {
+      Object.defineProperty(document, 'startViewTransition', { value: undefined, configurable: true })
+      return
+    }
+    document.startViewTransition = ((update: () => unknown) => {
+      w.__slides.push({ direction: document.documentElement.dataset.screenMotion, at: location.pathname })
+      return start(update)
+    }) as typeof document.startViewTransition
+  }, noApi)
+}
+
+const slides = (page: Page) => page.evaluate(() => (window as unknown as { __slides: Slide[] }).__slides)
+
+/** The keyframes running on the new screen's picture, while it slides in. */
+const slideIn = (page: Page) => page.evaluate(() => document.getAnimations()
+  .filter((a) => (a.effect as KeyframeEffect | null)?.pseudoElement === '::view-transition-new(root)')
+  .map((a) => ({ name: (a as CSSAnimation).animationName, duration: Number((a.effect as KeyframeEffect).getTiming().duration) })))
+
+test.describe('a push slides in and Back slides out (native-feel-25)', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Phone widths')
+
+  test('going deeper slides the new screen in from the right, Back the other way', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    await watchSlides(context)
+    await open(page, '/jobs')
+    const row = page.locator('#fh-main a[href^="/jobs/c-"]').first()
+    await expect(row).toBeVisible({ timeout: 30_000 })
+    await row.click()
+    await expect.poll(() => slideIn(page), { timeout: 2_000, intervals: [10] }).toEqual([{ name: 'fh-screen-in-right', duration: 180 }])
+    await expect(page).toHaveURL(/\/jobs\/c-/)
+    expect((await slides(page)).map((s) => s.direction)).toEqual(['forward'])
+
+    await moveTo(page, '/design/record')
+    await expect(page.locator('header.fh-app-header [data-app-bar-back]')).toBeVisible({ timeout: 30_000 })
+    await page.locator('header.fh-app-header [data-app-bar-back]').click()
+    await expect.poll(() => slideIn(page), { timeout: 2_000, intervals: [10] }).toEqual([{ name: 'fh-screen-in-left', duration: 180 }])
+    await expect(page).toHaveURL(/\/jobs\/c-/)
+    expect((await slides(page)).map((s) => s.direction)).toEqual(['forward', 'forward', 'back'])
+
+    // A Back the phone itself draws (the iPhone's edge swipe, the browser's
+    // Back) is left to it: no second slide on top of its own.
+    await page.goBack()
+    await expect(page).toHaveURL(/\/jobs$/)
+    await page.waitForTimeout(300)
+    expect((await slides(page)).length).toBe(3)
+    // A tab or filter change on the same screen does not slide.
+    await page.getByRole('tab', { name: /^Quotes/ }).first().click()
+    await page.waitForTimeout(300)
+    expect((await slides(page)).length).toBe(3)
+  })
+
+  // The slide never costs a tap: one made while it runs ends it and lands.
+  test('a tap during the slide lands', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    await watchSlides(context)
+    await open(page, '/jobs')
+    const search = await page.locator('header.fh-app-header').getByRole('button', { name: 'Search everything' }).boundingBox()
+    await page.locator('#fh-main a[href^="/jobs/c-"]').first().click()
+    await expect.poll(() => slideIn(page), { timeout: 2_000, intervals: [5] }).toHaveLength(1)
+    await page.touchscreen.tap(search!.x + search!.width / 2, search!.y + search!.height / 2)
+    await expect(page).toHaveURL(/\/search$/)
+  })
+
+  test('nothing slides with Reduce Motion on', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    await watchSlides(context)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await open(page, '/jobs')
+    await moveTo(page, '/design/record')
+    await expect(page.getByRole('heading', { level: 1, name: 'Whitcomb garage slab' })).toBeVisible({ timeout: 30_000 })
+    expect(await slides(page)).toEqual([])
+  })
+
+  test('without the API the screens still change', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    await watchSlides(context, { noApi: true })
+    await open(page, '/jobs')
+    await moveTo(page, '/design/record')
+    await page.locator('header.fh-app-header [data-app-bar-back]').click()
+    await expect(page).toHaveURL(/\/jobs$/)
+  })
+})
+
+test('a desktop does not slide (native-feel-25)', async ({ context, page }, testInfo) => {
+  test.skip(isPhone(testInfo.project.name), 'The desktop')
+  await page.setViewportSize(DESKTOP)
+  await signIn(context)
+  await watchSlides(context)
+  await open(page, '/jobs')
+  await moveTo(page, '/design/record')
+  await expect(page.getByRole('heading', { level: 1, name: 'Whitcomb garage slab' })).toBeVisible({ timeout: 30_000 })
+  expect(await slides(page)).toEqual([])
+})
+

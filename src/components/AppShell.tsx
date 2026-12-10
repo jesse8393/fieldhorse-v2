@@ -1,5 +1,5 @@
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Navigate, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
+import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Navigate, Outlet, UNSAFE_NavigationContext, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import AppHeader from './AppHeader.tsx'
 import ConnectionLine from './ConnectionLine.tsx'
 import PartBoundary from './PartBoundary.tsx'
@@ -22,6 +22,7 @@ import { useDockItems } from './fh/Dock.tsx'
 import { isTypingTarget, shellKeyAction, singleKeyShortcutsOn } from '../lib/shortcutKeys.ts'
 import { useRememberRecentRecord } from '../lib/recentRecords.ts'
 import { AppBarContext, createAppBarStore } from '../lib/appBar.ts'
+import { screenDrawn, withScreenMotion } from '../lib/screenMotion.ts'
 
 // The command palette is the desktop keyboard overlay, so it (and cmdk
 // and Radix with it) loads only at desktop widths: a phone never
@@ -134,7 +135,26 @@ const MAX_RESTORE_FRAMES = 20
 // Back from Privacy returns to Help at the end of Workspace.
 const scrollByEntry = new Map<string, number>()
 
+/**
+ * Every in-app move inside the shell, the shell's own included, goes
+ * through the router's navigator wrapped by lib/screenMotion.ts, so a push
+ * slides in on a phone and Back slides out (native-feel-25).
+ */
+function ScreenMotion({ children }: { children: ReactNode }) {
+  const router = useContext(UNSAFE_NavigationContext)
+  const value = useMemo(() => ({ ...router, navigator: withScreenMotion(router.navigator) }), [router])
+  return <UNSAFE_NavigationContext.Provider value={value}>{children}</UNSAFE_NavigationContext.Provider>
+}
+
 export default function AppShell() {
+  return (
+    <ScreenMotion>
+      <Shell />
+    </ScreenMotion>
+  )
+}
+
+function Shell() {
   const location = useLocation()
   const navigationType = useNavigationType()
   const navigate = useNavigate()
@@ -200,6 +220,12 @@ export default function AppShell() {
     restore()
     return () => cancelAnimationFrame(raf)
   }, [location.key, location.pathname, navigationType])
+
+  // The new screen is drawn and at its scroll place: a slide to it can
+  // take its picture now (lib/screenMotion.ts).
+  useEffect(() => { screenDrawn() }, [location.key])
+  // A move out of the shell (sign out, a Help page) is drawn when it goes.
+  useEffect(() => () => screenDrawn(), [])
 
   // Each screen names itself in the tab title, a move to another screen
   // inside the app is read out politely (the first screen is announced by
