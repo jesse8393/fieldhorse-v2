@@ -233,7 +233,7 @@ function Shell() {
   // on Back to the row the person came from (a11y-5). One rule for every
   // screen: lib/screenArrival.ts. Leaving the shell (sign out) gives the
   // title back to the app.
-  const announcement = useScreenArrival(location.pathname, navigationType === 'POP')
+  const announcement = useScreenArrival(location.pathname, navigationType === 'POP', location.key)
 
   // A tab's first tap (states-6): while the tapped screen's code is on its
   // way the shell shows its loading shape instead of the old screen. The

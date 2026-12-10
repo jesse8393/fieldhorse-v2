@@ -304,3 +304,38 @@ test('a desktop does not slide (native-feel-25)', async ({ context, page }, test
   expect(await slides(page)).toEqual([])
 })
 
+// a11y-5 (what was left): Back to Quotes, to the phone's Customers and to
+// the Schedule put focus on the page heading, not on the row the person
+// opened the next screen with.
+const focused = (page: Page) => page.evaluate(() => {
+  const el = document.activeElement as HTMLElement | null
+  return { tag: el?.tagName.toLowerCase() ?? '', href: el?.getAttribute('href') ?? '', text: (el?.textContent ?? '').replace(/\s+/g, ' ').trim() }
+})
+
+test.describe('Back puts focus on the row the person came from (a11y-5)', () => {
+  const lists = [
+    { list: '/quotes', row: (p: Page) => p.locator('#fh-main a[href="/quotes/q-change"]').first(), opens: /\/quotes\/q-change$/ },
+    { list: '/clients', row: (p: Page) => p.locator('#fh-main').getByRole('button', { name: /^Jeff Roy/ }).or(p.locator('#fh-main a[href="/clients/cl-1"]')).first(), opens: /\/clients\/cl-1$/ },
+    { list: '/schedule', row: (p: Page) => p.locator('#fh-main').getByRole('button', { name: /Pour slab/ }).first(), opens: /\/schedule\/s1\/edit$/ }
+  ]
+  for (const { list, row, opens } of lists) {
+    test(`Back to ${list}`, async ({ context, page }, testInfo) => {
+      await page.setViewportSize(isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+      await signIn(context)
+      await open(page, list)
+      const control = row(page)
+      await expect(control).toBeVisible({ timeout: 30_000 })
+      const was = await control.evaluate((el) => ({ tag: el.tagName.toLowerCase(), href: el.getAttribute('href') ?? '', text: (el.textContent ?? '').replace(/\s+/g, ' ').trim() }))
+      await control.focus()
+      await page.keyboard.press('Enter')
+      await expect(page).toHaveURL(opens)
+      await expect(page.locator('#fh-main h1').first()).toBeFocused({ timeout: 15_000 })
+      await page.goBack()
+      await expect(page).toHaveURL(new RegExp(`${list}$`))
+      await expect.poll(() => focused(page), { timeout: 5_000 }).toEqual(was)
+      // And it stays there: the screen does not take it back to its heading.
+      await page.waitForTimeout(1_500)
+      expect(await focused(page)).toEqual(was)
+    })
+  }
+})

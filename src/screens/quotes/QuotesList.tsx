@@ -27,7 +27,8 @@ export default function QuotesList() {
   const titleRef = useRef<HTMLHeadingElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const now = useNow()
-  useEffect(() => { titleRef.current?.focus({ preventScroll: true }) }, [])
+  // Focus on arrival, and on Back the row the person came from, is the
+  // shell's (lib/screenArrival.ts, a11y-5).
   const view = useMemo(() => quoteListView(quotes.data ?? [], query, filter, now.getTime()), [quotes.data, query, filter, now])
   function update(key: string, value: string) {
     const next = new URLSearchParams(params)

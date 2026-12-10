@@ -573,8 +573,8 @@ function focusIs(page: Page) {
 
 // a11y-5: focus lands in the same place on every screen. Opening a record
 // puts it on the record's heading; Back puts it on the row the person came
-// from when the list has a link for it, or on the list's heading. Never on
-// nothing.
+// from, a link or a button (wave 2b: the list's heading was a miss on
+// Quotes and the phone's Customers). Never on nothing.
 test.describe('focus on a new screen', () => {
   for (const [list, record, text] of [
     ['/jobs', '/jobs/c-job1', 'Slab + trench'],
@@ -602,7 +602,8 @@ test.describe('focus on a new screen', () => {
       expect(await focusIs(page)).not.toContain('outside the screen')
       await page.goBack()
       await expect(page).toHaveURL(new RegExp(`${list}$`))
-      await expect.poll(() => focusIs(page), { timeout: 15_000 }).toMatch(new RegExp(`^(h1 .+|a ${record})$`))
+      const esc = (words: string) => words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      await expect.poll(() => focusIs(page), { timeout: 15_000 }).toMatch(new RegExp(`^(a ${esc(record)}|button .*${esc(text.split(' ')[0])}.*)$`))
       expect(await focusIs(page)).not.toContain('outside the screen')
     })
   }

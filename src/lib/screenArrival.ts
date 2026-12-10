@@ -9,8 +9,10 @@
 // - Focus goes to the new screen's main heading, so the next Tab starts on
 //   the screen and not back at the top of the page (a11y-5). A screen that
 //   puts focus somewhere itself (the first field of a form) keeps it. Back
-//   and Forward put it on the row the person came from when the list has a
-//   link to it, and on the heading otherwise. The first screen of a visit
+//   and Forward put it on the control the person opened the next screen
+//   with (a row that is a button, a visit on the calendar), else on the
+//   row that links to the screen they came from, and on the heading
+//   otherwise. The first screen of a visit
 //   leaves focus where the browser puts it. Coming in from a page outside
 //   the shell (a Help page, sign in) is a move like any other, so Back
 //   from Privacy puts focus on Workspace's Privacy row.
@@ -46,6 +48,30 @@ function rowFor(main: HTMLElement, path: string): HTMLElement | null {
   return null
 }
 
+/** A control the person used, found again by its kind and its name. */
+type Used = { tag: string; name: string }
+
+const CONTROL = 'a[href], button, summary, [role="button"], [role="link"], [role="tab"]'
+
+function nameOf(el: Element): string {
+  return (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200)
+}
+
+/**
+ * The control each history entry was left by, so Back to that entry can
+ * put focus on it. Kept for the whole visit, as the scroll places are.
+ */
+const usedByEntry = new Map<string, Used>()
+
+/** The control on show in the main region that the person used last time, if it is there again. */
+function usedIn(main: HTMLElement, used: Used | undefined): HTMLElement | null {
+  if (!used) return null
+  for (const el of main.querySelectorAll<HTMLElement>(used.tag)) {
+    if (el.matches(CONTROL) && onShow(el) && nameOf(el) === used.name) return el
+  }
+  return null
+}
+
 /** The record's name the heading shows, once it has loaded. */
 function nameIn(heading: HTMLElement, screen: string): string | null {
   return recordName(heading.textContent ?? '', screen, heading.closest('[aria-busy="true"]') !== null)
@@ -65,10 +91,27 @@ export function noteOutsideShell(pathname: string) {
 
 /**
  * Sets the tab title and moves focus for the screen at `pathname`, and
- * returns what the route announcer says. `pop` is a Back or Forward.
+ * returns what the route announcer says. `pop` is a Back or Forward;
+ * `entry` is the history entry's key.
  */
-export function useScreenArrival(pathname: string, pop: boolean): string {
+export function useScreenArrival(pathname: string, pop: boolean, entry = ''): string {
   const [announcement, setAnnouncement] = useState('')
+  const entryRef = useRef(entry)
+  entryRef.current = entry
+
+  // The control a tap, a click or Enter used on this screen, noted before
+  // the screen it opens takes over.
+  useEffect(() => {
+    function note(e: Event) {
+      const main = document.getElementById(MAIN_ID)
+      const target = e.target instanceof Element ? e.target.closest(CONTROL) : null
+      if (!main || !target || !main.contains(target)) return
+      const name = nameOf(target)
+      if (name) usedByEntry.set(entryRef.current, { tag: target.tagName.toLowerCase(), name })
+    }
+    document.addEventListener('click', note, true)
+    return () => document.removeEventListener('click', note, true)
+  }, [])
   // The path before this one. Kept apart from the effect's runs, so the
   // development double run of an effect reads the same move twice.
   const paths = useRef<{ now: string | null; before: string | null }>({ now: null, before: null })
@@ -84,6 +127,7 @@ export function useScreenArrival(pathname: string, pop: boolean): string {
     outside = null
     const from = paths.current.before
     const back = popRef.current
+    const used = back ? usedByEntry.get(entryRef.current) : undefined
     document.title = pageTitle(pathname)
     const main = document.getElementById(MAIN_ID)
     if (!main) return
@@ -151,7 +195,7 @@ export function useScreenArrival(pathname: string, pop: boolean): string {
           // The screen, or the person, put focus on something of its own.
           focused = true
         } else if (back && from) {
-          const row = rowFor(main, from)
+          const row = usedIn(main, used) ?? rowFor(main, from)
           if (row) settle(row)
           else if (heading && waited >= ROW_WAIT_MS) settle(heading)
         } else if (heading) {
