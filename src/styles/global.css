@@ -6879,6 +6879,16 @@ select[style*="outline"]:focus-visible,
 .fh-build-table__head .fh-build-sort .fh-build-sort__hint { opacity: 0; transition: opacity 120ms ease; }
 .fh-build-table__head .fh-build-sort:hover .fh-build-sort__hint { opacity: 0.65; }
 
+/* A link inside a sentence (native-feel-23) keeps the sentence's look and
+   lines and takes a tap 44 px tall: padding above and below an inline box
+   widens what takes the tap without moving a line. The band is pulled back
+   out again for a link drawn as a box, so nothing moves there either. The
+   amount follows the text size (a line box about 1.2 em tall). */
+:is(#fh-main, .fh-legal, .fh-landing) :is(p, li) a[href]:not([class]) {
+  padding-block: calc(22px - 0.6em);
+  margin-block: calc(0.6em - 22px);
+}
+
 /* Legal pages (Privacy, Terms). Their mailto links carry an inline
    brand gold, 2.28:1 on the daylight canvas, so links on these pages
    follow the theme's text accent instead (5.51:1 on linen). */

@@ -555,11 +555,25 @@ export default function Analytics() {
                 <Eyebrow tone="gold" style={{ padding: '4px 8px', borderRadius: 10, background: 'var(--v3-primary-soft)', border: '1px solid color-mix(in srgb, var(--v3-primary) 30%, transparent)' }}>
                   {mileageRateNote(new Date().getFullYear())}
                 </Eyebrow>
+                {/* It looks as it did and takes a tap over 44 px: a clear
+                    band above and below, pulled back out of the row
+                    (native-feel-23). */}
                 <motion.button
                   type="button"
                   whileTap={{ scale: 0.97 }}
                   onClick={() => navigate('/miles/new')}
                   style={{
+                    display: 'inline-flex',
+                    minHeight: 44,
+                    padding: '3px 0',
+                    margin: '-3px 0',
+                    border: 0,
+                    background: 'transparent',
+                    cursor: 'pointer',
+                    WebkitTapHighlightColor: 'transparent'
+                  }}
+                >
+                  <span style={{
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 8,
@@ -572,13 +586,11 @@ export default function Analytics() {
                     fontSize: 14,
                     fontWeight: 700,
                     letterSpacing: 0,
-                    cursor: 'pointer',
-                    WebkitTapHighlightColor: 'transparent',
                     boxShadow: '0 0 0 2px rgba(201, 150, 58, 0.14), 0 4px 10px rgba(201, 150, 58, 0.28), 0 1px 0 var(--v3-border-strong) inset'
-                  }}
-                >
-                  <Plus size={12} />
-                  Log miles
+                  }}>
+                    <Plus size={12} />
+                    Log miles
+                  </span>
                 </motion.button>
               </div>
             </div>

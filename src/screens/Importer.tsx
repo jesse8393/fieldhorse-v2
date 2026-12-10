@@ -389,25 +389,40 @@ export default function Importer() {
           {Object.keys(PRESETS).map((p) => {
             const on = p === preset
             return (
+              // The choice reads as a 36 px pill and takes a tap over 44 px:
+              // the button's clear band above and below is pulled back out of
+              // the row, so nothing moves (native-feel-23).
               <button
                 key={p}
                 type="button"
                 onClick={() => changePreset(p)}
                 style={{
                   flex: 1,
-                  padding: '8px 12px',
-                  borderRadius: 10,
-                  border: on ? '1px solid rgba(201,150,58,0.4)' : '1px solid var(--rule)',
-                  background: on ? 'rgba(201,150,58,0.14)' : 'var(--surface-2)',
-                  color: on ? 'var(--v3-primary-text)' : 'var(--ink-muted)',
-                  fontFamily: 'var(--font-body)',
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  transition: 'all 160ms ease'
+                  display: 'flex',
+                  minWidth: 44,
+                  padding: '4px 0',
+                  margin: '-4px 0',
+                  border: 0,
+                  background: 'transparent',
+                  cursor: 'pointer'
                 }}
               >
-                {PRESETS[p].label}
+                <span
+                  style={{
+                    flex: 1,
+                    padding: '8px 12px',
+                    borderRadius: 10,
+                    border: on ? '1px solid rgba(201,150,58,0.4)' : '1px solid var(--rule)',
+                    background: on ? 'rgba(201,150,58,0.14)' : 'var(--surface-2)',
+                    color: on ? 'var(--v3-primary-text)' : 'var(--ink-muted)',
+                    fontFamily: 'var(--font-body)',
+                    fontSize: 12,
+                    fontWeight: 700,
+                    transition: 'all 160ms ease'
+                  }}
+                >
+                  {PRESETS[p].label}
+                </span>
               </button>
             )
           })}
@@ -654,6 +669,8 @@ export default function Importer() {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
+              minHeight: 44,
+              boxSizing: 'border-box',
               padding: '12px 12px',
               cursor: 'pointer',
               listStyle: 'none',

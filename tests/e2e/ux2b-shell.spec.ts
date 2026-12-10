@@ -304,6 +304,58 @@ test('a desktop does not slide (native-feel-25)', async ({ context, page }, test
   expect(await slides(page)).toEqual([])
 })
 
+// native-feel-23 (the shell's part, all but the Settings Rates tab): a
+// handful of controls were still under 44 px on a side.
+type Target = { path: string; name: string; find: (page: Page) => import('@playwright/test').Locator; open?: (page: Page) => Promise<void> }
+
+const TARGETS: Target[] = [
+  { path: '/import', name: 'the Automation and developer setup disclosure', find: (p) => p.locator('#fh-main summary', { hasText: 'Automation and developer setup' }) },
+  ...['Jobber', 'HubSpot', 'Generic CSV'].map((label): Target => ({ path: '/import', name: `the ${label} choice`, find: (p) => p.locator('#fh-main').getByRole('button', { name: label, exact: true }) })),
+  { path: '/import', name: 'the Open customers link', find: (p) => p.locator('#fh-main').getByRole('link', { name: 'Open customers' }) },
+  {
+    path: '/import',
+    name: 'the Open lead workspace link',
+    find: (p) => p.locator('#fh-main').getByRole('link', { name: 'Open lead workspace' }),
+    open: async (p) => { await p.locator('#fh-main summary', { hasText: 'Automation and developer setup' }).click() }
+  },
+  { path: '/inbox', name: 'the Support page link', find: (p) => p.locator('#fh-main').getByRole('link', { name: 'Support page' }) },
+  ...['Privacy', 'Terms', 'Support'].map((label): Target => ({ path: '/learn', name: `the footer's ${label}`, find: (p) => p.getByRole('navigation', { name: 'Legal and help' }).getByRole('link', { name: label, exact: true }) })),
+  { path: '/privacy', name: 'the support email', find: (p) => p.locator('.fh-legal main a[href^="mailto:"]').first() },
+  { path: '/terms', name: 'the support email', find: (p) => p.locator('.fh-legal main a[href^="mailto:"]').first() },
+  { path: '/support', name: 'the support email', find: (p) => p.locator('main a[href^="mailto:"]').first() }
+]
+
+test.describe('every control is at least 44 px (native-feel-23)', () => {
+  test.skip(({ isMobile }) => !isMobile, 'Touch sizes')
+
+  for (const viewport of [PHONE, { width: 430, height: 932 }, { width: 820, height: 1180 }]) {
+    test(`at ${viewport.width}x${viewport.height}`, async ({ context, page }) => {
+      await page.setViewportSize(viewport)
+      await signIn(context)
+      const small: string[] = []
+      let at = ''
+      for (const target of TARGETS) {
+        if (target.path !== at) {
+          await page.goto(target.path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+          at = target.path
+        }
+        await target.open?.(page)
+        const control = target.find(page)
+        await expect(control, `${target.name} on ${target.path}`).toBeVisible({ timeout: 30_000 })
+        const r = (await control.boundingBox())!
+        if (r.width < 44 || r.height < 44) small.push(`${target.name} on ${target.path}: ${r.width.toFixed(1)}x${r.height.toFixed(1)}`)
+      }
+      // Reports' Log miles, where the iPad drew it 39 tall.
+      await page.goto('/analytics', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      const miles = page.locator('#fh-main').getByRole('button', { name: 'Log miles' })
+      await expect(miles).toBeVisible({ timeout: 30_000 })
+      const m = (await miles.boundingBox())!
+      if (m.width < 44 || m.height < 44) small.push(`Log miles on /analytics: ${m.width.toFixed(1)}x${m.height.toFixed(1)}`)
+      expect(small).toEqual([])
+    })
+  }
+})
+
 // a11y-5 (what was left): Back to Quotes, to the phone's Customers and to
 // the Schedule put focus on the page heading, not on the row the person
 // opened the next screen with.
