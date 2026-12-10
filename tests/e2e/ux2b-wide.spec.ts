@@ -364,6 +364,18 @@ test.describe('the Customers table at 1024 by 1366 (craft-wide-x1)', () => {
 
 // ---- The phone: Jobs and Customers on the one look kit ----
 
+/** The page's copper, as the browser paints it. */
+const copperFilled = (page: Page, within: string) => page.evaluate((sel) => {
+  const probe = document.createElement('span')
+  probe.style.background = 'var(--fh-gold)'
+  document.querySelector('.fh-app')!.appendChild(probe)
+  const copper = getComputedStyle(probe).backgroundColor
+  probe.remove()
+  return [...document.querySelectorAll(`${sel} :is(a, button, [role="radio"], [role="switch"], [role="tab"])`)]
+    .filter((el) => el.getBoundingClientRect().width > 0 && getComputedStyle(el).backgroundColor === copper)
+    .map((el) => (el as HTMLElement).innerText.trim() || el.getAttribute('aria-label'))
+}, within)
+
 test.describe('Jobs on a phone (craft-phone-14, craft-phone-9)', () => {
   test.beforeEach(async ({ page: _page }, testInfo) => {
     test.skip(!isPhone(testInfo.project.name), 'Phone screens')
@@ -405,4 +417,22 @@ test.describe('Jobs on a phone (craft-phone-14, craft-phone-9)', () => {
     expect(Math.abs(m.rowTitle - m.titleLeft)).toBeLessThanOrEqual(1)
     expect(Math.abs(m.groupTitle - m.titleLeft)).toBeLessThanOrEqual(1)
   })
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`one filled copper control, New job, and a neutral sort in ${mode}`, async ({ context, page }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await signIn(context, { tables: BOOK, mode })
+      await openJobs(page)
+      await expect(page.locator('.fhjl-group').first()).toBeVisible({ timeout: 30_000 })
+      expect(await copperFilled(page, '#fh-main')).toEqual(['New job'])
+      // The sort is the kit's Segmented control.
+      const sort = page.getByRole('radiogroup', { name: 'Sort by' })
+      await expect(sort).toHaveClass(/fhc-seg/)
+      await sort.getByRole('radio', { name: 'Amount' }).click()
+      await expect(sort.getByRole('radio', { name: 'Amount' })).toHaveAttribute('aria-checked', 'true')
+      await page.getByRole('switch', { name: 'Show lost jobs' }).click()
+      await expect(page.getByRole('switch', { name: 'Show lost jobs' })).toHaveAttribute('aria-checked', 'true')
+      expect(await copperFilled(page, '#fh-main')).toEqual(['New job'])
+    })
+  }
 })

@@ -444,8 +444,9 @@ test.describe('Chosen states show in forced colours (a11y-m6)', () => {
     const otherTab = page.locator('.fhjl-tab[aria-selected="false"]').first()
     await expect(chosenTab).toBeVisible()
     expect(await fill(chosenTab)).not.toBe(await fill(otherTab))
-    const chosenChip = page.locator('.fhjl-chip[role="radio"][aria-checked="true"]')
-    const otherChip = page.locator('.fhjl-chip[role="radio"][aria-checked="false"]').first()
+    // The sort is the kit's Segmented control now (craft-phone-9).
+    const chosenChip = page.getByRole('radiogroup', { name: 'Sort by' }).locator('[role="radio"][aria-checked="true"]')
+    const otherChip = page.getByRole('radiogroup', { name: 'Sort by' }).locator('[role="radio"][aria-checked="false"]').first()
     await expect(chosenChip).toBeVisible()
     expect(await fill(chosenChip)).not.toBe(await fill(otherChip))
   })

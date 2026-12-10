@@ -211,8 +211,6 @@
 }
 
 .fhjl-chips__sort {
-  display: flex;
-  gap: 8px;
   margin-left: auto;
 }
 
@@ -228,10 +226,12 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* On, the switch is ink on the tray, never a copper fill: copper is for
+   the screen's one action (craft-phone-9). */
 .fhjl-chip.is-on {
-  border-color: var(--fh-gold-line);
-  background: var(--fh-gold-lo);
-  color: var(--fh-on-gold);
+  border-color: var(--fh-ink);
+  background: var(--fh-tray);
+  color: var(--fh-ink);
   font-weight: 600;
 }
 

@@ -20,7 +20,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { flushSync } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import { HardHat, Plus, Search, SearchX } from 'lucide-react'
-import { Button, Chip, EmptyState, Field, IconButton, Row, SkeletonRows } from '../../components/fh'
+import { Button, Chip, EmptyState, Field, IconButton, Row, Segmented, SkeletonRows } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
 import ListMore from '../../components/ListMore.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
@@ -528,21 +528,16 @@ export default function JobsPhone({
               sorting by amount is offered only to roles that may see money. */}
           {!noRecords && <div className="fhjl-chips" role="group" aria-label={filterTitle}>
             {lostSwitch}
+            {/* The sort is the kit's Segmented control, neutral: copper
+                is for New job and the Capture coin (craft-phone-9). */}
             {showMoney && (
-              <div className="fhjl-chips__sort" role="radiogroup" aria-label="Sort by">
-                {JOBS_SORTS.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={sort === s.id}
-                    className={`fhjl-chip${sort === s.id ? ' is-on' : ''}`}
-                    onClick={() => { hapticTap(); setSort(s.id) }}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
+              <Segmented
+                label="Sort by"
+                options={JOBS_SORTS}
+                value={sort}
+                onChange={(id) => { hapticTap(); setSort(id === 'amount' ? 'amount' : 'next') }}
+                className="fhjl-chips__sort"
+              />
             )}
           </div>}
 
