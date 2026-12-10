@@ -1,0 +1,125 @@
+// Wave 2b of the UI and UX fixes, lane shell: the phone frame (the app
+// bar, the gutter, motion, targets and focus). Each block names the
+// finding it holds to.
+import { expect, test, type Page } from '@playwright/test'
+import { signIn } from './helpers/signIn.ts'
+
+const PHONE = { width: 390, height: 844 }
+const DESKTOP = { width: 1440, height: 900 }
+const isPhone = (name: string) => name.startsWith('mobile')
+
+async function open(page: Page, path: string) {
+  await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await expect(page.locator('.fh-app')).toBeVisible({ timeout: 30_000 })
+}
+
+/** A move inside the app, as a tap on a row makes it (history grows). */
+async function moveTo(page: Page, to: string) {
+  await page.evaluate((path) => window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: path } })), to)
+  await expect(page).toHaveURL(new RegExp(`${to.replace(/[/]/g, '\\/')}$`))
+}
+
+const box = async (page: Page, selector: string) => page.locator(selector).first().evaluate((el) => {
+  const r = el.getBoundingClientRect()
+  return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height), bottom: Math.round(r.bottom) }
+})
+
+// native-feel-10: on a phone the pinned bar kept the wordmark on every
+// screen, and Back sat in the page and scrolled away with it.
+test.describe('the phone app bar carries Back and the title (native-feel-10)', () => {
+  test.skip(({ isMobile }) => !isMobile, 'The phone app bar')
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`a record's Back lives in the bar and stays under the thumb, ${mode}`, async ({ context, page }) => {
+      await page.setViewportSize(PHONE)
+      await signIn(context, { mode })
+      await open(page, '/design/record')
+      const header = page.locator('header.fh-app-header')
+      await expect(page.getByRole('heading', { level: 1, name: 'Whitcomb garage slab' })).toBeVisible({ timeout: 30_000 })
+      const back = header.getByRole('button', { name: 'Back to jobs' })
+      await expect(back).toBeVisible()
+      // One Back: the page draws none of its own on a phone.
+      await expect(page.locator('#fh-main').getByRole('button', { name: /^Back/ })).toHaveCount(0)
+      // The wordmark gives way; Search, the bell and Menu stay.
+      await expect(header.locator('.fh-glass-wordmark')).toHaveCount(0)
+      await expect(header.getByRole('button', { name: 'Search everything' })).toBeVisible()
+      await expect(header.getByRole('button', { name: /^Notifications/ })).toBeVisible()
+      await expect(header.getByRole('button', { name: 'Open workspace menu' })).toBeVisible()
+      const backBox = await box(page, 'header.fh-app-header [data-app-bar-back]')
+      expect(backBox.width).toBeGreaterThanOrEqual(44)
+      expect(backBox.height).toBeGreaterThanOrEqual(44)
+      // The chevron starts on the gutter, the large title's left edge.
+      expect((await box(page, 'header.fh-app-header [data-app-bar-back] svg')).x).toBe(20)
+      const bar = await box(page, 'header.fh-app-header')
+      // The title in the bar waits until the large title has gone under it.
+      const barTitle = header.locator('.fhs-header__title')
+      await expect(barTitle).toHaveText('Whitcomb garage slab')
+      await expect(barTitle).toHaveCSS('opacity', '0')
+
+      await page.evaluate(() => window.scrollTo({ top: 600, behavior: 'instant' }))
+      await expect(barTitle).toHaveCSS('opacity', '1')
+      await expect(back).toBeInViewport({ ratio: 1 })
+      expect(await box(page, 'header.fh-app-header [data-app-bar-back]')).toEqual(backBox)
+      // Nothing moves when the title swaps in: the bar keeps its height.
+      expect((await box(page, 'header.fh-app-header')).height).toBe(bar.height)
+      const title = await box(page, 'header.fh-app-header .fhs-header__title')
+      expect(title.height).toBeLessThanOrEqual(24)
+      await expect(barTitle).toHaveCSS('font-size', '17px')
+      await expect(barTitle).toHaveCSS('font-weight', '600')
+      await expect(barTitle).toHaveCSS('white-space', 'nowrap')
+      await expect(barTitle).toHaveCSS('text-overflow', 'ellipsis')
+
+      // Scrolled back up, the large title is the title again.
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+      await expect(barTitle).toHaveCSS('opacity', '0')
+
+      // Opened first, Back goes to the record's parent in its place.
+      await back.click()
+      await expect(page).toHaveURL(/\/jobs$/)
+      await expect(header.locator('.fh-glass-wordmark')).toBeVisible()
+      await expect(header.locator('[data-app-bar-back]')).toHaveCount(0)
+    })
+  }
+
+  test('Compose takes Back in the bar, and Back and Escape return a step', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    await open(page, '/jobs')
+    await moveTo(page, '/compose')
+    const header = page.locator('header.fh-app-header')
+    const back = header.getByRole('button', { name: 'Back', exact: true })
+    await expect(back).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('#fh-main').getByRole('button', { name: 'Back', exact: true })).toHaveCount(0)
+    await back.click()
+    await expect(page).toHaveURL(/\/jobs$/)
+    await moveTo(page, '/compose')
+    await expect(back).toBeVisible()
+    await page.locator('body').press('Escape')
+    await expect(page).toHaveURL(/\/jobs$/)
+  })
+
+  test('the five dock roots keep the wordmark', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    const header = page.locator('header.fh-app-header')
+    for (const path of ['/', '/jobs', '/invoices', '/schedule']) {
+      await open(page, path)
+      await expect(header.locator('.fh-glass-wordmark'), path).toBeVisible()
+      await expect(header.locator('[data-app-bar-back]'), path).toHaveCount(0)
+    }
+  })
+})
+
+test.describe('the desktop keeps PageHeader\'s own Back (native-feel-10)', () => {
+  test.skip(({ isMobile }) => isMobile, 'The desktop header')
+
+  test('a record draws Back in the page at desktop widths', async ({ context, page }) => {
+    await page.setViewportSize(DESKTOP)
+    await signIn(context)
+    await open(page, '/design/record')
+    await expect(page.getByRole('heading', { level: 1, name: 'Whitcomb garage slab' })).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('#fh-main').getByRole('button', { name: 'Back to jobs' })).toBeVisible()
+    await expect(page.locator('header.fh-app-header [data-app-bar-back]')).toHaveCount(0)
+    await expect(page.locator('header.fh-app-header .fh-glass-wordmark')).toBeVisible()
+  })
+})

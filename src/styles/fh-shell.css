@@ -137,6 +137,45 @@
   .fhs-header__menu[aria-current='page'] .fhs-header__menu-label { color: var(--fh-ink); font-weight: 600; }
   .fh-glass-header .fhs-header__menu[aria-current='page'] .fhc-monogram { box-shadow: 0 0 0 2px var(--fh-gold-line); }
 }
+/* Back and the screen's title in the phone bar, in the wordmark's place
+   (native-feel-10, AppHeader). Back is one 44 px button whose chevron
+   starts on the gutter, as PageHeader's own did. The title waits, with its
+   room kept, until the large title has scrolled under the bar, then fades
+   in: the bar never changes height and nothing beside it moves. */
+.fhs-header__back {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-left: -10px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fh-r-control);
+  background: transparent;
+  color: var(--fh-ink);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.fhs-header__back:hover { background: var(--fh-wash); }
+.fhs-header__back:active { background: var(--fh-wash-2); }
+.fhs-header__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font: 600 17px/22px var(--fh-font-body);
+  color: var(--fh-ink);
+  text-align: center;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.fhs-header__title.is-shown { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .fhs-header__title { transition: none; }
+}
 .fhs-header__company {
   flex: 1;
   min-width: 0;

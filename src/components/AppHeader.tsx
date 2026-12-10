@@ -1,5 +1,5 @@
-import { Camera, ChevronRight, Hand, Plus, Search } from 'lucide-react'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Camera, ChevronLeft, ChevronRight, Hand, Plus, Search } from 'lucide-react'
+import { useContext, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useProfile } from '../contexts/ProfileContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
@@ -17,6 +17,7 @@ import { beginRouteSwitch, isPlainClick, prefetchRoute, usePendingRoute } from '
 import { openCapture } from '../lib/captureAttach.ts'
 import { browserEnv, desktopShortcut, keysCombo, withKeys } from '../lib/shortcutKeys.ts'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
+import { AppBarContext, useAppBarScreen } from '../lib/appBar.ts'
 
 // Single entry point for search. CommandPalette opens at 900px and up; below
 // it the app shell takes the same event to the /search screen (D57).
@@ -61,6 +62,43 @@ function useCrumbRoom(key: string | undefined) {
   return { header, crumb, actions, fits }
 }
 
+/**
+ * Whether the screen's large title has scrolled up under the bar, so the
+ * bar shows the title in its place, as a phone app's large title does
+ * (native-feel-10). Watched, not read on every scroll.
+ */
+function useTitleUnderBar(bar: RefObject<HTMLElement | null>, heading: HTMLElement | null) {
+  const [under, setUnder] = useState(false)
+  useLayoutEffect(() => {
+    const header = bar.current
+    setUnder(false)
+    if (!header || !heading || typeof IntersectionObserver === 'undefined') return
+    let observer: IntersectionObserver | null = null
+    let height = -1
+    const watch = () => {
+      const now = Math.round(header.getBoundingClientRect().bottom)
+      if (now === height) return
+      height = now
+      observer?.disconnect()
+      // The window less the bar: the title is under the bar once none of it
+      // shows below the bar's edge and it sits above it.
+      observer = new IntersectionObserver(([entry]) => {
+        if (!entry) return
+        setUnder(!entry.isIntersecting && entry.boundingClientRect.bottom <= height + 1)
+      }, { rootMargin: `${-height}px 0px 0px 0px` })
+      observer.observe(heading)
+    }
+    watch()
+    const sized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(watch)
+    sized?.observe(header)
+    return () => {
+      observer?.disconnect()
+      sized?.disconnect()
+    }
+  }, [bar, heading])
+  return under
+}
+
 /** Shared glass navigation. The workspace menu retains every role-filtered
  * destination, workspace switching, theme controls, and sign out. */
 export default function AppHeader() {
@@ -101,10 +139,26 @@ export default function AppHeader() {
   const pendingRoute = usePendingRoute()
   const lit = (item: (typeof primary)[number]) => (pendingRoute ? pendingRoute === item.to : isActive(item, pathname))
   const room = useCrumbRoom(here?.to)
+  // Below 900 px a screen drawn with PageHeader puts its Back, and its title
+  // once the large title has scrolled away, in this bar in place of the
+  // wordmark (native-feel-10, lib/appBar.ts). The dock's roots have no Back
+  // and keep the wordmark.
+  const barScreen = useAppBarScreen(useContext(AppBarContext))
+  const screen = isDesktop ? null : barScreen
+  const titleUnder = useTitleUnderBar(room.header, screen?.heading ?? null)
 
   return (
-    <header ref={room.header} className="fh-app-header fhs-header fh-glass-header">
-      <Link className="fh-glass-wordmark" to={home} aria-label="Fieldhorse home"><svg className="fh-wordmark-symbol" viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M5 25V4h20M10 25V10h15" stroke="currentColor" strokeWidth="2.5" /></svg><span className="fh-wordmark-text">fieldhorse<span aria-hidden="true">.</span></span></Link>
+    <header ref={room.header} className={`fh-app-header fhs-header fh-glass-header${screen ? ' has-back' : ''}`}>
+      {screen ? (
+        <>
+          {/* One 44 px Back, its chevron on the gutter, named for where it goes. */}
+          <button type="button" className="fhs-header__back" data-app-bar-back="" aria-label={screen.backLabel} onClick={screen.back}>
+            <Icon icon={ChevronLeft} size={24} />
+          </button>
+          {/* The page's h1 stays the screen's heading; this only shows its words. */}
+          <span className={`fhs-header__title${titleUnder ? ' is-shown' : ''}`} aria-hidden="true">{screen.title}</span>
+        </>
+      ) : <Link className="fh-glass-wordmark" to={home} aria-label="Fieldhorse home"><svg className="fh-wordmark-symbol" viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M5 25V4h20M10 25V10h15" stroke="currentColor" strokeWidth="2.5" /></svg><span className="fh-wordmark-text">fieldhorse<span aria-hidden="true">.</span></span></Link>}
       <nav className="fh-glass-nav" aria-label="Primary">
         {primary.map(item => <Link key={item.to} to={item.to} aria-current={lit(item) ? 'page' : undefined}
           onPointerEnter={() => prefetchRoute(item.to)} onFocus={() => prefetchRoute(item.to)}
@@ -134,8 +188,9 @@ export default function AppHeader() {
         {/* One New button (D58): the full screen with Lead, Quote, Job,
             Invoice and Client. The long press menu on the dock coin is gone.
             No key: the browser keeps Cmd or Ctrl+N for a new window (D09).
-            Only for a role that may create, so crew never bounce off it. */}
-        {canSee('/new') && (
+            Only for a role that may create, so crew never bounce off it. A
+            phone screen with Back in the bar gives its room to the title. */}
+        {canSee('/new') && !screen && (
           <Link to="/new" className="fhs-icon-btn" aria-label="New" title="New" aria-current={pathname === '/new' ? 'page' : undefined}>
             <Icon icon={Plus} size={22} />
           </Link>

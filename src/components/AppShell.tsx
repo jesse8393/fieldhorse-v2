@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Navigate, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import AppHeader from './AppHeader.tsx'
 import ConnectionLine from './ConnectionLine.tsx'
@@ -21,6 +21,7 @@ import { endRouteSwitch, prefetchRoute, usePendingRoute, warmOffDockScreens } fr
 import { useDockItems } from './fh/Dock.tsx'
 import { isTypingTarget, shellKeyAction, singleKeyShortcutsOn } from '../lib/shortcutKeys.ts'
 import { useRememberRecentRecord } from '../lib/recentRecords.ts'
+import { AppBarContext, createAppBarStore } from '../lib/appBar.ts'
 
 // The command palette is the desktop keyboard overlay, so it (and cmdk
 // and Radix with it) loads only at desktop widths: a phone never
@@ -139,6 +140,8 @@ export default function AppShell() {
   const navigate = useNavigate()
   const isDesktop = useIsDesktop()
   const { canViewRoute, role, loading: membershipLoading, error: membershipError } = useMembership()
+  // The open screen's Back and title, for the phone app bar (lib/appBar.ts).
+  const [appBar] = useState(createAppBarStore)
 
   // The browser's own scroll restore runs before React renders the page
   // it belongs to, so the shell takes it over while it is mounted
@@ -293,9 +296,10 @@ export default function AppShell() {
       go(captureRoute((e as CustomEvent<OpenCaptureDetail | null | undefined>).detail ?? {}))
     }
     // Escape on a flow presses the screen's own Back control, so it leaves
-    // exactly as Back does (each screen knows where Back goes).
+    // exactly as Back does (each screen knows where Back goes): the app
+    // bar's on a phone, or the one in the page.
     function pressBack() {
-      const back = Array.from(document.querySelectorAll<HTMLElement>('#fh-main button[aria-label="Back"]'))
+      const back = Array.from(document.querySelectorAll<HTMLElement>('.fh-app-header [data-app-bar-back], #fh-main button[aria-label="Back"]'))
         .find((el) => el.getClientRects().length > 0)
       if (back) back.click()
       else if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) navigate(-1)
@@ -352,6 +356,7 @@ export default function AppShell() {
   const layoutMode = layoutForPath(location.pathname)
 
   return (
+    <AppBarContext.Provider value={appBar}>
     <div
       className={`fh-app fh-app--glass fh-app--layout-${layoutMode}`}
       data-layout={layoutMode}
@@ -416,5 +421,6 @@ export default function AppShell() {
       {isDesktop && <DesktopCommandPalette />}
       {/* Toasts: one Sonner Toaster at the app root (components/AppToaster.tsx). */}
     </div>
+    </AppBarContext.Provider>
   )
 }

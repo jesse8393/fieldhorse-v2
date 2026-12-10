@@ -807,6 +807,8 @@ test.describe('One page header (craft-phone-5)', () => {
     })
   }
 
+  // Inside the shell on a phone, Back lives in the app bar, its chevron on
+  // the same gutter (native-feel-10, wave 2b): the page draws none.
   test('Compose on a phone wears it', async ({ context, page }, testInfo) => {
     phoneOnly(testInfo)
     await page.setViewportSize(PHONE)
@@ -815,6 +817,7 @@ test.describe('One page header (craft-phone-5)', () => {
     const head = page.locator('#fh-main .fhc-pagehead')
     await expect(head).toBeVisible()
     await expect(head.getByRole('heading', { level: 1, name: 'Compose' })).toBeVisible()
+    await expect(head.locator('.fhc-pagehead__back')).toHaveCount(0)
     const look = await head.evaluate((el) => {
       const title = el.querySelector('h1')!
       const range = document.createRange()
@@ -822,8 +825,8 @@ test.describe('One page header (craft-phone-5)', () => {
       return {
         titleLeft: range.getBoundingClientRect().left,
         size: getComputedStyle(title).fontSize,
-        icon: el.querySelector('.fhc-pagehead__back svg')!.getBoundingClientRect().left,
-        back: el.querySelector('.fhc-pagehead__back')!.getBoundingClientRect().width
+        icon: document.querySelector('.fh-app-header [data-app-bar-back] svg')!.getBoundingClientRect().left,
+        back: document.querySelector('.fh-app-header [data-app-bar-back]')!.getBoundingClientRect().width
       }
     })
     expect(look.size).toBe('30px')
