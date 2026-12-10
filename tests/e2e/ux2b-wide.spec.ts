@@ -361,3 +361,48 @@ test.describe('the Customers table at 1024 by 1366 (craft-wide-x1)', () => {
   })
 })
 
+
+// ---- The phone: Jobs and Customers on the one look kit ----
+
+test.describe('Jobs on a phone (craft-phone-14, craft-phone-9)', () => {
+  test.beforeEach(async ({ page: _page }, testInfo) => {
+    test.skip(!isPhone(testInfo.project.name), 'Phone screens')
+  })
+
+  test('the groups are flat sections on the gutter, rows start where the title does', async ({ context, page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await signIn(context, { tables: BOOK })
+    await openJobs(page)
+    await expect(page.locator('.fhjl-group').first()).toBeVisible({ timeout: 30_000 })
+    const m = await page.evaluate(() => {
+      const groups = [...document.querySelectorAll('.fhjl-group')] as HTMLElement[]
+      const title = document.querySelector('.fhjl-title')!
+      const range = document.createRange()
+      range.selectNodeContents(title)
+      const titleLeft = range.getBoundingClientRect().left
+      const rowTitle = document.querySelector('.fhjl-group .fhc-row__title')!.getBoundingClientRect().left
+      const groupTitle = document.querySelector('.fhjl-group__title')!.getBoundingClientRect().left
+      return {
+        titleLeft, rowTitle, groupTitle,
+        groups: groups.map((g) => {
+          const s = getComputedStyle(g)
+          const b = g.getBoundingClientRect()
+          return { left: b.left, width: b.width, border: s.borderTopWidth, radius: s.borderTopLeftRadius, bg: s.backgroundColor, rule: s.boxShadow }
+        }),
+        vw: document.documentElement.clientWidth
+      }
+    })
+    expect(m.groups.length).toBeGreaterThan(1)
+    for (const g of m.groups) {
+      expect(g.border).toBe('0px')
+      expect(g.radius).toBe('0px')
+      expect(g.bg).toBe('rgba(0, 0, 0, 0)')
+      expect(g.left).toBe(0)
+      expect(g.width).toBe(m.vw)
+    }
+    // A full width hairline between groups.
+    for (const g of m.groups.slice(1)) expect(g.rule).toContain('inset')
+    expect(Math.abs(m.rowTitle - m.titleLeft)).toBeLessThanOrEqual(1)
+    expect(Math.abs(m.groupTitle - m.titleLeft)).toBeLessThanOrEqual(1)
+  })
+})

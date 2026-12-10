@@ -145,6 +145,17 @@
   padding: 0 var(--fh-gutter) 8px;
 }
 
+/* Flat sections on the gutter, never cards (craft-phone-14): the shared
+   workspace sheet draws a group as a bordered card, and this, the list's
+   own rule, puts it back on the page. */
+.fhjl .fhjl-list > .fhjl-group {
+  margin-bottom: 0;
+  padding: 0 var(--fh-gutter) 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
 /* A full width hairline between groups, as in the render. */
 .fhjl-group + .fhjl-group {
   margin-top: 8px;
