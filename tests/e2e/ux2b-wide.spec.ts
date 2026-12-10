@@ -263,6 +263,11 @@ test.describe('a row that opens a record is a link (craft-wide-10)', () => {
     test.slow()
     await signInWide(context, page, { width: 1440, height: 900 })
     await openJobs(page)
+    // The job's title is on its link, at any width (the old wide card was
+    // a button, so nothing opened in a new tab).
+    const title = page.locator('#fh-main').getByText('Driveway tear out and repour', { exact: true }).first()
+    await expect(title).toBeVisible({ timeout: 30_000 })
+    await opensInNewTab(page, context, title, /\/jobs\/c-avery$/)
     const row = bodyRows(jobsTable(page)).filter({ hasText: 'Marisol Avery' })
     await opensInNewTab(page, context, row.locator('[data-col="address"]'), /\/jobs\/c-avery$/)
     await opensInNewTab(page, context, row.getByRole('link', { name: 'Actions for Marisol Avery' }), /\/jobs\/c-avery\/more$/)
@@ -390,15 +395,18 @@ async function recordsFirst(page: Page, labels: string[]) {
   }, labels)
 }
 
-/** The page's copper, as the browser paints it. */
+/** The controls filled with the page's copper, in any of its shades, as the browser paints them. */
 const copperFilled = (page: Page, within: string) => page.evaluate((sel) => {
-  const probe = document.createElement('span')
-  probe.style.background = 'var(--fh-gold)'
-  document.querySelector('.fh-app')!.appendChild(probe)
-  const copper = getComputedStyle(probe).backgroundColor
-  probe.remove()
+  const coppers = new Set(['--fh-gold', '--fh-gold-hi', '--fh-gold-lo'].map((token) => {
+    const probe = document.createElement('span')
+    probe.style.background = `var(${token})`
+    document.querySelector('.fh-app')!.appendChild(probe)
+    const copper = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    return copper
+  }))
   return [...document.querySelectorAll(`${sel} :is(a, button, [role="radio"], [role="switch"], [role="tab"])`)]
-    .filter((el) => el.getBoundingClientRect().width > 0 && getComputedStyle(el).backgroundColor === copper)
+    .filter((el) => el.getBoundingClientRect().width > 0 && coppers.has(getComputedStyle(el).backgroundColor))
     .map((el) => (el as HTMLElement).innerText.trim() || el.getAttribute('aria-label'))
 }, within)
 
