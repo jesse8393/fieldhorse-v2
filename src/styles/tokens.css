@@ -396,7 +396,9 @@
   --v3-rhythm-loose: 32px;
   --v3-pad-section: 16px;
   --v3-pad-section-tight: 12px;
-  --v3-gutter: 24px;
+  /* The older screens' gutter is the one page gutter, so every screen's
+     edge lines up with the header and the dock (craft-phone-14). */
+  --v3-gutter: var(--fh-page-gutter);
 
   color-scheme: light;
   /* Every native checkbox, radio, range and progress control takes the

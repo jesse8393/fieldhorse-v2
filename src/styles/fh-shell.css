@@ -254,7 +254,8 @@
   z-index: var(--z-nav);
   left: 50%;
   bottom: var(--fh-dock-gap);
-  width: min(calc(100% - 32px), 480px);
+  /* The capsule's ends sit on the page gutter (craft-phone-14). */
+  width: min(calc(100% - 2 * var(--fh-page-gutter)), 480px);
   height: 64px;
   box-sizing: border-box;
   display: flex;
@@ -270,7 +271,7 @@
     visibility 0s;
 }
 /* Six tabs on a tablet (navItems DOCK_WIDE_QUERY) take a wider capsule. */
-.fhs-dock.is-wide { width: min(calc(100% - 32px), 600px); }
+.fhs-dock.is-wide { width: min(calc(100% - 2 * var(--fh-page-gutter)), 600px); }
 .fhs-dock.is-hidden {
   transform: translate(-50%, calc(100% + 32px));
   opacity: 0;

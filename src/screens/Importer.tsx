@@ -331,7 +331,7 @@ export default function Importer() {
 
       <div className={isDesktop ? 'fh-importer-build__main' : undefined}>
       {/* HEADER */}
-      {!isDesktop && <motion.div variants={item} style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: '24px 24px 12px' }}>
+      {!isDesktop && <motion.div variants={item} style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: '24px var(--fh-page-gutter) 12px' }}>
         <div style={{ minWidth: 0, flex: 1 }}>
           <Eyebrow>
             Office

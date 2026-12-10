@@ -123,3 +123,42 @@ test.describe('the desktop keeps PageHeader\'s own Back (native-feel-10)', () =>
     await expect(page.locator('header.fh-app-header .fh-glass-wordmark')).toBeVisible()
   })
 })
+
+/** Where the words of the screen's first h1 start, in px from the left. */
+const titleLeft = (page: Page) => page.locator('#fh-main h1').first().evaluate((el) => {
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  return Math.round(range.getBoundingClientRect().left)
+})
+
+// craft-phone-14 (the shell's part): one gutter. The header and the dock
+// sat 16 px from the edge while text started at 20 or 24.
+test.describe('one gutter on a phone (craft-phone-14)', () => {
+  test.skip(({ isMobile }) => !isMobile, 'The phone frame')
+
+  test('the header and the dock line up with the page gutter', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    await open(page, '/jobs')
+    await expect(page.locator('.fhs-dock')).toBeVisible({ timeout: 30_000 })
+    expect((await box(page, '.fh-glass-wordmark')).x).toBe(20)
+    const dock = await box(page, '.fhs-dock')
+    expect(dock.x).toBe(20)
+    expect(dock.x + dock.width).toBe(PHONE.width - 20)
+    // The last header button ends on the right gutter.
+    const menu = await box(page, '.fhs-header__menu')
+    expect(menu.x + menu.width).toBe(PHONE.width - 20)
+    expect(await titleLeft(page)).toBe(20)
+  })
+
+  // Screens still on the older gutter token follow the one gutter.
+  for (const path of ['/analytics', '/notes', '/import']) {
+    test(`${path} starts its title on the gutter`, async ({ context, page }) => {
+      await page.setViewportSize(PHONE)
+      await signIn(context)
+      await open(page, path)
+      await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+      expect(await titleLeft(page)).toBe(20)
+    })
+  }
+})
