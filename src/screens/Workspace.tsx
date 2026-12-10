@@ -19,7 +19,9 @@ import DeleteAccountRow from '../components/DeleteAccount.tsx'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useProfile } from '../contexts/ProfileContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
-import { HELP_ITEMS, SETTINGS, WAITING, isActive, menuGroups } from '../lib/navItems.ts'
+import { HELP_ITEMS, SETTINGS, WAITING, isActive, menuGroups, phoneMenu, type NavItem } from '../lib/navItems.ts'
+import { useDockItems } from '../components/fh/Dock.tsx'
+import { useIsDesktop } from '../lib/useMediaQuery.ts'
 import { useAgentsOn, useWaiting } from '../lib/waiting.ts'
 import { usePendingTimesheets } from '../lib/homeDashboard.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
@@ -64,7 +66,13 @@ export default function Workspace() {
     [TIMESHEETS_PATH]: { count: canApprove ? shiftsWaiting : 0, what: shiftsWaiting === 1 ? 'shift waiting' : 'shifts waiting' }
   }
 
-  const groups = menuGroups(agentsOn)
+  // On a phone the rows people open most come first, and the dock's own
+  // screens are not repeated (nav-copy-3). A desktop keeps the groups.
+  const isDesktop = useIsDesktop()
+  const dock = useDockItems()
+  const menu = isDesktop ? { first: [] as NavItem[], groups: menuGroups(agentsOn) } : phoneMenu(agentsOn, [...dock.left, ...dock.right])
+  const first = menu.first.filter(offers)
+  const groups = menu.groups
     .filter((g) => !g.crewOnly || hasCrew)
     .map((g) => ({ ...g, items: g.items.filter(offers) }))
     .filter((g) => g.items.length > 0)
@@ -88,6 +96,31 @@ export default function Workspace() {
     navigate({ pathname: path, search: search ? `?${search}` : '', hash: hash ? `#${hash}` : '' }, { replace: true })
   }
 
+  function row(it: NavItem) {
+    const active = isActive(it, pathname)
+    const count = counts[it.to]
+    return (
+      <li key={it.to}>
+        <button
+          type="button"
+          className={`fhws-row${active ? ' is-active' : ''}`}
+          aria-current={active ? 'page' : undefined}
+          onClick={() => { hapticTap(); go(it.to) }}
+        >
+          <Icon icon={it.icon} size={22} className="fhws-row__icon" />
+          <span className="fhws-row__label">{it.label}</span>
+          {count && count.count > 0 && (
+            <span className="fhws-row__count">
+              {count.count}
+              <span className="fhc-vh"> {count.what}</span>
+            </span>
+          )}
+          <Icon icon={ChevronRight} size={18} className="fhws-row__chevron" />
+        </button>
+      </li>
+    )
+  }
+
   return (
     <div className="fhws">
       <header className="fhws-head">
@@ -107,44 +140,22 @@ export default function Workspace() {
           with the account column beside them (craft-wide-8). */}
       <div className="fhws-cols">
         <nav className="fhws-body" aria-label="Workspace">
-          {canSee(SETTINGS.to) && (
+          {(canSee(SETTINGS.to) || first.length > 0) && (
             <div className="fhws-account">
-              <button type="button" className="fhws-row" onClick={() => { hapticTap(); go(SETTINGS.to) }}>
-                <Icon icon={SETTINGS.icon} size={22} className="fhws-row__icon" />
-                <span className="fhws-row__label">{SETTINGS.label}</span>
-                <Icon icon={ChevronRight} size={18} className="fhws-row__chevron" />
-              </button>
+              {canSee(SETTINGS.to) && (
+                <button type="button" className="fhws-row" onClick={() => { hapticTap(); go(SETTINGS.to) }}>
+                  <Icon icon={SETTINGS.icon} size={22} className="fhws-row__icon" />
+                  <span className="fhws-row__label">{SETTINGS.label}</span>
+                  <Icon icon={ChevronRight} size={18} className="fhws-row__chevron" />
+                </button>
+              )}
+              {first.length > 0 && <ul className="fhws-list">{first.map(row)}</ul>}
             </div>
           )}
           {groups.map((g) => (
             <section key={g.label} className="fhws-group" aria-labelledby={`fhws-${g.label}`}>
               <h2 className="fhws-group__title" id={`fhws-${g.label}`}>{g.label}</h2>
-              <ul className="fhws-list">
-                {g.items.map((it) => {
-                  const active = isActive(it, pathname)
-                  const count = counts[it.to]
-                  return (
-                    <li key={it.to}>
-                      <button
-                        type="button"
-                        className={`fhws-row${active ? ' is-active' : ''}`}
-                        aria-current={active ? 'page' : undefined}
-                        onClick={() => { hapticTap(); go(it.to) }}
-                      >
-                        <Icon icon={it.icon} size={22} className="fhws-row__icon" />
-                        <span className="fhws-row__label">{it.label}</span>
-                        {count && count.count > 0 && (
-                          <span className="fhws-row__count">
-                            {count.count}
-                            <span className="fhc-vh"> {count.what}</span>
-                          </span>
-                        )}
-                        <Icon icon={ChevronRight} size={18} className="fhws-row__chevron" />
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
+              <ul className="fhws-list">{g.items.map(row)}</ul>
             </section>
           ))}
         </nav>

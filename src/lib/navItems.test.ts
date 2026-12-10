@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MENU_GROUPS, MENU_ITEMS, SIDEBAR_MORE, WAITING, dockItems, menuGroups, menuItemFor, primaryItems } from './navItems.ts'
+import { MENU_GROUPS, MENU_ITEMS, SIDEBAR_MORE, WAITING, dockItems, menuGroups, menuItemFor, phoneMenu, primaryItems } from './navItems.ts'
 import { canViewRoute } from './permissions.ts'
 
 // D06: an owner with no teammates yet had no menu entry for Team, Tasks or
@@ -105,5 +105,28 @@ describe('Waits for you in the bar', () => {
     const { left, right } = dockItems({ canSee: as('owner'), engineEnabled: true })
     expect(menuItemFor('/waiting', [...left, ...right])).toBe(WAITING)
     expect(menuItemFor('/waiting', primaryItems({ canSee: as('owner'), engineEnabled: true, waiting: true }))).toBeNull()
+  })
+})
+
+// nav-copy-3: on a phone Workspace led with Schedule, which the dock holds,
+// and Timesheets and Team sat under the dock.
+describe('Workspace on a phone', () => {
+  const docked = (engineEnabled: boolean) => {
+    const { left, right } = dockItems({ canSee: as('owner'), engineEnabled })
+    return [...left, ...right]
+  }
+  it('leads with Customers, Timesheets, Tasks and Team, and lists each once', () => {
+    const { first, groups } = phoneMenu(false, docked(false))
+    expect(labels(first)).toEqual(['Customers', 'Timesheets', 'Tasks', 'Team'])
+    const rest = groups.flatMap((g) => labels(g.items))
+    for (const name of labels(first)) expect(rest).not.toContain(name)
+  })
+  it('leaves Schedule to the dock, and keeps it while the Inbox has its slot', () => {
+    expect(phoneMenu(false, docked(false)).groups.flatMap((g) => labels(g.items))).not.toContain('Schedule')
+    expect(phoneMenu(false, docked(true)).groups.flatMap((g) => labels(g.items))).toContain('Schedule')
+  })
+  it('puts Waits for you first for a company with agents on', () => {
+    expect(phoneMenu(true, docked(true)).first[0]).toBe(WAITING)
+    expect(phoneMenu(true, docked(true)).groups.flatMap((g) => g.items)).not.toContain(WAITING)
   })
 })

@@ -160,6 +160,28 @@ export function menuGroups(agentsOn: boolean | undefined): NavGroup[] {
 }
 
 /**
+ * On a phone the rows people open most lead Workspace, right under
+ * Settings, so they show above the dock without a scroll even on a small
+ * phone (nav-copy-3).
+ */
+export const MENU_FIRST: NavItem[] = [CUSTOMERS, TIMESHEETS, TASKS, TEAM]
+
+/**
+ * Workspace on a phone: the rows people open most first (Waits for you
+ * ahead of them for a company with agents on), then the groups without
+ * those rows and without what the dock already carries (Schedule, until
+ * the Inbox takes its slot).
+ */
+export function phoneMenu(agentsOn: boolean | undefined, docked: NavItem[]): { first: NavItem[]; groups: NavGroup[] } {
+  const first = agentsOn === true ? [WAITING, ...MENU_FIRST] : MENU_FIRST
+  const elsewhere = (it: NavItem) => first.includes(it) || docked.some((d) => d.to === it.to)
+  const groups = menuGroups(agentsOn)
+    .map((g) => ({ ...g, items: g.items.filter((it) => !elsewhere(it)) }))
+    .filter((g) => g.items.length > 0)
+  return { first, groups }
+}
+
+/**
  * Whether the menu offers this entry to a role in this company, beyond
  * the route rule: its own role rule (offeredTo), and Waits for you only
  * with agents on (menuGroups). Search and the palette ask the same, so

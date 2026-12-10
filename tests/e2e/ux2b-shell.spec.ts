@@ -162,3 +162,36 @@ test.describe('one gutter on a phone (craft-phone-14)', () => {
     })
   }
 })
+
+// nav-copy-3 (what was left): on a phone Workspace led with Schedule, which
+// the dock already holds, and Timesheets and Team sat under the dock.
+test.describe('Workspace leads with what people open most (nav-copy-3)', () => {
+  test.skip(({ isMobile }) => !isMobile, 'The phone menu')
+
+  for (const viewport of [PHONE, { width: 320, height: 568 }]) {
+    test(`Customers, Timesheets, Tasks and Team show above the dock at ${viewport.width}x${viewport.height}`, async ({ context, page }) => {
+      await page.setViewportSize(viewport)
+      await signIn(context)
+      await open(page, '/workspace')
+      const menu = page.getByRole('navigation', { name: 'Workspace' })
+      await expect(menu.getByRole('button', { name: 'Customers', exact: true })).toBeVisible({ timeout: 30_000 })
+      const dockTop = (await box(page, '.fhs-dock')).y
+      for (const name of ['Settings', 'Customers', 'Timesheets', 'Tasks', 'Team']) {
+        const row = await menu.getByRole('button', { name, exact: true }).boundingBox()
+        expect(Math.round(row!.y + row!.height), `${name} at ${viewport.width}`).toBeLessThanOrEqual(dockTop)
+      }
+      // The dock carries Schedule, so the menu does not repeat it.
+      await expect(menu.getByRole('button', { name: 'Schedule', exact: true })).toHaveCount(0)
+      await menu.getByRole('button', { name: 'Timesheets', exact: true }).click()
+      await expect(page).toHaveURL(/\/timesheets$/)
+    })
+  }
+
+  test('with the Inbox in the dock, Schedule stays in the menu', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context, { tables: { fh_org_settings: [{ engine_enabled: true }] } })
+    await open(page, '/workspace')
+    const menu = page.getByRole('navigation', { name: 'Workspace' })
+    await expect(menu.getByRole('button', { name: 'Schedule', exact: true })).toBeVisible({ timeout: 30_000 })
+  })
+})
