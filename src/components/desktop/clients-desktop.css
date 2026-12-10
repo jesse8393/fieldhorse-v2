@@ -13,3 +13,63 @@
   inset: 0;
 }
 
+/* A long name wraps to a second line rather than being cut (craft-wide-x1). */
+.fh-client-index .fh-build-table__row.is-clients > [role='cell']:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+
+/* Under 1100 px (an iPad Pro held upright) the figures leave the side and
+   stand in one row above the table, which takes the full width, and the
+   Customer column takes the room the others leave (craft-wide-x1). The
+   selectors match the page's own, in global.css and light-glass.css. */
+@media (max-width: 1099px) {
+  /* The grid steps aside so the figures can stand under the title, above
+     the filters, and the table under the filters. */
+  .fh-app .fh-build-page.fh-client-index[data-build-screen] .fh-build-content-grid.fh-build-content-grid--clients {
+    display: contents;
+  }
+
+  .fh-client-index .fh-build-main > * {
+    order: 2;
+  }
+
+  .fh-client-index .fh-build-main > .fh-build-hero-row {
+    order: 0;
+  }
+
+  .fh-client-index .fh-build-content-grid--clients > .fh-build-clients-table {
+    order: 3;
+  }
+
+  .fh-app .fh-build-page.fh-client-index[data-build-screen] .fh-build-content-grid--clients > .fh-build-rail--page {
+    order: 1;
+    align-self: stretch;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 16px;
+    padding: 0 0 16px;
+    border: 0;
+    border-bottom: 1px solid var(--fh-hairline);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .fh-app .fh-build-page.fh-client-index[data-build-screen] .fh-build-content-grid--clients > .fh-build-rail--page > .fh-build-rail-card {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .fh-client-index .fh-build-rail--page .fh-build-spark,
+  .fh-client-index .fh-build-rail--page .fh-build-rail-card__spark {
+    display: none;
+  }
+
+  .fh-client-index .fh-build-table__head.is-clients,
+  .fh-client-index .fh-build-table__row.is-clients {
+    grid-template-columns: minmax(180px, 1fr) 96px 84px 112px 64px 124px 14px;
+  }
+}

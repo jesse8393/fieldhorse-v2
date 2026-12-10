@@ -322,3 +322,42 @@ test.describe('a row that opens a record is a link (craft-wide-10)', () => {
   })
 })
 
+// ---- craft-wide-x1: the Customers table on an iPad Pro held upright ----
+
+test.describe('the Customers table at 1024 by 1366 (craft-wide-x1)', () => {
+  test.beforeEach(async ({ page: _page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'Wide screens')
+  })
+
+  test('the figures sit above the table, which takes the width, and no customer name is cut', async ({ context, page }) => {
+    test.slow()
+    await signInWide(context, page, { width: 1024, height: 1366 })
+    await page.goto('/clients', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const table = page.getByRole('table', { name: 'Customers' })
+    await expect(table.getByRole('row').filter({ hasText: 'Marisol Avery' })).toBeVisible({ timeout: 30_000 })
+    const m = await page.evaluate(() => {
+      const rail = document.querySelector('.fh-client-index .fh-build-rail--page')!.getBoundingClientRect()
+      const card = document.querySelector('.fh-build-clients-table')!.getBoundingClientRect()
+      const head = [...document.querySelectorAll('[role="table"][aria-label="Customers"] [role="columnheader"]')]
+      const customerHead = head[0].getBoundingClientRect()
+      const names = [...document.querySelectorAll('[role="table"][aria-label="Customers"] [role="row"]')]
+        .map((row) => row.querySelector('[role="cell"]') as HTMLElement | null)
+        .filter((cell): cell is HTMLElement => !!cell)
+      const cut = names.filter((cell) => cell.scrollWidth > cell.clientWidth + 1 || cell.scrollHeight > cell.clientHeight + 1)
+        .map((cell) => cell.innerText.trim())
+      const rowCut = [...document.querySelectorAll('[role="table"][aria-label="Customers"] [role="cell"]')]
+        .filter((cell) => getComputedStyle(cell).textOverflow === 'ellipsis' && (cell as HTMLElement).scrollWidth > (cell as HTMLElement).clientWidth + 1)
+        .map((cell) => (cell as HTMLElement).innerText.trim())
+      return { railBottom: rail.bottom, cardTop: card.top, cardWidth: card.width, customerWidth: customerHead.width, names: names.length, cut, rowCut }
+    })
+    // The figures are a row above the table, which takes the full width.
+    expect(m.railBottom).toBeLessThanOrEqual(m.cardTop)
+    expect(m.cardWidth).toBeGreaterThanOrEqual(900)
+    // The Customer column takes the room, and no name or cell is cut.
+    expect(m.customerWidth).toBeGreaterThanOrEqual(200)
+    expect(m.names).toBeGreaterThanOrEqual(24)
+    expect(m.cut).toEqual([])
+    expect(m.rowCut).toEqual([])
+  })
+})
+
