@@ -504,6 +504,18 @@ const focused = (page: Page) => page.evaluate(() => {
   return { tag: el?.tagName.toLowerCase() ?? '', href: el?.getAttribute('href') ?? '', text: (el?.textContent ?? '').replace(/\s+/g, ' ').trim() }
 })
 
+// The mock's visit starts two hours from now, which is tomorrow in the
+// browser's zone (America/Chicago) late in its evening, when the day view
+// shows no visit. This one is today at midday there, whatever the hour.
+function visitToday() {
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  const start = new Date(`${day}T17:30:00Z`)
+  return {
+    id: 's1', user_id: 'qa-user-1', contact_id: 'c-job1', title: 'Pour slab, crew A', description: 'Bellevue site',
+    start_at: start.toISOString(), end_at: new Date(start.getTime() + 4 * 3_600_000).toISOString(), created_at: new Date(start.getTime() - 86_400_000).toISOString()
+  }
+}
+
 test.describe('Back puts focus on the row the person came from (a11y-5)', () => {
   const lists = [
     { list: '/quotes', row: (p: Page) => p.locator('#fh-main a[href="/quotes/q-change"]').first(), opens: /\/quotes\/q-change$/ },
@@ -513,7 +525,7 @@ test.describe('Back puts focus on the row the person came from (a11y-5)', () => 
   for (const { list, row, opens } of lists) {
     test(`Back to ${list}`, async ({ context, page }, testInfo) => {
       await page.setViewportSize(isPhone(testInfo.project.name) ? PHONE : DESKTOP)
-      await signIn(context)
+      await signIn(context, list === '/schedule' ? { tables: { fh_schedule: [visitToday()] } } : {})
       await open(page, list)
       const control = row(page)
       await expect(control).toBeVisible({ timeout: 30_000 })
