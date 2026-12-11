@@ -58,6 +58,17 @@ if (typeof window !== 'undefined' && window.matchMedia) {
   } catch { swapWatch = null }
 }
 
+// The same hold at 744 px, where lists, Inbox and Today take their wide
+// layouts while the phone's dock stays (craft-wide-4). An iPad window
+// dragged across it keeps the field being typed in.
+let tabletSwapWatch: MediaQueryList | null = null
+if (typeof window !== 'undefined' && window.matchMedia) {
+  try {
+    tabletSwapWatch = window.matchMedia('(min-width: 744px)')
+    tabletSwapWatch.addEventListener('change', holdFocusThroughSwap)
+  } catch { tabletSwapWatch = null }
+}
+
 /** Convenience: true when the viewport is >=900px (the desktop break). */
 export function useIsDesktop() {
   return useMediaQuery(DESKTOP)

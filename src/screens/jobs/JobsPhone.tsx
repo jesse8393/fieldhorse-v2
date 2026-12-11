@@ -150,6 +150,10 @@ export default function JobsPhone({
   // The table sorts by its headings, from the address too (D18).
   const tableSort = useMemo(() => readJobsTableSort(sortParam, searchParams.get('dir')), [sortParam, searchParams])
   const [searchOpen, setSearchOpen] = useState(() => search !== '')
+  // On a phone the field shows whenever a search is filtering the list,
+  // so narrowing a window from the table (where the field always shows)
+  // never leaves a search at work with no field to see or change.
+  const searchShown = searchOpen || search !== ''
   const online = useOnline()
 
   const tabs = useMemo(
@@ -272,7 +276,7 @@ export default function JobsPhone({
   }, [wide])
 
   const toggleSearch = () => {
-    if (searchOpen) {
+    if (searchShown) {
       setSearchOpen(false)
       onSearchChange('')
       return
@@ -514,8 +518,8 @@ export default function JobsPhone({
                   aria-label="Search jobs"
                   icon={Search}
                   size={44}
-                  aria-expanded={searchOpen}
-                  aria-controls={searchOpen ? searchFieldId : undefined}
+                  aria-expanded={searchShown}
+                  aria-controls={searchShown ? searchFieldId : undefined}
                   onClick={toggleSearch}
                 />
               )}
@@ -541,7 +545,7 @@ export default function JobsPhone({
             )}
           </div>}
 
-          {searchOpen && !noRecords && searchField}
+          {searchShown && !noRecords && searchField}
 
           {!noRecords && tabBar}
         </>
