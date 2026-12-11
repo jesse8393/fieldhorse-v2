@@ -1247,7 +1247,8 @@ test.describe('money on a desktop', () => {
     await expect(vault.getByText('$4,620.50', { exact: true })).toBeVisible()
     await expect(vault.getByText('Tracked margin', { exact: true })).toBeVisible()
     await expect(vault.getByText('27.5%', { exact: true })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/analytics')
+    // The page's own Reports link: the desktop bar has a Reports tab too (nav-copy-14).
+    await expect(page.locator('#fh-main').getByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/analytics')
     // New invoice is a link to the create screen (Task 8).
     await expect(page.getByRole('link', { name: 'New invoice', exact: true })).toHaveAttribute('href', '/invoices/new')
 
