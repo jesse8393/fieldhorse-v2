@@ -9,34 +9,11 @@
   padding-bottom: calc(24px + var(--fh-safe-bottom));
 }
 
-.fhws-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px 8px 8px;
-}
-
-.fhws-title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-family: var(--fh-font-display);
-  font-size: 30px;
-  line-height: 36px;
-  font-weight: 600;
-  letter-spacing: 0;
-  color: var(--fh-ink);
-}
-
-.fhws-title:focus {
-  outline: none;
-}
-
 .fhws-who {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 4px var(--fh-gutter) 16px;
+  padding: 4px var(--fh-page-gutter) 16px;
   border-bottom: 1px solid var(--fh-hairline);
 }
 
@@ -57,8 +34,10 @@
 .fhws-who__company { font: 600 18px/24px var(--fh-font-body); color: var(--fh-ink); }
 .fhws-who__email { font: 500 13px/16px var(--fh-font-body); color: var(--fh-ink-3); }
 
+/* Every row's words, a group's title and the version start on the page
+   gutter; a row's wash reaches 12 px past it (craft-wide-12). */
 .fhws-body {
-  padding: 0 12px 16px;
+  padding: 0 calc(var(--fh-page-gutter) - 12px) 16px;
 }
 
 /* Settings, right under the company (nav-copy-3). */
@@ -68,7 +47,7 @@
 
 .fhws-group__title {
   margin: 0;
-  padding: 16px 8px 8px;
+  padding: 16px 12px 8px;
   font: 600 13px/16px var(--fh-font-body);
   color: var(--fh-ink-3);
 }
@@ -120,14 +99,14 @@
 }
 
 .fhws-side {
-  padding: 0 12px;
+  padding: 0 calc(var(--fh-page-gutter) - 12px);
 }
 
 .fhws-group--settings {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 16px 8px 0;
+  padding: 16px 12px 0;
   border-top: 1px solid var(--fh-hairline);
 }
 
@@ -170,26 +149,12 @@
   /* Laid out for the width (craft-wide-8): Work, Team and Office side by
      side, and the account column (Appearance, Help, Sign out) beside
      them, so every row shows on a 900 px tall screen. */
-  .fhws {
-    max-width: 1200px;
-    margin-inline: auto;
-  }
-
-  .fhws-head {
-    padding: 12px var(--fh-gutter-desktop) 8px 20px;
-  }
-
-  .fhws-who {
-    padding-left: var(--fh-gutter-desktop);
-    padding-right: var(--fh-gutter-desktop);
-  }
-
   .fhws-cols {
     display: grid;
     grid-template-columns: minmax(0, 3fr) minmax(220px, 1fr);
     gap: 32px;
     align-items: start;
-    padding: 0 20px;
+    padding: 0 calc(var(--fh-page-gutter) - 12px);
   }
 
   .fhws-body {

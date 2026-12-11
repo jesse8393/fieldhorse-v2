@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 // @ts-ignore -- papaparse ships no types
 import Papa from 'papaparse'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Upload, Check, Zap, Copy, FileSpreadsheet, ChevronDown, Eye, EyeOff, Sparkles } from 'lucide-react'
+import { Upload, Check, Zap, Copy, ChevronDown, Eye, EyeOff, Sparkles } from 'lucide-react'
 import { Progress } from '@/components/ui/progress'
 import { supabase } from '../lib/supabase.ts'
 import { claudeMessage } from '../lib/anthropic.ts'
@@ -15,7 +15,7 @@ import { useFhMotion } from '../lib/motion.ts'
 import { Eyebrow } from '../components/v3'
 import { countNoun, moneyCents } from '../lib/format.ts'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
-import BuildTopbar from '../components/desktop/BuildTopbar.tsx'
+import PageHeader from '../components/fh/PageHeader.tsx'
 import MiniMetric from '../components/MiniMetric.tsx'
 import { Button } from '../ui/index.ts'
 import { leadKeys, markRepeats } from '../lib/importDedupe.ts'
@@ -311,7 +311,8 @@ export default function Importer() {
 
   return (
     <motion.div
-      className={isDesktop ? 'fh-build-page fh-importer-build' : 'fh-screen'}
+      // A form with its intake beside it: the record width (craft-wide-12).
+      className={isDesktop ? 'fh-build-page fh-importer-build fh-page-record' : 'fh-screen'}
       data-build-screen={isDesktop ? 'Importer' : undefined}
       data-build-route={isDesktop ? '/import' : undefined}
       variants={stagger}
@@ -319,41 +320,18 @@ export default function Importer() {
       animate="show"
       style={{ paddingBottom: 48, position: 'relative' }}
     >
-      {isDesktop && (
-        <BuildTopbar
-          searchPlaceholder="Search jobs, customers, invoices, notes..."
-          meta={[
-            rows.length ? `${rows.length} ${countNoun(rows.length, 'row')} loaded` : 'No file loaded',
-            `${mappedFieldCount} of ${TARGET_FIELDS.length} fields mapped`,
-          ]}
-        />
-      )}
+      {/* The one page header (craft-wide-12), still while the rest
+          arrives: Import is reached from the menu, so Back returns there;
+          what is loaded and mapped is its status line. */}
+      <PageHeader
+        back="/workspace"
+        title="Import"
+        status={<><span>{rows.length ? `${rows.length} ${countNoun(rows.length, 'row')} loaded` : 'No file loaded'}</span><span>{`${mappedFieldCount} of ${TARGET_FIELDS.length} fields mapped`}</span></>}
+      />
 
       <div className={isDesktop ? 'fh-importer-build__main' : undefined}>
-      {/* HEADER */}
-      {!isDesktop && <motion.div variants={item} style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: '24px var(--fh-page-gutter) 12px' }}>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <Eyebrow>
-            Office
-          </Eyebrow>
-          <h1 style={{ margin: '4px 0 0', fontSize: 24, lineHeight: 1.1, letterSpacing: 0, fontWeight: 600, color: 'var(--ink-strong)' }}>
-            Import
-          </h1>
-        </div>
-        <div
-          aria-hidden="true"
-          style={{ flexShrink: 0, width: 44, height: 44, borderRadius: 10, border: '1px solid rgba(201,150,58,0.3)', background: 'rgba(201,150,58,0.1)', display: 'grid', placeItems: 'center', color: 'var(--v3-primary-text)' }}
-        >
-          <FileSpreadsheet size={20} />
-        </div>
-      </motion.div>}
-
       {isDesktop && (
         <motion.section variants={item} className="fh-build-hero-row fh-build-hero-row--page fh-importer-build__hero">
-          <div>
-            <div className="fh-build-good">Office</div>
-            <h1 className="fh-build-title">Import</h1>
-          </div>
           <div className="fh-build-focus">
             <div className="fh-build-eyebrow">Import readiness</div>
             <p>

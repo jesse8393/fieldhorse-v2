@@ -1453,12 +1453,12 @@ a {
        5/13 production-blocker). */
     width: calc(100% - 256px);
     margin-left: 256px;
-    padding-left: 24px !important;
+    padding-left: var(--fh-page-gutter) !important;
     box-sizing: border-box;
   }
-  /* Header content shifts to the right — give the action cluster more
-     room to breathe and align with content gutter on desktop. */
-  .fh-app-header { justify-content: flex-end !important; padding-right: 24px !important; }
+  /* The bar's ends sit on the page gutter, as the page's title does
+     (craft-wide-12). */
+  .fh-app-header { justify-content: flex-end !important; padding-right: var(--fh-page-gutter) !important; }
   /* Phase 10b crisp-glass mandate: replace the mobile fade-to-
      transparent gradient + 14px backdrop-blur with a solid black-
      glass bar and a hard 1px bottom rule on desktop. The phone path
@@ -2285,9 +2285,9 @@ a {
 
 /* Import desktop migration workspace. */
 @media (min-width: 900px) {
+  /* At the record width under its PageHeader, the form on the page
+     gutter (craft-wide-12). */
   .fh-app--layout-responsive .fh-importer-build {
-    max-width: none;
-    margin: 0;
     padding: 0 0 48px !important;
     display: block;
   }
@@ -2296,13 +2296,18 @@ a {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(320px, 420px);
     gap: 16px;
-    padding: 24px;
+    padding: 8px var(--fh-page-gutter) 0;
     align-items: start;
   }
 
   .fh-importer-build__hero {
     grid-column: 1 / -1;
     width: 100%;
+  }
+
+  /* No card around it: its words start on the gutter with the rest. */
+  .fh-importer-build .fh-importer-build__hero > .fh-build-focus {
+    padding-inline: 0;
   }
 
   .fh-importer-build__focus-meta {

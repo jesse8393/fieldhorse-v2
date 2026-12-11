@@ -521,3 +521,83 @@ test.describe('the tablet tier starts at 744 px (craft-wide-4)', () => {
     await expect(page.locator('.fh-glass-nav')).toBeVisible()
   })
 })
+
+// craft-wide-12: on a desktop each screen drew its own title: nine left
+// edges, three sizes, a different distance under the top bar on almost
+// every screen. PageHeader is the one desktop header now: the title at
+// 30 / 600 on the page gutter, the same distance under the top bar, one
+// action at the right, inside one of three widths.
+test.describe('one page header and three widths on a desktop (craft-wide-12)', () => {
+  test.skip(({ isMobile }) => isMobile, 'The desktop frame')
+
+  // The screen, the width it takes and whether it has Back.
+  const SCREENS: [string, number, boolean][] = [
+    ['/design/record', 720, true],
+    ['/workspace', 1080, true],
+    ['/notifications', 720, true],
+    ['/shortcuts', 720, true],
+    ['/import', 1080, true],
+    ['/analytics', 1440, false],
+  ]
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`every title starts on the gutter, the same distance under the bar, ${mode}`, async ({ context, page }) => {
+      await page.setViewportSize(DESKTOP)
+      await signIn(context, { mode })
+      const tops = new Set<string>()
+      for (const [path, width, hasBack] of SCREENS) {
+        await open(page, path)
+        const head = page.locator('#fh-main .fhc-pagehead').first()
+        await expect(head, path).toBeVisible({ timeout: 30_000 })
+        const title = head.locator('h1')
+        await expect(title, path).toHaveCSS('font-size', '30px')
+        await expect(title, path).toHaveCSS('font-weight', '600')
+        const m = await page.evaluate(() => {
+          const h = document.querySelector('#fh-main .fhc-pagehead') as HTMLElement
+          const page = h.parentElement as HTMLElement
+          const bar = document.querySelector('header.fh-app-header')!.getBoundingClientRect()
+          const t = h.querySelector('h1')!.getBoundingClientRect()
+          const first = (h.querySelector('button[aria-label^="Back"]') ?? h.querySelector('h1'))!.getBoundingClientRect()
+          const p = page.getBoundingClientRect()
+          const room = document.body.clientWidth
+          return { gutter: Math.round(t.left - p.left), pageWidth: Math.round(p.width), pageLeft: Math.round(p.left), room, headTop: Math.round(first.top - bar.bottom), titleTop: Math.round(t.top - bar.bottom) }
+        })
+        // On the gutter, inside its width, centred in the room there is.
+        expect(m.gutter, path).toBe(28)
+        expect(m.pageWidth, path).toBe(Math.min(width, m.room))
+        expect(m.pageLeft, path).toBe(Math.round((m.room - m.pageWidth) / 2))
+        // The header starts the same distance under the top bar everywhere,
+        // and the title sits under Back on a pushed screen.
+        expect(m.headTop, path).toBe(32)
+        tops.add(`${hasBack}:${m.titleTop}`)
+        // One Back at most, in the header.
+        await expect(head.getByRole('button', { name: /^Back/ }), path).toHaveCount(hasBack ? 1 : 0)
+      }
+      expect([...tops].sort(), 'one title top for each kind of screen').toEqual(['false:32', 'true:80'])
+    })
+  }
+
+  test('the top bar and the page share the gutter', async ({ context, page }) => {
+    await page.setViewportSize(DESKTOP)
+    await signIn(context)
+    await open(page, '/analytics')
+    await expect(page.locator('#fh-main .fhc-pagehead h1')).toBeVisible({ timeout: 30_000 })
+    const mark = await box(page, 'header.fh-app-header .fh-glass-wordmark')
+    const title = await box(page, '#fh-main .fhc-pagehead h1')
+    expect(mark.x).toBe(28)
+    expect(title.x).toBe(mark.x)
+  })
+
+  test('the action is one 44 px button at the right of the title', async ({ context, page }) => {
+    await page.setViewportSize(DESKTOP)
+    await signIn(context)
+    await open(page, '/notifications')
+    const head = page.locator('#fh-main .fhc-pagehead')
+    const action = head.locator('.fhc-pagehead__action').getByRole('button', { name: 'Mark all read' })
+    await expect(action).toBeVisible({ timeout: 30_000 })
+    const a = await box(page, '#fh-main .fhc-pagehead__action button')
+    const h = await box(page, '#fh-main .fhc-pagehead')
+    expect(a.height).toBeGreaterThanOrEqual(44)
+    expect(h.x + h.width - (a.x + a.width)).toBe(28)
+  })
+})

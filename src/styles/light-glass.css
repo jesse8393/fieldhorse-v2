@@ -30,7 +30,8 @@ body:has(.fh-app--glass) .fh-app-header.fh-glass-header {
   width: 100%;
   margin-left: 0;
   min-height: 72px;
-  padding: calc(12px + var(--fh-safe-top)) 32px 12px;
+  /* Its ends sit on the page gutter, as the page's title does (craft-wide-12). */
+  padding: calc(12px + var(--fh-safe-top)) var(--fh-page-gutter) 12px;
   /* The side safe areas, as a clear border the header's colour fills:
      each screen sets its own header padding, some with !important. */
   border-left: var(--fh-safe-left) solid transparent;
@@ -184,12 +185,16 @@ body:has(.fh-app--glass) .fhs-dock__dot { display: none; }
 .fh-app--glass .fhsch-rail h2 { font-size: 20px; line-height: 1.3; }
 .fh-app--glass .fhsch-event--upcoming { border-color: var(--fh-edge); background: var(--fh-tray); color: var(--fh-ink); border-left: 3px solid var(--fh-gold); }
 @media (min-width: 900px) {
-  .fh-app--glass .fh-app__main-inner { padding: 32px; }
+  /* The page's edge is the page gutter, as the top bar's ends are
+     (craft-wide-12). A screen on PageHeader draws that gutter and its
+     distance under the bar itself, so the column adds none. */
+  .fh-app--glass .fh-app__main-inner { padding: 32px var(--fh-page-gutter); }
   .fh-app--glass .fh-app__main-inner:has(.fh-build-main) { padding: 0; }
+  .fh-app--glass .fh-app__main-inner:has(.fhc-pagehead) { padding: 0 0 48px; }
 }
 @media (min-width: 900px) and (max-width: 1150px) {
   .fh-glass-nav a { padding-inline: 12px; }
-  body:has(.fh-app--glass) .fh-app-header.fh-glass-header { gap: 16px; padding-inline: 24px; }
+  body:has(.fh-app--glass) .fh-app-header.fh-glass-header { gap: 16px; }
   .fh-job-heading__actions { flex-wrap: wrap; justify-content: flex-end; }
   .fh-job-columns { grid-template-columns: minmax(0, 1fr) 280px; }
   .fh-app--glass .fh-job-sections__shortcuts { gap: 4px; }
@@ -627,9 +632,9 @@ body:has(.fh-app--glass) .fhj-capsule .fhc-btn { background-image: none; box-sha
 .fh-app--glass .fhj-hero__count { min-height: 44px; }
 
 /* Reports: money first, supporting evidence next, without nested metric cards. */
-.fh-app--glass .fh-reports__header { display: flex; align-items: baseline; justify-content: space-between; gap: 24px; padding: 8px 0 32px; }
-.fh-app--glass .fh-reports__header h1 { font-size: 36px; }
-.fh-reports__header p { color: var(--fh-ink-2); font-size: 15px; margin: 8px 0 0; }
+/* Reports sits under its PageHeader, on the same gutter (craft-wide-12). */
+.fh-app--glass .fh-build-page.fh-reports { padding: 0 0 48px; }
+.fh-app--glass .fh-reports .fh-build-main { padding: 8px var(--fh-page-gutter) 0; }
 .fh-app--glass .fh-reports__summary { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 24px; border-block: 1px solid var(--fh-hairline); padding: 24px 0; }
 .fh-app--glass .fh-reports .fh-build-kpi-cell { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .fh-app--glass .fh-reports__summary .fh-build-kpi-cell { display: flex; flex-direction: column-reverse; gap: 12px; }

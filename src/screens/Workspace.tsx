@@ -9,9 +9,9 @@
 // Open it from anywhere with: window.dispatchEvent(new CustomEvent('fh:open-menu'))
 
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, LogOut } from 'lucide-react'
+import { ChevronRight, LogOut } from 'lucide-react'
 import Icon from '../components/fh/Icon.tsx'
-import IconButton from '../components/fh/IconButton.tsx'
+import PageHeader from '../components/fh/PageHeader.tsx'
 import Monogram from '../components/fh/Monogram.tsx'
 import ThemeModeControl from '../components/fh/ThemeModeControl.tsx'
 import OrgSwitcher from '../components/OrgSwitcher.tsx'
@@ -122,11 +122,10 @@ export default function Workspace() {
   }
 
   return (
-    <div className="fhws">
-      <header className="fhws-head">
-        <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
-        <h1 className="fhws-title" tabIndex={-1}>Workspace</h1>
-      </header>
+    // A menu: the reading width under the dock, and the record width for
+    // its columns on a desktop, under the one page header (craft-wide-12).
+    <div className={`fhws ${isDesktop ? 'fh-page-record' : 'fh-page-reading'}`}>
+      <PageHeader onBack={goBack} title="Workspace" />
 
       <div className="fhws-who">
         <Monogram name={company} logoUrl={ownCompany ? profile?.logo_url : null} size={48} />

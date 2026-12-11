@@ -8,8 +8,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronLeft } from 'lucide-react'
-import IconButton from '../components/fh/IconButton.tsx'
+import PageHeader from '../components/fh/PageHeader.tsx'
 import KeyCap from '../components/fh/KeyCap.tsx'
 import { Switch } from '../components/ui/switch.tsx'
 import { browserEnv, desktopShortcut, setSingleKeyShortcuts, shortcutList, singleKeyShortcutsOn } from '../lib/shortcutKeys.ts'
@@ -38,11 +37,9 @@ export default function Shortcuts() {
   }
 
   return (
-    <div className="fhks">
-      <header className="fhks-head">
-        <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
-        <h1 className="fhks-title" ref={titleRef} tabIndex={-1}>Keyboard shortcuts</h1>
-      </header>
+    // A list: the reading width, under the one page header (craft-wide-12).
+    <div className="fhks fh-page-reading">
+      <PageHeader onBack={goBack} title="Keyboard shortcuts" titleRef={titleRef} />
 
       <div className="fhks-body">
         {groups.map((group, g) => (
