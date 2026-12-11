@@ -145,6 +145,23 @@
 
 .fhws-signout:hover { background: var(--fh-wash); color: var(--fh-ink); }
 
+/* Delete my account (components/DeleteAccount.tsx) starts its words on the
+   page gutter, as Sign out above it does: its own 4 px padding plus 8. */
+.fhws-foot > button:not(.fhws-signout) {
+  margin-inline-start: 8px;
+}
+
+/* The account view (the desktop initials): its hairlines share one inset,
+   12 px out from the gutter as the rows' wash is, and the Appearance
+   switch keeps the width its three choices need instead of the page's. */
+.fhws--account .fhws-who {
+  margin-inline: calc(var(--fh-page-gutter) - 12px);
+  padding-inline: 12px;
+}
+.fhws--account .fhs-mode__track {
+  max-width: 360px;
+}
+
 @media (min-width: 900px) {
   /* Laid out for the width (craft-wide-8): Work, Team and Office side by
      side, and the account column (Appearance, Help, Sign out) beside

@@ -722,6 +722,27 @@ test.describe('one page header and three widths on a desktop (craft-wide-12)', (
     expect(title.x).toBe(mark.x)
   })
 
+  // The review: on the Account view the Appearance switch stretched to
+  // 664 px, the company's hairline ran 16 px past the section rules at
+  // each end, and Delete my account started 8 px left of the gutter.
+  test('the Account view keeps one edge and one inset', async ({ context, page }) => {
+    await page.setViewportSize(DESKTOP)
+    await signIn(context)
+    await open(page, '/workspace?view=account')
+    await expect(page.getByRole('heading', { level: 1, name: 'Account' })).toBeVisible({ timeout: 30_000 })
+    const m = await page.evaluate(() => {
+      const r = (s: string) => document.querySelector(s)!.getBoundingClientRect()
+      const words = (el: Element) => { const range = document.createRange(); range.selectNodeContents(el); return range.getBoundingClientRect().left }
+      const del = Array.from(document.querySelectorAll('.fhws-foot button')).find((b) => /Delete my account/.test(b.textContent ?? ''))!
+      return { track: r('.fhs-mode__track').width, who: r('.fhws-who'), rule: r('.fhws-help'), foot: r('.fhws-foot'), title: words(document.querySelector('#fh-main h1')!), signOut: words(document.querySelector('.fhws-signout')!), del: words(del) }
+    })
+    expect(m.track).toBeLessThanOrEqual(360)
+    expect([m.who.left, m.who.right]).toEqual([m.rule.left, m.rule.right])
+    expect([m.foot.left, m.foot.right]).toEqual([m.rule.left, m.rule.right])
+    expect(Math.round(m.del)).toBe(Math.round(m.title))
+    expect(Math.round(m.signOut)).toBe(Math.round(m.title))
+  })
+
   test('the action is one 44 px button at the right of the title', async ({ context, page }) => {
     await page.setViewportSize(DESKTOP)
     await signIn(context)
