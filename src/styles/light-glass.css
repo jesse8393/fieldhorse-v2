@@ -218,6 +218,9 @@ body:has(.fh-app--glass) .fhs-dock__dot { display: none; }
   .fh-app--glass .fhj-page .fh-job-sections__link { flex: 1 0 auto; font-size: 13px; min-height: 48px; padding: 12px 8px; }
   .fh-app--glass.fh-app--layout-responsive .fh-app__main-inner { max-width: 100%; }
   .fh-app--glass.fh-app--layout-mobile-frame .fh-app__main-inner { max-width: 720px; }
+  /* A screen on PageHeader has its Back in the bar on the gutter, so its
+     column takes the bar's width and the title starts under Back. */
+  .fh-app--glass.fh-app--layout-mobile-frame .fh-app__main-inner:has(.fhc-pagehead) { max-width: none; }
 }
 @media (max-width: 359px) {
   .fh-glass-wordmark { font-size: 20px; }

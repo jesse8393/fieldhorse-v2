@@ -559,6 +559,23 @@ test.describe('the tablet tier starts at 744 px (craft-wide-4)', () => {
     await open(page, '/')
     await expect(page.locator('.fh-glass-nav')).toBeVisible()
   })
+
+  // Upright, a screen at the reading width centred a 720 px column, so
+  // the bar's Back chevron sat on the gutter and the large title 43 px in
+  // from it (review of native-feel-10). The title sits under its Back.
+  test('upright, a screen\'s title starts under the bar\'s Back', async ({ context, page }) => {
+    await signIn(context)
+    for (const width of [744, 820, 899]) {
+      await page.setViewportSize({ width, height: 1180 })
+      for (const path of ['/workspace', '/notifications', '/shortcuts']) {
+        await open(page, path)
+        await expect(page.locator('#fh-main h1').first(), `${width} ${path}`).toBeVisible({ timeout: 30_000 })
+        const chevron = (await box(page, 'header.fh-app-header [data-app-bar-back] svg')).x
+        expect(chevron, `${width} ${path}`).toBe(20)
+        expect(await titleLeft(page), `${width} ${path}`).toBe(chevron)
+      }
+    }
+  })
 })
 
 // craft-wide-12: on a desktop each screen drew its own title: nine left

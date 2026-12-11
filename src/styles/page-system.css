@@ -104,9 +104,13 @@
   margin-inline: auto;
   box-sizing: border-box;
 }
-.fh-page-reading { max-width: var(--fh-width-reading); }
-.fh-page-record { max-width: var(--fh-width-record); }
-.fh-page-canvas { max-width: var(--fh-width-canvas); }
+/* Under 900 px Back sits in the app bar on the gutter, so a page takes
+   the column's whole width and its title starts under its Back. */
+@media (min-width: 900px) {
+  .fh-page-reading { max-width: var(--fh-width-reading); }
+  .fh-page-record { max-width: var(--fh-width-record); }
+  .fh-page-canvas { max-width: var(--fh-width-canvas); }
+}
 
 /* The one desktop page header: PageHeader starts the same distance under
    the top bar on every screen, its title at the title step on the gutter
