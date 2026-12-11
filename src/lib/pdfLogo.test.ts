@@ -3,7 +3,7 @@ import { clearLogoCache, loadImageForPdf, loadLogoForPdf } from './pdfLogo.ts'
 
 // Minimal browser surface the loader touches: fetch, Image and a canvas.
 function stubBrowser({ decode = true } = {}) {
-  const ctx: any = { fillStyle: '', fillRect: vi.fn(), drawImage: vi.fn(), getImageData: vi.fn(() => ({ data: new Uint8ClampedArray([20, 20, 20, 255]) })) }
+  const ctx: any = { fillStyle: '', fillRect: vi.fn(), drawImage: vi.fn(), putImageData: vi.fn(), getImageData: vi.fn(() => ({ data: new Uint8ClampedArray([20, 20, 20, 255]) })) }
   const canvas: any = {
     width: 0,
     height: 0,
@@ -53,10 +53,20 @@ describe('PDF image loader', () => {
     expect(ctx.fillRect).not.toHaveBeenCalled()
   })
 
-  it('composites white transparent artwork onto ink for both HTML and PDF', async () => {
+  it('prints a white transparent wordmark as ink instead of on a black plate, for both HTML and PDF', async () => {
     const { ctx } = stubBrowser()
-    ctx.getImageData.mockReturnValue({ data: new Uint8ClampedArray([255, 255, 255, 255, 0, 0, 0, 0]) })
+    const data = new Uint8ClampedArray([255, 255, 255, 255, 0, 0, 0, 0])
+    ctx.getImageData.mockReturnValue({ data })
     await loadLogoForPdf('https://cdn.test/white.png')
+    expect(ctx.putImageData).toHaveBeenCalled()
+    expect(Array.from(data.slice(0, 4))).toEqual([0x14, 0x14, 0x14, 255])
+    expect(ctx.fillRect).not.toHaveBeenCalled()
+  })
+
+  it('still backs light colour artwork on transparent with ink', async () => {
+    const { ctx } = stubBrowser()
+    ctx.getImageData.mockReturnValue({ data: new Uint8ClampedArray([255, 230, 120, 255, 0, 0, 0, 0]) })
+    await loadLogoForPdf('https://cdn.test/yellow.png')
     expect(ctx.fillStyle).toBe('#141414')
     expect(ctx.fillRect).toHaveBeenCalledWith(0, 0, 720, 480)
     expect(ctx.globalCompositeOperation).toBe('source-over')

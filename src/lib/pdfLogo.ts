@@ -31,7 +31,7 @@
 // cached for the session, a transient failure won't retry on every
 // Preview / Download / Send. Operators can refresh to retry.
 
-import { logoBackdrop } from './logoContrast.ts'
+import { logoBackdrop, logoInkMode, inkRecolor } from './logoContrast.ts'
 
 export type ImageFormat = 'png' | 'jpeg'
 export type LogoDescriptor = { dataUrl: string; format: 'PNG' | 'JPEG'; width: number; height: number }
@@ -99,7 +99,16 @@ async function doLoad(url: string, maxDimension: number, timeoutMs: number, form
 
     if (format === 'png' && contrastBackdrop) {
       try {
-        const background = logoBackdrop(ctx.getImageData(0, 0, targetW, targetH).data)
+        const image = ctx.getImageData(0, 0, targetW, targetH)
+        // A single-colour light logo (a white wordmark, on transparent or on
+        // its own black box) prints as dark ink on the paper, not inside a
+        // black plate that dominates the letterhead.
+        const inkMode = logoInkMode(image.data, targetW)
+        if (inkMode) {
+          inkRecolor(image.data, inkMode)
+          ctx.putImageData(image, 0, 0)
+        }
+        const background = inkMode ? null : logoBackdrop(image.data)
         if (background) {
           ctx.globalCompositeOperation = 'destination-over'
           ctx.fillStyle = background

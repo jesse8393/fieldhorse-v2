@@ -436,7 +436,9 @@ export function invoicePdfInput({ invoice: stored, contact, client = null, compa
       address: recipient.address,
       phone: recipient.phone,
       email: recipient.email,
-      job_title: `${title}, ${recipient.job_title || 'Construction services'}`
+      job_title: `${title}, ${recipient.job_title || 'Construction services'}`,
+      // The job's own name, for the PDF's Project column.
+      project_title: recipient.job_title || null
     },
     // pdf.js maps line item `description` → the narrow bold
     // Item column and `notes` → the wide Description column.
