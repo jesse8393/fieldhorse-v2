@@ -1365,11 +1365,10 @@ a {
 @media (min-width: 720px) {
   .fh-app--layout-prose .fh-app__main-inner { max-width: 640px; }
 }
-/* Responsive — adaptive multi-column desktop canvas. Phase 1 activates
-   this on Home (`/`). At tablet widths (720-899px) we still want the
-   centered ~440px premium frame so iPads don't stretch to a thin
-   uncapped column with a phone-width BottomNav underneath.
-   At >=900px the wide canvas unlocks once the sidebar joins it.
+/* Responsive — adaptive multi-column canvas. From 744 px (the tablet
+   tier, useIsWide) a screen takes its wide composition under the dock,
+   so the column is never held to a phone's width there (craft-wide-4);
+   the chrome alone switches at 900 px.
 
    Phase 9 fit fix: cap raised 1280 → 1600. At 1440 viewport the
    main-area (1440 - 256 sidebar = 1184) fits inside 1600 with no
@@ -1380,9 +1379,6 @@ a {
    Beyond ~2300px the cap returns to centering, but content is wide
    enough by then that the side margins read as deliberate gutters
    instead of voids. */
-@media (min-width: 720px) and (max-width: 899px) {
-  .fh-app--layout-responsive .fh-app__main-inner { max-width: 440px; }
-}
 @media (min-width: 900px) {
   .fh-app--layout-responsive .fh-app__main-inner { max-width: 1600px; }
 }

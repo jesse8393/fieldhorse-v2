@@ -492,3 +492,32 @@ test.describe('Back puts focus on the row the person came from (a11y-5)', () => 
     })
   }
 })
+
+// ---- Part 2: the desktop and tablet frame ---------------------------------
+
+const IPAD_UPRIGHT = { width: 820, height: 1180 }
+
+// craft-wide-4: an iPad upright (744 to 899 px) got the phone app
+// stretched. The content takes its wide composition from 744 px; only the
+// chrome (the dock, or the top bar) waits for 900 px.
+test.describe('the tablet tier starts at 744 px (craft-wide-4)', () => {
+  test.skip(({ isMobile }) => isMobile, 'Tablet widths, on the desktop project')
+
+  test('upright, the dock stays and the content column takes the whole width', async ({ context, page }) => {
+    await signIn(context)
+    for (const width of [744, 820, 834, 899]) {
+      await page.setViewportSize({ width, height: 1180 })
+      for (const path of ['/', '/clients', '/invoices']) {
+        await open(page, path)
+        await expect(page.getByRole('navigation', { name: 'Primary' }).locator('.fhs-dock__item').first(), `${width} ${path}`).toBeVisible()
+        await expect(page.locator('.fh-glass-nav'), `${width} ${path}`).toBeHidden()
+        const inner = await box(page, '.fh-app__main-inner')
+        expect(inner.width, `${width} ${path}`).toBe(await page.evaluate(() => document.body.clientWidth))
+        expect(await page.evaluate(() => matchMedia('(min-width: 744px)').matches), `${width}`).toBe(true)
+      }
+    }
+    await page.setViewportSize({ width: 900, height: 1180 })
+    await open(page, '/')
+    await expect(page.locator('.fh-glass-nav')).toBeVisible()
+  })
+})

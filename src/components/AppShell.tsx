@@ -111,9 +111,9 @@ function RouteFallback({ title }: { title?: string | null }) {
  *
  *   'mobile-frame'  centered ~440px premium mobile frame
  *   'prose'         centered 640px prose width (read-heavy detail screens)
- *   'responsive'    multi-column desktop canvas (1280px cap at >=900px,
- *                   collapses to centered 440px at 720-899px so iPad
- *                   doesn't see a stretched single column)
+ *   'responsive'    multi-column canvas: the full width under the dock
+ *                   from 744 px (the tablet tier, craft-wide-4), capped
+ *                   at the canvas width from 900 px
  *
  * Phase 1 of the Responsive Desktop Command Center promotes Home (`/`)
  * to 'responsive'. Jobs, Clients, Schedule, Job Detail follow in Phase

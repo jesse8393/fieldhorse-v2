@@ -11,13 +11,15 @@ import { holdFocusThroughSwap } from './layoutSwapFocus.ts'
  * client render syncs to the real value via the layout effect so we
  * don't paint a mismatched tree.
  *
- * Used by responsive screens (Jobs, Clients, Schedule) to dispatch
- * between a desktop-first composition (>=900px) and the existing
- * mobile composition (<900px). Each screen owns its data fetching
- * and passes real data + handlers into both branches, the hook only
- * answers "which branch should render?".
+ * Two widths matter (craft-wide-4). From 744 px (an iPad mini upright and
+ * up, useIsWide) the content takes its wide composition: tables, two
+ * columns, a list beside its detail. From 900 px (useIsDesktop) the chrome
+ * switches: the phone's dock and app bar below it, the desktop top bar
+ * from it. So an iPad upright keeps the dock and gets the wide screens.
+ * Each screen owns its data fetching and passes real data and handlers
+ * into both branches; the hook only answers which branch draws.
  *
- * @param query - e.g. '(min-width: 900px)'
+ * @param query - e.g. WIDE_QUERY or '(min-width: 900px)'
  */
 export function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(() => {
@@ -42,23 +44,34 @@ export function useMediaQuery(query: string): boolean {
   return matches
 }
 
-const DESKTOP = '(min-width: 900px)'
+/** The tablet tier: from here the content takes its wide composition. */
+export const WIDE_QUERY = '(min-width: 744px)'
+/** The chrome switch: the dock and app bar below it, the top bar from it. */
+export const DESKTOP_QUERY = '(min-width: 900px)'
 
-// Crossing 900 px swaps a screen's layouts and takes the field being typed
-// in off the page; the field is noted here, before any screen draws again,
-// and takes the focus back in the new layout (lib/layoutSwapFocus.ts,
-// craft-wide-13). Made when this file loads, so this list's change event
-// fires before the ones the screens listen to, and kept in a variable so
-// it lasts as long as the page.
-let swapWatch: MediaQueryList | null = null
+// Crossing either width swaps a screen's layouts and takes the field being
+// typed in off the page; the field is noted here, before any screen draws
+// again, and takes the focus back in the new layout (lib/layoutSwapFocus.ts,
+// craft-wide-13). Made when this file loads, so these lists' change events
+// fire before the ones the screens listen to, and kept in a variable so
+// they last as long as the page.
+const swapWatch: MediaQueryList[] = []
 if (typeof window !== 'undefined' && window.matchMedia) {
-  try {
-    swapWatch = window.matchMedia(DESKTOP)
-    swapWatch.addEventListener('change', holdFocusThroughSwap)
-  } catch { swapWatch = null }
+  for (const query of [WIDE_QUERY, DESKTOP_QUERY]) {
+    try {
+      const list = window.matchMedia(query)
+      list.addEventListener('change', holdFocusThroughSwap)
+      swapWatch.push(list)
+    } catch { /* no media lists here: nothing swaps */ }
+  }
 }
 
-/** Convenience: true when the viewport is >=900px (the desktop break). */
+/** True from 744 px wide: the tablet tier, where content takes its wide composition. */
+export function useIsWide() {
+  return useMediaQuery(WIDE_QUERY)
+}
+
+/** True from 900 px wide: the desktop chrome (the top bar in place of the dock). */
 export function useIsDesktop() {
-  return useMediaQuery(DESKTOP)
+  return useMediaQuery(DESKTOP_QUERY)
 }
