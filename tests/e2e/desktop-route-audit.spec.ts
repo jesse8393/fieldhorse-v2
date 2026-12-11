@@ -120,7 +120,11 @@ test('audits every authenticated workspace at the reported desktop size', async 
     })
 
     measurements.push({ route: route.name, ...geometry })
-    expect(geometry.rootWidth, `${route.path} fell back to an app-width desktop column`).toBeGreaterThanOrEqual(1200)
+    // A screen takes one of three widths (craft-wide-12): a record 1080, a
+    // canvas 1440, or the reading width 720 when it says so. Anything else
+    // narrower is the old app-width column.
+    const floor = /\bfh-page-reading\b/.test(geometry.rootClass) ? 720 : 1080
+    expect(geometry.rootWidth, `${route.path} fell back to an app-width desktop column`).toBeGreaterThanOrEqual(floor)
     await nothingRunsOffTheSide(page, route.path)
     await capture(page, testInfo, route.name)
   }
