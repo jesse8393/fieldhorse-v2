@@ -738,21 +738,68 @@ test.describe('the desktop bar carries Customers and Reports, and the initials o
     await expect(page).toHaveURL(/\/jobs$/)
   })
 
-  test('the bar holds every tab without crowding from 900 px', async ({ context, page }) => {
-    await signIn(context, { tables: { fh_org_settings: [{ engine_enabled: true }] } })
-    for (const width of [900, 1024, 1280]) {
-      await page.setViewportSize({ width, height: 800 })
-      await open(page, '/settings')
-      await expect(page.locator('.fh-glass-nav').getByRole('link', { name: 'Inbox', exact: true })).toBeVisible({ timeout: 30_000 })
-      const m = await page.evaluate(() => {
-        const r = (s: string) => document.querySelector(s)!.getBoundingClientRect()
-        return { mark: r('.fh-glass-wordmark').left, nav: r('.fh-glass-nav'), actions: r('.fhs-header__actions').left, header: document.querySelector('.fh-glass-header')!.scrollWidth - document.querySelector('.fh-glass-header')!.clientWidth }
-      })
-      expect(m.mark, `${width}`).toBeGreaterThanOrEqual(28)
-      expect(m.nav.right, `${width}`).toBeLessThanOrEqual(m.actions)
-      expect(m.header, `${width}`).toBeLessThanOrEqual(1)
-    }
-  })
+  // With the Inbox on and a shift running, the fuller bar pushed the mark
+  // off the left edge from 900 to 1280 px, and More lost the screen's name
+  // from 1280 to 1439 px (the review of nav-copy-14). The bar steps its
+  // words and padding back instead, measured, before anything is pushed
+  // out or run under, and keeps More's name from 1280 px.
+  const started = new Date(Date.now() - 2 * 3_600_000 - 14 * 60_000).toISOString()
+  const shift = {
+    id: 'tp-running', user_id: 'qa-user-1', contact_id: 'c-job1', punch_in_at: started, punch_out_at: null,
+    punch_in_lat: null, punch_in_lon: null, punch_in_accuracy_m: null, punch_out_lat: null, punch_out_lon: null, punch_out_accuracy_m: null,
+    hourly_rate: null, break_minutes: 0, notes: null, flagged: false, flag_reason: null, approved_at: null, approved_by: null, created_at: started, updated_at: started
+  }
+  // From which width More names the screen beside it: with the Inbox and
+  // a shift's clock both in the bar, 1280 px leaves the name no room
+  // without taking the tabs' own, so there it steps back and More lights.
+  const SETUPS = {
+    'the Inbox on': { tables: { fh_org_settings: [{ engine_enabled: true }] }, named: 1280 },
+    'a shift running': { tables: { fh_time_punches: [shift] }, named: 1280 },
+    'the Inbox on and a shift running': { tables: { fh_org_settings: [{ engine_enabled: true }], fh_time_punches: [shift] }, named: 1366 }
+  }
+  for (const [setup, { tables, named }] of Object.entries(SETUPS)) {
+    test(`the bar holds every tab without crowding from 900 px, ${setup}`, async ({ context, page }) => {
+      await signIn(context, { tables })
+      for (const width of [900, 1024, 1280, 1366, 1440]) {
+        await page.setViewportSize({ width, height: 800 })
+        for (const path of ['/settings', '/timesheets', '/jobs']) {
+          await open(page, path)
+          await expect(page.locator('.fh-glass-nav').getByRole('link', { name: 'Reports', exact: true })).toBeVisible({ timeout: 30_000 })
+          if ('fh_org_settings' in tables) await expect(page.locator('.fh-glass-nav').getByRole('link', { name: 'Inbox', exact: true })).toBeVisible()
+          if ('fh_time_punches' in tables) await expect(page.locator('.fh-onclock')).toBeVisible()
+          await page.waitForTimeout(150)
+          const m = await page.evaluate(() => {
+            const r = (s: string) => document.querySelector(s)!.getBoundingClientRect()
+            const links = Array.from(document.querySelectorAll('.fh-glass-nav > a'), (a) => a.getBoundingClientRect())
+            const shown = Array.from(document.querySelector('.fhs-header__actions')!.children, (el) => el.getBoundingClientRect()).filter((b) => b.width > 0)
+            const here = document.querySelector('.fh-glass-nav__here')
+            const header = document.querySelector('.fh-glass-header')!
+            return {
+              mark: r('.fh-glass-wordmark').left,
+              menu: r('.fhs-header__menu').right,
+              tabsEnd: Math.max(...links.map((b) => b.right)),
+              tabsStart: Math.min(...links.map((b) => b.left)),
+              markEnd: r('.fh-glass-wordmark').right,
+              actions: Math.min(...shown.map((b) => b.left)),
+              crumb: here && getComputedStyle(here).display !== 'none' && getComputedStyle(here).visibility === 'visible' ? here.getBoundingClientRect().right : null,
+              overflow: header.scrollWidth - header.clientWidth
+            }
+          })
+          const at = `${path} at ${width} px`
+          expect(m.mark, `${at}: the mark on the gutter`).toBeGreaterThanOrEqual(28 - 0.5)
+          expect(m.menu, `${at}: the initials on the gutter`).toBeLessThanOrEqual(width - 28 + 0.5)
+          expect(m.tabsStart, `${at}: the tabs clear of the mark`).toBeGreaterThanOrEqual(m.markEnd + 8)
+          expect(m.tabsEnd + 8, `${at}: the tabs clear of the actions`).toBeLessThanOrEqual(m.actions + 0.5)
+          expect(m.overflow, at).toBeLessThanOrEqual(1)
+          // More names a screen under it, clear of the actions.
+          if (path === '/timesheets' && width >= named) {
+            expect(m.crumb, `${at}: More names Timesheets`).not.toBeNull()
+            expect(m.crumb! + 8, `${at}: the name clear of the actions`).toBeLessThanOrEqual(m.actions + 0.5)
+          }
+        }
+      }
+    })
+  }
 })
 
 // craft-wide-9: slash, question mark and Escape answered, but j, k and the

@@ -130,13 +130,10 @@ function runningShift() {
 // craft-wide-r1: from 1280 px the More crumb ("More > Timesheets") sits out
 // of the flow beside More, and with a shift running it ran into the On the
 // clock chip on 1280 to 1360 px screens, so neither could be read.
-// nav-copy-14 put Customers and Reports in the bar, so with a shift
-// running a long name has no room below 1440 px, and Quote builder none
-// below 1600: the name steps back (More still lights) rather than run
-// into the clock. Wherever it shows it is clear of it, and from 1440 px
-// Timesheets shows.
+// Customers has its own tab in the bar now (nav-copy-14), so Team stands in
+// for it as a screen under More.
 test.describe('The More crumb clears the clock (craft-wide-r1)', () => {
-  for (const width of [1280, 1340, 1366, 1440, 1600]) {
+  for (const width of [1280, 1340, 1366, 1440]) {
     test(`at ${width} px with a shift running`, async ({ context, page }, testInfo) => {
       desktopOnly(testInfo)
       await page.setViewportSize({ width, height: 800 })
@@ -146,12 +143,6 @@ test.describe('The More crumb clears the clock (craft-wide-r1)', () => {
         const chip = page.locator('.fh-onclock')
         await expect(chip, path).toBeVisible()
         const crumb = page.locator('.fh-glass-nav__here')
-        await expect(page.locator('.fh-glass-nav').getByRole('link', { name: /^More/ }), path).toHaveAttribute('aria-current', 'page')
-        if (width >= 1440 && path === '/timesheets') await expect(crumb, path).toBeVisible()
-        if (/is-crowded/.test(await crumb.getAttribute('class') ?? '')) {
-          await expect(crumb, path).toBeHidden()
-          continue
-        }
         await expect(crumb, path).toBeVisible()
         const gap = await page.evaluate(() => {
           const here = document.querySelector('.fh-glass-nav__here')!
@@ -167,7 +158,7 @@ test.describe('The More crumb clears the clock (craft-wide-r1)', () => {
 
   test('with no room left, the crumb steps back instead of running under the actions', async ({ context, page }, testInfo) => {
     desktopOnly(testInfo)
-    await page.setViewportSize({ width: 1440, height: 800 })
+    await page.setViewportSize({ width: 1280, height: 800 })
     await signIn(context, { tables: { fh_time_punches: [runningShift()] } })
     await open(page, '/timesheets')
     await expect(page.locator('.fh-onclock')).toBeVisible()

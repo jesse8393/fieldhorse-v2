@@ -32,36 +32,105 @@ function openWorkspaceMenu(view?: 'account') {
   window.dispatchEvent(new CustomEvent('fh:open-menu', { detail: view ? { view } : undefined }))
 }
 
-// The More crumb sits out of the flow beside More, so the tabs never shift
-// when it shows. Where it would still reach the actions (a long name, an
-// extra tab, a narrow window, a shift's clock) it steps back rather than
-// run under them (craft-wide-r1). It keeps its box while hidden, so it is
-// measured the same way whether it shows or not.
-function useCrumbRoom(key: string | undefined) {
+// What the desktop bar steps back, in this order, each only when the ones
+// before it left too little room (the review of nav-copy-14): Capture's
+// word, the wordmark's name, the clock chip's words, the tabs' padding,
+// then the gaps. light-glass.css draws each step from data-tight.
+const BAR_STEPS = ['capture', 'mark', 'clock', 'tabs', 'gaps'] as const
+// More's name beside More may take the bar up to this step; past it the
+// name steps back instead (craft-wide-r1).
+const NAME_STEPS = 3
+
+// The desktop bar holds its mark, every tab, More's name from 1280 px,
+// the actions and the initials, each on its own ground: nothing is pushed
+// past the gutter and nothing runs under the actions. Measured, because
+// what it carries changes with the company (the Inbox, Waits for you), a
+// running shift and the screen's name. More's name sits out of the flow
+// beside More, so the tabs never shift when it shows, and keeps its box
+// while hidden, so it is measured the same way whether it shows or not.
+// Should even the last step not be enough, the tabs scroll sideways in
+// their own band.
+function useBarFit(active: boolean, key: string | undefined, content: string) {
   const header = useRef<HTMLElement | null>(null)
+  const nav = useRef<HTMLElement | null>(null)
   const crumb = useRef<HTMLSpanElement | null>(null)
   const actions = useRef<HTMLDivElement | null>(null)
-  const [fits, setFits] = useState(true)
+  const [crowded, setCrowded] = useState(false)
   useLayoutEffect(() => {
     const bar = header.current
-    const name = crumb.current
+    const tabs = nav.current
     const group = actions.current
-    if (!key || !bar || !name || !group) return
-    const check = () => {
-      if (getComputedStyle(name).display === 'none') return
-      const shown = Array.from(group.children, (el) => el.getBoundingClientRect()).filter((box) => box.width > 0)
-      const start = shown.length ? Math.min(...shown.map((box) => box.left)) : group.getBoundingClientRect().right
-      setFits(name.getBoundingClientRect().right + 8 <= start)
+    if (!bar) return
+    if (!active || !tabs || !group) {
+      delete bar.dataset.tight
+      setCrowded(false)
+      return
     }
-    check()
+    const step = (count: number, scroll = false) => {
+      const tight = [...BAR_STEPS.slice(0, count), ...(scroll ? ['scroll'] : [])].join(' ')
+      if (tight) bar.dataset.tight = tight
+      else delete bar.dataset.tight
+    }
+    const named = () => !!crumb.current && getComputedStyle(crumb.current).display !== 'none'
+    const holds = (withName: boolean) => {
+      const style = getComputedStyle(bar)
+      const box = bar.getBoundingClientRect()
+      const start = box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft)
+      const end = box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight)
+      const first = bar.firstElementChild?.getBoundingClientRect()
+      const last = bar.lastElementChild?.getBoundingClientRect()
+      const links = Array.from(tabs.children, (el) => el.getBoundingClientRect())
+      const shown = Array.from(group.children, (el) => el.getBoundingClientRect()).filter((b) => b.width > 0)
+      const from = shown.length ? Math.min(...shown.map((b) => b.left)) : group.getBoundingClientRect().left
+      if (!first || !last || !links.length) return true
+      if (first.left < start - 0.5 || last.right > end + 0.5) return false
+      if (Math.min(...links.map((b) => b.left)) < first.right + 8 - 0.5) return false
+      if (Math.max(...links.map((b) => b.right)) + 8 > from + 0.5) return false
+      if (!withName || !named()) return true
+      return crumb.current!.getBoundingClientRect().right + 8 <= from + 0.5
+    }
+    const fit = () => {
+      // With More's name first, within the steps it may take.
+      for (let count = 0; count <= NAME_STEPS; count++) {
+        step(count)
+        if (holds(true)) {
+          setCrowded(false)
+          return
+        }
+      }
+      for (let count = 0; count <= BAR_STEPS.length; count++) {
+        step(count)
+        if (holds(false)) {
+          setCrowded(named())
+          return
+        }
+      }
+      step(BAR_STEPS.length, true)
+      setCrowded(named())
+      // The open tab in view in its band.
+      const open = tabs.querySelector<HTMLElement>('[aria-current]')
+      if (open) {
+        const band = tabs.getBoundingClientRect()
+        const tab = open.getBoundingClientRect()
+        if (tab.right > band.right) tabs.scrollLeft += tab.right - band.right
+        else if (tab.left < band.left) tabs.scrollLeft -= band.left - tab.left
+      }
+    }
+    fit()
     if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(check)
-    observer.observe(bar)
-    observer.observe(group)
-    observer.observe(name)
-    return () => observer.disconnect()
-  }, [key])
-  return { header, crumb, actions, fits }
+    // A new size refits on the next frame, outside the observer's own turn.
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(fit)
+    })
+    for (const el of [bar, tabs, group, crumb.current]) if (el) observer.observe(el)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
+  }, [active, key, content])
+  return { header, nav, crumb, actions, crowded }
 }
 
 /**
@@ -148,7 +217,7 @@ export default function AppHeader() {
   // A tab clicked before its screen's code is in lights at once (states-6).
   const pendingRoute = usePendingRoute()
   const lit = (item: (typeof primary)[number]) => (pendingRoute ? pendingRoute === item.to : isActive(item, pathname))
-  const room = useCrumbRoom(here?.to)
+  const room = useBarFit(isDesktop, here?.to, `${pathname} ${primary.map((item) => item.to).join(' ')} ${waitingCount}`)
   // Below 900 px a screen drawn with PageHeader puts its Back, and its title
   // once the large title has scrolled away, in this bar in place of the
   // wordmark (native-feel-10, lib/appBar.ts). The dock's roots have no Back
@@ -169,7 +238,7 @@ export default function AppHeader() {
           <span className={`fhs-header__title${titleUnder ? ' is-shown' : ''}`} aria-hidden="true">{screen.title}</span>
         </>
       ) : <Link className="fh-glass-wordmark" to={home} aria-label="Fieldhorse home"><svg className="fh-wordmark-symbol" viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M5 25V4h20M10 25V10h15" stroke="currentColor" strokeWidth="2.5" /></svg><span className="fh-wordmark-text">fieldhorse<span aria-hidden="true">.</span></span></Link>}
-      <nav className="fh-glass-nav" aria-label="Primary">
+      <nav ref={room.nav} className="fh-glass-nav" aria-label="Primary">
         {primary.map(item => <Link key={item.to} to={item.to} aria-current={lit(item) ? 'page' : undefined} title={goTitle(item.label)}
           onPointerEnter={() => prefetchRoute(item.to)} onFocus={() => prefetchRoute(item.to)}
           onClick={(e) => { if (isPlainClick(e) && !isActive(item, pathname)) beginRouteSwitch(item.to) }}>
@@ -184,7 +253,7 @@ export default function AppHeader() {
         {canMenu && (
           <Link to="/workspace" aria-current={inMenu && !pendingRoute ? 'page' : undefined}>
             More
-            {here && <span ref={room.crumb} className={`fh-glass-nav__here${room.fits ? '' : ' is-crowded'}`}><Icon icon={ChevronRight} size={18} />{here.label}</span>}
+            {here && <span ref={room.crumb} className={`fh-glass-nav__here${room.crowded ? ' is-crowded' : ''}`}><Icon icon={ChevronRight} size={18} />{here.label}</span>}
           </Link>
         )}
       </nav>

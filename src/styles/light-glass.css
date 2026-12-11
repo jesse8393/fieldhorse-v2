@@ -349,6 +349,34 @@ body:has(.fh-app--glass) .fhj-capsule .fhc-btn { background-image: none; box-sha
   .fh-glass-wordmark .fh-wordmark-text { display: none; }
   .fh-glass-nav a { padding-inline: 6px; }
 }
+/* What the desktop bar steps back when what it carries (the Inbox, Waits
+   for you, a shift's clock, More's name) needs the room, one step at a
+   time, as AppHeader measures it (the review of nav-copy-14). The tabs
+   give way before the mark is pushed past the gutter. */
+@media (min-width: 900px) {
+  .fh-glass-nav { min-width: 0; }
+  .fh-glass-header[data-tight~='capture'] .fh-glass-capture span { display: none; }
+  .fh-glass-header[data-tight~='capture'] .fh-glass-capture { border: 0; padding: 8px; }
+  .fh-glass-header[data-tight~='mark'] .fh-glass-wordmark .fh-wordmark-text { display: none; }
+  .fh-glass-header[data-tight~='clock'] .fh-onclock__label { display: none; }
+  .fh-glass-header[data-tight~='tabs'] .fh-glass-nav { gap: 4px; }
+  .fh-glass-header[data-tight~='tabs'] .fh-glass-nav a { padding-inline: 6px; }
+  body:has(.fh-app--glass) .fh-app-header.fh-glass-header[data-tight~='gaps'] { gap: 8px; }
+  .fh-glass-header[data-tight~='gaps'] .fh-glass-nav,
+  .fh-glass-header[data-tight~='gaps'] .fhs-header__actions { gap: 0; }
+  .fh-glass-header[data-tight~='gaps'] .fh-glass-nav a { padding-inline: 4px; }
+  /* Past the last step the tabs scroll sideways in their own band, which
+     reaches the bar's edges so the open tab's line still shows. */
+  .fh-glass-header[data-tight~='scroll'] .fh-glass-nav { align-self: stretch; height: auto; margin-block: -12px; overflow: auto hidden; scrollbar-width: none; }
+  .fh-glass-header[data-tight~='scroll'] .fh-glass-nav::-webkit-scrollbar { display: none; }
+  .fh-glass-header[data-tight~='scroll'] .fh-glass-nav a { flex: none; }
+}
+/* With a finger, Capture without its word and a tab with its padding
+   stepped back are still 44 px targets. */
+@media (min-width: 900px) and (pointer: coarse) {
+  .fh-glass-capture,
+  .fh-glass-nav a { min-width: var(--fh-control-height); }
+}
 @media (max-width: 899px) {
   body:has(.fh-app--glass) .fh-app-header.fh-glass-header { min-height: 64px; gap: 8px; }
   .fh-glass-wordmark { font-size: 20px; gap: 8px; }
