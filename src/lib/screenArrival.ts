@@ -48,8 +48,12 @@ function rowFor(main: HTMLElement, path: string): HTMLElement | null {
   return null
 }
 
-/** A control the person used, found again by its kind and its name. */
-type Used = { tag: string; name: string }
+/**
+ * A control the person used, found again by its kind and its name, a
+ * link by where it goes first, and among controls that read alike by its
+ * place among them.
+ */
+type Used = { tag: string; name: string; href: string | null; index: number }
 
 const CONTROL = 'a[href], button, summary, [role="button"], [role="link"], [role="tab"]'
 
@@ -63,13 +67,33 @@ function nameOf(el: Element): string {
  */
 const usedByEntry = new Map<string, Used>()
 
-/** The control on show in the main region that the person used last time, if it is there again. */
+/** The controls on show in the main region of this kind. */
+function controlsIn(main: HTMLElement, tag: string): HTMLElement[] {
+  return Array.from(main.querySelectorAll<HTMLElement>(tag)).filter((el) => el.matches(CONTROL) && onShow(el))
+}
+
+/** What to note about a control the person used, to find it again. */
+function usedOf(main: HTMLElement, control: HTMLElement, name: string): Used {
+  const tag = control.tagName.toLowerCase()
+  const alike = controlsIn(main, tag).filter((el) => nameOf(el) === name)
+  return { tag, name, href: control.getAttribute('href'), index: Math.max(0, alike.indexOf(control)) }
+}
+
+/**
+ * The control on show in the main region that the person used last time,
+ * if it is there again: a link that goes to the same place (with the same
+ * name first), else the one in the same place among those that read alike.
+ */
 function usedIn(main: HTMLElement, used: Used | undefined): HTMLElement | null {
   if (!used) return null
-  for (const el of main.querySelectorAll<HTMLElement>(used.tag)) {
-    if (el.matches(CONTROL) && onShow(el) && nameOf(el) === used.name) return el
+  const controls = controlsIn(main, used.tag)
+  if (used.href !== null) {
+    const there = controls.filter((el) => el.getAttribute('href') === used.href)
+    const link = there.find((el) => nameOf(el) === used.name) ?? there[0]
+    if (link) return link
   }
-  return null
+  const alike = controls.filter((el) => nameOf(el) === used.name)
+  return alike[used.index] ?? alike[0] ?? null
 }
 
 /** The record's name the heading shows, once it has loaded. */
@@ -104,10 +128,10 @@ export function useScreenArrival(pathname: string, pop: boolean, entry = ''): st
   useEffect(() => {
     function note(e: Event) {
       const main = document.getElementById(MAIN_ID)
-      const target = e.target instanceof Element ? e.target.closest(CONTROL) : null
+      const target = e.target instanceof Element ? e.target.closest<HTMLElement>(CONTROL) : null
       if (!main || !target || !main.contains(target)) return
       const name = nameOf(target)
-      if (name) usedByEntry.set(entryRef.current, { tag: target.tagName.toLowerCase(), name })
+      if (name) usedByEntry.set(entryRef.current, usedOf(main, target, name))
     }
     document.addEventListener('click', note, true)
     return () => document.removeEventListener('click', note, true)

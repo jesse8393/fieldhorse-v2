@@ -530,6 +530,34 @@ test.describe('Back puts focus on the row the person came from (a11y-5)', () => 
       expect(await focused(page)).toEqual(was)
     })
   }
+
+  // Two rows with the same words (two quotes alike but for their ids):
+  // Back lands on the one the person opened, not the first of the two.
+  test('Back to a row that reads like another lands on the one opened', async ({ context, page }, testInfo) => {
+    await page.setViewportSize(isPhone(testInfo.project.name) ? PHONE : DESKTOP)
+    const at = new Date(Date.now() - 3 * 86_400_000).toISOString()
+    const quote = {
+      user_id: 'qa-user-1', client_id: 'cl-1', origin_contact_id: null, title: 'Garage slab', amount: 9200, status: 'sent',
+      scope_text: null, terms_text: null, exclusions_text: null, job_type: null, sent_at: at, expires_at: null,
+      change_request_note: null, change_requested_at: null, approved_version_id: null, lead_id: null, job_id: null,
+      created_at: at, updated_at: at, fh_clients: { id: 'cl-1', name: 'Jeff Roy', phone: '555-0101', email: 'jeff@roy.com', address: '412 Burkitt Station Rd' }
+    }
+    await signIn(context, { tables: { fh_quotes: [{ ...quote, id: 'q-twin-a' }, { ...quote, id: 'q-twin-b' }] } })
+    await open(page, '/quotes')
+    const rows = page.locator('#fh-main a[href^="/quotes/q-twin-"]')
+    await expect(rows).toHaveCount(2, { timeout: 30_000 })
+    const names = await rows.evaluateAll((links) => links.map((a) => (a.getAttribute('aria-label') || a.textContent || '').replace(/\s+/g, ' ').trim()))
+    expect(names[0]).toBe(names[1])
+    const second = rows.nth(1)
+    const href = await second.getAttribute('href')
+    await second.focus()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(new RegExp(`${href}$`))
+    await expect(page.locator('#fh-main h1').first()).toBeFocused({ timeout: 15_000 })
+    await page.goBack()
+    await expect(page).toHaveURL(/\/quotes$/)
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('href')), { timeout: 5_000 }).toBe(href)
+  })
 })
 
 // ---- Part 2: the desktop and tablet frame ---------------------------------
