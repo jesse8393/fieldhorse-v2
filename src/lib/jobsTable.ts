@@ -88,6 +88,17 @@ function nextJobVisits(visits: JobsVisit[] | undefined, now: Date): Map<string, 
 
 const text = (...values: (string | null | undefined)[]) => values.map((v) => v?.trim()).find(Boolean) ?? ''
 
+/**
+ * A quote's status says it is a quote. The table mixes jobs, quotes and
+ * leads, often for the same customer, and "Sent" alone could be anything.
+ */
+function quoteStatus(chip: { label: string; tone: ChipTone } | null): { label: string; tone: ChipTone } {
+  if (!chip) return { label: 'Quote', tone: 'neutral' }
+  if (chip.label === 'Changes requested') return chip
+  if (chip.label === 'Draft') return { label: 'Draft quote', tone: chip.tone }
+  return { label: `Quote ${chip.label.toLowerCase()}`, tone: chip.tone }
+}
+
 /** Lays the list's groups out as table rows, in the list's own order. */
 export function buildJobsTable(groups: JobsGroup[], src: JobsTableSources): JobsTableRow[] {
   const jobs = new Map(src.jobs.map((j) => [j.id, j]))
@@ -115,7 +126,7 @@ export function buildJobsTable(groups: JobsGroup[], src: JobsTableSources): Jobs
           job: text(q?.title, q?.job_type),
           address: text(q?.fh_clients?.address),
           visit: null,
-          status: row.chip ?? { label: 'Quote', tone: 'neutral' },
+          status: quoteStatus(row.chip),
           amount: money(q?.amount)
         })
       } else if (group.id === 'leads') {

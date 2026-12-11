@@ -68,11 +68,23 @@ describe('buildJobsTable', () => {
     // An overdue follow up is the job's status, in words that fit the
     // column; the job type stands in for a title.
     expect(rows[1]).toMatchObject({ job: 'Roofing', status: { label: 'Follow up overdue', tone: 'danger' }, visit: null })
-    expect(rows[2]).toMatchObject({ job: 'Patio', address: '9 Elm St', status: { label: 'Sent', tone: 'info' }, amount: 2500, visit: null })
+    // A quote's status says it is a quote, among the jobs and leads.
+    expect(rows[2]).toMatchObject({ job: 'Patio', address: '9 Elm St', status: { label: 'Quote sent', tone: 'info' }, amount: 2500, visit: null })
     expect(rows[3]).toMatchObject({ job: 'Concrete', address: '4 Ash Ct', status: { label: 'Lead', tone: 'neutral' }, amount: null })
     expect(rows[3].visit?.label).toBe('Tomorrow 10:00 am')
     // A finished job reads Done, and a zero amount is no amount.
     expect(rows[4]).toMatchObject({ status: { label: 'Done', tone: 'success' }, amount: null })
+  })
+
+  it('words every quote status as a quote', () => {
+    const quoteRows = (label: string | null) => buildJobsTable([
+      { id: 'quotes', title: 'Quotes', total: null, note: '', rows: [row('q1', 'Cy Dunn', label ? { label, tone: 'info' } : null)] }
+    ], src)[0].status.label
+    expect(quoteRows('Viewed')).toBe('Quote viewed')
+    expect(quoteRows('Draft')).toBe('Draft quote')
+    expect(quoteRows('Approved')).toBe('Quote approved')
+    expect(quoteRows('Changes requested')).toBe('Changes requested')
+    expect(quoteRows(null)).toBe('Quote')
   })
 
   it('shows no amount to a role that may not see money', () => {
