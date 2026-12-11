@@ -369,7 +369,9 @@ export default function Importer() {
             return (
               // The choice reads as a 36 px pill and takes a tap over 44 px:
               // the button's clear band above and below is pulled back out of
-              // the row, so nothing moves (native-feel-23).
+              // the row, so nothing moves (native-feel-23). The 44 is a floor,
+              // not the sum of the words' line, so a font still loading never
+              // leaves it a fraction short.
               <button
                 key={p}
                 type="button"
@@ -378,6 +380,7 @@ export default function Importer() {
                   flex: 1,
                   display: 'flex',
                   minWidth: 44,
+                  minHeight: 44,
                   padding: '4px 0',
                   margin: '-4px 0',
                   border: 0,
