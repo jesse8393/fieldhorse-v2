@@ -408,7 +408,7 @@ html:has(.fhjt [role='rowgroup'] :focus-visible) {
 
 .fhjt-cell {
   min-width: 0;
-  padding: 0 10px;
+  padding: 0 8px;
   overflow: hidden;
   font-size: 15px;
   line-height: 20px;
@@ -617,9 +617,6 @@ html:has(.fhjt [role='rowgroup'] :focus-visible) {
   }
   .fhjt--nomoney {
     --fhjt-cols: minmax(0, 1fr) 156px 156px var(--fhjt-act, 44px);
-  }
-  .fhjt-cell {
-    padding: 0 8px;
   }
   .fhjt--reopen {
     --fhjt-act: 68px;
