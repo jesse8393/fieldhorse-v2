@@ -30,7 +30,7 @@ let drawn: (() => void) | null = null
 /** The slide whose flag is on the root now. */
 let showing: object | null = null
 /** A slide whose move is still to be made, while the old screen is pictured. */
-let waiting: { make: () => void; transition: ViewTransition } | null = null
+let waiting: { make: () => void; transition: { skipTransition(): void } } | null = null
 
 /**
  * Makes at once the move a slide is still to make, and ends that slide, so
