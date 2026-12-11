@@ -269,6 +269,11 @@ test('Generate from terms writes its draws in one request and re-reads after a f
   const generate = page.getByRole('button', { name: 'Generate from terms' })
   await expect(generate).toBeVisible({ timeout: 30_000 })
   await expect.poll(() => events.includes('GET')).toBe(true)
+  // The page reads the draws more than once as it opens. Let those reads
+  // land before counting, so a late one is not taken for the read after
+  // the failed write.
+  let seen = -1
+  await expect.poll(() => { const same = events.length === seen; seen = events.length; return same }, { intervals: [700] }).toBe(true)
   const before = events.length
   await generate.click()
   await expect.poll(() => events.slice(before).filter((e) => e.startsWith('POST')).length).toBe(1)
