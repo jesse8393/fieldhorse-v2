@@ -359,14 +359,14 @@
    text) and an address, one line holds "Tomorrow 11:24 am" (138 px) and
    the widest chip, "Changes requested" (137 px). */
 .fhjt {
-  --fhjt-cols: minmax(190px, 1.1fr) minmax(180px, 1.3fr) minmax(160px, 1.2fr) 166px 160px 124px 48px;
+  --fhjt-cols: minmax(190px, 1fr) minmax(180px, 1.3fr) minmax(160px, 1.2fr) 166px 160px 124px var(--fhjt-act, 48px);
   width: 100%;
   font-family: var(--fh-font-body);
   font-variant-numeric: tabular-nums;
 }
 
 .fhjt--nomoney {
-  --fhjt-cols: minmax(190px, 1.1fr) minmax(180px, 1.3fr) minmax(160px, 1.2fr) 166px 160px 48px;
+  --fhjt-cols: minmax(190px, 1fr) minmax(180px, 1.3fr) minmax(160px, 1.2fr) 166px 160px var(--fhjt-act, 48px);
 }
 
 /* A row reached with the keyboard comes into view below the band and the
@@ -564,9 +564,16 @@ html:has(.fhjt [role='rowgroup'] :focus-visible) {
 }
 
 .fhjt-reopen {
+  padding: 0 8px;
   font: var(--fh-text-label);
   white-space: nowrap;
   cursor: pointer;
+}
+
+/* A table with done or lost jobs holds Reopen in words, beside the
+   amount, so the last column makes room for it. */
+.fhjt--reopen {
+  --fhjt-act: 72px;
 }
 
 .fhjt-more:hover,
@@ -591,10 +598,10 @@ html:has(.fhjt [role='rowgroup'] :focus-visible) {
    name and the job keep two lines' room. */
 @media (max-width: 1279px) {
   .fhjt {
-    --fhjt-cols: minmax(190px, 1.1fr) minmax(180px, 1.3fr) 166px 160px 124px 48px;
+    --fhjt-cols: minmax(190px, 1.1fr) minmax(180px, 1.3fr) 166px 160px 124px var(--fhjt-act, 48px);
   }
   .fhjt--nomoney {
-    --fhjt-cols: minmax(190px, 1.1fr) minmax(180px, 1.3fr) 166px 160px 48px;
+    --fhjt-cols: minmax(190px, 1.1fr) minmax(180px, 1.3fr) 166px 160px var(--fhjt-act, 48px);
   }
   .fhjt .fhjt-row [data-col='address'] {
     display: none;
@@ -606,13 +613,16 @@ html:has(.fhjt [role='rowgroup'] :focus-visible) {
    the status and the amount leave. */
 @media (max-width: 1023px) {
   .fhjt {
-    --fhjt-cols: minmax(0, 1fr) 156px 156px 112px 44px;
+    --fhjt-cols: minmax(0, 1fr) 156px 156px 112px var(--fhjt-act, 44px);
   }
   .fhjt--nomoney {
-    --fhjt-cols: minmax(0, 1fr) 156px 156px 44px;
+    --fhjt-cols: minmax(0, 1fr) 156px 156px var(--fhjt-act, 44px);
   }
   .fhjt-cell {
     padding: 0 8px;
+  }
+  .fhjt--reopen {
+    --fhjt-act: 68px;
   }
 }
 

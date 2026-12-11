@@ -23,7 +23,7 @@
 
 import { memo, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowDown, ArrowUp, ArrowUpDown, MoreHorizontal, RotateCcw } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, MoreHorizontal } from 'lucide-react'
 import { Chip } from '../../components/fh'
 import { cx } from '../../components/fh/cx.ts'
 import { moneyCents } from '../../lib/format.ts'
@@ -56,8 +56,10 @@ export default function JobsTable({ rows, sort, onSort, showMoney, canReopen, bu
   // Under 1024 px the job reads under the name instead of in a column.
   const stacked = useMediaQuery('(max-width: 1023px)')
   const columns = JOBS_COLUMNS.filter((c) => (showMoney || c.id !== 'amount') && !(stacked && c.id === 'job'))
+  // Done and lost jobs carry Reopen in words, so their column makes room.
+  const reopens = canReopen && !!onReopen && rows.some((r) => r.group === 'done' || r.group === 'lost')
   return (
-    <div role="table" aria-label="Jobs" className={cx('fhjt', !showMoney && 'fhjt--nomoney')}>
+    <div role="table" aria-label="Jobs" className={cx('fhjt', !showMoney && 'fhjt--nomoney', reopens && 'fhjt--reopen')}>
       <div role="rowgroup" className="fhjt-head">
         <div role="row" className="fhjt-row fhjt-row--head">
           {columns.map((c) => {
@@ -156,18 +158,17 @@ const JobsTableLine = memo(function JobsTableLine({ row, stacked, showMoney, can
           </Link>
         )}
         {terminal && canReopen && onReopen && (
-          // One button: Reopen at rest, "Tap again to reopen" once armed,
-          // when it grows over the amount beside it.
+          // One button: the word Reopen at rest (an arrow alone reads as
+          // refresh), "Tap again to reopen" once armed, when it grows over
+          // the amount beside it.
           <button
             ref={againRef}
             type="button"
             className={cx('fhjt-reopen', reopenTap.armed && 'is-armed')}
-            aria-label={reopenTap.armed ? undefined : 'Reopen'}
-            title={reopenTap.armed ? undefined : 'Reopen'}
             onClick={() => reopenTap.tap(() => onReopen(row.id))}
             disabled={busy}
           >
-            {reopenTap.armed ? 'Tap again to reopen' : <RotateCcw size={16} aria-hidden="true" />}
+            {reopenTap.armed ? 'Tap again to reopen' : 'Reopen'}
           </button>
         )}
       </div>
