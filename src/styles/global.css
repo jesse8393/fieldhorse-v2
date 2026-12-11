@@ -5143,10 +5143,11 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   }
 }
 /* From 1280 px a screen under More names itself beside More ("More >
-   Timesheets"). Below 1440 px that name and the full chip do not both
-   fit, so there the chip shows the clock and the time alone
-   (craft-wide-r1). AppHeader hides the name if it still would not fit. */
-@media (min-width: 1280px) and (max-width: 1439px) {
+   Timesheets"). Below 1600 px that name and the full chip do not both
+   fit beside the bar's seven tabs (nav-copy-14), so there the chip shows
+   the clock and the time alone (craft-wide-r1). AppHeader hides the name
+   if it still would not fit. */
+@media (min-width: 1280px) and (max-width: 1599px) {
   .fh-glass-header:has(.fh-glass-nav__here) .fh-onclock__label {
     display: none;
   }
