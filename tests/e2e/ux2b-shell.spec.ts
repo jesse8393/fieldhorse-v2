@@ -647,7 +647,10 @@ test.describe('every control takes a finger on an iPad on its side (a11y-m1)', (
     })
   }
 
-  for (const path of ['/clients', '/invoices', '/jobs/c-job1', '/schedule', '/clients/cl-1']) {
+  // The review found the shared build controls still small on the other
+  // build screens: the filter pills on /activity, Save note, Parse with AI,
+  // Archive and Delete on /notes, the trade filter on /subs.
+  for (const path of ['/clients', '/invoices', '/jobs/c-job1', '/schedule', '/clients/cl-1', '/notes', '/activity', '/subs']) {
     test(`${path} answers a finger on 44 px`, async ({ context, page }) => {
       await signIn(context)
       await open(page, path)
