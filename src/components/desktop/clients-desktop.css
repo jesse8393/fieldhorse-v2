@@ -174,11 +174,6 @@
     margin-bottom: 16px;
   }
 
-  .fh-app .fh-build-page.fh-client-index .fh-build-good {
-    color: var(--fh-ink-2);
-    font: 600 13px/1.4 var(--fh-font-body);
-  }
-
   .fh-app .fh-build-page.fh-client-index .fh-build-title {
     margin: 4px 0 0;
     color: var(--fh-ink);
@@ -401,4 +396,17 @@
   .fh-app .fh-build-page.fh-client-index .fh-build-table__more p {
     margin: 0;
   }
+}
+
+/* Numbers in ink at every width: a contract balance is not a warning, so
+   it is drawn as the other figures are, and a customer who owes nothing
+   reads None, quieter. Red stays for what is overdue. */
+.fh-client-index .fh-build-balance {
+  color: var(--fh-ink);
+  font-weight: 600;
+}
+
+.fh-client-index .fh-build-balance.is-none {
+  color: var(--fh-ink-3);
+  font-weight: 400;
 }

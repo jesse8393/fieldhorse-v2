@@ -256,8 +256,8 @@ export default function SnowClientsBuild(props: Props) {
 
       <div className="fh-build-main">
         <section className="fh-build-hero-row fh-build-hero-row--page">
+          {/* The title stands alone, as on Jobs and Today: no kicker. */}
           <div>
-            <div className="fh-build-good">Office</div>
             <h1 className="fh-build-title">Customers</h1>
           </div>
 
@@ -366,7 +366,8 @@ export default function SnowClientsBuild(props: Props) {
                       stays empty to the eye and says so to a screen reader. */}
                   <span role="cell" className={status.label ? `fh-build-dot is-${status.tone}` : undefined}>{status.label ?? <span className="fhc-vh">No status</span>}</span>
                   <span role="cell" className="fh-build-rel">{relTime(lastTouch)}</span>
-                  <span role="cell" className="fh-build-num" style={{ color: outstanding > 0 ? 'var(--v3-primary-text)' : 'var(--v3-text-muted)', fontWeight: outstanding > 0 ? 700 : 400 }}>
+                  {/* Numbers in ink: a balance is not a warning (clients-desktop.css). */}
+                  <span role="cell" className={`fh-build-num fh-build-balance${outstanding > 0 ? '' : ' is-none'}`}>
                     {outstanding > 0 ? moneyFull(outstanding) : 'None'}
                   </span>
                   <span role="cell" className="fh-build-num">{activeCount}</span>
