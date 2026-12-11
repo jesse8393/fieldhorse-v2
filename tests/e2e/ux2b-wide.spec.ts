@@ -923,7 +923,8 @@ async function jobsCut(page: Page) {
     const out: string[] = []
     const table = document.querySelector('[role="table"][aria-label="Jobs"]')!
     for (const el of [...table.querySelectorAll('[role="cell"], [role="cell"] *')] as HTMLElement[]) {
-      if (!el.getClientRects().length) continue
+      // Words for a screen reader alone sit in a 1 px box on purpose.
+      if (!el.getClientRects().length || el.closest('.fhc-vh')) continue
       const s = getComputedStyle(el)
       const clips = s.overflowX !== 'visible' || s.overflowY !== 'visible' || (s.webkitLineClamp && s.webkitLineClamp !== 'none')
       if (!clips) continue

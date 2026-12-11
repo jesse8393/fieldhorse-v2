@@ -354,16 +354,19 @@
   margin: 24px var(--fh-page-gutter) 0;
 }
 
-/* ---- The table: Customer, Job, Address, Next visit, Status, Amount ---- */
+/* ---- The table: Customer, Job, Address, Next visit, Status, Amount ----
+   Sized so nothing is cut: two lines hold the longest name (183 px of
+   text) and an address, one line holds "Tomorrow 11:24 am" (138 px) and
+   the widest chip, "Changes requested" (137 px). */
 .fhjt {
-  --fhjt-cols: minmax(140px, 1.1fr) minmax(150px, 1.4fr) minmax(130px, 1fr) 136px 160px 132px 48px;
+  --fhjt-cols: minmax(190px, 1.1fr) minmax(180px, 1.3fr) minmax(160px, 1.2fr) 166px 160px 124px 48px;
   width: 100%;
   font-family: var(--fh-font-body);
   font-variant-numeric: tabular-nums;
 }
 
 .fhjt--nomoney {
-  --fhjt-cols: minmax(140px, 1.1fr) minmax(150px, 1.4fr) minmax(130px, 1fr) 136px 160px 48px;
+  --fhjt-cols: minmax(190px, 1.1fr) minmax(180px, 1.3fr) minmax(160px, 1.2fr) 166px 160px 48px;
 }
 
 /* A row reached with the keyboard comes into view below the band and the
@@ -405,7 +408,7 @@ html:has(.fhjt [role='rowgroup'] :focus-visible) {
 
 .fhjt-cell {
   min-width: 0;
-  padding: 0 12px;
+  padding: 0 10px;
   overflow: hidden;
   font-size: 15px;
   line-height: 20px;
@@ -417,15 +420,36 @@ html:has(.fhjt [role='rowgroup'] :focus-visible) {
   padding-left: 0;
 }
 
-/* A long name or job wraps to a second line rather than being cut; only
-   a third line is cut. The address keeps to one line, whole on hover. */
-.fhjt-row:not(.fhjt-row--head) :is([data-col='customer'], [data-col='job']) {
+/* A long name, job, address or visit wraps to a second line rather than
+   being cut. The columns above give two lines room for each. */
+.fhjt-row:not(.fhjt-row--head) :is([data-col='job'], [data-col='address'], [data-col='visit']),
+.fhjt-name,
+.fhjt-sub {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  padding-block: 4px;
+  overflow: hidden;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.fhjt-row:not(.fhjt-row--head) :is([data-col='job'], [data-col='address'], [data-col='visit']) {
+  padding-block: 4px;
+}
+
+.fhjt-row:not(.fhjt-row--head) [data-col='customer'] {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-block: 4px;
+  white-space: normal;
+}
+
+/* The job under the name, where it has no column of its own. */
+.fhjt-sub {
+  color: var(--fh-ink-2);
+  font-size: 14px;
+  line-height: 18px;
 }
 
 .fhjt-cell[data-col='amount'] {
@@ -563,20 +587,32 @@ html:has(.fhjt [role='rowgroup'] :focus-visible) {
   outline-offset: 2px;
 }
 
-/* Under 1024 px (iPad portrait and the tablet tier) the address steps
-   aside and the other columns share the width. */
-@media (max-width: 1023px) {
+/* Under 1280 px (an iPad on its side) the address steps aside, so the
+   name and the job keep two lines' room. */
+@media (max-width: 1279px) {
   .fhjt {
-    --fhjt-cols: minmax(120px, 1fr) minmax(130px, 1.2fr) 128px 148px 116px 44px;
+    --fhjt-cols: minmax(190px, 1.1fr) minmax(180px, 1.3fr) 166px 160px 124px 48px;
   }
   .fhjt--nomoney {
-    --fhjt-cols: minmax(120px, 1fr) minmax(130px, 1.2fr) 128px 148px 44px;
-  }
-  .fhjt-cell {
-    padding: 0 8px;
+    --fhjt-cols: minmax(190px, 1.1fr) minmax(180px, 1.3fr) 166px 160px 48px;
   }
   .fhjt .fhjt-row [data-col='address'] {
     display: none;
+  }
+}
+
+/* Under 1024 px (an iPad held upright) the job reads under the name
+   (JobsTable leaves its column out), and the name takes what the visit,
+   the status and the amount leave. */
+@media (max-width: 1023px) {
+  .fhjt {
+    --fhjt-cols: minmax(0, 1fr) 156px 156px 112px 44px;
+  }
+  .fhjt--nomoney {
+    --fhjt-cols: minmax(0, 1fr) 156px 156px 44px;
+  }
+  .fhjt-cell {
+    padding: 0 8px;
   }
 }
 

@@ -14,6 +14,12 @@
 // how they sort (aria-sort), then a row per record whose cells read in
 // order. An empty cell says so to a screen reader and holds nothing to
 // the eye.
+//
+// Nothing is cut: a name, job, address or visit wraps to a second line,
+// and the columns are sized so two lines hold them. Under 1280 px the
+// address steps aside, and under 1024 px (an iPad held upright) the job
+// reads under the customer's name, as Money's tables do, so the name
+// keeps the room (jobs.css).
 
 import { memo, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
@@ -22,6 +28,7 @@ import { Chip } from '../../components/fh'
 import { cx } from '../../components/fh/cx.ts'
 import { moneyCents } from '../../lib/format.ts'
 import { useSecondTap } from '../../lib/secondTap.ts'
+import { useMediaQuery } from '../../lib/useMediaQuery.ts'
 import { reopenQuestion } from '../../lib/pipeline.ts'
 import { JOBS_COLUMNS, type JobsColumn, type JobsTableRow, type JobsTableSort } from '../../lib/jobsTable.ts'
 
@@ -46,7 +53,9 @@ function SortMark({ dir }: { dir: false | 'asc' | 'desc' }) {
 }
 
 export default function JobsTable({ rows, sort, onSort, showMoney, canReopen, busyId, onReopen, onHover }: JobsTableProps) {
-  const columns = showMoney ? JOBS_COLUMNS : JOBS_COLUMNS.filter((c) => c.id !== 'amount')
+  // Under 1024 px the job reads under the name instead of in a column.
+  const stacked = useMediaQuery('(max-width: 1023px)')
+  const columns = JOBS_COLUMNS.filter((c) => (showMoney || c.id !== 'amount') && !(stacked && c.id === 'job'))
   return (
     <div role="table" aria-label="Jobs" className={cx('fhjt', !showMoney && 'fhjt--nomoney')}>
       <div role="rowgroup" className="fhjt-head">
@@ -78,6 +87,7 @@ export default function JobsTable({ rows, sort, onSort, showMoney, canReopen, bu
           <JobsTableLine
             key={row.to}
             row={row}
+            stacked={stacked}
             showMoney={showMoney}
             canReopen={canReopen}
             busy={busyId === row.id}
@@ -92,6 +102,8 @@ export default function JobsTable({ rows, sort, onSort, showMoney, canReopen, bu
 
 type LineProps = {
   row: JobsTableRow
+  /** The job reads under the name, with no Job column. */
+  stacked: boolean
   showMoney: boolean
   canReopen: boolean
   busy: boolean
@@ -101,7 +113,7 @@ type LineProps = {
 
 const isJob = (row: JobsTableRow) => row.group === 'jobs' || row.group === 'done' || row.group === 'lost'
 
-const JobsTableLine = memo(function JobsTableLine({ row, showMoney, canReopen, busy, onReopen, onHover }: LineProps) {
+const JobsTableLine = memo(function JobsTableLine({ row, stacked, showMoney, canReopen, busy, onReopen, onHover }: LineProps) {
   // Reopen asks first (D57): the first press arms "Tap again to reopen",
   // the second moves the job, and leaving it alone puts it back.
   const reopenTap = useSecondTap()
@@ -119,10 +131,11 @@ const JobsTableLine = memo(function JobsTableLine({ row, showMoney, canReopen, b
       onMouseEnter={isJob(row) && onHover ? () => onHover(row.id) : undefined}
     >
       <div role="cell" data-col="customer" className="fhjt-cell">
-        <Link to={row.to} className="fhjt-link" title={row.customer}>{row.customer}</Link>
+        <span className="fhjt-name"><Link to={row.to} className="fhjt-link">{row.customer}</Link></span>
+        {stacked && row.job && <span className="fhjt-sub">{row.job}</span>}
       </div>
-      <div role="cell" data-col="job" className="fhjt-cell" title={row.job || undefined}>{row.job || none('No job title')}</div>
-      <div role="cell" data-col="address" className="fhjt-cell" title={row.address || undefined}>{row.address || none('No address')}</div>
+      {!stacked && <div role="cell" data-col="job" className="fhjt-cell">{row.job || none('No job title')}</div>}
+      <div role="cell" data-col="address" className="fhjt-cell">{row.address || none('No address')}</div>
       <div role="cell" data-col="visit" className="fhjt-cell">{row.visit?.label || none('No visit')}</div>
       <div role="cell" data-col="status" className="fhjt-cell">
         {reopenTap.armed
