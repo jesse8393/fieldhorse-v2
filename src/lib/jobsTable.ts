@@ -131,13 +131,15 @@ export function buildJobsTable(groups: JobsGroup[], src: JobsTableSources): Jobs
       } else {
         const j = jobs.get(row.id)
         // A job's status: a follow up that is overdue, else how the work
-        // stands. A job being billed stays In progress.
+        // stands. A job being billed stays In progress. The overdue follow
+        // up keeps to words that fit the Status column beside the amount;
+        // how many days late is on the phone's row and the job itself.
         const status = group.id === 'done'
           ? { label: 'Done', tone: 'success' as ChipTone }
           : group.id === 'lost'
             ? { label: 'Lost', tone: 'neutral' as ChipTone }
             : row.chip?.tone === 'danger'
-              ? row.chip
+              ? { label: 'Follow up overdue', tone: 'danger' as ChipTone }
               : j?.completed_at
                 ? { label: 'Work done', tone: 'neutral' as ChipTone }
                 : { label: 'In progress', tone: 'info' as ChipTone }

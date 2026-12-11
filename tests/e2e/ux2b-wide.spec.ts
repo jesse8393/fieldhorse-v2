@@ -910,3 +910,220 @@ test.describe('Money with no records shows one empty state (craft-phone-m3)', ()
     }
   })
 })
+
+// ---- After the review: the Jobs table at every width (craft-wide-2) ----
+
+// The same book, with three jobs whose follow up is 12 to 14 days late.
+const FOLLOW_BOOK = { ...BOOK, fh_contacts: JOBS.map((j, i) => (i < 3 ? { ...j, follow_up_on: dateOnly(-(12 + i) * DAY) } : j)) }
+const JOBS_WIDTHS = [744, 820, 1024, 1180, 1440]
+
+/** Every box in the Jobs table that cuts what it holds, by column and words. */
+async function jobsCut(page: Page) {
+  return page.evaluate(() => {
+    const out: string[] = []
+    const table = document.querySelector('[role="table"][aria-label="Jobs"]')!
+    for (const el of [...table.querySelectorAll('[role="cell"], [role="cell"] *')] as HTMLElement[]) {
+      if (!el.getClientRects().length) continue
+      const s = getComputedStyle(el)
+      const clips = s.overflowX !== 'visible' || s.overflowY !== 'visible' || (s.webkitLineClamp && s.webkitLineClamp !== 'none')
+      if (!clips) continue
+      if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) {
+        const col = (el.closest('[role="cell"]') as HTMLElement).dataset.col
+        out.push(`${col}: ${el.innerText.trim().slice(0, 48)}`)
+      }
+    }
+    return [...new Set(out)]
+  })
+}
+
+test.describe('the Jobs table keeps each thing whole and in its column (craft-wide-2)', () => {
+  test.beforeEach(async ({ page: _page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'Wide screens')
+  })
+
+  test('an overdue follow up stays in Status, clear of the amount, at every width', async ({ context, page }) => {
+    test.slow()
+    await signInWide(context, page, { width: 1440, height: 1000 }, { tables: FOLLOW_BOOK })
+    await openJobs(page)
+    const table = jobsTable(page)
+    await expect(bodyRows(table).first()).toBeVisible({ timeout: 30_000 })
+    for (const width of JOBS_WIDTHS) {
+      await page.setViewportSize({ width, height: 1000 })
+      await expect(table.locator('.fhc-chip--danger')).toHaveCount(3)
+      const m = await page.evaluate(() => [...document.querySelectorAll('[role="table"][aria-label="Jobs"] .fhc-chip--danger')].map((chip) => {
+        const row = chip.closest('[role="row"]')!
+        const cell = chip.closest('[role="cell"]')!.getBoundingClientRect()
+        const amount = row.querySelector('[data-col="amount"]')!
+        const range = document.createRange()
+        range.selectNodeContents(amount)
+        return { text: (chip as HTMLElement).innerText, chipRight: chip.getBoundingClientRect().right, cellRight: cell.right, amountLeft: range.getBoundingClientRect().left }
+      }))
+      for (const c of m) {
+        // It says what is overdue, and it ends inside its own column, with
+        // room before the amount begins.
+        expect(c.text, `at ${width}`).toMatch(/^Follow up .*overdue$/)
+        expect(c.chipRight, `${c.text} at ${width}`).toBeLessThanOrEqual(c.cellRight + 0.5)
+        expect(c.amountLeft - c.chipRight, `${c.text} against the amount at ${width}`).toBeGreaterThanOrEqual(8)
+      }
+    }
+  })
+
+  test('no customer, job, address or next visit is cut, from 744 to 1440 px', async ({ context, page }) => {
+    test.slow()
+    await signInWide(context, page, { width: 1440, height: 1000 }, { tables: FOLLOW_BOOK })
+    await openJobs(page)
+    const table = jobsTable(page)
+    await expect(bodyRows(table).first()).toBeVisible({ timeout: 30_000 })
+    for (const width of JOBS_WIDTHS) {
+      await page.setViewportSize({ width, height: 1000 })
+      await expect(bodyRows(table).filter({ hasText: 'Juniper Ridge Homeowners Association' }).first()).toBeVisible()
+      expect(await jobsCut(page), `cut at ${width}`).toEqual([])
+      // Each job's title is on the screen at every width, under the name
+      // where there is no room for its own column.
+      await expect(bodyRows(table).filter({ hasText: 'Shop slab, 40 by 60 with thickened edges' }).first()).toBeVisible()
+      // Nothing claims to show a whole value on hover that the row's link covers.
+      await expect(table.locator('[role="cell"][title], .fhjt-link[title]')).toHaveCount(0)
+    }
+    // At 1440 the rows stay one line and dense: 44 to 48 px.
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const heights = await bodyRows(table).evaluateAll((rows) => rows.slice(0, 12).map((r) => Math.round(r.getBoundingClientRect().height)))
+    for (const h of heights) expect(h).toBeLessThanOrEqual(48)
+  })
+
+  test('a quote row says it is a quote', async ({ context, page }) => {
+    test.slow()
+    await signInWide(context, page, { width: 1440, height: 900 })
+    await openJobs(page)
+    const table = jobsTable(page)
+    await expect(bodyRows(table).first()).toBeVisible({ timeout: 30_000 })
+    const statuses = (name: string) => bodyRows(table).filter({ hasText: name }).locator('[data-col="status"]').allInnerTexts()
+    expect(await statuses('Kofi Mensah')).toContain('Quote sent')
+    expect(await statuses('Hattie Nakamura')).toContain('Draft quote')
+    const all = (await table.locator('[data-col="status"] .fhc-chip').allInnerTexts()).map((t) => t.trim())
+    for (const bare of ['Sent', 'Viewed', 'Draft']) expect(all).not.toContain(bare)
+  })
+
+  test('Reopen on a done job says its word, beside the amount, not over it', async ({ context, page }) => {
+    test.slow()
+    await signInWide(context, page, { width: 1440, height: 900 })
+    await openJobs(page, '/jobs?stage=done')
+    const table = jobsTable(page)
+    const row = bodyRows(table).filter({ hasText: 'Northgate Self Storage' })
+    await expect(row).toBeVisible({ timeout: 30_000 })
+    for (const width of [1440, 744]) {
+      await page.setViewportSize({ width, height: 900 })
+      const reopen = row.getByRole('button', { name: 'Reopen' })
+      await expect(reopen).toHaveText('Reopen')
+      const m = await row.evaluate((r) => {
+        const button = r.querySelector('.fhjt-reopen')!.getBoundingClientRect()
+        const range = document.createRange()
+        range.selectNodeContents(r.querySelector('[data-col="amount"]')!)
+        return { left: button.left, height: button.height, amountRight: range.getBoundingClientRect().right }
+      })
+      expect(m.height).toBeGreaterThanOrEqual(44)
+      expect(m.left, `at ${width}`).toBeGreaterThanOrEqual(m.amountRight)
+      expect(await jobsCut(page), `cut at ${width}`).toEqual([])
+    }
+  })
+})
+
+// ---- After the review: the Customers table's search speaks (a11y-8) ----
+
+test.describe('the Customers table says how many match, or that none do (a11y-8)', () => {
+  test.beforeEach(async ({ page: _page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'Wide screens')
+  })
+
+  for (const size of [{ width: 1440, height: 900 }, { width: 820, height: 1180 }]) {
+    test(`through one status line at ${size.width}`, async ({ context, page }) => {
+      await signInWide(context, page, size)
+      await page.goto('/clients', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      await expect(page.getByRole('table', { name: 'Customers' }).getByRole('row').filter({ hasText: 'Marisol Avery' })).toBeVisible({ timeout: 30_000 })
+      const status = page.locator('#fh-main [role="status"]')
+      await expect(status).toHaveCount(1)
+      const search = page.getByRole('textbox', { name: 'Search customers' })
+      await search.fill('avery')
+      await expect(status).toHaveText('1 customer matching your search')
+      await search.fill('zzzzqq')
+      await expect(status).toHaveText('No customers match "zzzzqq".')
+      await expect(status).toHaveCount(1)
+    })
+  }
+})
+
+// ---- After the review: the tablet tier keeps the field being typed in (craft-wide-4) ----
+
+test.describe('crossing 744 px keeps the search being typed in (craft-wide-4)', () => {
+  test.beforeEach(async ({ page: _page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'Window widths, set in the test')
+  })
+
+  test('on Customers', async ({ context, page }) => {
+    await signInWide(context, page, { width: 800, height: 1000 })
+    await page.goto('/clients', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    await expect(page.getByRole('table', { name: 'Customers' }).getByRole('row').filter({ hasText: 'Marisol Avery' })).toBeVisible({ timeout: 30_000 })
+    const search = page.getByRole('textbox', { name: 'Search customers' })
+    await search.click()
+    await search.pressSequentially('ave')
+    for (const width of [700, 800]) {
+      await page.setViewportSize({ width, height: 1000 })
+      await expect(search, `at ${width}`).toBeFocused()
+      await expect(search).toHaveValue('ave')
+    }
+  })
+
+  test('on Jobs, where the phone shows the field that is filtering', async ({ context, page }) => {
+    test.slow()
+    await signInWide(context, page, { width: 800, height: 1000 })
+    await openJobs(page)
+    await expect(bodyRows(jobsTable(page)).first()).toBeVisible({ timeout: 30_000 })
+    const search = page.getByRole('searchbox', { name: 'Search jobs' })
+    await search.click()
+    await search.pressSequentially('avery')
+    await expect(page).toHaveURL(/[?&]q=avery/)
+    for (const width of [700, 800]) {
+      await page.setViewportSize({ width, height: 1000 })
+      await expect(search, `at ${width}`).toBeVisible()
+      await expect(search, `at ${width}`).toBeFocused()
+      await expect(search).toHaveValue('avery')
+    }
+    await page.setViewportSize({ width: 700, height: 1000 })
+    await expect(page.getByRole('button', { name: 'Search jobs' })).toHaveAttribute('aria-expanded', 'true')
+  })
+})
+
+// ---- After the review: Customers on the tablet tier, numbers in ink (craft-wide-4) ----
+
+test.describe('the Customers table draws its balances in ink (craft-wide-4)', () => {
+  test.beforeEach(async ({ page: _page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'Wide screens')
+  })
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`with no kicker over the title, in ${mode}`, async ({ context, page }) => {
+      await signInWide(context, page, { width: 820, height: 1180 }, { mode })
+      await page.goto('/clients', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      const row = page.getByRole('table', { name: 'Customers' }).getByRole('row').filter({ hasText: 'Marisol Avery' })
+      await expect(row).toBeVisible({ timeout: 30_000 })
+      const m = await row.evaluate((r) => {
+        const probe = document.createElement('span')
+        probe.style.color = 'var(--fh-ink)'
+        r.appendChild(probe)
+        const ink = getComputedStyle(probe).color
+        probe.remove()
+        const balance = r.querySelectorAll('[role="cell"]')[3] as HTMLElement
+        const title = document.querySelector('#fh-main h1')!
+        return {
+          ink,
+          text: balance.innerText.trim(),
+          color: getComputedStyle(balance).color,
+          above: (title.previousElementSibling as HTMLElement | null)?.innerText ?? ''
+        }
+      })
+      expect(m.text).toBe('$18,450.00')
+      expect(m.color).toBe(m.ink)
+      // The title stands alone, as on Jobs and Today.
+      expect(m.above).toBe('')
+    })
+  }
+})

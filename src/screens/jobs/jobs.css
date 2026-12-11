@@ -435,10 +435,6 @@ html:has(.fhjt [role='rowgroup'] :focus-visible) {
   color: var(--fh-ink);
 }
 
-.fhjt-cell[data-col='status'] {
-  overflow: visible;
-}
-
 .fhjt-cell[data-col='actions'] {
   display: flex;
   justify-content: flex-end;
@@ -515,9 +511,14 @@ html:has(.fhjt [role='rowgroup'] :focus-visible) {
   outline-offset: -2px;
 }
 
+/* The question a Reopen asks wraps inside the Status column, never over
+   the amount beside it. */
 .fhjt-ask {
+  display: block;
   color: var(--fh-ink);
   font-size: 14px;
+  line-height: 18px;
+  white-space: normal;
 }
 
 /* The row's own controls sit above its link. */

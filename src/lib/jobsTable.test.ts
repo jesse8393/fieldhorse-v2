@@ -65,8 +65,9 @@ describe('buildJobsTable', () => {
     expect(rows[0]).toMatchObject({ customer: 'Ann Lee', job: 'Driveway', address: '1 Oak St', status: { label: 'In progress', tone: 'info' }, amount: 1000 })
     // Today's visit, even one that started at 7 this morning.
     expect(rows[0].visit?.label).toBe('Today 7:00 am')
-    // An overdue follow up is the job's status; the job type stands in for a title.
-    expect(rows[1]).toMatchObject({ job: 'Roofing', status: { label: 'Follow up 2 days overdue', tone: 'danger' }, visit: null })
+    // An overdue follow up is the job's status, in words that fit the
+    // column; the job type stands in for a title.
+    expect(rows[1]).toMatchObject({ job: 'Roofing', status: { label: 'Follow up overdue', tone: 'danger' }, visit: null })
     expect(rows[2]).toMatchObject({ job: 'Patio', address: '9 Elm St', status: { label: 'Sent', tone: 'info' }, amount: 2500, visit: null })
     expect(rows[3]).toMatchObject({ job: 'Concrete', address: '4 Ash Ct', status: { label: 'Lead', tone: 'neutral' }, amount: null })
     expect(rows[3].visit?.label).toBe('Tomorrow 10:00 am')
