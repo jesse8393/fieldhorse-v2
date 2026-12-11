@@ -102,6 +102,19 @@
   gap: 24px;
 }
 
+/* Below 1200 px the balance by age follows the Overdue and Due soon
+   tables (SnowInvoicesBuild), spaced as a group is. */
+.fhmd-top--after {
+  margin-top: 32px;
+}
+
+/* Alone in its row it takes the stacked look: a rule above, none beside. */
+.fh-app--glass .fhmd-top.fhmd-top--after > .fhmd-aging {
+  border-left: 0;
+  border-top: 1px solid var(--fh-hairline);
+  padding: 24px 0 0;
+}
+
 .fhmd-vault {
   min-width: 0;
 }

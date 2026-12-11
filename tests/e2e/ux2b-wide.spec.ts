@@ -1128,3 +1128,38 @@ test.describe('the Customers table draws its balances in ink (craft-wide-4)', ()
     })
   }
 })
+
+// ---- After the review: Money on an upright iPad opens on what to collect (craft-wide-4) ----
+
+test.describe('Money on the tablet tier shows an invoice on the first screen (craft-wide-4)', () => {
+  test.use({ hasTouch: true })
+  test.beforeEach(async ({ page: _page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'Tablet widths, set in the test')
+  })
+
+  test('the Overdue and Due soon tables come straight after the week, as on the phone', async ({ context, page }) => {
+    test.slow()
+    await signInWide(context, page, { width: 820, height: 1180 })
+    await page.goto('/invoices', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    const overdue = page.getByRole('region', { name: 'Overdue' })
+    const row = overdue.getByRole('row').filter({ hasText: 'Oak Hollow Community Church' })
+    await expect(row).toBeVisible({ timeout: 30_000 })
+    for (const width of TABLET_WIDTHS) {
+      await page.setViewportSize({ width, height: 1180 })
+      const m = await page.evaluate(() => {
+        const row = [...document.querySelectorAll('#fh-main section[aria-labelledby] tr')].find((r) => (r as HTMLElement).innerText.includes('Oak Hollow Community Church'))!
+        const soon = [...document.querySelectorAll('#fh-main .fhmd-group')].find((g) => g.querySelector('h2')?.textContent === 'Due soon')!
+        return {
+          rowBottom: row.getBoundingClientRect().bottom,
+          dockTop: document.querySelector('.fhs-dock')!.getBoundingClientRect().top,
+          soonTop: soon.getBoundingClientRect().top,
+          agingTop: document.querySelector('#fh-main .fhmd-aging')!.getBoundingClientRect().top
+        }
+      })
+      // The invoice to chase is on the first screen, above the dock.
+      expect(m.rowBottom, `the overdue invoice at ${width}`).toBeLessThanOrEqual(m.dockTop)
+      // Both due tables come before the balance by age.
+      expect(m.soonTop, `Due soon before the balance at ${width}`).toBeLessThan(m.agingTop)
+    }
+  })
+})
