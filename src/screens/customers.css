@@ -1,0 +1,143 @@
+/*
+ * Customers on a phone (Clients.tsx), on the one look kit (craft-phone-6):
+ * PageHeader, a search field, the views as Tabs and the kit's rows, every
+ * edge on the page gutter. Class prefix fh-customers-. Reads only --fh-
+ * tokens, so Day and Night follow on their own.
+ */
+
+.fh-customers {
+  padding-bottom: 32px;
+}
+
+/* The search, on the gutter, its name read from the hidden label. */
+.fh-customers-search {
+  padding: 0 var(--fh-page-gutter) 8px;
+}
+
+.fh-customers-search .fhc-field {
+  gap: 0;
+}
+
+.fh-customers-search .fhc-field__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Possible duplicates: one line under the views that opens the merge screen. */
+.fh-customers-dupes {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  margin: 12px var(--fh-page-gutter) 0;
+  padding: 8px 12px;
+  border-radius: var(--fh-r-control);
+  background: var(--fh-tray);
+  color: var(--fh-ink);
+  text-decoration: none;
+}
+
+.fh-customers-dupes > span:first-of-type {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+  font: var(--fh-text-meta);
+  color: var(--fh-ink-2);
+}
+
+.fh-customers-dupes strong {
+  font: var(--fh-text-label);
+  color: var(--fh-ink);
+}
+
+.fh-customers-dupes__go {
+  font: var(--fh-text-label);
+  color: var(--fh-ink);
+}
+
+.fh-customers-list {
+  padding: 0 var(--fh-page-gutter);
+}
+
+.fh-customers-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fh-customers-more {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px 0 0;
+}
+
+.fh-customers-more p {
+  margin: 0;
+  font: var(--fh-text-meta);
+  color: var(--fh-ink-2);
+}
+
+/* The two totals, after the list: in ink, whole and on one line, a figure
+   too wide for its half drawn smaller (useFitWidth), never cut. */
+.fh-customers-totals {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 24px var(--fh-page-gutter) 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--fh-hairline);
+}
+
+.fh-customers-totals > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fh-customers-totals span {
+  font: var(--fh-text-meta);
+  color: var(--fh-ink-2);
+}
+
+.fh-customers-totals strong {
+  display: block;
+  overflow: hidden;
+  font-family: var(--fh-font-body);
+  font-size: calc(var(--fh-text-figure-size) * var(--fh-fit, 1));
+  line-height: var(--fh-text-figure-line);
+  font-weight: var(--fh-text-figure-weight);
+  letter-spacing: var(--fh-text-figure-tracking);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--fh-ink);
+}
+
+.fh-customers-help {
+  margin: 24px var(--fh-page-gutter) 0;
+}
+
+/* Under 360 px New customer is its plus alone, a 44 px square that keeps
+   its name for a screen reader, so it stays on the title row. */
+@media (max-width: 359px) {
+  .fh-customers .fhc-pagehead__action .fhc-btn {
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+
+  .fh-customers .fhc-pagehead__action .fhc-btn__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

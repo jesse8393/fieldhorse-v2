@@ -166,7 +166,7 @@ describe('the customer word', () => {
     expect(at('useInvoiceScreen.ts', 'Open customer')).toBe(true)
     expect(at('JobMoney.tsx', 'Customer')).toBe(true)
     expect(at('waiting.ts', 'This customer is no longer on file in this company.')).toBe(true)
-    expect(at('Clients.tsx', '8 customers on file')).toBe(true)
+    expect(at('SnowClientsBuild.tsx', '8 customer on file')).toBe(true)
     expect(at('DeskPanels.tsx', 'Customer')).toBe(true)
   })
 

@@ -2,8 +2,9 @@
 //
 // Sits to the left of the job/lead/quote detail so the operator can flip
 // between records without bouncing back to the board, the email-client
-// pattern. The URL stays the single source of truth: every row is a plain
-// navigate() to the exact same routes the list screens use, and the rail
+// pattern. The URL stays the single source of truth: every row is a router
+// link to the exact same routes the list screens use (craft-wide-10, so
+// Command click, a middle click and Open in new tab work), and the rail
 // derives its surface (jobs / leads / quotes) from the current pathname.
 // Reuses the cached useJobs() query, so mounting the rail costs zero
 // extra network on top of what the boards already fetched.
@@ -12,8 +13,8 @@
 // the keyed ContactDetail in App.tsx), so its scroll position and search
 // text survive while the detail pane remounts clean per record.
 
-import { useMemo, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useMemo, useState, type MouseEvent } from 'react'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { Search } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext.tsx'
@@ -23,12 +24,12 @@ import { hapticTap } from '../../lib/haptics.ts'
 import { detailRoute, LIST_STAGE_META as STAGE_META } from '../../lib/stages.ts'
 import { moneyCents } from '../../lib/format.ts'
 import { prefetchJobDetail } from '../../screens/ContactDetail/hooks/useJobData.ts'
+import './detail-list-rail.css'
 
 
 export default function DetailListRail() {
   const { id: currentId } = useParams()
   const location = useLocation()
-  const navigate = useNavigate()
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const { data: contacts = [] } = useJobs()
@@ -69,15 +70,21 @@ export default function DetailListRail() {
   const { visible, sentinelRef, hasMore } = useInfiniteRender(rows, `${surface}|${search}`)
 
   // Route with the same logic each board uses, so a quote-stage lead
-  // opens in the quote workspace, etc.
-  function open(c: any) {
-    if (c.id === currentId) return
+  // opens in the quote workspace, etc. Surface override keeps rail context
+  // (a lead opened from the quotes rail stays in quote mode); otherwise the
+  // canonical stage mapping.
+  function routeOf(c: any): string {
+    if (surface === 'quotes') return `/quotes/${c.id}?tab=quote`
+    if (surface === 'leads') return `/leads/${c.id}`
+    return detailRoute(c)
+  }
+  // A plain click on the record already open stays put; any other click
+  // is the browser's (a new tab, a new window, the link's menu).
+  function onRowClick(e: MouseEvent, c: any) {
+    const plain = e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
+    if (!plain) return
+    if (c.id === currentId) { e.preventDefault(); return }
     hapticTap()
-    // Surface override keeps rail context (a lead opened from the quotes
-    // rail stays in quote mode); otherwise the canonical stage mapping.
-    if (surface === 'quotes') navigate(`/quotes/${c.id}?tab=quote`)
-    else if (surface === 'leads') navigate(`/leads/${c.id}`)
-    else navigate(detailRoute(c))
   }
 
   const title = surface === 'leads' ? 'Leads' : surface === 'quotes' ? 'Quotes' : 'Jobs'
@@ -85,15 +92,14 @@ export default function DetailListRail() {
   return (
     <nav className="fh-detail-rail" aria-label={`${title} list`}>
       <div className="fh-detail-rail__head">
-        <button
-          type="button"
+        <Link
+          to={`/${surface}`}
           className="fh-detail-rail__title"
-          onClick={() => navigate(`/${surface}`)}
           title={`Back to the ${title} board`}
         >
           {title}
           <span className="fh-detail-rail__count">{rows.length}</span>
-        </button>
+        </Link>
         <div className="fh-detail-rail__search">
           <Search size={13} aria-hidden="true" />
           <input
@@ -115,10 +121,10 @@ export default function DetailListRail() {
           const isActive = c.id === currentId
           return (
             <li key={c.id}>
-              <button
-                type="button"
+              <Link
+                to={routeOf(c)}
                 className={`fh-detail-rail__row${isActive ? ' is-active' : ''}`}
-                onClick={() => open(c)}
+                onClick={(e) => onRowClick(e, c)}
                 // Speed pass: warm the detail cache on hover/focus intent
                 // so the click paints instantly. The rail is desktop-only,
                 // so hover is a real signal here.
@@ -134,7 +140,7 @@ export default function DetailListRail() {
                   </span>
                 </span>
                 {amt && <span className="fh-detail-rail__amt">{amt}</span>}
-              </button>
+              </Link>
             </li>
           )
         })}

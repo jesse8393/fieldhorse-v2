@@ -23,7 +23,7 @@ import { useMemo } from 'react'
 import { buildMoneyReconciliation } from '../../lib/moneyReconciliation.ts'
 import { ReconciliationLinks, ReconciliationPanel } from './Reconciliation.tsx'
 import { Link } from 'react-router-dom'
-import { ChevronRight, Receipt } from 'lucide-react'
+import { ChevronRight, Plus, Receipt } from 'lucide-react'
 import { Button, Chip, EmptyState, Row, Skeleton, SkeletonRows, VaultCard, formatMoney } from '../../components/fh'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { useOnline } from '../../lib/connection.ts'
@@ -43,6 +43,7 @@ import {
   StatementsPanel
 } from './MoneyPanels.tsx'
 import { useMoneyPanel } from './useMoneyPanel.ts'
+import { moneyHasNoRecords } from './noRecords.ts'
 import type { MoneyScreenProps } from './types.ts'
 import './money.css'
 
@@ -192,6 +193,9 @@ export default function MoneyPhone({
 
   const month = now.toLocaleDateString('en-US', { month: 'long' })
   const hasDue = view ? view.overdue.length + view.dueSoon.length > 0 : false
+  // Nothing to show yet: one empty state with New invoice, and no $0.00
+  // card, links or None yet around it (craft-phone-m3).
+  const noRecords = !waiting && view != null && moneyHasNoRecords(bundle, view.waiting.length)
 
   return (
     <div className="v3-screen fhm">
@@ -199,9 +203,25 @@ export default function MoneyPhone({
         <h1 className="fhm-title" ref={titleRef} tabIndex={-1}>Money</h1>
         {/* Quotes and Reports are links to other screens: outlined, so they
             read as something to tap beside the filled New invoice (craft-phone-25). */}
-        <div className="fhm-head__actions"><Button variant="primary" size="mini" to="/invoices/new">New invoice</Button><Button variant="secondary" size="mini" className="fhm-head__link" to="/quotes">Quotes</Button><Button variant="secondary" size="mini" className="fhm-head__link" to="/analytics">Reports</Button></div>
+        <div className="fhm-head__actions">{!noRecords && <Button variant="primary" size="mini" to="/invoices/new">New invoice</Button>}<Button variant="secondary" size="mini" className="fhm-head__link" to="/quotes">Quotes</Button><Button variant="secondary" size="mini" className="fhm-head__link" to="/analytics">Reports</Button></div>
       </header>
 
+      {noRecords ? (
+        <div className="fhm-state">
+          <EmptyState
+            icon={Receipt}
+            title="No invoices yet."
+            sub="Invoices you send and payments you collect show here, with what each job still owes."
+            action={
+              <Button variant="primary" size="md" icon={Plus} to="/invoices/new" onClick={() => hapticTap()}>
+                New invoice
+              </Button>
+            }
+          />
+          {quotesQuery.isError && <DataErrorState title="Couldn't load quotes waiting on approval" actionLabel="Try again" onRetry={() => { void quotesQuery.refetch() }} />}
+        </div>
+      ) : (
+      <>
       <div className="fhm-vault">
         {waiting || !view ? (
           online && <Skeleton shape="block" height={212} className="fhm-vault__skel" />
@@ -293,6 +313,8 @@ export default function MoneyPhone({
             </Link>
           </nav>
         </>
+      )}
+      </>
       )}
       <WorkspaceHelp topic="money" />
     </div>

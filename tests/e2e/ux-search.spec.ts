@@ -714,8 +714,9 @@ test.describe('search counts are read out (a11y-8)', () => {
     await searchSetUp(context, page)
     await open(page, '/jobs')
     await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible()
+    // A phone opens the field with its button; wide, it stands in the band.
     const toggle = page.getByRole('button', { name: 'Search jobs' })
-    if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
+    if (await toggle.count() && await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
     const status = await statusLine(page.locator('.fhjl'), page)
     await page.getByRole('searchbox', { name: 'Search jobs' }).fill('kessler')
     await expect.poll(() => status.text()).toMatch(/^\d+ (result|results) matching your search$/)

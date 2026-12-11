@@ -843,7 +843,10 @@ test.describe('Turning the iPad keeps the field (craft-wide-13)', () => {
     await expect(reply).toBeFocused()
     await page.keyboard.type(', then more')
     await page.setViewportSize(PORTRAIT)
-    await expect(page.getByRole('complementary', { name: 'Conversations' })).toHaveCount(0)
+    // From 744 px the list stays beside the thread on an upright iPad too
+    // (craft-wide-4); the turn swaps the top bar for the dock and app bar.
+    await expect(page.getByRole('complementary', { name: 'Conversations' })).toBeVisible()
+    await expect(page.locator('.fhs-dock')).toBeVisible()
     await expect(reply).toHaveValue('Half typed reply, then more')
     await expect(reply).toBeFocused()
     await page.reload()
@@ -878,7 +881,9 @@ test.describe('Turning the iPad keeps the field (craft-wide-13)', () => {
     expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(1)
     await expect(page.getByText('Message 26 about the pour and the pump truck timing')).toBeInViewport()
     await page.setViewportSize(PORTRAIT)
-    await expect(page.getByRole('complementary', { name: 'Conversations' })).toHaveCount(0)
+    // The list stays beside the thread from 744 px (craft-wide-4).
+    await expect(page.getByRole('complementary', { name: 'Conversations' })).toBeVisible()
+    await expect(page.locator('.fhs-dock')).toBeVisible()
     await expect.poll(onScreen).toBe(true)
     await expect(reply).toHaveValue('On my way')
   })

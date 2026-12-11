@@ -39,8 +39,10 @@ import { buildInvoiceList, buildMoneyView, invoiceCountLine, invoiceCounts } fro
 import { PANEL_TITLES, plural } from '../../screens/money/MoneyPanels.tsx'
 import { useMoneyPanel } from '../../screens/money/useMoneyPanel.ts'
 import type { JobBalanceRow, MoneyScreenProps } from '../../screens/money/types.ts'
+import { moneyHasNoRecords } from '../../screens/money/noRecords.ts'
 import GroupTable from './money/GroupTable.tsx'
 import { useOnline } from '../../lib/connection.ts'
+import { useMediaQuery } from '../../lib/useMediaQuery.ts'
 import { AgingSummary, BalancesTable, InvoicesTable, StatementsTable } from './money/DeskPanels.tsx'
 import '../../screens/money/money.css'
 import './money/money-desktop.css'
@@ -94,6 +96,14 @@ export default function SnowInvoicesBuild({
   const pending = waiting || !view
   // Nothing saved and no signal: the placeholders give way to one line that says so.
   const away = pending && !online
+  // Nothing to show yet: one empty state with New invoice, and no $0.00
+  // card, aging, links or None yet around it (craft-phone-m3).
+  const noRecords = !waiting && view != null && moneyHasNoRecords(bundle, view.waiting.length)
+  // Below 1200 px the week and the balance by age stack, which pushed the
+  // invoices to chase below the first screen of an iPad. There the Overdue
+  // and Due soon tables come straight after the week, as on the phone, and
+  // the balance, the reconciliation and the links follow (craft-wide-4).
+  const stacked = useMediaQuery('(max-width: 1199px)')
 
   if (panel) {
     return (
@@ -135,16 +145,103 @@ export default function SnowInvoicesBuild({
     )
   }
 
+  const aging = pending ? (
+    !away && <Skeleton shape="block" height={222} className="fhmd-aging__skel" />
+  ) : (
+    <AgingSummary totals={totals} />
+  )
+  // What to chase: the overdue and due soon invoices, or what stands in
+  // for them. Stacked, the links to All invoices come after them.
+  const dueTables = waiting || !view ? (
+    <div className="fhmd-state">
+      <SkeletonRows rows={5} label="Loading money" away />
+    </div>
+  ) : (
+    <>
+      {view.overdue.length > 0 && (
+        <GroupTable
+          id="overdue"
+          title="Overdue"
+          note={countLine(view.overdue.length)}
+          rows={view.overdue}
+          onOpenInvoice={openInvoice}
+          onOpenJob={openJob}
+          remind
+        />
+      )}
+      {view.dueSoon.length > 0 && (
+        <GroupTable
+          id="due-soon"
+          title="Due soon"
+          note={countLine(view.dueSoon.length)}
+          rows={view.dueSoon}
+          onOpenInvoice={openInvoice}
+          onOpenJob={openJob}
+        />
+      )}
+      {!hasDue && openInvoiceCount === 0 && (
+        <div className="fhmd-state">
+          <EmptyState
+            icon={Receipt}
+            title="No open invoices"
+            action={<Button variant="secondary" size="md" to="/invoices/new">Create an invoice</Button>}
+          />
+        </div>
+      )}
+      {!hasDue && openInvoiceCount > 0 && (
+        <p className="fhmd-quiet">Nothing is due in the next 7 days. The rest are in All invoices {stacked ? 'below' : 'above'}.</p>
+      )}
+    </>
+  )
+  const laterTables = view && (
+    <>
+      {quotesQuery.isError && <DataErrorState title="Couldn't load quotes waiting on approval" actionLabel="Try again" onRetry={() => { void quotesQuery.refetch() }} />}
+      {view.waiting.length > 0 && (
+        <GroupTable
+          id="waiting"
+          title="Waiting on approval"
+          note={formatMoney(view.waiting.reduce((sum, r) => sum + r.amount, 0))}
+          rows={view.waiting}
+          onOpenInvoice={openInvoice}
+          onOpenJob={openJob}
+        />
+      )}
+      {view.paid.length > 0 && (
+        <GroupTable
+          id="paid"
+          title="Paid"
+          note="Last 10 days"
+          rows={view.paid}
+          onOpenInvoice={openInvoice}
+          onOpenJob={openJob}
+        />
+      )}
+    </>
+  )
+
   return (
     <div className="fhmd fh-build-page" data-build-screen="SnowInvoicesBuild">
       <header className="fhmd-toolbar">
         <h1 className="fhmd-title" ref={titleRef} tabIndex={-1}>Money</h1>
         <div className="fhmd-toolbar__actions">
           <Button variant="secondary" size="md" className="fhmd-toolbar__link" to="/analytics">Reports</Button>
-          <Button variant="primary" size="md" icon={Plus} to="/invoices/new">New invoice</Button>
+          {!noRecords && <Button variant="primary" size="md" icon={Plus} to="/invoices/new">New invoice</Button>}
         </div>
       </header>
 
+      {noRecords ? (
+        <div className="fhmd-main">
+          <div className="fhmd-state">
+            <EmptyState
+              icon={Receipt}
+              title="No invoices yet."
+              sub="Invoices you send and payments you collect show here, with what each job still owes."
+              action={<Button variant="primary" size="md" icon={Plus} to="/invoices/new">New invoice</Button>}
+            />
+          </div>
+          {quotesQuery.isError && <DataErrorState title="Couldn't load quotes waiting on approval" actionLabel="Try again" onRetry={() => { void quotesQuery.refetch() }} />}
+        </div>
+      ) : (
       <div className="fhmd-main">
         <div className="fhmd-top">
           <div className="fhmd-vault">
@@ -164,12 +261,11 @@ export default function SnowInvoicesBuild({
             )}
             {!pending && view && <p className="fhmd-quiet">{view.marginNote}. Untracked costs excluded.</p>}
           </div>
-          {pending ? (
-            !away && <Skeleton shape="block" height={222} className="fhmd-aging__skel" />
-          ) : (
-            <AgingSummary totals={totals} />
-          )}
+          {!stacked && aging}
         </div>
+
+        {stacked && dueTables}
+        {stacked && <div className="fhmd-top fhmd-top--after">{aging}</div>}
 
         {!pending && <ReconciliationLinks groups={reconciliation} />}
         {pending ? (
@@ -203,69 +299,10 @@ export default function SnowInvoicesBuild({
           </nav>
         )}
 
-        {waiting || !view ? (
-          <div className="fhmd-state">
-            <SkeletonRows rows={5} label="Loading money" away />
-          </div>
-        ) : (
-          <>
-            {view.overdue.length > 0 && (
-              <GroupTable
-                id="overdue"
-                title="Overdue"
-                note={countLine(view.overdue.length)}
-                rows={view.overdue}
-                onOpenInvoice={openInvoice}
-                onOpenJob={openJob}
-                remind
-              />
-            )}
-            {view.dueSoon.length > 0 && (
-              <GroupTable
-                id="due-soon"
-                title="Due soon"
-                note={countLine(view.dueSoon.length)}
-                rows={view.dueSoon}
-                onOpenInvoice={openInvoice}
-                onOpenJob={openJob}
-              />
-            )}
-            {!hasDue && openInvoiceCount === 0 && (
-              <div className="fhmd-state">
-                <EmptyState
-                  icon={Receipt}
-                  title="No open invoices"
-                  action={<Button variant="secondary" size="md" to="/invoices/new">Create an invoice</Button>}
-                />
-              </div>
-            )}
-            {!hasDue && openInvoiceCount > 0 && (
-              <p className="fhmd-quiet">Nothing is due in the next 7 days. The rest are in All invoices above.</p>
-            )}
-            {quotesQuery.isError && <DataErrorState title="Couldn't load quotes waiting on approval" actionLabel="Try again" onRetry={() => { void quotesQuery.refetch() }} />}
-            {view.waiting.length > 0 && (
-              <GroupTable
-                id="waiting"
-                title="Waiting on approval"
-                note={formatMoney(view.waiting.reduce((sum, r) => sum + r.amount, 0))}
-                rows={view.waiting}
-                onOpenInvoice={openInvoice}
-                onOpenJob={openJob}
-              />
-            )}
-            {view.paid.length > 0 && (
-              <GroupTable
-                id="paid"
-                title="Paid"
-                note="Last 10 days"
-                rows={view.paid}
-                onOpenInvoice={openInvoice}
-                onOpenJob={openJob}
-              />
-            )}
-          </>
-        )}
+        {!stacked && dueTables}
+        {view && !waiting && laterTables}
       </div>
+      )}
       <WorkspaceHelp topic="money" />
     </div>
   )

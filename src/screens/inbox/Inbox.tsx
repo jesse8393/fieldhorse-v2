@@ -22,7 +22,7 @@ import CommunicationHistory from '../../components/CommunicationHistory.tsx'
 import { Inbox as InboxIcon, MessageSquare, SquarePen } from 'lucide-react'
 import { Button, Chip, EmptyState, Row, SkeletonRows } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
-import { useIsDesktop } from '../../lib/useMediaQuery.ts'
+import { useMediaQuery } from '../../lib/useMediaQuery.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import {
   listTimeLabel,
@@ -139,7 +139,8 @@ export default function Inbox() {
   const { conversationId } = useParams()
   const [params] = useSearchParams()
   const historyView = params.get('view') === 'history' && !conversationId
-  const isDesktop = useIsDesktop()
+  // From 744 px the list sits beside the open conversation (craft-wide-4).
+  const isDesktop = useMediaQuery('(min-width: 744px)')
   const { setting, retry: retryEngine } = useEngineSetting()
   const engine = setting === 'on' ? true : setting === 'off' ? false : undefined
   const inbox = useInbox({ enabled: engine === true })

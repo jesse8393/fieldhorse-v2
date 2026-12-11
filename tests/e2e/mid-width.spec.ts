@@ -175,10 +175,18 @@ function actionButtonsFit(table: Locator) {
 // padding no longer lines up with the figures above it.
 async function amountsOnOneLine(tables: Locator, where: string) {
   const amounts = await tables.locator('td.fhmd-num').evaluateAll((cells) => cells.filter((cell) => cell.textContent).map((cell) => {
-    const range = document.createRange()
-    range.selectNodeContents(cell)
-    const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size
-    const text = range.getBoundingClientRect()
+    // The figure's own words: a row's cover link over the cell (craft-wide-10)
+    // holds none and is not part of the figure.
+    const rects: DOMRect[] = []
+    const walk = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT)
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      if (!node.textContent?.trim()) continue
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      rects.push(...range.getClientRects())
+    }
+    const lines = new Set(rects.map((r) => Math.round(r.top))).size
+    const text = { left: Math.min(...rects.map((r) => r.left)), right: Math.max(...rects.map((r) => r.right)) }
     const box = cell.getBoundingClientRect()
     const style = getComputedStyle(cell)
     const left = box.left + parseFloat(style.paddingLeft)
@@ -276,7 +284,8 @@ test.describe(`a desktop ${WIDTH} px wide`, () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Schedule' })).toBeVisible()
     // The toolbar draws before the week's visits load; the scan below has
     // to measure the visit blocks too, the likeliest thing to run wide.
-    for (const visit of SCHEDULE) await expect(page.getByRole('button', { name: new RegExp(`^${visit.title}, `) })).toBeVisible()
+    // Each visit is a link to its screen (craft-wide-10).
+    for (const visit of SCHEDULE) await expect(page.getByRole('link', { name: new RegExp(`^${visit.title}, `) })).toBeVisible()
     await onScreenUnscrolled(page, page.getByRole('button', { name: 'New job' }))
     await nothingRunsOffTheSide(page)
   })

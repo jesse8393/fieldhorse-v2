@@ -1360,7 +1360,7 @@ test.describe('money on a desktop', () => {
     expect(JSON.parse(sends[0]).amount_due).toBe(3000)
     await expect(moneyHeading(page)).toBeVisible({ timeout: 15_000 })
 
-    await overdue.getByRole('button', { name: 'Sam Whitfield', exact: true }).click()
+    await overdue.getByRole('link', { name: 'Sam Whitfield', exact: true }).click()
     await expect(page).toHaveURL(/\/invoices\/i-sam-1$/)
     await expect(page.locator('.fhinv-hero').getByText('$3,000.00', { exact: true })).toBeVisible()
     await page.locator('.fhinv-actions').getByRole('link', { name: 'Collect payment' }).click()
@@ -1411,7 +1411,8 @@ test.describe('money on a desktop', () => {
   test('an overdue row opens the invoice screen from the keyboard', async ({ context, page }) => {
     await openMoney(context, page)
     const overdue = page.getByRole('region', { name: 'Overdue', exact: true })
-    await overdue.getByRole('button', { name: 'Rosa Delgado', exact: true }).press('Enter')
+    // The name is the row's link (craft-wide-10).
+    await overdue.getByRole('link', { name: 'Rosa Delgado', exact: true }).press('Enter')
     await expect(page).toHaveURL(/\/invoices\/i-rosa$/)
     await expect(page.getByRole('heading', { level: 1, name: 'Final' })).toBeVisible()
   })

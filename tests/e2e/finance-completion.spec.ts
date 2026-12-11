@@ -144,7 +144,8 @@ test('phone customer summaries remain separate and filters stay usable at 320 pi
   expect(boxes).toHaveLength(2)
   expect(boxes[0].right).toBeLessThanOrEqual(boxes[1].left)
   for (const box of boxes) expect(box.scroll).toBeLessThanOrEqual(box.width + 1)
-  const row = page.getByRole('button', { name: /^Rosa Ledger/ })
+  // Each customer row is a link to the customer (craft-phone-6).
+  const row = page.getByRole('link', { name: /^Rosa Ledger/ })
   // A customer's balance reads to the cent (formats-4).
   await expect(row.getByText('Contract balance $10,000.00', { exact: true })).toBeVisible()
   const create = page.getByRole('button', { name: 'New customer', exact: true })
@@ -154,14 +155,15 @@ test('phone customer summaries remain separate and filters stay usable at 320 pi
   await nothingRunsOffTheSide(page, 'phone customer directory')
   // Rosa's job changed on October 1, within 30 days, so she is recent: her
   // last touch is the latest of her records, not a blank (flows-sales-21).
-  await page.getByRole('button', { name: /^Recent/ }).click()
-  await expect(page.getByRole('button', { name: /^Recent/ })).toHaveAttribute('aria-pressed', 'true')
+  // The views are the kit's Tabs (craft-phone-6).
+  await page.getByRole('tab', { name: /^Recent/ }).click()
+  await expect(page.getByRole('tab', { name: /^Recent/ })).toHaveAttribute('aria-selected', 'true')
   await expect(page).toHaveURL(/[?&]filter=recent\b/)
   await expect(row).toBeVisible()
-  await page.getByRole('button', { name: /^Active/ }).click()
+  await page.getByRole('tab', { name: /^Active/ }).click()
   await expect(page).toHaveURL(/[?&]filter=active\b/)
   await expect(row).toBeVisible()
-  await page.getByRole('button', { name: /^All/ }).click()
+  await page.getByRole('tab', { name: /^All/ }).click()
   await expect(row).toBeVisible()
   await create.click()
   await expect(page).toHaveURL(/\/clients\/new$/)
@@ -267,6 +269,11 @@ test('Generate from terms writes its draws in one request and re-reads after a f
   const generate = page.getByRole('button', { name: 'Generate from terms' })
   await expect(generate).toBeVisible({ timeout: 30_000 })
   await expect.poll(() => events.includes('GET')).toBe(true)
+  // The page reads the draws more than once as it opens. Let those reads
+  // land before counting, so a late one is not taken for the read after
+  // the failed write.
+  let seen = -1
+  await expect.poll(() => { const same = events.length === seen; seen = events.length; return same }, { intervals: [700] }).toBe(true)
   const before = events.length
   await generate.click()
   await expect.poll(() => events.slice(before).filter((e) => e.startsWith('POST')).length).toBe(1)

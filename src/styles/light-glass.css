@@ -514,7 +514,7 @@ body:has(.fh-app--glass) .fhj-capsule .fhc-btn { background-image: none; box-sha
 .fh-photo-lightbox__scope:focus-visible { outline: 2px solid #E3957F; outline-offset: 2px; }
 .fh-photo-lightbox :is(input, textarea, button):focus-visible { outline: 2px solid var(--fh-focus-on-onyx) !important; outline-offset: 2px; }
 @media (max-width: 899px) {
-  body:has(.fh-app--glass .fhi-thread) .fh-app-header.fh-glass-header { display: none !important; }
+  body:has(.fh-app--glass .fhi-thread:not(.is-embedded)) .fh-app-header.fh-glass-header { display: none !important; }
   body:has(.fh-app--glass) .fhj-capsule:not(.fhj-capsule--total) { padding: 8px; gap: 8px; flex-wrap: wrap; }
   body:has(.fh-app--glass) .fhj-capsule:not(.fhj-capsule--total) .fhj-capsule__round { width: 44px; height: 44px; min-width: 44px; }
   body:has(.fh-app--glass) .fhj-capsule:not(.fhj-capsule--total) .fhj-capsule__primary { min-height: var(--fh-control-height-bar); min-width: min-content; padding: 8px 16px; font-size: 16px; border-radius: var(--fh-r-control); }

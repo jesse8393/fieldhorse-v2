@@ -70,12 +70,18 @@ function WeekSection({ now }: { now: Date }) {
                 aria-label={day.label}
                 aria-current={day.today ? 'date' : undefined}
               >
+                {/* In a narrow column (an iPad held upright) a day reads
+                    Tue, 12, 3: the link's own name still says it all. */}
                 <span className="fhtd-day__week">
                   {day.today && <span className="fhtd-day__dot" aria-hidden="true" />}
-                  {day.today ? 'Today' : day.weekday}
+                  <span className="fhtd-day__wide">{day.today ? 'Today' : day.weekday}</span>
+                  <span className="fhtd-day__narrow">{day.weekday}</span>
                 </span>
                 <span className="fhtd-day__num">{day.dayOfMonth}</span>
-                <span className="fhtd-day__count">{day.countText}</span>
+                <span className="fhtd-day__count">
+                  <span className="fhtd-day__wide">{day.countText}</span>
+                  <span className="fhtd-day__narrow">{day.count}</span>
+                </span>
               </Link>
             </li>
           ))}

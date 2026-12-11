@@ -200,7 +200,7 @@ test.describe('A touch shows where it landed (native-feel-7)', () => {
       ['.fh-today-actions__heading > a', 'Quick guides']
     ],
     '/jobs': [['.fhjl-tab:not([aria-selected="true"])', 'Jobs filter tab'], ['.fhjl-chip', 'Jobs chip']],
-    '/clients': [['.fh-customer-row', 'customer row'], ['#fh-main a[href^="tel:"]', "a customer row's Call link"]],
+    '/clients': [['#fh-main .fhc-row__main', 'customer row'], ['#fh-main a[href^="tel:"]', "a customer row's Call link"]],
     '/clients/cl-1': [
       ['.fh-client-directions', 'the address link'],
       ['.fh-client-detail__hero a[href^="tel:"]', 'Call'],
@@ -446,8 +446,9 @@ test.describe('Chosen states show in forced colours (a11y-m6)', () => {
     const otherTab = page.locator('.fhjl-tab[aria-selected="false"]').first()
     await expect(chosenTab).toBeVisible()
     expect(await fill(chosenTab)).not.toBe(await fill(otherTab))
-    const chosenChip = page.locator('.fhjl-chip[role="radio"][aria-checked="true"]')
-    const otherChip = page.locator('.fhjl-chip[role="radio"][aria-checked="false"]').first()
+    // The sort is the kit's Segmented control now (craft-phone-9).
+    const chosenChip = page.getByRole('radiogroup', { name: 'Sort by' }).locator('[role="radio"][aria-checked="true"]')
+    const otherChip = page.getByRole('radiogroup', { name: 'Sort by' }).locator('[role="radio"][aria-checked="false"]').first()
     await expect(chosenChip).toBeVisible()
     expect(await fill(chosenChip)).not.toBe(await fill(otherChip))
   })

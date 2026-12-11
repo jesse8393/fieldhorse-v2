@@ -559,6 +559,17 @@ async function warmJobsCode(page: Page) {
   await page.evaluate(() => import(/* @vite-ignore */ `${'/src/screens/Work.tsx'}`).then(() => true, () => false))
 }
 
+/**
+ * The Jobs list holds its jobs: the phone's group total, or on a wide
+ * screen a job's amount in the Jobs table, which has no group totals
+ * (craft-wide-2).
+ */
+function jobsListed(page: Page) {
+  return page.locator('#fh-main').getByText('$45,900.00 in progress')
+    .or(page.getByRole('table', { name: 'Jobs' }).getByText('$33,100.00', { exact: true }))
+    .first()
+}
+
 /** Records every sentence the line under the header says from now on. */
 async function recordLine(page: Page) {
   await page.evaluate(() => {
@@ -606,7 +617,7 @@ test.describe('a dead or weak signal is said in seconds (states-7)', () => {
 
     // The signal returns: the app is still trying, so the list arrives with no tap.
     dead.on = false
-    await expect(page.locator('#fh-main').getByText('$45,900.00 in progress').first()).toBeVisible({ timeout: 30_000 })
+    await expect(jobsListed(page)).toBeVisible({ timeout: 30_000 })
     await expect(line).toBeHidden({ timeout: 10_000 })
     await expect(page.locator('#fh-main [role="alert"]')).toHaveCount(0)
   })
@@ -634,7 +645,7 @@ test.describe('a dead or weak signal is said in seconds (states-7)', () => {
     // Try again asks afresh; with the signal better the list lands and the line goes.
     slow.on = false
     await line.getByRole('button', { name: 'Try again' }).click()
-    await expect(page.locator('#fh-main').getByText('$45,900.00 in progress').first()).toBeVisible({ timeout: 8_000 })
+    await expect(jobsListed(page)).toBeVisible({ timeout: 8_000 })
     await expect(line).toBeHidden({ timeout: 10_000 })
   })
 
@@ -643,13 +654,13 @@ test.describe('a dead or weak signal is said in seconds (states-7)', () => {
     await signIn(context)
     const slow = await slowReads(context, 9000)
     await page.goto('/jobs', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    await expect(page.locator('#fh-main').getByText('$45,900.00 in progress').first()).toBeVisible({ timeout: 30_000 })
+    await expect(jobsListed(page)).toBeVisible({ timeout: 30_000 })
     // The saved copy of the lists is written a moment after they load.
     await page.waitForTimeout(3500)
 
     slow.on = true
     await page.reload({ waitUntil: 'domcontentloaded' })
-    await expect(page.locator('#fh-main').getByText('$45,900.00 in progress').first()).toBeVisible({ timeout: 30_000 })
+    await expect(jobsListed(page)).toBeVisible({ timeout: 30_000 })
     const line = page.getByTestId('connection-line')
     await expect(line).toContainText('Updating. The signal looks weak.', { timeout: 8_000 })
     await expect(line).not.toContainText('Still loading')
@@ -696,7 +707,7 @@ test.describe('a dead or weak signal is said in seconds (states-7)', () => {
     const said = await recordLine(page)
     await tapJobs(page, phone)
     await expect(page.getByRole('heading', { level: 1, name: 'Jobs' })).toBeVisible({ timeout: 30_000 })
-    await expect(page.locator('#fh-main').getByText('$45,900.00 in progress').first()).toBeVisible({ timeout: 10_000 })
+    await expect(jobsListed(page)).toBeVisible({ timeout: 10_000 })
     expect(drop.dropped).toBeGreaterThan(0)
     await expect(page.locator('#fh-main [role="alert"]')).toHaveCount(0)
     await page.waitForTimeout(2500)
