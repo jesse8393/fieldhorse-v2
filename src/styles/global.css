@@ -1365,7 +1365,7 @@ a {
 @media (min-width: 720px) {
   .fh-app--layout-prose .fh-app__main-inner { max-width: 640px; }
 }
-/* Responsive — adaptive multi-column canvas. From 744 px (the tablet
+/* Responsive: an adaptive multi column canvas. From 744 px (the tablet
    tier, useIsWide) a screen takes its wide composition under the dock,
    so the column is never held to a phone's width there (craft-wide-4);
    the chrome alone switches at 900 px.

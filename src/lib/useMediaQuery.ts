@@ -19,7 +19,7 @@ import { holdFocusThroughSwap } from './layoutSwapFocus.ts'
  * Each screen owns its data fetching and passes real data and handlers
  * into both branches; the hook only answers which branch draws.
  *
- * @param query - e.g. WIDE_QUERY or '(min-width: 900px)'
+ * @param query: for example WIDE_QUERY or '(min-width: 900px)'
  */
 export function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(() => {
