@@ -499,7 +499,8 @@ test.describe('the top of Money', () => {
 
       const links = isMobile ? ['Quotes', 'Reports'] : ['Reports']
       for (const name of links) {
-        const link = page.getByRole('link', { name, exact: true })
+        // The page's own link: the desktop bar has a Reports tab too (nav-copy-14).
+        const link = page.locator('#fh-main').getByRole('link', { name, exact: true })
         await expect(link).toBeVisible()
         const box = await link.boundingBox()
         expect(box && box.height >= 44, `${name} is 44 px tall`).toBe(true)
