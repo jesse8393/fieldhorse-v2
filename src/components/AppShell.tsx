@@ -14,11 +14,14 @@ import { layoutForPath } from '../lib/appLayout.ts'
 import { captureRoute, type OpenCaptureDetail } from '../lib/captureAttach.ts'
 import { useCaptureOutboxSync } from '../lib/captureOutbox.ts'
 import { useScreenArrival } from '../lib/screenArrival.ts'
-import { isCrew, isForeman, permissionRouteForPath } from '../lib/permissions.ts'
+import { permissionRouteForPath } from '../lib/permissions.ts'
 import { lazyWithRetry } from '../lib/lazyWithRetry.ts'
 import { screenName } from '../lib/pageTitle.ts'
 import { endRouteSwitch, prefetchRoute, usePendingRoute, warmOffDockScreens } from '../lib/routePrefetch.ts'
 import { useDockItems } from './fh/Dock.tsx'
+import { goTab, primaryItems, type NavItem } from '../lib/navItems.ts'
+import { useNavAccess } from '../lib/useNavAccess.ts'
+import { useEngineEnabled } from '../lib/inbox.ts'
 import { GO_WAIT_MS, isTypingTarget, listRows, shellKeyAction, singleKeyShortcutsOn, type GoPlace } from '../lib/shortcutKeys.ts'
 import { useRememberRecentRecord } from '../lib/recentRecords.ts'
 import { AppBarContext, createAppBarStore } from '../lib/appBar.ts'
@@ -252,8 +255,11 @@ function Shell() {
   const dockPaths = [...dock.left, ...dock.right].map((it) => it.to).join(' ')
   const canOpenRef = useRef(canViewRoute)
   canOpenRef.current = canViewRoute
-  const roleRef = useRef(role)
-  roleRef.current = role
+  // The bar's tabs, which G then a letter goes to (craft-wide-9).
+  const { canSee, fieldRole } = useNavAccess()
+  const engineEnabled = useEngineEnabled()
+  const barRef = useRef<NavItem[]>([])
+  barRef.current = primaryItems({ canSee, engineEnabled, fieldRole })
   const signedIn = !membershipLoading && role !== null
   useEffect(() => {
     const warm = () => {
@@ -334,12 +340,10 @@ function Shell() {
     }
     // G waits this long for the letter of a tab (craft-wide-9).
     let goUntil = 0
-    // Where G then a letter goes, as the bar's tabs go: Today is Crew home
-    // for a field role.
-    function placePath(place: GoPlace): string {
-      const field = isCrew(roleRef.current) || isForeman(roleRef.current)
-      const paths: Record<GoPlace, string> = { today: field ? '/crew' : '/', jobs: '/jobs', money: '/invoices', schedule: '/schedule', inbox: '/inbox', customers: '/clients', reports: '/analytics' }
-      return paths[place]
+    // Where G then a letter goes: that tab of the bar (Today is Crew home
+    // for a field role), or nowhere when the bar does not carry it.
+    function placePath(place: GoPlace): string | null {
+      return goTab(place, barRef.current)?.to ?? null
     }
     // J, K and the arrows move the focus through the list rows on screen,
     // from the first one in view when none has it yet; Enter then opens
@@ -387,7 +391,10 @@ function Shell() {
         else if (action === 'leave-field') target?.blur()
         else if (action === 'new') open('/new')
         else if (action === 'go-prefix') goUntil = Date.now() + GO_WAIT_MS
-        else if (action.startsWith('go:')) open(placePath(action.slice(3) as GoPlace))
+        else if (action.startsWith('go:')) {
+          const to = placePath(action.slice(3) as GoPlace)
+          if (to) open(to)
+        }
         else if (action === 'next-row' || action === 'prev-row') moveRow(action === 'next-row' ? 1 : -1, rows ?? (main ? listRows(main) : []))
         else pressBack()
         return

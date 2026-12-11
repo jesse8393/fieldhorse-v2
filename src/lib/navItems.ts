@@ -27,6 +27,7 @@ import {
   type LucideIcon
 } from 'lucide-react'
 import { canSeeFinancials } from './permissions.ts'
+import { GO_TO, type GoPlace } from './shortcutKeys.ts'
 
 // Every navigation entry in the redesigned shell (spec section 8), in
 // one place so the dock, the workspace menu and the desktop sidebar
@@ -234,6 +235,27 @@ export function primaryItems({ canSee, engineEnabled, fieldRole = false, waiting
   return [...sidebarPrimary(engineEnabled), ...(waiting ? [WAITING] : [])]
     .map((it) => forRole(it, fieldRole))
     .filter((it) => canSee(it.to))
+}
+
+/** The tab each G letter names (craft-wide-9). */
+const GO_TABS: Record<GoPlace, NavItem> = { today: TODAY, jobs: JOBS, money: MONEY, schedule: SCHEDULE, inbox: INBOX, customers: CUSTOMERS, reports: REPORTS }
+
+/**
+ * Where G then a letter goes: that tab of the bar (T is Crew home for a
+ * field role, as the bar's first tab is), or nowhere when the bar does not
+ * carry it, so G then I does nothing while the Inbox is off (craft-wide-9).
+ */
+export function goTab(place: GoPlace, bar: NavItem[]): NavItem | null {
+  const tab = GO_TABS[place]
+  return bar.find((it) => it.to === tab.to || (tab === TODAY && it === CREW_HOME)) ?? null
+}
+
+/** The G letters this bar answers, with the names of their tabs. */
+export function goLetters(bar: NavItem[]): { letter: string; label: string }[] {
+  return (Object.entries(GO_TO) as [string, GoPlace][]).flatMap(([letter, place]) => {
+    const tab = goTab(place, bar)
+    return tab ? [{ letter, label: tab.label }] : []
+  })
 }
 
 /**

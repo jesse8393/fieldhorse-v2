@@ -916,6 +916,34 @@ test.describe('the rest of the desktop keys (craft-wide-9)', () => {
     await expect(page.locator('header.fh-app-header').getByRole('link', { name: 'New', exact: true })).toHaveAttribute('title', 'New (N)')
   })
 
+  // The review: G then I opened the Inbox while it was off, the shortcuts
+  // screen listed it, and a crew member's Crew tab named no key.
+  test('g goes only to a tab the bar carries, and names it there', async ({ context, page }) => {
+    await page.setViewportSize(DESKTOP)
+    await signIn(context)
+    await open(page, '/jobs')
+    await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('.fh-glass-nav').getByRole('link', { name: 'Inbox', exact: true })).toHaveCount(0)
+    await page.locator('body').press('g')
+    await page.keyboard.press('i')
+    await page.waitForTimeout(400)
+    await expect(page).toHaveURL(/\/jobs$/)
+    await open(page, '/shortcuts')
+    await expect(page.getByText('Go to Jobs', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText('Go to Inbox', { exact: true })).toHaveCount(0)
+  })
+
+  test('a crew member\'s Crew tab names its G key', async ({ context, page }) => {
+    await page.setViewportSize(DESKTOP)
+    await signIn(context, { role: 'crew' })
+    await open(page, '/crew')
+    const crew = page.locator('.fh-glass-nav').getByRole('link', { name: 'Crew', exact: true })
+    await expect(crew).toHaveAttribute('title', 'Crew (G then T)', { timeout: 30_000 })
+    await open(page, '/shortcuts')
+    await expect(page.getByText('Go to Crew', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText('Go to Money', { exact: true })).toHaveCount(0)
+  })
+
   test('a letter typed in a field stays in the field', async ({ context, page }) => {
     await page.setViewportSize(DESKTOP)
     await signIn(context)

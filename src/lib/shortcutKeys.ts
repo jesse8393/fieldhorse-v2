@@ -223,8 +223,14 @@ export function setSingleKeyShortcuts(on: boolean): void {
 export type ShortcutRow = { keys: { text: string; label?: string }[]; what: string; detail?: string }
 export type ShortcutGroup = { title: string; rows: ShortcutRow[] }
 
-/** Every key the app answers, as the shortcuts screen lists them, printed for this keyboard. */
-export function shortcutList(env: ShortcutEnv = {}): ShortcutGroup[] {
+const EVERY_TAB = (Object.entries(GO_TO) as [string, GoPlace][]).map(([letter, place]) => ({ letter, label: place[0].toUpperCase() + place.slice(1) }))
+
+/**
+ * Every key the app answers, as the shortcuts screen lists them, printed
+ * for this keyboard. goTo is the G letters this person's bar answers
+ * (navItems goLetters), so a tab the bar does not carry is not listed.
+ */
+export function shortcutList(env: ShortcutEnv = {}, goTo: { letter: string; label: string }[] = EVERY_TAB): ShortcutGroup[] {
   const k = desktopShortcut('K', env)
   const j = desktopShortcut('J', env)
   const mac = isMacLike(env)
@@ -241,18 +247,10 @@ export function shortcutList(env: ShortcutEnv = {}): ShortcutGroup[] {
         { keys: [{ text: 'N' }], what: 'New', detail: 'A lead, a quote, a job, an invoice or a customer.' },
       ],
     },
-    {
+    ...(goTo.length ? [{
       title: 'Go to',
-      rows: [
-        { keys: [{ text: 'G' }, { text: 'T' }], what: 'Go to Today' },
-        { keys: [{ text: 'G' }, { text: 'J' }], what: 'Go to Jobs' },
-        { keys: [{ text: 'G' }, { text: 'M' }], what: 'Go to Money' },
-        { keys: [{ text: 'G' }, { text: 'S' }], what: 'Go to Schedule' },
-        { keys: [{ text: 'G' }, { text: 'I' }], what: 'Go to Inbox' },
-        { keys: [{ text: 'G' }, { text: 'C' }], what: 'Go to Customers' },
-        { keys: [{ text: 'G' }, { text: 'R' }], what: 'Go to Reports' },
-      ],
-    },
+      rows: goTo.map(({ letter, label }) => ({ keys: [{ text: 'G' }, { text: letter.toUpperCase() }], what: `Go to ${label}` })),
+    }] : []),
     {
       title: 'In a list',
       rows: [

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MENU_GROUPS, MENU_ITEMS, SIDEBAR_MORE, WAITING, deskMenu, dockItems, menuGroups, menuItemFor, phoneMenu, primaryItems } from './navItems.ts'
+import { MENU_GROUPS, MENU_ITEMS, SIDEBAR_MORE, WAITING, deskMenu, dockItems, goLetters, goTab, menuGroups, menuItemFor, phoneMenu, primaryItems } from './navItems.ts'
 import { canViewRoute } from './permissions.ts'
 
 // D06: an owner with no teammates yet had no menu entry for Team, Tasks or
@@ -164,5 +164,24 @@ describe('Workspace on a phone', () => {
     const { first, groups } = phoneMenu(false, wide)
     expect(labels(first)).toEqual(['Timesheets', 'Tasks', 'Team'])
     expect(groups.flatMap((g) => labels(g.items))).not.toContain('Customers')
+  })
+})
+
+// craft-wide-9 (the review): G then I opened the Inbox while it was off,
+// and a field role's Crew tab named no key.
+describe('G then a letter', () => {
+  it('goes only to a tab the bar carries', () => {
+    const off = primaryItems({ canSee: as('owner'), engineEnabled: false })
+    expect(goTab('inbox', off)).toBeNull()
+    expect(goLetters(off).map((g) => g.letter)).not.toContain('i')
+    const on = primaryItems({ canSee: as('owner'), engineEnabled: true })
+    expect(goTab('inbox', on)?.to).toBe('/inbox')
+    expect(goLetters(on)).toContainEqual({ letter: 'i', label: 'Inbox' })
+  })
+  it('takes a field role to Crew home on T, and names it so', () => {
+    const crew = primaryItems({ canSee: as('crew'), engineEnabled: false, fieldRole: true })
+    expect(goTab('today', crew)?.to).toBe('/crew')
+    expect(goLetters(crew)).toContainEqual({ letter: 't', label: 'Crew' })
+    expect(goTab('money', crew)).toBeNull()
   })
 })

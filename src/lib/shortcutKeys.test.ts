@@ -172,6 +172,12 @@ describe('shortcutList', () => {
     expect(rows.find((r) => r.what === 'Move through a list')?.keys.map((k) => k.text)).toEqual(['J', 'K'])
     expect(rows.find((r) => r.what === 'Open the highlighted row')?.keys.map((k) => k.text)).toEqual(['↵'])
   })
+
+  it('lists only the tabs the bar carries', () => {
+    const rows = shortcutList({ userAgent: MAC }, [{ letter: 't', label: 'Crew' }, { letter: 'j', label: 'Jobs' }]).flatMap((g) => g.rows)
+    expect(rows.filter((r) => r.what.startsWith('Go to')).map((r) => r.what)).toEqual(['Go to Crew', 'Go to Jobs'])
+    expect(rows.find((r) => r.what === 'Go to Crew')?.keys.map((k) => k.text)).toEqual(['G', 'T'])
+  })
 })
 
 describe('single key shortcuts setting', () => {

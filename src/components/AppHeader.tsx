@@ -9,13 +9,13 @@ import Monogram from './fh/Monogram.tsx'
 import NotificationsBell from './NotificationsBell.tsx'
 import { useDockItems } from './fh/Dock.tsx'
 import OnTheClock from './OnTheClock.tsx'
-import { WAITING, isActive, menuItemFor, primaryItems, underMenu } from '../lib/navItems.ts'
+import { WAITING, goLetters, isActive, menuItemFor, primaryItems, underMenu } from '../lib/navItems.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
 import { useEngineEnabled } from '../lib/inbox.ts'
 import { useAgentsOn, useWaiting } from '../lib/waiting.ts'
 import { beginRouteSwitch, isPlainClick, prefetchRoute, usePendingRoute } from '../lib/routePrefetch.ts'
 import { openCapture } from '../lib/captureAttach.ts'
-import { GO_TO, browserEnv, desktopShortcut, keysCombo, withKeys, withLetters } from '../lib/shortcutKeys.ts'
+import { browserEnv, desktopShortcut, keysCombo, withKeys, withLetters } from '../lib/shortcutKeys.ts'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
 import { AppBarContext, useAppBarScreen } from '../lib/appBar.ts'
 
@@ -171,8 +171,8 @@ function useTitleUnderBar(bar: RefObject<HTMLElement | null>, heading: HTMLEleme
 }
 
 /** A tab's name with the keys that go to it, "Jobs (G then J)" (craft-wide-9). */
-function goTitle(label: string): string | undefined {
-  const letter = Object.entries(GO_TO).find(([, place]) => place === label.toLowerCase())?.[0]
+function goTitle(label: string, letters: { letter: string; label: string }[]): string | undefined {
+  const letter = letters.find((it) => it.label === label)?.letter
   return letter ? withLetters(label, `G then ${letter.toUpperCase()}`) : undefined
 }
 
@@ -197,6 +197,8 @@ export default function AppHeader() {
   const waitingCount = canWaiting ? waiting.data?.length ?? 0 : 0
   // Crew and foremen get Crew home in Today's place, as in the dock (nav-copy-8).
   const primary = primaryItems({ canSee, engineEnabled, fieldRole, waiting: canWaiting })
+  // G then a letter goes to a tab the bar carries, and its title says so.
+  const letters = goLetters(primary)
   const company = headerName(orgName, profile?.company_name, profile?.full_name)
   const companyFull = headerFullName(orgName, profile?.company_name, profile?.full_name)
   const ownCompany = profileCompanyIsWorkspace({ orgName, companyName: profile?.company_name, ownsWorkspace: isOwner, workspacesOwned: memberships.filter(m => m.role === 'owner').length })
@@ -239,7 +241,7 @@ export default function AppHeader() {
         </>
       ) : <Link className="fh-glass-wordmark" to={home} aria-label="Fieldhorse home"><svg className="fh-wordmark-symbol" viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M5 25V4h20M10 25V10h15" stroke="currentColor" strokeWidth="2.5" /></svg><span className="fh-wordmark-text">fieldhorse<span aria-hidden="true">.</span></span></Link>}
       <nav ref={room.nav} className="fh-glass-nav" aria-label="Primary">
-        {primary.map(item => <Link key={item.to} to={item.to} aria-current={lit(item) ? 'page' : undefined} title={goTitle(item.label)}
+        {primary.map(item => <Link key={item.to} to={item.to} aria-current={lit(item) ? 'page' : undefined} title={goTitle(item.label, letters)}
           onPointerEnter={() => prefetchRoute(item.to)} onFocus={() => prefetchRoute(item.to)}
           onClick={(e) => { if (isPlainClick(e) && !isActive(item, pathname)) beginRouteSwitch(item.to) }}>
           {item.to === WAITING.to && waitingCount > 0 ? (

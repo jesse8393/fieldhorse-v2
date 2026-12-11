@@ -12,6 +12,9 @@ import PageHeader from '../components/fh/PageHeader.tsx'
 import KeyCap from '../components/fh/KeyCap.tsx'
 import { Switch } from '../components/ui/switch.tsx'
 import { browserEnv, desktopShortcut, setSingleKeyShortcuts, shortcutList, singleKeyShortcutsOn } from '../lib/shortcutKeys.ts'
+import { goLetters, primaryItems } from '../lib/navItems.ts'
+import { useNavAccess } from '../lib/useNavAccess.ts'
+import { useEngineEnabled } from '../lib/inbox.ts'
 import { hapticTap } from '../lib/haptics.ts'
 import './shortcuts.css'
 
@@ -19,7 +22,10 @@ export default function Shortcuts() {
   const navigate = useNavigate()
   const titleRef = useRef<HTMLHeadingElement>(null)
   const env = useMemo(browserEnv, [])
-  const groups = useMemo(() => shortcutList(env), [env])
+  // G then a letter is listed for the tabs this person's bar carries.
+  const { canSee, fieldRole } = useNavAccess()
+  const engineEnabled = useEngineEnabled()
+  const groups = shortcutList(env, goLetters(primaryItems({ canSee, engineEnabled, fieldRole })))
   const [single, setSingle] = useState(singleKeyShortcutsOn)
 
   useEffect(() => { titleRef.current?.focus({ preventScroll: true }) }, [])
