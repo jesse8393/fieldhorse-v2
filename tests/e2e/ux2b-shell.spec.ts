@@ -601,3 +601,84 @@ test.describe('one page header and three widths on a desktop (craft-wide-12)', (
     expect(h.x + h.width - (a.x + a.width)).toBe(28)
   })
 })
+
+// a11y-m1: on an iPad held sideways the desktop build kept controls sized
+// for a mouse: 20 px sort headings with a customer row 10 px under them,
+// 27 px aging links, 36 px Export CSV, 41 px Day, Week and Month. With a
+// finger (pointer: coarse) every control answers on 44 px or more on its
+// short side; a mouse sees no change.
+test.describe('every control takes a finger on an iPad on its side (a11y-m1)', () => {
+  test.skip(({ isMobile }) => isMobile, 'iPad landscape, on the desktop project')
+  test.use({ hasTouch: true, viewport: { width: 1366, height: 1024 } })
+
+  /** Each control in view whose area that answers a tap is under 44 px on its short side. */
+  async function smallTargets(page: Page) {
+    return page.evaluate(() => {
+      const sel = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=tab], [role=switch], [role=checkbox], [role=link], [role=option]'
+      const out: string[] = []
+      for (const el of Array.from(document.querySelectorAll<HTMLElement>(sel))) {
+        if (!el.checkVisibility() || el.closest('[aria-hidden="true"]')) continue
+        const r = el.getBoundingClientRect()
+        if (r.width < 1 || r.height < 1 || r.bottom < 0 || r.top > innerHeight) continue
+        // A link inside a sentence is exempt (WCAG 2.5.8).
+        const p = el.parentElement
+        if (el.tagName === 'A' && getComputedStyle(el).display === 'inline' && p && (p.innerText || '').trim().length > (el.innerText || '').trim().length + 12) continue
+        let w = r.width
+        let h = r.height
+        const label = el.closest('label') ?? (el.id ? document.querySelector(`label[for="${el.id}"]`) : null)
+        if (label) { const l = label.getBoundingClientRect(); w = Math.max(w, l.width); h = Math.max(h, l.height) }
+        // What answers a tap reaches past the box when a band or a
+        // pseudo element widens it: walk out from the middle until a tap
+        // would land on something else.
+        const cx = r.left + r.width / 2
+        const cy = r.top + r.height / 2
+        const mine = (x: number, y: number) => { const hit = document.elementFromPoint(x, y); return !!hit && (hit === el || el.contains(hit)) }
+        const reach = (dx: number, dy: number) => { let d = 0; while (d < 40 && mine(cx + dx * (d + 1), cy + dy * (d + 1))) d++; return d }
+        if (mine(cx, cy)) {
+          h = Math.max(h, reach(0, -1) + reach(0, 1) + 1)
+          w = Math.max(w, reach(-1, 0) + reach(1, 0) + 1)
+        }
+        if (Math.min(w, h) < 44 - 0.5) {
+          const name = (el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder') || '').replace(/\s+/g, ' ').trim().slice(0, 30)
+          out.push(`${el.tagName.toLowerCase()} "${name}" ${Math.round(w)}x${Math.round(h)}`)
+        }
+      }
+      return out
+    })
+  }
+
+  for (const path of ['/clients', '/invoices', '/jobs/c-job1', '/schedule', '/clients/cl-1']) {
+    test(`${path} answers a finger on 44 px`, async ({ context, page }) => {
+      await signIn(context)
+      await open(page, path)
+      expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true)
+      await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+      await page.waitForTimeout(1500)
+      expect(await smallTargets(page)).toEqual([])
+    })
+  }
+
+  test('a tap just under a Customers heading sorts, and opens no customer', async ({ context, page }) => {
+    await signIn(context)
+    await open(page, '/clients')
+    const sort = page.locator('.fh-build-sort').first()
+    await expect(sort).toBeVisible({ timeout: 30_000 })
+    // 6 px under the word itself, where the first customer row began.
+    const words = await sort.evaluate((el) => { const range = document.createRange(); range.selectNodeContents(el); const r = range.getBoundingClientRect(); return { x: r.x, bottom: r.bottom } })
+    await page.touchscreen.tap(words.x + 8, words.bottom + 6)
+    await expect(page).toHaveURL(/\/clients$/)
+  })
+})
+
+test.describe('a mouse sees the desktop build as it was (a11y-m1)', () => {
+  test.skip(({ isMobile }) => isMobile, 'Desktop with a mouse')
+
+  test('the sort headings and the view switch keep their size with a fine pointer', async ({ context, page }) => {
+    await page.setViewportSize({ width: 1366, height: 1024 })
+    await signIn(context)
+    await open(page, '/clients')
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(false)
+    await expect(page.locator('.fh-build-sort').first()).toBeVisible({ timeout: 30_000 })
+    expect(Math.round((await box(page, '.fh-build-sort')).height)).toBeLessThan(44)
+  })
+})

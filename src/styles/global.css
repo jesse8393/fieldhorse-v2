@@ -6880,6 +6880,36 @@ select[style*="outline"]:focus-visible,
 .fh-build-table__head .fh-build-sort .fh-build-sort__hint { opacity: 0; transition: opacity 120ms ease; }
 .fh-build-table__head .fh-build-sort:hover .fh-build-sort__hint { opacity: 0.65; }
 
+/* A finger on the desktop build (an iPad on its side, a touch screen):
+   every control answers on 44 px or more, and a mouse sees no change
+   (a11y-m1). One block for the shared build controls. */
+@media (min-width: 900px) and (pointer: coarse) {
+  /* A sort heading fills its column's band and grows it to 44, so a tap
+     just under the word sorts instead of opening the first row. */
+  .fh-build-table__head { align-items: stretch; }
+  .fh-build-table__head > [role='columnheader'] { display: flex; align-items: center; }
+  .fh-build-table__head .fh-build-sort { align-self: stretch; min-height: var(--fh-control-height); }
+  /* A customer's name answers anywhere on its row, as the row does, its
+     edge included, above the row's other cells. */
+  .fh-build-table__row.is-clients .fh-build-row-link::after { content: ''; position: absolute; inset: -1px 0 0; z-index: 1; }
+  /* The search field itself takes the tap, not only its frame: the field
+     fills the frame, which grows by its edge alone. */
+  .fh-build-search:has(> .fh-build-search__input) { height: auto; min-height: 0; padding-block: 0; }
+  .fh-build-search__input { min-height: var(--fh-control-height); }
+  /* Create, Back, a card's own action and a filter pill. */
+  .fh-build-new-btn,
+  .fh-build-back,
+  .fh-build-card-head > button { min-height: var(--fh-control-height); }
+  .fh-build-pill { min-width: var(--fh-control-height); justify-content: center; }
+  /* A section link on the job page. */
+  .fh-app--glass .fh-job-sections__link { min-width: var(--fh-control-height); }
+  /* Day, Week and Month: the band around each option reaches 44. */
+  .fhsch-seg .fhsch-seg__opt::before { inset: -5px 0; }
+  /* The aging figures on Money read as words in a line; the band around
+     each takes the tap without moving the line. */
+  .fhmd-aging__facts a { padding-block: 9px; }
+}
+
 /* A link inside a sentence (native-feel-23) keeps the sentence's look and
    lines and takes a tap 44 px tall: padding around an inline box widens
    what takes the tap without moving a line. The same band is pulled back
