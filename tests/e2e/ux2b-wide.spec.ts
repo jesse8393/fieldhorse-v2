@@ -853,3 +853,60 @@ test.describe('the top bar holds still between screens (craft-wide-14)', () => {
     for (const path of Object.keys(bars)) expect(bars[path], path).toBe(bars['/jobs'])
   })
 })
+
+// ---- craft-phone-m3: Money with no records at all ----
+
+const EMPTY_BOOK = {
+  fh_contacts: [], fh_leads: [], fh_quotes: [], fh_clients: [], fh_invoices: [], fh_payments: [], fh_schedule: [], fh_change_orders: []
+}
+
+/** What an empty Money screen draws in the page: money, empty states, filled controls. */
+async function emptyMoney(page: Page) {
+  await page.goto('/invoices', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  await expect(page.getByRole('heading', { level: 1, name: 'Money' })).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('#fh-main .fhc-empty')).toBeVisible({ timeout: 30_000 })
+  await page.waitForLoadState('networkidle').catch(() => {})
+  const text = await page.locator('#fh-main').innerText()
+  return {
+    zeroMoney: text.match(/\$0\.00/g) ?? [],
+    noneYet: /None yet/.test(text),
+    empties: await page.locator('#fh-main .fhc-empty').count(),
+    filled: await copperFilled(page, '#fh-main'),
+    action: (await page.locator('#fh-main .fhc-empty__action').innerText()).trim()
+  }
+}
+
+test.describe('Money with no records shows one empty state (craft-phone-m3)', () => {
+  for (const mode of ['day', 'night'] as const) {
+    test(`on a phone, in ${mode}`, async ({ context, page }, testInfo) => {
+      test.skip(!isPhone(testInfo.project.name), 'Phone screens')
+      await page.setViewportSize({ width: 390, height: 844 })
+      await signIn(context, { tables: EMPTY_BOOK, mode })
+      const m = await emptyMoney(page)
+      // No vault card of $0.00, no $0.00 rows or links, no None yet.
+      expect(m.zeroMoney).toEqual([])
+      expect(m.noneYet).toBe(false)
+      expect(m.empties).toBe(1)
+      // One filled control at most, with the words the header used.
+      expect(m.filled.length).toBeLessThanOrEqual(1)
+      expect(m.action).toBe('New invoice')
+      await expect(page.locator('#fh-main').getByRole('link', { name: 'New invoice' })).toHaveCount(1)
+      await readable(page.locator('#fh-main .fhc-empty__title'), `the empty state's line in ${mode}`)
+    })
+  }
+
+  test('on a wide screen, the same', async ({ context, page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'Wide screens')
+    for (const size of [{ width: 820, height: 1180 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(size)
+      if (size.width === 820) await signIn(context, { tables: EMPTY_BOOK })
+      const m = await emptyMoney(page)
+      expect(m.zeroMoney, `at ${size.width}`).toEqual([])
+      expect(m.noneYet).toBe(false)
+      expect(m.empties).toBe(1)
+      expect(m.filled.length).toBeLessThanOrEqual(1)
+      expect(m.action).toBe('New invoice')
+      await expect(page.locator('#fh-main').getByRole('link', { name: 'New invoice' })).toHaveCount(1)
+    }
+  })
+})

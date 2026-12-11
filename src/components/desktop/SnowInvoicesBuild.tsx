@@ -39,6 +39,7 @@ import { buildInvoiceList, buildMoneyView, invoiceCountLine, invoiceCounts } fro
 import { PANEL_TITLES, plural } from '../../screens/money/MoneyPanels.tsx'
 import { useMoneyPanel } from '../../screens/money/useMoneyPanel.ts'
 import type { JobBalanceRow, MoneyScreenProps } from '../../screens/money/types.ts'
+import { moneyHasNoRecords } from '../../screens/money/noRecords.ts'
 import GroupTable from './money/GroupTable.tsx'
 import { useOnline } from '../../lib/connection.ts'
 import { AgingSummary, BalancesTable, InvoicesTable, StatementsTable } from './money/DeskPanels.tsx'
@@ -94,6 +95,9 @@ export default function SnowInvoicesBuild({
   const pending = waiting || !view
   // Nothing saved and no signal: the placeholders give way to one line that says so.
   const away = pending && !online
+  // Nothing to show yet: one empty state with New invoice, and no $0.00
+  // card, aging, links or None yet around it (craft-phone-m3).
+  const noRecords = !waiting && view != null && moneyHasNoRecords(bundle, view.waiting.length)
 
   if (panel) {
     return (
@@ -141,10 +145,23 @@ export default function SnowInvoicesBuild({
         <h1 className="fhmd-title" ref={titleRef} tabIndex={-1}>Money</h1>
         <div className="fhmd-toolbar__actions">
           <Button variant="secondary" size="md" className="fhmd-toolbar__link" to="/analytics">Reports</Button>
-          <Button variant="primary" size="md" icon={Plus} to="/invoices/new">New invoice</Button>
+          {!noRecords && <Button variant="primary" size="md" icon={Plus} to="/invoices/new">New invoice</Button>}
         </div>
       </header>
 
+      {noRecords ? (
+        <div className="fhmd-main">
+          <div className="fhmd-state">
+            <EmptyState
+              icon={Receipt}
+              title="No invoices yet."
+              sub="Invoices you send and payments you collect show here, with what each job still owes."
+              action={<Button variant="primary" size="md" icon={Plus} to="/invoices/new">New invoice</Button>}
+            />
+          </div>
+          {quotesQuery.isError && <DataErrorState title="Couldn't load quotes waiting on approval" actionLabel="Try again" onRetry={() => { void quotesQuery.refetch() }} />}
+        </div>
+      ) : (
       <div className="fhmd-main">
         <div className="fhmd-top">
           <div className="fhmd-vault">
@@ -266,6 +283,7 @@ export default function SnowInvoicesBuild({
           </>
         )}
       </div>
+      )}
       <WorkspaceHelp topic="money" />
     </div>
   )
