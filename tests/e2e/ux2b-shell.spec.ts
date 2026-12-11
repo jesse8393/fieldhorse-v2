@@ -348,6 +348,22 @@ test.describe('a push slides in and Back slides out (native-feel-25)', () => {
     await expect(page).toHaveURL(/\/search$/)
   })
 
+  // A mouse or a trackpad (an iPad upright with its keyboard) is hit
+  // tested against the pictures while they show, so its click landed on
+  // the page's root and was lost: Money's All filter, clicked as the list
+  // slid back in, did nothing. The click reaches what is under the pointer.
+  test('a mouse click during the slide lands', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    await watchSlides(context)
+    await open(page, '/jobs')
+    const search = await page.locator('header.fh-app-header').getByRole('button', { name: 'Search everything' }).boundingBox()
+    await page.locator('#fh-main a[href^="/jobs/c-"]').first().click()
+    await expect.poll(() => slideIn(page), { timeout: 2_000, intervals: [5] }).toHaveLength(1)
+    await page.mouse.click(search!.x + search!.width / 2, search!.y + search!.height / 2)
+    await expect(page).toHaveURL(/\/search$/)
+  })
+
   // A move asked for while a slide still waits to make its own lands after
   // it, never before: the last move asked for is the screen on show.
   for (const [first, second] of [['/design/record', '/jobs'], ['/design/record', '/compose']] as const) {

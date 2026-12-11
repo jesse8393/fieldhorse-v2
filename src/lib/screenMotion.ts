@@ -138,8 +138,13 @@ export function slide(way: SlideWay | null, move: () => void) {
   waiting = { make, transition }
   // While the pictures move the page under them takes no tap, so a touch
   // ends the slide at once and the tap lands on the new screen: the slide
-  // never costs a tap.
-  const skip = () => transition.skipTransition()
+  // never costs a tap. A mouse or a trackpad is hit tested against the
+  // pictures, so its click lands on the page's root: that click is passed
+  // on to what is under the pointer once the new screen shows.
+  const skip = (e: PointerEvent) => {
+    transition.skipTransition()
+    if (e.pointerType !== 'touch') passClickOn(transition.finished)
+  }
   window.addEventListener('pointerdown', skip, { capture: true })
   // A move made while one slides skips the first slide (its screen still
   // changes): that is not an error.
@@ -152,6 +157,31 @@ export function slide(way: SlideWay | null, move: () => void) {
   transition.ready.catch(() => undefined)
   transition.updateCallbackDone.catch(() => undefined)
   transition.finished.then(settle, settle)
+}
+
+/**
+ * The click a press during a slide makes lands on the page's root, as the
+ * press was hit tested against the slide's pictures. Once the slide has
+ * ended (`ended`), it goes to what is under the pointer, as it would have.
+ */
+function passClickOn(ended: Promise<unknown>) {
+  const root = document.documentElement
+  const pass = (click: MouseEvent) => {
+    window.removeEventListener('click', pass, { capture: true })
+    if (click.target !== root) return
+    click.preventDefault()
+    click.stopImmediatePropagation()
+    const { clientX: x, clientY: y } = click
+    const land = () => requestAnimationFrame(() => {
+      const under = document.elementFromPoint(x, y)
+      if (!under || under === root || under === document.body) return
+      under.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, view: window, detail: 1, clientX: x, clientY: y }))
+    })
+    ended.then(land, land)
+  }
+  window.addEventListener('click', pass, { capture: true })
+  // A press that makes no click (a drag) leaves nothing behind.
+  window.setTimeout(() => window.removeEventListener('click', pass, { capture: true }), 1_000)
 }
 
 /**

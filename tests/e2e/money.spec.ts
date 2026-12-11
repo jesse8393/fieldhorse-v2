@@ -516,6 +516,10 @@ type Landing = { busyTaps: number; freed: number }
 async function tapThroughTheLanding(page: Page, phone: boolean, button: Locator, held: HeldSend, leaves: boolean): Promise<Landing> {
   await expect(button).toBeInViewport({ ratio: 1 })
   await expect(button).toHaveAttribute('aria-busy', 'true')
+  // On a phone a push slides in for 180 ms (native-feel-25), and while it
+  // runs a point on screen hits the page's root: the spot below is read
+  // once the screen has settled.
+  await expect(page.locator('html[data-screen-motion]')).toHaveCount(0)
   const box = await button.boundingBox()
   if (!box) throw new Error('The button has no box')
   const x = box.x + box.width / 2
