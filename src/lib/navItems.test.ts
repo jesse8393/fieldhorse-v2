@@ -156,4 +156,13 @@ describe('Workspace on a phone', () => {
     expect(phoneMenu(true, docked(true)).first[0]).toBe(WAITING)
     expect(phoneMenu(true, docked(true)).groups.flatMap((g) => g.items)).not.toContain(WAITING)
   })
+  // An iPad held upright has the six tab dock, which carries Customers.
+  it('leaves out of its first rows what the wider dock carries', () => {
+    const { left, right } = dockItems({ canSee: as('owner'), engineEnabled: false, wide: true })
+    const wide = [...left, ...right]
+    expect(labels(wide)).toContain('Customers')
+    const { first, groups } = phoneMenu(false, wide)
+    expect(labels(first)).toEqual(['Timesheets', 'Tasks', 'Team'])
+    expect(groups.flatMap((g) => labels(g.items))).not.toContain('Customers')
+  })
 })

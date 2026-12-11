@@ -169,12 +169,15 @@ export const MENU_FIRST: NavItem[] = [CUSTOMERS, TIMESHEETS, TASKS, TEAM]
 /**
  * Workspace on a phone: the rows people open most first (Waits for you
  * ahead of them for a company with agents on), then the groups without
- * those rows and without what the dock already carries (Schedule, until
- * the Inbox takes its slot).
+ * those rows. Neither lists what the dock already carries (Schedule, until
+ * the Inbox takes its slot; Customers in an iPad's wider dock).
  */
 export function phoneMenu(agentsOn: boolean | undefined, docked: NavItem[]): { first: NavItem[]; groups: NavGroup[] } {
-  const first = agentsOn === true ? [WAITING, ...MENU_FIRST] : MENU_FIRST
-  const elsewhere = (it: NavItem) => first.includes(it) || docked.some((d) => d.to === it.to)
+  const inDock = (it: NavItem) => docked.some((d) => d.to === it.to)
+  // The first rows leave out what the dock carries too (the iPad's wider
+  // dock has Customers).
+  const first = (agentsOn === true ? [WAITING, ...MENU_FIRST] : MENU_FIRST).filter((it) => !inDock(it))
+  const elsewhere = (it: NavItem) => first.includes(it) || inDock(it)
   const groups = menuGroups(agentsOn)
     .map((g) => ({ ...g, items: g.items.filter((it) => !elsewhere(it)) }))
     .filter((g) => g.items.length > 0)
