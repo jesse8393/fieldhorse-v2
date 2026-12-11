@@ -214,6 +214,14 @@ export default function SnowClientsBuild(props: Props) {
   const pending = (label: string, width = 56) => <LoadingValue label={label} width={width} height={20} />
   const railPending = <strong>{pending('Loading', 64)}</strong>
 
+  // A screen reader hears how many customers match a search, or that none
+  // do, through one line that is always in the page, in the phone list's
+  // words (a11y-8). The visible count line below is not read out as well.
+  const query = q.trim()
+  const searchStatus = !query || loading ? ''
+    : viewRows.length > 0 ? `${viewRows.length} ${countNoun(viewRows.length, 'customer')} matching your search`
+    : `No customers match "${query}".`
+
   function exportCsv() {
     downloadCsv('fieldhorse-customers.csv', toCsv(viewRows.map((r) => r.original)))
   }
@@ -286,6 +294,8 @@ export default function SnowClientsBuild(props: Props) {
             <span className="fh-build-banner__cta">Review →</span>
           </Link>
         )}
+
+        <p className="fhc-vh" role="status">{searchStatus}</p>
 
         <div className="fh-build-filterbar">
           {FILTERS.map((f) => {
@@ -387,7 +397,7 @@ export default function SnowClientsBuild(props: Props) {
 
             {!loading && viewRows.length > 0 && (
               <div className="fh-build-table__more">
-                <p aria-live="polite">Showing {visibleRows.length.toLocaleString()} of {viewRows.length.toLocaleString()} {countNoun(viewRows.length, 'customer')}.</p>
+                <p>Showing {visibleRows.length.toLocaleString()} of {viewRows.length.toLocaleString()} {countNoun(viewRows.length, 'customer')}.</p>
                 {visibleRows.length < viewRows.length && <button type="button" className="fh-build-secondary-btn"
                   onClick={() => setRenderWindow({ key: viewKey, count: visibleCount + 60 })}
                   style={{ minHeight: 44 }}>Load more customers</button>}
