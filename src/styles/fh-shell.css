@@ -786,7 +786,26 @@
   :root[data-screen-motion='back']::view-transition-old(root) { animation-name: fh-screen-out-right; }
   :root[data-screen-motion='back']::view-transition-new(root) { animation-name: fh-screen-in-left; }
 }
-@keyframes fh-screen-in-right { from { transform: translateX(20%); opacity: 0; } }
-@keyframes fh-screen-out-left { to { transform: translateX(-6%); opacity: 0; } }
-@keyframes fh-screen-in-left { from { transform: translateX(-6%); opacity: 0; } }
-@keyframes fh-screen-out-right { to { transform: translateX(20%); opacity: 0; } }
+/* A fade through: the old screen is gone by 40 percent of the slide and
+   the new one shows only after that, so their words never sit over each
+   other. Each keeps moving the whole way. */
+@keyframes fh-screen-in-right {
+  0% { transform: translateX(20%); opacity: 0; }
+  40% { opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes fh-screen-out-left {
+  0% { transform: none; opacity: 1; }
+  40% { opacity: 0; }
+  100% { transform: translateX(-6%); opacity: 0; }
+}
+@keyframes fh-screen-in-left {
+  0% { transform: translateX(-6%); opacity: 0; }
+  40% { opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes fh-screen-out-right {
+  0% { transform: none; opacity: 1; }
+  40% { opacity: 0; }
+  100% { transform: translateX(20%); opacity: 0; }
+}

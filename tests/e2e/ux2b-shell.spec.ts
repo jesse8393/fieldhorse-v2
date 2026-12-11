@@ -297,6 +297,44 @@ test.describe('a push slides in and Back slides out (native-feel-25)', () => {
     expect((await slides(page)).length).toBe(3)
   })
 
+  // The review found both whole screens half shown at once partway
+  // through, their words over each other. The old picture is gone by 40
+  // percent of the slide and the new one shows only after that, so the two
+  // never show together (a fade through).
+  test('the two screens never show at once', async ({ context, page }) => {
+    await page.setViewportSize(PHONE)
+    await signIn(context)
+    await watchSlides(context)
+    await open(page, '/jobs')
+    const row = page.locator('#fh-main a[href^="/jobs/c-"]').first()
+    await expect(row).toBeVisible({ timeout: 30_000 })
+    /** Each picture's opacity at each keyframe, while the slide runs. */
+    const fades = () => page.evaluate(() => document.getAnimations()
+      .map((a) => a.effect as KeyframeEffect | null)
+      .filter((e): e is KeyframeEffect => !!e && /::view-transition-(old|new)\(root\)/.test(e.pseudoElement ?? ''))
+      .map((e) => ({ picture: e.pseudoElement!.includes('old') ? 'old' : 'new', steps: e.getKeyframes().filter((k) => k.opacity !== undefined).map((k) => [Math.round(Number(k.computedOffset) * 100), Number(k.opacity)]) })))
+    const neverTogether = async () => {
+      await expect.poll(async () => (await fades()).length, { timeout: 2_000, intervals: [5] }).toBe(2)
+      const both = await fades()
+      const old = both.find((f) => f.picture === 'old')!.steps
+      const next = both.find((f) => f.picture === 'new')!.steps
+      // The old one has reached 0 by 40 percent; the new one is still 0 there.
+      expect(old.find(([at]) => at > 0 && at <= 40)?.[1], JSON.stringify(old)).toBe(0)
+      expect(next.find(([at]) => at >= 40 && at < 100)?.[1], JSON.stringify(next)).toBe(0)
+      expect(next.at(-1)?.[1], JSON.stringify(next)).toBe(1)
+      await page.waitForTimeout(400)
+    }
+    // A push, then Back.
+    await row.click()
+    await neverTogether()
+    await moveTo(page, '/design/record')
+    const back = page.locator('header.fh-app-header [data-app-bar-back]')
+    await expect(back).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(400)
+    await back.click()
+    await neverTogether()
+  })
+
   // The slide never costs a tap: one made while it runs ends it and lands.
   test('a tap during the slide lands', async ({ context, page }) => {
     await page.setViewportSize(PHONE)
