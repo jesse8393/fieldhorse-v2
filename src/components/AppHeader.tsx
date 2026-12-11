@@ -294,7 +294,9 @@ export default function AppHeader() {
         <button
           type="button"
           className="fhs-header__menu"
-          aria-label="Open workspace menu"
+          // Named for what it opens: the menu on a phone, the account on a
+          // desktop (nav-copy-14).
+          aria-label={isDesktop ? 'Account' : 'Open workspace menu'}
           aria-current={(inMenu && !isDesktop) || onAccount ? 'page' : undefined}
           title={companyFull}
           onClick={() => openWorkspaceMenu(isDesktop ? 'account' : undefined)}

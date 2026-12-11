@@ -135,7 +135,7 @@ test.describe('workspace identity', () => {
     const long = 'Parker Construction and Concrete Restoration'
     await signInWith(context, { tables: { organizations: [{ id: 'org-1', name: long }] } })
     await open(page, '/')
-    const menu = page.getByRole('button', { name: 'Open workspace menu' })
+    const menu = page.getByRole('button', { name: /^(Open workspace menu|Account)$/ })
     await expect(menu).toHaveAttribute('title', long)
     await menu.click()
     await expect(page.locator('.fhws-who__company')).toHaveText(long)

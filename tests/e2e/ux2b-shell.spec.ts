@@ -781,7 +781,9 @@ test.describe('the desktop bar carries Customers and Reports, and the initials o
     await expect(menu.getByRole('button', { name: 'Timesheets', exact: true })).toBeVisible({ timeout: 30_000 })
     for (const name of ['Customers', 'Reports', 'Schedule']) await expect(menu.getByRole('button', { name, exact: true })).toHaveCount(0)
 
-    const initials = page.getByRole('button', { name: 'Open workspace menu' })
+    // They are named for what they open (the review of nav-copy-14).
+    await expect(page.getByRole('button', { name: 'Open workspace menu' })).toHaveCount(0)
+    const initials = page.getByRole('button', { name: 'Account', exact: true })
     await initials.click()
     await expect(page).toHaveURL(/\/workspace\?view=account$/)
     await expect(page.getByRole('heading', { level: 1, name: 'Account' })).toBeVisible()

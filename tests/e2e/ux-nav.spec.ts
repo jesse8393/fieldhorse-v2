@@ -433,7 +433,8 @@ test('focus in the top bar runs left to right', async ({ context, page }, testIn
     if (stop) stops.push(stop)
     else if (stops.length) break
   }
-  expect(stops.map((s) => s.name)).toContain('Open workspace menu')
+  // The initials open the menu on a phone and the account on a desktop.
+  expect(stops.map((s) => s.name)).toContain(phone ? 'Open workspace menu' : 'Account')
   for (let i = 1; i < stops.length; i++) {
     expect(stops[i].x, JSON.stringify(stops)).toBeGreaterThan(stops[i - 1].x)
   }
