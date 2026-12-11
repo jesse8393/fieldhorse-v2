@@ -495,6 +495,10 @@ test.describe('Customers on a phone (craft-phone-6, craft-phone-3, a11y-8)', () 
       const rows = main.locator('.fhc-row')
       expect(await rows.count()).toBeGreaterThanOrEqual(8)
       await expect(rows.first().locator('a.fhc-row__main')).toHaveAttribute('href', /^\/clients\/cl-/)
+      // A customer with an open lead and quote reads as the desktop column
+      // does, never as "work items" (the naming rule).
+      await expect(rows.filter({ hasText: 'Hillside Dental Group' })).toContainText('Active work: 2')
+      await expect(main).not.toContainText(/work item/i)
       const m = await page.evaluate(() => {
         const ink = (() => {
           const probe = document.createElement('span')

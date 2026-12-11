@@ -408,7 +408,7 @@ function ClientRow({ client: c, rollup: r, lastTouch }: { client: any; rollup: R
   const subline = r.outstanding > 0
     ? `Contract balance ${money(r.outstanding)}`
     : r.activeCount > 0
-      ? `${r.activeCount} active work ${r.activeCount === 1 ? 'item' : 'items'}`
+      ? `Active work: ${r.activeCount}`
       : c.company_name || 'No active work'
   const name = c.name || 'Unnamed customer'
   return (
