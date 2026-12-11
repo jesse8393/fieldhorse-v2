@@ -36,16 +36,8 @@
   }
 }
 
-/* The shared header strip keeps its search and bell, but takes the page
-   ground and loses its rule, so the title reads as the top of the screen,
-   as on Schedule. global.css paints it with !important, so these do too. */
-@media (min-width: 900px) {
-  body:has(.fhmd) .fh-app-header {
-    background: var(--fh-canvas) !important;
-    border-bottom: 0 !important;
-    padding-right: 32px !important;
-  }
-}
+/* The top bar is the shell's alone, the same on every screen: no screen
+   restyles it, so its buttons never move between tabs (craft-wide-14). */
 
 /* Focus: 2 px --fh-focus. global.css forces a muted outline color on every
    focused control, so these restate it. */

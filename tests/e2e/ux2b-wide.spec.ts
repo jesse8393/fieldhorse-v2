@@ -810,3 +810,46 @@ test.describe('an iPad held upright takes the wide layouts from 744 px (craft-wi
     })
   }
 })
+
+// ---- craft-wide-14: the top bar is the same on every screen ----
+
+test.describe('the top bar holds still between screens (craft-wide-14)', () => {
+  test.beforeEach(async ({ page: _page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'The desktop top bar')
+  })
+
+  test('at 1440 by 900 its tabs and buttons sit at the same place on Today, Schedule, Money and the rest', async ({ context, page }) => {
+    test.slow()
+    await signInWide(context, page, { width: 1440, height: 900 })
+    const bars: Record<string, string> = {}
+    const tabsFrom: number[] = []
+    for (const path of ['/', '/schedule', '/invoices', '/jobs', '/clients', '/leads']) {
+      await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+      const bar = await page.evaluate(() => {
+        const header = document.querySelector('.fh-app-header') as HTMLElement
+        const s = getComputedStyle(header)
+        const place = (el: Element) => {
+          const b = el.getBoundingClientRect()
+          return `${Math.round(b.left)}:${Math.round(b.width)}`
+        }
+        // The tabs sit in the middle; each is as wide as its word, and the
+        // current one is bold, so they are measured on their own below.
+        const nav = header.querySelector('.fh-glass-nav')!
+        const controls = [...header.querySelectorAll('a, button')]
+          .filter((el) => el.getBoundingClientRect().width > 0 && !nav.contains(el))
+          .map((el) => `${(el.getAttribute('aria-label') || (el as HTMLElement).innerText || '').trim()} ${place(el)}`)
+        return {
+          text: [`padding ${s.paddingLeft} ${s.paddingRight}`, `ground ${s.backgroundColor}`, `rule ${s.borderBottomWidth}`, ...controls].join('\n'),
+          tabsFrom: nav.getBoundingClientRect().left
+        }
+      })
+      bars[path] = bar.text
+      tabsFrom.push(bar.tabsFrom)
+    }
+    // The tabs move no more than the bold of the current one (it was 4 px).
+    expect(Math.max(...tabsFrom) - Math.min(...tabsFrom)).toBeLessThanOrEqual(2)
+    // Every screen draws the bar the screen before it drew, to the pixel.
+    for (const path of Object.keys(bars)) expect(bars[path], path).toBe(bars['/jobs'])
+  })
+})
