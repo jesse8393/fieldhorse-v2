@@ -446,7 +446,8 @@ test.describe('search shortcut and key caps', () => {
     const add = page.locator('.fh-app-header').getByRole('link', { name: 'New', exact: true })
     await expect(add).toBeVisible()
     await expect(add).not.toHaveAttribute('aria-keyshortcuts')
-    await expect(add).toHaveAttribute('title', 'New')
+    // The plain N opens New outside a field (craft-wide-9); its title says so.
+    await expect(add).toHaveAttribute('title', 'New (N)')
     await page.keyboard.press('Control+n')
     await page.waitForTimeout(300)
     await expect(page).not.toHaveURL(/\/new$/)
