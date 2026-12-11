@@ -67,7 +67,7 @@ export default function Shortcuts() {
             <label className="fhks-row__text" htmlFor="fhks-single">
               <span className="fhks-row__what">Single key shortcuts</span>
               <span className="fhks-row__detail" id="fhks-single-help">
-                Slash and question mark. Turn them off if you speak to your computer or they get in your way. {desktopShortcut('K', env).keys}, {desktopShortcut('J', env).keys} and esc stay on.
+                Slash, question mark, N, G and the letter after it, J and K. Turn them off if you speak to your computer or they get in your way. {desktopShortcut('K', env).keys}, {desktopShortcut('J', env).keys} and esc stay on.
               </span>
             </label>
             <Switch

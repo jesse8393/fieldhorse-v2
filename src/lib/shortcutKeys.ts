@@ -50,6 +50,15 @@ export function withKeys(label: string, shortcut: DesktopShortcut, form: 'keys' 
   return isNativeShell() ? label : `${label} (${shortcut[form]})`
 }
 
+/**
+ * A label with its single keys, such as "New (N)" or "Jobs (G then J)",
+ * while the single key shortcuts are on; the label alone inside the phone
+ * app or with them off (craft-wide-9).
+ */
+export function withLetters(label: string, letters: string): string {
+  return isNativeShell() || !singleKeyShortcutsOn() ? label : `${label} (${letters})`
+}
+
 /** The aria-keyshortcuts value, or none inside the phone app (see withKeys). */
 export function keysCombo(shortcut: DesktopShortcut): string | undefined {
   return isNativeShell() ? undefined : shortcut.combo
@@ -75,11 +84,14 @@ export function isTypingTarget(target: EventTarget | null | undefined): boolean 
 // ---- The shell's keys (craft-wide-9) ---------------------------------------
 // Slash opens search, question mark opens the list of shortcuts (a screen,
 // /shortcuts, never a pop up), and Escape leaves a full screen flow the
-// way its Back control does. The app shell listens; shellKeyAction() below
-// is the whole rule, so it is unit tested. None of them fires while the
-// person types in a field: there Escape first leaves the field, and the
-// next Escape leaves the screen. What was typed into a create form stays
-// in its draft (lib/drafts.ts), so Escape never costs typing.
+// way its Back control does. N starts New, G then a letter goes to a tab
+// (GO_TO), and J and K, or the arrows once a row has the focus, move
+// through a list's rows; Enter opens the row, as it opens any link. The
+// app shell listens; shellKeyAction() below is the whole rule, so it is
+// unit tested. None of them fires while the person types in a field:
+// there Escape first leaves the field, and the next Escape leaves the
+// screen. What was typed into a create form stays in its draft
+// (lib/drafts.ts), so Escape never costs typing.
 
 /** The screens that took the place of pop ups and forms: Escape leaves them like Back. */
 const FLOW_PATHS = new Set(['/new', '/search', '/workspace', '/notifications', '/capture', '/compose', '/shortcuts', '/clients/merge', '/team/invite', '/sub-portal/profile'])
@@ -108,6 +120,22 @@ export type ShellKeyEvent = {
   defaultPrevented?: boolean
 }
 
+/** G then one of these letters goes to that tab of the bar. */
+export const GO_TO = {
+  t: 'today',
+  j: 'jobs',
+  m: 'money',
+  s: 'schedule',
+  i: 'inbox',
+  c: 'customers',
+  r: 'reports',
+} as const
+
+export type GoPlace = (typeof GO_TO)[keyof typeof GO_TO]
+
+/** How long the shell waits for the letter after G, in ms. */
+export const GO_WAIT_MS = 1500
+
 export type ShellKeyContext = {
   pathname: string
   /** The key landed in a field the person types in (isTypingTarget). */
@@ -118,9 +146,13 @@ export type ShellKeyContext = {
   dialogOpen: boolean
   /** The single key shortcuts are on (singleKeyShortcutsOn). */
   singleKeys: boolean
+  /** G was pressed a moment ago (GO_WAIT_MS) and the shell waits for the letter. */
+  goPending?: boolean
+  /** The focus is on a row of a list (listRows), so the arrows move to the next one. */
+  onRow?: boolean
 }
 
-export type ShellKeyAction = 'search' | 'shortcuts' | 'back' | 'leave-field' | null
+export type ShellKeyAction = 'search' | 'shortcuts' | 'back' | 'leave-field' | 'new' | 'go-prefix' | `go:${GoPlace}` | 'next-row' | 'prev-row' | null
 
 /** What the shell does with a key press, or null to leave it alone. */
 export function shellKeyAction(e: ShellKeyEvent, ctx: ShellKeyContext): ShellKeyAction {
@@ -133,10 +165,42 @@ export function shellKeyAction(e: ShellKeyEvent, ctx: ShellKeyContext): ShellKey
     if (ctx.typing) return ctx.expanded ? null : 'leave-field'
     return 'back'
   }
-  if (ctx.typing || !ctx.singleKeys) return null
+  if (ctx.typing) return null
+  // The arrows type no character, so they work with the single keys off.
+  if (ctx.onRow && e.key === 'ArrowDown') return 'next-row'
+  if (ctx.onRow && e.key === 'ArrowUp') return 'prev-row'
+  if (!ctx.singleKeys) return null
+  if (ctx.goPending) {
+    const place = (GO_TO as Record<string, GoPlace | undefined>)[e.key]
+    return place ? `go:${place}` : null
+  }
   if (e.key === '/') return 'search'
   if (e.key === '?') return 'shortcuts'
+  if (e.key === 'n') return 'new'
+  if (e.key === 'g') return 'go-prefix'
+  if (e.key === 'j') return 'next-row'
+  if (e.key === 'k') return 'prev-row'
   return null
+}
+
+/**
+ * The rows of the lists on the screen, in order: each list row's first
+ * link (a row that opens a record is a link), a table row's included, and
+ * every fh Row's main link. The bar, tab strips and the page header are
+ * not lists. J, K and the arrows move the focus through these.
+ */
+export function listRows(root: ParentNode): HTMLElement[] {
+  const rows: HTMLElement[] = []
+  const seen = new Set<Element>()
+  for (const link of Array.from(root.querySelectorAll<HTMLElement>('a[href]'))) {
+    const row = link.matches('.fhc-row__main') ? link : link.closest('li, tr, [role="row"]')
+    if (!row || seen.has(row)) continue
+    if (link.closest('nav, [role="tablist"], [role="toolbar"], header, thead')) continue
+    if (link.getClientRects().length === 0) continue
+    seen.add(row)
+    rows.push(link)
+  }
+  return rows
 }
 
 // A key that types a character can fire by accident for someone who
@@ -174,6 +238,26 @@ export function shortcutList(env: ShortcutEnv = {}): ShortcutGroup[] {
         { keys: [{ text: k.keys, label: k.spoken }], what: 'Search everything', detail: 'Works while you type, too.' },
         { keys: [{ text: j.keys, label: j.spoken }], what: 'Capture' },
         { keys: [{ text: 'esc', label: 'Escape' }], what: 'Leave this screen, like Back', detail: 'On a form or a full screen step. In a field, the first press leaves the field. What you typed stays in the draft.' },
+        { keys: [{ text: 'N' }], what: 'New', detail: 'A lead, a quote, a job, an invoice or a customer.' },
+      ],
+    },
+    {
+      title: 'Go to',
+      rows: [
+        { keys: [{ text: 'G' }, { text: 'T' }], what: 'Go to Today' },
+        { keys: [{ text: 'G' }, { text: 'J' }], what: 'Go to Jobs' },
+        { keys: [{ text: 'G' }, { text: 'M' }], what: 'Go to Money' },
+        { keys: [{ text: 'G' }, { text: 'S' }], what: 'Go to Schedule' },
+        { keys: [{ text: 'G' }, { text: 'I' }], what: 'Go to Inbox' },
+        { keys: [{ text: 'G' }, { text: 'C' }], what: 'Go to Customers' },
+        { keys: [{ text: 'G' }, { text: 'R' }], what: 'Go to Reports' },
+      ],
+    },
+    {
+      title: 'In a list',
+      rows: [
+        { keys: [{ text: 'J' }, { text: 'K' }], what: 'Move through a list', detail: 'Down and up. Once a row is highlighted, the arrows move too.' },
+        { keys: [{ text: '↵', label: 'Enter' }], what: 'Open the highlighted row' },
       ],
     },
     {

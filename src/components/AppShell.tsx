@@ -14,12 +14,12 @@ import { layoutForPath } from '../lib/appLayout.ts'
 import { captureRoute, type OpenCaptureDetail } from '../lib/captureAttach.ts'
 import { useCaptureOutboxSync } from '../lib/captureOutbox.ts'
 import { useScreenArrival } from '../lib/screenArrival.ts'
-import { permissionRouteForPath } from '../lib/permissions.ts'
+import { isCrew, isForeman, permissionRouteForPath } from '../lib/permissions.ts'
 import { lazyWithRetry } from '../lib/lazyWithRetry.ts'
 import { screenName } from '../lib/pageTitle.ts'
 import { endRouteSwitch, prefetchRoute, usePendingRoute, warmOffDockScreens } from '../lib/routePrefetch.ts'
 import { useDockItems } from './fh/Dock.tsx'
-import { isTypingTarget, shellKeyAction, singleKeyShortcutsOn } from '../lib/shortcutKeys.ts'
+import { GO_WAIT_MS, isTypingTarget, listRows, shellKeyAction, singleKeyShortcutsOn, type GoPlace } from '../lib/shortcutKeys.ts'
 import { useRememberRecentRecord } from '../lib/recentRecords.ts'
 import { AppBarContext, createAppBarStore } from '../lib/appBar.ts'
 import { screenDrawn, withScreenMotion } from '../lib/screenMotion.ts'
@@ -252,6 +252,8 @@ function Shell() {
   const dockPaths = [...dock.left, ...dock.right].map((it) => it.to).join(' ')
   const canOpenRef = useRef(canViewRoute)
   canOpenRef.current = canViewRoute
+  const roleRef = useRef(role)
+  roleRef.current = role
   const signedIn = !membershipLoading && role !== null
   useEffect(() => {
     const warm = () => {
@@ -330,23 +332,63 @@ function Shell() {
       if (back) back.click()
       else if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) navigate(-1)
     }
+    // G waits this long for the letter of a tab (craft-wide-9).
+    let goUntil = 0
+    // Where G then a letter goes, as the bar's tabs go: Today is Crew home
+    // for a field role.
+    function placePath(place: GoPlace): string {
+      const field = isCrew(roleRef.current) || isForeman(roleRef.current)
+      const paths: Record<GoPlace, string> = { today: field ? '/crew' : '/', jobs: '/jobs', money: '/invoices', schedule: '/schedule', inbox: '/inbox', customers: '/clients', reports: '/analytics' }
+      return paths[place]
+    }
+    // J, K and the arrows move the focus through the list rows on screen,
+    // from the first one in view when none has it yet; Enter then opens
+    // the row, as it opens any link.
+    function moveRow(step: 1 | -1, rows: HTMLElement[]) {
+      if (rows.length === 0) return
+      const at = rows.indexOf(document.activeElement as HTMLElement)
+      let next: HTMLElement
+      if (at < 0) {
+        const top = document.querySelector('header.fh-app-header')?.getBoundingClientRect().bottom ?? 0
+        next = rows.find((row) => row.getBoundingClientRect().top >= top) ?? rows[0]
+      } else {
+        next = rows[Math.min(rows.length - 1, Math.max(0, at + step))]
+      }
+      next.focus({ preventScroll: true })
+      next.scrollIntoView({ block: 'nearest' })
+    }
     function onKey(e: KeyboardEvent) {
-      // Slash opens search, question mark the shortcuts screen, and Escape
-      // leaves a flow like Back (craft-wide-9). The rule, including never
-      // while typing, is shellKeyAction in lib/shortcutKeys.ts.
+      // Slash opens search, question mark the shortcuts screen, Escape
+      // leaves a flow like Back, N starts New, G then a letter goes to a
+      // tab, and J, K and the arrows move through a list (craft-wide-9).
+      // The rule, including never while typing, is shellKeyAction in
+      // lib/shortcutKeys.ts.
       const target = e.target instanceof HTMLElement ? e.target : null
+      const main = document.getElementById('fh-main')
+      const arrow = e.key === 'ArrowDown' || e.key === 'ArrowUp'
+      const rows = arrow && main ? listRows(main) : null
+      const goPending = Date.now() < goUntil
       const action = shellKeyAction(e, {
         pathname: window.location.pathname,
         typing: isTypingTarget(e.target),
         expanded: target?.getAttribute('aria-expanded') === 'true',
         dialogOpen: document.querySelector('[role="dialog"], [role="alertdialog"]') !== null,
         singleKeys: singleKeyShortcutsOn(),
+        goPending,
+        onRow: !!rows && rows.includes(document.activeElement as HTMLElement),
       })
+      // Whatever follows G ends the wait, a letter that names no tab too.
+      if (goPending && e.key.length === 1) goUntil = 0
       if (action) {
         e.preventDefault()
+        const open = (path: string) => { if (canOpenRef.current(permissionRouteForPath(path))) go(path) }
         if (action === 'search') window.dispatchEvent(new CustomEvent('fh:open-palette'))
         else if (action === 'shortcuts') go('/shortcuts')
         else if (action === 'leave-field') target?.blur()
+        else if (action === 'new') open('/new')
+        else if (action === 'go-prefix') goUntil = Date.now() + GO_WAIT_MS
+        else if (action.startsWith('go:')) open(placePath(action.slice(3) as GoPlace))
+        else if (action === 'next-row' || action === 'prev-row') moveRow(action === 'next-row' ? 1 : -1, rows ?? (main ? listRows(main) : []))
         else pressBack()
         return
       }

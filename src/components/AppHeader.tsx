@@ -15,7 +15,7 @@ import { useEngineEnabled } from '../lib/inbox.ts'
 import { useAgentsOn, useWaiting } from '../lib/waiting.ts'
 import { beginRouteSwitch, isPlainClick, prefetchRoute, usePendingRoute } from '../lib/routePrefetch.ts'
 import { openCapture } from '../lib/captureAttach.ts'
-import { browserEnv, desktopShortcut, keysCombo, withKeys } from '../lib/shortcutKeys.ts'
+import { GO_TO, browserEnv, desktopShortcut, keysCombo, withKeys, withLetters } from '../lib/shortcutKeys.ts'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
 import { AppBarContext, useAppBarScreen } from '../lib/appBar.ts'
 
@@ -101,6 +101,12 @@ function useTitleUnderBar(bar: RefObject<HTMLElement | null>, heading: HTMLEleme
   return under
 }
 
+/** A tab's name with the keys that go to it, "Jobs (G then J)" (craft-wide-9). */
+function goTitle(label: string): string | undefined {
+  const letter = Object.entries(GO_TO).find(([, place]) => place === label.toLowerCase())?.[0]
+  return letter ? withLetters(label, `G then ${letter.toUpperCase()}`) : undefined
+}
+
 /** Shared glass navigation. The workspace menu retains every role-filtered
  * destination, workspace switching, theme controls, and sign out. */
 export default function AppHeader() {
@@ -164,7 +170,7 @@ export default function AppHeader() {
         </>
       ) : <Link className="fh-glass-wordmark" to={home} aria-label="Fieldhorse home"><svg className="fh-wordmark-symbol" viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M5 25V4h20M10 25V10h15" stroke="currentColor" strokeWidth="2.5" /></svg><span className="fh-wordmark-text">fieldhorse<span aria-hidden="true">.</span></span></Link>}
       <nav className="fh-glass-nav" aria-label="Primary">
-        {primary.map(item => <Link key={item.to} to={item.to} aria-current={lit(item) ? 'page' : undefined}
+        {primary.map(item => <Link key={item.to} to={item.to} aria-current={lit(item) ? 'page' : undefined} title={goTitle(item.label)}
           onPointerEnter={() => prefetchRoute(item.to)} onFocus={() => prefetchRoute(item.to)}
           onClick={(e) => { if (isPlainClick(e) && !isActive(item, pathname)) beginRouteSwitch(item.to) }}>
           {item.to === WAITING.to && waitingCount > 0 ? (
@@ -195,7 +201,7 @@ export default function AppHeader() {
             Only for a role that may create, so crew never bounce off it. A
             phone screen with Back in the bar gives its room to the title. */}
         {canSee('/new') && !screen && (
-          <Link to="/new" className="fhs-icon-btn" aria-label="New" title="New" aria-current={pathname === '/new' ? 'page' : undefined}>
+          <Link to="/new" className="fhs-icon-btn" aria-label="New" title={withLetters('New', 'N')} aria-current={pathname === '/new' ? 'page' : undefined}>
             <Icon icon={Plus} size={22} />
           </Link>
         )}

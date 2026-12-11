@@ -754,3 +754,69 @@ test.describe('the desktop bar carries Customers and Reports, and the initials o
     }
   })
 })
+
+// craft-wide-9: slash, question mark and Escape answered, but j, k and the
+// arrows did nothing in a list, g then a letter went nowhere and n did
+// not start New.
+test.describe('the rest of the desktop keys (craft-wide-9)', () => {
+  test.skip(({ isMobile }) => isMobile, 'A desktop keyboard')
+
+  const focused = (page: Page) => page.evaluate(() => {
+    const el = document.activeElement as HTMLAnchorElement | null
+    return el && el.matches('#fh-main a[href]') ? el.getAttribute('href') : null
+  })
+
+  test('j and k, then the arrows, move through a list and Enter opens the row', async ({ context, page }) => {
+    await page.setViewportSize(DESKTOP)
+    await signIn(context)
+    await open(page, '/jobs')
+    await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(800)
+    await page.locator('body').press('j')
+    const first = await focused(page)
+    expect(first).toBeTruthy()
+    await page.keyboard.press('j')
+    const second = await focused(page)
+    expect(second).toBeTruthy()
+    expect(second).not.toBe(first)
+    await page.keyboard.press('k')
+    expect(await focused(page)).toBe(first)
+    await page.keyboard.press('ArrowDown')
+    expect(await focused(page)).toBe(second)
+    await page.keyboard.press('ArrowUp')
+    expect(await focused(page)).toBe(first)
+    // The highlighted row shows a ring.
+    expect(await page.evaluate(() => document.activeElement!.matches(':focus-visible'))).toBe(true)
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(new RegExp(`${first!.replace(/[/?]/g, (c) => `\\${c}`)}$`))
+  })
+
+  test('g then a letter goes to a tab, and n starts New', async ({ context, page }) => {
+    await page.setViewportSize(DESKTOP)
+    await signIn(context)
+    await open(page, '/jobs')
+    await expect(page.locator('#fh-main h1').first()).toBeVisible({ timeout: 30_000 })
+    for (const [letter, path] of [['c', /\/clients$/], ['r', /\/analytics$/], ['m', /\/invoices$/], ['s', /\/schedule$/], ['j', /\/jobs$/], ['t', /127\.0\.0\.1:\d+\/$/]] as const) {
+      await page.keyboard.press('g')
+      await page.keyboard.press(letter)
+      await expect(page, letter).toHaveURL(path)
+    }
+    await page.keyboard.press('n')
+    await expect(page).toHaveURL(/\/new$/)
+    // The bar's tabs and New name their keys.
+    await expect(page.locator('.fh-glass-nav').getByRole('link', { name: 'Jobs', exact: true })).toHaveAttribute('title', 'Jobs (G then J)')
+    await expect(page.locator('header.fh-app-header').getByRole('link', { name: 'New', exact: true })).toHaveAttribute('title', 'New (N)')
+  })
+
+  test('a letter typed in a field stays in the field', async ({ context, page }) => {
+    await page.setViewportSize(DESKTOP)
+    await signIn(context)
+    await open(page, '/clients')
+    const search = page.getByPlaceholder(/Search customers/)
+    await search.click()
+    await page.keyboard.type('gnjk')
+    await expect(search).toHaveValue('gnjk')
+    // Still on Customers (the search keeps its words in the address).
+    await expect(page).toHaveURL(/\/clients(\?q=gnjk)?$/)
+  })
+})

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { desktopShortcut, isFlowPath, isMacLike, isTypingTarget, setSingleKeyShortcuts, shellKeyAction, shortcutList, singleKeyShortcutsOn } from './shortcutKeys.ts'
+import { GO_TO, desktopShortcut, isFlowPath, isMacLike, isTypingTarget, setSingleKeyShortcuts, shellKeyAction, shortcutList, singleKeyShortcutsOn } from './shortcutKeys.ts'
 
 const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15'
 const LINUX = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0'
@@ -71,8 +71,40 @@ describe('shellKeyAction', () => {
   it('opens search on slash and the shortcuts list on question mark', () => {
     expect(shellKeyAction(key('/'), on)).toBe('search')
     expect(shellKeyAction(key('?'), on)).toBe('shortcuts')
-    expect(shellKeyAction(key('k'), on)).toBeNull()
-    expect(shellKeyAction(key('n'), on)).toBeNull()
+    expect(shellKeyAction(key('x'), on)).toBeNull()
+  })
+
+  // The rest of craft-wide-9: N starts New, G then a letter goes to a tab,
+  // and J, K and the arrows move through a list's rows (Enter opens one,
+  // as it opens any link).
+  it('starts New on n and goes to a tab on g then a letter', () => {
+    expect(shellKeyAction(key('n'), on)).toBe('new')
+    expect(shellKeyAction(key('g'), on)).toBe('go-prefix')
+    for (const [letter, place] of Object.entries(GO_TO)) {
+      expect(shellKeyAction(key(letter), { ...on, goPending: true }), letter).toBe(`go:${place}`)
+    }
+    // A letter that names no tab ends the wait and does nothing.
+    expect(shellKeyAction(key('x'), { ...on, goPending: true })).toBeNull()
+    // Without the g first, j moves through the list instead.
+    expect(shellKeyAction(key('j'), on)).toBe('next-row')
+  })
+
+  it('moves through a list on j and k, and on the arrows once a row has the focus', () => {
+    expect(shellKeyAction(key('j'), on)).toBe('next-row')
+    expect(shellKeyAction(key('k'), on)).toBe('prev-row')
+    expect(shellKeyAction(key('ArrowDown'), { ...on, onRow: true })).toBe('next-row')
+    expect(shellKeyAction(key('ArrowUp'), { ...on, onRow: true })).toBe('prev-row')
+    // Off a row the arrows scroll the page as they always did.
+    expect(shellKeyAction(key('ArrowDown'), on)).toBeNull()
+    expect(shellKeyAction(key('ArrowUp'), on)).toBeNull()
+    // Never while typing, nor with a modifier.
+    for (const k of ['n', 'g', 'j', 'k']) {
+      expect(shellKeyAction(key(k), { ...on, typing: true }), k).toBeNull()
+      expect(shellKeyAction(key(k, { ctrlKey: true }), on), k).toBeNull()
+      expect(shellKeyAction(key(k, { metaKey: true }), on), k).toBeNull()
+    }
+    expect(shellKeyAction(key('t'), { ...on, goPending: true, typing: true })).toBeNull()
+    expect(shellKeyAction(key('ArrowDown'), { ...on, onRow: true, typing: true })).toBeNull()
   })
 
   it('leaves the keys alone while typing, with a modifier, in a dialog, mid composition or held down', () => {
@@ -87,9 +119,12 @@ describe('shellKeyAction', () => {
     expect(shellKeyAction(key('/', { defaultPrevented: true }), on)).toBeNull()
   })
 
-  it('honours single key shortcuts turned off, but keeps Escape', () => {
+  it('honours single key shortcuts turned off, but keeps Escape and the arrows', () => {
     expect(shellKeyAction(key('/'), { ...on, singleKeys: false })).toBeNull()
     expect(shellKeyAction(key('?'), { ...on, singleKeys: false })).toBeNull()
+    for (const k of ['n', 'g', 'j', 'k']) expect(shellKeyAction(key(k), { ...on, singleKeys: false }), k).toBeNull()
+    expect(shellKeyAction(key('t'), { ...on, singleKeys: false, goPending: true })).toBeNull()
+    expect(shellKeyAction(key('ArrowDown'), { ...on, singleKeys: false, onRow: true })).toBe('next-row')
     expect(shellKeyAction(key('Escape'), { ...on, pathname: '/leads/new', singleKeys: false })).toBe('back')
   })
 
@@ -127,6 +162,15 @@ describe('shortcutList', () => {
     const pc = shortcutList({ userAgent: WINDOWS }).flatMap((g) => g.rows)
     expect(pc.find((r) => r.what === 'Search everything')?.keys[0].text).toBe('Ctrl K')
     expect(pc.find((r) => r.what.startsWith('Create an invoice'))?.keys[0].text).toBe('Alt')
+  })
+
+  it('lists New, the tabs and moving through a list', () => {
+    const rows = shortcutList({ userAgent: MAC }).flatMap((g) => g.rows)
+    expect(rows.find((r) => r.what === 'New')?.keys.map((k) => k.text)).toEqual(['N'])
+    expect(rows.find((r) => r.what === 'Go to Jobs')?.keys.map((k) => k.text)).toEqual(['G', 'J'])
+    expect(rows.find((r) => r.what === 'Go to Today')?.keys.map((k) => k.text)).toEqual(['G', 'T'])
+    expect(rows.find((r) => r.what === 'Move through a list')?.keys.map((k) => k.text)).toEqual(['J', 'K'])
+    expect(rows.find((r) => r.what === 'Open the highlighted row')?.keys.map((k) => k.text)).toEqual(['↵'])
   })
 })
 
