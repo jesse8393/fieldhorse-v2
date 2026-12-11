@@ -271,6 +271,27 @@ test.describe('a push slides in and Back slides out (native-feel-25)', () => {
     await expect(page).toHaveURL(/\/search$/)
   })
 
+  // A move asked for while a slide still waits to make its own lands after
+  // it, never before: the last move asked for is the screen on show.
+  for (const [first, second] of [['/design/record', '/jobs'], ['/design/record', '/compose']] as const) {
+    test(`a move to ${second} right after one to ${first} ends on ${second}`, async ({ context, page }) => {
+      await page.setViewportSize(PHONE)
+      await signIn(context)
+      await watchSlides(context)
+      await open(page, '/jobs')
+      await expect(page.locator('#fh-main a[href^="/jobs/c-"]').first()).toBeVisible({ timeout: 30_000 })
+      await page.evaluate(([a, b]) => {
+        window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: a } }))
+        window.dispatchEvent(new CustomEvent('fh:navigate', { detail: { to: b } }))
+      }, [first, second])
+      await page.waitForTimeout(800)
+      await expect(page).toHaveURL(new RegExp(`${second.replace(/[/]/g, '\\/')}$`))
+      // And Back goes to the first move's screen, as the order of the moves says.
+      await page.goBack()
+      await expect(page).toHaveURL(new RegExp(`${first.replace(/[/]/g, '\\/')}$`))
+    })
+  }
+
   test('nothing slides with Reduce Motion on', async ({ context, page }) => {
     await page.setViewportSize(PHONE)
     await signIn(context)

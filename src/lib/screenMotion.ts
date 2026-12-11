@@ -27,6 +27,24 @@ const DRAW_WAIT_MS = 300
 
 let backNext = false
 let drawn: (() => void) | null = null
+/** The slide whose flag is on the root now. */
+let showing: object | null = null
+/** A slide whose move is still to be made, while the old screen is pictured. */
+let waiting: { make: () => void; transition: ViewTransition } | null = null
+
+/**
+ * Makes at once the move a slide is still to make, and ends that slide, so
+ * a move asked for after it lands after it: the last move asked for is the
+ * screen on show, and Back goes through the moves in the order they were
+ * made (a tap's move, then a screen's own move a moment later).
+ */
+function makeWaitingMove() {
+  const slid = waiting
+  if (!slid) return
+  waiting = null
+  slid.transition.skipTransition()
+  slid.make()
+}
 
 /**
  * The next move is a Back: a Back control that opens the parent in this
@@ -69,13 +87,28 @@ export function slideWay(to: To, back: boolean): SlideWay | null {
 
 /** Makes the move, sliding the way given when it may. */
 export function slide(way: SlideWay | null, move: () => void) {
+  makeWaitingMove()
   if (!way || !canSlide()) {
     move()
     return
   }
   const root = document.documentElement
+  const mine = {}
+  showing = mine
   root.dataset.screenMotion = way
+  let made = false
+  const make = () => {
+    if (made) return
+    made = true
+    if (waiting?.make === make) waiting = null
+    move()
+  }
   const transition = document.startViewTransition(() => new Promise<void>((resolve) => {
+    // Made already, ahead of a later move: there is nothing left to picture.
+    if (made) {
+      resolve()
+      return
+    }
     screenDrawn()
     // The screen on show now, by its heading: the new screen's picture is
     // taken once it has gone, not while the old one still waits on the new
@@ -100,8 +133,9 @@ export function slide(way: SlideWay | null, move: () => void) {
     drawn = check
     // At once, as a tap's move is drawn without a slide: a screen whose code
     // is on its way shows its loading shape, not the old screen.
-    try { flushSync(move) } catch (error) { done(); throw error }
+    try { flushSync(make) } catch (error) { done(); throw error }
   }))
+  waiting = { make, transition }
   // While the pictures move the page under them takes no tap, so a touch
   // ends the slide at once and the tap lands on the new screen: the slide
   // never costs a tap.
@@ -111,7 +145,9 @@ export function slide(way: SlideWay | null, move: () => void) {
   // changes): that is not an error.
   const settle = () => {
     window.removeEventListener('pointerdown', skip, { capture: true })
-    if (root.dataset.screenMotion === way) delete root.dataset.screenMotion
+    if (showing !== mine) return
+    showing = null
+    delete root.dataset.screenMotion
   }
   transition.ready.catch(() => undefined)
   transition.updateCallbackDone.catch(() => undefined)
@@ -129,15 +165,20 @@ export function withScreenMotion(navigator: Navigator): Navigator {
     return back
   }
   const moving: Navigator = Object.create(navigator)
+  // A move still waiting on a slide is made first, so this move's way is
+  // read from the screen it really leaves.
   moving.push = (to, state, opts) => {
+    makeWaitingMove()
     const way = slideWay(to, take())
     slide(way, () => navigator.push(to, state, opts))
   }
   moving.replace = (to, state, opts) => {
+    makeWaitingMove()
     const way = slideWay(to, take())
     slide(way, () => navigator.replace(to, state, opts))
   }
   moving.go = (delta) => {
+    makeWaitingMove()
     take()
     slide(delta < 0 ? 'back' : delta > 0 ? 'forward' : null, () => navigator.go(delta))
   }
