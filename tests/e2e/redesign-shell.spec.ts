@@ -164,14 +164,15 @@ test.describe('desktop shell', () => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await open(page, '/invoices')
     const nav = page.getByRole('navigation', { name: 'Primary' })
-    for (const label of ['Today', 'Schedule', 'Jobs', 'Money', 'More']) {
+    // Customers and Reports sit in the bar, in the phone's order (nav-copy-14).
+    for (const label of ['Today', 'Jobs', 'Money', 'Schedule', 'Customers', 'Reports', 'More']) {
       await expect(nav.getByRole('link', { name: label, exact: true })).toBeVisible()
     }
     await expect(nav.getByRole('link', { name: 'Money', exact: true })).toHaveAttribute('aria-current', 'page')
     await expect(page.locator('.fhs-dock')).toBeHidden()
     await nav.getByRole('link', { name: 'More', exact: true }).click()
     const workspace = page.getByRole('navigation', { name: 'Workspace' })
-    for (const label of ['Customers', 'Reports', 'Settings', 'Subs']) {
+    for (const label of ['Settings', 'Timesheets', 'Team', 'Subs']) {
       await expect(workspace.getByRole('button', { name: label, exact: true })).toBeVisible()
     }
     await workspace.getByRole('button', { name: 'Subs', exact: true }).click()

@@ -363,7 +363,11 @@ function Shell() {
         go('/search')
       }
     }
-    function onMenu() { go('/workspace') }
+    // The header initials on a desktop open the account view (nav-copy-14).
+    function onMenu(e: Event) {
+      const view = (e as CustomEvent<{ view?: string } | null | undefined>).detail?.view
+      go(view === 'account' ? '/workspace?view=account' : '/workspace')
+    }
     function onPalette() {
       if (typeof window !== 'undefined' && window.innerWidth < 900) go('/search')
     }

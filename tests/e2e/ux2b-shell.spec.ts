@@ -682,3 +682,75 @@ test.describe('a mouse sees the desktop build as it was (a11y-m1)', () => {
     expect(Math.round((await box(page, '.fh-build-sort')).height)).toBeLessThan(44)
   })
 })
+
+// nav-copy-14: on a desktop Customers and Reports sat behind More, the bar
+// ran in another order than the phone's dock, and the initials opened the
+// same page as More.
+test.describe('the desktop bar carries Customers and Reports, and the initials open the account (nav-copy-14)', () => {
+  test.skip(({ isMobile }) => isMobile, 'The desktop header')
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`one click to Customers and Reports, in the phone's order, ${mode}`, async ({ context, page }) => {
+      await page.setViewportSize(DESKTOP)
+      await signIn(context, { mode })
+      await open(page, '/')
+      const nav = page.getByRole('navigation', { name: 'Primary' })
+      await expect(nav.getByRole('link', { name: 'Today', exact: true })).toBeVisible({ timeout: 30_000 })
+      expect((await nav.getByRole('link').allInnerTexts()).map((l) => l.trim())).toEqual(['Today', 'Jobs', 'Money', 'Schedule', 'Customers', 'Reports', 'More'])
+      await nav.getByRole('link', { name: 'Customers', exact: true }).click()
+      await expect(page).toHaveURL(/\/clients$/)
+      await expect(nav.getByRole('link', { name: 'Customers', exact: true })).toHaveAttribute('aria-current', 'page')
+      await expect(nav.getByRole('link', { name: /^More/ })).not.toHaveAttribute('aria-current', 'page')
+      await nav.getByRole('link', { name: 'Reports', exact: true }).click()
+      await expect(page).toHaveURL(/\/analytics$/)
+      await expect(nav.getByRole('link', { name: 'Reports', exact: true })).toHaveAttribute('aria-current', 'page')
+      // More still names the rest of its screens.
+      await open(page, '/settings')
+      await expect(nav.getByRole('link', { name: /^More/ })).toHaveAttribute('aria-current', 'page')
+      await expect(nav.getByRole('link', { name: /^More/ })).toHaveAccessibleName('More Settings')
+    })
+  }
+
+  test('More holds the rest; the initials open the account', async ({ context, page }) => {
+    await page.setViewportSize(DESKTOP)
+    await signIn(context)
+    await open(page, '/jobs')
+    const nav = page.getByRole('navigation', { name: 'Primary' })
+    await nav.getByRole('link', { name: 'More', exact: true }).click()
+    await expect(page).toHaveURL(/\/workspace$/)
+    const menu = page.getByRole('navigation', { name: 'Workspace' })
+    await expect(menu.getByRole('button', { name: 'Timesheets', exact: true })).toBeVisible({ timeout: 30_000 })
+    for (const name of ['Customers', 'Reports', 'Schedule']) await expect(menu.getByRole('button', { name, exact: true })).toHaveCount(0)
+
+    const initials = page.getByRole('button', { name: 'Open workspace menu' })
+    await initials.click()
+    await expect(page).toHaveURL(/\/workspace\?view=account$/)
+    await expect(page.getByRole('heading', { level: 1, name: 'Account' })).toBeVisible()
+    // The company, how the app looks, and Sign out; not More's list.
+    await expect(page.locator('.fhws-who__company')).toBeVisible()
+    await expect(page.getByRole('radio', { name: 'Night' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Workspace' })).toHaveCount(0)
+    await expect(initials).toHaveAttribute('aria-current', 'page')
+    await expect(nav.getByRole('link', { name: /^More/ })).not.toHaveAttribute('aria-current', 'page')
+    // It took More's place, so Back returns to the screen both were opened on.
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(page).toHaveURL(/\/jobs$/)
+  })
+
+  test('the bar holds every tab without crowding from 900 px', async ({ context, page }) => {
+    await signIn(context, { tables: { fh_org_settings: [{ engine_enabled: true }] } })
+    for (const width of [900, 1024, 1280]) {
+      await page.setViewportSize({ width, height: 800 })
+      await open(page, '/settings')
+      await expect(page.locator('.fh-glass-nav').getByRole('link', { name: 'Inbox', exact: true })).toBeVisible({ timeout: 30_000 })
+      const m = await page.evaluate(() => {
+        const r = (s: string) => document.querySelector(s)!.getBoundingClientRect()
+        return { mark: r('.fh-glass-wordmark').left, nav: r('.fh-glass-nav'), actions: r('.fhs-header__actions').left, header: document.querySelector('.fh-glass-header')!.scrollWidth - document.querySelector('.fh-glass-header')!.clientWidth }
+      })
+      expect(m.mark, `${width}`).toBeGreaterThanOrEqual(28)
+      expect(m.nav.right, `${width}`).toBeLessThanOrEqual(m.actions)
+      expect(m.header, `${width}`).toBeLessThanOrEqual(1)
+    }
+  })
+})

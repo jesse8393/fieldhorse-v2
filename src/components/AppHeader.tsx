@@ -26,8 +26,10 @@ function openSearch() {
 }
 
 // The workspace menu is the screen /workspace (D57); the shell navigates.
-function openWorkspaceMenu() {
-  window.dispatchEvent(new CustomEvent('fh:open-menu'))
+// On a desktop the header initials open the account view of it instead,
+// apart from More's list (nav-copy-14).
+function openWorkspaceMenu(view?: 'account') {
+  window.dispatchEvent(new CustomEvent('fh:open-menu', { detail: view ? { view } : undefined }))
 }
 
 // The More crumb sits out of the flow beside More, so the tabs never shift
@@ -104,7 +106,7 @@ function useTitleUnderBar(bar: RefObject<HTMLElement | null>, heading: HTMLEleme
 export default function AppHeader() {
   const { profile } = useProfile()
   const { orgName, memberships, isOwner } = useMembership()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const { canSee, fieldRole } = useNavAccess()
   const engineEnabled = useEngineEnabled()
   const env = useMemo(() => browserEnv(), [])
@@ -132,7 +134,9 @@ export default function AppHeader() {
   const isDesktop = useIsDesktop()
   const dock = useDockItems()
   const shown = isDesktop ? primary : [...dock.left, ...dock.right]
-  const inMenu = underMenu(pathname, shown)
+  // On a desktop the initials own the account view; More owns the rest.
+  const onAccount = isDesktop && pathname === '/workspace' && new URLSearchParams(search).get('view') === 'account'
+  const inMenu = underMenu(pathname, shown) && !onAccount
   const here = menuItemFor(pathname, shown)
   const home = primary[0]?.to ?? (canMenu ? '/workspace' : '/sub-portal')
   // A tab clicked before its screen's code is in lights at once (states-6).
@@ -216,9 +220,9 @@ export default function AppHeader() {
           type="button"
           className="fhs-header__menu"
           aria-label="Open workspace menu"
-          aria-current={inMenu && !isDesktop ? 'page' : undefined}
+          aria-current={(inMenu && !isDesktop) || onAccount ? 'page' : undefined}
           title={companyFull}
-          onClick={openWorkspaceMenu}
+          onClick={() => openWorkspaceMenu(isDesktop ? 'account' : undefined)}
         >
           <Monogram name={company} logoUrl={ownCompany ? profile?.logo_url : null} size={40} />
           {/* The word under the mark says what it opens (nav-copy-3); the

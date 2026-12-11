@@ -117,7 +117,8 @@ test.describe('the engine switch on a desktop', () => {
     const nav = page.getByRole('navigation', { name: 'Primary' })
     await expect(nav.getByRole('link', { name: 'Inbox' })).toBeVisible()
     const labels = await nav.getByRole('link').allInnerTexts()
-    expect(labels.map((l) => l.trim())).toEqual(['Today', 'Schedule', 'Jobs', 'Money', 'Inbox', 'More'])
+    // One order everywhere, the phone's first (nav-copy-14).
+    expect(labels.map((l) => l.trim())).toEqual(['Today', 'Jobs', 'Money', 'Schedule', 'Inbox', 'Customers', 'Reports', 'More'])
   })
 
   test('the sidebar has no Inbox while the engine is off', async ({ context, page }) => {

@@ -110,7 +110,7 @@ test.describe('the dock on a tablet', () => {
       await page.setViewportSize({ width, height: 1180 })
       await signIn(context, { tables: ENGINE_ON })
       await open(page, '/jobs')
-      await expect.poll(() => dockLabels(page)).toEqual([['Today', 'Schedule', 'Jobs'], ['Money', 'Inbox', 'Customers']])
+      await expect.poll(() => dockLabels(page)).toEqual([['Today', 'Jobs', 'Money'], ['Schedule', 'Inbox', 'Customers']])
       const dock = page.getByRole('navigation', { name: 'Primary' })
       await dock.getByRole('link', { name: 'Schedule', exact: true }).click()
       await expect(page).toHaveURL(/\/schedule$/)
@@ -130,7 +130,8 @@ test('a manager\'s tablet dock stays balanced with the Inbox off', async ({ cont
   await page.setViewportSize({ width: 820, height: 1180 })
   await signIn(context, { role: 'manager' })
   await open(page, '/jobs')
-  await expect.poll(() => dockLabels(page)).toEqual([['Today', 'Schedule'], ['Jobs', 'Money']])
+  // In the phone's order (nav-copy-14).
+  await expect.poll(() => dockLabels(page)).toEqual([['Today', 'Jobs'], ['Money', 'Schedule']])
 })
 
 // craft-wide-8: on a desktop More is laid out for the width, groups side
@@ -142,7 +143,8 @@ test.describe('Workspace on a desktop', () => {
       await signIn(context)
       await open(page, '/workspace')
       const menu = page.getByRole('navigation', { name: 'Workspace' })
-      await expect(menu.getByRole('button', { name: 'Customers', exact: true })).toBeVisible({ timeout: 30_000 })
+      // Customers is a tab of the bar now; More holds the rest (nav-copy-14).
+      await expect(menu.getByRole('button', { name: 'Timesheets', exact: true })).toBeVisible({ timeout: 30_000 })
       const rows = page.locator('.fhws').getByRole('button').or(page.locator('.fhws').getByRole('link'))
       const boxes = await rows.evaluateAll((els) => els.map((el) => {
         const r = el.getBoundingClientRect()
@@ -171,7 +173,7 @@ test.describe('More lights on its screens on a desktop', () => {
     await signIn(context)
     const nav = page.getByRole('navigation', { name: 'Primary' })
     const more = nav.getByRole('link', { name: /^More/ })
-    for (const [path, here] of [['/workspace', ''], ['/clients', 'Customers'], ['/clients/cl-1', 'Customers'], ['/analytics', 'Reports'], ['/settings', 'Settings'], ['/team', 'Team'], ['/timesheets', 'Timesheets'], ['/notes', 'Notes'], ['/bid', 'Quote builder'], ['/tasks', 'Tasks'], ['/subs', 'Subs']]) {
+    for (const [path, here] of [['/workspace', ''], ['/settings', 'Settings'], ['/team', 'Team'], ['/timesheets', 'Timesheets'], ['/notes', 'Notes'], ['/bid', 'Quote builder'], ['/tasks', 'Tasks'], ['/subs', 'Subs']]) {
       await open(page, path)
       await expect(more, path).toHaveAttribute('aria-current', 'page')
       // It names the screen it has open.
@@ -188,7 +190,8 @@ test.describe('More lights on its screens on a desktop', () => {
     })
     expect(gap).toBeGreaterThan(16)
     await page.setViewportSize(DESKTOP)
-    for (const [path, lit] of [['/', 'Today'], ['/jobs', 'Jobs'], ['/schedule', 'Schedule'], ['/invoices', 'Money']]) {
+    // Customers and Reports are tabs of the bar (nav-copy-14).
+    for (const [path, lit] of [['/', 'Today'], ['/jobs', 'Jobs'], ['/schedule', 'Schedule'], ['/invoices', 'Money'], ['/clients', 'Customers'], ['/clients/cl-1', 'Customers'], ['/analytics', 'Reports']]) {
       await open(page, path)
       await expect(more, path).not.toHaveAttribute('aria-current', 'page')
       await expect(nav.getByRole('link', { name: lit, exact: true }), path).toHaveAttribute('aria-current', 'page')

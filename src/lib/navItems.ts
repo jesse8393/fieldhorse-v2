@@ -193,13 +193,17 @@ export function offeredIn(item: Pick<NavItem, 'to' | 'offeredTo'>, role: string 
   return true
 }
 
-/** The desktop sidebar's main list (spec 8.3). */
-export const SIDEBAR_PRIMARY: NavItem[] = [TODAY, SCHEDULE, JOBS, MONEY, CUSTOMERS, REPORTS]
+/**
+ * The main list, in one order everywhere (nav-copy-14): the phone dock's
+ * Today, Jobs, Money and Schedule first, so a tablet's dock and the
+ * desktop bar start the way the phone does, then Customers and Reports.
+ */
+export const SIDEBAR_PRIMARY: NavItem[] = [TODAY, JOBS, MONEY, SCHEDULE, CUSTOMERS, REPORTS]
 
-/** The sidebar's main list, with Inbox after Money once the engine is on (decision D9). */
+/** The main list, with Inbox after Schedule once the engine is on (decision D9). */
 export function sidebarPrimary(engineEnabled: boolean | undefined): NavItem[] {
   if (engineEnabled !== true) return SIDEBAR_PRIMARY
-  return [TODAY, SCHEDULE, JOBS, MONEY, INBOX, CUSTOMERS, REPORTS]
+  return [TODAY, JOBS, MONEY, SCHEDULE, INBOX, CUSTOMERS, REPORTS]
 }
 
 /**
@@ -212,8 +216,10 @@ export function forRole(item: NavItem, fieldRole: boolean): NavItem {
 }
 
 /**
- * The desktop bar's tabs, after the role filter: Today (Crew home for a
- * field role), Schedule, Jobs, Money, and the Inbox once it is on.
+ * The desktop bar's tabs, after the role filter: the main list (Today, or
+ * Crew home for a field role, Jobs, Money, Schedule, the Inbox once it is
+ * on, Customers and Reports), so the screens people open most are one
+ * click away and never behind More (nav-copy-14).
  */
 export function primaryItems({ canSee, engineEnabled, fieldRole = false, waiting = false }: {
   canSee: (to: string) => boolean
@@ -222,9 +228,21 @@ export function primaryItems({ canSee, engineEnabled, fieldRole = false, waiting
   /** Waits for you, for a company with agents on (waiting.ts, agentsOn). */
   waiting?: boolean
 }): NavItem[] {
-  return [TODAY, SCHEDULE, JOBS, MONEY, ...(engineEnabled === true ? [INBOX] : []), ...(waiting ? [WAITING] : [])]
+  return [...sidebarPrimary(engineEnabled), ...(waiting ? [WAITING] : [])]
     .map((it) => forRole(it, fieldRole))
     .filter((it) => canSee(it.to))
+}
+
+/**
+ * More on a desktop: the menu's groups without what the bar carries, so
+ * More holds the rest (nav-copy-14). Waits for you leads it for a company
+ * with agents on while the bar does not carry it.
+ */
+export function deskMenu(agentsOn: boolean | undefined, bar: NavItem[]): NavGroup[] {
+  const carried = (it: NavItem) => bar.some((tab) => tab.to === it.to)
+  return menuGroups(agentsOn)
+    .map((g) => ({ ...g, items: g.items.filter((it) => !carried(it)) }))
+    .filter((g) => g.items.length > 0)
 }
 
 /**

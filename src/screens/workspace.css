@@ -149,7 +149,7 @@
   /* Laid out for the width (craft-wide-8): Work, Team and Office side by
      side, and the account column (Appearance, Help, Sign out) beside
      them, so every row shows on a 900 px tall screen. */
-  .fhws-cols {
+  .fhws:not(.fhws--account) .fhws-cols {
     display: grid;
     grid-template-columns: minmax(0, 3fr) minmax(220px, 1fr);
     gap: 32px;
@@ -165,7 +165,7 @@
     padding: 0;
   }
 
-  .fhws-side {
+  .fhws:not(.fhws--account) .fhws-side {
     padding: 0;
   }
 

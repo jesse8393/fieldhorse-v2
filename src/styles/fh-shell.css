@@ -200,6 +200,11 @@
   .fhs-header__menu,
   .fhs-header__company { display: none; }
 }
+/* On a desktop the initials open the account and show it is open, as
+   the phone's Menu does (nav-copy-14). */
+@media (min-width: 900px) {
+  .fh-glass-header .fhs-header__menu[aria-current='page'] .fhc-monogram { box-shadow: 0 0 0 2px var(--fh-gold-line); }
+}
 /* More names the screen it has open where the bar has the room
    (nav-copy-14): "More > Customers". The name sits beside the link, out
    of the flow, so the tabs never shift when it shows. */
