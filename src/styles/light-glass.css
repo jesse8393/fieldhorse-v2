@@ -220,7 +220,6 @@ body:has(.fh-app--glass) .fhs-dock__dot { display: none; }
   .fh-app--glass.fh-app--layout-mobile-frame .fh-app__main-inner { max-width: 720px; }
 }
 @media (max-width: 359px) {
-  body:has(.fh-app--glass) .fh-app-header.fh-glass-header { gap: 4px; padding-inline: 12px; }
   .fh-glass-wordmark { font-size: 20px; }
   body:has(.fh-app--glass) .fhj-capsule .fhc-btn { font-size: 16px; }
 }
@@ -401,7 +400,14 @@ body:has(.fh-app--glass) .fhj-capsule .fhc-btn { background-image: none; box-sha
   .fh-work-section-head h2 { font-size: 18px; }
 }
 @media (max-width: 359px) {
+  /* The bar's ends stay on the page gutter, as on every phone
+     (craft-phone-14); the room comes from its gaps, so a shift's clock
+     still leaves every button 44 px. */
+  body:has(.fh-app--glass) .fh-app-header.fh-glass-header { gap: 0; }
   .fh-glass-wordmark { font-size: 20px; min-width: 20px; }
+  /* The mark alone links home here: a 44 px target with the mark on the
+     gutter at its start, unless a shift's clock needs the room. */
+  .fh-glass-header:not(:has(.fh-onclock)) .fh-glass-wordmark { min-width: 44px; }
   .fh-wordmark-symbol { width: 20px; height: 20px; }
   .fh-glass-wordmark .fh-wordmark-symbol { margin-block: 12px; }
   .fh-glass-wordmark .fh-wordmark-text { display: none; }

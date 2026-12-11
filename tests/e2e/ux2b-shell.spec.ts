@@ -151,6 +151,45 @@ test.describe('one gutter on a phone (craft-phone-14)', () => {
     expect(await titleLeft(page)).toBe(20)
   })
 
+  // Under 360 px the bar kept 12 px ends while the text started at 20, so
+  // the bar's Back chevron and the large title stood 8 px apart (review
+  // of craft-phone-14). The dock keeps its 8 px ends there, so a crew's
+  // Forecast and Schedule keep their words (craft-phone-x1).
+  test('at 320 px the bar lines up with the page gutter too', async ({ context, page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await signIn(context)
+    await open(page, '/design/record')
+    await expect(page.getByRole('heading', { level: 1, name: 'Whitcomb garage slab' })).toBeVisible({ timeout: 30_000 })
+    expect((await box(page, 'header.fh-app-header [data-app-bar-back] svg')).x).toBe(20)
+    expect(await titleLeft(page)).toBe(20)
+    for (const path of ['/design/record', '/jobs', '/']) {
+      if (path !== '/design/record') await open(page, path)
+      await expect(page.locator('.fhs-header__menu')).toBeVisible({ timeout: 30_000 })
+      const menu = await box(page, '.fhs-header__menu')
+      expect(menu.x + menu.width, path).toBe(320 - 20)
+      // Every button in the bar still answers on 44 px.
+      const small = await page.locator('header.fh-app-header').evaluate((bar) => Array.from(bar.querySelectorAll('a, button'))
+        .map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && (r.width < 44 || r.height < 44)).length)
+      expect(small, path).toBe(0)
+    }
+    expect((await box(page, '.fh-glass-wordmark')).x).toBe(20)
+  })
+
+  test('at 320 px with a shift running, the bar\'s buttons keep 44 px', async ({ context, page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    const started = new Date(Date.now() - 2 * 3_600_000).toISOString()
+    await signIn(context, { tables: { fh_time_punches: [{ id: 'tp-running', user_id: 'qa-user-1', contact_id: 'c-job1', punch_in_at: started, punch_out_at: null, break_minutes: 0, flagged: false, created_at: started, updated_at: started }] } })
+    for (const path of ['/', '/design/record']) {
+      await open(page, path)
+      await expect(page.locator('.fh-onclock')).toBeVisible({ timeout: 30_000 })
+      const menu = await box(page, '.fhs-header__menu')
+      expect(menu.x + menu.width, path).toBe(320 - 20)
+      const small = await page.locator('header.fh-app-header').evaluate((bar) => Array.from(bar.querySelectorAll('a:not(.fh-glass-wordmark), button'))
+        .map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && (r.width < 44 || r.height < 44)).length)
+      expect(small, path).toBe(0)
+    }
+  })
+
   // Screens still on the older gutter token follow the one gutter.
   for (const path of ['/analytics', '/notes', '/import']) {
     test(`${path} starts its title on the gutter`, async ({ context, page }) => {
