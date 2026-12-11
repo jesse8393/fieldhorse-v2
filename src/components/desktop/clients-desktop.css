@@ -364,7 +364,7 @@
   .fh-app .fh-build-page.fh-client-index .fh-build-dot {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     min-width: 0;
   }
 

@@ -296,7 +296,7 @@ a.fhtd-day__link:focus-visible {
   }
 
   .fhtd-day__link {
-    padding: 16px 2px 12px;
+    padding: 16px 0 12px;
   }
 
   .fhtd-day__num {
