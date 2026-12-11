@@ -794,7 +794,9 @@ test.describe('Customers', () => {
     await expect(meta).toContainText('on file')
     await expect(focus).toContainText('with active work')
     await expect(page.locator('.fh-build-mini').filter({ hasText: 'Total customers' }).locator('strong')).toHaveText('1')
-    await expect(page.locator('[data-build-screen="SnowClientsBuild"]').getByRole('status', inPage)).toHaveCount(0)
+    // No value still loading; the search's own status line stays, empty (a11y-8).
+    await expect(page.locator('[data-build-screen="SnowClientsBuild"] [role="status"][aria-busy="true"]')).toHaveCount(0)
+    await expect(page.locator('[data-build-screen="SnowClientsBuild"]').getByRole('status', inPage)).toHaveText([''])
   })
 
   test('a failed read shows the error with Try again, never an empty book', async ({ context, page }, testInfo) => {
