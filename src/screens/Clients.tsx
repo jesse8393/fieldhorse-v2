@@ -14,7 +14,7 @@ import { findDuplicateClusters, loadNotDuplicates } from '../lib/clientMerge.ts'
 import { rosterStatus, touchedRecently, type ClientStatus } from '../lib/clientStatus.ts'
 import { Button, EmptyState, Field, IconButton, PageHeader, Row, SkeletonRows, Tabs, tabId } from '../components/fh'
 const SnowClients = lazy(() => import('../components/desktop/SnowClientsBuild.tsx'))
-import { useIsDesktop } from '../lib/useMediaQuery.ts'
+import { useMediaQuery } from '../lib/useMediaQuery.ts'
 import { keepFocusOnRetry } from '../lib/retryFocus.ts'
 import { countNoun, moneyCents } from '../lib/format.ts'
 import { useFitWidth } from '../lib/useFitWidth.ts'
@@ -191,7 +191,8 @@ export default function Clients() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtered, rollupMap])
 
-  const isDesktop = useIsDesktop()
+  // From 744 px the customers are a table (craft-wide-4).
+  const isDesktop = useMediaQuery('(min-width: 744px)')
   const panelId = `${useId()}-customers`
 
   // A failed load must not fall through to the "No accounts yet" empty state :
@@ -214,10 +215,10 @@ export default function Clients() {
     )
   }
 
-  // Phase 7, desktop-first composition. At >=900px DesktopClientsDirectory
+  // Phase 7, desktop-first composition. At >=744px DesktopClientsDirectory
   // renders the real KPI strip + list+detail directory using the same
   // rows / jobs / rollups / handlers the mobile branch consumes. Below
-  // 900px the phone list below renders.
+  // 744px the phone list below renders.
   if (isDesktop) {
     return (
       <>

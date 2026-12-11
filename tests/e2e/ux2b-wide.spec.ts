@@ -581,3 +581,232 @@ test.describe('Schedule on a small phone (craft-phone-3)', () => {
     expect(m.shown).toBe(3)
   })
 })
+
+// ---- Wave 2b, lane wide (part 2): the tablet tier, the top bar, an empty Money ----
+
+// Three conversations in the Inbox, with the people already in the book.
+function conversation(p: Record<string, unknown>) {
+  return {
+    org_id: 'org-1', company_name: null, last_channel: 'sms', unread_count: 0, pending_drafts: 0, held_messages: 0, starred: false,
+    status: 'open', snoozed_until: null, email: null, phone: '918-555-0179', latest_stage: null, ...p
+  }
+}
+const INBOX_ROWS = [
+  conversation({ conversation_id: 'conv-raman', client_id: 'cl-raman', client_name: 'Priya Raman', last_preview: 'Can we push the roof walk to 11:30?', last_message_at: at(-2 * 3600e3), unread_count: 1, latest_record: 'quote', latest_record_id: 'q-raman' }),
+  conversation({ conversation_id: 'conv-avery', client_id: 'cl-avery', client_name: 'Marisol Avery', last_preview: 'Thanks, the crew did great work.', last_message_at: at(-20 * 3600e3), latest_record: 'job', latest_record_id: 'c-avery', latest_stage: 'job' }),
+  conversation({ conversation_id: 'conv-hill', client_id: 'cl-hill', client_name: 'Hillside Dental Group', last_preview: 'We can start Monday if the weather holds.', last_message_at: at(-3 * DAY), latest_record: 'lead', latest_record_id: 'l-hill' })
+]
+const INBOX_MESSAGES = [
+  { id: 'm-1', conversation_id: 'conv-raman', org_id: 'org-1', direction: 'outbound', channel: 'sms', body: 'Hi Priya, we are set for the roof walk at 10:30 tomorrow.', status: 'delivered', created_at: at(-26 * 3600e3), sent_at: at(-26 * 3600e3) },
+  { id: 'm-2', conversation_id: 'conv-raman', org_id: 'org-1', direction: 'inbound', channel: 'sms', body: 'Can we push the roof walk to 11:30?', status: 'received', created_at: at(-2 * 3600e3), sent_at: at(-2 * 3600e3) }
+]
+const BOOK_WITH_INBOX = { ...BOOK, fh_v_inbox: INBOX_ROWS, fh_messages: INBOX_MESSAGES, fh_agent_runs: [], fh_org_settings: [{ engine_enabled: true }] }
+
+const TABLET_WIDTHS = [744, 820, 834]
+
+/**
+ * The phone's chrome holds on a tablet held upright: the dock at the foot
+ * and no top navigation. Nothing runs off the side of the page.
+ */
+async function phoneChromeAndNoSideScroll(page: Page, width: number) {
+  const m = await page.evaluate(() => {
+    const shown = (el: Element | null) => !!el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0
+    return {
+      dock: shown(document.querySelector('.fhs-dock')),
+      topNav: shown(document.querySelector('.fh-glass-nav')),
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth
+    }
+  })
+  expect(m.dock, `the dock at ${width}`).toBe(true)
+  expect(m.topNav, `no top navigation at ${width}`).toBe(false)
+  expect(m.overflow, `nothing runs off the side at ${width}`).toBeLessThanOrEqual(0)
+}
+
+/** Text that reads at 4.5 to 1 against what is behind it. */
+async function readable(locator: Locator, what: string) {
+  const ratio = await locator.evaluate((element) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+    const rgb = (css: string) => {
+      ctx.clearRect(0, 0, 1, 1)
+      ctx.fillStyle = '#000'
+      ctx.fillStyle = css
+      ctx.fillRect(0, 0, 1, 1)
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data
+      return [r, g, b, a / 255]
+    }
+    let behind = [255, 255, 255]
+    const chain: Element[] = []
+    for (let node: Element | null = element; node; node = node.parentElement) chain.unshift(node)
+    for (const node of chain) {
+      const [r, g, b, a] = rgb(getComputedStyle(node).backgroundColor)
+      if (a > 0) behind = [r, g, b].map((c, i) => c * a + behind[i] * (1 - a))
+    }
+    const [r, g, b, a] = rgb(getComputedStyle(element).color)
+    const fore = [r, g, b].map((c, i) => c * a + behind[i] * (1 - a))
+    const lum = (c: number[]) => {
+      const [R, G, B] = c.map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 })
+      return 0.2126 * R + 0.7152 * G + 0.0722 * B
+    }
+    const [hi, lo] = [lum(fore), lum(behind)].sort((x, y) => y - x)
+    return (hi + 0.05) / (lo + 0.05)
+  })
+  expect(ratio, what).toBeGreaterThanOrEqual(4.5)
+}
+
+test.describe('an iPad held upright takes the wide layouts from 744 px (craft-wide-4)', () => {
+  test.use({ hasTouch: true })
+  test.beforeEach(async ({ page: _page }, testInfo) => {
+    test.skip(isPhone(testInfo.project.name), 'Tablet widths, set in the test')
+  })
+
+  for (const mode of ['day', 'night'] as const) {
+    test(`the Inbox is a list of about 300 px beside the open conversation, in ${mode}`, async ({ context, page }) => {
+      test.slow()
+      await signInWide(context, page, { width: 820, height: 1180 }, { mode, tables: BOOK_WITH_INBOX })
+      await page.goto('/inbox', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      const list = page.getByRole('complementary', { name: 'Conversations' })
+      await expect(list.getByText('Priya Raman')).toBeVisible({ timeout: 30_000 })
+      for (const width of TABLET_WIDTHS) {
+        await page.setViewportSize({ width, height: 1180 })
+        await expect(list).toBeVisible()
+        const box = (await list.boundingBox())!
+        expect(box.width, `the list at ${width}`).toBeGreaterThanOrEqual(280)
+        expect(box.width, `the list at ${width}`).toBeLessThanOrEqual(330)
+        const detail = (await page.getByRole('region', { name: 'Conversation' }).boundingBox())!
+        expect(detail.x).toBeGreaterThanOrEqual(box.x + box.width - 1)
+        await phoneChromeAndNoSideScroll(page, width)
+      }
+      // A tap opens the conversation beside the list, which stays.
+      await list.getByRole('link', { name: /Priya Raman/ }).first().click()
+      await expect(page).toHaveURL(/\/inbox\/conv-raman$/)
+      await expect(page.getByRole('region', { name: 'Conversation' }).getByText('Hi Priya, we are set for the roof walk at 10:30 tomorrow.')).toBeVisible({ timeout: 30_000 })
+      await expect(list).toBeVisible()
+      await expect(list.getByText('Marisol Avery')).toBeVisible()
+      // The reply box sits above the dock, the whole of it on the screen.
+      const reply = page.getByRole('textbox').last()
+      await expect(reply).toBeVisible()
+      const m = await page.evaluate(() => ({
+        dockTop: document.querySelector('.fhs-dock')!.getBoundingClientRect().top,
+        composerBottom: (document.querySelector('.fhi-composer') ?? document.querySelector('.fhi-split__detail textarea'))!.getBoundingClientRect().bottom,
+        appBar: (() => { const h = document.querySelector('.fh-app-header'); return !!h && getComputedStyle(h).display !== 'none' })()
+      }))
+      expect(m.composerBottom).toBeLessThanOrEqual(m.dockTop)
+      expect(m.appBar, 'the app bar stays with the list beside the thread').toBe(true)
+      await readable(list.getByText('Priya Raman').first(), `a conversation's name in ${mode}`)
+      // Below the tier the phone list holds.
+      await page.goto('/inbox', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      await page.setViewportSize({ width: 743, height: 1000 })
+      await expect(page.locator('#fh-main').getByText('Priya Raman')).toBeVisible({ timeout: 30_000 })
+      await expect(page.locator('.fhi--split')).toHaveCount(0)
+    })
+
+    test(`Money is tables, in ${mode}`, async ({ context, page }) => {
+      test.slow()
+      await signInWide(context, page, { width: 820, height: 1180 }, { mode })
+      await page.goto('/invoices', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      const overdue = page.getByRole('region', { name: 'Overdue' })
+      await expect(overdue.getByText('Oak Hollow Community Church')).toBeVisible({ timeout: 30_000 })
+      for (const width of TABLET_WIDTHS) {
+        await page.setViewportSize({ width, height: 1180 })
+        await expect(overdue.getByRole('table')).toBeVisible()
+        await expect(page.getByRole('region', { name: 'Due soon' }).getByRole('table')).toBeVisible()
+        const row = overdue.getByRole('row').filter({ hasText: 'Oak Hollow Community Church' })
+        const rowBox = (await row.boundingBox())!
+        // The name over at most three lines of its job (a card was 159 px).
+        expect(rowBox.height, `an invoice row at ${width}`).toBeLessThanOrEqual(112)
+        const remind = (await row.getByRole('link', { name: /^Remind/ }).boundingBox())!
+        expect(remind.width, `Remind at ${width}`).toBeLessThanOrEqual(120)
+        expect(remind.height).toBeGreaterThanOrEqual(44)
+        await phoneChromeAndNoSideScroll(page, width)
+      }
+      await readable(page.getByRole('region', { name: 'Overdue' }).getByRole('cell').filter({ hasText: '$13,860.00' }), `an amount in ${mode}`)
+      await page.setViewportSize({ width: 743, height: 1000 })
+      await expect(page.locator('#fh-main').getByRole('table')).toHaveCount(0)
+    })
+
+    test(`Customers is a table, in ${mode}`, async ({ context, page }) => {
+      test.slow()
+      await signInWide(context, page, { width: 820, height: 1180 }, { mode })
+      await page.goto('/clients', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      const table = page.getByRole('table', { name: 'Customers' })
+      await expect(table.getByRole('row').filter({ hasText: 'Marisol Avery' })).toBeVisible({ timeout: 30_000 })
+      for (const width of TABLET_WIDTHS) {
+        await page.setViewportSize({ width, height: 1180 })
+        await expect(table).toBeVisible()
+        const m = await page.evaluate(() => {
+          const rows = [...document.querySelectorAll('[role="table"][aria-label="Customers"] [role="row"]')]
+            .filter((r) => !r.querySelector('[role="columnheader"]'))
+          const cells = [...document.querySelectorAll('[role="table"][aria-label="Customers"] [role="cell"]')] as HTMLElement[]
+          const cut = cells.filter((cell) => cell.scrollWidth > cell.clientWidth + 1).map((cell) => cell.innerText.trim())
+          const heights = rows.slice(0, 8).map((r) => Math.round(r.getBoundingClientRect().height))
+          const dockTop = document.querySelector('.fhs-dock')!.getBoundingClientRect().top
+          const shown = rows.filter((r) => { const b = r.getBoundingClientRect(); return b.top >= 0 && b.bottom <= dockTop }).length
+          return { rows: rows.length, cut, shown, tallest: Math.max(...heights) }
+        })
+        expect(m.rows, `rows at ${width}`).toBeGreaterThanOrEqual(24)
+        expect(m.cut, `no cell is cut at ${width}`).toEqual([])
+        expect(m.tallest, `a row at ${width}`).toBeLessThanOrEqual(80)
+        // Ten customers or more on the first screen, above the dock.
+        expect(m.shown, `customers on the first screen at ${width}`).toBeGreaterThanOrEqual(10)
+        await phoneChromeAndNoSideScroll(page, width)
+      }
+      await readable(table.getByRole('row').filter({ hasText: 'Marisol Avery' }).getByRole('cell').first(), `a customer's name in ${mode}`)
+      await page.setViewportSize({ width: 743, height: 1000 })
+      await expect(page.getByRole('table', { name: 'Customers' })).toHaveCount(0)
+    })
+
+    test(`Today is two columns, with the day on the first screen, in ${mode}`, async ({ context, page }) => {
+      test.slow()
+      // Tuesday, May 12, 2026, 6:40 in the morning in Central time, with three visits that day.
+      const day = (h: number, m: number) => new Date(Date.UTC(2026, 4, 12, h + 5, m)).toISOString()
+      const visits = [
+        { id: 's-a', contact_id: 'c-avery', title: 'Pour driveway, crew A', start_at: day(7, 0), end_at: day(11, 30) },
+        { id: 's-b', contact_id: 'c-kessler', title: 'Set forms and rebar, shop slab', start_at: day(12, 30), end_at: day(16, 0) },
+        { id: 's-c', contact_id: 'c-oak', title: 'Walk the lot with the facilities team', start_at: day(16, 30), end_at: day(17, 15) }
+      ].map((s) => ({ user_id: USER_ID, description: null, created_at: day(0, 0), lead_id: null, quote_id: null, ...s }))
+      // A quote the customer approved, with no job yet: it needs an answer.
+      const approved = { ...QUOTES[0], id: 'q-tuttle2', client_id: 'cl-tuttle', fh_clients: client('cl-tuttle'), title: 'Sealer recoat, patio and walk', amount: 1450, status: 'approved', sent_at: day(-200, 0), created_at: day(-220, 0), updated_at: day(-140, 0) }
+      await signInWide(context, page, { width: 820, height: 1180 }, { mode, tables: { ...BOOK, fh_schedule: visits, fh_quotes: [...QUOTES, approved] } })
+      await page.clock.install({ time: new Date(Date.UTC(2026, 4, 12, 11, 40)) })
+      await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      const yourDay = page.getByRole('heading', { name: 'Your day' })
+      await expect(yourDay).toBeVisible({ timeout: 30_000 })
+      await expect(page.getByRole('heading', { name: 'Needs an answer' })).toBeVisible({ timeout: 30_000 })
+      for (const width of TABLET_WIDTHS) {
+        await page.setViewportSize({ width, height: 1180 })
+        await page.evaluate(() => window.scrollTo(0, 0))
+        const m = await page.evaluate(() => {
+          const heading = (name: string) => [...document.querySelectorAll('#fh-main h2')].find((h) => h.textContent?.trim().startsWith(name))!
+          const day = heading('Your day').closest('section')!.getBoundingClientRect()
+          const answers = heading('Needs an answer').closest('section')!.getBoundingClientRect()
+          return {
+            dayTop: heading('Your day').getBoundingClientRect().top,
+            dockTop: document.querySelector('.fhs-dock')!.getBoundingClientRect().top,
+            day: { left: day.left, right: day.right, width: day.width },
+            answers: { left: answers.left, top: answers.top, width: answers.width },
+            answerButtons: [...document.querySelectorAll('.fht-section--answers .fhc-btn')]
+              .map((b) => Math.round(b.getBoundingClientRect().width)),
+            weekDays: [...document.querySelectorAll('.fhtd-day__link')].map((d) => Math.floor(d.getBoundingClientRect().width))
+          }
+        })
+        // Two columns: Needs an answer sits beside the day, not under it.
+        expect(m.answers.left, `the second column at ${width}`).toBeGreaterThanOrEqual(m.day.right)
+        expect(m.answers.top, `the second column starts at the top at ${width}`).toBeLessThanOrEqual(200)
+        expect(m.answers.width).toBeGreaterThanOrEqual(300)
+        expect(m.day.width).toBeGreaterThanOrEqual(340)
+        // The day starts on the first screen, well above the dock.
+        expect(m.dayTop, `Your day at ${width}`).toBeLessThanOrEqual(m.dockTop - 200)
+        for (const w of m.answerButtons) expect(w).toBeLessThanOrEqual(240)
+        // Each day of the week is a 44 px target.
+        expect(m.weekDays.length).toBe(7)
+        for (const w of m.weekDays) expect(w, `a day of the week at ${width}`).toBeGreaterThanOrEqual(44)
+        await phoneChromeAndNoSideScroll(page, width)
+      }
+      await readable(yourDay, `the Your day heading in ${mode}`)
+      await page.setViewportSize({ width: 743, height: 1000 })
+      await expect(page.locator('.fhtd')).toHaveCount(0)
+    })
+  }
+})
