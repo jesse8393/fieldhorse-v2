@@ -51,6 +51,9 @@ const FOOTER_GAP = 5
 // the app's screen type scale; at 12pt a $2,500.00 amount no longer fit its
 // column and wrapped mid number.
 const TABLE_FONT_PT = 10
+// Table header labels, in PDF points like TABLE_FONT_PT (the app's pixel
+// type scale does not apply to printed documents).
+const TABLE_HEAD_PT = 7.5
 
 // DocuSign places the customer's Sign Here and Date Signed fields on these
 // tokens (netlify/functions/docusign-send.js anchors on the same strings).
@@ -252,7 +255,7 @@ const QUIET_HEAD = {
   fillColor: false,
   textColor: INK_MUTED,
   fontStyle: 'bold',
-  fontSize: 7.5,
+  fontSize: TABLE_HEAD_PT,
   cellPadding: { top: 3, right: 3, bottom: 3, left: 3 }
 }
 
