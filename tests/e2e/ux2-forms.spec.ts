@@ -878,6 +878,13 @@ test.describe('one tap dates on a lead follow up and a new task', () => {
   })
 })
 
+// The three checks below book a visit on Dec 10, 2026. A later day starts
+// at 8:00 (eventForm.ts), but once Dec 10 has passed the form starts at the
+// next whole hour instead, so the visit no longer meets the one in its way.
+// The clock is pinned to the morning of Dec 8, Central time, when that day
+// was still ahead.
+const BEFORE_THE_POUR = new Date('2026-12-08T15:00:00.000Z')
+
 // flows-ops-19, what the rescore left: the visit in the way was named, but
 // someone already on a visit at that time could not be ticked, so an owner
 // on every job, or a small crew doing two short visits at one site, could
@@ -903,6 +910,7 @@ test('someone on another visit at that time can be ticked, and Save books them o
     return route.fulfill({ status: 201, json: rows.map((row) => ({ id: row.id })) })
   })
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.clock.setFixedTime(BEFORE_THE_POUR)
   await page.goto('/schedule/new?date=2026-12-10', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   const form = page.locator('form.fhnew')
   await form.getByLabel('Title', { exact: true }).fill('Set forms', { timeout: 30_000 })
@@ -942,6 +950,7 @@ test('every visit in the way of someone ticked is named, with its link, day and 
     { id: 'm2', user_id: 'u-luis', name: 'Luis Ortega', email: 'luis@example.test', role: 'foreman' }
   ] } }))
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.clock.setFixedTime(BEFORE_THE_POUR)
   await page.goto('/schedule/new?date=2026-12-10', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   const form = page.locator('form.fhnew')
   await form.getByLabel('Title', { exact: true }).fill('Set forms', { timeout: 30_000 })
@@ -981,6 +990,7 @@ test('a database that still refuses double booking says so, naming who to take o
     ? route.fulfill({ status: 409, json: { code: '23P01', message: 'conflicting key value violates exclusion constraint "fh_schedule_allocations_scope_id_member_id_during_excl"', details: null, hint: null } })
     : route.fallback())
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.clock.setFixedTime(BEFORE_THE_POUR)
   await page.goto('/schedule/new?date=2026-12-10', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   const form = page.locator('form.fhnew')
   await form.getByLabel('Title', { exact: true }).fill('Set forms', { timeout: 30_000 })
