@@ -38,6 +38,10 @@ describe('light single-colour logos print as ink', () => {
     expect(px[3]).toBe(0)
     expect(px[16 + 3]).toBe(255)
   })
+  it('keeps a white wordmark on a dark brand colour plate as it is', () => {
+    const teal = [23, 42, 45, 255]
+    expect(logoInkMode(new Uint8ClampedArray([...teal, ...teal, ...teal, ...teal, ...white, ...teal, ...teal, ...teal, ...teal]), 3)).toBeNull()
+  })
   it('leaves colour artwork, dark marks and light photos alone', () => {
     expect(logoInkMode(new Uint8ClampedArray([200, 40, 40, 255, ...clear]), 2)).toBeNull()
     expect(logoInkMode(new Uint8ClampedArray([20, 20, 20, 255, ...clear]), 2)).toBeNull()

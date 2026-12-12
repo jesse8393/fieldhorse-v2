@@ -62,7 +62,9 @@ export function logoInkMode(pixels: Uint8ClampedArray, width = 0): LogoInkMode |
     if (Math.max(r, g, b) - Math.min(r, g, b) > 48) colouredWeight += alpha
     const light = luminance(r, g, b)
     if (light > 0.5) lightWeight += alpha
-    if (alpha > 0.9 && light < 0.03) darkCount++
+    // The plate must be near black and neutral: a dark brand colour such
+    // as a deep teal is the contractor's look, not a box to remove.
+    if (alpha > 0.9 && light < 0.006 && Math.max(r, g, b) - Math.min(r, g, b) <= 10) darkCount++
   }
   if (!visibleWeight) return null
   // Colour artwork is the contractor's brand: never repaint it.
@@ -77,7 +79,8 @@ export function logoInkMode(pixels: Uint8ClampedArray, width = 0): LogoInkMode |
     const corners = [0, width - 1, (height - 1) * width, height * width - 1]
     for (const c of corners) {
       const i = c * 4
-      if (luminance(pixels[i], pixels[i + 1], pixels[i + 2]) >= 0.03) return null
+      const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2]
+      if (luminance(r, g, b) >= 0.006 || Math.max(r, g, b) - Math.min(r, g, b) > 10) return null
     }
   }
   return darkCount / count > 0.4 && lightWeight > 0 ? 'plate' : null

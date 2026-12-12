@@ -61,7 +61,8 @@ for (const template of ['classic', 'mint', 'slate', 'editorial', 'fieldhorse']) 
 }
 
 for (const mark of [
-  { name: 'white transparent', fill: 'white', background: '', expected: [20, 20, 20, 255] },
+  // A white wordmark prints as ink on the paper, so its background stays clear.
+  { name: 'white transparent', fill: 'white', background: '', expected: [0, 0, 0, 0], inkMark: true },
   { name: 'dark transparent', fill: '#141414', background: '', expected: [255, 255, 255, 255] },
   { name: 'opaque', fill: 'white', background: '<rect width="440" height="140" fill="#172A2D"/>', expected: [23, 42, 45, 255] }
 ]) {
@@ -85,6 +86,22 @@ for (const mark of [
       return [...ctx.getImageData(0, 0, 1, 1).data]
     })
     expect(corner).toEqual(mark.expected)
+    if (mark.inkMark) {
+      // The letters themselves are document ink.
+      const ink = await image.evaluate(async (element) => {
+        const img = element as HTMLImageElement
+        await img.decode()
+        const canvas = document.createElement('canvas')
+        canvas.width = img.naturalWidth
+        canvas.height = img.naturalHeight
+        const ctx = canvas.getContext('2d')!
+        ctx.drawImage(img, 0, 0)
+        const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height)
+        for (let i = 0; i < data.length; i += 4) if (data[i + 3] === 255) return [data[i], data[i + 1], data[i + 2]]
+        return null
+      })
+      expect(ink).toEqual([20, 20, 20])
+    }
   })
 }
 
