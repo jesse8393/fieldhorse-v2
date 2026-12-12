@@ -445,6 +445,23 @@ html:has(.fhjt [role='rowgroup'] :focus-visible) {
   white-space: normal;
 }
 
+/* A quote's work with how long it has waited under it (flows-sales-13):
+   the work keeps its two lines, and the wait reads whole beneath. */
+.fhjt-row:not(.fhjt-row--head) [data-col='job'].has-wait {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: visible;
+}
+
+.fhjt-work {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 /* The job under the name, where it has no column of its own. */
 .fhjt-sub {
   color: var(--fh-ink-2);

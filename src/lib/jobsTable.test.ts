@@ -87,6 +87,22 @@ describe('buildJobsTable', () => {
     expect(quoteRows(null)).toBe('Quote')
   })
 
+  it('says how long a quote has waited, as every list of quotes does (flows-sales-13)', () => {
+    const at = (days: number) => new Date(NOW.getTime() + days * 86400000).toISOString()
+    const quotes = [
+      { id: 'q1', title: 'Patio', status: 'sent', amount: 2500, sent_at: at(-6), expires_at: at(1), fh_clients: client('Cy Dunn', '9 Elm St') },
+      { id: 'q2', title: 'Steps', status: 'sent', amount: 900, sent_at: at(-9), expires_at: null, fh_clients: client('Al Roe', '2 Fir St') }
+    ] as unknown as QuoteRow[]
+    const rows = buildJobsTable([
+      { id: 'quotes', title: 'Quotes', total: null, note: '', rows: [row('q1', 'Cy Dunn'), row('q2', 'Al Roe')] },
+      groups[0]
+    ], { ...src, quotes })
+    expect(rows[0].wait).toEqual({ text: 'Sent 6 days ago · Expires tomorrow', soon: true })
+    expect(rows[1].wait).toEqual({ text: 'Sent 9 days ago', soon: false })
+    // A job has no wait.
+    expect(rows[2].wait ?? null).toBeNull()
+  })
+
   it('shows no amount to a role that may not see money', () => {
     expect(buildJobsTable(groups, { ...src, showMoney: false }).every((r) => r.amount === null)).toBe(true)
   })

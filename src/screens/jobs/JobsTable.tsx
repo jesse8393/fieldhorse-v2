@@ -31,6 +31,7 @@ import { useSecondTap } from '../../lib/secondTap.ts'
 import { useMediaQuery } from '../../lib/useMediaQuery.ts'
 import { reopenQuestion } from '../../lib/pipeline.ts'
 import { JOBS_COLUMNS, type JobsColumn, type JobsTableRow, type JobsTableSort } from '../../lib/jobsTable.ts'
+import '../quotes/quoteRowSubline.css'
 
 export type JobsTableProps = {
   rows: JobsTableRow[]
@@ -125,6 +126,9 @@ const JobsTableLine = memo(function JobsTableLine({ row, stacked, showMoney, can
   }, [reopenTap.armed])
   const terminal = row.group === 'done' || row.group === 'lost'
   const none = (words: string) => <span className="fhc-vh">{words}</span>
+  // A quote says how long it has waited under its work, as the Quotes list
+  // and the phone's Quotes tab do (flows-sales-13).
+  const wait = row.wait ? <span className={cx('fhqt-wait', row.wait.soon && 'is-soon')}>{row.wait.text}</span> : null
 
   return (
     <div
@@ -135,8 +139,13 @@ const JobsTableLine = memo(function JobsTableLine({ row, stacked, showMoney, can
       <div role="cell" data-col="customer" className="fhjt-cell">
         <span className="fhjt-name"><Link to={row.to} className="fhjt-link">{row.customer}</Link></span>
         {stacked && row.job && <span className="fhjt-sub">{row.job}</span>}
+        {stacked && wait}
       </div>
-      {!stacked && <div role="cell" data-col="job" className="fhjt-cell">{row.job || none('No job title')}</div>}
+      {!stacked && (
+        <div role="cell" data-col="job" className={cx('fhjt-cell', wait && 'has-wait')}>
+          {wait ? <><span className="fhjt-work">{row.job || none('No job title')}</span>{wait}</> : row.job || none('No job title')}
+        </div>
+      )}
       <div role="cell" data-col="address" className="fhjt-cell">{row.address || none('No address')}</div>
       <div role="cell" data-col="visit" className="fhjt-cell">{row.visit?.label || none('No visit')}</div>
       <div role="cell" data-col="status" className="fhjt-cell">

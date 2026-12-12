@@ -15,6 +15,7 @@ import type { JobsGroup, JobsGroupId, JobsVisit } from './jobsList.ts'
 import type { JobRow, LeadRow, LeadVisit, QuoteRow } from './queries.ts'
 import { nextVisitByLead } from './leadsView.ts'
 import { timeOfDay } from './dates.ts'
+import { quoteWaitLine } from './quoteListView.ts'
 
 export type JobsColumn = 'customer' | 'job' | 'address' | 'visit' | 'status' | 'amount'
 
@@ -42,6 +43,12 @@ export type JobsTableRow = {
   status: { label: string; tone: ChipTone }
   /** Null when the role may not see money, or the record has none. */
   amount: number | null
+  /**
+   * A quote's wait, as every list of quotes says it under the work: "Sent 9
+   * days ago · Expires tomorrow"; `soon` reads in the danger tone
+   * (flows-sales-13). Null on a job or a lead, or a quote not waiting.
+   */
+  wait?: { text: string; soon: boolean } | null
 }
 
 export type JobsTableSources = {
@@ -127,7 +134,8 @@ export function buildJobsTable(groups: JobsGroup[], src: JobsTableSources): Jobs
           address: text(q?.fh_clients?.address),
           visit: null,
           status: quoteStatus(row.chip),
-          amount: money(q?.amount)
+          amount: money(q?.amount),
+          wait: q ? quoteWaitLine(q, src.now.getTime()) : null
         })
       } else if (group.id === 'leads') {
         const l = leads.get(row.id)
