@@ -697,7 +697,8 @@ test.describe('Reports', () => {
     await signIn(context)
     const read = await hold(context, 'fh_mileage')
     if (isPhone(testInfo.project.name)) {
-      await open(page, '/analytics', 'h1.v3-h1')
+      // The phone draws its heading with PageHeader (wave 2b).
+      await open(page, '/analytics', '#fh-main h1')
       await expect.poll(() => read.held.length).toBeGreaterThan(0)
       await holds(async () => {
         await expect(page.getByRole('status').filter({ hasText: 'Loading' }).first()).toBeVisible()
