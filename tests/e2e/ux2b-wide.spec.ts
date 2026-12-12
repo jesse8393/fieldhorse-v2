@@ -307,7 +307,10 @@ test.describe('a row that opens a record is a link (craft-wide-10)', () => {
     test.slow()
     await signInWide(context, page, { width: 1440, height: 900 })
     await page.goto('/schedule', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const visit = page.locator('.fhsch-event').filter({ hasText: 'Pour driveway, crew A' })
+    // The visit runs from two hours from now for three hours, so from 7 pm
+    // Central time it reaches past midnight and the board draws it on both
+    // days, each block a link to the same visit: take the first.
+    const visit = page.locator('.fhsch-event').filter({ hasText: 'Pour driveway, crew A' }).first()
     await expect(visit).toBeVisible({ timeout: 30_000 })
     const { x, y } = await opensInNewTab(page, context, visit, /\/schedule\/s-1\/edit$/)
     await page.mouse.click(x, y)
