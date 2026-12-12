@@ -838,6 +838,20 @@ test.describe('every control takes a finger on an iPad on its side (a11y-m1)', (
     })
   }
 
+  // A visit under 44 minutes was drawn 40 px tall on the board (its
+  // shortest drawn length), under a finger's 44. The mock's own visit is
+  // that short from 6 to 6:44 pm in Central time, when only its last
+  // minutes fall on the next day; this one is 20 minutes at midday today.
+  test('a short visit on the Schedule board answers a finger on 44 px', async ({ context, page }) => {
+    const visit = visitToday()
+    visit.end_at = new Date(new Date(visit.start_at).getTime() + 20 * 60_000).toISOString()
+    await signIn(context, { tables: { fh_schedule: [visit] } })
+    await open(page, '/schedule')
+    const block = page.locator('#fh-main').getByRole('link', { name: /^Pour slab, crew A, / }).first()
+    await expect(block).toBeVisible({ timeout: 30_000 })
+    expect(Math.round((await block.boundingBox())!.height)).toBeGreaterThanOrEqual(44)
+  })
+
   test('a tap just under a Customers heading sorts, and opens no customer', async ({ context, page }) => {
     await signIn(context)
     await open(page, '/clients')

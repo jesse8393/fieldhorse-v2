@@ -24,6 +24,7 @@ import {
   ymdKey
 } from '../../../lib/scheduleBoard.ts'
 import { keepFocusOnRetry } from '../../../lib/retryFocus.ts'
+import { useMediaQuery } from '../../../lib/useMediaQuery.ts'
 import DataErrorState from '../../DataErrorState.tsx'
 import { HOUR_PX, type BoardEvent } from './types.ts'
 
@@ -83,6 +84,12 @@ type BoardGridProps = {
 
 export default function BoardGrid({ days, view, events, loading, failed = false, offline = false, onRetry, now, onOpenEvent, eventHref = visitHref, onOpenDay, onAddAt }: BoardGridProps) {
   const { first, last } = useMemo(() => boardHours(days, events), [days, events])
+  // A visit is drawn at least 40 minutes long so its two lines fit; with a
+  // finger (an iPad on its side) at least 44, so even a short visit takes
+  // a tap on 44 px (a11y-m1). The longer length packs too, so it never
+  // hides a neighbour.
+  const coarse = useMediaQuery('(pointer: coarse)')
+  const minMinutes = Math.ceil(((coarse ? 44 : 40) / HOUR_PX) * 60)
   const hours = useMemo(() => Array.from({ length: last - first }, (_, i) => first + i), [first, last])
 
   // Every day a visit touches, so one that runs past midnight shows its
@@ -132,7 +139,7 @@ export default function BoardGrid({ days, view, events, loading, failed = false,
           const dayEvents = byDay.get(key) || []
           // The week's narrow columns hold two visits side by side; the
           // rest fold into a "+N more" link to the day view.
-          const laid = dayLayout(day, dayEvents, first, HOUR_PX)
+          const laid = dayLayout(day, dayEvents, first, HOUR_PX, minMinutes)
           const { shown: items, more } = view === 'week' ? capDayColumns(laid, 2) : { shown: laid, more: [] }
           const byId = new Map(dayEvents.map((e) => [e.id, e]))
           const headName = `${WEEKDAYS[day.getDay()]} ${day.getDate()}${isToday ? ', today' : ''}`
