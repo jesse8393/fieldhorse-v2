@@ -51,6 +51,9 @@ const FOOTER_GAP = 5
 // the app's screen type scale; at 12pt a $2,500.00 amount no longer fit its
 // column and wrapped mid number.
 const TABLE_FONT_PT = 10
+// Table header labels, in PDF points like TABLE_FONT_PT (the app's pixel
+// type scale does not apply to printed documents).
+const TABLE_HEAD_PT = 7.5
 
 // DocuSign places the customer's Sign Here and Date Signed fields on these
 // tokens (netlify/functions/docusign-send.js anchors on the same strings).
@@ -145,8 +148,20 @@ function proposalScopeLine(it) {
   return desc
 }
 
+// A name or address typed all in lowercase prints title-cased, so
+// "jesse parker" reads "Jesse Parker". Anything with a capital is left
+// exactly as typed ("McDonald", "LLC").
+function displayCase(value) {
+  const text = String(value || '')
+  if (!text || text !== text.toLowerCase()) return text
+  return text.replace(/(^|[\s-])([a-z])/g, (_, lead, ch) => lead + ch.toUpperCase())
+}
+
 function drawDocParties(doc, opts) {
-  const { pageWidth, margin, y, recipient, company } = opts
+  const { pageWidth, margin, y, company, project = null } = opts
+  const recipient = opts.recipient
+    ? { ...opts.recipient, name: displayCase(opts.recipient.name), address: displayCase(opts.recipient.address) }
+    : opts.recipient
   const colW = (pageWidth - margin * 2 - 12) / 2
   const leftX = margin
   const rightX = margin + colW + 12
@@ -162,8 +177,8 @@ function drawDocParties(doc, opts) {
   doc.setFontSize(8)
   doc.setTextColor(...ONYX)
   doc.setCharSpace(0.8)
-  doc.text('RECIPIENT:', leftX, y + 6)
-  doc.text('SENDER:', rightX, y + 6)
+  doc.text('BILL TO', leftX, y + 6)
+  doc.text(project ? 'PROJECT' : 'FROM', rightX, y + 6)
   doc.setCharSpace(0)
 
   // Names, wrap to the column width so a long recipient/company name
@@ -171,7 +186,7 @@ function drawDocParties(doc, opts) {
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(13)
   const recipNameLines = doc.splitTextToSize(String(recipient?.name || ''), colW)
-  const compNameLines = doc.splitTextToSize(String(company?.name || 'My Company'), colW)
+  const compNameLines = doc.splitTextToSize(String(project ? project.title : (company?.name || 'My Company')), colW)
   doc.text(recipNameLines, leftX, y + 13)
   doc.text(compNameLines, rightX, y + 13)
 
@@ -193,6 +208,17 @@ function drawDocParties(doc, opts) {
   }
 
   let rightY = y + 19 + (compNameLines.length - 1) * 5
+  if (project) {
+    // The letterhead already says who the bill is from; this column says
+    // what it is for.
+    for (const line of project.lines || []) {
+      if (!line) continue
+      const lines = doc.splitTextToSize(String(line), colW)
+      doc.text(lines, rightX, rightY)
+      rightY += lines.length * 4.5
+    }
+    return Math.max(leftY, rightY) + 8
+  }
   if (company?.address) {
     const lines = doc.splitTextToSize(String(company.address), colW)
     doc.text(lines, rightX, rightY)
@@ -223,18 +249,43 @@ function rowRule(color) {
   }
 }
 
+// Table headers: small spaced caps over one firm rule, in place of a solid
+// colour bar, with each numeric header aligned over its figures.
+const QUIET_HEAD = {
+  fillColor: false,
+  textColor: INK_MUTED,
+  fontStyle: 'bold',
+  fontSize: TABLE_HEAD_PT,
+  cellPadding: { top: 3, right: 3, bottom: 3, left: 3 }
+}
+
+function quietTableHooks(ruleColor) {
+  const bodyRule = rowRule(ruleColor)
+  return {
+    didParseCell: (data) => {
+      if (data.section !== 'head') return
+      // autoTable applies columnStyles to body cells only, so the header
+      // takes its alignment from the column's first body cell.
+      const first = data.table.body?.[0]?.cells?.[data.column.index]
+      const align = first?.styles?.halign
+      if (align) data.cell.styles.halign = align
+    },
+    didDrawCell: (data) => {
+      if (data.section !== 'head') return bodyRule(data)
+      const { doc: d, cell } = data
+      d.setDrawColor(...ONYX)
+      d.setLineWidth(0.4)
+      d.line(cell.x, cell.y + cell.height, cell.x + cell.width, cell.y + cell.height)
+    }
+  }
+}
+
 function drawDocItemsTable(doc, opts) {
   const { startY, rows, brandRGB, margin, pageWidth, pageHeight, bottom, layout = 'detailed' } = opts
 
   const commonStyles = {
     theme: 'plain',
-    headStyles: {
-      fillColor: brandRGB,
-      textColor: [255, 255, 255],
-      fontStyle: 'bold',
-      fontSize: TABLE_FONT_PT,
-      cellPadding: { top: 4, right: 3, bottom: 4, left: 3 }
-    },
+    headStyles: QUIET_HEAD,
     bodyStyles: {
       fontSize: TABLE_FONT_PT,
       textColor: ONYX,
@@ -242,7 +293,7 @@ function drawDocItemsTable(doc, opts) {
       lineWidth: 0,
       valign: 'top'
     },
-    didDrawCell: rowRule([232, 228, 216]),
+    ...quietTableHooks([232, 228, 216]),
     margin: tableMargin({ margin, pageHeight, bottom })
   }
 
@@ -276,7 +327,7 @@ function drawDocItemsTable(doc, opts) {
   // line, and every header fits on one line.
   autoTable(doc, {
     startY,
-    head: [['Item', 'Description', 'Qty.', 'Unit price', 'Total']],
+    head: [['Item', 'Description', 'Qty', 'Unit price', 'Total']],
     body: rows.map((r) => {
       const qty = Number(r.qty || 1)
       const rate = Number(r.rate || 0)
@@ -294,11 +345,11 @@ function drawDocItemsTable(doc, opts) {
     }),
     ...commonStyles,
     columnStyles: {
-      0: { cellWidth: 36, fontStyle: 'bold' },
-      1: { cellWidth: 'auto' },
-      2: { halign: 'right', cellWidth: 18 },
-      3: { halign: 'right', cellWidth: 32 },
-      4: { halign: 'right', cellWidth: 32, fontStyle: 'bold' }
+      0: { cellWidth: 40, fontStyle: 'bold' },
+      1: { cellWidth: 'auto', textColor: [60, 56, 51] },
+      2: { halign: 'right', cellWidth: 22 },
+      3: { halign: 'right', cellWidth: 28 },
+      4: { halign: 'right', cellWidth: 30, fontStyle: 'bold' }
     }
   })
   return doc.lastAutoTable.finalY
@@ -306,7 +357,9 @@ function drawDocItemsTable(doc, opts) {
 
 function drawDocTotalsBlock(doc, opts) {
   const { startY, pageWidth, margin, label, total, rows = [], bottom } = opts
-  const rightX = pageWidth - margin
+  // Figures line up with the table's right-hand column, inside its 3mm
+  // cell padding.
+  const rightX = pageWidth - margin - 3
   // Keep the block together: below the table it totals, or at the top of
   // the next page when it would reach the page footer.
   const blockH = 4 + (rows.length > 0 ? rows.length * 6 + 2 : 0) + 11
@@ -315,7 +368,7 @@ function drawDocTotalsBlock(doc, opts) {
 
   // Stack of optional sub-rows on the right
   if (rows.length > 0) {
-    const labelX = pageWidth - margin - 60
+    const labelX = pageWidth - margin - 70
     doc.setFont('helvetica', 'normal')
     doc.setFontSize(10)
     for (const r of rows) {
@@ -325,30 +378,25 @@ function drawDocTotalsBlock(doc, opts) {
       doc.text(r.value, rightX, cursor, { align: 'right' })
       cursor += 6
     }
-    cursor += 2
+    cursor -= 1
   }
 
-  // Total box
-  const boxW = 44
+  // Total line: a firm rule over the label and figure, aligned with the
+  // rows above it, in place of a boxed figure floating apart from them.
   const boxH = 11
-  const boxX = rightX - boxW
-  const labelX = boxX - 22
-
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(12)
-  doc.setTextColor(...ONYX)
-  doc.text(label, labelX, cursor + 7, { align: 'right' })
-
+  const ruleX = pageWidth - margin - 70
   doc.setDrawColor(...ONYX)
   doc.setLineWidth(0.4)
-  doc.rect(boxX, cursor, boxW, boxH, 'S')
+  doc.line(ruleX, cursor, rightX, cursor)
 
   doc.setFont('helvetica', 'bold')
-  doc.setFontSize(13)
+  doc.setFontSize(11)
   doc.setTextColor(...ONYX)
-  doc.text(money(total, true), rightX - 4, cursor + 7.5, { align: 'right' })
+  doc.text(label, ruleX, cursor + 7)
+  doc.setFontSize(13)
+  doc.text(money(total, true), rightX, cursor + 7, { align: 'right' })
 
-  return cursor + boxH + 6
+  return cursor + boxH + 4
 }
 
 // "How to pay" block, the contractor's bring-your-own pay link +
@@ -598,11 +646,18 @@ function drawModernLetterhead(doc, {
     doc.text(lines, nameX, ly)
     ly += lines.length * 4.2
   }
-  const contactLine = [formatPhone(company?.phone), company?.email, company?.website].filter(Boolean).join('  ·  ')
-  if (contactLine) {
-    const lines = doc.splitTextToSize(contactLine, Math.max(60, identityW))
-    doc.text(lines, nameX, ly)
-    ly += lines.length * 4.2
+  // Contact details pack onto lines whole, so a wrap never strands a
+  // separator dot at the start of the next line.
+  const contactLines = []
+  for (const part of [formatPhone(company?.phone), company?.email, company?.website].filter(Boolean)) {
+    const last = contactLines[contactLines.length - 1]
+    const joined = last ? `${last}   ·   ${part}` : part
+    if (last && doc.getTextWidth(joined) <= Math.max(60, identityW)) contactLines[contactLines.length - 1] = joined
+    else contactLines.push(part)
+  }
+  if (contactLines.length) {
+    doc.text(contactLines, nameX, ly)
+    ly += contactLines.length * 4.2
   }
   if (trustLine) {
     const lines = doc.splitTextToSize(String(trustLine), Math.max(60, identityW))
@@ -682,8 +737,10 @@ function drawHeroBand(doc, {
   const innerW = pageWidth - margin * 2
   const x = margin
   const y = startY
-  const hasBar = contractTotal > 0
-  const boxH = hasBar ? 32 : 26
+  // The collection bar only earns its place once something is collected;
+  // an empty grey bar under a fresh bill reads as a broken widget.
+  const hasBar = contractTotal > 0 && paid > 0
+  const boxH = hasBar ? 31 : 25
 
   doc.setFillColor(251, 248, 241)
   doc.setDrawColor(232, 228, 216)
@@ -697,10 +754,10 @@ function drawHeroBand(doc, {
   doc.text(String(label || '').toUpperCase(), x + 8, y + 8)
   doc.setCharSpace(0)
 
-  doc.setFont('times', 'normal')
-  doc.setFontSize(30)
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(26)
   doc.setTextColor(...(isPaid ? SIGNAL_GREEN : ONYX))
-  doc.text(isPaid ? paidLabel : moneyCompact(amount), x + 8, y + 20)
+  doc.text(isPaid ? paidLabel : moneyCompact(amount), x + 8, y + 19)
 
   let rly = y + 8
   doc.setFont('helvetica', 'normal')
@@ -725,7 +782,7 @@ function drawHeroBand(doc, {
     }
   }
 
-  return y + boxH + 8
+  return y + boxH + 10
 }
 
 // Compact billing-schedule table, one row per draw (number, issued,
@@ -763,19 +820,13 @@ function drawBillingSchedule(doc, { startY, margin, pageHeight, bottom, brandRGB
       ]
     }),
     theme: 'plain',
-    headStyles: {
-      fillColor: brandRGB,
-      textColor: [255, 255, 255],
-      fontStyle: 'bold',
-      fontSize: TABLE_FONT_PT,
-      cellPadding: { top: 4, right: 3, bottom: 4, left: 3 }
-    },
+    headStyles: QUIET_HEAD,
     bodyStyles: {
       fontSize: TABLE_FONT_PT,
       textColor: [40, 38, 35],
       cellPadding: { top: 4, right: 3, bottom: 4, left: 3 }
     },
-    didDrawCell: rowRule([232, 228, 216]),
+    ...quietTableHooks([232, 228, 216]),
     columnStyles: {
       0: { cellWidth: 'auto', fontStyle: 'bold' },
       1: { cellWidth: 28 },
@@ -1081,7 +1132,7 @@ export async function generateInvoice({
   // 2. Hero band, Amount due (this invoice)
   const heroRight = []
   if (!isPaid && dueDisplay) heroRight.push(`Due ${dueDisplay}`)
-  if (ct > 0 && !contractUnknown) heroRight.push(`${moneyCompact(pp)} of ${moneyCompact(ct)} collected`)
+  if (ct > 0 && !contractUnknown && toCents(pp) > 0) heroRight.push(`${moneyCompact(pp)} of ${moneyCompact(ct)} collected`)
   cursor = drawHeroBand(doc, {
     startY: cursor, margin, pageWidth, brandRGB,
     label: isPaid ? 'Balance' : 'Amount due',
@@ -1089,10 +1140,13 @@ export async function generateInvoice({
     paid: pp, contractTotal: contractUnknown ? 0 : ct
   })
 
-  // 3. Parties
+  // 3. Bill to / Project. The letterhead already names the sender, so the
+  //    right column says what the bill is for: the job and where it is.
+  const jobTitle = String(contact?.project_title || '').trim()
+  const project = jobTitle ? { title: displayCase(jobTitle), lines: [] } : null
   cursor = drawDocParties(doc, {
-    pageWidth, margin, y: cursor + 6,
-    recipient: contact, company
+    pageWidth, margin, y: cursor,
+    recipient: contact, company, project
   })
 
   // 4. Items, only when the invoice actually carries line items.
@@ -1100,16 +1154,16 @@ export async function generateInvoice({
     if (cursor + 30 > bottom) cursor = newPage(doc)
     cursor = drawModernSectionLabel(doc, { margin, y: cursor, text: 'Billed this invoice' })
     cursor = drawDocItemsTable(doc, { startY: cursor + 4, rows, brandRGB, margin, pageWidth, pageHeight, bottom })
-    if (taxRate > 0) {
-      cursor = drawDocTotalsBlock(doc, {
-        startY: cursor, pageWidth, margin, bottom,
-        label: 'This invoice', total: thisInvoice,
-        rows: [
-          { label: 'Subtotal', value: moneyCompact(subtotal) },
-          { label: `Tax · ${(taxRate * 100).toFixed(2)}%`, value: moneyCompact(tax) }
-        ]
-      })
-    }
+    cursor = drawDocTotalsBlock(doc, {
+      startY: cursor + 2, pageWidth, margin, bottom,
+      label: 'Total this invoice', total: thisInvoice,
+      rows: taxRate > 0
+        ? [
+            { label: 'Subtotal', value: moneyCompact(subtotal) },
+            { label: `Tax · ${(taxRate * 100).toFixed(2)}%`, value: moneyCompact(tax) }
+          ]
+        : []
+    })
   }
 
   // 5. Billing schedule, the draw plan with live status. Void AND
@@ -1131,7 +1185,10 @@ export async function generateInvoice({
   // 6. Balance summary / contract position, the one reconciliation the
   //    customer can check (contract → COs → this invoice → paid → balance).
   //    An invoice with no job has nothing to reconcile against and skips it.
-  if (showContractPosition && !contractUnknown && (ct > 0 || pp > 0)) {
+  // A single bill for the whole contract with nothing paid would only
+  // repeat the same figure four times, so it is left off.
+  const positionAddsNothing = approvedCO === 0 && toCents(pp) === 0 && toCents(ct) === toCents(thisInvoice)
+  if (showContractPosition && !contractUnknown && (ct > 0 || pp > 0) && !positionAddsNothing) {
     // Plain ASCII signs: the standard PDF fonts cannot draw U+2212, and a
     // string holding it printed as junk, losing the sign on credits.
     const balanceRows = []
@@ -1153,7 +1210,8 @@ export async function generateInvoice({
     cursor += 8
 
     const labelX = margin
-    const valueX = pageWidth - margin
+    // Figures line up with the tables' right-hand columns.
+    const valueX = pageWidth - margin - 3
     doc.setFont('helvetica', 'normal')
     doc.setFontSize(10)
     for (const [l, v] of balanceRows) {
@@ -1313,19 +1371,13 @@ export async function generateStatement({
         ])
       : [['No open balances', '', '', money(0)]],
     theme: 'plain',
-    headStyles: {
-      fillColor: brandRGB,
-      textColor: [255, 255, 255],
-      fontStyle: 'bold',
-      fontSize: TABLE_FONT_PT,
-      cellPadding: { top: 4, right: 3, bottom: 4, left: 3 }
-    },
+    headStyles: QUIET_HEAD,
     bodyStyles: {
       fontSize: TABLE_FONT_PT,
       textColor: [40, 38, 35],
       cellPadding: { top: 4, right: 3, bottom: 4, left: 3 }
     },
-    didDrawCell: rowRule([232, 228, 216]),
+    ...quietTableHooks([232, 228, 216]),
     columnStyles: byInvoice
       ? {
           0: { cellWidth: 'auto', fontStyle: 'bold' },
