@@ -574,7 +574,8 @@ test.describe('Back puts focus on the row the person came from (a11y-5)', () => 
   const lists = [
     { list: '/quotes', row: (p: Page) => p.locator('#fh-main a[href="/quotes/q-change"]').first(), opens: /\/quotes\/q-change$/ },
     { list: '/clients', row: (p: Page) => p.locator('#fh-main').getByRole('button', { name: /^Jeff Roy/ }).or(p.locator('#fh-main a[href="/clients/cl-1"]')).first(), opens: /\/clients\/cl-1$/ },
-    { list: '/schedule', row: (p: Page) => p.locator('#fh-main').getByRole('button', { name: /Pour slab/ }).first(), opens: /\/schedule\/s1\/edit$/ }
+    // A visit on the desktop board is a link to its screen (craft-wide-10).
+    { list: '/schedule', row: (p: Page) => p.locator('#fh-main').getByRole('button', { name: /Pour slab/ }).or(p.locator('#fh-main').getByRole('link', { name: /Pour slab/ })).first(), opens: /\/schedule\/s1\/edit$/ }
   ]
   for (const { list, row, opens } of lists) {
     test(`Back to ${list}`, async ({ context, page }, testInfo) => {
