@@ -190,8 +190,9 @@ test('customer directory restores loaded rows, sorting and position after openin
   await page.goto('/clients?q=Return')
   if (desktop) await page.getByRole('button', { name: 'Customer', exact: true }).click()
   await page.getByRole('button', { name: 'Load more customers', exact: true }).click()
-  // On a desktop the customer's name is the row's link (a11y-11).
-  const target = desktop ? page.getByRole('link', { name: 'Return customer 070', exact: true }) : page.getByRole('button', { name: /Return customer 070/ })
+  // On a desktop the customer's name is the row's link (a11y-11); on a
+  // phone the whole row is a link to the customer (craft-wide-10).
+  const target = desktop ? page.getByRole('link', { name: 'Return customer 070', exact: true }) : page.getByRole('link', { name: /^Return customer 070\b/ })
   await target.scrollIntoViewIfNeeded()
   const scrollBefore = await page.evaluate(() => window.scrollY)
   await target.click()
