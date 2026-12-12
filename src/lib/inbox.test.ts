@@ -433,10 +433,11 @@ describe('the engine switch in the navigation', () => {
     expect(dockRight(true).map((i) => i.label)).toEqual(['Money', 'Inbox'])
   })
 
-  it('adds Inbox to the sidebar after Money only when the engine is on', () => {
-    expect(sidebarPrimary(false).map((i) => i.label)).toEqual(['Today', 'Schedule', 'Jobs', 'Money', 'Customers', 'Reports'])
-    expect(sidebarPrimary(undefined).map((i) => i.label)).toEqual(['Today', 'Schedule', 'Jobs', 'Money', 'Customers', 'Reports'])
-    expect(sidebarPrimary(true).map((i) => i.label)).toEqual(['Today', 'Schedule', 'Jobs', 'Money', 'Inbox', 'Customers', 'Reports'])
+  // In the phone's order, Inbox after Schedule (nav-copy-14).
+  it('adds Inbox to the main list after Schedule only when the engine is on', () => {
+    expect(sidebarPrimary(false).map((i) => i.label)).toEqual(['Today', 'Jobs', 'Money', 'Schedule', 'Customers', 'Reports'])
+    expect(sidebarPrimary(undefined).map((i) => i.label)).toEqual(['Today', 'Jobs', 'Money', 'Schedule', 'Customers', 'Reports'])
+    expect(sidebarPrimary(true).map((i) => i.label)).toEqual(['Today', 'Jobs', 'Money', 'Schedule', 'Inbox', 'Customers', 'Reports'])
   })
 
   it('lights Inbox on the thread route too', () => {

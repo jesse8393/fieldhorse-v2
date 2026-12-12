@@ -413,7 +413,10 @@ test.describe('a lead can be kept up to date (S13)', () => {
   })
 
   test('the follow up can be moved to another day', async ({ context, page }) => {
-    await signIn(context)
+    // The mock's lead follows up ten days before today, which on Dec 11,
+    // 2026 was the very day picked below, so nothing changed and nothing
+    // was sent. The lead here follows up on a day of its own.
+    await signIn(context, { tables: { fh_leads: [lead({ id: 'l-lead1', title: 'Vintage Burkitt Station Drainage', follow_up_on: '2026-11-20' })] } })
     const patches = await recordLeadPatches(page)
     await open(page, '/leads/l-lead1')
     await page.getByLabel('Follow up on').fill('2026-12-01')

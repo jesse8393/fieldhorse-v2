@@ -108,6 +108,8 @@ const EventNew       = lazy(() => import('./screens/schedule/EventNew.tsx'))
 // The redesign component sheet, in development builds only: the
 // condition is a build time constant, so production drops the chunk.
 const DesignSheet    = import.meta.env.DEV ? lazy(() => import('./screens/DesignSheet.tsx')) : null
+// A record on PageHeader inside the shell, for the app bar's checks.
+const DesignRecord   = import.meta.env.DEV ? lazy(() => import('./screens/DesignRecord.tsx')) : null
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { session, loading } = useAuth()
@@ -398,6 +400,7 @@ export default function App() {
           <Route path="/workspace" element={<Workspace />} />
           <Route path="/search" element={<SearchScreen />} />
           <Route path="/shortcuts" element={<Shortcuts />} />
+          {DesignRecord && <Route path="/design/record" element={<DesignRecord />} />}
           {/* Alias routes, these URLs exist in muscle memory / older
               links but the screens live elsewhere. Explicit redirects
               beat the silent catch-all bounce to Home. (/leads is a

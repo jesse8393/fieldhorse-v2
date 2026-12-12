@@ -1,54 +1,18 @@
 /*
  * The notifications screen (Phase 9, decision D64). Class prefix fhn-
  * (decision D41). Reads only --fh- tokens, so Day and Night follow on
- * their own. The back button, Mark all read, Done, Dismiss, the skeleton
- * and the empty state come from the fh components; this file lays out
- * the title row, the count line and the hairline rows.
+ * their own. The page header (Back, the title, the count under it and
+ * Mark all read), Done, Dismiss, the skeleton and the empty state come
+ * from the fh components; this file lays out the hairline rows.
  */
 
 .fhn {
   padding-bottom: 24px;
 }
 
-/* ---- Title row: back, the title, Mark all read ---- */
-.fhn-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px 8px 8px;
-}
-
-.fhn-title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-family: var(--fh-font-display);
-  font-size: 30px;
-  line-height: 36px;
-  font-weight: 600;
-  letter-spacing: 0;
-  color: var(--fh-ink);
-  overflow-wrap: anywhere;
-}
-
-.fhn-title:focus {
-  outline: none;
-}
-
-/* "2 new notifications." or "All caught up." under the title. */
-.fhn-count {
-  margin: 0;
-  padding: 0 var(--fh-gutter) 8px;
-  font-family: var(--fh-font-body);
-  font-size: 15px;
-  line-height: 20px;
-  font-weight: 400;
-  color: var(--fh-ink-2);
-}
-
 /* ---- The list ---- */
 .fhn-body {
-  padding: 4px var(--fh-gutter) 0;
+  padding: 4px var(--fh-page-gutter) 0;
 }
 
 .fhn-rows {
@@ -223,20 +187,9 @@
   padding: 0 0 12px 48px;
 }
 
-/* ---- Desktop: one column, like the phone, in the shell ---- */
+/* ---- Desktop: one column, like the phone, at the reading width ---- */
 @media (min-width: 900px) {
   .fhn {
-    max-width: 640px;
     padding-bottom: 32px;
-  }
-
-  .fhn-head {
-    padding: 12px var(--fh-gutter-desktop) 8px 20px;
-  }
-
-  .fhn-count,
-  .fhn-body {
-    padding-left: var(--fh-gutter-desktop);
-    padding-right: var(--fh-gutter-desktop);
   }
 }

@@ -130,13 +130,15 @@ function runningShift() {
 // craft-wide-r1: from 1280 px the More crumb ("More > Timesheets") sits out
 // of the flow beside More, and with a shift running it ran into the On the
 // clock chip on 1280 to 1360 px screens, so neither could be read.
+// Customers has its own tab in the bar now (nav-copy-14), so Team stands in
+// for it as a screen under More.
 test.describe('The More crumb clears the clock (craft-wide-r1)', () => {
   for (const width of [1280, 1340, 1366, 1440]) {
     test(`at ${width} px with a shift running`, async ({ context, page }, testInfo) => {
       desktopOnly(testInfo)
       await page.setViewportSize({ width, height: 800 })
       await signIn(context, { tables: { fh_time_punches: [runningShift()] } })
-      for (const path of ['/timesheets', '/clients', '/bid', '/settings']) {
+      for (const path of ['/timesheets', '/team', '/bid', '/settings']) {
         await open(page, path)
         const chip = page.locator('.fh-onclock')
         await expect(chip, path).toBeVisible()
@@ -198,7 +200,7 @@ test.describe('A touch shows where it landed (native-feel-7)', () => {
       ['.fh-today-actions__heading > a', 'Quick guides']
     ],
     '/jobs': [['.fhjl-tab:not([aria-selected="true"])', 'Jobs filter tab'], ['.fhjl-chip', 'Jobs chip']],
-    '/clients': [['.fh-customer-row', 'customer row'], ['#fh-main a[href^="tel:"]', "a customer row's Call link"]],
+    '/clients': [['#fh-main .fhc-row__main', 'customer row'], ['#fh-main a[href^="tel:"]', "a customer row's Call link"]],
     '/clients/cl-1': [
       ['.fh-client-directions', 'the address link'],
       ['.fh-client-detail__hero a[href^="tel:"]', 'Call'],
@@ -444,8 +446,9 @@ test.describe('Chosen states show in forced colours (a11y-m6)', () => {
     const otherTab = page.locator('.fhjl-tab[aria-selected="false"]').first()
     await expect(chosenTab).toBeVisible()
     expect(await fill(chosenTab)).not.toBe(await fill(otherTab))
-    const chosenChip = page.locator('.fhjl-chip[role="radio"][aria-checked="true"]')
-    const otherChip = page.locator('.fhjl-chip[role="radio"][aria-checked="false"]').first()
+    // The sort is the kit's Segmented control now (craft-phone-9).
+    const chosenChip = page.getByRole('radiogroup', { name: 'Sort by' }).locator('[role="radio"][aria-checked="true"]')
+    const otherChip = page.getByRole('radiogroup', { name: 'Sort by' }).locator('[role="radio"][aria-checked="false"]').first()
     await expect(chosenChip).toBeVisible()
     expect(await fill(chosenChip)).not.toBe(await fill(otherChip))
   })
@@ -807,6 +810,8 @@ test.describe('One page header (craft-phone-5)', () => {
     })
   }
 
+  // Inside the shell on a phone, Back lives in the app bar, its chevron on
+  // the same gutter (native-feel-10, wave 2b): the page draws none.
   test('Compose on a phone wears it', async ({ context, page }, testInfo) => {
     phoneOnly(testInfo)
     await page.setViewportSize(PHONE)
@@ -815,6 +820,7 @@ test.describe('One page header (craft-phone-5)', () => {
     const head = page.locator('#fh-main .fhc-pagehead')
     await expect(head).toBeVisible()
     await expect(head.getByRole('heading', { level: 1, name: 'Compose' })).toBeVisible()
+    await expect(head.locator('.fhc-pagehead__back')).toHaveCount(0)
     const look = await head.evaluate((el) => {
       const title = el.querySelector('h1')!
       const range = document.createRange()
@@ -822,8 +828,8 @@ test.describe('One page header (craft-phone-5)', () => {
       return {
         titleLeft: range.getBoundingClientRect().left,
         size: getComputedStyle(title).fontSize,
-        icon: el.querySelector('.fhc-pagehead__back svg')!.getBoundingClientRect().left,
-        back: el.querySelector('.fhc-pagehead__back')!.getBoundingClientRect().width
+        icon: document.querySelector('.fh-app-header [data-app-bar-back] svg')!.getBoundingClientRect().left,
+        back: document.querySelector('.fh-app-header [data-app-bar-back]')!.getBoundingClientRect().width
       }
     })
     expect(look.size).toBe('30px')

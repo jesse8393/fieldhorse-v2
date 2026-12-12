@@ -317,7 +317,7 @@ async function holdIdentityReads(context: BrowserContext) {
 test('a repeat open shows the saved profile and workspace while they reload', async ({ context, page }) => {
   await signIn(context, { tables: { organizations: [WORKSPACE] } })
   await page.goto('/')
-  const menu = page.getByRole('button', { name: 'Open workspace menu', exact: true })
+  const menu = page.getByRole('button', { name: /^(Open workspace menu|Account)$/ })
   await expect(menu).toHaveAttribute('title', 'Ridgeback Paving')
   // This device keeps the workspace once the first open's reads are in.
   await expect.poll(() => page.evaluate(() => Object.keys(localStorage)
@@ -334,7 +334,7 @@ test('a repeat open shows the saved profile and workspace while they reload', as
 test('sign out forgets the saved profile and workspace', async ({ context, page }) => {
   await signIn(context, { tables: { organizations: [WORKSPACE] } })
   await page.goto('/workspace')
-  await expect(page.getByRole('button', { name: 'Open workspace menu', exact: true })).toHaveAttribute('title', 'Ridgeback Paving')
+  await expect(page.getByRole('button', { name: /^(Open workspace menu|Account)$/ })).toHaveAttribute('title', 'Ridgeback Paving')
   const signOut = page.getByRole('button', { name: 'Sign out', exact: true }).last()
   await signOut.click()
   await expect(page).toHaveURL(/\/login$/)

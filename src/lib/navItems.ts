@@ -27,6 +27,7 @@ import {
   type LucideIcon
 } from 'lucide-react'
 import { canSeeFinancials } from './permissions.ts'
+import { GO_TO, type GoPlace } from './shortcutKeys.ts'
 
 // Every navigation entry in the redesigned shell (spec section 8), in
 // one place so the dock, the workspace menu and the desktop sidebar
@@ -160,6 +161,31 @@ export function menuGroups(agentsOn: boolean | undefined): NavGroup[] {
 }
 
 /**
+ * On a phone the rows people open most lead Workspace, right under
+ * Settings, so they show above the dock without a scroll even on a small
+ * phone (nav-copy-3).
+ */
+export const MENU_FIRST: NavItem[] = [CUSTOMERS, TIMESHEETS, TASKS, TEAM]
+
+/**
+ * Workspace on a phone: the rows people open most first (Waits for you
+ * ahead of them for a company with agents on), then the groups without
+ * those rows. Neither lists what the dock already carries (Schedule, until
+ * the Inbox takes its slot; Customers in an iPad's wider dock).
+ */
+export function phoneMenu(agentsOn: boolean | undefined, docked: NavItem[]): { first: NavItem[]; groups: NavGroup[] } {
+  const inDock = (it: NavItem) => docked.some((d) => d.to === it.to)
+  // The first rows leave out what the dock carries too (the iPad's wider
+  // dock has Customers).
+  const first = (agentsOn === true ? [WAITING, ...MENU_FIRST] : MENU_FIRST).filter((it) => !inDock(it))
+  const elsewhere = (it: NavItem) => first.includes(it) || inDock(it)
+  const groups = menuGroups(agentsOn)
+    .map((g) => ({ ...g, items: g.items.filter((it) => !elsewhere(it)) }))
+    .filter((g) => g.items.length > 0)
+  return { first, groups }
+}
+
+/**
  * Whether the menu offers this entry to a role in this company, beyond
  * the route rule: its own role rule (offeredTo), and Waits for you only
  * with agents on (menuGroups). Search and the palette ask the same, so
@@ -171,13 +197,17 @@ export function offeredIn(item: Pick<NavItem, 'to' | 'offeredTo'>, role: string 
   return true
 }
 
-/** The desktop sidebar's main list (spec 8.3). */
-export const SIDEBAR_PRIMARY: NavItem[] = [TODAY, SCHEDULE, JOBS, MONEY, CUSTOMERS, REPORTS]
+/**
+ * The main list, in one order everywhere (nav-copy-14): the phone dock's
+ * Today, Jobs, Money and Schedule first, so a tablet's dock and the
+ * desktop bar start the way the phone does, then Customers and Reports.
+ */
+export const SIDEBAR_PRIMARY: NavItem[] = [TODAY, JOBS, MONEY, SCHEDULE, CUSTOMERS, REPORTS]
 
-/** The sidebar's main list, with Inbox after Money once the engine is on (decision D9). */
+/** The main list, with Inbox after Schedule once the engine is on (decision D9). */
 export function sidebarPrimary(engineEnabled: boolean | undefined): NavItem[] {
   if (engineEnabled !== true) return SIDEBAR_PRIMARY
-  return [TODAY, SCHEDULE, JOBS, MONEY, INBOX, CUSTOMERS, REPORTS]
+  return [TODAY, JOBS, MONEY, SCHEDULE, INBOX, CUSTOMERS, REPORTS]
 }
 
 /**
@@ -190,8 +220,10 @@ export function forRole(item: NavItem, fieldRole: boolean): NavItem {
 }
 
 /**
- * The desktop bar's tabs, after the role filter: Today (Crew home for a
- * field role), Schedule, Jobs, Money, and the Inbox once it is on.
+ * The desktop bar's tabs, after the role filter: the main list (Today, or
+ * Crew home for a field role, Jobs, Money, Schedule, the Inbox once it is
+ * on, Customers and Reports), so the screens people open most are one
+ * click away and never behind More (nav-copy-14).
  */
 export function primaryItems({ canSee, engineEnabled, fieldRole = false, waiting = false }: {
   canSee: (to: string) => boolean
@@ -200,9 +232,42 @@ export function primaryItems({ canSee, engineEnabled, fieldRole = false, waiting
   /** Waits for you, for a company with agents on (waiting.ts, agentsOn). */
   waiting?: boolean
 }): NavItem[] {
-  return [TODAY, SCHEDULE, JOBS, MONEY, ...(engineEnabled === true ? [INBOX] : []), ...(waiting ? [WAITING] : [])]
+  return [...sidebarPrimary(engineEnabled), ...(waiting ? [WAITING] : [])]
     .map((it) => forRole(it, fieldRole))
     .filter((it) => canSee(it.to))
+}
+
+/** The tab each G letter names (craft-wide-9). */
+const GO_TABS: Record<GoPlace, NavItem> = { today: TODAY, jobs: JOBS, money: MONEY, schedule: SCHEDULE, inbox: INBOX, customers: CUSTOMERS, reports: REPORTS }
+
+/**
+ * Where G then a letter goes: that tab of the bar (T is Crew home for a
+ * field role, as the bar's first tab is), or nowhere when the bar does not
+ * carry it, so G then I does nothing while the Inbox is off (craft-wide-9).
+ */
+export function goTab(place: GoPlace, bar: NavItem[]): NavItem | null {
+  const tab = GO_TABS[place]
+  return bar.find((it) => it.to === tab.to || (tab === TODAY && it === CREW_HOME)) ?? null
+}
+
+/** The G letters this bar answers, with the names of their tabs. */
+export function goLetters(bar: NavItem[]): { letter: string; label: string }[] {
+  return (Object.entries(GO_TO) as [string, GoPlace][]).flatMap(([letter, place]) => {
+    const tab = goTab(place, bar)
+    return tab ? [{ letter, label: tab.label }] : []
+  })
+}
+
+/**
+ * More on a desktop: the menu's groups without what the bar carries, so
+ * More holds the rest (nav-copy-14). Waits for you leads it for a company
+ * with agents on while the bar does not carry it.
+ */
+export function deskMenu(agentsOn: boolean | undefined, bar: NavItem[]): NavGroup[] {
+  const carried = (it: NavItem) => bar.some((tab) => tab.to === it.to)
+  return menuGroups(agentsOn)
+    .map((g) => ({ ...g, items: g.items.filter((it) => !carried(it)) }))
+    .filter((g) => g.items.length > 0)
 }
 
 /**

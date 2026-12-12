@@ -10,6 +10,7 @@
 import { useCallback } from 'react'
 import { useNavigate, type NavigateFunction } from 'react-router-dom'
 import { hapticTap } from './haptics.ts'
+import { markBack } from './screenMotion.ts'
 
 /** The router's place in this tab's history: 0 for the first screen opened. */
 export function historyIndex(): number {
@@ -20,6 +21,8 @@ export function historyIndex(): number {
 
 /** Back one screen, or to `parent` in this screen's place when nothing is behind it. */
 export function goBackOr(navigate: NavigateFunction, parent: string, at: number = historyIndex()) {
+  // Back slides back, even where it opens the parent (native-feel-25).
+  markBack()
   if (at > 0) navigate(-1)
   else navigate(parent, { replace: true })
 }

@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it } from 'vitest'
 import PageHeader, { backStep } from './PageHeader.tsx'
 import Button from './Button.tsx'
+import { AppBarContext, createAppBarStore } from '../../lib/appBar.ts'
 
 function html(node: JSX.Element) {
   return renderToStaticMarkup(<MemoryRouter>{node}</MemoryRouter>)
@@ -34,6 +35,18 @@ describe('PageHeader', () => {
   it('shows Back for a screen that brings its own way back', () => {
     const out = html(<PageHeader onBack={() => undefined} backLabel="Back to the job" title="Compose" />)
     expect(out).toContain('aria-label="Back to the job"')
+  })
+
+  // native-feel-10: inside the app shell on a phone, Back lives in the
+  // shell's bar, so the page draws no second one.
+  it('draws no Back of its own inside the shell on a phone', () => {
+    const out = html(
+      <AppBarContext.Provider value={createAppBarStore()}>
+        <PageHeader back="/jobs" backLabel="Back to jobs" title="Whitcomb garage slab" />
+      </AppBarContext.Provider>
+    )
+    expect(out).not.toContain('aria-label="Back to jobs"')
+    expect(out).toContain('>Whitcomb garage slab</h1>')
   })
 
   it('leaves out an empty status line and an empty action', () => {

@@ -129,12 +129,20 @@ async function signedIn(context: BrowserContext, tables: Record<string, object[]
 }
 
 test.describe('the Customers screens say customer', () => {
-  test('the list', async ({ context, page }) => {
+  test('the list', async ({ context, page }, testInfo) => {
     await signedIn(context)
     await open(page, '/clients', (p) => p.getByText('Marisol Avery'))
-    await expect(page.getByText(/8 \w+ on file/).first()).toBeVisible()
-    await expectCustomerWords(page, 'The Customers list')
-    await expect(page.getByText('8 customers on file').first()).toBeVisible()
+    if (isPhone(testInfo)) {
+      // The phone list on the kit counts in its All tab and under its rows
+      // (craft-phone-6); it prints no "on file" line any more.
+      await expect(page.getByRole('tab', { name: /^All\b/ })).toContainText('8')
+      await expectCustomerWords(page, 'The Customers list')
+      await expect(page.getByText('Showing 8 of 8 customers.')).toBeVisible()
+    } else {
+      await expect(page.getByText(/8 \w+ on file/).first()).toBeVisible()
+      await expectCustomerWords(page, 'The Customers list')
+      await expect(page.getByText('8 customers on file').first()).toBeVisible()
+    }
     await expect(page).toHaveTitle(/^Customers\b/)
   })
 

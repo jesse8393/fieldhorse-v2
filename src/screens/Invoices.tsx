@@ -7,7 +7,7 @@ import { buildWhoOwes, jobMoneyFigures, knownInvoices } from '../lib/moneyView.t
 import { knownContractTotal } from '../lib/invoiceSettlement.ts'
 import { parseDateOnly } from '../lib/dates.ts'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { useIsDesktop } from '../lib/useMediaQuery.ts'
+import { useMediaQuery } from '../lib/useMediaQuery.ts'
 import { useNow } from '../lib/useNow.ts'
 const SnowInvoices = lazy(() => import('../components/desktop/SnowInvoicesBuild.tsx'))
 import MoneyPhone from './money/MoneyPhone.tsx'
@@ -23,8 +23,8 @@ import type { MoneyFilter } from './money/types.ts'
 //   2. JOB BALANCES, per-job outstanding (contract less paid), the
 //      who-owes-me-what aging view, kept from the original screen.
 //
-// Below 900 px the screen is MoneyPhone (src/screens/money/) and from
-// 900 px up it is SnowInvoicesBuild (src/components/desktop/): this file
+// Below 744 px the screen is MoneyPhone (src/screens/money/) and from
+// 744 px up it is SnowInvoicesBuild (src/components/desktop/): this file
 // loads the data and builds the rows both read.
 
 function bucketFor(days: any) {
@@ -198,7 +198,8 @@ export default function Invoices() {
     return { monthCollected, deltaPct }
   }, [payments, now])
 
-  const isDesktop = useIsDesktop()
+  // From 744 px Money is its tables (craft-wide-4).
+  const isDesktop = useMediaQuery('(min-width: 744px)')
 
   // Never render financial totals from a failed load, a fetch error would
   // otherwise fall through to "$0 · all caught up", telling a contractor

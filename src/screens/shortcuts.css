@@ -9,35 +9,11 @@
   padding-bottom: 24px;
 }
 
-.fhks-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px 8px 8px;
-}
-
-.fhks-title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-family: var(--fh-font-display);
-  font-size: 30px;
-  line-height: 36px;
-  font-weight: 600;
-  letter-spacing: 0;
-  color: var(--fh-ink);
-}
-
-.fhks-title:focus {
-  outline: none;
-}
-
 .fhks-body {
   display: flex;
   flex-direction: column;
   gap: 24px;
-  max-width: 720px;
-  padding: 8px var(--fh-gutter) 0;
+  padding: 8px var(--fh-page-gutter) 0;
 }
 
 .fhks-group__title {
@@ -98,13 +74,4 @@
   font-size: 14px;
 }
 
-@media (min-width: 900px) {
-  .fhks-head {
-    padding: 12px var(--fh-gutter-desktop) 8px 20px;
-  }
 
-  .fhks-body {
-    padding-left: var(--fh-gutter-desktop);
-    padding-right: var(--fh-gutter-desktop);
-  }
-}

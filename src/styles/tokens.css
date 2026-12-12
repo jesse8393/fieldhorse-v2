@@ -150,6 +150,19 @@
   /* The page's one left edge: the phone gutter, and the desktop gutter
      from 900 px wide. PageHeader and Tabs draw it themselves. */
   --fh-page-gutter: var(--fh-gutter);
+  /* The three widths a screen takes, the page gutter inside each
+     (craft-wide-12; page-system.css has a class for each). Reading for a
+     list, a form or a menu. Record for a record: its main column, then a
+     rail beside it from 900 px, so the main column is a reading page's.
+     Canvas for a board, a calendar or a report, the shell's own cap. */
+  --fh-width-reading: 720px;
+  --fh-width-record: 1080px;
+  --fh-width-canvas: 1440px;
+  --fh-rail-width: 340px;
+  --fh-rail-gap: 20px;
+  /* How far the page header starts under the desktop top bar, the same on
+     every screen (craft-wide-12). */
+  --fh-page-top: 32px;
   --fh-sidebar-w: 232px;
   /* Neutral wash for icon buttons and skeleton bars. */
   --fh-wash: rgba(32, 32, 32, 0.05);
@@ -396,7 +409,9 @@
   --v3-rhythm-loose: 32px;
   --v3-pad-section: 16px;
   --v3-pad-section-tight: 12px;
-  --v3-gutter: 24px;
+  /* The older screens' gutter is the one page gutter, so every screen's
+     edge lines up with the header and the dock (craft-phone-14). */
+  --v3-gutter: var(--fh-page-gutter);
 
   color-scheme: light;
   /* Every native checkbox, radio, range and progress control takes the

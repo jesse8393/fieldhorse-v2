@@ -286,7 +286,7 @@ test.describe('on a desktop', () => {
     await start(context, page, '/', { tables: { fh_org_settings: [ENGINE_ONLY] } })
     const nav = page.getByRole('navigation', { name: 'Primary' })
     await expect(nav.getByRole('link', { name: 'Inbox' })).toBeVisible({ timeout: 30_000 })
-    expect((await nav.getByRole('link').allInnerTexts()).map((l) => l.trim())).toEqual(['Today', 'Schedule', 'Jobs', 'Money', 'Inbox', 'More'])
+    expect((await nav.getByRole('link').allInnerTexts()).map((l) => l.trim())).toEqual(['Today', 'Jobs', 'Money', 'Schedule', 'Inbox', 'Customers', 'Reports', 'More'])
   })
 })
 

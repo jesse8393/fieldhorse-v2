@@ -28,16 +28,16 @@
   font-family: var(--fh-font-body);
 }
 
-/* The shared header strip keeps its search and bell, but takes the page
-   ground and loses its rule, so the title reads as the top of the screen,
-   as on Schedule. global.css paints it with !important, so these do too. */
-@media (min-width: 900px) {
-  body:has(.fhmd) .fh-app-header {
-    background: var(--fh-canvas) !important;
-    border-bottom: 0 !important;
-    padding-right: 32px !important;
+/* An iPad held upright (744 to 899 px) keeps the phone's app bar and dock,
+   and the shell leaves the page its own gutter (craft-wide-4). */
+@media (max-width: 899px) {
+  .fhmd.fh-build-page {
+    padding: 16px var(--fh-page-gutter, 20px) 0;
   }
 }
+
+/* The top bar is the shell's alone, the same on every screen: no screen
+   restyles it, so its buttons never move between tabs (craft-wide-14). */
 
 /* Focus: 2 px --fh-focus. global.css forces a muted outline color on every
    focused control, so these restate it. */
@@ -100,6 +100,19 @@
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   align-items: stretch;
   gap: 24px;
+}
+
+/* Below 1200 px the balance by age follows the Overdue and Due soon
+   tables (SnowInvoicesBuild), spaced as a group is. */
+.fhmd-top--after {
+  margin-top: 32px;
+}
+
+/* Alone in its row it takes the stacked look: a rule above, none beside. */
+.fh-app--glass .fhmd-top.fhmd-top--after > .fhmd-aging {
+  border-left: 0;
+  border-top: 1px solid var(--fh-hairline);
+  padding: 24px 0 0;
 }
 
 .fhmd-vault {
@@ -392,6 +405,14 @@
 .fhmd-table--balances .fhmd-col--status { width: 17%; }
 .fhmd-table--balances .fhmd-col--amount { width: 156px; }
 
+/* On an iPad held upright (744 to 899 px) the customer and the job under
+   the name take the room: Status holds a chip over its date in 168 px and
+   Amount a seven figure sum in 132, so a row stays two or three lines. */
+@media (max-width: 899px) {
+  .fhmd-table--compact:not(.fhmd-table--balances) .fhmd-col--status { width: 168px; }
+  .fhmd-table--compact:not(.fhmd-table--balances) .fhmd-col--amount { width: 132px; }
+}
+
 /* Below 1280 px Job balances' columns stop sharing the width by percent:
    each money column holds a seven figure amount, Status holds the age
    bucket with exact days below it, the two actions stack, and the customer
@@ -403,6 +424,13 @@
   .fhmd-table--balances .fhmd-col--amount { width: 156px; }
   .fhmd-table--balances .fhmd-col--wide-action { width: 148px; }
   .fhmd-table--balances.fhmd-table--compact .fhmd-col--status { width: 112px; }
+}
+
+/* On an iPad held upright Job balances' two money columns hold a seven
+   figure sum in 124 px each, so the customer keeps about 200 px and a name
+   breaks between words. */
+@media (max-width: 899px) {
+  .fhmd-table--balances.fhmd-table--compact .fhmd-col--amount { width: 124px; }
 }
 
 .fhmd-table th {
@@ -442,6 +470,21 @@
 
 .fhmd-row.is-click {
   cursor: pointer;
+}
+
+/* Each cell but Action is covered by a link to the row's record
+   (craft-wide-10): the name's own box, or an empty cover link laid over
+   the cell's words, so a click anywhere on the row is a click on a link
+   and the words read as they always did. */
+.fhmd-table td.fhmd-linkcell {
+  position: relative;
+}
+
+.fhmd-cell-cover,
+.fhmd-cover::after {
+  content: '';
+  position: absolute;
+  inset: 0;
 }
 
 .fhmd-row.is-click:hover td {

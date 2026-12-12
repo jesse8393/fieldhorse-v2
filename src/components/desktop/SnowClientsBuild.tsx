@@ -38,6 +38,7 @@ import MiniMetric from '../MiniMetric.tsx'
 import LoadingValue from '../LoadingValue.tsx'
 import TopbarWeather from './TopbarWeather.tsx'
 import { Button, EmptyState } from '../fh'
+import './clients-desktop.css'
 
 type Rollup = {
   activeCount: number
@@ -64,9 +65,7 @@ type Props = {
   totalLifetime?: number
   duplicateClusters?: any[]
   duplicateCount: number
-  onOpenClient: (id: string) => void
   onNewClient: () => void
-  onReviewDuplicates: () => void
 }
 
 // A cell with nothing in it says so, to the eye and to a screen reader,
@@ -154,7 +153,7 @@ export default function SnowClientsBuild(props: Props) {
   const {
     rows, filtered, loading, q, setQ, filter, setFilter, filterCounts,
     rollupFor, statusFor, screenStats, totalLifetime,
-    duplicateCount, onOpenClient, onNewClient, onReviewDuplicates,
+    duplicateCount, onNewClient,
   } = props
 
   // Derived right-rail metrics, memoized so they don't re-scan the whole
@@ -215,6 +214,14 @@ export default function SnowClientsBuild(props: Props) {
   const pending = (label: string, width = 56) => <LoadingValue label={label} width={width} height={20} />
   const railPending = <strong>{pending('Loading', 64)}</strong>
 
+  // A screen reader hears how many customers match a search, or that none
+  // do, through one line that is always in the page, in the phone list's
+  // words (a11y-8). The visible count line below is not read out as well.
+  const query = q.trim()
+  const searchStatus = !query || loading ? ''
+    : viewRows.length > 0 ? `${viewRows.length} ${countNoun(viewRows.length, 'customer')} matching your search`
+    : `No customers match "${query}".`
+
   function exportCsv() {
     downloadCsv('fieldhorse-customers.csv', toCsv(viewRows.map((r) => r.original)))
   }
@@ -249,8 +256,8 @@ export default function SnowClientsBuild(props: Props) {
 
       <div className="fh-build-main">
         <section className="fh-build-hero-row fh-build-hero-row--page">
+          {/* The title stands alone, as on Jobs and Today: no kicker. */}
           <div>
-            <div className="fh-build-good">Office</div>
             <h1 className="fh-build-title">Customers</h1>
           </div>
 
@@ -279,13 +286,16 @@ export default function SnowClientsBuild(props: Props) {
           </div>
         </section>
 
+        {/* Reviewing duplicates is its own screen (D57), so this is a link. */}
         {duplicateCount > 0 && (
-          <button type="button" className="fh-build-banner is-warn" onClick={onReviewDuplicates}>
+          <Link className="fh-build-banner is-warn" to="/clients/merge">
             <AlertTriangle size={14} />
             <span><strong>{duplicateCount}</strong> potential duplicate{duplicateCount === 1 ? '' : 's'} detected</span>
             <span className="fh-build-banner__cta">Review →</span>
-          </button>
+          </Link>
         )}
+
+        <p className="fhc-vh" role="status">{searchStatus}</p>
 
         <div className="fh-build-filterbar">
           {FILTERS.map((f) => {
@@ -318,8 +328,10 @@ export default function SnowClientsBuild(props: Props) {
             {/* A table to a screen reader as well as to the eye (a11y-11): a
                 header row whose column headers are named for their column and
                 say how they are sorted (aria-sort), and a row per customer
-                whose cells read in order, with one link, the name. The whole
-                row still opens the customer for the mouse. */}
+                whose cells read in order, with one link, the name. The link's
+                box covers the whole row, so a click anywhere on it, Command
+                click and a middle click included, opens the customer as any
+                link does (craft-wide-10). */}
             <div role="table" aria-label="Customers">
             <div role="row" className="fh-build-table__head is-clients">
               {table.getFlatHeaders().map((header) => {
@@ -346,13 +358,6 @@ export default function SnowClientsBuild(props: Props) {
                   key={r.id}
                   role="row"
                   className="fh-build-table__row is-clients"
-                  onClick={(event) => {
-                    // The name is a link and opens the customer itself, and
-                    // a drag to copy a figure is not a tap on the row.
-                    if ((event.target as HTMLElement).closest('a')) return
-                    if (window.getSelection()?.toString()) return
-                    onOpenClient(r.id)
-                  }}
                 >
                   <span role="cell" className="fh-build-truncate">
                     <Link to={`/clients/${encodeURIComponent(r.id)}`} className="fh-build-row-link" title={r.name}><strong>{r.name || 'Unnamed'}</strong></Link>
@@ -361,7 +366,8 @@ export default function SnowClientsBuild(props: Props) {
                       stays empty to the eye and says so to a screen reader. */}
                   <span role="cell" className={status.label ? `fh-build-dot is-${status.tone}` : undefined}>{status.label ?? <span className="fhc-vh">No status</span>}</span>
                   <span role="cell" className="fh-build-rel">{relTime(lastTouch)}</span>
-                  <span role="cell" className="fh-build-num" style={{ color: outstanding > 0 ? 'var(--v3-primary-text)' : 'var(--v3-text-muted)', fontWeight: outstanding > 0 ? 700 : 400 }}>
+                  {/* Numbers in ink: a balance is not a warning (clients-desktop.css). */}
+                  <span role="cell" className={`fh-build-num fh-build-balance${outstanding > 0 ? '' : ' is-none'}`}>
                     {outstanding > 0 ? moneyFull(outstanding) : 'None'}
                   </span>
                   <span role="cell" className="fh-build-num">{activeCount}</span>
@@ -392,7 +398,7 @@ export default function SnowClientsBuild(props: Props) {
 
             {!loading && viewRows.length > 0 && (
               <div className="fh-build-table__more">
-                <p aria-live="polite">Showing {visibleRows.length.toLocaleString()} of {viewRows.length.toLocaleString()} {countNoun(viewRows.length, 'customer')}.</p>
+                <p>Showing {visibleRows.length.toLocaleString()} of {viewRows.length.toLocaleString()} {countNoun(viewRows.length, 'customer')}.</p>
                 {visibleRows.length < viewRows.length && <button type="button" className="fh-build-secondary-btn"
                   onClick={() => setRenderWindow({ key: viewKey, count: visibleCount + 60 })}
                   style={{ minHeight: 44 }}>Load more customers</button>}

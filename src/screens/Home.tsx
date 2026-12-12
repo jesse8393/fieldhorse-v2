@@ -6,7 +6,7 @@ import { useAuth } from '../contexts/AuthContext.tsx'
 import { useProfile } from '../contexts/ProfileContext.tsx'
 import { weatherQuery } from '../lib/weather.ts'
 import { answerRemindPath, answerRepairPath, answerTimesheetsPath, currentForecast } from '../lib/todayView.ts'
-import { useIsDesktop } from '../lib/useMediaQuery.ts'
+import { useMediaQuery } from '../lib/useMediaQuery.ts'
 import { useHomeDashboard, useHomeDashboardRealtime, usePendingTimesheets } from '../lib/homeDashboard.ts'
 import type { HomeNextAction } from '../lib/homeDashboard.ts'
 import { lazyWithRetry } from '../lib/lazyWithRetry.ts'
@@ -75,7 +75,9 @@ export default function Home() {
     )
   }
 
-  const isDesktop = useIsDesktop()
+  // The tablet tier and up draw Today in two columns (craft-wide-4); the
+  // dock or the top bar around it still switches at 900 px.
+  const wide = useMediaQuery('(min-width: 744px)')
 
   // Role-based redirect: foreman + crew don't see the owner dashboard
   // (no $ amounts, no AR, no pipeline). Send them straight to /crew,
@@ -102,9 +104,9 @@ export default function Home() {
     return leftAlready ? null : <Navigate to="/sub-portal" replace />
   }
 
-  // Desktop, 900 px and wider: Today as a two column page (Phase 4, Task
-  // 4.5), from the same bundle and the same buildTodayView as the phone.
-  if (isDesktop) {
+  // 744 px and wider: Today as a two column page (Phase 4, Task 4.5),
+  // from the same bundle and the same buildTodayView as the phone.
+  if (wide) {
     return (
       <Suspense fallback={null}>
         <SnowHome
@@ -128,7 +130,7 @@ export default function Home() {
     )
   }
 
-  // Phone, below 900 px: Today on its onyx stage (spec 9.2). The pipeline
+  // Phone, below 744 px: Today on its onyx stage (spec 9.2). The pipeline
   // numbers live in Reports; their routes are a tap away in the dock and
   // the workspace menu.
   return (

@@ -8,11 +8,13 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronLeft } from 'lucide-react'
-import IconButton from '../components/fh/IconButton.tsx'
+import PageHeader from '../components/fh/PageHeader.tsx'
 import KeyCap from '../components/fh/KeyCap.tsx'
 import { Switch } from '../components/ui/switch.tsx'
 import { browserEnv, desktopShortcut, setSingleKeyShortcuts, shortcutList, singleKeyShortcutsOn } from '../lib/shortcutKeys.ts'
+import { goLetters, primaryItems } from '../lib/navItems.ts'
+import { useNavAccess } from '../lib/useNavAccess.ts'
+import { useEngineEnabled } from '../lib/inbox.ts'
 import { hapticTap } from '../lib/haptics.ts'
 import './shortcuts.css'
 
@@ -20,7 +22,10 @@ export default function Shortcuts() {
   const navigate = useNavigate()
   const titleRef = useRef<HTMLHeadingElement>(null)
   const env = useMemo(browserEnv, [])
-  const groups = useMemo(() => shortcutList(env), [env])
+  // G then a letter is listed for the tabs this person's bar carries.
+  const { canSee, fieldRole } = useNavAccess()
+  const engineEnabled = useEngineEnabled()
+  const groups = shortcutList(env, goLetters(primaryItems({ canSee, engineEnabled, fieldRole })))
   const [single, setSingle] = useState(singleKeyShortcutsOn)
 
   useEffect(() => { titleRef.current?.focus({ preventScroll: true }) }, [])
@@ -38,11 +43,9 @@ export default function Shortcuts() {
   }
 
   return (
-    <div className="fhks">
-      <header className="fhks-head">
-        <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
-        <h1 className="fhks-title" ref={titleRef} tabIndex={-1}>Keyboard shortcuts</h1>
-      </header>
+    // A list: the reading width, under the one page header (craft-wide-12).
+    <div className="fhks fh-page-reading">
+      <PageHeader onBack={goBack} title="Keyboard shortcuts" titleRef={titleRef} />
 
       <div className="fhks-body">
         {groups.map((group, g) => (
@@ -70,7 +73,7 @@ export default function Shortcuts() {
             <label className="fhks-row__text" htmlFor="fhks-single">
               <span className="fhks-row__what">Single key shortcuts</span>
               <span className="fhks-row__detail" id="fhks-single-help">
-                Slash and question mark. Turn them off if you speak to your computer or they get in your way. {desktopShortcut('K', env).keys}, {desktopShortcut('J', env).keys} and esc stay on.
+                Slash, question mark, N, G and the letter after it, J and K. Turn them off if you speak to your computer or they get in your way. {desktopShortcut('K', env).keys}, {desktopShortcut('J', env).keys} and esc stay on.
               </span>
             </label>
             <Switch

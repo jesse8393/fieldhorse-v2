@@ -18,7 +18,7 @@ import { useFhMotion } from '../lib/motion.ts'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
 import { keepFocusOnRetry } from '../lib/retryFocus.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
-import { Button, EmptyState } from '../components/fh'
+import { Button, EmptyState, PageHeader } from '../components/fh'
 const SnowAnalytics = lazy(() => import('../components/desktop/SnowAnalyticsBuild.tsx'))
 import SectionHeader from '../components/v3/SectionHeader.tsx'
 import { Eyebrow } from '../components/v3'
@@ -315,13 +315,26 @@ export default function Analytics() {
     />
   )
 
+  // The one page header on both layouts (craft-wide-12). On a desktop
+  // Reports is a tab of the top bar, so it has no Back; on a phone it is
+  // reached from the menu, and Back returns there.
+  const header = (
+    <PageHeader
+      title="Reports"
+      back={isDesktop ? undefined : '/workspace'}
+      status={<><span>Cash, contracts and the work ahead.</span><span>As of {new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span></>}
+    />
+  )
+
   // A failed read with nothing to show says so on both layouts, never
   // "Not enough data yet." or a book of zeros. A failed refresh keeps the
   // numbers already on screen. The error is the whole screen, so Try again
   // leaves focus on the page's main region while the screen reads again.
   if (isError && !bundle) {
     return (
-      <div className={isDesktop ? 'fh-build-page' : 'v3-screen'} style={{ padding: '24px 24px' }}>
+      <div className={isDesktop ? 'fh-page-canvas' : 'v3-screen'}>
+        {header}
+        <div style={{ padding: '8px var(--fh-page-gutter) 24px' }}>
         <DataErrorState
           title="Couldn't load your reports"
           message="We couldn't reach your numbers. Check your connection and try again."
@@ -331,12 +344,16 @@ export default function Analytics() {
             void refetch()
           }}
         />
+        </div>
       </div>
     )
   }
 
+  // A report: the canvas width (craft-wide-12).
   if (isDesktop) {
     return (
+      <div className="fh-page-canvas">
+      {header}
       <Suspense fallback={null}><SnowAnalytics
         loading={loading}
         stats={stats}
@@ -345,6 +362,7 @@ export default function Analytics() {
         topClients={topClients}
         empty={empty ? emptyState : undefined}
       /></Suspense>
+      </div>
     )
   }
 
@@ -356,30 +374,7 @@ export default function Analytics() {
       animate="show"
       style={{ paddingBottom: 48, position: 'relative', background: 'var(--v3-bg)' }}
     >
-      {/* HEADER */}
-      <motion.div
-        variants={item}
-        style={{
-          padding: '12px var(--v3-gutter) 16px',
-          display: 'flex',
-          alignItems: 'flex-start',
-          justifyContent: 'space-between',
-          gap: 16
-        }}
-      >
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <span className="v3-eyebrow" style={{ color: 'var(--v3-primary-text)', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <BarChart3 size={11} />
-            Reports & insights
-          </span>
-          <h1 className="v3-h1" style={{ marginTop: 6 }}>
-            Reports
-          </h1>
-          <p className="v3-caption" style={{ marginTop: 6, lineHeight: 1.5 }}>
-            Know your numbers. Job value, payments, cost coverage and sales outcomes.
-          </p>
-        </div>
-      </motion.div>
+      {header}
 
       {loading && (
         <motion.div
@@ -555,11 +550,25 @@ export default function Analytics() {
                 <Eyebrow tone="gold" style={{ padding: '4px 8px', borderRadius: 10, background: 'var(--v3-primary-soft)', border: '1px solid color-mix(in srgb, var(--v3-primary) 30%, transparent)' }}>
                   {mileageRateNote(new Date().getFullYear())}
                 </Eyebrow>
+                {/* It looks as it did and takes a tap over 44 px: a clear
+                    band above and below, pulled back out of the row
+                    (native-feel-23). */}
                 <motion.button
                   type="button"
                   whileTap={{ scale: 0.97 }}
                   onClick={() => navigate('/miles/new')}
                   style={{
+                    display: 'inline-flex',
+                    minHeight: 44,
+                    padding: '4px 0',
+                    margin: '-4px 0',
+                    border: 0,
+                    background: 'transparent',
+                    cursor: 'pointer',
+                    WebkitTapHighlightColor: 'transparent'
+                  }}
+                >
+                  <span style={{
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 8,
@@ -572,13 +581,11 @@ export default function Analytics() {
                     fontSize: 14,
                     fontWeight: 700,
                     letterSpacing: 0,
-                    cursor: 'pointer',
-                    WebkitTapHighlightColor: 'transparent',
                     boxShadow: '0 0 0 2px rgba(201, 150, 58, 0.14), 0 4px 10px rgba(201, 150, 58, 0.28), 0 1px 0 var(--v3-border-strong) inset'
-                  }}
-                >
-                  <Plus size={12} />
-                  Log miles
+                  }}>
+                    <Plus size={12} />
+                    Log miles
+                  </span>
                 </motion.button>
               </div>
             </div>

@@ -78,7 +78,7 @@ test('with no company role the sub portal shows only controls that work, and Sig
   await expect(page.getByRole('link', { name: /Plumbing Bellevue/ })).toHaveCount(0)
   // No header or page control that only lands back on the sub portal.
   for (const name of ['New', 'More']) await expect(page.getByRole('link', { name, exact: true })).toHaveCount(0)
-  for (const name of ['Search everything', 'Open workspace menu', 'Open command palette', 'Open activity', 'Notifications']) {
+  for (const name of ['Search everything', 'Open workspace menu', 'Account', 'Open command palette', 'Open activity', 'Notifications']) {
     await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
   }
   await expect(page.getByRole('button', { name: /^Capture/ })).toHaveCount(0)

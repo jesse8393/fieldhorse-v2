@@ -536,6 +536,12 @@ export default function CommandPalette() {
                 <KeyCap>esc</KeyCap>
                 <span>to close.</span>
               </span>
+              {/* The rest of the keys, on the shortcuts screen (craft-wide-9). */}
+              <span className="fhp-hint">
+                <span>Outside search,</span>
+                <KeyCap label="Question mark">?</KeyCap>
+                <span>lists every shortcut.</span>
+              </span>
             </div>
           </Command>
         </DialogPrimitive.Content>

@@ -91,3 +91,31 @@
   color: var(--fh-ink-2);
 }
 .fh-data-error__retry { min-height: var(--fh-control-height); font-size: var(--fh-type-label); }
+
+/* ---- The three widths (craft-wide-12, the tokens in tokens.css) ----
+   A screen takes one of them on its outermost box, centred in the room
+   there is. PageHeader draws the page gutter inside it, and the content
+   under the header uses the same gutter, so the title, the text and the
+   controls start on one edge. */
+.fh-page-reading,
+.fh-page-record,
+.fh-page-canvas {
+  width: 100%;
+  margin-inline: auto;
+  box-sizing: border-box;
+}
+/* Under 900 px Back sits in the app bar on the gutter, so a page takes
+   the column's whole width and its title starts under its Back. */
+@media (min-width: 900px) {
+  .fh-page-reading { max-width: var(--fh-width-reading); }
+  .fh-page-record { max-width: var(--fh-width-record); }
+  .fh-page-canvas { max-width: var(--fh-width-canvas); }
+}
+
+/* The one desktop page header: PageHeader starts the same distance under
+   the top bar on every screen, its title at the title step on the gutter
+   and its one action at the right (the shell drops its own column padding
+   for a screen on PageHeader, light-glass.css). */
+@media (min-width: 900px) {
+  .fh-app .fhc-pagehead { padding-top: var(--fh-page-top); padding-bottom: 16px; }
+}

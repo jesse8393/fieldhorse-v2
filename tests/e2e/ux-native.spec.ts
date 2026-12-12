@@ -1376,7 +1376,8 @@ test.describe('a phone on its side', () => {
     const page = await context.newPage()
     await open(page, '/jobs')
     await expect(page.locator('.fh-app-header')).toBeVisible({ timeout: 30_000 })
-    expect(Math.round((await page.locator('.fh-glass-wordmark').boundingBox())!.x)).toBe(16)
+    // The wordmark sits on the page gutter, 20 px (craft-phone-14, wave 2b).
+    expect(Math.round((await page.locator('.fh-glass-wordmark').boundingBox())!.x)).toBe(20)
     expect(Math.round((await page.locator('#fh-main').boundingBox())!.x)).toBe(0)
     await context.close()
   })

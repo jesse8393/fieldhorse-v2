@@ -187,16 +187,26 @@ test.describe('job screens a field role cannot open', () => {
   })
 })
 
+// The amount sort: the Amount chip on a phone, the Amount column's heading
+// on the wide table (craft-wide-2). Either way it is ?sort=amount.
+function amountSort(page: Page, isMobile: boolean) {
+  if (isMobile) {
+    const radio = page.getByRole('group', { name: 'Filter and sort' }).getByRole('radio', { name: 'Amount' })
+    return { press: () => radio.click(), on: () => expect(radio).toHaveAttribute('aria-checked', 'true') }
+  }
+  const heading = page.getByRole('table', { name: 'Jobs' }).getByRole('columnheader', { name: /Amount/ })
+  return { press: () => heading.getByRole('button').click(), on: () => expect(heading).toHaveAttribute('aria-sort', 'descending') }
+}
+
 // D18: search, sort and the lost switch live in the address, so Back from
 // a job and a reload bring the list back the way it was left.
 test('the Jobs list keeps its search, sort and lost switch on reload and Back', async ({ context, page, isMobile }) => {
   await signIn(context)
   await openJobs(page)
-  const chips = page.getByRole('group', { name: 'Filter and sort' })
-  const lost = chips.getByRole('switch', { name: 'Show lost jobs' })
-  const amount = chips.getByRole('radio', { name: 'Amount' })
+  const lost = page.getByRole('switch', { name: 'Show lost jobs' })
+  const amount = amountSort(page, isMobile)
   await lost.click()
-  await amount.click()
+  await amount.press()
   if (isMobile) await page.getByRole('button', { name: 'Search jobs' }).click()
   const box = page.locator('.fhjl-search input')
   await box.fill('o')
@@ -204,7 +214,7 @@ test('the Jobs list keeps its search, sort and lost switch on reload and Back', 
 
   const check = async () => {
     await expect(lost).toHaveAttribute('aria-checked', 'true')
-    await expect(amount).toHaveAttribute('aria-checked', 'true')
+    await amount.on()
     await expect(page.locator('.fhjl-search input')).toHaveValue('o')
   }
   await page.reload({ waitUntil: 'domcontentloaded' })
@@ -224,9 +234,8 @@ test('the Jobs list keeps its search, sort and lost switch on reload and Back', 
 test('a sort and the lost switch tapped just before a search stay on', async ({ context, page, isMobile }) => {
   await signIn(context)
   await openJobs(page)
-  const chips = page.getByRole('group', { name: 'Filter and sort' })
-  const lost = chips.getByRole('switch', { name: 'Show lost jobs' })
-  const amount = chips.getByRole('radio', { name: 'Amount' })
+  const lost = page.getByRole('switch', { name: 'Show lost jobs' })
+  const amount = amountSort(page, isMobile)
   if (isMobile) await page.getByRole('button', { name: 'Search jobs' }).click()
   const box = page.locator('.fhjl-search input')
   await expect(box).toBeVisible()
@@ -234,13 +243,13 @@ test('a sort and the lost switch tapped just before a search stay on', async ({ 
   const cpu = await context.newCDPSession(page)
   await cpu.send('Emulation.setCPUThrottlingRate', { rate: 20 })
   await lost.click()
-  await amount.click()
+  await amount.press()
   await box.fill('o')
   await expect(page).toHaveURL(/[?&]q=o\b/)
   await cpu.send('Emulation.setCPUThrottlingRate', { rate: 1 })
 
   await expect(lost).toHaveAttribute('aria-checked', 'true')
-  await expect(amount).toHaveAttribute('aria-checked', 'true')
+  await amount.on()
   const address = new URL(page.url()).searchParams
   expect([address.get('lost'), address.get('sort'), address.get('q')]).toEqual(['1', 'amount', 'o'])
 })

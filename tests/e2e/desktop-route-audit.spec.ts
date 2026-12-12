@@ -4,7 +4,7 @@ import { nothingRunsOffTheSide } from './helpers/overflow.ts'
 
 const routes = [
   { name: 'home', path: '/', ready: '[data-build-screen="SnowHomeBuild"]' },
-  { name: 'work', path: '/work', ready: '.fhjl--desktop' },
+  { name: 'work', path: '/work', ready: '.fhjl--wide' },
   // Leads and quotes live in fh_leads and fh_quotes. Until Tasks 9 and 10
   // build their screens, the route shows the record's title.
   { name: 'lead-detail', path: '/leads/l-lead1', ready: 'h1.fhl-title:has-text("Jeff Roy")' },
@@ -120,7 +120,11 @@ test('audits every authenticated workspace at the reported desktop size', async 
     })
 
     measurements.push({ route: route.name, ...geometry })
-    expect(geometry.rootWidth, `${route.path} fell back to an app-width desktop column`).toBeGreaterThanOrEqual(1200)
+    // A screen takes one of three widths (craft-wide-12): a record 1080, a
+    // canvas 1440, or the reading width 720 when it says so. Anything else
+    // narrower is the old app-width column.
+    const floor = /\bfh-page-reading\b/.test(geometry.rootClass) ? 720 : 1080
+    expect(geometry.rootWidth, `${route.path} fell back to an app-width desktop column`).toBeGreaterThanOrEqual(floor)
     await nothingRunsOffTheSide(page, route.path)
     await capture(page, testInfo, route.name)
   }
@@ -194,9 +198,16 @@ test('a focused control is never hidden under the sticky header or the phone doc
   await installMock(page.context(), { tables: { fh_contacts: jobs } })
   await page.goto('/jobs?stage=active', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   const main = page.locator('#fh-main')
-  await expect(main.locator('.fhjl-rows > li')).toHaveCount(40, { timeout: 30_000 })
-  const rows = main.locator('.fhjl-rows > li')
-  const headerBottom = await page.locator('.fh-glass-header').evaluate(el => el.getBoundingClientRect().bottom)
+  // A phone lists the jobs as rows; a wide screen as a table whose band and
+  // headings stay pinned under the header (craft-wide-2), so a row must
+  // come clear of those too.
+  const rows = isMobile
+    ? main.locator('.fhjl-rows > li')
+    : main.getByRole('table', { name: 'Jobs' }).locator('[role="row"]:not(:has([role="columnheader"]))')
+  await expect(rows).toHaveCount(40, { timeout: 30_000 })
+  const headerBottom = isMobile
+    ? await page.locator('.fh-glass-header').evaluate(el => el.getBoundingClientRect().bottom)
+    : await main.getByRole('columnheader').first().evaluate(el => el.getBoundingClientRect().bottom)
   const dockTop = isMobile
     ? await page.locator('.fhs-dock').evaluate(el => el.getBoundingClientRect().top)
     : await page.evaluate(() => window.innerHeight)

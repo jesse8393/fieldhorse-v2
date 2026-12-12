@@ -122,8 +122,8 @@
   text-underline-offset: 3px;
 }
 
-/* ---- Desktop: the list on the left, the open conversation on the right ---- */
-@media (min-width: 900px) {
+/* ---- From 744 px: the list on the left, the open conversation on the right ---- */
+@media (min-width: 744px) {
   .fhi--split {
     --fhi-chrome: 72px;
     display: grid;
@@ -155,13 +155,23 @@
   }
 }
 
+/* An iPad held upright keeps the app bar above and the dock below
+   (craft-wide-4): the split fills the room between them, so the reply box
+   sits above the dock, and the list takes about 300 px of the width. */
+@media (min-width: 744px) and (max-width: 899px) {
+  .fh-app .fhi.fhi--split {
+    --fhi-chrome: calc(var(--fh-header-h, 64px) + var(--fh-mobile-dock-height) + 32px);
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
+}
+
 /* ================================================================
    The thread (render base/inbox.jpg)
    ================================================================ */
 
 /* The thread brings its own header, so on a phone the shared header
-   steps aside, as on the Job page. */
-@media (max-width: 899px) {
+   steps aside, as on the Job page. Beside the list it stays. */
+@media (max-width: 743px) {
   body:has(.fhi-thread) .fh-app-header {
     display: none;
   }
@@ -179,7 +189,7 @@
 /* The shell keeps room under every page for the dock. A thread has no
    dock, so it takes that room back and the composer can sit on the
    bottom edge. */
-@media (max-width: 899px) {
+@media (max-width: 743px) {
   .fhi-thread:not(.is-embedded) {
     margin-bottom: calc(-1 * (var(--fh-mobile-dock-height) + 32px));
   }
@@ -663,8 +673,8 @@
   color: var(--fh-smoke);
 }
 
-/* ---- Beside the list on a desktop ---- */
-@media (min-width: 900px) {
+/* ---- Beside the list, from 744 px ---- */
+@media (min-width: 744px) {
   .fhi-split__detail > .fhi-thread {
     flex: 1;
     min-height: 0;

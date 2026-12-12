@@ -110,7 +110,7 @@ test.describe('the dock on a tablet', () => {
       await page.setViewportSize({ width, height: 1180 })
       await signIn(context, { tables: ENGINE_ON })
       await open(page, '/jobs')
-      await expect.poll(() => dockLabels(page)).toEqual([['Today', 'Schedule', 'Jobs'], ['Money', 'Inbox', 'Customers']])
+      await expect.poll(() => dockLabels(page)).toEqual([['Today', 'Jobs', 'Money'], ['Schedule', 'Inbox', 'Customers']])
       const dock = page.getByRole('navigation', { name: 'Primary' })
       await dock.getByRole('link', { name: 'Schedule', exact: true }).click()
       await expect(page).toHaveURL(/\/schedule$/)
@@ -130,7 +130,8 @@ test('a manager\'s tablet dock stays balanced with the Inbox off', async ({ cont
   await page.setViewportSize({ width: 820, height: 1180 })
   await signIn(context, { role: 'manager' })
   await open(page, '/jobs')
-  await expect.poll(() => dockLabels(page)).toEqual([['Today', 'Schedule'], ['Jobs', 'Money']])
+  // In the phone's order (nav-copy-14).
+  await expect.poll(() => dockLabels(page)).toEqual([['Today', 'Jobs'], ['Money', 'Schedule']])
 })
 
 // craft-wide-8: on a desktop More is laid out for the width, groups side
@@ -142,7 +143,8 @@ test.describe('Workspace on a desktop', () => {
       await signIn(context)
       await open(page, '/workspace')
       const menu = page.getByRole('navigation', { name: 'Workspace' })
-      await expect(menu.getByRole('button', { name: 'Customers', exact: true })).toBeVisible({ timeout: 30_000 })
+      // Customers is a tab of the bar now; More holds the rest (nav-copy-14).
+      await expect(menu.getByRole('button', { name: 'Timesheets', exact: true })).toBeVisible({ timeout: 30_000 })
       const rows = page.locator('.fhws').getByRole('button').or(page.locator('.fhws').getByRole('link'))
       const boxes = await rows.evaluateAll((els) => els.map((el) => {
         const r = el.getBoundingClientRect()
@@ -171,7 +173,7 @@ test.describe('More lights on its screens on a desktop', () => {
     await signIn(context)
     const nav = page.getByRole('navigation', { name: 'Primary' })
     const more = nav.getByRole('link', { name: /^More/ })
-    for (const [path, here] of [['/workspace', ''], ['/clients', 'Customers'], ['/clients/cl-1', 'Customers'], ['/analytics', 'Reports'], ['/settings', 'Settings'], ['/team', 'Team'], ['/timesheets', 'Timesheets'], ['/notes', 'Notes'], ['/bid', 'Quote builder'], ['/tasks', 'Tasks'], ['/subs', 'Subs']]) {
+    for (const [path, here] of [['/workspace', ''], ['/settings', 'Settings'], ['/team', 'Team'], ['/timesheets', 'Timesheets'], ['/notes', 'Notes'], ['/bid', 'Quote builder'], ['/tasks', 'Tasks'], ['/subs', 'Subs']]) {
       await open(page, path)
       await expect(more, path).toHaveAttribute('aria-current', 'page')
       // It names the screen it has open.
@@ -188,7 +190,8 @@ test.describe('More lights on its screens on a desktop', () => {
     })
     expect(gap).toBeGreaterThan(16)
     await page.setViewportSize(DESKTOP)
-    for (const [path, lit] of [['/', 'Today'], ['/jobs', 'Jobs'], ['/schedule', 'Schedule'], ['/invoices', 'Money']]) {
+    // Customers and Reports are tabs of the bar (nav-copy-14).
+    for (const [path, lit] of [['/', 'Today'], ['/jobs', 'Jobs'], ['/schedule', 'Schedule'], ['/invoices', 'Money'], ['/clients', 'Customers'], ['/clients/cl-1', 'Customers'], ['/analytics', 'Reports']]) {
       await open(page, path)
       await expect(more, path).not.toHaveAttribute('aria-current', 'page')
       await expect(nav.getByRole('link', { name: lit, exact: true }), path).toHaveAttribute('aria-current', 'page')
@@ -430,7 +433,8 @@ test('focus in the top bar runs left to right', async ({ context, page }, testIn
     if (stop) stops.push(stop)
     else if (stops.length) break
   }
-  expect(stops.map((s) => s.name)).toContain('Open workspace menu')
+  // The initials open the menu on a phone and the account on a desktop.
+  expect(stops.map((s) => s.name)).toContain(phone ? 'Open workspace menu' : 'Account')
   for (let i = 1; i < stops.length; i++) {
     expect(stops[i].x, JSON.stringify(stops)).toBeGreaterThan(stops[i - 1].x)
   }
@@ -573,8 +577,8 @@ function focusIs(page: Page) {
 
 // a11y-5: focus lands in the same place on every screen. Opening a record
 // puts it on the record's heading; Back puts it on the row the person came
-// from when the list has a link for it, or on the list's heading. Never on
-// nothing.
+// from, a link or a button (wave 2b: the list's heading was a miss on
+// Quotes and the phone's Customers). Never on nothing.
 test.describe('focus on a new screen', () => {
   for (const [list, record, text] of [
     ['/jobs', '/jobs/c-job1', 'Slab + trench'],
@@ -602,7 +606,8 @@ test.describe('focus on a new screen', () => {
       expect(await focusIs(page)).not.toContain('outside the screen')
       await page.goBack()
       await expect(page).toHaveURL(new RegExp(`${list}$`))
-      await expect.poll(() => focusIs(page), { timeout: 15_000 }).toMatch(new RegExp(`^(h1 .+|a ${record})$`))
+      const esc = (words: string) => words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      await expect.poll(() => focusIs(page), { timeout: 15_000 }).toMatch(new RegExp(`^(a ${esc(record)}|button .*${esc(text.split(' ')[0])}.*)$`))
       expect(await focusIs(page)).not.toContain('outside the screen')
     })
   }

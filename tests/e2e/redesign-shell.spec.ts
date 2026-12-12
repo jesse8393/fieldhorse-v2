@@ -91,7 +91,7 @@ test.describe('phone shell', () => {
     for (const path of ['/invoices', '/clients']) {
       await open(page, path)
       // Measure the loaded records, not the immediately available header action.
-      await expect(path === '/invoices' ? page.getByRole('navigation', { name: 'More on money' }) : page.locator('.fh-customer-list')).toBeVisible()
+      await expect(path === '/invoices' ? page.getByRole('navigation', { name: 'More on money' }) : page.locator('.fh-customers-rows')).toBeVisible()
       for (const expanded of [false, true]) {
         if (expanded) {
           await page.locator('.fh-workspace-help > summary').click()
@@ -135,7 +135,7 @@ test.describe('workspace identity', () => {
     const long = 'Parker Construction and Concrete Restoration'
     await signInWith(context, { tables: { organizations: [{ id: 'org-1', name: long }] } })
     await open(page, '/')
-    const menu = page.getByRole('button', { name: 'Open workspace menu' })
+    const menu = page.getByRole('button', { name: /^(Open workspace menu|Account)$/ })
     await expect(menu).toHaveAttribute('title', long)
     await menu.click()
     await expect(page.locator('.fhws-who__company')).toHaveText(long)
@@ -164,14 +164,15 @@ test.describe('desktop shell', () => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await open(page, '/invoices')
     const nav = page.getByRole('navigation', { name: 'Primary' })
-    for (const label of ['Today', 'Schedule', 'Jobs', 'Money', 'More']) {
+    // Customers and Reports sit in the bar, in the phone's order (nav-copy-14).
+    for (const label of ['Today', 'Jobs', 'Money', 'Schedule', 'Customers', 'Reports', 'More']) {
       await expect(nav.getByRole('link', { name: label, exact: true })).toBeVisible()
     }
     await expect(nav.getByRole('link', { name: 'Money', exact: true })).toHaveAttribute('aria-current', 'page')
     await expect(page.locator('.fhs-dock')).toBeHidden()
     await nav.getByRole('link', { name: 'More', exact: true }).click()
     const workspace = page.getByRole('navigation', { name: 'Workspace' })
-    for (const label of ['Customers', 'Reports', 'Settings', 'Subs']) {
+    for (const label of ['Settings', 'Timesheets', 'Team', 'Subs']) {
       await expect(workspace.getByRole('button', { name: label, exact: true })).toBeVisible()
     }
     await workspace.getByRole('button', { name: 'Subs', exact: true }).click()

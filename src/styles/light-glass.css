@@ -30,7 +30,8 @@ body:has(.fh-app--glass) .fh-app-header.fh-glass-header {
   width: 100%;
   margin-left: 0;
   min-height: 72px;
-  padding: calc(12px + var(--fh-safe-top)) 32px 12px;
+  /* Its ends sit on the page gutter, as the page's title does (craft-wide-12). */
+  padding: calc(12px + var(--fh-safe-top)) var(--fh-page-gutter) 12px;
   /* The side safe areas, as a clear border the header's colour fills:
      each screen sets its own header padding, some with !important. */
   border-left: var(--fh-safe-left) solid transparent;
@@ -184,12 +185,16 @@ body:has(.fh-app--glass) .fhs-dock__dot { display: none; }
 .fh-app--glass .fhsch-rail h2 { font-size: 20px; line-height: 1.3; }
 .fh-app--glass .fhsch-event--upcoming { border-color: var(--fh-edge); background: var(--fh-tray); color: var(--fh-ink); border-left: 3px solid var(--fh-gold); }
 @media (min-width: 900px) {
-  .fh-app--glass .fh-app__main-inner { padding: 32px; }
+  /* The page's edge is the page gutter, as the top bar's ends are
+     (craft-wide-12). A screen on PageHeader draws that gutter and its
+     distance under the bar itself, so the column adds none. */
+  .fh-app--glass .fh-app__main-inner { padding: 32px var(--fh-page-gutter); }
   .fh-app--glass .fh-app__main-inner:has(.fh-build-main) { padding: 0; }
+  .fh-app--glass .fh-app__main-inner:has(.fhc-pagehead) { padding: 0 0 48px; }
 }
 @media (min-width: 900px) and (max-width: 1150px) {
   .fh-glass-nav a { padding-inline: 12px; }
-  body:has(.fh-app--glass) .fh-app-header.fh-glass-header { gap: 16px; padding-inline: 24px; }
+  body:has(.fh-app--glass) .fh-app-header.fh-glass-header { gap: 16px; }
   .fh-job-heading__actions { flex-wrap: wrap; justify-content: flex-end; }
   .fh-job-columns { grid-template-columns: minmax(0, 1fr) 280px; }
   .fh-app--glass .fh-job-sections__shortcuts { gap: 4px; }
@@ -197,7 +202,8 @@ body:has(.fh-app--glass) .fhs-dock__dot { display: none; }
   .fh-glass-capture { border: 0; padding: 8px; }
 }
 @media (max-width: 899px) {
-  body:has(.fh-app--glass) .fh-app-header.fh-glass-header { min-height: 64px; padding: calc(8px + var(--fh-safe-top)) 16px 8px; gap: 12px; }
+  /* The bar's ends sit on the page gutter, as the page's own text does (craft-phone-14). */
+  body:has(.fh-app--glass) .fh-app-header.fh-glass-header { min-height: 64px; padding: calc(8px + var(--fh-safe-top)) var(--fh-page-gutter) 8px; gap: 12px; }
   .fh-glass-wordmark { font-size: 24px; margin-right: auto; }
   .fh-glass-nav { display: none; }
   .fh-glass-capture { display: none; }
@@ -212,9 +218,11 @@ body:has(.fh-app--glass) .fhs-dock__dot { display: none; }
   .fh-app--glass .fhj-page .fh-job-sections__link { flex: 1 0 auto; font-size: 13px; min-height: 48px; padding: 12px 8px; }
   .fh-app--glass.fh-app--layout-responsive .fh-app__main-inner { max-width: 100%; }
   .fh-app--glass.fh-app--layout-mobile-frame .fh-app__main-inner { max-width: 720px; }
+  /* A screen on PageHeader has its Back in the bar on the gutter, so its
+     column takes the bar's width and the title starts under Back. */
+  .fh-app--glass.fh-app--layout-mobile-frame .fh-app__main-inner:has(.fhc-pagehead) { max-width: none; }
 }
 @media (max-width: 359px) {
-  body:has(.fh-app--glass) .fh-app-header.fh-glass-header { gap: 4px; padding-inline: 12px; }
   .fh-glass-wordmark { font-size: 20px; }
   body:has(.fh-app--glass) .fhj-capsule .fhc-btn { font-size: 16px; }
 }
@@ -336,6 +344,41 @@ body:has(.fh-app--glass) .fhj-capsule .fhc-btn { background-image: none; box-sha
   .fh-glass-nav a { padding-inline: 8px; }
   .fh-glass-wordmark { font-size: 20px; gap: 8px; }
 }
+/* The narrowest desktop bar holds every tab, More and the actions: the
+   mark alone links home there, as it does on a small phone (nav-copy-14). */
+@media (max-width: 1023px) and (min-width: 900px) {
+  body:has(.fh-app--glass) .fh-app-header.fh-glass-header { gap: 12px; }
+  .fh-glass-wordmark .fh-wordmark-text { display: none; }
+  .fh-glass-nav a { padding-inline: 6px; }
+}
+/* What the desktop bar steps back when what it carries (the Inbox, Waits
+   for you, a shift's clock, More's name) needs the room, one step at a
+   time, as AppHeader measures it (the review of nav-copy-14). The tabs
+   give way before the mark is pushed past the gutter. */
+@media (min-width: 900px) {
+  .fh-glass-nav { min-width: 0; }
+  .fh-glass-header[data-tight~='capture'] .fh-glass-capture span { display: none; }
+  .fh-glass-header[data-tight~='capture'] .fh-glass-capture { border: 0; padding: 8px; }
+  .fh-glass-header[data-tight~='mark'] .fh-glass-wordmark .fh-wordmark-text { display: none; }
+  .fh-glass-header[data-tight~='clock'] .fh-onclock__label { display: none; }
+  .fh-glass-header[data-tight~='tabs'] .fh-glass-nav { gap: 4px; }
+  .fh-glass-header[data-tight~='tabs'] .fh-glass-nav a { padding-inline: 6px; }
+  body:has(.fh-app--glass) .fh-app-header.fh-glass-header[data-tight~='gaps'] { gap: 8px; }
+  .fh-glass-header[data-tight~='gaps'] .fh-glass-nav,
+  .fh-glass-header[data-tight~='gaps'] .fhs-header__actions { gap: 0; }
+  .fh-glass-header[data-tight~='gaps'] .fh-glass-nav a { padding-inline: 4px; }
+  /* Past the last step the tabs scroll sideways in their own band, which
+     reaches the bar's edges so the open tab's line still shows. */
+  .fh-glass-header[data-tight~='scroll'] .fh-glass-nav { align-self: stretch; height: auto; margin-block: -12px; overflow: auto hidden; scrollbar-width: none; }
+  .fh-glass-header[data-tight~='scroll'] .fh-glass-nav::-webkit-scrollbar { display: none; }
+  .fh-glass-header[data-tight~='scroll'] .fh-glass-nav a { flex: none; }
+}
+/* With a finger, Capture without its word and a tab with its padding
+   stepped back are still 44 px targets. */
+@media (min-width: 900px) and (pointer: coarse) {
+  .fh-glass-capture,
+  .fh-glass-nav a { min-width: var(--fh-control-height); }
+}
 @media (max-width: 899px) {
   body:has(.fh-app--glass) .fh-app-header.fh-glass-header { min-height: 64px; gap: 8px; }
   .fh-glass-wordmark { font-size: 20px; gap: 8px; }
@@ -360,7 +403,14 @@ body:has(.fh-app--glass) .fhj-capsule .fhc-btn { background-image: none; box-sha
   .fh-work-section-head h2 { font-size: 18px; }
 }
 @media (max-width: 359px) {
+  /* The bar's ends stay on the page gutter, as on every phone
+     (craft-phone-14); the room comes from its gaps, so a shift's clock
+     still leaves every button 44 px. */
+  body:has(.fh-app--glass) .fh-app-header.fh-glass-header { gap: 0; }
   .fh-glass-wordmark { font-size: 20px; min-width: 20px; }
+  /* The mark alone links home here: a 44 px target with the mark on the
+     gutter at its start, unless a shift's clock needs the room. */
+  .fh-glass-header:not(:has(.fh-onclock)) .fh-glass-wordmark { min-width: 44px; }
   .fh-wordmark-symbol { width: 20px; height: 20px; }
   .fh-glass-wordmark .fh-wordmark-symbol { margin-block: 12px; }
   .fh-glass-wordmark .fh-wordmark-text { display: none; }
@@ -464,7 +514,7 @@ body:has(.fh-app--glass) .fhj-capsule .fhc-btn { background-image: none; box-sha
 .fh-photo-lightbox__scope:focus-visible { outline: 2px solid #E3957F; outline-offset: 2px; }
 .fh-photo-lightbox :is(input, textarea, button):focus-visible { outline: 2px solid var(--fh-focus-on-onyx) !important; outline-offset: 2px; }
 @media (max-width: 899px) {
-  body:has(.fh-app--glass .fhi-thread) .fh-app-header.fh-glass-header { display: none !important; }
+  body:has(.fh-app--glass .fhi-thread:not(.is-embedded)) .fh-app-header.fh-glass-header { display: none !important; }
   body:has(.fh-app--glass) .fhj-capsule:not(.fhj-capsule--total) { padding: 8px; gap: 8px; flex-wrap: wrap; }
   body:has(.fh-app--glass) .fhj-capsule:not(.fhj-capsule--total) .fhj-capsule__round { width: 44px; height: 44px; min-width: 44px; }
   body:has(.fh-app--glass) .fhj-capsule:not(.fhj-capsule--total) .fhj-capsule__primary { min-height: var(--fh-control-height-bar); min-width: min-content; padding: 8px 16px; font-size: 16px; border-radius: var(--fh-r-control); }
@@ -626,9 +676,9 @@ body:has(.fh-app--glass) .fhj-capsule .fhc-btn { background-image: none; box-sha
 .fh-app--glass .fhj-hero__count { min-height: 44px; }
 
 /* Reports: money first, supporting evidence next, without nested metric cards. */
-.fh-app--glass .fh-reports__header { display: flex; align-items: baseline; justify-content: space-between; gap: 24px; padding: 8px 0 32px; }
-.fh-app--glass .fh-reports__header h1 { font-size: 36px; }
-.fh-reports__header p { color: var(--fh-ink-2); font-size: 15px; margin: 8px 0 0; }
+/* Reports sits under its PageHeader, on the same gutter (craft-wide-12). */
+.fh-app--glass .fh-build-page.fh-reports { padding: 0 0 48px; }
+.fh-app--glass .fh-reports .fh-build-main { padding: 8px var(--fh-page-gutter) 0; }
 .fh-app--glass .fh-reports__summary { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 24px; border-block: 1px solid var(--fh-hairline); padding: 24px 0; }
 .fh-app--glass .fh-reports .fh-build-kpi-cell { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .fh-app--glass .fh-reports__summary .fh-build-kpi-cell { display: flex; flex-direction: column-reverse; gap: 12px; }

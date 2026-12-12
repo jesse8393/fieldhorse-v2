@@ -8,10 +8,10 @@
 //
 // Open it from anywhere with: window.dispatchEvent(new CustomEvent('fh:open-menu'))
 
-import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, LogOut } from 'lucide-react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { ChevronRight, LogOut } from 'lucide-react'
 import Icon from '../components/fh/Icon.tsx'
-import IconButton from '../components/fh/IconButton.tsx'
+import PageHeader from '../components/fh/PageHeader.tsx'
 import Monogram from '../components/fh/Monogram.tsx'
 import ThemeModeControl from '../components/fh/ThemeModeControl.tsx'
 import OrgSwitcher from '../components/OrgSwitcher.tsx'
@@ -19,7 +19,10 @@ import DeleteAccountRow from '../components/DeleteAccount.tsx'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { useProfile } from '../contexts/ProfileContext.tsx'
 import { useMembership } from '../contexts/MembershipContext.tsx'
-import { HELP_ITEMS, SETTINGS, WAITING, isActive, menuGroups } from '../lib/navItems.ts'
+import { HELP_ITEMS, SETTINGS, WAITING, deskMenu, isActive, phoneMenu, primaryItems, type NavItem } from '../lib/navItems.ts'
+import { useEngineEnabled } from '../lib/inbox.ts'
+import { useDockItems } from '../components/fh/Dock.tsx'
+import { useIsDesktop } from '../lib/useMediaQuery.ts'
 import { useAgentsOn, useWaiting } from '../lib/waiting.ts'
 import { usePendingTimesheets } from '../lib/homeDashboard.ts'
 import { useNavAccess } from '../lib/useNavAccess.ts'
@@ -46,7 +49,12 @@ export default function Workspace() {
   const { signOut, user } = useAuth()
   const { profile } = useProfile()
   const { memberships, orgName, isOwner, orgId, loading: membershipLoading, canApproveTimesheets } = useMembership()
-  const { canSee, offers, hasCrew } = useNavAccess()
+  const { canSee, offers, hasCrew, fieldRole } = useNavAccess()
+  // The header initials open the account on a desktop (?view=account):
+  // the company, how the app looks, Help and Sign out, apart from More's
+  // list (nav-copy-14).
+  const [params] = useSearchParams()
+  const account = params.get('view') === 'account'
 
   // Waits for you leads the menu for a company with agents on (Parker leads
   // phase 1, Tasks 9 and 10), with how many wait.
@@ -64,7 +72,16 @@ export default function Workspace() {
     [TIMESHEETS_PATH]: { count: canApprove ? shiftsWaiting : 0, what: shiftsWaiting === 1 ? 'shift waiting' : 'shifts waiting' }
   }
 
-  const groups = menuGroups(agentsOn)
+  // On a phone the rows people open most come first, and the dock's own
+  // screens are not repeated (nav-copy-3). On a desktop More holds what
+  // the top bar does not carry (nav-copy-14).
+  const isDesktop = useIsDesktop()
+  const dock = useDockItems()
+  const engineEnabled = useEngineEnabled()
+  const bar = primaryItems({ canSee, engineEnabled, fieldRole, waiting: canWaiting })
+  const menu = isDesktop ? { first: [] as NavItem[], groups: deskMenu(agentsOn, bar) } : phoneMenu(agentsOn, [...dock.left, ...dock.right])
+  const first = menu.first.filter(offers)
+  const groups = menu.groups
     .filter((g) => !g.crewOnly || hasCrew)
     .map((g) => ({ ...g, items: g.items.filter(offers) }))
     .filter((g) => g.items.length > 0)
@@ -88,12 +105,36 @@ export default function Workspace() {
     navigate({ pathname: path, search: search ? `?${search}` : '', hash: hash ? `#${hash}` : '' }, { replace: true })
   }
 
+  function row(it: NavItem) {
+    const active = isActive(it, pathname)
+    const count = counts[it.to]
+    return (
+      <li key={it.to}>
+        <button
+          type="button"
+          className={`fhws-row${active ? ' is-active' : ''}`}
+          aria-current={active ? 'page' : undefined}
+          onClick={() => { hapticTap(); go(it.to) }}
+        >
+          <Icon icon={it.icon} size={22} className="fhws-row__icon" />
+          <span className="fhws-row__label">{it.label}</span>
+          {count && count.count > 0 && (
+            <span className="fhws-row__count">
+              {count.count}
+              <span className="fhc-vh"> {count.what}</span>
+            </span>
+          )}
+          <Icon icon={ChevronRight} size={18} className="fhws-row__chevron" />
+        </button>
+      </li>
+    )
+  }
+
   return (
-    <div className="fhws">
-      <header className="fhws-head">
-        <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
-        <h1 className="fhws-title" tabIndex={-1}>Workspace</h1>
-      </header>
+    // A menu: the reading width under the dock, and the record width for
+    // its columns on a desktop, under the one page header (craft-wide-12).
+    <div className={`fhws ${isDesktop && !account ? 'fh-page-record' : 'fh-page-reading'}${account ? ' fhws--account' : ''}`}>
+      <PageHeader onBack={goBack} title={account ? 'Account' : 'Workspace'} />
 
       <div className="fhws-who">
         <Monogram name={company} logoUrl={ownCompany ? profile?.logo_url : null} size={48} />
@@ -106,48 +147,26 @@ export default function Workspace() {
       {/* One column on a phone; on a desktop the groups sit side by side
           with the account column beside them (craft-wide-8). */}
       <div className="fhws-cols">
-        <nav className="fhws-body" aria-label="Workspace">
-          {canSee(SETTINGS.to) && (
+        {!account && <nav className="fhws-body" aria-label="Workspace">
+          {(canSee(SETTINGS.to) || first.length > 0) && (
             <div className="fhws-account">
-              <button type="button" className="fhws-row" onClick={() => { hapticTap(); go(SETTINGS.to) }}>
-                <Icon icon={SETTINGS.icon} size={22} className="fhws-row__icon" />
-                <span className="fhws-row__label">{SETTINGS.label}</span>
-                <Icon icon={ChevronRight} size={18} className="fhws-row__chevron" />
-              </button>
+              {canSee(SETTINGS.to) && (
+                <button type="button" className="fhws-row" onClick={() => { hapticTap(); go(SETTINGS.to) }}>
+                  <Icon icon={SETTINGS.icon} size={22} className="fhws-row__icon" />
+                  <span className="fhws-row__label">{SETTINGS.label}</span>
+                  <Icon icon={ChevronRight} size={18} className="fhws-row__chevron" />
+                </button>
+              )}
+              {first.length > 0 && <ul className="fhws-list">{first.map(row)}</ul>}
             </div>
           )}
           {groups.map((g) => (
             <section key={g.label} className="fhws-group" aria-labelledby={`fhws-${g.label}`}>
               <h2 className="fhws-group__title" id={`fhws-${g.label}`}>{g.label}</h2>
-              <ul className="fhws-list">
-                {g.items.map((it) => {
-                  const active = isActive(it, pathname)
-                  const count = counts[it.to]
-                  return (
-                    <li key={it.to}>
-                      <button
-                        type="button"
-                        className={`fhws-row${active ? ' is-active' : ''}`}
-                        aria-current={active ? 'page' : undefined}
-                        onClick={() => { hapticTap(); go(it.to) }}
-                      >
-                        <Icon icon={it.icon} size={22} className="fhws-row__icon" />
-                        <span className="fhws-row__label">{it.label}</span>
-                        {count && count.count > 0 && (
-                          <span className="fhws-row__count">
-                            {count.count}
-                            <span className="fhc-vh"> {count.what}</span>
-                          </span>
-                        )}
-                        <Icon icon={ChevronRight} size={18} className="fhws-row__chevron" />
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
+              <ul className="fhws-list">{g.items.map(row)}</ul>
             </section>
           ))}
-        </nav>
+        </nav>}
 
         <div className="fhws-side">
           <section className="fhws-group fhws-group--settings">

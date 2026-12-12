@@ -21,10 +21,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { LucideIcon } from 'lucide-react'
 import {
-  Bell, BellRing, Calendar, ChevronLeft, ClipboardCheck, DollarSign, Eye, FileEdit,
+  Bell, BellRing, Calendar, ClipboardCheck, DollarSign, Eye, FileEdit,
   Inbox, MessageSquare, PenLine, ShieldCheck, Users
 } from 'lucide-react'
-import { Button, EmptyState, Icon, IconButton, SkeletonRows } from '../components/fh'
+import { Button, EmptyState, Icon, PageHeader, SkeletonRows } from '../components/fh'
 import { plainError } from '../lib/serviceErrors.ts'
 import DataErrorState from '../components/DataErrorState.tsx'
 import { useAuth } from '../contexts/AuthContext.tsx'
@@ -281,18 +281,19 @@ export default function Notifications() {
   }
 
   return (
-    <div className="fhn">
-      <header className="fhn-head">
-        <IconButton aria-label="Back" icon={ChevronLeft} variant="plain" size={44} onClick={goBack} />
-        <h1 className="fhn-title" ref={titleRef} tabIndex={-1}>Notifications</h1>
-        <Button variant="quiet" size="mini" onClick={handleMarkAll} disabled={status !== 'ready' || !anyUnread}>
-          Mark all read
-        </Button>
-      </header>
-
-      {status === 'ready' && (listed.length > 0 || groups.length > 0) && (
-        <p className="fhn-count">{countLine}</p>
-      )}
+    // A list: the reading width, under the one page header (craft-wide-12).
+    <div className="fhn fh-page-reading">
+      <PageHeader
+        onBack={goBack}
+        title="Notifications"
+        titleRef={titleRef}
+        status={status === 'ready' && (listed.length > 0 || groups.length > 0) ? <span className="fhn-count">{countLine}</span> : null}
+        action={
+          <Button variant="quiet" onClick={handleMarkAll} disabled={status !== 'ready' || !anyUnread}>
+            Mark all read
+          </Button>
+        }
+      />
 
       <div className="fhn-body">
         {status === 'loading' ? (

@@ -4,12 +4,14 @@
 // next days stays one click away.
 
 import { useLayoutEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useDraggable } from '@dnd-kit/core'
 import { GripVertical } from 'lucide-react'
 import { Button, Icon, SkeletonRows } from '../../fh'
 import { capTray, hoursLabel, jobLabel, jobSubline, timeLabel, TRAY_LIMIT, WEEKDAYS } from '../../../lib/scheduleBoard.ts'
 import type { JobRow } from '../../../lib/queries.ts'
 import type { BoardEvent } from './types.ts'
+import { visitHref } from './BoardGrid.tsx'
 import { keepFocusOnRetry } from '../../../lib/retryFocus.ts'
 import DataErrorState from '../../DataErrorState.tsx'
 
@@ -244,10 +246,21 @@ export function UpNext({
                 const start = new Date(e.start_at as string)
                 return (
                   <li key={e.id}>
-                    <button type="button" className="fhsch-upnext__row" onClick={() => onOpenEvent?.(e)}>
+                    {/* A link to the visit, as on the board (craft-wide-10). */}
+                    <Link
+                      to={visitHref(e)}
+                      state={{ fromSchedule: true }}
+                      className="fhsch-upnext__row"
+                      onClick={(ev) => {
+                        const plain = ev.button === 0 && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey
+                        if (!onOpenEvent || !plain) return
+                        ev.preventDefault()
+                        onOpenEvent(e)
+                      }}
+                    >
                       <span className="fhsch-upnext__when">{WEEKDAYS[start.getDay()]} {timeLabel(start)}</span>
                       <span className="fhsch-upnext__title">{e.title || 'Untitled visit'}</span>
-                    </button>
+                    </Link>
                   </li>
                 )
               })}

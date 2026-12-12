@@ -425,6 +425,24 @@ async function leaveMoneyAndComeBack(page: Page, phone: boolean) {
   expect(await page.evaluate(() => (window as unknown as { fhSameDocument?: boolean }).fhSameDocument)).toBe(true)
 }
 
+// Back from a reminder slides Money in on a phone, and the toast saying the
+// reminder went out only starts to rise once the slide is over, over the
+// rows at the foot of the screen; a moment later the page may move so the
+// toast clears what was tapped. A press made on a row there in that moment
+// can be let go on the rising toast, and a press let go somewhere else
+// opens nothing, for a person as for this test. So the toast is closed, as
+// a person might close it to reach the row, and the page comes to rest.
+async function closeToastAndSettle(page: Page, words: string) {
+  const toast = page.locator('[data-sonner-toast]').filter({ hasText: words })
+  await expect(toast).toBeVisible({ timeout: 15_000 })
+  await toast.getByRole('button', { name: 'Close toast' }).click()
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => new Promise<boolean>((done) => {
+    const y = window.scrollY
+    requestAnimationFrame(() => requestAnimationFrame(() => done(window.scrollY === y)))
+  }))).toBe(true)
+}
+
 // Opens an invoice's screen from its row in a Money group: the row is a
 // link on a phone and a table row on a desktop.
 async function openInvoiceRow(page: Page, group: string, who: RegExp, invoiceId: string) {
@@ -516,6 +534,10 @@ type Landing = { busyTaps: number; freed: number }
 async function tapThroughTheLanding(page: Page, phone: boolean, button: Locator, held: HeldSend, leaves: boolean): Promise<Landing> {
   await expect(button).toBeInViewport({ ratio: 1 })
   await expect(button).toHaveAttribute('aria-busy', 'true')
+  // On a phone a push slides in for 180 ms (native-feel-25), and while it
+  // runs a point on screen hits the page's root: the spot below is read
+  // once the screen has settled.
+  await expect(page.locator('html[data-screen-motion]')).toHaveCount(0)
   const box = await button.boundingBox()
   if (!box) throw new Error('The button has no box')
   const x = box.x + box.width / 2
@@ -956,6 +978,7 @@ test.describe('money on a phone', () => {
     await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
     expect(JSON.parse(sends[0]).amount_due).toBe(3000)
     await expect(moneyHeading(page)).toBeVisible({ timeout: 15_000 })
+    await closeToastAndSettle(page, 'Reminder sent to jeff@roy.com')
 
     // The invoice screen shows $3,000.00, and Collect payment prefills it.
     await openInvoiceRow(page, 'Overdue', /^Sam Whitfield/, 'i-sam-1')
@@ -1243,7 +1266,8 @@ test.describe('money on a desktop', () => {
     await expect(vault.getByText('$4,620.50', { exact: true })).toBeVisible()
     await expect(vault.getByText('Tracked margin', { exact: true })).toBeVisible()
     await expect(vault.getByText('27.5%', { exact: true })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/analytics')
+    // The page's own Reports link: the desktop bar has a Reports tab too (nav-copy-14).
+    await expect(page.locator('#fh-main').getByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/analytics')
     // New invoice is a link to the create screen (Task 8).
     await expect(page.getByRole('link', { name: 'New invoice', exact: true })).toHaveAttribute('href', '/invoices/new')
 
@@ -1355,7 +1379,7 @@ test.describe('money on a desktop', () => {
     expect(JSON.parse(sends[0]).amount_due).toBe(3000)
     await expect(moneyHeading(page)).toBeVisible({ timeout: 15_000 })
 
-    await overdue.getByRole('button', { name: 'Sam Whitfield', exact: true }).click()
+    await overdue.getByRole('link', { name: 'Sam Whitfield', exact: true }).click()
     await expect(page).toHaveURL(/\/invoices\/i-sam-1$/)
     await expect(page.locator('.fhinv-hero').getByText('$3,000.00', { exact: true })).toBeVisible()
     await page.locator('.fhinv-actions').getByRole('link', { name: 'Collect payment' }).click()
@@ -1406,7 +1430,8 @@ test.describe('money on a desktop', () => {
   test('an overdue row opens the invoice screen from the keyboard', async ({ context, page }) => {
     await openMoney(context, page)
     const overdue = page.getByRole('region', { name: 'Overdue', exact: true })
-    await overdue.getByRole('button', { name: 'Rosa Delgado', exact: true }).press('Enter')
+    // The name is the row's link (craft-wide-10).
+    await overdue.getByRole('link', { name: 'Rosa Delgado', exact: true }).press('Enter')
     await expect(page).toHaveURL(/\/invoices\/i-rosa$/)
     await expect(page.getByRole('heading', { level: 1, name: 'Final' })).toBeVisible()
   })

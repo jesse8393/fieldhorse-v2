@@ -364,10 +364,16 @@ test.describe('flows-sales-13: the Quotes tab on Jobs says who has waited longes
     await page.setViewportSize({ width: 1440, height: 900 })
     await world(context, { fh_quotes: book(), fh_clients: [client()], fh_quote_items: [] })
     await page.goto('/jobs?stage=quotes', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const tab = page.getByRole('region', { name: 'Quotes' }).getByRole('listitem')
+    // From 744 px the tab is the Jobs table (craft-wide-2): a row a quote,
+    // its work in the Job column with how long it has waited under it.
+    const tab = page.getByRole('table', { name: 'Jobs' }).getByRole('row').filter({ has: page.locator('[role="cell"]') })
     await expect(tab).toHaveCount(9, { timeout: 30_000 })
-    expect((await firstLines(tab)).slice(0, 4)).toEqual(['Asked for changes', 'Runs out tomorrow', 'Approved with no job', 'Ran out two days ago'])
-    await expect(tab.nth(1).locator('.fhqt-wait')).toHaveText('Sent 6 days ago · Expires tomorrow')
+    const work = tab.locator('[data-col="job"]')
+    expect((await work.allInnerTexts()).map((t) => t.split('\n')[0]).slice(0, 4)).toEqual(['Asked for changes', 'Runs out tomorrow', 'Approved with no job', 'Ran out two days ago'])
+    await expect(work.nth(1).locator('.fhqt-wait')).toHaveText('Sent 6 days ago · Expires tomorrow')
+    await expect(work.nth(1).locator('.fhqt-wait')).toHaveClass(/is-soon/)
+    await expect(work.nth(5).locator('.fhqt-wait')).toHaveText('Sent 9 days ago')
+    await expect(work.nth(5).locator('.fhqt-wait')).not.toHaveClass(/is-soon/)
   })
 })
 

@@ -113,8 +113,8 @@ test.describe('week board', () => {
   test('puts two visits at the same time side by side, never on top of each other', async ({ context, page }) => {
     await setUp(context, page)
     const thursday = page.locator('.fh-build-weekplan__day.is-today')
-    const pour = thursday.getByRole('button', { name: /Pour slab, crew A/ })
-    const visit = thursday.getByRole('button', { name: /Site visit/ })
+    const pour = thursday.getByRole('link', { name: /Pour slab, crew A/ })
+    const visit = thursday.getByRole('link', { name: /Site visit/ })
     const a = (await pour.boundingBox())!
     const b = (await visit.boundingBox())!
     expect(a.x + a.width).toBeLessThanOrEqual(b.x + 1)
@@ -123,9 +123,9 @@ test.describe('week board', () => {
 
   test('marks finished visits and live visits with a word, and opens a visit to edit it', async ({ context, page }) => {
     await setUp(context, page)
-    const done = page.locator('.fh-build-weekplan__day').nth(3).getByRole('button', { name: /Driveway demo/ })
+    const done = page.locator('.fh-build-weekplan__day').nth(3).getByRole('link', { name: /Driveway demo/ })
     await expect(done).toContainText('Done')
-    const live = page.locator('.fh-build-weekplan__day.is-today').getByRole('button', { name: /Pour slab, crew A/ })
+    const live = page.locator('.fh-build-weekplan__day.is-today').getByRole('link', { name: /Pour slab, crew A/ })
     await expect(live).toContainText('On site')
     await live.click()
     await expect(page.getByRole('heading', { name: 'Edit visit' })).toBeVisible()
@@ -169,11 +169,11 @@ test.describe('leads on the board', () => {
         { id: 's5', user_id: 'qa-user-1', contact_id: null, lead_id: 'l-lead1', title: 'Estimate', description: 'Jeff Roy, 412 Burkitt Station Rd', start_at: '2026-10-08T19:00:00Z', end_at: '2026-10-08T20:00:00Z', created_at: '2026-10-01T12:00:00Z' }
       ]
     })
-    const visit = page.locator('.fh-build-weekplan__day.is-today').getByRole('button', { name: /Estimate/ })
+    const visit = page.locator('.fh-build-weekplan__day.is-today').getByRole('link', { name: /Estimate/ })
     await expect(visit).toBeVisible()
     await expect(visit.locator('.fhc-chip', { hasText: 'Lead' })).toBeVisible()
     // A job's visit carries no such chip.
-    const job = page.locator('.fh-build-weekplan__day.is-today').getByRole('button', { name: /Pour slab, crew A/ })
+    const job = page.locator('.fh-build-weekplan__day.is-today').getByRole('link', { name: /Pour slab, crew A/ })
     await expect(job.locator('.fhc-chip')).toHaveCount(0)
     // Opening it edits the event on its own screen, with the lead still linked.
     await visit.click()

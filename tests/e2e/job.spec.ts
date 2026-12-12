@@ -803,7 +803,8 @@ test('Compose opened from a job has a Back to the job', async ({ context, page }
   await page.goto('/jobs/c-job1', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   await page.getByRole('link', { name: /^Message/ }).first().click()
   await expect(page).toHaveURL(/\/compose\?contact=c-job1/, { timeout: 30_000 })
-  const back = page.locator('#fh-main').getByRole('button', { name: 'Back', exact: true })
+  // On a phone Compose's Back sits in the app bar (native-feel-10, wave 2b).
+  const back = page.locator('#fh-main').getByRole('button', { name: 'Back', exact: true }).or(page.locator('header.fh-app-header [data-app-bar-back]'))
   await back.click()
   await expect(page).toHaveURL(/\/jobs\/c-job1$/)
 

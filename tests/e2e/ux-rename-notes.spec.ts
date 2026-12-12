@@ -19,8 +19,9 @@ const isPhone = (project: string) => project.startsWith('mobile')
 // The old words: Field reports, Field notes, and report when it means a note.
 const OLD = /\bfield\s+(reports?|notes?)\b|\breports?\b/i
 // The glossary's Keep list: Reports is the numbers screen (its menu item,
-// link and tab title), and report as in report a problem.
-const KEEP = [/^Reports$/, /^Reports · Fieldhorse$/, /^More Reports$/, /\breport (a|this) problem\b/i]
+// link and tab title, and on a desktop that link's title naming the keys
+// that go to it), and report as in report a problem.
+const KEEP = [/^Reports$/, /^Reports · Fieldhorse$/, /^More Reports$/, /^Reports \(G then R\)$/, /\breport (a|this) problem\b/i]
 
 /** Everything a person reads on the page: its text, labels, titles, placeholders, alt text and the tab title. */
 async function readable(page: Page): Promise<string[]> {

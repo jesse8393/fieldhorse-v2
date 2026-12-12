@@ -1,0 +1,9 @@
+/*
+ * The list beside a record at 1680 px and wider (DetailListRail). Its look
+ * is in global.css under .fh-detail-rail; each row is a link now
+ * (craft-wide-10), and reads as the row it was.
+ */
+.fh-detail-rail__row,
+.fh-detail-rail__title {
+  text-decoration: none;
+}

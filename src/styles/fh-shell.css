@@ -137,6 +137,45 @@
   .fhs-header__menu[aria-current='page'] .fhs-header__menu-label { color: var(--fh-ink); font-weight: 600; }
   .fh-glass-header .fhs-header__menu[aria-current='page'] .fhc-monogram { box-shadow: 0 0 0 2px var(--fh-gold-line); }
 }
+/* Back and the screen's title in the phone bar, in the wordmark's place
+   (native-feel-10, AppHeader). Back is one 44 px button whose chevron
+   starts on the gutter, as PageHeader's own did. The title waits, with its
+   room kept, until the large title has scrolled under the bar, then fades
+   in: the bar never changes height and nothing beside it moves. */
+.fhs-header__back {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-left: -10px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--fh-r-control);
+  background: transparent;
+  color: var(--fh-ink);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.fhs-header__back:hover { background: var(--fh-wash); }
+.fhs-header__back:active { background: var(--fh-wash-2); }
+.fhs-header__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font: 600 17px/22px var(--fh-font-body);
+  color: var(--fh-ink);
+  text-align: center;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.fhs-header__title.is-shown { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .fhs-header__title { transition: none; }
+}
 .fhs-header__company {
   flex: 1;
   min-width: 0;
@@ -160,6 +199,11 @@
 @media (min-width: 900px) {
   .fhs-header__menu,
   .fhs-header__company { display: none; }
+}
+/* On a desktop the initials open the account and show it is open, as
+   the phone's Menu does (nav-copy-14). */
+@media (min-width: 900px) {
+  .fh-glass-header .fhs-header__menu[aria-current='page'] .fhc-monogram { box-shadow: 0 0 0 2px var(--fh-gold-line); }
 }
 /* More names the screen it has open where the bar has the room
    (nav-copy-14): "More > Customers". The name sits beside the link, out
@@ -215,7 +259,8 @@
   z-index: var(--z-nav);
   left: 50%;
   bottom: var(--fh-dock-gap);
-  width: min(calc(100% - 32px), 480px);
+  /* The capsule's ends sit on the page gutter (craft-phone-14). */
+  width: min(calc(100% - 2 * var(--fh-page-gutter)), 480px);
   height: 64px;
   box-sizing: border-box;
   display: flex;
@@ -231,7 +276,7 @@
     visibility 0s;
 }
 /* Six tabs on a tablet (navItems DOCK_WIDE_QUERY) take a wider capsule. */
-.fhs-dock.is-wide { width: min(calc(100% - 32px), 600px); }
+.fhs-dock.is-wide { width: min(calc(100% - 2 * var(--fh-page-gutter)), 600px); }
 .fhs-dock.is-hidden {
   transform: translate(-50%, calc(100% + 32px));
   opacity: 0;
@@ -717,4 +762,50 @@
    button (the 48 step) and 12 px clear. */
 @media (max-width: 899px) and (max-height: 480px) {
   html:has(.fh-settings-save-bar) { scroll-padding-bottom: calc(var(--fh-mobile-dock-height) + 16px + 48px + 12px); }
+}
+
+/* ---- Moving between screens on a phone (native-feel-25,
+   lib/screenMotion.ts). A push brings the new screen in from the right,
+   a fifth of the width, while the old one moves a little left; Back runs
+   the other way. 180 ms. The bar and the dock are pictured on their own,
+   so they stay put and only their contents cross fade. The pictures never
+   take a tap: it reaches the new screen beneath them. Off under Reduce
+   Motion and from 900 px wide (the script skips it there too). ---- */
+@media (max-width: 899px) and (prefers-reduced-motion: no-preference) {
+  :root[data-screen-motion] .fh-app-header { view-transition-name: fh-app-bar; }
+  :root[data-screen-motion] .fhs-dock { view-transition-name: fh-dock; }
+  :root[data-screen-motion]::view-transition { pointer-events: none; }
+  :root[data-screen-motion]::view-transition-group(*) { animation-duration: 180ms; }
+  :root[data-screen-motion]::view-transition-old(root),
+  :root[data-screen-motion]::view-transition-new(root) {
+    animation-duration: 180ms;
+    animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  }
+  :root[data-screen-motion='forward']::view-transition-old(root) { animation-name: fh-screen-out-left; }
+  :root[data-screen-motion='forward']::view-transition-new(root) { animation-name: fh-screen-in-right; }
+  :root[data-screen-motion='back']::view-transition-old(root) { animation-name: fh-screen-out-right; }
+  :root[data-screen-motion='back']::view-transition-new(root) { animation-name: fh-screen-in-left; }
+}
+/* A fade through: the old screen is gone by 40 percent of the slide and
+   the new one shows only after that, so their words never sit over each
+   other. Each keeps moving the whole way. */
+@keyframes fh-screen-in-right {
+  0% { transform: translateX(20%); opacity: 0; }
+  40% { opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes fh-screen-out-left {
+  0% { transform: none; opacity: 1; }
+  40% { opacity: 0; }
+  100% { transform: translateX(-6%); opacity: 0; }
+}
+@keyframes fh-screen-in-left {
+  0% { transform: translateX(-6%); opacity: 0; }
+  40% { opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes fh-screen-out-right {
+  0% { transform: none; opacity: 1; }
+  40% { opacity: 0; }
+  100% { transform: translateX(20%); opacity: 0; }
 }

@@ -45,7 +45,8 @@ test.describe('duplicates are reviewed on a screen', () => {
     await signIn(context, { tables: { fh_clients: [JEFF, JEFF_AGAIN] } })
     const writes = watchWrites(page)
     await open(page, '/clients')
-    await page.getByRole('button', { name: /duplicate/i }).first().click()
+    // The banner opens a screen, so it is a link (D57).
+    await page.getByRole('link', { name: /duplicate/i }).first().click()
     await expect(page).toHaveURL(/\/clients\/merge$/)
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1, name: 'Merge duplicates' })).toBeVisible()
@@ -156,7 +157,7 @@ test.describe('duplicates are reviewed on a screen', () => {
     // Remembered on this device: the list no longer flags them.
     await open(page, '/clients')
     await expect(page.getByText('Jeff Roy', { exact: true }).first()).toBeVisible()
-    await expect(page.getByRole('button', { name: /duplicate/i })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: /duplicate/i })).toHaveCount(0)
   })
 })
 

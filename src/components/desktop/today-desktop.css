@@ -27,17 +27,8 @@
   font-family: var(--fh-font-body);
 }
 
-/* The shared header strip keeps its search and bell but takes the page
-   ground and loses its rule, as on the Schedule, so the stage reads as
-   the top of the screen. global.css paints it with !important, so these
-   do too. */
-@media (min-width: 900px) {
-  body:has(.fhtd) .fh-app-header {
-    background: var(--fh-canvas) !important;
-    border-bottom: 0 !important;
-    padding-right: 32px !important;
-  }
-}
+/* The top bar is the shell's alone, the same on every screen: no screen
+   restyles it, so its buttons never move between tabs (craft-wide-14). */
 
 .fhtd-error {
   margin-bottom: 20px;
@@ -69,10 +60,45 @@
   min-width: 0;
 }
 
-/* Below 1100 px the second column drops under the first. */
+/* Below 1100 px the second column narrows to about two fifths of the page
+   and keeps its place beside the first, down to an iPad held upright at
+   744 px (craft-wide-4), so the day is on the first screen. It keeps 320
+   px, room for the week's seven days at 44 px each. */
 @media (max-width: 1099px) {
   .fhtd-grid {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 40%);
+    gap: 24px;
+  }
+
+  .fhtd-main > * + * {
+    margin-top: 24px;
+  }
+
+  .fhtd-side {
+    gap: 24px;
+  }
+
+  /* New lead and New job keep one line; the date goes above them when the
+     column is too narrow for both. */
+  .fhtd .fht-stage__meta {
+    flex-wrap: wrap;
+  }
+
+  .fhtd .fht-date {
+    white-space: nowrap;
+  }
+
+  .fhtd-stage__tools {
+    flex-wrap: nowrap;
+    margin-left: auto;
+  }
+}
+
+/* An iPad held upright (744 to 899 px) keeps the phone's app bar and
+   dock, and the shell leaves the page its own gutter. */
+@media (max-width: 899px) {
+  .fhtd {
+    padding: 16px var(--fh-page-gutter, 20px) 0;
   }
 }
 
@@ -143,6 +169,16 @@
 }
 
 /* ---- The week strip: seven days on one paper panel, today tinted ---- */
+
+/* The strip reads its own width, so it fits the narrow second column of an
+   iPad held upright as well as the wide one of a desktop. */
+.fhtd-week {
+  container: fhtd-week / inline-size;
+}
+
+.fhtd-day__narrow {
+  display: none;
+}
 
 .fhtd-week__strip {
   display: grid;
@@ -238,4 +274,47 @@ a.fhtd-day__link:focus-visible {
 
 .fhtd-day.is-empty .fhtd-day__count {
   color: var(--fh-ink-3);
+}
+
+/* Under 360 px of strip, under about 50 px a day, where "Today" and
+   "3 visits" no longer fit: the short weekday, today marked by its tint
+   and the dot above it, and the count as a figure. The strip runs to the
+   card's edges and closes its foot, so each day keeps a 44 px target. */
+@container fhtd-week (max-width: 359px) {
+  .fhtd-week .fhtd-week__strip {
+    margin: 16px -20px -20px;
+    border-width: 1px 0 0;
+    border-radius: 0 0 11px 11px;
+  }
+
+  .fhtd-day__wide {
+    display: none;
+  }
+
+  .fhtd-day__narrow {
+    display: inline;
+  }
+
+  .fhtd-day__link {
+    padding: 16px 0 12px;
+  }
+
+  .fhtd-day__num {
+    font-size: 20px;
+    line-height: 24px;
+  }
+
+  .fhtd-day__dot {
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    width: 6px;
+    height: 6px;
+    transform: translateX(-50%);
+  }
+
+  .fhtd-week .fht-head {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
 }

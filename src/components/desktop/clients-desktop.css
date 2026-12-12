@@ -1,0 +1,414 @@
+/*
+ * The Customers table on a wide screen (SnowClientsBuild). The rest of its
+ * look is in global.css under .fh-build-*; this file holds what the wave
+ * 2b wide lane changed.
+ */
+
+/* Each row is one link (craft-wide-10): the name's link box stretches over
+   the whole row, which global.css already positions, so a click anywhere
+   on the row is a click on the link. It reaches over the row's top edge
+   too, as the row itself did, so all 44 px of the row answer; a finger on
+   the desktop build (global.css, a11y-m1) needs that. */
+.fh-client-index .fh-build-table__row.is-clients .fh-build-row-link::after {
+  content: '';
+  position: absolute;
+  inset: -1px 0 0;
+}
+
+/* The duplicates banner opens its screen, so it is a link (D57). */
+.fh-client-index .fh-build-banner {
+  text-decoration: none;
+}
+
+/* A long name wraps to a second line rather than being cut (craft-wide-x1). */
+.fh-client-index .fh-build-table__row.is-clients > [role='cell']:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+
+/* Under 1100 px (an iPad Pro held upright) the figures leave the side and
+   stand in one row above the table, which takes the full width, and the
+   Customer column takes the room the others leave (craft-wide-x1). The
+   selectors match the page's own, in global.css and light-glass.css. */
+@media (max-width: 1099px) {
+  /* The grid steps aside so the figures can stand under the title, above
+     the filters, and the table under the filters. */
+  .fh-app .fh-build-page.fh-client-index[data-build-screen] .fh-build-content-grid.fh-build-content-grid--clients {
+    display: contents;
+  }
+
+  .fh-client-index .fh-build-main > * {
+    order: 2;
+  }
+
+  .fh-client-index .fh-build-main > .fh-build-hero-row {
+    order: 0;
+  }
+
+  .fh-client-index .fh-build-content-grid--clients > .fh-build-clients-table {
+    order: 3;
+  }
+
+  .fh-app .fh-build-page.fh-client-index[data-build-screen] .fh-build-content-grid--clients > .fh-build-rail--page {
+    order: 1;
+    align-self: stretch;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 16px;
+    padding: 0 0 16px;
+    border: 0;
+    border-bottom: 1px solid var(--fh-hairline);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .fh-app .fh-build-page.fh-client-index[data-build-screen] .fh-build-content-grid--clients > .fh-build-rail--page > .fh-build-rail-card {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .fh-client-index .fh-build-rail--page .fh-build-spark,
+  .fh-client-index .fh-build-rail--page .fh-build-rail-card__spark {
+    display: none;
+  }
+
+  .fh-client-index .fh-build-table__head.is-clients,
+  .fh-client-index .fh-build-table__row.is-clients {
+    grid-template-columns: minmax(180px, 1fr) 96px 84px 112px 64px 124px 14px;
+  }
+}
+
+/* An iPad held upright (744 to 899 px) shows this page too (craft-wide-4),
+   inside the phone's frame: the app bar above, the dock below and no
+   padding from the shell. The page's own desktop rules in global.css start
+   at 900 px, so what lays it out is restated here on the kit's tokens, for
+   this page alone. The app bar already holds Search and the bell, so the
+   page keeps its customer search and New customer, and drops its count
+   and weather, which the figures under the title repeat. */
+@media (min-width: 744px) and (max-width: 899px) {
+  .fh-app .fh-build-page.fh-client-index {
+    display: block;
+    min-height: 0;
+    padding: 0;
+    color: var(--fh-ink);
+    font-family: var(--fh-font-body);
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-topbar {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 12px;
+    padding: 16px var(--fh-page-gutter, 20px) 0;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-topbar__meta {
+    display: none;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-search {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    max-width: none;
+    height: var(--fh-control-height, 44px);
+    padding: 0 12px;
+    box-sizing: border-box;
+    overflow: hidden;
+    border: 1px solid var(--fh-edge-strong);
+    border-radius: var(--fh-r-control);
+    background: var(--fh-paper);
+    color: var(--fh-ink-3);
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-search__input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--fh-ink);
+    font: 400 16px/1.25 var(--fh-font-body);
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-search:focus-within {
+    outline: 2px solid var(--fh-focus);
+    outline-offset: 2px;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-new-btn {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    min-height: var(--fh-control-height, 44px);
+    padding: 0 16px;
+    border: 0;
+    border-radius: var(--fh-r-control);
+    background: var(--fh-gold);
+    box-shadow: none;
+    color: var(--fh-on-gold);
+    font: 600 15px/1 var(--fh-font-body);
+    cursor: pointer;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-main {
+    display: flex;
+    flex-direction: column;
+    padding: 16px var(--fh-page-gutter, 20px) 0;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-hero-row {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 16px;
+    margin-bottom: 16px;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-title {
+    margin: 4px 0 0;
+    color: var(--fh-ink);
+    font: 600 30px/1.2 var(--fh-font-display);
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-focus {
+    min-height: 0;
+    padding: 0;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-focus p {
+    margin: 4px 0 0;
+    color: var(--fh-ink-2);
+    font-size: 14px;
+    line-height: 1.45;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-hero-row > .fh-build-mini-grid {
+    display: none;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-eyebrow {
+    color: var(--fh-ink-2);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  /* The figures: one row of five above the table, as on an iPad Pro. */
+  .fh-app .fh-build-page.fh-client-index .fh-build-rail-card strong {
+    display: block;
+    margin-top: 8px;
+    color: var(--fh-ink);
+    font: 600 20px/1.2 var(--fh-font-body);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-rail-card span {
+    display: block;
+    margin-top: 4px;
+    color: var(--fh-ink-2);
+    font-size: 13px;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-rail--page {
+    margin-bottom: 8px;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-filterbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 24px;
+    margin: 0;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font: 500 15px/1.2 var(--fh-font-body);
+    cursor: pointer;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-pill.is-active {
+    font-weight: 600;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-pill__count {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The table: a row a customer, the name wrapping rather than cut. */
+  .fh-app .fh-build-page.fh-client-index .fh-build-clients-table {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    margin: 0;
+    padding: 0 0 8px;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-card-head button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--fh-edge-strong);
+    border-radius: var(--fh-r-control);
+    background: transparent;
+    color: var(--fh-ink);
+    font: 500 14px/1 var(--fh-font-body);
+    cursor: pointer;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-table__head.is-clients,
+  .fh-app .fh-build-page.fh-client-index .fh-build-table__row.is-clients {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 88px 76px 104px 52px 116px 14px;
+    align-items: center;
+    gap: 8px;
+    padding: 0 4px;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-table__head.is-clients {
+    min-height: 44px;
+    color: var(--fh-ink-2);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-table__row.is-clients {
+    position: relative;
+    min-height: 48px;
+    padding-block: 8px;
+    border-top: 1px solid var(--fh-hairline);
+    color: var(--fh-ink-2);
+    font-size: 14px;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-table__row.is-clients:hover {
+    background: var(--fh-wash);
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-table__row.is-clients strong {
+    color: var(--fh-ink);
+    font-weight: 600;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-row-link {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-table__row.is-clients .fh-build-row-link:focus-visible {
+    outline: none !important;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-table__row.is-clients:has(.fh-build-row-link:focus-visible) {
+    outline: 2px solid var(--fh-focus);
+    outline-offset: -2px;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-truncate {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-dot {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-dot::before {
+    content: '';
+    flex: none;
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--fh-neutral);
+  }
+
+  /* The word says the status; the dot beside it carries its tone. */
+  .fh-app .fh-build-page.fh-client-index .fh-build-dot.is-good::before {
+    background: var(--fh-success);
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-dot.is-warn::before {
+    background: var(--fh-gold);
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-table__more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 0 24px;
+    border-top: 1px solid var(--fh-hairline);
+    color: var(--fh-ink-2);
+    font-size: 14px;
+  }
+
+  .fh-app .fh-build-page.fh-client-index .fh-build-table__more p {
+    margin: 0;
+  }
+}
+
+/* Numbers in ink at every width: a contract balance is not a warning, so
+   it is drawn as the other figures are, and a customer who owes nothing
+   reads None, quieter. Red stays for what is overdue. */
+.fh-client-index .fh-build-balance {
+  color: var(--fh-ink);
+  font-weight: 600;
+}
+
+.fh-client-index .fh-build-balance.is-none {
+  color: var(--fh-ink-3);
+  font-weight: 400;
+}

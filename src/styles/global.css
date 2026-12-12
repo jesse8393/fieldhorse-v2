@@ -1365,11 +1365,10 @@ a {
 @media (min-width: 720px) {
   .fh-app--layout-prose .fh-app__main-inner { max-width: 640px; }
 }
-/* Responsive — adaptive multi-column desktop canvas. Phase 1 activates
-   this on Home (`/`). At tablet widths (720-899px) we still want the
-   centered ~440px premium frame so iPads don't stretch to a thin
-   uncapped column with a phone-width BottomNav underneath.
-   At >=900px the wide canvas unlocks once the sidebar joins it.
+/* Responsive: an adaptive multi column canvas. From 744 px (the tablet
+   tier, useIsWide) a screen takes its wide composition under the dock,
+   so the column is never held to a phone's width there (craft-wide-4);
+   the chrome alone switches at 900 px.
 
    Phase 9 fit fix: cap raised 1280 → 1600. At 1440 viewport the
    main-area (1440 - 256 sidebar = 1184) fits inside 1600 with no
@@ -1380,9 +1379,6 @@ a {
    Beyond ~2300px the cap returns to centering, but content is wide
    enough by then that the side margins read as deliberate gutters
    instead of voids. */
-@media (min-width: 720px) and (max-width: 899px) {
-  .fh-app--layout-responsive .fh-app__main-inner { max-width: 440px; }
-}
 @media (min-width: 900px) {
   .fh-app--layout-responsive .fh-app__main-inner { max-width: 1600px; }
 }
@@ -1457,12 +1453,12 @@ a {
        5/13 production-blocker). */
     width: calc(100% - 256px);
     margin-left: 256px;
-    padding-left: 24px !important;
+    padding-left: var(--fh-page-gutter) !important;
     box-sizing: border-box;
   }
-  /* Header content shifts to the right — give the action cluster more
-     room to breathe and align with content gutter on desktop. */
-  .fh-app-header { justify-content: flex-end !important; padding-right: 24px !important; }
+  /* The bar's ends sit on the page gutter, as the page's title does
+     (craft-wide-12). */
+  .fh-app-header { justify-content: flex-end !important; padding-right: var(--fh-page-gutter) !important; }
   /* Phase 10b crisp-glass mandate: replace the mobile fade-to-
      transparent gradient + 14px backdrop-blur with a solid black-
      glass bar and a hard 1px bottom rule on desktop. The phone path
@@ -2289,9 +2285,9 @@ a {
 
 /* Import desktop migration workspace. */
 @media (min-width: 900px) {
+  /* At the record width under its PageHeader, the form on the page
+     gutter (craft-wide-12). */
   .fh-app--layout-responsive .fh-importer-build {
-    max-width: none;
-    margin: 0;
     padding: 0 0 48px !important;
     display: block;
   }
@@ -2300,13 +2296,18 @@ a {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(320px, 420px);
     gap: 16px;
-    padding: 24px;
+    padding: 8px var(--fh-page-gutter) 0;
     align-items: start;
   }
 
   .fh-importer-build__hero {
     grid-column: 1 / -1;
     width: 100%;
+  }
+
+  /* No card around it: its words start on the gutter with the rest. */
+  .fh-importer-build .fh-importer-build__hero > .fh-build-focus {
+    padding-inline: 0;
   }
 
   .fh-importer-build__focus-meta {
@@ -5142,10 +5143,11 @@ details[open] > summary .fh-importer-chev { transform: rotate(180deg); }
   }
 }
 /* From 1280 px a screen under More names itself beside More ("More >
-   Timesheets"). Below 1440 px that name and the full chip do not both
-   fit, so there the chip shows the clock and the time alone
-   (craft-wide-r1). AppHeader hides the name if it still would not fit. */
-@media (min-width: 1280px) and (max-width: 1439px) {
+   Timesheets"). Below 1600 px that name and the full chip do not both
+   fit beside the bar's seven tabs (nav-copy-14), so there the chip shows
+   the clock and the time alone (craft-wide-r1). AppHeader hides the name
+   if it still would not fit. */
+@media (min-width: 1280px) and (max-width: 1599px) {
   .fh-glass-header:has(.fh-glass-nav__here) .fh-onclock__label {
     display: none;
   }
@@ -6878,6 +6880,78 @@ select[style*="outline"]:focus-visible,
 .fh-build-table__head .fh-build-sort.is-sorted { color: var(--v3-primary-text); }
 .fh-build-table__head .fh-build-sort .fh-build-sort__hint { opacity: 0; transition: opacity 120ms ease; }
 .fh-build-table__head .fh-build-sort:hover .fh-build-sort__hint { opacity: 0.65; }
+
+/* A finger on the desktop build (an iPad on its side, a touch screen):
+   every control answers on 44 px or more, and a mouse sees no change
+   (a11y-m1). One block for the shared build controls. */
+@media (min-width: 900px) and (pointer: coarse) {
+  /* A sort heading fills its column's band and grows it to 44, so a tap
+     just under the word sorts instead of opening the first row. */
+  .fh-build-table__head { align-items: stretch; }
+  .fh-build-table__head > [role='columnheader'] { display: flex; align-items: center; }
+  .fh-build-table__head .fh-build-sort { align-self: stretch; min-height: var(--fh-control-height); }
+  /* A customer's name answers anywhere on its row, as the row does, its
+     edge included, above the row's other cells. */
+  .fh-build-table__row.is-clients .fh-build-row-link::after { content: ''; position: absolute; inset: -1px 0 0; z-index: 1; }
+  /* The search field itself takes the tap, not only its frame: the field
+     fills the frame, which grows by its edge alone. */
+  .fh-build-search:has(> .fh-build-search__input) { height: auto; min-height: 0; padding-block: 0; }
+  .fh-build-search__input { min-height: var(--fh-control-height); }
+  /* Create, Back, a card's own action and a filter pill. */
+  .fh-build-new-btn,
+  .fh-build-back,
+  .fh-build-card-head > button { min-height: var(--fh-control-height); }
+  .fh-build-pill { min-width: var(--fh-control-height); justify-content: center; }
+  /* The shared build controls on every build screen: filter pills, the
+     primary and secondary buttons, the icon buttons, selects, a link
+     chip and a rail's shortcut links (/activity, /notes, /subs and the
+     rest). A finger gets them at 44 px; nothing else about them changes. */
+  .fh-build-pill,
+  .fh-build-primary-btn,
+  .fh-build-secondary-btn,
+  .fh-build-banner__cta,
+  .fh-build-icon-btn,
+  .fh-build-icon-action,
+  .fh-build-select,
+  .fh-build-chip.is-link,
+  .fh-activity-shortcuts a { min-height: var(--fh-control-height); }
+  .fh-build-primary-btn,
+  .fh-build-secondary-btn,
+  .fh-build-icon-btn,
+  .fh-build-icon-action { min-width: var(--fh-control-height); }
+  /* A section link on the job page. */
+  .fh-app--glass .fh-job-sections__link { min-width: var(--fh-control-height); }
+  /* Day, Week and Month: the band around each option reaches 44. */
+  .fhsch-seg .fhsch-seg__opt::before { inset: -5px 0; }
+  /* The aging figures on Money read as words in a line; the band around
+     each takes the tap without moving the line. */
+  .fhmd-aging__facts a { padding-block: 9px; }
+}
+
+/* A link inside a sentence (native-feel-23) keeps the sentence's look and
+   lines and takes a tap 44 px tall: padding around an inline box widens
+   what takes the tap without moving a line. The same band is pulled back
+   out as margin, so nothing moves at its ends or for a link drawn as a
+   box either. The amount follows the text size (a line box about 1.2 em
+   tall), so the band is half a control's height less half a line. The
+   keyboard ring is pulled back by the band too, so it still sits 2 px
+   around the words and never crosses the lines beside them; a link that
+   wraps gives each line its own band, so each ring fits. A link inside a
+   row's own button (a phone number on a Subs row) takes no band: the
+   band would cover the middle of the row, so a tap meant to open the row
+   would call instead. */
+:is(#fh-main, .fh-legal, .fh-landing) :is(p, li) a[href]:not([class]):not(button a) {
+  padding: calc(var(--fh-control-height) / 2 - 0.6em);
+  margin: calc(0.6em - var(--fh-control-height) / 2);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+:is(#fh-main, .fh-legal, .fh-landing) :is(p, li) a[href]:not([class]):not(button a):focus-visible {
+  outline-offset: calc(0.6em + 2px - var(--fh-control-height) / 2);
+  /* The ring's corners round as every ring's do (12 px, the 10 px radius
+     plus its 2 px offset), measured from the band's edge. */
+  border-radius: calc(var(--fh-control-height) / 2 + 10px - 0.6em);
+}
 
 /* Legal pages (Privacy, Terms). Their mailto links carry an inline
    brand gold, 2.28:1 on the daylight canvas, so links on these pages
