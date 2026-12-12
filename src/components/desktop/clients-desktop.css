@@ -6,11 +6,13 @@
 
 /* Each row is one link (craft-wide-10): the name's link box stretches over
    the whole row, which global.css already positions, so a click anywhere
-   on the row is a click on the link. */
+   on the row is a click on the link. It reaches over the row's top edge
+   too, as the row itself did, so all 44 px of the row answer; a finger on
+   the desktop build (global.css, a11y-m1) needs that. */
 .fh-client-index .fh-build-table__row.is-clients .fh-build-row-link::after {
   content: '';
   position: absolute;
-  inset: 0;
+  inset: -1px 0 0;
 }
 
 /* The duplicates banner opens its screen, so it is a link (D57). */
