@@ -15,7 +15,7 @@ import { useQuickColumns } from './quickColumns.ts'
 import './job-phone.css'
 
 // Compact mobile identity with customer actions and role-filtered job details.
-// Tasks, photography, and visits live in the shared overview below navigation.
+// On taller phones the overview can place its visit beside the job identity.
 
 function photoLabel(count: number) {
   return count === 1 ? '1 photo' : `${count} photos`
@@ -38,11 +38,12 @@ export type JobHeaderPhoneProps = {
   editHref?: string
   /** The time clock, under the contact actions so it is on the first screen. */
   clock?: ReactNode
+  visitCard?: ReactNode
   /** False for a role that may not message the customer: Message is left out. */
   canMessage?: boolean
 }
 
-export default function JobHeaderPhone({ contact, photos, money, moneyLine, backLabel, onBack, onMore, onOpenPhotos, editHref, clock, canMessage = true }: JobHeaderPhoneProps) {
+export default function JobHeaderPhone({ contact, photos, money, moneyLine, backLabel, onBack, onMore, onOpenPhotos, editHref, clock, visitCard, canMessage = true }: JobHeaderPhoneProps) {
 
   const name = String(contact?.name || '').trim()
   const title = String(contact?.job_title || '').trim() || name || 'Untitled job'
@@ -81,6 +82,7 @@ export default function JobHeaderPhone({ contact, photos, money, moneyLine, back
         </div>
         <h1>{title}</h1>
         {sub && <p>{sub}</p>}
+        {visitCard && <div className="fh-work-execution">{visitCard}</div>}
         {moneyLine && <JobMoneyLine items={moneyLine} />}
       </header>
 

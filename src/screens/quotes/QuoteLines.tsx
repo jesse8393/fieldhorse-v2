@@ -305,6 +305,7 @@ export default function QuoteLines({ items, quoteId, userId, who, money, focusRe
         <EmptyState
           icon={Receipt}
           title="No lines yet."
+          sub={Number(money.contactAmount) > 0 ? 'Quoted as one amount.' : undefined}
           action={locked ? undefined : <Button variant="secondary" icon={Plus} className="fhqt-add-first" onClick={() => open(null)}>Add a line</Button>}
         />
       ) : (

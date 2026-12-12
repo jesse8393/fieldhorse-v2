@@ -3,16 +3,8 @@ import WorkspaceHelp from '../experience/WorkspaceHelp.tsx'
 // There is no desktop render; it is the phone Today laid out for a wide
 // screen, from the same buildTodayView.
 //
-// Left column: the onyx stage (date line, headline, weather and pour line,
-// the gold hairline) with the next stop on a photo card hanging off its
-// edge, then "Your day". Right column: "Needs an answer" and the week strip,
-// seven days with their visits, today marked, each opening the schedule.
-// After sunset the left column turns to "Today, done" and "Tomorrow".
-//
-// The dashboard tiles, the revenue overview and the pipeline tables are
-// not on Today any more; pipeline numbers live in Reports (/analytics).
-// There is no brushed gold action on a full day, as on the phone: New lead
-// and New job are secondary buttons on the stage.
+// The visit, day and week share a column. Decisions and receivables
+// sit together, above the shortcuts. After sunset show tomorrow's work.
 
 import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -23,7 +15,7 @@ import TodayQuickActions from '../experience/TodayQuickActions.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { useScheduleEvents } from '../../lib/queries.ts'
 import { weekRangeLabel } from '../../lib/scheduleBoard.ts'
-import { buildTodayView, todayWeather, weekBounds, weekStrip } from '../../lib/todayView.ts'
+import { buildTodayView, scheduleWeekPath, todayWeather, weekBounds, weekStrip } from '../../lib/todayView.ts'
 import type { HomeTodayOnSite } from '../../lib/homeDashboard.ts'
 import {
   AnswerList,
@@ -33,12 +25,14 @@ import {
   SectionHead,
   StageHero,
   StageLine,
+  TodayReceivables,
   Visit,
   WaitingOn,
   WeekLink,
   deviceMaps,
   eveningDate,
-  longDate
+  longDate,
+  useCanPlanVisits
 } from '../../screens/today/todayParts.tsx'
 import type { TodayScreenProps } from '../../screens/today/todayParts.tsx'
 import '../../screens/today/today.css'
@@ -130,7 +124,8 @@ export default function SnowHomeBuild({
   const showAllAnswers = params.get('answers') === 'all'
 
   const weather = hasLocation ? todayWeather(forecast, services, now) : null
-  const view = bundle ? buildTodayView({ bundle, now, lat, lon, weather, timesheets, teamSize }) : null
+  const mayPlan = useCanPlanVisits()
+  const view = bundle ? buildTodayView({ bundle, now, lat, lon, weather, timesheets, teamSize, mayPlan }) : null
   const evening = view?.evening ?? false
   const maps = deviceMaps()
 
@@ -187,7 +182,7 @@ export default function SnowHomeBuild({
   const side = (
     <div className="fhtd-side">
       {answersSection}
-      <WeekSection now={now} />
+      {bundle && <TodayReceivables bundle={bundle} />}
       {view && <><TodayQuickActions showNewJob={false} /><WorkspaceHelp topic="today" /></>}
     </div>
   )
@@ -196,9 +191,9 @@ export default function SnowHomeBuild({
   if (!view) {
     return (
       <div className={`fhtd fh-build-page${hasCard ? ' has-card' : ''}`} data-build-screen="SnowHomeBuild" data-build-route="/">
+        {stage}
         <div className="fhtd-grid">
           <div className="fhtd-main">
-            {stage}
             {loading ? (
               <>
                 <div className="fht-card" aria-hidden="true">
@@ -245,7 +240,7 @@ export default function SnowHomeBuild({
           </section>
         )}
         <section className="fht-section" aria-labelledby="fht-tomorrow">
-          <SectionHead id="fht-tomorrow" title="Tomorrow" end={<WeekLink />} link />
+          <SectionHead id="fht-tomorrow" title="Tomorrow" end={<WeekLink tomorrowFrom={now} />} link />
           {view.tomorrow.length > 0 ? (
             <ul className="fht-list">
               {view.tomorrow.map((item) => <Visit key={item.id} item={item} variant="tomorrow" over={false} maps={maps} />)}
@@ -261,7 +256,7 @@ export default function SnowHomeBuild({
       <section className="fht-section" aria-labelledby="fht-day">
         <SectionHead id="fht-day" title="Your day" end={<WeekLink />} link />
         <ul className="fht-list">
-          {view.day.map((item) => <Visit key={item.id} item={item} variant="day" over={isOver(item)} maps={maps} />)}
+          {view.day.map((item) => <Visit key={item.id} item={item} variant="day" featured={!!next && view.day.length === 1} over={isOver(item)} maps={maps} />)}
         </ul>
       </section>
     )
@@ -271,7 +266,7 @@ export default function SnowHomeBuild({
         className="fhtd-empty"
         icon={CalendarPlus}
         title="Nothing scheduled today"
-        action={<Button variant="primary" to="/schedule">Plan the week</Button>}
+        action={<Button variant="primary" to={scheduleWeekPath()}>Plan the week</Button>}
       />
     )
   }
@@ -281,13 +276,14 @@ export default function SnowHomeBuild({
       {error && (
         <DataErrorState compact className="fhtd-error" title="Couldn't refresh Today" message={error} onRetry={onRetry} />
       )}
+      {stage}
       <div className="fhtd-grid">
         <div className="fhtd-main">
-          {stage}
           {next && <NextStopCard next={next} maps={maps} ratio="21 / 8" />}
           <GetStarted steps={view.getStarted} total={view.getStartedTotal} />
           <WaitingOn view={view} now={now} />
           {daySections}
+          <WeekSection now={now} />
         </div>
         {side}
       </div>

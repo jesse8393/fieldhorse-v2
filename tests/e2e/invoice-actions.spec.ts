@@ -830,9 +830,10 @@ for (const flow of ['edit', 'payment'] as const) {
   })
 }
 
-// OPS-15: the payment form warns on an amount over what is owed and on a
-// future date, and does not send a check number hidden by choosing cash.
-test('the invoice payment form warns and drops a hidden check number', async ({ page, context }) => {
+// OPS-15: warn on overpayment, block future receipts and omit a check
+// number hidden by choosing cash.
+test('the invoice payment form blocks future receipts and drops a hidden check number', async ({ page, context }) => {
+  await page.clock.setFixedTime(new Date('2026-12-09T18:00:00Z'))
   await installShedInvoice(context)
   const posts: any[] = []
   page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/rest/v1/fh_payments')) posts.push(r.postDataJSON()) })
@@ -841,15 +842,20 @@ test('the invoice payment form warns and drops a hidden check number', async ({ 
   await expect(amount).toBeVisible({ timeout: 30_000 })
   await amount.fill('99999')
   await expect(page.getByText(/more than the \$3,000(\.00)? still owed/i)).toBeVisible()
-  await page.getByLabel('Paid on').fill('2027-03-01')
-  await expect(page.getByText(/in the future/i)).toBeVisible()
   await amount.fill('100')
-  await page.getByLabel('Paid on').fill('2026-11-10')
+  const paidOn = page.getByLabel('Paid on')
+  await paidOn.fill('2026-12-11')
+  await expect(page.getByText('Choose today or an earlier date.')).toBeVisible()
+  await page.getByRole('button', { name: /^record/i }).click()
+  await expect(paidOn).toBeFocused()
+  expect(posts).toHaveLength(0)
+  await paidOn.fill('2026-12-09')
   await page.getByLabel('Check number').fill('1042')
   // Method is a row of chips (forms-20).
   await page.getByRole('group', { name: 'Method' }).getByRole('button', { name: 'Cash', exact: true }).click()
   await page.getByRole('button', { name: /^record/i }).click()
   await expect.poll(() => posts.length).toBe(1)
+  expect(posts[0].paid_on).toBe('2026-12-09')
   expect(posts[0].reference ?? null).toBeNull()
   expect(posts[0].method).toBe('cash')
 })

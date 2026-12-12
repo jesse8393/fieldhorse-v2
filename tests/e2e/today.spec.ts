@@ -1,8 +1,7 @@
 // Today (docs/design/2026-10-redesign/SPEC.md, section 9.2): the onyx stage
 // with the headline, the next stop, what needs an answer, the day, the
-// empty day and the evening. First on a phone, then on a desktop, where the
-// left column holds the stage, the next stop and the day, and the right
-// column holds what needs an answer and the week strip.
+// empty day and the evening. A wide screen groups the day and week on
+// the left, with decisions and receivables on the right.
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { TABLES as FORMATS_TABLES } from './helpers/formatsSeed.ts'
 import { signIn, type SignInOptions } from './helpers/signIn.ts'
@@ -256,6 +255,42 @@ async function nextStopFocus(page: Page) {
   })
 }
 
+test('a signed site photo stays inside its visit card on a phone and a wide screen', async ({ context, page, isMobile }) => {
+  await signIn(context, { tables: { fh_schedule: [SCHEDULE[0]] } })
+  await context.route((url) => url.pathname.endsWith('/fh_contacts') && url.searchParams.has('fh_job_files.kind'),
+    route => route.fulfill({ json: [{ id: 'c-job1', fh_job_files: [{ storage_path: 'site.webp', uploaded_at: MORNING.toISOString() }] }] }))
+  await context.route('**/storage/v1/object/sign/job-photos', route =>
+    route.fulfill({ json: [{ path: 'site.webp', signedURL: '/object/sign/job-photos/site.webp?token=qa', error: null }] }))
+  await context.route('**/storage/v1/object/sign/job-photos/site.webp*', route =>
+    route.fulfill({ contentType: 'image/webp', path: 'public/media/fieldhorse-craft.webp' }))
+  await page.clock.setFixedTime(MORNING)
+  await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
+  const card = page.getByRole('region', { name: 'Next visit' })
+  await expect(card.locator('img.is-loaded')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Today')
+  for (const width of isMobile ? [320, 390] : [744, 1280]) {
+    await page.setViewportSize({ width, height: 844 })
+    const frame = await card.locator('img').boundingBox()
+    const bounds = await card.boundingBox()
+    expect(frame!.x + frame!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width + 1)
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width)
+    await expect(card.getByRole('link', { name: 'Navigate' })).toBeVisible()
+  }
+})
+
+test('the first visit without a job opens from both the card and the agenda', async ({ context, page }) => {
+  const pickup = { ...SCHEDULE[0], id: 'pickup', contact_id: null, title: 'Supplier pickup', org_id: 'org-1' }
+  await setUp(context, page, { at: MORNING, role: 'owner', tables: { fh_schedule: [pickup, ...SCHEDULE.slice(1)] } })
+  const card = page.getByRole('region', { name: 'Next visit' })
+  await expect(card.getByText('Next visit, 7:30 am')).toBeVisible()
+  await expect(card.getByRole('link', { name: 'Supplier pickup' })).toHaveAttribute('href', '/schedule/pickup/edit')
+  const day = page.getByRole('region', { name: 'Your day' })
+  await expect(day.getByRole('link', { name: /Supplier pickup/ })).toHaveAttribute('href', '/schedule/pickup/edit')
+  await card.getByRole('link', { name: 'Open visit' }).click()
+  await expect(page).toHaveURL(/\/schedule\/pickup\/edit$/)
+  await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Supplier pickup')
+})
+
 test.describe('today on a phone', () => {
   test.skip(({ isMobile }) => !isMobile, 'Phone layout')
 
@@ -279,16 +314,35 @@ test.describe('today on a phone', () => {
     const count = await answers.getByRole('listitem').count()
     expect(count).toBeGreaterThan(0)
     expect(count).toBeLessThanOrEqual(3)
+    // The first owner decision is usable above the dock, before shortcuts.
+    const shortcuts = page.getByRole('region', { name: 'Daily shortcuts' })
+    const firstAnswer = answers.getByRole('listitem').first()
+    await expect(firstAnswer).toBeInViewport({ ratio: 0.95 })
+    const bottom = await firstAnswer.evaluate(el => el.getBoundingClientRect().bottom)
+    expect(bottom).toBeLessThanOrEqual(await shortcuts.evaluate(el => el.getBoundingClientRect().top))
+    expect(bottom).toBeLessThanOrEqual(await page.locator('.fhs-dock').first().evaluate(el => el.getBoundingClientRect().top))
 
     const day = page.getByRole('region', { name: 'Your day' })
     await expect(day.getByRole('listitem')).toHaveCount(3)
-    await expect(day.getByRole('link', { name: 'Week' })).toHaveAttribute('href', '/schedule')
+    await expect(day.getByRole('link', { name: 'Week' })).toHaveAttribute('href', '/schedule?view=week')
     // Tomorrow's visit stays out of today.
     await expect(day.getByText('Final slab inspection')).toHaveCount(0)
 
     // The old phone dashboard is gone from this view.
     await expect(page.getByText('Total pipeline')).toHaveCount(0)
     await expect(page.getByText('Quick actions')).toHaveCount(0)
+  })
+
+  test('Week opens the agenda without changing the saved view and keeps the day picked there', async ({ context, page }) => {
+    await setUp(context, page, { at: MORNING })
+    await page.evaluate(() => localStorage.setItem('fh:schedule:view', 'month'))
+    await page.getByRole('region', { name: 'Your day' }).getByRole('link', { name: 'Week' }).click()
+    await expect(page.getByRole('tab', { name: 'Week', exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByLabel('Weekly agenda')).toBeVisible()
+    expect(await page.evaluate(() => localStorage.getItem('fh:schedule:view'))).toBe('month')
+    await page.getByRole('button', { name: 'Friday, October 9', exact: true }).click()
+    await expect(page).toHaveURL(/\/schedule\?d=2026-10-09$/)
+    await expect(page.getByRole('tab', { name: 'Day', exact: true })).toHaveAttribute('aria-selected', 'true')
   })
 
   test('today has one brushed gold action', async ({ context, page }) => {
@@ -325,7 +379,7 @@ test.describe('today on a phone', () => {
     await expect(page.getByText('Clear day.')).toBeVisible()
     await expect(page.getByText('Nothing on the schedule.')).toBeVisible()
     await expect(page.getByText('Nothing scheduled today')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Plan the week' })).toHaveAttribute('href', '/schedule')
+    await expect(page.getByRole('link', { name: 'Plan the week' })).toHaveAttribute('href', '/schedule?view=week')
     await expect(page.getByRole('link', { name: /Navigate/ })).toHaveCount(0)
     expect(await page.locator('main .fhc-btn--primary').count()).toBeLessThanOrEqual(1)
   })
@@ -400,7 +454,7 @@ test.describe('today on a desktop', () => {
 
     const day = page.getByRole('region', { name: 'Your day' })
     await expect(day.getByRole('listitem')).toHaveCount(3)
-    await expect(day.getByRole('link', { name: 'Week' })).toHaveAttribute('href', '/schedule')
+    await expect(day.getByRole('link', { name: 'Week' })).toHaveAttribute('href', '/schedule?view=week')
     // Tomorrow's visit stays out of today.
     await expect(day.getByText('Final slab inspection')).toHaveCount(0)
   })
@@ -506,7 +560,7 @@ test.describe('today on a desktop', () => {
     await expect(page.getByText('Clear day.')).toBeVisible()
     await expect(page.getByText('Nothing on the schedule.')).toBeVisible()
     await expect(page.getByText('Nothing scheduled today')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Plan the week' })).toHaveAttribute('href', '/schedule')
+    await expect(page.getByRole('link', { name: 'Plan the week' })).toHaveAttribute('href', '/schedule?view=week')
     await expect(page.getByRole('link', { name: /Navigate/ })).toHaveCount(0)
     await expect(page.getByRole('region', { name: 'Next visit' })).toHaveCount(0)
     // The week strip still draws, with no visits in it.

@@ -143,6 +143,41 @@ const PARTIAL_TABLES = {
   ]
 }
 
+test('Money activity shows only the selected records and preserves partial payments on reload', async ({ context, page }) => {
+  await openMoney(context, page, { tables: PARTIAL_TABLES })
+  const filters = page.getByRole('group', { name: 'Money activity' })
+  const amount = page.locator('.fh-open-bills__amount')
+  await expect(amount).toHaveText('$8,000.00')
+  await filters.getByRole('button', { name: 'Overdue' }).click()
+  await expect(amount).toHaveText('$3,000.00')
+  await expect(page.getByRole('heading', { name: 'Due soon' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Overdue' })).toBeVisible()
+  await page.reload()
+  await expect(filters.getByRole('button', { name: 'Overdue' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(amount).toHaveText('$3,000.00')
+  await filters.getByRole('button', { name: 'Due soon' }).click()
+  await expect(amount).toHaveText('$5,000.00')
+  await expect(page.getByRole('heading', { name: 'Due soon' })).toBeVisible()
+  await filters.getByRole('button', { name: 'Paid' }).click()
+  await expect(amount).toHaveText('$2,000.00')
+  await expect(page.getByRole('heading', { name: 'Paid', exact: true })).toBeVisible()
+  await filters.getByRole('button', { name: 'Overview' }).click()
+  await expect(amount).toHaveText('$8,000.00')
+  await page.getByRole('link', { name: /^Open invoices/ }).click()
+  await expect(page.getByRole('heading', { name: 'Open invoices', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Still to collect', exact: true })).toBeVisible()
+})
+
+test('the open amount excludes unsent drafts and includes later bills', async ({ context, page }) => {
+  await openMoney(context, page)
+  // $1,240 + $4,850 + $2,960 + $500, less the $620 already received.
+  await expect(page.locator('.fh-open-bills__amount')).toHaveText('$8,930.00')
+  await page.getByRole('link', { name: /^Open invoices/ }).click()
+  await expect(page.getByRole('heading', { name: 'Still to collect' })).toBeVisible()
+  await expect(page.getByText(/progress draw 2/i).first()).toBeVisible()
+  await expect(page.locator('a[href="/invoices/i-draft"], a[href="/invoices/i-rosa-dep"]')).toHaveCount(0)
+})
+
 // One open invoice, inv-1, due next week: the row the Task 12 test opens.
 const ONE_INVOICE_TABLES = {
   fh_contacts: [CONTACTS[2]],

@@ -13,6 +13,13 @@ import { PAYMENT_METHODS } from '../../components/PaymentClassification.tsx'
 export const METHOD_KEY = 'fh:payment-method'
 const DEFAULT_METHOD = 'check'
 
+/** A receipt records money already received. Both dates come from local calendar days. */
+export function receiptDateError(paidOn: string, today: string): string | undefined {
+  if (!paidOn) return 'Enter a payment date.'
+  if (paidOn.length > today.length || paidOn > today) return 'Choose today or an earlier date.'
+  return undefined
+}
+
 /** The method this device recorded last, else Check. */
 export function rememberedMethod(): string {
   try {

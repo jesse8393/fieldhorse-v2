@@ -33,8 +33,9 @@ vi.mock('./supabase.ts', async (importOriginal) => {
   return { ...original, supabase }
 })
 
+import { buildMoneyReconciliation } from './moneyReconciliation.ts'
 import { fetchInvoicesBundle } from './queries.ts'
-import { buildMoneyView } from './moneyView.ts'
+import { buildInvoiceList, buildMoneyView, invoiceCounts } from './moneyView.ts'
 
 // Thursday, October 8, 2026, noon.
 const NOW = new Date(2026, 9, 8, 12, 0, 0)
@@ -100,6 +101,27 @@ describe('fetchInvoicesBundle', () => {
     const view = buildMoneyView({ bundle, quotes: [], now: NOW })
     expect(view.overdue.map((r) => [r.id, r.amount])).toEqual([['old-open', 1240]])
     expect(view.dueThisWeek).toBe(1240)
+  })
+
+  it('keeps older drafts visible once, without adding them to receivables or loading all paid history', async () => {
+    const paid = Array.from({ length: 500 }, (_, n) =>
+      invoiceRow('paid' + n, { created_at: '2026-09-30T12:00:00Z' }))
+    const older = invoiceRow('old', { status: 'draft', title: 'Porch deposit', amount: 2500, created_at: '2025-01-01T12:00:00Z' })
+    const recent = invoiceRow('new', { status: 'draft', amount: 300, created_at: '2026-10-01T12:00:00Z' })
+    mock.tables = {
+      fh_contacts: [], fh_payments: [], fh_change_orders: [],
+      fh_invoices: [...paid, recent, older, { ...older, id: 'foreign', org_id: 'other' }]
+    }
+    const bundle = await fetchInvoicesBundle('qa-user-1', ORG)
+    const rows = buildInvoiceList({ bundle, now: NOW })
+    expect(rows).toHaveLength(501)
+    expect(invoiceCounts(rows)).toEqual({ open: 0, draft: 2 })
+    expect(rows.filter(r => r.status === 'draft').map(r => r.id)).toEqual(['new', 'old'])
+    expect(rows[500].subline).toContain('Porch deposit')
+    expect(bundle.openInvoices).toEqual([])
+    const groups = buildMoneyReconciliation(bundle, [], NOW)
+    expect(groups.find(g => g.id === 'drafts')?.total).toBe(2800)
+    expect(groups.find(g => g.id === 'receivables')?.total).toBe(0)
   })
 
   // Review of task 5: drafts take part in the allocation (a deposit logged

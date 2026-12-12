@@ -19,6 +19,8 @@ export type RowOwnProps = {
   money?: number | string | null
   /** A Chip, or a short gray line such as "Sent yesterday". */
   next?: ReactNode
+  /** Optional icon before the row title. */
+  leading?: ReactNode
   /** Leading status dot. The title carries the meaning. */
   dot?: ChipTone
   /** One trailing control, such as a mini "Remind" Button. */
@@ -51,6 +53,7 @@ export default function Row(props: RowProps) {
 
   const body = (
     <>
+      {props.leading}
       {dot && <span className={cx('fhc-row__dot', `fhc-row__dot--${dot}`)} aria-hidden="true" />}
       <span className="fhc-row__body">
         <span className="fhc-row__title">{title}</span>

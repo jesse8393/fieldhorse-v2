@@ -1,7 +1,7 @@
 import { Suspense, useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { XCircle, ArrowRight } from 'lucide-react'
+import { XCircle, ArrowRight, Camera } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
 import { supabase } from '../../lib/supabase.ts'
@@ -41,7 +41,7 @@ const SelectionsSection = lazy(() => import('./sections/Selections.tsx'))
 const MaterialsSection = lazy(() => import('./sections/Materials.tsx'))
 const ChangeOrdersSection = lazy(() => import('./sections/ChangeOrdersSection.tsx'))
 const SnowJobDetailBuild = lazy(() => import('../../components/desktop/SnowJobDetailBuild.tsx'))
-import { useIsDesktop } from '../../lib/useMediaQuery.ts'
+import { useIsDesktop, useMediaQuery } from '../../lib/useMediaQuery.ts'
 import { lazyWithRetry } from '../../lib/lazyWithRetry.ts'
 import PartBoundary from '../../components/PartBoundary.tsx'
 import { useHideDock } from '../../lib/dockVisibility.ts'
@@ -51,6 +51,7 @@ import { money } from './lib/format.ts'
 import { moneyCents } from '../../lib/format.ts'
 import type { MoneyLineItem } from './phone/JobMoneyLine.tsx'
 import { assignedCrewIds, railNotes } from './lib/jobDesktop.ts'
+import JobVisitSummary from '../../components/fh/JobVisitSummary.tsx'
 import JobHeaderPhone, { JobSectionTabs } from './phone/JobHeaderPhone.tsx'
 import JobActionCapsule from './phone/JobActionCapsule.tsx'
 import { useJobPhotos } from './phone/SpineList.tsx'
@@ -265,6 +266,7 @@ export default function ContactDetail() {
     paid, contractTotal, balance, credit, loading, isError, fetchAll, patch
   } = data
   const isDesktop = useIsDesktop()
+  const roomForVisit = useMediaQuery('(min-height: 780px) and (min-width: 360px)')
   // Reopen takes a second tap on the same gold button (D57).
   const reopenTap = useSecondTap()
 
@@ -418,6 +420,7 @@ export default function ContactDetail() {
   // desktop banner.
   useHideDock(!isDesktop)
   const jobPhotos = useJobPhotos(id)
+  const [failedCover, setFailedCover] = useState<string | null>(null)
   const tabsRef = useRef<HTMLDivElement | null>(null)
   // Add task on the overview asks the Tasks section to take focus in its
   // new task field once it opens (a11y-4).
@@ -641,6 +644,24 @@ export default function ContactDetail() {
   // old menu did: edit, the client, a follow up, a visit, a partner, delete.
   const isOwnerView = !!user?.id && contact.user_id === user.id
 
+  // Use one actual site photo. If the signed image fails, keep the visit
+  // and let its activity entry return to the feed.
+  const cover = jobPhotos.cover?.url === failedCover ? null : jobPhotos.cover
+  const coverId = cover ? jobPhotos.rows.find(photo => photo.url === cover.url)?.id : undefined
+  const visitCard = tab === 'overview' && (
+    <div className="fh-work-visit">
+      {cover && (
+        <button className="fh-work-photo" type="button" onClick={() => openSection('files')} aria-label={`Open photos: ${cover.alt}`}>
+          <img src={cover.url} alt={cover.alt} onError={() => setFailedCover(cover.url)} decoding="async" />
+          <span><Camera size={16} aria-hidden="true" />Photos</span>
+        </button>
+      )}
+      <JobVisitSummary visits={scheduleItems} onOpen={() => openSection('schedule')} />
+    </div>
+  )
+  // Keep the clock close when no stop is planned or details are being edited.
+  const visitInHeader = !useDesktopShell && roomForVisit && !isEditing && (scheduleItems?.length > 0 || !!cover)
+
   // Tab router, rendered once and placed in either shell. The desktop
   // and mobile branches used to carry their own copies, and the desktop
   // copy drifted: Overview lost changeOrders (cockpit read "Paid in full"
@@ -679,7 +700,8 @@ export default function ContactDetail() {
           onOpenPhotos={() => openSection('files')}
           onOpenTasks={() => openSection('tasks')}
           onAddTask={() => { setFocusTaskComposer(true); openSection('tasks') }}
-          onOpenSchedule={() => openSection('schedule')}
+          visitCard={visitInHeader ? null : visitCard}
+          coverId={coverId}
         />
       )}
       {['details', 'tasks', 'schedule', 'inspections', 'insurance', 'partner'].includes(tab) && (
@@ -887,6 +909,7 @@ export default function ContactDetail() {
           contact={contact}
           photos={jobPhotos}
           money={phoneMoney}
+          visitCard={visitInHeader ? visitCard : null}
           moneyLine={moneyLine}
           backLabel={backLabel}
           onBack={goBack}

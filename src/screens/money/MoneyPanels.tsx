@@ -29,17 +29,18 @@ import type {
 //                  and the month's collection pace; each row opens the
 //                  job's money tab
 
-export type MoneyPanel = 'statements' | 'invoices' | 'balances' | 'reconciliation'
+export type MoneyPanel = 'open' | 'statements' | 'invoices' | 'balances' | 'reconciliation'
 
 export const PANEL_TITLES: Record<MoneyPanel, string> = {
   statements: 'Who owes you',
   invoices: 'All invoices',
+  open: 'Open invoices',
   balances: 'Job balances',
   reconciliation: 'Billing reconciliation'
 }
 
 export function isMoneyPanel(value: string | null): value is MoneyPanel {
-  return value === 'statements' || value === 'invoices' || value === 'balances' || value === 'reconciliation'
+  return value === 'open' || value === 'statements' || value === 'invoices' || value === 'balances' || value === 'reconciliation'
 }
 
 // The aging buckets and their words. Color never carries it alone.

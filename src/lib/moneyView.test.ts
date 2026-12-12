@@ -17,6 +17,7 @@ afterAll(() => {
 vi.mock('./supabase.ts', () => ({ supabase: {} }))
 
 import { buildInvoiceList, buildMoneyView, classifyInvoice, invoiceDueNow, type MoneyRow } from './moneyView.ts'
+import { paymentsReceivedInPeriod } from './reportingMetrics.ts'
 import type { InvoicesBundle, QuoteRow } from './queries.ts'
 
 // Thursday, October 8, 2026, noon. The week runs Sunday Oct 4 to Saturday Oct 10.
@@ -139,13 +140,31 @@ describe('week and month totals', () => {
   })
 
   it('keeps Saturday Oct 10 in the week and leaves Sunday Oct 11 out', () => {
-    const view = build(bundle({
+    const b = bundle({
       payments: [
         payment({ id: 'sat', paid_on: '2026-10-10', amount: 300 }),
         payment({ id: 'next', paid_on: '2026-10-11', amount: 700 })
       ]
-    }))
+    })
+    const view = buildMoneyView({ bundle: b, quotes: [], now: new Date(2026, 9, 10, 12) })
     expect(view.collectedThisWeek).toBe(300)
+  })
+
+  it('keeps Money and Reports aligned until a future receipt reaches its local payment day', () => {
+    const b = bundle({
+      payments: [
+        payment({ id: 'today', paid_on: '2026-10-08', amount: 500 }),
+        payment({ id: 'later', paid_on: '2026-10-09', amount: 2000 })
+      ]
+    })
+    const before = build(b)
+    expect(before.collectedThisWeek).toBe(500)
+    expect(before.monthToDate).toBe(paymentsReceivedInPeriod(b.payments, new Date(2026, 9, 1), new Date(2026, 10, 1), NOW))
+    expect(before.paid.map(r => r.id)).toEqual(['today'])
+    const after = buildMoneyView({ bundle: b, quotes: [], now: new Date(2026, 9, 9, 0, 0) })
+    expect(after.collectedThisWeek).toBe(2500)
+    expect(after.monthToDate).toBe(2500)
+    expect(after.paid.map(r => r.id)).toEqual(['later', 'today'])
   })
 
   it('leaves last month out of the month to date', () => {
@@ -436,6 +455,7 @@ describe('empty and edge cases', () => {
   it('gives zeros and empty lists for an empty bundle', () => {
     const view = build({ jobs: [], payments: [], invoices: [], changeOrders: [] })
     expect(view).toEqual({
+      outstanding: 0,
       collectedThisWeek: 0,
       dueThisWeek: 0,
       monthToDate: 0,
@@ -648,6 +668,7 @@ describe('what each invoice actually owes', () => {
       openInvoices: all.filter((i) => i.status === 'sent')
     }))
     expect(all).toHaveLength(620)
+    expect(view.outstanding).toBe(1240)
     expect(view.overdue.map((r) => [r.id, r.amount])).toEqual([['old', 1240]])
     expect(view.dueThisWeek).toBe(1240)
   })

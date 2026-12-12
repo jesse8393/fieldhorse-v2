@@ -6,9 +6,9 @@ import './today-actions.css'
 
 // Today's shortcuts, on the phone and the desktop Today alike, with the
 // sample data row above them while a new account's samples are in.
-export default function TodayQuickActions({ showNewJob = true }: { showNewJob?: boolean }) {
+export default function TodayQuickActions({ showNewJob = true, showSample = true }: { showNewJob?: boolean; showSample?: boolean }) {
   return <>
-  <SampleDataRow />
+  {showSample && <SampleDataRow />}
   <section className="fh-today-actions" aria-label="Daily shortcuts">
     <div className="fh-today-actions__heading"><span>Keep work moving</span><Link to="/learn">Quick guides<ArrowUpRight size={14} aria-hidden="true" /></Link></div>
     <div className="fh-today-actions__items">

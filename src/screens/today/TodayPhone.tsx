@@ -11,9 +11,10 @@ import {
   SkeletonRows
 } from '../../components/fh/index.ts'
 import DataErrorState from '../../components/DataErrorState.tsx'
+import SampleDataRow from '../../components/experience/SampleDataRow.tsx'
 import TodayQuickActions from '../../components/experience/TodayQuickActions.tsx'
 import type { HomeTodayOnSite } from '../../lib/homeDashboard.ts'
-import { buildTodayView, todayWeather } from '../../lib/todayView.ts'
+import { buildTodayView, scheduleWeekPath, todayWeather } from '../../lib/todayView.ts'
 import type { TodayScreenProps } from './todayParts.tsx'
 import {
   AnswerList,
@@ -23,12 +24,14 @@ import {
   SectionHead,
   StageHero,
   StageLine,
+  TodayReceivables,
   Visit,
   WaitingOn,
   WeekLink,
   deviceMaps,
   eveningDate,
-  longDate
+  longDate,
+  useCanPlanVisits
 } from './todayParts.tsx'
 import './today.css'
 
@@ -109,7 +112,8 @@ export default function TodayPhone({
   const showAllAnswers = params.get('answers') === 'all'
 
   const weather = hasLocation ? todayWeather(forecast, services, now) : null
-  const view = bundle ? buildTodayView({ bundle, now, lat, lon, weather, timesheets, teamSize }) : null
+  const mayPlan = useCanPlanVisits()
+  const view = bundle ? buildTodayView({ bundle, now, lat, lon, weather, timesheets, teamSize, mayPlan }) : null
   const evening = view?.evening ?? false
 
   const maps = deviceMaps()
@@ -200,7 +204,7 @@ export default function TodayPhone({
           </section>
         )}
         <section className="fht-section" aria-labelledby="fht-tomorrow">
-          <SectionHead id="fht-tomorrow" title="Tomorrow" end={<WeekLink />} link />
+          <SectionHead id="fht-tomorrow" title="Tomorrow" end={<WeekLink tomorrowFrom={now} />} link />
           {view.tomorrow.length > 0 ? (
             <ul className="fht-list">
               {view.tomorrow.map((item) => <Visit key={item.id} item={item} variant="tomorrow" over={false} maps={maps} />)}
@@ -216,7 +220,7 @@ export default function TodayPhone({
       <section className="fht-section" aria-labelledby="fht-day">
         <SectionHead id="fht-day" title="Your day" end={<WeekLink />} link />
         <ul className="fht-list">
-          {view.day.map((item) => <Visit key={item.id} item={item} variant="day" over={isOver(item)} maps={maps} />)}
+          {view.day.map((item) => <Visit key={item.id} item={item} variant="day" featured={!!next && view.day.length === 1} over={isOver(item)} maps={maps} />)}
         </ul>
       </section>
     )
@@ -226,7 +230,7 @@ export default function TodayPhone({
         className="fht-empty"
         icon={CalendarPlus}
         title="Nothing scheduled today"
-        action={<Button variant="primary" to="/schedule">Plan the week</Button>}
+        action={<Button variant="primary" to={scheduleWeekPath()}>Plan the week</Button>}
       />
     )
   }
@@ -239,11 +243,13 @@ export default function TodayPhone({
         {error && (
           <DataErrorState compact title="Couldn't refresh Today" message={error} onRetry={onRetry} />
         )}
-        <TodayQuickActions />
+        <SampleDataRow />
         {answersSection}
         <GetStarted steps={view.getStarted} total={view.getStartedTotal} />
         <WaitingOn view={view} now={now} />
         {daySections}
+        {bundle && <TodayReceivables bundle={bundle} />}
+        <TodayQuickActions showSample={false} />
         <WorkspaceHelp topic="today" />
       </div>
     </div>

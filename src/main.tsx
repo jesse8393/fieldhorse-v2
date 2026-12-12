@@ -32,6 +32,7 @@ import './styles/fh-shell.css'
 import './styles/page-system.css'
 import './styles/light-glass.css'
 import './components/experience/workspace-experience.css'
+import './styles/owner-workspace.css'
 // Loaded LAST so cascade-equal rules win. See file header for context.
 import './styles/mobile-keyboard-fix.css'
 
