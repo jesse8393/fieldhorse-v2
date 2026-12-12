@@ -1,0 +1,470 @@
+/* Shared, signed in workspace. Customer documents, the portal, marketing
+   and print keep their own palettes. Use the existing Day and Night pairs. */
+.fh-app--glass {
+  --fh-owner-ground: var(--fh-tray);
+  --fh-owner-edge: color-mix(in srgb, var(--fh-hairline) 78%, var(--fh-paper));
+  --fh-owner-shadow: 0 2px 4px var(--fh-wash);
+  --fh-owner-radius: 18px;
+  --fh-owner-pad: 20px;
+  --fh-owner-gap: 20px;
+  --fh-tracking-title: -.04em;
+  background: var(--fh-owner-ground);
+}
+[data-theme='dark'] .fh-app--glass { --fh-owner-ground: var(--fh-plaster); --fh-owner-shadow: none; }
+.fh-app--glass .fh-app__main { background: var(--fh-owner-ground); }
+.fh-app--glass :is(.fht, .fhtd, .fhjl, .fh-capture) .fhc-btn { font-weight: 680; }
+.fh-app--glass .fhc-row__title { font-weight: 680; letter-spacing: -.02em; }
+.fh-app--glass .fhc-row__sub { color: var(--fh-ink-2); }
+.fh-app--glass :is(.fhc-row__money, .fhmd-cell--amount) { font-weight: 720; font-variant-numeric: tabular-nums; }
+.fh-app--glass :is(.fhc-title, .fh-build-title, .v3-h1, .fhm-title, .fhmd-title,
+  .fhjl-title, .fhsch-title, .fhinv-title, .fhqt-title, .fh-capture__title, .fh-customers-heading h1,
+  .fh-job-phone-heading h1, .fh-job-heading h1, .fhc-page-header__title) {
+  font-weight: 760;
+  letter-spacing: -.045em;
+  text-wrap: balance;
+}
+.fh-app--glass :is(.fhm-group__title, .fhmd-group__title, .fhjl-group__title,
+  .fht-head__title, .fh-work-section-head h2, .fh-crew-day h2, .fhc-section-head__title) {
+  font-weight: 740; letter-spacing: -.035em;
+}
+body:has(.fh-app--glass) .fh-glass-header .fh-glass-capture {
+  color: #FFFFFF;
+  background: #AD4029;
+  border-color: transparent;
+  font-weight: 700;
+}
+body:has(.fh-app--glass) .fh-glass-header .fh-glass-capture:hover { background: #923620; }
+body:has(.fh-app--glass) .fh-glass-nav a[aria-current] { font-weight: 720; }
+/* The bottom bars render under body, outside workspace scoped tokens. */
+body:has(.fh-app--glass) :is(.fhs-dock, .fhj-capsule) {
+  border-radius: var(--fh-r-card);
+  box-shadow: 0 0 0 1px var(--fh-hairline), 0 4px 20px var(--fh-wash);
+}
+body:has(.fh-app--glass) .fhs-dock__label { font-weight: 650; }
+@media (max-width: 743px) {
+  .fh-app--glass { --fh-owner-pad: 16px; --fh-owner-gap: 16px; }
+}
+
+/* Today. The heading, weather and tools introduce both columns. */
+.fh-app--glass :is(.fht, .fhtd) :is(.fht-stage,.fhtd-stage).fhc-stage--paper {
+  display: grid;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 0 0 16px;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.fh-app--glass .fht-stage__meta { min-height: 0; }
+.fh-app--glass :is(.fht, .fhtd) .fht-hero {
+  font-size: 30px; line-height: 1.15; letter-spacing: -.045em; font-weight: 760;
+}
+.fh-app--glass .fht-hero__line + .fht-hero__line {
+  margin-top: 4px; font-size: 16px; font-weight: 600; line-height: 1.4;
+  letter-spacing: -.015em; color: var(--fh-ink-2);
+}
+.fh-app--glass .fht-date { font-size: 14px; font-weight: 600; }
+.fh-app--glass :is(.fht, .fhtd) .fht-line {
+  align-items: center; font-size: 14px; line-height: 1.5; margin: 0; gap: 8px;
+}
+.fh-app--glass .fht-line > svg { color: var(--fh-gold-ink); }
+.fh-app--glass .fht .fht-card { margin-top: 0; }
+.fh-app--glass .fht .fht-body { padding-top: var(--fh-owner-gap); gap: var(--fh-owner-gap); }
+.fh-app--glass .fhtd .fhtd-grid {
+  grid-template-columns: minmax(0, 1.42fr) minmax(320px, 1fr);
+  gap: var(--fh-owner-gap);
+}
+.fh-app--glass .fhtd .fhtd-side { gap: var(--fh-owner-gap); }
+.fh-app--glass .fhtd .fhtd-main > * + * { margin-top: var(--fh-owner-gap); }
+.fh-app--glass .fhtd .fhtd-main > .fht-card:first-child { margin-top: 0; }
+@media (min-width: 744px) {
+  .fh-app--glass .fhtd .fhtd-stage.fhc-stage--paper {
+    grid-template-columns: minmax(0, 1fr) auto; padding-bottom: 24px;
+  }
+  .fh-app--glass .fhtd .fht-stage__meta { display: contents; }
+  .fh-app--glass .fhtd .fhtd-stage__tools { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+  .fh-app--glass .fhtd .fht-date { grid-row: 2; }
+  .fh-app--glass .fhtd .fht-hero { grid-row: 1; font-size: 36px; }
+  .fh-app--glass .fhtd .fht-hero__line { display: inline; }
+  .fh-app--glass .fhtd .fht-hero__line + .fht-hero__line { font-size: 18px; letter-spacing: -.02em; }
+  .fh-app--glass .fhtd .fht-line { grid-column: 1 / -1; }
+}
+@media (min-width: 1100px) {
+  .fh-app--glass .fhtd .fhtd-stage.fhc-stage--paper { grid-template-columns: minmax(0, 1fr) minmax(0, 36%) auto; gap: 4px 24px; }
+  .fh-app--glass .fhtd .fhtd-stage__tools { grid-column: 3; }
+  .fh-app--glass .fhtd .fht-line { grid-column: 2; grid-row: 1 / 3; justify-self: end; }
+}
+
+@media (min-width: 744px) and (max-width: 1099px) {
+  .fh-app--glass .fhtd .fhtd-stage.fhc-stage--paper { padding-bottom: 12px; }
+  .fh-app--glass .fhtd .fht-hero { font-size: 30px; }
+}
+.fh-app--glass .fht .fht-stage__meta { order: 1; }
+.fh-app--glass .fht .fht-stage .fht-line { order: 2; }
+.fh-app--glass .fht-next .fhc-photo--empty .fhc-photo__frame::before { content: none; }
+
+/* Real project images only. A dark, compact fallback keeps the same
+   actions and a predictable loading height when a photo is missing. */
+.fh-app--glass .fht-next .fhc-photo,
+.fh-app--glass .fht-card__tray {
+  padding: 0; border: 1px solid var(--fh-onyx-line); border-radius: var(--fh-owner-radius);
+  box-shadow: none; background: var(--fh-onyx-2);
+}
+.fh-app--glass .fht-next .fhc-photo__frame,
+.fh-app--glass .fht-card__frame { width: 100%; max-width: 100%; background: var(--fh-onyx-2); border-radius: inherit; }
+.fh-app--glass :is(.fht,.fhtd) .fht-next .fhc-photo__overlay {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end;
+  padding: var(--fh-owner-pad); gap: 16px; color: var(--fh-linen);
+}
+.fh-app--glass .fht-next .fhc-photo:not(.fhc-photo--empty) .fhc-photo__overlay {
+  flex: 1; background: linear-gradient(0deg, rgba(20,20,20,.92), rgba(20,20,20,.66) 48%, rgba(20,20,20,.12));
+}
+.fh-app--glass .fht-next .fhc-photo:not(.fhc-photo--empty) .fhc-photo__frame { min-height: 256px; }
+.fh-app--glass :is(.fht,.fhtd) .fht-next .fhc-photo--empty .fhc-photo__overlay,
+.fh-app--glass :is(.fht,.fhtd) .fht-card__frame { min-height: 216px; justify-content: center; }
+.fh-app--glass .fht-next .fhc-photo__text { width: 100%; gap: 8px; }
+.fh-app--glass .fht-next .fhc-photo__eyebrow {
+  width: fit-content; max-width: 100%; font-size: 13px; font-weight: 720;
+  letter-spacing: .025em; color: #EBA58A;
+}
+.fh-app--glass .fht-next .fhc-photo:not(.fhc-photo--empty) .fhc-photo__text {
+  flex: 1; grid-template-rows: 1fr auto auto;
+}
+.fh-app--glass .fht-next .fhc-photo:not(.fhc-photo--empty) .fhc-photo__eyebrow {
+  align-self: start; color: #FFFFFF; padding: 8px 12px; border-radius: 10px;
+  background: rgba(20,20,20,.78);
+}
+.fh-app--glass .fht-next .fhc-photo__title {
+  font-size: 24px; line-height: 1.2; font-weight: 760; color: #FFFFFF; letter-spacing: -.04em;
+}
+.fh-app--glass .fht-next__link { padding-block: 8px; }
+.fh-app--glass .fht-next .fhc-photo__detail { color: #F5F5F5; margin: 0; font-size: 14px; }
+.fh-app--glass .fht-next .fhc-photo__action { max-width: 100%; }
+.fh-app--glass .fht-next .fh-next-actions { flex-wrap: wrap; }
+.fh-app--glass .fht-next .fh-next-actions .fhc-btn {
+  flex: 0 1 auto; padding-inline: 16px; min-height: 44px; font-size: 14px;
+  border: 1px solid rgba(255,255,255,.58); background: rgba(20,20,20,.34); color: #FFFFFF;
+}
+.fh-app--glass .fht-next .fh-next-actions .fhc-btn--primary:not([data-armed='true']) {
+  color: #202020; background: #FFFFFF; border-color: transparent;
+}
+.fh-app--glass .fht-next .fh-next-actions .fhc-btn:hover { box-shadow: inset 0 0 0 2px #EBA58A; }
+@media (min-width: 1100px) {
+  .fh-app--glass .fhtd .fht-next .fhc-photo__overlay { padding: 28px; gap: 20px; }
+  .fh-app--glass .fhtd .fht-next .fhc-photo__title { font-size: 34px; }
+  .fh-app--glass .fhtd .fht-next .fhc-photo:not(.fhc-photo--empty) .fhc-photo__frame { min-height: 320px; }
+  .fh-app--glass .fhtd .fht-next .fhc-photo--empty .fhc-photo__overlay,
+  .fh-app--glass .fhtd .fht-card__frame { min-height: 232px; }
+}
+@media (max-width: 360px) {
+  .fh-app--glass .fht-next .fh-next-actions .fhc-btn { padding-inline: 12px; font-size: 13px; }
+}
+
+.fh-app--glass :is(.fht, .fhtd) .fht-section {
+  padding: 12px var(--fh-owner-pad);
+  background: var(--fh-paper); border: 1px solid var(--fh-owner-edge);
+  border-radius: var(--fh-owner-radius); box-shadow: var(--fh-owner-shadow);
+}
+.fh-app--glass .fht-head { align-items: center; min-height: 44px; padding: 0; margin: 0; }
+.fh-app--glass .fht-head__title { font-size: 20px; }
+.fh-app--glass .fht-section--answers .fht-head__count {
+  color: var(--fh-gold-ink); background: var(--fh-accent-soft);
+  padding: 4px 8px; border-radius: 7px; font-weight: 740;
+}
+.fh-app--glass .fht-section--answers .fhc-row__title { font-size: 15px; line-height: 1.4; font-weight: 680; }
+.fh-app--glass .fht-section--answers .fhc-row__sub { font-size: 13px; line-height: 1.45; }
+.fh-app--glass .fht-section--answers .fhc-row__main { align-items: center; gap: 12px; }
+.fh-app--glass .fht-section--answers .fhc-row .fhc-row__action { padding-bottom: 0; }
+.fh-app--glass .fht-section--answers .fhc-btn--mini { font-size: 13px; padding-inline: 12px; }
+.fht-decision {
+  display: grid; place-items: center; flex: none;
+  width: 40px; height: 40px; background: var(--fh-tray); border-radius: 12px; color: var(--fh-ink);
+}
+.fht-decision--danger { background: var(--fh-accent-soft); color: var(--fh-gold-ink); }
+.fht-money-link, .fht-money-open { display: flex; align-items: center; gap: 4px; min-height: 44px; text-decoration: none; }
+.fht-money-link { justify-content: end; color: var(--fh-gold-ink); font-size: 13px; font-weight: 700; }
+.fht-money-open { margin-top: 8px; flex-direction: column; align-items: flex-start; color: var(--fh-ink-2); font-size: 14px; }
+.fht-money-open strong { color: var(--fh-ink); font-size: 30px; font-weight: 760; letter-spacing: -.04em; line-height: 1.2; }
+.fht-money-meter { margin-top: 16px; height: 8px; border-radius: 999px; overflow: hidden; background: var(--fh-hairline); }
+.fht-money-meter span { display: block; height: 100%; background: var(--fh-gold); }
+.fht-money-facts { margin: 16px 0 8px; display: flex; flex-wrap: wrap; gap: 16px; }
+.fht-money-facts > div { flex: 1 1 112px; min-width: 0; }
+.fht-money-facts dt { font-size: 13px; color: var(--fh-ink-2); }
+.fht-money-facts dd { margin: 4px 0 0; font-size: 18px; font-weight: 720; letter-spacing: -.025em; }
+.fht-money-open strong, .fht-money-facts dd { max-width: 100%; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@media (max-width: 1099px) {
+  .fh-app--glass .fhtd .fhtd-week { padding-inline: 4px; }
+  .fh-app--glass .fhtd .fhtd-week .fht-head { padding-inline: 12px; }
+}
+@media (max-width: 380px) {
+  .fh-app--glass .fht-section--answers .fhc-row__main { gap: 8px; }
+  .fht-decision { width: 28px; height: 32px; border-radius: 7px; }
+}
+
+/* Open invoices lead Money. Receipts and contract balances describe
+   different things and keep their own labels and destinations. */
+.fh-app--glass .fhm-vault:has(.fh-open-bills) {
+  margin: 8px var(--fh-gutter) 0; padding: var(--fh-owner-pad);
+}
+.fh-app--glass :is(.fhm-vault, .fhmd-vault):has(.fh-open-bills),
+.fh-app--glass .fhmd-top > .fhmd-aging:not(.fhmd-aging--strip) {
+  background: var(--fh-paper); border: 1px solid var(--fh-owner-edge);
+  border-radius: var(--fh-owner-radius); box-shadow: var(--fh-owner-shadow);
+}
+.fh-app--glass .fhmd-top > .fhmd-vault:has(.fh-open-bills),
+.fh-app--glass .fhmd-top > .fhmd-aging:not(.fhmd-aging--strip) { padding: var(--fh-owner-pad); min-width: 0; }
+.fh-app--glass .fhmd .fhmd-top { gap: var(--fh-owner-gap); }
+.fh-app--glass .fh-open-bills {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  color: var(--fh-ink); text-decoration: none; min-height: 44px;
+  padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--fh-hairline);
+}
+.fh-open-bills__label {
+  display: flex; gap: 8px; align-items: center; justify-content: space-between; width: 100%;
+  color: var(--fh-ink-2); font-size: 14px; font-weight: 650;
+}
+.fh-open-bills__label svg, .fh-open-bills:hover .fh-open-bills__label { color: var(--fh-gold-ink); }
+.fh-open-bills__amount {
+  display: block; width: 100%; font-size: calc(36px * var(--fh-fit, 1)); line-height: 1.18;
+  font-variant-numeric: tabular-nums; letter-spacing: -.045em; font-weight: 760; white-space: nowrap;
+}
+.fh-open-bills__late {
+  padding: 4px 8px; font-size: 13px; color: var(--fh-gold-ink); background: var(--fh-accent-soft);
+  font-weight: 710; border-radius: 7px; overflow-wrap: anywhere; max-width: 100%;
+}
+.fh-app--glass :is(.fhm-vault, .fhmd-vault) :is(.fhc-vault, .fhc-vault__card) {
+  border: 0; box-shadow: none; padding: 0; border-radius: 0; background: none;
+}
+.fh-app--glass :is(.fhm-vault, .fhmd-vault) .fhc-vault__amount {
+  --fhc-amount-max: 24px; margin: 4px 0 0; line-height: 1.2; letter-spacing: -.025em; font-weight: 730;
+}
+.fh-app--glass :is(.fhm-vault, .fhmd-vault) .fhc-vault__label { font-size: 14px; color: var(--fh-ink-2); }
+.fh-app--glass :is(.fhm-vault, .fhmd-vault) .fhc-vault__rule { margin: 12px 0; }
+.fh-app--glass .fhm-vault .fhc-vault__fact { padding-block: 4px; }
+.fh-app--glass .fhm-vault .fhc-vault__fact :is(dt, dd) { line-height: 1.4; }
+.fh-app--glass .fhm-vault .fhc-vault__fact dt { font-size: 13px; }
+.fh-app--glass .fhm-vault .fhc-vault__fact dd { font-size: 15px; font-weight: 660; }
+.fh-app--glass .fhm .fhm-quiet { padding-block: 12px; font-size: 13px; }
+.fh-app--glass .fhmd .fhmd-quiet { font-size: 13px; line-height: 1.5; }
+.fh-app--glass .fhmd .fhmd-group { margin-top: 24px; }
+.fh-app--glass .fhmd .fhmd-table { background: var(--fh-paper); }
+.fh-app--glass .fhmd .fhmd-table th { background: var(--fh-tray); }
+.fh-app--glass .fhmd .fhmd-name { font-weight: 710; }
+.fh-app--glass .fhmd .fhmd-link { font-weight: 660; }
+
+html:has(.fhjl:not(.fhjl--wide)) { scroll-padding-top: var(--fh-header-h, 76px); }
+
+/* Preserve the shared left edge of every list and the full available
+   width for long project names. No nested panel gutters. */
+.fh-app--glass .fhm .fhm-group {
+  background: var(--fh-paper); border-block: 1px solid var(--fh-owner-edge);
+}
+.fh-app--glass .fhjl .fhjl-group__title { color: var(--fh-ink); font-size: 18px; }
+.fh-app--glass :is(.fhjl-group__note, .fhm-group__note) { font-size: 13px; font-weight: 610; }
+.fh-app--glass .fhjl .fhjl-chip { font-weight: 620; }
+.fh-app--glass .fhjl .fhjl-tab[aria-selected='true'] { font-weight: 750; }
+.fh-app--glass .fhjl .fhjl-tab[aria-selected='true']::after { background: var(--fh-gold-ink); }
+.fh-app--glass .fhjl .fhjl-search .fhc-field__control { background: var(--fh-paper); border-color: var(--fh-edge); }
+.fh-app--glass .fhjl:not(.fhjl--wide) .fhjl-search .fhc-field__label {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+}
+.fh-app--glass .fhjl:not(.fhjl--wide) .fhjl-search { padding-bottom: 4px; }
+.fh-app--glass .fhjl .fhjl-band { background: var(--fh-owner-ground); }
+.fh-app--glass .fhjl--wide .fhjl-list { background: var(--fh-paper); }
+.fh-app--glass .fhjl .fhjl-row__name { font-weight: 700; }
+
+/* One next visit before the open task list, with the same compact
+   contact controls, financial permissions and clock as before. */
+.fh-app--glass .fh-job-heading h1, .fh-app--glass .fh-job-phone-heading h1 { font-weight: 770; }
+.fh-app--glass .fh-job-phone-heading p { line-height: 1.5; }
+.fh-app--glass .fh-job-phone-heading .fh-work-execution { margin: 16px 0; }
+.fh-app--glass .fh-job-phone-heading .fh-work-visit .fh-job-visit { min-height: 0; }
+.fh-app--glass .fh-job-phone-heading .fh-work-visit .fh-work-photo + .fh-job-visit { min-height: 216px; }
+.fh-app--glass .fh-work-visit .fh-job-visit p { margin: 0; }
+.fh-app--glass .fhj-quick .fhj-quick__action {
+  border-color: var(--fh-owner-edge); background: var(--fh-paper); border-radius: 14px;
+}
+.fh-app--glass .fhj-quick .fhj-quick__label { font-weight: 680; }
+.fh-app--glass .fhj-quick .fhj-quick__disc { color: var(--fh-ink); }
+.fh-app--glass .fh-work-execution { gap: var(--fh-owner-gap); }
+.fh-app--glass .fh-work-execution .fh-job-visit {
+  background: var(--fh-onyx-2); border-radius: var(--fh-owner-radius);
+  padding: var(--fh-owner-pad); gap: 4px;
+}
+.fh-app--glass .fh-work-execution .fh-job-visit::before { content: none; }
+.fh-app--glass .fh-job-visit .fh-job-visit__label { color: #EBA58A; font-size: 13px; font-weight: 700; }
+.fh-app--glass .fh-work-execution .fh-job-visit h2 {
+  color: #FFFFFF; font-size: 24px; font-weight: 750; letter-spacing: -.035em; line-height: 1.22; overflow-wrap: anywhere;
+}
+.fh-app--glass .fh-work-execution .fh-job-visit p { color: #F5F5F5; }
+.fh-app--glass .fh-work-execution .fh-job-visit button {
+  margin-top: 8px; min-height: 44px; padding: 8px 16px; color: #202020;
+  background: #FFFFFF; border-radius: 12px; font-weight: 700;
+}
+.fh-app--glass .fh-work-tasks, .fh-app--glass .fh-work-overview .fh-work-evidence {
+  min-width: 0; padding: var(--fh-owner-pad); border-radius: var(--fh-owner-radius);
+  border: 1px solid var(--fh-owner-edge); background: var(--fh-paper);
+}
+.fh-app--glass .fh-work-overview { gap: var(--fh-owner-gap); }
+.fh-app--glass .fh-work-evidence .fhj-spine:first-child { padding-top: 0; border-top: 0; }
+.fh-app--glass .fh-work-section-head h2 { font-size: 18px; }
+/* One working photo button beneath the visit copy. Buttons remain
+   independent tap targets and the photo can fail without leaving a gap. */
+.fh-work-visit { position: relative; min-width: 0; }
+.fh-app--glass .fh-work-visit .fh-work-photo {
+  position: absolute; inset: 0; aspect-ratio: auto; height: 100%; margin: 0;
+  border-radius: var(--fh-owner-radius); background: var(--fh-onyx-2);
+}
+.fh-work-visit .fh-work-photo span {
+  inset: 12px 12px auto auto; gap: 8px; color: #FFFFFF; background: rgba(20,20,20,.8);
+}
+.fh-app--glass .fh-work-visit .fh-work-photo + .fh-job-visit {
+  justify-content: end; pointer-events: none; padding-top: calc(48px + 48px); min-height: 256px;
+  background: linear-gradient(0deg, rgba(20,20,20,.96), rgba(20,20,20,.72) 56%, transparent 80%);
+}
+.fh-work-photo + .fh-job-visit button { pointer-events: auto; }
+.fh-work-photo + .fh-job-visit .fh-job-visit__label { color: #FFFFFF; }
+.fh-work-photo:focus-visible { outline: 3px solid var(--fh-focus); outline-offset: 4px; }
+.fh-app--glass .fh-job-sections__link.is-active { border-color: var(--fh-gold-ink); }
+.fh-app--glass .fh-job-heading .fh-job-moneyline { margin-top: 12px; }
+.fh-app--glass .fh-job-workspace .fh-build-main { gap: 16px; }
+.fh-app--glass .fh-job-workspace .fh-job-columns--overview { gap: 24px; }
+
+/* Capture keeps its existing review, permissions and offline save logic. */
+.fh-app--glass .fh-capture .fh-capture__panel {
+  background: var(--fh-paper); padding: var(--fh-owner-pad); border-radius: 12px;
+  border: 1px solid var(--fh-owner-edge); box-shadow: var(--fh-owner-shadow);
+}
+.fh-app--glass .fh-capture__voice { padding-bottom: 16px; border-bottom: 1px solid var(--fh-hairline); }
+.fh-app--glass .fh-capture .fh-capture__mic:not(.is-listening):not(:disabled) {
+  background: var(--fh-accent-soft); color: var(--fh-gold-ink); border: none; box-shadow: none;
+}
+.fh-app--glass .fh-capture .fh-capture__voice-label,
+.fh-app--glass .fh-capture .fh-capture__start-title { font-weight: 710; }
+.fh-app--glass .fh-capture__start-label { font-weight: 670; }
+.fh-app--glass .fh-capture .fh-capture__tile { border: 1px solid var(--fh-owner-edge); background: var(--fh-paper); }
+.fh-app--glass .fh-capture .fh-capture__panel textarea { border-color: var(--fh-edge); background: var(--fh-owner-ground); }
+@media (min-width: 1000px) {
+  .fh-app--glass .fh-capture {
+    max-width: 1160px; margin-inline: auto; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: start; gap: 20px 24px;
+  }
+  .fh-app--glass .fh-capture > :is(.fh-capture__head, .fh-capture__leave) { grid-column: 1 / -1; padding-inline: 0; }
+  .fh-app--glass .fh-capture > .fh-capture__form { padding-inline: 0; }
+  .fh-app--glass .fh-capture > .fh-capture__form:last-child { grid-column: 1 / -1; max-width: 680px; width: 100%; margin: auto; }
+  .fh-app--glass .fh-capture > .fh-capture__start {
+    padding: 20px; margin: 0; border-radius: var(--fh-owner-radius); border: 1px solid var(--fh-owner-edge); background: var(--fh-paper);
+  }
+}
+
+/* Schedule, dispatch and crew keep their existing date selection and
+   drag geometry. Give the shift and booked work separate surfaces. */
+.fh-app--glass .v3-screen--schedule { --v3-bg: var(--fh-owner-ground); }
+.fh-app--glass .fhev-head h1 { font-weight: 760; letter-spacing: -.045em; }
+.fh-app--glass .fhev-week-strip .dispatch-day {
+  border-radius: 12px; background: var(--fh-paper); border-color: var(--fh-owner-edge);
+}
+.fh-app--glass .fhev-week-strip .dispatch-day:is(.is-today,.is-selected) {
+  background: var(--fh-ink); color: var(--fh-paper); border-color: var(--fh-ink);
+}
+.fh-app--glass .fhev-week-strip .dispatch-day[aria-pressed='false'].is-today {
+  background: var(--fh-accent-soft); color: var(--fh-gold-ink); border-color: var(--fh-gold-ink);
+}
+.fh-app--glass .fhev-week-strip .dispatch-day:is(.is-today,.is-selected) > span { color: inherit; }
+.fh-app--glass .fhev-visit__title { font-weight: 720; letter-spacing: -.02em; }
+.fh-app--glass .fhev-visit__start { font-weight: 700; font-variant-numeric: tabular-nums; }
+.fh-app--glass .fhev-day,
+.fh-app--glass .fhev-agenda__day, .fh-app--glass .fhsch .fhsch-card {
+  background: var(--fh-paper); border-radius: var(--fh-owner-radius);
+  box-shadow: inset 0 0 0 1px var(--fh-owner-edge);
+}
+.fh-app--glass .fhsch .fhsch-slot:not(.is-past, .is-over) { background-color: var(--fh-paper); }
+.fh-app--glass .fh-crew-workspace .fh-build-hero-row .fh-build-window-card {
+  padding: var(--fh-owner-pad); background: var(--fh-paper);
+  border: 1px solid var(--fh-owner-edge); border-radius: var(--fh-owner-radius);
+}
+@media (max-width: 743px) {
+  /* Preserve the full gloved touch target inside the page gutters. */
+  .fh-app--glass .fh-crew-workspace .fh-build-hero-row .fh-build-window-card {
+    border: 0; padding: 0; background: transparent;
+  }
+}
+.fh-app--glass .fh-crew-workspace .fh-crew-day { margin-block: 12px; }
+.fh-app--glass .fh-crew-workspace .fh-crew-visit > strong { font-weight: 700; }
+.fh-app--glass .fh-crew-workspace button.fh-crew-clock-btn { min-height: 56px; font-weight: 700; }
+
+/* Internal documents. No changes to sent documents, signatures or PDFs. */
+.fh-app--glass .fhqt-page .fhqt-total,
+.fh-app--glass .fhinv .fhinv-hero {
+  box-sizing: border-box; background: var(--fh-paper); padding: var(--fh-owner-pad);
+  border-radius: var(--fh-owner-radius); box-shadow: inset 0 0 0 1px var(--fh-owner-edge);
+}
+.fh-app--glass :is(.fhqt-total__amount, .fhinv-hero__amount) { font-weight: 760; letter-spacing: -.04em; }
+.fh-app--glass .fhqt-page .fhqt-panel { border-radius: var(--fh-owner-radius); background: var(--fh-accent-soft); }
+.fh-app--glass :is(.fhqt-lines, .fhqt-rows, .fhinv-list) .fhc-row__title { font-weight: 680; }
+.fh-app--glass .fhinv .fhinv-hero__who { font-weight: 710; }
+.fh-app--glass .fhqt-page .fhqt-share__title { font-weight: 720; }
+@media (max-width: 899px) {
+  .fh-app--glass .fhinv .fhinv-hero { margin-inline: var(--fh-gutter); width: auto; }
+}
+@media (hover: hover) {
+  .fh-app--glass :is(.fhc-row__main.is-interactive, .fhem-list a, .fh-customer-row):hover {
+    background: var(--fh-wash); border-radius: 10px;
+  }
+  .fh-app--glass .fhj-quick .fhj-quick__action:hover { border-color: var(--fh-gold-ink); }
+}
+
+
+.fh-money-switch {
+  display: grid; grid-template-columns: 1.15fr 1fr 1.1fr .75fr;
+  margin-bottom: 12px; gap: 4px; max-width: 480px;
+}
+.fh-money-switch button {
+  border-radius: 10px; min-width: 0; min-height: 44px; padding: 4px;
+  background: transparent; color: var(--fh-ink-2); font-size: 13px;
+  font-weight: 670; border: 0; line-height: 1.25; cursor: pointer;
+}
+.fh-money-switch button[aria-pressed="true"] { color: var(--fh-paper); background: var(--fh-ink); }
+.fh-money-switch button[aria-pressed="false"]:hover { background: var(--fh-tray); }
+.fh-app--glass .fh-open-bills[role="status"] { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+.fh-app--glass .fhmd-top:has(.fh-open-bills[role="status"]) { grid-template-columns: minmax(0, 1fr); }
+.fh-money-empty { font-size: 14px; color: var(--fh-ink-2); margin-top: 8px; }
+.fh-app--glass .fhm-vault + .fhm-group { margin-top: 16px; }
+@media (max-width: 380px) {
+  .fh-money-switch { margin-inline: -8px; gap: 0; }
+  .fh-money-switch button { font-size: 12px; }
+}
+
+/* Keep quote value and the next action visible before scrolling. */
+.fh-app--glass .fhqt-lines .fhc-empty {
+  grid-template-columns: 1fr auto; text-align: left; justify-items: start;
+  align-items: center; gap: 4px 12px; padding: 16px 0; border-block: 1px solid var(--fh-hairline);
+}
+.fh-app--glass .fhqt-lines .fhc-empty__icon { display: none; }
+.fh-app--glass .fhqt-lines .fhc-empty__title { font-size: 16px; grid-column: 1; }
+.fh-app--glass .fhqt-lines .fhc-empty__sub { grid-column: 1; font-size: 13px; margin: 0; }
+.fh-app--glass .fhqt-lines .fhc-empty__action { grid-column: 2; grid-row: 1 / 3; margin: 0; }
+
+/* A paper action on charcoal needs contrast on both sides of its edge. */
+.fh-app--glass .fh-work-execution .fh-job-visit button:focus-visible {
+  --fh-focus: #202020; outline-offset: -4px;
+  box-shadow: 0 0 0 3px #FFFFFF;
+}
+.fh-app--glass .fh-capture .fh-capture__panel .fhc-btn:disabled {
+  background: var(--fh-tray); box-shadow: inset 0 0 0 1px var(--fh-edge);
+}
+.fh-app--glass .fhmd-table .fhmd-end .fhc-btn { min-height: 44px; }
+.fh-app--glass .fhmd-table--balances .fhmd-end .fhc-btn { padding-inline: 8px; }
+@media (min-width: 900px) and (max-width: 1199px) {
+  .fh-app--glass .fh-work-overview .fh-work-execution { gap: 12px; }
+  .fh-app--glass .fh-work-execution .fh-work-tasks { padding-block: 8px; }
+  .fh-app--glass .fh-work-visit .fh-job-visit:only-child {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center; padding: 12px 16px; gap: 4px 8px;
+  }
+  .fh-app--glass .fh-work-visit .fh-job-visit:only-child h2 { font-size: 18px; }
+  .fh-app--glass .fh-work-visit .fh-job-visit:only-child button {
+    grid-column: 2; grid-row: 1 / 4; padding-inline: 8px; margin: 0;
+  }
+}

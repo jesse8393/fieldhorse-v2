@@ -10,8 +10,20 @@ import { useEffect, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { isMoneyPanel, type MoneyPanel } from './MoneyPanels.tsx'
 
+export type MoneyActivity = 'overview' | 'overdue' | 'dueSoon' | 'paid'
+
 export function useMoneyPanel() {
   const [searchParams, setSearchParams] = useSearchParams()
+
+  // Share the selected activity across widths, reloads and Back from a record.
+  const chosen = searchParams.get('activity')
+  const activity: MoneyActivity = chosen === 'overdue' || chosen === 'dueSoon' || chosen === 'paid' ? chosen : 'overview'
+  const setActivity = (next: MoneyActivity) => {
+    const sp = new URLSearchParams(searchParams)
+    if (next === 'overview') sp.delete('activity')
+    else sp.set('activity', next)
+    setSearchParams(sp, { replace: true, preventScrollReset: true })
+  }
 
   const panelParam = searchParams.get('panel')
   const panel: MoneyPanel | null = isMoneyPanel(panelParam) ? panelParam : null
@@ -50,5 +62,5 @@ export function useMoneyPanel() {
     setSearchParams(sp, { replace: true })
   }
 
-  return { panel, titleRef, panelHref, openPanel, closePanel }
+  return { panel, titleRef, panelHref, openPanel, closePanel, activity, setActivity }
 }

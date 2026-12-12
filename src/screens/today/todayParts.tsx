@@ -3,6 +3,12 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
+  ArrowUpRight,
+  CalendarClock,
+  FilePenLine,
+  ClipboardCheck,
+  ReceiptText,
+  PhoneCall,
   CalendarDays,
   ChevronRight,
   Cloud,
@@ -19,13 +25,16 @@ import { Button, Chip, Icon, PhotoCard, Row, Skeleton } from '../../components/f
 import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite, PendingTimesheets } from '../../lib/homeDashboard.ts'
 import { detailRoute } from '../../lib/stages.ts'
 import { recordRoute } from '../../lib/records.ts'
-import { isOwnerOrAdmin } from '../../lib/permissions.ts'
+import { canAllocateCrew } from '../../lib/scheduleAllocation.ts'
+import { moneyCents } from '../../lib/format.ts'
+import { canSeeFinancials, isOwnerOrAdmin } from '../../lib/permissions.ts'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
 import {
   answerButtonPath,
   answerCopy,
   navigateHref,
   saleVisitDetail,
+  scheduleWeekPath,
   stopTime,
   tomorrowLine,
   visitRoute,
@@ -94,8 +103,13 @@ export function SectionHead({ id, title, end, link = false }: { id: string; titl
   )
 }
 
-export function WeekLink() {
-  return <Button variant="quiet" size="mini" to="/schedule">Week</Button>
+export function WeekLink({ tomorrowFrom }: { tomorrowFrom?: Date }) {
+  return <Button variant="quiet" size="mini" to={scheduleWeekPath(tomorrowFrom)}>Week</Button>
+}
+
+export function useCanPlanVisits() {
+  const membership = useMembership()
+  return !membership.loading && canAllocateCrew(membership.role)
 }
 
 function stageChip(stage: string | null) {
@@ -115,6 +129,11 @@ export function deviceMaps() {
 
 /** The hero sentence, or its loading shape, or plain "Today" when nothing could load. */
 export function StageHero({ view, loading }: { view: TodayView | null; loading: boolean }) {
+  // On a one stop day the card already states the start and current status.
+  if (view?.nextStop && view.day.length === 1 && !view.evening) {
+    // Include the same summary as a busy day for screen reader heading navigation.
+    return <h1 id="fht-title" className="fht-hero">Today<span className="fhc-vh">. {view.title.join(' ')}</span></h1>
+  }
   if (view) {
     return (
       <h1 id="fht-title" className="fht-hero">
@@ -219,21 +238,17 @@ export function nextStopEyebrow(next: Pick<TodayNextStop, 'startAt' | 'endAt' | 
 
 export function NextStopCard({ next, maps, ratio }: { next: TodayNextStop; maps: (address: string) => string; ratio?: string }) {
   const shared = {
-    emptyTone: 'paper' as const,
+    emptyTone: 'onyx' as const,
     eyebrow: nextStopEyebrow(next),
-    title: (
-      <Link className="fht-next__link" to={next.path}>
-        {next.title}
-      </Link>
-    ),
+    title: next.path ? <Link className="fht-next__link" to={next.path}>{next.title}</Link> : next.title,
     titleAs: 'p' as const,
     eager: true,
     ...(ratio ? { ratio } : {}),
     detail: [next.jobTitle, next.address].filter(Boolean).join(' · ') || undefined,
-    action: <div className="fh-next-actions">
-      <Button variant="primary" to={next.path} trailingIcon={ArrowRight}>{`Open ${next.kind}`}</Button>
+    action: next.path || next.address ? <div className="fh-next-actions">
+      {next.path && <Button variant="primary" to={next.path} trailingIcon={ArrowRight}>{`Open ${next.kind}`}</Button>}
       {next.address && <Button variant="secondary" href={maps(next.address)} target="_blank" rel="noopener noreferrer">Navigate</Button>}
-    </div>
+    </div> : null
   }
   return (
     <section className="fht-card fht-next" aria-label={next.now ? 'Visit now' : 'Next visit'}>
@@ -246,7 +261,49 @@ export function NextStopCard({ next, maps, ratio }: { next: TodayNextStop; maps:
 
 /* ---------------- Needs an answer ---------------- */
 
-/** One Row per action: dot, title, subline and the one mini action. */
+// A compact summary of issued bills, kept out of field roles. Older cached
+// dashboards can lack the overdue subtotal, so omit it until refreshed.
+export function TodayReceivables({ bundle }: { bundle: HomeDashboardBundle }) {
+  const { role, loading } = useMembership()
+  const invoices = bundle.stageRail?.find(stage => stage.key === 'invoice')
+  if (loading || !canSeeFinancials(role) || !invoices?.count) return null
+  const late = bundle.overdueBalance
+  return (
+    <section className="fht-section fht-receivables" aria-labelledby="fht-money">
+      <SectionHead id="fht-money" title="Money" end={
+        <Link className="fht-money-link" to="/invoices">View money <Icon icon={ArrowUpRight} size={18} /></Link>
+      } />
+      <Link className="fht-money-open" to="/invoices?panel=open">
+        <span>Open invoices</span>
+        <strong>{moneyCents(invoices.total)}</strong>
+      </Link>
+      {late != null && late > 0 && invoices.total > 0 && (
+        <div className="fht-money-meter" aria-hidden="true">
+          <span style={{ width: `${Math.min(100, 100 * late / invoices.total)}%` }} />
+        </div>
+      )}
+      <dl className="fht-money-facts">
+        {late != null && <div><dt>Overdue</dt><dd>{moneyCents(late)}</dd></div>}
+        <div><dt>Received this week</dt><dd>{moneyCents(bundle.invoicingWeek)}</dd></div>
+      </dl>
+    </section>
+  )
+}
+
+function actionIcon(kind: HomeNextAction['kind']) {
+  switch (kind) {
+    case 'invoice':
+    case 'inv-overdue': return ReceiptText
+    case 'reschedule': return CalendarClock
+    case 'timesheets':
+    case 'quote-approved': return ClipboardCheck
+    case 'quote-changes':
+    case 'co-unsigned': return FilePenLine
+    default: return PhoneCall
+  }
+}
+
+/** Keep each action separate from its linked record for keyboard and touch. */
 export function AnswerList({ answers, now, actionPath }: { answers: HomeNextAction[]; now: Date; actionPath: (action: HomeNextAction) => string }) {
   return (
     <ul className="fht-list">
@@ -258,7 +315,7 @@ export function AnswerList({ answers, now, actionPath }: { answers: HomeNextActi
             key={action.id}
             as="li"
             to={path}
-            dot={copy.dot}
+            leading={<span className={`fht-decision fht-decision--${copy.dot}`}><Icon icon={actionIcon(action.kind)} size={18} /></span>}
             title={copy.title}
             subline={copy.subline}
             action={
@@ -409,9 +466,10 @@ function visitText(item: HomeTodayOnSite): { name: string; detail: string | null
 
 export type VisitVariant = 'day' | 'done' | 'tomorrow'
 
-export function Visit({ item, variant, over, maps }: { item: HomeTodayOnSite; variant: VisitVariant; over: boolean; maps: (address: string) => string }) {
+export function Visit({ item, variant, over, maps, featured }: { item: HomeTodayOnSite; variant: VisitVariant; over: boolean; featured?: boolean; maps: (address: string) => string }) {
   const time = stopTime(item.startAt)
   const { name, detail } = visitText(item)
+  const visitOnly = featured && item.contactId && item.title
   const chip = variant === 'done'
     ? (over ? <Chip tone="success" label="Done" /> : <Chip tone="info" label="Scheduled" />)
     : over ? <Chip tone="success" label="Done" /> : stageChip(item.stage)
@@ -430,17 +488,18 @@ export function Visit({ item, variant, over, maps }: { item: HomeTodayOnSite; va
         )}
       </span>
       <span className="fht-visit__body">
-        <span className="fht-visit__title">{name}</span>
-        {detail && <span className="fht-visit__detail">{detail}</span>}
+        <span className="fht-visit__title">{visitOnly || name}</span>
+        {visitOnly && item.endAt
+          ? <span className="fht-visit__detail">Until {wholeTime(item.endAt)}</span>
+          : !visitOnly && detail && <span className="fht-visit__detail">{detail}</span>}
       </span>
       {chip && <span className="fht-visit__chip">{chip}</span>}
     </>
   )
 
-  const address = variant === 'day' && !over ? item.address : null
-  // A job row keeps detailRoute's path; a visit booked on a lead or a quote
-  // opens that record.
-  const to = item.contactId ? detailRoute({ id: item.contactId, stage: item.stage }) : visitRoute(item)
+  const address = variant === 'day' && !over && !visitOnly ? item.address : null
+  const mayPlan = useCanPlanVisits()
+  const to = item.contactId ? detailRoute({ id: item.contactId, stage: item.stage }) : visitRoute(item, mayPlan)
   return (
     <li className={`fht-visit fht-visit--${variant}`}>
       {to ? (

@@ -16,8 +16,7 @@ import WorkspaceHelp from '../../components/experience/WorkspaceHelp.tsx'
 // and the search field. Keeping them in the address means Back from a job
 // and a reload bring the list back as it was left.
 
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { flushSync } from 'react-dom'
+import { useId, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { HardHat, Plus, Search, SearchX } from 'lucide-react'
 import { Button, Chip, EmptyState, Field, IconButton, Row, Segmented, SkeletonRows } from '../../components/fh'
@@ -149,11 +148,6 @@ export default function JobsPhone({
   const sort: JobsSort = sortParam === 'amount' ? 'amount' : 'next'
   // The table sorts by its headings, from the address too (D18).
   const tableSort = useMemo(() => readJobsTableSort(sortParam, searchParams.get('dir')), [sortParam, searchParams])
-  const [searchOpen, setSearchOpen] = useState(() => search !== '')
-  // On a phone the field shows whenever a search is filtering the list,
-  // so narrowing a window from the table (where the field always shows)
-  // never leaves a search at work with no field to see or change.
-  const searchShown = searchOpen || search !== ''
   const online = useOnline()
 
   const tabs = useMemo(
@@ -275,22 +269,9 @@ export default function JobsPhone({
     }
   }, [wide])
 
-  const toggleSearch = () => {
-    if (searchShown) {
-      setSearchOpen(false)
-      onSearchChange('')
-      return
-    }
-    // Render the field now so focus lands inside this tap, which is what
-    // lets a phone raise its keyboard.
-    flushSync(() => setSearchOpen(true))
-    searchRef.current?.focus()
-  }
-
   const onSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Escape') {
       e.preventDefault()
-      setSearchOpen(false)
       onSearchChange('')
     }
   }
@@ -518,15 +499,14 @@ export default function JobsPhone({
                   aria-label="Search jobs"
                   icon={Search}
                   size={44}
-                  aria-expanded={searchShown}
-                  aria-controls={searchShown ? searchFieldId : undefined}
-                  onClick={toggleSearch}
+                  aria-controls={searchFieldId}
+                  onClick={() => searchRef.current?.focus()}
                 />
               )}
             </div>
           </div>
 
-          <p className="fh-workspace-note">Your work, from first conversation to completion.</p>
+          {!noRecords && searchField}
           {/* The filter and the sort are chips under the title (D57): lost
               jobs show at the end of the list and never count toward the tabs;
               sorting by amount is offered only to roles that may see money. */}
@@ -544,8 +524,6 @@ export default function JobsPhone({
               />
             )}
           </div>}
-
-          {searchShown && !noRecords && searchField}
 
           {!noRecords && tabBar}
         </>

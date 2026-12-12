@@ -49,6 +49,8 @@ export type MoneyRow = {
 }
 
 export type MoneyView = {
+  /** Amount still due on all issued invoices, including those due beyond this week. */
+  outstanding: number
   collectedThisWeek: number
   dueThisWeek: number
   monthToDate: number
@@ -422,17 +424,20 @@ export function buildMoneyView(input: { bundle: InvoicesBundle; quotes: QuoteRow
   const paidList: { p: Payment; day: Date }[] = []
   for (const p of bundle.payments) {
     const day = paymentDay(p)
-    if (!day) continue
+    // Like Reports, count receipts through today in local time. The week
+    // can still include upcoming invoice due dates, never future receipts.
+    if (!day || day > ctx.today) continue
     const amount = Number(p.amount) || 0
     if (day >= week.start && day < week.end) collectedThisWeek += amount
     if (day >= monthStart && day < nextMonth) monthToDate += amount
     const age = dayDiff(day, ctx.today)
-    if (amount > 0 && age >= 0 && age <= PAID_WINDOW_DAYS) paidList.push({ p, day })
+    if (amount > 0 && age <= PAID_WINDOW_DAYS) paidList.push({ p, day })
   }
   paidList.sort((a, b) => b.day.getTime() - a.day.getTime() || String(b.p.created_at).localeCompare(String(a.p.created_at)))
 
   const invoicesById = new Map(bundle.invoices.map((i) => [i.id, i]))
 
+  let outstanding = 0
   let dueThisWeek = 0
   const overdue: { row: MoneyRow; dueDay: Date }[] = []
   const dueSoon: { row: MoneyRow; dueDay: Date }[] = []
@@ -442,7 +447,9 @@ export function buildMoneyView(input: { bundle: InvoicesBundle; quotes: QuoteRow
     const c = classify(inv, ctx)
     // Drafts, paid and void invoices never count, and neither does a bill
     // the job has already paid off: nothing is owed on it.
-    if (!c.issued || !c.dueDay || c.owed <= 0.005) continue
+    if (!c.issued || c.owed <= 0.005) continue
+    outstanding += c.owed
+    if (!c.dueDay) continue
     if (c.dueDay < week.end) dueThisWeek += c.owed
     if (c.row.status === 'overdue') overdue.push({ row: c.row, dueDay: c.dueDay })
     else if (c.until != null && c.until >= 0 && c.until <= DUE_SOON_DAYS) {
@@ -453,6 +460,7 @@ export function buildMoneyView(input: { bundle: InvoicesBundle; quotes: QuoteRow
   const byDue = (a: { dueDay: Date }, b: { dueDay: Date }) => a.dueDay.getTime() - b.dueDay.getTime()
 
   return {
+    outstanding: cents(outstanding),
     collectedThisWeek: cents(collectedThisWeek),
     dueThisWeek: cents(dueThisWeek),
     monthToDate: cents(monthToDate),

@@ -26,7 +26,7 @@ import { subMatchesKey } from './subIdentity.ts'
 import { loadPartnerDirectory } from './partners.ts'
 import { useOrgScope } from './orgScope.ts'
 import { activeCompanyFrom, onlyActiveCompany, type ActiveCompany } from './activeCompany.ts'
-import { OPEN_INVOICE_STATUSES } from './invoiceSettlement.ts'
+import { isOpenInvoice, OPEN_INVOICE_STATUSES } from './invoiceSettlement.ts'
 import { RECENT_DAYS, type RecentTouches } from './clientStatus.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import type { Database } from './database.types.ts'
@@ -814,7 +814,7 @@ export type SettledInvoice = Pick<
 export type InvoicesBundle = {
   jobs: InvoiceJob[]
   payments: Payment[]
-  /** What the lists show: the 500 newest invoices of any status, plus every open one older than those. */
+  /** What the lists show: the 500 newest invoices, plus every older open bill and draft. */
   invoices: InvoiceRecord[]
   /**
    * Every open invoice (sent, viewed, overdue), with no cap. Money's groups
@@ -823,10 +823,9 @@ export type InvoicesBundle = {
    */
   openInvoices?: InvoiceRecord[]
   /**
-   * Every invoice that is not an open bill (draft, paid, void), a few
-   * columns each, with no cap, so what an open invoice still owes never
-   * depends on the display cap: a deposit draft covered by money logged
-   * against the job, or a paid bill that money already took.
+   * Every draft, paid and void invoice. The allocator uses these to
+   * avoid counting a payment against a second bill, even if its first
+   * bill or deposit draft fell outside the newest 500.
    */
   settledInvoices?: SettledInvoice[]
   changeOrders: Database['public']['Tables']['fh_change_orders']['Row'][]
@@ -836,7 +835,7 @@ export const invoicesKey = (userId: string | undefined, orgId?: string | null) =
   ['invoices', userId, orgId ?? null] as const
 
 export async function fetchInvoicesBundle(userId: string, orgId?: string | null): Promise<InvoicesBundle> {
-  const [jobs, payments, invoicesRes, openInvoices, settledInvoices, changeOrders] = await Promise.all([
+  const [jobs, payments, invoicesRes, pendingInvoices, paidAndVoid, changeOrders] = await Promise.all([
     fetchAllRows<InvoiceJob>((from, to) =>
       scoped(supabase
         .from('fh_contacts')
@@ -861,21 +860,19 @@ export async function fetchInvoicesBundle(userId: string, orgId?: string | null)
     scoped(supabase.from('fh_invoices').select(`*, fh_clients(${INVOICE_CLIENT_COLUMNS})`), userId, orgId)
       .order('created_at', { ascending: false })
       .limit(500),
-    // Every open invoice, uncapped: Money's groups, Due this week and
-    // the reminders read these, so an old unpaid bill past the newest 500
-    // still counts.
+    // Keep drafts and open invoices actionable even outside the newest
+    // 500. Draft rows need the same title and customer as recent bills.
     fetchAllRows<InvoiceRecord>((from, to) =>
       scoped(supabase.from('fh_invoices').select(`*, fh_clients(${INVOICE_CLIENT_COLUMNS})`), userId, orgId)
-        .in('status', [...OPEN_INVOICE_STATUSES])
+        .in('status', [...OPEN_INVOICE_STATUSES, 'draft'])
         .order('id', { ascending: true })
         .range(from, to)
     ),
-    // Every draft, paid and void invoice, a few columns each, uncapped: the
-    // allocator needs them so money that already paid one bill (or covers
-    // an unsent deposit draft) is never counted against another.
+    // Only the allocator needs older paid and void invoices. Keep these
+    // rows narrow. Full drafts already come back with the open invoices.
     fetchAllRows<SettledInvoice>((from, to) =>
       scoped(supabase.from('fh_invoices').select(SETTLED_INVOICE_COLUMNS), userId, orgId)
-        .in('status', ['draft', 'paid', 'void'])
+        .in('status', ['paid', 'void'])
         .order('id', { ascending: true })
         .range(from, to)
     ),
@@ -890,18 +887,18 @@ export async function fetchInvoicesBundle(userId: string, orgId?: string | null)
   ])
   if (invoicesRes.error) throw invoicesRes.error
   const shown = (invoicesRes.data ?? []) as InvoiceRecord[]
-  // An open invoice older than the newest 500 joins the list after them,
-  // newest first, so its row can be opened, reminded and marked paid.
+  // Count each draft once in the list. Keep drafts out of open bills
+  // but available to the allocator for payments against a deposit.
   const shownIds = new Set(shown.map((inv) => inv.id))
-  const older = openInvoices
+  const older = pendingInvoices
     .filter((inv) => !shownIds.has(inv.id))
     .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
   return {
     jobs,
     payments,
     invoices: [...shown, ...older],
-    openInvoices,
-    settledInvoices,
+    openInvoices: pendingInvoices.filter(isOpenInvoice),
+    settledInvoices: [...paidAndVoid, ...pendingInvoices.filter(inv => inv.status === 'draft')],
     changeOrders
   }
 }

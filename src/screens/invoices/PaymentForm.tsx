@@ -41,7 +41,7 @@ import { toastError, toastSuccess, toastUndo } from '../../lib/toast.ts'
 import { hapticSuccess } from '../../lib/haptics.ts'
 import { useSecondTap } from '../../lib/secondTap.ts'
 import { plainError } from '../../lib/serviceErrors.ts'
-import { kindFromTitle, rememberMethod, rememberedMethod } from './paymentDefaults.ts'
+import { kindFromTitle, receiptDateError, rememberMethod, rememberedMethod } from './paymentDefaults.ts'
 import type { TakenBack } from './paymentUndo.ts'
 import './invoices.css'
 
@@ -119,7 +119,9 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
   const kindLabelId = useId()
   useEffect(() => { if (kindOpen) kindChip.current?.focus() }, [kindOpen])
   const [reference, setReference] = useState('')
-  const [paidOn, setPaidOn] = useState(() => todayYmd())
+  const today = todayYmd()
+  const [paidOn, setPaidOn] = useState(today)
+  const dateError = receiptDateError(paidOn, today)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | undefined>()
   // A missing amount is the amount field's error, so the field says it (A11Y-08).
@@ -182,6 +184,7 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
       setAmountError('Enter an amount above zero.')
       return
     }
+    if (dateError) return
     // The first tap on an amount over what is owed arms the button; the
     // second, while it waits and not part of a double tap, records it.
     if (over) {
@@ -308,8 +311,9 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
           type="date"
           value={paidOn}
           disabled={saving}
-          helper={paidOn > todayYmd() ? 'This date is in the future.' : undefined}
-          onChange={(e) => setPaidOn(e.target.value)}
+          max={today}
+          error={dateError}
+          onChange={(e) => { overTap.disarm(); setPaidOn(e.target.value); setError(undefined) }}
         />
       </div>
       {kindOpen ? (

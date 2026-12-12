@@ -438,7 +438,12 @@ test.describe('pull to refresh', () => {
     await context.setOffline(true)
     await page.waitForTimeout(300)
     const before = reads.length
-    await drag(page, { x: 195, y: 260 }, 320)
+    // The offline banner moves the persistent search input under the old
+    // touch coordinate. Pull the list itself, leaving text fields alone.
+    const list = page.locator('.fhjl-group__head').first()
+    await expect(list).toBeVisible()
+    const box = (await list.boundingBox())!
+    await drag(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, 320)
     await expect(page.locator('.fhn-pull').getByText('Offline', { exact: true })).toBeVisible({ timeout: 5_000 })
     await page.waitForTimeout(600)
     expect(reads.length - before).toBe(0)

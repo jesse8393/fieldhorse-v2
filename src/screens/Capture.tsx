@@ -699,6 +699,7 @@ export default function Capture() {
             >
               File it
             </Button>
+            {!waiting && <p className="fh-capture__wait">Review before saving.</p>}
             {waiting && <p className="fh-capture__wait" id={`${ids}-wait`}>{canTalk ? 'Say or type something to file it.' : 'Type something to file it.'}</p>}
           </div>
         )}

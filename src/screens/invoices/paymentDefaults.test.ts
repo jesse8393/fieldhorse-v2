@@ -2,7 +2,18 @@
 // the invoice being paid only when the name says it plainly, and the
 // method is the one this device used last.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { METHOD_KEY, kindFromTitle, rememberMethod, rememberedMethod } from './paymentDefaults.ts'
+import { METHOD_KEY, kindFromTitle, receiptDateError, rememberMethod, rememberedMethod } from './paymentDefaults.ts'
+
+describe('receiptDateError', () => {
+  it('requires a receipt day and accepts only today or earlier', () => {
+    const today = '2026-12-31'
+    expect(receiptDateError('', today)).toBe('Enter a payment date.')
+    expect(receiptDateError('2027-01-01', today)).toBe('Choose today or an earlier date.')
+    expect(receiptDateError('10000-01-01', today)).toBeDefined()
+    expect(receiptDateError(today, today)).toBeUndefined()
+    expect(receiptDateError('2026-12-30', today)).toBeUndefined()
+  })
+})
 
 describe('kindFromTitle', () => {
   it.each([

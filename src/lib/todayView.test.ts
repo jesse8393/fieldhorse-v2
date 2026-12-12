@@ -14,6 +14,7 @@ import {
   isEvening,
   navigateHref,
   navigateHrefHere,
+  scheduleWeekPath,
   stopTime,
   todayWeather,
   tomorrowLine,
@@ -326,14 +327,34 @@ describe('buildTodayView', () => {
     expect(view.nextStop?.photoUrl).toBeNull()
   })
 
-  it('skips visits with no job for the next stop card, but keeps them in the day', () => {
-    const today = [
-      visit('v0', null, at(7), at(8), { title: 'Supplier pickup' }),
-      visit('v1', 'job-1', at(9), at(10))
-    ]
-    const view = buildTodayView({ bundle: bundle({ todayOnSite: today }), now: at(6, 40) })
-    expect(view.nextStop?.jobId).toBe('job-1')
-    expect(view.day).toHaveLength(2)
+  it('keeps the earliest standalone visit on the card until its end, then advances to the job', () => {
+    const pickup = visit('v0', null, at(7), at(8), { title: 'Supplier pickup', stage: null })
+    const data = bundle({ todayOnSite: [visit('v1', 'job-1', at(9), at(10)), pickup] })
+    const read = (now: Date) => buildTodayView({ bundle: data, now, mayPlan: true })
+    const before = read(at(6, 40))
+    expect(before.title[1]).toBe('First at 7:00 am.')
+    expect(before.nextStop).toMatchObject({
+      kind: 'visit', title: 'Supplier pickup', startAt: pickup.startAt, now: false,
+      jobId: null, photoUrl: null, path: '/schedule/v0/edit'
+    })
+    expect(before.day[0]).toBe(pickup)
+    expect(read(at(7, 30)).nextStop).toMatchObject({ title: 'Supplier pickup', now: true })
+    expect(read(at(8)).nextStop).toMatchObject({ kind: 'job', jobId: 'job-1' })
+  })
+
+  it('keeps a standalone visit visible without exposing an edit link when unable to plan', () => {
+    const pickup = visit('s/1', null, at(7), at(8), { title: 'Load trailer', stage: null })
+    const data = bundle({ todayOnSite: [pickup] })
+    const view = buildTodayView({ bundle: data, now: at(6) })
+    expect(view.nextStop).toMatchObject({ kind: 'visit', title: 'Load trailer', path: null })
+    expect(visitRoute(pickup, false)).toBeNull()
+    expect(visitRoute(pickup, true)).toBe('/schedule/s%2F1/edit')
+  })
+
+  it('links to the requested week, including Sunday across a Saturday evening boundary', () => {
+    expect(scheduleWeekPath()).toBe('/schedule?view=week')
+    expect(scheduleWeekPath(new Date(2026, 9, 10, 22))).toBe('/schedule?view=week&d=2026-10-11')
+    expect(scheduleWeekPath(new Date(2026, 11, 31, 23))).toBe('/schedule?view=week&d=2027-01-01')
   })
 
   // flows-sales-2: an estimate on a lead is a stop like any other. It can be
@@ -368,7 +389,7 @@ describe('buildTodayView', () => {
     expect(visitRoute(walk)).toBe('/quotes/quote-deck')
   })
 
-  it('routes each visit row to its job, lead or quote, and a visit for nothing nowhere', () => {
+  it('opens linked records directly and hides standalone edit links by default', () => {
     expect(visitRoute(visit('j', 'job-1', at(9), at(10)))).toBe('/jobs/job-1')
     expect(visitRoute(visit('l', null, at(9), at(10), { leadId: 'lead-1', stage: 'lead' }))).toBe('/leads/lead-1')
     expect(visitRoute(visit('n', null, at(9), at(10), { stage: null }))).toBeNull()

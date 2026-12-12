@@ -95,7 +95,11 @@ export default function Schedule() {
   // Persist last-used calendar view per user. Most contractors live in
   // one mode (Day for the foreman, Week for the owner) and don't want
   // to keep clicking back to it after every session.
+  // A Week link asks for that view once, without replacing the preference
+  // used when someone opens Schedule from the dock.
+  const weekLink = params.get('view') === 'week'
   const [view, setView] = useState(() => {
+    if (weekLink) return 'week'
     if (typeof window === 'undefined') return 'day'
     try {
       const v = window.localStorage.getItem('fh:schedule:view')
@@ -104,9 +108,17 @@ export default function Schedule() {
     } catch { return 'day' }
   })
   useEffect(() => {
-    if (typeof window === 'undefined') return
+    if (weekLink || typeof window === 'undefined') return
     try { window.localStorage.setItem('fh:schedule:view', view) } catch {}
-  }, [view])
+  }, [view, weekLink])
+  // Wait for both the view and selected date to change before removing
+  // the override, so tapping a day in the week never loses its date.
+  useEffect(() => {
+    if (!weekLink || view === 'week') return
+    const next = new URLSearchParams(params)
+    next.delete('view')
+    setParams(next, { replace: true })
+  }, [params, setParams, view, weekLink])
   const isDesktop = useIsDesktop()
   const weekStripRef = useRef<HTMLDivElement>(null)
   useEffect(() => {

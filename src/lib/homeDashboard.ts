@@ -236,6 +236,8 @@ export type HomeDashboardBundle = {
   dealsAtRisk: HomeDealsAtRisk
   jobsBehind: number
   invoicingWeek: number
+  /** Optional while a dashboard saved by an earlier version is in use. */
+  overdueBalance?: number
   topPipeline: HomeTopPipeline[]
   jobHealth: HomeJobHealth[]
   stageBreakdown: HomeStageBreakdown
@@ -466,11 +468,12 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
   // Collected this week, keyed on paid_on (the date the money actually
   // arrived), falling back to created_at for legacy rows without one.
   const weekStartMs = startOfWeek(now).getTime()
+  const tomorrowMs = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime()
   const weekTotal = source.payments.reduce((sum, payment) => {
     const paidOn = payment.paid_on
       ? new Date(`${String(payment.paid_on).slice(0, 10)}T12:00:00`).getTime()
       : new Date(payment.created_at || 0).getTime()
-    return Number.isFinite(paidOn) && paidOn >= weekStartMs ? sum + Number(payment.amount || 0) : sum
+    return Number.isFinite(paidOn) && paidOn >= weekStartMs && paidOn < tomorrowMs ? sum + Number(payment.amount || 0) : sum
   }, 0)
 
   const actions: HomeNextAction[] = []
@@ -655,9 +658,11 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
       return contact ? knownContractTotal({ amount: contact.amount, changeOrders: approvedCosByContact.get(id) ?? [] }) : null
     },
   })
+  let overdueBalance = 0
   for (const invoice of source.openInvoices) {
     const standing = classifyInvoice(invoice, owedByInvoice.get(invoice.id), now)
     if (standing.status !== 'overdue' || !standing.dueDay || standing.owed <= 0.005) continue
+    overdueBalance += standing.owed
     const daysLate = standing.daysLate
     // Noon on the due day, as follow_up_on above, so the day and the days
     // late read the same on Today as on Money.
@@ -902,6 +907,7 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
     },
     jobsBehind: behind.length,
     invoicingWeek: weekTotal,
+    overdueBalance,
     topPipeline,
     jobHealth,
     stageBreakdown,

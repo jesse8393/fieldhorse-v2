@@ -10,6 +10,7 @@ import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite, HomeWaitingQ
 import { clockTime, dayHeadline, nightHeadline, type LeftToDo } from './todayHeadline.ts'
 import { dayWindows, resolveTheme } from './themeMode.ts'
 import { hourlyStrip, weatherLabel, workWindow } from './weather.ts'
+import { addDaysYmd } from './dates.ts'
 import { moneyCents } from './format.ts'
 import { shiftCount, shiftTotalsLine } from './shiftSummary.ts'
 import { recordRoute } from './records.ts'
@@ -21,12 +22,12 @@ export type TodayWorkWindow = { status: 'go' | 'warn' | 'stop'; label: string }
 export type TodayWeather = { tempF: number | null; code: number | null; window: TodayWorkWindow }
 
 export type TodayNextStop = {
-  /** What the card opens: the job, or the lead or quote an estimate is booked on. */
-  kind: 'job' | 'lead' | 'quote'
-  /** The job's id, for its photo; null for a lead or a quote. */
+  /** A standalone visit has no linked record to open. */
+  kind: 'job' | 'lead' | 'quote' | 'visit'
+  /** The job's id, for its photo; null without a job. */
   jobId: string | null
-  /** Where the card and its Open button go. */
-  path: string
+  /** A standalone visit has an edit link only for planners. */
+  path: string | null
   title: string
   jobTitle?: string
   startAt: string
@@ -172,6 +173,7 @@ export function waitingCopy(quote: HomeWaitingQuote, now: Date): { title: string
 }
 
 export type TodayViewInput = {
+  mayPlan?: boolean
   bundle: HomeDashboardBundle
   now: Date
   lat?: number | null
@@ -211,21 +213,19 @@ function isOver(item: HomeTodayOnSite, nowMs: number): boolean {
   return !Number.isNaN(end) && end <= nowMs
 }
 
-// The queries ask for one local day each, from the clock at fetch time,
-// so a bundle cached at 9 pm lists yesterday as today and today as
-// tomorrow when it is read at 6:30 the next morning. Both lists are read
-// as one here and every visit is placed by its own local start day: on
-// today, on tomorrow, or nowhere. A visit with no start stays where its
-// query put it, and one listed twice counts once.
-/**
- * Where a visit opens (flows-sales-2): its job, or the lead or quote it is
- * booked on, the way the Schedule opens it. Null for a visit for nothing.
- */
-export function visitRoute(item: HomeTodayOnSite): string | null {
+// Keep linked visits on their records. A planner can also open a standalone
+// appointment, such as a supplier pickup, on its existing visit screen.
+export function visitRoute(item: HomeTodayOnSite, mayPlan = false): string | null {
   if (item.contactId) return recordRoute('job', item.contactId)
   if (item.leadId) return recordRoute('lead', item.leadId)
   if (item.quoteId) return recordRoute('quote', item.quoteId)
-  return null
+  return mayPlan && item.id ? `/schedule/${encodeURIComponent(item.id)}/edit` : null
+}
+
+/** Tomorrow's Week link follows the local date even on Saturday night. */
+export function scheduleWeekPath(tomorrowFrom?: Date): string {
+  const day = tomorrowFrom && addDaysYmd(tomorrowFrom, 1)
+  return day ? `/schedule?view=week&d=${day}` : '/schedule?view=week'
 }
 
 /**
@@ -241,6 +241,12 @@ export function saleVisitDetail(item: HomeTodayOnSite): string | null {
   return parts.length ? parts.join(', ') : null
 }
 
+// The queries ask for one local day each, from the clock at fetch time,
+// so a bundle cached at 9 pm lists yesterday as today and today as
+// tomorrow when it is read at 6:30 the next morning. Both lists are read
+// as one here and every visit is placed by its own local start day: on
+// today, on tomorrow, or nowhere. A visit with no start stays where its
+// query put it, and one listed twice counts once.
 function placeByDay(bundle: HomeDashboardBundle, now: Date): { day: HomeTodayOnSite[]; tomorrow: HomeTodayOnSite[] } {
   const todayKey = dayKey(now)
   const tomorrowKey = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))
@@ -312,15 +318,14 @@ export function answerTimesheetsPath(action: HomeNextAction): string | null {
   return action.kind === 'timesheets' ? '/timesheets?window=all' : null
 }
 
-export function buildTodayView({ bundle, now, lat, lon, weather, timesheets, teamSize }: TodayViewInput): TodayView {
+export function buildTodayView({ bundle, now, lat, lon, weather, timesheets, teamSize, mayPlan }: TodayViewInput): TodayView {
   const nowMs = now.getTime()
   const { day, tomorrow } = placeByDay(bundle, now)
   const done = day.filter((item) => isOver(item, nowMs))
 
-  // The card opens the visit's job, or the lead or quote an estimate is
-  // booked on, so a visit for nothing or with no start time stays in the
-  // day list only.
-  const next = day.find((item) => visitRoute(item) && item.startAt && !isOver(item, nowMs))
+  // The headline and card must agree even when the first appointment
+  // has no linked record. Permissions affect actions, never the order.
+  const next = day.find((item) => Number.isFinite(parse(item.startAt)) && !isOver(item, nowMs))
   // Not over and already started: the visit under way.
   const underWay = !!next && parse(next.startAt) <= nowMs
   let nextStop: TodayNextStop | null = null
@@ -338,11 +343,12 @@ export function buildTodayView({ bundle, now, lat, lon, weather, timesheets, tea
       photoUrl: bundle.photoUrlByJob?.[next.contactId] ?? null
     }
   } else if (next) {
-    const detail = saleVisitDetail(next)
+    const kind = next.leadId ? 'lead' : next.quoteId ? 'quote' : 'visit'
+    const detail = kind === 'visit' ? null : saleVisitDetail(next)
     nextStop = {
-      kind: next.leadId ? 'lead' : 'quote',
+      kind,
       jobId: null,
-      path: visitRoute(next) as string,
+      path: visitRoute(next, mayPlan),
       title: next.clientName || next.title,
       ...(detail ? { jobTitle: detail } : {}),
       startAt: next.startAt as string,

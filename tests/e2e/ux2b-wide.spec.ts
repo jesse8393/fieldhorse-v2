@@ -1092,7 +1092,10 @@ test.describe('crossing 744 px keeps the search being typed in (craft-wide-4)', 
       await expect(search).toHaveValue('avery')
     }
     await page.setViewportSize({ width: 700, height: 1000 })
-    await expect(page.getByRole('button', { name: 'Search jobs' })).toHaveAttribute('aria-expanded', 'true')
+    await expect(search).toBeVisible()
+    await expect(search).toHaveValue('avery')
+    await page.getByRole('button', { name: 'Search jobs' }).click()
+    await expect(search).toBeFocused()
   })
 })
 

@@ -1,3 +1,4 @@
+import OpenInvoices, { activityGroup } from '../../screens/money/OpenInvoices.tsx'
 import WorkspaceHelp from '../experience/WorkspaceHelp.tsx'
 // SnowInvoicesBuild, desktop /invoices (spec 9.7, plan task 4.6).
 //
@@ -35,7 +36,7 @@ import { Button, EmptyState, IconButton, Skeleton, SkeletonRows, VaultCard, form
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import DataErrorState from '../DataErrorState.tsx'
 import { useActiveCompany, useQuotes } from '../../lib/queries.ts'
-import { buildInvoiceList, buildMoneyView, invoiceCountLine, invoiceCounts } from '../../lib/moneyView.ts'
+import { buildInvoiceList, buildMoneyView, invoiceCountLine, isOpenInvoiceRow, invoiceCounts } from '../../lib/moneyView.ts'
 import { PANEL_TITLES, plural } from '../../screens/money/MoneyPanels.tsx'
 import { useMoneyPanel } from '../../screens/money/useMoneyPanel.ts'
 import type { JobBalanceRow, MoneyScreenProps } from '../../screens/money/types.ts'
@@ -70,7 +71,7 @@ export default function SnowInvoicesBuild({
   const company = useActiveCompany()
   const companyName = useDocumentCompanyName(company?.orgId)
   const quotesQuery = useQuotes(user?.id)
-  const { panel, titleRef, panelHref, openPanel, closePanel } = useMoneyPanel()
+  const { panel, titleRef, panelHref, openPanel, closePanel, activity, setActivity } = useMoneyPanel()
 
   // With no signal the quotes are not waited for: a saved bundle shows
   // without them, and with no bundle saved the screen says so (states-3).
@@ -80,6 +81,7 @@ export default function SnowInvoicesBuild({
     () => (bundle ? buildMoneyView({ bundle, quotes: quotesQuery.data ?? [], company, now, companyName }) : null),
     [bundle, quotesQuery.data, company, now, companyName]
   )
+  const group = activityGroup(view, activity)
   const invoiceList = useMemo(() => (bundle ? buildInvoiceList({ bundle, now, companyName }) : []), [bundle, now, companyName])
   const reconciliation = useMemo(() => bundle ? buildMoneyReconciliation(bundle, jobBalances, now, companyName) : [], [bundle, jobBalances, now, companyName])
   // Open is sent and unpaid; a draft is counted under its own word.
@@ -106,6 +108,8 @@ export default function SnowInvoicesBuild({
   const stacked = useMediaQuery('(max-width: 1199px)')
 
   if (panel) {
+    // The total covers issued bills only. Drafts stay in All invoices.
+    const open = panel === 'open' ? invoiceList.filter(isOpenInvoiceRow) : []
     return (
       <div className="fhmd fh-build-page" data-build-screen="SnowInvoicesBuild">
         <header className="fhmd-toolbar fhmd-toolbar--panel">
@@ -124,6 +128,10 @@ export default function SnowInvoicesBuild({
             <>
               {panel === 'reconciliation' && <ReconciliationPanel groups={reconciliation} />}
               {panel === 'statements' && <StatementsTable groups={clientAR} onStatement={onStatement} />}
+              {panel === 'open' && (open.length > 0
+                ? <GroupTable id="open" title="Still to collect" rows={open} note={countLine(open.length)} onOpenInvoice={openInvoice} onOpenJob={openJob} />
+                : <EmptyState icon={Receipt} title="No open invoices." />
+              )}
               {panel === 'invoices' && (
                 <InvoicesTable rows={invoiceList} filter={filter} onFilterChange={onFilterChange} onOpenInvoice={openInvoice} />
               )}
@@ -245,9 +253,10 @@ export default function SnowInvoicesBuild({
       <div className="fhmd-main">
         <div className="fhmd-top">
           <div className="fhmd-vault">
+            {!pending && view && <OpenInvoices view={view} activity={activity} setActivity={setActivity} to={panelHref('open')} onOpen={openPanel} />}
             {waiting || !view ? (
               !away && <Skeleton shape="block" height={222} className="fhmd-vault__skel" />
-            ) : (
+            ) : group ? null : (
               <VaultCard
                 tone="paper"
                 label="Collected this week"
@@ -259,11 +268,15 @@ export default function SnowInvoicesBuild({
                 ]}
               />
             )}
-            {!pending && view && <p className="fhmd-quiet">{view.marginNote}. Untracked costs excluded.</p>}
+            {!pending && !group && view && <p className="fhmd-quiet">{view.marginNote}. Untracked costs excluded.</p>}
           </div>
-          {!stacked && aging}
+          {!group && !stacked && aging}
         </div>
 
+        {!pending && group ? (
+          group.rows.length > 0 && <GroupTable key={group.id} {...group} onOpenInvoice={openInvoice} onOpenJob={openJob} />
+        ) : (
+        <>
         {stacked && dueTables}
         {stacked && <div className="fhmd-top fhmd-top--after">{aging}</div>}
 
@@ -301,6 +314,8 @@ export default function SnowInvoicesBuild({
 
         {!stacked && dueTables}
         {view && !waiting && laterTables}
+        </>
+        )}
       </div>
       )}
       <WorkspaceHelp topic="money" />

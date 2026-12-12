@@ -846,3 +846,19 @@ describe('coverPhotoJobIds', () => {
     expect(homeCoversKey('user-1', ['job-a', 'job-b'])).toEqual(['homeCovers', 'user-1', ['job-a', 'job-b']])
   })
 })
+
+it('shows overdue amounts after partial payment and receipts through the current local day only', () => {
+  const model = buildHomeDashboardBundle(baseSource({
+    openInvoices: [
+      { id: 'a', contact_id: 'job-1', title: 'Deposit', status: 'sent', amount: 4000, due_at: '2026-06-16' },
+      { id: 'b', contact_id: 'job-2', title: 'Draw', status: 'sent', amount: 3500, due_at: '2026-06-23' }
+    ],
+    payments: [
+      { contact_id: 'job-1', invoice_id: 'a', amount: 500, paid_on: '2026-06-18', created_at: '2026-06-18T11:00:00Z' },
+      { contact_id: 'job-3', amount: 2000, paid_on: '2026-06-19', created_at: '2026-06-18T11:00:00Z' }
+    ]
+  }))
+  expect(model.invoicingWeek).toBe(500)
+  expect(model.overdueBalance).toBe(3500)
+  expect(model.stageRail.find(item => item.key === 'invoice')?.total).toBe(7000)
+})

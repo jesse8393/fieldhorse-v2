@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Plus, ShieldCheck, Receipt, RotateCcw, ChevronDown, Camera, ArrowUpRight } from 'lucide-react'
+import { Plus, ShieldCheck, Receipt, RotateCcw, ChevronDown, ArrowUpRight } from 'lucide-react'
 import { supabase } from '../../../lib/supabase.ts'
 import { toYmd } from '../../../lib/dates.ts'
 import { markComplete, reopen } from '../../../lib/pipeline.ts'
@@ -28,7 +28,6 @@ import { isEmail } from '../../../lib/clients.ts'
 import { countNoun } from '../../../lib/format.ts'
 import SpineList from '../phone/SpineList.tsx'
 import TodosSection from '../sections/Todos.tsx'
-import JobVisitSummary from '../../../components/fh/JobVisitSummary.tsx'
 import { useMembership } from '../../../contexts/MembershipContext.tsx'
 import { plainError } from '../../../lib/serviceErrors.ts'
 
@@ -91,7 +90,8 @@ export default function OverviewTab({
   onAddToSpine,
   onOpenTasks,
   onAddTask,
-  onOpenSchedule,
+  visitCard,
+  coverId,
   onOpenPhotos,
   photos
 }: any) {
@@ -100,10 +100,7 @@ export default function OverviewTab({
   // ?clock=1 (the header's On the clock) opens the details the clock sits in.
   const clockAsked = useSearchParams()[0].get('clock') === '1'
   useEffect(() => { if (clockAsked) setMoreOpen(true) }, [clockAsked])
-  const [failedCover, setFailedCover] = useState<string | null>(null)
-  const cover = photos?.cover
-  const showCover = !!cover?.url && cover.url !== failedCover
-  const coverId = showCover ? photos?.rows.find((photo: { url: string | null }) => photo.url === cover.url)?.id : undefined
+
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   // Reopen takes a second tap on the same button (D57).
@@ -408,17 +405,11 @@ export default function OverviewTab({
         {editCard && <div className="fhj-edit">{editCard}</div>}
         <div className="fh-work-overview">
           <div className="fh-work-execution">
+            {visitCard}
             <TodosSection jobId={contact.id} userId={userId} compact onOpenTasks={onOpenTasks} onAddTask={onAddTask} onChanged={fetchAll} initialRows={todos} />
-            <JobVisitSummary visits={scheduleItems} onOpen={onOpenSchedule || onOpenAddEvent} />
           </div>
           <section className="fh-work-evidence" aria-label="Latest from site">
-            {(showCover || photos?.count > 0) && <div className="fh-work-section-head"><h2>Latest from site</h2><button className="fh-work-link" type="button" onClick={onOpenPhotos}>Photos<ArrowUpRight size={16} aria-hidden="true" /></button></div>}
-            {showCover && <>
-              <button className="fh-work-photo" type="button" onClick={onOpenPhotos} aria-label={`Open photos: ${cover.alt}`}>
-                <img src={cover.url} alt={cover.alt} onError={() => setFailedCover(cover.url)} decoding="async" />
-                <span><Camera size={16} aria-hidden="true" />Site photograph<ArrowUpRight size={16} aria-hidden="true" /></span>
-              </button>
-            </>}
+            {photos?.count > 0 && <div className="fh-work-section-head"><h2>Latest from site</h2><button className="fh-work-link" type="button" onClick={onOpenPhotos}>Photos<ArrowUpRight size={16} aria-hidden="true" /></button></div>}
             <SpineList
               photos={photos}
               initialCount={3}

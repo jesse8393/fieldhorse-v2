@@ -1,3 +1,4 @@
+import OpenInvoices, { activityGroup } from './OpenInvoices.tsx'
 import WorkspaceHelp from '../../components/experience/WorkspaceHelp.tsx'
 // Money on a phone (spec 9.7, decision D6, render glamor/g-money.jpg).
 // Below 900 px Invoices.tsx renders this in place of the old cockpit and
@@ -31,7 +32,7 @@ import DataErrorState from '../../components/DataErrorState.tsx'
 import ListMore from '../../components/ListMore.tsx'
 import { useListWindow } from '../../lib/useListWindow.ts'
 import { useActiveCompany, useQuotes } from '../../lib/queries.ts'
-import { buildInvoiceList, buildMoneyView, invoiceCountLine, invoiceCounts, type MoneyRow } from '../../lib/moneyView.ts'
+import { buildInvoiceList, buildMoneyView, invoiceCountLine, isOpenInvoiceRow, invoiceCounts, type MoneyRow } from '../../lib/moneyView.ts'
 import { hapticTap } from '../../lib/haptics.ts'
 import { marginPercent } from '../../lib/format.ts'
 import { useDocumentCompanyName } from '../../lib/companyBranding.ts'
@@ -137,7 +138,7 @@ export default function MoneyPhone({
   const company = useActiveCompany()
   const companyName = useDocumentCompanyName(company?.orgId)
   const quotesQuery = useQuotes(user?.id)
-  const { panel, titleRef, panelHref, openPanel, closePanel } = useMoneyPanel()
+  const { panel, titleRef, panelHref, openPanel, closePanel, activity, setActivity } = useMoneyPanel()
 
   // With no signal the quotes are not waited for: a saved bundle shows
   // without them, and with no bundle saved the screen says so (states-3).
@@ -147,6 +148,7 @@ export default function MoneyPhone({
     () => (bundle ? buildMoneyView({ bundle, quotes: quotesQuery.data ?? [], company, now, companyName }) : null),
     [bundle, quotesQuery.data, company, now, companyName]
   )
+  const group = activityGroup(view, activity)
   const invoiceList = useMemo(() => (bundle ? buildInvoiceList({ bundle, now, companyName }) : []), [bundle, now, companyName])
   const reconciliation = useMemo(() => bundle ? buildMoneyReconciliation(bundle, jobBalances, now, companyName) : [], [bundle, jobBalances, now, companyName])
   // Open is sent and unpaid; a draft is counted under its own word.
@@ -154,6 +156,8 @@ export default function MoneyPhone({
   const openInvoiceCount = counts.open + counts.draft
 
   if (panel) {
+    // The total covers issued bills only. Drafts stay in All invoices.
+    const open = panel === 'open' ? invoiceList.filter(isOpenInvoiceRow) : []
     return (
       <>
         <PanelShell title={PANEL_TITLES[panel]} onBack={closePanel}>
@@ -168,6 +172,10 @@ export default function MoneyPhone({
             <>
               {panel === 'reconciliation' && <ReconciliationPanel groups={reconciliation} />}
               {panel === 'statements' && <StatementsPanel groups={clientAR} onStatement={onStatement} />}
+              {panel === 'open' && (open.length > 0
+                ? <Group id="open" title="Still to collect" rows={open} note={countLine(open.length)} />
+                : <EmptyState icon={Receipt} title="No open invoices." />
+              )}
               {panel === 'invoices' && (
                 <InvoicesPanel
                   rows={invoiceList}
@@ -223,9 +231,10 @@ export default function MoneyPhone({
       ) : (
       <>
       <div className="fhm-vault">
+        {!waiting && view && <OpenInvoices view={view} activity={activity} setActivity={setActivity} to={panelHref('open')} onOpen={openPanel} />}
         {waiting || !view ? (
           online && <Skeleton shape="block" height={212} className="fhm-vault__skel" />
-        ) : (
+        ) : group ? null : (
           <VaultCard
             tone="paper"
             label="Collected this week"
@@ -243,6 +252,8 @@ export default function MoneyPhone({
         <div className="fhm-state">
           <SkeletonRows rows={5} label="Loading money" away />
         </div>
+      ) : group ? (
+        group.rows.length > 0 && <Group key={group.id} {...group} />
       ) : (
         <>
           <p className="fhm-quiet">{view.marginNote}. Untracked costs excluded.</p>
