@@ -425,6 +425,24 @@ async function leaveMoneyAndComeBack(page: Page, phone: boolean) {
   expect(await page.evaluate(() => (window as unknown as { fhSameDocument?: boolean }).fhSameDocument)).toBe(true)
 }
 
+// Back from a reminder slides Money in on a phone, and the toast saying the
+// reminder went out only starts to rise once the slide is over, over the
+// rows at the foot of the screen; a moment later the page may move so the
+// toast clears what was tapped. A press made on a row there in that moment
+// can be let go on the rising toast, and a press let go somewhere else
+// opens nothing, for a person as for this test. So the toast is closed, as
+// a person might close it to reach the row, and the page comes to rest.
+async function closeToastAndSettle(page: Page, words: string) {
+  const toast = page.locator('[data-sonner-toast]').filter({ hasText: words })
+  await expect(toast).toBeVisible({ timeout: 15_000 })
+  await toast.getByRole('button', { name: 'Close toast' }).click()
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => new Promise<boolean>((done) => {
+    const y = window.scrollY
+    requestAnimationFrame(() => requestAnimationFrame(() => done(window.scrollY === y)))
+  }))).toBe(true)
+}
+
 // Opens an invoice's screen from its row in a Money group: the row is a
 // link on a phone and a table row on a desktop.
 async function openInvoiceRow(page: Page, group: string, who: RegExp, invoiceId: string) {
@@ -960,6 +978,7 @@ test.describe('money on a phone', () => {
     await expect.poll(() => sends.length, { timeout: 30_000 }).toBe(1)
     expect(JSON.parse(sends[0]).amount_due).toBe(3000)
     await expect(moneyHeading(page)).toBeVisible({ timeout: 15_000 })
+    await closeToastAndSettle(page, 'Reminder sent to jeff@roy.com')
 
     // The invoice screen shows $3,000.00, and Collect payment prefills it.
     await openInvoiceRow(page, 'Overdue', /^Sam Whitfield/, 'i-sam-1')
