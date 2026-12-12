@@ -131,7 +131,8 @@ export function deviceMaps() {
 export function StageHero({ view, loading }: { view: TodayView | null; loading: boolean }) {
   // On a one stop day the card already states the start and current status.
   if (view?.nextStop && view.day.length === 1 && !view.evening) {
-    return <h1 id="fht-title" className="fht-hero">Today</h1>
+    // Include the same summary as a busy day for screen reader heading navigation.
+    return <h1 id="fht-title" className="fht-hero">Today<span className="fhc-vh">. {view.title.join(' ')}</span></h1>
   }
   if (view) {
     return (

@@ -267,7 +267,7 @@ test('a signed site photo stays inside its visit card on a phone and a wide scre
   await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 60_000 })
   const card = page.getByRole('region', { name: 'Next visit' })
   await expect(card.locator('img.is-loaded')).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Today')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName(/Today.*One visit.*7:30 am/)
   for (const width of isMobile ? [320, 390] : [744, 1280]) {
     await page.setViewportSize({ width, height: 844 })
     const frame = await card.locator('img').boundingBox()
