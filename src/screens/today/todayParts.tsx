@@ -129,6 +129,9 @@ export function deviceMaps() {
 
 /** The hero sentence, or its loading shape, or plain "Today" when nothing could load. */
 export function StageHero({ view, loading }: { view: TodayView | null; loading: boolean }) {
+  if (view && !view.evening && !view.day.length && view.planWeek) {
+    return <h1 id="fht-title" className="fht-hero">Today<span className="fhc-vh">. No visits scheduled.</span></h1>
+  }
   // On a one stop day the card already states the start and current status.
   if (view?.nextStop && view.day.length === 1 && !view.evening) {
     // Include the same summary as a busy day for screen reader heading navigation.
@@ -388,6 +391,9 @@ export function GetStarted({ steps, total = 3 }: { steps: GetStartedStep[]; tota
   return (
     <section className="fht-section fht-section--start" aria-labelledby="fht-start">
       <SectionHead id="fht-start" title="Get started" end={<span className="fht-head__count">{`${all - shown.length} of ${all} done`}</span>} />
+      <div className="fht-start-meter" aria-hidden="true">
+        {Array.from({ length: all }, (_, i) => <span key={i} className={i < all - shown.length ? 'is-complete' : undefined} />)}
+      </div>
       <ul className="fht-list">
         {shown.map((step) => (
           <Row

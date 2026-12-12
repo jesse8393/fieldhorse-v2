@@ -58,7 +58,7 @@ export const DOC_COLORS = {
 
   // States
   alertRed:     RED,                        // overdue
-  signalGreen:  GREEN,                      // paid / approved
+  signalGreen:  GOLD,                       // legacy key for paid and approved states
   slate:        MUTED                       // neutral status pill
 }
 

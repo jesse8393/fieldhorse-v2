@@ -1,11 +1,9 @@
+import OpenDay from './OpenDay.tsx'
 import WorkspaceHelp from '../../components/experience/WorkspaceHelp.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { CalendarPlus } from 'lucide-react'
 import {
-  Button,
-  EmptyState,
   OnyxStage,
   Skeleton,
   SkeletonRows
@@ -14,7 +12,7 @@ import DataErrorState from '../../components/DataErrorState.tsx'
 import SampleDataRow from '../../components/experience/SampleDataRow.tsx'
 import TodayQuickActions from '../../components/experience/TodayQuickActions.tsx'
 import type { HomeTodayOnSite } from '../../lib/homeDashboard.ts'
-import { buildTodayView, scheduleWeekPath, todayWeather } from '../../lib/todayView.ts'
+import { buildTodayView, todayWeather } from '../../lib/todayView.ts'
 import type { TodayScreenProps } from './todayParts.tsx'
 import {
   AnswerList,
@@ -224,21 +222,13 @@ export default function TodayPhone({
         </ul>
       </section>
     )
-  } else if (view.planWeek) {
-    daySections = (
-      <EmptyState
-        className="fht-empty"
-        icon={CalendarPlus}
-        title="Nothing scheduled today"
-        action={<Button variant="primary" to={scheduleWeekPath()}>Plan the week</Button>}
-      />
-    )
   }
 
   return (
     <div className={`${ROOT}${next ? ' has-card' : ''}`} data-header={headerMode}>
       {stage}
       {nextCard}
+      <OpenDay view={view} now={now} mayPlan={mayPlan} />
       <div className="fht-body">
         {error && (
           <DataErrorState compact title="Couldn't refresh Today" message={error} onRetry={onRetry} />

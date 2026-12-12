@@ -50,11 +50,25 @@ describe('document dates in the company time zone', () => {
       contractTotal: 4200.75, invoices: [inv], currentInvoice: inv,
       meta: { issuedAt: ISSUED, dueDate: DUE }
     })))
+    expect(out).not.toContain('Contract position')
+    expect(out).not.toContain('$0 of')
     expect(out).toContain('November 24, 2026')
     expect(out).toContain('November 9, 2026')
     expect(out).toContain('Nov 24, 2026')
     expect(out).not.toContain('November 25, 2026')
     expect(out).not.toContain('November 10, 2026')
+  })
+
+  it('preserves contract totals and collection progress when a draw follows a payment', () => {
+    const html = renderToStaticMarkup(createElement(InvoiceTemplate as any, {
+      company: { name: 'Example Concrete' },
+      contact: { id: 'job', name: 'Example Customer' },
+      contractTotal: 4200, previouslyPaid: 1000, thisInvoice: 500, status: 'sent'
+    }))
+    expect(text(html)).toContain('Contract position')
+    expect(html).toContain('aria-label="Paid toward the contract"')
+    expect(html).toContain('aria-valuetext="$1,000.00 of $4,200.00 paid"')
+    expect(text(html)).toContain('$500.00')
   })
 
   // The quote link carries the company zone as well: a quote created at

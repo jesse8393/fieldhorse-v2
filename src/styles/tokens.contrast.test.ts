@@ -206,29 +206,26 @@ describe('redesign token contrast (spec section 12)', () => {
     ])
   })
 
-  it('gives done and booked their own colors (owner call 7, 2026-12-02)', () => {
-    // The owner chose green for on site, paid, approved and done, and blue
-    // for booked, so a glance finds what is finished. Danger keeps its red
-    // and neutral stays plain grey.
+  it('separates completed copper from pending graphite in Day and Night', () => {
     const tones = (vars: Record<string, string>) => ({
       success: ['--fh-success-fill', '--fh-success-ink', '--fh-success'].map((t) => resolve(vars, t)),
       info: ['--fh-info-fill', '--fh-info-ink', '--fh-info'].map((t) => resolve(vars, t))
     })
     expect(tones(day)).toEqual({
-      success: ['#E2F0E4', '#1D6633', '#2E7D43'],
-      info: ['#E3ECF8', '#1F4D8A', '#2F5E9E']
+      success: ['#F6EAE6', '#923620', '#AD4029'],
+      info: ['#EEEEEE', '#383838', '#545454']
     })
     expect(tones(night)).toEqual({
-      success: ['#17301F', '#9FD8AE', '#6DBB83'],
-      info: ['#182840', '#A8C5EE', '#7FA6DE']
+      success: ['#352723', '#EBA58A', '#EBA58A'],
+      info: ['#383838', '#EEEEEE', '#C9C9C9']
     })
-    // The figures shown to the owner when he chose them.
-    const at = (vars: Record<string, string>, a: string, b: string) =>
-      Number(ratio(resolve(vars, a), resolve(vars, b)).toFixed(1))
-    expect(at(day, '--fh-success-ink', '--fh-success-fill')).toBe(5.9)
-    expect(at(day, '--fh-info-ink', '--fh-info-fill')).toBe(7.1)
-    expect(at(night, '--fh-success-ink', '--fh-success-fill')).toBe(8.7)
-    expect(at(night, '--fh-info-ink', '--fh-info-fill')).toBe(8.4)
+    for (const palette of [day, night]) {
+      for (const status of ['success', 'info']) {
+        const ink = resolve(palette, '--fh-' + status + '-ink')
+        const fill = resolve(palette, '--fh-' + status + '-fill')
+        expect(ratio(ink, fill)).toBeGreaterThanOrEqual(6)
+      }
+    }
     // The inks also stand alone on the page (a paid invoice total, the
     // next visit card), so they hold on every ground too.
     const grounds: Pair[] = ['--fh-plaster', '--fh-paper', '--fh-tray'].flatMap((bg) => [

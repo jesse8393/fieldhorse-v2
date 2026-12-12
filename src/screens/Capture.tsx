@@ -7,7 +7,7 @@
 // lib/captureAttach.ts opens it attached to the job on screen (?job=).
 // The contractor says it, types it, or snaps a receipt; Claude routes it
 // into the right action (note, task, payment, expense, schedule, lead)
-// matched to the right record; the operator confirms one editable card;
+// matched to the right record; the operator confirms each editable card;
 // one tap writes it through the same helpers the rest of the app uses.
 //
 // Trust rules (docs/NORTH_STAR.md): the model proposes and the person
@@ -70,7 +70,7 @@ import DraftRestored from '../components/DraftRestored.tsx'
 import {
   routeCapture, normalizeIntent, CAPTURE_KIND_META,
   EXPENSE_CATEGORIES, PAYMENT_KINDS,
-  type CaptureIntent
+  type CaptureIntent, type CaptureStep
 } from '../lib/captureIntelligence.ts'
 import { seedJob, withAttachedJob } from '../lib/captureAttach.ts'
 import { commitCapture, refreshAfterCapture, type CaptureContact } from '../lib/captureActions.ts'
@@ -120,6 +120,19 @@ export default function Capture() {
   const [params] = useSearchParams()
   const [phase, setPhase] = useState<Phase>('input')
   const [intent, setIntent] = useState<CaptureIntent | null>(null)
+  const [batch, setBatch] = useState<{ steps: CaptureStep[]; index: number; saved: number } | null>(null)
+  const reviewHeading = useRef<HTMLHeadingElement>(null)
+  const savingRef = useRef(false)
+  const [advancing, setAdvancing] = useState(false)
+  useEffect(() => {
+    if (!batch) return
+    reviewHeading.current?.focus({ preventScroll: true })
+    reviewHeading.current?.scrollIntoView({ block: 'nearest' })
+    if (!batch.index) return
+    // Keep a second tap on the previous button from filing the next item.
+    const timer = window.setTimeout(() => setAdvancing(false), 450)
+    return () => window.clearTimeout(timer)
+  }, [batch])
   const [accessNotice, setAccessNotice] = useState('')
   const [contacts, setContacts] = useState<CaptureContact[]>([])
   // The job the screen was opened on (?job=, from openCapture({ jobId })),
@@ -257,6 +270,8 @@ export default function Capture() {
     setPhase('input')
     setText('')
     setIntent(null)
+    setBatch(null)
+    setAdvancing(false)
     setAccessNotice('')
     setSource('text')
     setHeardMs(null)
@@ -326,7 +341,7 @@ export default function Capture() {
       let interim = ''
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const t = e.results[i][0].transcript
-        if (e.results[i].isFinal) final += t
+        if (e.results[i].isFinal) final = [final.trim(), t.trim()].filter(Boolean).join(' ')
         else interim += t
       }
       setText((final + interim).trim())
@@ -472,9 +487,10 @@ export default function Capture() {
     setPhase('parsing')
     const run = runRef.current
     try {
-      const next = await routeCapture({ text: input, roster })
+      const steps = await routeCapture({ text: input, roster })
       if (run !== runRef.current) return
-      enterConfirm(seedJob(next, attachedId), input)
+      if (steps.length > 1) setBatch({ steps, index: 0, saved: 0 })
+      enterConfirm(seedJob(steps[0].intent, attachedId), steps[0].words)
       hapticTap()
     } catch {
       if (run !== runRef.current) return
@@ -493,9 +509,25 @@ export default function Capture() {
   useEffect(() => { if (phoneRefused) refuseWrongPhones(leadPhoneRef.current?.form) }, [phoneRefused])
 
   /* ── commit ────────────────────────────────────────────────── */
+  const currentWords = batch?.steps[batch.index].words ?? text
+  function advance(saved: boolean) {
+    if (!batch || batch.index + 1 === batch.steps.length) {
+      finish()
+      return
+    }
+    const index = batch.index + 1
+    const next = batch.steps[index]
+    setAdvancing(true)
+    setBatch({ ...batch, index, saved: batch.saved + Number(saved) })
+    // After a partial save, reopening the draft must not reparse a
+    // payment already recorded in this session.
+    setText(batch.steps.slice(index).map(step => step.words).join('\n'))
+    enterConfirm(seedJob(next.intent, attachedId), next.words)
+  }
+
   async function save(forced?: CaptureIntent) {
     const it = forced ?? intent
-    if (!it || !user || phase === 'saving' || membershipLoading) return
+    if (!it || !user || phase === 'saving' || savingRef.current || membershipLoading || advancing) return
     if (!forced && it.kind === 'lead' && it.phone && !isPhoneNumber(it.phone)) {
       setEditing(true)
       setPhoneRefused((n) => n + 1)
@@ -504,9 +536,10 @@ export default function Capture() {
     // Membership can change while the confirmation is open. The database
     // remains authoritative; avoid offering a write this role cannot make.
     if (!canCreateFinancialDocs && (it.kind === 'payment' || it.kind === 'lead')) {
-      enterConfirm(it, text)
+      enterConfirm(it, currentWords)
       return
     }
+    savingRef.current = true
     setPhase('saving')
     try {
       const result = await commitCapture({ intent: it, userId: user.id, contacts: roster, paymentId: paymentIdRef.current })
@@ -514,19 +547,18 @@ export default function Capture() {
       hapticSuccess()
       // Where it went, never the model's instruction ("Save a note").
       toastSuccess(result.toast, savedWhere(it, roster.find((c) => c.id === it.job_id) ?? null))
-      // Back to where the capture was started; the refresh above makes
-      // the note, task or payment show there at once.
-      finish()
-      void result.link
+      advance(true)
     } catch (e: any) {
       hapticError()
       toastError("Couldn't save that", plainError(e, 'Try again.'))
       setPhase('confirm')
+    } finally {
+      savingRef.current = false
     }
   }
 
   function saveAsNote() {
-    const body = intent?.text || intent?.description || text
+    const body = intent?.text || intent?.description || currentWords
     if (!body) return
     save({ kind: 'note', summary: 'Save a note', job_id: intent?.job_id ?? null, confidence: 1, text: body })
   }
@@ -547,7 +579,7 @@ export default function Capture() {
 
   const intentJob = intent?.job_id ? roster.find((c) => c.id === intent.job_id) ?? null : null
   const chips = intent ? filedAs(intent, intentJob) : []
-  const detail = intent ? detailLine(intent, text) : null
+  const detail = intent ? detailLine(intent, currentWords) : null
 
   const starts = startRows({
     job: attachedJob,
@@ -569,7 +601,7 @@ export default function Capture() {
 
   const heardLabel = source === 'voice' ? 'Heard' : source === 'receipt' ? 'Read from the receipt' : 'You typed'
   const heardIcon: LucideIcon = source === 'voice' ? Mic : source === 'receipt' ? ReceiptText : Keyboard
-  const heardText = source === 'receipt' ? null : text.trim()
+  const heardText = source === 'receipt' ? null : currentWords.trim()
 
   return (
     <div className="fh-capture">
@@ -706,6 +738,19 @@ export default function Capture() {
 
         {inConfirm && intent && meta && (
           <div className="fh-capture__panel">
+            {batch && (
+              <div className="fh-capture__review">
+                <h2 tabIndex={-1} ref={reviewHeading}>Review {batch.index + 1} of {batch.steps.length}</h2>
+                <span>{batch.saved} saved{batch.index > batch.saved && ' · ' + (batch.index - batch.saved) + ' skipped'}</span>
+                <ol aria-label="Actions to review">
+                  {batch.steps.map((step, i) => (
+                    <li key={i} aria-current={i === batch.index ? 'step' : undefined}>
+                      {i === batch.index ? meta.label : CAPTURE_KIND_META[step.intent.kind].label}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
             <div className="fh-capture__heard">
               <div className="fh-capture__heard-head">
                 <Icon icon={heardIcon} size={22} />
@@ -877,8 +922,8 @@ export default function Capture() {
             )}
 
             <div className="fh-capture__actions">
-              <Button type="submit" variant="primary" size="md" block loading={saving} disabled={membershipLoading}>
-                Save
+              <Button type="submit" variant="primary" size="md" block loading={saving} disabled={membershipLoading || advancing}>
+                {batch ? meta.verb : 'Save'}
               </Button>
               <Button
                 variant="secondary"
@@ -895,13 +940,19 @@ export default function Capture() {
 
             <div className="fh-capture__quiet">
               {intent.kind !== 'note' && (
-                <Button variant="quiet" onClick={saveAsNote} disabled={saving}>
+                <Button variant="quiet" onClick={saveAsNote} disabled={saving || advancing}>
                   Just save it as a note
                 </Button>
               )}
-              <Button variant="quiet" onClick={reset} disabled={saving}>
-                Start over
-              </Button>
+              {batch ? (
+                <Button variant="quiet" onClick={() => advance(false)} disabled={saving || advancing}>
+                  Skip this action
+                </Button>
+              ) : (
+                <Button variant="quiet" onClick={reset} disabled={saving}>
+                  Start over
+                </Button>
+              )}
             </div>
           </div>
         )}
@@ -909,7 +960,7 @@ export default function Capture() {
 
       {/* A waiting photo is the one thing on screen: a row would leave and
           drop it, or open the receipt camera, whose card the photo hides. */}
-      {starts.length > 0 && !inPhoto && (
+      {starts.length > 0 && !inPhoto && !batch && (
         <section className="fh-capture__start" aria-labelledby={`${ids}-start`}>
           <h3 className="fh-capture__start-title" id={`${ids}-start`}>Or start with</h3>
           <ul className="fh-capture__starts" aria-labelledby={`${ids}-start`}>

@@ -682,9 +682,12 @@ test.describe('the mouse wheel over a number field', () => {
     const low = page.getByRole('region', { name: 'Your rates.' }).getByRole('textbox', { name: 'Concrete low price', exact: true })
     await expect(low).toBeVisible({ timeout: 30_000 })
     await low.click()
-    const before = await low.inputValue()
+    // Blurring formats whole dollars to cents. Check the actual price,
+    // including fractional amounts, after the wheel scrolls the page.
+    await low.fill('8.25')
+    await expect(low).toBeFocused()
     await rollOver(page, low, 1)
-    expect(await low.inputValue()).toBe(before)
+    expect(Number(await low.inputValue())).toBe(8.25)
   })
 
   // A visit's length is picked from chips now (forms-12), so the visit
