@@ -441,6 +441,11 @@ const TARGETS: Target[] = [
 
 test.describe('every control is at least 44 px (native-feel-23)', () => {
   test.skip(({ isMobile }) => !isMobile, 'Touch sizes')
+  // A box is measured on the phone's device pixels (2.625 to a CSS pixel on
+  // the Pixel 7), so a control 44 px tall can read 43.8 or 44.2 by where it
+  // sits. Under half a pixel short is that rounding, as smallTargets allows
+  // below; a pixel short is a real miss.
+  const FLOOR = 44 - 0.5
 
   for (const viewport of [PHONE, { width: 430, height: 932 }, { width: 820, height: 1180 }]) {
     test(`at ${viewport.width}x${viewport.height}`, async ({ context, page }) => {
@@ -457,14 +462,14 @@ test.describe('every control is at least 44 px (native-feel-23)', () => {
         const control = target.find(page)
         await expect(control, `${target.name} on ${target.path}`).toBeVisible({ timeout: 30_000 })
         const r = (await control.boundingBox())!
-        if (r.width < 44 || r.height < 44) small.push(`${target.name} on ${target.path}: ${r.width.toFixed(1)}x${r.height.toFixed(1)}`)
+        if (r.width < FLOOR || r.height < FLOOR) small.push(`${target.name} on ${target.path}: ${r.width.toFixed(1)}x${r.height.toFixed(1)}`)
       }
       // Reports' Log miles, where the iPad drew it 39 tall.
       await page.goto('/analytics', { waitUntil: 'domcontentloaded', timeout: 60_000 })
       const miles = page.locator('#fh-main').getByRole('button', { name: 'Log miles' })
       await expect(miles).toBeVisible({ timeout: 30_000 })
       const m = (await miles.boundingBox())!
-      if (m.width < 44 || m.height < 44) small.push(`Log miles on /analytics: ${m.width.toFixed(1)}x${m.height.toFixed(1)}`)
+      if (m.width < FLOOR || m.height < FLOOR) small.push(`Log miles on /analytics: ${m.width.toFixed(1)}x${m.height.toFixed(1)}`)
       expect(small).toEqual([])
     })
   }
