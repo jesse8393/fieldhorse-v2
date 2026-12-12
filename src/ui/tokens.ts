@@ -4,7 +4,7 @@ export const colors = {
   linen: '#F2EDE4',
   steel: '#5C5C5C',
   red: '#C0392B',
-  green: '#2D7A4F'
+  green: '#AD4029'
 } as const
 
 export const radii = {

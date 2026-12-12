@@ -133,8 +133,8 @@
 }
 
 .pd-chip--good {
-  border-color: #2D7A4F;
-  color: #1D5536;
+  border-color: #AD4029;
+  color: #923620;
 }
 
 /* The page's own gold button: Review and approve on the first screen, and
@@ -223,8 +223,8 @@
   margin: 24px auto 0;
   padding: 24px;
   border-radius: 10px;
-  background: rgba(45, 122, 79, 0.10);
-  border: 1px solid rgba(45, 122, 79, 0.40);
+  background: #F6EAE6;
+  border: 1px solid rgba(173, 64, 41, 0.40);
   font-family: var(--font-body);
   color: #141414;
   display: grid;
@@ -247,7 +247,7 @@
   font-size: 12px;
   line-height: 16px;
   font-weight: 700;
-  color: #1D5536;
+  color: #923620;
 }
 
 .pd-approved__title {

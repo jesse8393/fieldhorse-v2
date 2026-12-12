@@ -360,10 +360,10 @@ function SelectionCard({
                   padding: 12,
                   borderRadius: 10,
                   border: isPicked
-                    ? '1px solid color-mix(in srgb, var(--v3-success-bright, #2D7A4F) 60%, transparent)'
+                    ? '1px solid color-mix(in srgb, var(--fh-success) 60%, transparent)'
                     : '1px solid var(--v3-border)',
                   background: isPicked
-                    ? 'color-mix(in srgb, var(--v3-success-bright, #2D7A4F) 10%, transparent)'
+                    ? 'color-mix(in srgb, var(--fh-success) 10%, transparent)'
                     : 'var(--v3-glass-tint)',
                   display: 'flex', flexDirection: 'column', gap: 8,
                 }}

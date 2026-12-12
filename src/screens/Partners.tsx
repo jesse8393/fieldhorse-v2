@@ -429,7 +429,7 @@ function PartnerCard({ partner, onResend, onRevoke, revokeArmed = false, busy, r
 
 function StatusBadge({ status }: any) {
   const palette = status === 'accepted'
-    ? { bg: 'rgba(45, 122, 79, 0.14)', border: 'rgba(45, 122, 79, 0.45)', color: 'var(--v3-success-text)' }
+    ? { bg: 'color-mix(in srgb, var(--fh-success) 14%, transparent)', border: 'color-mix(in srgb, var(--fh-success) 45%, transparent)', color: 'var(--v3-success-text)' }
     : status === 'revoked'
       ? { bg: 'var(--v3-glass-tint)', border: 'var(--v3-border-strong)', color: 'var(--v3-text-muted)' }
       : { bg: 'var(--v3-primary-soft)', border: 'color-mix(in srgb, var(--v3-primary) 35%, transparent)', color: 'var(--v3-primary-text)' }

@@ -534,7 +534,7 @@ function ChangeOrderView({ data, token, onApproved }: any) {
           <MoneyRow
             label={isCredit ? 'This change (credit)' : 'This change'}
             value={`${isCredit ? '−' : '+'}${moneyFmt(Math.abs(delta))}`}
-            accent={isCredit ? '#2D7A4F' : brand}
+            accent={isCredit ? '#AD4029' : brand}
           />
           <MoneyRow label="Contract after approval" value={moneyFmt(contractAfter)} strong />
         </div>
@@ -559,11 +559,11 @@ function ChangeOrderView({ data, token, onApproved }: any) {
       {approved && (
         <div style={{
           maxWidth: 760, margin: '24px auto 0', padding: '24px 24px',
-          borderRadius: 10, background: 'rgba(45, 122, 79, 0.10)',
-          border: '1px solid rgba(45, 122, 79, 0.40)',
+          borderRadius: 10, background: '#F6EAE6',
+          border: '1px solid rgba(173, 64, 41, 0.40)',
           fontFamily: 'var(--font-body)', color: '#141414', textAlign: 'center'
         }}>
-          <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0, color: '#1D5536', marginBottom: 6 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0, color: '#923620', marginBottom: 6 }}>
             Change order approved
           </div>
           <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>

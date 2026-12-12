@@ -373,7 +373,7 @@ export function StatusChip({ label, tone = 'neutral' }: any) {
   const palette = ({
     neutral,
     gold:    { bg: '#F2EDE4', fg: '#5C5C5C', br: '#C9963A' },
-    green:   { bg: '#F2EDE4', fg: '#2D7A4F', br: '#2D7A4F' },
+    green:   { bg: '#F6EAE6', fg: '#923620', br: DOC_COLORS.signalGreen },
     red:     { bg: '#F2EDE4', fg: '#C0392B', br: '#C0392B' },
     slate:   neutral
   } as Record<string, { bg: string; fg: string; br: string }>)[tone] || neutral

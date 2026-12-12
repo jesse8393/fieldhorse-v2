@@ -293,7 +293,7 @@ function EventRow({ event }: any) {
   const tone = ({
     neutral: { fg: 'var(--v3-text-muted)', bg: 'var(--v3-glass-tint-2)', br: 'var(--v3-border-mid)' },
     gold:    { fg: 'var(--v3-primary-text)', bg: 'color-mix(in srgb, var(--v3-primary) 14%, transparent)', br: 'color-mix(in srgb, var(--v3-primary) 35%, transparent)' },
-    green:   { fg: 'var(--v3-success-text)', bg: 'rgba(45, 122, 79,0.10)', br: 'rgba(45, 122, 79,0.30)' },
+    green:   { fg: 'var(--v3-success-text)', bg: 'color-mix(in srgb, var(--fh-success) 10%, transparent)', br: 'color-mix(in srgb, var(--fh-success) 30%, transparent)' },
     red:     { fg: 'var(--v3-danger-text)', bg: 'rgba(192, 57, 43,0.10)', br: 'rgba(192, 57, 43,0.30)' }
   } as Record<string, any>)[event.tone || 'neutral']
 

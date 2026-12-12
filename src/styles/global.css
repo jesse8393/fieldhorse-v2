@@ -1050,7 +1050,7 @@ a {
 .fh-loc__btn:disabled { opacity: 0.6; cursor: not-allowed; }
 .fh-loc__btn.is-ok {
   border-color: var(--signal-green);
-  background: rgba(45, 122, 79, 0.08);
+  background: color-mix(in srgb, var(--fh-success) 8%, transparent);
 }
 .fh-loc__dot {
   width: 8px;
@@ -1061,7 +1061,7 @@ a {
 }
 .fh-loc__btn.is-ok .fh-loc__dot {
   background: var(--signal-green);
-  box-shadow: 0 0 0 4px rgba(45, 122, 79, 0.18);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--fh-success) 18%, transparent);
 }
 .fh-loc__read {
   margin: 0;

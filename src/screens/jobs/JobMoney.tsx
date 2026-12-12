@@ -816,7 +816,7 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
                 borderRadius: 10,
                 transition: 'width 220ms ease',
                 boxShadow: totals.pctPaid >= 100
-                  ? '0 0 8px rgba(45, 122, 79, 0.40)'
+                  ? '0 0 8px color-mix(in srgb, var(--fh-success) 40%, transparent)'
                   : 'none'
               }} />
             </div>
@@ -1250,8 +1250,8 @@ function StatusPill({ status }: any) {
         }
       case 'good':
         return {
-          bg: 'rgba(45, 122, 79, 0.14)',
-          border: 'rgba(45, 122, 79, 0.45)',
+          bg: 'color-mix(in srgb, var(--fh-success) 14%, transparent)',
+          border: 'color-mix(in srgb, var(--fh-success) 45%, transparent)',
           color: 'var(--v3-success-text)'
         }
       case 'danger':
