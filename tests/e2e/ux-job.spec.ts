@@ -109,8 +109,12 @@ test.describe('Back on a job goes back', () => {
     await page.setViewportSize(DESKTOP)
     await signIn(context, { tables: { fh_contacts: manyJobs(), fh_schedule: [], fh_notes: [], fh_payments: [], fh_invoices: [] } })
     await page.goto('/jobs', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    const row = page.locator('#fh-main').getByText('Driveway 01', { exact: true }).first()
-    await expect(row).toBeVisible({ timeout: 30_000 })
+    // The Jobs table's row is one link, the customer's name, whose box
+    // covers the row (craft-wide-2, craft-wide-10): the job's words sit
+    // under it, so the row is opened by its link.
+    await expect(page.locator('#fh-main').getByText('Driveway 01', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
+    const row = page.locator('#fh-main').getByRole('row').filter({ has: page.getByRole('cell', { name: 'Driveway 01', exact: true }) }).getByRole('link', { name: 'Customer 01', exact: true })
+    await expect(row).toBeVisible()
     await row.scrollIntoViewIfNeeded()
     await page.waitForTimeout(300)
     const scrollBefore = await page.evaluate(() => window.scrollY)
