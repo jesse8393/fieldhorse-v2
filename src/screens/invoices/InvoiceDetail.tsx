@@ -317,7 +317,8 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
 
   // The amount due stays whole on one line, scaled down to fit when the
   // phone's text is big or the screen is narrow.
-  const heroAmount = !figures ? '' : figures.standing.status === 'paid' ? 'Paid' : figures.standing.status === 'void' ? 'Void' : formatMoney(figures.due)
+  const heroAmount = !figures ? '' : figures.standing.status === 'void' ? 'Void'
+    : formatMoney(figures.standing.status === 'paid' ? Number(invoice?.amount) || 0 : figures.due)
   const heroAmountRef = useFitWidth<HTMLParagraphElement>(heroAmount)
 
   if (query.isError && query.error?.message === 'Invoice not found') {
@@ -362,6 +363,10 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
   // Money linked to the invoice and money logged against the job that the
   // headline counts toward it (flows-ops-x1), so the facts add up.
   const paidOnIt = (sumCents(linkedPayments, (p) => p.amount) + sumCents(jobPayments, (j) => j.amount)) / 100
+  const faceAmount = Number(invoice.amount) || 0
+  const showBreakdown = standing.status === 'void' || (standing.status === 'paid'
+    ? Math.round(paidOnIt * 100) !== Math.round(faceAmount * 100)
+    : paidOnIt > 0 || Math.round(figures.due * 100) !== Math.round(faceAmount * 100))
   const canRemind = standing.issued && !settled
   const jobTitle = record.job?.job_title?.trim() || ''
   const voidLabel = voidArmed ? 'Tap again to void' : 'Void'
@@ -408,10 +413,12 @@ function InvoiceDetailScreen({ id }: { id: string | undefined }) {
           <Chip label={chip.label} tone={chip.tone} />
           {dates && <span className="fhinv-hero__dates">{dates}</span>}
         </div>
-        <p className="fhinv-hero__facts">
-          {`${formatMoney(Number(invoice.amount) || 0)} ${standing.status === 'draft' ? 'draft amount, not yet issued' : 'invoice amount'}`}
-          {paidOnIt > 0 ? `, ${formatMoney(paidOnIt)} paid on it` : ''}
-        </p>
+        {showBreakdown && (
+          <p className="fhinv-hero__facts">
+            {`${formatMoney(faceAmount)} ${standing.status === 'draft' ? 'draft amount, not yet issued' : 'invoice amount'}`}
+            {paidOnIt > 0 ? `, ${formatMoney(paidOnIt)} paid on it` : ''}
+          </p>
+        )}
       </section>
 
       {isDraft && billingReview && <InvoiceBillingReview review={billingReview} companyName={companyName} acknowledged={duplicateReviewed} onAcknowledge={setDuplicateReviewed} />}

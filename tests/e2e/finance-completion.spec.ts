@@ -36,6 +36,8 @@ test.beforeEach(async ({ context, page }) => { await signIn(context, { tables })
 test('billing categories open exact contributing records', async ({ page }, testInfo) => {
   await page.goto('/invoices')
   const summary = page.getByRole('region', { name: 'Billing reconciliation', exact: true })
+  await expect(summary.getByRole('link')).toHaveCount(0)
+  await summary.locator('summary').click()
   await expect(summary.getByRole('link', { name: 'Due on invoices $3,000.00' })).toBeVisible()
   await summary.getByRole('link', { name: 'Due on invoices $3,000.00' }).click()
   const ledger = page.getByRole('region', { name: 'Contributing billing records' })
@@ -205,7 +207,7 @@ test('Generate from terms makes the deposit the terms name', async ({ context, p
   expect(inserted).toEqual([2500, 7500])
 })
 
-// DATA-15: the payment form keeps one id for its life. A retry after a lost
+// A receipt keeps its ID after reloading. A retry after a lost
 // answer, with the check number added, updates that payment instead of
 // recording a second one.
 for (const screen of ['job', 'invoice'] as const) {
@@ -234,6 +236,9 @@ for (const screen of ['job', 'invoice'] as const) {
     await amount.fill('500')
     await page.getByRole('button', { name: /^record/i }).click()
     await expect.poll(() => posts.length).toBe(1)
+    await page.reload()
+    await expect(page.getByText(/Payment unconfirmed/)).toBeVisible()
+    await expect(amount).toHaveValue('500.00')
     await page.getByLabel('Check number').fill('1042')
     await page.getByRole('button', { name: /^record/i }).click()
     await expect.poll(() => posts.length).toBe(2)
@@ -242,6 +247,31 @@ for (const screen of ['job', 'invoice'] as const) {
     expect(posts[1].prefer).toContain('merge-duplicates')
   })
 }
+
+test('receipt found after a lost answer cannot be posted twice', async ({ context, page }) => {
+  let writes = 0
+  let receipt: Record<string, unknown> | undefined
+  await context.route('**/rest/v1/fh_payments*', async route => {
+    if (route.request().method() === 'POST') {
+      writes++
+      const payload = route.request().postDataJSON()
+      receipt = Array.isArray(payload) ? payload[0] : payload
+      return route.abort('connectionreset')
+    }
+    if (receipt && route.request().method() === 'GET') return route.fulfill({ json: [receipt] })
+    return route.fallback()
+  })
+  await page.goto('/invoices/issued-finance/payment')
+  await page.getByLabel('Amount').fill('200')
+  await page.getByRole('button', { name: /^record/i }).click()
+  await expect.poll(() => writes).toBe(1)
+  await page.reload()
+  await expect(page.getByText(/Payment already recorded/)).toBeVisible()
+  await expect(page.getByRole('button', { name: /^record/i })).toBeDisabled()
+  await page.getByRole('button', { name: 'Start another payment' }).click()
+  await expect(page.getByText(/Payment already recorded/)).toHaveCount(0)
+  expect(writes).toBe(1)
+})
 
 // DATA-19: Generate from terms writes its draws in one request, and after a
 // failed request it reads the draws again before a retry is offered, so a

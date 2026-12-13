@@ -466,7 +466,7 @@ function previewTables() {
       brand_accent_hex: null, estimate_template: 'fieldhorse', preferences: {}
     }],
     fh_quotes: [{
-      id: 'q-quote', user_id: 'qa-user-1', client_id: 'cl-1', origin_contact_id: 'c-quote', lead_id: null, job_id: null,
+      id: 'q-quote', user_id: 'qa-user-1', client_id: 'cl-1', origin_contact_id: 'c-quote', lead_id: null, job_id: 'job-for-quote',
       title: 'Parking lot repour', amount: 3150, status: 'approved', sent_at: '2026-10-02T12:00:00.000Z', expires_at: null,
       scope_text: null, terms_text: null, exclusions_text: null, job_type: null, change_request_note: null,
       change_requested_at: null, approved_version_id: null,
@@ -475,8 +475,8 @@ function previewTables() {
     }],
     fh_quote_items: [line('qi1', 'Excavate and grade', 2200, 0), line('qi2', 'Pump truck', 950, 1)],
     // Half of the $3,150.00 total, the deposit the default terms name. The
-    // preview reads the quote's payments by its id until Task 11 moves them.
-    fh_payments: [{ id: 'pd1', user_id: 'qa-user-1', contact_id: 'q-quote', amount: 1575, kind: 'deposit', method: 'check', reference: '2210', paid_on: '2026-10-09', created_at: '2026-10-09T15:00:00.000Z' }]
+    // preview reads payments against the linked job, like the customer page.
+    fh_payments: [{ id: 'pd1', user_id: 'qa-user-1', contact_id: 'job-for-quote', amount: 1575, kind: 'deposit', method: 'check', reference: '2210', paid_on: '2026-10-09', created_at: '2026-10-09T15:00:00.000Z' }]
   }
 }
 

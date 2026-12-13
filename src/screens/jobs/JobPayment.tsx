@@ -27,6 +27,7 @@ import { knownContractTotal, whereJobPaymentGoes } from '../../lib/invoiceSettle
 import { invoiceRecordKey } from '../../lib/queries.ts'
 import { invoiceAmountDue, jobInvoicesKey, readJobInvoices } from '../../lib/invoices.ts'
 import { JobScreenFallback, invalidateAfterPayment, useJobScreen } from './jobScreen.tsx'
+import { receiptKey } from '../invoices/paymentRecovery.ts'
 import PaymentForm, { PAYMENT_TITLE, type PaymentFor, type PaymentInput } from '../invoices/PaymentForm.tsx'
 import { invoiceTitle } from '../invoices/useInvoiceScreen.ts'
 import { takeBackPayment } from '../invoices/paymentUndo.ts'
@@ -91,6 +92,8 @@ export default function JobPayment() {
 
   return (
     <PaymentForm
+      recoveryKey={receiptKey(contact.id)}
+      payments={data.payments}
       key={contact.id}
       who={contact.name || ''}
       what={contact.job_title?.trim() || 'this job'}

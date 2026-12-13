@@ -12,29 +12,25 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { countNoun, money, moneyCents } from '../../lib/format.ts'
+import { renewals, type InsuranceRow } from '../../lib/subInsurance.ts'
+import InsuranceReview from '../InsuranceReview.tsx'
 import MiniMetric from '../MiniMetric.tsx'
 import DataErrorState from '../DataErrorState.tsx'
 import { Button, EmptyState } from '../fh'
 
-type Sub = {
-  key: string
-  name?: string | null
+type Sub = InsuranceRow & {
   trades?: string[] | null
   totalRate?: number
   jobsCount?: number
   lastWorked?: Date | null
-  // True only when upstream actually carries an insurance/expiry
-  // field. The current fh_subs schema doesn't, so Subs.tsx sets this
-  // to false and the column renders "Not tracked" rather than
-  // implying an unknown date.
-  insuranceTracked?: boolean
-  insurance_expires_at?: string | null
   status?: string | null
   rating?: number | null
 }
 
 type Props = {
   filtered: Sub[]
+  insuranceState: 'unavailable' | 'loading' | 'ready'
+  retryInsurance: () => void
   /** How many subs there are before the search and trade filter. */
   total: number
   loading: boolean
@@ -62,24 +58,6 @@ function relDate(d: Date | null | undefined) {
   return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-// Insurance pill resolver. When `tracked` is false (upstream has no
-// insurance column for this sub) we render "Not tracked" honestly
-// instead of pretending the value is "Unknown", which used to imply
-// the data existed but was missing.
-function insuranceStatus(
-  tracked: boolean | undefined,
-  iso: string | null | undefined,
-): { label: string; tone: 'good' | 'warn' | 'bad' | 'neutral' } {
-  if (tracked === false) return { label: 'Not tracked', tone: 'neutral' }
-  if (!iso) return { label: 'Unknown', tone: 'neutral' }
-  const t = new Date(iso).getTime()
-  if (!Number.isFinite(t)) return { label: 'Unknown', tone: 'neutral' }
-  const days = (t - Date.now()) / 86_400_000
-  if (days < 0) return { label: 'Expired', tone: 'bad' }
-  if (days < 30) return { label: 'Expires soon', tone: 'warn' }
-  return { label: 'Current', tone: 'good' }
-}
-
 export default function SnowSubsBuild(props: Props) {
   const navigate = useNavigate()
   const {
@@ -87,17 +65,10 @@ export default function SnowSubsBuild(props: Props) {
     onAddSub, onOpenSub,
   } = props
 
-  // Derived metrics, only count insurance signals on subs where the
-  // field is actually tracked. Untracked rows don't contribute either
-  // way (they're neither "expiring" nor "needs review").
-  const insuranceIsTracked = filtered.some((s) => s.insuranceTracked === true)
-  const insuranceExpiring = insuranceIsTracked
-    ? filtered.filter((s) => {
-        if (s.insuranceTracked === false) return false
-        const st = insuranceStatus(s.insuranceTracked, s.insurance_expires_at)
-        return st.tone === 'warn' || st.tone === 'bad'
-      }).length
-    : 0
+  const insuranceExpiring = renewals(filtered).length
+  const unknown = props.insuranceState === 'loading' ? 'Loading' :
+    props.insuranceState === 'unavailable' ? 'Unavailable' : 'No date'
+  const tracked = filtered.filter(sub => sub.insurance).length
   // Trade coverage, count of distinct trades present in the filtered list.
   // s.trades upstream may be a Set, array, plain object, or a single
   // string depending on the bundle shape; normalize before iterating.
@@ -161,14 +132,18 @@ export default function SnowSubsBuild(props: Props) {
           <div className="fh-build-mini-grid">
             <MiniMetric label="Active vendors" value={String(screenStats.activeRecent)} accent />
             <MiniMetric
-              label={insuranceIsTracked ? 'Insurance expiring' : 'Insurance'}
-              value={insuranceIsTracked ? String(insuranceExpiring) : 'Not tracked'}
-              tone={insuranceIsTracked && insuranceExpiring > 0 ? 'warn' : undefined}
+              label={tracked ? 'Insurance review' : 'Insurance'}
+              value={tracked ? String(insuranceExpiring) : unknown}
+              tone={insuranceExpiring > 0 ? 'warn' : undefined}
             />
             <MiniMetric label="Total billed" value={money(screenStats.totalBilled)} />
             <MiniMetric label="Trade coverage" value={String(tradeCoverage)} />
           </div>
         </section>
+
+        {!failed && !loading && total > 0 && (
+          <InsuranceReview rows={filtered} onRetry={props.insuranceState === 'unavailable' ? props.retryInsurance : undefined} />
+        )}
 
         <section className="fh-build-content-grid fh-build-content-grid--subs">
           <section className="fh-build-card fh-build-table fh-build-subs-table">
@@ -204,7 +179,7 @@ export default function SnowSubsBuild(props: Props) {
               <div className="fh-build-table__empty">No vendors match this view. <button type="button" className="fh-build-inline-link" onClick={onAddSub}>Add vendor</button>.</div>
             )}
             {!loading && filtered.slice(0, 60).map((s: any) => {
-              const ins = insuranceStatus(s.insuranceTracked, s.insurance_expires_at)
+              const ins = s.insurance ?? { label: unknown, tone: 'neutral' }
               const allTradesForRow = normalizeTrades(s.trades)
               const trades = allTradesForRow.slice(0, 2)
               const extra = allTradesForRow.length - trades.length
@@ -225,7 +200,7 @@ export default function SnowSubsBuild(props: Props) {
                     {extra > 0 && <span className="fh-build-chip is-muted">+{extra}</span>}
                   </span>
                   <span className="fh-build-num">{s.jobsCount || 0}</span>
-                  <span className={`fh-build-dot is-${ins.tone}`}>{ins.label}</span>
+                  <span className={`fh-build-dot is-${ins.tone}`} title={ins.date}>{ins.label}</span>
                   <span className="fh-build-rel">{relDate(s.lastWorked)}</span>
                   <span className="fh-build-num">{moneyCents(s.totalRate || 0)}</span>
                   <ChevronRight size={13} />
@@ -253,16 +228,11 @@ export default function SnowSubsBuild(props: Props) {
               <span>across the vendor network</span>
             </section>
 
-            {insuranceIsTracked && (
+            {tracked > 0 && (
               <section className="fh-build-rail-card">
-                <div className="fh-build-eyebrow">Insurance expiring</div>
-                <>
-                  <strong style={{ color: insuranceExpiring > 0 ? 'var(--v3-primary-text)' : undefined }}>
-                    {insuranceExpiring}
-                  </strong>
-                  <span>{insuranceExpiring > 0 ? 'Verify before next use' : 'All current'}</span>
-                  {insuranceExpiring > 0 && <div className="fh-build-spark is-gold" />}
-                </>
+                <div className="fh-build-eyebrow">Insurance dates</div>
+                <strong>{tracked} of {filtered.length}</strong>
+                <span>Vendors with dates on file</span>
               </section>
             )}
 

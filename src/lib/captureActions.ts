@@ -37,12 +37,13 @@ export type CommitResult = {
   toast: string
 }
 
-export async function commitCapture({ intent, userId, contacts, paymentId }: {
+export async function commitCapture({ intent, userId, contacts, paymentId, paidOn }: {
   intent: CaptureIntent
   userId: string
   contacts: CaptureContact[]
   /** The payment's id, kept by the screen for every Save of one capture, so a retry is the same payment. */
   paymentId?: string
+  paidOn?: string
 }): Promise<CommitResult> {
   const job = intent.job_id ? contacts.find((c) => c.id === intent.job_id) || null : null
 
@@ -91,14 +92,15 @@ export async function commitCapture({ intent, userId, contacts, paymentId }: {
     case 'payment': {
       if (!job) throw new Error('Pick a job to log the payment against.')
       if (!intent.amount) throw new Error('Enter the payment amount.')
-      const { error } = await logPayment(job as any, {
+      const { error, statusError } = await logPayment(job as any, {
         id: paymentId,
+        paid_on: paidOn,
         amount: intent.amount,
         method: intent.method,
         kind: intent.payment_kind
-      }) as any
+      })
       if (error) throw error
-      return { link: `/jobs/${job.id}?tab=financials`, toast: 'Payment logged' }
+      return { link: `/jobs/${job.id}?tab=financials`, toast: statusError ? 'Payment saved. Check invoice and job status.' : 'Payment logged' }
     }
 
     case 'expense': {
@@ -179,8 +181,9 @@ export async function commitCapture({ intent, userId, contacts, paymentId }: {
  * it; captureActions.test.ts checks them against jobsKey and
  * homeDashboardKey.
  */
-export function refreshAfterCapture(client: QueryClient, userId: string, jobId: string | null): Promise<unknown> {
+export function refreshAfterCapture(client: QueryClient, userId: string, jobId: string | null, payment = false): Promise<unknown> {
   const keys: QueryKey[] = [['jobs', userId], ['homeDashboard', userId]]
+  if (payment) keys.push(['invoices', userId], ['analytics', userId])
   if (jobId) keys.unshift(['jobDetail', jobId])
   return Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })))
 }

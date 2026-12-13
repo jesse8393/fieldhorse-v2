@@ -24,7 +24,7 @@ const NO_PAYMENTS: PublicDocPayment[] = []
 // focus on it while the lines (or the payments) are read again.
 // `payments` hands the pane the job's payments when the caller has them
 // already; without it the Fieldhorse theme reads them itself.
-export function DocumentPreviewPane({ company, contact, items, photos = [], payments: givenPayments, loading, failed = false, onRetry, insurance = null, changeOrders = [], bare = false }: any) {
+export function DocumentPreviewPane({ company, contact, items, photos = [], payments: givenPayments, recordedApproval, paymentJobId = contact?.id, loading, failed = false, onRetry, insurance = null, changeOrders = [], bare = false }: any) {
   // Group line items by their `section` field so each trade renders
   // as its own ScopeSectionCard. Order is preserved (groupByOrdered).
   // Optional items (is_optional=true) split into the upgrades array;
@@ -41,7 +41,7 @@ export function DocumentPreviewPane({ company, contact, items, photos = [], paym
   // deposit received, what is left of it, the steps after approval), so it
   // waits for the job's payments and never draws the quote as if nothing
   // were paid while they are out or after their read failed.
-  const paid = usePreviewPayments(company, contact?.id, givenPayments)
+  const paid = usePreviewPayments(company, paymentJobId, givenPayments)
 
   // When the quote is approved, pull the most recent approval snapshot
   // so the preview can stamp the captured signature + date onto the
@@ -50,7 +50,7 @@ export function DocumentPreviewPane({ company, contact, items, photos = [], paym
   const [approval, setApproval] = useState<any>(null)
   useEffect(() => {
     let cancelled = false
-    if (status !== 'approved' || !contact?.id) {
+    if (recordedApproval !== undefined || status !== 'approved' || !contact?.id) {
       setApproval(null)
       return
     }
@@ -67,6 +67,7 @@ export function DocumentPreviewPane({ company, contact, items, photos = [], paym
       const isDrawn = data.signature_kind === 'drawn'
       setApproval({
         mode: 'approved',
+        method: data.approval_method,
         clientName: data.approved_by_name,
         clientSignatureDataUrl: isDrawn ? data.signature_data : null,
         clientApprovedAt: data.approved_at,
@@ -75,7 +76,7 @@ export function DocumentPreviewPane({ company, contact, items, photos = [], paym
       })
     })()
     return () => { cancelled = true }
-  }, [status, contact?.id])
+  }, [status, contact?.id, recordedApproval])
 
   const rootRef = useRef<HTMLDivElement>(null)
   // Read as nothing paid, a failed payments read would tell the contractor
@@ -157,7 +158,7 @@ export function DocumentPreviewPane({ company, contact, items, photos = [], paym
           changeOrders={changeOrders}
           photos={photos}
           payments={paid.payments}
-          approval={approval}
+          approval={recordedApproval === undefined ? approval : recordedApproval}
           meta={{
             issuedAt: proposalIssuedAt(contact || {}),
             expiresAt: contact?.quote_expires_at || null
@@ -195,10 +196,14 @@ export async function loadProjectPhotosForPdf(jobId: any, userId: any, limit = 8
     .limit(limit)
   if (error || !Array.isArray(data) || data.length === 0) return []
 
-  // Sign each path. Failures filter out, the renderer handles missing
-  // photos via placeholders without throwing.
+  // Match the public viewer. Job file rows must point at this job's
+  // storage folder before their images enter a customer document.
   const signed = await Promise.all(
     data.map(async (row) => {
+      const parts = row.storage_path?.split('/') || []
+      if (parts.length < 3 || parts[1] !== jobId || parts.some(part =>
+        !part || part === '.' || part === '..' || /[%\\]/.test(part) || [...part].some(c => c.charCodeAt(0) < 32)
+      )) return null
       try {
         const { data: signedRes, error: signErr } = await supabase.storage
           .from('job-photos')

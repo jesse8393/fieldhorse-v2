@@ -946,6 +946,9 @@ test.describe('a job opened on a tab reads each table once', () => {
       reads[table] = (reads[table] ?? 0) + 1
     })
     await page.goto(path, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+    // A cold lazy route can go idle before rendering its first query.
+    // Wait for this job to load before counting all requests, including duplicates.
+    await expect(page.locator('.fh-job-phone-heading, .fh-job-workspace').first()).toBeVisible({ timeout: 30_000 })
     await page.waitForLoadState('networkidle')
     return reads
   }

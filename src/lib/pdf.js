@@ -12,7 +12,8 @@
 // form lets headless QA scripts (scripts/qa-render-proposal.mjs)
 // render the same code path the browser uses.
 import { proposalIssuedAt } from './proposalDate.ts'
-import { toYmd } from './dates.ts'
+import { toYmd, addMonthsYmd } from './dates.ts'
+import { quoteMoney } from './quoteMoney.ts'
 import { formatPhone } from './utils.ts'
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
@@ -32,7 +33,7 @@ import {
 import { mapItemsToScope } from '../components/documents/mapItems.ts'
 import { DOC_COLORS, THEME_PALETTES, hexToRgb } from '../components/documents/tokens.ts'
 import { groupPhotosByTag } from '../components/documents/photoGroups.ts'
-import { trustLine as companyTrustLine } from '../components/documents/format.ts'
+import { trustLine as companyTrustLine, longDate, zonedDocumentDate } from '../components/documents/format.ts'
 
 // Palette colors from tokens.ts, the same values the HTML documents use, so
 // the PDF matches the preview the contractor approved.
@@ -51,6 +52,9 @@ const FOOTER_GAP = 5
 // the app's screen type scale; at 12pt a $2,500.00 amount no longer fit its
 // column and wrapped mid number.
 const TABLE_FONT_PT = 10
+// Table header labels, in PDF points like TABLE_FONT_PT (the app's pixel
+// type scale does not apply to printed documents).
+const TABLE_HEAD_PT = 7.5
 
 // DocuSign places the customer's Sign Here and Date Signed fields on these
 // tokens (netlify/functions/docusign-send.js anchors on the same strings).
@@ -145,8 +149,20 @@ function proposalScopeLine(it) {
   return desc
 }
 
+// A name or address typed all in lowercase prints title-cased, so
+// "jesse parker" reads "Jesse Parker". Anything with a capital is left
+// exactly as typed ("McDonald", "LLC").
+function displayCase(value) {
+  const text = String(value || '')
+  if (!text || text !== text.toLowerCase()) return text
+  return text.replace(/(^|[\s-])([a-z])/g, (_, lead, ch) => lead + ch.toUpperCase())
+}
+
 function drawDocParties(doc, opts) {
-  const { pageWidth, margin, y, recipient, company } = opts
+  const { pageWidth, margin, y, company, project = null } = opts
+  const recipient = opts.recipient
+    ? { ...opts.recipient, name: displayCase(opts.recipient.name), address: displayCase(opts.recipient.address) }
+    : opts.recipient
   const colW = (pageWidth - margin * 2 - 12) / 2
   const leftX = margin
   const rightX = margin + colW + 12
@@ -162,8 +178,8 @@ function drawDocParties(doc, opts) {
   doc.setFontSize(8)
   doc.setTextColor(...ONYX)
   doc.setCharSpace(0.8)
-  doc.text('RECIPIENT:', leftX, y + 6)
-  doc.text('SENDER:', rightX, y + 6)
+  doc.text('BILL TO', leftX, y + 6)
+  doc.text(project ? 'PROJECT' : 'FROM', rightX, y + 6)
   doc.setCharSpace(0)
 
   // Names, wrap to the column width so a long recipient/company name
@@ -171,7 +187,7 @@ function drawDocParties(doc, opts) {
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(13)
   const recipNameLines = doc.splitTextToSize(String(recipient?.name || ''), colW)
-  const compNameLines = doc.splitTextToSize(String(company?.name || 'My Company'), colW)
+  const compNameLines = doc.splitTextToSize(String(project ? project.title : (company?.name || 'My Company')), colW)
   doc.text(recipNameLines, leftX, y + 13)
   doc.text(compNameLines, rightX, y + 13)
 
@@ -193,6 +209,17 @@ function drawDocParties(doc, opts) {
   }
 
   let rightY = y + 19 + (compNameLines.length - 1) * 5
+  if (project) {
+    // The letterhead already says who the bill is from; this column says
+    // what it is for.
+    for (const line of project.lines || []) {
+      if (!line) continue
+      const lines = doc.splitTextToSize(String(line), colW)
+      doc.text(lines, rightX, rightY)
+      rightY += lines.length * 4.5
+    }
+    return Math.max(leftY, rightY) + 8
+  }
   if (company?.address) {
     const lines = doc.splitTextToSize(String(company.address), colW)
     doc.text(lines, rightX, rightY)
@@ -223,18 +250,43 @@ function rowRule(color) {
   }
 }
 
+// Table headers: small spaced caps over one firm rule, in place of a solid
+// colour bar, with each numeric header aligned over its figures.
+const QUIET_HEAD = {
+  fillColor: false,
+  textColor: INK_MUTED,
+  fontStyle: 'bold',
+  fontSize: TABLE_HEAD_PT,
+  cellPadding: { top: 3, right: 3, bottom: 3, left: 3 }
+}
+
+function quietTableHooks(ruleColor) {
+  const bodyRule = rowRule(ruleColor)
+  return {
+    didParseCell: (data) => {
+      if (data.section !== 'head') return
+      // autoTable applies columnStyles to body cells only, so the header
+      // takes its alignment from the column's first body cell.
+      const first = data.table.body?.[0]?.cells?.[data.column.index]
+      const align = first?.styles?.halign
+      if (align) data.cell.styles.halign = align
+    },
+    didDrawCell: (data) => {
+      if (data.section !== 'head') return bodyRule(data)
+      const { doc: d, cell } = data
+      d.setDrawColor(...ONYX)
+      d.setLineWidth(0.4)
+      d.line(cell.x, cell.y + cell.height, cell.x + cell.width, cell.y + cell.height)
+    }
+  }
+}
+
 function drawDocItemsTable(doc, opts) {
   const { startY, rows, brandRGB, margin, pageWidth, pageHeight, bottom, layout = 'detailed' } = opts
 
   const commonStyles = {
     theme: 'plain',
-    headStyles: {
-      fillColor: brandRGB,
-      textColor: [255, 255, 255],
-      fontStyle: 'bold',
-      fontSize: TABLE_FONT_PT,
-      cellPadding: { top: 4, right: 3, bottom: 4, left: 3 }
-    },
+    headStyles: QUIET_HEAD,
     bodyStyles: {
       fontSize: TABLE_FONT_PT,
       textColor: ONYX,
@@ -242,7 +294,7 @@ function drawDocItemsTable(doc, opts) {
       lineWidth: 0,
       valign: 'top'
     },
-    didDrawCell: rowRule([232, 228, 216]),
+    ...quietTableHooks([232, 228, 216]),
     margin: tableMargin({ margin, pageHeight, bottom })
   }
 
@@ -276,7 +328,7 @@ function drawDocItemsTable(doc, opts) {
   // line, and every header fits on one line.
   autoTable(doc, {
     startY,
-    head: [['Item', 'Description', 'Qty.', 'Unit price', 'Total']],
+    head: [['Item', 'Description', 'Qty', 'Unit price', 'Total']],
     body: rows.map((r) => {
       const qty = Number(r.qty || 1)
       const rate = Number(r.rate || 0)
@@ -294,11 +346,11 @@ function drawDocItemsTable(doc, opts) {
     }),
     ...commonStyles,
     columnStyles: {
-      0: { cellWidth: 36, fontStyle: 'bold' },
-      1: { cellWidth: 'auto' },
-      2: { halign: 'right', cellWidth: 18 },
-      3: { halign: 'right', cellWidth: 32 },
-      4: { halign: 'right', cellWidth: 32, fontStyle: 'bold' }
+      0: { cellWidth: 40, fontStyle: 'bold' },
+      1: { cellWidth: 'auto', textColor: [60, 56, 51] },
+      2: { halign: 'right', cellWidth: 22 },
+      3: { halign: 'right', cellWidth: 28 },
+      4: { halign: 'right', cellWidth: 30, fontStyle: 'bold' }
     }
   })
   return doc.lastAutoTable.finalY
@@ -306,7 +358,9 @@ function drawDocItemsTable(doc, opts) {
 
 function drawDocTotalsBlock(doc, opts) {
   const { startY, pageWidth, margin, label, total, rows = [], bottom } = opts
-  const rightX = pageWidth - margin
+  // Figures line up with the table's right-hand column, inside its 3mm
+  // cell padding.
+  const rightX = pageWidth - margin - 3
   // Keep the block together: below the table it totals, or at the top of
   // the next page when it would reach the page footer.
   const blockH = 4 + (rows.length > 0 ? rows.length * 6 + 2 : 0) + 11
@@ -315,7 +369,7 @@ function drawDocTotalsBlock(doc, opts) {
 
   // Stack of optional sub-rows on the right
   if (rows.length > 0) {
-    const labelX = pageWidth - margin - 60
+    const labelX = pageWidth - margin - 70
     doc.setFont('helvetica', 'normal')
     doc.setFontSize(10)
     for (const r of rows) {
@@ -325,30 +379,25 @@ function drawDocTotalsBlock(doc, opts) {
       doc.text(r.value, rightX, cursor, { align: 'right' })
       cursor += 6
     }
-    cursor += 2
+    cursor -= 1
   }
 
-  // Total box
-  const boxW = 44
+  // Total line: a firm rule over the label and figure, aligned with the
+  // rows above it, in place of a boxed figure floating apart from them.
   const boxH = 11
-  const boxX = rightX - boxW
-  const labelX = boxX - 22
-
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(12)
-  doc.setTextColor(...ONYX)
-  doc.text(label, labelX, cursor + 7, { align: 'right' })
-
+  const ruleX = pageWidth - margin - 70
   doc.setDrawColor(...ONYX)
   doc.setLineWidth(0.4)
-  doc.rect(boxX, cursor, boxW, boxH, 'S')
+  doc.line(ruleX, cursor, rightX, cursor)
 
   doc.setFont('helvetica', 'bold')
-  doc.setFontSize(13)
+  doc.setFontSize(11)
   doc.setTextColor(...ONYX)
-  doc.text(money(total, true), rightX - 4, cursor + 7.5, { align: 'right' })
+  doc.text(label, ruleX, cursor + 7)
+  doc.setFontSize(13)
+  doc.text(money(total, true), rightX, cursor + 7, { align: 'right' })
 
-  return cursor + boxH + 6
+  return cursor + boxH + 4
 }
 
 // "How to pay" block, the contractor's bring-your-own pay link +
@@ -485,7 +534,12 @@ async function drawProjectPhotosBlock(doc, opts) {
       row.forEach((p, j) => {
         const x = margin + j * (cellW + gap)
         try {
-          doc.addImage(p.img.dataUrl, p.img.format || 'PNG', x, cursor, cellW, cellH)
+          // Keep the whole image visible, including portrait site photos.
+          // Stretching every upload into a 4:3 frame distorted the work.
+          const scale = Math.min(cellW / p.img.width, cellH / p.img.height)
+          const width = p.img.width * scale
+          const height = p.img.height * scale
+          doc.addImage(p.img.dataUrl, p.img.format || 'PNG', x + (cellW - width) / 2, cursor + (cellH - height) / 2, width, height)
         } catch {
           // Tainted/bad image, draw a placeholder rect so the layout
           // doesn't collapse around it.
@@ -598,11 +652,18 @@ function drawModernLetterhead(doc, {
     doc.text(lines, nameX, ly)
     ly += lines.length * 4.2
   }
-  const contactLine = [formatPhone(company?.phone), company?.email, company?.website].filter(Boolean).join('  ·  ')
-  if (contactLine) {
-    const lines = doc.splitTextToSize(contactLine, Math.max(60, identityW))
-    doc.text(lines, nameX, ly)
-    ly += lines.length * 4.2
+  // Contact details pack onto lines whole, so a wrap never strands a
+  // separator dot at the start of the next line.
+  const contactLines = []
+  for (const part of [formatPhone(company?.phone), company?.email, company?.website].filter(Boolean)) {
+    const last = contactLines[contactLines.length - 1]
+    const joined = last ? `${last}   ·   ${part}` : part
+    if (last && doc.getTextWidth(joined) <= Math.max(60, identityW)) contactLines[contactLines.length - 1] = joined
+    else contactLines.push(part)
+  }
+  if (contactLines.length) {
+    doc.text(contactLines, nameX, ly)
+    ly += contactLines.length * 4.2
   }
   if (trustLine) {
     const lines = doc.splitTextToSize(String(trustLine), Math.max(60, identityW))
@@ -682,8 +743,10 @@ function drawHeroBand(doc, {
   const innerW = pageWidth - margin * 2
   const x = margin
   const y = startY
-  const hasBar = contractTotal > 0
-  const boxH = hasBar ? 32 : 26
+  // The collection bar only earns its place once something is collected;
+  // an empty grey bar under a fresh bill reads as a broken widget.
+  const hasBar = contractTotal > 0 && paid > 0
+  const boxH = hasBar ? 31 : 25
 
   doc.setFillColor(251, 248, 241)
   doc.setDrawColor(232, 228, 216)
@@ -697,10 +760,10 @@ function drawHeroBand(doc, {
   doc.text(String(label || '').toUpperCase(), x + 8, y + 8)
   doc.setCharSpace(0)
 
-  doc.setFont('times', 'normal')
-  doc.setFontSize(30)
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(26)
   doc.setTextColor(...(isPaid ? SIGNAL_GREEN : ONYX))
-  doc.text(isPaid ? paidLabel : moneyCompact(amount), x + 8, y + 20)
+  doc.text(isPaid ? paidLabel : moneyCompact(amount), x + 8, y + 19)
 
   let rly = y + 8
   doc.setFont('helvetica', 'normal')
@@ -725,7 +788,7 @@ function drawHeroBand(doc, {
     }
   }
 
-  return y + boxH + 8
+  return y + boxH + 10
 }
 
 // Compact billing-schedule table, one row per draw (number, issued,
@@ -763,19 +826,13 @@ function drawBillingSchedule(doc, { startY, margin, pageHeight, bottom, brandRGB
       ]
     }),
     theme: 'plain',
-    headStyles: {
-      fillColor: brandRGB,
-      textColor: [255, 255, 255],
-      fontStyle: 'bold',
-      fontSize: TABLE_FONT_PT,
-      cellPadding: { top: 4, right: 3, bottom: 4, left: 3 }
-    },
+    headStyles: QUIET_HEAD,
     bodyStyles: {
       fontSize: TABLE_FONT_PT,
       textColor: [40, 38, 35],
       cellPadding: { top: 4, right: 3, bottom: 4, left: 3 }
     },
-    didDrawCell: rowRule([232, 228, 216]),
+    ...quietTableHooks([232, 228, 216]),
     columnStyles: {
       0: { cellWidth: 'auto', fontStyle: 'bold' },
       1: { cellWidth: 28 },
@@ -841,29 +898,49 @@ function drawModernInsurance(doc, { startY, margin, pageWidth, bottom, brandRGB,
   return cardY + cardH + 6
 }
 
-// Acceptance / approval block for proposals. When the estimate is
-// approved AND an approval record is present, renders the recorded
-// signature (image or typed name), the approval date, and an
-// "approved electronically" note, mirroring ProposalTemplate's
-// ApprovalLines. When NOT approved, draws honest BLANK signature lines
-// (never pre-fills the customer's name as cursive, that reads as a
-// forged signature). Returns the new cursor Y.
+// A completed quote has a record instead of empty signature lines or
+// active signing anchors. Only a recorded signer appears, never the
+// recipient or the company name inferred from the letterhead.
+function drawRecordedApproval(doc, { startY, margin, pageWidth, bottom, company, approval, paintBg }) {
+  const name = String(approval?.clientName || approval?.approvedByName || approval?.approved_by_name || '').trim()
+  const date = longDate(approval?.clientApprovedAt || approval?.approvedAt || approval?.approved_at, company?.timezone)
+  const image = approval?.clientSignatureDataUrl || approval?.signatureDataUrl || approval?.signature
+  const summary = ['Approved', name ? 'by ' + name : '', date ? 'on ' + date : ''].filter(Boolean).join(' ') + '.'
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(10)
+  const lines = doc.splitTextToSize(summary, pageWidth - 2 * margin)
+  let cursor = startY + 12
+  if (cursor + 8 + lines.length * 5 + (image ? 20 : 0) > bottom) cursor = newPage(doc, paintBg)
+  doc.setFont('helvetica', 'bold')
+  doc.setTextColor(...SIGNAL_GREEN)
+  doc.text('APPROVAL', margin, cursor)
+  doc.setFont('helvetica', 'normal')
+  doc.setTextColor(...ONYX)
+  cursor = drawFlowingLines(doc, lines, { x: margin, y: cursor + 7, lineHeight: 5, bottom, onNewPage: paintBg })
+  if (image) {
+    if (cursor + 18 > bottom) cursor = newPage(doc, paintBg)
+    try {
+      doc.addImage(image, 'PNG', margin, cursor, 60, 16)
+      cursor += 18
+    } catch { /* The approval text remains readable without a signature image. */ }
+  }
+  return cursor
+}
+
 function drawModernApproval(doc, {
-  startY, margin, pageWidth, bottom, company, contact, approval, status
+  startY, margin, pageWidth, bottom, company, approval, status
 }) {
-  const stamped = String(status || '').toLowerCase() === 'approved'
-    && approval
-    && (approval.clientSignatureDataUrl || approval.signature || approval.signatureDataUrl ||
-        approval.clientName || approval.approvedByName)
+  if (String(status).toLowerCase() === 'approved') {
+    return drawRecordedApproval(doc, { startY, margin, pageWidth, bottom, company, approval })
+  }
 
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(10)
   const copy = `Signing below (or approving through the secure link this quote was delivered with) authorizes ${company?.name || 'the contractor'} to perform the work described above and forms a binding agreement under the stated terms.`
   const copyLines = doc.splitTextToSize(copy, pageWidth - margin * 2)
 
-  // The label, the copy, both signature cells and the approval note stay
-  // together on one page.
-  const blockH = 7 + copyLines.length * 4.6 + 12 + 30 + (stamped ? 8 : 0)
+  // Keep the copy and both unsigned lines together.
+  const blockH = 7 + copyLines.length * 4.6 + 12 + 30
   let cursor = startY + 14
   if (cursor + blockH > bottom) cursor = newPage(doc)
 
@@ -880,30 +957,9 @@ function drawModernApproval(doc, {
   const leftX = margin
   const rightX = margin + colW + 16
 
-  drawSigCell(doc, {
-    x: leftX, y: cursor, w: colW, label: 'Customer',
-    dataUrl: stamped ? (approval.clientSignatureDataUrl || approval.signature || approval.signatureDataUrl) : null,
-    name: stamped ? (approval.clientName || approval.approvedByName || contact?.name) : null,
-    date: stamped ? (approval.clientApprovedAt || approval.approvedAt || approval.approved_at) : null,
-    esignAnchorColor: [255, 255, 255]
-  })
-  drawSigCell(doc, {
-    x: rightX, y: cursor, w: colW, label: 'Contractor',
-    dataUrl: stamped ? approval.contractorSignatureDataUrl : null,
-    name: stamped ? company?.name : null,
-    date: stamped ? approval.contractorApprovedAt : null
-  })
-  cursor += 30
-
-  if (stamped) {
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(8)
-    doc.setTextColor(...INK_MUTED)
-    const note = doc.splitTextToSize('Approved electronically via secure link. Name, date, and network address are recorded with this approval.', pageWidth - margin * 2)
-    doc.text(note, margin, cursor)
-    cursor += note.length * 3.6
-  }
-  return cursor
+  drawSigCell(doc, { x: leftX, y: cursor, w: colW, label: 'Customer', esignAnchorColor: [255, 255, 255] })
+  drawSigCell(doc, { x: rightX, y: cursor, w: colW, label: 'Contractor' })
+  return cursor + 30
 }
 
 // DocuSign anchors for a customer signature line, drawn in the page color:
@@ -918,20 +974,7 @@ function drawEsignAnchors(doc, { x, lineY, width, color }) {
   doc.text(ESIGN_DATE_ANCHOR, x + width - 32, lineY - 1.5)
 }
 
-function drawSigCell(doc, { x, y, w, label, dataUrl, name, date, esignAnchorColor = null }) {
-  if (dataUrl) {
-    try {
-      doc.addImage(dataUrl, 'PNG', x, y, Math.min(w, 60), 16)
-    } catch {
-      if (name) {
-        doc.setFont('times', 'italic'); doc.setFontSize(18); doc.setTextColor(...ONYX)
-        doc.text(String(name), x, y + 14)
-      }
-    }
-  } else if (name) {
-    doc.setFont('times', 'italic'); doc.setFontSize(18); doc.setTextColor(...ONYX)
-    doc.text(String(name), x, y + 14)
-  }
+function drawSigCell(doc, { x, y, w, label, esignAnchorColor = null }) {
   doc.setDrawColor(...ONYX)
   doc.setLineWidth(0.4)
   doc.line(x, y + 20, x + w, y + 20)
@@ -944,7 +987,7 @@ function drawSigCell(doc, { x, y, w, label, dataUrl, name, date, esignAnchorColo
   doc.setCharSpace(0)
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(9)
-  doc.text(`Date${date ? `: ${formatDocDate(date)}` : ''}`, x + w, y + 25, { align: 'right' })
+  doc.text('Date', x + w, y + 25, { align: 'right' })
 }
 
 // ============================================================
@@ -1016,10 +1059,10 @@ export async function generateInvoice({
   // as a LOCAL calendar day), then any pre-formatted human string.
   const issuedAt = currentInvoice?.issued_at || new Date()
   const dueRaw = dueDateIso || invoiceDueDate(currentInvoice)
-  const dueDisplay = dueRaw ? formatDocDate(dueRaw) : (dueDate || '')
+  const dueDisplay = dueRaw ? longDate(dueRaw, company?.timezone) : (dueDate || '')
 
   // 1. Letterhead (premium company-name chrome + Issued/Due meta)
-  const metaRows = [{ label: 'Issued', value: formatDocDate(issuedAt) }]
+  const metaRows = [{ label: 'Issued', value: longDate(issuedAt, company?.timezone) }]
   if (dueDisplay) metaRows.push({ label: 'Due', value: dueDisplay, strong: true })
   let cursor = drawModernLetterhead(doc, {
     pageWidth, margin, docType: 'Invoice', number, company, logo, brandRGB, metaRows
@@ -1081,7 +1124,7 @@ export async function generateInvoice({
   // 2. Hero band, Amount due (this invoice)
   const heroRight = []
   if (!isPaid && dueDisplay) heroRight.push(`Due ${dueDisplay}`)
-  if (ct > 0 && !contractUnknown) heroRight.push(`${moneyCompact(pp)} of ${moneyCompact(ct)} collected`)
+  if (ct > 0 && !contractUnknown && toCents(pp) > 0) heroRight.push(`${moneyCompact(pp)} of ${moneyCompact(ct)} collected`)
   cursor = drawHeroBand(doc, {
     startY: cursor, margin, pageWidth, brandRGB,
     label: isPaid ? 'Balance' : 'Amount due',
@@ -1089,10 +1132,13 @@ export async function generateInvoice({
     paid: pp, contractTotal: contractUnknown ? 0 : ct
   })
 
-  // 3. Parties
+  // 3. Bill to / Project. The letterhead already names the sender, so the
+  //    right column says what the bill is for: the job and where it is.
+  const jobTitle = String(contact?.project_title || '').trim()
+  const project = jobTitle ? { title: displayCase(jobTitle), lines: [] } : null
   cursor = drawDocParties(doc, {
-    pageWidth, margin, y: cursor + 6,
-    recipient: contact, company
+    pageWidth, margin, y: cursor,
+    recipient: contact, company, project
   })
 
   // 4. Items, only when the invoice actually carries line items.
@@ -1100,16 +1146,16 @@ export async function generateInvoice({
     if (cursor + 30 > bottom) cursor = newPage(doc)
     cursor = drawModernSectionLabel(doc, { margin, y: cursor, text: 'Billed this invoice' })
     cursor = drawDocItemsTable(doc, { startY: cursor + 4, rows, brandRGB, margin, pageWidth, pageHeight, bottom })
-    if (taxRate > 0) {
-      cursor = drawDocTotalsBlock(doc, {
-        startY: cursor, pageWidth, margin, bottom,
-        label: 'This invoice', total: thisInvoice,
-        rows: [
-          { label: 'Subtotal', value: moneyCompact(subtotal) },
-          { label: `Tax · ${(taxRate * 100).toFixed(2)}%`, value: moneyCompact(tax) }
-        ]
-      })
-    }
+    cursor = drawDocTotalsBlock(doc, {
+      startY: cursor + 2, pageWidth, margin, bottom,
+      label: 'Total this invoice', total: thisInvoice,
+      rows: taxRate > 0
+        ? [
+            { label: 'Subtotal', value: moneyCompact(subtotal) },
+            { label: `Tax · ${(taxRate * 100).toFixed(2)}%`, value: moneyCompact(tax) }
+          ]
+        : []
+    })
   }
 
   // 5. Billing schedule, the draw plan with live status. Void AND
@@ -1131,7 +1177,10 @@ export async function generateInvoice({
   // 6. Balance summary / contract position, the one reconciliation the
   //    customer can check (contract → COs → this invoice → paid → balance).
   //    An invoice with no job has nothing to reconcile against and skips it.
-  if (showContractPosition && !contractUnknown && (ct > 0 || pp > 0)) {
+  // A single bill for the whole contract with nothing paid would only
+  // repeat the same figure four times, so it is left off.
+  const positionAddsNothing = approvedCO === 0 && toCents(pp) === 0 && toCents(ct) === toCents(thisInvoice)
+  if (showContractPosition && !contractUnknown && (ct > 0 || pp > 0) && !positionAddsNothing) {
     // Plain ASCII signs: the standard PDF fonts cannot draw U+2212, and a
     // string holding it printed as junk, losing the sign on credits.
     const balanceRows = []
@@ -1153,7 +1202,8 @@ export async function generateInvoice({
     cursor += 8
 
     const labelX = margin
-    const valueX = pageWidth - margin
+    // Figures line up with the tables' right-hand columns.
+    const valueX = pageWidth - margin - 3
     doc.setFont('helvetica', 'normal')
     doc.setFontSize(10)
     for (const [l, v] of balanceRows) {
@@ -1313,19 +1363,13 @@ export async function generateStatement({
         ])
       : [['No open balances', '', '', money(0)]],
     theme: 'plain',
-    headStyles: {
-      fillColor: brandRGB,
-      textColor: [255, 255, 255],
-      fontStyle: 'bold',
-      fontSize: TABLE_FONT_PT,
-      cellPadding: { top: 4, right: 3, bottom: 4, left: 3 }
-    },
+    headStyles: QUIET_HEAD,
     bodyStyles: {
       fontSize: TABLE_FONT_PT,
       textColor: [40, 38, 35],
       cellPadding: { top: 4, right: 3, bottom: 4, left: 3 }
     },
-    didDrawCell: rowRule([232, 228, 216]),
+    ...quietTableHooks([232, 228, 216]),
     columnStyles: byInvoice
       ? {
           0: { cellWidth: 'auto', fontStyle: 'bold' },
@@ -1438,13 +1482,6 @@ const PDF_THEMES = {
   editorial: pdfTheme('editorial', null)
 }
 
-function fmtShortPdf(d) {
-  if (!d) return ''
-  const dt = d instanceof Date ? d : new Date(d)
-  if (Number.isNaN(dt.getTime())) return ''
-  return dt.toLocaleDateString(undefined, { month: '2-digit', day: '2-digit', year: 'numeric' })
-}
-
 function drawPlainLogo(doc, { x, y, maxW, maxH, logo, company, align = 'left', monoColor = ONYX }) {
   if (logo && logo.dataUrl && logo.width > 0 && logo.height > 0) {
     const aspect = logo.width / logo.height
@@ -1464,8 +1501,10 @@ async function drawThemedProposal(doc, ctx) {
   const {
     template, pageWidth, pageHeight, margin, company, logo, contact,
     number, issuedAt, expiresAt, projectTitle, scope, warranty, paymentTerms,
-    exclusions = [], lineItems = [], upgradeItems = [], subtotal, total, photos = []
+    exclusions = [], lineItems = [], upgradeItems = [], subtotal, total, photos = [],
+    status, approval, approvedCOAdjustment
   } = ctx
+  const fmtShortPdf = d => zonedDocumentDate(d, { month: '2-digit', day: '2-digit', year: 'numeric' }, company?.timezone)
   const t = PDF_THEMES[template]
   const innerW = pageWidth - margin * 2
   const footer = footerLayout(doc, { pageWidth, pageHeight, margin, text: proposalDisclaimer(expiresAt), pointSize: 8, bottomOffset: 12 })
@@ -1597,7 +1636,7 @@ async function drawThemedProposal(doc, ctx) {
   cursor = drawThemedItemsTable(doc, { startY: cursor + 2, items: lineItems, margin, pageWidth, pageHeight, bottom, t, paintBg })
 
   // ---- Totals ----
-  cursor = drawThemedTotals(doc, { startY: cursor + 4, pageWidth, margin, bottom, subtotal, total, t, template, paintBg })
+  cursor = drawThemedTotals(doc, { startY: cursor + 4, pageWidth, margin, bottom, subtotal, total, approvedCOAdjustment, t, template, paintBg })
 
   // ---- Optional upgrades ----
   if (upgradeItems.length > 0) {
@@ -1633,26 +1672,30 @@ async function drawThemedProposal(doc, ctx) {
   if (exclusions.length) tailBlock('Exclusions', exclusions.join(' · '))
 
   // ---- Signatures ----
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(10)
-  const al = doc.splitTextToSize('By signing below, the customer authorizes the company to perform the work outlined in this quote and agrees to the terms and conditions contained herein.', innerW)
-  cursor += 14
-  // The label, the copy and both signature lines stay together.
-  if (cursor + 5 + al.length * 4.5 + 16 + 6 > bottom) cursor = newPage(doc, paintBg)
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...t.accent); doc.setCharSpace(0.8)
-  doc.text('APPROVAL', margin, cursor); doc.setCharSpace(0); cursor += 5
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...t.mid)
-  doc.text(al, margin, cursor); cursor += al.length * 4.5 + 16
-  const colW = (innerW - 16) / 2
-  doc.setDrawColor(...t.ink); doc.setLineWidth(0.4)
-  doc.line(margin, cursor, margin + colW, cursor)
-  doc.line(margin + colW + 16, cursor, pageWidth - margin, cursor)
-  drawEsignAnchors(doc, { x: margin, lineY: cursor, width: colW, color: t.bg || [255, 255, 255] })
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...t.muted); doc.setCharSpace(0.6)
-  doc.text('CUSTOMER SIGNATURE', margin, cursor + 5)
-  doc.text('CONTRACTOR SIGNATURE', margin + colW + 16, cursor + 5); doc.setCharSpace(0)
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(9)
-  doc.text('Date', margin + colW, cursor + 5, { align: 'right' })
-  doc.text('Date', pageWidth - margin, cursor + 5, { align: 'right' })
+  if (String(status).toLowerCase() === 'approved') {
+    drawRecordedApproval(doc, { startY: cursor, margin, pageWidth, bottom, company, approval, paintBg })
+  } else {
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10)
+    const al = doc.splitTextToSize('By signing below, the customer authorizes the company to perform the work outlined in this quote and agrees to the terms and conditions contained herein.', innerW)
+    cursor += 14
+    // The label, the copy and both signature lines stay together.
+    if (cursor + 5 + al.length * 4.5 + 16 + 6 > bottom) cursor = newPage(doc, paintBg)
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...t.accent); doc.setCharSpace(0.8)
+    doc.text('APPROVAL', margin, cursor); doc.setCharSpace(0); cursor += 5
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...t.mid)
+    doc.text(al, margin, cursor); cursor += al.length * 4.5 + 16
+    const colW = (innerW - 16) / 2
+    doc.setDrawColor(...t.ink); doc.setLineWidth(0.4)
+    doc.line(margin, cursor, margin + colW, cursor)
+    doc.line(margin + colW + 16, cursor, pageWidth - margin, cursor)
+    drawEsignAnchors(doc, { x: margin, lineY: cursor, width: colW, color: t.bg || [255, 255, 255] })
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...t.muted); doc.setCharSpace(0.6)
+    doc.text('CUSTOMER SIGNATURE', margin, cursor + 5)
+    doc.text('CONTRACTOR SIGNATURE', margin + colW + 16, cursor + 5); doc.setCharSpace(0)
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9)
+    doc.text('Date', margin + colW, cursor + 5, { align: 'right' })
+    doc.text('Date', pageWidth - margin, cursor + 5, { align: 'right' })
+  }
 
   // ---- Disclaimer on every page ----
   const pages = doc.internal.getNumberOfPages()
@@ -1738,18 +1781,23 @@ function drawThemedItemsTable(doc, { startY, items, margin, pageHeight, bottom, 
   return doc.lastAutoTable.finalY
 }
 
-function drawThemedTotals(doc, { startY, pageWidth, margin, bottom, subtotal, total, t, template, paintBg }) {
+function drawThemedTotals(doc, { startY, pageWidth, margin, bottom, subtotal, total, approvedCOAdjustment, t, template, paintBg }) {
   const rightX = pageWidth - margin
   const labelX = rightX - 40
-  const showSubtotal = Math.abs(subtotal - total) > 0.005
+  const showSubtotal = approvedCOAdjustment !== 0
   // Keep the totals together, below the table or at the top of the next page.
-  const blockH = 6 + (showSubtotal ? 6 : 0) + 11
+  const blockH = 6 + (showSubtotal ? 12 : 0) + 11
   let cursor = (startY + blockH > bottom ? newPage(doc, paintBg) - 6 : startY) + 6
   // Subtotal (only meaningful if it differs from total)
   if (showSubtotal) {
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...t.muted)
     doc.text('Subtotal', labelX, cursor, { align: 'right' })
     doc.setTextColor(...t.ink); doc.text(money(subtotal), rightX, cursor, { align: 'right' })
+    cursor += 6
+    doc.setTextColor(...t.muted)
+    doc.text('Approved change orders', labelX, cursor, { align: 'right' })
+    doc.setTextColor(...t.ink)
+    doc.text(money(approvedCOAdjustment), rightX, cursor, { align: 'right' })
     cursor += 6
   }
   if (template === 'editorial') {
@@ -1826,12 +1874,12 @@ export async function generateQuote({
     amount: (sec.items || []).reduce((s, it) => s + itemAmount(it), 0)
   }))
 
-  const approvedCOAdjustment = (changeOrders || [])
-    .filter((co) => co?.status === 'approved')
-    .reduce((s, co) => s + Number(co.amount || 0), 0)
-
-  const baseTotal = Number(mapped.baseTotal || 0)
-  const grandTotal = Math.max(0, baseTotal + approvedCOAdjustment)
+  // The public portal uses whole cents per row and falls back to the
+  // saved price only when no included or optional line has a price.
+  const approvedCOAdjustment = fromCents(sumCents((changeOrders || [])
+    .filter(co => String(co?.status).toLowerCase() === 'approved'), co => co.amount))
+  const baseTotal = quoteMoney({ items, contactAmount: contact?.amount }).total
+  const grandTotal = quoteMoney({ items, contactAmount: contact?.amount, changeOrders }).total
 
   // Themed templates (slate / mint / editorial), distinct designs with
   // individual line items. 'classic' (and any unknown value) falls
@@ -1873,7 +1921,7 @@ export async function generateQuote({
       exclusions: exclusionsArray,
       lineItems, upgradeItems,
       subtotal: baseTotal, total: grandTotal,
-      photos
+      photos, status, approval, approvedCOAdjustment
     })
     return {
       doc,
@@ -1886,8 +1934,8 @@ export async function generateQuote({
   const bottom = footer.contentBottom
 
   // Letterhead (premium company-name chrome + Issued / Valid until meta)
-  const estMetaRows = [{ label: 'Issued', value: formatDocDate(documentDate) }]
-  if (expiresAt) estMetaRows.push({ label: 'Valid until', value: formatDocDate(expiresAt), strong: true })
+  const estMetaRows = [{ label: 'Issued', value: longDate(documentDate, company?.timezone) }]
+  if (expiresAt) estMetaRows.push({ label: 'Valid until', value: longDate(expiresAt, company?.timezone), strong: true })
   let cursor = drawModernLetterhead(doc, {
     pageWidth, margin, docType: 'Quote', number, company, logo, brandRGB,
     metaRows: estMetaRows, trustLine: companyTrustLine(company)
@@ -2194,7 +2242,7 @@ export async function generateCertificate({
   // ── Sections ──
   const months = Number(closeout.warranty_months) || 0
   const warrantyStart = closeout.warranty_start_date || null
-  const warrantyEnd = warrantyStart && months > 0 ? addMonthsIso(warrantyStart, months) : null
+  const warrantyEnd = warrantyStart && months > 0 ? addMonthsYmd(warrantyStart, months) : null
   cursor = drawCertSection(doc, {
     margin, pageWidth, pageHeight, paintPage, y: cursor,
     label: 'Warranty',
@@ -2383,19 +2431,6 @@ function drawCertSignatureLines(doc, { y, margin, pageWidth }) {
   doc.text('DATE', leftX, dateY + 4)
   doc.text('DATE', rightX, dateY + 4)
   doc.setCharSpace(0)
-}
-
-function addMonthsIso(isoDate, months) {
-  // Parse date-only values as LOCAL calendar days (not UTC) so the
-  // warranty-end date doesn't drift a day, then return a local
-  // "year month day" (never toISOString, which re-introduces the UTC shift).
-  const d = parseDateLocal(isoDate)
-  if (!d) return null
-  d.setMonth(d.getMonth() + months)
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
 }
 
 function parseBrandRGB(hex) {

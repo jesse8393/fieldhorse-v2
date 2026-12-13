@@ -10,6 +10,7 @@ let sessionUser: string | null = 'user-a'
 let loseAnswers = 0
 
 vi.mock('./supabase.ts', () => ({
+  getActiveOrgId: () => 'org-a',
   supabase: {
     from: () => ({
       insert: async (row: NoteRow) => {
@@ -173,5 +174,48 @@ describe('a capture whose answer was lost', () => {
     expect(await capture.flushOutbox('user-a')).toBe(1)
     expect(inserted).toHaveLength(1)
     expect(inserted[0].id).toBeTruthy()
+  })
+})
+
+const { offlineReviews, updateReview, reviewCurrent } = await import('./captureReviews.ts')
+
+describe('review after reconnection', () => {
+  it('retains a single review after a lost acknowledgement, preserving job and capture time', async () => {
+    capture.pushOutbox('Schedule inspection tomorrow', 'user-a', 'job-1', 'org-a')
+    const [original] = queued()
+    loseAnswers = 1
+    expect(await capture.flushOutbox('user-a')).toBe(0)
+    expect(offlineReviews('user-a', 'org-a')).toEqual([])
+    expect(await capture.flushOutbox('user-a')).toBe(1)
+    expect(await capture.flushOutbox('user-a')).toBe(0)
+    expect(capture.outboxCount()).toBe(0)
+    expect(inserted).toHaveLength(1)
+    expect(offlineReviews('user-a', 'org-a')).toMatchObject([original])
+    expect(offlineReviews('user-b', 'org-a')).toEqual([])
+    expect(offlineReviews('user-a', 'org-b')).toEqual([])
+    capture.clearCaptureOutbox()
+    expect(offlineReviews('user-a', 'org-a')).toEqual([])
+  })
+
+  it('does not send another workspace’s instructions into the active workspace', async () => {
+    capture.pushOutbox('Call mason', 'user-a', null, 'org-b')
+    expect(await capture.flushOutbox('user-a')).toBe(0)
+    expect(capture.outboxCount()).toBe(1)
+    expect(inserted).toEqual([])
+  })
+
+  it('preserves only remaining instructions and rejects stale review cards', async () => {
+    goneJobs.add('deleted')
+    capture.pushOutbox('Call supplier and check gate', 'user-a', 'deleted', 'org-a')
+    await capture.flushOutbox('user-a')
+    const [item] = offlineReviews('user-a', 'org-a')
+    expect(item.job_id).toBeNull()
+    const changed = updateReview(item, { text: 'check gate' })
+    expect(reviewCurrent(item)).toBe(false)
+    expect(() => updateReview(item, null)).toThrow()
+    expect(offlineReviews('user-a', 'org-a')).toEqual([changed])
+    updateReview(changed!, null)
+    expect(offlineReviews('user-a', 'org-a')).toEqual([])
+    expect(inserted).toHaveLength(1)
   })
 })

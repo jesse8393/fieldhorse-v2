@@ -360,15 +360,16 @@ test('a11y-13: the reminder switch answers on 44 px and on its words', async ({ 
   await openSection(page, 'preferences')
   const toggle = page.getByRole('switch', { name: 'Set a reminder when a quote is sent' })
   await expect(toggle).toHaveAttribute('aria-checked', 'true')
-  const box = (await toggle.boundingBox())!
-  const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-  const hits = await page.evaluate(({ centre }) => {
-    const control = document.querySelector('[role="switch"][aria-label="Set a reminder when a quote is sent"]')!
+  // Measure and hit test in one frame after the section comes to rest.
+  await toggle.scrollIntoViewIfNeeded()
+  const hits = await toggle.evaluate((control) => {
+    const box = control.getBoundingClientRect()
+    const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
     return [[-21.8, 0], [21.8, 0], [0, -21.8], [0, 21.8]].map(([dx, dy]) => {
       const hit = document.elementFromPoint(centre.x + dx, centre.y + dy)
       return Boolean(hit && control.contains(hit))
     })
-  }, { centre })
+  })
   expect(hits).toEqual([true, true, true, true])
   await page.getByText('Set reminder when quote is sent', { exact: true }).click()
   await expect(toggle).toHaveAttribute('aria-checked', 'false')

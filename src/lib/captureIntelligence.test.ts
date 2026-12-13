@@ -8,7 +8,7 @@ vi.mock('./anthropic.ts', () => ({
   extractJson: vi.fn()
 }))
 
-import { normalizeIntent, type RosterEntry } from './captureIntelligence.ts'
+import { captureSteps, normalizeIntent, type RosterEntry } from './captureIntelligence.ts'
 
 const roster: RosterEntry[] = [
   { id: 'job-1', name: 'Henderson', job_title: 'Roof replacement', stage: 'job' },
@@ -88,5 +88,34 @@ describe('normalizeIntent', () => {
     }, roster)
     expect(out?.kind).toBe('lead')
     expect(out?.job_id).toBeNull()
+  })
+})
+
+describe('captureSteps', () => {
+  const text = 'Got $500 from Henderson and schedule the inspection tomorrow'
+  const paid = { kind: 'payment', source: 'Got $500 from Henderson', job_id: 'job-1', amount: 500 }
+  const visit = { kind: 'schedule', source: 'schedule the inspection tomorrow', job_id: 'missing', start_at: '2026-11-05T09:00' }
+
+  it('keeps the actual words, order and validated job per instruction', () => {
+    const steps = captureSteps({ actions: [paid, visit] }, roster, text)
+    expect(steps.map(s => s.words)).toEqual([paid.source, visit.source])
+    expect(steps[0].intent).toMatchObject({ kind: 'payment', amount: 500, job_id: 'job-1' })
+    expect(steps[1].intent).toMatchObject({ kind: 'schedule', job_id: null })
+  })
+  it('never silently drops an invalid action or repeats a single instruction', () => {
+    for (const actions of [[], [paid, paid], [paid, null], [visit, paid], [paid, { ...visit, start_at: null }], Array(7).fill(paid)]) {
+      expect(captureSteps({ actions }, roster, text)).toEqual([])
+    }
+  })
+  it('falls back to the full recording if a correction disappeared from the middle or end', () => {
+    const raw = { actions: [paid, visit] }
+    expect(captureSteps(raw, roster, text.replace(' and ', ', then also '))).toHaveLength(2)
+    expect(captureSteps(raw, roster, text.replace(' and ', ' actually $450 and '))).toEqual([])
+    expect(captureSteps(raw, roster, text + ' actually next Friday')).toEqual([])
+  })
+  it('keeps a single action response compatible with earlier versions', () => {
+    for (const result of [paid, { actions: [paid] }]) {
+      expect(captureSteps(result, roster, paid.source)).toHaveLength(1)
+    }
   })
 })

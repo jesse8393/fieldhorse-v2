@@ -476,11 +476,14 @@ test.describe('Chosen states show in forced colours (a11y-m6)', () => {
  */
 async function ringPixels(page: Page, control: Locator, around: Locator = control) {
   await page.addStyleTag({ content: '* { caret-color: transparent !important; }' })
-  await control.scrollIntoViewIfNeeded()
+  await page.evaluate(() => document.fonts.ready)
+  await around.evaluate((element) => element.scrollIntoView({ block: 'center', behavior: 'instant' }))
   await page.keyboard.press('Shift')
   await control.focus()
   await expect(control).toBeFocused()
   await page.waitForTimeout(250)
+  await expect(control).toBeFocused()
+  await expect(around).toBeInViewport({ ratio: 0.95 })
   const box = (await around.boundingBox())!
   const clip = { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 8), width: box.width + 16, height: box.height + 16 }
   const focused = (await page.screenshot({ clip })).toString('base64')

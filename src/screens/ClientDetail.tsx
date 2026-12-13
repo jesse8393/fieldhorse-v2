@@ -1164,7 +1164,7 @@ function ClientTimeline({ jobs, payments, notes, files, onOpen }: any) {
 }
 
 const TIMELINE_META: Record<string, { Icon: any; color: string; bg: string; border: string }> = {
-  payment: { Icon: DollarSign, color: 'var(--v3-success-text)', bg: 'color-mix(in srgb, #2D7A4F 12%, transparent)', border: 'color-mix(in srgb, #2D7A4F 35%, transparent)' },
+  payment: { Icon: DollarSign, color: 'var(--v3-success-text)', bg: 'color-mix(in srgb, var(--fh-success) 12%, transparent)', border: 'color-mix(in srgb, var(--fh-success) 35%, transparent)' },
   job:     { Icon: Briefcase,  color: 'var(--v3-primary-text)', bg: 'var(--v3-primary-soft)', border: 'color-mix(in srgb, var(--v3-primary) 35%, transparent)' },
   note:    { Icon: MessageSquare, color: 'var(--v3-text-muted)', bg: 'var(--v3-surface-2)', border: 'var(--v3-border)' },
   file:    { Icon: ImageIcon, color: 'var(--v3-text-muted)', bg: 'var(--v3-surface-2)', border: 'var(--v3-border)' }
@@ -1400,7 +1400,7 @@ function ProjectsList({ jobs, leads = [], quotes = [], invoices = [], payments =
                       <div style={{
                         width: `${pct}%`,
                         height: '100%',
-                        background: pct >= 100 ? 'var(--v3-success-bright, #2D7A4F)' : c,
+                        background: pct >= 100 ? 'var(--fh-success)' : c,
                         borderRadius: 10
                       }} />
                     </div>

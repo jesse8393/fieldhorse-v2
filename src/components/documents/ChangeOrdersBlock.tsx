@@ -38,6 +38,7 @@ export default function ChangeOrdersBlock({ changeOrders = [], company }: { chan
         return (
           <li
             key={co.id || i}
+            className="fh-doc-ledger-row"
             style={{
               display: 'grid',
               gridTemplateColumns: '70px 1fr auto',

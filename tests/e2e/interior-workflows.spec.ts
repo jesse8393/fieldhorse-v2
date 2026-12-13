@@ -252,7 +252,8 @@ test('a photo batch keeps going past a photo that fails, and names it', async ({
   await panel.locator('input[type="file"]').setInputFiles(['one.png', 'two.png', 'three.png', 'four.png'].map(name => ({ name, mimeType: 'image/png', buffer: bytes })))
   await expect.poll(() => rows.map(row => row.filename)).toEqual(['one.png', 'four.png'])
   await expect(page.getByText("1 photo didn't upload", { exact: true })).toBeVisible()
-  await expect(page.getByText('two.png. Add it again to try once more.', { exact: true })).toBeVisible()
+  await expect(page.getByText('two.png. Tap Retry failed photo to try again.', { exact: true })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Retry failed photo', exact: true })).toBeEnabled()
   await expect(page.getByText('1 photo will upload when signal returns', { exact: true })).toBeVisible()
   await expect(page.getByText('Upload failed', { exact: true })).toHaveCount(0)
   // The refused photo's image does not stay up with nothing pointing at it.

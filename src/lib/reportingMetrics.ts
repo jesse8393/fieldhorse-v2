@@ -1,3 +1,4 @@
+import { fromCents, toCents } from './cents.ts'
 import { parseDateOnly } from './dates.ts'
 
 type Invoice = { status?: string | null; amount?: number | string | null; issued_at?: string | null; created_at?: string | null }
@@ -8,11 +9,10 @@ const ISSUED = new Set(['sent', 'viewed', 'overdue', 'paid'])
 export function paymentsReceivedInPeriod(payments: Payment[], start: Date, end: Date, now = new Date()) {
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
   const cutoff = end < tomorrow ? end : tomorrow
-  return payments.reduce((sum, payment) => {
+  return fromCents(payments.reduce((sum, payment) => {
     const when = parseDateOnly(payment.paid_on || payment.created_at)
-    const amount = Number(payment.amount)
-    return when && when >= start && when < cutoff && Number.isFinite(amount) ? sum + amount : sum
-  }, 0)
+    return when && when >= start && when < cutoff ? sum + toCents(payment.amount) : sum
+  }, 0))
 }
 
 /** Invoice face amounts and received payments have independent date bases. */
@@ -23,11 +23,10 @@ export function financialYearSummary(invoices: Invoice[], payments: Payment[], n
     const date = parseDateOnly(raw)
     return date != null && date >= start && date < tomorrow
   }
-  const amount = (value: unknown) => Number.isFinite(Number(value)) ? Number(value) : 0
-  const issued = invoices.reduce((sum, invoice) => {
+  const issued = fromCents(invoices.reduce((sum, invoice) => {
     if (!ISSUED.has(String(invoice.status).toLowerCase()) || !inYear(invoice.issued_at || invoice.created_at)) return sum
-    return sum + amount(invoice.amount)
-  }, 0)
+    return sum + toCents(invoice.amount)
+  }, 0))
   const received = paymentsReceivedInPeriod(payments, start, tomorrow, now)
   return { issued, received }
 }
@@ -41,7 +40,41 @@ export function completedMonthComparison(months: RevenueMonth[]) {
   const previous = complete.at(-2)
   if (!latest || !previous) return { amount: null, label: 'Not enough complete months' }
   return {
-    amount: revenueMonthValue(latest) - revenueMonthValue(previous),
+    amount: fromCents(toCents(revenueMonthValue(latest)) - toCents(revenueMonthValue(previous))),
     label: `${latest.period || latest.label || latest.month} versus ${previous.period || previous.label || previous.month}`
+  }
+}
+
+// Use calendar dates for payment timing. A quote sent one evening and
+// paid the following morning took one day, even across a clock change.
+export function receiptTiming(
+  payments: (Payment & { contact_id?: string | null; kind?: string | null })[],
+  jobs: { id: string; quote_sent_at?: string | null }[],
+  now: Date
+) {
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000
+  const today = day(now)
+  const sent = new Map<string, number>()
+  for (const job of jobs) {
+    const date = parseDateOnly(job.quote_sent_at)
+    if (date) sent.set(job.id, day(date))
+  }
+  let retainage = 0
+  const lags = new Map<string, number>()
+  for (const p of payments) {
+    const date = parseDateOnly(p.paid_on || p.created_at)
+    if (!date || day(date) > today) continue
+    const cents = toCents(p.amount)
+    if (p.kind === 'retainage') retainage += cents
+    if (!p.contact_id || cents <= 0) continue
+    const anchor = sent.get(p.contact_id)
+    if (anchor == null) continue
+    const lag = day(date) - anchor
+    if (lag >= 0 && lag < (lags.get(p.contact_id) ?? Infinity)) lags.set(p.contact_id, lag)
+  }
+  const sum = Array.from(lags.values()).reduce((a, b) => a + b, 0)
+  return {
+    retainage: fromCents(retainage),
+    lag: lags.size ? { avg: Math.round(sum / lags.size), sample: lags.size } : null
   }
 }

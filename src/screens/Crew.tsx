@@ -46,7 +46,9 @@ import LoadingValue from '../components/LoadingValue.tsx'
 import { Button as FhButton, Field, SkeletonRows } from '../components/fh'
 import { eventAssignees } from '../lib/scheduleAllocation.ts'
 import { keepFocusOnRetry } from '../lib/retryFocus.ts'
-import { timeOfDay } from '../lib/dates.ts'
+import { inScheduleRange } from '../lib/queries.ts'
+import { visitsOnDay } from '../lib/scheduleRange.ts'
+import { timeOfDay, todayYmd } from '../lib/dates.ts'
 import { CREW_SCHEDULE_COLUMNS, clockJobOptions, crewVisit, defaultClockJob, visitIsOver, type CrewScheduleRow } from '../lib/crewHome.ts'
 import { SectionHead, Visit, WeekLink, deviceMaps } from './today/todayParts.tsx'
 
@@ -157,7 +159,8 @@ export default function Crew() {
   const [clockJobId, setClockJobId] = useState<string>('')
   const jobChosen = useRef(false)
   // Re-render the meter every minute so the active-shift timer ticks.
-  const [, setNowTick] = useState(0)
+  const [nowTick, setNowTick] = useState(0)
+  const localDay = todayYmd()
   // Each load takes the next number and sets state only while it is the
   // latest: a read that lands after a newer load, or after a clock in or
   // out, never undoes what is on screen.
@@ -167,10 +170,9 @@ export default function Crew() {
   const clockCardRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (!activePunch) return
     const t = window.setInterval(() => setNowTick((n) => n + 1), 60_000)
     return () => window.clearInterval(t)
-  }, [activePunch])
+  }, [])
 
   useEffect(() => {
     if (!undoable) return
@@ -210,14 +212,11 @@ export default function Crew() {
     const [active, recent, sched, todos, waiting, rate] = await Promise.allSettled([
       offline ? unreachable() : getActivePunch(user.id, { throwOnError: true }),
       offline ? unreachable() : listMyRecentPunches(user.id, 10, { throwOnError: true }),
-      offline ? unreachable() : supabase
-        .from('fh_schedule')
-        // The job comes with each visit, for its customer and address.
-        .select(CREW_SCHEDULE_COLUMNS)
-        .eq(orgId ? 'org_id' : 'user_id', orgId || user.id)
-        .gte('start_at', start.toISOString())
-        .lt('start_at', end.toISOString())
-        .order('start_at', { ascending: true }),
+      offline ? unreachable() : inScheduleRange(
+        supabase.from('fh_schedule').select(CREW_SCHEDULE_COLUMNS)
+          .eq(orgId ? 'org_id' : 'user_id', orgId || user.id),
+        start.toISOString(), end.toISOString()
+      ).order('start_at', { ascending: true }),
       offline ? unreachable() : supabase
         .from('fh_job_todos')
         .select('id, text, job_id, due_at, done, completed_at')
@@ -268,7 +267,7 @@ export default function Crew() {
       && todos.status === 'fulfilled' && !todos.value.error
     ) {
       setRecentPunches(recent.value)
-      setSchedule(((sched.value.data || []) as ScheduleRow[]).filter((event) => {
+      setSchedule(visitsOnDay((sched.value.data || []) as ScheduleRow[], start).filter((event) => {
         const assigned = eventAssignees(event)
         return assigned.includes(user.id) || (assigned.length === 0 && event.user_id === user.id)
       }))
@@ -285,7 +284,7 @@ export default function Crew() {
   // refresh, or a sign in from another tab), so a shift started or ended
   // elsewhere shows here. The user object itself stays the same across a
   // refresh, so the session is what marks it.
-  useEffect(() => { if (!memLoading) load() }, [memLoading, load, session])
+  useEffect(() => { if (!memLoading) load() }, [memLoading, load, session, localDay])
 
   // When the offline queue sends something, the clock is read again, so a
   // shift kept on this phone shows as the server now has it.
@@ -354,9 +353,11 @@ export default function Crew() {
   // Each read of the schedule sets the default by the clock, until the
   // person makes a choice of their own.
   useEffect(() => {
-    if (jobChosen.current || !schedule) return
+    if (!schedule) return
+    if (jobChosen.current && (!clockJobId || schedule.some(visit => visit.contact_id === clockJobId))) return
+    jobChosen.current = false
     setClockJobId(defaultClockJob(schedule.map(crewVisit), Date.now()))
-  }, [schedule])
+  }, [schedule, nowTick, clockJobId])
 
   async function doClockIn() {
     // Only once the clock has been checked, and only when that worked.

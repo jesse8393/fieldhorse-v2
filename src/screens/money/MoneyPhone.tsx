@@ -25,7 +25,7 @@ import { buildMoneyReconciliation } from '../../lib/moneyReconciliation.ts'
 import { ReconciliationLinks, ReconciliationPanel } from './Reconciliation.tsx'
 import { Link } from 'react-router-dom'
 import { ChevronRight, Plus, Receipt } from 'lucide-react'
-import { Button, Chip, EmptyState, Row, Skeleton, SkeletonRows, VaultCard, formatMoney } from '../../components/fh'
+import { Button, Chip, EmptyState, Row, Skeleton, SkeletonRows, formatMoney } from '../../components/fh'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { useOnline } from '../../lib/connection.ts'
 import DataErrorState from '../../components/DataErrorState.tsx'
@@ -34,7 +34,7 @@ import { useListWindow } from '../../lib/useListWindow.ts'
 import { useActiveCompany, useQuotes } from '../../lib/queries.ts'
 import { buildInvoiceList, buildMoneyView, invoiceCountLine, isOpenInvoiceRow, invoiceCounts, type MoneyRow } from '../../lib/moneyView.ts'
 import { hapticTap } from '../../lib/haptics.ts'
-import { marginPercent } from '../../lib/format.ts'
+import MoneySummary from './MoneySummary.tsx'
 import { useDocumentCompanyName } from '../../lib/companyBranding.ts'
 import {
   BalancesPanel,
@@ -235,16 +235,7 @@ export default function MoneyPhone({
         {waiting || !view ? (
           online && <Skeleton shape="block" height={212} className="fhm-vault__skel" />
         ) : group ? null : (
-          <VaultCard
-            tone="paper"
-            label="Collected this week"
-            amount={view.collectedThisWeek}
-            facts={[
-              { label: 'Due by Saturday', hint: 'Includes overdue invoices', value: view.dueThisWeek },
-              { label: `${month} so far`, value: view.monthToDate },
-              { label: 'Tracked margin', value: view.marginPct == null ? 'None yet' : marginPercent(view.marginPct) }
-            ]}
-          />
+          <MoneySummary view={view} month={month} />
         )}
       </div>
 
@@ -256,7 +247,6 @@ export default function MoneyPhone({
         group.rows.length > 0 && <Group key={group.id} {...group} />
       ) : (
         <>
-          <p className="fhm-quiet">{view.marginNote}. Untracked costs excluded.</p>
           {view.overdue.length > 0 && (
             <Group
               id="overdue"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { visitInRange, knownRangeRows, type RangeRead } from './scheduleRange.ts'
+import { visitsOnDay, visitStatus, overnightLabel, visitInRange, knownRangeRows, type RangeRead } from './scheduleRange.ts'
 
 // A week in Central time: Sunday Nov 29 to Saturday Dec 5, 2026.
 const WEEK = { start: '2026-11-29T06:00:00.000Z', end: '2026-12-06T06:00:00.000Z' }
@@ -64,5 +64,21 @@ describe('knownRangeRows', () => {
     const older: RangeRead<typeof pour> = { ...WEEK, rows: [cut], readAt: 5 }
     const month: RangeRead<typeof pour> = { start: '2026-11-29T06:00:00.000Z', end: '2027-01-10T06:00:00.000Z', rows: [overnight, cut, row('moved', '2026-12-03T20:00:00.000Z')], readAt: 20 }
     expect(knownRangeRows([older, month, week], THU.start, THU.end)?.map((r) => r.id)).toEqual(['overnight', 'cut', 'moved'])
+  })
+})
+
+describe('local dispatch days', () => {
+  it('lists overnight jobs on both days without counting ones that end at midnight', () => {
+    const before = new Date(2026, 11, 2)
+    const after = new Date(2026, 11, 3)
+    const late = row('late', new Date(2026, 11, 2, 23).toISOString(), new Date(2026, 11, 3, 2).toISOString())
+    const ends = { ...late, end_at: after.toISOString() }
+    expect(visitsOnDay([late, ends], before)).toHaveLength(2)
+    expect(visitsOnDay([late, ends], after)).toEqual([late])
+    expect(overnightLabel(late, before)).toMatch(/^Ends /)
+    expect(overnightLabel(late, after)).toMatch(/^Started /)
+    expect(visitStatus(late, after)).toBe('In Progress')
+    expect(visitStatus(ends, after)).toBe('Done')
+    expect(visitStatus({ ...late, end_at: null }, after)).toBe('Done')
   })
 })

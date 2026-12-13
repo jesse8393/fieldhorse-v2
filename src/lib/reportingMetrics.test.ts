@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { completedMonthComparison, financialYearSummary, paymentsReceivedInPeriod } from './reportingMetrics.ts'
+import { completedMonthComparison, financialYearSummary, paymentsReceivedInPeriod, receiptTiming } from './reportingMetrics.ts'
 import { profitCoverageYTD, wonYTD, computeFunnel } from './rollups.ts'
 
 describe('reporting definitions', () => {
@@ -44,5 +44,34 @@ describe('reporting definitions', () => {
     expect(profitCoverageYTD(jobs, [], now)).toEqual({ profit: 800, costed: 1, total: 1, missing: 0 })
     expect(wonYTD(jobs, [{ contact_id: 'today', to_stage: 'job', transitioned_at: '2026-10-28T12:00:00Z' }], now)).toBe(0)
     expect(computeFunnel({ leads: [], quotes: [{ job_id: 'future', created_at: futureTimestamp, updated_at: futureTimestamp }], jobs }, 90, now).won).toBe(0)
+  })
+})
+
+describe('contract value and payment dates', () => {
+  const now = new Date(2026, 10, 3, 12)
+  it('does not rebook legacy jobs on edit or infer a loss from an unpriced job', () => {
+    const jobs = [
+      { id: 'old', stage: 'closed', amount: 10000, cost: 5000, created_at: '2025-12-01', updated_at: '2026-10-31' },
+      { id: 'new', stage: 'job', amount: 1000.01, cost: 800.03, created_at: '2026-02-03' },
+      { id: 'missing', stage: 'job', amount: null, cost: 5000, created_at: '2026-05-04' }
+    ]
+    const orders = [{ contact_id: 'new', status: 'approved', amount: 50.02 }, { contact_id: 'new', status: 'sent', amount: 200 }]
+    expect(wonYTD(jobs, [], now, orders)).toBe(1050.03)
+    expect(profitCoverageYTD(jobs, [], now, orders)).toEqual({ profit: 250, costed: 1, missing: 1, total: 2 })
+  })
+  it('counts calendar days, excluding refunds, older payments and future receipts from timing', () => {
+    const quote = new Date(2026, 9, 31, 23, 15).toISOString()
+    expect(receiptTiming([
+      { contact_id: 'job', paid_on: '2026-10-29', amount: 500 },
+      { contact_id: 'job', paid_on: '2026-10-31', amount: -200 },
+      { contact_id: 'job', paid_on: '2026-11-01', amount: 80.25, kind: 'retainage' },
+      { contact_id: 'later', paid_on: '2026-11-04', amount: 900, kind: 'retainage' }
+    ], [{ id: 'job', quote_sent_at: quote }, { id: 'later', quote_sent_at: quote }], now))
+      .toEqual({ lag: { avg: 1, sample: 1 }, retainage: 80.25 })
+  })
+  it('preserves cents in revenue, invoices, and differences between months', () => {
+    const rows = [0.1, 0.2].map(amount => ({ amount, status: 'paid', created_at: '2026-11-01' }))
+    expect(financialYearSummary(rows, rows, now)).toEqual({ received: .3, issued: .3 })
+    expect(completedMonthComparison([{ total: .1 }, { total: .3 }]).amount).toBe(.2)
   })
 })

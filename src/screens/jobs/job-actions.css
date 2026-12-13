@@ -231,3 +231,47 @@
     padding-right: 0;
   }
 }
+
+/* The saved certificate and the private job folders are distinct. */
+.fhja-review {
+  border-radius: 12px;
+  border: 1px solid var(--fh-edge);
+  background: var(--fh-paper);
+  margin-bottom: 16px;
+  padding: 0 16px;
+  color: var(--fh-ink);
+  font: 500 14px/1.5 var(--fh-font-body);
+  overflow-wrap: anywhere;
+}
+
+.fhja-review summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.fhja-review summary::-webkit-details-marker { display: none; }
+.fhja-review summary svg { flex: none; }
+.fhja-review summary svg:first-child { color: var(--fh-gold-ink); }
+.fhja-review summary svg:last-child { margin-left: auto; }
+.fhja-review[open] summary svg:last-child { transform: rotate(180deg); }
+.fhja-review p { color: var(--fh-ink-2); margin: 0 0 8px; }
+.fhja-review dl { margin: 12px 0; }
+.fhja-review dl div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  border-top: 1px solid var(--fh-hairline);
+  padding: 8px 0;
+}
+
+.fhja-review dt { color: var(--fh-ink-2); }
+.fhja-review dd { margin: 0; white-space: pre-wrap; font-weight: 600; }
+.fhja-review nav { display: flex; gap: 0 16px; flex-wrap: wrap; margin-bottom: 8px; }
+.fhja-review a { display: inline-flex; min-height: 44px; align-items: center; color: var(--fh-gold-ink); font-weight: 600; }

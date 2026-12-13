@@ -138,3 +138,8 @@ describe('the preview payments', () => {
     await expect(loadPreviewPayments('job-1')).rejects.toThrow('permission denied')
   })
 })
+
+it('skips images from an unrelated job in both the preview and the PDF', async () => {
+  expect(await loadPreviewPhotos('job-2', 'user-1')).toEqual([])
+  expect(await loadProjectPhotosForPdf('job-2', 'user-1')).toEqual([])
+})

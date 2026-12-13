@@ -62,10 +62,11 @@ const ITEMS = [
 ]
 
 /** Signs in and answers the quote tables, the send and the upload from memory. */
-async function world(context: BrowserContext, seed: Record<string, Row[]>, mode: 'day' | 'night' = 'day'): Promise<World> {
+async function world(context: BrowserContext, seed: Record<string, Row[]>, mode: 'day' | 'night' = 'day', extra: string[] = []): Promise<World> {
+  const tracked = [...STATEFUL, ...extra]
   const T: Record<string, Row[]> = {}
-  for (const name of STATEFUL) T[name] = (seed[name] ?? []).map((row) => ({ org_id: 'org-1', ...row }))
-  const rest = Object.fromEntries(Object.entries(seed).filter(([name]) => !STATEFUL.includes(name)))
+  for (const name of tracked) T[name] = (seed[name] ?? []).map((row) => ({ org_id: 'org-1', ...row }))
+  const rest = Object.fromEntries(Object.entries(seed).filter(([name]) => !tracked.includes(name)))
   await signIn(context, { mode, tables: rest })
   const w: World = { T, sends: [], writes: [], rpc: [] }
   // A quote and a lead carry their client the way the join does.
@@ -76,7 +77,7 @@ async function world(context: BrowserContext, seed: Record<string, Row[]>, mode:
   }
   const json = (status: number, body: unknown) => ({ status, contentType: 'application/json', body: typeof body === 'string' ? body : JSON.stringify(body) })
 
-  await context.route((url) => STATEFUL.some((name) => url.pathname.endsWith(`/rest/v1/${name}`)), async (route) => {
+  await context.route((url) => tracked.some((name) => url.pathname.endsWith(`/rest/v1/${name}`)), async (route) => {
     const req = route.request()
     const url = new URL(req.url())
     const table = url.pathname.split('/rest/v1/')[1]
@@ -150,7 +151,14 @@ async function world(context: BrowserContext, seed: Record<string, Row[]>, mode:
     const body = route.request().postDataJSON() ?? {}
     w.rpc.push({ name: 'fh_make_job_from_quote', body })
     const q = T.fh_quotes.find((row) => row.id === body.p_quote_id)
-    if (q) q.job_id = 'c-job1'
+    if (q) {
+      q.job_id = 'c-job1'
+      if (T.fh_contacts) T.fh_contacts.push({
+        id: q.job_id, user_id: q.user_id, org_id: q.org_id, client_id: q.client_id,
+        name: q.fh_clients.name, email: q.fh_clients.email, job_title: q.title,
+        stage: 'job', amount: q.amount, created_at: iso(NOW), updated_at: iso(NOW)
+      })
+    }
     return route.fulfill(json(200, JSON.stringify('c-job1')))
   })
   return w
@@ -1395,4 +1403,102 @@ test.describe('flows-sales-1: Push to quote on Estimates starts with the company
     expect(made[0].body.terms_text).toBe('30% deposit, balance due on completion.')
     expect(Math.abs(Date.parse(made[0].body.expires_at) - (Date.now() + 30 * DAY))).toBeLessThan(2 * DAY)
   })
+})
+
+// One client, one contract and one payment in a single browser session.
+// Only the customer's approval, mail delivery and database triggers are simulated.
+test('a lead becomes a quoted job and a paid invoice without losing the customer or amount', async ({ context, page }) => {
+  test.setTimeout(100_000)
+  page.setDefaultTimeout(14000)
+  await page.setViewportSize({ width: 393, height: 852 })
+  const w = await world(context, {
+    fh_leads: [{ id: 'l-field', user_id: 'qa-user-1', client_id: 'cl-dana', title: 'Driveway replacement',
+      status: 'open', job_type: 'Concrete', created_at: iso(NOW), updated_at: iso(NOW) }],
+    fh_clients: [client()], fh_schedule: [], fh_change_orders: []
+  }, 'day', ['fh_contacts', 'fh_invoices', 'fh_payments'])
+  const invoiceSends: Row[] = []
+  await context.route('**/api/send-invoice', async route => {
+    const body = route.request().postDataJSON()
+    const invoice = w.T.fh_invoices.find(row => row.id === body.invoice_id)
+    if (!invoice) return route.fulfill({ status: 404, json: {} })
+    invoiceSends.push(body)
+    await route.fulfill({ status: 200, json: { ok: true } })
+  })
+  await page.goto('/leads/l-field')
+  await page.getByRole('link', { name: 'Quote this' }).click()
+  const form = page.getByRole('form', { name: 'Add a line' })
+  await form.getByLabel('Description').fill('Remove old driveway and pour new concrete')
+  await form.getByLabel('Rate').fill('3150')
+  await form.getByRole('button', { name: 'Add line', exact: true }).click()
+  await expect(form).toHaveCount(0)
+  await expect.poll(() => w.T.fh_quotes[0]?.amount).toBe(3150)
+  const proposal = w.T.fh_quotes[0]
+  expect(proposal.client_id).toBe('cl-dana')
+  expect(w.T.fh_leads[0].quote_id).toBe(proposal.id)
+  // The line editor ignores accidental taps for 500 ms while the rows move.
+  await page.waitForTimeout(550)
+  await page.getByRole('button', { name: 'Send for approval' }).click()
+  await expect(chip(page)).toHaveText('Sent', { timeout: 25000 })
+  expect(w.sends).toHaveLength(1)
+  // Open the same proposal in a second tab and exercise the public approval form.
+  const customer = await context.newPage()
+  const approvals: Row[] = []
+  await customer.route('**/api/public-link?*', route => route.fulfill({ json: {
+    ok: true, kind: 'proposal',
+    contact: {
+      ...proposal.fh_clients, job_title: proposal.title, stage: 'quote', proposal_status: proposal.status,
+      amount: proposal.amount, quote_sent_at: proposal.sent_at, terms_text: proposal.terms_text
+    },
+    company: { name: 'Example Concrete', estimate_template: 'fieldhorse' },
+    items: w.T.fh_quote_items, payments: [], changeOrders: [], invoices: [], photos: []
+  } }))
+  await customer.route('**/api/public-link-approve', route => {
+    const body = route.request().postDataJSON()
+    approvals.push(body)
+    Object.assign(proposal, { status: 'approved', approved_at: iso(NOW) })
+    return route.fulfill({ json: { ok: true, signed_by: body.signature_name, approved_at: proposal.approved_at } })
+  })
+  await customer.goto('/p/testdriveway')
+  await expect(customer.getByRole('region', { name: 'Total' })).toContainText('$3,150.00')
+  await expect(customer.getByText('Remove old driveway and pour new concrete', { exact: true })).toBeVisible()
+  await customer.getByLabel('Your full name').fill('Dana Whitfield')
+  await customer.getByRole('checkbox', { name: /I have the authority/ }).check()
+  await customer.getByRole('button', { name: 'Approve this quote' }).click()
+  await expect(customer.getByText('Approved', { exact: true })).toBeVisible()
+  expect(approvals).toHaveLength(1)
+  expect(approvals[0]).toMatchObject({ signature_name: 'Dana Whitfield', expected_total: 3150 })
+  await customer.close()
+  await page.reload()
+  await page.getByRole('button', { name: 'Make this a job' }).click()
+  await expect(page).toHaveURL(/\/jobs\/c-job1$/)
+  expect(w.rpc).toContainEqual({ name: 'fh_make_job_from_quote', body: { p_quote_id: proposal.id } })
+  await page.getByRole('button', { name: 'Invoice the deposit' }).first().click()
+  await page.getByRole('group', { name: 'Quick amounts' }).getByRole('button', { name: 'Balance' }).click()
+  await expect(page.getByLabel('Amount')).toHaveValue('3,150.00')
+  await page.getByRole('button', { name: 'Save invoice' }).click()
+  const send = page.getByRole('button', { name: 'Send invoice', exact: true })
+  await expect(send).toBeVisible()
+  expect(w.T.fh_invoices).toHaveLength(1)
+  const invoice = w.T.fh_invoices[0]
+  await expect(page.locator('.fhinv-hero__amount')).toHaveText('$3,150.00')
+  expect(invoice).toMatchObject({ contact_id: 'c-job1', client_id: 'cl-dana', amount: 3150, status: 'draft' })
+  await send.click()
+  expect(invoiceSends).toHaveLength(0)
+  // An accidental double tap must not send an invoice.
+  await page.waitForTimeout(600)
+  await page.getByRole('button', { name: 'Tap again to email dana@whitfield.example' }).click()
+  await expect.poll(() => invoice.status, { timeout: 25000 }).toBe('sent')
+  expect(invoiceSends).toHaveLength(1)
+  expect(invoiceSends[0]).toMatchObject({ invoice_id: invoice.id, recipient_email: 'dana@whitfield.example', amount_due: 3150 })
+  await expect(page.locator('.fhinv-hero .fhc-chip')).toHaveText('Sent')
+  await page.getByRole('link', { name: 'Collect payment', exact: true }).click()
+  await expect(page.getByLabel('Amount')).toHaveValue('3,150.00')
+  await page.getByRole('button', { name: 'Record $3,150.00', exact: true }).click()
+  await expect.poll(() => invoice.status).toBe('paid')
+  expect(w.T.fh_payments).toHaveLength(1)
+  expect(w.T.fh_payments[0]).toMatchObject({ invoice_id: invoice.id, contact_id: 'c-job1', amount: 3150 })
+  await expect(page.locator('.fhinv-hero .fhc-chip')).toHaveText('Paid')
+  await page.reload()
+  await expect(page.locator('.fhinv-hero__amount')).toHaveText('$3,150.00')
+  await expect(page.locator('.fhinv-hero .fhc-chip')).toHaveText('Paid')
 })

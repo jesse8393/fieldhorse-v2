@@ -1,3 +1,5 @@
+import PlanAhead from '../../screens/today/PlanAhead.tsx'
+import OpenDay from '../../screens/today/OpenDay.tsx'
 import WorkspaceHelp from '../experience/WorkspaceHelp.tsx'
 // SnowHomeBuild, desktop Today (spec 9.2 and the Phase 4 plan, Task 4.5).
 // There is no desktop render; it is the phone Today laid out for a wide
@@ -8,14 +10,14 @@ import WorkspaceHelp from '../experience/WorkspaceHelp.tsx'
 
 import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { CalendarPlus, Plus } from 'lucide-react'
-import { Button, EmptyState, OnyxStage, Skeleton, SkeletonRows } from '../fh/index.ts'
+import { Plus } from 'lucide-react'
+import { Button, OnyxStage, Skeleton, SkeletonRows } from '../fh/index.ts'
 import DataErrorState from '../DataErrorState.tsx'
 import TodayQuickActions from '../experience/TodayQuickActions.tsx'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { useScheduleEvents } from '../../lib/queries.ts'
 import { weekRangeLabel } from '../../lib/scheduleBoard.ts'
-import { buildTodayView, scheduleWeekPath, todayWeather, weekBounds, weekStrip } from '../../lib/todayView.ts'
+import { buildTodayView, todayWeather, weekBounds, weekStrip } from '../../lib/todayView.ts'
 import type { HomeTodayOnSite } from '../../lib/homeDashboard.ts'
 import {
   AnswerList,
@@ -260,15 +262,6 @@ export default function SnowHomeBuild({
         </ul>
       </section>
     )
-  } else if (view.planWeek) {
-    daySections = (
-      <EmptyState
-        className="fhtd-empty"
-        icon={CalendarPlus}
-        title="Nothing scheduled today"
-        action={<Button variant="primary" to={scheduleWeekPath()}>Plan the week</Button>}
-      />
-    )
   }
 
   return (
@@ -280,6 +273,11 @@ export default function SnowHomeBuild({
       <div className="fhtd-grid">
         <div className="fhtd-main">
           {next && <NextStopCard next={next} maps={maps} ratio="21 / 8" />}
+          <OpenDay view={view} now={now} mayPlan={mayPlan} />
+          {mayPlan && !error && (
+            <PlanAhead view={view} quotes={bundle?.waitingQuotes} now={now} teamSize={teamSize}
+              forecast={hasLocation && !forecastError ? forecast : null} services={services} />
+          )}
           <GetStarted steps={view.getStarted} total={view.getStartedTotal} />
           <WaitingOn view={view} now={now} />
           {daySections}

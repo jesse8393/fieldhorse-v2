@@ -26,6 +26,7 @@ import type { HomeDashboardBundle, HomeNextAction, HomeTodayOnSite, PendingTimes
 import { detailRoute } from '../../lib/stages.ts'
 import { recordRoute } from '../../lib/records.ts'
 import { canAllocateCrew } from '../../lib/scheduleAllocation.ts'
+import { toYmd } from '../../lib/dates.ts'
 import { moneyCents } from '../../lib/format.ts'
 import { canSeeFinancials, isOwnerOrAdmin } from '../../lib/permissions.ts'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
@@ -129,6 +130,9 @@ export function deviceMaps() {
 
 /** The hero sentence, or its loading shape, or plain "Today" when nothing could load. */
 export function StageHero({ view, loading }: { view: TodayView | null; loading: boolean }) {
+  if (view && !view.evening && !view.day.length && view.planWeek) {
+    return <h1 id="fht-title" className="fht-hero">Today<span className="fhc-vh">. No visits scheduled.</span></h1>
+  }
   // On a one stop day the card already states the start and current status.
   if (view?.nextStop && view.day.length === 1 && !view.evening) {
     // Include the same summary as a busy day for screen reader heading navigation.
@@ -388,6 +392,9 @@ export function GetStarted({ steps, total = 3 }: { steps: GetStartedStep[]; tota
   return (
     <section className="fht-section fht-section--start" aria-labelledby="fht-start">
       <SectionHead id="fht-start" title="Get started" end={<span className="fht-head__count">{`${all - shown.length} of ${all} done`}</span>} />
+      <div className="fht-start-meter" aria-hidden="true">
+        {Array.from({ length: all }, (_, i) => <span key={i} className={i < all - shown.length ? 'is-complete' : undefined} />)}
+      </div>
       <ul className="fht-list">
         {shown.map((step) => (
           <Row
@@ -470,6 +477,7 @@ export function Visit({ item, variant, over, maps, featured }: { item: HomeToday
   const time = stopTime(item.startAt)
   const { name, detail } = visitText(item)
   const visitOnly = featured && item.contactId && item.title
+  const overnight = !!item.startAt && !!item.endAt && toYmd(item.startAt) !== toYmd(item.endAt)
   const chip = variant === 'done'
     ? (over ? <Chip tone="success" label="Done" /> : <Chip tone="info" label="Scheduled" />)
     : over ? <Chip tone="success" label="Done" /> : stageChip(item.stage)
@@ -490,8 +498,8 @@ export function Visit({ item, variant, over, maps, featured }: { item: HomeToday
       <span className="fht-visit__body">
         <span className="fht-visit__title">{visitOnly || name}</span>
         {visitOnly && item.endAt
-          ? <span className="fht-visit__detail">Until {wholeTime(item.endAt)}</span>
-          : !visitOnly && detail && <span className="fht-visit__detail">{detail}</span>}
+          ? <span className="fht-visit__detail">{overnight && 'Overnight · '}Until {wholeTime(item.endAt)}</span>
+          : !visitOnly && (detail || overnight) && <span className="fht-visit__detail">{[overnight && 'Overnight', detail].filter(Boolean).join(' · ')}</span>}
       </span>
       {chip && <span className="fht-visit__chip">{chip}</span>}
     </>

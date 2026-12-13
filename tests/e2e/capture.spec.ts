@@ -380,14 +380,17 @@ test.describe('capture screen', () => {
   // came back for a retry with a new payment id, so a first save that did
   // land stayed and the retry recorded the payment twice. The id is now
   // made once per confirmed capture and kept for every retry.
-  test('a payment saved again after a lost answer keeps its id', async ({ context, page }) => {
+  test('a payment saved after a lost reply and overnight restart keeps its id and date', async ({ context, page }) => {
     test.setTimeout(90_000)
+    await page.clock.setFixedTime(new Date('2026-10-08T17:00:00Z'))
     await signIn(context)
     await mockModel(page, { kind: 'payment', summary: 'Log a deposit', job_id: 'c-job1', confidence: 0.9, amount: 2500, method: 'check', payment_kind: 'deposit' })
     const ids: string[] = []
+    const days: string[] = []
     await context.route('**/rest/v1/fh_payments*', async (route) => {
       if (route.request().method() !== 'POST') return route.fallback()
       const body = route.request().postDataJSON()
+      days.push(Array.isArray(body) ? body[0]?.paid_on : body?.paid_on)
       ids.push(Array.isArray(body) ? body[0]?.id : body?.id)
       // The first save's answer never arrives (weak signal).
       if (ids.length === 1) return route.abort('failed')
@@ -402,9 +405,13 @@ test.describe('capture screen', () => {
     await expect(save).toBeEnabled({ timeout: 30_000 })
     await save.click()
     await expect(page.locator('[data-sonner-toast]').filter({ hasText: "Couldn't save that" })).toBeVisible({ timeout: 20_000 })
+    await page.clock.setFixedTime(new Date('2026-10-09T17:00:00Z'))
+    await page.reload()
+    await screen.getByRole('button', { name: 'Review payment', exact: true }).click()
     await expect(save).toBeEnabled({ timeout: 10_000 })
     await save.click()
     await expect.poll(() => ids.length, { timeout: 20_000 }).toBe(2)
+    expect(days).toEqual(['2026-10-08', '2026-10-08'])
     expect(ids[0], 'the payment has a client made id').toMatch(/^[0-9a-f-]{36}$/)
     expect(ids[1], 'a retried save is the same payment').toBe(ids[0])
   })
@@ -521,4 +528,88 @@ test.describe('capture keeps its words', () => {
     await page.goto('/capture', { waitUntil: 'domcontentloaded' })
     await expect(captureScreen(page).getByRole('textbox', { name: 'Or type it' })).toHaveValue('')
   })
+})
+
+test('one dictation offers independent reviews and never writes a skipped item', async ({ context, page }) => {
+  await signIn(context)
+  const first = 'Get the forms ready'
+  const second = 'schedule the pour Friday at nine'
+  const third = 'write down the gate code'
+  await mockModel(page, { actions: [
+    { kind: 'todo', text: first, source: first, job_id: 'c-job1' },
+    { kind: 'schedule', title: 'Concrete pour', start_at: '2026-12-18T09:00', source: second, job_id: 'c-job1' },
+    { kind: 'note', text: third, source: third, job_id: 'c-job1' }
+  ] })
+  const writes: string[] = []
+  page.on('request', request => {
+    const table = new URL(request.url()).pathname.split('/').pop()!
+    if (request.method() === 'POST' && ['fh_notes', 'fh_schedule', 'fh_todos', 'fh_tasks'].includes(table)) writes.push(table)
+  })
+  await page.addInitScript((parts) => {
+    class TestSpeech {
+      onresult?: (event: unknown) => void
+      onend?: () => void
+      start() {
+        setTimeout(() => {
+          const results = parts.map(transcript => Object.assign([{ transcript }], { isFinal: true }))
+          this.onresult?.({ resultIndex: 0, results })
+          this.onend?.()
+        }, 25)
+      }
+      abort() {}
+    }
+    Object.defineProperty(window, 'SpeechRecognition', { value: TestSpeech, configurable: true })
+  }, [first, 'and ' + second, 'and ' + third])
+  await open(page, '/capture?job=c-job1')
+  const screen = captureScreen(page)
+  await expect(screen.getByText(/Attached to/)).toBeVisible()
+  await screen.getByRole('button', { name: 'Start talking' }).click()
+  await expect(screen.getByText('Review 1 of 3')).toBeVisible()
+  expect(writes).toEqual([])
+  await screen.getByRole('button', { name: 'Skip this action' }).click()
+  await expect(screen.getByText('Review 2 of 3')).toBeVisible()
+  expect(writes).toEqual([])
+  await screen.getByRole('button', { name: 'Add to schedule' }).click()
+  await expect(screen.getByText('Review 3 of 3')).toBeVisible()
+  expect(writes).toEqual(['fh_schedule'])
+  await screen.getByRole('button', { name: 'Save note', exact: true }).click()
+  await expect(page).toHaveURL(/\/$/)
+  expect(writes).toEqual(['fh_schedule', 'fh_notes'])
+})
+
+test('two payments keep distinct ids and a retry cannot advance past either payment', async ({ context, page }) => {
+  await signIn(context)
+  const actions = [
+    { kind: 'payment', source: 'Received a $250 check', job_id: 'c-job1', amount: 250, method: 'check' },
+    { kind: 'payment', source: 'received $70 in cash', job_id: 'c-job1', amount: 70, method: 'cash' }
+  ]
+  await mockModel(page, { actions })
+  const attempts: { id: string; amount: number }[] = []
+  await context.route('**/rest/v1/fh_payments*', route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    const body = route.request().postDataJSON()
+    attempts.push(Array.isArray(body) ? body[0] : body)
+    if (attempts.length === 1) return route.abort('failed')
+    return route.fulfill({ status: 201, json: [] })
+  })
+  await open(page, '/capture?job=c-job1')
+  const screen = captureScreen(page)
+  await expect(screen.getByText(/Attached to/)).toBeVisible()
+  await screen.getByRole('textbox').fill(actions.map(a => a.source).join(' and '))
+  await screen.getByRole('button', { name: 'File it' }).click()
+  const save = screen.getByRole('button', { name: 'Log payment' })
+  await save.click()
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: "Couldn't save that" })).toBeVisible()
+  await expect(screen.getByText('Review 1 of 2')).toBeVisible()
+  await save.click()
+  await expect(screen.getByText('Review 2 of 2')).toBeVisible()
+  await expect(screen.getByText('1 saved')).toBeVisible()
+  expect(attempts).toHaveLength(2)
+  expect(attempts[0].id).toMatch(/^[0-9a-f-]{36}$/)
+  expect(attempts[1].id).toBe(attempts[0].id)
+  await save.click()
+  await expect(page).toHaveURL(/\/$/)
+  expect(attempts.map(a => a.amount)).toEqual([250, 250, 70])
+  expect(attempts[2].id).toMatch(/^[0-9a-f-]{36}$/)
+  expect(attempts[2].id).not.toBe(attempts[0].id)
 })

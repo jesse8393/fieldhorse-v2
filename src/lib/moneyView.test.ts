@@ -416,7 +416,7 @@ describe('paid in the last 10 days', () => {
 })
 
 describe('margin', () => {
-  it('averages the margin of won jobs that have a cost, as a percent', () => {
+  it('weights by contract dollars for the margin of won jobs that have a cost, as a percent', () => {
     const view = build(bundle({
       jobs: [
         job({ id: 'a', amount: 10000, cost: 7000 }),
@@ -424,7 +424,7 @@ describe('margin', () => {
         job({ id: 'c', amount: 30000, cost: null })
       ]
     }))
-    expect(view.marginPct).toBe(25)
+    expect(view.marginPct).toBe(23.3)
     expect(view.marginNote).toBe('Based on 2 of 3 jobs with recorded costs')
   })
 
@@ -460,6 +460,12 @@ describe('empty and edge cases', () => {
       dueThisWeek: 0,
       monthToDate: 0,
       marginPct: null,
+      outlook: {
+        throughDaySeven: 0,
+        daysEightToThirty: 0,
+        thisWeek: { eligible: 0, tracked: 0, margin: null, profit: null },
+        lastWeek: { eligible: 0, tracked: 0, margin: null, profit: null }
+      },
       marginNote: 'Based on 0 of 0 jobs with recorded costs',
       overdue: [],
       dueSoon: [],
@@ -766,5 +772,40 @@ describe('a money row says a repeated title once', () => {
   it('different titles still read job first, then what the invoice is for', () => {
     const view = build(bundle({ invoices: [invoice({ id: 'i1', due_at: '2026-10-07', title: 'Mobilization and materials' })] }))
     expect(view.overdue[0].subline).toBe('Driveway replacement, mobilization and materials · INV-J1-01')
+  })
+})
+
+describe('cash outlook and completed profit', () => {
+  it('keeps scheduled amounts separate from late bills, drafts and later invoices', () => {
+    const view = build(bundle({ invoices: [
+      invoice({ id: 'late', due_at: '2026-10-07', amount: 400 }),
+      invoice({ id: 'today', due_at: '2026-10-08', amount: 100.01 }),
+      invoice({ id: 'week', due_at: '2026-10-15', amount: 150.02 }),
+      invoice({ id: 'later', due_at: '2026-10-16', amount: 200 }),
+      invoice({ id: 'month', due_at: '2026-11-07', amount: 250 }),
+      invoice({ id: 'after', due_at: '2026-11-08', amount: 300 }),
+      invoice({ id: 'draft', due_at: '2026-10-10', amount: 123, status: 'draft' })
+    ], payments: [] }))
+    expect(view.outlook.throughDaySeven).toBe(250.03)
+    expect(view.outlook.daysEightToThirty).toBe(450)
+  })
+
+  it('includes completed work awaiting payment, counting costs, losses and approved additions', () => {
+    const view = build(bundle({
+      jobs: [
+        job({ id: 'a', stage: 'closed', completed_at: '2026-10-04', amount: 900, cost: 500 }),
+        job({ id: 'b', stage: 'closed', completed_at: '2026-10-05', amount: 49000, cost: 44100 }),
+        job({ id: 'c', stage: 'closed', completed_at: '2026-10-03', amount: 500, cost: 800 }),
+        job({ id: 'd', stage: 'closed', completed_at: '2026-10-08', amount: 900, cost: null }),
+        job({ id: 'e', stage: 'closed', completed_at: '2026-10-09', amount: 1000, cost: 200 }),
+        job({ id: 'f', stage: 'job', completed_at: '2026-10-05', amount: 1000, cost: 200 }),
+        job({ id: 'g', stage: 'invoice', completed_at: '2026-10-05', amount: 1000, cost: 700 }),
+        job({ id: 'h', stage: 'closed', completed_at: '2026-10-06', amount: null, cost: 500 }),
+        job({ id: 'i', stage: 'job', completed_at: null, amount: 90000, cost: 300 })
+      ],
+      changeOrders: [{ contact_id: 'a', amount: 100, status: 'approved' }] as InvoicesBundle['changeOrders']
+    }))
+    expect(view.outlook.thisWeek).toEqual({ margin: 0.125, profit: 6500, eligible: 6, tracked: 4 })
+    expect(view.outlook.lastWeek).toEqual({ margin: -0.6, profit: -300, eligible: 1, tracked: 1 })
   })
 })

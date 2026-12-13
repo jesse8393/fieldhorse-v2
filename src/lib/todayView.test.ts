@@ -51,6 +51,10 @@ const fakeDb = vi.hoisted(() => {
       for (const [method, args] of calls) {
         const [column, value] = args
         if (method === 'gte') rows = rows.filter((row) => String(row[column as string]) >= String(value))
+        else if (method === 'or' && table === 'fh_schedule') {
+          const start = /start_at\.gte\."([^"]+)"/.exec(String(column))?.[1]
+          if (start) rows = rows.filter(row => String(row.start_at) >= start || (!!row.end_at && String(row.end_at) > start))
+        }
         else if (method === 'lt') rows = rows.filter((row) => String(row[column as string]) < String(value))
         else if (method === 'limit') rows = rows.slice(0, Number(args[0]))
         else if (method === 'range') rows = rows.slice(Number(args[0]), Number(args[1]) + 1)
@@ -635,6 +639,26 @@ describe('Today past six, read through the dashboard queries', () => {
       expect(read.calls).toContainEqual(['eq', [column, value]])
       expect(read.calls.some(([method, args]) => method === 'select' && String(args[0]).includes('fh_clients!fh_leads_client_id_fkey(name, phone, address)'))).toBe(true)
     }
+  })
+
+  it('keeps an overnight job on Today across a fresh read and a cached midnight rollover', async () => {
+    const lastNight = { ...eightVisits(-1)[0], start_at: at(22, 0, -1).toISOString(), end_at: at(2).toISOString() }
+    const midnight = { ...lastNight, id: 'ends-at-midnight', end_at: at(0).toISOString() }
+    const first = eightVisits(0)[0]
+    fakeDb.tables.fh_schedule = [lastNight, midnight, first]
+    const old = await fetchHomeDashboard('user-1', at(23, 0, -1), 'org-1')
+    const cached = buildTodayView({ bundle: old, now: at(1) })
+    const fresh = await todayAt(at(1))
+    for (const screen of [cached, fresh]) {
+      expect(screen.day.map(row => row.id)).toEqual([lastNight.id, first.id])
+      expect(screen.nextStop).toMatchObject({ now: true, startAt: lastNight.start_at })
+      expect(screen.tomorrow).toEqual([])
+    }
+    const after = await todayAt(at(2))
+    expect(after.done.map(row => row.id)).toEqual([lastNight.id])
+    expect(after.nextStop?.startAt).toBe(first.start_at)
+    const strip = weekStrip([lastNight, midnight, first], at(1))
+    expect(strip.filter(day => day.count).map(day => day.count)).toEqual([2, 2])
   })
 
   it('with eight visits counts all eight, and at 2 pm the seventh is next in the headline and the card', async () => {

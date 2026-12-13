@@ -307,9 +307,9 @@ export default function TimeClockCard({ contact, userId, onLogged }: any) {
         padding: 12,
         borderRadius: 10,
         background: start
-          ? 'linear-gradient(135deg, rgba(45, 122, 79,0.10), rgba(45, 122, 79,0.03))'
+          ? 'var(--fh-success-fill)'
           : 'var(--surface-2)',
-        border: start ? '1px solid rgba(45, 122, 79,0.35)' : '1px solid var(--rule)',
+        border: start ? '1px solid color-mix(in srgb, var(--fh-success) 35%, transparent)' : '1px solid var(--rule)',
         display: 'flex',
         flexDirection: 'column',
         gap: 12
@@ -317,7 +317,7 @@ export default function TimeClockCard({ contact, userId, onLogged }: any) {
     >
       <div className="fh-time-card__row">
         <div className="fh-time-card__what">
-          <span aria-hidden="true" className="fh-time-card__icon" style={{ background: start ? 'rgba(45, 122, 79,0.18)' : 'rgba(201,150,58,0.12)', border: start ? '1px solid rgba(45, 122, 79,0.35)' : '1px solid rgba(201,150,58,0.3)', color: start ? 'var(--v3-success-text)' : 'var(--v3-primary-text)' }}>
+          <span aria-hidden="true" className="fh-time-card__icon" style={{ background: start ? 'color-mix(in srgb, var(--fh-success) 18%, transparent)' : 'rgba(201,150,58,0.12)', border: start ? '1px solid color-mix(in srgb, var(--fh-success) 35%, transparent)' : '1px solid rgba(201,150,58,0.3)', color: start ? 'var(--v3-success-text)' : 'var(--v3-primary-text)' }}>
             <Clock size={14} />
           </span>
           <div className="fh-time-card__text">
@@ -414,7 +414,7 @@ export default function TimeClockCard({ contact, userId, onLogged }: any) {
               type="button"
               onClick={handleSubmit}
               disabled={saving || (bookAsExpense && rate <= 0)}
-              style={{ padding: '8px 12px', minHeight: 44, borderRadius: 10, border: 'none', background: saving ? 'rgba(45, 122, 79,0.5)' : 'var(--signal-green)', color: '#F2EDE4', fontFamily: 'var(--font-display)', fontSize: 12, letterSpacing: 0, cursor: saving ? 'default' : 'pointer' }}
+              style={{ padding: '8px 12px', minHeight: 44, borderRadius: 10, border: 'none', background: saving ? 'var(--fh-tray)' : 'var(--fh-gold)', color: saving ? 'var(--fh-ink-2)' : 'var(--fh-on-gold)', fontFamily: 'var(--font-display)', fontSize: 12, letterSpacing: 0, cursor: saving ? 'default' : 'pointer' }}
             >
               {saving ? 'Logging…' : 'Log time'}
             </button>

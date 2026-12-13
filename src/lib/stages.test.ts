@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // update / eq / in / maybeSingle) for logPayment, and it applies every
 // filter the code sends, so a stray user_id filter shows up as a miss.
 const fake = vi.hoisted(() => {
-  const state = { tables: {} as Record<string, any[]>, failInvoiceUpdates: 0 }
+  const state = { tables: {} as Record<string, any[]>, failInvoiceUpdates: 0, failRead: '', omitContactUpdate: false }
   function from(table: string) {
     const q = {
       op: 'select' as 'select' | 'insert' | 'update' | 'delete',
@@ -19,6 +19,10 @@ const fake = vi.hoisted(() => {
     }
     function run() {
       const rows = (state.tables[table] ||= [])
+      if (q.op === 'select' && state.failRead === table) return { data: null, error: { message: 'read failed' } }
+      if (q.op === 'select' && table === 'fh_change_orders' && state.failRead === 'partial') return { data: [], count: 1, error: null }
+      if (q.op === 'select' && table === 'fh_payments' && state.failRead === 'throw') throw new Error('offline')
+      if (q.op === 'update' && table === 'fh_contacts' && state.omitContactUpdate) rows[0].amount += 100
       if (q.op === 'insert') {
         const existing = q.conflict ? rows.find((r) => r.id === q.row.id) : undefined
         if (existing) {
@@ -146,6 +150,8 @@ describe('logPayment', () => {
 
   beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
+    fake.state.failRead = ''
+    fake.state.omitContactUpdate = false
     fake.state.failInvoiceUpdates = 0
     fake.state.tables = {
       fh_contacts: [{ ...job }],
@@ -257,6 +263,53 @@ describe('logPayment', () => {
     expect(res.statusError).toBeTruthy()
   })
 
+  it.each(['fh_contacts', 'fh_payments', 'fh_invoices', 'fh_change_orders', 'partial', 'throw'])(
+    'keeps a saved receipt without settling from an incomplete ledger (%s)', async (failure) => {
+      fake.state.failRead = failure
+      fake.state.tables.fh_invoices = [invoice('final', 1, 10000)]
+      const result = await logPayment(job, { id: 'pay-new', amount: 10000 })
+      expect(result.error).toBeUndefined()
+      expect(result.statusError).toBeTruthy()
+      expect(result.closed).toBe(false)
+      expect(fake.state.tables.fh_payments).toHaveLength(1)
+      expect(fake.state.tables.fh_invoices[0].status).toBe('sent')
+      expect(fake.state.tables.fh_contacts[0].stage).toBe('job')
+    }
+  )
+
+  it('never falls back to a previously cached price when cleared', async () => {
+    fake.state.tables.fh_contacts[0].amount = null
+    expect((await logPayment(job, { amount: 10000 })).closed).toBe(false)
+  })
+
+  it('warns when a price changes during settlement', async () => {
+    fake.state.omitContactUpdate = true
+    const result = await logPayment(job, { amount: 10000 })
+    expect(result.closed).toBe(false)
+    expect(result.statusError).toBeTruthy()
+    expect(fake.state.tables.fh_contacts[0].stage).toBe('job')
+  })
+
+  it('preserves lost work and settles a viewed invoice', async () => {
+    fake.state.tables.fh_contacts[0].stage = 'lost'
+    fake.state.tables.fh_invoices = [invoice('final', 1, 10000, 'viewed')]
+    const result = await logPayment(job, { amount: 10000 })
+    expect(result.closed).toBe(false)
+    expect(fake.state.tables.fh_contacts[0].stage).toBe('lost')
+    expect(fake.state.tables.fh_invoices[0].status).toBe('paid')
+  })
+
+  it('does not close while an invoice update needs review', async () => {
+    fake.state.failInvoiceUpdates = 2
+    fake.state.tables.fh_invoices = [invoice('final', 1, 10000)]
+    expect((await logPayment(job, { amount: 10000 })).closed).toBe(false)
+  })
+
+  it.each([-1, 0, NaN, Infinity, 0.001])('rejects an invalid payment of %s before writing', async (amount) => {
+    expect((await logPayment(job, { amount })).error).toBeTruthy()
+    expect(fake.state.tables.fh_payments).toEqual([])
+  })
+
   // DATA-15: a retry after the first answer was lost, with a field changed,
   // records one payment carrying the latest values.
   it('records a retried payment once under its id, with the latest fields', async () => {
@@ -275,6 +328,21 @@ describe('logPayment', () => {
 // M-08 and DATA-03: a delete that removes nothing must not read as done,
 // and a real delete must undo what that payment settled.
 describe('deletePayment', () => {
+  beforeEach(() => {
+    fake.state.failRead = ''
+    fake.state.omitContactUpdate = false
+  })
+
+  it('reports a deleted payment when settlement cannot be verified', async () => {
+    fake.state.failRead = 'partial'
+    fake.state.tables.fh_payments = [{ id: 'pay', amount: 5000, contact_id: 'job' }]
+    const result = await deletePayment(job, 'pay')
+    expect(result.error).toBeNull()
+    expect(result.statusError).toBeTruthy()
+    expect(result.reopenedJob).toBe(false)
+    expect(fake.state.tables.fh_payments).toEqual([])
+  })
+
   const job = { id: 'job', user_id: 'owner', stage: 'closed', name: 'Kitchen', job_title: null, address: null, amount: 5000 }
   const invoice = (id: string, sequence_number: number, amount: number, status = 'paid') =>
     ({ id, contact_id: 'job', user_id: 'admin', sequence_number, amount, status })

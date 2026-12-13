@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { orgMembersList, type OrgMember } from '../../lib/orgApi.ts'
-import { allocationConflicts, fetchAllocationEvents, namesInWords, CrewAssignmentUnavailableError, type AllocationConflict, type AllocationEvent, type VisitWindow } from '../../lib/scheduleAllocation.ts'
+import { allocationConflicts, fetchAllocationEvents, nextCrewStart, namesInWords, CrewAssignmentUnavailableError, type AllocationConflict, type AllocationEvent, type VisitWindow } from '../../lib/scheduleAllocation.ts'
 import { dateAndTime, timeOfDay, toYmd } from '../../lib/dates.ts'
 import { timeRangeLabel } from '../../lib/scheduleBoard.ts'
 
@@ -53,20 +53,15 @@ function clashWhen(conflict: AllocationConflict): string {
   return `${start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}, ${timeRangeLabel(start, end)}`
 }
 
-/** "11:30" when the visits in the way all end later the same day as a one time visit starts, so it can start after them. */
-function startAfter(busy: AllocationConflict[], visits: VisitWindow[]): string | null {
-  if (visits.length !== 1 || !busy.length || busy.some((conflict) => !conflict.eventId)) return null
-  const start = new Date(visits[0].start_at)
-  const end = new Date(Math.max(...busy.map((conflict) => Date.parse(conflict.end_at))))
-  if (toYmd(end) !== toYmd(start) || end.getTime() <= start.getTime()) return null
-  return `${String(end.getHours()).padStart(2, '0')}:${String(end.getMinutes()).padStart(2, '0')}`
-}
-
 export default function CrewAllocation({ orgId, visits, assignedIds, onChange, editingId, disabled, readOnly, onStartAt, onConflicts, refresh = 0, onDoubleBooked }: Props) {
   const [members, setMembers] = useState<OrgMember[]>([])
   const [events, setEvents] = useState<AllocationEvent[]>([])
   const [rosterState, setRosterState] = useState<'loading' | 'ready' | 'failed'>('loading')
-  const [availability, setAvailability] = useState<'loading' | 'ready' | 'failed' | 'absent'>('loading')
+  const [checkedVisits, setCheckedVisits] = useState<VisitWindow[] | null>(null)
+  const [availabilityState, setAvailability] = useState<'loading' | 'ready' | 'failed' | 'absent'>('loading')
+  // A changed time renders before its availability effect runs. Never
+  // display or acknowledge the previous slot's bookings during that gap.
+  const availability = availabilityState === 'ready' && checkedVisits !== visits ? 'loading' : availabilityState
   const [attempt, setAttempt] = useState(0)
   const [search, setSearch] = useState('')
 
@@ -89,8 +84,8 @@ export default function CrewAllocation({ orgId, visits, assignedIds, onChange, e
     setAvailability('loading')
     if (!visits.length) return () => { alive = false }
     const timer = window.setTimeout(() => {
-      fetchAllocationEvents(orgId, visits).then((rows) => {
-        if (alive) { setEvents(rows); setAvailability('ready') }
+      fetchAllocationEvents(orgId, visits, true).then((rows) => {
+        if (alive) { setEvents(rows); setCheckedVisits(visits); setAvailability('ready') }
       }).catch((error) => { if (alive) setAvailability(error instanceof CrewAssignmentUnavailableError ? 'absent' : 'failed') })
     }, 250)
     return () => { alive = false; window.clearTimeout(timer) }
@@ -99,7 +94,7 @@ export default function CrewAllocation({ orgId, visits, assignedIds, onChange, e
   const conflicts = useMemo(() => allocationConflicts(visits, members.map((member) => member.user_id), events, editingId), [visits, members, events, editingId])
   const conflictsSeen = useRef(onConflicts)
   conflictsSeen.current = onConflicts
-  useEffect(() => { conflictsSeen.current?.(availability === 'ready' ? conflicts : []) }, [conflicts, availability])
+  useEffect(() => { conflictsSeen.current?.(availability === 'ready' ? conflicts.filter(c => assignedIds.includes(c.userId)) : []) }, [conflicts, availability, assignedIds])
   const shown = members.filter((member) => [member.name, member.email, member.role].join(' ').toLowerCase().includes(search.trim().toLowerCase()))
   const missing = assignedIds.filter((id) => !members.some((member) => member.user_id === id))
   const selectedConflicts = availability === 'ready' ? conflicts.filter((conflict) => assignedIds.includes(conflict.userId)) : []
@@ -121,7 +116,7 @@ export default function CrewAllocation({ orgId, visits, assignedIds, onChange, e
     <section className="fhev-crew" aria-label="Crew allocation">
       <div className="fhev-crew__heading"><h2>Crew availability</h2><span>{assignedIds.length} assigned</span></div>
       {/* One line (flows-ops-20). Time off counts once it is on the schedule as a visit. */}
-      <p className="fhev-crew__note">Checked against this company's visits.</p>
+      <p className="fhev-crew__note">{visits.length ? "Checked against this company's visits." : 'Choose valid visit dates and times.'}</p>
       {readOnly && <p>Only an owner, admin or manager can assign crew or move an assigned visit.</p>}
       {unavailable && <div role="status" className="fhev-crew__error"><p>{rosterState === 'failed' ? 'Team roster unavailable.' : 'Crew scheduling unavailable. Availability could not be verified.'} Unassigned visits can still be saved.</p><button type="button" onClick={() => setAttempt((n) => n + 1)}>Try again</button></div>}
       {rosterState === 'loading' && <p role="status">Loading team roster</p>}
@@ -138,7 +133,7 @@ export default function CrewAllocation({ orgId, visits, assignedIds, onChange, e
             // short visits at one site, and an owner is on every job. The
             // row says which visit is in the way, opens it, and offers to
             // start this one after it; Save books them on both (flows-ops-19).
-            const after = first && !readOnly && onStartAt ? startAfter(busy, visits) : null
+            const after = first && !readOnly && onStartAt ? nextCrewStart(visits, [...assignedIds, member.user_id], events, editingId) : null
             const bookedId = `fhev-booked-${member.user_id}`
             return <div key={member.user_id} className="fhev-crew__member">
               <label className="fhev-crew__pick">

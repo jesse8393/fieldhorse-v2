@@ -10,6 +10,7 @@ import { createUuid } from '../../lib/uuid.ts'
 // sending. Task 11 teaches them to read the quote by quote_id; until then
 // the old contact id rides along when the quote has one.
 
+import { readApprovedDocument } from './approvedDocument.ts'
 import { proposalIssuedAt } from '../../lib/proposalDate.ts'
 import { supabase, authHeaders } from '../../lib/supabase.ts'
 import { mintPublicLink } from '../../lib/publicLink.ts'
@@ -89,7 +90,8 @@ async function readQuoteItems(quoteId: string): Promise<any[]> {
 /** Reads the lines (unless given) and builds the proposal PDF. Throws NoLinesError with no base line. */
 export async function buildQuotePdf({ quote, company, userId, recipientEmail, insurance = null }: BuildInput, lines?: any[]) {
   const { generateQuote } = await loadPdf()
-  const items: any[] = lines ?? await readQuoteItems(quote.id)
+  const saved = await readApprovedDocument(quote)
+  const items: any[] = saved?.items ?? lines ?? await readQuoteItems(quote.id)
   if (items.filter((i) => !i.is_optional && !i.is_excluded).length === 0) throw new NoLinesError()
 
   // Photos for the cover and the scope sections, from the job the quote came
@@ -97,22 +99,25 @@ export async function buildQuotePdf({ quote, company, userId, recipientEmail, in
   const photoSource = legacyContactId(quote)
   const photos: any[] = photoSource ? await loadProjectPhotosForPdf(photoSource, userId).catch(() => []) : []
 
-  const contact = quoteAsContact(quote, recipientEmail)
+  // A new delivery address can receive an unchanged copy of a prior approval.
+  const contact = { ...quoteAsContact(quote, recipientEmail), email: recipientEmail || null, ...saved?.fields }
   const result = await generateQuote({
-    company,
+    company: { ...company, ...saved?.company },
     contact: {
       id: contact.id,
       name: contact.name,
       address: contact.address,
       phone: contact.phone,
-      email: recipientEmail || null,
-      job_title: contact.job_title
+      email: contact.email,
+      job_title: contact.job_title,
+      amount: contact.amount
     },
     items,
-    scope: quote.scope_text || '',
-    terms: quote.terms_text || '',
-    exclusions: quote.exclusions_text || '',
-    expiresAt: quote.expires_at || null,
+    approval: saved?.approval,
+    scope: contact.scope_text || '',
+    terms: contact.terms_text || '',
+    exclusions: contact.exclusions_text || '',
+    expiresAt: contact.quote_expires_at || null,
     issuedAt: proposalIssuedAt(quote),
     status: quote.status || 'draft',
     quoteId: quote.id,

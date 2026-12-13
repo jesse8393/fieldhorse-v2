@@ -652,8 +652,8 @@ export default function ContactDetail() {
     <div className="fh-work-visit">
       {cover && (
         <button className="fh-work-photo" type="button" onClick={() => openSection('files')} aria-label={`Open photos: ${cover.alt}`}>
-          <img src={cover.url} alt={cover.alt} onError={() => setFailedCover(cover.url)} decoding="async" />
-          <span><Camera size={16} aria-hidden="true" />Photos</span>
+          <img src={cover.url} fetchPriority="high" alt={cover.alt} onError={() => setFailedCover(cover.url)} decoding="async" />
+          <span><Camera size={16} aria-hidden="true" />{jobPhotos.count} {jobPhotos.count === 1 ? 'photo' : 'photos'}</span>
         </button>
       )}
       <JobVisitSummary visits={scheduleItems} onOpen={() => openSection('schedule')} />

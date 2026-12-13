@@ -1,6 +1,7 @@
 import { ArrowUpRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { MoneyView } from '../../lib/moneyView.ts'
+import { sumCents, toCents } from '../../lib/cents.ts'
 import { moneyCents } from '../../lib/format.ts'
 import { useFitWidth } from '../../lib/useFitWidth.ts'
 import type { MoneyActivity } from './useMoneyPanel.ts'
@@ -33,7 +34,7 @@ export default function OpenInvoices({ view, to, onOpen, activity, setActivity }
   activity: MoneyActivity
   setActivity: (next: MoneyActivity) => void
 }) {
-  const late = view.overdue.reduce((sum, row) => sum + row.amount, 0)
+  const late = sumCents(view.overdue, row => row.amount)
   const amount = moneyCents(activity === 'overview' ? view.outstanding
     : view[activity].reduce((sum, row) => sum + row.amount, 0))
   const fit = useFitWidth<HTMLSpanElement>(activity + amount)
@@ -50,7 +51,7 @@ export default function OpenInvoices({ view, to, onOpen, activity, setActivity }
         <Link className="fh-open-bills" to={to} onClick={onOpen}>
           <span className="fh-open-bills__label">Open invoices <ArrowUpRight size={18} aria-hidden="true" /></span>
           <span className="fh-open-bills__amount" ref={fit}>{amount}</span>
-          {late > 0 && <span className="fh-open-bills__late">{moneyCents(late)} overdue</span>}
+          {late > 0 && <span className="fh-open-bills__late">{late === toCents(view.outstanding) ? (view.overdue.length === 1 ? '1 overdue invoice' : 'All invoices overdue') : moneyCents(late / 100) + ' overdue'}</span>}
         </Link>
       ) : (
         <div className="fh-open-bills" role="status">

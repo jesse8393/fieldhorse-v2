@@ -22,7 +22,7 @@ import DraftRestored from '../../components/DraftRestored.tsx'
 import RecordPicker from '../../components/RecordPicker.tsx'
 import CrewAllocation from './CrewAllocation.tsx'
 import { useMembership } from '../../contexts/MembershipContext.tsx'
-import { eventAssignees, canAllocateCrew, allocationConflicts, fetchAllocationEvents, allocationWriteError, refusedAsBookedDuringVisit, doubleBookingStillRefused, type AllocationConflict } from '../../lib/scheduleAllocation.ts'
+import { eventAssignees, canAllocateCrew, allocationConflicts, fetchAllocationEvents, allocationWriteError, refusedAsBookedDuringVisit, doubleBookingStillRefused, conflictKey } from '../../lib/scheduleAllocation.ts'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { supabase } from '../../lib/supabase.ts'
 import { useOrgScope } from '../../lib/orgScope.ts'
@@ -159,11 +159,6 @@ export default function EventNew() {
   }
 
   return <EventForm key={`${orgScope || 'personal'}:${eventState.row?.id ?? 'new'}`} event={eventState.row} />
-}
-
-/** One person on one visit in the way, for one visit of this form's series. */
-function clashKey(conflict: AllocationConflict): string {
-  return `${conflict.userId}|${conflict.eventId}|${conflict.occurrence}`
 }
 
 /** The same words, whatever the case and the spaces around them. */
@@ -426,7 +421,12 @@ function EventForm({ event }: { event: EventRow | null }) {
     if (startMs == null) next.when = 'Pick a date and a time.'
     if (!Number.isFinite(Number(duration)) || Number(duration) <= 0) next.duration = 'Pick an end time after the start.'
     else if (Number(duration) > 1440) next.duration = `A visit can be up to one full day.${editing ? '' : ' For more days, use Repeat.'}`
-    if (!next.when && !next.duration && visitPreview.length === 0) next.recurrence = 'Use whole days and 2 to 52 visits.'
+    if (!next.when && !next.duration && visitPreview.length === 0) {
+      const validCount = Number.isInteger(Number(occurrences)) && Number(occurrences) >= 2 && Number(occurrences) <= 52
+      next.recurrence = validCount && Number.isInteger(Number(every)) && Number(every) > 0
+        ? 'One visit falls outside a valid local time. Choose another time or repeat interval.'
+        : 'Use whole days and 2 to 52 visits.'
+    }
     if (repeat === 'series' && Number(occurrences) < 2) next.recurrence = 'Choose at least two visits.'
     setErrors(next)
     if (Object.keys(next).length || startMs == null) return
@@ -442,9 +442,9 @@ function EventForm({ event }: { event: EventRow | null }) {
         // the way that the list has not shown yet is named first, and the
         // list is read again to show it; the next Save goes through.
         const unseen = allocationConflicts(visitPreview, assignedIds, latest, event?.id)
-          .filter((conflict) => conflict.eventId && !seenClashes.current.has(clashKey(conflict)))
+          .filter((conflict) => conflict.eventId && !seenClashes.current.has(conflictKey(conflict, visitPreview)))
         if (unseen.length) {
-          for (const conflict of unseen) seenClashes.current.add(clashKey(conflict))
+          for (const conflict of unseen) seenClashes.current.add(conflictKey(conflict, visitPreview))
           setCrewRefresh((n) => n + 1)
           setErrors({ save: `Someone on this visit was just booked on ${unseen[0].title} at this time. Save again to book them on both.` })
           return
@@ -632,7 +632,7 @@ function EventForm({ event }: { event: EventRow | null }) {
       {extrasOpen && <div ref={crewRef} tabIndex={-1} className="fhev-extras">
       {orgScope && <CrewAllocation orgId={orgScope} visits={visitPreview} assignedIds={assignedIds} onChange={(ids) => set('assignedIds', ids)} editingId={event?.id} disabled={saving} readOnly={!mayAllocate}
         onStartAt={(next) => set('time', next)} refresh={crewRefresh}
-        onConflicts={(shown) => { for (const conflict of shown) seenClashes.current.add(clashKey(conflict)) }}
+        onConflicts={(shown) => { for (const conflict of shown) seenClashes.current.add(conflictKey(conflict, visitPreview)) }}
         onDoubleBooked={(names) => { doubleBooked.current = names }} />}
       {!editing && (
         <>

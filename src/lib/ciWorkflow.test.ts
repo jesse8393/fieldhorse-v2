@@ -28,6 +28,21 @@ describe('ci.yml e2e job', () => {
     for (const group of groups.slice(1)) expect(group.if, group.name).toBe('success() || failure()')
   })
 
+  it('runs the rest of both projects independently and excludes only the fast groups', () => {
+    const matrix = workflow.split('  e2e_full:')[1]
+    expect(matrix).toContain('needs: check')
+    expect(matrix).toContain('fail-fast: false')
+    expect(matrix).toContain('project: [desktop-chrome, mobile-chrome]')
+    const shards = /shard: \[([0-9, ]+)\]/.exec(matrix)?.[1].split(',').map(Number) ?? []
+    expect(shards.length).toBeGreaterThan(0)
+    expect(shards).toEqual(shards.map((_, i) => i + 1))
+    const full = steps('e2e_full').find((step) => step.run.startsWith('npx playwright test'))?.run ?? ''
+    expect(full).toContain('--shard=${{ matrix.shard }}/' + shards.length)
+    const fast = steps('e2e').flatMap(({ run }) => [...run.matchAll(/tests\/e2e\/([\w-]+)\.spec\.ts/g)].map(m => m[1]))
+    const excluded = /--grep-invert='\(([^)]+)\)/.exec(full)?.[1].split('|') ?? []
+    expect(excluded.sort()).toEqual(fast.sort())
+  })
+
   it('compares what the code uses with database.types.ts in the check job', () => {
     expect(steps('check').map((s) => s.run)).toContain('npm run check:schema -- --types-only')
   })

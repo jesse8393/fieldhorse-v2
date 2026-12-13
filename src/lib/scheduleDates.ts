@@ -21,6 +21,15 @@ export function startOfWeek(d: Date, weekStartsOn: 0 | 1): Date {
   return x
 }
 
+// Reject impossible dates before Date normalizes them into another month.
+export function scheduleDay(value: string | null): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value?.trim() ?? '')
+  if (!match) return null
+  const [year, month, day] = match.slice(1).map(Number)
+  const result = new Date(year, month - 1, day)
+  return result.getFullYear() === year && result.getMonth() === month - 1 && result.getDate() === day ? result : null
+}
+
 /**
  * Epoch ms for a date input value ("2026-10-28") and a time input value
  * ("08:00") read as local wall clock time, moved `addDays` calendar days
@@ -29,14 +38,17 @@ export function startOfWeek(d: Date, weekStartsOn: 0 | 1): Date {
  * hour. Returns null when either input is blank or malformed.
  */
 export function localDateTimeMs(date: string, time: string, addDays = 0): number | null {
-  const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || '').trim())
-  const tm = /^(\d{1,2}):(\d{2})/.exec(String(time || '').trim())
-  if (!dm || !tm || !Number.isFinite(addDays)) return null
-  const [y, m, d] = [Number(dm[1]), Number(dm[2]), Number(dm[3])]
-  const [hh, mm] = [Number(tm[1]), Number(tm[2])]
-  if (m < 1 || m > 12 || d < 1 || d > 31 || hh > 23 || mm > 59) return null
-  const ms = new Date(y, m - 1, d + Math.trunc(addDays), hh, mm).getTime()
-  return Number.isFinite(ms) ? ms : null
+  const day = scheduleDay(date)
+  const tm = /^(\d{1,2}):([0-5]\d)(?::[0-5]\d(?:\.\d+)?)?$/.exec(String(time || '').trim())
+  if (!day || !tm || !Number.isSafeInteger(addDays)) return null
+  const hh = Number(tm[1])
+  const mm = Number(tm[2])
+  day.setDate(day.getDate() + addDays)
+  if (hh > 23 || !Number.isFinite(day.getTime()) || day.getFullYear() > 9999) return null
+  day.setHours(hh, mm, 0, 0)
+  // A spring clock change can skip an hour entirely. Do not silently
+  // reschedule that visit an hour later than its preview.
+  return day.getHours() === hh && day.getMinutes() === mm ? day.getTime() : null
 }
 
 /**

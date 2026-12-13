@@ -267,7 +267,7 @@ export async function logInvoicePayment(invoice: Pick<InvoiceRow, 'id' | 'user_i
   reference?: string | null
   paid_on?: string | null
   /** Payments already linked to the invoice, so the paid flip counts them. */
-  priorPayments?: { amount?: number | string | null }[]
+  priorPayments?: { id?: string; amount?: number | string | null }[]
 }) {
   // A void invoice takes no money (M-23): the address bar or a stale tab
   // can still reach its payment screen.
@@ -290,7 +290,10 @@ export async function logInvoicePayment(invoice: Pick<InvoiceRow, 'id' | 'user_i
   }
   const { error } = await supabase.from('fh_payments').upsert(payload as any, { onConflict: 'id' })
   if (error) return { error, paid: false }
-  const paid = sumCents(input.priorPayments || [], (p) => p.amount) + toCents(amount) >= toCents(invoice.amount)
+  // An upsert can replace a receipt whose first response was lost. Count
+  // the new amount once, even if a refetch already returned that row.
+  const prior = (input.priorPayments || []).filter(p => !input.id || p.id !== input.id)
+  const paid = sumCents(prior, p => p.amount) + toCents(amount) >= toCents(invoice.amount)
   let statusError: unknown = null
   if (paid && invoice.status !== 'paid' && invoice.status !== 'void') {
     const { error: flipErr } = await retryOnce(() => supabase.from('fh_invoices').update({ status: 'paid' }).eq('id', invoice.id))
@@ -436,7 +439,9 @@ export function invoicePdfInput({ invoice: stored, contact, client = null, compa
       address: recipient.address,
       phone: recipient.phone,
       email: recipient.email,
-      job_title: `${title}, ${recipient.job_title || 'Construction services'}`
+      job_title: `${title}, ${recipient.job_title || 'Construction services'}`,
+      // The job's own name, for the PDF's Project column.
+      project_title: recipient.job_title || null
     },
     // pdf.js maps line item `description` → the narrow bold
     // Item column and `notes` → the wide Description column.

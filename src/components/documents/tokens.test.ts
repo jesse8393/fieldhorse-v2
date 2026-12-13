@@ -39,7 +39,8 @@ describe('document color tokens', () => {
   it('gives every estimate theme a distinct accent and visible row rules', () => {
     const accents = Object.values(THEME_PALETTES).map((p) => p.accent)
     expect(new Set(accents).size).toBe(accents.length)
-    expect(THEME_PALETTES.mint.accent).toBe(DOC_COLORS.signalGreen)
+    expect(THEME_PALETTES.mint.accent).toBe('#2D7A4F')
+    expect(DOC_COLORS.signalGreen).toBe(DOC_COLORS.gold)
     for (const [name, p] of Object.entries(THEME_PALETTES)) {
       expect(p.rule.toLowerCase(), name).not.toBe((p.paper || DOC_COLORS.paper).toLowerCase())
     }

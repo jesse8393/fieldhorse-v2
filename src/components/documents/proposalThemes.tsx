@@ -44,6 +44,7 @@ import { cx } from '../fh/cx.ts'
 import { useFitWidth } from '../../lib/useFitWidth.ts'
 import { approvalNote, buildPortalView, depositNote, type PortalView, type PublicDocPayload, type PublicDocPayment } from '../../lib/portalView.ts'
 import type { ApprovalJump } from '../public/useApprovalJump.ts'
+import ProjectRecord from '../public/ProjectRecord.tsx'
 import { KEEP_COPY_LABEL, printCopy } from '../public/KeepCopy.tsx'
 import './fieldhorse-proposal.css'
 
@@ -193,15 +194,12 @@ function SupportingSections({ view, accent, muted = '#5C5C5C', mid = '#141414', 
   )
   const showInsurance = insurance && (insurance.mode === 'insurance' || insurance.claimNumber || insurance.carrier)
   const visibleCOs = (changeOrders || []).filter((co: any) => co?.status && co.status !== 'void')
-  // Stamp a signature ONLY when a real approval record exists, a typed
-  // name, a signature image, or a recorded approval timestamp. Status
-  // alone must never fabricate a cursive "signature" (the public link
-  // marks a proposal 'approved' without returning the approval payload).
-  // Mirrors ProposalTemplate's ApprovalLines.
+  // A date confirms the decision, never a person's identity.
   const approvedAt = approval?.clientApprovedAt || approval?.approvedAt || null
-  const stamped = !!(approval?.mode === 'approved'
-    && (approval?.clientName || approval?.clientSignatureDataUrl || approvedAt))
-  const isApproved = stamped || String(status || '').toLowerCase() === 'approved'
+  const isApproved = String(status).toLowerCase() === 'approved'
+  const signer = String(approval?.clientName || '').trim()
+  const signed = !approval?.method || ['signature_drawn', 'signature_typed', 'esign_link'].includes(approval.method)
+  const stamped = !!(isApproved && signed && approval?.mode === 'approved' && (signer || approval.clientSignatureDataUrl))
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24, marginTop: 30 }}>
       {scopeText && scopeText.trim() && (
@@ -273,24 +271,24 @@ function SupportingSections({ view, accent, muted = '#5C5C5C', mid = '#141414', 
 
       <section style={{ marginTop: 8 }}>
         <Label>Approval</Label>
-        <p style={{ margin: '0 0 22px', fontSize: 12, lineHeight: 1.5, color: mid, maxWidth: '62ch' }}>
+        {!isApproved && <p style={{ margin: '0 0 22px', fontSize: 12, lineHeight: 1.5, color: mid, maxWidth: '62ch' }}>
           By signing below, the customer authorizes the company to perform the work outlined in this quote and agrees to the terms and conditions contained herein.
-        </p>
+        </p>}
         {/* Approved, but nothing says who approved: no blank paper lines
             above "Approved electronically" (see ProposalTemplate). */}
         {(stamped || !isApproved) && (
           <div className="fh-doc-columns" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
-            <SignatureLine label="Customer signature" name={stamped ? (approval?.clientName || recipient?.name) : null} dataUrl={stamped ? approval?.clientSignatureDataUrl : null} date={stamped ? approvedAt : ''} timeZone={company?.timezone} muted={muted} stamped={stamped} />
-            <SignatureLine label="Contractor signature" name={stamped ? company?.name : null} dataUrl={stamped ? approval?.contractorSignatureDataUrl : null} date={stamped ? approval?.contractorApprovedAt : ''} timeZone={company?.timezone} muted={muted} stamped={stamped} />
+            <SignatureLine label="Customer signature" name={stamped ? signer : null} dataUrl={stamped ? approval?.clientSignatureDataUrl : null} date={stamped ? approvedAt : ''} timeZone={company?.timezone} muted={muted} stamped={stamped} />
+            <SignatureLine label="Contractor signature" name={null} dataUrl={stamped ? approval?.contractorSignatureDataUrl : null} date={stamped ? approval?.contractorApprovedAt : ''} timeZone={company?.timezone} muted={muted} stamped={stamped} />
           </div>
         )}
         {stamped ? (
           <p style={{ margin: '14px 0 0', fontSize: 12, color: muted, lineHeight: 1.5 }}>
-            Approved electronically via secure link. Name, date, and network address are recorded with this approval.
+            {approval?.method && approval.method !== 'esign_link' ? 'Approval recorded.' : 'Approved electronically via secure link.'}
           </p>
         ) : isApproved ? (
           <p style={{ margin: '14px 0 0', fontSize: 12, color: accent, fontWeight: 600, lineHeight: 1.5 }}>
-            {approvedAt ? `Approved electronically on ${fmtDate(approvedAt, company?.timezone)}.` : 'Approved electronically.'} A signed record is on file with the contractor.
+            Approved{signer ? ` by ${signer}` : ''}{approvedAt ? ` on ${fmtDate(approvedAt, company?.timezone)}` : ''}.
           </p>
         ) : null}
       </section>
@@ -301,7 +299,7 @@ function SupportingSections({ view, accent, muted = '#5C5C5C', mid = '#141414', 
 function SignatureLine({ label, name, dataUrl, date, timeZone, muted, stamped }: any) {
   return (
     <div>
-      <div style={{ height: 52, display: 'flex', alignItems: 'flex-end', borderBottom: '1px solid #141414', paddingBottom: 4 }}>
+      <div style={{ minHeight: 52, display: 'flex', alignItems: 'flex-end', borderBottom: '1px solid #141414', paddingBottom: 4 }}>
         {dataUrl
           ? <img loading="lazy"src={dataUrl} alt="Signature" style={{ maxHeight: 46, maxWidth: '100%' }} />
           : name ? <span style={{ fontFamily: "'Caveat', 'Snell Roundhand', cursive", fontSize: 20, color: muted }}>{name}</span> : null}
@@ -984,6 +982,8 @@ export function FieldhorseProposal({ view }: { view: ProposalView }) {
             </Button>
           )}
         </section>
+
+        {portal && pv.approved && <ProjectRecord payload={payload} />}
 
         {pv.included.length > 0 && (
           <section className="fhp-section" aria-labelledby={includedId}>

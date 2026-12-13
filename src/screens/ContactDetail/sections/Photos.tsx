@@ -1,4 +1,5 @@
-import { createUuid } from '../../../lib/uuid.ts'
+import { startPhotoBatch } from '../../../lib/jobPhotoUpload.ts'
+import Button from '../../../components/fh/Button.tsx'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -11,10 +12,10 @@ import {
 import { supabase } from '../../../lib/supabase.ts'
 import { isSignedUrlFresh, signedUrlEntriesFor, signedUrlsFor } from '../../../lib/signedUrls.ts'
 import type { SignedUrl } from '../../../lib/signedUrls.ts'
-import { compressImageToBlob, compressImageToDataUrl, captionPhoto } from '../../../lib/docIntelligence.ts'
+import { compressImageToDataUrl, captionPhoto } from '../../../lib/docIntelligence.ts'
 import { toastError, toastSuccess } from '../../../lib/toast.ts'
 import { hapticTap, hapticSuccess } from '../../../lib/haptics.ts'
-import { queuePhoto, drainOutcome, pendingPhotosFor, subscribeOutbox } from '../../../lib/outbox.ts'
+import { flushOutbox, pendingPhotosFor, subscribeOutbox } from '../../../lib/outbox.ts'
 import { deviceWord, useOnline } from '../../../lib/connection.ts'
 import { useRefreshOnReturn } from '../../../lib/refreshOnReturn.ts'
 import Icon from '../../../components/fh/Icon.tsx'
@@ -30,7 +31,6 @@ import { Eyebrow } from '../../../components/v3'
 import { errorKind, plainError } from '../../../lib/serviceErrors.ts'
 
 const BUCKET = 'job-photos'
-const MAX_BYTES = 10 * 1024 * 1024 // 10 MB per photo
 
 // Curated section options for the photo-tagging picker. Free-text
 // "Other…" branch lets the contractor add a custom label when their
@@ -95,6 +95,10 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
   const online = useOnline()
   const [waiting, setWaiting] = useState<WaitingPhoto[]>([])
   const [uploading, setUploading] = useState(false)
+  const [retrying, setRetrying] = useState(false)
+  const [failedUploads, setFailedUploads] = useState<File[]>([])
+  // A late upload must never offer a retry against a different job.
+  const uploadScope = useRef({ jobId, userId })
   const [uploadProgress, setUploadProgress] = useState({ current: 0, total: 0 })
   const [captioningIds, setCaptioningIds] = useState(() => new Set())
   // Destructive-confirm sheet state for delete photo.
@@ -192,11 +196,17 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
   // them still out.
   useEffect(() => {
     readSeq.current += 1
+    if (uploadScope.current.jobId !== jobId || uploadScope.current.userId !== userId) {
+      uploadScope.current = { jobId, userId }
+      setWaiting([])
+      setFailedUploads([])
+      setUploading(false)
+    }
     setRows([])
     setThumbUrls({})
     setLoaded(false)
     setFailed(false)
-  }, [jobId])
+  }, [jobId, userId])
 
   useEffect(() => { fetchRows() }, [fetchRows])
 
@@ -210,9 +220,11 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
     let alive = true
     const urls = new Map<string, string>()
     let queued = new Set<string>()
+    let latest = 0
     const read = async () => {
+      const request = ++latest
       const entries = await pendingPhotosFor(jobId, userId)
-      if (!alive) return
+      if (!alive || request !== latest) return
       const now = new Set(entries.map((e) => String(e.row?.id)))
       const sent = [...queued].some((id) => !now.has(id))
       queued = now
@@ -269,84 +281,37 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
     await uploadFiles(Array.from(e.target.files || []))
   }
 
-  async function uploadFiles(picked: any[]) {
-    const files: any[] = picked
+  async function uploadFiles(picked: File[]) {
+    const files = [...new Set(picked)]
     if (files.length === 0) return
+    const scope = uploadScope.current
+    const upload = startPhotoBatch({ jobId, userId })
     setUploading(true)
     setUploadProgress({ current: 1, total: files.length })
-    const newPhotoIds: any[] = []
+    const newPhotoIds: { id: string; file: Blob }[] = []
     let queuedCount = 0
-    // Photos the server refused for good. The rest of the batch still goes.
     const failedNames: string[] = []
+    const retryable: File[] = []
     try {
       for (const [index, file] of files.entries()) {
-        setUploadProgress({ current: index + 1, total: files.length })
-        if (file.size > MAX_BYTES) {
-          toastError('Photo too large', `${file.name} exceeds 10 MB`)
-          continue
-        }
-        // Re-encode through canvas to strip EXIF metadata before upload.
-        // Drops GPS coordinates, camera identity, and timestamps from
-        // jobsite photos. Orientation is preserved because the browser
-        // auto-rotates pixels at <img> decode time. Storage gets a
-        // ~1.5MB JPEG instead of the original 3-8MB raw file.
-        let uploadBlob: any
-        try {
-          uploadBlob = await compressImageToBlob(file, 1_500_000, 1800)
-        } catch (ex: any) {
-          toastError("Couldn't process photo", plainError(ex, `${file.name} was skipped. Try another photo.`))
-          continue
-        }
-        const rowId = createUuid()
-        const path = `${userId}/${jobId}/${rowId}.jpg`
-        const row = {
-          id: rowId,
-          user_id: userId,
-          job_id: jobId,
-          filename: file.name,
-          storage_path: path,
-          mime_type: 'image/jpeg',
-          size_bytes: uploadBlob.size,
-          kind: 'photo'
-        }
-        // Dead-zone path: park the compressed blob + row in the outbox
-        // (IndexedDB) and move on, it uploads when signal returns. The
-        // outbox replays the upload and the row together, and both are
-        // safe to repeat, so a photo whose image is already up queues too.
-        const queue = async () => {
-          const ok = await queuePhoto({ bucket: BUCKET, path, blob: uploadBlob, contentType: 'image/jpeg', row })
-          if (ok) queuedCount += 1
-          else toastError("Couldn't save offline", `${file.name}: offline storage is full`)
-        }
-        if (navigator.onLine === false) {
-          await queue()
-          continue
-        }
-        // Lost signal, a busy server or an expired sign in: a retry can
-        // land it, so it waits in the outbox (lib/outbox.ts, drainOutcome).
-        const { error: upErr } = await supabase.storage
-          .from(BUCKET)
-          .upload(path, uploadBlob, { upsert: false, contentType: 'image/jpeg' })
-        if (upErr) {
-          if (drainOutcome(upErr) !== 'dropped') await queue()
+        if (scope === uploadScope.current) setUploadProgress({ current: index + 1, total: files.length })
+        const result = await upload(file)
+        if (result.status === 'saved') newPhotoIds.push({ id: result.id, file: result.blob })
+        else if (result.status === 'queued') queuedCount += 1
+        else if (result.status === 'large') toastError('Photo too large', `${file.name} exceeds 10 MB`)
+        else if (result.status === 'unreadable') toastError("Couldn't process photo", `${file.name} was skipped. Try another photo.`)
+        else {
+          retryable.push(file)
+          if (result.status === 'full') toastError("Couldn't save offline", `${file.name}: offline storage is full`)
           else failedNames.push(file.name)
-          continue
         }
-        const { error: insErr, status: insStatus } = await supabase.from('fh_job_files').insert(row)
-        if (insErr) {
-          if (drainOutcome(insErr, insStatus) !== 'dropped') {
-            await queue()
-          } else {
-            // Refused for good: take the image back down so nothing is
-            // left in storage with no photo row pointing at it.
-            void supabase.storage.from(BUCKET).remove([path]).catch(() => {})
-            failedNames.push(file.name)
-          }
-          continue
-        }
-        newPhotoIds.push({ id: rowId, file: uploadBlob })
       }
-      hapticSuccess()
+      if (scope !== uploadScope.current) {
+        if (newPhotoIds.length) refreshJobPhotos()
+        return
+      }
+      setFailedUploads(previous => [...previous.filter(file => !files.includes(file)), ...retryable])
+      if (queuedCount || newPhotoIds.length) hapticSuccess()
       if (queuedCount > 0) {
         toastSuccess('Saved offline', `${queuedCount} photo${queuedCount === 1 ? '' : 's'} will upload when signal returns`)
       }
@@ -356,7 +321,7 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
       if (failedNames.length > 0) {
         const n = failedNames.length
         const names = n > 1 ? `${failedNames.slice(0, -1).join(', ')} and ${failedNames[n - 1]}` : failedNames[0]
-        toastError(`${n} photo${n === 1 ? '' : 's'} didn't upload`, `${names}. Add ${n === 1 ? 'it' : 'them'} again to try once more.`)
+        toastError(`${n} photo${n === 1 ? '' : 's'} didn't upload`, `${names}. Tap Retry failed ${n === 1 ? 'photo' : 'photos'} to try again.`)
       }
       // Only a photo that reached the server changes what a read brings. A
       // photo kept on the phone shows from the outbox at once; reading
@@ -379,9 +344,11 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
     } catch (ex: any) {
       toastError('Upload failed', plainError(ex, 'Try again.'))
     } finally {
-      setUploading(false)
-      setUploadProgress({ current: 0, total: 0 })
-      if (inputRef.current) inputRef.current.value = ''
+      if (scope === uploadScope.current) {
+        setUploading(false)
+        setUploadProgress({ current: 0, total: 0 })
+        if (inputRef.current) inputRef.current.value = ''
+      }
     }
   }
 
@@ -571,6 +538,15 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
         <progress aria-label="Photo batch progress" value={Math.max(0, uploadProgress.current - 1)} max={uploadProgress.total || 1} />
         {online && <small>Keep this screen open while uploading.</small>}
       </div>}
+      {failedUploads.length > 0 && (
+        <div className="fh-photo-upload" role="status">
+          <p style={{ overflowWrap: 'anywhere' }}>Not saved yet · {failedUploads.map(file => file.name).join(', ')}</p>
+          <Button variant="secondary" disabled={uploading} onClick={() => uploadFiles(failedUploads)}>
+            {failedUploads.length === 1 ? 'Retry failed photo' : 'Retry failed photos'}
+          </Button>
+          <small>Keep this screen open until these photos save.</small>
+        </div>
+      )}
       {/* Header row */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         {loaded ? (
@@ -661,6 +637,19 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
           Saved on this {deviceWord()}. {stillWaiting === 1 ? 'It' : 'They'} will upload {online ? 'in a moment.' : 'when the signal is back.'}
         </p>
       )}
+      {stillWaiting > 0 && online && (
+        <Button
+          variant="secondary"
+          loading={retrying}
+          disabled={uploading || retrying}
+          onClick={async () => {
+            setRetrying(true)
+            try { await flushOutbox({ ignoreBackoff: true }) } finally { setRetrying(false) }
+          }}
+        >
+          Retry uploads
+        </Button>
+      )}
       {/* With no signal a failed read is not an error to retry: the line
           under the header says why, and the photos read again by themselves
           when the signal is back. */}
@@ -682,7 +671,7 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
           }}
         />
       )}
-      {loaded && photoCount === 0 && (
+      {loaded && photoCount === 0 && failedUploads.length === 0 && (
         <div style={{
           padding: '32px 24px', borderRadius: 10,
           background: 'var(--v3-surface)', border: '1px dashed var(--v3-border-strong)',

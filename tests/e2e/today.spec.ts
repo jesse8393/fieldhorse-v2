@@ -376,9 +376,13 @@ test.describe('today on a phone', () => {
 
   test('empty day', async ({ context, page }) => {
     await setUp(context, page, { at: MORNING, tables: { fh_schedule: [] } })
-    await expect(page.getByText('Clear day.')).toBeVisible()
-    await expect(page.getByText('Nothing on the schedule.')).toBeVisible()
-    await expect(page.getByText('Nothing scheduled today')).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible()
+    const clear = page.getByRole('region', { name: 'Nothing scheduled today' })
+    await expect(clear).toBeVisible()
+    const dates = clear.getByRole('navigation').getByRole('link')
+    await expect(dates).toHaveCount(5)
+    await expect(dates.nth(0)).toHaveAttribute('aria-current', 'date')
+    await expect(dates.nth(1)).toHaveAttribute('href', '/schedule?d=2026-10-09')
     await expect(page.getByRole('link', { name: 'Plan the week' })).toHaveAttribute('href', '/schedule?view=week')
     await expect(page.getByRole('link', { name: /Navigate/ })).toHaveCount(0)
     expect(await page.locator('main .fhc-btn--primary').count()).toBeLessThanOrEqual(1)
@@ -557,9 +561,13 @@ test.describe('today on a desktop', () => {
 
   test('empty day', async ({ context, page }) => {
     await setUp(context, page, { at: MORNING, tables: { fh_schedule: [] } })
-    await expect(page.getByText('Clear day.')).toBeVisible()
-    await expect(page.getByText('Nothing on the schedule.')).toBeVisible()
-    await expect(page.getByText('Nothing scheduled today')).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible()
+    const clear = page.getByRole('region', { name: 'Nothing scheduled today' })
+    await expect(clear).toBeVisible()
+    const dates = clear.getByRole('navigation').getByRole('link')
+    await expect(dates).toHaveCount(5)
+    await expect(dates.nth(0)).toHaveAttribute('aria-current', 'date')
+    await expect(dates.nth(1)).toHaveAttribute('href', '/schedule?d=2026-10-09')
     await expect(page.getByRole('link', { name: 'Plan the week' })).toHaveAttribute('href', '/schedule?view=week')
     await expect(page.getByRole('link', { name: /Navigate/ })).toHaveCount(0)
     await expect(page.getByRole('region', { name: 'Next visit' })).toHaveCount(0)

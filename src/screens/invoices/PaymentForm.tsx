@@ -1,3 +1,4 @@
+import { pendingReceipt, storeReceipt, forgetReceipt } from './paymentRecovery.ts'
 import { createUuid } from '../../lib/uuid.ts'
 // The one payment form (forms-20). A job's Log payment (/jobs/:id/payment)
 // and an invoice's Collect payment (/invoices/:id/payment) open it, so it
@@ -34,7 +35,7 @@ import { Check } from 'lucide-react'
 import { Button, Field, Icon } from '../../components/fh'
 import CreateShell, { moneyInput } from '../new/CreateShell.tsx'
 import { PAYMENT_KINDS, PAYMENT_METHODS, PaymentChoices } from '../../components/PaymentClassification.tsx'
-import { todayYmd } from '../../lib/dates.ts'
+import { parseDateOnly, todayYmd } from '../../lib/dates.ts'
 import { moneyExact } from '../../lib/format.ts'
 import { fromCents, toCents } from '../../lib/cents.ts'
 import { toastError, toastSuccess, toastUndo } from '../../lib/toast.ts'
@@ -89,7 +90,9 @@ export function amountInput(n: unknown): string {
   return Number.isInteger(v) ? String(v) : v.toFixed(2)
 }
 
-export default function PaymentForm({ who, what, backTo, options, blocked, record, undo, onDone }: {
+export default function PaymentForm({ who, what, backTo, options, blocked, record, undo, onDone, recoveryKey, payments }: {
+  recoveryKey: string
+  payments: { id: string }[]
   /** Who paid, such as the customer's name. */
   who: string
   /** What they paid on, such as the invoice's or the job's title. */
@@ -107,29 +110,41 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
   /** After a save lands: refresh and leave. */
   onDone: () => void | Promise<void>
 }) {
-  const [forKey, setForKey] = useState(() => options[0]?.key ?? '')
+  const [pending, setPending] = useState(() => pendingReceipt(recoveryKey))
+  const recovered = pending && options.find(option => option.invoiceId === pending.invoiceId)
+  const confirmed = !!pending && payments.some(payment => payment.id === pending.id)
+  const unavailable = !!pending && (!recovered || confirmed)
+  const discard = useSecondTap()
+  const [forKey, setForKey] = useState(() => recovered?.key ?? options[0]?.key ?? '')
   const target = options.find((o) => o.key === forKey) ?? options[0] ?? null
-  const [amount, setAmount] = useState(() => amountInput(target?.owed))
-  const [method, setMethod] = useState(rememberedMethod)
+  const [amount, setAmount] = useState(() => amountInput(pending?.amount ?? target?.owed))
+  const [method, setMethod] = useState(() => pending?.method ?? rememberedMethod())
   const startKind = kindFromTitle(target?.name)
-  const [kind, setKind] = useState(startKind)
+  const [kind, setKind] = useState(pending?.kind ?? startKind)
   // Kind is one line until Change opens its chips; then the chosen one takes focus.
   const [kindOpen, setKindOpen] = useState(false)
   const kindChip = useRef<HTMLButtonElement>(null)
   const kindLabelId = useId()
   useEffect(() => { if (kindOpen) kindChip.current?.focus() }, [kindOpen])
-  const [reference, setReference] = useState('')
+  const [reference, setReference] = useState(pending?.reference ?? '')
   const today = todayYmd()
-  const [paidOn, setPaidOn] = useState(today)
+  const [paidOn, setPaidOn] = useState(pending?.paid_on ?? today)
   const dateError = receiptDateError(paidOn, today)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | undefined>()
   // A missing amount is the amount field's error, so the field says it (A11Y-08).
   const [amountError, setAmountError] = useState<string | undefined>()
-  // One id for the life of this form (DATA-15): a retry after a lost
-  // answer, even with a field changed, updates that payment instead of
-  // recording a second one. Leaving the screen ends the form.
-  const [paymentId] = useState(createUuid)
+  const [paymentId, setPaymentId] = useState(() => pending?.id ?? createUuid())
+  function startFresh() {
+    forgetReceipt(recoveryKey, paymentId)
+    setPending(null)
+    setPaymentId(createUuid())
+    setReference('')
+    setPaidOn(today)
+    setMethod(rememberedMethod())
+    setKindOpen(false)
+    if (options[0]) pick(options[0])
+  }
   // More than is owed takes a second tap on the same button.
   const overTap = useSecondTap()
 
@@ -175,7 +190,7 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
   }
 
   async function save() {
-    if (saving) return
+    if (saving || unavailable) return
     if (blocked) {
       setAmountError(blocked)
       return
@@ -204,12 +219,22 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
       paid_on: paidOn,
       invoiceId: target?.invoiceId ?? null
     }
+    // Read back the exact attempt before sending. A second tab can
+    // neither replace an unresolved ID nor replay a cleared one.
+    if (!storeReceipt(recoveryKey, input, !!pending)) {
+      setError('Nothing sent. Reopen this payment and check available device storage.')
+      return
+    }
+    setPending(input)
     setSaving(true)
     setError(undefined)
+    let posted = false
     try {
       const res = await record(input)
       // The database's answer is thrown as it is, so its code still sorts it.
       if (res && res.error) throw res.error
+      posted = true
+      forgetReceipt(recoveryKey, input.id)
       rememberMethod(method)
       hapticSuccess()
       const how = PAYMENT_METHODS.find((m) => m.value === method)?.label || 'Payment'
@@ -220,9 +245,14 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
         forNextScreen: true,
         onUndo: () => takeBack(input)
       })
-      if (res && res.statusError) toastError('Invoice status not updated', 'The payment is saved, but the invoice status did not update. Open the invoice to check it.')
+      if (res && res.statusError) toastError('Payment saved', 'Refresh and check invoice and job status. Do not record this payment again.')
       await onDone()
     } catch (e) {
+      if (posted) {
+        setError('Payment saved. Return to the record and refresh before continuing.')
+        setSaving(false)
+        return
+      }
       // Once, on the line above Record, in plain words (raw-errors-4).
       setError(plainError(e, 'The payment was not recorded. Check the amount and kind, then try again.', { kept: true, lead: true }))
       setSaving(false)
@@ -251,6 +281,7 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
       title={PAYMENT_TITLE}
       saveLabel={overTap.armed ? `Tap again to record ${moneyExact(numeric)}` : numeric > 0 ? `Record ${moneyExact(numeric)}` : 'Record payment'}
       saving={saving}
+      saveDisabled={unavailable}
       error={error}
       backTo={backTo}
       onSave={save}
@@ -259,8 +290,21 @@ export default function PaymentForm({ who, what, backTo, options, blocked, recor
       <p className="fhpay-lede">
         {options.length > 1 ? `From ${who || 'the customer'}.` : `From ${who || 'the customer'}, for ${what}.`}
       </p>
+      {pending && !saving && (
+        <div className="fhpay-recovery" role="status">
+          <p>{confirmed
+            ? 'Payment already recorded. No retry needed.'
+            : !recovered
+              ? 'Another payment needs review. Check this job and its invoices before starting again.'
+              : 'Payment unconfirmed. Check your records. Retrying uses this same payment.'}</p>
+          <p>{moneyExact(pending.amount)} · {parseDateOnly(pending.paid_on)?.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</p>
+          <Button type="button" variant="secondary" size="md" onClick={() => confirmed ? startFresh() : discard.tap(startFresh)}>
+            {confirmed ? 'Start another payment' : discard.armed ? 'Tap again to clear retry' : 'Clear retry'}
+          </Button>
+        </div>
+      )}
       {options.length > 1 && (
-        <fieldset className="fhnew-choices fhpay-for" disabled={saving}>
+        <fieldset className="fhnew-choices fhpay-for" disabled={saving || !!pending}>
           <legend className="fhnew-choices__label">Payment for</legend>
           <ul className="fhnew-jobs">
             {options.map((option) => {

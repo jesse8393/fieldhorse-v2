@@ -5,7 +5,11 @@ import { Phone, Plus, Search, Hammer, ChevronRight, MessageSquare, IdCard } from
 import { Button, EmptyState } from '../components/fh'
 import DataErrorState from '../components/DataErrorState.tsx'
 import { supabase } from '../lib/supabase.ts'
-import { useSubsBundle, useInvalidateSubs } from '../lib/queries.ts'
+import { useQuery } from '@tanstack/react-query'
+import InsuranceReview from '../components/InsuranceReview.tsx'
+import { directoryInsurance, type InsuranceProfile } from '../lib/subInsurance.ts'
+import { fetchAllRows } from '../lib/fetchAllRows.ts'
+import { scoped, subsKey, useSubsBundle, useInvalidateSubs } from '../lib/queries.ts'
 import { formatPhone } from '../lib/utils.ts'
 import { subIdentityKey } from '../lib/subIdentity.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
@@ -74,6 +78,23 @@ export default function Subs() {
   // it failed, never "No subs yet" over a full list (states-16).
   const failed = !loading && subsError && !bundle
   const rows = useMemo(() => bundle?.subs ?? [], [bundle?.subs])
+  // A profile read can fail independently without hiding any job history.
+  const insurance = useQuery({
+    queryKey: [...subsKey(user?.id, scopeOrgId), 'insurance'],
+    enabled: !!user?.id && scopeOrgId !== undefined && rows.length > 0,
+    queryFn: () => fetchAllRows<InsuranceProfile>((from, to) =>
+      scoped(supabase.from('fh_sub_profiles').select('identity_key,name,phone,insurance_expires_on'), user!.id, scopeOrgId)
+        .order('created_at').order('id').range(from, to)
+    )
+  })
+  const [today, setToday] = useState(() => new Date())
+  useEffect(() => {
+    const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
+    const timer = window.setTimeout(() => setToday(new Date()), Math.max(0, midnight.getTime() - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [today])
+  const policies = useMemo(() => directoryInsurance(insurance.isError ? [] : insurance.data ?? [], today),
+    [insurance.data, insurance.isError, today])
   const [q, setQ] = useState('')
   const [tradeFilter, setTradeFilter] = useState('')
 
@@ -101,12 +122,7 @@ export default function Subs() {
           jobIds: new Set(),
           totalRate: 0,
           lastWorked: null,
-          // Truth flag: the fh_subs table has no insurance columns
-          // (only id/user_id/contact_id/name/phone/rate/status/trade/
-          // created_at). The Build component renders "Not tracked"
-          // instead of inventing dates. Flip to true when a future
-          // join with a vendor profile table exposes real expiry data.
-          insuranceTracked: false,
+          insurance: policies.get(key),
           // Most recent non-empty status across this sub's rows :
           // surfaces fh_subs.status (e.g. "active", "inactive") in
           // the Build component when set.
@@ -134,7 +150,7 @@ export default function Subs() {
       if (a.lastWorked && b.lastWorked) return b.lastWorked - a.lastWorked
       return a.name.localeCompare(b.name)
     })
-  }, [rows])
+  }, [rows, policies])
 
   const allTrades = useMemo(() => {
     const s = new Set()
@@ -195,6 +211,8 @@ export default function Subs() {
         <Suspense fallback={null}>
           <SnowSubs
             filtered={filtered}
+            insuranceState={insurance.isError ? 'unavailable' : insurance.isPending && rows.length > 0 ? 'loading' : 'ready'}
+            retryInsurance={() => { void insurance.refetch() }}
             total={grouped.length}
             loading={loading}
             failed={failed}
@@ -360,6 +378,10 @@ export default function Subs() {
           </div>
         )}
       </motion.div>}
+
+      {!loading && !bare && (
+        <InsuranceReview rows={filtered} onRetry={insurance.isError ? () => { void insurance.refetch() } : undefined} />
+      )}
 
       {/* Nothing to list: one message, on the page, not in a card. */}
       {bare && (

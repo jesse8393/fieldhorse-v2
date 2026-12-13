@@ -44,6 +44,8 @@ const KEYS: Record<string, QueryKey> = {
   todayBeforeOrg: homeDashboardKey('user-a', null),
   otherUsersToday: homeDashboardKey('user-b', 'org-1'),
   money: ['invoices', 'user-a', 'org-1'],
+  analytics: ['analytics', 'user-a', 'org-1'],
+  otherMoney: ['invoices', 'user-b', 'org-1'],
 }
 
 function cached() {
@@ -59,6 +61,12 @@ function refreshed(client: QueryClient) {
 }
 
 describe('refreshAfterCapture', () => {
+  it('also refreshes Money and Reports for a captured payment', async () => {
+    const client = cached()
+    await refreshAfterCapture(client, 'user-a', 'c-job1', true)
+    expect(refreshed(client)).toEqual(['job', 'jobs', 'today', 'todayBeforeOrg', 'money', 'analytics'])
+  })
+
   it('refreshes the job it was filed on, the jobs lists and Today', async () => {
     const client = cached()
     await refreshAfterCapture(client, 'user-a', 'c-job1')
@@ -119,6 +127,38 @@ describe('commitCapture lead', () => {
       })
       const insert = db.builders[0].find((c) => c[0] === 'insert')?.[1] as Record<string, unknown>
       expect(insert.notes).toBe(text)
+    }
+  })
+})
+
+describe('commitCapture payment retry', () => {
+  it('distinguishes a saved payment from a status refresh failure', async () => {
+    db.responses.length = 0
+    db.responses.push({ data: null, error: null }, { data: null, error: { message: 'Offline' } })
+    const result = await commitCapture({
+      userId: 'user-a', paymentId: 'attempt-a', paidOn: '2026-12-11',
+      contacts: [{ id: 'job-a', name: 'Ana', user_id: 'user-a', amount: 3000, stage: 'job', job_title: 'Deck' }],
+      intent: { kind: 'payment', summary: 'Deposit', job_id: 'job-a', amount: 1250, confidence: 1 }
+    })
+    expect(result.toast).toMatch(/payment saved.*check invoice/i)
+  })
+
+  it('sends the saved ID and original date to the payment upsert after a lost reply', async () => {
+    db.responses.length = 0
+    db.builders.length = 0
+    const input = {
+      userId: 'user-a', paymentId: 'attempt-a', paidOn: '2026-12-11',
+      contacts: [{ id: 'job-a', name: 'Ana', user_id: 'user-a', amount: 3000, stage: 'job', job_title: 'Deck' }],
+      intent: { kind: 'payment' as const, summary: 'Deposit', job_id: 'job-a', amount: 1250, confidence: 1 }
+    }
+    for (let i = 0; i < 2; i++) {
+      db.responses.push({ data: null, error: { message: 'Reply lost' } })
+      await expect(commitCapture(input)).rejects.toMatchObject({ message: 'Reply lost' })
+    }
+    expect(db.builders).toHaveLength(2)
+    for (const calls of db.builders) {
+      expect(calls[0]).toEqual(['from', 'fh_payments'])
+      expect(calls[1]).toMatchObject(['upsert', { id: 'attempt-a', paid_on: '2026-12-11', amount: 1250, contact_id: 'job-a' }, { onConflict: 'id' }])
     }
   })
 })

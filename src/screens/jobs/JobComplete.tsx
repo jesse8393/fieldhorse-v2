@@ -1,3 +1,4 @@
+import CompletionReview from './CompletionReview.tsx'
 import { createUuid } from '../../lib/uuid.ts'
 // Mark a job complete, /jobs/:id/complete (Phase 9, Task 13, D57). It took
 // the place of the closeout sheet: the warranty, the customer's approval
@@ -350,6 +351,7 @@ function CompleteForm({ data, userId, goBack, home }: { data: ReturnType<typeof 
             : `${money(balance)} is still owed. Marking the job complete does not mark it paid.`}
         </p>
       )}
+      {!readFailed && <CompletionReview home={home} saved={existing} methods={SIGNOFF_METHODS} />}
       <Choices label="Warranty" options={WARRANTIES} value={warrantyMonths} onChange={(v) => setWarrantyMonths(v || warrantyMonths)} />
       {Number(warrantyMonths) > 0 && (
         <Field label="Warranty starts" type="date" value={warrantyStart} onChange={(e) => setWarrantyStart(e.target.value)} />

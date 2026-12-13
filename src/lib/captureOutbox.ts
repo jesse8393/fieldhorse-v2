@@ -19,8 +19,10 @@
 
 import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { supabase } from './supabase.ts'
+import { getActiveOrgId, supabase } from './supabase.ts'
 import { createUuid } from './uuid.ts'
+import { addReview, clearReviews, offlineReviews } from './captureReviews.ts'
+import { useMembership } from '../contexts/MembershipContext.tsx'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { toastSuccess } from './toast.ts'
 import { dateAndTime } from './dates.ts'
@@ -33,7 +35,7 @@ const MAX_ITEMS = 100
 // captures taken with no job, and on any queued before jobs were kept;
 // those land as notes on no job, as they always did. id is missing on
 // captures queued before ids were kept; a flush gives them one.
-type OutboxItem = { id?: string; text: string; captured_at: string; user_id?: string | null; job_id?: string | null }
+type OutboxItem = { id?: string; text: string; captured_at: string; user_id?: string | null; job_id?: string | null; org_id?: string | null }
 
 function read(): OutboxItem[] {
   try {
@@ -94,7 +96,7 @@ function tagFromSession(capturedAt: string) {
  * signed in user's id so the capture only ever lands under their account,
  * and the job the sheet was opened on so its note lands on that job.
  */
-export function pushOutbox(text: string, userId?: string | null, jobId?: string | null): boolean {
+export function pushOutbox(text: string, userId?: string | null, jobId?: string | null, orgId?: string | null): boolean {
   const t = (text || '').trim()
   if (!t) return false
   const items = read()
@@ -107,6 +109,7 @@ export function pushOutbox(text: string, userId?: string | null, jobId?: string 
     text: t,
     captured_at: capturedAt,
     ...(userId ? { user_id: userId } : {}),
+    ...(orgId !== undefined ? { org_id: orgId } : {}),
     ...(jobId ? { job_id: jobId } : {})
   }])
   if (ok && !userId) tagFromSession(capturedAt)
@@ -122,6 +125,7 @@ export function outboxCount(userId?: string | null): number {
 /** Drop every queued capture (sign out on a shared device). */
 export function clearCaptureOutbox(): void {
   generation += 1
+  clearReviews()
   try { localStorage.removeItem(KEY) } catch { /* storage blocked: nothing was stored */ }
 }
 
@@ -153,7 +157,7 @@ export async function flushOutbox(userId: string): Promise<number> {
     for (const item of items) {
       // Cleared mid drain (sign out): stop and write nothing back.
       if (generation !== startGeneration) return synced
-      if (!belongsTo(item, userId)) {
+      if (!belongsTo(item, userId) || (item.org_id !== undefined && item.org_id !== getActiveOrgId())) {
         keep.push(item)
         continue
       }
@@ -167,12 +171,24 @@ export async function flushOutbox(userId: string): Promise<number> {
         let { error } = await supabase.from('fh_notes').insert(note)
         // The job is gone: the words still land, as a note on no job,
         // rather than failing on every flush from now on.
-        if (error?.code === MISSING_JOB && note.contact_id) {
-          ({ error } = await supabase.from('fh_notes').insert({ ...note, contact_id: null }))
+        if (error?.code === MISSING_JOB && note.contact_id && generation === startGeneration &&
+            (item.org_id === undefined || item.org_id === getActiveOrgId())) {
+          note.contact_id = null
+          item.job_id = null
+          ;({ error } = await supabase.from('fh_notes').insert(note))
         }
         // Already saved: an earlier flush landed it and its answer was lost.
         landed = !error || error.code === ALREADY_SAVED
       } catch { /* transport failure: keep it queued */ }
+      if (generation !== startGeneration) return synced
+      // New captures include the workspace. Legacy notes have no reliable
+      // workspace, so they keep their original note-only behavior.
+      if (landed && item.id && item.org_id !== undefined) {
+        landed = addReview({
+          id: item.id, text: item.text, captured_at: item.captured_at,
+          user_id: userId, org_id: item.org_id, job_id: note.contact_id
+        })
+      }
       if (landed) synced += 1
       else keep.push(item)
     }
@@ -195,17 +211,19 @@ export async function flushOutbox(userId: string): Promise<number> {
  */
 export function useCaptureOutboxSync(): void {
   const { user } = useAuth()
+  const { orgId, loading } = useMembership()
   const queryClient = useQueryClient()
   const userId = user?.id
   useEffect(() => {
-    if (!userId) return
+    if (!userId || loading) return
     let alive = true
     async function flush() {
       if (!navigator.onLine || outboxCount() === 0) return
       const n = await flushOutbox(userId as string)
       if (!alive || n === 0) return
       void queryClient.invalidateQueries({ queryKey: ['jobDetail'] })
-      toastSuccess(`Synced ${n} offline capture${n === 1 ? '' : 's'}`, 'Saved to Notes')
+      toastSuccess(`Synced ${n} offline capture${n === 1 ? '' : 's'}`, offlineReviews(userId as string, orgId).length
+        ? 'Saved to Notes. Open Capture to review actions.' : 'Saved to Notes')
     }
     void flush()
     window.addEventListener('online', flush)
@@ -213,5 +231,5 @@ export function useCaptureOutboxSync(): void {
       alive = false
       window.removeEventListener('online', flush)
     }
-  }, [userId, queryClient])
+  }, [userId, queryClient, orgId, loading])
 }

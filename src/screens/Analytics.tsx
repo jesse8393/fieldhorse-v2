@@ -7,12 +7,13 @@ import { SkeletonStat } from '../components/Skeleton.tsx'
 import DataErrorState from '../components/DataErrorState.tsx'
 import { parseDateOnly } from '../lib/dates.ts'
 import { mileageRateNote, mileageYearSummary } from '../lib/mileageRates.ts'
-import { financialYearSummary, paymentsReceivedInPeriod } from '../lib/reportingMetrics.ts'
-import CountUp from '../components/fx/CountUp.tsx'
+import { financialYearSummary, paymentsReceivedInPeriod, receiptTiming } from '../lib/reportingMetrics.ts'
+import { useNow } from '../lib/useNow.ts'
+import { fromCents, sumCents, toCents } from '../lib/cents.ts'
 import { useAnalyticsBundle, useInvalidateAnalytics } from '../lib/queries.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
-import { STAGES, ACTIVE_STAGES } from '../lib/stages.ts'
-import { wonYTD as wonYTDFn, profitCoverageYTD, computeFunnel, avgMargin as avgMarginFn } from '../lib/rollups.ts'
+import { STAGES, JOB_STAGES, WON_STAGES } from '../lib/stages.ts'
+import { wonYTD as wonYTDFn, profitCoverageYTD, computeFunnel, trackedProfit, contractValues } from '../lib/rollups.ts'
 import { hapticTap, hapticMedium } from '../lib/haptics.ts'
 import { useFhMotion } from '../lib/motion.ts'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
@@ -24,9 +25,8 @@ import SectionHeader from '../components/v3/SectionHeader.tsx'
 import { Eyebrow } from '../components/v3'
 import { marginPercent, moneyCents } from '../lib/format.ts'
 
-// A client's payments and other single figures to the cent (formats-4).
-// The KPI tiles and the chart keep the compact form below: they are space
-// bound summaries, not one record.
+// Show cents on receipts and in the KPI grid. Only the stage chart
+// and its compact rows abbreviate large figures.
 const money = moneyCents
 // Compact currency, matches Home hero pattern. Skips compaction under $1k
 // so small numbers don't render as "$900" / "$0K" weirdness.
@@ -49,7 +49,8 @@ export default function Analytics() {
   const { data: bundle, isPending: loading, isError, refetch } = useAnalyticsBundle(user?.id)
   const load = useInvalidateAnalytics()
   const navigate = useNavigate()
-  const contacts = useMemo(() => bundle?.contacts ?? [], [bundle])
+  const now = useNow()
+  const contacts = useMemo(() => contractValues(bundle?.contacts ?? [], bundle?.changeOrders ?? []), [bundle])
   // Leads and quotes are their own records (D55); the funnel and the
   // pipeline counts read them, the money numbers still read the jobs.
   const leadRows = useMemo(() => bundle?.leads ?? [], [bundle])
@@ -57,7 +58,6 @@ export default function Analytics() {
   const mileage = useMemo(() => bundle?.mileage ?? [], [bundle])
   const payments = useMemo(() => bundle?.payments ?? [], [bundle])
   const invoices = useMemo(() => bundle?.invoices ?? [], [bundle])
-  const changeOrders = useMemo(() => bundle?.changeOrders ?? [], [bundle])
   const clients = useMemo(() => bundle?.clients ?? [], [bundle])
   const stageTransitions = useMemo(() => bundle?.stageTransitions ?? [], [bundle])
 
@@ -65,7 +65,6 @@ export default function Analytics() {
   // sum amount of rows still in active stages. Each bucket is Sunday-anchored.
   const trendData = useMemo(() => {
     const buckets = []
-    const now = new Date()
     const sunday = new Date(now)
     sunday.setHours(0, 0, 0, 0)
     sunday.setDate(sunday.getDate() - sunday.getDay())
@@ -74,99 +73,74 @@ export default function Analytics() {
       wkStart.setDate(wkStart.getDate() - i * 7)
       const wkEnd = new Date(wkStart)
       wkEnd.setDate(wkEnd.getDate() + 7)
-      const total = contacts
+      const total = sumCents(contacts
         .filter((c) => {
           const created = c.created_at ? new Date(c.created_at) : null
           if (!created) return false
-          return created >= wkStart && created < wkEnd && ACTIVE_STAGES.includes(c.stage as string)
-        })
-        .reduce((s, c) => s + Number(c.amount || 0), 0)
+          return created >= wkStart && created < wkEnd && JOB_STAGES.includes(c.stage as string)
+        }), c => c.amount)
       buckets.push({
         week: wkStart.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
-        amount: Math.round(total)
+        amount: fromCents(total)
       })
     }
     return buckets
-  }, [contacts])
+  }, [contacts, now])
 
   // Funnel, trailing 90 days: leads made, quotes made, quotes that became
   // a job (fh_quotes.job_id), leads and quotes lost.
   const funnel = useMemo(
-    () => computeFunnel({ leads: leadRows, quotes: quoteRows, jobs: contacts }, 90),
-    [leadRows, quoteRows, contacts]
+    () => computeFunnel({ leads: leadRows, quotes: quoteRows, jobs: contacts }, 90, now),
+    [leadRows, quoteRows, contacts, now]
   )
 
   const stats = useMemo(() => {
-    // Pipeline = sum of all jobs in active stages.
-    const pipeline = contacts.filter((c) => ACTIVE_STAGES.includes(c.stage as string)).reduce((s, c) => s + Number(c.amount || 0), 0)
-    // Won YTD + Profit YTD share the rollups.ts definition with
-    // Jobs/Clients (won = stage in (invoice, closed)), anchored to the
-    // stage-transition log so editing an old job (which bumps
-    // updated_at) can't re-book last year's revenue into this year.
-    const wonYTD = wonYTDFn(contacts, stageTransitions as any)
-    const profitCoverage = profitCoverageYTD(contacts, stageTransitions as any)
+    // Contacts above already include approved changes. Never add them twice.
+    const pipeline = fromCents(sumCents(contacts.filter(c => JOB_STAGES.includes(c.stage ?? '')), c => c.amount))
+    const wonYTD = wonYTDFn(contacts, stageTransitions, now)
+    const profitCoverage = profitCoverageYTD(contacts, stageTransitions, now)
     const profitYTD = profitCoverage.profit
+    const coverage = contacts.some(c => WON_STAGES.includes(c.stage ?? '') && !(Number(c.amount) > 0))
+      ? 'a price and cost data' : 'cost data'
     const profitNote = profitCoverage.costed
-      ? `${profitCoverage.costed} of ${profitCoverage.total} won jobs have cost data. ${profitCoverage.missing} excluded.`
-      : 'Add job costs to calculate tracked profit'
+      ? `${profitCoverage.costed} of ${profitCoverage.total} won jobs have ${coverage}. ${profitCoverage.missing} excluded.`
+      : 'Add contract prices and costs to calculate profit.'
     // Match the adjacent funnel: current lead/quote outcomes over 90 days,
     // not legacy lost contact rows that no longer hold sales records.
     const decided = funnel.won + funnel.lost
     const closeRate = decided >= 3 ? funnel.winRate * 100 : null
     const closeRateNote = `${funnel.won} won · ${funnel.lost} lost · last 90 days${decided < 3 ? '. At least 3 outcomes needed.' : ''}`
-    // Avg margin honesty guard (5/17, replaces the wonHasCost gate
-    // which allowed wildly high averages when most wins had no cost
-    // recorded). The shared avgMarginFn counts (amount - 0)/amount as
-    // 100% margin for cost-less wins, dragging the average up to
-    // 88-100% even when only one job actually has cost data. We now
-    // compute the average across ONLY wins with positive cost, those
-    // are the rows where margin is mathematically real. If fewer than
-    // 1 such row exists, the KPI renders "\u2003".
-    const winsWithCost = contacts.filter((c) =>
-      (c.stage === 'job' || c.stage === 'invoice' || c.stage === 'closed') &&
-      Number(c.amount) > 0 &&
-      Number(c.cost) > 0
-    )
-    // Preserve actual recorded losses. Cost coverage remains explicit,
-    // and amounts are never silently capped to make a ratio look normal.
-    // Each job is measured against its contract with its approved change
-    // orders (M-15), through the same rollup Money's Tracked margin uses.
-    const avgMargin = winsWithCost.length >= 1
-      ? avgMarginFn(winsWithCost, changeOrders) * 100
-      : null
-    // The "won job" qualifier is misleading without context, the
-    // operator sees "Across 1 won job" while Win Rate reads "4/4"
-    // and the pipeline shows 6+ closed deals. Be explicit: this
-    // average is only across jobs WITH cost data logged.
-    const avgMarginNote = (avgMargin == null)
-      ? 'Log a job cost to enable'
-      : `Across ${winsWithCost.length} won job${winsWithCost.length === 1 ? '' : 's'} with cost data, all time`
+    const portfolio = trackedProfit(contacts)
+    const avgMargin = portfolio.margin == null ? null : portfolio.margin * 100
+    const avgMarginNote = avgMargin == null
+      ? 'Add contract prices and costs to see margin.'
+      : `Weighted by contract value · ${portfolio.tracked} of ${portfolio.eligible} priced jobs with costs, all time`
     const leads = leadRows.filter((l) => l.status === 'open').length
     // Quotes out: with the customer, not yet answered or made a job.
     const quotes = quoteRows.filter((q) => ['sent', 'viewed', 'changes_requested'].includes(q.status) && !q.job_id).length
-    const jobs = contacts.filter((c) => c.stage === 'job').length
+    const jobs = contacts.filter(c => JOB_STAGES.includes(c.stage ?? '')).length
     const closedCount = contacts.filter((c) => c.stage === 'closed').length
     const lostCount = contacts.filter((c) => c.stage === 'lost').length
     // Year to date means this calendar year only: the mileage fetch
     // returns every drive ever logged, so summing it all inflated the
     // tax deduction with prior years. drove_on is date-only, parse LOCAL
     // so a Jan 1 drive isn't pushed back into last year.
-    const mileageSummary = mileageYearSummary(mileage)
+    const mileageSummary = mileageYearSummary(mileage, now)
     const milesYTD = mileageSummary.miles
     const mileageDeduction = mileageSummary.deduction
     // Issued invoices are a different obligation from completed contract
     // value. Never take the larger total just to match payments received.
-    const financials = financialYearSummary(invoices, payments)
+    const financials = financialYearSummary(invoices, payments, now)
     const invoiced = financials.issued
     const collected = financials.received
     return {
       pipeline, wonYTD, profitYTD, profitNote, avgMargin, avgMarginNote,
       leads, quotes, jobs, closedCount, lostCount,
       closeRate, closeRateNote,
-      milesYTD, mileageDeduction, mileageNote: mileageSummary.missingRates ? mileageRateNote(new Date().getFullYear()) : 'Estimated from business rates by drive date',
+      milesYTD, mileageDeduction, mileageNote: mileageSummary.missingRates ? mileageRateNote(now.getFullYear()) : 'Estimated from business rates by drive date',
       invoiced, collected,
     }
-  }, [contacts, leadRows, quoteRows, mileage, invoices, payments, changeOrders, stageTransitions, funnel])
+  }, [contacts, leadRows, quoteRows, mileage, invoices, payments, stageTransitions, funnel, now])
 
   const byStage = useMemo(() => {
     // Legacy 'invoice'-stage rows count under 'job' (their v2 home).
@@ -174,7 +148,7 @@ export default function Analytics() {
     return STAGES.map((s) => ({
       ...s,
       count: contacts.filter((c) => matches(c, s.id)).length,
-      value: contacts.filter((c) => matches(c, s.id)).reduce((sum, c) => sum + Number(c.amount || 0), 0)
+      value: fromCents(sumCents(contacts.filter(c => matches(c, s.id)), c => c.amount))
     }))
   }, [contacts])
 
@@ -187,7 +161,6 @@ export default function Analytics() {
   // Revenue by month, last 6 calendar months of fh_payments,
   // bucketed by paid_on. Drives the inline bar chart.
   const revenueByMonth = useMemo(() => {
-    const now = new Date()
     const buckets = []
     for (let i = 5; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
@@ -197,11 +170,11 @@ export default function Analytics() {
         label: d.toLocaleDateString(undefined, { month: 'short' }),
         period: d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
         partial: i === 0,
-        total: Math.round(total)
+        total
       })
     }
     return buckets
-  }, [payments])
+  }, [payments, now])
   const maxMonthlyRevenue = Math.max(...revenueByMonth.map((b) => b.total), 1)
 
   // Win rate by job_type. Uses the SAME won definition as the Close
@@ -237,17 +210,16 @@ export default function Analytics() {
   // contact name. Last 90 days only (active book of business, not
   // ancient history).
   const topClients = useMemo(() => {
-    const now = new Date()
-    const cutoff = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000)
+    const cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 89)
     const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
     const contactById = new Map(contacts.map((c) => [c.id, c]))
     const clientById = new Map(clients.map((c) => [c.id, c]))
     const invoiceById = new Map(invoices.map((i) => [i.id, i]))
-    const totals = new Map()
+    const totals = new Map<string, { name: string; cents: number }>()
     for (const p of payments) {
       // paid_on is date-only, parse LOCAL (same rule as the YTD sums
       // above) so boundary-day payments don't shift out of the window.
-      const when = parseDateOnly(p.paid_on) || parseDateOnly(p.created_at)
+      const when = parseDateOnly(p.paid_on || p.created_at)
       if (!when || when < cutoff || when >= tomorrow) continue
       const c = contactById.get(p.contact_id as string)
       // A payment on an invoice that bills the client directly has no job;
@@ -255,58 +227,27 @@ export default function Analytics() {
       const inv = p.invoice_id ? invoiceById.get(p.invoice_id) : null
       const clientId = c?.client_id || inv?.client_id
       const clientName = clientId ? clientById.get(clientId)?.name : null
-      const key = clientName || c?.name || 'Unknown'
-      totals.set(key, (totals.get(key) || 0) + Number(p.amount || 0))
+      const key = clientId ? 'client:' + clientId : 'job:' + (p.contact_id || p.id)
+      const name = clientName || c?.name || 'Unknown'
+      totals.set(key, { name, cents: (totals.get(key)?.cents ?? 0) + toCents(p.amount) })
     }
     return Array.from(totals.entries())
-      .map(([name, amount]) => ({ name, amount }))
+      .map(([id, row]) => ({ id, name: row.name, amount: fromCents(row.cents) }))
       .sort((a, b) => b.amount - a.amount)
       .slice(0, 5)
-  }, [payments, contacts, clients, invoices])
+  }, [payments, contacts, clients, invoices, now])
   const maxTopClient = Math.max(...topClients.map((t) => t.amount), 1)
 
-  // Retainage outstanding, sum of fh_payments tagged retainage
-  // across all contracts. This is what's been held back but not
-  // released yet; the contractor sees a single KPI.
-  const retainageOutstanding = useMemo(() => {
-    return payments
-      .filter((p) => p?.kind === 'retainage')
-      .reduce((s, p) => s + Number(p.amount || 0), 0)
-  }, [payments])
-
-  // Average deposit lag, days from quote_sent_at to first payment
-  // on the same contact, averaged across the last N closed deals.
-  // Tracks how long the customer typically sits on a signed proposal
-  // before sending the first check.
-  const avgDepositLagDays = useMemo(() => {
-    const firstPaymentByContact = new Map()
-    for (const p of payments) {
-      const when = parseDateOnly(p.paid_on) || parseDateOnly(p.created_at)
-      if (!when) continue
-      const prev = firstPaymentByContact.get(p.contact_id)
-      if (!prev || when < prev) firstPaymentByContact.set(p.contact_id, when)
-    }
-    const lags = []
-    for (const c of contacts) {
-      if (!c.quote_sent_at) continue
-      const first = firstPaymentByContact.get(c.id)
-      if (!first) continue
-      const sent = new Date(c.quote_sent_at)
-      const days = Math.max(0, ((first as any) - (sent as any)) / (24 * 60 * 60 * 1000))
-      if (Number.isFinite(days)) lags.push(days)
-    }
-    if (lags.length === 0) return null
-    const avg = lags.reduce((s, d) => s + d, 0) / lags.length
-    return { avg: Math.round(avg), sample: lags.length }
-  }, [contacts, payments])
+  const { retainage, lag: avgDepositLagDays } = useMemo(
+    () => receiptTiming(payments, contacts, now), [payments, contacts, now]
+  )
 
   const { stagger, item } = useFhMotion()
   const isDesktop = useIsDesktop()
   const { canSee } = useNavAccess()
 
-  // A company with no jobs, leads or quotes yet gets one empty state on
-  // both layouts: what fills this page and the first step, not $0 tiles.
-  const empty = !loading && contacts.length === 0 && leadRows.length === 0 && quoteRows.length === 0
+  // Direct invoices, payments and mileage can exist without jobs or quotes.
+  const empty = !loading && contacts.length === 0 && leadRows.length === 0 && quoteRows.length === 0 && !payments.length && !invoices.length && !mileage.length
   const emptyState = (
     <EmptyState
       icon={BarChart3}
@@ -322,7 +263,7 @@ export default function Analytics() {
     <PageHeader
       title="Reports"
       back={isDesktop ? undefined : '/workspace'}
-      status={<><span>Cash, contracts and the work ahead.</span><span>As of {new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span></>}
+      status={<><span>Cash, contracts and the work ahead.</span><span>As of {now.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span></>}
     />
   )
 
@@ -395,7 +336,7 @@ export default function Analytics() {
         </motion.div>
       )}
 
-      {!loading && (contacts.length > 0 || leadRows.length > 0 || quoteRows.length > 0) && (
+      {!loading && !empty && (
         <>
           {/* KPI GRID, wrapped in a v3-section so it reads as one
               framed dashboard zone, not loose tiles on the page. */}
@@ -406,16 +347,16 @@ export default function Analytics() {
           >
             <SectionHeader label="Business overview" />
             <div className="fh-reports-metrics">
-              <KPI label="Payments received YTD" to={stats.collected} format={fmtMoneyCompact} note="Receipts by payment date, including earlier invoices" />
-              <KPI label="Issued invoices YTD" to={stats.invoiced} format={fmtMoneyCompact} note="Issued amounts, excluding drafts and voids" />
-              <KPI label="Active job value" to={stats.pipeline} format={fmtMoneyCompact} />
-              <KPI label="Won YTD" to={stats.wonYTD} format={fmtMoneyCompact} />
-              <KPI label="Tracked profit YTD" to={stats.profitYTD} format={fmtMoneyCompact} Icon={DollarSign} note={stats.profitNote} gold />
-              <KPI label="Avg margin"        to={stats.avgMargin}        format={marginPercent}   Icon={Target} note={stats.avgMarginNote} />
+              <KPI label="Payments received YTD" to={stats.collected} format={money} note="Receipts by payment date, including earlier invoices" />
+              <KPI label="Issued invoices YTD" to={stats.invoiced} format={money} note="Issued amounts, excluding drafts and voids" />
+              <KPI label="Active job value" to={stats.pipeline} format={money} />
+              <KPI label="Won YTD" to={stats.wonYTD} format={money} note="Current contracts won this year, including approved changes" />
+              <KPI label="Tracked profit YTD" to={stats.profitYTD} format={money} Icon={DollarSign} note={stats.profitNote} gold />
+              <KPI label="Tracked margin"        to={stats.avgMargin}        format={marginPercent}   Icon={Target} note={stats.avgMarginNote} />
               <KPI label="Win rate · 90 days"        to={stats.closeRate}        format={fmtPct}          Icon={Target} note={stats.closeRateNote} />
               <KPI label="Active leads"      to={stats.leads}            format={fmtInt}          Icon={TrendingUp} />
               <KPI label="Miles YTD"         to={stats.milesYTD}         format={fmtInt}          Icon={Car} />
-              <KPI label="Mileage estimate" to={stats.mileageDeduction} format={fmtMoneyCompact} Icon={Car} note={stats.mileageNote} />
+              <KPI label="Mileage estimate" to={stats.mileageDeduction} format={money} Icon={Car} note={stats.mileageNote} />
             </div>
           </motion.div>
 
@@ -548,7 +489,7 @@ export default function Analytics() {
               </span>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                 <Eyebrow tone="gold" style={{ padding: '4px 8px', borderRadius: 10, background: 'var(--v3-primary-soft)', border: '1px solid color-mix(in srgb, var(--v3-primary) 30%, transparent)' }}>
-                  {mileageRateNote(new Date().getFullYear())}
+                  {mileageRateNote(now.getFullYear())}
                 </Eyebrow>
                 {/* It looks as it did and takes a tap over 44 px: a clear
                     band above and below, pulled back out of the row
@@ -672,7 +613,7 @@ export default function Analytics() {
                 <InsightCard title="Top customers · 90 days">
                   <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
                     {topClients.map((c) => (
-                      <li key={c.name}>
+                      <li key={c.id}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 4 }}>
                           <span style={{
                             fontFamily: 'var(--font-body)', fontSize: 14, color: 'var(--v3-text)',
@@ -698,22 +639,22 @@ export default function Analytics() {
               )}
 
               {/* Retainage payments recorded + deposit lag, two stat blocks combined */}
-              <InsightCard title="Cash collection telemetry">
+              <InsightCard title="Payment timing">
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div>
                     <Eyebrow as="div">
                       Retainage payments recorded
                     </Eyebrow>
-                    <div style={{ marginTop: 4, fontFamily: 'var(--font-display)', fontSize: 24, color: retainageOutstanding > 0 ? 'var(--v3-primary-text)' : 'var(--v3-text-muted)', lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>
-                      {money(retainageOutstanding)}
+                    <div style={{ marginTop: 4, fontFamily: 'var(--font-display)', fontSize: 24, color: retainage > 0 ? 'var(--v3-primary-text)' : 'var(--v3-text-muted)', lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>
+                      {money(retainage)}
                     </div>
                     <div style={{ marginTop: 3, fontFamily: 'var(--font-body)', fontSize: 14, color: 'var(--v3-text-muted)' }}>
-                      Recorded receipts tagged retainage. This does not represent unpaid retainage.
+                      All retainage payments received through today.
                     </div>
                   </div>
                   <div>
                     <Eyebrow as="div">
-                      Avg deposit lag
+                      Average time to first payment
                     </Eyebrow>
                     <div style={{ marginTop: 4, fontFamily: 'var(--font-display)', fontSize: 24, color: 'var(--v3-text)', lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>
                       {avgDepositLagDays ? `${avgDepositLagDays.avg}d` : '\u2003'}
@@ -752,29 +693,21 @@ function InsightCard({ title, children }: any) {
   )
 }
 
-function RevenueBars({ data, maxValue }: any) {
+function RevenueBars({ data, maxValue }: { data: { label: string; total: number; partial: boolean }[]; maxValue: number }) {
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: `repeat(${data.length}, 1fr)`, gap: 8, alignItems: 'flex-end', height: 80 }}>
-      {data.map((b: any) => {
-        const heightPct = (b.total / maxValue) * 100
-        return (
-          <div key={b.label} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
-            <div title={money(b.total)} style={{
-              width: '100%',
-              height: `${Math.max(2, heightPct)}%`,
-              background: b.total > 0
-                ? 'linear-gradient(180deg, var(--v3-primary-bright), var(--v3-primary))'
-                : 'var(--v3-glass-tint-2)',
-              borderRadius: 10,
-              minHeight: 2
-            }} />
-            <Eyebrow as="div">
-              {b.label}
-            </Eyebrow>
-          </div>
-        )
-      })}
-    </div>
+    <dl style={{ display: 'grid', gap: 12, margin: 0 }}>
+      {data.map(month => (
+        <div key={month.label} style={{ display: 'grid', gridTemplateColumns: 'auto 1fr auto', gap: 8, alignItems: 'center', font: 'var(--fh-text-label)' }}>
+          <dt>{month.label}{month.partial ? ' so far' : ''}</dt>
+          <dd style={{ margin: 0, display: 'contents' }}>
+            <span aria-hidden="true" style={{ height: 6, borderRadius: 'var(--fh-r-pill)', background: 'var(--fh-tray)' }}>
+              <span style={{ display: 'block', width: Math.max(0, month.total / maxValue * 100) + '%', height: '100%', background: 'var(--fh-gold)', borderRadius: 'inherit' }} />
+            </span>
+            <span style={{ fontVariantNumeric: 'tabular-nums' }}>{money(month.total)}</span>
+          </dd>
+        </div>
+      ))}
+    </dl>
   )
 }
 
@@ -818,11 +751,12 @@ function FunnelBar({ label, count, max, note, gold, danger }: any) {
 }
 
 function KPI({ label, to, format, note }: any) {
+  const value = to == null ? 'Not enough data' : format(to)
   return (
     <div className={`fh-report-metric${to == null ? ' is-unknown' : ''}`}>
       <div className="fh-report-metric__label">{label}</div>
-      <div className="fh-report-metric__value">
-        {to == null ? 'Not enough data' : <CountUp to={Number(to || 0)} duration={0.9} formatter={format} />}
+      <div className="fh-report-metric__value" style={{ fontSize: value.length > 10 ? 'var(--fh-text-body-size)' : value.length > 7 ? 'var(--fh-text-figure-size)' : undefined, overflowWrap: 'anywhere' }}>
+        {value}
       </div>
       {note && <p>{note}</p>}
     </div>

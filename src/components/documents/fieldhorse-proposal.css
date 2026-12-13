@@ -111,7 +111,7 @@
   font-family: var(--fh-font-body);
   font-size: 18px;
   line-height: 24px;
-  font-weight: 600;
+  font-weight: 730;
   color: var(--fh-ink);
   overflow-wrap: anywhere;
 }
@@ -158,8 +158,8 @@
   font-family: var(--fh-font-display);
   font-size: 36px;
   line-height: 40px;
-  font-weight: 600;
-  letter-spacing: 0;
+  font-weight: 760;
+  letter-spacing: -.04em;
   color: var(--fh-ink);
   overflow-wrap: anywhere;
   text-wrap: balance;
@@ -175,6 +175,7 @@
 
 /* Quote number, issue date and valid until, as short facts that wrap. */
 .fhp-meta {
+  font-variant-numeric: tabular-nums;
   display: flex;
   flex-wrap: wrap;
   gap: 4px 12px;
@@ -197,17 +198,28 @@
 
 .fhp-total {
   padding: 20px;
-  border-radius: 14px;
+  border-radius: 18px;
   background: var(--fh-paper);
   box-shadow: inset 0 0 0 1px var(--fh-hairline), var(--fh-shadow-soft);
 }
 
 .fhp-total__label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
   font-size: 15px;
   line-height: 20px;
   font-weight: 500;
   color: var(--fh-ink-3);
+}
+
+.fhp-total__label::before {
+  content: '';
+  width: 20px;
+  height: 3px;
+  border-radius: var(--fh-r-pill);
+  background: var(--fh-gold-ink);
 }
 
 /* One line, never broken inside the number: a total too wide for the card
@@ -217,8 +229,8 @@
   font-family: var(--fh-font-display);
   font-size: calc(52px * var(--fh-fit, 1));
   line-height: calc(54px * var(--fh-fit, 1));
-  font-weight: 600;
-  letter-spacing: 0;
+  font-weight: 750;
+  letter-spacing: -.045em;
   color: var(--fh-ink);
   white-space: nowrap;
 }
@@ -243,6 +255,7 @@
 
 .fhp-section {
   margin-top: 28px;
+  scroll-margin-top: 16px;
 }
 
 .fhp-section__head {
@@ -260,8 +273,8 @@
   font-family: var(--fh-font-display);
   font-size: 24px;
   line-height: 28px;
-  font-weight: 600;
-  letter-spacing: 0;
+  font-weight: 720;
+  letter-spacing: -.03em;
   color: var(--fh-ink);
 }
 

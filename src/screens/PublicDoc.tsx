@@ -31,6 +31,7 @@ import {
   mapItemsToScope,
   resolveBrandGold
 } from '../components/documents'
+import { longDate } from '../components/documents/format.ts'
 import { ContactLinks } from '../components/documents/DocumentShell.tsx'
 import { DOC_COLORS, DOC_FONTS } from '../components/documents/tokens.ts'
 import { statementInvoices } from '../components/public/statementInvoices.ts'
@@ -45,6 +46,7 @@ import { useApprovalJump } from '../components/public/useApprovalJump.ts'
 import type { ReactNode } from 'react'
 import type { ProposalPortal } from '../components/documents/proposalThemes.tsx'
 import '../components/documents/fieldhorse-proposal.css'
+import ProjectRecord from '../components/public/ProjectRecord.tsx'
 import { buildPortalView, portalStatus, quoteFingerprint, type PublicDocPayload } from '../lib/portalView.ts'
 import { gatherStatement } from '../lib/statement.ts'
 import { publicInvoiceView } from '../components/public/invoiceView.ts'
@@ -388,6 +390,7 @@ export default function PublicDoc() {
             // even when the read after it failed and the quote looks open.
             jump={approvable(data, new Date()) && !approvedHere && !askedHere ? jump : null}
           />
+          {proposalStatus === 'approved' && <ProjectRecord payload={data} />}
           {/* The approval card, and what replaces it once the quote is
               decided, sits in the letter right after the totals, before the
               terms: Approve was three or four screens down under them
@@ -534,7 +537,7 @@ function ChangeOrderView({ data, token, onApproved }: any) {
           <MoneyRow
             label={isCredit ? 'This change (credit)' : 'This change'}
             value={`${isCredit ? '−' : '+'}${moneyFmt(Math.abs(delta))}`}
-            accent={isCredit ? '#2D7A4F' : brand}
+            accent={isCredit ? '#AD4029' : brand}
           />
           <MoneyRow label="Contract after approval" value={moneyFmt(contractAfter)} strong />
         </div>
@@ -559,15 +562,15 @@ function ChangeOrderView({ data, token, onApproved }: any) {
       {approved && (
         <div style={{
           maxWidth: 760, margin: '24px auto 0', padding: '24px 24px',
-          borderRadius: 10, background: 'rgba(45, 122, 79, 0.10)',
-          border: '1px solid rgba(45, 122, 79, 0.40)',
+          borderRadius: 10, background: '#F6EAE6',
+          border: '1px solid rgba(173, 64, 41, 0.40)',
           fontFamily: 'var(--font-body)', color: '#141414', textAlign: 'center'
         }}>
-          <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0, color: '#1D5536', marginBottom: 6 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0, color: '#923620', marginBottom: 6 }}>
             Change order approved
           </div>
           <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>
-            Signed{co.approved_by_name ? ` by ${co.approved_by_name}` : ''}{co.approved_at ? ` on ${new Date(co.approved_at).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}` : ''}. {company?.name || 'The contractor'} has been notified.
+            Signed{co.approved_by_name ? ` by ${co.approved_by_name}` : ''}{co.approved_at ? ` on ${longDate(co.approved_at, company?.timezone)}` : ''}. {company?.name || 'The contractor'} has been notified.
           </p>
         </div>
       )}
@@ -738,7 +741,7 @@ function ProposalView({ data, portal, afterTotals }: { data: PublicDocPayload; p
   // The typed name and the date go on the signature line once the quote is
   // approved, only when the link says who approved: a name is never guessed.
   const approvedBy = String(contact?.approved_by_name || '').trim()
-  const approval = portalStatus(data) === 'approved' && approvedBy
+  const approval = portalStatus(data) === 'approved' && (approvedBy || contact?.approved_at)
     ? { mode: 'approved', clientName: approvedBy, clientApprovedAt: contact?.approved_at || null }
     : null
   return (
@@ -806,6 +809,7 @@ function InvoiceView({ data }: any) {
         same number as the page's "Amount due". A paid invoice asks for
         nothing. */}
     {view.amountDue > 0 && <PayCard company={company} amount={view.amountDue} heading="Pay this invoice" />}
+    <ProjectRecord payload={data} />
     <InvoiceTemplate
       company={company}
       contact={contact}

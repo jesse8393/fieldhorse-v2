@@ -75,8 +75,15 @@ export default function InvoiceTemplate({
     ? Number(balanceRemaining)
     : Math.max(0, adjustedContractTotal - paid)
   const amountDue = thisInvoice != null ? Number(thisInvoice) : balance
+  // Match the PDF. A fresh invoice for the entire contract has
+  // no prior payment or adjustment to explain.
+  const singleBill = approvedCOAdjustment === 0 && Math.round(paid * 100) === 0
+    && Math.round(adjustedContractTotal * 100) === Math.round(amountDue * 100)
+    && Math.round(balance * 100) === Math.round(amountDue * 100)
   // Whole cents: an invoice is paid only when nothing at all is owed.
-  const isPaid = String(status).toLowerCase() === 'paid' || Math.round(balance * 100) <= 0
+  // The billed draw can be settled while the rest of the contract
+  // remains unbilled. A standalone bill can also have no contract.
+  const isPaid = String(status).toLowerCase() === 'paid' || Math.round(amountDue * 100) <= 0
   // Past due from the day after the due day, by calendar day in the
   // viewer's zone, which is how Money and Today count it (classifyInvoice
   // in lib/moneyView.ts). due_at is a bare date or the end of the due day.
@@ -173,7 +180,7 @@ export default function InvoiceTemplate({
       )}
 
       {/* Contract position, one reconciliation the customer can check. */}
-      {showContractPosition && (
+      {showContractPosition && !singleBill && (
         <section>
           <SectionLabel>Contract position</SectionLabel>
           <ContractPosition
@@ -297,14 +304,14 @@ function HeroBand({ brand, amountDue, dueDate, timeZone, isPaid, paidDate, isOve
               {isOverdue ? <span style={{ color: DOC_COLORS.alertRed, fontWeight: 700 }}> · past due</span> : null}
             </div>
           )}
-          {contractTotal > 0 && (
+          {contractTotal > 0 && paid > 0 && (
             <div>
               {money(paid)} of {money(contractTotal)} paid
             </div>
           )}
         </div>
       </div>
-      {contractTotal > 0 && (
+      {contractTotal > 0 && paid > 0 && (
         <div
           role="progressbar"
           aria-label="Paid toward the contract"

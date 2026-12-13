@@ -3,10 +3,13 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { supabase } from './supabase.ts'
 import { ACTIVE_STAGES, MOVED_STAGE_FILTER } from './stages.ts'
 import { fetchCoverPhotos, freshCoverUrls } from './photos.ts'
-import { chunkIds, fetchAllRows } from './queries.ts'
+import { chunkIds, fetchAllRows, inScheduleRange } from './queries.ts'
 import { useOrgScope } from './orgScope.ts'
 import { useMembership } from '../contexts/MembershipContext.tsx'
 import { OPEN_INVOICE_STATUSES, amountsDueByInvoice, knownContractTotal } from './invoiceSettlement.ts'
+import { contractValues } from './rollups.ts'
+import { fromCents, sumCents, toCents } from './cents.ts'
+import { paymentsReceivedInPeriod } from './reportingMetrics.ts'
 import { classifyInvoice } from './moneyView.ts'
 import { moneyExact } from './format.ts'
 import { orgTimesheetsList } from './orgApi.ts'
@@ -409,7 +412,7 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
   for (const contact of source.contacts) {
     if (contact?.id && !contactsById.has(contact.id)) contactsById.set(contact.id, contact)
   }
-  const contacts = Array.from(contactsById.values())
+  const contacts = contractValues(Array.from(contactsById.values()), source.approvedChangeOrders)
 
   const openLeads = (source.leads ?? []).filter((lead) => lead.status === 'open')
   // Open quotes, less the ones already made into a job: the job carries
@@ -418,16 +421,10 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
 
   // The pipeline: the jobs under way and the quotes still open.
   const activeJobs = contacts.filter((contact) => ACTIVE_STAGES.includes(contact.stage || ''))
-  const totalPipeline = activeJobs.reduce((sum, contact) => sum + Number(contact.amount || 0), 0)
-    + openQuotes.reduce((sum, quote) => sum + Number(quote.amount || 0), 0)
-
-  const olderThanWeek = (iso: string | null | undefined) => new Date(iso || now).getTime() < sevenDaysAgo.getTime()
-  const prevPipeline = activeJobs
-    .filter((contact) => olderThanWeek(contact.created_at))
-    .reduce((sum, contact) => sum + Number(contact.amount || 0), 0)
-    + openQuotes
-      .filter((quote) => olderThanWeek(quote.created_at))
-      .reduce((sum, quote) => sum + Number(quote.amount || 0), 0)
+  const amountTotal = (rows: { amount: number | null }[]) => fromCents(sumCents(rows, row => row.amount))
+  const pipeline = [...activeJobs, ...openQuotes]
+  const totalPipeline = amountTotal(pipeline)
+  const prevPipeline = amountTotal(pipeline.filter(row => new Date(row.created_at || now) < sevenDaysAgo))
 
   // Quotes out with the customer and quiet for a week: nothing sent or
   // changed since. A quote with changes requested has its own row below.
@@ -437,7 +434,7 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
     return last < sevenDaysAgo.getTime()
   })
   const changedQuotes = openQuotes.filter((quote) => quote.status === 'changes_requested')
-  const riskValue = [...quietQuotes, ...changedQuotes].reduce((sum, quote) => sum + Number(quote.amount || 0), 0)
+  const riskValue = amountTotal([...quietQuotes, ...changedQuotes])
 
   // Behind means the job's visits are all in the past: a visit this
   // morning with another tomorrow is on track.
@@ -453,28 +450,13 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
   const payByContact = new Map<string, number>()
   for (const payment of source.payments) {
     if (!payment.contact_id) continue
-    payByContact.set(payment.contact_id, (payByContact.get(payment.contact_id) || 0) + Number(payment.amount || 0))
+    payByContact.set(payment.contact_id, (payByContact.get(payment.contact_id) || 0) + toCents(payment.amount))
   }
-  const coByContact = new Map<string, number>()
-  for (const co of source.approvedChangeOrders) {
-    if (co?.status !== 'approved' || !co.contact_id) continue
-    coByContact.set(co.contact_id, (coByContact.get(co.contact_id) || 0) + Number(co.amount || 0))
-  }
-  const balanceFor = (contact: ContactRow) => {
-    const contract = Number(contact.amount || 0) + (coByContact.get(contact.id) || 0)
-    return contract - (payByContact.get(contact.id) || 0)
-  }
+  const balanceFor = (contact: ContactRow) =>
+    fromCents(toCents(contact.amount) - (payByContact.get(contact.id) || 0))
 
-  // Collected this week, keyed on paid_on (the date the money actually
-  // arrived), falling back to created_at for legacy rows without one.
-  const weekStartMs = startOfWeek(now).getTime()
-  const tomorrowMs = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime()
-  const weekTotal = source.payments.reduce((sum, payment) => {
-    const paidOn = payment.paid_on
-      ? new Date(`${String(payment.paid_on).slice(0, 10)}T12:00:00`).getTime()
-      : new Date(payment.created_at || 0).getTime()
-    return Number.isFinite(paidOn) && paidOn >= weekStartMs && paidOn < tomorrowMs ? sum + Number(payment.amount || 0) : sum
-  }, 0)
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+  const weekTotal = paymentsReceivedInPeriod(source.payments, startOfWeek(now), tomorrow, now)
 
   const actions: HomeNextAction[] = []
 
@@ -777,9 +759,9 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
     .filter((owed) => owed > 0.005)
   const stageRail: HomeStageRail[] = [
     { key: 'lead', count: openLeads.length, total: 0 },
-    { key: 'quote', count: openQuotes.length, total: openQuotes.reduce((sum, quote) => sum + Number(quote.amount || 0), 0) },
-    { key: 'job', count: jobsUnderWay.length, total: jobsUnderWay.reduce((sum, contact) => sum + Number(contact.amount || 0), 0) },
-    { key: 'invoice', count: invoicesDue.length, total: invoicesDue.reduce((sum, owed) => sum + owed, 0) },
+    { key: 'quote', count: openQuotes.length, total: amountTotal(openQuotes) },
+    { key: 'job', count: jobsUnderWay.length, total: amountTotal(jobsUnderWay) },
+    { key: 'invoice', count: invoicesDue.length, total: fromCents(sumCents(invoicesDue)) },
   ]
 
   // Out with the customer and not quiet yet: Today says who it waits on.
@@ -862,7 +844,7 @@ export function buildHomeDashboardBundle(source: HomeDashboardSource): HomeDashb
     .map((contact) => {
       const isBehind = overdueContactIds.has(contact.id)
       const scheduleTone: DashboardTone = isBehind ? 'bad' : 'good'
-      const amount = Number(contact.amount || 0) + (coByContact.get(contact.id) || 0)
+      const amount = Number(contact.amount || 0)
       const outstanding = amount > 0 ? balanceFor(contact) : 0
       const workDone = !!contact.completed_at || contact.stage === 'invoice'
       // Same "real balance" threshold as rollups/statements, sub-50¢
@@ -1034,18 +1016,19 @@ export async function fetchHomeDashboard(
       .range(from, to)
   )
 
-  // One local day of visits, earliest first: today, and the next day
-  // for Today's evening view.
-  const scheduleForDay = (from: Date, to: Date) => (orgId
+  // Include work still running from the previous night. Tomorrow lists
+  // only new starts so tonight's visit never appears twice.
+  const scheduleForDay = () => orgId
     ? supabase.from('fh_schedule').select(SCHEDULE_COLUMNS).eq('org_id', orgId)
     : supabase.from('fh_schedule').select(SCHEDULE_COLUMNS).eq('user_id', userId)
-  )
-    .gte('start_at', from.toISOString())
-    .lt('start_at', to.toISOString())
+  const todayScheduleQuery = inScheduleRange(scheduleForDay(), todayStart.toISOString(), todayEnd.toISOString())
     .order('start_at', { ascending: true })
     .limit(VISITS_PER_DAY)
-  const todayScheduleQuery = scheduleForDay(todayStart, todayEnd)
-  const tomorrowScheduleQuery = scheduleForDay(todayEnd, tomorrowEnd)
+  const tomorrowScheduleQuery = scheduleForDay()
+    .gte('start_at', todayEnd.toISOString())
+    .lt('start_at', tomorrowEnd.toISOString())
+    .order('start_at', { ascending: true })
+    .limit(VISITS_PER_DAY)
 
   // Leads and quotes, each with its client's name (D53, D55).
   const leadsPromise = fetchAllLabelled<LeadSourceRow>('leads', (from, to) =>

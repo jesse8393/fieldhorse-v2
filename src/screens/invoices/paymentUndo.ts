@@ -37,7 +37,7 @@ export async function takeBackPayment({ job, invoice, paymentId }: {
     if (res.error) return { error: res.error, reopenedInvoice: false, reopenedJob: false }
     let statusError = res.statusError
     let reopenedInvoice = res.reopenedInvoices.length > 0
-    if (invoice && invoice.status === 'draft') {
+    if (!statusError && invoice && invoice.status === 'draft') {
       const { data, error } = await retryOnce(() => supabase.from('fh_invoices')
         .update({ status: 'draft' }).eq('id', invoice.id).eq('status', 'sent').select('id'))
       if (error) statusError = statusError || error

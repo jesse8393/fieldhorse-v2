@@ -1,3 +1,5 @@
+import { eventDurationMs, localDateTimeMs } from './scheduleDates.ts'
+import { todayYmd } from './dates.ts'
 import { supabase } from './supabase.ts'
 
 export type AllocationEvent = {
@@ -8,7 +10,8 @@ export type VisitWindow = { start_at: string; end_at: string }
 export type AllocationConflict = { userId: string; eventId: string; title: string; start_at: string; end_at: string; occurrence: number }
 
 export function eventAssignees(event: Pick<AllocationEvent, 'assigned_to' | 'assigned_user_ids'> | null): string[] {
-  return [...new Set([...(event?.assigned_user_ids || []), ...(event?.assigned_to ? [event.assigned_to] : [])])]
+  const crew = Array.isArray(event?.assigned_user_ids) ? event.assigned_user_ids : []
+  return [...new Set([...crew, event?.assigned_to].filter((id): id is string => typeof id === 'string' && !!id.trim()))]
 }
 
 export function canAllocateCrew(role: string | null | undefined): boolean {
@@ -24,10 +27,10 @@ export function allocationConflicts(visits: VisitWindow[], userIds: string[], ev
     for (const event of events) {
       if (event.id === editingId || !event.start_at) continue
       const start = Date.parse(event.start_at)
-      const end = event.end_at ? Date.parse(event.end_at) : start + 60 * 60_000
+      const end = start + eventDurationMs(event)
       if (!(from < end && to > start)) continue
       for (const userId of eventAssignees(event).filter((id) => userIds.includes(id))) {
-        result.push({ userId, eventId: event.id, title: event.title || 'Scheduled visit', start_at: event.start_at, end_at: new Date(end).toISOString(), occurrence })
+        result.push({ userId, eventId: event.id, title: event.title?.trim() || 'Scheduled visit', start_at: event.start_at, end_at: new Date(end).toISOString(), occurrence })
       }
     }
     // Catch overlapping occurrences in the proposed series before writing any row.
@@ -38,6 +41,42 @@ export function allocationConflicts(visits: VisitWindow[], userIds: string[], ev
     })
   })
   return result
+}
+
+// A later start must fit everyone already picked plus the worker whose
+// button was tapped. Walk each busy interval once, including back to back
+// bookings outside the original visit. Only offer another start today.
+export function nextCrewStart(visits: VisitWindow[], userIds: string[], events: AllocationEvent[], editingId?: string): string | null {
+  if (visits.length !== 1 || !userIds.length) return null
+  const start = Date.parse(visits[0].start_at)
+  const duration = Date.parse(visits[0].end_at) - start
+  if (!Number.isFinite(duration) || duration <= 0) return null
+  const crew = new Set(userIds)
+  const busy = events.filter(e => e.id !== editingId && e.start_at && eventAssignees(e).some(id => crew.has(id)))
+    .map(e => ({ from: Date.parse(e.start_at!), duration: eventDurationMs(e) }))
+    .filter(e => Number.isFinite(e.from))
+    .sort((a, b) => a.from - b.from)
+  let candidate = start
+  for (const slot of busy) {
+    if (slot.from >= candidate + duration) break
+    const end = slot.from + slot.duration
+    if (end > candidate) candidate = Math.ceil(end / 60_000) * 60_000
+  }
+  if (candidate <= start) return null
+  const date = todayYmd(new Date(start))
+  const at = new Date(candidate)
+  const time = at.toTimeString().slice(0, 5)
+  // During a repeated hour, do not offer a time that the form would
+  // translate back to a different instant.
+  return localDateTimeMs(date, time) === candidate ? time : null
+}
+
+// A warning for one time does not cover a rescheduled visit, even if
+// neither record id has changed since the picker last read availability.
+export function conflictKey(conflict: AllocationConflict, visits: VisitWindow[]): string {
+  const proposed = visits[conflict.occurrence]
+  return [conflict.userId, conflict.eventId, conflict.occurrence, conflict.start_at,
+    conflict.end_at, proposed?.start_at, proposed?.end_at].join('|')
 }
 
 /**
@@ -65,18 +104,29 @@ function missingCrewColumn(error: { code?: string; message?: string }) {
 }
 
 /** Read every relevant event, including long visits that start before this range. */
-export async function fetchAllocationEvents(orgId: string, visits: VisitWindow[]): Promise<AllocationEvent[]> {
+export async function fetchAllocationEvents(orgId: string, visits: VisitWindow[], suggestLater = false): Promise<AllocationEvent[]> {
   if (!visits.length) return []
   if (crewColumnsMissing) throw new CrewAssignmentUnavailableError('Crew assignment is not available yet.')
-  const from = visits.reduce((a, v) => a < v.start_at ? a : v.start_at, visits[0].start_at)
-  const to = visits.reduce((a, v) => a > v.end_at ? a : v.end_at, visits[0].end_at)
+  const windows = visits.map(v => ({ start: Date.parse(v.start_at), end: Date.parse(v.end_at) }))
+  if (windows.some(v => !Number.isFinite(v.start) || !Number.isFinite(v.end) || v.end <= v.start)) {
+    throw new Error('Choose a valid visit time before checking crew availability.')
+  }
+  const from = new Date(Math.min(...windows.map(v => v.start)))
+  const to = new Date(Math.max(...windows.map(v => v.end)))
+  if (suggestLater && visits.length === 1) {
+    const midnight = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1)
+    to.setTime(midnight.getTime() + windows[0].end - windows[0].start)
+  }
+  // Legacy visits without usable end times occupy one hour. Include
+  // that hour, but avoid loading every open ended record in the company.
+  const lookback = new Date(from.getTime() - 3_600_000).toISOString()
   const rows: AllocationEvent[] = []
   const pageSize = 500
   for (let offset = 0; ; offset += pageSize) {
     const { data, error } = await supabase.from('fh_schedule')
       .select('id,title,start_at,end_at,assigned_to,assigned_user_ids')
-      .eq('org_id', orgId).lt('start_at', to)
-      .or(`end_at.gt.${from},end_at.is.null`)
+      .eq('org_id', orgId).lt('start_at', to.toISOString())
+      .or(`end_at.gt."${from.toISOString()}",start_at.gte."${lookback}"`)
       .order('start_at', { ascending: true }).order('id', { ascending: true })
       .range(offset, offset + pageSize - 1)
     if (error && missingCrewColumn(error)) {

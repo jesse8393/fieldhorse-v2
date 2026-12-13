@@ -280,7 +280,6 @@ html:has(.fhjl:not(.fhjl--wide)) { scroll-padding-top: var(--fh-header-h, 76px);
 .fh-app--glass .fh-job-phone-heading p { line-height: 1.5; }
 .fh-app--glass .fh-job-phone-heading .fh-work-execution { margin: 16px 0; }
 .fh-app--glass .fh-job-phone-heading .fh-work-visit .fh-job-visit { min-height: 0; }
-.fh-app--glass .fh-job-phone-heading .fh-work-visit .fh-work-photo + .fh-job-visit { min-height: 216px; }
 .fh-app--glass .fh-work-visit .fh-job-visit p { margin: 0; }
 .fh-app--glass .fhj-quick .fhj-quick__action {
   border-color: var(--fh-owner-edge); background: var(--fh-paper); border-radius: 14px;
@@ -309,22 +308,32 @@ html:has(.fhjl:not(.fhjl--wide)) { scroll-padding-top: var(--fh-header-h, 76px);
 .fh-app--glass .fh-work-overview { gap: var(--fh-owner-gap); }
 .fh-app--glass .fh-work-evidence .fhj-spine:first-child { padding-top: 0; border-top: 0; }
 .fh-app--glass .fh-work-section-head h2 { font-size: 18px; }
-/* One working photo button beneath the visit copy. Buttons remain
-   independent tap targets and the photo can fail without leaving a gap. */
-.fh-work-visit { position: relative; min-width: 0; }
+/* Keep the subject visible, including on a job with a long visit name.
+   Both controls remain independent and photo failures collapse the slot. */
+.fh-work-visit { position: relative; min-width: 0; container-type: inline-size; }
 .fh-app--glass .fh-work-visit .fh-work-photo {
-  position: absolute; inset: 0; aspect-ratio: auto; height: 100%; margin: 0;
-  border-radius: var(--fh-owner-radius); background: var(--fh-onyx-2);
+  display: block; position: relative; margin: 0; width: 100%; height: clamp(112px, 36cqi, 184px);
+  aspect-ratio: auto; border-radius: var(--fh-owner-radius) var(--fh-owner-radius) 0 0;
+  background: var(--fh-onyx-2);
 }
 .fh-work-visit .fh-work-photo span {
-  inset: 12px 12px auto auto; gap: 8px; color: #FFFFFF; background: rgba(20,20,20,.8);
+  inset: auto 12px 12px auto; gap: 8px; color: #FFFFFF; background: rgba(20,20,20,.8);
 }
 .fh-app--glass .fh-work-visit .fh-work-photo + .fh-job-visit {
-  justify-content: end; pointer-events: none; padding-top: calc(48px + 48px); min-height: 256px;
-  background: linear-gradient(0deg, rgba(20,20,20,.96), rgba(20,20,20,.72) 56%, transparent 80%);
+  border-radius: 0 0 var(--fh-owner-radius) var(--fh-owner-radius);
+  min-height: 0;
 }
-.fh-work-photo + .fh-job-visit button { pointer-events: auto; }
-.fh-work-photo + .fh-job-visit .fh-job-visit__label { color: #FFFFFF; }
+.fh-app--glass .fh-work-visit .fh-work-photo:only-child { border-radius: var(--fh-owner-radius); }
+@container (min-width: 540px) {
+  .fh-app--glass .fh-work-visit .fh-work-photo:not(:only-child) {
+    position: absolute; inset: 0 auto 0 0; width: 43%; height: 100%;
+    border-radius: var(--fh-owner-radius) 0 0 var(--fh-owner-radius);
+  }
+  .fh-app--glass .fh-work-visit .fh-work-photo + .fh-job-visit {
+    margin-left: 43%; width: 57%; min-height: 200px;
+    border-radius: 0 var(--fh-owner-radius) var(--fh-owner-radius) 0;
+  }
+}
 .fh-work-photo:focus-visible { outline: 3px solid var(--fh-focus); outline-offset: 4px; }
 .fh-app--glass .fh-job-sections__link.is-active { border-color: var(--fh-gold-ink); }
 .fh-app--glass .fh-job-heading .fh-job-moneyline { margin-top: 12px; }
@@ -403,7 +412,10 @@ html:has(.fhjl:not(.fhjl--wide)) { scroll-padding-top: var(--fh-header-h, 76px);
 .fh-app--glass :is(.fhqt-total__amount, .fhinv-hero__amount) { font-weight: 760; letter-spacing: -.04em; }
 .fh-app--glass .fhqt-page .fhqt-panel { border-radius: var(--fh-owner-radius); background: var(--fh-accent-soft); }
 .fh-app--glass :is(.fhqt-lines, .fhqt-rows, .fhinv-list) .fhc-row__title { font-weight: 680; }
-.fh-app--glass .fhinv .fhinv-hero__who { font-weight: 710; }
+.fh-app--glass .fhinv .fhinv-hero__who { font-weight: 710; font-size: 20px; letter-spacing: -.025em; }
+.fh-app--glass .fhinv .fhinv-hero__amount { border-top: 1px solid var(--fh-owner-edge); padding-top: 12px; margin-top: 12px; }
+.fh-app--glass .fhinv .fhinv-hero__status { gap: 8px; }
+.fh-app--glass .fhinv .fhinv-hero__facts { font-size: 14px; overflow-wrap: anywhere; }
 .fh-app--glass .fhqt-page .fhqt-share__title { font-weight: 720; }
 @media (max-width: 899px) {
   .fh-app--glass .fhinv .fhinv-hero { margin-inline: var(--fh-gutter); width: auto; }
@@ -467,4 +479,44 @@ html:has(.fhjl:not(.fhjl--wide)) { scroll-padding-top: var(--fh-header-h, 76px);
   .fh-app--glass .fh-work-visit .fh-job-visit:only-child button {
     grid-column: 2; grid-row: 1 / 4; padding-inline: 8px; margin: 0;
   }
+}
+
+/* A day with no stops still has a useful next step. */
+.fh-app--glass .fht-open-day {
+  background: var(--fh-onyx-2); color: var(--fh-linen); padding: var(--fh-owner-pad);
+  border-radius: var(--fh-owner-radius); box-shadow: inset 0 0 0 1px var(--fh-onyx-line);
+  display: grid; gap: 16px; min-width: 0;
+}
+.fh-app--glass .fht > .fht-open-day { margin-inline: 20px; }
+.fht-open-day h2 { margin: 0; font-size: 24px; font-weight: 730; letter-spacing: -.035em; line-height: 1.22; }
+.fht-open-day .fht-open-day__tomorrow {
+  display: flex; align-items: center; gap: 8px; color: var(--fh-linen); min-height: 44px;
+  border-top: 1px solid var(--fh-onyx-line); font-size: 14px; overflow-wrap: anywhere;
+}
+.fht-open-day__tomorrow svg { color: var(--fh-gold-line); flex-shrink: 0; }
+.fht-open-day nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.fht-open-day nav a {
+  display: grid; justify-items: center; align-content: center; min-height: 68px; gap: 4px;
+  border-radius: 12px; color: var(--fh-linen); font-size: 13px; text-decoration: none;
+  box-shadow: inset 0 0 0 1px var(--fh-onyx-line);
+}
+.fht-open-day nav strong { font-size: 20px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.fht-open-day nav a[aria-current] { background: var(--fh-linen); color: var(--fh-onyx); font-weight: 700; box-shadow: none; }
+.fht-open-day nav a:hover { box-shadow: inset 0 0 0 2px var(--fh-gold-line); }
+.fht-open-day a:focus-visible { outline: 2px solid var(--fh-linen); outline-offset: 2px; }
+.fht-open-day__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.fht-open-day__actions .fhc-btn { min-height: 44px; padding-inline: 12px; }
+.fht .fht-open-day__actions .fhc-btn { flex: 1 1 auto; }
+@media (max-width: 355px) {
+  .fht-open-day h2 { font-size: 20px; }
+  .fht-open-day__actions { flex-direction: column; }
+}
+.fht-start-meter { display: flex; gap: 4px; margin-block: 8px 12px; }
+.fht-start-meter span { flex: 1; height: 4px; background: var(--fh-hairline); border-radius: var(--fh-r-pill); }
+.fht-start-meter .is-complete { background: var(--fh-gold-ink); }
+@media (min-width: 744px) {
+  .fh-app--glass .fhtd .fht-open-day { gap: 20px; padding: 24px; }
+  .fht-open-day h2 { font-size: 30px; }
+  .fht-open-day nav { gap: 8px; }
+  .fht-open-day nav a { min-height: 80px; }
 }

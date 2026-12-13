@@ -31,12 +31,13 @@ function settleWithin<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
 
 // Per user keys in localStorage: the lead draft, the running time punch,
 // each user's last resolved org (fh:orgScope:<user>, lib/orgScope.ts) and
-// their saved profile and workspace (fh:identity:, lib/identityCache.ts).
+// their saved profile and workspace (fh:identity:, lib/identityCache.ts)
+// and private job cost scenarios (fh:jobForecast:, lib/jobForecast.ts).
 // Half typed drafts (fh:draft:) and the time clock state
 // (fh:timeclock:<job>:start, hourly rate) are tied to their owner and
 // cleared by lib/drafts.ts and lib/timeClockStorage.ts.
 const USER_STORAGE_KEYS = ['fh:leadDraft', 'fh:timepunch:activeId']
-const USER_STORAGE_PREFIXES = ['fh:orgScope:', 'fh:identity:', 'fh:timepunch:rate:']
+const USER_STORAGE_PREFIXES = ['fh:orgScope:', 'fh:identity:', 'fh:timepunch:rate:', 'fh:jobForecast:']
 
 function clearUserStorage() {
   try {

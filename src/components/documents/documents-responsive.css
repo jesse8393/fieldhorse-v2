@@ -73,6 +73,14 @@
 }
 
 @container fh-document (max-width: 560px) {
+  /* A date, reference and amount cannot share a single narrow row. */
+  .fh-doc-ledger-row {
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    gap: 4px 12px !important;
+  }
+  .fh-doc-ledger-row > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .fh-doc-ledger-row > :last-child { grid-column: 2; grid-row: 1; }
+
   .fh-doc-signatures { grid-template-columns: minmax(0, 1fr) !important; }
   .fh-doc-content {
     --fh-doc-padding: 20px;

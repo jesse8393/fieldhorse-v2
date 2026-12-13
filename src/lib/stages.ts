@@ -124,8 +124,9 @@ type LogPaymentOpts = {
   id?: string | null
 }
 
-export async function logPayment(contact: Contact, { id, amount, method, kind, reference, paid_on, invoice_id }: LogPaymentOpts) {
-  const normalizedAmount = Number(amount) || 0
+export async function logPayment(contact: Contact, { id, amount, method, kind, reference, paid_on, invoice_id }: LogPaymentOpts): Promise<{ error?: unknown; total?: number | null; closed?: boolean; statusError?: unknown }> {
+  const normalizedAmount = fromCents(toCents(amount))
+  if (!Number.isFinite(normalizedAmount) || normalizedAmount <= 0) return { error: new Error('Enter a positive payment amount.') }
   const normalizedKind = ['deposit','progress','final','retainage','other'].includes(kind ?? '') ? (kind as string) : 'other'
   // Client-minted id makes the write idempotent: if the request commits but
   // the response is lost and the operator retaps, the screen passes the SAME
@@ -156,65 +157,47 @@ export async function logPayment(contact: Contact, { id, amount, method, kind, r
     .upsert(payload as any, { onConflict: 'id' })
   if (insErr) return { error: insErr }
 
-  // The alert that a payment came in is written by the database
-  // (20261202120000_payment_alerts): it tells the company's owners, admins
-  // and managers, never the person who recorded it, as the owner chose on
-  // 2026-12-02 (owner call 11, finding flows-ops-25). The browser can only
-  // write into its own bell, so it writes nothing here.
+  // After the receipt is saved, even a thrown network error must not
+  // tell the caller to enter the payment again.
+  try {
+    return await settleReceipt(contact, paymentId, invoice_id)
+  } catch (statusError) {
+    return { total: null, closed: false, statusError }
+  }
+}
 
-  // Re-read everything the job's money depends on. Every read is scoped
-  // to the job (contact_id) and left to RLS for the org: payments,
-  // invoices and change orders carry whichever teammate created them, so
-  // filtering on the job creator's user_id silently dropped rows (an
-  // admin's invoice never settled, an admin's change order was missing
-  // from the contract and the job auto-closed early).
-  //
-  // The true contract is the base amount PLUS approved change orders :
-  // matching contractTotals()/statement math. Without the COs, a job with an
-  // approved change order auto-closes on the base amount while CO money is
-  // still owed, silently dropping it from statements and A/R.
-  //
-  // Re-read the contract amount rather than trusting the caller's
-  // in-memory contact row, a quote edited moments earlier (or on
-  // another device) could make a stale cached amount auto-close a job
-  // that still owes money, or miss a close that should fire.
-  const [paysRes, invsRes, cosRes, freshRes] = await Promise.all([
-    supabase
-      .from('fh_payments')
-      .select('amount, invoice_id')
-      .eq('contact_id', contact.id),
-    supabase
-      .from('fh_invoices')
-      .select('id, amount, status, sequence_number')
-      .eq('contact_id', contact.id),
-    supabase
-      .from('fh_change_orders')
-      .select('amount, status')
-      .eq('contact_id', contact.id)
-      .eq('status', 'approved'),
-    supabase
-      .from('fh_contacts')
-      .select('amount, stage')
-      .eq('id', contact.id)
-      .maybeSingle()
+function jobLedger(contactId: string) {
+  return Promise.all([
+    supabase.from('fh_payments').select('id, amount, invoice_id', { count: 'exact' }).eq('contact_id', contactId),
+    supabase.from('fh_invoices').select('id, amount, status, sequence_number, due_at, created_at', { count: 'exact' }).eq('contact_id', contactId),
+    supabase.from('fh_change_orders').select('amount, status', { count: 'exact' }).eq('contact_id', contactId).eq('status', 'approved'),
+    supabase.from('fh_contacts').select('amount, stage').eq('id', contactId).maybeSingle()
   ])
-  const pays = paysRes.data || []
-  // Whole cents: three draws of a $1,000.07 contract sum to
-  // 1000.0699999999999 as floats and the job never closed.
-  const total = fromCents(sumCents(pays, (p) => p.amount))
-  const coErr = cosRes.error
+}
+
+// A row cap, invisible receipt or missing job is not an empty ledger.
+// Do not settle invoices, close work or undo a settlement from partial data.
+function ledgerError([payments, invoices, changes, job]: Awaited<ReturnType<typeof jobLedger>>, receiptId?: string) {
+  const failure = payments.error || invoices.error || changes.error || job.error
+  if (failure) return failure
+  if (!job.data || [payments, invoices, changes].some(({ data, count }) => !data || (count != null && data.length !== count))
+    || (receiptId && !payments.data?.some((row) => row.id === receiptId))) {
+    return new Error('Could not verify every job record.')
+  }
+  return null
+}
+
+async function settleReceipt(contact: Contact, paymentId?: string, invoice_id?: string | null) {
+  // Job scope includes teammate payments, invoices and approved changes.
+  const ledger = await jobLedger(contact.id)
+  const failure = ledgerError(ledger, paymentId)
+  const [paysRes, invsRes, cosRes, freshRes] = ledger
   const freshContact = freshRes.data
-  const baseAmount = Number((freshContact?.amount ?? contact.amount) || 0)
-  const currentStage = freshContact?.stage ?? contact.stage
-  // If the CO fetch fails we can't know the true contract, so fail safe:
-  // skip the auto-close rather than treat a failed fetch as "no COs" and
-  // prematurely close a job that still owes change order money.
-  // A job with no price has no known contract either, whatever its change
-  // orders: an approved $500 change order must not close a job that has
-  // $2,000 of invoices out.
-  const contractAmount = coErr
-    ? null
-    : knownContractTotal({ amount: baseAmount, changeOrders: cosRes.data || [] })
+  if (failure || !freshContact) return { total: null, closed: false, statusError: failure }
+  const pays = paysRes.data || []
+  const total = fromCents(sumCents(pays, (p) => p.amount))
+  const currentStage = freshContact.stage
+  const contractAmount = knownContractTotal({ amount: freshContact.amount, changeOrders: cosRes.data })
 
   // Settle the job's invoices from its payments. A payment linked to an
   // invoice pays that one first; a payment logged against the job pays
@@ -225,53 +208,52 @@ export async function logPayment(contact: Contact, { id, amount, method, kind, r
   // a residual balance. Best-effort: the payment rows remain the source
   // of truth for money math either way.
   let statusError: unknown = null
-  if (paysRes.error || invsRes.error) {
-    console.error('[fieldhorse] logPayment invoice settle skipped', paysRes.error || invsRes.error)
-    statusError = paysRes.error || invsRes.error
-  } else {
-    const invs = invsRes.data || []
-    const paidIds = invoicesPaidInFull({ invoices: invs, payments: pays, contractTotal: contractAmount })
-    if (paidIds.length > 0) {
-      // Checked and tried once more (DATA-17): the payment is saved, so a
-      // dropped status write would leave a paid bill reading as owed.
-      const { error: paidErr } = await retryOnce(() => supabase
-        .from('fh_invoices')
-        .update({ status: 'paid' })
-        .in('id', paidIds)
-        .in('status', ['draft', 'sent', 'overdue']))
-      if (paidErr) {
-        console.error('[fieldhorse] logPayment invoice status update failed', paidErr)
-        statusError = paidErr
-      }
+  const invs = invsRes.data || []
+  const paidIds = invoicesPaidInFull({ invoices: invs, payments: pays, contractTotal: contractAmount })
+  if (paidIds.length > 0) {
+    // Checked and tried once more (DATA-17): the payment is saved, so a
+    // dropped status write would leave a paid bill reading as owed.
+    const { data: paid, error: paidErr } = await retryOnce(() => supabase
+      .from('fh_invoices')
+      .update({ status: 'paid' })
+      .in('id', paidIds)
+      .in('status', ['draft', 'sent', 'viewed', 'overdue'])
+      .select('id'))
+    if (paidErr) {
+      console.error('[fieldhorse] logPayment invoice status update failed', paidErr)
+      statusError = paidErr
+    } else if (paid?.length !== paidIds.length) {
+      statusError = new Error('Some invoices changed during payment.')
     }
-    // A partial payment against a draft means the bill went out: it reads
-    // 'sent' with a residual balance from here on.
-    const target = invoice_id ? invs.find((inv) => inv.id === invoice_id) : null
-    if (target && target.status === 'draft' && !paidIds.includes(target.id)) {
-      const { error: sentErr } = await retryOnce(() => supabase
-        .from('fh_invoices')
-        .update({ status: 'sent' })
-        .eq('id', target.id)
-        .eq('status', 'draft'))
-      if (sentErr) {
-        console.error('[fieldhorse] logPayment invoice status update failed', sentErr)
-        statusError = statusError || sentErr
-      }
+  }
+  // A partial payment against a draft means the bill went out: it reads
+  // 'sent' with a residual balance from here on.
+  const target = invoice_id ? invs.find((inv) => inv.id === invoice_id) : null
+  if (target && target.status === 'draft' && !paidIds.includes(target.id)) {
+    const { data: sent, error: sentErr } = await retryOnce(() => supabase
+      .from('fh_invoices')
+      .update({ status: 'sent' })
+      .eq('id', target.id)
+      .eq('status', 'draft').select('id'))
+    if (sentErr) {
+      console.error('[fieldhorse] logPayment invoice status update failed', sentErr)
+      statusError = statusError || sentErr
+    } else if (!sent?.length) {
+      statusError ||= new Error('Invoice changed during payment.')
     }
   }
 
-  // Auto-close only when there's a real contract amount that's now fully
-  // paid. Guarding on amount > 0 stops a job with no amount yet (e.g. a
-  // freshly created quick invoice before line items set the total) from
-  // auto-closing on its first payment, `total >= 0` is otherwise always true.
+  // Only close the exact active job just read. A different device could
+  // have changed its price or stage while the invoices were being settled.
   let closed = false
-  if (!coErr) {
-    if (contractAmount != null && toCents(contractAmount) > 0 && toCents(total) >= toCents(contractAmount) && currentStage !== 'closed') {
-      const { error: closeErr } = await supabase.from('fh_contacts').update({ stage: 'closed' }).eq('id', contact.id).eq('user_id', contact.user_id)
-      closed = !closeErr
-    }
-  } else {
-    console.error('[fieldhorse] logPayment approved-CO fetch failed; skipping auto-close', coErr)
+  if (!statusError && (currentStage === 'job' || currentStage === 'invoice')
+    && freshContact.amount != null && contractAmount != null
+    && toCents(contractAmount) > 0 && toCents(total) >= toCents(contractAmount)) {
+    const { data: moved, error } = await supabase.from('fh_contacts').update({ stage: 'closed' })
+      .eq('id', contact.id).eq('user_id', contact.user_id)
+      .eq('stage', currentStage).eq('amount', freshContact.amount).select('id')
+    closed = !error && moved?.length === 1
+    if (!closed) statusError = error || new Error('Job changed during payment.')
   }
   return { total, closed, statusError }
 }
@@ -291,12 +273,8 @@ export async function logPayment(contact: Contact, { id, amount, method, kind, r
  * contract; a job closed out on the Complete job screen stays closed.
  */
 export async function deletePayment(contact: Contact, paymentId: string) {
-  const [paysRes, invsRes, cosRes, freshRes] = await Promise.all([
-    supabase.from('fh_payments').select('id, amount, invoice_id').eq('contact_id', contact.id),
-    supabase.from('fh_invoices').select('id, amount, status, sequence_number').eq('contact_id', contact.id),
-    supabase.from('fh_change_orders').select('amount, status').eq('contact_id', contact.id).eq('status', 'approved'),
-    supabase.from('fh_contacts').select('amount, stage').eq('id', contact.id).maybeSingle()
-  ])
+  const ledger = await jobLedger(contact.id)
+  const [paysRes, invsRes, cosRes, freshRes] = ledger
 
   const { data: deleted, error: delErr } = await supabase
     .from('fh_payments')
@@ -311,15 +289,13 @@ export async function deletePayment(contact: Contact, paymentId: string) {
 
   // Without a full picture of the job's money, leave every status alone:
   // the payment is gone either way, and a guess could reopen a paid bill.
-  if (paysRes.error || invsRes.error || cosRes.error || freshRes.error) {
-    console.error('[fieldhorse] deletePayment status check skipped', paysRes.error || invsRes.error || cosRes.error || freshRes.error)
-    return { error: null, reopenedInvoices: [] as string[], reopenedJob: false, statusUnchecked: true }
-  }
+  const failure = ledgerError(ledger, paymentId)
+  if (failure) return { error: null, reopenedInvoices: [] as string[], reopenedJob: false, statusError: failure }
 
   const before = paysRes.data || []
   const after = before.filter((p) => p.id !== paymentId)
   const invs = invsRes.data || []
-  const contractAmount = knownContractTotal({ amount: freshRes.data?.amount ?? contact.amount, changeOrders: cosRes.data || [] })
+  const contractAmount = knownContractTotal({ amount: freshRes.data?.amount, changeOrders: cosRes.data || [] })
 
   // Ask which bills each set of payments covers, reading a paid bill as
   // open so it can be counted either way.
@@ -344,9 +320,9 @@ export async function deletePayment(contact: Contact, paymentId: string) {
   }
 
   let reopenedJob = false
-  const stage = freshRes.data?.stage ?? contact.stage
+  const stage = freshRes.data?.stage
   const contractCents = toCents(contractAmount)
-  if (stage === 'closed' && contractAmount != null && contractCents > 0
+  if (stage === 'closed' && freshRes.data?.amount != null && contractAmount != null && contractCents > 0
     && sumCents(before, (p) => p.amount) >= contractCents
     && sumCents(after, (p) => p.amount) < contractCents) {
     const { data: closeout, error: closeoutErr } = await supabase
@@ -354,9 +330,11 @@ export async function deletePayment(contact: Contact, paymentId: string) {
     if (closeoutErr) statusError = statusError || closeoutErr
     else if (!closeout) {
       const { data: moved, error } = await supabase
-        .from('fh_contacts').update({ stage: 'job' }).eq('id', contact.id).eq('stage', 'closed').select('id')
+        .from('fh_contacts').update({ stage: 'job' }).eq('id', contact.id).eq('stage', 'closed')
+        .eq('amount', freshRes.data.amount).select('id')
       if (error) statusError = statusError || error
-      else reopenedJob = !!moved?.length
+      else if (!moved?.length) statusError ||= new Error('Job changed during payment removal.')
+      else reopenedJob = true
     }
   }
   if (statusError) console.error('[fieldhorse] deletePayment status update failed', statusError)

@@ -39,12 +39,27 @@ function immutableAssetHeaders() {
   }
 }
 
+let backendOrigin = ''
+
 export default defineConfig({
   define: {
     __FH_BUILD_SHA__: JSON.stringify(BUILD_SHA),
     __FH_BUILD_AT__: JSON.stringify(new Date().toISOString()),
   },
   plugins: [
+    // Preconnect only to the backend configured for this build. A local
+    // browser test must never initiate a connection to a production tenant.
+    {
+      name: 'fieldhorse-backend-hint',
+      apply: 'build',
+      configResolved(config) {
+        const endpoint = config.env.VITE_SUPABASE_URL
+        if (endpoint && endpoint.startsWith('https://')) backendOrigin = new URL(endpoint).origin
+      },
+      transformIndexHtml() {
+        return backendOrigin ? [{ tag: 'link', attrs: { rel: 'preconnect', href: backendOrigin, crossorigin: '' }, injectTo: 'head' }] : []
+      }
+    },
     react(),
     immutableAssetHeaders(),
     // Registration comes from public/registerSW.js (it skips customer

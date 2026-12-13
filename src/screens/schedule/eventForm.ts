@@ -4,9 +4,9 @@
 
 import type { RecordOption } from '../../components/RecordPicker.tsx'
 import { addDaysYmd, timeOfDay, todayYmd } from '../../lib/dates.ts'
+import { scheduleDay } from '../../lib/scheduleDates.ts'
 import { jobLabel } from '../../lib/scheduleBoard.ts'
 
-const YMD = /^\d{4}-\d{2}-\d{2}$/
 const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/
 
 /**
@@ -22,7 +22,7 @@ const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/
 export function newVisitStart(picked: string | null, time: string | null, now: Date = new Date(), { salesCall = false }: { salesCall?: boolean } = {}): { date: string; time: string } {
   const today = todayYmd(now)
   const tomorrow = addDaysYmd(today, 1) as string
-  const day = picked && YMD.test(picked) ? picked : null
+  const day = picked && scheduleDay(picked) ? picked.trim() : null
   if (day && time) return { date: day, time: HHMM.test(time) ? time : '08:00' }
   if (day && day > today) return { date: day, time: '08:00' }
   if (!day && salesCall && now.getHours() >= 12) return { date: tomorrow, time: '08:00' }

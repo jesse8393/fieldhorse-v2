@@ -1,7 +1,7 @@
 // src/lib/captureIntelligence.ts
 //
 // Universal Capture, the AI router behind the global "+" button.
-// One input (spoken, typed, or OCR'd) goes in; one structured action
+// One input can contain several independent instructions. Each action
 // comes out: a note, todo, payment, expense, schedule event, or new
 // lead, optionally matched to an existing job. The operator always
 // confirms before anything is written (the Capture screen renders the
@@ -64,7 +64,7 @@ export type CaptureIntent = {
 // user message instead).
 const CAPTURE_SYSTEM = `You are the capture router inside a contractor's CRM. The contractor speaks or types one rough thought from the field. Decide what they want recorded and return ONLY a JSON object, no prose, no markdown.
 
-Pick exactly one "kind":
+Return {"actions":[...]} in spoken order. Use one action per independent instruction, up to six. Do not split a description, list of materials, date, amount or correction into separate actions. Never count the same payment twice. Resolve references across instructions only when unambiguous. Never assume a new lead already has a job. If there are more than six actions, group the remaining words in the final note. Cover the entire input in order, including qualifiers and corrections. Only omit punctuation and connecting words between excerpts. For each action include "source", an exact excerpt of INPUT containing that instruction, and pick exactly one "kind":
 - "payment"  money RECEIVED from a client ("got the deposit", "they paid", "picked up a check")
 - "expense"  money SPENT ("bought lumber", "filled up the truck", "$80 permit")
 - "todo"     something to do later ("need to", "don't forget", "remind me")
@@ -72,28 +72,29 @@ Pick exactly one "kind":
 - "lead"     a NEW potential customer (a name/number/job that is not an existing job)
 - "note"     everything else worth remembering (default when unsure)
 
-JSON shape (omit fields that don't apply):
+Shape of each action (omit fields that don't apply):
 {
+  "source": "verbatim excerpt",
   "kind": "...",
   "summary": "short confirmation line, max 12 words, e.g. 'Log $500 check payment on Henderson roof'",
   "job_id": "id from the JOBS list if the input clearly refers to one, else null",
   "confidence": 0.0-1.0,
   "text": "cleaned-up body for note/todo (fix dictation artifacts, keep the contractor's words)",
-  "due_at": "year month day",
+  "due_at": "YYYY-MM-DD",
   "amount": number,
   "method": "check|cash|card|transfer|other",
   "payment_kind": "deposit|progress|final|retainage|other",
   "description": "expense description",
   "category": "Materials|Fuel|Permits|Equipment|Other",
-  "expense_date": "year month day",
+  "expense_date": "YYYY-MM-DD",
   "title": "schedule event title or lead job title",
-  "start_at": "year month dayTHH:MM (local time, no timezone suffix)",
-  "end_at": "year month dayTHH:MM",
+  "start_at": "YYYY-MM-DDTHH:MM (local time, no timezone suffix)",
+  "end_at": "YYYY-MM-DDTHH:MM",
   "name": "lead's name",
   "phone": "lead's phone",
   "email": "lead's email",
   "address": "lead's address",
-  "follow_up_on": "year month day"
+  "follow_up_on": "YYYY-MM-DD"
 }
 
 Rules:
@@ -112,11 +113,39 @@ function rosterBlock(roster: RosterEntry[]) {
   return `JOBS (id :: client, job title (stage)):\n${lines.join('\n')}`
 }
 
-/**
- * routeCapture, one round trip: rough input → validated CaptureIntent.
- * Throws on network/AI failure; callers degrade to a plain note.
- */
-export async function routeCapture({ text, roster, now = new Date() }: { text: string; roster: RosterEntry[]; now?: Date }): Promise<CaptureIntent> {
+export type CaptureStep = { intent: CaptureIntent; words: string }
+
+// Accept a legacy single reply too. If any part is unusable, return
+// nothing and let the caller offer the entire transcript as a note.
+// Never commit just the first part of an incomplete batch.
+export function captureSteps(raw: unknown, roster: RosterEntry[], text: string): CaptureStep[] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return []
+  const items = 'actions' in raw ? raw.actions : [raw]
+  if (!Array.isArray(items) || !items.length || items.length > 6) return []
+  const steps: CaptureStep[] = []
+  const transcript = text.toLowerCase()
+  // A missing clause might be a correction to a price or an instruction.
+  // Keep the whole recording as a draft note if any such gap exists.
+  const separator = (gap: string) => !gap.replace(/\b(and|then|also|next|finally|plus)\b|[\s,.;:!?]+/gi, '')
+  let offset = 0
+  for (const item of items) {
+    const intent = normalizeIntent(item, roster)
+    if (!intent) return []
+    let words = text
+    if (items.length > 1) {
+      const source = typeof item.source === 'string' ? item.source.trim() : ''
+      const index = source ? transcript.indexOf(source.toLowerCase(), offset) : -1
+      if (index < 0 || !separator(text.slice(offset, index))) return []
+      offset = index + source.length
+      words = text.slice(index, offset)
+    }
+    steps.push({ intent, words })
+  }
+  if (items.length > 1 && !separator(text.slice(offset))) return []
+  return steps
+}
+
+export async function routeCapture({ text, roster, now = new Date() }: { text: string; roster: RosterEntry[]; now?: Date }): Promise<CaptureStep[]> {
   const today = todayYmd(now)
   const weekday = now.toLocaleDateString('en-US', { weekday: 'long' })
   const res = await claudeMessage({
@@ -131,14 +160,14 @@ export async function routeCapture({ text, roster, now = new Date() }: { text: s
     // fable-5 thinking is always on and shares the max_tokens budget :
     // 600 risked truncating the JSON mid-object. Low effort keeps the
     // simple intent-routing fast enough for the capture UX.
-    maxTokens: 1500,
+    maxTokens: 3200,
     effort: 'low'
   })
   const body = res?.content?.[0]?.text
   const raw = extractJson(body)
-  const intent = normalizeIntent(raw, roster)
-  if (!intent) throw new Error('Capture parse failed')
-  return intent
+  const steps = captureSteps(raw, roster, text)
+  if (!steps.length) throw new Error('Capture parse failed')
+  return steps
 }
 
 /* ============================================================

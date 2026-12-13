@@ -14,6 +14,8 @@
 // total (first-impression-22). Left empty, the email reads as it always did.
 
 import { useEffect, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { readApprovedDocument } from './approvedDocument.ts'
 import { useParams } from 'react-router-dom'
 import { Button, Field, SkeletonRows } from '../../components/fh'
 import DataErrorState from '../../components/DataErrorState.tsx'
@@ -51,7 +53,7 @@ export default function QuotePreview() {
       </div>
     )
   }
-  return <Preview quote={state.quote} home={home} refresh={state.refresh} />
+  return <Preview key={state.quote.id} quote={state.quote} home={home} refresh={state.refresh} />
 }
 
 function Preview({ quote, home, refresh }: { quote: QuoteWithClient; home: string; refresh: () => Promise<void> }) {
@@ -60,12 +62,20 @@ function Preview({ quote, home, refresh }: { quote: QuoteWithClient; home: strin
   const documentProfile = useDocumentProfile(quote.org_id)
   const userId = user?.id
   const items = useQuoteItems({ quoteId: quote.id, userId })
-  const linesFailed = !items.loading && items.failed && !items.loaded
-  const company = useMemo(() => companyFromProfile(documentProfile.profile), [documentProfile.profile])
+  const approved = useQuery({
+    queryKey: ['quoteDocument', quote.id, quote.approved_version_id, quote.updated_at],
+    queryFn: () => readApprovedDocument(quote),
+    enabled: quote.status === 'approved',
+    retry: false
+  })
+  const saved = quote.status === 'approved' ? approved.data : null
+  const approvalFailed = quote.status === 'approved' && approved.isError
+  const linesFailed = approvalFailed || (!saved && !items.loading && items.failed && !items.loaded)
+  const company = useMemo(() => ({ ...companyFromProfile(documentProfile.profile), ...saved?.company }), [documentProfile.profile, saved])
   const linked = useLinkedClientEmail(quote.client_id)
   const email = linked.data ?? null
-  const contact = useMemo(() => quoteAsContact(quote, email), [quote, email])
-  const who = previewAsName(quote.fh_clients?.name)
+  const contact = useMemo(() => ({ ...quoteAsContact(quote, email), ...saved?.fields }), [quote, email, saved])
+  const who = previewAsName(contact.name)
 
   // Photos for the cover and the scope sections, from the job the quote came
   // from or became, best effort.
@@ -115,11 +125,13 @@ function Preview({ quote, home, refresh }: { quote: QuoteWithClient; home: strin
           bare
           company={company}
           contact={contact}
-          items={items.rows}
+          items={saved?.items || items.rows}
+          recordedApproval={saved?.approval || null}
+          paymentJobId={quote.job_id}
           photos={photos}
-          loading={items.loading || photosLoading}
+          loading={approved.isLoading || (!saved && items.loading) || photosLoading}
           failed={linesFailed}
-          onRetry={() => { void items.fetchRows() }}
+          onRetry={() => { if (approvalFailed) void approved.refetch(); else void items.fetchRows() }}
         />
       </div>
       <div className="fhqt-foot">

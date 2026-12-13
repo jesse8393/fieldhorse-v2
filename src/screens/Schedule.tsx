@@ -23,11 +23,11 @@ import { assessWorkWindow } from '../lib/forecastAssessment.ts'
 import { hapticTap } from '../lib/haptics.ts'
 import { useFhMotion } from '../lib/motion.ts'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
-import { SCHEDULE_WEEK_START, startOfWeek } from '../lib/scheduleDates.ts'
+import { SCHEDULE_WEEK_START, startOfWeek, scheduleDay } from '../lib/scheduleDates.ts'
 import { jobLabel, trayJobs } from '../lib/scheduleBoard.ts'
 import './schedule/schedule-event.css'
 import { timeOfDay } from '../lib/dates.ts'
-import { visitInRange } from '../lib/scheduleRange.ts'
+import { visitInRange, visitsOnDay, overnightLabel, visitStatus as deriveStatus } from '../lib/scheduleRange.ts'
 import { takeScheduleJump } from './schedule/scheduleJump.ts'
 const SnowSchedule = lazy(() => import('../components/desktop/SnowScheduleBuild.tsx'))
 
@@ -52,14 +52,6 @@ function dayKey(d: Date) {
   const day = String(d.getDate()).padStart(2, '0')
   return `${y}-${m}-${day}`
 }
-/** The local day a ?d= value names, or null when it is missing or not a date. */
-function dayFromParam(value: string | null): Date | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '')
-  if (!match) return null
-  const day = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
-  return Number.isFinite(day.getTime()) ? startOfDay(day) : null
-}
-
 const WEATHERBAR_TONE: Record<string, string> = { go: 'good', warn: 'ok', stop: 'poor' }
 
 export default function Schedule() {
@@ -74,11 +66,17 @@ export default function Schedule() {
   // Picking a day replaces the entry instead of adding one, so Back still
   // leaves the Schedule in one step.
   const dayParam = params.get('d')
+  // Keep live statuses and an unpinned calendar current after midnight.
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const timer = window.setInterval(() => tick(n => n + 1), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const todayParam = dayKey(new Date())
-  const cursor = useMemo(() => dayFromParam(dayParam) ?? dayFromParam(todayParam) as Date, [dayParam, todayParam])
+  const cursor = useMemo(() => scheduleDay(dayParam) ?? scheduleDay(todayParam) as Date, [dayParam, todayParam])
   const setCursor = useCallback((update: Date | ((day: Date) => Date)) => {
     setParams((previous) => {
-      const current = dayFromParam(previous.get('d')) ?? startOfDay(new Date())
+      const current = scheduleDay(previous.get('d')) ?? startOfDay(new Date())
       const day = startOfDay(typeof update === 'function' ? update(current) : update)
       const next = new URLSearchParams(previous)
       if (sameDay(day, new Date())) next.delete('d')
@@ -89,7 +87,7 @@ export default function Schedule() {
   // A visit just saved on another day than it was planned on: open that
   // day, where it is listed (nav-copy-11). Taken once, as the Schedule shows.
   useEffect(() => {
-    const day = dayFromParam(takeScheduleJump())
+    const day = scheduleDay(takeScheduleJump())
     if (day) setCursor(day)
   }, [setCursor])
   // Persist last-used calendar view per user. Most contractors live in
@@ -309,14 +307,9 @@ export default function Schedule() {
     : view === 'week'
       ? `Week of ${startOfWeek(cursor, SCHEDULE_WEEK_START).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
       : cursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
-  const rangeCount = view === 'day'
-    ? dayEvents?.length ?? 0
-    : (events || []).filter((e: any) => {
-      const start = new Date(e.start_at)
-      return view === 'week'
-        ? start >= range.start && start < range.end
-        : start.getFullYear() === cursor.getFullYear() && start.getMonth() === cursor.getMonth()
-    }).length
+  const countStart = (range.monthStart ?? range.start).toISOString()
+  const countEnd = (range.monthEnd ?? range.end).toISOString()
+  const rangeCount = (events ?? []).filter(event => visitInRange(event, countStart, countEnd)).length
 
   // Phase 7, desktop-first composition. At >=900px the planner +
   // upcoming rail workspace replaces the narrow mobile dispatch
@@ -481,6 +474,7 @@ export default function Schedule() {
           )}
           {dayEvents != null && view === 'day' && (
             <DayView
+              day={cursor}
               events={dayEvents}
               now={now}
               nextId={nextId}
@@ -632,7 +626,7 @@ const iconBtnStyle = {
 // the space goes to the visits (craft-phone-3).
 const FILTER_FROM = 5
 
-function DayView({ events, now, nextId, onOpen, canOpen, onAdd }: any) {
+function DayView({ day, events, now, nextId, onOpen, canOpen, onAdd }: any) {
   const [picked, setPicked] = useState('all')
   const showFilter = events.length >= FILTER_FROM
   // A filter that is not on screen is not applied.
@@ -698,30 +692,12 @@ function DayView({ events, now, nextId, onOpen, canOpen, onAdd }: any) {
       ) : (
         <ul className="fh-timeline fhev-day" aria-label="Daily agenda">
           {filtered.map((e: any) => (
-            <VisitRow key={e.id} event={e} now={now} upNext={e.id === nextId} onOpen={canOpen(e) ? () => onOpen(e) : undefined} />
+            <VisitRow key={e.id} day={day} event={e} now={now} upNext={e.id === nextId} onOpen={canOpen(e) ? () => onOpen(e) : undefined} />
           ))}
         </ul>
       )}
     </>
   )
-}
-
-/* What a visit is doing now:
-     On Site    , happening now, for a job
-     In Progress, happening now, for no job (office, an estimate)
-     Upcoming   , later today
-     Scheduled  , on a day still to come
-     Done       , over */
-function deriveStatus(e: any, now: any) {
-  const start = e.start_at ? new Date(e.start_at).getTime() : null
-  const end = e.end_at ? new Date(e.end_at).getTime() : null
-  const t = now.getTime()
-  if (end && end < t) return 'Done'
-  if (start && start <= t && end && t <= end) {
-    return e.contact_id ? 'On Site' : 'In Progress'
-  }
-  if (start && start > t && sameDay(new Date(start), now)) return 'Upcoming'
-  return 'Scheduled'
 }
 
 // The word, and the chip tone, a status shows on a row. Later today is
@@ -751,14 +727,14 @@ function visitWords(e: any) {
 // One visit, in the day list and in the week (craft-phone-4): the time,
 // who, what and where, and its status. The whole row is the one thing to
 // tap. Changing and deleting a visit live on the visit's own screen.
-function VisitRow({ event, now, upNext, onOpen }: { event: any; now: Date; upNext: boolean; onOpen?: () => void }) {
+function VisitRow({ day, event, now, upNext, onOpen }: { day: Date; event: any; now: Date; upNext: boolean; onOpen?: () => void }) {
   const status = deriveStatus(event, now)
-  const chip = upNext ? { label: 'Up next', tone: 'info' as ChipTone, dot: false } : STATUS_CHIP[status]
+  const chip = upNext && sameDay(new Date(event.start_at), day) ? { label: 'Up next', tone: 'info' as ChipTone, dot: false } : STATUS_CHIP[status]
   const { primary, what, where } = visitWords(event)
   // A lead's estimate or a quote's visit has no job behind it (D60).
   const kind = event.lead_id ? 'Lead' : event.quote_id ? 'Quote' : null
   const crew = eventAssignees(event).length
-  const detail = [what, crew > 0 ? `${crew} crew assigned` : ''].filter(Boolean).join(' · ')
+  const detail = [overnightLabel(event, day), what, crew > 0 ? `${crew} crew assigned` : ''].filter(Boolean).join(' · ')
   // Read in this order by a screen reader. On screen the end time sits
   // under the start time (schedule-event.css).
   const body = (
@@ -789,14 +765,13 @@ function VisitRow({ event, now, upNext, onOpen }: { event: any; now: Date; upNex
 // 30 px. Each day lists its visits in the same rows the day list uses.
 function WeekView({ start, events, now, nextId, onOpen, canOpen, onDay }: any) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i))
-    .filter(day => events.some((event: any) => sameDay(new Date(event.start_at), day)))
+    .map(day => ({ day, dayEvents: visitsOnDay(events, day) }))
+    .filter(({ dayEvents }) => dayEvents.length)
   if (!days.length) return <EmptyState icon={CalendarIcon} title="No visits this week. Choose a day above to plan one." />
   return (
     <div className="fhev-agenda" aria-label="Weekly agenda">
-      {days.map((day) => {
-        const dayEvents = events
-          .filter((event: any) => sameDay(new Date(event.start_at), day))
-          .sort((a: any, b: any) => Date.parse(a.start_at) - Date.parse(b.start_at))
+      {days.map(({ day, dayEvents }) => {
+        dayEvents.sort((a, b) => Date.parse(a.start_at!) - Date.parse(b.start_at!))
         const label = day.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })
         return (
           <section className="fhev-agenda__day" key={day.toISOString()} aria-label={label}>
@@ -806,7 +781,7 @@ function WeekView({ start, events, now, nextId, onOpen, canOpen, onDay }: any) {
             </button>
             {dayEvents.length > 0 && <ul className="fhev-agenda__events">
               {dayEvents.map((event: any) => (
-                <VisitRow key={event.id} event={event} now={now} upNext={event.id === nextId} onOpen={canOpen(event) ? () => onOpen(event) : undefined} />
+                <VisitRow key={event.id} day={day} event={event} now={now} upNext={event.id === nextId} onOpen={canOpen(event) ? () => onOpen(event) : undefined} />
               ))}
             </ul>}
           </section>
@@ -831,7 +806,7 @@ function MonthView({ cursor, events, onDay }: any) {
     <div className="fh-month" aria-busy={events == null ? true : undefined}>
       {['S','M','T','W','T','F','S'].map((d, i) => <span key={i} className="fh-month__dow" aria-hidden="true">{d}</span>)}
       {cells.map((d) => {
-        const count = (events || []).filter((e: any) => sameDay(new Date(e.start_at), d)).length
+        const count = visitsOnDay(events ?? [], d).length
         const inMonth = d.getMonth() === currentMonth
         const isToday = sameDay(d, today)
         const cls = [

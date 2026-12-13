@@ -1,12 +1,15 @@
+import { ChevronDown } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { formatMoney, Row } from '../../components/fh'
 import type { ReconciliationGroup } from '../../lib/moneyReconciliation.ts'
 
 export function ReconciliationLinks({ groups }: { groups: ReconciliationGroup[] }) {
   return <section className="fhm-reconciliation" aria-label="Billing reconciliation">
-    <h2>Billing reconciliation</h2>
-    <p>Each amount opens its contributing records. These categories overlap; do not add them together.</p>
+    <details className="fh-money-plan">
+    <summary>Billing reconciliation <ChevronDown size={18} aria-hidden="true" /></summary>
+    <p>Open an amount to see its records. Some bills appear in multiple categories.</p>
     <div className="fhm-reconciliation__links">{groups.slice(0, 4).map(group => <Link key={group.id} to={`/invoices?panel=reconciliation&bucket=${encodeURIComponent(group.id)}`}><span>{group.label}</span><strong>{formatMoney(group.total)}</strong></Link>)}</div>
+    </details>
   </section>
 }
 

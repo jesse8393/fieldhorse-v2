@@ -7,7 +7,7 @@
 
 import { parseDateOnly } from './dates.ts'
 import { knownContractTotal } from './invoiceSettlement.ts'
-import { toCents } from './cents.ts'
+import { fromCents, sumCents, toCents } from './cents.ts'
 
 // Structural inputs, callers pass full fh_contacts / fh_payments rows
 // or partial picks of them, so these list only the fields read here and
@@ -19,6 +19,7 @@ type JobRow = {
   cost?: number | string | null
   stage?: string | null
   updated_at?: string | null
+  created_at?: string | null
 }
 type PaymentRow = {
   contact_id?: string | null
@@ -64,9 +65,20 @@ function coByContact(changeOrders: ChangeOrderRow[] | null | undefined) {
   const m = new Map<string, number>()
   for (const co of changeOrders || []) {
     if (co?.status !== 'approved' || !co.contact_id) continue
-    m.set(co.contact_id, (m.get(co.contact_id) || 0) + Number(co.amount || 0))
+    m.set(co.contact_id, (m.get(co.contact_id) || 0) + toCents(co.amount))
   }
   return m
+}
+
+// For reporting only. Apply approved orders once, retaining the raw rows
+// for invoice allocation. A change without a base price is not a contract.
+export function contractValues<T extends JobRow>(jobs: T[], orders: ChangeOrderRow[]) {
+  const changes = coByContact(orders)
+  return jobs.map(job => {
+    const base = toCents(job.amount)
+    const amount = base > 0 ? fromCents(base + (changes.get(job.id ?? '') ?? 0)) : null
+    return { ...job, amount }
+  })
 }
 
 // Sum payments per contact_id from a flat fh_payments array.
@@ -74,7 +86,7 @@ function paidByContact(payments: PaymentRow[] | null | undefined) {
   const m = new Map<string, number>()
   for (const p of payments || []) {
     if (!p.contact_id) continue
-    m.set(p.contact_id, (m.get(p.contact_id) || 0) + Number(p.amount || 0))
+    m.set(p.contact_id, (m.get(p.contact_id) || 0) + toCents(p.amount))
   }
   return m
 }
@@ -105,7 +117,6 @@ function paidByContact(payments: PaymentRow[] | null | undefined) {
 // leave unpaid counts in outstanding. A job saved with no price has no
 // contract to measure, so its issued invoices stand in for one. A job
 // with a price keeps its contract, whatever its invoices say.
-const cents = (n: number) => Math.round(n * 100) / 100
 const issued = (inv: InvoiceRow) => inv.status !== 'draft' && inv.status !== 'void'
 
 export function rollupJobs(
@@ -120,14 +131,13 @@ export function rollupJobs(
   let outstanding = 0
   let activeCount = 0
   let wonCount = 0
-  let paidTotal = 0
   const billedByJob = new Map<string, number>()
   for (const inv of invoices || []) {
     if (!inv.contact_id || !issued(inv)) continue
-    billedByJob.set(inv.contact_id, (billedByJob.get(inv.contact_id) || 0) + Number(inv.amount || 0))
+    billedByJob.set(inv.contact_id, (billedByJob.get(inv.contact_id) || 0) + toCents(inv.amount))
   }
   for (const j of jobs || []) {
-    const amount = Number(j.amount || 0)
+    const amount = toCents(j.amount)
     const stage = j.stage || ''
     // No price and no approved change orders: what was invoiced is the contract.
     const contract = amount + (coMap.get(j.id || '') || 0)
@@ -139,23 +149,22 @@ export function rollupJobs(
     }
     if (BILLING_STAGES.has(stage)) {
       const bal = value - (paidMap.get(j.id || '') || 0)
-      if (bal > 0.5) outstanding += bal
+      if (bal > 50) outstanding += bal
     }
   }
   // Invoices billed straight to the client, with no job.
   const paidByInvoice = new Map<string, number>()
   for (const p of payments || []) {
-    if (p.invoice_id) paidByInvoice.set(p.invoice_id, (paidByInvoice.get(p.invoice_id) || 0) + Number(p.amount || 0))
+    if (p.invoice_id) paidByInvoice.set(p.invoice_id, (paidByInvoice.get(p.invoice_id) || 0) + toCents(p.amount))
   }
   for (const inv of invoices || []) {
     if (inv.contact_id || !issued(inv)) continue
-    const amount = Number(inv.amount || 0)
+    const amount = toCents(inv.amount)
     lifetime += amount
-    const owed = cents(amount - (paidByInvoice.get(inv.id || '') || 0))
+    const owed = amount - (paidByInvoice.get(inv.id || '') || 0)
     if (owed > 0) outstanding += owed
   }
-  for (const p of payments || []) paidTotal += Number(p.amount || 0)
-  return { lifetime, outstanding, activeCount, wonCount, paidTotal }
+  return { lifetime: fromCents(lifetime), outstanding: fromCents(outstanding), activeCount, wonCount, paidTotal: fromCents(sumCents(payments, p => p.amount)) }
 }
 
 // Group rollupJobs() by client_id. Returns Map<client_id, rollup>.
@@ -232,7 +241,7 @@ function wonAtByContact(transitions: TransitionRow[] | null | undefined) {
   const m = new Map<string, number>()
   for (const t of transitions || []) {
     if (!WON_STAGES.has(t.to_stage)) continue
-    const at = new Date(t.transitioned_at).getTime()
+    const at = parseDateOnly(t.transitioned_at)?.getTime() ?? NaN
     if (!Number.isFinite(at)) continue
     const prev = m.get(t.contact_id)
     if (prev == null || at < prev) m.set(t.contact_id, at)
@@ -241,15 +250,15 @@ function wonAtByContact(transitions: TransitionRow[] | null | undefined) {
 }
 
 // Filter won jobs to those won this calendar year. Uses the transition
-// log when the job appears in it; falls back to updated_at for legacy
-// jobs that predate the audit log.
+// log when the job appears in it; falls back to creation for legacy
+// jobs without an audit trail. Editing an old job cannot rebook it.
 function wonThisYear(jobs: JobRow[] | null | undefined, transitions: TransitionRow[] | null | undefined, now: Date) {
   const yearStart = new Date(now.getFullYear(), 0, 1).getTime()
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime()
   const wonAt = wonAtByContact(transitions)
   return (jobs || []).filter((j) => {
     if (!WON_STAGES.has(j.stage || '')) return false
-    const anchor = (j.id ? wonAt.get(j.id) : undefined) ?? parseDateOnly(j.updated_at)?.getTime() ?? NaN
+    const anchor = (j.id ? wonAt.get(j.id) : undefined) ?? parseDateOnly(j.created_at)?.getTime() ?? parseDateOnly(j.updated_at)?.getTime() ?? NaN
     return Number.isFinite(anchor) && anchor >= yearStart && anchor < tomorrow
   })
 }
@@ -260,30 +269,23 @@ function wonThisYear(jobs: JobRow[] | null | undefined, transitions: TransitionR
 // full amount (cost 0 is indistinguishable from "not tracked" here;
 // Analytics' avg-margin note covers that caveat).
 export function profitYTD(jobs: JobRow[] | null | undefined, transitions: TransitionRow[] | null | undefined = null, now = new Date()) {
-  return wonThisYear(jobs, transitions, now).reduce((s, j) => {
-    const amount = Number(j.amount || 0)
-    const cost = Number(j.cost || 0)
-    return s + (amount - cost)
-  }, 0)
+  return fromCents(wonThisYear(jobs, transitions, now).reduce(
+    (sum, job) => sum + toCents(job.amount) - toCents(job.cost), 0
+  ))
 }
 
-// A missing/zero cost cannot distinguish untracked cost from a true zero.
-// Report the observed sample explicitly instead of treating every uncosted
-// job as pure profit. Keep legacy profitYTD callers unchanged.
-export function profitCoverageYTD(jobs: JobRow[] | null | undefined, transitions: TransitionRow[] | null | undefined = null, now = new Date()) {
+// Use the same tracked sample as Money. A cost without a contract is
+// missing data, not a confirmed loss.
+export function profitCoverageYTD(jobs: JobRow[] | null | undefined, transitions: TransitionRow[] | null | undefined = null, now = new Date(), orders: ChangeOrderRow[] = []) {
   const won = wonThisYear(jobs, transitions, now)
-  const costed = won.filter((j) => Number(j.cost) > 0 && Number.isFinite(Number(j.cost)))
-  return {
-    profit: costed.length ? costed.reduce((sum, j) => sum + Number(j.amount || 0) - Number(j.cost), 0) : null,
-    costed: costed.length,
-    total: won.length,
-    missing: won.length - costed.length
-  }
+  const { tracked, profit } = trackedProfit(won, orders)
+  return { profit, costed: tracked, total: won.length, missing: won.length - tracked }
 }
 
-// Won YTD = sum of amount for jobs that hit a won stage this year.
-export function wonYTD(jobs: JobRow[] | null | undefined, transitions: TransitionRow[] | null | undefined = null, now = new Date()) {
-  return wonThisYear(jobs, transitions, now).reduce((s, j) => s + Number(j.amount || 0), 0)
+// Current contract value on jobs first won in this calendar year.
+export function wonYTD(jobs: JobRow[] | null | undefined, transitions: TransitionRow[] | null | undefined = null, now = new Date(), orders: ChangeOrderRow[] = []) {
+  const won = contractValues(wonThisYear(jobs, transitions, now), orders)
+  return fromCents(sumCents(won, job => job.amount))
 }
 
 // Close rate = won / (won + lost) over jobs that have hit a terminal
@@ -304,7 +306,7 @@ export function closeRate(jobs: JobRow[] | null | undefined) {
 // (knownContractTotal, the same contract margin() in stages.ts uses), so a
 // $10,000 job with a $5,000 approved change order and $12,000 of cost is a
 // 20% margin, not a 20% loss (M-15). Worked in whole cents.
-export function avgMargin(jobs: JobRow[] | null | undefined, changeOrders: ChangeOrderRow[] | null | undefined = []) {
+function contractRows(jobs: JobRow[] | null | undefined, changeOrders: ChangeOrderRow[] | null | undefined = []) {
   const coByJob = new Map<string, ChangeOrderRow[]>()
   for (const co of changeOrders || []) {
     if (!co?.contact_id) continue
@@ -312,10 +314,34 @@ export function avgMargin(jobs: JobRow[] | null | undefined, changeOrders: Chang
     if (list) list.push(co)
     else coByJob.set(co.contact_id, [co])
   }
-  const won = (jobs || [])
+  return (jobs || [])
     .filter((j) => WON_STAGES.has(j.stage || '') && Number(j.amount) > 0)
     .map((j) => ({ contract: toCents(knownContractTotal({ amount: j.amount, changeOrders: j.id ? coByJob.get(j.id) : [] })), cost: toCents(j.cost) }))
     .filter((j) => j.contract > 0)
+}
+
+// Revenue weighting keeps a small, high margin job from masking losses
+// on much larger contracts. Missing costs never imply 100% profit.
+export function trackedProfit(jobs: JobRow[], changeOrders: ChangeOrderRow[] = []) {
+  const won = contractRows(jobs, changeOrders)
+  let contracts = 0
+  let costs = 0
+  let tracked = 0
+  for (const { contract, cost } of won) {
+    if (cost <= 0) continue
+    contracts += contract
+    costs += cost
+    tracked++
+  }
+  return {
+    tracked, eligible: won.length,
+    profit: tracked ? (contracts - costs) / 100 : null,
+    margin: contracts ? (contracts - costs) / contracts : null
+  }
+}
+
+export function avgMargin(jobs: JobRow[] | null | undefined, changeOrders: ChangeOrderRow[] | null | undefined = []) {
+  const won = contractRows(jobs, changeOrders)
   if (won.length === 0) return 0
   const sum = won.reduce((s, j) => s + (j.contract - j.cost) / j.contract, 0)
   return sum / won.length
