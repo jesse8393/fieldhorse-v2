@@ -65,7 +65,7 @@ export default function Bid() {
   const draftKey = estimateDraftKey(user?.id, membership)
   if (!draftKey) {
     if (!membership.loading && membership.error) {
-      return <DataErrorState title="Could not load workspace" onRetry={membership.refresh} />
+      return <DataErrorState title="Couldn't load workspace" onRetry={membership.refresh} />
     }
     return <div role="status">Loading workspace…</div>
   }
