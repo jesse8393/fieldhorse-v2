@@ -186,10 +186,10 @@ export default function Dock() {
       <div className="fhs-dock__side">
         {left.map(item)}
       </div>
-      {canCapture && <div className="fhs-dock__center">
+      {canCapture && (
         <button
           type="button"
-          className="fhs-dock__coin"
+          className="fhs-dock__center"
           aria-label="Capture a note, photo or update"
           title={withKeys('Capture', captureShortcut)}
           aria-keyshortcuts={keysCombo(captureShortcut)}
@@ -198,12 +198,10 @@ export default function Dock() {
             openCapture()
           }}
         >
-          {/* Capture's one glyph, as on Today and the desktop header: the
-              plus means New (craft-phone-7). */}
-          <Icon icon={Camera} size={24} />
+          <span className="fhs-dock__coin"><Icon icon={Camera} size={24} /></span>
+          <span className="fhs-dock__label fhs-dock__label--coin" aria-hidden="true">Capture</span>
         </button>
-        <span className="fhs-dock__label fhs-dock__label--coin" aria-hidden="true">Capture</span>
-      </div>}
+      )}
       <div className="fhs-dock__side">
         {right.map(item)}
       </div>

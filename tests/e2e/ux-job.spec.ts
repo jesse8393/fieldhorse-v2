@@ -487,6 +487,21 @@ test.describe('the time clock near the top of the job', () => {
   }
 })
 
+test('job clock shows its full status and action on narrow phones', async ({ context, page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith('mobile'), 'phone layout')
+  await signIn(context, { tables: { fh_time_punches: [] } })
+  await page.goto('/jobs/c-job2')
+  await expect(page.getByRole('button', { name: 'Clock in', exact: true })).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  for (const width of [320, 360, 375, 390, 412]) {
+    await page.setViewportSize({ width, height: 800 })
+    for (const part of ['label', 'status', 'btn']) {
+      const clipped = await page.locator(`.fh-time-card__${part}`).evaluate(el => el.scrollWidth > el.clientWidth)
+      expect(clipped, `${part} at ${width}`).toBe(false)
+    }
+  }
+})
+
 // flows-ops-22 (review): on a 320 by 568 phone the owner's money line goes
 // two by two and pushed Clock in under the floating action capsule.
 test('on a 320 by 568 phone the owner still finds Clock in above the capsule', async ({ context, page }, testInfo) => {

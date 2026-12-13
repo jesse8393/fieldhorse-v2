@@ -218,8 +218,9 @@ test.describe('the quote screens', () => {
   test('the quotes list', async ({ context, page }) => {
     await open(context, page, '/quotes', { tables })
     await expect(page.getByRole('heading', { level: 1, name: 'Quotes' })).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByText('Clear quotes. Confident next steps.')).toBeVisible()
-    await readsQuote(page, 'The quotes list', /Clear quotes\. Confident next steps\./)
+    await expect(page.getByRole('searchbox', { name: 'Search quotes' })).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Quotes' }).getByRole('listitem')).toHaveCount(2)
+    await readsQuote(page, 'The quotes list', /Patio slab/)
   })
 
   for (const id of ['q-quote', 'q-draft']) {

@@ -160,7 +160,7 @@ export default function MoneyPhone({
     const open = panel === 'open' ? invoiceList.filter(isOpenInvoiceRow) : []
     return (
       <>
-        <PanelShell title={PANEL_TITLES[panel]} onBack={closePanel}>
+        <PanelShell title={PANEL_TITLES[panel]} titleRef={titleRef} onBack={closePanel}>
           {loading || !bundle ? (
             // Opened by its URL before the bundle arrived, or before it was
             // even asked for while the company is unknown: no empty list

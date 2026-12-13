@@ -93,6 +93,20 @@ test('Capture has one glyph and the plus belongs to New alone', async ({ context
   expect(pluses).toEqual(['New'])
 })
 
+test('the phone dock marks the current screen and accepts a tap on the Capture caption', async ({ context, page }) => {
+  await page.setViewportSize(PHONE)
+  await signIn(context)
+  await open(page, '/jobs')
+  const dock = page.getByRole('navigation', { name: 'Primary' })
+  const jobs = dock.getByRole('link', { name: 'Jobs', exact: true })
+  await expect(jobs).toHaveAttribute('aria-current', 'page')
+  await expect(jobs.locator('.fhs-dock__dot')).toBeVisible()
+  await expect(jobs.locator('.fhs-dock__dot')).toHaveCSS('opacity', '1')
+  const capture = dock.getByRole('button', { name: /Capture/ })
+  await capture.getByText('Capture', { exact: true }).click()
+  await expect(page).toHaveURL(/\/capture$/)
+})
+
 const ENGINE_ON = { fh_org_settings: [{ engine_enabled: true }] }
 
 async function dockLabels(page: Page) {
@@ -580,6 +594,23 @@ function focusIs(page: Page) {
 // from, a link or a button (wave 2b: the list's heading was a miss on
 // Quotes and the phone's Customers). Never on nothing.
 test.describe('focus on a new screen', () => {
+  test('Money panels focus their heading on open and return', async ({ context, page }, testInfo) => {
+    await page.setViewportSize(testInfo.project.name.startsWith('mobile') ? PHONE : DESKTOP)
+    await signIn(context)
+    await open(page, '/invoices')
+    const all = page.getByRole('link', { name: /^All invoices/ })
+    const overview = page.getByRole('heading', { name: 'Money', exact: true })
+    const panel = page.getByRole('heading', { name: 'All invoices', exact: true })
+    await all.click()
+    await expect(panel).toBeFocused()
+    await page.goBack()
+    await expect(overview).toBeFocused()
+    await all.click()
+    await expect(panel).toBeFocused()
+    await page.getByRole('button', { name: 'Back to Money' }).click()
+    await expect(overview).toBeFocused()
+  })
+
   for (const [list, record, text] of [
     ['/jobs', '/jobs/c-job1', 'Slab + trench'],
     ['/quotes', '/quotes/q-quote', 'Parking lot repour'],

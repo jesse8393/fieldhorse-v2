@@ -29,6 +29,44 @@ test.describe('jobs on a phone', () => {
     await expect(page.locator('.fh-fab')).toHaveCount(0)
   })
 
+  test('job actions fit beside the title and search focuses the field', async ({ context, page }) => {
+    await signIn(context)
+    await openJobs(page)
+    const title = page.getByRole('heading', { name: 'Jobs', level: 1 })
+    const newJob = page.getByRole('link', { name: 'New job', exact: true })
+    const newLead = page.getByRole('button', { name: 'New lead', exact: true })
+    const search = page.getByRole('searchbox', { name: 'Search jobs' })
+    const trigger = page.getByRole('button', { name: 'Search jobs' })
+    await expect(newJob).toBeVisible()
+    await expect(newLead).toBeVisible()
+    await expect(search).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    for (const width of [320, 360, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      const [heading, job, lead, field, icon] = await Promise.all(
+        [title, newJob, newLead, search, trigger].map((item) => item.evaluate((node) => node.getBoundingClientRect().toJSON()))
+      )
+      const filter = await page.getByRole('switch', { name: 'Show lost jobs' }).boundingBox()
+      const sort = await page.getByRole('radiogroup', { name: 'Sort by' }).boundingBox()
+      if (width >= 360) expect(filter!.y).toBeCloseTo(sort!.y, 0)
+      else expect(filter!.x).toBeCloseTo(sort!.x, 0)
+      expect(heading.right).toBeLessThanOrEqual(job.left)
+      expect(job.right).toBeLessThanOrEqual(lead.left)
+      expect(lead.right).toBeLessThanOrEqual(width)
+      for (const action of [job, lead]) {
+        expect(action.top).toBeLessThanOrEqual(heading.top)
+        expect(action.bottom).toBeGreaterThanOrEqual(heading.bottom)
+        expect(action.height).toBeGreaterThanOrEqual(44)
+      }
+      expect(icon.left).toBe(field.left)
+      expect(icon.top).toBe(field.top)
+      expect(icon.bottom).toBeLessThanOrEqual(field.bottom)
+      await trigger.click()
+      await expect(search).toBeFocused()
+      await search.blur()
+    }
+  })
+
   test('lost behind the filter', async ({ context, page }) => {
     await signIn(context)
     await openJobs(page)

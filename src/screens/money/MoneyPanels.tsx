@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef } from 'react'
+import { useId } from 'react'
 import { Link } from 'react-router-dom'
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { ArrowLeft, Check, Receipt } from 'lucide-react'
 import { Button, Chip, EmptyState, IconButton, Row, formatMoney } from '../../components/fh'
 import type { ChipTone } from '../../components/fh'
@@ -70,18 +70,17 @@ export function balancesFigures(rows: JobBalanceRow[]): MoneyFigures | null {
 /** What Balance means, under the strip on Job balances. */
 export const BALANCES_INTRO = 'Balance is the contract less payments, work not invoiced yet included. Reference age uses the oldest open invoice date, otherwise the job creation date.'
 
-export function PanelShell({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
-  // A page opened from a link that has just gone: put focus on its heading,
-  // the way a route change does, so a screen reader starts at the title.
-  const headingRef = useRef<HTMLHeadingElement>(null)
-  useEffect(() => {
-    headingRef.current?.focus({ preventScroll: true })
-  }, [])
+export function PanelShell({ title, titleRef, onBack, children }: {
+  title: string
+  titleRef: Ref<HTMLHeadingElement>
+  onBack: () => void
+  children: ReactNode
+}) {
   return (
     <div className="v3-screen fhm">
       <header className="fhm-head fhm-head--panel">
         <IconButton variant="paper" icon={ArrowLeft} size={44} aria-label="Back to Money" onClick={onBack} />
-        <h1 className="fhm-title" ref={headingRef} tabIndex={-1}>{title}</h1>
+        <h1 className="fhm-title" ref={titleRef} tabIndex={-1}>{title}</h1>
       </header>
       {children}
     </div>

@@ -829,7 +829,7 @@ test.describe('Job Files tab', () => {
   const kindRead = (kind: 'photo' | 'file'): Matcher => (url, method) => method === 'GET' && url.searchParams.get('kind') === `eq.${kind}`
 
   for (const [kind, name, count, empty] of [
-    ['photo', 'Photos', '0 photos', 'Photos tell the story'],
+    ['photo', 'Photos', '0 photos', 'No photos yet'],
     ['file', 'Files', '0 files', 'No files yet']
   ] as const) {
     test(`${name}: no count while the read is out, and the loaded tab reads as before`, async ({ context, page }) => {

@@ -46,6 +46,11 @@ describe('dayHeadline', () => {
     expect(dayHeadline([]).title).toEqual(['Clear day.', 'Nothing on the schedule.'])
   })
 
+  it('keeps outstanding tasks visible without inventing a deadline', () => {
+    expect(dayHeadline([], new Date(at(8, 0)), { openAnswers: 1 }).title).toEqual(['No visits scheduled.', 'One item needs attention.'])
+    expect(dayHeadline([], new Date(at(8, 0)), { openAnswers: 1, shifts: 3 }).title).toEqual(['No visits scheduled.', 'Three shifts to approve.'])
+  })
+
   it('spells counts up to ten and uses numerals after', () => {
     const ten = Array.from({ length: 10 }, (_, i) => stop(7 + i, 0, 'Visit'))
     expect(dayHeadline(ten).title[0]).toBe('Ten visits.')
@@ -105,7 +110,7 @@ describe('dayHeadline through the day', () => {
   })
 
   it('once every stop is over, wraps up the day before sunset', () => {
-    expect(dayHeadline(day, now(18, 5), { openAnswers: 2 }).title).toEqual(['Three visits done.', 'Two things before tomorrow.'])
+    expect(dayHeadline(day, now(18, 5), { openAnswers: 2 }).title).toEqual(['Three visits done.', 'Two items need attention.'])
     expect(dayHeadline(day, now(18, 5), { openAnswers: 2, shifts: 4, reminders: 1 }).title).toEqual(['Three visits done.', 'Four shifts to approve, one reminder to send.'])
     expect(dayHeadline(day, now(18, 5), { openAnswers: 0 }).title).toEqual(['Three visits done.', 'Nothing waiting on you.'])
   })
@@ -134,7 +139,7 @@ describe('dayHeadline through the day', () => {
 
 describe('nightHeadline', () => {
   it('counts the stops done and what is left', () => {
-    expect(nightHeadline({ stopsToday: 3, openAnswers: 2 }).title).toEqual(['Three visits done.', 'Two things before tomorrow.'])
+    expect(nightHeadline({ stopsToday: 3, openAnswers: 2 }).title).toEqual(['Three visits done.', 'Two items need attention.'])
   })
 
   it('says quiet day when nothing happened and nothing waits', () => {
@@ -142,7 +147,7 @@ describe('nightHeadline', () => {
   })
 
   it('uses the singular for one', () => {
-    expect(nightHeadline({ stopsToday: 1, openAnswers: 1 }).title).toEqual(['One visit done.', 'One thing before tomorrow.'])
+    expect(nightHeadline({ stopsToday: 1, openAnswers: 1 }).title).toEqual(['One visit done.', 'One item needs attention.'])
   })
 
   // flows-ops-7: once the day's visits are over, the second line says what
@@ -154,16 +159,16 @@ describe('nightHeadline', () => {
     expect(nightHeadline({ stopsToday: 2, openAnswers: 3, invoices: 2, reminders: 1 }).title).toEqual(['Two visits done.', 'Two invoices and one reminder to send.'])
   })
 
-  it('counts what it does not name as more things', () => {
+  it('counts what it does not name as other items', () => {
     // One row for the four shifts, two other rows.
-    expect(nightHeadline({ stopsToday: 3, openAnswers: 3, shifts: 4 }).title).toEqual(['Three visits done.', 'Four shifts to approve and two more things.'])
+    expect(nightHeadline({ stopsToday: 3, openAnswers: 3, shifts: 4 }).title).toEqual(['Three visits done.', 'Four shifts to approve and two other items.'])
     // Two named kinds and one more row: the first by name, the rest counted.
-    expect(nightHeadline({ stopsToday: 3, openAnswers: 3, shifts: 2, reminders: 1 }).title).toEqual(['Three visits done.', 'Two shifts to approve and two more things.'])
-    expect(nightHeadline({ stopsToday: 0, openAnswers: 2 }).title).toEqual(['Quiet day.', 'Two things before tomorrow.'])
+    expect(nightHeadline({ stopsToday: 3, openAnswers: 3, shifts: 2, reminders: 1 }).title).toEqual(['Three visits done.', 'Two shifts to approve and two other items.'])
+    expect(nightHeadline({ stopsToday: 0, openAnswers: 2 }).title).toEqual(['No visits scheduled.', 'Two items need attention.'])
   })
 
-  it('mixes a quiet day with open answers', () => {
-    expect(nightHeadline({ stopsToday: 0, openAnswers: 11 }).title).toEqual(['Quiet day.', '11 things before tomorrow.'])
+  it('distinguishes unscheduled work from a quiet day', () => {
+    expect(nightHeadline({ stopsToday: 0, openAnswers: 11 }).title).toEqual(['No visits scheduled.', '11 items need attention.'])
   })
 })
 

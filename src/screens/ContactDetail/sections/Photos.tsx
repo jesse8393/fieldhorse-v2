@@ -680,7 +680,7 @@ export default function PhotosSection({ jobId, userId, incomingFiles = null, onI
           display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12
         }}>
           <ImageIcon size={28} aria-hidden="true" color="var(--v3-text-muted)" />
-          <div>Photos tell the story. Tap <strong>Add photos</strong> above to start.</div>
+          <div>No photos yet. Choose <strong>Add photos</strong> to attach site photos.</div>
         </div>
       )}
 

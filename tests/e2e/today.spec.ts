@@ -89,7 +89,7 @@ function savedCache(page: Page) {
 }
 
 async function seeAllAnswers(page: Page) {
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/ 25 things before tomorrow\.$/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/ 25 items need attention\.$/)
   const answers = page.getByRole('region', { name: 'Needs an answer' })
   await expect(answers.getByText('25', { exact: true })).toBeVisible()
   await expect(answers.getByRole('listitem')).toHaveCount(3)
@@ -442,6 +442,11 @@ test.describe('today on a desktop', () => {
     await setUp(context, page, { at: MORNING })
     const headline = page.getByRole('heading', { level: 1 })
     await expect(headline).toHaveText('Three visits. First pour at 7:30 am.')
+    const lines = headline.locator('.fht-hero__line')
+    await expect(lines).toHaveCount(2)
+    const [summary, detail] = await lines.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()))
+    expect(detail.top).toBeGreaterThanOrEqual(summary.bottom)
+    expect(detail.left).toBe(summary.left)
     await expect(page.getByText('Thursday, October 8')).toBeVisible()
     await expect(page.getByText('71° and partly cloudy. Clear to work until 3 pm.')).toBeVisible()
 

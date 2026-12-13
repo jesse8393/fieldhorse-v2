@@ -130,6 +130,31 @@ async function keepInvoices(context: BrowserContext, rows: Array<Record<string, 
 // once. Every control now says what it does, and the email goes out only
 // on a second tap, after the button has shown the address it will go to.
 test.describe('flows-ops-4: a job invoice row never emails on one tap', () => {
+  test('job invoice badges and actions stay clear of each other', async ({ context, page }, testInfo) => {
+    await signIn(context, { tables: tables() })
+    const mobile = onPhone(testInfo.project.name)
+    if (mobile) await phone(page)
+    else await page.clock.setFixedTime(NOW)
+    await page.goto('/jobs/c-tuttle?tab=draws', { waitUntil: 'domcontentloaded' })
+    const rows = page.locator('.fh-draws-row')
+    await expect(rows).toHaveCount(2, { timeout: 30_000 })
+    await expect(rows.getByText('Paid', { exact: true })).toBeVisible()
+    await expect(rows.getByRole('link', { name: /^Edit/ })).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    for (const width of mobile ? [320, 360, 390] : [1280]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expect(rows.locator('.fh-draws-row__status')).toHaveCount(2)
+      const overlaps = await rows.evaluateAll(list => list.flatMap(row => {
+        const targets = Array.from(row.querySelectorAll('.fh-draws-row__status, a, button'))
+        const boxes = targets.map(el => ({ label: el.textContent, box: el.getBoundingClientRect() }))
+        return boxes.flatMap(({ label, box }, i) => boxes.slice(i + 1)
+          .filter(({ box: b }) => box.left < b.right && b.left < box.right && box.top < b.bottom && b.top < box.bottom)
+          .map(other => `${label} overlaps ${other.label}`))
+      }))
+      expect(overlaps, `Invoice actions at ${width}px`).toEqual([])
+    }
+  })
+
   test('every control in a row has words, and Email asks for a second tap with the address', async ({ context, page }, testInfo) => {
     await signIn(context, { tables: tables() })
     const sends = await stubSends(context)
