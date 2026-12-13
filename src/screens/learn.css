@@ -1,7 +1,7 @@
 /* The guides take the app's widths (craft-wide-12): the record width for
    the page, the reading width for a written guide. */
 .fh-learn-intro { max-width: var(--fh-width-record); margin: auto; padding: 48px 0 32px; }
-.fh-learn-intro h1 { font-size: clamp(34px, 5vw, 52px); }
+.fh-learn-intro h1 { font-size: 52px; }
 .fh-learn-intro > p:last-child { max-width: 540px; margin-top: 12px; color: var(--fh-ink-2); line-height: 1.7; font-size: 17px; }
 .fh-guide-nav { max-width: var(--fh-width-record); margin: 0 auto 40px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid var(--fh-hairline); border-radius: 12px; overflow: hidden; }
 .fh-guide-nav button { display: flex; align-items: center; text-align: left; min-height: 60px; gap: 8px; padding: 12px 16px; color: var(--fh-ink); background: var(--fh-paper); border: 0; font: 600 14px/1.4 var(--fh-font-body); cursor: pointer; }
@@ -20,7 +20,7 @@
 .fh-guide-player__play { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); display: inline-flex; align-items: center; gap: 12px; padding: 16px 20px; border-radius: 999px; color: var(--fh-linen); background: var(--fh-onyx); font: 600 15px/1.4 var(--fh-font-body); white-space: nowrap; box-shadow: 0 4px 24px rgba(20,20,20,.12); }
 .fh-guide-player > p { position: absolute; inset: auto 12px 12px; padding: 12px; background: var(--fh-onyx); color: var(--fh-linen); font-size: 13px; }
 .fh-guide-copy { padding-top: 20px; }
-.fh-guide-detail__heading h2 { font: 650 clamp(28px, 4vw, 38px)/1.15 var(--fh-font-body); letter-spacing: -.04em; margin: 0 0 12px; }
+.fh-guide-detail__heading h2 { font: 650 38px/1.15 var(--fh-font-body); letter-spacing: -.04em; margin: 0 0 12px; }
 .fh-guide-copy > p { color: var(--fh-ink-2); line-height: 1.6; }
 .fh-guide-steps { list-style: none; padding: 0; margin: 28px 0; }
 .fh-guide-steps li { display: flex; gap: 20px; border-top: 1px solid var(--fh-hairline); padding: 20px 0; }
@@ -37,4 +37,8 @@
 .fh-guide-detail { scroll-margin-top: 24px; }
 .fh-guide-detail__heading > p:last-child { color: var(--fh-ink-2); line-height: 1.6; margin-bottom: 0; }
 
+@media (max-width: 599px) {
+  .fh-learn-intro h1 { font-size: 34px; }
+  .fh-guide-detail__heading h2 { font-size: 30px; }
+}
 @media (max-width: 359px) { .fh-learn-home-name { display: none; } }
