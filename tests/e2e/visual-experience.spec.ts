@@ -1,7 +1,7 @@
 import { expect, test, type Locator } from '@playwright/test'
 import { signIn } from './helpers/signIn.ts'
 
-const titles = ['Give every job a home.', 'Build a day that works.', 'Keep everyone in context.', 'Put clear scope in writing.', 'Make every payment clear.']
+const titles = ['Start a job', 'Schedule a visit', 'Check a job', 'Build a quote', 'Create an invoice']
 
 for (const mode of ['day', 'night']) {
   test(`public pages fit a narrow phone in ${mode}`, async ({ context, page }) => {
@@ -47,6 +47,9 @@ test('guides play captioned recordings and switching stops the previous guide', 
     await page.getByRole('button', { name: `Play ${titles[index]}`, exact: true }).click()
     const video = page.locator('video')
     await expect(video).toHaveCount(1)
+    await expect(video.locator('source')).toHaveAttribute('src', `/media/guide-${id}.mp4`)
+    await expect(video.locator('track')).toHaveAttribute('src', `/media/guide-${id}.vtt`)
+    await expect(video).toHaveAttribute('poster', `/media/guide-${id}.webp`)
     await expect(video).toBeFocused()
     await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0)
     await expect.poll(() => video.locator('track').evaluate(el => (el as HTMLTrackElement).track.cues?.length ?? 0)).toBeGreaterThan(0)
@@ -60,7 +63,7 @@ test('unavailable guide retains written steps and switching clears its failure',
   await page.getByRole('button', { name: `Play ${titles[0]}`, exact: true }).click()
   await expect(page.getByRole('button', { name: `Retry ${titles[0]}`, exact: true })).toBeFocused()
   await expect(page.locator('.fh-guide-steps li')).toHaveCount(3)
-  await page.getByRole('navigation', { name: 'Quick guides' }).getByRole('button', { name: /Build a day/ }).click()
+  await page.getByRole('navigation', { name: 'Quick guides' }).getByRole('button', { name: /Schedule a visit/ }).click()
   await expect(page.getByRole('status')).toHaveCount(0)
   await expect(page.getByRole('button', { name: `Play ${titles[1]}`, exact: true })).toBeVisible()
 })
@@ -145,7 +148,7 @@ test('Today shortcuts open existing schedule and capture flows', async ({ contex
   await expect(page.getByRole('heading', { name: 'Capture', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Done', exact: true }).click()
   await shortcuts.getByRole('link', { name: 'Quick guides' }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Small steps.A confident start.')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Quick guides')
 })
 
 test('phone contact actions stay visible with details closed and financial access stays gated', async ({ context, page }) => {

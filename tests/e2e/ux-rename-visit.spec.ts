@@ -43,6 +43,9 @@ const KEEP: RegExp[] = [
 // file, with what they read. The scan cannot read the words in a picture,
 // so it knows these by their bytes instead.
 const OLD_PICTURES: Record<string, string> = {
+  'b18724b416b5d5e8b633309c2ffcaa6e69b62506c9c469208bf52980ae1b74b0': 'Old phone navigation and sync badge',
+  '3c80e1d6b0d73f836ddc02192abfa5e85217623f216c0556bd59b49d2fc5b85b': 'Previous desktop workspace',
+  '21132756c61c5fb17bac4cffbbd4de770168ecde4ff958446a73dd92f2272b81': 'Previous Today panel',
   dd34f20200bd5bcbbb04f5a139da19c7e0e9d50dd8ac1df6526a4cbca7a4778b: 'Today on a phone: "Three stops." and "Next stop, 7:00 am"',
   '36699b40f034b01c1d4873f4fe4550d4fc248a3dafbc9407a2682b016f35389a': 'Today on a desktop: "Two stops." and "Next stop, 9:30 am"'
 }

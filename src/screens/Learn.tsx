@@ -26,7 +26,7 @@ function GuidePlayer({ id, title }: { id: string; title: string }) {
       <img src={`/media/guide-${id}.webp`} alt="Recorded Fieldhorse sample workspace" width="720" height="1280" />
       <span className="fh-guide-player__play"><Play size={20} fill="currentColor" aria-hidden="true" />{failed ? 'Retry guide' : 'Play guide'}</span>
     </button>}
-    {failed && <p role="status">Video unavailable. Follow written steps alongside.</p>}
+    {failed && <p role="status">Video unavailable. Follow the written steps instead.</p>}
   </div>
 }
 
@@ -50,13 +50,13 @@ export default function Learn() {
   }, [guide.id, requested, membershipLoading])
   return <main className="fh-landing fh-learn">
     <a className="fh-experience-skip" href="#guide-title">Skip to guide</a>
-    <header className="fh-landing-header"><BrandMark /><Link className="fh-landing-secondary" to="/"><ArrowLeft size={16} aria-hidden="true" />Back to Fieldhorse</Link></header>
-    <div className="fh-learn-intro"><p className="fh-landing-eyebrow">Make yourself at home</p><h1>Small steps.<br /><span>A confident start.</span></h1><p>Practical guides for everyday work. Follow at your own pace.</p></div>
+    <header className="fh-landing-header"><BrandMark /><Link className="fh-landing-secondary" to="/" aria-label="Back to Fieldhorse"><ArrowLeft size={16} aria-hidden="true" /><span>Back<span className="fh-learn-home-name"> to Fieldhorse</span></span></Link></header>
+    <div className="fh-learn-intro"><h1>Quick guides</h1><p>Pick a task to watch a walkthrough or read the steps.</p></div>
     <WorkspaceChecklist />
-    <nav className="fh-guide-nav" aria-label="Quick guides">{QUICK_GUIDES.map((item, index) => <button key={item.id} type="button" aria-current={item.id === guide.id ? 'page' : undefined} onClick={() => setParams({ guide: item.id })}><span>0{index + 1}</span>{item.title}<ArrowRight size={18} aria-hidden="true" /></button>)}</nav>
+    <nav className="fh-guide-nav" aria-label="Quick guides">{QUICK_GUIDES.map((item) => <button key={item.id} type="button" aria-current={item.id === guide.id ? 'page' : undefined} onClick={() => setParams({ guide: item.id })}>{item.title}<ArrowRight size={18} aria-hidden="true" /></button>)}</nav>
     <section ref={detailRef} className={`fh-guide-detail${guide.recording ? '' : ' fh-guide-detail--written'}`} aria-labelledby="guide-title">
-      <div className="fh-guide-detail__heading"><p className="fh-landing-eyebrow">Your quick guide</p><h2 id="guide-title" ref={headingRef} tabIndex={-1}>{guide.title}</h2><p>{guide.description}</p></div>
-      {guide.recording && <div className="fh-guide-recording"><GuidePlayer key={guide.id} id={guide.id} title={guide.title} /><p>Recorded with sample records.</p></div>}
+      <div className="fh-guide-detail__heading"><h2 id="guide-title" ref={headingRef} tabIndex={-1}>{guide.title}</h2><p>{guide.description}</p></div>
+      {guide.recording && <div className="fh-guide-recording"><GuidePlayer key={guide.id} id={guide.id} title={guide.title} /><p>Recorded with sample jobs.</p></div>}
       <div className="fh-guide-copy">
         <ol className="fh-guide-steps">{guide.steps.map((step, index) => <li key={step.title}><span aria-hidden="true">0{index + 1}</span><div><h3>{step.title}</h3><p>{step.detail}</p></div></li>)}</ol>
         {authLoading ? null : signedOut
@@ -64,6 +64,6 @@ export default function Learn() {
           : <><Link className="fh-landing-primary" to={guide.href}>{guide.action}<ArrowRight size={18} aria-hidden="true" /></Link><p className="fh-guide-access-note">Your role determines available tools.</p></>}
       </div>
     </section>
-    <footer className="fh-landing-footer"><BrandMark /><p>Your work. In one place.</p><nav aria-label="Legal and help"><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link><Link to="/support">Support</Link></nav></footer>
+    <footer className="fh-landing-footer"><BrandMark /><nav aria-label="Legal and help"><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link><Link to="/support">Support</Link></nav></footer>
   </main>
 }
