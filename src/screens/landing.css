@@ -1,7 +1,45 @@
+html:has(.fh-landing) { scrollbar-gutter: auto; }
 .fh-landing { min-height: 100dvh; background: var(--fh-paper); color: var(--fh-ink); font-family: var(--fh-font-body); padding-left: max(20px, env(safe-area-inset-left)); padding-right: max(20px, env(safe-area-inset-right)); }
 .fh-landing * { box-sizing: border-box; }
 .fh-landing :is(a,button):focus-visible { outline: 2px solid var(--fh-focus); outline-offset: 4px; }
 .fh-landing a { text-decoration: none; }
+/* The welcome masthead uses the same graphite ground as a visit.
+   Keep its drawing behind the product, clear of the headline. */
+.fh-landing:has(.fh-landing-hero) {
+  overflow-x: clip;
+  --fh-welcome-ground: var(--fh-onyx);
+}
+.fh-landing:has(.fh-landing-hero)::before { background: var(--fh-welcome-ground); }
+.fh-landing:has(.fh-landing-hero) .fh-landing-header, .fh-landing-hero {
+  --fh-ink: #FFFFFF;
+  --fh-ink-2: #DEDEDE;
+  --fh-ink-3: #C9C9C9;
+  --fh-gold-ink: #EBA58A;
+  --fh-hairline: #454545;
+  --fh-tray: #292929;
+  --fh-focus: var(--fh-linen);
+  color: var(--fh-ink);
+  position: relative;
+  isolation: isolate;
+}
+.fh-landing:has(.fh-landing-hero) .fh-landing-header::before,
+.fh-landing-hero::before {
+  content: ''; position: absolute; inset: 0 -100vw -1px; z-index: -2;
+  background: var(--fh-welcome-ground); pointer-events: none;
+}
+.fh-landing-hero::after {
+  content: ''; position: absolute; z-index: -1; pointer-events: none;
+  inset: 0 calc(50% - 50vw) 0 18%;
+  background: url('../assets/timber-frame.svg') no-repeat right center / cover;
+  mask-image: linear-gradient(95deg, transparent 8%, #141414 86%);
+  opacity: .34;
+}
+.fh-landing-hero .fh-landing-eyebrow, .fh-landing-workspace .fh-landing-eyebrow {
+  text-transform: uppercase; letter-spacing: .09em; font-weight: 740;
+}
+.fh-landing-hero .fh-landing-intro { text-wrap: pretty; }
+.fh-landing-hero .fh-landing-primary { box-shadow: inset 0 1px 0 rgba(255,255,255,.2); }
+.fh-landing-hero .fh-landing-note { line-height: 1.5; }
 /* Behind the status bar in the app, a strip of the page's own colour stays
    put while the page scrolls, so no line passes under the clock, as on
    the app's own screens, whose header runs up behind it (native-feel-x3).
@@ -59,11 +97,11 @@
 .fh-landing-phone {
   margin: 0 auto;
   width: min(100%, 326px);
-  border: 5px solid var(--fh-onyx);
+  border: 5px solid #292929;
   border-radius: 28px;
   overflow: hidden;
   background: var(--fh-paper);
-  box-shadow: 0 22px 48px -28px rgba(20,20,20,.42);
+  box-shadow: 0 0 0 1px #626262, 0 0 0 4px #141414, 0 24px 48px -12px rgba(20,20,20,.84);
 }
 .fh-landing-phone img, .fh-landing-product-frame img { display: block; width: 100%; height: auto; }
 .fh-landing-workspace,
@@ -100,6 +138,11 @@
 .fh-landing-guide-card__top { display: flex; color: var(--fh-gold-ink); }
 .fh-landing-guide-card h3 { font-size: 18px; line-height: 1.4; letter-spacing: -.025em; font-weight: 650; margin: 0; }
 .fh-landing-guide-card p { font-size: 14px; color: var(--fh-ink-2); line-height: 1.5; margin: 4px 0 0; }
+@media (min-width: 980px) {
+  .fh-landing-hero h1 { font-size: min(5.5vw, 4.125rem); line-height: 1.03; }
+  .fh-landing-hero .fh-landing-intro { font-size: 20px; max-width: 27rem; }
+  .fh-landing-hero .fh-landing-actions a { font-size: 16px; }
+}
 @media (max-width: 979px) {
   .fh-landing-workspace { grid-template-columns: 1fr; gap: 20px; }
   .fh-landing-guides { grid-template-columns: minmax(0,1fr) minmax(0,2fr); }
@@ -109,7 +152,13 @@
 }
 @media (max-width: 759px) {
   .fh-landing-hero, .fh-landing-guides { grid-template-columns: minmax(0, 1fr); }
-  .fh-landing-hero { gap: 24px; }
+  .fh-landing-hero { gap: 32px; }
+  .fh-landing-hero::after {
+    inset: 24% calc(50% - 50vw) 0;
+    mask-image: linear-gradient(180deg, transparent, #141414 48%);
+    background-position: center top; opacity: .38;
+  }
+  .fh-landing-hero .fh-landing-eyebrow { font-size: 12px; margin-bottom: 12px; }
   .fh-landing-workspace h2, .fh-landing-section-heading h2 { font-size: 30px; }
   .fh-landing-intro { font-size: 16px; margin-top: 16px; }
   .fh-landing-actions { margin-top: 20px; gap: 8px 16px; }
@@ -121,7 +170,7 @@
   .fh-landing-product-frame img { outline: none; }
 }
 @media (max-width: 599px) {
-  .fh-landing h1 { font-size: 38px; }
+  .fh-landing h1 { font-size: min(11vw, 3.25rem); }
   .fh-landing-header .fh-landing-guide-link { display: none; }
   .fh-landing-header { padding-block: calc(12px + var(--fh-safe-top)) 12px; gap: 8px; }
   .fh-landing-wordmark { font-size: 20px; }

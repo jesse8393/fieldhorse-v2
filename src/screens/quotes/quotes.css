@@ -827,8 +827,84 @@ body:has(.fhs-dock:not(.is-hidden)) .fhqt-edit .fhqt-form {
    The Quotes list
    ================================================================ */
 
-.fhqt-page--list {
+/* Keep the field and filters together. The outer workspace already
+   lays its children out in a column. */
+.fh-quote-workspace.fhqt-page--list {
+  gap: 0;
   padding-top: 12px;
+  padding-inline: var(--fh-gutter);
+}
+
+.fhqt-page--list .fhqt-list-title {
+  font-weight: 760;
+  letter-spacing: -.045em;
+}
+
+.fhqt-page--list .fh-quote-search {
+  margin-bottom: 4px;
+}
+
+.fhqt-page--list .fh-quote-filters {
+  display: grid;
+  grid-template-columns: 18fr 24fr 8fr 50fr;
+  gap: 0;
+  margin-bottom: 8px;
+}
+
+/* Two balanced rows on a phone so no filter needs horizontal scrolling.
+   The count can wrap independently for large inventories. */
+.fhqt-page--list .fh-quote-filters button {
+  min-width: 0;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 4px;
+  border: 0;
+  border-radius: 0;
+  font-size: 14px;
+  background: transparent;
+  color: var(--fh-ink-2);
+  overflow-wrap: anywhere;
+}
+
+.fhqt-page--list .fh-quote-filters button:nth-child(2) { grid-column: span 2; }
+.fhqt-page--list .fh-quote-filters button:nth-child(4) { grid-column: span 3; }
+.fhqt-page--list .fh-quote-filters button span { color: var(--fh-ink-3); }
+.fhqt-page--list .fh-quote-filters button[aria-pressed='true'] {
+  font-weight: 750;
+  color: var(--fh-ink);
+  box-shadow: inset 0 -2px var(--fh-gold-ink);
+}
+.fhqt-page--list .fh-quote-filters button[aria-pressed='true'] span { color: var(--fh-gold-ink); }
+.fhqt-page--list .fh-quote-filters button:focus-visible { outline-offset: -2px; }
+@media (hover: hover) {
+  .fhqt-page--list .fh-quote-filters button:hover { background: var(--fh-accent-soft); }
+}
+
+/* The selected filter already gives the total. Keep the live result
+   announcement and show the separate count only during a search. */
+.fhqt-page--list .fh-quote-result-count { margin: 4px 0 12px; }
+.fhqt-page--list .fh-quote-result-count--live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (min-width: 600px) {
+  .fh-quote-workspace.fhqt-page--list { padding-top: 24px; }
+  .fhqt-page--list .fh-quote-metrics {
+    padding: 16px 0;
+    margin-bottom: 12px;
+    background: transparent;
+    border: 0;
+  }
+  .fhqt-page--list .fh-quote-metrics > div { gap: 4px; }
+  .fhqt-page--list .fh-quote-filters {
+    display: flex;
+    gap: 4px 16px;
+  }
+  .fhqt-page--list .fh-quote-filters button { min-width: 44px; }
 }
 
 .fhqt-list-head {
@@ -855,7 +931,19 @@ body:has(.fhs-dock:not(.is-hidden)) .fhqt-edit .fhqt-form {
 }
 
 .fhqt-page--list .fhqt-rows {
-  margin-top: 8px;
+  margin: 0 calc(-1 * var(--fh-gutter));
+  padding-inline: var(--fh-gutter);
+  background: var(--fh-paper);
+}
+.fhqt-page--list .fhc-row__main { padding-block: 12px; }
+
+@media (min-width: 744px) {
+  .fhqt-page--list .fhqt-rows {
+    margin-inline: 0;
+    border: 1px solid var(--fh-hairline);
+    border-radius: var(--fh-r-card);
+    box-shadow: var(--fh-owner-shadow);
+  }
 }
 
 @media (min-width: 900px) {
