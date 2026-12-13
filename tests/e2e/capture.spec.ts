@@ -380,14 +380,17 @@ test.describe('capture screen', () => {
   // came back for a retry with a new payment id, so a first save that did
   // land stayed and the retry recorded the payment twice. The id is now
   // made once per confirmed capture and kept for every retry.
-  test('a payment saved again after a lost answer keeps its id', async ({ context, page }) => {
+  test('a payment saved after a lost reply and overnight restart keeps its id and date', async ({ context, page }) => {
     test.setTimeout(90_000)
+    await page.clock.setFixedTime(new Date('2026-10-08T17:00:00Z'))
     await signIn(context)
     await mockModel(page, { kind: 'payment', summary: 'Log a deposit', job_id: 'c-job1', confidence: 0.9, amount: 2500, method: 'check', payment_kind: 'deposit' })
     const ids: string[] = []
+    const days: string[] = []
     await context.route('**/rest/v1/fh_payments*', async (route) => {
       if (route.request().method() !== 'POST') return route.fallback()
       const body = route.request().postDataJSON()
+      days.push(Array.isArray(body) ? body[0]?.paid_on : body?.paid_on)
       ids.push(Array.isArray(body) ? body[0]?.id : body?.id)
       // The first save's answer never arrives (weak signal).
       if (ids.length === 1) return route.abort('failed')
@@ -402,9 +405,13 @@ test.describe('capture screen', () => {
     await expect(save).toBeEnabled({ timeout: 30_000 })
     await save.click()
     await expect(page.locator('[data-sonner-toast]').filter({ hasText: "Couldn't save that" })).toBeVisible({ timeout: 20_000 })
+    await page.clock.setFixedTime(new Date('2026-10-09T17:00:00Z'))
+    await page.reload()
+    await screen.getByRole('button', { name: 'Review payment', exact: true }).click()
     await expect(save).toBeEnabled({ timeout: 10_000 })
     await save.click()
     await expect.poll(() => ids.length, { timeout: 20_000 }).toBe(2)
+    expect(days).toEqual(['2026-10-08', '2026-10-08'])
     expect(ids[0], 'the payment has a client made id').toMatch(/^[0-9a-f-]{36}$/)
     expect(ids[1], 'a retried save is the same payment').toBe(ids[0])
   })

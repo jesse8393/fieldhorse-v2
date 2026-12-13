@@ -280,7 +280,6 @@ html:has(.fhjl:not(.fhjl--wide)) { scroll-padding-top: var(--fh-header-h, 76px);
 .fh-app--glass .fh-job-phone-heading p { line-height: 1.5; }
 .fh-app--glass .fh-job-phone-heading .fh-work-execution { margin: 16px 0; }
 .fh-app--glass .fh-job-phone-heading .fh-work-visit .fh-job-visit { min-height: 0; }
-.fh-app--glass .fh-job-phone-heading .fh-work-visit .fh-work-photo + .fh-job-visit { min-height: 216px; }
 .fh-app--glass .fh-work-visit .fh-job-visit p { margin: 0; }
 .fh-app--glass .fhj-quick .fhj-quick__action {
   border-color: var(--fh-owner-edge); background: var(--fh-paper); border-radius: 14px;
@@ -309,22 +308,32 @@ html:has(.fhjl:not(.fhjl--wide)) { scroll-padding-top: var(--fh-header-h, 76px);
 .fh-app--glass .fh-work-overview { gap: var(--fh-owner-gap); }
 .fh-app--glass .fh-work-evidence .fhj-spine:first-child { padding-top: 0; border-top: 0; }
 .fh-app--glass .fh-work-section-head h2 { font-size: 18px; }
-/* One working photo button beneath the visit copy. Buttons remain
-   independent tap targets and the photo can fail without leaving a gap. */
-.fh-work-visit { position: relative; min-width: 0; }
+/* Keep the subject visible, including on a job with a long visit name.
+   Both controls remain independent and photo failures collapse the slot. */
+.fh-work-visit { position: relative; min-width: 0; container-type: inline-size; }
 .fh-app--glass .fh-work-visit .fh-work-photo {
-  position: absolute; inset: 0; aspect-ratio: auto; height: 100%; margin: 0;
-  border-radius: var(--fh-owner-radius); background: var(--fh-onyx-2);
+  display: block; position: relative; margin: 0; width: 100%; height: clamp(112px, 36cqi, 184px);
+  aspect-ratio: auto; border-radius: var(--fh-owner-radius) var(--fh-owner-radius) 0 0;
+  background: var(--fh-onyx-2);
 }
 .fh-work-visit .fh-work-photo span {
-  inset: 12px 12px auto auto; gap: 8px; color: #FFFFFF; background: rgba(20,20,20,.8);
+  inset: auto 12px 12px auto; gap: 8px; color: #FFFFFF; background: rgba(20,20,20,.8);
 }
 .fh-app--glass .fh-work-visit .fh-work-photo + .fh-job-visit {
-  justify-content: end; pointer-events: none; padding-top: calc(48px + 48px); min-height: 256px;
-  background: linear-gradient(0deg, rgba(20,20,20,.96), rgba(20,20,20,.72) 56%, transparent 80%);
+  border-radius: 0 0 var(--fh-owner-radius) var(--fh-owner-radius);
+  min-height: 0;
 }
-.fh-work-photo + .fh-job-visit button { pointer-events: auto; }
-.fh-work-photo + .fh-job-visit .fh-job-visit__label { color: #FFFFFF; }
+.fh-app--glass .fh-work-visit .fh-work-photo:only-child { border-radius: var(--fh-owner-radius); }
+@container (min-width: 540px) {
+  .fh-app--glass .fh-work-visit .fh-work-photo:not(:only-child) {
+    position: absolute; inset: 0 auto 0 0; width: 43%; height: 100%;
+    border-radius: var(--fh-owner-radius) 0 0 var(--fh-owner-radius);
+  }
+  .fh-app--glass .fh-work-visit .fh-work-photo + .fh-job-visit {
+    margin-left: 43%; width: 57%; min-height: 200px;
+    border-radius: 0 var(--fh-owner-radius) var(--fh-owner-radius) 0;
+  }
+}
 .fh-work-photo:focus-visible { outline: 3px solid var(--fh-focus); outline-offset: 4px; }
 .fh-app--glass .fh-job-sections__link.is-active { border-color: var(--fh-gold-ink); }
 .fh-app--glass .fh-job-heading .fh-job-moneyline { margin-top: 12px; }

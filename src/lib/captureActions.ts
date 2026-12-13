@@ -37,12 +37,13 @@ export type CommitResult = {
   toast: string
 }
 
-export async function commitCapture({ intent, userId, contacts, paymentId }: {
+export async function commitCapture({ intent, userId, contacts, paymentId, paidOn }: {
   intent: CaptureIntent
   userId: string
   contacts: CaptureContact[]
   /** The payment's id, kept by the screen for every Save of one capture, so a retry is the same payment. */
   paymentId?: string
+  paidOn?: string
 }): Promise<CommitResult> {
   const job = intent.job_id ? contacts.find((c) => c.id === intent.job_id) || null : null
 
@@ -93,6 +94,7 @@ export async function commitCapture({ intent, userId, contacts, paymentId }: {
       if (!intent.amount) throw new Error('Enter the payment amount.')
       const { error } = await logPayment(job as any, {
         id: paymentId,
+        paid_on: paidOn,
         amount: intent.amount,
         method: intent.method,
         kind: intent.payment_kind

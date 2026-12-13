@@ -44,6 +44,7 @@ import { cx } from '../fh/cx.ts'
 import { useFitWidth } from '../../lib/useFitWidth.ts'
 import { approvalNote, buildPortalView, depositNote, type PortalView, type PublicDocPayload, type PublicDocPayment } from '../../lib/portalView.ts'
 import type { ApprovalJump } from '../public/useApprovalJump.ts'
+import ProjectRecord from '../public/ProjectRecord.tsx'
 import { KEEP_COPY_LABEL, printCopy } from '../public/KeepCopy.tsx'
 import './fieldhorse-proposal.css'
 
@@ -984,6 +985,8 @@ export function FieldhorseProposal({ view }: { view: ProposalView }) {
             </Button>
           )}
         </section>
+
+        {portal && pv.approved && <ProjectRecord payload={payload} />}
 
         {pv.included.length > 0 && (
           <section className="fhp-section" aria-labelledby={includedId}>

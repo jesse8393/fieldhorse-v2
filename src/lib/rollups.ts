@@ -304,7 +304,7 @@ export function closeRate(jobs: JobRow[] | null | undefined) {
 // (knownContractTotal, the same contract margin() in stages.ts uses), so a
 // $10,000 job with a $5,000 approved change order and $12,000 of cost is a
 // 20% margin, not a 20% loss (M-15). Worked in whole cents.
-export function avgMargin(jobs: JobRow[] | null | undefined, changeOrders: ChangeOrderRow[] | null | undefined = []) {
+function contractRows(jobs: JobRow[] | null | undefined, changeOrders: ChangeOrderRow[] | null | undefined = []) {
   const coByJob = new Map<string, ChangeOrderRow[]>()
   for (const co of changeOrders || []) {
     if (!co?.contact_id) continue
@@ -312,10 +312,34 @@ export function avgMargin(jobs: JobRow[] | null | undefined, changeOrders: Chang
     if (list) list.push(co)
     else coByJob.set(co.contact_id, [co])
   }
-  const won = (jobs || [])
+  return (jobs || [])
     .filter((j) => WON_STAGES.has(j.stage || '') && Number(j.amount) > 0)
     .map((j) => ({ contract: toCents(knownContractTotal({ amount: j.amount, changeOrders: j.id ? coByJob.get(j.id) : [] })), cost: toCents(j.cost) }))
     .filter((j) => j.contract > 0)
+}
+
+// Revenue weighting keeps a small, high margin job from masking losses
+// on much larger contracts. Missing costs never imply 100% profit.
+export function trackedProfit(jobs: JobRow[], changeOrders: ChangeOrderRow[] = []) {
+  const won = contractRows(jobs, changeOrders)
+  let contracts = 0
+  let costs = 0
+  let tracked = 0
+  for (const { contract, cost } of won) {
+    if (cost <= 0) continue
+    contracts += contract
+    costs += cost
+    tracked++
+  }
+  return {
+    tracked, eligible: won.length,
+    profit: tracked ? (contracts - costs) / 100 : null,
+    margin: contracts ? (contracts - costs) / contracts : null
+  }
+}
+
+export function avgMargin(jobs: JobRow[] | null | undefined, changeOrders: ChangeOrderRow[] | null | undefined = []) {
+  const won = contractRows(jobs, changeOrders)
   if (won.length === 0) return 0
   const sum = won.reduce((s, j) => s + (j.contract - j.cost) / j.contract, 0)
   return sum / won.length

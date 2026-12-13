@@ -12,7 +12,7 @@ import CountUp from '../components/fx/CountUp.tsx'
 import { useAnalyticsBundle, useInvalidateAnalytics } from '../lib/queries.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
 import { STAGES, ACTIVE_STAGES } from '../lib/stages.ts'
-import { wonYTD as wonYTDFn, profitCoverageYTD, computeFunnel, avgMargin as avgMarginFn } from '../lib/rollups.ts'
+import { wonYTD as wonYTDFn, profitCoverageYTD, computeFunnel, trackedProfit } from '../lib/rollups.ts'
 import { hapticTap, hapticMedium } from '../lib/haptics.ts'
 import { useFhMotion } from '../lib/motion.ts'
 import { useIsDesktop } from '../lib/useMediaQuery.ts'
@@ -114,33 +114,11 @@ export default function Analytics() {
     const decided = funnel.won + funnel.lost
     const closeRate = decided >= 3 ? funnel.winRate * 100 : null
     const closeRateNote = `${funnel.won} won · ${funnel.lost} lost · last 90 days${decided < 3 ? '. At least 3 outcomes needed.' : ''}`
-    // Avg margin honesty guard (5/17, replaces the wonHasCost gate
-    // which allowed wildly high averages when most wins had no cost
-    // recorded). The shared avgMarginFn counts (amount - 0)/amount as
-    // 100% margin for cost-less wins, dragging the average up to
-    // 88-100% even when only one job actually has cost data. We now
-    // compute the average across ONLY wins with positive cost, those
-    // are the rows where margin is mathematically real. If fewer than
-    // 1 such row exists, the KPI renders "\u2003".
-    const winsWithCost = contacts.filter((c) =>
-      (c.stage === 'job' || c.stage === 'invoice' || c.stage === 'closed') &&
-      Number(c.amount) > 0 &&
-      Number(c.cost) > 0
-    )
-    // Preserve actual recorded losses. Cost coverage remains explicit,
-    // and amounts are never silently capped to make a ratio look normal.
-    // Each job is measured against its contract with its approved change
-    // orders (M-15), through the same rollup Money's Tracked margin uses.
-    const avgMargin = winsWithCost.length >= 1
-      ? avgMarginFn(winsWithCost, changeOrders) * 100
-      : null
-    // The "won job" qualifier is misleading without context, the
-    // operator sees "Across 1 won job" while Win Rate reads "4/4"
-    // and the pipeline shows 6+ closed deals. Be explicit: this
-    // average is only across jobs WITH cost data logged.
-    const avgMarginNote = (avgMargin == null)
+    const portfolio = trackedProfit(contacts, changeOrders)
+    const avgMargin = portfolio.margin == null ? null : portfolio.margin * 100
+    const avgMarginNote = avgMargin == null
       ? 'Log a job cost to enable'
-      : `Across ${winsWithCost.length} won job${winsWithCost.length === 1 ? '' : 's'} with cost data, all time`
+      : `Weighted by contract value · ${portfolio.tracked} of ${portfolio.eligible} jobs with costs, all time`
     const leads = leadRows.filter((l) => l.status === 'open').length
     // Quotes out: with the customer, not yet answered or made a job.
     const quotes = quoteRows.filter((q) => ['sent', 'viewed', 'changes_requested'].includes(q.status) && !q.job_id).length
@@ -411,7 +389,7 @@ export default function Analytics() {
               <KPI label="Active job value" to={stats.pipeline} format={fmtMoneyCompact} />
               <KPI label="Won YTD" to={stats.wonYTD} format={fmtMoneyCompact} />
               <KPI label="Tracked profit YTD" to={stats.profitYTD} format={fmtMoneyCompact} Icon={DollarSign} note={stats.profitNote} gold />
-              <KPI label="Avg margin"        to={stats.avgMargin}        format={marginPercent}   Icon={Target} note={stats.avgMarginNote} />
+              <KPI label="Tracked margin"        to={stats.avgMargin}        format={marginPercent}   Icon={Target} note={stats.avgMarginNote} />
               <KPI label="Win rate · 90 days"        to={stats.closeRate}        format={fmtPct}          Icon={Target} note={stats.closeRateNote} />
               <KPI label="Active leads"      to={stats.leads}            format={fmtInt}          Icon={TrendingUp} />
               <KPI label="Miles YTD"         to={stats.milesYTD}         format={fmtInt}          Icon={Car} />

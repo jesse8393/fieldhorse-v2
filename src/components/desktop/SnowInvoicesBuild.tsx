@@ -26,13 +26,13 @@ import WorkspaceHelp from '../experience/WorkspaceHelp.tsx'
 
 import { useMemo } from 'react'
 import { buildMoneyReconciliation } from '../../lib/moneyReconciliation.ts'
-import { marginPercent } from '../../lib/format.ts'
+import MoneySummary from '../../screens/money/MoneySummary.tsx'
 import { useDocumentCompanyName } from '../../lib/companyBranding.ts'
 import { ReconciliationLinks, ReconciliationPanel } from '../../screens/money/Reconciliation.tsx'
 import { Link, useNavigate } from 'react-router-dom'
 import { ChevronRight, Plus, Receipt } from 'lucide-react'
 import { ArrowLeft } from 'lucide-react'
-import { Button, EmptyState, IconButton, Skeleton, SkeletonRows, VaultCard, formatMoney } from '../fh'
+import { Button, EmptyState, IconButton, Skeleton, SkeletonRows, formatMoney } from '../fh'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import DataErrorState from '../DataErrorState.tsx'
 import { useActiveCompany, useQuotes } from '../../lib/queries.ts'
@@ -257,18 +257,8 @@ export default function SnowInvoicesBuild({
             {waiting || !view ? (
               !away && <Skeleton shape="block" height={222} className="fhmd-vault__skel" />
             ) : group ? null : (
-              <VaultCard
-                tone="paper"
-                label="Collected this week"
-                amount={view.collectedThisWeek}
-                facts={[
-                  { label: 'Due by Saturday', hint: 'Includes overdue invoices', value: view.dueThisWeek },
-                  { label: `${month} so far`, value: view.monthToDate },
-                  { label: 'Tracked margin', value: view.marginPct == null ? 'None yet' : marginPercent(view.marginPct) }
-                ]}
-              />
+              <MoneySummary view={view} month={month} />
             )}
-            {!pending && !group && view && <p className="fhmd-quiet">{view.marginNote}. Untracked costs excluded.</p>}
           </div>
           {!group && !stacked && aging}
         </div>

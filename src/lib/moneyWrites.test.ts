@@ -58,10 +58,25 @@ describe('logInvoicePayment', () => {
   })
 
   it('fills the defaults: check, other, today, and no reference', async () => {
-    await logInvoicePayment(invoice, { amount: '50' as unknown as number, kind: 'tip' })
+    // Late evening belongs to the local billing day even after midnight UTC.
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date(2026, 11, 12, 22, 30))
+      await logInvoicePayment(invoice, { amount: '50' as unknown as number, kind: 'tip' })
+    } finally {
+      vi.useRealTimers()
+    }
     const [[, payload]] = op('fh_payments', 'upsert')
-    expect(payload).toMatchObject({ amount: 50, method: 'check', kind: 'other', reference: null, paid_on: new Date().toISOString().slice(0, 10) })
+    expect(payload).toMatchObject({ amount: 50, method: 'check', kind: 'other', reference: null, paid_on: '2026-12-12' })
     expect(payload).not.toHaveProperty('id')
+  })
+
+  it('counts a retried receipt only once, even if it appeared during refresh', async () => {
+    const res = await logInvoicePayment(invoice, {
+      id: 'same', amount: 1600, priorPayments: [{ id: 'same', amount: 1600 }, { id: 'other', amount: 100 }]
+    })
+    expect(res.paid).toBe(false)
+    expect(op('fh_invoices', 'update')).toEqual([])
   })
 
   it('marks the invoice paid once this payment and the earlier ones cover it', async () => {

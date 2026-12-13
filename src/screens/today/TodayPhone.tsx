@@ -1,3 +1,4 @@
+import PlanAhead from './PlanAhead.tsx'
 import OpenDay from './OpenDay.tsx'
 import WorkspaceHelp from '../../components/experience/WorkspaceHelp.tsx'
 import { useEffect, useRef, useState } from 'react'
@@ -235,6 +236,10 @@ export default function TodayPhone({
         )}
         <SampleDataRow />
         {answersSection}
+        {mayPlan && !error && (
+          <PlanAhead view={view} quotes={bundle?.waitingQuotes} now={now} teamSize={teamSize}
+            forecast={hasLocation && !forecastError ? forecast : null} services={services} />
+        )}
         <GetStarted steps={view.getStarted} total={view.getStartedTotal} />
         <WaitingOn view={view} now={now} />
         {daySections}

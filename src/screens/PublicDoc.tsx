@@ -45,6 +45,7 @@ import { useApprovalJump } from '../components/public/useApprovalJump.ts'
 import type { ReactNode } from 'react'
 import type { ProposalPortal } from '../components/documents/proposalThemes.tsx'
 import '../components/documents/fieldhorse-proposal.css'
+import ProjectRecord from '../components/public/ProjectRecord.tsx'
 import { buildPortalView, portalStatus, quoteFingerprint, type PublicDocPayload } from '../lib/portalView.ts'
 import { gatherStatement } from '../lib/statement.ts'
 import { publicInvoiceView } from '../components/public/invoiceView.ts'
@@ -388,6 +389,7 @@ export default function PublicDoc() {
             // even when the read after it failed and the quote looks open.
             jump={approvable(data, new Date()) && !approvedHere && !askedHere ? jump : null}
           />
+          {proposalStatus === 'approved' && <ProjectRecord payload={data} />}
           {/* The approval card, and what replaces it once the quote is
               decided, sits in the letter right after the totals, before the
               terms: Approve was three or four screens down under them
@@ -806,6 +808,7 @@ function InvoiceView({ data }: any) {
         same number as the page's "Amount due". A paid invoice asks for
         nothing. */}
     {view.amountDue > 0 && <PayCard company={company} amount={view.amountDue} heading="Pay this invoice" />}
+    <ProjectRecord payload={data} />
     <InvoiceTemplate
       company={company}
       contact={contact}

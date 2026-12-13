@@ -20,6 +20,7 @@ import { logInvoicePayment } from '../../lib/invoices.ts'
 import { logPayment } from '../../lib/stages.ts'
 import { goBackFrom, useInvoiceScreen } from './useInvoiceScreen.ts'
 import { invalidateAfterPayment } from '../jobs/jobScreen.tsx'
+import { receiptKey } from './paymentRecovery.ts'
 import PaymentForm, { PAYMENT_TITLE, type PaymentInput } from './PaymentForm.tsx'
 import { takeBackPayment } from './paymentUndo.ts'
 
@@ -65,6 +66,8 @@ export default function InvoicePayment() {
 
   return (
     <PaymentForm
+      recoveryKey={receiptKey(invoice.contact_id, invoice.id)}
+      payments={priorPayments}
       key={invoice.id}
       who={figures.to.name}
       what={figures.title}

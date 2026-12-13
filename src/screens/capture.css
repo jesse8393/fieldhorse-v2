@@ -474,3 +474,19 @@
   color: var(--fh-ink-2); background: var(--fh-tray); border-radius: var(--fh-r-card);
 }
 .fh-capture__review li[aria-current] { background: var(--fh-gold); color: var(--fh-on-gold); }
+
+.fh-capture__offline {
+  padding-block: 14px;
+  border-bottom: 1px solid var(--fh-hairline);
+  color: var(--fh-ink);
+}
+.fh-capture__offline > span {
+  font-size: 14px;
+  color: var(--fh-ink-2);
+}
+.fh-capture__offline p {
+  margin: 6px 0 12px;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  line-height: 1.4;
+}

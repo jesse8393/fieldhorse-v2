@@ -8,7 +8,7 @@ import {
   Bell, Search, MapPin
 } from 'lucide-react'
 import { supabase } from '../lib/supabase.ts'
-import { useSubDetail, subDetailKey } from '../lib/queries.ts'
+import { useSubDetail, subDetailKey, subsKey } from '../lib/queries.ts'
 import { formatPhone } from '../lib/utils.ts'
 import { countNoun, moneyCents } from '../lib/format.ts'
 import { useAuth } from '../contexts/AuthContext.tsx'
@@ -123,9 +123,11 @@ export default function SubDetail() {
 
   // Profile create / edit writes straight to the cached bundle so the
   // panel reflects the change without a refetch.
-  const setProfile = (next: any) =>
+  const setProfile = (next: any) => {
     queryClient.setQueryData(subDetailKey(key, user?.id, scopeOrgId), (prev) =>
       prev ? { ...prev, profile: next } : prev)
+    void queryClient.invalidateQueries({ queryKey: [...subsKey(user?.id, scopeOrgId), 'insurance'] })
+  }
 
   // Display name + phone derived from whichever source has data.
   // Profile wins when present; rollup is the fallback.

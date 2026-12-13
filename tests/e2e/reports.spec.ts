@@ -172,7 +172,7 @@ test('the margin counts an approved change order', async ({ context, page }, tes
   await open(page)
   const value = testInfo.project.name.startsWith('desktop')
     ? page.getByRole('heading', { name: 'Tracked margin', exact: true }).locator('..').locator('strong')
-    : page.locator('.fh-report-metric').filter({ hasText: 'Avg margin' }).locator('.fh-report-metric__value')
+    : page.locator('.fh-report-metric').filter({ hasText: 'Tracked margin' }).locator('.fh-report-metric__value')
   // formats-4: one decimal, the way Money prints Tracked margin.
   await expect(value).toHaveText('20.0%')
 })

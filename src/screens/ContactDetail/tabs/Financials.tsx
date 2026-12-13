@@ -31,7 +31,7 @@ export default function FinancialsTab({
             id={contact.id}
             onOpenLogPayment={onOpenLogPayment}
             onChanged={fetchAll}
-            jobMoney={{ payments, insurance, changeOrders }}
+            jobMoney={{ payments, insurance, changeOrders, cost: contact.cost }}
           />
         )}
         {sub === 'draws' && (

@@ -25,6 +25,7 @@ import { useArmedId } from '../../../lib/secondTap.ts'
 import { Eyebrow } from '../../../components/v3'
 import Field from '../../../components/fh/Field.tsx'
 import { moneyExact } from '../../../lib/format.ts'
+import { choiceDate, selectionOverdue, selectionReview } from '../lib/selectionReview.ts'
 import { plainError } from '../../../lib/serviceErrors.ts'
 
 const SkeletonAny = SkeletonList as any
@@ -72,13 +73,6 @@ const STATUS_LABEL: Record<SelectionRow['status'], string> = {
   approved:  'Approved',
   changed:   'Changed',
   installed: 'Installed',
-}
-
-function fmtDate(iso: string | null): string {
-  if (!iso) return ''
-  try {
-    return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-  } catch { return '' }
 }
 
 function fmtMoney(n: number | null | undefined): string {
@@ -183,11 +177,7 @@ export default function SelectionsSection({ jobId, userId, clientId }: any) {
     if (error) { toastError("Couldn't delete", plainError(error, 'Try again.')); load() }
   }
 
-  // Status counts for the small summary chip.
-  const pendingCount = rows.filter((r) =>
-    r.status === 'draft' || r.status === 'sent' || r.status === 'reviewed' || r.status === 'changed'
-  ).length
-  const approvedCount = rows.filter((r) => r.status === 'approved' || r.status === 'installed').length
+  const { approved: approvedCount, summary, overdue } = selectionReview(rows)
 
   return (
     <div className="fh-job-selections" style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '12px 24px 24px' }}>
@@ -225,6 +215,12 @@ export default function SelectionsSection({ jobId, userId, clientId }: any) {
         />
       )}
 
+      {!loading && summary && (
+        <div role="status" style={{ fontSize: 14, color: overdue ? 'var(--v3-danger-text)' : 'var(--v3-text-muted)', lineHeight: 1.5 }}>
+          {summary}
+        </div>
+      )}
+
       {loading ? (
         <SkeletonAny rows={2} card={false} />
       ) : rows.length === 0 ? (
@@ -256,11 +252,6 @@ export default function SelectionsSection({ jobId, userId, clientId }: any) {
         </ul>
       )}
 
-      {!loading && rows.length > 0 && pendingCount > 0 && (
-        <div style={{ fontSize: 12, color: 'var(--v3-text-muted)', textAlign: 'center', marginTop: 4 }}>
-          {pendingCount} waiting on the customer. Tap a selection to mark it sent or record their pick.
-        </div>
-      )}
     </div>
   )
 }
@@ -285,7 +276,7 @@ function SelectionCard({
   const opts = row.options || []
   const picked = opts.find((o) => o.id === row.selected_option_id) || null
   const tone = STATUS_TONE[row.status]
-  const overdue = row.due_at && new Date(row.due_at).getTime() < Date.now() && row.status !== 'approved' && row.status !== 'installed'
+  const overdue = selectionOverdue(row)
 
   return (
     <motion.li
@@ -324,7 +315,7 @@ function SelectionCard({
           {(row.due_at || overdue) && (
             <div style={{ marginTop: 6, fontSize: 12, color: overdue ? 'var(--v3-danger-text)' : 'var(--v3-text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
               {overdue && <AlertTriangle size={11} />}
-              Due {fmtDate(row.due_at)}{overdue ? ' (overdue)' : ''}
+              Due {choiceDate(row.due_at)}{overdue ? ' (overdue)' : ''}
             </div>
           )}
         </div>
@@ -418,7 +409,7 @@ function SelectionCard({
                     )}
                     {row.decision_at && (
                       <span style={{ color: 'var(--v3-text-muted)', fontWeight: 400 }}>
-                        · {fmtDate(row.decision_at)}
+                        · {choiceDate(row.decision_at)}
                       </span>
                     )}
                   </div>

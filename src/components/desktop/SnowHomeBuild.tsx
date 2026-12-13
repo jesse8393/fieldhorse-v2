@@ -1,3 +1,4 @@
+import PlanAhead from '../../screens/today/PlanAhead.tsx'
 import OpenDay from '../../screens/today/OpenDay.tsx'
 import WorkspaceHelp from '../experience/WorkspaceHelp.tsx'
 // SnowHomeBuild, desktop Today (spec 9.2 and the Phase 4 plan, Task 4.5).
@@ -273,6 +274,10 @@ export default function SnowHomeBuild({
         <div className="fhtd-main">
           {next && <NextStopCard next={next} maps={maps} ratio="21 / 8" />}
           <OpenDay view={view} now={now} mayPlan={mayPlan} />
+          {mayPlan && !error && (
+            <PlanAhead view={view} quotes={bundle?.waitingQuotes} now={now} teamSize={teamSize}
+              forecast={hasLocation && !forecastError ? forecast : null} services={services} />
+          )}
           <GetStarted steps={view.getStarted} total={view.getStartedTotal} />
           <WaitingOn view={view} now={now} />
           {daySections}

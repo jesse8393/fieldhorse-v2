@@ -28,6 +28,10 @@ import { moneyExact } from '../../lib/format.ts'
 import { deletePayment } from '../../lib/stages.ts'
 import { parseDateOnly } from '../../lib/dates.ts'
 import { useAuth } from '../../contexts/AuthContext.tsx'
+import { useMembership } from '../../contexts/MembershipContext.tsx'
+import { canEditJobMoney } from '../ContactDetail/lib/jobAccess.ts'
+import { forecastKey } from '../../lib/jobForecast.ts'
+import JobForecast from './JobForecast.tsx'
 // Lazy, pdf.js + transitive jspdf + autoTable deps are ~430KB. Only
 // loads on the first PDF action (Generate, Share, Email Invoice).
 async function loadPdf(): Promise<any> {
@@ -111,12 +115,13 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
    * read, so this screen does not read them again. onChanged must then
    * reload them.
    */
-  jobMoney?: { payments?: any[]; insurance?: any; changeOrders?: any[] }
+  jobMoney?: { payments?: any[]; insurance?: any; changeOrders?: any[]; cost?: number | null }
 } = {}) {
   const params = useParams()
   const id = idProp ?? params.id
   const navigate = useNavigate()
   const { user } = useAuth()
+  const membership = useMembership()
 
   // Insurance claim payload (migration 018) is one-to-one with the
   // contact (owner-only RLS, null for partner viewers); change orders
@@ -684,6 +689,14 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
 
   if (!contact) return null
 
+  const forecastStorageKey = user?.id && !membership.loading && membership.canSeeFinancials && canEditJobMoney({
+    userId: user.id,
+    orgId: membership.orgId,
+    contactUserId: contact.user_id,
+    contactOrgId: contact.org_id,
+    canCreateFinancialDocs: membership.canCreateFinancialDocs
+  }) ? forecastKey(user.id, membership.orgId, contact.id) : null
+
   return (
     <motion.div
       className="fh-job-money"
@@ -823,6 +836,17 @@ export default function JobMoney({ id: idProp, onOpenLogPayment, onChanged, jobM
           </div>
         </div>
       </motion.div>
+
+      {forecastStorageKey && (
+        <motion.div variants={item}>
+          <JobForecast
+            key={forecastStorageKey}
+            storageKey={forecastStorageKey}
+            contract={contractKnown}
+            recorded={jobMoney?.cost === undefined ? contact.cost ?? null : jobMoney.cost}
+          />
+        </motion.div>
+      )}
 
       {/* SERVICE SUMMARY, derived single line, mirrors what the PDF
           synthesizes today. Real line item CRUD lives on the Quote tab

@@ -431,3 +431,38 @@
 .fhm-aging .fh-moneystrip {
   margin: 0 0 8px;
 }
+
+.fh-money-plan { color: var(--fh-ink); min-width: 0; border-top: 1px solid var(--fh-hairline); }
+.fh-money-plan summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  font-size: 15px;
+  font-weight: 650;
+  list-style: none;
+  cursor: pointer;
+}
+.fh-money-plan summary::-webkit-details-marker { display: none; }
+.fh-money-plan summary svg { color: var(--fh-gold-ink); flex-shrink: 0; }
+.fh-money-plan[open] summary svg { transform: rotate(180deg); }
+.fh-money-plan h3 { margin: 16px 0 4px; font-size: 16px; }
+.fh-money-plan dl { margin: 0; }
+.fh-money-plan dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--fh-hairline);
+}
+.fh-money-plan dt { color: var(--fh-ink-2); font-size: 14px; }
+.fh-money-plan dd { margin: 0 0 0 auto; font-weight: 650; font-size: 16px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.fh-money-plan small, .fh-money-plan p { display: block; color: var(--fh-ink-2); font-size: 14px; line-height: 1.5; }
+.fh-money-plan p { margin: 4px 0 8px; }
+.fh-app--glass .fhm-reconciliation:has(.fh-money-plan) { padding-block: 0; margin-block: 12px 0; }
+.fhm-reconciliation .fh-money-plan { border: none; }
+.fhm-reconciliation .fh-money-plan summary { font-size: 16px; }
+.fh-app--glass .fhm .fh-money-plan .fhm-reconciliation__links a { min-height: 56px; gap: 8px; flex-wrap: wrap; }
+.fh-app--glass .fhm-vault:has(.fh-money-plan) { padding-bottom: 4px; }

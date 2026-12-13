@@ -122,3 +122,24 @@ describe('commitCapture lead', () => {
     }
   })
 })
+
+describe('commitCapture payment retry', () => {
+  it('sends the saved ID and original date to the payment upsert after a lost reply', async () => {
+    db.responses.length = 0
+    db.builders.length = 0
+    const input = {
+      userId: 'user-a', paymentId: 'attempt-a', paidOn: '2026-12-11',
+      contacts: [{ id: 'job-a', name: 'Ana', user_id: 'user-a', amount: 3000, stage: 'job', job_title: 'Deck' }],
+      intent: { kind: 'payment' as const, summary: 'Deposit', job_id: 'job-a', amount: 1250, confidence: 1 }
+    }
+    for (let i = 0; i < 2; i++) {
+      db.responses.push({ data: null, error: { message: 'Reply lost' } })
+      await expect(commitCapture(input)).rejects.toMatchObject({ message: 'Reply lost' })
+    }
+    expect(db.builders).toHaveLength(2)
+    for (const calls of db.builders) {
+      expect(calls[0]).toEqual(['from', 'fh_payments'])
+      expect(calls[1]).toMatchObject(['upsert', { id: 'attempt-a', paid_on: '2026-12-11', amount: 1250, contact_id: 'job-a' }, { onConflict: 'id' }])
+    }
+  })
+})

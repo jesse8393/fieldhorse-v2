@@ -27,6 +27,7 @@ import { Field } from '../../../components/fh'
 import { money } from '../../../components/documents/format.ts'
 import { useMembership } from '../../../contexts/MembershipContext.tsx'
 import { canEditJobMoney } from '../lib/jobAccess.ts'
+import { changeOrderErrors, changeOrderForm, needsChangeDescription, protectedChangeOrder } from '../lib/changeOrderRevision.ts'
 import { moneyInput } from '../../new/CreateShell.tsx'
 import { plainError } from '../../../lib/serviceErrors.ts'
 
@@ -97,8 +98,6 @@ export default function ChangeOrdersSection({ contact, userId, changeOrders = []
     if (!contact?.id || !userId) return false
     try {
       const row = {
-        contact_id: contact.id,
-        user_id: userId,
         title: payload.title?.trim() || 'Change order',
         description: payload.description?.trim() || null,
         amount: Number(payload.amount) || 0,
@@ -111,25 +110,31 @@ export default function ChangeOrdersSection({ contact, userId, changeOrders = []
       }
       let res
       if (payload.id) {
-        res = await supabase
+        // Never replace the creator or signed terms when voiding. Match
+        // the version opened so a stale editor cannot undo an approval.
+        const update = supabase
           .from('fh_change_orders')
-          // An approved change order carries the customer's sign off on
-          // its title and amount, so editing one only rewrites the
-          // description.
-          .update(payload.locked ? { description: row.description } : row)
+          .update(row.status === 'void' ? { status: 'void' } : row)
           .eq('id', payload.id)
-          .select('*')
-          .single()
+          .eq('contact_id', contact.id)
+          .eq('status', payload.originalStatus)
+        if (payload.updated_at) update.eq('updated_at', payload.updated_at)
+        res = await update.select('*').maybeSingle()
       } else {
         // sequence_number is assigned by the BEFORE INSERT trigger.
         res = await supabase
           .from('fh_change_orders')
-          .insert({ ...row, sequence_number: 0 })
+          .insert({ ...row, contact_id: contact.id, user_id: userId, sequence_number: 0 })
           .select('*')
           .single()
       }
       if (res.error) throw res.error
-      toastSuccess(payload.id ? 'Change order updated' : 'Change order added', `CO #${res.data?.sequence_number || ''}`.trim())
+      if (!res.data) {
+        onChange?.()
+        toastError("Couldn't save change order", 'Someone changed this order. Close and reopen it to review.')
+        return false
+      }
+      toastSuccess(payload.revision ? 'Revision draft saved' : payload.id ? 'Change order updated' : 'Change order added', `CO #${res.data.sequence_number}`)
 
       // Notification on NEW change orders only, updates / approvals
       // don't ping the bell to avoid noise on every minor edit. The
@@ -164,6 +169,7 @@ export default function ChangeOrdersSection({ contact, userId, changeOrders = []
     try {
       return await handleSave({
         ...co,
+        originalStatus: co.status,
         status: 'approved',
         approval_method: co.approval_method || 'verbal',
         approved_at: co.approved_at || new Date().toISOString()
@@ -196,11 +202,13 @@ export default function ChangeOrdersSection({ contact, userId, changeOrders = []
         // change order, and row security decides. A write that matched no
         // row means it was deleted or changed elsewhere, so the link is
         // never shared for it.
-        const { data, error } = await supabase
+        const update = supabase
           .from('fh_change_orders')
           .update({ status: 'sent' })
           .eq('id', co.id)
-          .select('id')
+          .eq('status', 'draft')
+        if (co.updated_at) update.eq('updated_at', co.updated_at)
+        const { data, error } = await update.select('id')
         if (error) throw error
         onChange?.()
         if (!data || data.length === 0) {
@@ -234,7 +242,7 @@ export default function ChangeOrdersSection({ contact, userId, changeOrders = []
   // The first tap arms the button; the second voids. A void change order
   // stops counting toward the contract total.
   function handleVoid(co: any) {
-    armedTap.tap(`void:${co.id}`, () => { void handleSave({ ...co, status: 'void' }) })
+    armedTap.tap(`void:${co.id}`, () => { void handleSave({ ...co, originalStatus: co.status, status: 'void' }) })
   }
 
   function handleDelete(co: any) {
@@ -242,12 +250,16 @@ export default function ChangeOrdersSection({ contact, userId, changeOrders = []
   }
 
   async function deleteNow(co: any) {
+    if (protectedChangeOrder(co)) return
     try {
-      const { data, error } = await supabase
+      const remove = supabase
         .from('fh_change_orders')
         .delete()
         .eq('id', co.id)
-        .select('id')
+        .eq('status', co.status)
+        .is('approved_at', null)
+      if (co.updated_at) remove.eq('updated_at', co.updated_at)
+      const { data, error } = await remove.select('id')
       if (error) throw error
       onChange?.()
       // A delete that matched no row removed nothing: it was already gone,
@@ -273,7 +285,7 @@ export default function ChangeOrdersSection({ contact, userId, changeOrders = []
       {creating && (
         <Editor
           isNew
-          initial={{ title: '', description: '', amount: '', status: 'draft' }}
+          initial={{ status: 'draft' }}
           onSave={async (payload: any) => { const ok = await handleSave(payload); if (ok) setCreating(false) }}
           onCancel={() => setCreating(false)}
         />
@@ -395,11 +407,12 @@ function Row({ co, readOnly, busy = false, onEdit, onApprove, onGetSignature, on
   const isApproved = co.status === 'approved'
   const isVoid = co.status === 'void'
   const isDraft = co.status === 'draft'
+  const editable = !protectedChangeOrder(co)
   const amt = Number(co.amount || 0)
   const isCredit = amt < 0
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '64px 1fr auto', gap: 12, padding: '12px 16px', alignItems: 'flex-start' }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', gap: 12, padding: '12px 16px', alignItems: 'flex-start' }}>
       <div style={{
         fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600,
         letterSpacing: 0, color: 'var(--v3-primary-text)',
@@ -407,7 +420,7 @@ function Row({ co, readOnly, busy = false, onEdit, onApprove, onGetSignature, on
       }}>
         CO #{co.sequence_number}
       </div>
-      <div style={{ minWidth: 0 }}>
+      <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
         <div style={{
           fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 600,
           color: isVoid ? 'var(--v3-text-muted)' : 'var(--v3-text)',
@@ -428,98 +441,74 @@ function Row({ co, readOnly, busy = false, onEdit, onApprove, onGetSignature, on
           {co.status === 'rejected' && <Tag tone="red">Rejected</Tag>}
         </div>
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
-        <div style={{
-          fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 700,
-          color: isVoid ? 'var(--v3-text-muted)' : isCredit ? 'var(--v3-success-text)' : 'var(--v3-text)',
-          fontVariantNumeric: 'tabular-nums',
-          textDecoration: isVoid ? 'line-through' : 'none',
-          whiteSpace: 'nowrap'
-        }}>
-          {isCredit ? `−${money(Math.abs(amt))}` : `+${money(amt)}`}
-        </div>
-        {!readOnly && (
-          <div style={{ display: 'flex', gap: 4 }}>
-            {!isApproved && !isVoid && (
-              <IconBtn onClick={onGetSignature} disabled={busy} aria-busy={busy || undefined} aria-label="Send for signature" title="Get signature">
-                <Share2 size={12} aria-hidden="true" />
-              </IconBtn>
-            )}
-            {!isApproved && !isVoid && (
-              <IconBtn onClick={onApprove} disabled={busy} aria-busy={busy || undefined} aria-label="Approve change order" title="Mark approved (verbal)">
-                <Check size={12} aria-hidden="true" />
-              </IconBtn>
-            )}
-            <IconBtn
-              onClick={onEdit}
-              data-co-edit={co.id}
-              aria-label={isApproved ? 'Edit change order description' : 'Edit change order'}
-              title={isApproved ? 'Edit description' : 'Edit'}
-            >
-              <FileEdit size={12} aria-hidden="true" />
+      <div style={{
+        fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 700,
+        color: isVoid ? 'var(--v3-text-muted)' : isCredit ? 'var(--v3-success-text)' : 'var(--v3-text)',
+        fontVariantNumeric: 'tabular-nums',
+        textDecoration: isVoid ? 'line-through' : 'none',
+        whiteSpace: 'nowrap'
+      }}>
+        {isCredit ? `−${money(Math.abs(amt))}` : `+${money(amt)}`}
+      </div>
+      {!readOnly && (editable || isApproved) && (
+        <div style={{ gridColumn: '1 / -1', display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 4 }}>
+          {editable && (
+            <IconBtn onClick={onGetSignature} disabled={busy} aria-busy={busy || undefined} aria-label="Send for signature" title="Get signature">
+              <Share2 size={12} aria-hidden="true" />
             </IconBtn>
-            {!isVoid && (
-              <IconBtn onClick={onVoid} aria-label={voidArmed ? 'Tap again to void' : 'Void change order'} title={voidArmed ? 'Tap again to void. It stops counting toward the contract total.' : 'Void'} wide={voidArmed}>
-                {voidArmed ? <span style={{ fontSize: 12, fontWeight: 700, padding: '0 8px', whiteSpace: 'nowrap' }}>Tap again to void</span> : <X size={12} aria-hidden="true" />}
-              </IconBtn>
-            )}
+          )}
+          {editable && (
+            <IconBtn onClick={onApprove} disabled={busy} aria-busy={busy || undefined} aria-label="Approve change order" title="Mark approved (verbal)">
+              <Check size={12} aria-hidden="true" />
+            </IconBtn>
+          )}
+          <IconBtn
+            onClick={onEdit}
+            data-co-edit={co.id}
+            aria-label={isApproved ? 'Revise change order' : 'Edit change order'}
+            title={isApproved ? 'Start a revision draft' : 'Edit'}
+            wide={isApproved}
+          >
+            <FileEdit size={12} aria-hidden="true" />
+            {isApproved && <span style={{ fontSize: 12, fontWeight: 700, padding: '0 8px' }}>Revise</span>}
+          </IconBtn>
+          {!isVoid && (
+            <IconBtn onClick={onVoid} aria-label={voidArmed ? 'Tap again to void' : 'Void change order'} title={voidArmed ? 'Tap again to void. It stops counting toward the contract total.' : 'Void'} wide={voidArmed}>
+              {voidArmed ? <span style={{ fontSize: 12, fontWeight: 700, padding: '0 8px', whiteSpace: 'nowrap' }}>Tap again to void</span> : <X size={12} aria-hidden="true" />}
+            </IconBtn>
+          )}
+          {editable && (
             <IconBtn onClick={onDelete} aria-label={deleteArmed ? 'Tap again to delete' : 'Delete change order'} tone="danger" title={deleteArmed ? 'Tap again to delete. This cannot be undone.' : 'Delete'} wide={deleteArmed}>
               {deleteArmed ? <span style={{ fontSize: 12, fontWeight: 700, padding: '0 8px', whiteSpace: 'nowrap' }}>Tap again to delete</span> : <Trash2 size={12} aria-hidden="true" />}
             </IconBtn>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }
 
 function Editor({ initial, isNew, onSave, onCancel }: any) {
-  // An approved change order holds the customer's sign off (their typed
-  // signature, or the approval the contractor recorded) on its title and
-  // amount, so those stay as approved and only the description can
-  // change. New terms mean voiding it and adding a new change order that
-  // goes out for approval again.
-  const locked = !isNew && initial.status === 'approved'
-  const [form, setForm] = useState({
-    id: initial.id || null,
-    title: initial.title || '',
-    description: initial.description || '',
-    amount: initial.amount != null ? String(initial.amount) : '',
-    status: initial.status || 'draft',
-    approval_method: initial.approval_method || '',
-    approved_by_name: initial.approved_by_name || '',
-    approved_at: initial.approved_at || null
-  })
+  const [form, setForm] = useState(() => changeOrderForm(initial))
+  const { revision } = form
   const [saving, setSaving] = useState(false)
   // What is missing, said under its field with the focus moved there, as
   // on the create forms; never a toast over the screen (forms-r2).
-  const [errors, setErrors] = useState<{ title?: string; amount?: string }>({})
+  const [errors, setErrors] = useState<{ title?: string; amount?: string; description?: string }>({})
   const titleRef = useRef<HTMLInputElement>(null)
   const amountRef = useRef<HTMLInputElement>(null)
+  const descriptionRef = useRef<HTMLTextAreaElement>(null)
 
   function set(k: any, v: any) {
     setForm((prev) => ({ ...prev, [k]: v }))
-    if (k === 'title' || k === 'amount') setErrors((prev) => ({ ...prev, [k]: undefined }))
+    if (k === 'title' || k === 'amount' || k === 'description') setErrors((prev) => ({ ...prev, [k]: undefined }))
   }
 
   async function submit() {
-    if (locked) {
-      setSaving(true)
-      await onSave?.({ id: form.id, description: form.description, locked: true })
-      setSaving(false)
-      return
-    }
-    // Check for a usable number rather than an invalid one: NaN fails
-    // every comparison. An empty or mistyped amount used to save as a $0
-    // change order that could then go out for signature.
-    const amt = Number(form.amount)
-    const next = {
-      title: form.title.trim() ? undefined : 'Enter a title, such as Rot at SW corner.',
-      amount: Number.isFinite(amt) && amt !== 0 ? undefined : 'Enter the amount, such as 1250.00. Use a minus sign for a credit.'
-    }
-    if (next.title || next.amount) {
+    const next = changeOrderErrors(form)
+    if (next.title || next.amount || next.description) {
       setErrors(next)
-      const first = next.title ? titleRef.current : amountRef.current
+      const first = next.title ? titleRef.current : next.amount ? amountRef.current : descriptionRef.current
       first?.focus()
       return
     }
@@ -530,27 +519,34 @@ function Editor({ initial, isNew, onSave, onCancel }: any) {
 
   return (
     <div style={{ padding: 16, background: 'var(--v3-surface-2)', borderTop: isNew ? 'none' : '1px solid var(--v3-border)' }}>
+      {revision && (
+        <div style={{ marginBottom: 12, fontFamily: 'var(--font-body)', fontSize: 14, lineHeight: 1.45, color: 'var(--v3-text)', overflowWrap: 'anywhere' }}>
+          <strong>{form.title}</strong>
+          <div>{initial.title} stays approved at {money(Number(initial.amount))}. Pricing changes after separate approval.</div>
+          {initial.description && <div style={{ marginTop: 4, color: 'var(--v3-text-muted)', whiteSpace: 'pre-wrap' }}>{initial.description}</div>}
+        </div>
+      )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 12 }}>
-        {/* The fh Field, as on every form: Required at the right of what
-            the change order cannot be saved without (forms-16), and what is
-            missing under its field (forms-r2). */}
-        <Field
-          ref={titleRef}
-          label="Title"
-          required={!locked}
-          value={form.title}
-          error={errors.title}
-          onChange={(e) => set('title', e.target.value)}
-          disabled={locked}
-          autoFocus={!locked}
-          autoComplete="off"
-          placeholder="Rot at SW corner. Replace ~8' bottom plate"
-        />
+        {!revision && (
+          <Field
+            ref={titleRef}
+            label="Title"
+            required
+            value={form.title}
+            error={errors.title}
+            onChange={(e) => set('title', e.target.value)}
+            autoFocus
+            autoComplete="off"
+            placeholder="Rot at SW corner. Replace ~8' bottom plate"
+          />
+        )}
         <Field
           ref={amountRef}
-          label="Amount"
+          label={revision ? 'Price change' : 'Amount'}
+          helper={revision ? 'Enter only what changes. Use negative amounts for credits. Enter 0 for unchanged pricing.' : undefined}
           money
-          required={!locked}
+          required
+          autoFocus={revision}
           value={form.amount}
           error={errors.amount}
           // Like the draws editor, keep only digits and the decimal point
@@ -558,27 +554,21 @@ function Editor({ initial, isNew, onSave, onCancel }: any) {
           // for credits, so typing "1,500" or pasting "$1,500" saves $1,500
           // instead of $0.
           onChange={(e) => set('amount', `${e.target.value.trim().startsWith('-') ? '-' : ''}${moneyInput(e.target.value)}`)}
-          disabled={locked}
           placeholder="0.00"
         />
       </div>
-      {locked && (
-        <div style={{ marginTop: 10, fontFamily: 'var(--font-body)', fontSize: 12, lineHeight: 1.45, color: 'var(--v3-text-muted)' }}>
-          {initial.approved_by_name ? `Approved by ${initial.approved_by_name}` : 'Approved'}
-          {initial.approved_at ? ` on ${shortDate(initial.approved_at)}` : ''}. The title and amount stay as approved. To change them, void this change order and add a new one.
-        </div>
-      )}
       <Field
+        ref={descriptionRef}
         multiline
-        label="Description"
+        label={revision ? 'What changes?' : 'Description'}
+        required={needsChangeDescription(form)}
+        error={errors.description}
         rows={2}
-        // An approved change order only takes a new description.
-        autoFocus={locked}
         value={form.description}
         onChange={(e) => set('description', e.target.value)}
         placeholder="Brief scope and reason"
       />
-      {!locked && (
+      {!revision && (
         <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
           {['draft', 'sent', 'approved', 'rejected'].map((s) => (
             <button
@@ -596,7 +586,7 @@ function Editor({ initial, isNew, onSave, onCancel }: any) {
           ))}
         </div>
       )}
-      {!locked && form.status === 'approved' && (
+      {!revision && form.status === 'approved' && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 12, marginTop: 10 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <span style={labelStyle}>Approved by</span>
@@ -631,7 +621,7 @@ function Editor({ initial, isNew, onSave, onCancel }: any) {
           Cancel
         </button>
         <button type="button" onClick={submit} disabled={saving} style={primaryBtnStyle}>
-          {saving ? 'Saving…' : isNew ? 'Add change order' : 'Save changes'}
+          {saving ? 'Saving…' : revision ? 'Save revision draft' : isNew ? 'Add change order' : 'Save changes'}
         </button>
       </div>
     </div>

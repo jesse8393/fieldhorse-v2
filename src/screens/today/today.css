@@ -550,3 +550,12 @@
     backdrop-filter: blur(14px);
   }
 }
+
+.fht-plan .fht-decision {
+  background: var(--fh-accent-soft);
+  color: var(--fh-gold-ink);
+}
+.fht-plan .fhc-row__main { align-items: center; gap: 12px; }
+.fht-plan .fhc-row__title { font-size: 15px; line-height: 20px; font-weight: 600; }
+.fht-plan .fhc-row__sub { font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.fht-plan .fhc-row__end { color: var(--fh-ink-3); }
