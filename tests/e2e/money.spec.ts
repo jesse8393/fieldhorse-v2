@@ -1029,7 +1029,10 @@ test.describe('money on a phone', () => {
     const overdue = page.getByRole('region', { name: 'Overdue' })
     await expect(overdue.getByText('$1,240.00', { exact: true })).toBeVisible()
     await expect(overdue.getByText('1 invoice', { exact: true })).toBeVisible()
-    await expect(page.locator('.fhc-vault').getByText('$1,240.00', { exact: true })).toBeVisible()
+    const openBills = page.getByRole('link', { name: /^Open invoices/ })
+    await expect(openBills.getByText('$1,240.00', { exact: true })).toBeVisible()
+    await expect(openBills.getByText('1 overdue invoice', { exact: true })).toBeVisible()
+    await expect(page.locator('.fhc-vault').getByText('$1,240.00', { exact: true })).toHaveCount(0)
   })
 
   test('crew cannot open money', async ({ context, page }) => {
@@ -1426,7 +1429,10 @@ test.describe('money on a desktop', () => {
     await openMoney(context, page, { tables: MANY_TABLES })
     const overdue = page.getByRole('region', { name: 'Overdue', exact: true })
     await expect(overdue.getByRole('row', { name: /Rosa Delgado/ }).getByText('$1,240.00', { exact: true })).toBeVisible()
-    await expect(page.locator('.fhc-vault').getByText('$1,240.00', { exact: true })).toBeVisible()
+    const openBills = page.getByRole('link', { name: /^Open invoices/ })
+    await expect(openBills.getByText('$1,240.00', { exact: true })).toBeVisible()
+    await expect(openBills.getByText('1 overdue invoice', { exact: true })).toBeVisible()
+    await expect(page.locator('.fhc-vault').getByText('$1,240.00', { exact: true })).toHaveCount(0)
   })
 
   test('desktop remind needs an email', async ({ context, page }) => {

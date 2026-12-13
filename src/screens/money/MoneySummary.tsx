@@ -15,7 +15,6 @@ export default function MoneySummary({ view, month }: { view: MoneyView; month: 
   const { outlook, monthToDate, dueThisWeek, collectedThisWeek } = view
   const late = sumCents(view.overdue, row => row.amount)
   const onlyOverdue = late > 0 && late === toCents(dueThisWeek)
-  const sameMonth = monthToDate === collectedThisWeek && monthToDate > 0
   return <>
     <VaultCard
       tone="paper"
@@ -23,7 +22,8 @@ export default function MoneySummary({ view, month }: { view: MoneyView; month: 
       amount={collectedThisWeek}
       facts={[
         ...(!onlyOverdue ? [{ label: 'Due by Saturday', hint: late ? 'Includes overdue invoices' : undefined, value: dueThisWeek }] : []),
-        ...(!sameMonth ? [{ label: month + ' so far', value: monthToDate }] : []),
+        // Keep the reporting period visible, even when all monthly receipts came in this week.
+        { label: month + ' so far', value: monthToDate },
         { label: 'Tracked margin', value: view.marginPct == null ? 'None yet' : marginPercent(view.marginPct) }
       ]}
     />
@@ -31,7 +31,6 @@ export default function MoneySummary({ view, month }: { view: MoneyView; month: 
       <summary>Cash and weekly profit <ChevronDown size={18} aria-hidden="true" /></summary>
       <dl>
         {onlyOverdue && <div><dt>New bills due by Saturday</dt><dd>{formatMoney(0)}</dd></div>}
-        {sameMonth && <div><dt>{month} so far</dt><dd>{formatMoney(monthToDate)}</dd></div>}
         <div><dt>Due today through day 7</dt><dd>{formatMoney(outlook.throughDaySeven)}</dd></div>
         <div><dt>Due in 8 to 30 days</dt><dd>{formatMoney(outlook.daysEightToThirty)}</dd></div>
       </dl>

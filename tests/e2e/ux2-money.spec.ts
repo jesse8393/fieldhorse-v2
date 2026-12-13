@@ -320,7 +320,11 @@ test.describe('one set of money words on every money screen', () => {
     await expect(page.locator('main')).not.toContainText(OLD_WORDS)
 
     await go(page, '/invoices')
-    await expect(page.getByText('Not invoiced yet', { exact: true })).toBeVisible({ timeout: 30_000 })
+    const reconciliation = page.getByRole('region', { name: 'Billing reconciliation', exact: true })
+    await reconciliation.locator('summary').click({ timeout: 30_000 })
+    const unbilled = reconciliation.getByRole('link', { name: /^Not invoiced yet/ })
+    await expect(unbilled).toBeVisible()
+    await expect(unbilled).toHaveAttribute('href', '/invoices?panel=reconciliation&bucket=unbilled')
     await expect(page.locator('main')).not.toContainText(OLD_WORDS)
   })
 

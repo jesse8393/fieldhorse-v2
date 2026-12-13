@@ -305,11 +305,12 @@ test.describe('a row that opens a record is a link (craft-wide-10)', () => {
 
   test('a visit on the Schedule board', async ({ context, page }) => {
     test.slow()
-    await signInWide(context, page, { width: 1440, height: 900 })
+    // Anchor an overnight visit inside the displayed week. A relative
+    // visit two hours ahead on Saturday night can land entirely next week.
+    const overnight = { ...SCHEDULE[0], start_at: '2026-05-13T03:00:00Z', end_at: '2026-05-13T06:00:00Z' }
+    await signInWide(context, page, { width: 1440, height: 900 }, { tables: { ...BOOK, fh_schedule: [overnight] } })
+    await page.clock.setFixedTime(new Date('2026-05-13T01:00:00Z'))
     await page.goto('/schedule', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    // The visit runs from two hours from now for three hours, so from 7 pm
-    // Central time it reaches past midnight and the board draws it on both
-    // days, each block a link to the same visit: take the first.
     const visit = page.locator('.fhsch-event').filter({ hasText: 'Pour driveway, crew A' }).first()
     await expect(visit).toBeVisible({ timeout: 30_000 })
     const { x, y } = await opensInNewTab(page, context, visit, /\/schedule\/s-1\/edit$/)

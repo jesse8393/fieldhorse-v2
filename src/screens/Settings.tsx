@@ -433,6 +433,9 @@ export default function Settings() {
       if (!hash && !search) return
       const el = hash ? document.getElementById(hash.slice(1)) : document.querySelector<HTMLElement>('.fh-settings-section:not([hidden])')
       if (el) {
+        // A delayed anchor retry must not pull focus or scroll away from
+        // a field someone has already started using.
+        if (timer !== undefined && document.activeElement !== el && el.contains(document.activeElement)) return
         // A section opened from its tab that already starts on screen stays
         // put, so the row of tabs stays in view for the next one.
         const margin = parseFloat(getComputedStyle(el).scrollMarginTop) || 0
@@ -448,7 +451,8 @@ export default function Settings() {
       }
     }
     function jumpToHash() {
-      if (timer) window.clearTimeout(timer)
+      if (timer !== undefined) window.clearTimeout(timer)
+      timer = undefined
       attemptScroll(Date.now() + 8000)
     }
     jumpToHash()
