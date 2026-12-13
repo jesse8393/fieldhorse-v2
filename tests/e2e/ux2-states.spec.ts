@@ -591,7 +591,7 @@ test.describe('a page outside the shell opened from Today (states-6)', () => {
     expect(seen).toEqual({ title: 'Quick guides', splash: false, dock: false })
     await expect(page).toHaveURL(/\/learn$/)
     release()
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('Small steps', { timeout: 30_000 })
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Quick guides', { timeout: 30_000 })
     await expect(page.locator('.fh-page-loading')).toHaveCount(0)
   })
 })

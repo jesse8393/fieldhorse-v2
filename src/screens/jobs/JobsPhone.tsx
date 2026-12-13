@@ -1,7 +1,7 @@
 import WorkspaceHelp from '../../components/experience/WorkspaceHelp.tsx'
 // Jobs (spec 9.3, render base/jobs.jpg). On a phone: a condensed "Jobs"
-// title with New lead (for the roles that sell, never crew or a foreman),
-// search and filter beside it, text tabs with counts (All, Leads, Quotes,
+// title with New job and New lead where permissions allow, followed by
+// search and filters, text tabs with counts (All, Leads, Quotes,
 // Jobs, Done, decision D3), then grouped hairline rows. From 744 px wide
 // (wide): one band under the top bar with the title, search, the create
 // buttons, the tabs and the lost switch, over a table of the same rows
@@ -424,6 +424,16 @@ export default function JobsPhone({
   )
   const searchField = (
     <div className="fhjl-search">
+      {!wide && (
+        <IconButton
+          aria-label="Search jobs"
+          icon={Search}
+          size={44}
+          shape="square"
+          aria-controls={searchFieldId}
+          onClick={() => searchRef.current?.focus()}
+        />
+      )}
       <Field
         ref={searchRef}
         id={searchFieldId}
@@ -432,7 +442,7 @@ export default function JobsPhone({
         value={search}
         onChange={(e) => onSearchChange(e.target.value)}
         onKeyDown={onSearchKeyDown}
-        placeholder={wide ? 'Search jobs' : 'Names, numbers, addresses'}
+        placeholder={wide ? 'Search jobs' : 'Name, number or address'}
         autoComplete="off"
         enterKeyHint="search"
         helper={searchDegraded && query.length >= 2
@@ -494,15 +504,6 @@ export default function JobsPhone({
             <div className="fhjl-head__actions">
               {newJob}
               {newLead}
-              {!noRecords && (
-                <IconButton
-                  aria-label="Search jobs"
-                  icon={Search}
-                  size={44}
-                  aria-controls={searchFieldId}
-                  onClick={() => searchRef.current?.focus()}
-                />
-              )}
             </div>
           </div>
 

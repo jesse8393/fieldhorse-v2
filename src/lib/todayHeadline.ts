@@ -9,7 +9,7 @@
 // or "On site since 3:30 pm." ("Pouring since" for a pour) while a visit
 // is on; and once every visit is over, the wrap up, without waiting for
 // sunset, which names what is left: shifts to approve, invoices and
-// reminders to send, or else how many things wait.
+// reminders to send, or else how many items still need attention.
 //
 // Times are local, on a 12 hour clock, with am or pm the way every other
 // screen writes a time (formats-12). Counts are words up to ten and
@@ -70,7 +70,12 @@ export function isPour(title: string | null): boolean {
  * wrap up the day once every visit is over.
  */
 export function dayHeadline(stops: HeadlineStop[], now?: Date, left: Partial<LeftToDo> = {}): Headline {
-  if (stops.length === 0) return { title: ['Clear day.', 'Nothing on the schedule.'] }
+  if (stops.length === 0) {
+    const openAnswers = left.openAnswers ?? 0
+    return openAnswers > 0
+      ? nightHeadline({ ...left, stopsToday: 0, openAnswers })
+      : { title: ['Clear day.', 'Nothing on the schedule.'] }
+  }
   const timed = stops
     .map((stop) => {
       const at = Date.parse(stop.startAt)
@@ -118,21 +123,23 @@ function sentence(text: string): string {
 /**
  * The wrap up: the visits done, then what is left by name. Up to two kinds
  * are named when that is all there is; otherwise the first is named and the
- * other rows are counted, "Four shifts to approve and two more things."
+ * other rows are counted, "Four shifts to approve and two other items."
  */
 export function nightHeadline({ stopsToday, ...left }: LeftToDo & { stopsToday: number }): Headline {
-  const done = stopsToday > 0 ? `${counted(stopsToday, 'visit', 'visits')} done.` : 'Quiet day.'
   const openAnswers = Math.max(0, left.openAnswers)
+  const done = stopsToday > 0
+    ? `${counted(stopsToday, 'visit', 'visits')} done.`
+    : openAnswers > 0 ? 'No visits scheduled.' : 'Quiet day.'
   const named = namedLeft(left)
   const rest = openAnswers - named.reduce((sum, part) => sum + part.rows, 0)
   let line: string
   if (named.length === 0 || rest < 0) {
-    line = openAnswers > 0 ? `${counted(openAnswers, 'thing', 'things')} before tomorrow.` : 'Nothing waiting on you.'
+    line = openAnswers > 0 ? counted(openAnswers, 'item needs attention.', 'items need attention.') : 'Nothing waiting on you.'
   } else if (rest === 0) {
     line = sentence(named.map((part) => part.text).join(', '))
   } else {
     const more = openAnswers - named[0].rows
-    line = sentence(`${named[0].text} and ${numberWord(more)} more ${more === 1 ? 'thing' : 'things'}`)
+    line = sentence(`${named[0].text} and ${numberWord(more)} other ${more === 1 ? 'item' : 'items'}`)
   }
   return { title: [done, line] }
 }

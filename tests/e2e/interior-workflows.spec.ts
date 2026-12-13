@@ -142,7 +142,7 @@ test('field roles receive guides without owner checklist queries', async ({ cont
   const reads: string[] = []
   page.on('request', request => { if (/rest\/v1\/fh_(contacts|schedule|quotes)/.test(request.url())) reads.push(request.url()) })
   await page.goto('/learn?guide=day')
-  await expect(page.getByRole('heading', { name: 'Build a day that works.', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Schedule a visit', exact: true })).toBeVisible()
   await expect(page.locator('#workspace-checklist')).toHaveCount(0)
   expect(reads).toEqual([])
 })

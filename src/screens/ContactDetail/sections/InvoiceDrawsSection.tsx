@@ -889,8 +889,10 @@ function Row({ draw, standing, number, busy, readOnly, onDownload, onSend, onMar
           {shown === 'draft' && <Tag tone="muted">Draft</Tag>}
           {shown === 'sent' && !partly && <Tag tone="gold">Sent</Tag>}
           {partly && <Tag tone="gold">Partly paid</Tag>}
-          {/* Each draw is an invoice of its own with a screen at /invoices/:id (D62). */}
+          {/* Both Open and Edit already occupy full tap targets. Classed links
+              skip the negative margins for inline links inside list items. */}
           <Link
+            className="fh-draws-row__action"
             to={`/invoices/${draw.id}`}
             aria-label={`Open invoice ${draw.title || draw.sequence_number}`}
             style={{
@@ -933,7 +935,7 @@ function Tag({ tone, children }: any) {
     red:   { bg: 'rgba(192, 57, 43, 0.10)', fg: 'var(--v3-danger-text)', br: 'rgba(192, 57, 43, 0.30)' }
   } as Record<string, any>)[tone] || { bg: 'var(--v3-glass-tint)', fg: 'var(--v3-text-muted)', br: 'var(--v3-border-mid)' }
   return (
-    <Eyebrow style={{ padding: '4px 8px', borderRadius: 10, background: palette.bg, border: `1px solid ${palette.br}`, color: palette.fg, whiteSpace: 'nowrap' }}>
+    <Eyebrow className="fh-draws-row__status" style={{ padding: '4px 8px', borderRadius: 10, background: palette.bg, border: `1px solid ${palette.br}`, color: palette.fg, whiteSpace: 'nowrap' }}>
       {children}
     </Eyebrow>
   )
@@ -981,6 +983,7 @@ function RowBtn({ children, onClick, disabled, tone, armed = false, title, ...re
 function RowLink({ children, to, disabled, title, ...rest }: any) {
   return (
     <Link
+      className="fh-draws-row__action"
       to={to}
       title={title}
       aria-disabled={disabled || undefined}

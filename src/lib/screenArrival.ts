@@ -151,7 +151,8 @@ export function useScreenArrival(pathname: string, pop: boolean, entry = ''): st
     outside = null
     const from = paths.current.before
     const back = popRef.current
-    const used = back ? usedByEntry.get(entryRef.current) : undefined
+    const arrivalEntry = entryRef.current
+    const used = back ? usedByEntry.get(arrivalEntry) : undefined
     document.title = pageTitle(pathname)
     const main = document.getElementById(MAIN_ID)
     if (!main) return
@@ -203,6 +204,7 @@ export function useScreenArrival(pathname: string, pop: boolean, entry = ''): st
     const keepRow = (e: FocusEvent) => {
       const row = settled
       const to = e.target
+      if (entryRef.current !== arrivalEntry) return
       if (!row || row.tagName === 'H1' || theirs || performance.now() - settledAt > ROW_WAIT_MS) return
       if (!(to instanceof HTMLElement) || to.tagName !== 'H1' || !main.contains(to)) return
       queueMicrotask(() => {
@@ -229,6 +231,8 @@ export function useScreenArrival(pathname: string, pop: boolean, entry = ''): st
         focused = false
         settled = null
       }
+      // A new panel or tab at this path handles its own keyboard order.
+      if (entryRef.current !== arrivalEntry) focused = true
       if (!focused) {
         const now = document.activeElement
         const waited = performance.now() - started

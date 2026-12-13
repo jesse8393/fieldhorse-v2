@@ -218,8 +218,9 @@ test.describe('the quote screens', () => {
   test('the quotes list', async ({ context, page }) => {
     await open(context, page, '/quotes', { tables })
     await expect(page.getByRole('heading', { level: 1, name: 'Quotes' })).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByText('Clear quotes. Confident next steps.')).toBeVisible()
-    await readsQuote(page, 'The quotes list', /Clear quotes\. Confident next steps\./)
+    await expect(page.getByRole('searchbox', { name: 'Search quotes' })).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Quotes' }).getByRole('listitem')).toHaveCount(2)
+    await readsQuote(page, 'The quotes list', /Patio slab/)
   })
 
   for (const id of ['q-quote', 'q-draft']) {
@@ -289,9 +290,13 @@ test.describe('the job page', () => {
 test.describe('the quick guides', () => {
   test('the quote guide says quote', async ({ page }) => {
     await page.goto('/learn?guide=quote', { waitUntil: 'domcontentloaded', timeout: 60_000 })
-    await expect(page.getByText('Turn project details into a reviewable quote.').first()).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByText(/give your quote a clear title/).first()).toBeVisible()
-    await readsQuote(page, 'The quote guide', /reviewable quote/)
+    await expect(page.getByRole('heading', { level: 2, name: 'Build a quote', exact: true })).toBeVisible({ timeout: 30_000 })
+    const steps = page.locator('.fh-guide-steps li')
+    await expect(steps).toHaveCount(3)
+    await expect(steps.nth(0)).toContainText('Save quote')
+    await expect(steps.nth(1)).toContainText('Add line')
+    await expect(steps.nth(2)).toContainText('Preview the quote')
+    await readsQuote(page, 'The quote guide', /Preview the quote/)
   })
 })
 

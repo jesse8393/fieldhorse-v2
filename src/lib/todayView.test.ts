@@ -267,7 +267,7 @@ describe('buildTodayView', () => {
     })
     expect(view.evening).toBe(true)
     expect(view.title).toEqual(nightHeadline({ stopsToday: 3, openAnswers: 2 }).title)
-    expect(view.title).toEqual(['Three visits done.', 'Two things before tomorrow.'])
+    expect(view.title).toEqual(['Three visits done.', 'Two items need attention.'])
     expect(view.done).toHaveLength(3)
     expect(view.nextStop).toBeNull()
     expect(view.tomorrow.map((row) => row.id)).toEqual(['t1'])
@@ -300,7 +300,7 @@ describe('buildTodayView', () => {
     const after = buildTodayView({ ...input, now: dec(18, 20) })
     expect(after.evening).toBe(true)
     expect(after.nextStop).toBeNull()
-    expect(after.title).toEqual(['Three visits done.', 'One thing before tomorrow.'])
+    expect(after.title).toEqual(['Three visits done.', 'One item needs attention.'])
   })
 
   it('at 5:00 am, before sunrise, is not the evening', () => {
@@ -324,6 +324,7 @@ describe('buildTodayView', () => {
     expect(view.answers).toHaveLength(3)
     expect(view.answers.map((a) => a.id)).toEqual(['a-1', 'a-2', 'a-3'])
     expect(view.answersTotal).toBe(8)
+    expect(view.title).toEqual(['No visits scheduled.', 'Eight items need attention.'])
   })
 
   it('has no photo when the job has none', () => {
@@ -722,10 +723,10 @@ describe('Today past six, read through the dashboard queries', () => {
     expect(view.answersTotal).toBe(14)
   })
 
-  it('in the evening with 14 actions, says 14 things before tomorrow', async () => {
+  it('in the evening with 14 actions, says 14 items need attention', async () => {
     fakeDb.tables.fh_leads = quietLeads(14)
     const view = await todayAt(at(19, 40))
-    expect(view.title).toEqual(['Quiet day.', '14 things before tomorrow.'])
+    expect(view.title).toEqual(['No visits scheduled.', '14 items need attention.'])
   })
 
   it('See all lists every action in urgency order', async () => {
@@ -746,7 +747,7 @@ describe('Today past six, read through the dashboard queries', () => {
     })
     expect(view.answersTotal).toBe(34)
     expect(view.seeAll).toHaveLength(20)
-    expect(view.title[1]).toBe('34 things before tomorrow.')
+    expect(view.title[1]).toBe('34 items need attention.')
   })
 
   it('a bundle cached before the total existed counts its own list', () => {
@@ -755,7 +756,7 @@ describe('Today past six, read through the dashboard queries', () => {
     const view = buildTodayView({ bundle: cached, now: at(19, 40), lat: LAT, lon: LON })
     expect(view.answersTotal).toBe(4)
     expect(view.seeAll).toHaveLength(4)
-    expect(view.title[1]).toBe('Four things before tomorrow.')
+    expect(view.title[1]).toBe('Four items need attention.')
   })
 })
 

@@ -26,7 +26,7 @@ test.describe('public app shell', () => {
     await page.goto('/')
 
     await expect(page.getByRole('main')).toBeVisible()
-    await expect(page.getByRole('heading', { name: /good work.*less busywork/i })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /from first quote.*to final payment/i })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Create account' })).toBeVisible()
     await expect(page.getByRole('link', { name: /sign in/i }).first()).toBeVisible()
   })

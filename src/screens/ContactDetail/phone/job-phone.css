@@ -622,9 +622,10 @@ button.fhj-moneyline__cell:focus-visible { outline: 2px solid var(--fh-focus); o
 .fh-time-card__status { margin-top: 4px; font: 650 20px/24px var(--fh-font-display); font-variant-numeric: tabular-nums; }
 /* The shared secondary button at 44 px, its label on one line. */
 .fhc-btn.fh-time-card__btn { flex: none; min-height: 44px; padding: 0 16px; font-size: 14px; line-height: 18px; white-space: nowrap; }
-/* A phone under 360 wide: the clock face goes, and the status steps down,
-   so Not clocked in and Clock in each keep one line. */
-@media (max-width: 359px) {
+/* Measure the available row so compact columns keep both the clock
+   status and action readable, even when the viewport is wider. */
+.fh-time-card { container-type: inline-size; }
+@container (max-width: 322px) {
   .fh-time-card__icon { display: none; }
   .fh-time-card__status { font-size: 16px; line-height: 20px; }
   .fhc-btn.fh-time-card__btn { padding: 0 12px; }

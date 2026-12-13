@@ -357,14 +357,18 @@
 }
 .fhs-dock__dot {
   position: absolute;
-  bottom: 6px;
-  width: 4px;
-  height: 4px;
+  bottom: 4px;
+  width: 16px;
+  height: 3px;
   border-radius: 999px;
-  background: var(--fh-gold);
+  background: currentColor;
   opacity: 0;
 }
-.fhs-dock__item.is-active .fhs-dock__dot { opacity: 1; }
+/* Keep a visible shape even when a person cannot distinguish the colours. */
+.fhs-dock__item.is-active .fhs-dock__dot { display: block; opacity: 1; }
+@media (forced-colors: active) {
+  .fhs-dock__item.is-active .fhs-dock__dot { background: LinkText; }
+}
 .fhs-dock__center {
   position: relative;
   flex: 0 0 76px;
@@ -372,8 +376,15 @@
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
-  padding-bottom: 12px;
+  min-width: 0;
+  padding: 0 0 12px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
 }
+.fhs-dock__center:focus-visible { outline-offset: -3px; }
 .fhs-dock__label--coin { color: var(--fh-linen); }
 /* On a narrow phone the capsule reaches 8 px from each edge, with a slimmer
    edge and center, so every role's tabs keep their words: Forecast and
@@ -413,9 +424,8 @@
   -webkit-tap-highlight-color: transparent;
   transition: transform var(--dur-mechanical) var(--ease-mechanical), filter var(--dur-fast) var(--ease);
 }
-.fhs-dock__coin:hover { filter: brightness(1.04); }
-.fhs-dock__coin:active { transform: translateX(-50%) scale(0.96); filter: brightness(0.96); }
-.fhs-dock__coin:focus-visible { outline-offset: 4px; }
+.fhs-dock__center:hover .fhs-dock__coin { filter: brightness(1.04); }
+.fhs-dock__center:active .fhs-dock__coin { transform: translateX(-50%) scale(0.96); filter: brightness(0.96); }
 
 /* ---- Auto, Day, Night control (spec 10) ---- */
 .fhs-mode {
@@ -744,6 +754,7 @@
   html:has(.fh-app--glass):not(:has(.fhj-capsule)) { --fh-mobile-dock-height: calc(56px + var(--fh-dock-gap)); }
   html body:has(.fh-app--glass) .fhs-dock { height: 48px; }
   .fhs-dock__item { gap: 0; }
+  .fhs-dock__dot { bottom: 1px; }
   .fhs-dock__item svg { width: 20px; height: 20px; }
   html body:has(.fh-app--glass) .fhs-dock__center {
     flex: 0 0 auto;
@@ -753,7 +764,7 @@
     padding: 0 8px;
   }
   html body:has(.fh-app--glass) .fhs-dock__coin { position: static; transform: none; }
-  html body:has(.fh-app--glass) .fhs-dock__coin:active { transform: scale(0.96); }
+  html body:has(.fh-app--glass) .fhs-dock__center:active .fhs-dock__coin { transform: scale(0.96); }
   body:has(.fhs-dock:not(.is-hidden))::after { height: calc(var(--fh-dock-gap) + 48px + 24px); }
   html:has(:is(.fhs-dock:not(.is-hidden), .fhj-capsule)) { scroll-padding-bottom: calc(var(--fh-mobile-dock-height) + 12px); }
 }

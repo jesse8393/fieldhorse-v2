@@ -12,7 +12,7 @@
   padding-bottom: 24px;
 }
 
-/* ---- Title row: Jobs, then New lead, search and filter ---- */
+/* ---- Title row: Jobs and available create actions ---- */
 .fhjl-head {
   display: flex;
   align-items: center;
@@ -25,8 +25,8 @@
   min-width: 0;
   margin: 0;
   font-family: var(--fh-font-display);
-  font-size: 36px;
-  line-height: 40px;
+  font-size: 30px;
+  line-height: 36px;
   font-weight: 600;
   letter-spacing: 0;
   color: var(--fh-ink);
@@ -41,6 +41,28 @@
 
 .fhjl-search {
   padding: 4px var(--fh-gutter) 12px;
+}
+
+/* Only the search button overlays the field. Keep the helper below it
+   in normal flow when full history search is unavailable. */
+.fhjl:not(.fhjl--wide) .fhjl-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.fhjl:not(.fhjl--wide) .fhjl-search > * { grid-area: 1 / 1; }
+.fhjl-search .fhc-iconbtn { z-index: 1; color: var(--fh-ink-2); }
+.fhjl:not(.fhjl--wide) .fhjl-search .fhc-field__control { padding-left: var(--fh-control-height); }
+.fhjl:not(.fhjl--wide) .fhjl-head__actions { max-width: 100%; flex-wrap: wrap; }
+.fhjl:not(.fhjl--wide) .fhjl-head { flex-wrap: wrap; }
+.fhjl:not(.fhjl--wide) .fhjl-head__actions .fhc-btn { min-height: 44px; }
+.fhjl:not(.fhjl--wide) .fhjl-head__actions .fhc-btn::before { inset: 0; }
+
+/* On small phones keep both creation labels beside the title, dropping
+   only their decorative plus signs if necessary. */
+@media (max-width: 359px) {
+  .fhjl-head__actions .fhc-btn__label > svg { display: none; }
+  .fhjl-head__actions .fhc-btn--mini { padding-inline: 10px; }
 }
 
 /* ---- Text tabs: counts, a hairline, a gold underline on the current one ---- */
@@ -224,6 +246,17 @@
   font: 500 14px/20px var(--fh-font-body);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Save room for the switch beside both sort choices on small phones.
+   At larger text sizes a wrapped sort takes the whole row. */
+@media (max-width: 374px) {
+  .fhjl-chips .fhjl-chip { padding-inline: 8px; }
+  .fhjl-chips .fhjl-chips__sort { flex-grow: 1; }
+  .fhjl-chips__sort .fhc-seg__opt { padding-inline: 10px; }
+}
+@media (max-width: 345px) {
+  .fhjl-chips .fhjl-chip { flex-grow: 1; }
 }
 
 /* On, the switch is ink on the tray, never a copper fill: copper is for

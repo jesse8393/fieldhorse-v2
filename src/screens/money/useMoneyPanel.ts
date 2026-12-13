@@ -30,16 +30,14 @@ export function useMoneyPanel() {
 
   const titleRef = useRef<HTMLHeadingElement>(null)
   const scrollBefore = useRef(0)
-  const wasPanel = useRef(false)
+  // The shell handles route arrivals and Back from a record. Handle only
+  // panel changes within this mounted Money screen, on either layout.
+  const previousPanel = useRef(panel)
   useEffect(() => {
-    if (panel) {
-      wasPanel.current = true
-      window.scrollTo({ top: 0, behavior: 'instant' })
-    } else if (wasPanel.current) {
-      wasPanel.current = false
-      window.scrollTo({ top: scrollBefore.current, behavior: 'instant' })
-      titleRef.current?.focus({ preventScroll: true })
-    }
+    if (panel === previousPanel.current) return
+    previousPanel.current = panel
+    window.scrollTo({ top: panel ? 0 : scrollBefore.current, behavior: 'instant' })
+    titleRef.current?.focus({ preventScroll: true })
   }, [panel])
 
   const panelHref = (id: MoneyPanel) => {
